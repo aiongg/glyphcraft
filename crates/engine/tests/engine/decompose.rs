@@ -114,6 +114,54 @@ fn decompose_keeps_nested_components_and_adds_no_anchors() {
     assert_eq!(corner_shapes(l), [2]);
 }
 
+/// `reversePaths` on a component turns its paths round, a component left inside takes it on, and two reversals cancel. A
+/// mirrored component's paths keep their direction on their own, so reversed they run the other way.
+#[test]
+fn a_reversed_component_decomposes_to_turned_paths() {
+    let mut s = composites();
+    let reverse = |s: &mut Session, glyph: &'static str, shape: usize| {
+        s.edit("reverse", |f| {
+            let mut g = f.glyph_mut(glyph)?;
+            let Shape::Component(c) = &mut g.layers[0].shapes[shape] else { panic!("shape {shape} of {glyph} is not a component") };
+            c.info.attrs.reverse_paths = true;
+            Ok(())
+        })
+        .unwrap();
+    };
+    let area = |shape: &Shape| {
+        let Shape::Path(p) = shape else { panic!("not a path: {shape:?}") };
+        let next = p.nodes.iter().cycle().skip(1);
+        p.nodes.iter().zip(next).map(|(a, b)| a.x * b.y - b.x * a.y).sum::<f64>() / 2.0
+    };
+    let areas = |s: &Session, glyph: &str| layer(s.font().unwrap(), glyph, "m01").shapes.iter().map(area).collect::<Vec<_>>();
+    // `Aacute` reverses its accent, `Aacute.alt` the whole of `Aacute`.
+    reverse(&mut s, "Aacute", 1);
+    reverse(&mut s, "Aacute.alt", 0);
+    run(&mut s, "component.decompose", json!({"glyph": "Aacute.alt", "components": [0]}));
+    let flags: Vec<bool> =
+        layer(s.font().unwrap(), "Aacute.alt", "m01").shapes[..2].iter().map(|sh| matches!(sh, Shape::Component(c) if c.is_reversed())).collect();
+    assert_eq!(flags, [true, false], "A takes the reversal on, the accent's own cancels it");
+    run(&mut s, "glyph.decomposeGlyph", json!({"glyph": "Aacute.alt"}));
+    let two_steps = areas(&s, "Aacute.alt");
+    assert_eq!(two_steps, [-392_000.0, 10_000.0, 100.0]);
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "glyph.decomposeGlyph", json!({"glyph": "Aacute.alt"}));
+    assert_eq!(areas(&s, "Aacute.alt"), two_steps, "in one step the same");
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "component.flatten", json!({"glyph": "Aacute.alt"}));
+    run(&mut s, "glyph.decomposeGlyph", json!({"glyph": "Aacute.alt"}));
+    assert_eq!(areas(&s, "Aacute.alt"), two_steps, "and through the components of the innermost glyphs");
+
+    // The attribute stays through a copy and a new base glyph.
+    let copied = run(&mut s, "edit.copy", json!({"glyph": "Aacute", "shapes": [1]}));
+    run(&mut s, "edit.paste", json!({"glyph": "B", "json": copied["json"]}));
+    run(&mut s, "component.setBaseGlyph", json!({"glyph": "B", "component": 0, "base": "A"}));
+    run(&mut s, "component.setTransform", json!({"glyph": "B", "component": 0, "scaleX": -100}));
+    run(&mut s, "component.decompose", json!({"glyph": "B"}));
+    assert_eq!(areas(&s, "B"), [-392_000.0]);
+}
+
 /// A component counts no paths and its decomposition adds some: a stem hint on the path after it
 /// is renumbered by paths, a corner by shapes, and the session's hint upkeep leaves both alone.
 #[test]

@@ -113,7 +113,8 @@ pub struct ShapeAttrs {
     /// How the shape masks the shapes before it (version 3: 1; version 4: 1 subtract, 2 intersect).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mask: Option<u8>,
-    /// The shape's paths are reversed when drawn and exported.
+    /// The shape's paths are reversed when it is exported, and a component's also when it is
+    /// decomposed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reverse_paths: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

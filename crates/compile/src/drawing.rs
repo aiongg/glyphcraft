@@ -295,7 +295,7 @@ impl Composer<'_> {
             if !within_limits(&p) {
                 return Err(format!("a component of `{}` puts points beyond ±{MAX_COORDINATE}", c.glyph));
             }
-            out.push(p);
+            out.push(if c.is_reversed() { p.reverse_subpaths() } else { p });
         }
         Ok(out)
     }

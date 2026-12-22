@@ -437,7 +437,7 @@ fn draw_shapes(
                 if !transform.as_coeffs().iter().all(|v| v.is_finite()) {
                     return Err("a component transform is not a number".to_string());
                 }
-                out.components.push(ResolvedComponent { base: c.glyph.clone(), transform });
+                out.components.push(ResolvedComponent { base: c.glyph.clone(), transform, reversed: c.is_reversed() });
             }
             Shape::Image(_) | Shape::Raw(_) => {}
         }

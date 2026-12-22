@@ -144,7 +144,7 @@ fn flattened(
         let inner = flattened(glyphs, index, export, j, depth + 1, memo, expansion)?;
         expansion.take(inner.components.len(), &g.name)?;
         for ic in inner.components {
-            out.components.push(ResolvedComponent { base: ic.base, transform: c.transform * ic.transform });
+            out.components.push(ResolvedComponent { base: ic.base, transform: c.transform * ic.transform, reversed: c.reversed != ic.reversed });
         }
         for contour in inner.contours {
             size = size.saturating_add(contour.elements().len());
@@ -152,7 +152,7 @@ fn flattened(
             if size > MAX_OUTLINE_ELEMENTS {
                 return Err(ModelError::OutlineTooLarge(g.name.clone()).into());
             }
-            out.contours.push(transformed(&contour, c.transform));
+            out.contours.push(transformed(&contour, c.transform, c.reversed));
         }
         if out.components.len() > crate::MAX_COMPONENTS {
             return Err(CompileError::Glyph { glyph: g.name.clone(), message: format!("more than {} components", crate::MAX_COMPONENTS) });
@@ -163,11 +163,11 @@ fn flattened(
 }
 
 /// `contour` under `transform`; a mirroring transform also reverses it, so the outline keeps its
-/// direction (ufo2ft and fontc do the same).
-pub(crate) fn transformed(contour: &BezPath, transform: Affine) -> BezPath {
+/// direction (ufo2ft and fontc do the same). `reversed` turns it round.
+pub(crate) fn transformed(contour: &BezPath, transform: Affine, reversed: bool) -> BezPath {
     let mut c = contour.clone();
     c.apply_affine(transform);
-    if transform.determinant() < 0.0 { c.reverse_subpaths() } else { c }
+    if (transform.determinant() < 0.0) != reversed { c.reverse_subpaths() } else { c }
 }
 
 /// No code point is mapped to two glyphs. A glyph may have several code points, and the same

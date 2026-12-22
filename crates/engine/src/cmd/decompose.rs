@@ -6,10 +6,11 @@
 //! A component is replaced by what the editor draws for it: a smart component by its outline
 //! interpolated at its values ([`smart::component_shapes`]), any other by its base glyph's layer
 //! (chosen as anchor propagation chooses it, [`base_layer`]) with that layer's corner components
-//! fitted in ([`glyphcraft_model::attach::fit_layer`]), moved by the component's transform. A contour under a
-//! mirroring transform is reversed, as export decomposition reverses it. Decomposed shapes take
-//! the component's place in the layer's shape order, and the layer's hints are renumbered so they
-//! keep pointing at the same nodes.
+//! fitted in ([`glyphcraft_model::attach::fit_layer`]), moved by the component's transform. A contour
+//! under a mirroring transform is reversed, as export decomposition reverses it, and so are the
+//! contours of a component with the Reverse Paths attribute; a component that stays takes the
+//! attribute on. Decomposed shapes take the component's place in the layer's shape order, and the
+//! layer's hints are renumbered so they keep pointing at the same nodes.
 //!
 //! Limits: one layer holds at most [`MAX_LAYER_SHAPES`] shapes and [`MAX_OUTLINE_ELEMENTS`] nodes,
 //! and decomposing it visits at most [`MAX_LAYER_SHAPES`] components, nested ones included, so a
@@ -52,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Decompose Glyph",
             ["Glyph"],
             Some("Cmd+Shift+D"),
-            "{glyph: name} or {glyphs: [names]}, with {layer?: id} or {layers?: [ids]} (default: the first master's layer) replace every component of the layer by the paths of its base glyph, descending through nested components until none remain. A smart component becomes its outline at its values; corner components of the base glyphs are fitted in first. The anchors the components passed on that the layer lacks are added, so marks attach as before. Hints on the layer's paths keep pointing at the same nodes. A layer without components, a locked glyph or a missing layer is skipped and listed; with one `glyph` each is an error → {glyphs: [names], skipped: [{glyph, layer?, reason}], anchorsAdded: number, warnings: [string]}",
+            "{glyph: name} or {glyphs: [names]}, with {layer?: id} or {layers?: [ids]} (default: the first master's layer) replace every component of the layer by the paths of its base glyph, descending through nested components until none remain. A smart component becomes its outline at its values; corner components of the base glyphs are fitted in first; the paths of a component with the Reverse Paths attribute are reversed. The anchors the components passed on that the layer lacks are added, so marks attach as before. Hints on the layer's paths keep pointing at the same nodes. A layer without components, a locked glyph or a missing layer is skipped and listed; with one `glyph` each is an error → {glyphs: [names], skipped: [{glyph, layer?, reason}], anchorsAdded: number, warnings: [string]}",
             has_doc,
             decompose_glyph
         )
@@ -81,7 +82,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Decompose",
             [],
             None,
-            "{glyph: name, layer?: id, components?: [indices]} (`shapes` is accepted in place of `components`) replace the chosen components (default: every component of the layer) by their contents, one level deep: components inside their base glyphs stay components, with the transforms combined. A smart component becomes its outline at its values; corner components of the base glyph are fitted in first. No anchors are added. An index that is not a component is an error → {glyph, layer, decomposed: number, warnings: [string], selection: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, components?: [indices]} (`shapes` is accepted in place of `components`) replace the chosen components (default: every component of the layer) by their contents, one level deep: components inside their base glyphs stay components, with the transforms combined. A smart component becomes its outline at its values; corner components of the base glyph are fitted in first; the paths of a component with the Reverse Paths attribute are reversed, and the components inside it take the attribute on. No anchors are added. An index that is not a component is an error → {glyph, layer, decomposed: number, warnings: [string], selection: {glyph, layer, shapes}}",
             has_doc,
             decompose_components
         )
@@ -206,10 +207,10 @@ impl<'f, 'b> Expander<'f, 'b> {
         let font = self.font;
         let base = font.glyph(&c.glyph).ok_or_else(|| format!("the component's glyph `{}` does not exist", c.glyph))?;
         match smart::component_shapes(font, c, &layer.master, &mut self.smart_draws) {
-            // The drawn shapes carry the component's transform already.
+            // The drawn shapes carry the component's transform and reversal already.
             Ok(Some(drawn)) => {
                 for shape in &drawn {
-                    self.place(shape, Affine::IDENTITY, layer, depth, out)?;
+                    self.place(shape, None, layer, depth, out)?;
                 }
                 return Ok(());
             }
@@ -231,15 +232,23 @@ impl<'f, 'b> Expander<'f, 'b> {
                 None
             }
         };
-        let affine = c.affine();
         for shape in cornered.as_deref().unwrap_or(&from.shapes) {
-            self.place(shape, affine, from, depth, out)?;
+            self.place(shape, Some(c), from, depth, out)?;
         }
         Ok(())
     }
 
-    /// Appends `shape` of `context` to `out`, moved by `affine`.
-    fn place(&mut self, shape: &Shape, affine: Affine, context: &Layer, depth: usize, out: &mut Vec<Shape>) -> std::result::Result<(), String> {
+    /// Appends `shape` of `context` to `out` as the component `within` places it; as it is without
+    /// one.
+    fn place(
+        &mut self,
+        shape: &Shape,
+        within: Option<&Component>,
+        context: &Layer,
+        depth: usize,
+        out: &mut Vec<Shape>,
+    ) -> std::result::Result<(), String> {
+        let affine = within.map_or(Affine::IDENTITY, Component::affine);
         match shape {
             Shape::Path(path) => {
                 self.charge(path.nodes.len())?;
@@ -251,7 +260,7 @@ impl<'f, 'b> Expander<'f, 'b> {
                 if !path.nodes.iter().all(|n| in_range(n.x) && in_range(n.y)) {
                     return Err(format!("decomposing puts points beyond ±{MAX_COORDINATE}"));
                 }
-                if affine.determinant() < 0.0 {
+                if (affine.determinant() < 0.0) != within.is_some_and(Component::is_reversed) {
                     path.reverse();
                 }
                 out.push(Shape::Path(path));
@@ -260,6 +269,9 @@ impl<'f, 'b> Expander<'f, 'b> {
                 let mut inner = inner.clone();
                 if affine != Affine::IDENTITY {
                     inner.transform = Transform::Matrix((affine * inner.affine()).as_coeffs());
+                }
+                if let Some(outer) = within {
+                    inner.reverse_within(outer);
                 }
                 if self.nested {
                     self.component(&inner, context, depth + 1, out)?;

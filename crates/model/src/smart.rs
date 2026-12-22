@@ -83,8 +83,8 @@ pub fn draw_smart_components(font: &Font) -> (Font, SmartOutlines) {
 }
 
 /// The shapes the smart component `c` draws in master `master` (or in the master it is pinned
-/// to), its transform applied: paths,
-/// and the plain components of its pole layers with the transform combined. `Ok(None)` when its
+/// to), its transform and its reversal ([`Component::is_reversed`]) applied: paths, and the plain
+/// components of its pole layers with both combined into theirs. `Ok(None)` when its
 /// glyph is not a smart glyph, maps no layer to a pole, or has one pole layer for the master
 /// (it is drawn as a plain component). Each smart component drawn, nested ones included, takes one from `draws_left`.
 pub fn component_shapes(font: &Font, c: &Component, master: &str, draws_left: &mut usize) -> Result<Option<Vec<Shape>>, String> {
@@ -215,7 +215,7 @@ impl<'a> Ctx<'a> {
         let values = model.interpolate(&at, &coordinates).map_err(|_| "its pole layers do not have the same number of nodes".to_string())?;
 
         let affine = c.affine();
-        let flip = affine.determinant() < 0.0;
+        let flip = (affine.determinant() < 0.0) != c.is_reversed();
         let mut shapes = drawn_poles.into_iter().next().unwrap_or_default();
         let mut next = values.as_chunks::<2>().0.iter();
         for shape in &mut shapes {
@@ -236,6 +236,7 @@ impl<'a> Ctx<'a> {
                 }
                 Shape::Component(inner) => {
                     inner.transform = Transform::Matrix((affine * inner.affine()).as_coeffs());
+                    inner.reverse_within(c);
                     if read != master && inner.info.master_id.is_none() {
                         inner.info.master_id = Some(read.to_string());
                     }

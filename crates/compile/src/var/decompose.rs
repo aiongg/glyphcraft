@@ -16,7 +16,7 @@ use glyphcraft_interp::{Designspace, GlyphSources};
 use glyphcraft_model::{Font, ResolvedGlyph, Shape, param_flag};
 
 use crate::components_opt::is_mixed;
-use crate::outline::overflows;
+use crate::outline::unstorable;
 
 /// The font parameter that decomposes every composite of a variable font.
 pub const DECOMPOSE_COMPONENTS: &str = "Decompose Components in Variable Font";
@@ -88,7 +88,7 @@ pub fn inconsistent_transform(sources: &[&ResolvedGlyph]) -> Option<DecomposeRea
 
 /// The glyphs with contours and components whose components a variable font cannot keep, so that
 /// their contours are not split off ([`crate::components_opt::split_mixed`]): for a
-/// [`DecomposeReason`], or because a source holds a transform `glyf` cannot store. `origin` is the
+/// [`DecomposeReason`], or because a source holds a component `glyf` cannot store. `origin` is the
 /// origin's glyphs.
 pub(super) fn unsplit_mixed(
     font: &Font,
@@ -104,7 +104,7 @@ pub(super) fn unsplit_mixed(
             continue;
         }
         let model_reason = glyph_sources.get(&g.name).and_then(|gs| decompose_reason(font, designspace, gs));
-        if model_reason.is_some() || inconsistent_transform(&drawn).is_some() || drawn.iter().any(|r| r.components.iter().any(overflows)) {
+        if model_reason.is_some() || inconsistent_transform(&drawn).is_some() || drawn.iter().any(|r| r.components.iter().any(unstorable)) {
             out.insert(g.name.clone());
         }
     }

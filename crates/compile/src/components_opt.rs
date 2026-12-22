@@ -49,7 +49,7 @@ use glyphcraft_model::{
     Font, MAX_COMPONENT_DEPTH, ModelError, Resolved, ResolvedComponent, ResolvedGlyph, Shape, SourceFormat, is_ufo_family, param_flag,
 };
 
-use crate::outline::{Flavour, decomposed, erase_open_corners, must_decompose, overflows};
+use crate::outline::{Flavour, decomposed, erase_open_corners, must_decompose, unstorable};
 use crate::source_filters::OutlineFilters;
 use crate::{CompileError, Expansion, MAX_COMPONENTS, MAX_FONT_GLYPHS};
 
@@ -328,7 +328,7 @@ fn split_glyphs(glyphs: &mut Vec<ResolvedGlyph>, keep: &HashSet<String>) -> Resu
     let wanted: Vec<usize> = glyphs
         .iter()
         .enumerate()
-        .filter(|(_, g)| is_mixed(g) && !g.components.iter().any(overflows) && !keep.contains(&g.name))
+        .filter(|(_, g)| is_mixed(g) && !g.components.iter().any(unstorable) && !keep.contains(&g.name))
         .map(|(i, _)| i)
         .collect();
     let total = glyphs.len().saturating_add(wanted.len());
@@ -346,7 +346,7 @@ fn split_glyphs(glyphs: &mut Vec<ResolvedGlyph>, keep: &HashSet<String>) -> Resu
             vert_origin: g.vert_origin,
             ..ResolvedGlyph::new(name.clone(), g.width)
         };
-        g.components.push(ResolvedComponent { base: name.clone(), transform: Affine::IDENTITY });
+        g.components.push(ResolvedComponent { base: name.clone(), transform: Affine::IDENTITY, reversed: false });
         used.insert(name);
         glyphs.push(made);
     }
@@ -591,7 +591,8 @@ fn leaves(
                         message: format!("flattening its components would give it more than {MAX_COMPONENTS}"),
                     });
                 }
-                out.push(ResolvedComponent { base: base.to_string(), transform: affine });
+                // `g` and the glyphs passed through have no reversed component: they stay composites.
+                out.push(ResolvedComponent { base: base.to_string(), transform: affine, reversed: false });
             }
             Some(r) => {
                 if depth >= MAX_COMPONENT_DEPTH {
