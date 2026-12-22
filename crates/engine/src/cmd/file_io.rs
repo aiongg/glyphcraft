@@ -150,12 +150,14 @@ impl OutputRequest {
 /// The output path for `input`. Without `output` the name is the input's stem, then `suffix`
 /// (`.subset`), then `extension` (or the input's own): `A.ttf` with `.subset` gives
 /// `A.subset.ttf`, in `outputDir` or beside the input. A derived path equal to the input is
-/// refused unless `inPlace` is set.
+/// refused unless `inPlace` is set. An `output` that is a folder, and not a source of its own (a
+/// UFO), stands for `outputDir`.
 pub fn output_path(input: &Path, req: &OutputRequest, suffix: &str, extension: Option<&str>) -> Result<PathBuf> {
     if req.in_place {
         return Ok(input.to_path_buf());
     }
-    if let Some(out) = &req.output {
+    let folder = req.output.as_ref().filter(|o| o.is_dir() && crate::io::SaveFormat::of_path(o).is_none());
+    if let Some(out) = req.output.as_ref().filter(|_| folder.is_none()) {
         if resolved(out) == resolved(input) {
             return Err(EngineError::Io(format!("the output {} is the input: pass inPlace to replace it", out.display())));
         }
@@ -167,7 +169,7 @@ pub fn output_path(input: &Path, req: &OutputRequest, suffix: &str, extension: O
         Some(ext) if !ext.is_empty() => format!("{stem}{suffix}.{ext}"),
         _ => format!("{stem}{suffix}"),
     };
-    let dir = req.output_dir.clone().or_else(|| input.parent().map(Path::to_path_buf)).unwrap_or_default();
+    let dir = folder.or(req.output_dir.as_ref()).cloned().or_else(|| input.parent().map(Path::to_path_buf)).unwrap_or_default();
     let path = dir.join(name);
     if resolved(&path) == resolved(input) {
         return Err(EngineError::Io(format!("the output {} would replace the input: give output, outputDir or inPlace", path.display())));
