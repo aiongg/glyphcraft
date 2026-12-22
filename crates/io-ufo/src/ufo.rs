@@ -541,7 +541,7 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
         // A glyph listed more than once has the file its last entry names, as ufoLib reads it.
         let last: HashMap<&str, &Value> = contents.entries.iter().map(|(n, f)| (n.as_str(), f)).collect();
         let mut seen: HashSet<&str> = HashSet::new();
-        let (mut doubled, mut absent, mut empty) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut doubled, mut absent, mut empty, mut commented) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let mut skipped = Dict::new();
         for (name, entry) in &contents.entries {
             let name = name.as_str();
@@ -573,6 +573,9 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
             consumed.insert(path.clone());
             let id = if is_default { master_id.to_string() } else { layer_id(master_id, layer_name) };
             let g = glif::read(glif_text, &path, &id, master_id)?;
+            if g.comments {
+                commented.push(name.to_string());
+            }
             let note = g.note;
             let mut layer = g.layer;
             if g.name != name {
@@ -630,6 +633,7 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
             ("names files that are missing; the glyphs were skipped and stay listed", &absent),
             ("names empty files; the glyphs were skipped and their files stay", &empty),
             ("lists glyphs again with other files, which were not read and stay", &doubled),
+            ("names files with XML comments, which saving leaves out", &commented),
         ] {
             if !names.is_empty() {
                 warnings.push(format!("{contents_path} {what}: {}", listed(names)));
@@ -1538,6 +1542,15 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     let default_name = kept_layers.iter().find(|(_, d)| d == DEFAULT_DIR).map_or_else(|| glyphkeys::default_layer_name(master), |(n, _)| n.clone());
     // Which UFO layers the glyphs use, in the kept order, then in order of appearance.
     let plan = layer_plan(font, target);
+    let mut placed_in = glyphkeys::LayerNames::new();
+    for (name, items) in &plan {
+        for (_, part) in items {
+            if let Part::Layer(l) = part {
+                placed_in.insert(std::ptr::from_ref::<Layer>(l), name.as_str());
+            }
+        }
+    }
+    let orders = from_ufo.then(|| glyphkeys::LayerOrders::new(font, &default.id));
     let mut used: Vec<String> = vec![default_name.clone()];
     used.extend(plan.iter().map(|(n, _)| n.clone()));
     let kept_contents = ufo_get(&master.extra, "contents").and_then(Value::as_dict);
@@ -1854,7 +1867,16 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
             // glyphsLib's lib keys, and the outline as they want it.
             let new_file = !from_ufo || !kept_names.contains(name.as_str());
             let primary = is_default && doc_default && !*is_background;
-            let keys = glyphkeys::entries(&glyphkeys::Glif { font, glyph: g, layer, background: *is_background, primary, new: new_file, format });
+            let keys = glyphkeys::entries(&glyphkeys::Glif {
+                font,
+                glyph: g,
+                layer,
+                background: *is_background,
+                primary,
+                new: new_file,
+                format,
+                names: Some(&placed_in),
+            });
             let shaped: Cow<'_, Layer> = if keys.paths_first || keys.zero_width || !keys.anchor_ids.is_empty() {
                 let mut l = Layer::clone(layer);
                 if keys.paths_first {
@@ -1926,7 +1948,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         if version >= 3 || kept_info.is_some() {
             let placed: Vec<(&Glyph, &Layer)> = entries.iter().filter(|e| !e.4).map(|(_, _, g, l, _)| (*g, &**l)).collect();
             let target = glyphkeys::UfoLayer { name: layer_name, is_default, kept: kept_info, parts: &placed };
-            if let Some(info) = glyphkeys::layerinfo(font, master, &target, !from_ufo, &read_lib) {
+            if let Some(info) = glyphkeys::layerinfo(font, master, &target, orders.as_ref(), &read_lib) {
                 let path = format!("{dir}/{LAYERINFO}");
                 out.insert(path.clone(), plist(&path, &info));
             }
@@ -2573,6 +2595,13 @@ pub fn ufo_layer_name(font: &Font, l: &Layer) -> Option<String> {
         return None;
     }
     if let Some(p) = a.color_palette {
+        // A UFO's own layer keeps its name: the mapping in the glyph's lib names it.
+        if let Some(n) = l.info.name.as_deref()
+            && glyphcraft_model::is_ufo_family(font.source.format)
+            && font.masters.iter().find(|m| m.id == l.master).is_some_and(|m| lists_layer(m, n))
+        {
+            return Some(n.to_string());
+        }
         let index = match p {
             PaletteEntry::Index(i) => i,
             PaletteEntry::Foreground => u16::MAX,
@@ -2598,6 +2627,14 @@ pub fn ufo_layer_name(font: &Font, l: &Layer) -> Option<String> {
         return Some(format!("{{{}}}", parts.join(", ")));
     }
     l.info.name.clone().filter(|n| !n.is_empty())
+}
+
+/// Whether the UFO `m` was read from has a layer called `name` beside the default one.
+fn lists_layer(m: &Master, name: &str) -> bool {
+    let list = ufo_get(&m.extra, LAYERCONTENTS).and_then(Value::as_array);
+    list.into_iter()
+        .flat_map(|a| &a.items)
+        .any(|p| matches!(p.as_array().map(|a| a.items.as_slice()), Some([n, d]) if n.as_str() == Some(name) && d.as_str() != Some(DEFAULT_DIR)))
 }
 
 /// The coordinates a layer name states between its first `{` and the `}` after it, as glyphsLib
@@ -3045,6 +3082,94 @@ mod tests {
         edit_plist(&mut files, "glyphs.ideas/contents.plist", |_| {});
         edit_plist(&mut files, "glyphs.ideas/layerinfo.plist", |d| d.insert("color", str_value("1,0,0,1")));
         assert!(unchanged(&files).1.is_empty());
+    }
+
+    /// The lib of a UFO layer's `layerinfo.plist`.
+    fn edit_layer_lib(files: &mut Files, dir: &str, edit: impl FnOnce(&mut Dict)) {
+        edit_plist(files, &format!("{dir}/{LAYERINFO}"), |d| {
+            let mut lib = d.get("lib").and_then(Value::as_dict).cloned().unwrap_or_default();
+            edit(&mut lib);
+            d.insert("lib", Value::Dict(lib));
+        });
+    }
+
+    fn int(i: i64) -> Value {
+        Value::Number(Number::int(i))
+    }
+
+    fn sketch_dir(files: &Files) -> String {
+        files.keys().find(|k| k.contains("sketch") && k.ends_with(CONTENTS)).unwrap().rsplit_once('/').unwrap().0.to_string()
+    }
+
+    #[test]
+    fn layer_ids_and_order_numbers_of_other_files_stay_and_a_new_order_is_saved() {
+        const ORDER: &str = "com.schriftgestaltung.layerOrderInGlyph.";
+        let mut files = lenient_ufo();
+        let sketch = sketch_dir(&files);
+        edit_layer_lib(&mut files, "glyphs", |d| {
+            d.insert("com.schriftgestaltung.layerId", str_value("m02"));
+            d.insert(format!("{ORDER}Alpha"), int(3));
+            d.insert(format!("{ORDER}ghost"), int(1));
+        });
+        edit_layer_lib(&mut files, &sketch, |d| d.insert(format!("{ORDER}Alpha"), int(5)));
+        let (mut font, _) = unchanged(&files);
+        let names = |f: &Font| f.glyph("Alpha").unwrap().layers.iter().map(|l| l.info.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&font), [None, Some("sketch".to_string())]);
+        font.glyph_mut("Alpha").unwrap().layers.reverse();
+        assert_eq!(names(&read(&write(&font).unwrap()).unwrap()), names(&font));
+        // The same in a UFO without the keys.
+        files.retain(|k, _| !k.ends_with(LAYERINFO));
+        let (mut font, _) = unchanged(&files);
+        font.glyph_mut("Alpha").unwrap().layers.reverse();
+        assert_eq!(names(&read(&write(&font).unwrap()).unwrap()), names(&font));
+    }
+
+    /// A font whose glyph Alpha has two layers with these names and shapes of their own.
+    fn two_layers(first: &str, second: &str) -> Font {
+        let mut font = Font::new("Colour");
+        let master = font.masters[0].id.clone();
+        font.add_glyph("Alpha", Vec::new(), 500.0).unwrap();
+        for (id, name, width) in [("layer-1", first, 100.0), ("layer-2", second, 200.0)] {
+            let mut l = Layer::new(&master, 500.0);
+            l.id = id.into();
+            l.info.name = Some(name.into());
+            l.shapes.push(Shape::Path(Path::rect(0.0, 0.0, width, 100.0)));
+            font.glyph_mut("Alpha").unwrap().layers.push(l);
+        }
+        font
+    }
+
+    #[test]
+    fn colour_layers_of_any_name_are_palette_layers() {
+        use glyphcraft_model::PaletteEntry;
+        let palette = |f: &Font| f.glyph("Alpha").unwrap().layers.iter().filter_map(|l| l.info.attrs.color_palette).collect::<Vec<_>>();
+        let mut font = two_layers("front", "back");
+        let pair = |n: &str, i: i64| Value::Array(Array { items: vec![str_value(n), int(i)], ..Default::default() });
+        let mapping = Value::Array(Array { items: vec![pair("front", 1), pair("back", 0)], ..Default::default() });
+        font.glyph_mut("Alpha").unwrap().layers[0].info.user_data.0.insert("com.github.googlei18n.ufo2ft.colorLayerMapping", mapping);
+        let (back, _) = unchanged(&write(&font).unwrap());
+        assert_eq!(palette(&back), [PaletteEntry::Index(1), PaletteEntry::Index(0)]);
+
+        // Two layers of one colour go to two UFO layers, and the mapping names both.
+        let mut font = two_layers("a", "b");
+        for l in font.glyph_mut("Alpha").unwrap().layers.iter_mut().skip(1) {
+            l.info.attrs.color_palette = Some(PaletteEntry::Index(0));
+        }
+        let (back, _) = unchanged(&write(&font).unwrap());
+        assert_eq!(palette(&back), [PaletteEntry::Index(0), PaletteEntry::Index(0)]);
+    }
+
+    #[test]
+    fn a_label_colour_with_spaces_stays_and_xml_comments_are_named() {
+        let mut files = lenient_ufo();
+        let alpha = "glyphs/A_lpha.glif";
+        let lib =
+            "  <lib>\n    <dict>\n      <key>public.markColor</key>\n      <string>0.85, 0.26, 0.06, 1</string>\n    </dict>\n  </lib>\n</glyph>";
+        let glif = s(&files[alpha]).replace("</glyph>", lib);
+        files.insert(alpha.into(), glif.clone().into_bytes());
+        assert!(unchanged(&files).1.is_empty());
+        files.insert(alpha.into(), glif.replace("  <lib>", "  <!-- draft -->\n  <lib>").into_bytes());
+        one(&read_reporting(&files).unwrap().1, "XML comments, which saving leaves out: Alpha");
     }
 
     #[test]
