@@ -483,11 +483,11 @@ fn charstring(
     let mut commands: Vec<Cmd<Arg>> = Vec::with_capacity(glyph.path.len());
     let rel = |b: &Blend, last_default: &mut f64, last_deltas: &mut Vec<f64>, args: &mut Vec<Arg>| {
         let d = round_with_tolerance(b.default, tolerance);
-        let rd = d - *last_default;
+        let rd = denoise(d - *last_default);
         *last_default = d;
         let deltas: Vec<f64> =
             if b.deltas.is_empty() { vec![0.0; regions] } else { b.deltas.iter().map(|v| round_with_tolerance(*v, tolerance)).collect() };
-        let rel_deltas: Vec<f64> = deltas.iter().zip(last_deltas.iter()).map(|(v, p)| round_with_tolerance(v - p, tolerance)).collect();
+        let rel_deltas: Vec<f64> = deltas.iter().zip(last_deltas.iter()).map(|(v, p)| denoise(round_with_tolerance(v - p, tolerance))).collect();
         *last_deltas = deltas;
         if rel_deltas.iter().any(|v| *v != 0.0) {
             args.push(Arg::Blend(rd, rel_deltas));
@@ -574,6 +574,13 @@ fn check_hints(hints: &Cff2Hints, ops: usize, regions: usize, name: &str) -> Res
     Ok(())
 }
 
+/// `v` without the noise that subtracting one decimal fraction from another leaves, so that
+/// equal steps cancel to zero when no tolerance rounds them.
+fn denoise(v: f64) -> f64 {
+    let short = (v * 1e6).round() / 1e6;
+    if (short - v).abs() < 1e-9 { short } else { v }
+}
+
 /// A blended number rounded as the outline's coordinates are: its default and its deltas.
 fn rounded(b: &Blend, regions: usize, tolerance: f64) -> (f64, Vec<f64>) {
     let deltas = if b.deltas.is_empty() { vec![0.0; regions] } else { b.deltas.iter().map(|v| round_with_tolerance(*v, tolerance)).collect() };
@@ -592,8 +599,8 @@ fn stem_operator_args(stems: &[BlendStem], regions: usize, tolerance: f64) -> Ve
     for s in stems {
         let (edge, edge_deltas) = rounded(&s.edge, regions, tolerance);
         let (width, width_deltas) = rounded(&s.width, regions, tolerance);
-        let rel: Vec<f64> = edge_deltas.iter().zip(&last.1).map(|(e, p)| round_with_tolerance(e - p, tolerance)).collect();
-        args.push(blend_arg(edge - last.0, rel));
+        let rel: Vec<f64> = edge_deltas.iter().zip(&last.1).map(|(e, p)| denoise(round_with_tolerance(e - p, tolerance))).collect();
+        args.push(blend_arg(denoise(edge - last.0), rel));
         args.push(blend_arg(width, width_deltas.clone()));
         last = (edge + width, edge_deltas.iter().zip(&width_deltas).map(|(e, w)| e + w).collect());
     }
