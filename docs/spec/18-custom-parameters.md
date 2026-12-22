@@ -769,7 +769,8 @@ Apparent duplicates and conflicting descriptions
 - `styleMapFamilyNames`: the name ID (presumably 1) is not stated. **Decided:** ID 1 of
   style-linked fonts, as fontmake writes the format 2 parameter styleMapFamilyName.
 - `Export AAT` and `Export morx Table` both govern the morx table: one is described as a way to
-  suppress it, the other as inserting it. Precedence when both are present? **Open for M8.**
+  suppress it, the other as inserting it. Precedence when both are present? **Decided:** no
+  `morx` table is built; either one that is on gives a warning, and a `morx` prefix is left out of the feature code.
 - `Export SVG Table` is said to be exported by default, yet `Color Layers to SVG` and
   `SBIX to SVG` exist to request SVG output. What exactly triggers an SVG table? **Open for M11.**
 - `Decompose Components` and `Decompose Components in Variable Font`: does the first also apply to
@@ -780,7 +781,8 @@ Behaviour left unclear
   for a variable font setting as for an instance.
 - `DisableAllAutomaticBehaviour`: only two of the "most" automatic steps are named. **Guess** on
   the row: zero-width marks, feature regeneration, anchor propagation and moving `space`.
-- `Export OpenType`: which tables count as "most OpenType tables"? **Open for M8.**
+- `Export OpenType`: which tables count as "most OpenType tables"? **Decided:** off leaves out GSUB, GPOS
+  and GDEF (guess on the row).
 - `Webfont Only`: which data is removed. **Guess** on the row: glyph names, name IDs 0, 7–9 and
   11–14; fsType becomes restricted.
 - `Use Line Breaks`: the entry says checked means unescaped line breaks, then says unchecked helps

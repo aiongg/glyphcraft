@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use glyphcraft_features::evaluate::PairEvaluator;
 use glyphcraft_model::plist::{Array, Number, Value};
-use glyphcraft_model::{Component, Font, NodeKind, Param, Path, Shape};
+use glyphcraft_model::{Component, Font, NodeKind, Param, Path, Shape, Snippet};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::raw::TableProvider;
 use skrifa::raw::tables::glyf::Glyph as RawGlyph;
@@ -573,4 +573,66 @@ fn a_deep_tree_of_composites_of_an_empty_glyph_is_refused_in_time() {
     }
     let error = compile_ttf(&f, &Options { skip_features: true, ..Options::default() }).unwrap_err().to_string();
     assert!(error.contains("`t3`"), "the first glyph past the limit: {error}");
+}
+
+/// [`font`] with a substitution, a positioning rule, glyph classes and an `OS/2` value in its code.
+fn layout_font() -> Font {
+    let mut f = font();
+    let features = Arc::make_mut(&mut f.features);
+    features.prefixes.push(Snippet {
+        name: "Tables".into(),
+        code: "table GDEF { GlyphClassDef [A V], , [acutecomb], ; } GDEF;\ntable OS/2 { TypoAscender 812; } OS/2;".into(),
+        ..Default::default()
+    });
+    features.features.push(Snippet { name: "liga".into(), code: "sub a b by c;".into(), ..Default::default() });
+    features.features.push(Snippet { name: "kern".into(), code: "pos A V -20;".into(), ..Default::default() });
+    f
+}
+
+#[test]
+fn export_opentype_off_leaves_out_gsub_gpos_and_gdef_and_keeps_the_table_blocks() {
+    let mut f = layout_font();
+    let out = compile(&f);
+    let built = FontRef::new(&out.bytes).unwrap();
+    assert!(built.gsub().is_ok() && built.gpos().is_ok() && built.gdef().is_ok(), "{:?}", out.warnings);
+
+    set(&mut f, "Export OpenType", Value::Number(Number::int(0)));
+    for stub_gsub in [false, true] {
+        let out = compile_ttf(&f, &Options { stub_gsub, debug_lookups: true, ..Options::default() }).unwrap();
+        let built = FontRef::new(&out.bytes).unwrap();
+        for tag in [b"GSUB", b"GPOS", b"GDEF", b"Debg"] {
+            assert!(built.data_for_tag(Tag::new(tag)).is_none(), "{} with stub_gsub {stub_gsub}", String::from_utf8_lossy(tag));
+        }
+        assert_eq!(built.os2().unwrap().s_typo_ascender(), 812);
+    }
+}
+
+#[test]
+fn a_morx_prefix_is_left_out_with_a_warning_and_the_aat_parameters_warn() {
+    let mut f = layout_font();
+    // MIF code, which is not feature code.
+    Arc::make_mut(&mut f.features).prefixes.push(Snippet {
+        name: "morx".into(),
+        code: "Type LigatureList\nName Ligatures\n+ a b".into(),
+        ..Default::default()
+    });
+    let about = |out: &Compiled, part: &str| out.warnings.iter().filter(|w| w.contains(part)).count();
+    let out = compile(&f);
+    assert!(FontRef::new(&out.bytes).unwrap().gsub().is_ok());
+    assert_eq!(about(&out, "prefix `morx` was left out"), 1, "{:?}", out.warnings);
+    assert_eq!(about(&out, "was not applied"), 0, "{:?}", out.warnings);
+
+    set(&mut f, "Export morx Table", Value::Number(Number::int(1)));
+    let out = compile(&f);
+    assert_eq!(about(&out, "`Export morx Table` was not applied"), 1, "{:?}", out.warnings);
+
+    // Export AAT off asks for a font without morx: nothing to warn about.
+    let mut off = layout_font();
+    off.features = f.features.clone();
+    set(&mut off, "Export AAT", Value::Number(Number::int(0)));
+    let out = compile(&off);
+    assert_eq!(about(&out, "morx"), 0, "{:?}", out.warnings);
+    set(&mut f, "Export AAT", Value::Number(Number::int(1)));
+    let out = compile(&f);
+    assert_eq!(about(&out, "`Export AAT` was not applied"), 1, "{:?}", out.warnings);
 }

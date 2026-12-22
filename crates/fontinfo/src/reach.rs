@@ -113,6 +113,7 @@ const GROUPS: &[(&[&str], Reach)] = &[
             "Export COLR Table",
             "Export Glyphs",
             "Export Mac Name Table Entries",
+            "Export OpenType",
             "Export vmtx Table",
             "fsType",
             "Has WWS Names",
@@ -321,7 +322,6 @@ const GROUPS: &[(&[&str], Reach)] = &[
     ),
     (&["Keep UI-Font Bounding Box"], both(Use::NoEffect("the generated conjuncts never stack, so there is nothing for it to change"))),
     (&["Export AAT", "Export morx Table"], both(APPLE_LAYOUT)),
-    (&["Export OpenType"], both(Use::Unsupported("the OpenType tables are always written"))),
     (&["Hangul Composition Groups"], both(Use::Unsupported("Hangul glyphs are not composed from its groups"))),
 ];
 
