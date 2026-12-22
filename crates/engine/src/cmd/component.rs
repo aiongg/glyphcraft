@@ -578,21 +578,6 @@ fn split_matrix([a, b, c, d, dx, dy]: [f64; 6]) -> Option<Fields> {
     best.map(|(_, f)| f)
 }
 
-/// Whether moving or repositioning the component at `i` is allowed, and in which directions:
-/// `(x, y)`. Locked: neither; aligned: neither, or only y when it is aligned horizontally.
-/// `selection.move` follows the same rule.
-pub(crate) fn free_axes(font: &Font, layer: &Layer, i: usize) -> (bool, bool) {
-    let Some(c) = component_at(layer, i) else { return (false, false) };
-    if c.info.locked {
-        return (false, false);
-    }
-    match align::component_alignment(font, layer, i) {
-        Some(AlignMode::Full) => (false, false),
-        Some(AlignMode::Horizontal) => (false, true),
-        None => (true, true),
-    }
-}
-
 /// The values `component.setTransform` sets.
 struct TransformEdit {
     x: Option<f64>,

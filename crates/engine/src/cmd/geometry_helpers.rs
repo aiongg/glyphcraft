@@ -776,6 +776,8 @@ fn make_arc(s: &mut Session, v: &Value) -> Result<Value> {
                 // From the last segment back, so that the end nodes still to come keep their index.
                 ends.sort_unstable_by(|a, b| b.cmp(a));
                 for end in ends {
+                    // Each arc rebuilds the path, whose tangents the next one takes.
+                    crate::work::check()?;
                     arc_segment(path, end, step).map_err(|m| p.bad(format!("segment [{sh}, {end}]: {m}")))?;
                 }
             }

@@ -3,8 +3,10 @@
 //! Commands: `font.features.find`, `font.features.replace`. Rows: `spec/inventory/06-font-info.toml`.
 //!
 //! The query is plain text unless `regex` is set. Both forms compile to one regular expression of
-//! the `regex` crate, which matches in time linear in the text and never backtracks; the pattern's
-//! length and compiled size are capped, so a hostile pattern is refused rather than run. A match of
+//! the `regex` crate, which finds one match in time linear in the text and never backtracks; the
+//! pattern's length and compiled size are capped, so a hostile pattern is refused rather than run. A
+//! pattern whose every match reads to the end of a long line (`.*x|a`) takes longer with each match:
+//! the search stops between two matches when the command is cancelled. A match of
 //! no characters is skipped. Whole Word keeps a match only when no name character (a letter, a
 //! digit, `_` or `.`) touches either end. The scope is one entry when `kind` and `name` are given
 //! (in `code`, the editor's unsaved text, when that is given too), else every entry in sidebar
@@ -111,19 +113,20 @@ impl Search {
     }
 
     /// The matches of `text` as byte ranges, at most `room` of them; the second value is whether more were left.
-    /// Non-overlapping, left to right, in one pass.
-    pub(crate) fn matches(&self, text: &str, room: usize) -> (Vec<(usize, usize)>, bool) {
+    /// Non-overlapping, left to right, in one pass. Fails when the command is cancelled.
+    pub(crate) fn matches(&self, text: &str, room: usize) -> Result<(Vec<(usize, usize)>, bool)> {
         let mut out = Vec::new();
         for m in self.regex.find_iter(text) {
+            crate::work::check()?;
             if !self.keeps(text, m.start(), m.end()) {
                 continue;
             }
             if out.len() >= room {
-                return (out, true);
+                return Ok((out, true));
             }
             out.push((m.start(), m.end()));
         }
-        (out, false)
+        Ok((out, false))
     }
 
     /// `text` with its matches replaced by `replacement`: every one, or only the one that begins at `only_at`. Returns
@@ -138,6 +141,7 @@ impl Search {
         let mut count = 0;
         let mut caret = 0;
         for caps in self.regex.captures_iter(text) {
+            crate::work::check()?;
             let Some(m) = caps.get(0) else { continue };
             if !self.keeps(text, m.start(), m.end()) || only_at.is_some_and(|at| at != m.start()) {
                 continue;
@@ -248,7 +252,7 @@ fn find(s: &mut Session, raw: &Value) -> Result<Value> {
     for r in entries {
         let Some(e) = group(f, r.kind).get(r.index) else { continue };
         let text = if only { code.unwrap_or(&e.code) } else { &e.code };
-        let (found, more) = search.matches(text, MAX_MATCHES.saturating_sub(matches.len()));
+        let (found, more) = search.matches(text, MAX_MATCHES.saturating_sub(matches.len()))?;
         let mut line = 1usize;
         let mut counted = 0usize;
         for (start, end) in found {
@@ -356,17 +360,17 @@ mod tests {
     #[test]
     fn whole_word_skips_a_match_inside_a_glyph_name() {
         let s = search("a", false, true);
-        assert_eq!(s.matches("sub a a.sc ba by a;", 100).0, vec![(4, 5), (17, 18)]);
+        assert_eq!(s.matches("sub a a.sc ba by a;", 100).unwrap().0, vec![(4, 5), (17, 18)]);
     }
 
     #[test]
     fn a_pattern_that_matches_nothing_finds_no_empty_matches_and_large_text_stays_linear() {
         let s = search("x*", true, false);
-        assert!(s.matches("abc", 100).0.is_empty());
+        assert!(s.matches("abc", 100).unwrap().0.is_empty());
         let s = search("(a|aa)*b", true, false);
         let hostile = "a".repeat(1 << 20);
         let started = std::time::Instant::now();
-        assert!(s.matches(&hostile, 100).0.is_empty());
+        assert!(s.matches(&hostile, 100).unwrap().0.is_empty());
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
     }
 
