@@ -310,7 +310,7 @@ fn volt_long_projects_convert_in_linear_time() {
     // Lookup names that differ only in characters feature code cannot hold all clean up to
     // `l_`; the names given stay short.
     let names = lines(&|i| {
-        let c = char::from_u32(0x4E00 + u32::try_from(i).unwrap()).unwrap();
+        let c = char::from_u32(0x2_0000 + u32::try_from(i).unwrap()).unwrap();
         lookup(&format!("l{c}"), &sub("SUB GLYPH \"a\"\nWITH GLYPH \"b\"\nEND_SUB\n".to_string()))
     });
     let (text, _) = volt_to_fea(&names).unwrap();
