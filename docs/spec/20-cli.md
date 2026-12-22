@@ -1290,6 +1290,26 @@ tables this way keeps the same glyphs as pyftsubset.
 
 A `cmap` subtable of format 2 or 8 that the options would keep is dropped with a warning.
 
+**Apple layout tables.** `ankr`, `lcar` and `opbd` keep the records of the kept glyphs, and go when none
+is left. `bsln` and `prop` take the value most kept glyphs have as their default and list the others; a
+table whose glyphs all agree is written without a list (`bsln` format 1 becomes 0, format 3 becomes 2),
+and `prop` goes when every value is 0. The glyph that `bsln` formats 2 and 3 measure the baselines on
+stays in the subset. On a tie the default of the input stays when it is one of the values, else the
+lowest value is taken. A `prop` value can name a mirrored bracket by its distance in glyph ids: that
+distance is counted again in the subset's ids, and removed when the partner is gone (pyftsubset copies it
+as it is, so it then names another glyph).
+
+**Tables that are copied.** `--passthrough-tables` and `--no-subset-tables` keep a table the subsetter
+does not know byte for byte. A table known to refer to glyphs by id or to hold an entry per glyph
+(`morx`, `mort`, `kerx`, `just`, `Zapf`, `acnt`, `cidg`, `gcid`, `fmtx`, `bloc`, `bdat`, the Graphite tables
+`Silf`, `Glat` and `Gloc`, `JSTF`, `LTSH`, `MERG`, `IFT `, `IFTX`, `TSI0` to `TSI3`, `TSI5`, `TSIV`, `PfEd`,
+`TeX `) is kept only when the subset has as many glyphs as the font, so that every id stays the same;
+`JSTF` also needs every `GSUB` and `GPOS` lookup to stay. Otherwise it is dropped, with the reason in the
+result. pyftsubset keeps it with the old ids.
+
+**Glyph names.** In a TrueType font that stores no names, `--glyphs` takes `glyphNNNNN` and the names
+fontTools derives from `cmap` (`A`, `uni2EA2`).
+
 **Sources.** `subset` also works on `.glyphs`, `.glyphspackage`, `.glyphcraft`, UFO and designspace
 input, and writes the result in the same format (`FONT.subset.EXT`). The selection options work as on a
 compiled font; `--gids` counts positions in the glyph order, and `--export-flags` keeps only the glyphs

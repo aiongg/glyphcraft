@@ -1,7 +1,8 @@
 //! The glyph closure of a subset: through `cmap`, the MATH variants
 //! ([`super::other::math::close_glyphs`]), the GSUB substitutions of the kept features
 //! ([`super::layout::close_glyphs`]), the COLR layers and paints
-//! ([`super::other::colr::close_glyphs`]), the variable components of `VARC` with composite
+//! ([`super::other::colr::close_glyphs`]), the glyph the `bsln` baselines are measured on
+//! ([`super::aat::close_glyphs`]), the variable components of `VARC` with composite
 //! glyphs, and CFF `seac`, in that order. Ported from fontTools' `Subsetter._closure_glyphs` (MIT).
 //!
 //! Every closure is a work list over glyph ids: a glyph is visited at most once, so the work is
@@ -19,7 +20,9 @@ use super::varc::Varc;
 use super::{Plan, SubsetOptions, cs};
 use crate::limits::{MAX_CODE_POINTS, MAX_SUBSET_TEXT};
 use crate::reorder::cff;
+use crate::reorder::names::post_names;
 use crate::sfnt::SfntFont;
+use crate::ttx::core::names_from_cmap;
 use crate::{Result, TablesError};
 
 /// Most glyph names and ids one selection may list.
@@ -38,9 +41,13 @@ pub fn plan(font: &SfntFont, options: &SubsetOptions) -> Result<Plan> {
     }
     let names = crate::reorder::glyph_names(font)?;
     let n = names.len();
+    // A font that stores no names also takes the names fontTools gives its glyphs, from `cmap`.
+    let from_cmap = if stores_names(font, n)? { Vec::new() } else { names_from_cmap(font, n) };
     let mut by_name: HashMap<&str, u32> = HashMap::with_capacity(n);
-    for (i, name) in names.iter().enumerate() {
-        by_name.entry(name.as_str()).or_insert(i as u32);
+    for order in [&names, &from_cmap] {
+        for (i, name) in order.iter().enumerate() {
+            by_name.entry(name.as_str()).or_insert(i as u32);
+        }
     }
 
     let mut plan = Plan { num_glyphs: n, charstring_ops_left: cs::MAX_FONT_CHARSTRING_OPS, options: options.clone(), ..Plan::default() };
@@ -126,6 +133,7 @@ pub fn plan(font: &SfntFont, options: &SubsetOptions) -> Result<Plan> {
     plan.layout_glyphs = glyphs.clone();
     super::other::colr::close_glyphs(font, &mut glyphs, n)?;
     plan.colr_glyphs = glyphs.clone();
+    super::aat::close_glyphs(font, &mut glyphs, n)?;
 
     // pyftsubset closes over VARC before glyf, so it misses the variable components of a VARC
     // glyph that only a glyf composite names, and then cannot write that glyph's record. One work
@@ -168,6 +176,17 @@ pub fn plan(font: &SfntFont, options: &SubsetOptions) -> Result<Plan> {
     plan.glyph_map = plan.new_to_old.iter().enumerate().map(|(new, old)| (*old, new as u32)).collect::<BTreeMap<_, _>>();
     plan.glyphs = glyphs;
     Ok(plan)
+}
+
+/// Whether the CFF charset or `post` names the `n` glyphs of `font`.
+fn stores_names(font: &SfntFont, n: usize) -> Result<bool> {
+    if font.tables.contains_key(b"CFF ") {
+        return Ok(true);
+    }
+    Ok(match font.get(*b"post") {
+        Some(post) => post_names(post, n)?.is_some(),
+        None => false,
+    })
 }
 
 /// Adds to `glyphs` everything `parts` reaches from them, each glyph visited once. A part past
