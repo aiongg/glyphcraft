@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4537 guesses on 2121 rows (920 of them live commands).**
+**4540 guesses on 2121 rows (920 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -2641,6 +2641,9 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `color.preview.textPreview` (behavior) | M11 | handbook | – | A negative diffuseConstant or specularConstant lights nothing, so the lit result is black; the specification calls such a value an error. Settled by previewing an SVG glyph lit with diffuseConstant=-1 in the reference. |
 | `color.preview.textPreview` (behavior) | M11 | handbook | – | Lighting takes light positions through the filter's transform, z scaled by the square root of its determinant, uses the Filter Effects specification's Sobel kernels with its edge kernels, clamps specularExponent to 1 to 128 and gives a spot light's cone a hard edge. Settled by previewing an SVG glyph lit by a point and a spot light in the reference. |
 | `color.preview.textPreview` (behavior) | M11 | handbook | – | An SVG glyph whose masks and clip paths nest more than 8 layers deep, or that uses more than 4,096 pattern tiles, is drawn as its outline. Settled by previewing such a glyph in the reference. |
+| `color.preview.textPreview` (behavior) | M11 | handbook | – | An SVG document that has no element `glyph<ID>` for its glyph is drawn whole when no other glyph uses it; when other glyphs use it too, the glyph is drawn as its outline. Settled by previewing fonts with such documents in the reference. |
+| `color.preview.textPreview` (behavior) | M11 | handbook | – | The outline an sbix table asks for over its images is drawn in the text colour. Settled by previewing an sbix font with bit 1 of its flags set in the reference. |
+| `color.preview.textPreview` (behavior) | M11 | handbook | – | COLR gradients are interpolated, and layers composited and blended, on sRGB values with alpha not multiplied in, as Skia does, though the OpenType specification asks for linear light. Settled by previewing a red to green COLR gradient in the reference and reading its middle colour. |
 | `color.preview.paletteDrivesFontView` (behavior) | M11 | handbook | – | Cells use palette 0 of the master's palettes, as Edit View does. Settled by the palette font with two palettes in Font View in the reference. |
 | `color.preview.paletteDrivesFontView` (behavior) | M11 | handbook | – | Of several iColor layers, a cell draws the largest size. Settled by a glyph with iColor 64 and iColor 128 layers in Font View in the reference. |
 | `color.preview.paletteDrivesFontView` (behavior) | M11 | handbook | – | In a layered font, a cell stacks every master that has a Master Color, the first on top, whichever master Font View shows; a master without one shows plain outlines. Settled by the layered font in Font View in the reference. |

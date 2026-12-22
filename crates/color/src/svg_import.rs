@@ -58,14 +58,7 @@ pub fn import(svg: &[u8], transform: Affine, gid: u16) -> Result<ImportedSvg, Co
 /// [`import`] with the transform chosen by `place` from the width and height usvg gives the
 /// file's viewport (its `width` and `height`, else its `viewBox`'s, else 100).
 pub(crate) fn import_placed(svg: &[u8], place: impl FnOnce(f64, f64) -> Affine, gid: u16) -> Result<ImportedSvg, ColorError> {
-    if svg.len() > MAX_SVG_FILE_BYTES {
-        return Err(ColorError::BadSvg(format!("it is {} bytes; at most {MAX_SVG_FILE_BYTES} are read", svg.len())));
-    }
-    if svg.starts_with(&[0x1f, 0x8b]) {
-        return Err(ColorError::BadSvg("compressed SVG files are not read; save it uncompressed".to_string()));
-    }
-    let text = std::str::from_utf8(svg).map_err(|_| ColorError::BadSvg("it is not UTF-8 text".to_string()))?;
-    let xml = parse(text)?;
+    let xml = parse(file_text(svg)?)?;
     check_references(&xml)?;
     crate::svg_expand::check(&xml)?;
     let mut notes = Vec::new();
@@ -133,9 +126,21 @@ pub(crate) fn import_placed(svg: &[u8], place: impl FnOnce(f64, f64) -> Affine, 
     Ok(ImportedSvg { text: out, notes })
 }
 
+/// The text of the SVG file `svg`, which is neither compressed nor larger than
+/// [`MAX_SVG_FILE_BYTES`].
+pub(crate) fn file_text(svg: &[u8]) -> Result<&str, ColorError> {
+    if svg.len() > MAX_SVG_FILE_BYTES {
+        return Err(ColorError::BadSvg(format!("it is {} bytes; at most {MAX_SVG_FILE_BYTES} are read", svg.len())));
+    }
+    if svg.starts_with(&[0x1f, 0x8b]) {
+        return Err(ColorError::BadSvg("compressed SVG files are not read; save it uncompressed".to_string()));
+    }
+    std::str::from_utf8(svg).map_err(|_| ColorError::BadSvg("it is not UTF-8 text".to_string()))
+}
+
 /// `text` as XML within the limits on size and nesting, with every number usvg cannot take
 /// refused.
-fn parse(text: &str) -> Result<roxmltree::Document<'_>, ColorError> {
+pub(crate) fn parse(text: &str) -> Result<roxmltree::Document<'_>, ColorError> {
     check_text(text)?;
     let options = roxmltree::ParsingOptions { allow_dtd: true, nodes_limit: MAX_SVG_NODES, ..roxmltree::ParsingOptions::default() };
     let xml = roxmltree::Document::parse_with_options(text, options).map_err(|e| ColorError::BadSvg(e.to_string()))?;

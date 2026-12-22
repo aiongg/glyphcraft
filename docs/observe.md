@@ -32,7 +32,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1843 rows to check: 3646 guesses and 1248 observe steps.**
+**1843 rows to check: 3649 guesses and 1248 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
@@ -5889,6 +5889,9 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A negative diffuseConstant or specularConstant lights nothing, so the lit result is black; the specification calls such a value an error. Settled by previewing an SVG glyph lit with diffuseConstant=-1 in the reference.
   - Guess: Lighting takes light positions through the filter's transform, z scaled by the square root of its determinant, uses the Filter Effects specification's Sobel kernels with its edge kernels, clamps specularExponent to 1 to 128 and gives a spot light's cone a hard edge. Settled by previewing an SVG glyph lit by a point and a spot light in the reference.
   - Guess: An SVG glyph whose masks and clip paths nest more than 8 layers deep, or that uses more than 4,096 pattern tiles, is drawn as its outline. Settled by previewing such a glyph in the reference.
+  - Guess: An SVG document that has no element `glyph<ID>` for its glyph is drawn whole when no other glyph uses it; when other glyphs use it too, the glyph is drawn as its outline. Settled by previewing fonts with such documents in the reference.
+  - Guess: The outline an sbix table asks for over its images is drawn in the text colour. Settled by previewing an sbix font with bit 1 of its flags set in the reference.
+  - Guess: COLR gradients are interpolated, and layers composited and blended, on sRGB values with alpha not multiplied in, as Skia does, though the OpenType specification asks for linear light. Settled by previewing a red to green COLR gradient in the reference and reading its middle colour.
   - Observe: Palette font with an instance whose Export COLR Table is off: open Text Preview, choose the instance in the style pop-up and note whether the glyphs show as plain outlines.
   - Observe: SVG font with a glyph filtered by an feImage that references an element at x=100: open Text Preview and note where the element lands, at the subregion's top left or at the document origin.
   - Observe: SVG font with glyphs filtered by feTurbulence, feDiffuseLighting and feConvolveMatrix: open Text Preview at two sizes and compare the noise, the lighting and the convolution with GlyphCraft's.
