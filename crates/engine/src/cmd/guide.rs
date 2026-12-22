@@ -148,7 +148,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Display Lines",
             [],
             None,
-            "{glyph: name, layer?: id} the lines Edit View draws for a layer besides guides: the grid, the master's metrics with the per-script ascender, cap height and descender parameters and the small-cap and shoulder heights applied, the alignment zones, and the CJK grid, CJK guide and design grid parameters → {glyph, layer, master, width, grid: {spacing, subdivision, step}, metrics: [{kind, name?, filter?, y, overshoot, source: \"master\" | \"parameter\"}], zones: [{pos, size}], cjk?: {box: [x0, y0, x1, y1], rows?, columns?, guide?: [x0, y0, x1, y1]}, designGrid?: [numbers]}",
+            "{glyph: name, layer?: id} the lines Edit View draws for a layer besides guides: the grid, the master's metrics with the per-script ascender, cap height and descender parameters and the small-cap and shoulder heights applied, the alignment zones, and the CJK grid, CJK guide and design grid parameters (one without a script prefix only for a glyph of the han, hangul, kana or bopomofo script, as stored or as the glyph data gives it) → {glyph, layer, master, width, grid: {spacing, subdivision, step}, metrics: [{kind, name?, filter?, y, overshoot, source: \"master\" | \"parameter\"}], zones: [{pos, size}], cjk?: {box: [x0, y0, x1, y1], rows?, columns?, guide?: [x0, y0, x1, y1]}, designGrid?: [numbers]}",
             has_doc,
             display_lines
         )
@@ -664,6 +664,8 @@ fn display_lines(s: &mut Session, p: &Value) -> Result<Value> {
     let script = shown_metrics::glyph_script(r.glyph, Some(&*data));
     let script = script.as_deref();
     let param = |name: &str, plain: bool| script_param(font, master, name, script, plain).as_deref().and_then(param_number);
+    // A CJK grid, CJK guide or design grid parameter without a script prefix is for CJK glyphs.
+    let cjk = script.is_some_and(|sc| super::widths::CJK_SCRIPTS.contains(&sc));
 
     let shown = shown_metrics::shown_metrics(font, master, r.glyph, Some(&*data));
     let ascender = shown_metrics::shown_pos(&shown, metric::ASCENDER, font.metric_pos(master, metric::ASCENDER, 800.0));
@@ -697,10 +699,10 @@ fn display_lines(s: &mut Session, p: &Value) -> Result<Value> {
         "zones": zones,
     });
 
-    let divisions = |name: &str| param(name, true).filter(|n| (1.0..=MAX_CJK_DIVISIONS).contains(n)).map(f64::round);
+    let divisions = |name: &str| param(name, cjk).filter(|n| (1.0..=MAX_CJK_DIVISIONS).contains(n)).map(f64::round);
     let both = divisions("CJK Grid");
     let (columns, rows) = (divisions("CJK Grid Horizontal").or(both), divisions("CJK Grid Vertical").or(both));
-    let inset = param("CJK Guide", true).filter(|n| (0.0..50.0).contains(n));
+    let inset = param("CJK Guide", cjk).filter(|n| (0.0..50.0).contains(n));
     if columns.is_some() || rows.is_some() || inset.is_some() {
         let (x0, x1, y0, y1) = (0.0, r.layer.width, descender, ascender);
         let mut cjk = json!({"box": [x0, y0, x1, y1]});
@@ -720,7 +722,7 @@ fn display_lines(s: &mut Session, p: &Value) -> Result<Value> {
             o.insert("cjk".into(), cjk);
         }
     }
-    let design = script_param(font, master, "Design Grid", script, true)
+    let design = script_param(font, master, "Design Grid", script, cjk)
         .map(|v| v.split(',').take(MAX_DESIGN_GRID_VALUES.saturating_add(1)).map(param_number).collect::<Option<Vec<f64>>>());
     if let (Some(Some(values)), Some(o)) = (design, out.as_object_mut())
         && !values.is_empty()
