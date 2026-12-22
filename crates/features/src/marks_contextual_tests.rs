@@ -329,13 +329,29 @@ fn a_variable_font_gets_contextual_anchors_with_a_value_per_master() {
 }
 
 #[test]
-fn masters_with_other_contextual_anchors_leave_the_variable_font_with_the_plain_ones() {
+fn a_contextual_anchor_varies_over_the_layers_that_have_it() {
+    // An intermediate layer moves `*top` of `n`, and has no other anchor.
     let (mut input, contexts, layout) = two_masters();
+    let layout = layout.with_intermediate(vec![crate::var_layout::VarMaster { id: "mid".into(), location: vec![0.5] }]).unwrap();
+    let n = input.glyphs.iter_mut().find(|g| g.name == "n").unwrap();
+    n.anchors.push(MasterAnchors { master: "mid".into(), anchors: vec![MarkAnchor { name: "*top".into(), x: 330.0, y: 540.0 }] });
+    let found = variable_written(&input, &contexts, &layout).unwrap().expect("contextual rules");
+    find(&found.code, "pos base \\n <anchor (300 wght=1n:340 wght=0.5n:330) (520 wght=1n:520 wght=0.5n:540)> mark @gen_mark_top;");
+    find(&found.code, "pos base \\n <anchor 250 500> mark @gen_mark_top;");
+    assert!(found.warnings.is_empty(), "{:?}", found.warnings);
+
+    // The second master without it: the anchor varies over the other two, the rules stay.
     let n = input.glyphs.iter_mut().find(|g| g.name == "n").unwrap();
     n.anchors[1].anchors.retain(|a| a.name != "*top");
-    let err = variable_written(&input, &contexts, &layout).unwrap_err();
-    assert!(err.to_string().contains("`m02`"), "{err}");
-    // One request per master is required.
+    let without = variable_written(&input, &contexts, &layout).unwrap().expect("contextual rules");
+    assert_eq!(without.rules, found.rules);
+    find(&without.code, "pos base \\n <anchor (300 wght=0.5n:330) (520 wght=0.5n:540)> mark @gen_mark_top;");
+    assert!(without.warnings.iter().any(|w| w.contains("`*top` of `n` (not in master `m02`)")), "{:?}", without.warnings);
+}
+
+#[test]
+fn a_variable_font_needs_a_request_per_master_for_its_contextual_anchors() {
+    let (input, contexts, layout) = two_masters();
     let origin = request(&input);
     let one = [ContextualRequest { marks: &origin, contexts: &contexts, values: None, classes: None }];
     assert!(variable_contextual_marks(&one, &layout).is_err());

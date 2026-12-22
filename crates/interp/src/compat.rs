@@ -36,6 +36,7 @@ use glyphcraft_model::{Font, Layer, Shape};
 
 use crate::designspace::{Designspace, variable_settings};
 use crate::params::{self, enforce_compatibility};
+use crate::regions;
 use crate::sources::{GlyphSources, Source};
 use crate::{ANGLE_WARNING_DEGREES, MAX_INSTANCES};
 
@@ -151,11 +152,21 @@ pub fn check_glyph(font: &Font, sources: &GlyphSources, scope: &MasterPairs) -> 
         return out;
     };
     let in_scope = |s: &Source| scope.masters.contains(&s.master);
-    let any_master = sources.main.iter().any(|s| s.is_master && in_scope(s));
     let groups = std::iter::once(sources.main.as_slice()).chain(sources.alternates.iter().map(|a| a.sources.as_slice()));
-    for group in groups {
+    // Sources at different values of a discrete axis never interpolate, so each sub-space is
+    // compared on its own.
+    let place = |s: &Source| font.masters.iter().find(|m| m.id == s.master).map_or(&[][..], |m| m.location.as_slice());
+    let mut spaces: Vec<&[f64]> = Vec::new();
+    for s in groups.clone().flatten() {
+        if !spaces.iter().any(|at| regions::same_sub_space(font, at, place(s))) {
+            spaces.push(place(s));
+        }
+    }
+    for (at, group) in spaces.iter().flat_map(|at| groups.clone().map(move |g| (*at, g))) {
+        let here = |s: &Source| regions::same_sub_space(font, at, place(s));
+        let any_master = sources.main.iter().any(|s| s.is_master && in_scope(s) && here(s));
         let mut layers = Vec::with_capacity(group.len());
-        for s in group {
+        for s in group.iter().filter(|s| here(s)) {
             let counts = if s.is_master { in_scope(s) } else { any_master };
             if !counts {
                 continue;
@@ -300,6 +311,22 @@ fn turn(u: (f64, f64), v: (f64, f64)) -> Option<f64> {
 
 /// The compatibility scope of `font` in `designspace`.
 pub fn scope(font: &Font, designspace: &Designspace) -> MasterPairs {
+    // The whole designspace of a font with discrete axes: each sub-space has its own scope.
+    if regions::has_discrete_axes(font)
+        && designspace.pinned().is_empty()
+        && let Ok(spaces) = regions::sub_space_locations(font)
+    {
+        let mut needed: HashSet<String> = HashSet::new();
+        let mut indicators = true;
+        for at in spaces {
+            let Ok(ds) = Designspace::for_discrete(font, &at) else { continue };
+            let part = scope(font, &ds);
+            indicators = part.indicators;
+            needed.extend(part.masters);
+        }
+        let masters = designspace.masters().iter().filter(|m| needed.contains(&m.id)).map(|m| m.id.clone()).collect();
+        return MasterPairs { masters, indicators };
+    }
     let ids: Vec<&str> = designspace.masters().iter().map(|m| m.id.as_str()).collect();
     let enforce = enforce_compatibility(font);
     let indicators = enforce != Some(false);
@@ -345,6 +372,9 @@ pub fn scope(font: &Font, designspace: &Designspace) -> MasterPairs {
                     mark(m);
                 }
             }
+            continue;
+        }
+        if font.instances.get(i).is_some_and(|inst| !designspace.admits_location(&inst.location)) {
             continue;
         }
         let weights = model.as_ref().and_then(|m| {

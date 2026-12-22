@@ -9,8 +9,9 @@
 //!   plus one rounded delta per region, as fontTools' `getDeltas(round=otRound)` does.
 //! - The writers keep the static writers' lookups, features and limits; only the values gain
 //!   deltas. Kerning: [`crate::KernRequest::variable`] (a pair a master lacks takes the value its
-//!   groups give it there, else 0, as fontc does). Marks: [`crate::implicit::from_master_marks`]
-//!   zips the mark writer's output for each master.
+//!   groups give it there, else 0, as fontc does). Marks: [`crate::implicit::variable_marks`]
+//!   runs the mark writer for the origin and gives each anchor deltas over the sources of its own
+//!   glyph, the locations of its intermediate layers ([`VarLayout::intermediate`]) included.
 //! - The deltas travel as write-fonts device deltas inside the kern writer and as
 //!   [`glyphcraft_fea::Metric`] deltas in the neutral form; fea-rs builds them into the `GDEF`
 //!   variation store and replaces the pending variation indices once the store is built.
@@ -41,12 +42,25 @@ pub struct VarMaster {
 }
 
 /// The variable font's axes and masters, with the model that turns per-master values into
-/// deltas.
+/// deltas, and the locations of intermediate layers, where only some glyphs have values.
 #[derive(Clone, Debug)]
 pub struct VarLayout {
     axes: Vec<Tag>,
     masters: Vec<VarMaster>,
     model: VariationModel,
+    intermediate: Vec<VarMaster>,
+}
+
+fn unusable(m: &str) -> FeatureError {
+    FeatureError::Unsupported(format!("the variable layout cannot be built: {m}"))
+}
+
+/// Refuses a location without one finite value from -1 to 1 per axis.
+fn check_location(axes: &[Tag], m: &VarMaster) -> Result<(), FeatureError> {
+    if m.location.len() != axes.len() || m.location.iter().any(|v| !v.is_finite() || !(-1.0..=1.0).contains(v)) {
+        return Err(unusable("a master's location is outside the axes"));
+    }
+    Ok(())
 }
 
 impl VarLayout {
@@ -55,28 +69,47 @@ impl VarLayout {
     /// lie outside -1 to 1 or do not have one value per axis, and more masters than the model
     /// takes.
     pub fn new(axes: Vec<Tag>, masters: Vec<VarMaster>) -> Result<Self, FeatureError> {
-        let bad = |m: &str| FeatureError::Unsupported(format!("the variable layout cannot be built: {m}"));
         if axes.is_empty() || axes.len() > glyphcraft_geom::variation::MAX_AXES {
-            return Err(bad("the font has no axes or too many"));
+            return Err(unusable("the font has no axes or too many"));
         }
         if masters.len() > glyphcraft_geom::variation::MAX_MASTERS {
             return Err(FeatureError::TooMany { what: "masters", limit: glyphcraft_geom::variation::MAX_MASTERS });
         }
         if !masters.first().is_some_and(|m| m.location.iter().all(|v| *v == 0.0)) {
-            return Err(bad("the origin is not the first master"));
+            return Err(unusable("the origin is not the first master"));
         }
         let mut kept: Vec<VarMaster> = Vec::with_capacity(masters.len());
         for m in masters {
-            if m.location.len() != axes.len() || m.location.iter().any(|v| !v.is_finite() || !(-1.0..=1.0).contains(v)) {
-                return Err(bad("a master's location is outside the axes"));
-            }
+            check_location(&axes, &m)?;
             if !kept.iter().any(|k| k.location == m.location) {
                 kept.push(m);
             }
         }
         let locations: Vec<Vec<f64>> = kept.iter().map(|m| m.location.clone()).collect();
-        let model = VariationModel::new(&locations, false).map_err(|e| bad(&e.to_string()))?;
-        Ok(Self { axes, masters: kept, model })
+        let model = VariationModel::new(&locations, false).map_err(|e| unusable(&e.to_string()))?;
+        Ok(Self { axes, masters: kept, model, intermediate: Vec::new() })
+    }
+
+    /// The layout with the locations of the font's intermediate layers, each with an id that no
+    /// master has. They take no part in [`Self::resolve`]: a glyph with values there has a model
+    /// of its own ([`Self::over`]). Refuses the locations [`Self::new`] refuses.
+    pub fn with_intermediate(mut self, places: Vec<VarMaster>) -> Result<Self, FeatureError> {
+        for m in &places {
+            check_location(&self.axes, m)?;
+        }
+        self.intermediate = places;
+        Ok(self)
+    }
+
+    /// The locations of the font's intermediate layers.
+    pub fn intermediate(&self) -> &[VarMaster] {
+        &self.intermediate
+    }
+
+    /// The layout over `sources` alone, the origin first: for values that exist at other places
+    /// than the masters.
+    pub fn over(&self, sources: Vec<VarMaster>) -> Result<Self, FeatureError> {
+        Self::new(self.axes.clone(), sources)
     }
 
     /// The layout of the masters at `indices` (into [`Self::masters`], the origin's 0 first), for

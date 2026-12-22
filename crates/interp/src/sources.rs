@@ -7,7 +7,8 @@
 //! Contract:
 //! - The main sources are the glyph's master layers (of the designspace's masters) and its
 //!   intermediate layers. An intermediate layer's location is its `coordinates`, a missing
-//!   coordinate taking its master's value. Layers of masters a setting disabled are left out.
+//!   coordinate taking its master's value. Layers of masters a setting disabled are left out,
+//!   as are layers outside a variable font's part of the designspace ([`crate::regions`]).
 //! - Alternate layers are grouped by their distinct range sets (at most
 //!   [`crate::MAX_RANGE_SETS`]). A set's sources are its alternate layers, at their masters'
 //!   locations or, for a layer that is both alternate and intermediate, at its own coordinates.
@@ -39,7 +40,7 @@ use glyphcraft_model::plist::{Number, Value};
 use glyphcraft_model::{Font, Glyph, GlyphTable, Layer};
 
 use crate::designspace::{Designspace, Location, MasterInfo};
-use crate::instance::{InterpOptions, interpolate_layer};
+use crate::instance::{InterpOptions, interpolate_layer_in};
 use crate::rules::RangeSet;
 use crate::{InterpError, MAX_AXES, MAX_COORDINATE, MAX_RANGE_SETS, MAX_SOURCES};
 
@@ -127,7 +128,7 @@ pub fn with_inactive_interpolated(font: &Font, designspace: &Designspace, option
             let mut out = Glyph::clone(g);
             for s in sources.inactive.iter().filter(|s| s.is_master) {
                 let Some(layer) = out.layers.iter_mut().find(|l| l.id == s.layer_id && l.is_master_layer()) else { continue };
-                let Ok(new) = interpolate_layer(font, &sources, &s.location, options) else { continue };
+                let Ok(new) = interpolate_layer_in(font, designspace, &sources, &s.location, options) else { continue };
                 layer.width = new.width;
                 layer.shapes = new.shapes;
                 layer.anchors = new.anchors;
@@ -166,6 +167,9 @@ impl GlyphSources {
                 continue;
             }
             let Some(m) = designspace.master(&layer.master) else { continue };
+            if !designspace.admits(|i| a.coordinates.get(i).copied().flatten()) {
+                continue;
+            }
             let list = if is_inactive(layer) { &mut out.inactive } else { &mut out.main };
             push_limited(
                 list,
@@ -180,6 +184,10 @@ impl GlyphSources {
                 continue;
             }
             let Some(m) = designspace.master(&layer.master) else { continue };
+            let attrs = &layer.info.attrs;
+            if !designspace.admits_rules(&attrs.axis_rules) || !designspace.admits(|i| attrs.coordinates.get(i).copied().flatten()) {
+                continue;
+            }
             let ranges = RangeSet::from_rules(designspace, &layer.info.attrs.axis_rules)?;
             let key = range_box(designspace, &ranges);
             let (location, is_master) =
