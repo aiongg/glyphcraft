@@ -812,6 +812,8 @@ pub(crate) fn compile_stages_with(
     }
     if let Some(uvs) = &options.cid.uvs {
         cid::uvs::finish(&mut compiled, uvs, extra.cid.as_ref())?;
+    } else if let Some(font) = font {
+        cid::uvs::finish_source(&mut compiled, font)?;
     }
     extras::finish(font, &mut compiled, options)?;
     Ok(compiled)

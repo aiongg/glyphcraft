@@ -491,6 +491,10 @@ pub struct LocationLabel {
     pub older_sibling: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub names: Vec<LangName>,
+    /// Unicode variation sequences, ordered by selector and base character
+    /// ([`crate::effective_variation_sequences`] adds those glyph names stand for).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variation_sequences: Vec<crate::VariationSequence>,
 }
 
 impl FontInfo {
