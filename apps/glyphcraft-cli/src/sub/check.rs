@@ -29,8 +29,10 @@ pub const SUBCOMMAND: Subcommand = Subcommand {
 };
 
 const USAGE: &str = "\
-  glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--check ID]... [--exclude ID]... [--config FILE] [--fix] [--report PATH] [options]
-  glyphcraft-cli check outlines INPUT... [--fix] [--no-overlap-checks] [--no-basic-checks] [--min-area N] [--tolerance N] [--glyphs LIST] [--all] [-o OUT]
+  glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--check ID]... [--exclude ID]... [--config FILE] [--set NAME=VALUE]... [--fix]
+      [-o OUT | --output-dir DIR | --in-place] [--report PATH] [options]
+  glyphcraft-cli check outlines INPUT... [--fix] [--no-overlap-checks] [--no-basic-checks] [--min-area N] [--tolerance N] [--glyphs LIST] [--all]
+      [-o OUT | --output-dir DIR | --in-place]
       [--decimal] [--no-keep-contour-order] [--keep-original backup-layer|none] [--clear-cache]
   glyphcraft-cli check family DIR|FONT... [--tolerance N] [--menu-names] [--metrics] [--panose] [--layout] [--single LIST] [--family LIST] [--no-hints] [-l PATH]
       [--expect-url URL] [--expect-vendor ID]
@@ -65,12 +67,20 @@ const OPTIONS: &[OptSpec] = &{
         OptSpec::list("glyphs", "SELECTOR", "", "restrict glyph-level checks to these glyphs: names, indexes, first-last ranges, /CID"),
         OptSpec::value("glyphs-file", "FILE", "", "read the glyph selection from FILE"),
         OptSpec::list("master", "ID", "", "restrict to these masters; repeatable").repeat(),
-        OptSpec::list("set", "CHECK.NAME=VALUE", "", "override a threshold of a check; repeatable").repeat(),
+        OptSpec::list(
+            "set",
+            "NAME=VALUE",
+            "",
+            "override a threshold (CHECK.NAME) or give a project value (vendorId, fsType, allowedTables…); repeatable",
+        )
+        .repeat(),
         OptSpec::switch("all", false, "examine every glyph, ignoring the cache of unchanged glyphs"),
         OptSpec::switch("network", false, "allow the checks that need network access"),
-        OptSpec::switch("fix", false, "after the run, apply every safe repair to the source and save it"),
+        OptSpec::switch("fix", false, "after the run, apply every safe repair: a source is saved over itself, a font file is written beside itself"),
         OptSpec::switch("fix-unsafe", false, "also apply repairs that alter the design"),
-        OptSpec::value("output", "PATH", "", "with --fix, save the repaired source to PATH instead of over the input").short('o'),
+        OptSpec::value("output", "PATH", "", "with --fix, write the repaired source or font to PATH").short('o'),
+        OptSpec::value("output-dir", "DIR", "", "with --fix on font files, the folder the repaired fonts go into"),
+        OptSpec::switch("in-place", false, "with --fix, replace the input"),
         OptSpec::switch("list", false, "print the check registry and exit"),
         OptSpec::value("describe", "ID", "", "print everything about one check and exit"),
         OptSpec::switch("profiles", false, "list the available profiles and exit"),
@@ -88,7 +98,7 @@ const OPTIONS: &[OptSpec] = &{
 const OUTLINES: &[OptSpec] = &{
     let c = common!();
     [
-        OptSpec::switch("fix", false, "repair the reported problems and save the source").short('e'),
+        OptSpec::switch("fix", false, "repair the reported problems; a font file also needs -o, --output-dir or --in-place").short('e'),
         OptSpec::switch("error-correction-mode", false, "the same as --fix"),
         OptSpec::switch("overlap-checks", true, "run the overlap and tiny-contour tests"),
         OptSpec::switch("basic-checks", true, "run the coincident-point, flat-curve and collinear-line tests"),
@@ -106,8 +116,10 @@ const OUTLINES: &[OptSpec] = &{
         OptSpec::switch("all", false, "check every glyph even if it has not changed since the last run"),
         OptSpec::switch("clear-cache", false, "delete the stored glyph hashes and exit"),
         OptSpec::switch("clear-hash-map", false, "the same as --clear-cache"),
-        OptSpec::value("output", "PATH", "", "with --fix, save the repaired source to PATH").short('o'),
+        OptSpec::value("output", "PATH", "", "with --fix, write the repaired source or font to PATH").short('o'),
         OptSpec::value("output-file", "PATH", "", "the same as --output"),
+        OptSpec::value("output-dir", "DIR", "", "with --fix on font files, the folder the repaired fonts go into"),
+        OptSpec::switch("in-place", false, "with --fix, replace the input"),
         OptSpec::switch("quiet-mode", false, "the same as --quiet"),
         c[0],
         c[1],
@@ -330,6 +342,9 @@ fn print_doc(s: &mut Session, doc: &Value, format: &str, log: &mut Option<String
             for w in doc.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
                 io::note(w);
             }
+            for line in plan_lines(doc) {
+                emit(log, &line)?;
+            }
             for r in doc.get("results").and_then(Value::as_array).into_iter().flatten() {
                 emit(log, &text_line(r))?;
             }
@@ -348,6 +363,72 @@ fn print_doc(s: &mut Session, doc: &Value, format: &str, log: &mut Option<String
             output::release(&dir);
             emit(log, text?.trim_end())
         }
+    }
+}
+
+/// The repairs a dry run of `--fix` would make, one line each (`fix` of the document).
+fn plan_lines(doc: &Value) -> Vec<String> {
+    let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let mut out = Vec::new();
+    for step in doc.pointer("/fix/planned").and_then(Value::as_array).into_iter().flatten() {
+        let glyph = text(step, "glyph");
+        let place = if glyph.is_empty() { String::new() } else { format!(" {glyph}") };
+        out.push(format!("PLAN {}{place}: {}", text(step, "fix"), text(step, "command")));
+    }
+    if doc.pointer("/fix/dryRun").and_then(Value::as_bool) == Some(true) {
+        for glyph in doc.pointer("/fix/changed").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+            out.push(format!("PLAN outlines {glyph}"));
+        }
+    }
+    out
+}
+
+/// Whether `path` is a file with the signature of a compiled font.
+fn is_font_file(path: &str) -> bool {
+    use std::io::Read as _;
+    let mut head = [0u8; 4];
+    std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok()
+        && matches!(&head, b"\x00\x01\x00\x00" | b"OTTO" | b"true" | b"ttcf" | b"wOFF" | b"wOF2")
+}
+
+/// Puts `-o`, `--output-dir` and `--in-place` into a command's parameters.
+fn output_params(p: &args::Parsed, q: &mut Map<String, Value>) {
+    for (opt, key) in [("output", "output"), ("output-file", "output"), ("output-dir", "outputDir")] {
+        if let Some(path) = p.value(opt).filter(|v| !v.is_empty()) {
+            q.insert(key.into(), json!(path));
+        }
+    }
+    if p.switch("in-place") {
+        q.insert("inPlace".into(), json!(true));
+    }
+}
+
+/// A source is saved over itself or to `-o`; refuses the options that only suit font files.
+fn source_outputs(p: &args::Parsed) -> Outcome {
+    if p.value("output-dir").is_some_and(|v| !v.is_empty()) {
+        return Err(usage("--output-dir is for font files; give -o for a source"));
+    }
+    if p.switch("in-place") && ["output", "output-file"].iter().any(|o| p.value(o).is_some_and(|v| !v.is_empty())) {
+        return Err(usage("give --in-place or --output, not both"));
+    }
+    Ok(())
+}
+
+/// Says on standard error what a repair wrote and left.
+fn note_fix(fixed: &Value) {
+    let count = |k: &str| fixed.get(k).and_then(Value::as_array).map_or(0, Vec::len);
+    if fixed.get("dryRun").and_then(Value::as_bool) == Some(true) {
+        return;
+    }
+    let applied = count("applied") + count("changed");
+    let skipped = count("skipped") + count("failed");
+    io::note(&format!("{applied} repairs applied"));
+    if skipped > 0 {
+        io::note(&format!("{skipped} repairs not made"));
+    }
+    let outputs = fixed.get("outputs").and_then(Value::as_array).into_iter().flatten();
+    for path in fixed.get("output").into_iter().chain(outputs).filter_map(Value::as_str) {
+        io::note(&format!("wrote {path}"));
     }
 }
 
@@ -399,19 +480,46 @@ fn number(p: &args::Parsed, opt: &str) -> Result<Option<f64>, Failure> {
     }
 }
 
-/// `--set CHECK.NAME=VALUE` entries as `config`: the threshold name is the part after the last
-/// dot of the left side.
-fn config(sets: &[String]) -> Result<Map<String, Value>, Failure> {
+/// `--set` entries: `CHECK.NAME=VALUE` overrides a threshold (the name is the part after the
+/// last dot), `NAME=VALUE` gives a project value. Returns `config` and `values`.
+fn settings(sets: &[String]) -> Result<(Map<String, Value>, Map<String, Value>), Failure> {
     let mut config: Map<String, Value> = Map::new();
+    let mut values: Map<String, Value> = Map::new();
+    let bad = |item: &str| usage(format!("--set takes CHECK.NAME=VALUE or NAME=VALUE, not {item}"));
+    // The option splits at commas, so an item without `=` belongs to the list before it.
+    let mut list: Option<String> = None;
     for item in sets {
-        let (key, value) = item.split_once('=').ok_or_else(|| usage(format!("--set takes CHECK.NAME=VALUE, not {item}")))?;
-        let (check, name) = key.rsplit_once('.').ok_or_else(|| usage(format!("--set takes CHECK.NAME=VALUE, not {item}")))?;
-        let v: f64 = value.parse().ok().filter(|v: &f64| v.is_finite()).ok_or_else(|| usage(format!("--set: {value} is not a number")))?;
-        if let Value::Object(m) = config.entry(check.to_string()).or_insert_with(|| json!({})) {
-            m.insert(name.to_string(), json!(v));
+        let Some((key, value)) = item.split_once('=') else {
+            match list.as_ref().and_then(|k| values.get_mut(k)) {
+                Some(Value::Array(a)) => a.push(json!(item)),
+                _ => return Err(bad(item)),
+            }
+            continue;
+        };
+        list = None;
+        let number = || value.parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| usage(format!("--set: {value} is not a number")));
+        if let Some((check, name)) = key.rsplit_once('.') {
+            let v = number()?;
+            if let Value::Object(m) = config.entry(check.to_string()).or_insert_with(|| json!({})) {
+                m.insert(name.to_string(), json!(v));
+            }
+            continue;
         }
+        let value = match key {
+            "fsType" | "warnSize" | "failSize" => {
+                json!(value.parse::<i64>().map_err(|_| usage(format!("--set {key} takes a whole number, not {value}")))?)
+            }
+            "keepMacNames" => json!(value.parse::<bool>().map_err(|_| usage(format!("--set {key} takes true or false, not {value}")))?),
+            "allowedTables" => {
+                list = Some(key.to_string());
+                json!([value])
+            }
+            "" => return Err(bad(item)),
+            _ => json!(value),
+        };
+        values.insert(key.to_string(), value);
     }
-    Ok(config)
+    Ok((config, values))
 }
 
 // ── check ───────────────────────────────────────────────────────────────────────────────────────
@@ -466,9 +574,12 @@ fn audit(argv: &[String]) -> Outcome {
     if let Some(file) = p.value("config").filter(|v| !v.is_empty()) {
         q.insert("configFile".into(), json!(file));
     }
-    let set = config(p.list("set"))?;
-    if !set.is_empty() {
-        q.insert("config".into(), Value::Object(set));
+    let (config, values) = settings(p.list("set"))?;
+    if !config.is_empty() {
+        q.insert("config".into(), Value::Object(config));
+    }
+    if !values.is_empty() {
+        q.insert("values".into(), Value::Object(values));
     }
     q.insert("minSeverity".into(), json!(o.engine_min()));
     for (opt, key) in [("network", "network"), ("include-passed", "includePassed"), ("include-ignored", "includeIgnored")] {
@@ -478,27 +589,60 @@ fn audit(argv: &[String]) -> Outcome {
     }
     let fix = p.switch("fix") || p.switch("fix-unsafe");
     if !fix {
-        if p.value("output").is_some_and(|v| !v.is_empty()) {
-            return Err(usage("--output needs --fix"));
+        if ["output", "output-dir"].iter().any(|o| p.value(o).is_some_and(|v| !v.is_empty())) || p.switch("in-place") {
+            return Err(usage("--output, --output-dir and --in-place need --fix"));
         }
         q.insert("target".into(), target(&p.positional));
         let doc = exec(&mut s, "audit.run", &Value::Object(q))?;
         return finish(&mut s, doc, &mut o);
     }
-    let [input] = p.positional.as_slice() else { return Err(usage("--fix takes one source")) };
+    let safe_only = !p.switch("fix-unsafe");
+    if p.positional.iter().all(|i| is_font_file(i)) {
+        let mut f = q;
+        f.remove("minSeverity");
+        f.remove("includeIgnored");
+        f.insert("safeOnly".into(), json!(safe_only));
+        f.insert("target".into(), target(&p.positional));
+        output_params(&p, &mut f);
+        let mut fixed = exec(&mut s, "audit.fix", &Value::Object(f))?;
+        let mut doc = fixed.get_mut("remaining").map(Value::take).unwrap_or_default();
+        let Some(obj) = doc.as_object_mut() else {
+            let warning = fixed.pointer("/warnings/0").and_then(Value::as_str).unwrap_or("the repaired font was not checked");
+            return Err(Failure::Failed(warning.to_string()));
+        };
+        if !o.quiet {
+            note_fix(&fixed);
+        }
+        obj.insert("fix".into(), fixed);
+        return finish(&mut s, doc, &mut o);
+    }
+    let [input] = p.positional.as_slice() else { return Err(usage("--fix takes one source, or font files")) };
+    source_outputs(&p)?;
     io::open(&mut s, input)?;
     let doc = exec(&mut s, "audit.run", &Value::Object(q.clone()))?;
-    let mut f = q;
+    let mut f = q.clone();
     f.remove("minSeverity");
     f.remove("network");
     f.remove("includePassed");
     f.remove("includeIgnored");
-    f.insert("safeOnly".into(), json!(!p.switch("fix-unsafe")));
-    let fixed = exec(&mut s, "audit.fix", &Value::Object(f))?;
+    f.insert("safeOnly".into(), json!(safe_only));
+    let dry = output::dry_run();
+    if dry {
+        f.insert("dryRun".into(), json!(true));
+    }
+    let mut fixed = exec(&mut s, "audit.fix", &Value::Object(f))?;
+    if let Some(obj) = fixed.as_object_mut() {
+        obj.remove("remaining");
+        obj.insert("dryRun".into(), json!(dry));
+    }
     save(&mut s, &p, input)?;
     if !o.quiet {
-        let applied = fixed.get("applied").and_then(Value::as_array).map_or(0, Vec::len);
-        io::note(&format!("{applied} repairs applied"));
+        note_fix(&fixed);
+    }
+    // The findings and the status describe the document as repaired; a dry run repairs nothing.
+    let mut doc = if dry { doc } else { exec(&mut s, "audit.run", &Value::Object(q))? };
+    if let Some(obj) = doc.as_object_mut() {
+        obj.insert("fix".into(), fixed);
     }
     finish(&mut s, doc, &mut o)
 }
@@ -560,8 +704,13 @@ fn outlines(argv: &[String]) -> Outcome {
     q.insert("all".into(), json!(p.switch("all")));
     let mut results = Vec::with_capacity(p.positional.len());
     for input in &p.positional {
-        if fix && p.positional.len() > 1 && p.value("output").is_some_and(|v| !v.is_empty()) {
-            return Err(usage("--output takes one input"));
+        if fix {
+            if p.positional.len() > 1 && ["output", "output-file"].iter().any(|o| p.value(o).is_some_and(|v| !v.is_empty())) {
+                return Err(usage("--output takes one input"));
+            }
+            if !is_font_file(input) {
+                source_outputs(&p)?;
+            }
         }
         let outcome = outlines_of(&mut s, &p, input, q.clone(), fix, o.quiet);
         let result = outcome.and_then(|doc| finish(&mut s, doc, &mut o));
@@ -585,12 +734,21 @@ fn outlines(argv: &[String]) -> Outcome {
     }
 }
 
-/// Runs `audit.checkOutlines` on `input` and returns its result document. A UFO is opened and
-/// keeps the hashes of the glyphs it examined in its `data` folder; a later run leaves the glyphs
-/// whose hash is unchanged out (`--all` examines them again). Other inputs keep no hashes, and
-/// neither does a run with other tests or limits than the default ones: a hash does not say which
-/// tests examined the glyph.
+/// Runs `audit.checkOutlines` on `input` and returns the document to print, after a fix the one
+/// [`repaired`] gives. A font file is fixed through `target`, into the output the options name; a
+/// source is opened, fixed and saved. A UFO is opened and keeps the hashes of the glyphs it
+/// examined in its `data` folder; a later run leaves the glyphs whose hash is unchanged out
+/// (`--all` examines them again). Other inputs keep no hashes, and neither does a run with other
+/// tests or limits than the default ones: a hash does not say which tests examined the glyph.
 fn outlines_of(s: &mut Session, p: &args::Parsed, input: &str, mut call: Map<String, Value>, fix: bool, quiet: bool) -> Result<Value, Failure> {
+    if fix {
+        call.insert("fix".into(), json!(true));
+    }
+    if fix && is_font_file(input) {
+        call.insert("target".into(), json!(input));
+        output_params(p, &mut call);
+        return exec(s, "audit.checkOutlines", &Value::Object(call)).map(|doc| repaired(doc, false, quiet));
+    }
     let ufo = check_cache::is_ufo(input) && default_tests(&call);
     if !fix && !ufo {
         call.insert("target".into(), json!(input));
@@ -612,9 +770,6 @@ fn outlines_of(s: &mut Session, p: &args::Parsed, input: &str, mut call: Map<Str
             Err(why) => io::warn(&format!("{input}: {why}; every glyph is examined and no hashes are kept")),
         }
     }
-    if fix {
-        call.insert("fix".into(), json!(true));
-    }
     let doc = exec(s, "audit.checkOutlines", &Value::Object(call))?;
     if fix {
         save(s, p, input)?;
@@ -635,7 +790,7 @@ fn outlines_of(s: &mut Session, p: &args::Parsed, input: &str, mut call: Map<Str
             io::warn(&format!("{home}: the glyph hashes were not kept: {}", e.message()));
         }
     }
-    Ok(doc)
+    Ok(if fix { repaired(doc, output::dry_run(), quiet) } else { doc })
 }
 
 /// Whether the `audit.checkOutlines` parameters `call` ask for every test with its default limits.
@@ -663,7 +818,7 @@ fn keep_hashes(cache: &mut Cache, doc: &Value, hashes: &Map<String, Value>) {
     };
     let reported = glyphs_at("/results", "/location/glyph");
     let repaired = glyphs_at("/fix/applied", "/glyph");
-    let remaining = glyphs_at("/fix/remaining/results", "/location/glyph");
+    let remaining = glyphs_at("/remaining/results", "/location/glyph");
     for name in doc.get("examined").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
         if remaining.contains(name) || (reported.contains(name) && !repaired.contains(name)) {
             continue;
@@ -672,6 +827,27 @@ fn keep_hashes(cache: &mut Cache, doc: &Value, hashes: &Map<String, Value>) {
             cache.record(name, hash);
         }
     }
+}
+
+/// The document to print after `check outlines --fix`: the findings left after the repair (those
+/// before it when nothing was written, a dry run of a source), with what the repair did and the
+/// glyphs the run examined and skipped.
+fn repaired(mut doc: Value, dry: bool, quiet: bool) -> Value {
+    let fixed = doc.get_mut("fix").map(Value::take).unwrap_or_default();
+    let covered = ["examined", "skipped"].map(|key| (key, doc.get_mut(key).map(Value::take).unwrap_or_default()));
+    if !quiet && !dry {
+        note_fix(&fixed);
+    }
+    let mut left = match doc.get_mut("remaining").map(Value::take) {
+        Some(remaining @ Value::Object(_)) if !dry => remaining,
+        _ => doc,
+    };
+    if let Some(obj) = left.as_object_mut() {
+        obj.remove("remaining");
+        obj.insert("fix".into(), fixed);
+        obj.extend(covered.map(|(key, names)| (key.to_string(), names)));
+    }
+    left
 }
 
 // ── check family ────────────────────────────────────────────────────────────────────────────────
@@ -769,12 +945,12 @@ fn interpolation(argv: &[String]) -> Outcome {
     if o.report.is_none() {
         o.report = p.value("output").filter(|v| !v.is_empty()).map(str::to_string);
     }
-    let [input] = p.positional.as_slice() else {
-        return Err(usage("give one variable font, designspace or multi-master source"));
-    };
+    if p.positional.is_empty() {
+        return Err(usage("give one variable font, designspace or multi-master source, or the master files"));
+    }
     let mut s = Session::new();
     let mut q = Map::new();
-    q.insert("target".into(), json!(input));
+    q.insert("target".into(), target(&p.positional));
     if !p.list("glyphs").is_empty() {
         q.insert("glyphs".into(), json!(p.list("glyphs")));
     }

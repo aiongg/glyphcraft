@@ -293,8 +293,9 @@ impl Options {
 /// Most subroutines one CFF index can hold, the largest [`CffOptions::max_subrs`].
 pub const MAX_SUBRS_PER_INDEX: usize = glyphcraft_cff::subr::MAX_SUBRS_PER_INDEX;
 
-/// How the charstrings of a static `CFF ` table are written ([`Options::cff`]). A project compile
-/// keeps coordinates to two decimals whatever `round_tolerance` says.
+/// How the charstrings of a static `CFF ` table are written ([`Options::cff`]);
+/// `round_tolerance` applies to a variable font's `CFF2` too. A project compile keeps coordinates
+/// to two decimals whatever `round_tolerance` says.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CffOptions {
     /// Round a coordinate to an integer only when that moves it by at most this much
@@ -313,6 +314,9 @@ pub struct CffOptions {
     /// Add one warning per font listing the glyphs that draw an outline but have no stem hints
     /// ([`cff_hints::unhinted_warning`]); `CFF2` tables too.
     pub warn_unhinted: bool,
+    /// Glyphs whose contours keep their line back to the start: interpolatable masters name the
+    /// glyphs where one master's line has no length and another's does.
+    pub(crate) keep_closing: std::collections::HashSet<String>,
 }
 
 impl Default for CffOptions {
@@ -323,6 +327,7 @@ impl Default for CffOptions {
             max_subrs: glyphcraft_cff::subr::DEFAULT_MAX_SUBRS,
             optimize_widths: false,
             warn_unhinted: false,
+            keep_closing: std::collections::HashSet::new(),
         }
     }
 }

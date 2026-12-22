@@ -13,6 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use read_fonts::TableProvider;
 use read_fonts::ps::cff::dict::{self, Entry};
+use read_fonts::tables::stat::AxisValue;
+use read_fonts::types::Tag;
 
 use super::tables::{field, padded_tag, shown_text};
 use crate::name_records::{self, MAX_NAME_TEXT_BYTES};
@@ -37,6 +39,8 @@ const WIN: Key = (3, 1, 0x409);
 const WIN_SYMBOL: Key = (3, 0, 0x409);
 /// Macintosh platform, Roman encoding, English.
 const MAC: Key = (1, 0, 0);
+/// Most axes one format 4 `STAT` value is read for.
+const MAX_STAT_AXES: usize = 64;
 const RIBBI: [&str; 4] = ["Regular", "Bold", "Italic", "Bold Italic"];
 /// The menu names of comparefamily tests 1, 2, 20 and 21.
 const MENU_NAMES: [u16; 6] = [1, 2, 4, 16, 17, 18];
@@ -354,7 +358,8 @@ fn strip_ribbi(name: &str) -> &str {
 const LENGTH_LIMIT: usize = 31;
 
 /// `check.names.familyAndStyleLength` (FontBakery `name/family_and_style_max_length`,
-/// `name_length_req`; the instance branch of `instances_name_length_req` is the fvar branch here).
+/// `name_length_req`, `instances_name_length_req`: each named instance under its own subfamily
+/// name and under the name `STAT` gives its location).
 pub(crate) fn family_and_style_length(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let Some(names) = Names::read(ctx, sink) else { return };
     for (r, t) in names.all(1) {
@@ -376,10 +381,103 @@ pub(crate) fn family_and_style_length(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink:
         }
     }
     let Ok(fvar) = ctx.font.fvar() else { return };
+    fvar_instances(ctx, &names, &fvar, sink);
     if let Ok(stat) = ctx.font.stat() {
         stat_combinations(ctx, &names, &stat, sink);
-    } else {
-        fvar_instances(ctx, &names, &fvar, sink);
+        stat_instances(ctx, &names, &fvar, &stat, sink);
+    }
+}
+
+/// Most axis values and most instances the `STAT` naming of instances compares.
+const MAX_STAT_VALUES: usize = 4_096;
+
+/// One `STAT` axis value: where it applies, its name, and where it sorts.
+struct StatValue<'a> {
+    /// (axis tag, lowest, highest) in user values, one entry per axis the value names.
+    at: Vec<(Tag, f64, f64)>,
+    order: u16,
+    elidable: bool,
+    name: Option<&'a str>,
+}
+
+/// Every named instance under the name `STAT` composes for it: the family name, then for each
+/// location the matching axis value names in axis order, elidable ones left out. A value naming
+/// several axes (format 4) goes before single ones and takes its axes.
+fn stat_instances(
+    ctx: &BinaryCtx<'_>,
+    names: &Names,
+    fvar: &read_fonts::tables::fvar::Fvar<'_>,
+    stat: &read_fonts::tables::stat::Stat<'_>,
+    sink: &mut Sink,
+) {
+    let Some((family, family_id)) = names.win(16).map(|f| (f, 16)).or_else(|| names.win(1).map(|f| (f, 1))) else { return };
+    let (Ok(axes), Ok(instances), Ok(design)) = (fvar.axes(), fvar.instances(), stat.design_axes()) else { return };
+    let Some(Ok(array)) = stat.offset_to_axis_values() else { return };
+    let axis = |index: u16| design.get(usize::from(index)).map(|a| (a.axis_tag(), a.axis_ordering()));
+    let mut values = Vec::new();
+    for value in array.axis_values().iter().filter_map(Result::ok).take(MAX_STAT_VALUES) {
+        let single = |index: u16, lo: f64, hi: f64| axis(index).map(|(tag, order)| (vec![(tag, lo, hi)], order));
+        let found = match &value {
+            AxisValue::Format1(v) => single(v.axis_index(), v.value().to_f64(), v.value().to_f64()),
+            AxisValue::Format2(v) => single(v.axis_index(), v.range_min_value().to_f64(), v.range_max_value().to_f64()),
+            AxisValue::Format3(v) => single(v.axis_index(), v.value().to_f64(), v.value().to_f64()),
+            AxisValue::Format4(v) => {
+                let mut at = Vec::new();
+                let mut order = u16::MAX;
+                for record in v.axis_values().iter().take(MAX_STAT_AXES) {
+                    let Some((tag, o)) = axis(record.axis_index()) else {
+                        at.clear();
+                        break;
+                    };
+                    at.push((tag, record.value().to_f64(), record.value().to_f64()));
+                    order = order.min(o);
+                }
+                (!at.is_empty()).then_some((at, order))
+            }
+        };
+        let Some((at, order)) = found else { continue };
+        values.push(StatValue { at, order, elidable: value.flags().bits() & 0x0002 != 0, name: names.win(value.value_name_id().to_u16()) });
+    }
+    // Most axes first: a combined value wins over the single ones for its axes.
+    values.sort_by_key(|v| std::cmp::Reverse(v.at.len()));
+    let mut work = 0usize;
+    let mut reported = BTreeSet::new();
+    for instance in instances.iter().filter_map(Result::ok) {
+        work = work.saturating_add(values.len().max(1));
+        if work > MAX_INSTANCE_NAME_BYTES {
+            sink.skip("there are too many instances and axis values to name every instance; the rest were not measured");
+            return;
+        }
+        let location: Vec<(Tag, f64)> = axes.iter().zip(instance.coordinates).map(|(a, c)| (a.axis_tag(), c.get().to_f64())).collect();
+        let mut taken: BTreeSet<Tag> = BTreeSet::new();
+        let mut parts: Vec<(u16, &str)> = Vec::new();
+        for value in &values {
+            let applies =
+                value.at.iter().all(|(tag, lo, hi)| !taken.contains(tag) && location.iter().any(|(t, v)| t == tag && *v >= *lo && *v <= *hi));
+            if !applies {
+                continue;
+            }
+            taken.extend(value.at.iter().map(|(tag, ..)| *tag));
+            if let (false, Some(name)) = (value.elidable, value.name) {
+                parts.push((value.order, name));
+            }
+        }
+        if parts.is_empty() {
+            continue;
+        }
+        parts.sort_by_key(|(order, _)| *order);
+        let style = parts.iter().map(|(_, n)| *n).collect::<Vec<_>>().join(" ");
+        work = work.saturating_add(family.len()).saturating_add(style.len());
+        let full = format!("{family} {style}");
+        let n = len(&full);
+        // The instance's own name already reported this one.
+        let same = names.win(instance.subfamily_name_id.to_u16()) == Some(style.as_str());
+        if n > LENGTH_LIMIT && !same && reported.insert(full.clone()) {
+            let msg = format!(
+                "The named instance '{full}' (family name ID {family_id} with its STAT names) is {n} characters long, more than {LENGTH_LIMIT}."
+            );
+            sink.push(Hit::new("fvar-instance-too-long", msg).data("length", n as f64).place(at(ctx, family_id, WIN)));
+        }
     }
 }
 

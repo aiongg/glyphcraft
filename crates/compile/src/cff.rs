@@ -105,7 +105,9 @@ pub(crate) fn build(
         let mut path = match prepared {
             Prepared::Empty => Vec::new(),
             Prepared::Simple(path) if two_decimals => two_decimal_ops(path),
-            Prepared::Simple(path) => rounding.apply(path_ops(path, !(gid == 0 && synthesised_notdef))),
+            Prepared::Simple(path) => {
+                rounding.apply(path_ops(path, !(gid == 0 && synthesised_notdef) && !cff_options.keep_closing.contains(&g.name)))
+            }
             Prepared::Composite(_) | Prepared::Points(_) | Prepared::Cubic(_) => {
                 return Err(CompileError::Glyph { glyph: g.name.clone(), message: "a CFF outline cannot hold components or TrueType points".into() });
             }

@@ -39,6 +39,9 @@ fn exported(tag: &str, drawn_only: bool) -> (PathBuf, PathBuf) {
     }
     let ttf = dir.join("Proof.ttf");
     run(&mut s, "file.exportStatic", json!({ "destination": ttf, "timestamp": 0 }));
+    for source in ["Proof.glyphcraft", "Proof.ufo"] {
+        run(&mut s, "file.saveAs", json!({ "path": dir.join(source) }));
+    }
     (dir, ttf)
 }
 
@@ -369,4 +372,110 @@ fn proof_text_runs_draw_with_their_own_font_from_an_open_document_or_a_file() {
     }
     let err = s.execute("font.proof", &set("No Such Font")).unwrap_err().to_string();
     assert!(err.contains("No Such Font"), "{err}");
+}
+
+/// The SVG of one outline-layout proof of `font` with `extra` parameters, every page joined.
+fn outline_svg(s: &mut Session, font: &Path, extra: Value, out: PathBuf) -> String {
+    let mut p = json!({ "fonts": [font], "layout": "outline", "format": "svg", "outputDir": out });
+    p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    files(&run(s, "font.proof", p)).iter().map(|f| std::fs::read_to_string(f).unwrap()).collect()
+}
+
+#[test]
+fn proof_of_a_source_has_the_glyphs_of_its_compiled_fonts_proof() {
+    let (dir, ttf) = drawn_font("source");
+    let mut s = Session::new();
+    let compiled = outline_svg(&mut s, &ttf, json!({}), dir.join("compiled"));
+    for (i, source) in ["Proof.glyphcraft", "Proof.ufo"].iter().enumerate() {
+        let made = outline_svg(&mut s, &dir.join(source), json!({}), dir.join(format!("source-{i}")));
+        assert_eq!(shown(&made), shown(&compiled), "{source}");
+        assert_eq!(path_defs(&made), path_defs(&compiled), "{source}");
+    }
+    let picked = outline_svg(&mut s, &dir.join("Proof.ufo"), json!({ "glyphs": ["O"] }), dir.join("picked"));
+    assert_eq!(shown(&picked), ["O"]);
+
+    let out = dir.join("refused");
+    for (font, extra, why) in [
+        (&ttf, json!({ "master": "Regular" }), "applies to `document` and to sources"),
+        (&dir.join("Proof.ufo"), json!({ "face": 0 }), "collection"),
+        (&dir.join("Proof.glyphcraft"), json!({ "location": { "wght": 500 } }), "no axes"),
+        (&dir.join("Proof.glyphcraft"), json!({ "master": "Nope" }), "no master"),
+    ] {
+        let mut p = json!({ "fonts": [font], "layout": "outline", "format": "svg", "outputDir": out });
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let e = s.execute("font.proof", &p).unwrap_err().to_string();
+        assert!(e.contains(why), "{extra}: {e}");
+    }
+    assert!(!out.exists(), "a refused proof writes nothing");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A two-master source (the stem of `I` 100 units in Regular, 200 in Bold) and its hinted
+/// variable CFF2 font.
+fn weight_fonts(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-proof-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = Session::new();
+    s.add_document(crate::variation_tools::two_masters(400.0, 900.0), None).unwrap();
+    let source = dir.join("Vary.glyphcraft");
+    run(&mut s, "file.saveAs", json!({ "path": source }));
+    let made = run(&mut s, "font.compile", json!({ "formats": ["variable-cff2"], "autohint": true, "destination": dir.join("out"), "timestamp": 0 }));
+    let cff2 = PathBuf::from(made["fonts"][0]["files"][0]["path"].as_str().unwrap());
+    (dir, source, cff2)
+}
+
+/// The labels of the vertical stems of an SVG page.
+fn vertical_stems(svg: &str) -> Vec<String> {
+    svg.split(">v(").skip(1).map(|rest| rest.split(')').next().unwrap().to_string()).collect()
+}
+
+#[test]
+fn proof_hints_of_a_cff2_font_are_those_of_the_location() {
+    let (dir, _, cff2) = weight_fonts("cff2");
+    let mut s = Session::new();
+    let stems = |s: &mut Session, extra: Value, name: &str| {
+        let mut p = json!({ "fonts": [cff2], "layout": "hints", "format": "svg", "glyphs": ["I"], "outputDir": dir.join(name) });
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        vertical_stems(&std::fs::read_to_string(&files(&run(s, "font.proof", p))[0]).unwrap())
+    };
+    let default = stems(&mut s, json!({}), "default");
+    let bold = stems(&mut s, json!({ "location": { "wght": 900 } }), "bold");
+    assert!(!default.is_empty() && !bold.is_empty(), "{default:?} {bold:?}");
+    assert_ne!(default, bold);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn proof_of_a_source_takes_a_master_or_a_location() {
+    let (dir, source, _) = weight_fonts("location");
+    let mut s = Session::new();
+    let drawn = |s: &mut Session, extra: Value, name: &str| {
+        let mut p = json!({ "glyphs": ["I"] });
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        path_defs(&outline_svg(s, &source, p, dir.join(name)))
+    };
+    let default = drawn(&mut s, json!({}), "default");
+    let bold = drawn(&mut s, json!({ "master": "Bold" }), "bold");
+    assert_ne!(default, bold);
+    assert_eq!(drawn(&mut s, json!({ "location": { "wght": 900 } }), "at-bold"), bold);
+    assert_eq!(drawn(&mut s, json!({ "location": { "wght": 2000 } }), "clamped"), bold);
+    let half = drawn(&mut s, json!({ "location": { "wght": 650 } }), "half");
+    assert!(half != default && half != bold, "{half:?}");
+    let p = json!({ "fonts": [source], "layout": "palette", "location": { "wdth": 100 } });
+    assert!(s.execute("font.proof", &p).unwrap_err().to_string().contains("no axis `wdth`"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn proof_of_a_type_1_font_shows_its_glyphs() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-proof-type1-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let font = dir.join("Beside.pfa");
+    std::fs::write(&font, crate::metrics_files::type1_text()).unwrap();
+    let mut s = Session::new();
+    let svg = outline_svg(&mut s, &font, json!({}), dir.join("out"));
+    assert_eq!(shown(&svg), [".notdef", "A", "V"]);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -184,6 +184,31 @@ fn repaired(contours: &[Contour], options: &OutlineOptions) -> Repaired {
             Ok((moved > 0).then_some((after, moved)))
         }
         OutlineAction::Decompose => Ok(None),
+        OutlineAction::Clean { overlaps, basic, keep_order } => {
+            let flat = options.tolerance.unwrap_or(0.0);
+            let mut current = contours.to_vec();
+            if basic {
+                current = tidied(&current, flat)?;
+            }
+            if overlaps {
+                if let Some(mut result) = merged(&current)? {
+                    let result_area = signed_area(&result);
+                    if result_area != 0.0 && (signed_area(&current) < 0.0) != (result_area < 0.0) {
+                        result = result.iter().map(|c| closed(c).reversed()).collect();
+                    }
+                    current = result;
+                }
+                current.retain(|c| closed(c).segs.len() > 4 || area_of_bounds(c) >= options.min_area);
+                if basic {
+                    current = tidied(&current, flat)?;
+                }
+            }
+            if keep_order {
+                current.sort_by_key(|c| contours.iter().position(|old| points(old).any(|p| p == c.start)).unwrap_or(usize::MAX));
+            }
+            let after = path_ops(&current).map_err(|e| e.to_string())?;
+            Ok((key(&after) != key(&before)).then_some((after, 0)))
+        }
     }
 }
 
@@ -246,6 +271,24 @@ fn in_drawn_order(merged: Vec<Contour>, drawn: &[Contour]) -> Vec<Contour> {
     let order = po::contour_order(&new, &old, po::OrderRule::Unchanged);
     let mut slots: Vec<Option<Contour>> = merged.into_iter().map(Some).collect();
     order.into_iter().filter_map(|(i, k)| slots.get_mut(i).and_then(Option::take).map(|c| started_at(c, k))).collect()
+}
+
+/// Each contour without its coincident points, flat curves and collinear points; a contour that
+/// loses no point keeps its drawing steps.
+fn tidied(contours: &[Contour], flat: f64) -> std::result::Result<Vec<Contour>, String> {
+    let mut out = Vec::with_capacity(contours.len());
+    for c in contours {
+        let drawn = po::contours_from_bez(&bez(std::slice::from_ref(c))?);
+        let tidy: Vec<po::Contour> =
+            drawn.iter().map(|d| po::tidy_up_straightening(d, None, flat).map_err(|e| e.to_string())).collect::<std::result::Result<_, _>>()?;
+        let count = |list: &[po::Contour]| list.iter().map(|d| d.nodes.len()).sum::<usize>();
+        if count(&tidy) == count(&drawn) {
+            out.push(c.clone());
+        } else {
+            out.extend(back(&tidy)?);
+        }
+    }
+    Ok(out)
 }
 
 fn pt(p: P) -> Point {
