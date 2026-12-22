@@ -36,6 +36,11 @@ pub(super) fn generators() -> Vec<&'static dyn Generator> {
     vec![&UPPERCASE, &LOWERCASE, &ALL_LETTERS, &ALL]
 }
 
+/// Whether the `Uppercase` class has members, so that Update keeps an automatic one.
+pub(super) fn has_uppercase(cx: &AutoContext) -> bool {
+    cx.glyphs().iter().any(UPPERCASE.member)
+}
+
 fn is_letter(g: &AutoGlyph) -> bool {
     g.category.as_deref() == Some("Letter")
 }

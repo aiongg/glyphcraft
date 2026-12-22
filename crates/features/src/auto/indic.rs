@@ -18,11 +18,18 @@
 //! | half | `X-S` where `Xa-S` exists | `sub Xa-S halant-S by X-S;` |
 //! | cjct | other conjuncts `X_Ya-S` | `sub X-S Ya-S by X_Ya-S;` (half forms, else consonant and halant) |
 //!
+//! A shaper applies akhn before rkrf, half and cjct, so where the font has an akhand the longer
+//! ligatures that contain it are written from the akhand: `k_ss_ya-S` from `k_ssa-S`, or from its
+//! half form `k_ss-S`. A second ligature with the same input gets no rule: the compiler refuses
+//! two ligatures of one sequence.
+//!
 //! The positional features (abvs, blws, pref, pres, psts, vatu) are in `indic_positional`, which
 //! shares the name parsing here. A rakar the glyph database files as a spacing mark (Malayalam's
 //! pre-base rakar) is formed in pref, not in blwf. The `Keep UI-Font Bounding Box` parameter
 //! changes how the reference stacks Oriya conjuncts; the cjct written here never stacks, so the
 //! parameter has nothing to change.
+
+use std::collections::HashSet;
 
 use super::ccmp::Code;
 use super::{AutoContext, AutoEntry, AutoGlyph, Generator};
@@ -90,6 +97,37 @@ fn consonant(cx: &AutoContext, part: &str, script: &Script) -> Option<String> {
     named(cx, &format!("{part}a"), script)
 }
 
+/// A consonant or akhand inside a conjunct: its glyph, and its half form when the font has one.
+struct Cluster {
+    full: Option<String>,
+    half: Option<String>,
+}
+
+/// The consonants `parts` names, as the glyphs akhn leaves: a pair that spells an akhand the font
+/// has is that one glyph.
+fn clusters(cx: &AutoContext, parts: &[&str], script: &Script) -> Vec<Cluster> {
+    let mut out = Vec::with_capacity(parts.len());
+    let mut rest = parts;
+    while let Some((&part, after)) = rest.split_first() {
+        rest = after;
+        // akhn needs the halant.
+        if let Some((&next, beyond)) = after.split_first()
+            && halant(cx, script).is_some()
+            && let Some((h, c)) =
+                AKHANDS.iter().find(|(h, c)| part.strip_suffix('a').unwrap_or(part) == *h && (next == *c || Some(next) == c.strip_suffix('a')))
+            && let Some(full) = named(cx, &format!("{h}_{c}"), script)
+        {
+            let half = c.strip_suffix('a').and_then(|c| named(cx, &format!("{h}_{c}"), script));
+            out.push(Cluster { full: Some(full), half });
+            rest = beyond;
+            continue;
+        }
+        let stem = part.strip_suffix('a').unwrap_or(part);
+        out.push(Cluster { full: consonant(cx, part, script), half: named(cx, stem, script) });
+    }
+    out
+}
+
 pub(super) fn halant(cx: &AutoContext, script: &Script) -> Option<&'static str> {
     cx.has(script.halant).then_some(script.halant)
 }
@@ -146,12 +184,16 @@ impl Generator for Indic {
             return Ok(Vec::new());
         };
         let mut code = Code::default();
+        let mut inputs: HashSet<String> = HashSet::new();
         for glyph in cx.glyphs() {
             let Some(name) = parse(&glyph.name) else {
                 continue;
             };
             if let Some(line) = (self.rule)(cx, glyph, &name) {
-                code.push(&line)?;
+                let input = line.split_once(" by ").map_or(line.as_str(), |(input, _)| input);
+                if inputs.insert(input.to_owned()) {
+                    code.push(&line)?;
+                }
             }
         }
         if code.0.is_empty() {
@@ -196,8 +238,8 @@ fn rkrf(cx: &AutoContext, glyph: &AutoGlyph, n: &Name<'_>) -> Option<String> {
     let halant = halant(cx, n.script)?;
     let ra = named(cx, "ra", n.script)?;
     let mut input = Vec::with_capacity(lead.len().saturating_mul(2).saturating_add(1));
-    for part in lead {
-        input.push(consonant(cx, part, n.script)?);
+    for cluster in clusters(cx, &lead, n.script) {
+        input.push(cluster.full?);
         input.push(halant.to_owned());
     }
     input.push(ra);
@@ -243,16 +285,23 @@ fn cjct(cx: &AutoContext, glyph: &AutoGlyph, n: &Name<'_>) -> Option<String> {
     if !n.suffix.is_empty() || is_akhand(n.stem) || rakar_lead(n.stem, n.script).is_some() {
         return None;
     }
-    let mut parts = parts(n.stem)?;
+    let parts = parts(n.stem)?;
     // `ka_iMatra-S` joins a consonant and a vowel sign: abvs or blws forms it.
-    let last = parts.pop().filter(|p| p.ends_with('a') && !p.ends_with("Matra"))?;
-    let last = named(cx, last, n.script)?;
-    let mut input = Vec::with_capacity(parts.len().saturating_mul(2).saturating_add(1));
-    for part in parts {
-        if let Some(half) = named(cx, part, n.script).filter(|_| !part.ends_with('a')) {
+    if parts.last().is_none_or(|p| !p.ends_with('a') || p.ends_with("Matra")) {
+        return None;
+    }
+    let mut lead = clusters(cx, &parts, n.script);
+    let last = lead.pop()?.full?;
+    // `ka_ssa-S` beside the akhand `k_ssa-S`, which akhn forms.
+    if lead.is_empty() {
+        return None;
+    }
+    let mut input = Vec::with_capacity(lead.len().saturating_mul(2).saturating_add(1));
+    for cluster in lead {
+        if let Some(half) = cluster.half {
             input.push(half);
         } else {
-            input.push(consonant(cx, part, n.script)?);
+            input.push(cluster.full?);
             input.push(halant(cx, n.script)?.to_owned());
         }
     }
@@ -348,6 +397,34 @@ mod tests {
                 .unwrap();
         assert_eq!(code(&RKRF, &bengali), None);
         assert_eq!(code(&CJCT, &bengali).as_deref(), Some("sub ka-beng halant-beng ra-beng by k_ra-beng;\n"));
+    }
+
+    /// akhn forms k_ssa before rkrf, half and cjct run, so longer ligatures start from it.
+    #[test]
+    fn indic_ligatures_that_contain_an_akhand_are_written_from_it() {
+        let font = |extra: &[&str]| {
+            let mut names = vec!["ka-deva", "ssa-deva", "ya-deva", "ra-deva", "ma-deva", "halant-deva", "k_ssa-deva"];
+            names.extend_from_slice(extra);
+            AutoContext::new(names.iter().map(|n| glyph(n, "Letter")).collect(), Arc::default()).unwrap()
+        };
+        let cx = font(&["k_ss_ya-deva", "k_ss_ra-deva", "m_k_ssa-deva"]);
+        assert_eq!(code(&RKRF, &cx).as_deref(), Some("sub k_ssa-deva halant-deva ra-deva by k_ss_ra-deva;\n"));
+        assert_eq!(
+            code(&CJCT, &cx).as_deref(),
+            Some("sub k_ssa-deva halant-deva ya-deva by k_ss_ya-deva;\nsub ma-deva halant-deva k_ssa-deva by m_k_ssa-deva;\n")
+        );
+        let cx = font(&["k_ss-deva", "k_ss_ya-deva"]);
+        assert_eq!(code(&HALF, &cx).as_deref(), Some("sub k_ssa-deva halant-deva by k_ss-deva;\n"));
+        assert_eq!(code(&CJCT, &cx).as_deref(), Some("sub k_ss-deva ya-deva by k_ss_ya-deva;\n"));
+    }
+
+    /// Two names for one ligature: the compiler refuses a second rule with the same input.
+    #[test]
+    fn indic_ligatures_with_one_input_get_one_rule() {
+        let names = ["ka-deva", "ya-deva", "ra-deva", "halant-deva", "k_ra-deva", "ka_rakar-deva", "k_ya-deva", "ka_ya-deva"];
+        let cx = AutoContext::new(names.iter().map(|n| glyph(n, "Letter")).collect(), Arc::default()).unwrap();
+        assert_eq!(code(&RKRF, &cx).as_deref(), Some("sub ka-deva halant-deva ra-deva by k_ra-deva;\n"));
+        assert_eq!(code(&CJCT, &cx).as_deref(), Some("sub ka-deva halant-deva ya-deva by k_ya-deva;\n"));
     }
 
     #[test]

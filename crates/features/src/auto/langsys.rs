@@ -20,6 +20,7 @@
 use glyphcraft_model::{Features, Snippet};
 
 use super::indic::parse;
+use super::locl::statements;
 use super::{AutoContext, AutoEntry, AutoGlyph, Generator, locl_languages};
 use crate::FeatureError;
 use crate::source_map::EntryKind;
@@ -63,6 +64,16 @@ fn indic_tags(glyph: &AutoGlyph) -> Option<(&'static str, &'static str)> {
         None => parse(&glyph.name).and_then(|name| INDIC_TAGS.iter().find(|row| row.1 == name.script.suffix)),
     };
     found.map(|row| (row.2, row.3))
+}
+
+/// Whether an enabled prefix other than this one lists language systems: a font's own prefix, or
+/// the one prefix a UFO's feature file is read as.
+pub(super) fn declared_by_hand(features: &Features) -> bool {
+    features
+        .prefixes
+        .iter()
+        .filter(|p| p.name != NAME && !p.disabled)
+        .any(|p| statements(&p.code).any(|s| s.split_whitespace().next() == Some("languagesystem")))
 }
 
 /// The prefix's code for the `locl` entries of `features` and the Indic scripts of `glyphs`.
@@ -132,7 +143,8 @@ impl Generator for Languagesystems {
         for s in &mut projected.features {
             s.name = "locl".to_string();
         }
-        Ok(vec![AutoEntry { kind: EntryKind::Prefix, name: NAME.to_string(), code: code_for(&projected, cx.glyphs()), optional: false }])
+        let optional = declared_by_hand(cx.existing());
+        Ok(vec![AutoEntry { kind: EntryKind::Prefix, name: NAME.to_string(), code: code_for(&projected, cx.glyphs()), optional }])
     }
 }
 
