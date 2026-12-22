@@ -13,7 +13,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Get Command Help",
         [],
         None,
-        "{id: string} the help of one command, engine or window → {label, help: string|null (one or two plain sentences; null when none is written yet), shortcut: string|null (the user's own where set, else the default, in Mac notation), menu: [string], enabled: bool, reason?: string, host?: true}. `enabled` and `reason` are the command's own enabled rule, without any selection; a window command is marked `host` and is always enabled. An unknown id is refused",
+        "{id: string} the help of one command, engine or window → {label, help: string|null (one or two plain sentences; null where none is written, as for a query that is in no menu), shortcut: string|null (the user's own where set, else the default, in Mac notation), menu: [string], enabled: bool, reason?: string, host?: true}. `enabled` and `reason` are the command's own enabled rule, without any selection; a window command is marked `host` and is always enabled. An unknown id is refused",
         always,
         help
     )]
