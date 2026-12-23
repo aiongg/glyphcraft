@@ -59,6 +59,7 @@ pub(super) fn apply(a: &Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Resu
                 removed_masters.insert(a.masters.get(i).ok_or_else(|| stale(c))?.id.clone());
             }
         }
+        glyphcraft_io_ufo::designspace::release_masters(&mut font, &removed_masters);
         let added = |m: &glyphcraft_model::Master| {
             let mut m = m.clone();
             m.id = diff.masters.a_id(&m.id);

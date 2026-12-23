@@ -32,14 +32,14 @@
 //! own with `<rules>` ([`rules`]), as glyphsLib writes them; the reader turns that form back into
 //! layers when the result writes back the same ([`read`]).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::axes::{AXIS_MAPPINGS, DEFAULT_SOURCE, ORIGIN, ORIGIN_READ, default_source, named_origin, piecewise_linear_map};
 use glyphcraft_model::fc_keys::CROSS_AXIS_MAPPINGS;
 use glyphcraft_model::{
     Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Instance, KernTable, Kerning, Master, MetricDef, MetricValue, Param, Source,
-    SourceFormat, UserData,
+    SourceFormat, UserData, ufo_kept,
 };
 use glyphcraft_plist::xml::{self, Element, Node as XNode, Text};
 use glyphcraft_plist::{Array, Dict, Value, xmlplist};
@@ -582,10 +582,15 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
     per_master_glyphs.sort_by_key(|(i, _)| usize::from(*i != default_index));
     let mut glyphs: Vec<Glyph> = Vec::new();
     let mut index: HashMap<String, usize> = HashMap::new();
-    for (_, list) in per_master_glyphs {
+    // The source of each glyph the default one does not have.
+    let mut read_from: HashMap<String, String> = HashMap::new();
+    for (i, list) in per_master_glyphs {
         for g in list {
             match index.get(&g.name) {
                 None => {
+                    if let Some(source) = sources.get(i).filter(|_| i != default_index) {
+                        read_from.insert(g.name.clone(), source.id.clone());
+                    }
                     index.insert(g.name.clone(), glyphs.len());
                     glyphs.push(g);
                 }
@@ -600,6 +605,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
     let mut extra = Extra::new();
     ds(&mut extra, "document", Value::String(text.into()));
     ds(&mut extra, DEFAULT_SOURCE, Value::String(default_id.as_str().into()));
+    ds(&mut extra, ufo_kept::READ_FROM, Value::String(default_id.as_str().into()));
     let family = family_name.unwrap_or_default();
     let model_axes = model_axes(root)?;
     // The axes' maps, as the `Axis Mappings` parameter.
@@ -677,6 +683,12 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         }
         font = raised;
         converted = true;
+    }
+    // Last, as the steps before take glyphs of the files for parts of other glyphs by what they hold.
+    for (name, source) in read_from {
+        if let Some(mut g) = font.glyphs.get_mut(&name) {
+            g.extra.insert(Family::Designspace, ufo_kept::READ_FROM, Value::String(source.into()));
+        }
     }
     font.check()?;
     Ok((font, converted, warnings))
@@ -960,14 +972,8 @@ fn merge_glyph(merged: &mut Glyph, g: Glyph) {
         && let Some(l) = layers.iter_mut().find(|l| l.id == m && l.master == m)
     {
         if g.unicodes != merged.unicodes {
-            let list = |u: &[u32]| {
-                Value::Array(Array {
-                    items: u.iter().map(|c| Value::Number(glyphcraft_plist::Number::int(i64::from(*c)))).collect(),
-                    ..Default::default()
-                })
-            };
-            l.extra.push(Family::Ufo, "unicodes", list(&g.unicodes));
-            l.extra.push(Family::Ufo, "unicodesRead", list(&merged.unicodes));
+            l.extra.push(Family::Ufo, "unicodes", code_points(&g.unicodes));
+            l.extra.push(Family::Ufo, "unicodesRead", code_points(&merged.unicodes));
         }
         // The note and colour of this master's file, where they differ from the glyph's.
         if g.info.note != merged.info.note {
@@ -1168,6 +1174,17 @@ fn placed_layer_sources(font: &Font) -> Result<Option<Font>> {
         }
     }
     Ok(Some(out))
+}
+
+/// Before the masters `gone` are removed from `font`: what their UFOs said of the values the glyphs have
+/// stays known ([`ufo_kept::keep_removed`]).
+pub fn release_masters(font: &mut Font, gone: &BTreeSet<String>) {
+    ufo::release_values(font, gone);
+}
+
+fn code_points(list: &[u32]) -> Value {
+    let items = list.iter().map(|c| Value::Number(glyphcraft_plist::Number::int(i64::from(*c)))).collect();
+    Value::Array(Array { items, ..Default::default() })
 }
 
 /// The ids of the masters the kept document has sources for.
