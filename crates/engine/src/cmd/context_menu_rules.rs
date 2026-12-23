@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 
 use glyphcraft_tools::attachment::{self, AttachmentKind};
 use glyphcraft_tools::{GuideScope, Scene, Selection, guide_drag};
+use serde_json::Value;
 
 use crate::CommandSpec;
 use crate::components::align::aligned_components;
