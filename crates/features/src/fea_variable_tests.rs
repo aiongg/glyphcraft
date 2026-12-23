@@ -875,9 +875,9 @@ fn another_feature_cannot_apply_a_lookup_with_several_names() {
         syntax.lower("feature calt { sub b' lookup n c; } calt;").unwrap();
         assert!(syntax.lower(&format!("feature liga {{ {other} }} liga;")).is_err(), "{other}");
     }
-    // Flags that no rule behind the block has need no copy.
+    // Flags that no rule behind the block has need no copy. Inside a feature the flags of a block go on into the next one.
     let flags = "feature ccmp { condition 500 < wght; lookup n { lookupflag IgnoreMarks; sub b by c; } n; condition 600 < wght; \
-                 lookup m { sub c by d; } m; } ccmp;";
+                 lookup m { lookupflag 0; sub c by d; } m; } ccmp;";
     assert_same_lookups(flags);
     variable(&format!("{flags} feature liga {{ condition 500 < wght; lookup n; }} liga;"), &weight()).unwrap();
     // One lookup that every region refers to has one name.
