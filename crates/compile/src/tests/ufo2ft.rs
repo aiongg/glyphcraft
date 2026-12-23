@@ -387,3 +387,33 @@ fn a_kept_list_the_user_set_comes_before_the_masters_zones_and_stems() {
         }
     }
 }
+
+/// A list no font can hold is not exported, nor is part of it: the zones and stems are, with a warning.
+#[test]
+fn a_list_that_is_no_list_of_pairs_or_numbers_gives_way_to_the_zones_and_stems() {
+    let text = |t: &str| Value::Array(Array { items: vec![Value::String(t.into())], ..Default::default() });
+    let long: Vec<f64> = (0..15).map(|i| f64::from(i) * 20.0).collect();
+    let cases = [
+        ("postscriptBlueValues", "BlueValues", numbers(&[-20.0, 0.0, 480.0]), vec![500.0, 513.0], true),
+        ("postscriptOtherBlues", "OtherBlues", numbers(&[-250.0]), vec![-309.0, -300.0], true),
+        ("postscriptBlueValues", "BlueValues", text("low"), vec![500.0, 513.0], true),
+        ("postscriptStemSnapH", "StemSnapH", text("wide"), vec![52.0], true),
+        ("postscriptStemSnapH", "StemSnapH", numbers(&[35.0, 46.0, 58.0]), vec![35.0, 46.0, 58.0], false),
+        // Cut after the seventh pair, as the UFO writer cuts it.
+        ("postscriptBlueValues", "BlueValues", numbers(&long), long[..14].to_vec(), false),
+        ("postscriptBlueValues", "BlueValues", numbers(&[]), Vec::new(), false),
+    ];
+    for (name, key, value, want, warns) in cases {
+        let mut f = ufo();
+        f.stems = Arc::new([true, false].map(|horizontal| glyphcraft_model::StemDef { horizontal, ..Default::default() }).to_vec());
+        let m = &mut Arc::make_mut(&mut f.masters)[0];
+        m.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+        m.zones = [(500.0, 13.0), (-300.0, -9.0)].map(|(pos, size)| glyphcraft_model::AlignmentZone { pos, size }).to_vec();
+        m.stem_values = vec![52.0, 91.0];
+        m.params.0.push(glyphcraft_model::Param::new(name, value.clone()));
+        let mut warnings = Vec::new();
+        let written = crate::cff::private_dict_entries(&f, &f.default_target().unwrap(), &mut warnings).unwrap();
+        assert_eq!(written.iter().find(|(n, _)| *n == key).unwrap().1, want, "{name} {value:?}");
+        assert_eq!(warnings.iter().filter(|w| w.contains(&format!("`{name}` was not used"))).count(), usize::from(warns), "{warnings:?}");
+    }
+}

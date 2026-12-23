@@ -425,7 +425,7 @@ whose value the user sets (`font.customParameters.set`, or a pasted row) is no l
 written in place of what the zones or stems say, the first numbers of one longer than the format allows,
 and the zones give the other blue list. A value the format does not allow is left out and reported.
 When another tool then changes either blue list, both are read from the file, and the zones with them;
-the stem lists likewise.
+the stem lists likewise. A list the user adds to a master or pastes there is written the same way.
 
 ---
 

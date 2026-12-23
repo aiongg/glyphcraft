@@ -370,7 +370,11 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
                     if params.0.len() >= glyphcraft_fontinfo::MAX_PARAMS_PER_SCOPE {
                         return Err(p.bad(format!("{at} holds at most {} custom parameters", glyphcraft_fontinfo::MAX_PARAMS_PER_SCOPE)));
                     }
-                    params.0.push(Param::new(name, value.clone()));
+                    let mut param = Param::new(name, value.clone());
+                    if scope == Scope::Master {
+                        param.mark_hint_list();
+                    }
+                    params.0.push(param);
                 }
             }
         }
@@ -467,6 +471,9 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
                 }
                 let mut param = Param::new(spec.map_or(name, |s| s.name), v.clone());
                 param.disabled = enabled == Some(false);
+                if scope == Scope::Master {
+                    param.mark_hint_list();
+                }
                 params.0.push(param);
                 continue;
             }
@@ -474,6 +481,9 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
             let param = params.0.get_mut(row).ok_or_else(|| p.bad(format!("{at} has no `{name}` parameter")))?;
             if let Some(v) = &value {
                 param.set_value(v.clone());
+                if scope == Scope::Master {
+                    param.mark_hint_list();
+                }
             }
             if let Some(on) = enabled {
                 param.disabled = !on;

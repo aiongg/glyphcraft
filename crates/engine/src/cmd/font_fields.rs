@@ -1040,6 +1040,9 @@ fn paste_row(font: &mut Font, scope: Scope, i: usize, row: &Row, mode: PasteMode
                 (Some(at), PasteMode::Replace) if !repeatable => {
                     if let Some(q) = list.0.get_mut(at) {
                         q.set_value(value);
+                        if scope == Scope::Master {
+                            q.mark_hint_list();
+                        }
                         q.disabled = !row.enabled;
                     }
                     report.replaced += 1;
@@ -1050,6 +1053,9 @@ fn paste_row(font: &mut Font, scope: Scope, i: usize, row: &Row, mode: PasteMode
                     }
                     let mut param = Param::new(name, value);
                     param.disabled = !row.enabled;
+                    if scope == Scope::Master {
+                        param.mark_hint_list();
+                    }
                     list.0.push(param);
                     report.added += 1;
                 }

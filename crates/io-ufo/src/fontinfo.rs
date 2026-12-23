@@ -839,7 +839,8 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
     // Raw values first: they stand for exactly what the file had. One that is switched off (the
     // format does not allow it) gives way to what the model holds for its key, and a design list to
     // the master's zones or stems ([`replaces_as_written`]). A value the user set in place of the
-    // file's is written as any other parameter's is.
+    // file's is written as any other parameter's is: one that is switched off, or that the format
+    // does not allow, is left out.
     let mut unusable: Vec<&Param> = Vec::new();
     for p in info.params.0.iter().filter(|p| is_raw(p)) {
         let (key, what) = (p.name.as_str(), format!("parameter `{}`", p.name));
@@ -848,7 +849,7 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
             lost.push(format!("`{key}` as the file had it, which the values set since replace"));
             continue;
         }
-        if p.disabled && of_design && p.is_set_by_user() {
+        if p.disabled && p.is_set_by_user() {
             lost.push(format!("{what} (switched off)"));
             continue;
         }
@@ -858,12 +859,17 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
             continue;
         }
         let value = if p.is_set_by_user() {
-            let typed = coerce(kind_of(key).unwrap_or(Kind::Any), &p.value);
-            let fits = if of_design { typed.and_then(|v| design::set_by_user(key, v)) } else { typed.map(|v| (v, 0)) };
-            let Some((v, beyond)) = fits else {
+            let kind = kind_of(key).unwrap_or(Kind::Any);
+            let typed = coerce(kind, &p.value);
+            let whole = typed.as_ref().and_then(|v| whole_numbers(kind, v));
+            let rounded = whole.is_some();
+            let Some((v, beyond)) = whole.or(typed).and_then(|v| design::set_by_user(key, v)) else {
                 lost.push(format!("{what}: not a value `{key}` can hold"));
                 continue;
             };
+            if rounded {
+                lost.push(format!("{what}: rounded, as `{key}` holds whole numbers"));
+            }
             if beyond > 0 {
                 lost.push(format!("{what}: numbers beyond those `{key}` holds ({beyond})"));
             }
@@ -1053,6 +1059,9 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
     }
     let mut typed = Vec::new();
     design::write(&info.design, &raw_keys, mine, &mut typed, &mut lost);
+    for key in &raw_keys {
+        lost.extend(design::stood_before(&info.design, key, out.get(key)));
+    }
     for (k, mut v) in typed {
         if k == design::GUIDELINES
             && let Value::Array(a) = &mut v
@@ -1330,6 +1339,60 @@ mod tests {
             assert!(i.params.0.iter().any(|p| p.name == key && is_raw(p) && p.disabled), "{key}: {:?}", i.params);
         }
         assert!(mismatches(&info, &write(&i, 1000.0, Some(&info)).0).is_empty());
+    }
+
+    /// A value the user gave in place of one kept as written is written as any other parameter's.
+    #[test]
+    fn a_kept_value_the_user_set_is_checked_and_rounded_and_left_out_when_off() {
+        let half = Value::Number(Number::float(750.5).unwrap());
+        let mut i = Info::default();
+        for (key, value, disabled) in [
+            ("openTypeHheaAscender", half, false),
+            ("openTypeHheaDescender", int(-250), true),
+            ("openTypeOS2WidthClass", int(12), false),
+            ("openTypeOS2WeightClass", int(450), false),
+        ] {
+            let mut p = raw_param(key, &string("as the file had it"));
+            p.set_value(value);
+            i.params.0.push(Param { disabled, ..p });
+        }
+        let (out, lost) = write(&i, 1000.0, None);
+        assert_eq!(out.get("openTypeHheaAscender"), Some(&int(751)));
+        assert_eq!(out.get("openTypeOS2WeightClass"), Some(&int(450)));
+        assert!(!out.contains_key("openTypeHheaDescender") && !out.contains_key("openTypeOS2WidthClass"), "{out:?}");
+        assert_eq!(
+            lost,
+            [
+                "parameter `openTypeHheaAscender`: rounded, as `openTypeHheaAscender` holds whole numbers",
+                "parameter `openTypeHheaDescender` (switched off)",
+                "parameter `openTypeOS2WidthClass`: not a value `openTypeOS2WidthClass` can hold",
+            ]
+        );
+    }
+
+    #[test]
+    fn zones_and_stems_a_list_of_the_user_keeps_out_of_the_file_are_reported() {
+        let zone = |pos: f64, size: f64| glyphcraft_model::AlignmentZone { pos, size };
+        let mut i = Info {
+            design: Design { zones: vec![zone(650.0, 12.0), zone(-300.0, -9.0)], stems_h: vec![52.0], stems_v: vec![91.0], ..Default::default() },
+            ..Default::default()
+        };
+        // The list of horizontal stems says what the stems say.
+        for (key, list) in [(design::BLUES, &[-20, 0][..]), (design::STEMS_H, &[52][..]), (design::STEMS_V, &[88, 91][..])] {
+            let mut p = Param::new(key, int_list(list));
+            p.mark_hint_list();
+            i.params.0.push(p);
+        }
+        let (out, lost) = write(&i, 1000.0, None);
+        assert_eq!(out.get(design::BLUES), Some(&int_list(&[-20, 0])));
+        assert_eq!(out.get(design::OTHER_BLUES), Some(&int_list(&[-309, -300])));
+        assert_eq!(
+            lost,
+            [
+                "alignment zones of the master, in place of which the file has the parameter `postscriptBlueValues`",
+                "stems of the master, in place of which the file has the parameter `postscriptStemSnapV`",
+            ]
+        );
     }
 
     #[test]

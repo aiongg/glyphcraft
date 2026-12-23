@@ -1042,7 +1042,7 @@ milestone = "M7"
 summary = "Adds a custom parameter row to the font, to masters or to exports. Whether the same parameter may be added twice to one scope is not stated in this chapter."
 ref = "Font Info › Font › Custom Parameters; Masters › Custom Parameters; Exports › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. M7 plan § 4: M7.2. M7.21: a known parameter's value is also checked against the row's value list and, for about fifty parameters, a syntax or range from the handbook (`crates/fontinfo/src/syntax.rs`); a refused value adds nothing. A value naming a master or a palette the font lacks is kept and listed under `warnings` in the result."
+notes = "Documented, not yet observed. M7 plan § 4: M7.2. M7.21: a known parameter's value is also checked against the row's value list and, for about fifty parameters, a syntax or range from the handbook (`crates/fontinfo/src/syntax.rs`); a refused value adds nothing. A value naming a master or a palette the font lacks is kept and listed under `warnings` in the result. A blue value or stem list added to a master stands before its zones and stems in every export and UFO save."
 guesses = [
   "One scope may hold the same parameter more than once; for a parameter that takes one value the first enabled row counts and the list marks the others; adding a duplicate in the reference app settles whether it is refused.",
   "Without a value the new row holds the kind's empty value (off, 0, empty text, empty list); the new rows of the reference app settle it.",
@@ -1068,7 +1068,7 @@ milestone = "M7"
 summary = "Changes the value of an existing custom parameter row."
 ref = "Font Info › Font › Custom Parameters"
 status = "inferred"
-notes = "`enabled` is the row's checkbox (customParameters.enableCheckbox); the value is checked against the catalogue's kind for the name. `index` picks one of several rows of the same name. M7 plan § 4: M7.2. M7.21: the value lists, syntaxes and ranges of `crates/fontinfo/src/syntax.rs` apply as for add, and a refused value changes nothing; a value naming a missing master or palette is kept and listed under `warnings`. M7.31: `addMissing` adds the row to the targets that lack it. A blue value or stem list that a UFO's reader kept as written gives way to zones and stems set on the master later; once its value is set here or pasted (font.info.pasteRows), every export and save uses that value. The checkbox alone does not do this."
+notes = "`enabled` is the row's checkbox (customParameters.enableCheckbox); the value is checked against the catalogue's kind for the name. `index` picks one of several rows of the same name. M7 plan § 4: M7.2. M7.21: the value lists, syntaxes and ranges of `crates/fontinfo/src/syntax.rs` apply as for add, and a refused value changes nothing; a value naming a missing master or palette is kept and listed under `warnings`. M7.31: `addMissing` adds the row to the targets that lack it. A blue value or stem list that a UFO's reader kept as written gives way to zones and stems set on the master later; once its value is set here or pasted (font.info.pasteRows), every export and save uses that value. A list added to a master is used the same way. The checkbox alone does not do this."
 guesses = [
   "A value is checked against the catalogue's kind before it is stored, and the value of an unknown name only against the size limits; editing a row in the running app's Font Info would settle it.",
 ]
