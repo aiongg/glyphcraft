@@ -245,7 +245,8 @@ sub yen by yen.heavynarrow;
 - A named lookup block in rules that go into several `variation` blocks: lookups apply in the order
   in which the text defines them, and a reference (`lookup n;`) neither ends the lookup before it nor
   leaves the block's flags in force. So the first `variation` block defines the lookup, and a later one
-  refers to it only where none of its own rules come before; elsewhere it has a copy under another
+  refers to it only where none of its own rules come before and no rule behind the block needs flags that
+  the block sets; elsewhere it has a copy under another
   name (`n_gcRegion0`), which the `lookup n;` behind it names too. Another feature block that applies
   such a lookup by `lookup n;` is refused, as the lookup would apply twice where both features do.
 - Within one feature block the variable font differs from the static font in three cases, as
