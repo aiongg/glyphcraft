@@ -169,6 +169,20 @@ fn an_anchor_offers_its_name_and_its_removal() {
     assert!(layer(&app).anchors.is_empty());
 }
 
+/// The menu of one guide cuts the paths along it.
+#[test]
+fn slice_along_guide_cuts_the_paths_at_the_clicked_guide() {
+    let mut app = edit_app();
+    app.session.execute("guide.add", &json!({"glyph": "A", "x": 50, "y": 200, "angle": 0})).unwrap();
+    app.drain();
+    let menu = call(&mut app, "ui.contextMenu.list", json!({"x": 400, "y": 200}));
+    assert_eq!(menu["sections"][0]["context"], "canvas.guide", "{menu}");
+    let items = commands(&menu, 0);
+    assert!(items.contains(&"guide.sliceContours".to_string()) && !items.contains(&"guide.setAppearance".to_string()), "{items:?}");
+    call(&mut app, "ui.contextMenu.invoke", json!({"command": "guide.sliceContours"}));
+    assert_eq!(layer(&app).shapes.len(), 2, "the square is in two halves");
+}
+
 #[test]
 fn a_click_on_empty_canvas_keeps_the_selection_and_the_window_path_runs_items() {
     let mut app = edit_app();

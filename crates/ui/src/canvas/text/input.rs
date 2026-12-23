@@ -206,6 +206,13 @@ pub fn text_mode_command(custom: &Custom, key: Key, mods: Modifiers) -> Option<&
     own.or_else(|| command_specs().iter().find(|c| runs(c))).map(|c| c.id)
 }
 
+/// The command `id` when it is one of the spacing and kerning shortcuts of text mode, which [`shortcut`] runs.
+pub fn side_shortcut(id: &str) -> Option<&'static str> {
+    let spec = glyphcraft_engine::find_command(id)?;
+    let side = spec.id.starts_with("spacing.") || spec.id.starts_with("kerning.");
+    (side && spec.when == Some(TEXT_MODE)).then_some(spec.id)
+}
+
 /// A shortcut such as `Cmd+Ctrl+Shift+Left` as a key of the tools and its modifiers.
 fn parse_shortcut(text: &str) -> Option<(Key, Modifiers)> {
     let mut mods = Modifiers::NONE;
@@ -309,7 +316,7 @@ fn across_lines(app: &mut GlyphCraftApp, key: Key) -> Option<usize> {
 /// as the text shows it, so in right-to-left text the left pair is the current glyph and the one after it, and in
 /// top-to-bottom text the glyph above and the current one; it is off in no-kerning mode. The pair is kerned in the
 /// master the line kerns it in ([`super::EditText::pair_master`]).
-fn shortcut(app: &mut GlyphCraftApp, id: &'static str) -> Result<(), String> {
+pub fn shortcut(app: &mut GlyphCraftApp, id: &'static str) -> Result<(), String> {
     let state = &app.view.text;
     let font = app.session.font().map_err(|e| e.to_string())?;
     let kerning = id.starts_with("kerning.");

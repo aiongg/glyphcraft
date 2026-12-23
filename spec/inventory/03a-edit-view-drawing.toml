@@ -2257,7 +2257,7 @@ guesses = [
 [[command]]
 id = "path.addInflections"
 label = "Add Inflections"
-menu = []
+menu = ["Path"]
 shortcut = ""
 kind = "engine"
 params = "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index]} or {glyphs: [names], layer?: id | layers?: [ids]} → {glyphs, skipped, selection?}"
@@ -2266,7 +2266,7 @@ milestone = "M3"
 summary = "Inserts a node at every inflection of the targeted cubic segments, splitting each segment there without changing the outline. It is the repair the audit runs for check.outlines.inflections; the Draw tool's Shift+click adds one inflection at a time."
 ref = "Edit View › Extremes & Inflections; docs/spec/21-qa.md § 5"
 status = "inferred"
-notes = "Built in M3.18 as the audit fix `addInflections`, with the targets and result of path.addExtremes. New nodes are smooth and rounded to the grid."
+notes = "Built in M3.18 as the audit fix `addInflections`, with the targets and result of path.addExtremes. New nodes are smooth and rounded to the grid. Path › Add Inflections acts on the selected nodes or paths, else on every path of the layer."
 guesses = [
   "An inflection within 1 unit of a segment end gets no node, the distance under which check.outlines.inflections ignores one.",
 ]

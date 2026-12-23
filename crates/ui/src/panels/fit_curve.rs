@@ -1,6 +1,7 @@
 //! Palette › Fit Curve: the two range fields (`fitCurve.setRange`), minus, the eight step buttons
-//! (`fitCurve.applyStep`), plus, and balance, all on the curve segments of the canvas selection. A line under the
-//! steps shows the selected handles' mean length (`fitCurve.getHandleLength`). With Font View in front they act on the
+//! (`fitCurve.applyStep`), plus, and balance, all on the curve segments of the canvas selection. A field
+//! under the steps shows the selected handles' mean length (`fitCurve.getHandleLength`) and sets it
+//! (`fitCurve.setHandleLength`). With Font View in front they act on the
 //! glyphs selected there, each with the nodes last selected in it in Edit View, as one undo step.
 
 use craft::ui::buttons::Button;
@@ -26,8 +27,8 @@ craft::ui::words! {
         increase: "glyphcraftFitCurve.increase" = "Increase Handle Length";
         /// Before a step's percentage in its tooltip.
         step: "glyphcraftFitCurve.step" = "Fit Curve";
-        /// Before the selected handles' mean length.
-        current: "glyphcraftFitCurve.current" = "Handles";
+        /// The field with the selected handles' mean length.
+        current: "glyphcraftFitCurve.current" = "Handles %";
         hint: "glyphcraftFitCurve.hint" = "Select curve segments";
         /// With Font View in front.
         font_view_hint: "glyphcraftFitCurve.fontViewHint" = "Select glyphs whose nodes you selected in Edit View";
@@ -97,7 +98,9 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
     });
     match m.percent {
         Some(p) => {
-            Text::new(format!("{} {}%", words.current.as_str(), format_number(p))).shade(Shade::Muted).show(ui);
+            if let Some(percent) = widgets::number(ui, words.current.clone(), Some(p)) {
+                run(sent, "fitCurve.setHandleLength", json!({ "percent": percent }));
+            }
         }
         None if !enabled => {
             Text::new(if m.font_view { words.font_view_hint.clone() } else { words.hint.clone() }).shade(Shade::Muted).show(ui);
@@ -120,6 +123,7 @@ mod tests {
 
     use craft::ui::contract::Tracked;
     use craft::ui::testing::Fixture;
+    use egui::{Key, Modifiers};
     use serde_json::json;
 
     use super::{Props, percent, show};
@@ -151,6 +155,15 @@ mod tests {
         assert_eq!(
             *posted.borrow(),
             vec![Msg::run("fitCurve.applyStep", json!({"glyph": "o", "layer": "m01", "points": [[0, 1]], "step": 8, "min": 48.0, "max": 76.0}))]
+        );
+
+        // The field under the steps sets any percentage.
+        posted.borrow_mut().clear();
+        let field = fixture.by_label("Handles %").expect("the handle length field");
+        fixture.click(&field).key(Key::A, Modifiers::COMMAND).type_text("61").key(Key::Enter, Modifiers::NONE).settle();
+        assert_eq!(
+            *posted.borrow(),
+            vec![Msg::run("fitCurve.setHandleLength", json!({"glyph": "o", "layer": "m01", "points": [[0, 1]], "percent": 61.0}))]
         );
     }
 }

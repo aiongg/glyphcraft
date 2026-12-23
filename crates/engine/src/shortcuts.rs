@@ -462,8 +462,8 @@ impl Place {
 /// current. `fontView` works only in Font View, `editView` in the edit view with or without text mode, `textMode` only
 /// in text mode, and `tool:<id>` in the edit view with that tool. A command with no `when` works everywhere; one that
 /// names a panel or a dialog works in none of these places, because its keys are pressed in that panel or dialog. The
-/// window keeps its own rule (`shortcut_works` in the UI's catalog), which does not tell text mode apart and leaves
-/// panels to the widgets, until it is replaced.
+/// window keeps its own rule (`shortcut_works` in the UI's catalog), which leaves panels to the widgets, until it is
+/// replaced.
 pub fn works_in(when: Option<&str>, place: Place, tool: &str) -> bool {
     let edit = place != Place::FontView;
     match when {

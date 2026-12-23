@@ -9,6 +9,8 @@
 //! | Measurement | `measurement` |
 //! | Name | `name` (empty clears it) |
 //!
+//! Magnetism runs `guide.setAppearance` with `magnetism`; 0 turns it off.
+//!
 //! Each edit is one undo step. A locked guide, or a locked angle, makes the command refuse, and its message shows.
 //! A global guide's glyph scope is edited in its own dialog (`dialogs::guide_scope`, through Info for Selection).
 
@@ -20,6 +22,7 @@ use craft::ui::runtime::env::Env;
 use craft::ui::sections::Section;
 use craft::ui::text::TextField;
 use egui::Ui;
+use glyphcraft_engine::model::guide_data::MAX_MAGNETISM;
 use serde_json::{Value, json};
 
 use super::widgets;
@@ -41,6 +44,8 @@ craft::ui::words! {
         both: "glyphcraftGuideBox.both" = "Both Sidebearings";
         measurement: "glyphcraftGuideBox.measurement" = "Measurement";
         name: "glyphcraftGuideBox.name" = "Guide Name";
+        /// How near, in screen points, a dragged point snaps to the guide.
+        magnetism: "glyphcraftGuideBox.magnetism" = "Magnetism";
     }
 }
 
@@ -83,6 +88,9 @@ pub fn view(ui: &mut Ui, b: &GuideBox, sent: &mut Vec<Msg>) {
         let measure = ToggleButton::new(words.measurement.clone(), Bind::given(b.measurement)).tooltip(words.measurement.clone()).show(ui);
         if measure.events.committed().is_some() {
             set(sent, json!({ "measurement": !b.measurement }));
+        }
+        if let Some(points) = widgets::number(ui, words.magnetism.clone(), Some(b.magnetism)).filter(|v| v.is_finite()) {
+            sent.push(Msg::run("guide.setAppearance", b.target.with(json!({ "magnetism": points.clamp(0.0, MAX_MAGNETISM) }))));
         }
         let committed = widgets::labelled(ui, &words.name, |ui| {
             TextField::new(words.name.clone(), Bind::given(b.name.clone()))
@@ -144,11 +152,15 @@ mod tests {
 
     /// `guide.setProperties` on the guide, with `extra`: the command the part posts.
     fn expected(extra: Value) -> Msg {
+        expected_of("guide.setProperties", extra)
+    }
+
+    fn expected_of(command: &str, extra: Value) -> Msg {
         let mut params = json!({"glyph": "A", "layer": "m01", "guide": {"scope": "local", "index": 0}});
         if let (Some(p), Value::Object(e)) = (params.as_object_mut(), extra) {
             p.extend(e);
         }
-        Msg::run("guide.setProperties", params)
+        Msg::run(command, params)
     }
 
     fn type_into(label: &str, text: &str) -> Vec<Msg> {
@@ -171,6 +183,8 @@ mod tests {
         assert_eq!(type_into("Guide X", "140"), vec![expected(json!({"x": 140.0}))]);
         assert_eq!(type_into("Angle", "45"), vec![expected(json!({"angle": 45.0}))]);
         assert_eq!(type_into("Guide Name", "stem"), vec![expected(json!({"name": "stem"}))]);
+        assert_eq!(type_into("Magnetism", "8"), vec![expected_of("guide.setAppearance", json!({"magnetism": 8.0}))]);
+        assert_eq!(type_into("Magnetism", "900"), vec![expected_of("guide.setAppearance", json!({"magnetism": 100.0}))]);
         assert_eq!(click("Lock Angle"), vec![expected(json!({"angleLocked": true}))]);
         assert_eq!(click("Measurement"), vec![expected(json!({"measurement": true}))]);
 

@@ -209,7 +209,7 @@ notes = "M10.4: lists the findings of glyphcraft_hinting::validate_font_hints fo
 [[command]]
 id = "hint.ps.fixZones"
 label = "Widen Zones for the Grid"
-menu = []
+menu = ["Glyph", "PostScript Hinting"]
 shortcut = ""
 kind = "engine"
 params = "{masters?: [id], dryRun?: bool}"
@@ -220,6 +220,19 @@ ref = "PostScript Hinting › Alignment Zones"
 status = "inferred"
 own = true
 notes = "H2.ps.5: acts on a master's own zones; metric-derived zones are listed as skipped."
+
+[[panel]]
+id = "dialog.widenZones"
+label = "Widen Zones for the Grid"
+location = "dialog"
+controls = ["list of the zones that change, with position and size before and after", "Widen button"]
+area = "hinting-ps"
+milestone = "M10"
+summary = "Dialog of Glyph › PostScript Hinting › Widen Zones for the Grid: shows which alignment zones change before it changes them."
+ref = "Our design; docs/ui.md"
+status = "inferred"
+own = true
+notes = "Runs `hint.ps.fixZones` on every master. With no zone to widen it does not open and the status line says so."
 
 [[command]]
 id = "hint.ps.getFontHints"
@@ -822,8 +835,8 @@ notes = "Built in M9.13 (`compile/src/var/cff2.rs` `private`, written by `glyphc
 
 [[command]]
 id = "autohint.ps.run"
-label = "Autohint PostScript"
-menu = []
+label = "Autohint Whole Font"
+menu = ["Glyph", "PostScript Hinting"]
 shortcut = ""
 kind = "engine"
 params = "{glyphs?: [names], excludeGlyphs?: [names], masters?: [id], flex?: bool, hintSubstitution?: bool, maxSegments?: number, hintAll?: bool, writeLayer?: string, fontinfo?: text, overlap?: \"auto\"|\"all\"|\"none\", overlapGlyphs?: [names], looseOverlapMapping?: bool, allowChanges?: bool, keepConflicts?: bool, decimal?: bool, verbose?: bool}"
@@ -840,6 +853,19 @@ notes = "Runs on the open source and stores the stems on the master layers, one 
 observe = [
   "T1: export as CFF with Autohint on; export it again unhinted and run otfautohint on that file; compare the hstem and vstem lists and the hint masks glyph by glyph and note every glyph where they differ.",
 ]
+
+[[panel]]
+id = "dialog.autohintPostScript"
+label = "Autohint Whole Font"
+location = "dialog"
+controls = ["Replace Existing Hints checkbox", "Flex checkbox", "Hint Replacement checkbox", "Autohint button"]
+area = "hinting-ps"
+milestone = "M10"
+summary = "Dialog of Glyph › PostScript Hinting › Autohint Whole Font: hints every exporting glyph in every master."
+ref = "Our design; docs/ui.md"
+status = "inferred"
+own = true
+notes = "Runs `autohint.ps.run` with `hintAll`, `flex` and `hintSubstitution`; the checkboxes open on the command's defaults."
 
 [[command]]
 id = "autohint.ps.runFont"
