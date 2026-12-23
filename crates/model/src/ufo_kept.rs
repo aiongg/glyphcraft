@@ -33,6 +33,9 @@ pub const READ_FROM: &str = "readFrom";
 /// The key of the font's [`Extra`] (designspace family) with the removed sources that values were read
 /// from: a dictionary from a source's id to its entries of the UFO family.
 const REMOVED: &str = "removedSources";
+/// Most removed sources a font keeps: they are looked up one after the other, for each source the glyphs
+/// name. A list with more is no record.
+const MAX_REMOVED: usize = 1024;
 /// The kept `groups.plist`.
 const GROUPS: &str = "groups.plist";
 /// The kept `kerning.plist`.
@@ -65,11 +68,14 @@ pub fn glyph_source<'a>(g: &'a Glyph, default: &'a str) -> &'a str {
     g.extra.get(Family::Designspace, READ_FROM).and_then(Value::as_str).unwrap_or(default)
 }
 
+fn removed(font: &Font) -> Option<&Dict> {
+    font.extra.get(Family::Designspace, REMOVED).and_then(Value::as_dict).filter(|d| d.len() <= MAX_REMOVED)
+}
+
 /// The source `id` that values were read from: as it was when it was removed, with what [`keep_removed`]
 /// was given alone, else the master. A new master may have the id of a removed one.
 pub fn source<'a>(font: &'a Font, id: &str) -> Option<Cow<'a, Master>> {
-    let gone = font.extra.get(Family::Designspace, REMOVED).and_then(Value::as_dict).and_then(|d| d.get(id));
-    match gone.and_then(Value::as_dict) {
+    match removed(font).and_then(|d| d.get(id)).and_then(Value::as_dict) {
         Some(kept) => Some(Cow::Owned(removed_source(id, kept))),
         None => font.masters.iter().find(|m| m.id == id).map(Cow::Borrowed),
     }
@@ -85,15 +91,14 @@ fn removed_source(id: &str, kept: &Dict) -> Master {
 
 /// The removed sources that values were read from.
 pub fn removed_sources(font: &Font) -> Vec<Master> {
-    let kept = font.extra.get(Family::Designspace, REMOVED).and_then(Value::as_dict);
-    kept.into_iter().flat_map(|d| &d.entries).filter_map(|(id, v)| Some(removed_source(id.as_str(), v.as_dict()?))).collect()
+    removed(font).into_iter().flat_map(|d| &d.entries).filter_map(|(id, v)| Some(removed_source(id.as_str(), v.as_dict()?))).collect()
 }
 
 /// Whether values were read from the source `m` and `m` is still that source.
 pub fn is_read_source(font: &Font, m: &Master) -> bool {
     let Some(default) = font.extra.get(Family::Designspace, READ_FROM).and_then(Value::as_str) else { return false };
-    let removed = font.extra.get(Family::Designspace, REMOVED).and_then(Value::as_dict).is_some_and(|d| d.get(&m.id).is_some());
-    !removed && (default == m.id || font.glyphs.iter().any(|g| glyph_source(g, default) == m.id))
+    let is_removed = removed(font).is_some_and(|d| d.get(&m.id).is_some());
+    !is_removed && (default == m.id || font.glyphs.iter().any(|g| glyph_source(g, default) == m.id))
 }
 
 /// Keeps the entries of the UFO family of `sources`, which are removed from the font, each in place of
@@ -102,7 +107,7 @@ pub fn keep_removed(font: &mut Font, sources: &[Master]) {
     if sources.is_empty() {
         return;
     }
-    let mut all = font.extra.get(Family::Designspace, REMOVED).and_then(Value::as_dict).cloned().unwrap_or_default();
+    let mut all = removed(font).cloned().unwrap_or_default();
     for m in sources {
         let mut kept = Dict::new();
         kept.entries.extend(m.extra.of(Family::Ufo).map(|e| (e.key.clone(), e.value.clone())));
@@ -319,5 +324,15 @@ mod tests {
         assert_eq!(record(&f), [pair("A.x", "B"), pair("B", "A")]);
         crate::rename_glyphs(&mut f, &[pair("B", "A"), pair("A.x", "B")]).unwrap();
         assert_eq!(f.masters, before);
+    }
+
+    #[test]
+    fn a_list_of_more_removed_sources_than_a_font_keeps_is_no_record() {
+        for (count, kept) in [(MAX_REMOVED, MAX_REMOVED), (MAX_REMOVED + 1, 0)] {
+            let list = (0..count).map(|i| (Str::new(format!("m{i}")), Value::Dict(Dict::new()))).collect();
+            let mut f = Font::new("Test");
+            Arc::make_mut(&mut f.extra).insert(Family::Designspace, REMOVED, Value::Dict(list));
+            assert_eq!((removed_sources(&f).len(), source(&f, "m0").is_some()), (kept, kept > 0));
+        }
     }
 }

@@ -1764,12 +1764,13 @@ pub(crate) fn kept_dict(m: &Master, key: &str) -> (Dict, bool) {
 }
 
 /// The master whose anchors tell which classes of `public.openTypeCategories` the glyphs leave out
-/// (`gdef::strip_derived`): the source read as the default, else `default`, for which
-/// [`release_values`] made the glyphs say theirs.
-fn class_source<'a>(font: &'a Font, default: &'a Master) -> &'a str {
+/// (`gdef::strip_derived`): the source read as the default, else `default`. `None` once that source is
+/// removed, for which [`release_values`] made the glyphs state theirs.
+fn class_source<'a>(font: &'a Font, default: &'a Master) -> Option<&'a str> {
     match ufo_kept::default_source(font) {
-        Some(Cow::Borrowed(m)) => &m.id,
-        _ => &default.id,
+        Some(Cow::Borrowed(m)) => Some(&m.id),
+        Some(Cow::Owned(_)) => None,
+        None => Some(&default.id),
     }
 }
 
@@ -1804,25 +1805,17 @@ pub(crate) fn release_values(font: &mut Font, gone: &BTreeSet<String>) {
         }
         kept.push(source);
     }
-    // A class that goes by the anchors of a removed source is the glyph's own where those of the next
-    // one say another.
-    let next = {
-        let mut left = font.clone();
-        Arc::make_mut(&mut left.masters).retain(|m| !gone.contains(&m.id));
-        ufo_kept::keep_removed(&mut left, &kept);
-        glyphcraft_model::axes::default_source(&left).map(|d| class_source(&left, d).to_string())
-    };
-    let now = glyphcraft_model::axes::default_source(font).map(|d| class_source(font, d).to_string());
+    // The class of a glyph that states none goes by the anchors of the source read as the default
+    // ([`class_source`]). Without that source the glyph states it.
     let mut stated: Vec<(String, String)> = Vec::new();
-    if let (Some(now), Some(next)) = (&now, &next)
-        && now != next
-        && let Some(first) = ufo_kept::default_source(font)
+    if let Some(Cow::Borrowed(first)) = ufo_kept::default_source(font)
+        && gone.contains(&first.id)
         && font.masters.iter().any(|m| !lib_map(m, OPENTYPE_CATEGORIES).is_empty())
     {
-        let (was, will) = (crate::gdef::derived(font, now), crate::gdef::derived(font, next));
+        let derived = crate::gdef::derived(font, &first.id);
         let mut read: HashMap<&str, HashMap<String, String>> = HashMap::new();
         for g in font.glyphs.iter().filter(|g| g.info.opentype_category.is_none()) {
-            let Some(class) = was.get(&g.name).filter(|c| will.get(&g.name) != Some(*c)) else { continue };
+            let Some(class) = derived.get(&g.name) else { continue };
             let id = ufo_kept::glyph_source(g, &first.id);
             let owned = |m: Cow<'_, Master>| lib_map(&m, OPENTYPE_CATEGORIES).into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
             let map = read.entry(id).or_insert_with(|| ufo_kept::source(font, id).map(owned).unwrap_or_default());
@@ -2210,8 +2203,10 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     // The rules of the default source told which classes of a UFO are stored (`gdef::strip_derived`).
     let read_classes: Vec<HashMap<&str, &str>> =
         if scopes.keeps_own { scopes.bases.iter().map(|m| lib_map(m, OPENTYPE_CATEGORIES)).collect() } else { Vec::new() };
-    let read_derived =
-        if read_classes.iter().any(|m| !m.is_empty()) { crate::gdef::derived(font, class_source(font, default)) } else { HashMap::new() };
+    let read_derived = class_source(font, default)
+        .filter(|_| read_classes.iter().any(|m| !m.is_empty()))
+        .map(|source| crate::gdef::derived(font, source))
+        .unwrap_or_default();
     let (own_classes, default_classes) = (lib_map(master, OPENTYPE_CATEGORIES), lib_map(default, OPENTYPE_CATEGORIES));
     patch_glyph_map(
         &mut lib,
