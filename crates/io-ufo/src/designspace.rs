@@ -3107,6 +3107,35 @@ mod tests {
     }
 
     #[test]
+    fn a_source_without_groups_gets_the_fonts_only_when_a_group_was_edited() {
+        let (doc, mut ufos) = two_groupings();
+        ufos.get_mut("Duo-Bold.ufo").unwrap().remove("groups.plist").unwrap();
+        let font = read(&doc, &ufos).unwrap();
+        type Edit = fn(&mut Font);
+        let table: [(&str, Edit, &str); 7] = [
+            ("nothing", |_| {}, ""),
+            ("delete a glyph with groups", |f| f.remove_glyph("A").unwrap(), ""),
+            (
+                "delete a glyph and its name in a group",
+                |f| {
+                    f.remove_glyph("A").unwrap();
+                    edit_caps(f, |m| m.retain(|n| n != "A"));
+                },
+                "",
+            ),
+            ("rename a glyph", |f| rename(f, &[("A", "Alpha")]), ""),
+            ("a kerning group", |f| f.glyph_mut("B").unwrap().kern_groups.right = Some("H".into()), "1.H=A B H; 2.H=A H; caps=A H"),
+            ("another group", |f| edit_caps(f, |m| m.push("O".into())), "1.H=A H; 2.H=A H; caps=A H O"),
+            ("no other group", |f| Arc::make_mut(&mut f.groups).clear(), "1.H=A H; 2.H=A H"),
+        ];
+        for (what, edit, bold) in table {
+            let mut edited = font.clone();
+            edit(&mut edited);
+            assert_eq!(groups_of(&write(&edited).unwrap().ufos["Duo-Bold.ufo"]), bold, "{what}");
+        }
+    }
+
+    #[test]
     fn an_edit_of_a_glyph_reaches_each_sources_own_export_list_names_and_order() {
         let (doc, mut ufos) = two_masters();
         let map = |entries: &[(&str, &str)]| {
