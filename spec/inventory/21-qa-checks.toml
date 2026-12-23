@@ -2977,7 +2977,7 @@ milestone = "M12"
 summary = "post.underlineThickness or underlinePosition differs between the fonts of a family, so underlines jump where styles are mixed on a line. The fix copies the regular face's values."
 ref = "fontbakery opentype/family/underline_thickness; comparefamily family test 15"
 status = "docs"
-notes = "Typographic families; each font is compared with the first one that has a post table. The fix is report-only until the Font Info commands exist (M7)."
+notes = "Typographic families; each font is compared with the first one that has a post table. The fix is font.info.syncFamilyValues, which audit.fix runs."
 
 [[check]]
 id = "check.family.verticalMetrics"
