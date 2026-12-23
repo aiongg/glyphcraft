@@ -172,7 +172,7 @@ fn status_view(props: &mut StatusProps<'_>, ui: &mut Ui) {
         } else if props.status.is_empty() {
             Text::new(words.ready.clone()).show(ui);
         } else {
-            Text::new(props.status.to_string()).show(ui);
+            Text::new(crate::app::plain_text::status(props.status).into_owned()).show(ui);
         }
     });
     props.sent.extend(end_sent);

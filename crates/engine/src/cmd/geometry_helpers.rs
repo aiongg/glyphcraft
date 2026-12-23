@@ -920,10 +920,10 @@ fn name_contour(s: &mut Session, v: &Value) -> Result<Value> {
     let shape = p.get("path").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).ok_or_else(|| p.bad("`path` must be a shape index"))?;
     let name = p.str("name")?;
     if name.len() > MAX_NAME_LEN {
-        return Err(p.bad(format!("`name` is longer than {MAX_NAME_LEN} bytes")));
+        return Err(p.bad(format!("the name is longer than {MAX_NAME_LEN} bytes")));
     }
     if name.chars().any(char::is_control) {
-        return Err(p.bad("`name` contains a control character"));
+        return Err(p.bad("the name contains a control character"));
     }
     let layer = t.layer_id(s.font()?)?;
     s.edit("Name Contour", |font| {

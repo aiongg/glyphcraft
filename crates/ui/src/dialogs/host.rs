@@ -83,7 +83,7 @@ impl FormView {
             message: d.message.to_string(),
             fields: d.fields.clone(),
             values: d.values.clone(),
-            error: d.error.clone(),
+            error: d.error.as_deref().map(|e| crate::app::plain_text::message(e).to_string()),
             ok: d.ok_caption().to_string(),
             cancel: d.buttons[1].to_string(),
             third: third.map(|t| (t.id.to_string(), t.caption.to_string())),

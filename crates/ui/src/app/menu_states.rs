@@ -12,9 +12,11 @@
 //! A selected placed image supplies the commands that take `image` (Move, Delete, the transformations), with or without
 //! other objects selected.
 //!
-//! `menu_needs` greys out more rows, those of commands with a dialog and of shell commands included.
+//! Some rows need more than their command's target lists, or something of the font or the window. `menu_needs` greys out
+//! those that lack something to work on, rows of commands with a dialog and of shell commands included; `item_targets`
+//! those that take one thing of the selection (one segment, a corner node, an image). Both come before the rules above.
 //!
-//! Otherwise never greyed: commands that open a dialog when fired without parameters (the dialog asks for what is
+//! Never greyed otherwise: commands that open a dialog when fired without parameters (the dialog asks for what is
 //! missing), the component pickers, the Edit menu's clipboard rows (a focused list or text mode takes them), and in
 //! text mode the Delete row.
 
@@ -132,7 +134,14 @@ pub fn greyed(app: &GlyphCraftApp) -> Vec<(&'static str, String)> {
     let text_mode = crate::canvas::text::text_mode(&app.view);
     let image = canvas.is_some() && crate::canvas::images::is_selected(app);
     for spec in glyphcraft_engine::cmd::command_specs() {
-        if spec.menu.is_empty() || spec.targets.is_empty() || menu_needs::NEEDS.contains(&spec.id) || exempt(app, spec, text_mode) {
+        if spec.menu.is_empty() || menu_needs::NEEDS.contains(&spec.id) {
+            continue;
+        }
+        if let Some(why) = super::item_targets::refusal(app, canvas.as_ref(), spec.id) {
+            out.push((spec.id, why));
+            continue;
+        }
+        if spec.targets.is_empty() || exempt(app, spec, text_mode) {
             continue;
         }
         let refused = if !chosen {

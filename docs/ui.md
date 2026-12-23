@@ -233,6 +233,11 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
 - **List submenus.** A command whose one parameter is picked from a list has a submenu in place of its row
   (`app/menu_lists.rs`: Recall Selection, Next / Previous Group Member, Run Action Set), or one greyed row with the
   reason while the list is empty.
+- **Items that take one thing.** `app/item_targets.rs` lists the menu items that need more than their command's target
+  lists: `complete` puts the one selected node, segment, contour or guide into the parameters (`with_targets` calls it),
+  and `refusal` says why the row is greyed out and why a shortcut refuses. A command that needs one word gets a row per
+  word (`app/menu_variants.rs`: Same Width and Same Height). The status line and dialogs show a failed command's
+  message through `app/plain_text.rs`, which names the command by its label.
 - **Edit View controls.** While an Edit View tab shows, the status bar holds the Preview Area button after the
   Features menu and, at its end, the writing direction, kerning mode and zoom controls (`panels/edit_bar.rs`), read
   from the live tab each frame (`shell::bars::edit_state`).

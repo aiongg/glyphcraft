@@ -63,9 +63,9 @@ pub fn specs() -> Vec<CommandSpec> {
 /// Reads one expression parameter and checks its names.
 fn expression(p: &Params, key: &str) -> Result<Option<Expr>> {
     let Some(text) = p.opt_str(key)? else { return Ok(None) };
-    let e = Expr::parse(text).map_err(|e| p.bad(format!("`{key}`: {e}")))?;
+    let e = Expr::parse(text).map_err(|e| p.bad(format!("the expression for the new {key}: {e}")))?;
     if let Some(name) = e.names().into_iter().find(|n| Vars::default().get(n).is_none()) {
-        return Err(p.bad(format!("`{key}`: unknown name `{name}`; the names are {NAMES}")));
+        return Err(p.bad(format!("the expression for the new {key} has an unknown name `{name}`; the names are {NAMES}")));
     }
     Ok(Some(e))
 }

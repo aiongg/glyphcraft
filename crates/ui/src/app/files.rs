@@ -12,6 +12,7 @@
 //! | `file.save` | as Save As, for a document without a file it can write back to (never saved, or a compiled font) |
 //! | `file.importOutlines` | several SVG or EPS files, into `files` |
 //! | `bitmap.importStrikes` | several bitmap font files, into `paths` |
+//! | `glyph.addImage` | several image files, into `files`; `canvas::images::drop::picked` says which glyphs they go on |
 //! | `file.print` with `saveAs` | a PDF file to write the pages to, into `output` |
 //! | `project.save` | a `.glyphcraftproject` file, for a project never saved |
 //! | `project.linkFont` | a font source for the project to link, into `font` |
@@ -29,6 +30,7 @@
 
 use craft::host::{Host, PickId, PickRequest, Picked};
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::assets::MAX_ADD_IMAGE_FILES;
 use glyphcraft_engine::{DocState, Session};
 use glyphcraft_model::SourceFormat;
 use serde_json::{Value, json};
@@ -42,6 +44,7 @@ pub const PICKED: &[(&str, &str)] = &[
     ("file.importOutlines", "files"),
     ("bitmap.importStrikes", "paths"),
     ("file.print", "output"),
+    ("glyph.addImage", "files"),
     ("project.save", "path"),
     ("project.linkFont", "font"),
     ("project.setExportDestination", "folder"),
@@ -69,6 +72,8 @@ const PROJECT_EXTENSION: &str = "glyphcraftproject";
 pub const COMPILED_EXTENSIONS: [&str; 6] = ["ttf", "otf", "ttc", "otc", "woff", "woff2"];
 /// The file kinds `plugin.installFromFile` installs: modules and macros.
 const EXTENSION_FILES: [&str; 2] = ["wasm", "fcmacro"];
+/// The images Glyph › Add Image… places.
+const IMAGE_EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "tif", "tiff", "psd", "pdf", "svg"];
 /// The file kinds a project can link.
 pub const FONT_EXTENSIONS: [&str; 5] = ["glyphs", "glyphspackage", "ufo", "designspace", "glyphcraft"];
 
@@ -143,6 +148,7 @@ fn request(session: &Session, command: &CommandRef) -> Option<(PickRequest, &'st
         "file.importOutlines" => (PickRequest::open_many("import").title("Import Outlines").filter("SVG or EPS", &["svg", "eps"]), Fill::All),
         // No filter: TeX files end in their resolution (`.300pk`), and Mac bitmap fonts often in nothing.
         "bitmap.importStrikes" => (PickRequest::open_many("import").title("Import Bitmap Strikes"), Fill::All),
+        "glyph.addImage" => (PickRequest::open_many("image").title("Add Image").filter("Images", &IMAGE_EXTENSIONS), Fill::All),
         "file.print" => {
             if command.params.get("saveAs").and_then(Value::as_bool) != Some(true) {
                 return None;
@@ -262,7 +268,8 @@ impl Picks {
                         }
                         CommandRef::with_params(command.id.clone(), Value::Object(params))
                     };
-                    let paths: Vec<String> = paths.iter().take(MAX_OPENED).map(|p| p.to_string_lossy().into_owned()).collect();
+                    let most = if command.id == "glyph.addImage" { MAX_ADD_IMAGE_FILES } else { MAX_OPENED };
+                    let paths: Vec<String> = paths.iter().take(most).map(|p| p.to_string_lossy().into_owned()).collect();
                     match fill {
                         Fill::One => ready.extend(paths.first().map(|p| with(json!(p)))),
                         Fill::Each => ready.extend(paths.iter().map(|p| with(json!(p)))),

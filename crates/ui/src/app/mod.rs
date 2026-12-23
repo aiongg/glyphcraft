@@ -18,16 +18,19 @@ pub mod export_results;
 pub mod file_questions;
 pub mod files;
 pub mod font_view;
+pub(crate) mod item_targets;
 pub mod menu_alternates;
 pub mod menu_lists;
 pub mod menu_needs;
 pub mod menu_states;
+pub mod menu_variants;
 pub mod menus_dynamic;
 pub mod models;
 mod msg;
 pub(crate) mod notices;
 pub mod open;
 pub mod open_report;
+pub mod plain_text;
 pub mod preview_host;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod print_host;
@@ -434,6 +437,7 @@ impl GlyphCraftApp {
         crate::canvas::anchor_editor::finish(self);
         let mut failed = Vec::new();
         for command in self.picks.poll(&self.host, &mut failed) {
+            let command = crate::canvas::images::drop::picked(self, command);
             self.sent.push(GlyphCraftApp::route(command));
         }
         for error in &failed {
@@ -800,6 +804,14 @@ impl GlyphCraftApp {
                 }
                 // An extension's menu row fills in the filter or macro it runs.
                 let fired = menus_dynamic::fill_targets(self, fired)?;
+                // A row that gives its command a word gets the targets; a selection an item cannot take refuses it.
+                let fired = menu_variants::fill(self, fired)?;
+                if (fired.params.is_null() || fired.params.as_object().is_some_and(Map::is_empty))
+                    && let Some(spec) = glyphcraft_engine::find_command(&fired.id)
+                    && let Some(why) = menu_variants::refused(self, spec)
+                {
+                    return Err(why);
+                }
                 let targeted = self.with_targets(fired.clone());
                 let Some(command) = clipboard::fired(self, targeted) else { return Ok(None) };
                 let chosen = self.targets_chosen();

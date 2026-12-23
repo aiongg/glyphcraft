@@ -29,6 +29,8 @@ pub fn with_targets(app: &mut GlyphCraftApp, command: CommandRef) -> CommandRef 
         return command;
     }
     let mut targets = selection_targets(&scene, &app.tools.selection, spec);
+    // What the item needs beyond the lists; a selection that does not fit leaves them, and the item refuses.
+    let _ = crate::app::item_targets::complete(&scene, &app.tools.selection, spec.id, &mut targets);
     // The selected placed image is the target of the commands that take it (`canvas::images`).
     if image {
         targets.insert("image".into(), json!(true));
