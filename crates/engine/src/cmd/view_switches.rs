@@ -312,7 +312,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "audit.toggleMarkers",
             "Show Audit Markers",
-            [],
+            ["View", "Audit"],
             None,
             "{on?: bool} mark the nodes, segments and paths of the current audit results of the edited layer on the canvas (omitted: toggle) → {on: bool}",
             always,

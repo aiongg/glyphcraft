@@ -548,8 +548,8 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "audit.checkOutlines",
-            "Check Outlines",
-            [],
+            "Check Outlines…",
+            ["View", "Audit"],
             None,
             "{target?: \"document\" | path | [paths] (default the open document), glyphs?: [names, indexes, first-last ranges, /CID], glyphFile?: path, skipGlyphs?: [names], fix?: bool = false, minArea?: number = 25, tolerance?: number = 0, decimal?: bool = false, overlapChecks?: bool = true, basicChecks?: bool = true, keepContourOrder?: bool = true, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", all?: bool = false, quiet?: bool = false, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool, dryRun?: bool} the classic outline audit: overlapping contours, coincident points, flat curves, collinear lines, tiny contours and glyphs without contours. With `fix` the open document's reported layers are repaired as one undo step (every repair, not only the safe ones); each layer the repair changed then has every point rounded half to even (to integers, or to three decimals with `decimal`), segments shorter than one unit merged into the point before them and, with keepContourOrder, its contours put back in the original order with their original start points where they can be matched. A run on the open document reuses the results of glyphs unchanged since the last run; `all` examines every glyph again. `skipGlyphs` leaves glyphs out of the selection (the glyphs whose hash audit.glyphHashes gave and a UFO's hash map kept from an earlier run). `quiet` leaves out the list of results and keeps the counts. With `fix` on a TrueType or CFF font file, `output`, `outputDir` or `inPlace` is needed; the reported glyphs are repaired on the outline table (coincident points, flat curves, collinear points, overlaps, tiny contours, then the first three again; keepContourOrder keeps the old contour order) and only that table and what depends on it are rewritten; keepOriginal and decimal do not apply. noClobber refuses to replace an existing output and dryRun writes nothing; both, like the output parameters, are for font files only. When no glyph changed, `output` or `outputDir` gets a copy of the input, and inPlace writes nothing (its `fix.output` is null). Repairing a variable font file is refused → the result document of audit.run on the input (without `results` when quiet), with `examined`: [glyph names the run covered, in font order] and `skipped`: [glyph names of the selection that `skipGlyphs` left out]; with `fix` also `fix` (the audit.fix result, or for a font file {output, changed: [glyph], failed: [{glyph, reason}], dryRun}), `cleanup`: [{glyph, layer, merged}] on the open document, and `remaining`: the same checks after the repair",
             always,
@@ -642,6 +642,42 @@ const EMPTY_GLYPHS: &str = "check.outlines.noContours";
 /// `maxResults` of the shortcut commands: the reference checkers list every finding.
 const ALL_FINDINGS: i64 = 1_000_000;
 
+/// The `minArea` and `tolerance` of an `audit.checkOutlines` call.
+fn outline_limits(p: &Params) -> Result<(f64, f64)> {
+    Ok((number(p, "minArea", 0.0, 1_000_000.0)?.unwrap_or(25.0), number(p, "tolerance", 0.0, 100.0)?.unwrap_or(0.0)))
+}
+
+/// The `audit.run` parameters that check what `audit.checkOutlines` with the parameters `v` checks.
+pub fn outline_run_params(v: &Value) -> Result<Map<String, Value>> {
+    let p = Params::new("audit.checkOutlines", v)?;
+    let (min_area, tolerance) = outline_limits(&p)?;
+    let mut checks: Vec<&str> = Vec::new();
+    if p.bool_or("basicChecks", true)? {
+        checks.extend(BASIC_CHECKS);
+    }
+    if p.bool_or("overlapChecks", true)? {
+        checks.extend(OVERLAP_CHECKS);
+    }
+    checks.push(EMPTY_GLYPHS);
+    let mut q = Map::new();
+    pass(&p, &mut q, &["target", "glyphs", "glyphFile", "skipGlyphs"]);
+    q.insert("profile".into(), json!("strict"));
+    q.insert("checks".into(), json!(checks));
+    q.insert(
+        "config".into(),
+        json!({
+            "check.outlines.flatCurve": {"tolerance": tolerance},
+            "check.outlines.collinearLines": {"tolerance": tolerance, "maxAngle": 0.0},
+            "check.outlines.tinyContour": {"minArea": min_area},
+        }),
+    );
+    q.insert("maxResults".into(), json!(ALL_FINDINGS));
+    if p.bool_or("all", false)? {
+        q.insert("all".into(), json!(true));
+    }
+    Ok(q)
+}
+
 fn check_outlines(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("audit.checkOutlines", v)?;
     let fix = p.bool_or("fix", false)?;
@@ -649,10 +685,8 @@ fn check_outlines(s: &mut Session, v: &Value) -> Result<Value> {
     let overlap = p.bool_or("overlapChecks", true)?;
     let decimal = p.bool_or("decimal", false)?;
     let keep_order = p.bool_or("keepContourOrder", true)?;
-    let all = p.bool_or("all", false)?;
     let quiet = p.bool_or("quiet", false)?;
-    let min_area = number(&p, "minArea", 0.0, 1_000_000.0)?.unwrap_or(25.0);
-    let tolerance = number(&p, "tolerance", 0.0, 100.0)?.unwrap_or(0.0);
+    let (min_area, tolerance) = outline_limits(&p)?;
     let keep = p.opt_str("keepOriginal")?.unwrap_or("backupLayer");
     if !matches!(keep, "backupLayer" | "none") {
         return Err(p.bad("`keepOriginal` must be \"backupLayer\" or \"none\""));
@@ -668,29 +702,9 @@ fn check_outlines(s: &mut Session, v: &Value) -> Result<Value> {
     if fix && font_file.is_some() && !(request.in_place || request.output.is_some() || request.output_dir.is_some()) {
         return Err(p.bad("fixing a font file needs `output`, `outputDir` or `inPlace`"));
     }
-    let mut checks: Vec<&str> = Vec::new();
-    if basic {
-        checks.extend(BASIC_CHECKS);
-    }
-    if overlap {
-        checks.extend(OVERLAP_CHECKS);
-    }
-    checks.push(EMPTY_GLYPHS);
-    let config = json!({
-        "check.outlines.flatCurve": {"tolerance": tolerance},
-        "check.outlines.collinearLines": {"tolerance": tolerance, "maxAngle": 0.0},
-        "check.outlines.tinyContour": {"minArea": min_area},
-    });
-    let mut q = Map::new();
-    pass(&p, &mut q, &["target", "glyphs", "glyphFile", "skipGlyphs"]);
     let (examined, skipped) = examined_glyphs(s, &p)?;
-    q.insert("profile".into(), json!("strict"));
-    q.insert("checks".into(), json!(checks));
-    q.insert("config".into(), config.clone());
-    q.insert("maxResults".into(), json!(ALL_FINDINGS));
-    if all {
-        q.insert("all".into(), json!(true));
-    }
+    let mut q = outline_run_params(v)?;
+    let (checks, config) = (q.get("checks").cloned(), q.get("config").cloned());
     let mut report = s.execute("audit.run", &Value::Object(q.clone()))?;
     if fix && let Some(path) = font_file {
         let options = OutlineOptions {
@@ -717,7 +731,7 @@ fn check_outlines(s: &mut Session, v: &Value) -> Result<Value> {
         let mut f = Map::new();
         f.insert("profile".into(), json!("strict"));
         f.insert("checks".into(), json!(checks));
-        f.insert("config".into(), config);
+        f.insert("config".into(), json!(config));
         f.insert("safeOnly".into(), json!(false));
         f.insert("keepOriginal".into(), json!(keep));
         if p.get("glyphs").is_some() || p.get("glyphFile").is_some() || p.get("skipGlyphs").is_some() {
