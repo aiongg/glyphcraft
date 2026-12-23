@@ -461,7 +461,7 @@ fn a_font_revision_above_the_highest_keeps_its_decimals() {
 }
 
 /// An opened font states the top of its underline, as `post` does, and one with TrueType outlines
-/// has contours that run the TrueType way already.
+/// is built with its contours the way it had them.
 #[test]
 fn a_compiled_source_keeps_its_underline_and_its_contours() {
     let dir = temp("compiled-source");
@@ -489,9 +489,9 @@ fn a_compiled_source_keeps_its_underline_and_its_contours() {
     assert_eq!(underline(&again).0, -100);
     assert_eq!(table(&again, b"glyf"), table(&truetype, b"glyf"));
     let (turned, _) = build(&ttf, "turned.ttf", json!({"projectOptions": [], "outlines": {"keepDirection": false}}));
-    assert_ne!(table(&turned, b"glyf"), table(&truetype, b"glyf"), "the parameter decides when it is given");
+    assert_eq!(table(&turned, b"glyf"), table(&truetype, b"glyf"), "the direction is the font's own either way");
 
-    // Correct Path Direction draws the opened contours the PostScript way.
+    // Correct Path Direction leaves the exported direction as it is.
     let mut s = Session::new();
     s.execute("file.open", &json!({ "path": ttf, "keepGlyphNames": true })).unwrap();
     s.execute("path.correctPathDirectionForAllMasters", &json!({"glyphs": [".notdef", "a"]})).unwrap();

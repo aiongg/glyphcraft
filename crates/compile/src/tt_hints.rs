@@ -39,7 +39,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use glyphcraft_hinting::control::ControlInstructions;
-use glyphcraft_hinting::imported::{ImportedProgram, imported_program};
+use glyphcraft_hinting::imported::{ImportedProgram, imported_program, numbers_turned};
 use glyphcraft_hinting::settings::{
     TTF_STEMS, TTF_ZONES, derived_tt_stems, derived_tt_zones, family_tt_zones, hint_master_at, laid_out, main_master, stated_tt_counts,
     stated_tt_counts_differ,
@@ -1048,9 +1048,8 @@ fn raw_only(raw: Imported, warnings: &mut Vec<String>) -> Option<TtHinting> {
 
 /// The glyphs' own programs (`glyphcraft_hinting::imported`: imported with an opened font or set
 /// as assembly) of the layers being built, for the glyphs whose outline is unchanged since the
-/// program was stored; they win over the glyphs' Instructor hints. A simple glyph is written from its layer's nodes as they
-/// are, in their order and without overlap removal or a change of direction, since the program
-/// numbers those points; a composite keeps the components the outline stage made. A variable
+/// program was stored; they win over the glyphs' Instructor hints. A simple glyph is written from its layer's nodes in
+/// the order the program numbers them, without overlap removal or a change of direction; a composite keeps the components the outline stage made. A variable
 /// font gets the programs of the glyphs whose shapes match in every master of that font, and an instance away from its master none, since its outline is not the
 /// layer's.
 fn imported_glyph_programs(
@@ -1157,13 +1156,15 @@ pub(crate) fn masters_match<'m>(source: &Font, mut masters: impl Iterator<Item =
     masters.all(|id| glyph.layer(id).is_some_and(|l| l.shapes.len() == want.len() && l.shapes.iter().map(shape).collect::<Vec<_>>() == want))
 }
 
-/// The `glyf` entry of a layer's paths as they are: one contour per closed path, its nodes in
-/// order, rounded half up. `None` when the layer holds anything but closed quadratic paths or a
+/// The `glyf` entry of a layer's paths: one contour per closed path, its nodes in the order the
+/// layer's program numbers them, rounded half up. `None` when the layer holds anything but closed quadratic paths or a
 /// coordinate does not fit.
 fn layer_points(layer: &Layer) -> Option<SimpleGlyph> {
+    let turned = numbers_turned(layer);
     let mut contours = Vec::with_capacity(layer.shapes.len());
     for shape in &layer.shapes {
         let glyphcraft_model::Shape::Path(p) = shape else { return None };
+        let p = glyphcraft_hinting::imported::numbered(p, turned);
         if !p.closed || p.nodes.is_empty() || p.nodes.iter().any(|n| n.kind == glyphcraft_model::NodeKind::Curve) {
             return None;
         }

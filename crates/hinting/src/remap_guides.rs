@@ -8,11 +8,12 @@
 //! The links of a master's metric lines and zones are followed as a global guide's are, and
 //! their metric indices follow the font's metric list.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use glyphcraft_model::guide_data::{self, Link, MetricLine};
-use glyphcraft_model::{Font, Glyph, Guide, LayerSide, Shape};
+use glyphcraft_model::{Font, Glyph, Guide, LayerSide, Master, Shape};
 
 use crate::remap::{RemapReport, Renumbered, ShapeNode, changed_from, node_moves};
 
@@ -36,25 +37,63 @@ pub(crate) fn remap_guide_links(old: &Font, new: &mut Font, done: &Renumbered, r
     remap_local(old, new, done, report);
 }
 
+/// Gives `link` the name its glyph has after the edit; `names` holds the renamed glyphs' new names by
+/// their old ones ([`Renumbered::names_after`]).
+fn rename(link: &mut Link, names: &HashMap<&str, &str>) {
+    if let Some(name) = &mut link.glyph
+        && let Some(now) = names.get(name.as_str())
+    {
+        *name = (*now).to_string();
+    }
+}
+
+/// The global guides `master` had before the edit, their links under the glyphs' names after it.
+fn guides_renamed<'a>(master: &'a Master, names: &HashMap<&str, &str>) -> Cow<'a, [Guide]> {
+    let refers = |g: &Guide| guide_data::links(g).iter().any(|l| l.glyph.as_deref().is_some_and(|name| names.contains_key(name)));
+    if names.is_empty() || !master.guides.iter().any(refers) {
+        return Cow::Borrowed(&master.guides);
+    }
+    let mut guides = master.guides.to_vec();
+    for guide in guides.iter_mut().filter(|g| refers(g)) {
+        let mut links = guide_data::links(guide);
+        links.iter_mut().for_each(|l| rename(l, names));
+        // Only a name too long to store fails, and the edited guide has no link to that glyph either.
+        let _ = guide_data::set_links(guide, &links);
+    }
+    Cow::Owned(guides)
+}
+
+/// The links the metric lines of `master` had before the edit, under the glyphs' names after it.
+fn line_links_renamed(master: &Master, names: &HashMap<&str, &str>) -> Vec<(MetricLine, Link)> {
+    let mut links = guide_data::line_links(master);
+    links.iter_mut().for_each(|(_, l)| rename(l, names));
+    links
+}
+
+/// Where the metric at `i` of the old list is in the new one; `None` when it was removed. A definition
+/// edited where it stands keeps its place.
+fn metric_place(old: &Font, new: &Font, i: usize) -> Option<usize> {
+    let was = old.metrics.get(i)?;
+    if new.metrics.get(i) == Some(was) {
+        return Some(i);
+    }
+    new.metrics.iter().position(|d| d == was).or_else(|| (old.metrics.len() == new.metrics.len()).then_some(i))
+}
+
 /// Keeps each metric line's links with its metric when the font's metric list changes; the links
-/// of a removed metric go with it. A definition edited where it stands keeps its links.
-pub(crate) fn renumber_line_links(old: &Font, new: &mut Font) {
+/// of a removed metric go with it. A definition edited where it stands keeps its links. `done` says
+/// which glyphs the edit renamed.
+pub(crate) fn renumber_line_links(old: &Font, new: &mut Font, done: &Renumbered) {
     if Arc::ptr_eq(&old.metrics, &new.metrics) {
         return;
     }
-    let same_length = old.metrics.len() == new.metrics.len();
-    let place = |i: usize| {
-        let was = old.metrics.get(i)?;
-        if new.metrics.get(i) == Some(was) {
-            return Some(i);
-        }
-        new.metrics.iter().position(|d| d == was).or_else(|| same_length.then_some(i))
-    };
+    let names = done.names_after();
+    let place = |i: usize| metric_place(old, new, i);
     let mut edits = Vec::new();
     for (mi, master) in new.masters.iter().enumerate() {
         let links = guide_data::line_links(master);
         // Links the command itself set are left as it set them.
-        if links.is_empty() || !old.masters.iter().any(|m| m.id == master.id && guide_data::line_links(m) == links) {
+        if links.is_empty() || !old.masters.iter().any(|m| m.id == master.id && line_links_renamed(m, &names) == links) {
             continue;
         }
         let next: Vec<(MetricLine, Link)> =
@@ -225,23 +264,33 @@ fn remap_local(old: &Font, new: &mut Font, done: &Renumbered, report: &mut Remap
 type MasterLinks = (usize, Vec<(Holder, Vec<Link>)>);
 
 fn remap_global(old: &Font, new: &mut Font, done: &Renumbered, report: &mut RemapReport) {
+    // What the edited links are compared with, under the names and metric places the edit gave them: a link that
+    // only followed a rename still has the node indices from before the edit.
+    let names = done.names_after();
+    let had_guides: Vec<Cow<'_, [Guide]>> = old.masters.iter().map(|m| guides_renamed(m, &names)).collect();
     // Per master: the new links of its guides and lines.
     let mut edits: Vec<MasterLinks> = Vec::new();
     for (mi, master) in new.masters.iter().enumerate() {
-        let Some(before) = old.masters.iter().find(|m| m.id == master.id) else { continue };
+        let Some((at, before)) = old.masters.iter().enumerate().find(|(_, m)| m.id == master.id) else { continue };
+        let Some(before_guides) = had_guides.get(at) else { continue };
         let mut held: Vec<(Holder, Vec<Link>)> = master
             .guides
             .iter()
             .enumerate()
             .map(|(k, guide)| (k, guide, guide_data::links(guide)))
             .filter(|(k, guide, links)| {
-                !links.is_empty() && carried(&before.guides, guide, *k, || old.masters.iter().any(|m| m.id != master.id && m.guides.contains(guide)))
+                !links.is_empty()
+                    && carried(before_guides, guide, *k, || had_guides.iter().enumerate().any(|(i, list)| i != at && list.contains(guide)))
             })
             .map(|(k, _, links)| (Holder::Guide(k), links))
             .collect();
         let lines = by_line(guide_data::line_links(master));
         if !lines.is_empty() {
-            let had = by_line(guide_data::line_links(before));
+            let placed = |(line, link): (MetricLine, Link)| {
+                let metric = if Arc::ptr_eq(&old.metrics, &new.metrics) { line.metric } else { metric_place(old, new, line.metric)? };
+                Some((MetricLine { metric, zone: line.zone }, link))
+            };
+            let had = by_line(line_links_renamed(before, &names).into_iter().filter_map(placed).collect());
             held.extend(lines.into_iter().filter(|(line, links)| had.get(line) == Some(links)).map(|(line, links)| (Holder::Line(line), links)));
         }
         // The linked nodes of each named glyph.
@@ -255,7 +304,7 @@ fn remap_global(old: &Font, new: &mut Font, done: &Renumbered, report: &mut Rema
         let mut changes: BTreeMap<&str, Option<Moves>> = BTreeMap::new();
         for (&name, nodes) in &wanted {
             let Some(now) = new.glyph(name) else {
-                if old.glyph(name).is_some() {
+                if done.glyph_before(old, name).is_some() {
                     changes.insert(name, None);
                 }
                 continue;

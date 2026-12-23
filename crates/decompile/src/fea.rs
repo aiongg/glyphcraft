@@ -58,9 +58,12 @@
 //! whose layout tables cannot be read opens without feature code and a warning; opening never
 //! fails because of them.
 //!
-//! Input is untrusted: the reader caps its work ([`write::MAX_LAYOUT_WORK`]), the text at
-//! [`MAX_TEXT`] bytes and lookup nesting at [`MAX_NESTING`]; the layout moves at most 16 features
-//! into the prefix one at a time before it puts every lookup there.
+//! Input is untrusted: the reader caps its work ([`write::MAX_LAYOUT_WORK`]), what the rules hold
+//! ([`write::MAX_LAYOUT_MEMORY`]), the text at [`MAX_TEXT`] bytes and lookup nesting at
+//! [`MAX_NESTING`]; the layout moves at most 16 features into the prefix one at a time before it
+//! puts every lookup there. The code is made again, within the same work, when it names glyphs of
+//! feature variations that were to become alternate layers; past 64 rounds, or that work, every
+//! feature variation stays.
 
 pub mod write;
 
@@ -75,7 +78,7 @@ use skrifa::string::StringId;
 use crate::color::LayerGlyphs;
 use crate::feature_variations::Alternates;
 use crate::{DecompileError, Decompiled, MAX_CLASS_RECORDS};
-use write::{FeaError, GPOS, GSUB, Layout, Line, LookupOut, Piece, ReadOptions, SysKey, Systems, T4, Writer, fea_tag};
+use write::{FeaError, GPOS, GSUB, Layout, Line, LookupOut, Piece, ReadOptions, SysKey, Systems, T4, Work, Writer, fea_tag};
 
 /// Most bytes of feature code written for one font.
 pub const MAX_TEXT: usize = 16 * 1024 * 1024;
@@ -97,6 +100,10 @@ const LAYOUT_TABLES: [&[u8; 4]; 4] = [b"GSUB", b"GPOS", b"GDEF", b"BASE"];
 /// Most features moved into the prefix one by one to keep the lookup order; past it, every
 /// lookup goes into the prefix.
 const MAX_PLAN_ROUNDS: usize = 16;
+/// Most times the code is made to find which feature variations it leaves standing; past it all
+/// of them stay. A round follows from one that names the substitute glyph of a further record, so
+/// two or three are the rule.
+const MAX_ROUNDS: usize = 64;
 /// Most constructs named in the warning about what was not written.
 const MAX_LISTED: usize = 10;
 
@@ -131,7 +138,7 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled, alternates: &mut Altern
     let candidates = found.candidates();
     // Without feature code, the anchors are all the mark attachment the document keeps.
     let layer_ids: HashSet<u16> = layers.keys().copied().collect();
-    let mut leaving = Leaving { alternates, layers: layer_ids.clone() };
+    let mut leaving = Leaving { alternates, layers: layer_ids.clone(), work: Work::default() };
     let mut rebuilt = match rebuild(font, &names, &masters, kerning_read, false, &candidates, &mut leaving) {
         Ok(r) => r,
         Err(e) => {
@@ -143,6 +150,7 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled, alternates: &mut Altern
     // kern entry then leaves out the pair lookups the kerning was read from: turned back on, it
     // would kern every pair a second time.
     if rebuilt.kerning_as_code && rebuilt.turned_off() && !d.font.kerning.is_empty() {
+        leaving.work = Work::default();
         rebuilt = match rebuild(font, &names, &masters, kerning_read, true, &candidates, &mut leaving) {
             Ok(r) => r,
             Err(e) => {
@@ -394,6 +402,8 @@ struct Leaving<'a> {
     alternates: &'a mut Alternates,
     /// The layer glyphs of colour glyphs that no code names.
     layers: HashSet<u16>,
+    /// The work left for finding out which.
+    work: Work,
 }
 
 /// Lays out the entries. `kerning_read`: the document's kerning was read in full from the
@@ -412,18 +422,25 @@ fn rebuild(
     // Each round drops from the plan the feature variations whose substitute glyphs the rest of
     // the code names, which writes their lookups again, and keeps the layer glyphs it names. Only
     // a dropped record brings in code that names more layer glyphs, so two rounds more than twice
-    // the records reach a plan that holds.
-    for _ in 0..leaving.alternates.len().saturating_mul(2).saturating_add(2) {
-        match rebuild_once(font, names, masters, kerning_read, kerning_stays, anchored, leaving)? {
-            Ok(r) => return Ok(r),
-            Err(named) => {
+    // the records reach a plan that holds. All rounds share one budget of work.
+    for round in 0..leaving.alternates.len().saturating_mul(2).saturating_add(2).min(MAX_ROUNDS) {
+        match rebuild_once(font, names, masters, kerning_read, kerning_stays, anchored, leaving) {
+            Ok(Ok(r)) => return Ok(r),
+            Ok(Err(named)) => {
                 leaving.alternates.keep(&named);
                 leaving.layers.retain(|g| !named.contains(g));
+                // The next round goes through the names and the plan before it reads anything.
+                let again = leaving.alternates.pairs().saturating_add(names.len());
+                let Some(units) = leaving.work.units.checked_sub(again) else { break };
+                leaving.work.units = units;
             }
+            Err(FeaError::TooMuchWork) if round > 0 => break,
+            Err(e) => return Err(e),
         }
     }
     leaving.alternates.clear();
     leaving.layers.clear();
+    leaving.work = Work::default();
     rebuild_once(font, names, masters, kerning_read, kerning_stays, anchored, leaving)?
         .map_err(|_| FeaError::Invalid("the feature variations could not be left out of the feature code".into()))
 }
@@ -437,9 +454,10 @@ fn rebuild_once(
     kerning_read: bool,
     kerning_stays: bool,
     anchored: &HashSet<u16>,
-    leaving: &Leaving,
+    leaving: &mut Leaving,
 ) -> Result<Result<Rebuilt, HashSet<u16>>, FeaError> {
     let mut w = Writer::new(names);
+    w.set_work(std::mem::take(&mut leaving.work));
     w.set_masters(masters);
     let going: HashSet<u16> = leaving.alternates.glyphs().union(&leaving.layers).copied().collect();
     w.leave_out(leaving.alternates.lookups(), going.clone(), leaving.alternates.complete());
@@ -494,6 +512,7 @@ fn rebuild_once(
     if !going.is_empty() {
         let named = w.glyphs_named(&layout, &going, &omitted);
         if !named.is_empty() {
+            leaving.work = w.take_work();
             return Ok(Err(named));
         }
     }

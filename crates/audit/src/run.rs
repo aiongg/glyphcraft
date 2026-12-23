@@ -6,7 +6,8 @@
 //! - On a source, layer checks run on every layer (the engine's loop over [`crate::audit_layer`]),
 //!   glyph checks on every glyph ([`run_glyphs`]), source checks once ([`run_source`]), binary
 //!   checks on each instance compiled in memory ([`run_binary`] with a [`crate::SourceMap`]), and
-//!   family checks on those instances ([`run_family`]).
+//!   family checks on those instances ([`run_family`]). The instances are compiled as TrueType,
+//!   and as CFF for the checks that need it ([`needs_cff`]).
 //! - On a compiled font, the layer and glyph checks run on the decoded file; checks with the
 //!   [`Precondition::SourceData`] precondition are skipped there.
 //! - Several fonts are also one family: every family check receives all of them and groups them
@@ -130,9 +131,11 @@ impl Tally {
     }
 }
 
-/// Does any of `checks` have this scope?
-pub fn any_of(checks: &[&'static CheckSpec], scope: CheckScope) -> bool {
-    checks.iter().any(|c| c.scope == scope)
+/// Whether `spec` reads compiled fonts and only ones with CFF outlines, so that on a source it needs
+/// the instances compiled as CFF.
+pub fn needs_cff(spec: &CheckSpec) -> bool {
+    matches!(spec.scope, CheckScope::Binary | CheckScope::Family)
+        && spec.preconditions.iter().any(|p| matches!(p, Precondition::CffOutlines | Precondition::Table("CFF ")))
 }
 
 /// Runs the glyph checks among `checks` on each glyph of the context's font, or on the glyphs

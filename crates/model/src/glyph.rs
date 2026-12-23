@@ -430,6 +430,24 @@ impl Path {
         } else {
             self.nodes.reverse();
         }
+        self.move_kinds_on();
+    }
+
+    /// Turns the path round without choosing another first node: the first node stays, the others
+    /// follow in the opposite order, and turning a closed path twice gives it back. A path of
+    /// off-curve nodes alone starts between its last node and its first, so its whole list is
+    /// turned round, which keeps that start.
+    pub fn turn(&mut self) {
+        let from = usize::from(self.closed && self.nodes.iter().any(Node::on_curve));
+        if let Some(rest) = self.nodes.get_mut(from..) {
+            rest.reverse();
+        }
+        self.move_kinds_on();
+    }
+
+    /// Gives each on-curve node of a path whose nodes were just put in the opposite order the kind
+    /// of the segment that now ends at it.
+    fn move_kinds_on(&mut self) {
         // A segment of the reversed path ended, before, at the on-curve node it now starts from: the
         // one before its end in the new order, so the kinds move on by one node. An open path's
         // first node ends no segment.

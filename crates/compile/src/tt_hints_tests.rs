@@ -279,6 +279,17 @@ fn a_variable_font_keeps_the_imported_programs_of_glyphs_that_match_in_every_mas
 /// location each point is where its node is.
 #[test]
 fn a_varying_glyph_with_an_imported_program_moves_its_own_points() {
+    moves_its_own_points(false);
+}
+
+/// In a font opened from TrueType, the paths were turned round and the program still numbers the
+/// font's points.
+#[test]
+fn a_varying_glyph_opened_from_truetype_keeps_the_fonts_points() {
+    moves_its_own_points(true);
+}
+
+fn moves_its_own_points(turned: bool) {
     let node = |x: f64, y: f64, kind| Node::new(x, y, kind);
     // Two off-curve nodes in a row, and an off-curve node first.
     let shape = |w: f64| {
@@ -302,6 +313,9 @@ fn a_varying_glyph_with_an_imported_program_moves_its_own_points() {
             layer.shapes = vec![shape(w)];
         }
         glyphcraft_hinting::imported::set_imported_program(&mut g.layers[0], "SVTCA[0]".into());
+        if turned {
+            g.layers.iter_mut().for_each(glyphcraft_hinting::imported::turn_layer);
+        }
     }
     let var = crate::var::compile_variable(&f, None, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
     let font = FontRef::new(&var.compiled.bytes).unwrap();
