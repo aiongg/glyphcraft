@@ -170,7 +170,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "hint.ps.fixZones",
             "Widen Zones for the Grid",
-            [],
+            ["Glyph", "PostScript Hinting"],
             None,
             "{masters?: [id] (default: every master), dryRun?: bool = false} fixes the `zones.gridCompensation` findings of `hint.ps.validateFontHints` on a font whose grid is a whole number of units above 2: each of the master's own alignment zones whose size is a whole number of grid steps is widened by one unit at each end (the position moves one unit away from the zone and the size grows by two units; a zone at position 0 keeps it and grows by one unit). A zone that comes from a metric's overshoot is not changed, because its position is the metric's; it is listed in `skipped`. A font without such a grid, or with no such zone, is left as it is. One undo step → {changed: [{master, index, old: {position, size}, new: {position, size}}], skipped: [{master, position, size, reason}], dryRun}",
             has_doc,

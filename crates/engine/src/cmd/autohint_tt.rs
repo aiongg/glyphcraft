@@ -43,8 +43,8 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "autohint.tt.run",
-            "Autohint TrueType",
-            [],
+            "Autohint Whole Font",
+            ["Glyph", "TrueType Hinting"],
             None,
             "{glyphs?: [names] (default: every exporting glyph; locked glyphs are skipped), excludeGlyphs?: [names], instance?: name (read its TTFAutohint options and control instructions; at another value of a discrete axis the glyphs are hinted on the hint master of that value), options?: string (TTFAutohint options as long command-line options; replaces the instance's), controlInstructions?: string (replaces the instance's), hintAll?: bool (also glyphs whose layer already has TrueType instructions; default true, false skips them)} run the TrueType autohinter on each glyph's main-master layer and, with a discrete axis, the layer of each other value's hint master (with an instance, only on the layer of its hint master) and store its Snap and Stem instructions there, replacing the layer's instructions; one undo step → {hinted: [{glyph, layer?, instructions}], skipped: [{glyph, layer?, reason}], ignoredOptions: [names], warnings}",
             has_doc,

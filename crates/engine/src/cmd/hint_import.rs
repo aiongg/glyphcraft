@@ -31,7 +31,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
         "hint.tt.removeImportedHinting",
         "Remove Imported TrueType Hinting",
-        [],
+        ["Glyph", "TrueType Hinting"],
         None,
         "{glyphPrograms?: bool (default true), controlValueProgram?: bool (default true), gasp?: bool (default false)} remove the hinting an opened TrueType font brought: with glyphPrograms the imported program of every layer, with controlValueProgram the cvt Table, prep Table Assembly and fpgm Table Assembly parameters, with gasp the gasp Table parameter, each wherever it is set (font, masters, instances); a locked glyph with a program refuses the call when controlValueProgram is on, since the program it would keep needs those parameters, and is skipped otherwise; one undo step, none when there is nothing to remove → {glyphs: layers whose program was removed, parameters: parameters removed, skipped: [{glyph, reason}]}",
         has_doc,

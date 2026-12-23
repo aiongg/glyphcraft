@@ -21,7 +21,8 @@ const PICKER_ROWS: &[&str] =
     &["glyph.addComponent", "glyph.addComponentAllMasters", "cornerComponent.add", "capComponent.add", "segmentComponent.add", "brush.add"];
 
 /// Commands that take selection targets but act on the whole layer when given none (their params docs say so).
-const WHOLE_LAYER_WITHOUT_TARGETS: &[&str] = &["edit.copy", "edit.cut", "path.expandOutline", "path.expandOutlineForAllMasters"];
+const WHOLE_LAYER_WITHOUT_TARGETS: &[&str] =
+    &["edit.copy", "edit.cut", "path.expandOutline", "path.expandOutlineForAllMasters", "path.eraseOpenCorners"];
 
 /// Commands that run once for each glyph they are given although their `targets` do not list `glyphs`.
 pub(super) const PER_GLYPH: &[&str] = &["glyph.addComponent", "glyph.addComponentAllMasters"];

@@ -30,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "path.eraseOpenCorners",
             "Erase Open Corners",
-            [],
+            ["Path"],
             None,
             "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]]} trims each open corner (two segments that cross just before they meet, joined by a short segment, leaving a small loop outside the outline) back to the crossing point: the two segments are split there, curves keeping their shape, the loop is dropped, and the corner's two nodes become one corner node at the crossing. `points` names either node of each corner; without it every open corner of the layer is trimmed. A corner counts only when the crossing lies in the later half of the first segment and the earlier half of the second. A named node with no such corner is left as it is and listed in `skipped` → {erased: count, skipped: [[shape, node]], selection}",
             has_doc,
