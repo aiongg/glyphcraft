@@ -106,14 +106,7 @@ fn parse_table(table: &Value) -> Result<Palettes, String> {
 
 fn fields(session: &glyphcraft_engine::Session) -> Vec<Field> {
     let palettes = session.font().ok().and_then(|f| color_palette::read(f, None).ok()).unwrap_or_default();
-    vec![Field::custom(
-        EDITS,
-        "",
-        PALETTES_KIND,
-        table(&palettes),
-        json!([]),
-        "The palette edits OK runs, in order: [{command, params}] with the colorPalette commands' parameters (no `master`)",
-    )]
+    vec![Field::custom(EDITS, "", PALETTES_KIND, table(&palettes), json!([]), "The font's colour palettes; OK makes all the changes in one step")]
 }
 
 /// The editor opens only on palettes it can read; `edits` is its one parameter.

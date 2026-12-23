@@ -129,13 +129,15 @@ pub fn component_part(ui: &mut Ui, b: &ComponentBox, sent: &mut Vec<Msg>) {
             (&words.slant, &words.slant_tip, "slant", b.slant, b.editable),
             (&words.rotation, &words.rotation_tip, "rotation", b.rotation, b.editable),
         ];
-        let _ = Row::new().show(ui, |ui, _| {
-            for (label, tip, key, value, enabled) in fields {
-                if let Some(n) = field(ui, label, tip, value, enabled) {
-                    sent.push(Msg::run("component.setTransform", with(&target, keyed(key, n))));
+        for pair in fields.chunks(2) {
+            let _ = Row::new().show(ui, |ui, _| {
+                for (label, tip, key, value, enabled) in pair {
+                    if let Some(n) = labelled_field(ui, label, tip, *value, *enabled) {
+                        sent.push(Msg::run("component.setTransform", with(&target, keyed(key, n))));
+                    }
                 }
-            }
-        });
+            });
+        }
         super::info_box_component_state::view(ui, b, sent);
     });
 }
@@ -258,7 +260,7 @@ fn scale_fields(
     for (label, tip, key, value, on) in
         [(&words.scale_x, &words.scale_x_tip, "scaleX", sx, ex), (&words.scale_y, &words.scale_y_tip, "scaleY", sy, ey)]
     {
-        if let Some(n) = field(ui, label, tip, value, on) {
+        if let Some(n) = labelled_field(ui, label, tip, value, on) {
             sent.push(Msg::run(command, with(target, keyed(key, n))));
         }
     }
@@ -279,6 +281,11 @@ fn mode_buttons(ui: &mut Ui, words: &ComponentBoxWords, current: Option<&str>, c
 fn counted(words: &ComponentBoxWords, name: Option<&str>, count: usize) -> String {
     let name = name.unwrap_or(words.multi.as_str());
     if count > 1 { format!("{name} ({count})") } else { name.to_string() }
+}
+
+/// [`field`] with its label shown beside it.
+fn labelled_field(ui: &mut Ui, label: &Label, tip: &Label, value: Option<f64>, enabled: bool) -> Option<f64> {
+    widgets::labelled(ui, label, |ui| field(ui, label, tip, value, enabled)).flatten()
 }
 
 /// A number field that commits only while `enabled`.

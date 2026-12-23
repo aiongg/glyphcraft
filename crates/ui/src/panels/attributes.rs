@@ -30,10 +30,10 @@ use craft::color_ui::ui::{ColorPopover, PickedColor};
 use craft::theme::Srgba;
 use craft::ui::buttons::Button;
 use craft::ui::choice::{Checkbox, Segmented};
-use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Tracked};
+use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Tracked, Trigger};
 use craft::ui::display::{Shade, Text};
 use craft::ui::layout_components::Row;
-use craft::ui::pickers::Select;
+use craft::ui::menu::Menu;
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::text::TextField;
 use egui::Ui;
@@ -224,6 +224,11 @@ fn shadow_text(template: &Label, s: &ShadowLine) -> String {
         .replace("{y}", &widgets::format_number(s.y))
 }
 
+/// [`color_field`] with its label shown beside it.
+fn labelled_color(ui: &mut Ui, label: &Label, color: Option<Rgba8>, salt: &str) -> Option<Rgba8> {
+    widgets::labelled(ui, label, |ui| color_field(ui, label, color, salt)).flatten()
+}
+
 fn view(props: &mut Props<'_>, ui: &mut Ui) {
     let words = Env::of(ui).words::<AttributesWords>();
     let m: &AttributesModel = props.model;
@@ -242,9 +247,8 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
     let addable =
         [("gradient", &words.gradient), ("shadow", &words.shadow), ("innerShadow", &words.inner_shadow), ("patternImage", &words.pattern_image)];
     let entries: Vec<Entry<String>> = addable.iter().map(|(n, l)| Entry::new((*n).to_string(), (*l).clone())).collect();
-    if let Some(attribute) = Select::new(words.add.clone(), Bind::given(String::new()), &entries).show(ui).events.committed()
-        && !attribute.is_empty()
-    {
+    let opener = Button::new(words.add.clone()).show(ui);
+    if let Some(attribute) = Menu::new(words.add.clone()).opened_by(&opener, Trigger::Click).pick(ui, &entries).picked {
         run(sent, "attributes.addAttribute", json!({ "attribute": attribute }));
     }
 
@@ -259,7 +263,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         run(sent, "attributes.setStrokeAlignment", json!({ "alignment": word }));
     }
     let _ = Row::new().wrap(true).show(ui, |ui, _| {
-        if let Some(c) = color_field(ui, &words.stroke_color, m.stroke_color, "glyphcraftAttributes.strokeColor") {
+        if let Some(c) = labelled_color(ui, &words.stroke_color, m.stroke_color, "glyphcraftAttributes.strokeColor") {
             run(sent, "attributes.setStrokeColor", json!({ "color": hex(c) }));
         }
         if Button::new(words.remove_stroke.clone()).show(ui).clicked() {
@@ -270,7 +274,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
     // Fill: hidden while a gradient replaces it.
     if !m.any_gradient {
         let _ = Row::new().wrap(true).show(ui, |ui, _| {
-            if let Some(c) = color_field(ui, &words.fill_color, m.fill_color, "glyphcraftAttributes.fillColor") {
+            if let Some(c) = labelled_color(ui, &words.fill_color, m.fill_color, "glyphcraftAttributes.fillColor") {
                 run(sent, "attributes.setFillColor", json!({ "color": hex(c) }));
             }
             if Button::new(words.remove_fill.clone()).show(ui).clicked() {

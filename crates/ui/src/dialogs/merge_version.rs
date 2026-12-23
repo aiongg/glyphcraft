@@ -50,7 +50,7 @@ pub const SPECS: &[DialogSpec] = &[
         .after(After { command: COMPARE, params: differences })
         .run_on_ok()
         .buttons("Merge", "")
-        .message("The selected differences are taken from the file. Cmd-click a row to leave it out."),
+        .message("The selected differences are taken from the file. Click a row with Cmd or Ctrl held to leave it out."),
 ];
 
 craft::ui::words! {
@@ -205,7 +205,7 @@ fn spaced(field: &str) -> String {
 /// A number, a switch or a short text; `None` for anything longer.
 fn short(value: &Value) -> Option<String> {
     match value {
-        Value::Number(n) => Some(n.to_string()),
+        Value::Number(n) => Some(n.as_f64().map_or_else(|| n.to_string(), super::fields::format_number)),
         Value::Bool(b) => Some(b.to_string()),
         Value::String(s) if !s.is_empty() && s.chars().count() <= MAX_VALUE_CHARS && !s.contains('\n') => Some(s.clone()),
         _ => None,

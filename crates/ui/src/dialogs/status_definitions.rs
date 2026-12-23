@@ -124,7 +124,7 @@ fn fields(session: &Session) -> Vec<Field> {
         STATUSES_KIND,
         Value::Null,
         to_value(&list),
-        "The font's statuses: [{code, name, color (#RRGGBBAA), isDefault}]; codes and names unique, at most one default",
+        "The statuses a glyph can have. Each has its own name and code; at most one is the default",
     )]
 }
 

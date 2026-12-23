@@ -84,7 +84,7 @@ fn fields(_: &Session) -> Vec<Field> {
             PROPERTIES_KIND,
             Value::Null,
             json!([]),
-            "the BDF properties: [{name, value (a whole number, or text)}]",
+            "The properties a BDF file of the strike holds: each a name with a whole number or a text",
         ),
     ]
 }

@@ -55,6 +55,9 @@ pub struct Custom {
     pub row: Option<CustomRowFn>,
 }
 
+/// A text area taller than this holds long lines and gets the wider field.
+const LONG_TEXT_LINES: usize = 8;
+
 /// When a dialog's OK waits for a file to read: it stays greyed out while the field is empty.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Needed {
@@ -451,7 +454,7 @@ impl Field {
             Kind::Bool | Kind::Lock => Param::new(self.key.clone(), label, ParamKind::bool(self.default.as_bool().unwrap_or(false))),
             Kind::Text { lines, .. } => {
                 let param = Param::new(self.key.clone(), label, ParamKind::text(self.default.as_str().unwrap_or_default()));
-                if *lines > 1 { param.multiline(*lines) } else { param }
+                if *lines > 1 { param.multiline(*lines).field_chars(if *lines > LONG_TEXT_LINES { 80 } else { 48 }) } else { param }
             }
             Kind::Choice { choices, labels } => {
                 let options =
