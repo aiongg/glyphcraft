@@ -1015,8 +1015,8 @@ impl VariableSyntax {
     /// reference to a block of an earlier region therefore stands for the block only where the region
     /// has no lookup of its own yet, and where the blocks it refers to were defined in this order.
     /// It does not end the lookup before it, and does not leave the block's flags to the rules behind,
-    /// so a block without rules, or with a `lookupflag`, `script` or `language` statement, is always
-    /// written again.
+    /// so a block without rules, or with a `lookupflag`, `script` or `language` statement ahead of
+    /// further rules of its stretch, is always written again.
     #[allow(clippy::too_many_arguments)]
     fn write_stretch(
         &mut self,
@@ -1043,7 +1043,9 @@ impl VariableSyntax {
                 }
                 Piece::Block { block, rules, settings } => {
                     let name = code.get(block.name.clone()).unwrap_or("");
-                    if *rules && !*settings && !written.own && written.last.is_none_or(|last| last < order) {
+                    let behind = pieces.get(n.saturating_add(1)..).unwrap_or_default();
+                    let leaves = *settings && behind.iter().any(Piece::has_rules);
+                    if *rules && !leaves && !written.own && written.last.is_none_or(|last| last < order) {
                         out.write(&format!("lookup {name};"), block.whole.clone());
                         written.last = Some(order);
                     } else {
@@ -1060,7 +1062,7 @@ impl VariableSyntax {
                     }
                 }
             }
-            if out.text.len() > MAX_CODE_BYTES {
+            if out.text.len().max(out.read) > MAX_CODE_BYTES {
                 return Err(too_long());
             }
         }
@@ -1480,6 +1482,8 @@ fn remap(mut e: VariableSyntaxError, map: &OffsetMap) -> VariableSyntaxError {
 struct Out {
     text: String,
     map: OffsetMap,
+    /// The bytes [`Out::copy_renaming`] has read, which may leave most of them out.
+    read: usize,
 }
 
 impl Out {
@@ -1501,6 +1505,7 @@ impl Out {
     /// them. Where the text is written `again`, its `markClass` statements are left out: they hold for
     /// the whole file, and the compiler refuses one behind a rule that uses a mark class.
     fn copy_renaming(&mut self, code: &str, masked: &str, range: Range<usize>, renamed: &HashMap<String, String>, again: bool) {
+        self.read = self.read.saturating_add(range.len());
         let mut edits: Vec<(Range<usize>, &str)> = Vec::new();
         if !renamed.is_empty() {
             let new = |name: &Range<usize>| code.get(name.clone()).and_then(|n| renamed.get(bare(n)));
@@ -1896,6 +1901,14 @@ enum Piece {
     /// A lookup block, and whether it has rules, and `lookupflag`, `script` or `language` statements,
     /// which stay in force behind it.
     Block { block: LookupBlock, rules: bool, settings: bool },
+}
+
+impl Piece {
+    fn has_rules(&self) -> bool {
+        match self {
+            Piece::Text { rules, .. } | Piece::Block { rules, .. } => *rules,
+        }
+    }
 }
 
 /// What a region has so far.

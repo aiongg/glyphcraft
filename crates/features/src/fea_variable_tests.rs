@@ -852,6 +852,15 @@ fn a_copied_lookup_keeps_its_contextual_references_and_leaves_out_mark_classes()
     assert_eq!(text.matches("markClass").count(), 1, "{text}");
 }
 
+/// The copies leave the mark classes out, so the length of the text does not limit the work.
+#[test]
+fn text_read_again_for_many_regions_is_capped() {
+    let marks = "markClass f <anchor 0 0> @TOP; ".repeat(12_000);
+    let nested: String = (0..60).map(|i| format!("condition {} < wght; sub a by b; ", 502 + i)).collect();
+    let error = refused(&format!("feature mark {{ condition 501 < wght; sub b by c; {marks} {nested} }} mark;"), &weight());
+    assert!(error.message.contains("larger than"), "{}", error.message);
+}
+
 #[test]
 fn another_feature_cannot_apply_a_lookup_with_several_names() {
     let rules = "condition 500 < wght; sub a by b; lookup n { sub b by c; } n; condition 600 < wght; sub c by d;";
@@ -866,6 +875,11 @@ fn another_feature_cannot_apply_a_lookup_with_several_names() {
         syntax.lower("feature calt { sub b' lookup n c; } calt;").unwrap();
         assert!(syntax.lower(&format!("feature liga {{ {other} }} liga;")).is_err(), "{other}");
     }
+    // Flags that no rule behind the block has need no copy.
+    let flags = "feature ccmp { condition 500 < wght; lookup n { lookupflag IgnoreMarks; sub b by c; } n; condition 600 < wght; \
+                 lookup m { sub c by d; } m; } ccmp;";
+    assert_same_lookups(flags);
+    variable(&format!("{flags} feature liga {{ condition 500 < wght; lookup n; }} liga;"), &weight()).unwrap();
     // One lookup that every region refers to has one name.
     let single =
         "feature ccmp { condition 500 < wght; lookup n { sub b by c; } n; condition 600 < wght; sub c by d; } ccmp; feature liga { lookup n; } liga;";
