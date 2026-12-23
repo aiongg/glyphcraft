@@ -1,4 +1,4 @@
-use glyphcraft_model::{Anchor, Component, Dimension, Path, ShapeAttrs};
+use glyphcraft_model::{Anchor, AxisRule, Component, Dimension, Path, ShapeAttrs};
 
 use super::*;
 use crate::colorkeys::COLOR_LAYERS;
@@ -61,6 +61,25 @@ fn list(font: &Font) -> Option<&Value> {
 
 fn has_loss(font: &Font, part: &str) -> bool {
     crate::ufo::info_losses(font).iter().any(|l| l.contains(part))
+}
+
+/// An alternate palette layer is drawn in its range only, so the mapping, which has no ranges, does
+/// not name it.
+#[test]
+fn an_alternate_palette_layer_is_not_in_the_layer_mapping_of_a_ufo() {
+    let rules = vec![AxisRule { min: Some(500.0), max: None }];
+    let font = font_with(|m| {
+        let mut alternate = palette_layer(m, 1, rect(ShapeAttrs::default()), false);
+        alternate.info.attrs.axis_rules = rules.clone();
+        vec![("A", palette_layer(m, 0, rect(ShapeAttrs::default()), false)), ("A", alternate)]
+    });
+    let plain = files_alone(&font);
+    let mapped: Vec<_> = other_layers(&plain, "A").iter().filter_map(|l| l.info.attrs.color_palette).collect();
+    assert_eq!((mapped, other_layers(&plain, "A").len()), (vec![PaletteEntry::Index(0)], 2));
+    let back = reopened(&font);
+    let layers = other_layers(&back, "A");
+    let alternate = layers.iter().find(|l| l.info.attrs.color_palette == Some(PaletteEntry::Index(1))).unwrap();
+    assert_eq!((layers.len(), &alternate.info.name, &alternate.info.attrs.axis_rules), (2, &None, &rules));
 }
 
 #[test]

@@ -1079,8 +1079,10 @@ makeotf in these points:
   the Macintosh name ID 17 alone.
 - A TrueType source built as TrueType keeps its glyph order and code points; a
   GlyphOrderAndAliasDB that is applied must list the same glyphs in the same order. Its contours
-  keep their direction unless `outlines.keepDirection` is given, and a release build gets no stub
-  `DSIG` unless `stub-dsig` or the project file asks for one.
+  keep their direction unless `outlines.keepDirection` is given or the areas of the default
+  master's contours add up to PostScript direction, as after Correct Path Direction: they are
+  reversed then. The reference keeps the direction of such a source too. A release build gets no
+  stub `DSIG` unless `stub-dsig` or the project file asks for one.
 - An opened OpenType font states the top of its underline, as `post` does, so its `post` keeps the
   position and the CFF table gets the centre, half the thickness lower.
 - A CID-keyed source, and one whose feature code has a `table vmtx` block, gets `vhea`, `vmtx`

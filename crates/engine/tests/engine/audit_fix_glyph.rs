@@ -452,6 +452,40 @@ fn audit_fix_merges_overlaps_without_losing_what_stands_in_a_counter() {
     assert!(d.within(0.01, 1e-4), "{} square units are drawn otherwise", d.total);
 }
 
+/// A path drawn as an 8 fills its two halves in opposite directions. The hole in the smaller half
+/// runs the way the whole path does, and stays a hole.
+#[test]
+fn audit_fix_keeps_the_hole_in_each_half_of_a_path_that_crosses_itself() {
+    let mut s = Session::with_document();
+    let paths = [
+        // Counter-clockwise on the left, 400 units high; clockwise on the right, 300 high.
+        json!([
+            line(0.0, 0.0),
+            line(300.0, 0.0),
+            line(300.0, 300.0),
+            line(600.0, 300.0),
+            line(600.0, 100.0),
+            line(200.0, 100.0),
+            line(200.0, 400.0),
+            line(0.0, 400.0)
+        ]),
+        json!([line(50.0, 150.0), line(50.0, 250.0), line(150.0, 250.0), line(150.0, 150.0)]),
+        json!([line(400.0, 150.0), line(500.0, 150.0), line(500.0, 250.0), line(400.0, 250.0)]),
+    ];
+    for nodes in paths {
+        add(&mut s, "A", nodes);
+    }
+    let drawn = |s: &Session| -> Vec<glyphcraft_geom::BezPath> {
+        let layer = &s.font().unwrap().glyph("A").unwrap().layers[0];
+        layer.shapes.iter().filter_map(|x| if let Shape::Path(p) = x { p.to_bez().ok() } else { None }).collect()
+    };
+    let before = drawn(&s);
+    let r = fix_one(&mut s, "check.outlines.overlap", Some("A"), "path.removeOverlap");
+    assert_eq!(r["applied"][0]["params"]["shapes"], json!([0, 1, 2]), "{r}");
+    let d = glyphcraft_pathops::coverage_difference(&before, &drawn(&s)).unwrap();
+    assert!(d.within(0.01, 1e-4), "{} square units are drawn otherwise", d.total);
+}
+
 #[test]
 fn audit_fix_last_stage_renames_a_mistyped_language_tag_in_the_feature_code() {
     let mut s = Session::with_document();
