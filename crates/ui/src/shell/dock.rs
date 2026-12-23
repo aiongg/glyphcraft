@@ -324,8 +324,13 @@ pub fn show_window(workspace: &mut Workspace<PanelId>, panel: PanelId, open: boo
 /// Shows `panel` when it is hidden, hides it when it shows.
 pub fn toggle(workspace: &mut Workspace<PanelId>, panel: PanelId) {
     let shown = workspace.layout().panel_state(&panel) != PanelState::Hidden;
+    set_shown(workspace, panel, !shown);
+}
+
+/// Shows `panel` in front of its group, or hides it.
+pub fn set_shown(workspace: &mut Workspace<PanelId>, panel: PanelId, show: bool) {
     // A refused move (a protected panel) leaves the layout as it was.
-    let _ = workspace.set_visible(panel, !shown, None, false, |p| p.permissions());
+    let _ = workspace.set_visible(panel, show, None, false, |p| p.permissions());
 }
 
 /// What the dock reads of each panel: its title and whether it is the document canvas, and its permissions.

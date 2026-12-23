@@ -311,6 +311,28 @@ fn dropped_files_place_as_add_image_does() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A picture dropped on an iColor layer and an SVG file dropped on an svg layer become that layer's image; a file of the
+/// other kind is placed as Add Image places it.
+#[test]
+fn a_file_dropped_on_an_image_layer_becomes_its_image() {
+    use super::drop::layer_image;
+    let (mut app, dir) = image_app("dropcolor");
+    run(&mut app, "layers.addBackupLayer", json!({"glyphs": ["A"], "name": "colour"}));
+    let layer = app.models.layers.all.iter().find(|r| r.is_backup()).unwrap().id.clone();
+    shell(&mut app, "layers.select", json!({"layer": layer}));
+    let (png, svg) = (vec![dir.join("x.PNG")], vec![dir.join("x.svg")]);
+    assert_eq!(layer_image(&app, &png), None, "a layer that is no colour layer");
+    let with = |file: &PathBuf| json!({"glyph": "A", "layer": layer, "path": file.to_string_lossy()});
+
+    run(&mut app, "layer.convertToIColor", json!({"glyph": "A", "layer": layer}));
+    assert_eq!(layer_image(&app, &png), Some(("layer.setIColorImage", with(&png[0]))));
+    assert_eq!(layer_image(&app, &svg), None);
+    run(&mut app, "layer.convertToSvg", json!({"glyph": "A", "layer": layer}));
+    assert_eq!(layer_image(&app, &svg), Some(("layer.setSvgImage", with(&svg[0]))));
+    assert_eq!(layer_image(&app, &png), None);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// Font View cells draw the image of their glyph's master layer: always on an empty glyph, behind paths while Show
 /// Image is on.
 #[test]

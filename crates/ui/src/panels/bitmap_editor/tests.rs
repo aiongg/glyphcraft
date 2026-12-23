@@ -196,6 +196,11 @@ fn the_canvas_menu_posts_its_items() {
     let strike = json!({"ppem": 12, "depth": 1});
     let flip = Msg::run("bitmap.transform", json!({"glyphs": ["A"], "strike": strike, "op": "flipH"}));
     assert!(pick(true, "Flip Horizontally").contains(&flip));
+    assert!(pick(true, "Copy Pixels").contains(&Msg::View(ViewMsg::Bitmap(BitmapInput::Copy))));
+    assert!(!pick(true, "Paste Pixels").contains(&Msg::View(ViewMsg::Bitmap(BitmapInput::Paste))), "nothing has been copied");
+    let rect = json!({"x": 0, "y": 0, "width": 2, "height": 2});
+    let clear = Msg::run("bitmap.editRegion", json!({"glyph": "A", "strike": strike, "rect": rect, "op": "clear"}));
+    assert!(pick(true, "Clear Pixels").contains(&clear));
     let width = json!({"dialog": "dialog.bitmapWidth", "params": {"glyph": "A", "strike": strike}});
     let width = Msg::Shell(CommandRef::with_params("dialog.open", width));
     assert!(pick(false, "Set Width…").contains(&width));

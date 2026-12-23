@@ -30,7 +30,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Show or Hide Panel",
         menu: &[],
         shortcut: None,
-        params: "{panel: string} show the panel with this id, or hide it when it shows (ids: `PanelId::id`)",
+        params: "{panel: string, show?: bool (default: the other of what it is now)} show the panel with this id, in front of the panels tabbed with it, or hide it (ids: `PanelId::id`)",
     },
     UiCommand {
         id: "window.resetLayout",
@@ -63,7 +63,10 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         "window.togglePanel" => {
             let id = command.params.get("panel").and_then(|p| p.as_str()).ok_or("`panel` is required")?;
             let panel = PanelId::from_id(id).ok_or_else(|| format!("no panel `{id}`"))?;
-            dock::toggle(&mut app.view.workspace, panel);
+            match super::params::flag(&command.params, "show")? {
+                None => dock::toggle(&mut app.view.workspace, panel),
+                Some(show) => dock::set_shown(&mut app.view.workspace, panel, show),
+            }
             Ok(())
         }
         "window.resetLayout" => {
@@ -233,6 +236,11 @@ mod tests {
             "the same tab is in front"
         );
         assert_eq!(checked(&t, "layers"), Some(true));
+        for _ in 0..2 {
+            t.app.fire(CommandRef::with_params("window.togglePanel", serde_json::json!({"panel": "attributes", "show": true})));
+            t.frame();
+            assert_eq!(state(&t, PanelId::Attributes), PanelState::Front, "asked to show, a panel that shows stays");
+        }
         t.app.fire(CommandRef::with_params("window.palette", json!({"on": true})));
         t.frame();
         assert_eq!(state(&t, PanelId::GlyphMetrics), PanelState::Front, "showing a shown Palette changes nothing");

@@ -49,6 +49,8 @@ pub struct BitmapEditorModel {
     pub max_level: u8,
     pub show_outline: bool,
     pub show_grid: bool,
+    /// Pixels have been copied, so Paste Pixels can draw them.
+    pub can_paste: bool,
 }
 
 /// The glyph and strike the window shows: the ones it was opened on while the font has them, else the glyph the
@@ -83,6 +85,7 @@ fn editor(font: &Font, view: &ViewState) -> BitmapEditorModel {
         tool: state.tool.word().to_string(),
         show_outline: state.outline,
         show_grid: state.grid,
+        can_paste: state.copied.is_some(),
         pixel_size: state.pixel_size,
         has_outlines: glyphcraft_engine::cmd::bitmap_edit::has_outlines(font),
         has_strikes: !font.bitmap_strikes.is_empty(),

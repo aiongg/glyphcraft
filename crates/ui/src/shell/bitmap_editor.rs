@@ -7,7 +7,8 @@
 //!
 //! A press on the pixel canvas starts a stroke of the current tool (`glyphcraft_tools::bitmap`); the stroke previews
 //! as `bitmap.setPixels` on a snapshot while the pointer moves, and its release keeps it as one undo step. Alt with a
-//! press in a grey strike picks the level under the pointer as the shade instead. `ui.inspect` reports the window
+//! press in a grey strike picks the level under the pointer as the shade instead. Copy keeps the shown bitmap's pixels in
+//! the view ([`CopiedPixels`]) and Paste draws them over the glyph shown then (`bitmap.pasteRegion`). `ui.inspect` reports the window
 //! under `bitmapEditor`.
 
 mod canvas;
@@ -96,6 +97,16 @@ pub struct BitmapEditorView {
     pub pixel_size: Option<u8>,
     /// The stroke in progress and the glyph and strike it draws on.
     pub stroke: Option<(BitmapStroke, String, (u16, u8))>,
+    /// What Copy Pixels copied last.
+    pub copied: Option<CopiedPixels>,
+}
+
+/// The pixels of a glyph's bitmap as `bitmap.pasteRegion` takes them: its `rows`, `at` and `depth`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CopiedPixels {
+    pub rows: Value,
+    pub at: Value,
+    pub depth: Value,
 }
 
 impl Default for BitmapEditorView {
@@ -109,6 +120,7 @@ impl Default for BitmapEditorView {
             grid: true,
             pixel_size: None,
             stroke: None,
+            copied: None,
         }
     }
 }
@@ -125,6 +137,10 @@ pub enum BitmapInput {
     Release([f64; 2]),
     /// The gesture was given up (Escape, a lost pointer): the stroke changes nothing.
     Cancel,
+    /// Copies the pixels of the bitmap shown.
+    Copy,
+    /// Draws the copied pixels over the bitmap shown, where they were in theirs.
+    Paste,
 }
 
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
@@ -243,7 +259,39 @@ pub fn input(app: &mut GlyphCraftApp, input: BitmapInput) -> Result<(), String> 
             cancel_stroke(app);
             Ok(())
         }
+        BitmapInput::Copy => copy(app),
+        BitmapInput::Paste => {
+            cancel_stroke(app);
+            let params = paste_params(app)?;
+            app.session.execute("bitmap.pasteRegion", &params).map(drop).map_err(|e| e.to_string())
+        }
     }
+}
+
+/// Keeps the pixels of the bitmap shown for Paste.
+fn copy(app: &mut GlyphCraftApp) -> Result<(), String> {
+    let font = app.session.font().map_err(|e| e.to_string())?;
+    let (glyph, strike) = shown(font, &app.view).ok_or("the Bitmap Glyph Editor shows no glyph")?;
+    let bitmap = strike.glyph(&glyph.name).filter(|b| b.width > 0 && b.height > 0).ok_or("the glyph has no bitmap to copy")?;
+    let params = json!({
+        "glyph": glyph.name, "strike": strike_param((strike.ppem, strike.depth)),
+        "rect": {"x": bitmap.left, "y": bitmap.bottom, "width": bitmap.width, "height": bitmap.height},
+    });
+    let region = app.session.query("bitmap.copyRegion", &params).map_err(|e| e.to_string())?;
+    let part = |key: &str| region.get(key).cloned().unwrap_or(Value::Null);
+    app.view.bitmap_editor.copied = Some(CopiedPixels { rows: part("rows"), at: part("at"), depth: part("depth") });
+    Ok(())
+}
+
+/// The parameters of `bitmap.pasteRegion` that draw the copied pixels on the glyph and strike shown.
+fn paste_params(app: &GlyphCraftApp) -> Result<Value, String> {
+    let font = app.session.font().map_err(|e| e.to_string())?;
+    let (glyph, strike) = shown(font, &app.view).ok_or("the Bitmap Glyph Editor shows no glyph")?;
+    let copied = app.view.bitmap_editor.copied.as_ref().ok_or("no pixels have been copied")?;
+    Ok(json!({
+        "glyph": glyph.name, "strike": strike_param((strike.ppem, strike.depth)),
+        "rows": copied.rows, "at": copied.at, "depth": copied.depth,
+    }))
 }
 
 fn strike_param((ppem, depth): (u16, u8)) -> Value {

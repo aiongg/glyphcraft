@@ -48,10 +48,10 @@ label = "Show or Hide Panel"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{panel: id}"
+params = "{panel: id, show?: bool}"
 area = "ui-chrome"
 milestone = "M3"
-summary = "Opens a dock panel that is closed, or closes it. Window › Panels lists every panel but the document area as a check row, checked while the panel is open."
+summary = "Opens a dock panel that is closed, or closes it; with `show`, opens or closes it whatever it was. Window › Panels lists every panel but the document area as a check row, checked while the panel is open."
 ref = "Palette"
 status = "inferred"
 own = true
@@ -414,6 +414,7 @@ controls = [
   "plus button (bottom left): new backup layer",
   "minus button: delete the selected layer",
   "actions menu: Use as Master",
+  "colour layer menu: turn the selected layers into Color, Color Palette, iColor or svg layers, choose the image of an iColor or svg layer, edit the palettes, open the Attributes panel",
   "filter menu: Only Show Layers from Current Master, Hide Backup Layers",
   "drag handle at the bottom edge: resize the section",
 ]
@@ -428,6 +429,7 @@ guesses = [
   "The row menu acts on every selected row when the clicked one is selected; Use as Master then needs one backup of each master, and the intermediate and alternate editors need one row and one glyph. A right-click on one of three selected rows settles it.",
   "The master layer becomes active when the active layer is deleted, also when another master is the current one.",
   "While a row is dragged, an accent-coloured line between rows shows where it will land, and the master row is outlined when a backup dropped there would replace the master layer.",
+  "A Colour Layer menu beside the buttons offers the four colour kinds with a line on each, besides the row's context menu; the image of an iColor or svg layer is chosen there or in the row's context menu, or dropped on the canvas.",
   "Dropping on a row's upper half puts the dragged row above it, on its lower half below it.",
   "A row that is not a backup, dropped on its own master's row, moves to the top of that master's rows.",
   "A backup dropped on another master's row is refused, as Use as Master restores a backup only into its own master.",
@@ -1191,7 +1193,7 @@ kind = "engine"
 params = "{glyphs: [names], layers?: [row ids], row: id} → {row, rows, items: [{id, label, checked, refused}]}"
 area = "layers"
 milestone = "M3"
-summary = "Query returning the items of a Layers row's context menu: the commands whose context is the Layers rows, without the commands that take a status off (the ticked status item does that). An item acts on every selected row when the clicked row is one of them, else on that row alone. Delete and Rename are refused on master layers, Use as Master unless the rows are backups with at most one per master, Intermediate on a master layer, and an unticked status item with several glyphs."
+summary = "Query returning the items of a Layers row's context menu: the commands whose context is the Layers rows, without the commands that take a status off (the ticked status item does that). An item acts on every selected row when the clicked row is one of them, else on that row alone. Delete and Rename are refused on master layers, Use as Master unless the rows are backups with at most one per master, Intermediate on a master layer, the colour kinds when every row is a master layer (else the master layers are skipped), Re-Interpolate when a row is a backup or a colour layer, and an unticked status item with several glyphs."
 ref = "Palette › Layers"
 status = "inferred"
 guesses = [

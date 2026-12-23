@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::host::Host;
+use craft::host::{Host, Picked, ScriptedFiles};
 use craft::ui::contract::Tracked;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::testing::Fixture;
@@ -11,7 +11,7 @@ use glyphcraft_engine::model::Layer;
 use serde_json::{Value, json};
 
 use super::{DropAction, Props, drop_action, drop_command, row_command, row_entries, show};
-use crate::app::models::layers::{LayerRow, LayersModel};
+use crate::app::models::layers::{ColorEntry, LayerRow, LayersModel};
 use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 
 /// A font whose glyph A has a second master `m02`, three backups under `m01` and one under `m02`; the ids of the
@@ -147,8 +147,39 @@ fn rows_and_buttons_post_their_commands() {
     assert_eq!((add.id.as_str(), params), ("layers.addBackupLayer", json!({"glyphs": ["A"], "master": "m01", "from": "m01"})));
 }
 
+/// Colour Layer turns the selected backup into a layer of the kind picked and is off on a master layer; the menu of an
+/// iColor row then offers Choose Image…, which asks for the file and links it to the layer.
+#[test]
+fn the_colour_layer_menu_makes_a_colour_layer_and_its_image_is_chosen_from_a_file() {
+    let (mut app, [one, ..]) = two_masters();
+    let words = super::LayersWords::default();
+    let menu = |app: &GlyphCraftApp, id: &str| row_entries(&app.models.layers, row(&app.models.layers, id), &words);
+    let refused =
+        |app: &GlyphCraftApp, id: &str| menu(app, id).iter().any(|e| e.value().is_some_and(|v| v == "layer.convertToColor") && !e.is_enabled());
+    assert!(refused(&app, "m01") && !refused(&app, &one));
+
+    press_all(&mut app, &["Colour Layer"]);
+    assert!(app.models.layers.all.iter().all(|r| r.color.is_none()), "the master layer is selected: the button is off");
+    shell(&mut app, "layers.select", json!({"layer": one}));
+    press_all(&mut app, &["Colour Layer", "iColor"]);
+    assert!(matches!(row(&app.models.layers, &one).color, Some(ColorEntry::IColor { .. })), "{}", app.status);
+
+    let picture = std::env::temp_dir().join("glyphcraft-one.png");
+    app.host = Arc::new(Host::builder(APP).files(Arc::new(ScriptedFiles::answering(vec![Picked::Paths(vec![picture])]))).build());
+    press_all(&mut app, &["Colour Layer", "Choose Image…"]);
+    app.drain();
+    let font = app.session.font().unwrap();
+    let image = font.glyph("A").unwrap().layers.iter().find(|l| l.id == one).unwrap().info.image.clone();
+    assert!(image.and_then(|i| i.path).is_some_and(|p| p.ends_with("glyphcraft-one.png")), "{}", app.status);
+}
+
 /// Clicks the button `label` of the panel as `app` shows it and runs what it posts.
 fn press(app: &mut GlyphCraftApp, label: &str) {
+    press_all(app, &[label]);
+}
+
+/// Clicks the controls `labels` one after the other (a button, then an item of its menu) and runs what they post.
+fn press_all(app: &mut GlyphCraftApp, labels: &[&str]) {
     let model = Tracked::new((*app.models.layers).clone());
     let posted = Rc::new(RefCell::new(Vec::new()));
     let seen = Rc::clone(&posted);
@@ -158,8 +189,10 @@ fn press(app: &mut GlyphCraftApp, label: &str) {
         seen.borrow_mut().extend(sent);
     });
     fixture.settle();
-    let button = fixture.by_label(label).unwrap_or_else(|| panic!("no button {label}"));
-    fixture.click(&button).settle();
+    for label in labels {
+        let control = fixture.by_label(label).unwrap_or_else(|| panic!("no control {label}"));
+        fixture.click(&control).settle();
+    }
     app.sent.extend(posted.borrow_mut().drain(..));
     app.drain();
     assert!(app.status.is_empty(), "{}", app.status);

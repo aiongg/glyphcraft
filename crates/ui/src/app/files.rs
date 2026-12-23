@@ -20,6 +20,8 @@
 //! | `view.filterByEncodingFile` | an encoding file, unless `name` names a built-in encoding |
 //! | `settings.importShortcuts`, `settings.exportShortcuts` | a JSON file of keyboard shortcuts to read, unless `shortcuts` gives them, or to write |
 //! | `kerning.loadPairList` | a list file for the Pairs & Phrases panel, unless `text` or `reset` names the list |
+//! | `layer.setIColorImage`, `layer.setSvgImage` | the picture of an iColor layer, or the SVG file of an svg layer |
+//! | `attributes.addAttribute` with the pattern image | the picture, into `image` |
 //! | `macroPanel.open`, `macroPanel.save` | a `.fcmacro` file to read into the Macro Panel's editor, or to write it to |
 //!
 //! Engine and shell commands alike: a shell command of the table asks before it runs, as an engine command does.
@@ -52,6 +54,9 @@ pub const PICKED: &[(&str, &str)] = &[
     ("macroPanel.open", "path"),
     ("macroPanel.save", "path"),
     ("kerning.loadPairList", "path"),
+    ("layer.setIColorImage", "path"),
+    ("layer.setSvgImage", "path"),
+    ("attributes.addAttribute", "image"),
 ];
 
 /// Most files one picker answer opens; the rest are left alone.
@@ -67,6 +72,8 @@ const PROJECT_EXTENSION: &str = "glyphcraftproject";
 pub const COMPILED_EXTENSIONS: [&str; 6] = ["ttf", "otf", "ttc", "otc", "woff", "woff2"];
 /// The file kinds `plugin.installFromFile` installs: modules and macros.
 const EXTENSION_FILES: [&str; 2] = ["wasm", "fcmacro"];
+/// The picture files an iColor layer or a pattern takes.
+pub const BITMAP_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "tif", "tiff"];
 /// The file kinds a project can link.
 pub const FONT_EXTENSIONS: [&str; 5] = ["glyphs", "glyphspackage", "ufo", "designspace", "glyphcraft"];
 
@@ -199,6 +206,14 @@ fn request(session: &Session, command: &CommandRef) -> Option<(PickRequest, &'st
                 return None;
             }
             (PickRequest::open("pairList").title("Load Pair List"), Fill::One)
+        }
+        "layer.setIColorImage" => (PickRequest::open("image").title("Choose Image").filter("Pictures", &BITMAP_EXTENSIONS), Fill::One),
+        "layer.setSvgImage" => (PickRequest::open("image").title("Choose Image").filter("SVG", &["svg"]), Fill::One),
+        "attributes.addAttribute" => {
+            if command.params.get("attribute").and_then(Value::as_str) != Some("patternImage") {
+                return None;
+            }
+            (PickRequest::open("image").title("Choose Pattern Image").filter("Pictures", &BITMAP_EXTENSIONS), Fill::One)
         }
         "macroPanel.open" => {
             let filter = [crate::shell::macro_editor::EXTENSION];

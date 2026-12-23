@@ -23,7 +23,11 @@
 //! selected rows they act on all of those (Intermediate on those that are no master layers).
 //!
 //! Colour layers show their kind's label after the name: a Color Palette layer also its colour, a click on which opens
-//! the chooser (`layer.setColorPaletteIndex`); an iColor layer its size in a field (`layer.setIColorSize`).
+//! the chooser (`layer.setColorPaletteIndex`), which ends with Edit Palettes… (`colorPalette.edit`); an iColor layer its
+//! size in a field (`layer.setIColorSize`). The Colour Layer button and the row menu turn layers into colour layers and
+//! choose the image of an iColor or svg layer (`layers/color.rs`).
+
+mod color;
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -72,6 +76,8 @@ craft::ui::words! {
         choose_color: "glyphcraftLayers.chooseColor" = "Choose the palette colour";
         /// The chooser's text colour entry.
         text_color: "glyphcraftLayers.textColor" = "Text colour";
+        /// The chooser's last entry.
+        edit_palettes: "glyphcraftLayers.editPalettes" = "Edit Palettes…";
         /// An iColor layer's size field.
         icolor_size: "glyphcraftLayers.iColorSize" = "Size in pixels per em";
         /// Why Use as Master cannot act on the selected rows.
@@ -86,6 +92,12 @@ craft::ui::words! {
         edit_coordinates: "glyphcraftLayers.editCoordinates" = "Edit the coordinates";
         /// Why a master layer cannot be intermediate.
         master_not_intermediate: "glyphcraftLayers.masterNotIntermediate" = "A master layer cannot be an intermediate layer";
+        /// Why a master layer cannot be a colour layer.
+        master_no_color: "glyphcraftLayers.masterNoColor" = "A master layer cannot be a colour layer: add a backup layer first";
+        /// Why a backup cannot be re-interpolated.
+        backup_no_place: "glyphcraftLayers.backupNoPlace" = "A backup layer has no place between the masters to interpolate at";
+        /// Why a colour layer cannot be re-interpolated.
+        color_not_interpolated: "glyphcraftLayers.colorNotInterpolated" = "Colour layers are not interpolated";
     }
 }
 
@@ -301,17 +313,27 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         for (id, opener) in swatches.drain(..) {
             let Some(row) = model.row(&id) else { continue };
             let Some(button) = out.opener(opener) else { continue };
-            if let Some(index) = chooser(ui, &words, row, button) {
-                sent.extend(on_each(model, &[row], "layer.setColorPaletteIndex", &json!({ "index": index })));
-            }
+            let index = match chooser(ui, &words, row, button) {
+                Some(PaletteChoice::Index(i)) => json!(i),
+                Some(PaletteChoice::Text) => json!("*"),
+                Some(PaletteChoice::Edit) => {
+                    sent.push(Msg::Shell(CommandRef::new("colorPalette.edit")));
+                    continue;
+                }
+                None => continue,
+            };
+            sent.extend(on_each(model, &[row], "layer.setColorPaletteIndex", &json!({ "index": index })));
         }
         if let Some(row) = menu_row.as_deref().and_then(|id| model.row(id)) {
-            let entries = row_entries(model, row, &words);
+            let mut entries = row_entries(model, row, &words);
+            entries.extend(color::image_entry(model, row, &Env::of(ui).words::<color::ColorWords>(), &words));
             let menu = Menu::context(words.row_menu.clone(), &out.response).pick(ui, &entries);
             let open = menu.closed.is_none() && menu.picked.is_none();
             if let Some(command) = menu.picked {
                 if command == "layers.rename" {
                     request_rename(ui.ctx(), out.response.id, &row.id);
+                } else if command == color::CHOOSE_IMAGE {
+                    sent.extend(color::choose_image(model, row));
                 } else {
                     sent.extend(row_command(model, row, &command));
                 }
@@ -413,6 +435,7 @@ fn buttons(ui: &mut Ui, model: &LayersModel, words: &LayersWords, sent: &mut Vec
         if Button::new(words.use_as_master.clone()).enabled(usable).show(ui).clicked() && usable {
             sent.extend(use_as_master(model, &selected));
         }
+        color::button(ui, model, &selected, words, sent);
         let filter = Button::new(words.filter.clone()).show(ui);
         let entries = [
             Entry::new("layers.onlyShowLayersFromCurrentMaster", words.current_master_only.clone()).checked(model.current_master_only),
@@ -429,25 +452,37 @@ fn buttons(ui: &mut Ui, model: &LayersModel, words: &LayersWords, sent: &mut Vec
     });
 }
 
-/// The palette colour chooser of a Color Palette layer, hung from its swatch: the index picked, or `"*"` for the
-/// text colour.
-fn chooser(ui: &mut Ui, words: &LayersWords, row: &LayerRow, button: &egui::Response) -> Option<Value> {
+/// What the palette colour chooser offers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PaletteChoice {
+    /// A colour of the palettes, by its index.
+    Index(u16),
+    /// The text colour.
+    Text,
+    /// The editor of the font's palettes.
+    Edit,
+}
+
+/// The palette colour chooser of a Color Palette layer, hung from its swatch.
+fn chooser(ui: &mut Ui, words: &LayersWords, row: &LayerRow, button: &egui::Response) -> Option<PaletteChoice> {
     let Some(ColorEntry::Palette { current, palette, .. }) = &row.color else { return None };
-    let mut entries: Vec<Entry<Option<u16>>> = palette
+    let mut entries: Vec<Entry<PaletteChoice>> = palette
         .iter()
         .take(MAX_CHOOSER_ROWS)
         .zip(0u16..)
         .map(|(c, i)| {
             let label = color_layers::label(&ColorLayerKind::Palette(PaletteEntry::Index(i)));
-            Entry::new(Some(i), label).swatch(rgba(*c)).checked(*current == Some(i))
+            Entry::new(PaletteChoice::Index(i), label).swatch(rgba(*c)).checked(*current == Some(i))
         })
         .collect();
-    entries.push(Entry::new(None, words.text_color.clone()).checked(current.is_none()));
+    entries.push(Entry::new(PaletteChoice::Text, words.text_color.clone()).checked(current.is_none()));
+    entries.push(Entry::separator());
+    entries.push(Entry::new(PaletteChoice::Edit, words.edit_palettes.clone()));
     let menu = Menu::new(words.choose_color.clone())
         .id_salt(("glyphcraftLayers.chooser", row.id.as_str()))
         .opened_by(button, Trigger::Click)
         .pick(ui, &entries);
-    menu.picked.map(|index| index.map_or_else(|| json!("*"), |i| json!(i)))
+    menu.picked
 }
 
 fn rgba([r, g, b, a]: [u8; 4]) -> Srgba {
@@ -514,6 +549,9 @@ fn row_refuses(model: &LayersModel, id: &str, row: &LayerRow, rows: &[&LayerRow]
         "layers.useAsMaster" if !row.is_backup() => Some(words.only_backups.clone()),
         "layers.useAsMaster" if !usable_as_masters(rows) => Some(words.one_backup.clone()),
         "layers.setIntermediate" if row.is_master() => Some(words.master_not_intermediate.clone()),
+        "layers.reInterpolate" if rows.iter().any(|r| r.is_backup()) => Some(words.backup_no_place.clone()),
+        "layers.reInterpolate" if rows.iter().any(|r| r.color.is_some()) => Some(words.color_not_interpolated.clone()),
+        id if color::KINDS.contains(&id) => rows.iter().all(|r| r.is_master()).then(|| words.master_no_color.clone()),
         _ => {
             // Ticked, the item removes the status; else it opens the editor, which edits the layers of one glyph.
             let (_, _, part) = STATUSES.iter().find(|(set, _, _)| *set == id)?;
@@ -565,6 +603,7 @@ fn row_command(model: &LayersModel, row: &LayerRow, id: &str) -> Option<Msg> {
     match id {
         "layers.delete" => delete(model, &rows.into_iter().filter(|r| !r.is_master()).collect::<Vec<_>>()),
         "layers.useAsMaster" => use_as_master(model, &rows),
+        id if color::KINDS.contains(&id) => color::convert(model, &rows, id),
         _ => on_each(model, &rows, id, &json!({})),
     }
 }
