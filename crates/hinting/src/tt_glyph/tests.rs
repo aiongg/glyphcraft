@@ -81,7 +81,7 @@ fn compile(s: &HintSettings, points: &[(i16, i16)], list: &[TtInstruction]) -> (
         delta_column: Some(COLUMN),
         auto_stems: false,
         auto_group: 0,
-        hinting_range: None,
+        zone_reach: 0.0,
     };
     let g = glyph_program(&cx);
     (programs, g)
@@ -378,7 +378,7 @@ fn a_program_past_the_glyf_limit_or_a_mismatched_outline_is_refused() {
         delta_column: Some(COLUMN),
         auto_stems: false,
         auto_group: 0,
-        hinting_range: None,
+        zone_reach: 0.0,
     };
     assert!(matches!(glyph_program(&cx), Err(HintingError::Glyph { .. })));
 }

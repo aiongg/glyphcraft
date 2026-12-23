@@ -23,8 +23,8 @@ use glyphcraft_hinting::control::{self, ControlInstructions};
 use glyphcraft_hinting::settings::{hint_master_at, hint_masters, stated_tt_counts_differ};
 use glyphcraft_hinting::tt::delta_column_key;
 use glyphcraft_hinting::{
-    AutoGlyph, GlyphStyle, HintSettings, MeasuredZones, PointMap, TtAutohintOptions, TtInstruction, autohint_glyph, prepare_settings_with,
-    set_tt_instructions, tt_instructions,
+    AutoGlyph, HintSettings, MeasuredZones, PointMap, TtAutohintOptions, TtInstruction, autohint_glyph, prepare_settings_with, set_tt_instructions,
+    tt_instructions,
 };
 use glyphcraft_interp::Designspace;
 use glyphcraft_interp::instance::{InterpOptions, master_weights};
@@ -373,11 +373,12 @@ fn hint_layer(
         out.skipped.push(row);
     };
     let (settings, options) = (&prep.settings, &prep.options);
-    let GlyphStyle::Group(group) = prep.measured.styles.of(font, name, options) else {
+    let style = prep.measured.styles.of(font, name, options);
+    let Some(group) = style.group() else {
         skip(out, "the glyph is left as drawn by the Fallback Scaling option".into());
         return None;
     };
-    let zones = prep.measured.styles.zones_of(group, &settings.tt_zones_for(font, name));
+    let zones = prep.measured.styles.zones_of(style, &settings.tt_zones_for(font, name));
     let stems = prep.measured.styles.stems_of(group, settings, settings.tt_stems_for(font, name));
     // Exported point numbers, needed only when control instructions name the glyph.
     let no_control = ControlInstructions::default();

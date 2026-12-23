@@ -41,8 +41,8 @@ use glyphcraft_ttasm::{FunctionTable, MAX_GLYPH_PROGRAM_BYTES, MAX_PROGRAM_TEXT,
 
 use crate::replay::describe;
 use crate::tt_font::{
-    FN_AUTO_STEM, FN_AUTO_STEM_GROUP, FN_POINT_DELTA, FN_POINT_ROUND, FN_ROUND, FN_STEM, FN_TRIPLE, FN_ZONE_DISTANCE, FN_ZONE_SNAP, S_GDI,
-    STEM_NO_ROUNDING, STEM_ROUND, stem_mode,
+    FN_AUTO_FREE, FN_AUTO_FREE_GROUP, FN_AUTO_NEAR, FN_AUTO_STEM, FN_AUTO_STEM_GROUP, FN_POINT_DELTA, FN_POINT_ROUND, FN_STEM, FN_TRIPLE,
+    FN_ZONE_DISTANCE, FN_ZONE_SNAP, S_GDI, STEM_NO_ROUNDING, STEM_ROUND, stem_mode,
 };
 use crate::{
     CvtLayout, DeltaDir, Direction, HintSettings, HintingError, MAX_DELTA_PPM, MAX_LAYER_HINTS, PointMap, Rounding, StemRef, TouchedState,
@@ -107,10 +107,9 @@ pub struct GlyphContext<'a> {
     /// With `auto_stems`: the glyph's zone group ([`crate::Styles`]), whose x-height scales its
     /// stems.
     pub auto_group: usize,
-    /// With `auto_stems`: the hint set range of the TTFAutohint options (smallest and largest
-    /// size, in pixels per em). The origin of a stem that lies in no zone is placed by the
-    /// size the range ends at when the font is shown outside the range ([`crate::TtAutohintOptions`]).
-    pub hinting_range: Option<(u16, u16)>,
+    /// With `auto_stems`: how far outside a zone, in font units, the edge of a stem may lie and still
+    /// take the zone's row at the sizes where it is close to it ([`crate::zone_reach`]).
+    pub zone_reach: f64,
 }
 
 /// A compiled glyph program.
@@ -136,7 +135,7 @@ pub fn glyph_program(cx: &GlyphContext<'_>) -> Result<GlyphProgram, HintingError
         return Err(HintingError::LimitExceeded { what: "TrueType instructions in a glyph", limit: MAX_LAYER_HINTS });
     }
     check_outline(cx)?;
-    let mut c = Compiler { cx, text: String::new(), warnings: Vec::new(), touched: TouchedState::default(), axis: None };
+    let mut c = Compiler { cx, text: String::new(), warnings: Vec::new(), touched: TouchedState::default(), axis: None, anchor: None };
     c.run()?;
     let Compiler { text, warnings, .. } = c;
     let bytes = assemble(&text)?;
@@ -209,6 +208,9 @@ struct Compiler<'a, 'b> {
     touched: TouchedState,
     /// The axis both vectors are set to.
     axis: Option<Direction>,
+    /// In an autohinted glyph, the point free stems move with: the lowest one put on a zone so far, else
+    /// the origin of the first free stem.
+    anchor: Option<Pt>,
 }
 
 fn axis_bit(d: Direction) -> u8 {
@@ -335,32 +337,27 @@ impl Compiler<'_, '_> {
                     return Ok(None);
                 }
                 self.set_axis(d);
+                let (w, f) = stem.and_then(|k| self.cx.layout.stem(k)).map_or((-1, -1), |(w, f)| (i32::from(w), i32::from(f)));
+                let mode = stem_mode(t.rounding);
                 if untouched && !turned {
                     match self.zone_at(origin, d) {
                         Some(z) => self.moved(origin, d, |c| c.zone_call(origin, z, FN_ZONE_SNAP)),
-                        None => self.moved(origin, d, |c| match c.cx.hinting_range.filter(|_| auto) {
-                            Some((lo, hi)) => c.range_round(origin, lo, hi),
-                            None => c.point_round(origin, STEM_ROUND),
-                        }),
+                        None if auto => {
+                            self.free_stem(origin, target, w, d);
+                            self.touched.run(t);
+                            let (lo, hi) = if origin.along(d) <= target.along(d) { (origin, target) } else { (target, origin) };
+                            return Ok(Some(Some(Member { lo, hi, direction: d })));
+                        }
+                        None => self.moved(origin, d, |c| c.point_round(origin, STEM_ROUND)),
                     }
                 }
-                let (w, f) = stem.and_then(|k| self.cx.layout.stem(k)).map_or((-1, -1), |(w, f)| (i32::from(w), i32::from(f)));
-                let mode = stem_mode(t.rounding);
-                self.moved(target, d, |c| {
-                    let scaled = (auto && c.cx.auto_group > 0).then(|| crate::tt_auto::group_storage(c.cx.auto_group)).flatten();
-                    if let Some(scaled) = scaled {
-                        c.line(format_args!(
-                            "PUSH {} {} {w} {scaled}\nRS[ ]\nPUSH {}\nRS[ ]\nPUSH {FN_AUTO_STEM_GROUP}\nCALL[ ]",
-                            origin.index,
-                            target.index,
-                            scaled.saturating_add(1)
-                        ));
-                    } else if auto {
-                        c.line(format_args!("PUSH {} {} {w} {FN_AUTO_STEM}\nCALL[ ]", origin.index, target.index));
-                    } else {
+                if auto {
+                    self.auto_stem(origin, target, w, d);
+                } else {
+                    self.moved(target, d, |c| {
                         c.line(format_args!("PUSH {} {} {w} {f} {mode} {FN_STEM}\nCALL[ ]", origin.index, target.index));
-                    }
-                });
+                    });
+                }
                 self.touched.run(t);
                 let (lo, hi) = if origin.along(d) <= target.along(d) { (origin, target) } else { (target, origin) };
                 return Ok(Some(Some(Member { lo, hi, direction: d })));
@@ -419,6 +416,9 @@ impl Compiler<'_, '_> {
                 self.zone_at(p, d).map(|z| (z, FN_ZONE_SNAP))
             }
         };
+        if self.cx.auto_stems && zone.is_some() && self.anchor.is_none_or(|a| p.y < a.y) {
+            self.anchor = Some(p);
+        }
         match (zone, rounding) {
             (_, Rounding::NoRounding) | (None, _) => {
                 let mode = stem_mode(rounding);
@@ -481,16 +481,61 @@ impl Compiler<'_, '_> {
         self.line(format_args!("PUSH {} {mode} {FN_POINT_ROUND}\nCALL[ ]", p.index));
     }
 
-    /// Rounds `p` as `point_round` does at sizes from `lo` to `hi` PPM. At other sizes the rounding
-    /// is done at the nearest of the two, on the point's position scaled to it, and the result
-    /// scaled back: a hint set of the range's end, stretched to the size.
-    fn range_round(&mut self, p: Pt, lo: u16, hi: u16) {
-        let clamp = format!("MPPEM[ ]\nPUSH {lo}\nMAX[ ]\nPUSH {hi}\nMIN[ ]\nPUSH 4096\nMUL[ ]");
-        let size = "MPPEM[ ]\nPUSH 4096\nMUL[ ]";
-        let index = p.index;
-        self.line(format_args!(
-            "MPPEM[ ]\nPUSH {lo}\nGTEQ[ ]\nMPPEM[ ]\nPUSH {hi}\nLTEQ[ ]\nAND[ ]\nIF[ ]\nPUSH {index} {STEM_ROUND} {FN_POINT_ROUND}\nCALL[ ]\nELSE[ ]\nPUSH {index} {index}\nGC[1]\n{clamp}\nMUL[ ]\n{size}\nDIV[ ]\nPUSH {FN_ROUND}\nCALL[ ]\n{size}\nMUL[ ]\n{clamp}\nDIV[ ]\nSCFS[ ]\nEIF[ ]"
-        ));
+    /// Puts `target` at the autohinted width of its stem from `origin`; `w` is the entry of the stem's
+    /// width (−1: none).
+    fn auto_stem(&mut self, origin: Pt, target: Pt, w: i32, d: Direction) {
+        let args = format!("{} {} {w}", origin.index, target.index);
+        self.moved(target, d, |c| c.auto_call(&args, FN_AUTO_STEM, FN_AUTO_STEM_GROUP));
+    }
+
+    /// Calls the function `first` of the autohinter with `args`, or for a glyph of another zone group
+    /// than the first `other`, with that group's scaling.
+    fn auto_call(&mut self, args: &str, first: u8, other: u8) {
+        match (self.cx.auto_group > 0).then(|| crate::tt_auto::group_storage(self.cx.auto_group)).flatten() {
+            Some(scaled) => {
+                self.line(format_args!("PUSH {args} {scaled}\nRS[ ]\nPUSH {}\nRS[ ]\nPUSH {other}\nCALL[ ]", scaled.saturating_add(1)));
+            }
+            None => self.line(format_args!("PUSH {args} {first}\nCALL[ ]")),
+        }
+    }
+
+    /// Places an autohinted stem neither of whose points an earlier instruction placed and whose
+    /// origin lies in no zone. At the sizes where one of its edges is close to a zone, that edge takes
+    /// the zone's row; at the others the stem goes where [`FN_AUTO_FREE`] puts it.
+    fn free_stem(&mut self, origin: Pt, target: Pt, w: i32, d: Direction) {
+        let (lower, upper) = if origin.y <= target.y { (origin, target) } else { (target, origin) };
+        let near = self.near_zone(lower, false, d).map(|z| (lower, upper, z)).or_else(|| self.near_zone(upper, true, d).map(|z| (upper, lower, z)));
+        if let Some((edge, other, z)) = near
+            && let Some((pos, _)) = self.cx.layout.zone(z)
+        {
+            self.line(format_args!("PUSH {} {pos} {FN_AUTO_NEAR}\nCALL[ ]\nIF[ ]", edge.index));
+            self.moved(edge, d, |c| c.zone_call(edge, z, FN_ZONE_SNAP));
+            self.auto_stem(edge, other, w, d);
+            self.line(format_args!("ELSE[ ]"));
+        }
+        let anchor = self.anchor.map_or(-1, |a| i32::from(a.index));
+        let args = format!("{} {} {w} {anchor}", origin.index, target.index);
+        self.moved(origin, d, |c| c.auto_call(&args, FN_AUTO_FREE, FN_AUTO_FREE_GROUP));
+        self.auto_stem(origin, target, w, d);
+        if near.is_some() {
+            self.line(format_args!("EIF[ ]"));
+        }
+        self.anchor = self.anchor.or(Some(origin));
+    }
+
+    /// The closest zone of the glyph on the side of the edge `p` (a top edge: a zone that extends up)
+    /// that is at most [`GlyphContext::zone_reach`] away from it, vertical only.
+    fn near_zone(&self, p: Pt, top: bool, d: Direction) -> Option<usize> {
+        if d != Direction::Vertical {
+            return None;
+        }
+        let away = |z: &crate::TtZone| (p.y - z.position).abs();
+        let zones = self.cx.settings.tt_zones.iter().enumerate();
+        zones
+            .filter(|(k, z)| z.size != 0.0 && (z.size > 0.0) == top && self.cx.zones.is_none_or(|own| own.contains(k)))
+            .filter(|(k, z)| away(z) <= self.cx.zone_reach && self.cx.layout.zone(*k).is_some())
+            .min_by(|a, b| away(a.1).total_cmp(&away(b.1)))
+            .map(|(k, _)| k)
     }
 
     fn round_after(&mut self, p: Pt, rounding: Rounding) {
