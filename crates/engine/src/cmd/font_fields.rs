@@ -1039,7 +1039,7 @@ fn paste_row(font: &mut Font, scope: Scope, i: usize, row: &Row, mode: PasteMode
                 (Some(_), PasteMode::Skip) => report.skip(scope, i, &row.key, "already there".into()),
                 (Some(at), PasteMode::Replace) if !repeatable => {
                     if let Some(q) = list.0.get_mut(at) {
-                        q.value = value;
+                        q.set_value(value);
                         q.disabled = !row.enabled;
                     }
                     report.replaced += 1;

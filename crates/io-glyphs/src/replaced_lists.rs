@@ -1,5 +1,5 @@
 //! Blue value and stem lists a UFO's reader kept as written ([`Param::is_as_written`]) that zones or
-//! stems set since replace ([`replaces_as_written`]).
+//! stems set since replace ([`replaces_as_written`]). A list the user gave a value is not one of them.
 //!
 //! A `.glyphs` file has no such mark: the list would be an ordinary custom parameter there, which
 //! comes before the zones and stems. So the file does not get it.
@@ -11,7 +11,7 @@ use glyphcraft_model::{Font, Master, Param, replaces_as_written};
 
 /// Whether the zones and stems a file of format `version` holds of `m` replace the list `p`.
 fn is_replaced(font: &Font, m: &Master, p: &Param, version: u32) -> bool {
-    if p.disabled || !p.is_as_written() {
+    if p.disabled {
         return false;
     }
     let mut zones = font.alignment_zones(m);
@@ -19,7 +19,7 @@ fn is_replaced(font: &Font, m: &Master, p: &Param, version: u32) -> bool {
     if version != 2 {
         zones.truncate(zones.len().saturating_sub(m.zones.len()));
     }
-    replaces_as_written(&p.name, &zones, &font.stem_widths(m, true), &font.stem_widths(m, false))
+    replaces_as_written(p, &zones, &font.stem_widths(m, true), &font.stem_widths(m, false))
 }
 
 /// The document without them, as `version` writes it.

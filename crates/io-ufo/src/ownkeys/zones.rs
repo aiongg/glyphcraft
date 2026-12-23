@@ -8,10 +8,14 @@
 //! Lists the reader keeps as written give the font no zones. Ours can be written as such lists (a zone
 //! at -10 of size 10 beside one at 0 of size -16 is not in the order the reader expects), so what the
 //! files say of our zones is worked out from the zones, not read back.
+//!
+//! A list the user set ([`glyphcraft_model::Param::is_set_by_user`]) stands in the files in place of what
+//! the zones say. While the files still have it, the zones are as we stored them; when another tool changed
+//! either list of blue values, the master has the file's lists and nothing else.
 
 use glyphcraft_model::{AlignmentZone, Font, Master, MetricDef, blue_values, metric};
 
-use crate::design::{self, BLUES, OTHER_BLUES};
+use crate::design::{self, BLUES, OTHER_BLUES, STEMS_H, STEMS_V};
 use crate::{fontinfo, valid};
 
 /// The zone as a UFO that holds it gives it back.
@@ -43,6 +47,17 @@ fn without(mut zones: Vec<AlignmentZone>, less: &[AlignmentZone]) -> Vec<Alignme
     zones
 }
 
+/// The two lists one list of zones makes.
+pub(super) const BLUE_LISTS: [&str; 2] = [BLUES, OTHER_BLUES];
+/// The lists of stem widths.
+pub(super) const STEM_LISTS: [&str; 2] = [STEMS_H, STEMS_V];
+
+/// Whether the user set one of `lists` on `m`, so that the files have it and not what the zones or
+/// stems of `m` say.
+pub(super) fn sets_list(m: &Master, lists: &[&str]) -> bool {
+    m.params.0.iter().any(|p| !p.disabled && p.is_set_by_user() && lists.contains(&p.name.as_str()))
+}
+
 /// Another tool's edit of a master's zones, worked out before the master changes.
 pub(super) struct Edit {
     /// The zones the master has after it, overshoots included, as a UFO gives them back.
@@ -51,15 +66,25 @@ pub(super) struct Edit {
     added: Vec<AlignmentZone>,
     /// Whether it took any out.
     removed: bool,
+    /// Whether the file's lists replace one the user set.
+    pub(super) replaces_lists: bool,
     /// The kinds of the metrics whose positions it changed.
     pub(super) moved: Vec<String>,
 }
 
 impl Edit {
-    /// The edit of master `m` of `ours`, which is master `f` of the font read from the files, `file`.
-    /// `params` are the names of the parameters the tool changed.
-    pub(super) fn new((ours, m): (&Font, &Master), (file, f): (&Font, &Master), params: &[String]) -> Self {
+    /// The edit of master `m` of `ours`, which is master `f` of the font read from the files, `file`,
+    /// and master `b` of what the files say of ours, `base`. `params` are the names of the parameters the
+    /// tool changed.
+    pub(super) fn new((ours, m): (&Font, &Master), (base, b): (&Font, &Master), (file, f): (&Font, &Master), params: &[String]) -> Self {
         let blues = |name: &str| name == BLUES || name == OTHER_BLUES;
+        if sets_list(m, &BLUE_LISTS) {
+            let lists = |font: &Font, m: &Master| blue_values(&font.alignment_zones(m));
+            let edited = params.iter().any(|n| blues(n)) || lists(base, b) != lists(file, f);
+            let of = if edited { file.alignment_zones(f) } else { ours.alignment_zones(m).into_iter().map(as_read).collect() };
+            let added = if edited { of.clone() } else { Vec::new() };
+            return Self { wanted: of, added, removed: edited, replaces_lists: edited, moved: Vec::new() };
+        }
         let was = in_file(&ours.alignment_zones(m));
         let raw = f.params.0.iter().any(|p| blues(&p.name) && fontinfo::is_raw(p));
         // The master gets the lists as parameters, in place of all its zones, those the file had no
@@ -76,7 +101,7 @@ impl Edit {
         let gone = without(was, &now);
         let mut wanted = if as_lists { Vec::new() } else { without(ours.alignment_zones(m).into_iter().map(as_read).collect(), &gone) };
         wanted.extend(added.iter().copied());
-        Self { wanted, added, removed: !gone.is_empty(), moved: Vec::new() }
+        Self { wanted, added, removed: !gone.is_empty(), replaces_lists: false, moved: Vec::new() }
     }
 
     /// Whether the tool added a zone of this position and size.

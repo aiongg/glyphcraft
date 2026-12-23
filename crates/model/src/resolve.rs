@@ -243,14 +243,19 @@ pub fn blue_values(zones: &[AlignmentZone]) -> (Vec<f64>, Vec<f64>) {
     (blues, other)
 }
 
-/// Whether a master's alignment zones or stem widths take the place of the list `key` of a UFO's
+/// Whether a master's alignment zones or stem widths take the place of `p`, a list of a UFO's
 /// `fontinfo.plist` that was kept as written ([`crate::Param::is_as_written`]). Its reader gives a master
 /// such a list or zones and stems, never both, so those of a master that has both were set later.
-/// The two lists of blue values go together, since one list of zones makes both. The UFO writer
-/// and the compiler share this rule.
-pub fn replaces_as_written(key: &str, zones: &[AlignmentZone], stems_h: &[f64], stems_v: &[f64]) -> bool {
+/// Zones replace both lists of blue values, since one list of zones makes both. A list whose value
+/// the user set ([`crate::Param::is_set_by_user`]) is never replaced: like any other custom
+/// parameter it comes before the zones and stems, and the other list of blue values, if the user did
+/// not set it too, is still the zones'. The writers and the compiler share this rule.
+pub fn replaces_as_written(p: &crate::Param, zones: &[AlignmentZone], stems_h: &[f64], stems_v: &[f64]) -> bool {
+    if !p.is_as_written() || p.is_set_by_user() {
+        return false;
+    }
     let set = |stems: &[f64]| stems.iter().any(|v| *v != 0.0);
-    match key {
+    match p.name.as_str() {
         "postscriptBlueValues" | "postscriptOtherBlues" => !zones.is_empty(),
         "postscriptStemSnapH" => set(stems_h),
         "postscriptStemSnapV" => set(stems_v),
