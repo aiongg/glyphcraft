@@ -53,7 +53,7 @@ use glyphcraft_model::{Font, Layer, Node, NodeKind, Shape};
 
 use crate::control::{ControlInstructions, ControlKind};
 use crate::tt::delta_column_key;
-use crate::tt_styles::{Styles, ZoneGroup, measure_scripts};
+use crate::tt_styles::{Styles, ZoneGroup, complete_latin, measure_scripts};
 use crate::{DeltaDir, Direction, HintSettings, HintingError, NodeRef, PointMap, Rounding, StemRef, TtInstruction, TtKind, TtPoint, TtZone, ZoneRef};
 
 /// Most nodes of one layer the autohinter looks at (the TrueType point limit).
@@ -468,8 +468,8 @@ pub fn snapping_exceptions(text: &str) -> Result<Vec<(u16, u16)>, String> {
 /// replaced ([`autohint_fpgm`]): nothing under half a pixel, half a pixel up to three quarters,
 /// from there whole pixels. `prep` leaves that row in the zone's overshoot entry.
 ///
-/// Returns the `cvt ` entries to append after `layout`'s (each zone's overshoot edge, its position
-/// plus its size, so the rasterizer scales it as it scales the zones; none when `cvt ` has no
+/// Returns the `cvt ` entries to append after `layout`'s (each zone's overshoot edge
+/// ([`overshoot_edge`]), so the rasterizer scales it as it scales the zones; none when `cvt ` has no
 /// room, which leaves out the x-height scaling and the overshoots) and the program to append to
 /// `prep`. Storage: [`S_X_SCALED`] and [`S_X_FITTED`], after the font programs' own, and that pair
 /// of each zone group ([`group_storage`]).
@@ -481,8 +481,9 @@ pub fn autohint_prep(
 ) -> Result<(Vec<i16>, Vec<u8>), HintingError> {
     use std::fmt::Write;
     let mut t = stem_mode_program(options);
+    let _ = writeln!(t, "PUSH {S_HINT_SIZE} {}\nMPPEM[ ]\nPUSH {}\nMIN[ ]\nMAX[ ]\nWS[ ]", options.hinting_range_min, options.hinting_range_max);
     let cvt = match layout.overshoot(0) {
-        Some(_) => settings.tt_zones.iter().map(|z| (z.position + z.size).round().clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16).collect(),
+        Some(_) => settings.tt_zones.iter().map(|z| overshoot_edge(z).round().clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16).collect(),
         None => Vec::new(),
     };
     let exceptions = snapping_exceptions(&options.x_height_snapping_exceptions)
@@ -495,12 +496,19 @@ pub fn autohint_prep(
     }
     let zones: Vec<usize> = (0..settings.tt_zones.len()).filter(|k| measured.styles.zone_group(*k) == 0).collect();
     let named_x = zones.iter().copied().find(|k| settings.tt_zones.get(*k).is_some_and(|z| z.name == "xHeight"));
-    let group = ZoneGroup { zones, x_height: named_x.filter(|_| measured.x_height) };
+    let x_zone = measured.x_zone.filter(|k| zones.contains(k)).or(named_x);
+    let group = ZoneGroup { zones, x_height: x_zone.filter(|_| measured.x_height) };
     t.push_str(&group_rows(options, settings, layout, &exceptions, &align, &NumberedGroup { number: 0, group }));
     if options.hinting_limit > 0 {
         let _ = writeln!(t, "MPPEM[ ]\nPUSH {}\nGT[ ]\nIF[ ]\nPUSH 1 1\nINSTCTRL[ ]\nEIF[ ]", options.hinting_limit.min(MAX_OPTION_PPM));
     }
     Ok((cvt, glyphcraft_ttasm::assemble(&t)?))
+}
+
+/// Where the round extremes of a zone end: its position plus its size. A zone one unit high is that of
+/// letters without an overshoot, and ends at its position, which is the height the x-height scales by.
+fn overshoot_edge(zone: &TtZone) -> f64 {
+    if zone.size.abs() <= 1.0 { zone.position } else { zone.position + zone.size }
 }
 
 /// The `prep` text that stores the stem width mode of the rendering target: the grayscale mode
@@ -513,11 +521,31 @@ fn stem_mode_program(options: &TtAutohintOptions) -> String {
     )
 }
 
+/// The part of the em an edge may lie away from a zone and still take its row ([`zone_reach`]).
+const ZONE_REACH_EM: f64 = 1.0 / 40.0;
+
+/// How far outside a zone, in font units, an edge may lie and still take its row, for a font of
+/// `units_per_em`.
+pub fn zone_reach(units_per_em: f64) -> f64 {
+    if units_per_em.is_finite() { units_per_em.max(0.0) * ZONE_REACH_EM } else { 0.0 }
+}
+
 /// What an autohinted build adds to `fpgm` after our own functions: [`FN_AUTO_STEM`], which puts a
 /// stem's target at its distance from the origin by the stem width mode, and
 /// [`FN_AUTO_OVERSHOOT`]. The distance and the standard width (the TT stem the instruction uses)
 /// and the overshoot are first scaled by the x-height factor; [`FN_AUTO_STEM_GROUP`] runs the stem
-/// function with another zone group's factor.
+/// function with another zone group's factor, and [`FN_AUTO_FREE`] places the origin of a stem that lies in no zone.
+///
+/// A free stem: its edges are scaled by the x-height factor and moved as far as the anchor was, the
+/// lowest edge on a zone, else the lowest free stem. A stem of at most a pixel is centred between two
+/// rows; one under 3/2 pixels has its centre 13/32 above a row; a wider one has the edge on a row that
+/// takes the smaller move, and the first stem of a glyph without an edge on a zone its lower edge.
+/// Outside the hinting range this is worked out at the range's nearest end and scaled to the size.
+/// The rules reproduce 98 of 100 places of ttfautohint 1.8.4 on synthetic bars 30 to 200 units
+/// wide at 9 to 50 PPM.
+///
+/// An edge outside a zone ([`FN_AUTO_NEAR`]) takes the zone's row while it is under half a pixel from
+/// it, as ttfautohint's edges do up to 1/40 em away ([`ZONE_REACH_EM`]).
 ///
 /// The rules are fitted to the bar heights ttfautohint 1.8.4 gives synthetic fonts of one standard
 /// width, at 9 to 100 PPM and widths of 0.1 to 15 pixels; its manual describes the modes only in
@@ -533,17 +561,27 @@ fn stem_mode_program(options: &TtAutohintOptions) -> String {
 /// of the em at 8 to 200 PPM: an overshoot under 1/2 pixel does not show, one under 3/4 shows as
 /// 1/2, and one from 3/4 up as the nearest whole number of pixels.
 pub fn autohint_fpgm() -> Result<Vec<u8>, HintingError> {
-    use crate::tt_font::{FN_AUTO_OVERSHOOT, FN_AUTO_STEM, FN_AUTO_STEM_GROUP, S_NEGATIVE};
+    use crate::tt_font::{
+        FN_AUTO_FREE, FN_AUTO_FREE_GROUP, FN_AUTO_NEAR, FN_AUTO_OVERSHOOT, FN_AUTO_STEM, FN_AUTO_STEM_GROUP, FN_AUTO_WIDTH, S_NEGATIVE,
+    };
     let first_fitted = S_GROUPS.saturating_add(1);
     let scale = format!(
         "PUSH {S_X_FITTED}\nRS[ ]\nPUSH {S_X_SCALED}\nRS[ ]\nNEQ[ ]\nIF[ ]\nPUSH {S_X_FITTED}\nRS[ ]\nMUL[ ]\nPUSH {S_X_SCALED}\nRS[ ]\nDIV[ ]\nEIF[ ]"
     );
     let std = format!("PUSH {S_STEM_STANDARD}\nRS[ ]");
+    // A length at the size shown, at the size of the hint set, and back.
+    let resized = |from: &str, to: &str| {
+        format!("PUSH {S_HINT_SIZE}\nRS[ ]\nMPPEM[ ]\nNEQ[ ]\nIF[ ]\n{to}\nPUSH 4096\nMUL[ ]\nMUL[ ]\n{from}\nPUSH 4096\nMUL[ ]\nDIV[ ]\nEIF[ ]")
+    };
+    let hint_size = format!("PUSH {S_HINT_SIZE}\nRS[ ]");
+    let (to_range, from_range) = (resized("MPPEM[ ]", &hint_size), resized(&hint_size, "MPPEM[ ]"));
+    let range_width = format!("PUSH {S_FREE_WIDTH}\nRS[ ]\n{to_range}");
+    let range_half = format!("{range_width}\nPUSH 32\nMUL[ ]");
     let (strong, quantized) = (StemWidthMode::Strong.number(), StemWidthMode::Quantized.number());
     Ok(glyphcraft_ttasm::assemble(&format!(
         "\
-; {FN_AUTO_STEM}: origin target width
-PUSH {FN_AUTO_STEM}
+; {FN_AUTO_WIDTH}: origin target width -> origin target signed width
+PUSH {FN_AUTO_WIDTH}
 FDEF[ ]
 DUP[ ]
 PUSH 0
@@ -678,6 +716,13 @@ RS[ ]
 IF[ ]
 NEG[ ]
 EIF[ ]
+ENDF[ ]
+
+; {FN_AUTO_STEM}: origin target width
+PUSH {FN_AUTO_STEM}
+FDEF[ ]
+PUSH {FN_AUTO_WIDTH}
+CALL[ ]
 ROLL[ ]
 SRP0[ ]
 MSIRP[0]
@@ -738,6 +783,188 @@ PUSH {S_X_FITTED} {first_fitted}
 RS[ ]
 WS[ ]
 ENDF[ ]
+
+; {FN_AUTO_FREE}: origin target width anchor
+PUSH {FN_AUTO_FREE}
+FDEF[ ]
+PUSH {S_FREE_ANCHOR}
+SWAP[ ]
+WS[ ]
+; how far the anchor was moved
+PUSH {S_FREE_SHIFT} {S_FREE_ANCHOR}
+RS[ ]
+PUSH 0
+GTEQ[ ]
+IF[ ]
+PUSH {S_FREE_ANCHOR}
+RS[ ]
+GC[0]
+PUSH {S_FREE_ANCHOR}
+RS[ ]
+GC[1]
+{scale}
+SUB[ ]
+ELSE[ ]
+PUSH 0
+EIF[ ]
+WS[ ]
+PUSH {FN_AUTO_WIDTH}
+CALL[ ]
+ABS[ ]
+PUSH {S_FREE_WIDTH}
+SWAP[ ]
+WS[ ]
+; both edges, scaled and moved with the anchor
+GC[1]
+{scale}
+PUSH {S_FREE_SHIFT}
+RS[ ]
+ADD[ ]
+PUSH 2
+CINDEX[ ]
+GC[1]
+{scale}
+PUSH {S_FREE_SHIFT}
+RS[ ]
+ADD[ ]
+PUSH 2
+CINDEX[ ]
+PUSH 2
+CINDEX[ ]
+LT[ ]
+PUSH {S_NEGATIVE}
+SWAP[ ]
+WS[ ]
+PUSH 2
+CINDEX[ ]
+PUSH 2
+CINDEX[ ]
+MIN[ ]
+{to_range}
+PUSH {S_FREE_LOW}
+SWAP[ ]
+WS[ ]
+ADD[ ]
+PUSH 32
+MUL[ ]
+{to_range}
+; the centre at the size of the hint set, then where it goes
+{range_width}
+PUSH 64
+LTEQ[ ]
+IF[ ]
+FLOOR[ ]
+PUSH 32
+ADD[ ]
+ELSE[ ]
+{range_width}
+PUSH 96
+LT[ ]
+IF[ ]
+PUSH 6
+ADD[ ]
+FLOOR[ ]
+PUSH 26
+ADD[ ]
+ELSE[ ]
+PUSH {S_FREE_ANCHOR}
+RS[ ]
+PUSH 0
+LT[ ]
+IF[ ]
+POP[ ]
+PUSH {S_FREE_LOW}
+RS[ ]
+PUSH 32
+ADD[ ]
+FLOOR[ ]
+{range_half}
+ADD[ ]
+ELSE[ ]
+; the lower edge on a row, or the upper one: the closer
+DUP[ ]
+{range_half}
+SUB[ ]
+PUSH 32
+ADD[ ]
+FLOOR[ ]
+{range_half}
+ADD[ ]
+SWAP[ ]
+DUP[ ]
+{range_half}
+ADD[ ]
+PUSH 32
+ADD[ ]
+FLOOR[ ]
+{range_half}
+SUB[ ]
+DUP[ ]
+PUSH 3
+CINDEX[ ]
+SUB[ ]
+ABS[ ]
+ROLL[ ]
+PUSH 4
+CINDEX[ ]
+SUB[ ]
+ABS[ ]
+GTEQ[ ]
+IF[ ]
+POP[ ]
+ELSE[ ]
+SWAP[ ]
+POP[ ]
+EIF[ ]
+EIF[ ]
+EIF[ ]
+EIF[ ]
+{from_range}
+PUSH {S_FREE_WIDTH}
+RS[ ]
+PUSH 32
+MUL[ ]
+PUSH {S_NEGATIVE}
+RS[ ]
+IF[ ]
+ADD[ ]
+ELSE[ ]
+SUB[ ]
+EIF[ ]
+SCFS[ ]
+ENDF[ ]
+
+; {FN_AUTO_FREE_GROUP}: origin target width anchor scaled fitted
+PUSH {FN_AUTO_FREE_GROUP}
+FDEF[ ]
+PUSH {S_X_FITTED}
+SWAP[ ]
+WS[ ]
+PUSH {S_X_SCALED}
+SWAP[ ]
+WS[ ]
+PUSH {FN_AUTO_FREE}
+CALL[ ]
+PUSH {S_X_SCALED} {S_GROUPS}
+RS[ ]
+WS[ ]
+PUSH {S_X_FITTED} {first_fitted}
+RS[ ]
+WS[ ]
+ENDF[ ]
+
+; {FN_AUTO_NEAR}: point position -> 1 or 0
+PUSH {FN_AUTO_NEAR}
+FDEF[ ]
+RCVT[ ]
+SWAP[ ]
+GC[1]
+SUB[ ]
+ABS[ ]
+{scale}
+PUSH 32
+LT[ ]
+ENDF[ ]
 "
     ))?)
 }
@@ -751,6 +978,14 @@ pub const S_X_FITTED: u8 = 12;
 pub const S_STEM_MODE: u8 = 13;
 /// A local of the autohinter's stem function ([`autohint_fpgm`]).
 const S_STEM_STANDARD: u8 = 14;
+/// Storage written by [`autohint_prep`]: the size whose hint set applies, the size shown brought into
+/// the hinting range.
+const S_HINT_SIZE: u8 = 143;
+/// Locals of the function that places free stems ([`autohint_fpgm`]).
+const S_FREE_ANCHOR: u8 = 144;
+const S_FREE_SHIFT: u8 = 145;
+const S_FREE_WIDTH: u8 = 146;
+const S_FREE_LOW: u8 = 147;
 /// What the x-height zone's scaled top gets added before it is floored to a row: 5/8 of a pixel,
 /// and 13/16 from 6 PPM up to the x-height increase limit (26.6).
 const X_HEIGHT_ROUND_UP: i32 = 40;
@@ -983,10 +1218,12 @@ pub struct MeasuredZones {
     /// The font draws a letter of the x-height zone, so its zones scale with the x-height
     /// ([`autohint_prep`]).
     pub x_height: bool,
+    /// The zone the Latin x-height letters end in, whatever its name; `None`: the one named `xHeight`.
+    pub x_zone: Option<usize>,
     /// The zones of each script ([`prepare_settings`]).
     pub styles: Styles,
     /// The master's own zones at the start of the settings' list; [`prepare_settings`] appends the
-    /// scripts' after them.
+    /// measured ones after them.
     pub own_zones: usize,
     /// The places those zones had among all the master's zones, before some were left out.
     kept: Vec<usize>,
@@ -1050,11 +1287,12 @@ fn drop_zones(settings: &mut HintSettings, (left_out, x_height): (Vec<String>, b
     let listed = settings.tt_zones.len();
     let kept: Vec<usize> = settings.tt_zones.iter().enumerate().filter(|(_, z)| !left_out.contains(&z.name)).map(|(k, _)| k).collect();
     settings.tt_zones.retain(|z| !left_out.contains(&z.name));
-    MeasuredZones { left_out, x_height, styles: Styles::default(), own_zones: kept.len(), kept, listed, warnings: Vec::new() }
+    MeasuredZones { left_out, x_height, x_zone: None, styles: Styles::default(), own_zones: kept.len(), kept, listed, warnings: Vec::new() }
 }
 
 /// Prepares `settings` for an autohinted build: leaves out the zones without letters
-/// ([`drop_unmeasured_zones`]; a letter of a script that shares the zone counts too), appends the
+/// ([`drop_unmeasured_zones`]; a letter of a script that shares the zone counts too), appends zones
+/// for the heights of the Latin letters that no zone of the master covers and the
 /// zones measured on the letters of the other scripts ([`crate::tt_styles`]) and, when the master has
 /// no horizontal TT stem, adds one of the standard width ([`standard_stem`]). Which zones stay is
 /// decided on the main master's letters with its zones and TTFBlueFuzz, so every master of a
@@ -1071,10 +1309,20 @@ pub fn prepare_settings_with(font: &Font, settings: &mut HintSettings, options: 
         true => None,
         false => HintSettings::for_master(font, &settings.main_master).ok(),
     };
-    let (zones, fuzz) = main.as_ref().map_or((&settings.tt_zones, settings.tt_blue_fuzz), |m| (&m.tt_zones, m.tt_blue_fuzz));
-    let scripts = measure_scripts(font, settings, zones, fuzz);
+    let from = main.as_ref().unwrap_or(&*settings);
+    let (mut zones, fuzz) = (from.tt_zones.clone(), from.tt_blue_fuzz);
+    let listed = settings.tt_zones.len();
+    let latin = complete_latin(font, settings, &zones, fuzz);
+    zones.extend(latin.main);
+    settings.tt_zones.extend(latin.here);
+    let scripts = measure_scripts(font, settings, &zones, latin.x_zone, fuzz);
     let gone = unmeasured_zones(font, main.as_ref().unwrap_or(&*settings), scripts.holds);
     let mut measured = drop_zones(settings, gone);
+    measured.x_zone = latin.x_zone.and_then(|x| measured.kept.iter().position(|k| *k == x));
+    // The added zones are none of the master's.
+    measured.listed = listed;
+    measured.kept.retain(|k| *k < listed);
+    measured.own_zones = measured.kept.len();
     // Checked here, since the count the font programs compare with is that of the zones that stay.
     if settings.tt_family_zones_threshold.is_some()
         && let Ok(family) = crate::settings::family_tt_zones(font)
@@ -1205,8 +1453,9 @@ pub fn autohint_tt(
     let mut prepared = settings.clone();
     let measured = prepare_settings_with(font, &mut prepared, options, control);
     let settings = &prepared;
-    let crate::GlyphStyle::Group(group) = measured.styles.of(font, glyph, options) else { return Ok(Vec::new()) };
-    let zones = measured.styles.zones_of(group, &settings.tt_zones_for(font, glyph));
+    let style = measured.styles.of(font, glyph, options);
+    let Some(group) = style.group() else { return Ok(Vec::new()) };
+    let zones = measured.styles.zones_of(style, &settings.tt_zones_for(font, glyph));
     let stems = measured.styles.stems_of(group, settings, settings.tt_stems_for(font, glyph));
     let column = font.master(&settings.main_master).ok().map(|m| delta_column_key(&m.location));
     let control = control.by_glyph(font, &mut Vec::new()).remove(glyph).unwrap_or_default();

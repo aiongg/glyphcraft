@@ -71,6 +71,19 @@ pub const FN_AUTO_OVERSHOOT: u8 = 11;
 /// entry (−1: none), the group's scaled x-height and its fitted one. The caller reads both from
 /// storage, where their numbers are constants the analysis of a program can follow.
 pub const FN_AUTO_STEM_GROUP: u8 = 12;
+/// Places the origin of an autohinted stem that lies in no zone ([`crate::tt_auto::autohint_fpgm`]):
+/// origin, target, stem width entry (−1: none) and the point the stem moves with (−1: none, the first
+/// stem of a glyph without an edge on a zone).
+pub const FN_AUTO_FREE: u8 = 13;
+/// [`FN_AUTO_FREE`] for a glyph of another zone group than the first: its arguments, then the
+/// group's scaled x-height and its fitted one.
+pub const FN_AUTO_FREE_GROUP: u8 = 14;
+/// The width an autohinted stem gets: origin, target and stem width entry become origin, target and
+/// the signed width in pixels.
+pub const FN_AUTO_WIDTH: u8 = 15;
+/// Whether an edge outside a zone is close enough to take the zone's row: point and the zone's
+/// position entry become 1 or 0.
+pub const FN_AUTO_NEAR: u8 = 16;
 
 /// Storage set by `prep`: 1 when overshoots show at this size.
 pub const S_SHOW_OVERSHOOTS: u8 = 0;

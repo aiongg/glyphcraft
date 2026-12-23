@@ -4,11 +4,13 @@
 //! by its own x-height; what follows is fitted to ttfautohint 1.8.4's output on synthetic fonts
 //! (`docs/plans/M10.md`, M10.52), its source not read.
 //!
-//! The zones of a build form groups. Group 0 holds the master's TT zones, for Latin. A script
-//! whose x-height lies in the master's `xHeight` zone joins it; any other script whose letters the
+//! The zones of a build form groups. Group 0 holds the master's TT zones, for Latin, and a zone for
+//! each height of the Latin letters that none of them covers. A script
+//! whose x-height lies in the x-height zone of that group joins it; any other script whose letters the
 //! font draws has a group of its own, with zones measured on its letters. A group's zones scale
 //! by the group's x-height, or only round ([`Script::scales`] off, or no x-height letter drawn).
-//! Group [`NO_ZONES`] is for the glyphs of no script: their stems are hinted without zones.
+//! Group [`NO_ZONES`] is for the glyphs of no script: their stems are hinted without zones. So are
+//! those of a script's marks, which scale with its x-height all the same ([`GlyphStyle::Marks`]).
 //!
 //! Superscripts and subscripts each have a group of their own, measured on those glyphs, and a letter
 //! that only a feature reaches counts by the glyph its name is a form of. A control instructions'
@@ -25,6 +27,7 @@
 use std::collections::BTreeMap;
 
 use glyphcraft_geom::{BezPath, PathEl, Point};
+use glyphcraft_model::glyphdata::{GeneralCategory, GlyphData};
 use glyphcraft_model::{Font, Glyph, glyph_props};
 
 use crate::control::{ControlInstructions, GlyphNames, StyleForm, StyleLine};
@@ -72,7 +75,7 @@ pub const SCRIPTS: [Script; 40] = [
     script("mlym", "malayalam", false),
     script("sinh", "sinhala", false),
     script("ethi", "ethiopic", false),
-    script("cher", "cherokee", false),
+    script("cher", "cherokee", true),
     script("tfng", "tifinagh", false),
     // Scripts FreeType's autofitter lists beyond those above. Only Vai was observed (plain
     // rounding); the rest follow the pattern of the observed ones: x-height scaling for scripts with
@@ -123,11 +126,17 @@ fn raised(glyph: &Glyph) -> Option<usize> {
         0x2080..=0x209C => Some(INFERIOR),
         _ => None,
     };
-    if !glyph.unicodes.is_empty() {
+    if encoded(glyph) {
         return glyph.unicodes.iter().find_map(by_char);
     }
     let mut parts = glyph.name.split('.').skip(1);
     parts.find_map(|p| if SUPERIOR_SUFFIXES.contains(&p) { Some(SUPERIOR) } else { INFERIOR_SUFFIXES.contains(&p).then_some(INFERIOR) })
+}
+
+/// Whether a character says what `glyph` is. One of a private use area does not: the glyph then counts
+/// by its name, as one without characters does.
+fn encoded(glyph: &Glyph) -> bool {
+    glyph.unicodes.iter().any(|cp| !matches!(cp, 0xE000..=0xF8FF | 0xF_0000..=0xF_FFFD | 0x10_0000..=0x10_FFFD))
 }
 
 /// The group of glyphs hinted without zones.
@@ -171,8 +180,20 @@ pub struct ZoneGroup {
 pub enum GlyphStyle {
     /// With the zones of this group.
     Group(usize),
+    /// Without zones, scaled by the x-height of this group: a mark of its script.
+    Marks(usize),
     /// Not at all.
     Unhinted,
+}
+
+impl GlyphStyle {
+    /// The group whose x-height scales the glyph and whose stem widths it has; `None`: not hinted.
+    pub fn group(self) -> Option<usize> {
+        match self {
+            GlyphStyle::Group(group) | GlyphStyle::Marks(group) => Some(group),
+            GlyphStyle::Unhinted => None,
+        }
+    }
 }
 
 /// The zone groups of a build ([`crate::prepare_settings`]).
@@ -210,12 +231,12 @@ impl Styles {
         }
     }
 
-    /// The zones of `all` a glyph of `group` is hinted with.
-    pub fn zones_of(&self, group: usize, all: &[usize]) -> Vec<usize> {
-        if group == NO_ZONES {
-            return Vec::new();
+    /// The zones of `all` a glyph of `style` is hinted with.
+    pub fn zones_of(&self, style: GlyphStyle, all: &[usize]) -> Vec<usize> {
+        match style {
+            GlyphStyle::Group(group) if group != NO_ZONES => all.iter().copied().filter(|z| self.zone_group(*z) == group).collect(),
+            _ => Vec::new(),
         }
-        all.iter().copied().filter(|z| self.zone_group(*z) == group).collect()
     }
 
     /// The horizontal TT stems of a glyph of `group`: the control instructions' widths for the
@@ -367,8 +388,8 @@ impl Styles {
         Some(number)
     }
 
-    /// How `glyph` is hinted: its script's group, an unencoded glyph of unknown script as the
-    /// default script, any other by the fallback options.
+    /// How `glyph` is hinted: with its script's group, an unencoded glyph of unknown script as one of
+    /// the default script, any other by the fallback options.
     pub fn of(&self, font: &Font, glyph: &str, options: &TtAutohintOptions) -> GlyphStyle {
         let tagged = |tag: &str| SCRIPTS.iter().position(|s| s.tag == tag);
         if let Some(group) = self.assigned.get(glyph) {
@@ -378,13 +399,14 @@ impl Styles {
             return GlyphStyle::Group(*group);
         }
         let script = font.glyph(glyph).map_or(Lookup::None, |g| script_of(font, g, MAX_SUFFIXES));
-        let script = match script {
-            Lookup::Script(s) => Some(s),
-            Lookup::Unencoded => tagged(&options.default_script),
-            Lookup::None => None,
+        let (script, marks) = match script {
+            Lookup::Script(s) => (Some(s), false),
+            Lookup::Marks(s) => (Some(s), true),
+            Lookup::Unencoded => (tagged(&options.default_script), false),
+            Lookup::None => (None, false),
         };
         if let Some(group) = script.and_then(|s| self.scripts.get(&s)) {
-            return GlyphStyle::Group(*group);
+            return if marks { GlyphStyle::Marks(*group) } else { GlyphStyle::Group(*group) };
         }
         if options.fallback_scaling {
             return GlyphStyle::Unhinted;
@@ -393,10 +415,75 @@ impl Styles {
     }
 }
 
-/// Characters of no script that are hinted as Latin: the ones of ASCII and Latin-1, the general
-/// punctuation and the currency signs up to the euro's column, as ttfautohint covers them.
-fn common_latin(cp: u32) -> bool {
-    matches!(cp, 0x21..=0xFF | 0x2010..=0x205E | 0x20A0..=0x20B8)
+/// The script ttfautohint 1.8.4 hints a character of no script with (Unicode's Common and Inherited), by its
+/// tag, and whether as one of the script's marks. Measured on fonts of one script's letters and all
+/// such characters; the superscripts and subscripts among them come first ([`raised`]).
+fn shared_character(cp: u32) -> Option<(&'static str, bool)> {
+    Some(match cp {
+        0x5E..=0x60
+        | 0x7E
+        | 0xA8..=0xA9
+        | 0xAE..=0xB0
+        | 0xB4
+        | 0xB8
+        | 0xBC..=0xBE
+        | 0x2B9..=0x2DF
+        | 0x2E5..=0x2E9
+        | 0x2EC..=0x36F
+        | 0x1AB0..=0x1ABE
+        | 0x1DC0..=0x1DFF
+        | 0x2017
+        | 0x203E
+        | 0xA788 => ("latn", true),
+        0x21..=0x7D
+        | 0xA1..=0xBF
+        | 0xD7
+        | 0xF7
+        | 0x200B..=0x2070
+        | 0x2074..=0x207E
+        | 0x2080..=0x208E
+        | 0x20A0..=0x20B8
+        | 0x20BA..=0x20C0
+        | 0x2150..=0x215F
+        | 0x2189..=0x218B
+        | 0x2E00..=0x2E5D
+        | 0xA720..=0xA721
+        | 0xA789..=0xA78A
+        | 0xAB5B
+        | 0xAB6A..=0xAB6B
+        | 0x1_D400..=0x1_D7FF => ("latn", false),
+        0x374 | 0x37E | 0x387 => ("grek", false),
+        0x485..=0x486 => ("cyrl", true),
+        0x60C | 0x61B | 0x61F | 0x640 | 0x6DD | 0xFD3E..=0xFD3F | 0xFEFF => ("arab", false),
+        0x953..=0x954 => ("deva", true),
+        0xE3F => ("thai", false),
+        0x10FB => ("geor", false),
+        0x20B9 => ("deva", false),
+        _ => return None,
+    })
+}
+
+/// Whether ttfautohint 1.8.4 hints `cp`, a character of a script, as one of its marks: the nonspacing
+/// and enclosing marks, and the spacing accents and signs listed.
+fn is_mark(data: &GlyphData, cp: u32) -> bool {
+    let sign = matches!(
+        cp,
+        0x37A
+            | 0x384
+            | 0x559..=0x55F
+            | 0x1FBD..=0x1FC1
+            | 0x1FCD..=0x1FCF
+            | 0x1FDD..=0x1FDF
+            | 0x1FED..=0x1FEF
+            | 0x1FFD..=0x1FFE
+            | 0xA7FA
+    );
+    sign || matches!(data.general_category(cp), GeneralCategory::Mn | GeneralCategory::Me)
+}
+
+/// The place in [`SCRIPTS`] of the script `name`.
+fn script_named(name: &str) -> Option<usize> {
+    SCRIPTS.iter().position(|s| s.name.eq_ignore_ascii_case(name))
 }
 
 /// What [`script_of`] found.
@@ -404,33 +491,58 @@ fn common_latin(cp: u32) -> bool {
 enum Lookup {
     /// A script, by its place in [`SCRIPTS`].
     Script(usize),
+    /// A mark of a script.
+    Marks(usize),
     /// No script of [`SCRIPTS`].
     None,
     /// Nothing says: no character, and a name the glyph data gives no script.
     Unencoded,
 }
 
-/// The script of `glyph`: the one it stores, else that of its first character with one, else the
-/// glyph data's for its name; an unencoded glyph without one has the script of the glyph its name
-/// without the last suffix names.
+impl Lookup {
+    fn new(script: Option<usize>, mark: bool) -> Lookup {
+        match script {
+            Some(s) if mark => Lookup::Marks(s),
+            Some(s) => Lookup::Script(s),
+            None => Lookup::None,
+        }
+    }
+}
+
+/// The script `characters` stand for: that of the first with one of its own, else that of the first
+/// character of no script that a script shares.
+fn script_of_characters(data: &GlyphData, characters: &[u32]) -> Lookup {
+    let own = characters.iter().find_map(|cp| Some((data.unicode_script(*cp).and_then(script_named)?, is_mark(data, *cp))));
+    let shared = || characters.iter().find_map(|cp| shared_character(*cp));
+    match own {
+        Some((s, mark)) => Lookup::new(Some(s), mark),
+        None => shared().map_or(Lookup::None, |(tag, mark)| Lookup::new(SCRIPTS.iter().position(|s| s.tag == tag), mark)),
+    }
+}
+
+/// The script of `glyph`: the one it stores, else that of its characters, else the glyph data's for its
+/// name; a glyph whose characters and name give none has the script of the glyph its name without the last
+/// suffix names. A glyph is a mark by its characters or, without any, by the glyph data for its name.
 fn script_of(font: &Font, glyph: &Glyph, suffixes: usize) -> Lookup {
     let Some(data) = glyph_data() else { return Lookup::None };
-    let named = |name: &str| SCRIPTS.iter().position(|s| s.name.eq_ignore_ascii_case(name));
-    let found = |s: Option<usize>| s.map_or(Lookup::None, Lookup::Script);
+    let has_characters = encoded(glyph);
+    let characters = || script_of_characters(data, &glyph.unicodes);
     if let Some(stored) = glyph.info.script.as_deref() {
-        return found(named(stored));
+        return Lookup::new(script_named(stored), has_characters && matches!(characters(), Lookup::Marks(_)));
     }
-    if !glyph.unicodes.is_empty() {
-        let own = glyph.unicodes.iter().find_map(|cp| data.unicode_script(*cp).and_then(named));
-        return found(own.or_else(|| glyph.unicodes.iter().any(|cp| common_latin(*cp)).then_some(0)));
+    if has_characters {
+        return characters();
     }
-    if let Some(name) = glyph_props(glyph, data, false).script.value.as_deref() {
-        return found(named(name));
+    let props = glyph_props(glyph, data, false);
+    if let Some(name) = props.script.value.as_deref() {
+        let mark = props.category.value.as_deref() == Some("Mark") && props.sub_category.value.as_deref() == Some("Nonspacing");
+        return Lookup::new(script_named(name), mark);
     }
     let base = glyph.name.rsplit_once('.').filter(|(base, _)| !base.is_empty()).and_then(|(base, _)| font.glyph(base));
     match (base, suffixes.checked_sub(1)) {
         (Some(base), Some(left)) => script_of(font, base, left),
-        _ => Lookup::Unencoded,
+        _ if glyph.unicodes.is_empty() => Lookup::Unencoded,
+        _ => Lookup::None,
     }
 }
 
@@ -459,7 +571,7 @@ enum Class {
 fn base_of<'a>(font: &'a Font, glyph: &'a Glyph) -> Option<&'a Glyph> {
     let mut at = glyph;
     for _ in 0..MAX_SUFFIXES {
-        if !at.unicodes.is_empty() {
+        if encoded(at) {
             return Some(at);
         }
         let (base, _) = at.name.rsplit_once('.').filter(|(base, _)| !base.is_empty())?;
@@ -471,9 +583,12 @@ fn base_of<'a>(font: &'a Font, glyph: &'a Glyph) -> Option<&'a Glyph> {
 /// The letters of each script but Latin that the main master draws, by class, and under
 /// [`SUPERIOR`] and [`INFERIOR`] the superscripts and subscripts. A glyph without character that a
 /// feature reaches takes its script and case from the glyph its name is a form of; the small
-/// capitals are left out, as they do not stand at the heights of their script's letters.
+/// capitals are left out, as they do not stand at the heights of their script's letters. So are
+/// letters with an accent (those with a canonical decomposition), of which polytonic Greek has more than
+/// plain ones, unless the script has no others.
 fn letters(font: &Font, master: &str) -> BTreeMap<usize, Vec<(Class, String)>> {
     let mut out: BTreeMap<usize, Vec<(Class, String)>> = BTreeMap::new();
+    let mut accented: BTreeMap<usize, Vec<(Class, String)>> = BTreeMap::new();
     let Some(data) = glyph_data() else { return out };
     for g in font.glyphs.iter() {
         if g.layer(master).is_none_or(|l| l.shapes.is_empty()) {
@@ -489,8 +604,7 @@ fn letters(font: &Font, master: &str) -> BTreeMap<usize, Vec<(Class, String)>> {
             list(&mut out, key, Class::Caseless);
             continue;
         }
-        let encoded = !g.unicodes.is_empty();
-        let from = if encoded {
+        let from = if encoded(g) {
             Some(&**g)
         } else if g.name.split('.').skip(1).any(|p| CASED_SUFFIXES.contains(&p)) {
             None
@@ -511,7 +625,11 @@ fn letters(font: &Font, master: &str) -> BTreeMap<usize, Vec<(Class, String)>> {
             Some("upper") => Class::Upper,
             _ => Class::Caseless,
         };
-        list(&mut out, s, class);
+        let composed = from.unicodes.iter().any(|cp| data.canonical_decomposition(*cp).is_some());
+        list(if composed { &mut accented } else { &mut out }, s, class);
+    }
+    for (s, list) in accented {
+        out.entry(s).or_insert(list);
     }
     out
 }
@@ -656,6 +774,9 @@ fn zone(name: String, m: &Measured) -> TtZone {
     TtZone { name, position: flat, size: if size == 0.0 { one } else { size }, ..TtZone::default() }
 }
 
+/// Highest and lowest place of a measured Latin zone, in font units.
+const MAX_ZONE_HEIGHT: f64 = 16_383.0;
+
 /// The letters the Latin zones are measured on ([`measured_zones`]): the name of the zone, its
 /// side and the letters that end there. The x-height and cap-height letters are those the
 /// ttfautohint manual lists.
@@ -674,16 +795,7 @@ const LATIN_ZONES: [(&str, bool, &[char]); 5] = [
 /// the capitals). [`crate::prepare_settings`] adds the zones of the other scripts.
 pub fn measured_zones(font: &Font, master: &str) -> Vec<TtZone> {
     let mut out: Vec<TtZone> = Vec::new();
-    for (name, top, list) in LATIN_ZONES {
-        let names: Vec<&String> = list
-            .iter()
-            .filter_map(|c| font.glyphs.iter().find(|g| g.unicodes.contains(&u32::from(*c))))
-            .filter(|g| g.layer(master).is_some_and(|l| !l.shapes.is_empty()))
-            .map(|g| &g.name)
-            .collect();
-        let Some(largest) = clusters(font, master, &names, top).into_iter().max_by_key(|c| c.letters.len()) else { continue };
-        let Some(at) = edges(font, master, &largest.letters, top) else { continue };
-        let measured = Measured { top, main: at, here: at, letters: largest.letters.len(), class: Class::Caseless };
+    for (name, measured) in latin(font, master, master) {
         if held(&out, 0.0, &measured).is_none() {
             out.push(zone(name.to_string(), &measured));
         }
@@ -691,28 +803,100 @@ pub fn measured_zones(font: &Font, master: &str) -> Vec<TtZone> {
     out
 }
 
+/// The zones of [`LATIN_ZONES`] with a drawn letter: which letters make each is decided on `main`,
+/// their heights are read on both masters.
+fn latin(font: &Font, main: &str, here: &str) -> Vec<(&'static str, Measured)> {
+    let mut out = Vec::new();
+    for (name, top, list) in LATIN_ZONES {
+        let names: Vec<&String> = list
+            .iter()
+            .filter_map(|c| font.glyphs.iter().find(|g| g.unicodes.contains(&u32::from(*c))))
+            .filter(|g| g.layer(main).is_some_and(|l| !l.shapes.is_empty()))
+            .map(|g| &g.name)
+            .collect();
+        let Some(largest) = clusters(font, main, &names, top).into_iter().max_by_key(|c| c.letters.len()) else { continue };
+        let Some(on_main) = edges(font, main, &largest.letters, top) else { continue };
+        let on_here = if here == main { None } else { edges(font, here, &largest.letters, top) };
+        out.push((name, Measured { top, main: on_main, here: on_here.unwrap_or(on_main), letters: largest.letters.len(), class: Class::Caseless }));
+    }
+    out
+}
+
+/// What [`complete_latin`] adds to a master's TT zones.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct LatinZones {
+    /// The zones to append to the main master's list, and to the settings' list, one for one.
+    pub main: Vec<TtZone>,
+    pub here: Vec<TtZone>,
+    /// The place in either list, the added zones included, of the zone the x-height letters end in;
+    /// `None` without such a letter.
+    pub x_zone: Option<usize>,
+}
+
+/// The heights of the Latin letters that none of the main master's TT zones covers, as zones
+/// ([`LATIN_ZONES`]), since ttfautohint measures its own and hints a font without zones too. A zone of
+/// the master that covers a part of a measured one stands for it.
+pub(crate) fn complete_latin(font: &Font, settings: &HintSettings, main_zones: &[TtZone], fuzz: f64) -> LatinZones {
+    let mut out = LatinZones::default();
+    if settings.tt_zones.len() != main_zones.len() {
+        return out;
+    }
+    let main = if font.master(&settings.main_master).is_ok() { settings.main_master.as_str() } else { settings.master.as_str() };
+    let fuzz = if fuzz.is_finite() { fuzz.max(0.0) } else { 0.0 };
+    let mut all = main_zones.to_vec();
+    for (name, measured) in latin(font, main, &settings.master) {
+        let at = held(&all, fuzz, &measured).or_else(|| overlapping(&all, fuzz, &measured));
+        if at.is_none() {
+            let Measured { main: (a, b), here: (c, d), .. } = measured;
+            // What a `cvt ` entry cannot hold is no zone.
+            if all.len() >= MAX_TT_ZONES || [a, b, c, d].iter().any(|v| v.abs() > MAX_ZONE_HEIGHT) {
+                continue;
+            }
+            let name = if all.iter().any(|z| z.name == name) { format!("autohint {name}") } else { name.to_string() };
+            out.here.push(zone(name.clone(), &measured));
+            let on_main = zone(name, &Measured { here: measured.main, ..measured });
+            out.main.push(on_main.clone());
+            all.push(on_main);
+        }
+        if name == "xHeight" {
+            out.x_zone = at.or_else(|| all.len().checked_sub(1));
+        }
+    }
+    out
+}
+
+/// The zone of `zones` that shares a height with `m`, on its side.
+fn overlapping(zones: &[TtZone], fuzz: f64, m: &Measured) -> Option<usize> {
+    let (bottom, top) = (m.main.0.min(m.main.1), m.main.0.max(m.main.1));
+    zones.iter().position(|z| {
+        let (lo, hi) = (z.position.min(z.position + z.size) - fuzz, z.position.max(z.position + z.size) + fuzz);
+        z.size != 0.0 && (z.size > 0.0) == m.top && lo <= top && bottom <= hi
+    })
+}
+
 /// What [`measure_scripts`] adds.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct ScriptZones {
     /// The zones of its groups are numbered from the first of `zones`.
     pub styles: Styles,
-    /// A script that shares the master's `xHeight` zone draws an x-height letter.
+    /// A script that shares the master's x-height zone draws an x-height letter.
     pub x_height: bool,
-    /// A letter of one of the scripts has its top in the zone: `xHeight`, `capHeight`.
+    /// A letter of one of the scripts has its top in the zone: the x-height zone, `capHeight`.
     pub holds: [bool; 2],
     /// Zones to append to the settings' list, in order.
     pub zones: Vec<TtZone>,
 }
 
 /// Measures the scripts other than Latin that the font draws; `main_zones` are the main master's
-/// TT zones and `fuzz` its TTFBlueFuzz; `settings` are the master's being built.
-pub(crate) fn measure_scripts(font: &Font, settings: &HintSettings, main_zones: &[TtZone], fuzz: f64) -> ScriptZones {
+/// TT zones, `latin_x` the one of them the Latin x-height letters end in (`None`: the one named
+/// `xHeight`) and `fuzz` its TTFBlueFuzz; `settings` are the master's being built.
+pub(crate) fn measure_scripts(font: &Font, settings: &HintSettings, main_zones: &[TtZone], latin_x: Option<usize>, fuzz: f64) -> ScriptZones {
     let mut out = ScriptZones::default();
     out.styles.scripts.insert(0, 0);
     let main = if font.master(&settings.main_master).is_ok() { settings.main_master.as_str() } else { settings.master.as_str() };
     let fuzz = if fuzz.is_finite() { fuzz.max(0.0) } else { 0.0 };
     let named = |n: &str| main_zones.iter().position(|z| z.name == n);
-    let (x_zone, cap_zone) = (named("xHeight"), named("capHeight"));
+    let (x_zone, cap_zone) = (latin_x.or_else(|| named("xHeight")), named("capHeight"));
     let room = MAX_TT_ZONES.saturating_sub(settings.tt_zones.len());
     for (s, list) in letters(font, main) {
         let Some(script) = script_info(s) else { continue };
@@ -912,7 +1096,7 @@ mod tests {
         let style = |c: char, options: &str| styles.of(&font, &name_of(&font, c), &TtAutohintOptions::parse(options).unwrap().0);
         assert_eq!(style('«', ""), GlyphStyle::Group(0));
         assert_eq!(style('→', ""), GlyphStyle::Group(NO_ZONES));
-        assert!(styles.zones_of(NO_ZONES, &[0, 1]).is_empty());
+        assert!(styles.zones_of(GlyphStyle::Group(NO_ZONES), &[0, 1]).is_empty());
         assert_eq!(style('→', "--fallback-script=latn"), GlyphStyle::Group(0));
         assert_eq!(style('→', "--fallback-script=grek"), GlyphStyle::Group(NO_ZONES), "a script the font does not draw");
         assert_eq!(style('→', "--fallback-scaling"), GlyphStyle::Unhinted);
@@ -1031,7 +1215,7 @@ mod tests {
         assert!(sc >= FIRST_OWN, "{sc}");
         assert_eq!(m.styles.of(&font, "b.sc", &options), GlyphStyle::Group(sc));
         assert_eq!(m.styles.of(&font, &x, &options), GlyphStyle::Group(0));
-        let zones = m.styles.zones_of(sc, &settings.tt_zones_for(&font, "a.sc"));
+        let zones = m.styles.zones_of(GlyphStyle::Group(sc), &settings.tt_zones_for(&font, "a.sc"));
         assert!(!zones.is_empty() && zones.iter().all(|z| *z >= plain), "{zones:?}");
         let tops: Vec<f64> = zones.iter().filter_map(|z| settings.tt_zones.get(*z)).filter(|z| z.size > 0.0).map(|z| z.position).collect();
         assert_eq!(tops, [560.0], "{:?}", settings.tt_zones);
@@ -1064,6 +1248,37 @@ mod tests {
         assert!(!sizes(&cyr).is_empty() && sizes(&cyr).iter().all(|s| ![40.0, 60.0].contains(s)), "{:?}", sizes(&cyr));
     }
 
+    /// A UFO or a compiled font may state no zones, or zones without the metrics' names. The rows are
+    /// those of the same letters with named zones.
+    #[test]
+    fn latin_letters_have_zones_and_scaling_without_named_ones() {
+        let mut font = boxes(&[('x', 516.0), ('v', 516.0), ('H', 700.0), ('E', 700.0)]);
+        let options = TtAutohintOptions::default();
+        let rows = |font: &Font| [9, 12, 16, 20, 27].map(|ppem| (top(font, 'x', &options, ppem), top(font, 'H', &options, ppem)));
+        let named = rows(&font);
+        assert_eq!(named[1].0, 7.0, "6.19 pixels go up with the x-height scaling");
+
+        let masters = std::sync::Arc::make_mut(&mut font.masters);
+        masters[0].metric_values.iter_mut().for_each(|v| v.over = 0.0);
+        let mut settings = HintSettings::for_master(&font, "m01").unwrap();
+        assert!(settings.tt_zones.is_empty());
+        let measured = crate::prepare_settings(&font, &mut settings, &options);
+        let names: Vec<&str> = settings.tt_zones.iter().map(|z| z.name.as_str()).collect();
+        assert_eq!(names, ["baseline", "xHeight", "capHeight"]);
+        assert_eq!((measured.own_zones, measured.x_zone, measured.x_height), (0, Some(1), true));
+        assert_eq!(rows(&font), named, "no zones at all");
+
+        // The master's own zone under another name scales, and the heights it lacks are added.
+        let masters = std::sync::Arc::make_mut(&mut font.masters);
+        masters[0].zones = vec![glyphcraft_model::AlignmentZone { pos: 510.0, size: 12.0 }];
+        let mut settings = HintSettings::for_master(&font, "m01").unwrap();
+        let measured = crate::prepare_settings(&font, &mut settings, &options);
+        let names: Vec<&str> = settings.tt_zones.iter().map(|z| z.name.as_str()).collect();
+        assert_eq!(names, ["zone 1", "baseline", "capHeight"]);
+        assert_eq!((measured.own_zones, measured.x_zone), (1, Some(0)));
+        assert_eq!(top(&font, 'x', &options, 12), 7.0);
+    }
+
     /// Outside the hint set range the origin of a stem in no zone is placed as at the range's end,
     /// stretched to the size, so it differs from the rounding at the size; inside the range the
     /// range changes nothing.
@@ -1082,5 +1297,137 @@ mod tests {
         assert_eq!(edges("", 20), edges(wide, 20), "inside the range nothing depends on it");
         let (inside, outside) = (edges(wide, 72), edges("", 72));
         assert_ne!(inside, outside, "a range that ends at 50 PPM places the stem of 72 PPM apart");
+    }
+
+    fn put(font: &mut Font, c: char, contour: &[(f64, f64)]) {
+        let nodes = contour.iter().map(|(x, y)| Node::new(*x, *y, NodeKind::Line)).collect();
+        let name = name_of(font, c);
+        font.glyph_mut(&name).unwrap().layer_mut("m01").unwrap().shapes = vec![Shape::Path(Path::new(true, nodes))];
+    }
+
+    /// Bars in no zone stand where ttfautohint 1.8.4 puts them with `--stem-width-mode=nnn`, on a font of
+    /// the same outlines: by their width, moved with the lowest edge on a zone or else the lowest bar, and on
+    /// the x-height's row while they are close to it. An arrow is in no script, so it does not scale; a
+    /// combining accent does.
+    #[test]
+    fn bars_outside_the_zones_stand_where_ttfautohint_puts_them() {
+        let mut font = boxes(&[
+            ('x', 516.0),
+            ('v', 516.0),
+            ('o', 516.0),
+            ('H', 700.0),
+            ('E', 700.0),
+            ('-', 1.0),
+            ('_', 1.0),
+            ('+', 1.0),
+            ('<', 1.0),
+            ('=', 1.0),
+            ('→', 1.0),
+            ('\u{300}', 1.0),
+        ]);
+        let bar = |lo: f64, hi: f64| vec![(50.0, lo), (50.0, hi), (450.0, hi), (450.0, lo)];
+        let two = |low: f64| {
+            let high = 300.0;
+            vec![
+                (50.0, low),
+                (50.0, high + 80.0),
+                (450.0, high + 80.0),
+                (450.0, high),
+                (130.0, high),
+                (130.0, low + 80.0),
+                (450.0, low + 80.0),
+                (450.0, low),
+            ]
+        };
+        // Zones as tall as the letters, so the top of `=` lies outside the one of the x-height.
+        std::sync::Arc::make_mut(&mut font.masters)[0].metric_values.iter_mut().for_each(|v| v.over = 0.0);
+        // `o` gives the standard width: a ring with bars of 80 units.
+        let counter = [(130.0, 80.0), (370.0, 80.0), (370.0, 436.0), (130.0, 436.0)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
+        let ring = name_of(&font, 'o');
+        font.glyph_mut(&ring).unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Path(Path::new(true, counter.to_vec())));
+        put(&mut font, '-', &bar(210.0, 290.0));
+        put(&mut font, '_', &bar(210.0, 390.0));
+        put(&mut font, '+', &two(0.0));
+        put(&mut font, '<', &two(60.0));
+        put(&mut font, '=', &bar(420.0, 500.0));
+        put(&mut font, '→', &bar(600.0, 680.0));
+        put(&mut font, '\u{300}', &bar(600.0, 680.0));
+        let options = TtAutohintOptions::parse("--stem-width-mode=nnn").unwrap().0;
+        let cases: [(char, [(u16, &[f32]); 4]); 7] = [
+            ('-', [(10, &[2.11, 2.91]), (12, &[2.86, 3.95]), (20, &[4.0, 5.55]), (30, &[7.0, 9.48])]),
+            ('_', [(10, &[2.0, 3.77]), (12, &[3.0, 5.45]), (20, &[4.0, 7.48]), (30, &[7.0, 12.58])]),
+            ('+', [(10, &[0.0, 0.78, 3.13, 3.89]), (12, &[0.0, 1.08, 3.86, 4.95]), (20, &[0.0, 1.55, 6.0, 7.55]), (30, &[0.0, 2.48, 9.52, 12.0])]),
+            ('<', [(10, &[0.11, 0.91, 2.13, 2.89]), (12, &[0.86, 1.95, 3.86, 4.95]), (20, &[1.0, 2.55, 5.45, 7.0]), (30, &[2.0, 4.48, 9.52, 12.0])]),
+            ('=', [(10, &[4.22, 5.0]), (12, &[5.92, 7.0]), (20, &[8.45, 10.0]), (24, &[10.98, 13.0])]),
+            ('→', [(10, &[6.11, 6.91]), (12, &[7.03, 7.98]), (20, &[12.0, 13.59]), (30, &[18.0, 20.41])]),
+            ('\u{300}', [(10, &[6.13, 6.89]), (12, &[7.88, 8.95]), (20, &[12.0, 13.55]), (30, &[19.0, 21.48])]),
+        ];
+        let mut wrong = Vec::new();
+        for (c, sizes) in cases {
+            let built = tt::autohinted(&font, &name_of(&font, c), &options);
+            for (ppem, wanted) in sizes {
+                let mut ys = tt::hinted_y(&built, ppem, tt::grayscale());
+                ys.sort_by(f32::total_cmp);
+                ys.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+                if ys.len() != wanted.len() || ys.iter().zip(wanted).any(|(a, b)| (a - b).abs() > 0.05) {
+                    wrong.push(format!("{c} at {ppem} PPM: {ys:?}, not {wanted:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// Marks have the x-height of their script and no zones; signs follow the script ttfautohint 1.8.4
+    /// gives them; a glyph in a private use area counts by its name, and by nothing else.
+    #[test]
+    fn marks_signs_and_private_glyphs_have_the_script_ttfautohint_gives_them() {
+        let mut font = boxes(&[('x', 500.0), ('o', 500.0), ('п', 550.0), ('н', 550.0), ('т', 550.0)]);
+        let GlyphStyle::Group(cyrillic) = group_of(&font, 'п') else { panic!("п is hinted") };
+        assert!(cyrillic >= FIRST_OWN);
+        let mut style = |name: &str, unicode: Option<u32>| {
+            let mut g = Glyph::new(name);
+            g.unicodes.extend(unicode);
+            g.layers.push(glyphcraft_model::Layer::new("m01", 600.0));
+            font.glyphs.push(g);
+            let mut settings = HintSettings::for_master(&font, "m01").unwrap();
+            let options = TtAutohintOptions::default();
+            let styles = crate::prepare_settings(&font, &mut settings, &options).styles;
+            let style = styles.of(&font, name, &options);
+            assert!(!matches!(style, GlyphStyle::Marks(_)) || styles.zones_of(style, &[0, 1, 2, 3]).is_empty());
+            style
+        };
+        let none = GlyphStyle::Group(NO_ZONES);
+        for (name, unicode, wanted) in [
+            ("circumflexcomb", Some(0x302), GlyphStyle::Marks(0)),
+            ("circumflexcomb.case", None, GlyphStyle::Marks(0)),
+            ("circumflexcomb.alt", Some(0xE010), GlyphStyle::Marks(0)),
+            ("dieresis", Some(0xA8), GlyphStyle::Marks(0)),
+            ("titlo", Some(0x483), GlyphStyle::Marks(cyrillic)),
+            ("psili", Some(0x486), GlyphStyle::Marks(cyrillic)),
+            ("manat", Some(0x20BC), GlyphStyle::Group(0)),
+            ("rupeeIndian", Some(0x20B9), none),
+            ("numero", Some(0x2116), none),
+            ("o.ss01", Some(0xE011), GlyphStyle::Group(0)),
+            ("logo", Some(0xE012), none),
+        ] {
+            assert_eq!(style(name, unicode), wanted, "{name}");
+        }
+    }
+
+    /// Polytonic Greek has more letters with accents than without: the zones come from the plain ones. A
+    /// font that draws accented letters only has zones from those.
+    #[test]
+    fn accented_letters_do_not_outnumber_the_plain_ones() {
+        let accented: Vec<(char, f64)> =
+            ('\u{1f00}'..='\u{1f07}').chain('\u{1f20}'..='\u{1f27}').chain('\u{1f60}'..='\u{1f67}').map(|c| (c, 800.0)).collect();
+        let mut all = accented.clone();
+        all.extend(['α', 'η', 'ω'].map(|c| (c, 550.0)));
+        let tops = |font: &Font| -> Vec<f64> {
+            let mut settings = HintSettings::for_master(font, "m01").unwrap();
+            crate::prepare_settings(font, &mut settings, &TtAutohintOptions::default());
+            settings.tt_zones.iter().filter(|z| z.name.starts_with("grek top")).map(|z| z.position).collect()
+        };
+        assert_eq!(tops(&boxes(&all)), [550.0]);
+        assert_eq!(tops(&boxes(&accented)), [800.0]);
     }
 }
