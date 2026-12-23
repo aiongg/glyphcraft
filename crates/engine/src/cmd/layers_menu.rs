@@ -30,6 +30,12 @@ const ONLY_BACKUPS: &str = "Only a backup layer can become the master layer";
 const ONE_BACKUP: &str = "Select one backup layer of each master";
 const MASTER_NOT_INTERMEDIATE: &str = "A master layer cannot be an intermediate layer";
 const ONE_GLYPH: &str = "Select one glyph";
+const MASTER_NO_COLOR: &str = "A master layer cannot be a colour layer: add a backup layer first";
+const BACKUP_NO_PLACE: &str = "A backup layer has no place between the masters to interpolate at";
+const COLOR_NOT_INTERPOLATED: &str = "Colour layers are not interpolated";
+
+/// The items that turn a layer into a colour layer.
+pub const COLOR_KINDS: [&str; 4] = ["layer.convertToColor", "layer.convertToColorPalette", "layer.convertToIColor", "layer.convertToSvg"];
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -276,6 +282,9 @@ fn refusal(panel: &Panel, id: &str, row: &LayerRow, rows: &[&LayerRow]) -> Optio
         "layers.useAsMaster" if !row.is_backup() => Some(ONLY_BACKUPS),
         "layers.useAsMaster" if !usable_as_masters(rows) => Some(ONE_BACKUP),
         "layers.setIntermediate" if row.is_master() => Some(MASTER_NOT_INTERMEDIATE),
+        "layers.reInterpolate" if rows.iter().any(|r| r.is_backup()) => Some(BACKUP_NO_PLACE),
+        "layers.reInterpolate" if rows.iter().any(|r| r.color.is_some()) => Some(COLOR_NOT_INTERPOLATED),
+        id if COLOR_KINDS.contains(&id) => rows.iter().all(|r| r.is_master()).then_some(MASTER_NO_COLOR),
         _ => {
             // Ticked, the item takes the status off; else it opens the editor, which edits the layers of one glyph.
             let (_, _, part) = STATUSES.iter().find(|(set, _, _)| *set == id)?;
@@ -347,6 +356,7 @@ fn plan(panel: &Panel, row: &LayerRow, id: &str, p: &Params) -> Result<Plan> {
             let name = p.opt_str("name")?.ok_or_else(|| p.bad("Rename needs `name`"))?;
             on_layers(panel, &[row], "layers.rename", &json!({ "name": name }))
         }
+        id if COLOR_KINDS.contains(&id) => on_each(panel, &rows.into_iter().filter(|r| !r.is_master()).collect::<Vec<_>>(), id, &json!({})),
         _ => on_each(panel, &rows, id, &json!({})),
     }))
 }

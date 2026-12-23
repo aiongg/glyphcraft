@@ -61,6 +61,26 @@ fn a_ticked_status_item_takes_the_status_off_and_an_unticked_one_asks_for_the_ed
     assert_eq!(backup_ids(&mut s).len(), 3, "the intermediate layer is a backup again");
 }
 
+/// The colour items skip a selected master layer and are refused on a master layer alone; Re-Interpolate is refused on a
+/// backup and on a colour layer.
+#[test]
+fn colour_items_skip_master_layers_and_re_interpolate_refuses_layers_without_a_place() {
+    let (mut s, master, backups) = session();
+    let of_master = run(&mut s, "layers.rowMenu", json!({"glyphs": ["A"], "row": master}));
+    assert!(item(&of_master, "layer.convertToColor")["refused"].is_string(), "{of_master}");
+    assert_eq!(item(&of_master, "layers.reInterpolate")["refused"], Value::Null, "{of_master}");
+    let of_backup = run(&mut s, "layers.rowMenu", json!({"glyphs": ["A"], "row": backups[0]}));
+    assert_eq!(item(&of_backup, "layer.convertToColor")["refused"], Value::Null, "{of_backup}");
+    assert!(item(&of_backup, "layers.reInterpolate")["refused"].is_string(), "{of_backup}");
+
+    run(&mut s, "layers.menuAction", json!({"glyphs": ["A"], "layers": [master, backups[0]], "row": backups[0], "id": "layer.convertToColor"}));
+    let rows = run(&mut s, "layers.rows", json!({"glyphs": ["A"]}));
+    let coloured: Vec<&Value> = rows["rows"].as_array().unwrap().iter().filter(|r| !r["color"].is_null()).map(|r| &r["id"]).collect();
+    assert_eq!(coloured, [&json!(backups[0])], "{rows}");
+    let of_colour = run(&mut s, "layers.rowMenu", json!({"glyphs": ["A"], "row": backups[0]}));
+    assert!(item(&of_colour, "layers.reInterpolate")["refused"].is_string(), "{of_colour}");
+}
+
 #[test]
 fn deleting_two_selected_layers_is_one_undo_step() {
     let (mut s, master, backups) = session();
