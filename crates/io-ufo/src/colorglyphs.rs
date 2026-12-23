@@ -162,8 +162,10 @@ pub(crate) fn paints_master(l: &Layer) -> bool {
 /// The runs of the master layer at `place` of `g` when the list paints it and its paints are the
 /// first of the glyph's entry.
 fn leading_runs(font: &Font, g: &Glyph, place: usize, l: &Layer) -> Option<Vec<Run>> {
-    let first = !g.layers.iter().take(place).any(|o| o.master == l.master && (expands(o) || list_shaped(o)));
-    (first && paints_master(l)).then(|| runs(l, &|name| has_full_color(font, name, &l.master))).flatten()
+    if !paints_master(l) || g.layers.iter().take(place).any(|o| o.master == l.master && (expands(o) || list_shaped(o))) {
+        return None;
+    }
+    runs(l, &|name| has_full_color(font, name, &l.master))
 }
 
 /// A master layer whose runs are to be stated, with its places in the font.
