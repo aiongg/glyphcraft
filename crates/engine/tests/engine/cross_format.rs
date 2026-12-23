@@ -15,8 +15,8 @@ use glyphcraft_io_ufo::designspace;
 use glyphcraft_io_ufo::ufo::{GLYPHS_LOST, SHAPE_LOSSES};
 use glyphcraft_model::plist::{Array, Dict, Value};
 use glyphcraft_model::{
-    Anchor, Axis, AxisLabel, AxisRange, Background, ColorLabel, Family, Font, Glyph, GlyphInfo, Guide, Image, Instance, LangName, Layer, Master,
-    Param, Params, Properties, Settings, Shape, UserData, axes, metric,
+    Anchor, Axis, AxisLabel, AxisRange, Background, Color, ColorLabel, Family, Font, Glyph, GlyphInfo, Guide, Image, Instance, LangName, Layer,
+    Master, Param, Params, Properties, Settings, Shape, UserData, axes, metric,
 };
 
 include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../xtask/src/suites.rs"));
@@ -384,6 +384,51 @@ fn shape_fields(shapes: &[Shape], anchors: &[Anchor], background: bool) -> Vec<(
         .collect()
 }
 
+/// The loss report line for colours of layers in the colour layer list that are not palette entries.
+const LISTED_COLOURS: &str =
+    "the colours of full-colour layers in the colour layer list that are not palette entries, added to the end of each colour palette";
+
+/// `after`, the shapes `before` came back as in `master` of `back`, with each fill and gradient colour
+/// that was stated directly and came back as a palette entry of the same 8-bit colour stated directly
+/// again; and whether there was one. The colour layer list has palette entries only. It changes nothing
+/// else: any other difference stays one.
+fn colours_stated(back: &Font, master: &str, before: &[Shape], after: &[Shape]) -> (Vec<Shape>, bool) {
+    let palettes = glyphcraft_color::palette::read(back, Some(master)).unwrap_or_default();
+    let mut moved = false;
+    let mut state = |was: Option<Color>, now: &mut Color| {
+        if let (Some(Color::Rgba(rgba)), Color::Palette { index, alpha }) = (was, *now)
+            && alpha == 1.0
+            && let Some(entry) = palettes.get(0, usize::from(index))
+            && entry.to_f64().iter().zip(rgba).all(|(a, b)| (a - b).abs() <= 0.5 / 255.0 + 1e-9)
+        {
+            *now = Color::Rgba(rgba);
+            moved = true;
+        }
+    };
+    let attrs = |s: &Shape| match s {
+        Shape::Path(p) => Some(p.info.attrs.clone()),
+        Shape::Component(c) => Some(c.info.attrs.clone()),
+        Shape::Image(_) | Shape::Raw(_) => None,
+    };
+    let mut out = after.to_vec();
+    for (was, now) in before.iter().map(attrs).zip(&mut out) {
+        let now = match now {
+            Shape::Path(p) => &mut p.info.attrs,
+            Shape::Component(c) => &mut c.info.attrs,
+            Shape::Image(_) | Shape::Raw(_) => continue,
+        };
+        let Some(was) = was else { continue };
+        if let Some(c) = &mut now.fill_color {
+            state(was.fill_color, c);
+        }
+        let stops = was.gradient.map(|g| g.stops).unwrap_or_default();
+        for (k, stop) in now.gradient.iter_mut().flat_map(|g| &mut g.stops).enumerate() {
+            state(stops.get(k).map(|s| s.color), &mut stop.color);
+        }
+    }
+    (out, moved)
+}
+
 /// What of an image a UFO holds: the file and the matrix, and in glyphsLib's keys the crop, the
 /// opacity and the lock.
 fn image_form(i: &Option<Image>) -> String {
@@ -553,13 +598,19 @@ fn layers_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
                     diffs.push(format!("{what}: {at} {before} → {after}"));
                 }
             }
+            // The colour layer list holds a full-colour layer's colours as palette entries.
+            let stated = l.info.attrs.full_color.then(|| colours_stated(back, &x.master, &l.shapes, &x.shapes));
+            let shapes = stated.as_ref().map_or(x.shapes.as_slice(), |(shapes, _)| shapes);
+            if stated.as_ref().is_some_and(|(_, moved)| *moved) {
+                diffs.push(format!("{LISTED_COLOURS}: {at}"));
+            }
             for background in [false, true] {
-                let fields = |l: &Layer| match (background, l.info.background.as_ref()) {
-                    (false, _) => shape_fields(&l.shapes, &l.anchors, false),
+                let fields = |l: &Layer, shapes: &[Shape]| match (background, l.info.background.as_ref()) {
+                    (false, _) => shape_fields(shapes, &l.anchors, false),
                     (true, Some(b)) => shape_fields(&b.shapes, &b.anchors, true),
                     (true, None) => shape_fields(&[], &[], true),
                 };
-                for ((what, before), (_, after)) in fields(l).into_iter().zip(fields(x)) {
+                for ((what, before), (_, after)) in fields(l, &l.shapes).into_iter().zip(fields(x, shapes)) {
                     if before != after {
                         diffs.push(format!("{what}: {at} {before} → {after}"));
                     }
@@ -1160,7 +1211,7 @@ fn listed(losses: &[String], d: &str) -> bool {
     let palettes = d.contains("parameter `Color Palettes`");
     losses.iter().any(|l| {
         d.contains(l.split(" (").next().unwrap_or(l).split(':').next().unwrap_or(l))
-            || (palettes && l.contains("added to the end of each colour palette"))
+            || (palettes && l.starts_with(LISTED_COLOURS))
             || d.split_once("new parameter ").is_some_and(|(_, name)| l.contains(&format!("comes back as {name})")))
     })
 }
