@@ -677,6 +677,7 @@ pub fn info_losses(font: &Font) -> Vec<String> {
         .is_some_and(|id| glyphcraft_model::axes::origin(font).is_some_and(|m| m.id == id) && names_origin(font, id));
     let carried = ownkeys::carried(font, ufo::FilesFrom::Designspace);
     let mut out: Vec<String> = ufo::font_losses(font, ufo::FilesFrom::Designspace, carried);
+    out.extend(ufo::own_files_replaced(font));
     let alternates = rules::alternate_losses(font);
     let pairs: usize = font.glyphs.iter().map(|g| glyphcraft_model::alternates::pairs(g).count()).sum();
     let lines = [
@@ -2580,6 +2581,295 @@ mod tests {
         let back = read(&out.document, &out.ufos).unwrap();
         let z = back.glyph("z").unwrap();
         assert_eq!((z.export, z.info.production.as_deref(), z.kern_groups.right.as_deref()), (true, Some("zee"), Some("zz")));
+    }
+
+    fn names(names: &[&str]) -> Value {
+        Value::Array(Array { items: names.iter().map(|n| Value::String((*n).into())).collect(), ..Default::default() })
+    }
+
+    /// The lists of a UFO's `groups.plist`, `name=members` by name, with `1.` and `2.` for the
+    /// kerning prefixes.
+    fn groups_of(files: &Files) -> String {
+        let Some(Value::Dict(d)) = files.get("groups.plist").map(|b| xmlplist::parse(std::str::from_utf8(b).unwrap()).unwrap().root) else {
+            return String::new();
+        };
+        let sorted: BTreeMap<String, String> = d
+            .entries
+            .iter()
+            .map(|(k, v)| {
+                let members: Vec<&str> = v.as_array().unwrap().items.iter().filter_map(Value::as_str).collect();
+                (k.as_str().replace("public.kern", ""), members.join(" "))
+            })
+            .collect();
+        sorted.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; ")
+    }
+
+    /// [`two_masters`] whose UFOs share groups with different members; the bold one has groups of
+    /// its own too.
+    fn two_groupings() -> (String, BTreeMap<String, Files>) {
+        let (doc, mut ufos) = two_masters();
+        edit_plist(&mut ufos, "Duo-Light.ufo", "groups.plist", |d| {
+            d.insert("caps", names(&["A", "H"]));
+            d.insert("public.kern1.H", names(&["H", "A"]));
+            d.insert("public.kern2.H", names(&["H", "A"]));
+        });
+        edit_plist(&mut ufos, "Duo-Bold.ufo", "groups.plist", |d| {
+            d.insert("boldcaps", names(&["A", "O"]));
+            d.insert("caps", names(&["H", "B"]));
+            d.insert("public.kern1.H", names(&["H", "N"]));
+            d.insert("public.kern2.H", names(&["H"]));
+            d.insert("public.kern2.boldonly", names(&["O"]));
+        });
+        (doc, ufos)
+    }
+
+    fn rename(font: &mut Font, pairs: &[(&str, &str)]) {
+        let pairs: Vec<(String, String)> = pairs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        glyphcraft_model::rename_glyphs(font, &pairs).unwrap();
+    }
+
+    /// A copy of a glyph after the font's others, as `glyph.duplicateGlyph` makes it.
+    fn duplicate(font: &mut Font, name: &str, copy: &str) {
+        let mut g = Glyph::clone(font.glyph(name).unwrap());
+        g.name = copy.into();
+        g.unicodes.clear();
+        g.file_name = None;
+        font.glyphs.push(g);
+        glyphcraft_model::ufo_kept::copy_glyphs(font, &[(name.into(), copy.into())]);
+    }
+
+    fn edit_caps(font: &mut Font, edit: impl FnOnce(&mut Vec<String>)) {
+        edit(&mut Arc::make_mut(&mut font.groups).iter_mut().find(|g| g.name == "caps").unwrap().members);
+    }
+
+    #[test]
+    fn an_edit_of_a_name_or_a_group_reaches_each_sources_own_groups_and_keeps_the_rest() {
+        let (doc, ufos) = two_groupings();
+        let font = read(&doc, &ufos).unwrap();
+        assert_eq!(write(&font).unwrap().ufos, ufos, "nobody edited it");
+        let (light, bold) = ("1.H=H A; 2.H=H A; caps=A H", "1.H=H N; 2.H=H; 2.boldonly=O; boldcaps=A O; caps=H B");
+        assert_eq!((groups_of(&ufos["Duo-Light.ufo"]).as_str(), groups_of(&ufos["Duo-Bold.ufo"]).as_str()), (light, bold));
+
+        type Edit = fn(&mut Font);
+        let table: [(&str, Edit, &str, &str); 14] = [
+            (
+                "rename a glyph the sources group differently",
+                |f| rename(f, &[("A", "Alpha.x")]),
+                "1.H=H Alpha.x; 2.H=H Alpha.x; caps=Alpha.x H",
+                "1.H=H N; 2.H=H; 2.boldonly=O; boldcaps=Alpha.x O; caps=H B",
+            ),
+            (
+                "rename a member only one source has",
+                |f| rename(f, &[("N", "Nu"), ("O", "Omicron")]),
+                light,
+                "1.H=H Nu; 2.H=H; 2.boldonly=Omicron; boldcaps=A Omicron; caps=H B",
+            ),
+            (
+                "swap two names",
+                |f| rename(f, &[("H", "N"), ("N", "H")]),
+                "1.H=N A; 2.H=N A; caps=A N",
+                "1.H=N H; 2.H=N; 2.boldonly=O; boldcaps=A O; caps=N B",
+            ),
+            ("delete a glyph", |f| f.remove_glyph("A").unwrap(), "1.H=H; 2.H=H; caps=A H", bold),
+            ("delete the member of an own group", |f| f.remove_glyph("O").unwrap(), light, "1.H=H N; 2.H=H; boldcaps=A O; caps=H B"),
+            (
+                "duplicate a shared member",
+                |f| duplicate(f, "H", "H.001"),
+                "1.H=H H.001 A; 2.H=H H.001 A; caps=A H",
+                "1.H=H H.001 N; 2.H=H H.001; 2.boldonly=O; boldcaps=A O; caps=H B",
+            ),
+            (
+                "duplicate the member of an own group",
+                |f| duplicate(f, "O", "O.001"),
+                light,
+                "1.H=H N; 2.H=H; 2.boldonly=O O.001; boldcaps=A O; caps=H B",
+            ),
+            (
+                "add to a kerning group",
+                |f| f.glyph_mut("B").unwrap().kern_groups.right = Some("H".into()),
+                "1.H=H A B; 2.H=H A; caps=A H",
+                "1.H=H N B; 2.H=H; 2.boldonly=O; boldcaps=A O; caps=H B",
+            ),
+            (
+                "take a glyph out of a group it is in in one source",
+                |f| f.glyph_mut("A").unwrap().kern_groups.left = None,
+                "1.H=H A; 2.H=H; caps=A H",
+                bold,
+            ),
+            (
+                "take a glyph out of a group it is in in both",
+                |f| f.glyph_mut("H").unwrap().kern_groups.right = None,
+                "1.H=A; 2.H=H A; caps=A H",
+                "1.H=N; 2.H=H; 2.boldonly=O; boldcaps=A O; caps=H B",
+            ),
+            (
+                "rename a kerning group",
+                |f| {
+                    ufo::rename_kept_group(f, true, "H", "stem");
+                    for g in ["H", "A"] {
+                        f.glyph_mut(g).unwrap().kern_groups.right = Some("stem".into());
+                    }
+                },
+                "1.stem=H A; 2.H=H A; caps=A H",
+                "1.stem=H N; 2.H=H; 2.boldonly=O; boldcaps=A O; caps=H B",
+            ),
+            (
+                "add to another group",
+                |f| edit_caps(f, |m| m.push("O".into())),
+                "1.H=H A; 2.H=H A; caps=A H O",
+                "1.H=H N; 2.H=H; 2.boldonly=O; boldcaps=A O; caps=H B O",
+            ),
+            (
+                "take out of another group",
+                |f| edit_caps(f, |m| m.retain(|n| n != "H")),
+                "1.H=H A; 2.H=H A; caps=A",
+                "1.H=H N; 2.H=H; 2.boldonly=O; boldcaps=A O; caps=B",
+            ),
+            ("delete another group", |f| Arc::make_mut(&mut f.groups).clear(), "1.H=H A; 2.H=H A", "1.H=H N; 2.H=H; 2.boldonly=O; boldcaps=A O"),
+        ];
+        for (what, edit, light, bold) in table {
+            let mut edited = font.clone();
+            edit(&mut edited);
+            let out = write(&edited).unwrap();
+            assert_eq!(groups_of(&out.ufos["Duo-Light.ufo"]), light, "{what}: light");
+            assert_eq!(groups_of(&out.ufos["Duo-Bold.ufo"]), bold, "{what}: bold");
+            // The files say what the font does, and saving what they hold changes nothing.
+            let again = read(&out.document, &out.ufos).unwrap();
+            assert_eq!(write(&again).unwrap().ufos, out.ufos, "{what}: saved again");
+        }
+        // The names back, and nothing is left of the renames.
+        let mut back = font.clone();
+        rename(&mut back, &[("A", "Alpha.x"), ("H", "N"), ("N", "H")]);
+        rename(&mut back, &[("Alpha.x", "A"), ("H", "N"), ("N", "H")]);
+        assert_eq!(write(&back).unwrap().ufos, ufos);
+    }
+
+    #[test]
+    fn an_edit_of_a_glyph_reaches_each_sources_own_export_list_names_and_order() {
+        let (doc, mut ufos) = two_masters();
+        let map = |entries: &[(&str, &str)]| {
+            let mut d = Dict::new();
+            for (k, v) in entries {
+                d.insert(*k, Value::String((*v).into()));
+            }
+            Value::Dict(d)
+        };
+        edit_plist(&mut ufos, "Duo-Light.ufo", "lib.plist", |d| {
+            ufo::patch(d, "public.glyphOrder", Some(names(&["A", "B", "C", "D"])));
+            ufo::patch(d, "public.skipExportGlyphs", Some(names(&["B"])));
+            ufo::patch(d, "public.postscriptNames", Some(map(&[("A", "lightA")])));
+        });
+        edit_plist(&mut ufos, "Duo-Bold.ufo", "lib.plist", |d| {
+            ufo::patch(d, "public.glyphOrder", Some(names(&["D", "C", "B", "A"])));
+            ufo::patch(d, "public.skipExportGlyphs", Some(names(&["B", "C"])));
+            ufo::patch(d, "public.postscriptNames", Some(map(&[("A", "boldA"), ("N", "boldN")])));
+        });
+        let font = read(&doc, &ufos).unwrap();
+        assert_eq!(write(&font).unwrap().ufos, ufos, "nobody edited it");
+
+        // A UFO's order, export list and production names, in one line.
+        let lists = |files: &Files| {
+            let Value::Dict(lib) = xmlplist::parse(std::str::from_utf8(&files["lib.plist"]).unwrap()).unwrap().root else { return String::new() };
+            let list = |key: &str| {
+                let items = lib.get(key).and_then(Value::as_array).map(|a| a.items.as_slice()).unwrap_or_default();
+                items.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")
+            };
+            let production = lib.get("public.postscriptNames").and_then(Value::as_dict).into_iter().flat_map(|d| &d.entries);
+            let production: Vec<String> = production.map(|(k, v)| format!("{}:{}", k.as_str(), v.as_str().unwrap())).collect();
+            format!("{} | {} | {}", list("public.glyphOrder"), list("public.skipExportGlyphs"), production.join(" "))
+        };
+        type Edit = fn(&mut Font);
+        let table: [(&str, Edit, &str, &str); 6] = [
+            (
+                "rename",
+                |f| rename(f, &[("A", "Alpha"), ("C", "Gamma")]),
+                "Alpha B Gamma D | B | Alpha:lightA",
+                "D Gamma B Alpha | B Gamma | Alpha:boldA N:boldN",
+            ),
+            (
+                "another production name",
+                |f| f.glyph_mut("A").unwrap().info.production = Some("both".into()),
+                "A B C D | B | A:both",
+                "D C B A | B C | A:both N:boldN",
+            ),
+            ("no export", |f| f.glyph_mut("D").unwrap().export = false, "A B C D | B D | A:lightA", "D C B A | B C D | A:boldA N:boldN"),
+            ("export again", |f| f.glyph_mut("B").unwrap().export = true, "A B C D |  | A:lightA", "D C B A | C | A:boldA N:boldN"),
+            ("a copy", |f| duplicate(f, "A", "A.001"), "A B C D | B | A:lightA A.001:lightA", "D C B A | B C | A:boldA A.001:boldA N:boldN"),
+            ("delete", |f| f.remove_glyph("N").unwrap(), "A B C D | B | A:lightA", "D C B A | B C | A:boldA"),
+        ];
+        for (what, edit, light, bold) in table {
+            let mut edited = font.clone();
+            edit(&mut edited);
+            let out = write(&edited).unwrap();
+            assert_eq!(lists(&out.ufos["Duo-Light.ufo"]), light, "{what}: light");
+            assert_eq!(lists(&out.ufos["Duo-Bold.ufo"]), bold, "{what}: bold");
+        }
+    }
+
+    #[test]
+    fn a_glyph_the_default_source_lacks_follows_the_first_source_that_has_it() {
+        let (doc, mut ufos) = two_groupings();
+        let mid = "    <source filename=\"Duo-Mid.ufo\" name=\"mid\" stylename=\"Mid\">
+      <location>
+        <dimension name=\"Weight\" xvalue=\"500\"/>
+      </location>
+    </source>
+  </sources>
+";
+        let doc = doc.replacen("  </sources>\n", mid, 1);
+        ufos.insert("Duo-Mid.ufo".into(), ufos["Duo-Bold.ufo"].clone());
+        edit_plist(&mut ufos, "Duo-Mid.ufo", "fontinfo.plist", |d| ufo::patch(d, "styleName", Some(Value::String("Mid".into()))));
+        ufos.get_mut("Duo-Light.ufo").unwrap().remove("glyphs/z.glif").unwrap();
+        edit_plist(&mut ufos, "Duo-Light.ufo", "glyphs/contents.plist", |d| ufo::patch(d, "z", None));
+        edit_plist(&mut ufos, "Duo-Bold.ufo", "groups.plist", |d| *d = [("public.kern1.z".into(), names(&["z", "x"]))].into_iter().collect());
+        edit_plist(&mut ufos, "Duo-Mid.ufo", "groups.plist", |d| *d = [("public.kern1.zed".into(), names(&["z"]))].into_iter().collect());
+        let font = read(&doc, &ufos).unwrap();
+        assert_eq!(font.glyph("z").unwrap().kern_groups.right.as_deref(), Some("z"), "from the bold source");
+        assert_eq!(write(&font).unwrap().ufos, ufos, "nobody edited it");
+
+        let groups = |font: &Font| {
+            let out = write(font).unwrap();
+            ["Duo-Light.ufo", "Duo-Bold.ufo", "Duo-Mid.ufo"].map(|u| groups_of(&out.ufos[u]))
+        };
+        let light = "1.H=H A; 2.H=H A; caps=A H";
+        let mut renamed = font.clone();
+        rename(&mut renamed, &[("z", "zeta")]);
+        assert_eq!(groups(&renamed), [light, "1.z=zeta x", "1.zed=zeta"]);
+        let mut moved = font.clone();
+        moved.glyph_mut("z").unwrap().kern_groups.right = Some("new".into());
+        assert_eq!(groups(&moved), [light, "1.new=z; 1.z=x", "1.new=z"]);
+    }
+
+    #[test]
+    fn a_save_reports_the_own_code_and_order_an_edit_replaces() {
+        let (doc, mut ufos) = two_masters();
+        for (ufo, code, order) in [("Duo-Light.ufo", "# light\n", ["A", "B"]), ("Duo-Bold.ufo", "# bold\n", ["B", "A"])] {
+            ufos.get_mut(ufo).unwrap().insert("features.fea".into(), code.as_bytes().to_vec());
+            edit_plist(&mut ufos, ufo, "lib.plist", |d| ufo::patch(d, "public.glyphOrder", Some(names(&order))));
+        }
+        let font = read(&doc, &ufos).unwrap();
+        let replaced = |font: &Font| info_losses(font).into_iter().filter(|l| l.contains("differed from the default source's")).collect::<Vec<_>>();
+        assert_eq!(replaced(&font), Vec::<String>::new());
+        let mut renamed = font.clone();
+        rename(&mut renamed, &[("A", "Alpha")]);
+        assert_eq!(replaced(&renamed), Vec::<String>::new(), "a rename is carried into both");
+
+        let mut edited = font.clone();
+        Arc::make_mut(&mut edited.features).features.push(glyphcraft_model::Snippet {
+            name: "liga".into(),
+            code: "sub A by B;".into(),
+            ..Default::default()
+        });
+        let mut glyphs: Vec<Arc<Glyph>> = edited.glyphs.as_arcs().to_vec();
+        glyphs.reverse();
+        edited.glyphs = glyphcraft_model::GlyphTable::from_glyphs(glyphs);
+        assert_eq!(
+            replaced(&edited),
+            [
+                "feature code of a master that differed from the default source's, which the edited code replaces (1)",
+                "glyph order of a master that differed from the default source's, which the new order replaces (1)",
+            ]
+        );
     }
 
     #[test]
