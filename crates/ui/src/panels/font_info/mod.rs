@@ -87,6 +87,8 @@ craft::ui::words! {
         not_yet: "glyphcraftFontInfo.notYet" = "This tab is not available yet.";
         /// A parameter's check box.
         use_parameter: "glyphcraftFontInfo.useParameter" = "Use this parameter";
+        /// The box of a value that is on or off.
+        on: "glyphcraftFontInfo.on" = "On";
         /// A row's minus button.
         remove_row: "glyphcraftFontInfo.removeRow" = "Remove this row";
         /// The field of targets that hold different values.

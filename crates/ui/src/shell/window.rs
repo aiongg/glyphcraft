@@ -275,7 +275,11 @@ mod tests {
         }
         t.app.fire(CommandRef::with_params("window.palette", json!({"on": true})));
         t.frame();
-        assert_eq!(state(&t, PanelId::GlyphMetrics), PanelState::Front, "showing a shown Palette changes nothing");
+        assert_eq!(
+            (state(&t, PanelId::Attributes), state(&t, PanelId::GlyphMetrics)),
+            (PanelState::Front, PanelState::Open),
+            "showing a shown Palette leaves the tab in front that was there"
+        );
 
         // A closed panel comes back from its row.
         t.ok("ui.menu.invoke", json!({"command": "window.togglePanel", "params": {"panel": "fontInfo"}}));

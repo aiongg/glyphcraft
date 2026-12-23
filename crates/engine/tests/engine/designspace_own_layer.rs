@@ -626,8 +626,7 @@ fn a_renamed_glyph_is_renamed_in_the_groups_of_a_ufo_used_only_through_a_layer()
         ufos.get_mut(name).unwrap().insert("groups.plist".into(), plist(&format!("<dict>{groups}</dict>")));
     }
     let mut font = read(&doc, &ufos).unwrap();
-    let own =
-        |font: &Font| write(font).unwrap().ufos.iter().map(|(_, files)| lists(files).split(" | ").next().unwrap().to_string()).collect::<Vec<_>>();
+    let own = |font: &Font| write(font).unwrap().ufos.values().map(|files| lists(files).split(" | ").next().unwrap().to_string()).collect::<Vec<_>>();
     assert_eq!(own(&font), ["1.A=A", "1.A=A V; 2.own=V"]);
     ufo_rename(&mut font, "V", "W");
     assert_eq!(own(&font), ["1.A=A", "1.A=A W; 2.own=W"]);

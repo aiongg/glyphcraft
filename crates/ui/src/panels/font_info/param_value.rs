@@ -56,7 +56,8 @@ pub fn editor(ui: &mut Ui, row: &RowModel, masters: &[(String, String)], languag
     let mixed = row.mixed;
     match &row.editor {
         Editor::Bool(on) => {
-            let out = Checkbox::new(Bind::given(*on && !mixed)).label(label).show(ui);
+            // The row's label says what is on: the box stands in a row, where it shows a text of its own.
+            let out = Checkbox::new(Bind::given(*on && !mixed)).label(words.on.clone()).show(ui);
             out.events.committed().map(|on| Edit::Value(json!(on)))
         }
         Editor::Number(value) => {

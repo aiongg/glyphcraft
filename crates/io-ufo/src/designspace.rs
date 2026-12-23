@@ -3405,7 +3405,11 @@ mod tests {
         for (el, id) in elements.iter().zip(source_ids(&elements)) {
             let location = read_location(el, &axes, &labels).unwrap();
             file_of.insert(id.clone(), el.attr("filename").unwrap_or("").to_string());
-            masters.push(Master { id, name: el.attr("stylename").unwrap_or("").into(), location, ..Default::default() });
+            let mut master = Master { id, name: el.attr("stylename").unwrap_or("").into(), location, ..Default::default() };
+            if let Some(layer) = el.attr("layer") {
+                ds(&mut master.extra, "layer", Value::String(layer.into()));
+            }
+            masters.push(master);
         }
         // As the reader keeps it, so that no default moves.
         let places: Vec<Option<&[f64]>> =

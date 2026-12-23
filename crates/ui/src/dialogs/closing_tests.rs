@@ -15,7 +15,7 @@ use craft::ui::testing::Frames;
 use craft::ui::testing::input::key_press;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, pos2};
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Axis, Component, Font, Instance, Master, Node, NodeKind, Path as Outline, Shape};
+use glyphcraft_model::{AlignmentZone, Axis, Component, Font, Instance, Master, Node, NodeKind, Path as Outline, Shape};
 use serde_json::{Value, json};
 
 use super::{SPECS, filters_with_params, form, generated_id};
@@ -150,6 +150,71 @@ fn more_fonts(s: &mut Session) {
     s.execute("file.new", &json!({})).unwrap();
 }
 
+/// The folder of the files these setups write.
+fn scratch() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-closing-specs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn execute(s: &mut Session, id: &str, params: Value) {
+    s.execute(id, &params).unwrap_or_else(|e| panic!("{id}: {e}"));
+}
+
+/// The font in a file, with one earlier version of it kept.
+fn kept_version(s: &mut Session) {
+    let dir = scratch();
+    s.set_versions_dir(Some(dir.join("Versions")));
+    execute(s, "settings.set", json!({"id": "user.useVersions", "value": true}));
+    execute(s, "file.saveAs", json!({"path": dir.join("Kept.glyphcraft")}));
+    execute(s, "spacing.setWidth", json!({"glyphs": ["C"], "value": 999}));
+    execute(s, "file.save", json!({}));
+}
+
+fn other_version() -> PathBuf {
+    scratch().join("Other.glyphcraft")
+}
+
+/// Another version of the font in a file, with a width of its own.
+fn differing_file(_: &mut Session) {
+    let mut other = session();
+    execute(&mut other, "spacing.setWidth", json!({"glyphs": ["C"], "value": 999}));
+    execute(&mut other, "file.saveAs", json!({"path": other_version()}));
+}
+
+fn two_components(s: &mut Session) {
+    s.edit("components", |font| {
+        font.glyph_mut("B")?.layer_mut("m01").unwrap().shapes = Vec::new();
+        font.glyph_mut("A")?.layer_mut("m01").unwrap().shapes = [0.0, 50.0].map(|x| Shape::Component(Component::new("C", x, 0.0))).to_vec();
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn narrow_stem(s: &mut Session) {
+    s.edit("stem", |font| {
+        font.glyph_mut("A")?.layer_mut("m01").unwrap().shapes = vec![outline(true, &[(100.0, 0.0), (180.0, 0.0), (180.0, 500.0), (100.0, 500.0)])];
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// A zone as high as two steps of a coarse grid.
+fn zone_on_the_grid(s: &mut Session) {
+    s.edit("zone", |font| {
+        Arc::make_mut(&mut font.info).settings.grid_length = Some(10.0);
+        for master in Arc::make_mut(&mut font.masters) {
+            master.zones = vec![AlignmentZone { pos: 500.0, size: 20.0 }];
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn imported_hinting(s: &mut Session) {
+    execute(s, "font.customParameters.add", json!({"scope": "font", "name": "prep Table Assembly", "value": "PUSHB[ ] 1"}));
+}
+
 fn cid_keyed(s: &mut Session) {
     s.execute("cid.convertToCid", &json!({"registry": "Adobe", "ordering": "Identity", "supplement": 0})).unwrap();
 }
@@ -258,6 +323,17 @@ fn needs(id: &str) -> (Value, Option<fn(&mut Session)>) {
         "dialog.assignBackgroundMasters" => return (json!({"glyphs": ["A"], "font": 0}), Some(more_fonts)),
         "dialog.interpolateFonts" | "dialog.mergeFontsToMasters" => return (json!({}), Some(more_fonts)),
         "dialog.editCidSubfonts" | "dialog.flattenCid" => return (json!({}), Some(cid_keyed)),
+        "dialog.browseVersions" => return (json!({}), Some(kept_version)),
+        "dialog.copyComponentTransformation" => return (json!({}), Some(two_components)),
+        "dialog.mergeFromFile" => return (json!({"path": other_version()}), Some(differing_file)),
+        "dialog.removeImportedHinting" => return (json!({}), Some(imported_hinting)),
+        "dialog.saveActionSet" => json!({"steps": [{"command": "path.reverseDirection", "params": {}}]}),
+        "dialog.saveRecordedMacro" => return (json!({}), Some(|s| execute(s, "script.recordMacro", json!({"action": "start"})))),
+        "dialog.stemWidth" => return (json!({}), Some(narrow_stem)),
+        "dialog.widenZones" => return (json!({}), Some(zone_on_the_grid)),
+        "fontInfo.removeExportProfile" => {
+            return (json!({}), Some(|s| execute(s, "file.saveExportProfile", json!({"name": "Mine", "settings": {}}))));
+        }
         "dialog.axisLocation" => json!({"targets": 1}),
         "dialog.masterColorPicker" => json!({"targets": ["m01"]}),
         "dialog.bitmapWidth" => json!({"glyph": "A", "strike": strike}),
@@ -462,6 +538,7 @@ fn escape_the_cross_and_cancel_close_every_module_dialog() {
 #[test]
 fn escape_the_cross_and_cancel_close_every_spec_dialog() {
     check(specs);
+    let _ = std::fs::remove_dir_all(scratch());
 }
 
 /// Presses the button `label` of the window's dialog.

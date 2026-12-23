@@ -4713,7 +4713,7 @@ origin = "fontforge"
 
 [[command]]
 id = "bitmap.importStrikes"
-label = "Import Bitmap Strikes…"
+label = "Bitmap Strikes from File…"
 menu = ["File", "Import"]
 shortcut = ""
 kind = "engine"
@@ -5293,7 +5293,7 @@ guesses = [
 
 [[command]]
 id = "file.importMetricsFile"
-label = "Import Kerning from Metrics File…"
+label = "Kerning from Metrics File…"
 menu = ["File", "Import"]
 shortcut = ""
 kind = "engine"

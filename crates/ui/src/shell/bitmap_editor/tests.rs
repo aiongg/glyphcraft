@@ -63,14 +63,16 @@ fn undo(app: &mut GlyphCraftApp) {
 #[test]
 fn copied_pixels_paste_onto_another_glyph() {
     let mut app = app();
+    let pasted = |app: &GlyphCraftApp| app.session.font().unwrap().bitmap_strikes[0].glyph("B").map(|b| level(b, 1, 1, 1));
     gesture(&mut app, &[BitmapInput::Copy]);
     ok(&mut app, "window.bitmapEditor", json!({"glyph": "B", "strike": {"ppem": 12}}));
+    let blank = pasted(&app);
+    assert_ne!(blank, Some(1));
     gesture(&mut app, &[BitmapInput::Paste]);
     assert!(app.status.is_empty(), "{}", app.status);
-    let pasted = |app: &GlyphCraftApp| app.session.font().unwrap().bitmap_strikes[0].glyph("B").map(|b| level(b, 1, 1, 1));
     assert_eq!(pasted(&app), Some(1));
     undo(&mut app);
-    assert_eq!(pasted(&app), None, "one undo step");
+    assert_eq!(pasted(&app), blank, "one undo step");
 }
 
 /// Pencil: a click toggles one pixel; a drag from a clear pixel sets every pixel it passes over, without gaps; each

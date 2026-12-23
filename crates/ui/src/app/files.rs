@@ -356,7 +356,7 @@ mod tests {
     fn a_format_module_is_exported_from_its_menu_row() {
         let mut session = Session::with_document();
         let manifest = r#"{"id":"org.test.toy","name":"Toy Format","version":"1","kind":"format","extensions":["toy"]}"#;
-        session.extensions_mut().registry.install_bytes(&fixtures::returning(manifest, "{}"), None).unwrap();
+        session.extensions_mut().registry.install_bytes(&fixtures::returning_abi(2, manifest, "{}"), None).unwrap();
         let rows = rows(&session, &[], None);
         let row = rows.iter().find(|r| r.command.id == EXPORT_FORMAT).unwrap();
         assert_eq!((row.path.clone(), row.label.as_str()), (vec!["File".to_string(), "Export".to_string()], "Toy Format"));

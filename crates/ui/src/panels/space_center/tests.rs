@@ -72,7 +72,7 @@ fn the_window_posts_text_selection_entries_and_display_options() {
     assert!(posted.borrow().contains(&shell("window.spaceCenter", json!({"select": 1}))), "{:?}", posted.borrow());
 
     posted.borrow_mut().clear();
-    let left = fixture.by_label("Left Margin").expect("the Left Margin field");
+    let left = fixture.by_label("Left").expect("the Left field");
     fixture.click(&left).key(Key::A, Modifiers::COMMAND).type_text("=o+5").key(Key::Enter, Modifiers::NONE).settle();
     assert!(
         posted.borrow().contains(&shell("spaceCenter.setColumnValue", json!({"column": 0, "row": "left", "text": "=o+5"}))),

@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 use craft::menu::Node;
 use glyphcraft_engine::menu_layout::{Entry, places};
 
-use super::catalog::{Catalog, has_engine_row, has_shell_row};
+use super::catalog::{has_engine_row, has_shell_row};
 use crate::shell::commands::MODULES;
+use crate::testing::TestApp;
 
 /// Every command with a row in the menu bar is in the table once, in the menu its `menu` path names, and the table
 /// names only commands there are. A new menu command gets its line in `crates/engine/src/menu_layout.rs`.
@@ -56,9 +57,10 @@ fn the_bar_has_groups_and_no_submenu_of_one_row() {
             wrong.push(format!("{title} has two entries of one name"));
         }
     }
-    let catalog = Catalog::build();
+    let mut t = TestApp::new();
+    t.frame();
     let mut wrong = Vec::new();
-    for menu in &catalog.menu.menus {
+    for menu in &t.app.catalog.menu.menus {
         check(&menu.title, &menu.children, &mut wrong);
         if menu.children.len() > 8 && !menu.children.iter().any(|n| matches!(n, Node::Separator)) {
             wrong.push(format!("{} has no groups", menu.title));

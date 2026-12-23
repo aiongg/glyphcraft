@@ -12,8 +12,9 @@ use craft::ui::docking::{DockConfig, DockPanels, GroupAt, PanelSpec, PanelSpecs}
 use craft::ui::layout_components::Stack;
 use craft::ui::patterns::dock::DockArea;
 use craft::ui::runtime::env::{Env, Label};
+use craft::ui::runtime::focus;
 use craft::ui::shell::CanvasPanel;
-use egui::Ui;
+use egui::{Event, Key, Ui, ViewportId};
 
 use crate::app::models::Models;
 use crate::app::{GlyphCraftApp, Msg};
@@ -372,8 +373,20 @@ struct Panels<'a> {
     preview_area: Option<f32>,
 }
 
-impl DockPanels<PanelId> for Panels<'_> {
-    fn body(&mut self, panel: &PanelId, ui: &mut Ui, _: &mut BodyCx<'_>) {
+/// The panels of small fields about what the canvas shows: Return in one of their fields ends the typing, and the keys
+/// after it go to the canvas. In an OS window of its own the panel has no canvas to give them to.
+const RETURN_TO_CANVAS: &[PanelId] = &[
+    PanelId::GlyphMetrics,
+    PanelId::InfoBox,
+    PanelId::Dimensions,
+    PanelId::Transformations,
+    PanelId::FitCurve,
+    PanelId::Attributes,
+    PanelId::Stroke,
+];
+
+impl Panels<'_> {
+    fn show(&mut self, panel: &PanelId, ui: &mut Ui) {
         match panel {
             PanelId::GlyphMetrics => {
                 panels::glyph_metrics::show(ui, panels::glyph_metrics::Props { model: &self.models.glyph_metrics, sent: self.sent });
@@ -491,6 +504,24 @@ impl DockPanels<PanelId> for Panels<'_> {
             PanelId::Document => {}
         }
     }
+}
+
+impl DockPanels<PanelId> for Panels<'_> {
+    fn body(&mut self, panel: &PanelId, ui: &mut Ui, _: &mut BodyCx<'_>) {
+        if !RETURN_TO_CANVAS.contains(panel) || ui.ctx().viewport_id() != ViewportId::ROOT {
+            self.show(panel, ui);
+            return;
+        }
+        let returned = ui.input(|input| {
+            let pressed = |e: &Event| matches!(e, Event::Key { key: Key::Enter, pressed: true, modifiers, .. } if modifiers.is_none());
+            input.events.iter().any(pressed)
+        });
+        let ctx = ui.ctx().clone();
+        let ((), inside) = focus::focus_in_run(&ctx, || self.show(panel, ui));
+        if returned && inside.is_some() && focus::focused_rec(&ctx).is_some_and(|rec| focus::takes_letters(&rec.stop.keys)) {
+            focus::release_keyboard(&ctx);
+        }
+    }
 
     fn group_view(&mut self, panels: &[PanelId], _: usize, ui: &mut Ui, at: GroupAt, _: &mut BodyCx<'_>) -> Option<f32> {
         if !panels.contains(&PanelId::Document) {
@@ -596,5 +627,46 @@ pub fn show(ui: &mut Ui, app: &mut GlyphCraftApp) {
         && let Err(error) = view.workspace.apply_all(actions, false, |p| p.permissions())
     {
         *status = format!("{error:?}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use crate::testing::TestApp;
+
+    /// Return in a field beside the canvas stores the value and frees the keyboard, so the next letter picks a tool;
+    /// Tab goes on to another field.
+    #[test]
+    fn return_in_a_panel_field_gives_the_keyboard_to_the_canvas() {
+        let mut t = TestApp::new();
+        t.frames(3);
+        let focused = |t: &mut TestApp| {
+            let all = t.ok("ui.elements", json!({"role": "textInput", "limit": 2000}));
+            all["elements"].as_array().unwrap().iter().any(|e| e["focused"] == true)
+        };
+        let type_width = |t: &mut TestApp, width: &str, end: &str| {
+            let all = t.ok("ui.elements", json!({"prefix": "width", "role": "textInput"}));
+            let field: Value = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Width").cloned().unwrap();
+            t.ok("ui.click", json!({"element": field["id"]}));
+            t.frames(6);
+            assert!(focused(t));
+            for (method, params) in
+                [("ui.key", json!({"key": "A", "cmd": true})), ("ui.text", json!({"text": width})), ("ui.key", json!({"key": end}))]
+            {
+                t.ok(method, params);
+                t.frames(3);
+            }
+            t.app.session.font().unwrap().glyph("A").unwrap().layers[0].width
+        };
+        assert_eq!(type_width(&mut t, "641", "Return"), 641.0);
+        assert!(!focused(&mut t));
+        t.ok("ui.key", json!({"key": "P"}));
+        t.frames(3);
+        assert_eq!(t.ok("ui.inspect", json!({}))["tool"], "draw");
+
+        assert_eq!(type_width(&mut t, "642", "Tab"), 642.0);
+        assert!(focused(&mut t));
     }
 }

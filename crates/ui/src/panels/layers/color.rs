@@ -36,7 +36,7 @@ craft::ui::words! {
         /// The button and its menu.
         color_layer: "glyphcraftLayers.colorLayer" = "Colour Layer";
         /// Why the button is off.
-        pick_backup: "glyphcraftLayers.pickBackup" = "Select a layer that is not a master layer: New Backup Layer adds one";
+        pick_backup: "glyphcraftLayers.pickBackup" = "Click the row of a backup layer first; New Backup Layer adds one";
         full: "glyphcraftLayers.fullColor" = "Color";
         full_what: "glyphcraftLayers.fullColorWhat" = "Each path has its own fill, stroke or gradient";
         palette: "glyphcraftLayers.colorPalette" = "Color Palette";

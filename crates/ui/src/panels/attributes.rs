@@ -467,7 +467,8 @@ mod tests {
             shadow: Some(ShadowLine { blur: 10.0, x: 10.0, y: -10.0 }),
             ..Default::default()
         });
-        fixture.settle();
+        // Tall enough for the shadow's row at the end of the panel.
+        fixture.room(egui::vec2(400.0, 900.0)).settle();
         assert!(fixture.by_label("Rotation (°)").is_none(), "a circle has no rotation");
         let end = fixture.by_label("End Radius (% of width)").expect("the end radius field");
         fixture.click(&end).key(Key::A, Modifiers::COMMAND).type_text("75").key(Key::Enter, Modifiers::NONE).settle();
