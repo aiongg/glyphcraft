@@ -592,10 +592,12 @@ fn set_layer(l: &mut Layer, v: &Value, taken_ids: &HashSet<String>) -> Option<Va
 // ── writing ────────────────────────────────────────────────────────────────────────────────────
 
 /// Makes an alternate layer an ordinary one: neither the colour layer list, which would take a
-/// full-colour layer without rules, nor a compiler that reads the UFO gives it a meaning.
+/// full-colour layer without rules, nor the glyph's layer mapping, which would take a palette layer,
+/// nor a compiler that reads the UFO gives it a meaning.
 fn without_rules(l: &mut Layer) {
     l.info.attrs.axis_rules.clear();
     l.info.attrs.full_color = false;
+    l.info.attrs.color_palette = None;
 }
 
 /// Gives the layers a UFO would leave out a place in one: an alternate layer that no rule brings
