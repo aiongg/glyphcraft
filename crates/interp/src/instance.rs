@@ -64,8 +64,8 @@ use glyphcraft_geom::variation::VariationModel;
 use glyphcraft_model::param_names::{STYLE_FLAGS, by_name, catalogue_name};
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{
-    Family, Font, Glyph, GlyphTable, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, Param, Params, Path, Shape, Transform,
-    ufo_classes,
+    Family, Font, Glyph, GlyphTable, HINT_LISTS, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, Param, Params, Path,
+    Shape, Transform, blue_values, hint_list, replaces_as_written, ufo_classes,
 };
 
 use crate::InterpError;
@@ -1419,9 +1419,9 @@ fn weighted(weights: &[(String, f64)], mut value: impl FnMut(&str) -> Option<f64
 }
 
 /// The instance font's master: the origin master with every value that is a number on each
-/// weighted master interpolated, at the instance's location. Alignment zones and Family
-/// Alignment Zones whose number differs between the weighted masters stay the origin master's,
-/// with a note in `notes`. `inst`: the instance at `location`, when there is one.
+/// weighted master interpolated, at the instance's location. Alignment zones, Family Alignment
+/// Zones and lists of blue values or stem widths whose number differs between the weighted masters
+/// stay the origin master's, with a note in `notes`. `inst`: the instance at `location`, when there is one.
 fn interpolate_master(
     font: &Font,
     origin: &Master,
@@ -1491,6 +1491,7 @@ fn interpolate_master(
     out.params = interpolate_params(&origin.params, &weights.x, |id| get(id).map(|m| &m.params));
     out.params.remove(STYLE_FLAGS);
     interpolate_family_zones(&mut out.params, origin, &weights.y, get, notes);
+    interpolate_hint_lists(font, &mut out.params, origin, weights, get, notes);
     // The masters' Axis Location parameters map design to user coordinates; the one master left
     // carries the instance's user location, read through the whole font's map (its own where the
     // map leaves the instance out).
@@ -1615,6 +1616,92 @@ fn interpolate_family_zones<'a>(
             }
             Value::String(t) => *t = format!("{{{p}, {s}}}").into(),
             _ => {}
+        }
+    }
+}
+
+/// The list `name` of [`HINT_LISTS`] as an export of master `m` reads it, and whether a parameter
+/// states it: the master's or else the font's, or what the master's alignment zones or stems say.
+fn hint_list_of(font: &Font, m: &Master, name: &str) -> (Vec<f64>, bool) {
+    let (zones, stems_h, stems_v) = (font.alignment_zones(m), font.stem_widths(m, true), font.stem_widths(m, false));
+    let of = |params: &Params| -> Vec<Param> { params.0.iter().filter(|p| !p.disabled && p.name == name).cloned().collect() };
+    let mut rows = of(&m.params);
+    if rows.is_empty() {
+        rows = of(&font.info.params);
+    }
+    let stated = rows.iter().find(|p| !replaces_as_written(p, &zones, &stems_h, &stems_v)).and_then(|p| hint_list(name, &p.value));
+    if let Some(list) = stated {
+        return (list, true);
+    }
+    let own = match name {
+        "postscriptBlueValues" => blue_values(&zones).0,
+        "postscriptOtherBlues" => blue_values(&zones).1,
+        "postscriptStemSnapH" => stems_h,
+        _ => stems_v,
+    };
+    // Stems that are all 0 are not set.
+    (if own.iter().all(|v| *v == 0.0) { Vec::new() } else { own }, false)
+}
+
+/// Where the user set one of [`HINT_LISTS`] on the origin master or a weighted one, `params` (the
+/// origin's, in the instance) gets that list interpolated over what each weighted master exports,
+/// number by number, as fontMath does (mathInfo.py, MIT License). Where no weighted master states the
+/// list, the instance's zones or stems apply. Where the lists differ in length, the origin's stays,
+/// or its zones or stems when it states none, with a note.
+fn interpolate_hint_lists<'a>(
+    font: &Font,
+    params: &mut Params,
+    origin: &Master,
+    weights: &MasterWeights,
+    get: impl Fn(&str) -> Option<&'a Master>,
+    notes: &mut Vec<String>,
+) {
+    if !glyphcraft_model::is_ufo_family(font.source.format) {
+        return;
+    }
+    for name in HINT_LISTS {
+        // The widths of vertical stems are measured horizontally.
+        let weights = if name == "postscriptStemSnapV" { &weights.x } else { &weights.y };
+        let used: Vec<(&Master, f64)> = weights.iter().filter(|(_, w)| *w != 0.0).filter_map(|(id, w)| Some((get(id)?, *w))).collect();
+        let users = |m: &Master| m.params.0.iter().any(|p| !p.disabled && p.name == name && p.is_set_by_user());
+        if used.is_empty() || !(users(origin) || used.iter().any(|(m, _)| users(m))) {
+            continue;
+        }
+        let lists: Vec<(Vec<f64>, bool)> = used.iter().map(|(m, _)| hint_list_of(font, m, name)).collect();
+        let mut wanted = None;
+        if lists.iter().any(|(_, stated)| *stated) {
+            let len = lists.first().map_or(0, |(l, _)| l.len());
+            if lists.iter().all(|(l, _)| l.len() == len) {
+                // Whole numbers on every master stay whole.
+                let whole = lists.iter().all(|(l, _)| l.iter().all(|v| v.fract() == 0.0));
+                wanted = (0..len)
+                    .map(|i| {
+                        let sum: f64 = lists.iter().zip(&used).map(|((l, _), (_, w))| l.get(i).copied().unwrap_or_default() * w).sum();
+                        let sum = if whole { ot_round(sum) } else { sum };
+                        (sum.is_finite() && sum.abs() <= MAX_COORDINATE).then(|| plist_number(sum)).flatten()
+                    })
+                    .collect::<Option<Vec<Number>>>();
+            }
+            if wanted.is_none() {
+                let (own, stated) = hint_list_of(font, origin, name);
+                let counts: Vec<String> = used.iter().zip(&lists).map(|((m, _), (l, _))| format!("`{}` has {}", m.name, l.len())).collect();
+                notes.push(format!(
+                    "the masters' `{name}` lists cannot be interpolated ({}), so the instance has {} of `{}`",
+                    counts.join(", "),
+                    if stated { "the list" } else { "the alignment zones or stems" },
+                    origin.name
+                ));
+                if stated {
+                    wanted = own.into_iter().map(plist_number).collect();
+                }
+            }
+        }
+        params.0.retain(|p| p.disabled || p.name != name);
+        if let Some(list) = wanted {
+            let items = list.into_iter().map(Value::Number).collect();
+            let mut param = Param::new(name, Value::Array(Array { items, ..Default::default() }));
+            param.mark_hint_list();
+            params.0.push(param);
         }
     }
 }
@@ -2723,5 +2810,49 @@ mod tests {
         let (out, notes) = instance_font_with_notes(&font, 0, &InterpOptions::default()).unwrap();
         assert_eq!(out.masters[0].zones, font.masters[0].zones);
         assert!(notes.iter().any(|n| n.contains("alignment zones differ in number") && n.contains("`Black` has 0")), "{notes:?}");
+    }
+
+    /// Each master exports the list the user set on it, or else its zones or stems; an instance gets
+    /// what lies between, wherever the list was set.
+    #[test]
+    fn lists_of_blue_values_and_stems_the_user_set_interpolate_with_the_other_masters_zones_and_stems() {
+        type Lists<'a> = [Option<&'a [i64]>; 2];
+        let (blues, h, v) = ("postscriptBlueValues", "postscriptStemSnapH", "postscriptStemSnapV");
+        let list =
+            |values: &[i64]| Value::Array(Array { items: values.iter().map(|n| Value::Number(Number::int(*n))).collect(), ..Default::default() });
+        // The list, what Thin and Black have, the instances at Thin, midway and at Black, and whether
+        // the one midway is noted.
+        let cases: [(&str, Lists<'_>, [Option<&[i64]>; 3], bool); 7] = [
+            (blues, [Some(&[480, 496]), None], [Some(&[480, 496]), Some(&[510, 528]), None], false),
+            (blues, [None, Some(&[520, 536])], [None, Some(&[510, 523]), Some(&[520, 536])], false),
+            (blues, [Some(&[480, 496]), Some(&[520, 537])], [Some(&[480, 496]), Some(&[500, 517]), Some(&[520, 537])], false),
+            (v, [Some(&[30]), None], [Some(&[30]), Some(&[60]), None], false),
+            (h, [None, Some(&[80, 100])], [None, None, Some(&[80, 100])], true),
+            (blues, [Some(&[480, 496]), Some(&[520, 536, 700, 712])], [Some(&[480, 496]), Some(&[480, 496]), Some(&[520, 536, 700, 712])], true),
+            (h, [None, None], [None, None, None], false),
+        ];
+        for (name, set, want, noted) in cases {
+            let mut font = two(&[100.0, 500.0, 900.0], Vec::new());
+            font.source.format = glyphcraft_model::SourceFormat::Designspace;
+            font.stems = Arc::new([true, false].map(|horizontal| glyphcraft_model::StemDef { horizontal, ..Default::default() }).to_vec());
+            let own = [((500.0, 10.0), [40.0, 50.0]), ((540.0, 20.0), [60.0, 90.0])];
+            for ((m, values), ((pos, size), stems)) in Arc::make_mut(&mut font.masters).iter_mut().zip(set).zip(own) {
+                m.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+                m.zones = vec![glyphcraft_model::AlignmentZone { pos, size }];
+                m.stem_values = stems.to_vec();
+                if let Some(values) = values {
+                    let mut p = Param::new(name, list(values));
+                    p.mark_hint_list();
+                    m.params.0.push(p);
+                }
+            }
+            for (i, want) in want.into_iter().enumerate() {
+                let (out, notes) = instance_font_with_notes(&font, i, &InterpOptions::default()).unwrap();
+                let rows: Vec<&Param> = out.masters[0].params.0.iter().filter(|p| p.name == name).collect();
+                assert_eq!(rows.iter().map(|p| &p.value).collect::<Vec<_>>(), want.map(list).iter().collect::<Vec<_>>(), "{name} {set:?} #{i}");
+                assert!(rows.iter().all(|p| p.is_set_by_user()), "a UFO saved from the instance has it");
+                assert_eq!(notes.iter().any(|n| n.contains(name)), noted && i == 1, "{notes:?}");
+            }
+        }
     }
 }

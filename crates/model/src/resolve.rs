@@ -336,8 +336,12 @@ impl Font {
         let lone = self.masters.len() == 1;
         if ufo_instance && !lone {
             // fontmake's instancer takes the default source's information and interpolates its
-            // numbers; at a master, the numbers are that master's.
-            let numbers = Params(master.params.0.iter().filter(|p| matches!(p.value, glyphcraft_plist::Value::Number(_))).cloned().collect());
+            // numbers; at a master, the numbers are that master's. So are the lists of blue values and
+            // stem widths, which the instancer interpolates too.
+            let own = |p: &&crate::Param| {
+                matches!(p.value, glyphcraft_plist::Value::Number(_)) || (p.is_set_by_user() && crate::HINT_LISTS.contains(&p.name.as_str()))
+            };
+            let numbers = Params(master.params.0.iter().filter(own).cloned().collect());
             overlay(&mut properties, &mut params, &Properties::default(), &numbers);
         } else {
             overlay(&mut properties, &mut params, &master.properties, &master.params);
@@ -822,12 +826,21 @@ mod tests {
         bold.params.0.push(Param::new("vendorID", Value::String("RODS".into())));
         bold.params.0.push(Param::new("panose", panose(3)));
         bold.params.0.push(Param::new("hheaAscender", int(950)));
+        let list = |name: &str, width: i64| {
+            let mut p = Param::new(name, Value::Array(glyphcraft_plist::Array { items: vec![int(width)], ..Default::default() }));
+            p.mark_hint_list();
+            p
+        };
+        bold.params.0.push(list("postscriptStemSnapV", 120));
+        masters[0].params.0.push(list("postscriptStemSnapH", 40));
         masters.push(bold);
         Arc::make_mut(&mut f.extra).insert(crate::Family::Designspace, "defaultSource", Value::String("m01".into()));
         Arc::make_mut(&mut f.instances).push(Instance { name: "Bold".into(), location: vec![400.0], ..Default::default() });
         let r = f.resolve(&Target::Instance(0)).unwrap();
         assert_eq!(r.params.get("vendorID"), None, "text comes from the default source");
         assert_eq!(r.params.get("hheaAscender"), Some(&int(950)), "numbers are the master's");
+        assert_eq!(r.params.get("postscriptStemSnapV"), Some(&list("postscriptStemSnapV", 120).value), "so are the lists the user set");
+        assert_eq!(r.params.get("postscriptStemSnapH"), None, "the default source's list is its own");
         assert_eq!(r.params.get("panose"), None, "no digit is shared");
         assert_eq!(r.params.get("underlinePosition"), Some(&int(-100)), "glyphsLib's default: no file states one");
         assert_eq!(r.params.get("fsType").and_then(Value::as_array).map(|a| a.items.clone()), Some(vec![int(3)]));
