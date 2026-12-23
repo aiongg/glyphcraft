@@ -369,6 +369,9 @@ fn proof_layout_options_change_the_pages_and_wrong_layouts_refuse() {
         json!({ "layout": "boxes", "baseline": "BASE" }),
         json!({ "layout": "palette", "pointLabels": ["colour"] }),
         json!({ "layout": "palette", "cidLayout": layout, "glyphs": ["A"] }),
+        json!({ "layout": "waterfall", "precision": 2 }),
+        json!({ "layout": "outline", "format": "pdf", "precision": 2 }),
+        json!({ "layout": "outline", "precision": 7 }),
     ] {
         let mut p = json!({ "fonts": [ttf], "format": "svg", "outputDir": out });
         let (p_obj, bad_obj) = (p.as_object_mut().unwrap(), bad.as_object().unwrap());
@@ -484,6 +487,25 @@ fn proof_of_a_source_has_the_glyphs_of_its_compiled_fonts_proof() {
         assert!(e.contains(why), "{extra}: {e}");
     }
     assert!(!out.exists(), "a refused proof writes nothing");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn precision_rounds_the_path_data_of_an_svg_proof() {
+    let (dir, _, cff2) = weight_fonts("precision");
+    let mut s = Session::new();
+    // Between the masters the stem of `I` ends at a fraction of a unit.
+    let mut decimals = |extra: Value, name: &str| {
+        let mut p = json!({ "glyphs": ["I"], "location": { "wght": 533 } });
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let paths = path_defs(&outline_svg(&mut s, &cff2, p, dir.join(name))).concat();
+        let numbers = paths.split(|c: char| !c.is_ascii_digit() && c != '.');
+        numbers.filter_map(|n| n.split_once('.')).map(|(_, fraction)| fraction.len()).max().unwrap_or(0)
+    };
+    assert_eq!(decimals(json!({}), "default"), 3);
+    assert_eq!(decimals(json!({ "precision": 0 }), "whole"), 0);
+    assert_eq!(decimals(json!({ "precision": 1 }), "one"), 1);
+    assert!(decimals(json!({ "precision": 6 }), "six") > 3);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

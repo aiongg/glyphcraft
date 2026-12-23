@@ -417,7 +417,7 @@ fn subset_cmap(plan: &Plan, bytes: &[u8]) -> Result<Vec<u8>> {
             CmapSubtable::Format14(t) => {
                 for selector in t.var_selector() {
                     let vs = selector.var_selector().to_u32();
-                    if !plan.unicodes.contains(&vs) {
+                    if !plan.options.retain_all_variation_sequences && !plan.unicodes.contains(&vs) {
                         continue;
                     }
                     let mut defaults = Vec::new();

@@ -109,6 +109,9 @@ pub struct SubsetOptions {
     pub bidi_closure: bool,
     /// Keep glyph names in a TrueType font (`post` version 2); otherwise `post` becomes version 3.
     pub glyph_names: bool,
+    /// Keep every variation sequence of a requested character; otherwise only those whose
+    /// variation selector is requested too.
+    pub retain_all_variation_sequences: bool,
     /// Keep the `cmap` subtables that are neither Unicode nor symbol.
     pub legacy_cmap: bool,
     /// Keep the symbol `cmap` subtables (Windows platform, encoding 0).
@@ -183,6 +186,7 @@ impl Default for SubsetOptions {
             recommended_glyphs: false,
             bidi_closure: true,
             glyph_names: false,
+            retain_all_variation_sequences: false,
             legacy_cmap: false,
             symbol_cmap: false,
             name_ids: None,
