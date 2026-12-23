@@ -6,8 +6,8 @@
 //! | Model, per master | UFO |
 //! |---|---|
 //! | a full-colour layer of glyph `B` whose shapes are not one component | per run of consecutive shapes with the same fill (as the compiler merges them), a glyph `B.color<i>` in the default layer holding the run's shapes without their paint, and a `PaintGlyph` of it in `B`'s entry; `i` is the paint's position in the entry |
-//! | a master layer marked as full colour, with one run | a `PaintGlyph` of `B` itself, first in its entry |
-//! | the same with several runs | `B.color<i>` glyphs as above; `B` keeps its outline |
+//! | a master layer marked as full colour, with one fill | a `PaintGlyph` of `B` itself, first in its entry |
+//! | a master layer marked as full colour, with any other runs | `B.color<i>` glyphs as above, first in the entry; `B` keeps its outline without paint, and the part `fullColorRuns` of its layer key ([`crate::ownkeys`]) says how many shapes each run has |
 //!
 //! The made glyphs have no code points, are not in `public.glyphOrder` and are numbered as glyphsLib
 //! numbers them; a name already taken gets `.1`, `.2`… after it. A run whose shapes have a stroke,
@@ -16,27 +16,31 @@
 //! The writer works on a copy of the font with these layers made into one-component layers and the
 //! glyphs added ([`expand`]), which [`crate::colorkeys`] then writes. The reader, after typing the
 //! list, folds them back ([`fold`]): a layer of one component of `B.color<i>` at position `i` takes
-//! that glyph's shapes with its fill, and a `PaintGlyph` of `B` paints `B`'s master layer. It does
-//! so only where the writer gives back the same layers and the same glyphs, and only for glyphs
-//! nothing else uses (components, kerning, groups, feature code, the rest of the list); the folded glyphs then
-//! leave the font; a glyph the UFO's glyph order names stays. glyphsLib itself does not fold them
-//! when it reads a UFO.
+//! that glyph's shapes with its fill, and a `PaintGlyph` of `B` paints `B`'s master layer. Where
+//! `fullColorRuns` is stated, the first paints of the entry become the fills of `B`'s master layer,
+//! if their shapes are still that layer's ([`join`]); the writer states it only where the reader
+//! finds the runs again ([`master_runs`]). The reader folds only where the writer gives back the
+//! same layers and the same glyphs, and only glyphs nothing else uses (components, kerning, groups,
+//! feature code, the rest of the list); the folded glyphs then leave the font. A glyph the UFO's
+//! glyph order names stays. glyphsLib itself does not fold them when it reads a UFO.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use glyphcraft_model::{Color, Component, Family, Font, Glyph, Gradient, Layer, MAX_GRADIENT_STOPS, PaletteEntry, Shape, ShapeAttrs};
 use glyphcraft_plist::{Dict, Value};
 
-use crate::colorkeys::{COLOR_LAYERS, DEFAULT_FILL, FULL_COLOR_NAME, MARK};
-use crate::glyphkeys::synthetic_id;
+use crate::colorkeys::{COLOR_LAYERS, DEFAULT_FILL, FULL_COLOR_NAME, MARK, Scope, as_read, transform_as_read};
+use crate::glyphkeys::{array, synthetic_id};
+use crate::ownkeys::full_color_runs;
 
 /// The mark of a glyph [`expand`] made, in the copy the writer writes.
 pub(crate) const GENERATED: &str = "colorLayerGlyph";
 /// What a folded layer keeps of the glyph it was read from, for the writer to give it back: its
-/// file name (`fileName`) and its UFO data and its layer's (`glyph`, `layer`).
+/// file name (`fileName`) and its UFO data and its layer's (`glyph`, `layer`). A master layer has a
+/// list with one such record for each run, empty for the component of a colour glyph.
 const CARRY: &str = "colorLayerGlyph";
 /// Most runs one full-colour layer is split into.
-const MAX_RUNS: usize = 1024;
+pub(crate) const MAX_RUNS: usize = 1024;
 /// Deepest plist value searched for a glyph name.
 const MAX_SEARCH_DEPTH: usize = 32;
 /// Longest word of feature code taken as a glyph name, in bytes; the feature syntax allows 63.
@@ -93,6 +97,16 @@ enum Run {
     Colr(usize),
 }
 
+impl Run {
+    /// How many shapes it has.
+    fn len(&self) -> usize {
+        match self {
+            Run::Fill(_, shapes) => shapes.len(),
+            Run::Colr(_) => 1,
+        }
+    }
+}
+
 /// The runs of `l`'s shapes; `None` when a shape cannot go to the list or there is none.
 fn runs(l: &Layer, coloured: &dyn Fn(&str) -> bool) -> Option<Vec<Run>> {
     let mut out: Vec<(Option<Look<'_>>, Run)> = Vec::new();
@@ -141,11 +155,69 @@ pub(crate) fn paints_master(l: &Layer) -> bool {
     l.is_master_layer() && full_color_layer(l) && splits(l)
 }
 
-/// Whether the reader gives the master layer at `place` of `g`, which the list paints, its full
-/// colour back: it has one fill, and its paint is the first of the glyph's entry.
-fn master_comes_back(font: &Font, g: &Glyph, place: usize, l: &Layer) -> bool {
+/// The runs of the master layer at `place` of `g` when the list paints it and its paints are the
+/// first of the glyph's entry.
+fn leading_runs(font: &Font, g: &Glyph, place: usize, l: &Layer) -> Option<Vec<Run>> {
     let first = !g.layers.iter().take(place).any(|o| o.master == l.master && (expands(o) || list_shaped(o)));
-    first && matches!(runs(l, &|name| has_full_color(font, name, &l.master)).as_deref(), Some([Run::Fill(..)]))
+    (first && paints_master(l)).then(|| runs(l, &|name| has_full_color(font, name, &l.master))).flatten()
+}
+
+/// A master layer whose runs are to be stated, with its places in the font.
+struct Candidate<'a> {
+    at: (usize, usize),
+    glyph: &'a Glyph,
+    layer: &'a Layer,
+    runs: Vec<Run>,
+}
+
+/// The number of shapes in each run of the master layers that the reader paints from several paints
+/// of the list, or from that of another colour glyph, by the places of the glyph and the layer in
+/// `font` (its colour layers settled, [`crate::colorsettle::settle`]). A master layer with one fill
+/// is painted in place and needs no such record; one whose paints would not read back as its runs
+/// is left out. Call it without an open [`Scope`], which would keep the boxes of a copy.
+pub(crate) fn master_runs(font: &Font) -> HashMap<(usize, usize), Vec<usize>> {
+    let mut found: BTreeMap<&str, Vec<Candidate<'_>>> = BTreeMap::new();
+    for (gi, g) in font.glyphs.iter().enumerate() {
+        let g: &Glyph = g;
+        for (li, l) in g.layers.iter().enumerate() {
+            if let Some(runs) = leading_runs(font, g, li, l).filter(|r| !matches!(r.as_slice(), [Run::Fill(..)])) {
+                found.entry(l.master.as_str()).or_default().push(Candidate { at: (gi, li), glyph: g, layer: l, runs });
+            }
+        }
+    }
+    let mut out = HashMap::new();
+    if found.is_empty() {
+        return out;
+    }
+    let Some(written) = expand_settled(font) else { return out };
+    for (master, layers) in found {
+        // As the writer does, each master's layers share a scope of their own.
+        let _boxes = Scope::enter();
+        for c in layers {
+            if as_read(&written, &c.glyph.name, master).is_some_and(|paints| paint_runs(&paints, c.glyph, c.layer, &c.runs)) {
+                out.insert(c.at, c.runs.iter().map(Run::len).collect());
+            }
+        }
+    }
+    out
+}
+
+/// Whether the first of `paints`, the components read from the entry of `g`, are the runs of its
+/// master layer `l` in a form that [`join`] takes, and give the same runs when written again.
+fn paint_runs(paints: &[Component], g: &Glyph, l: &Layer, runs: &[Run]) -> bool {
+    let mut last: Option<&ShapeAttrs> = None;
+    paints.len() >= runs.len()
+        && runs.iter().zip(paints).enumerate().all(|(i, (run, c))| {
+            let fill = matches!(run, Run::Fill(..)).then_some(&c.info.attrs);
+            // Two fills that read as one would be one run.
+            let apart = fill.is_none() || fill != last;
+            last = fill;
+            let ours = match run {
+                Run::Fill(..) => c.glyph == format!("{}.color{i}", g.name),
+                Run::Colr(s) => matches!(l.shapes.get(*s), Some(Shape::Component(own)) if own.glyph == c.glyph),
+            };
+            apart && ours && c.extra.is_empty()
+        })
 }
 
 pub(crate) fn full_color_layer(l: &Layer) -> bool {
@@ -299,12 +371,18 @@ pub(crate) fn expand_glyph(
         } else {
             l.clone()
         };
-        let carry = template.extra.remove(Family::Ufo, CARRY);
-        let carry = carry.as_ref().and_then(Value::as_dict).filter(|_| matches!(runs.as_slice(), [Run::Fill(..)]));
+        let kept = if painted_master { l.extra.get(Family::Ufo, CARRY).cloned() } else { template.extra.remove(Family::Ufo, CARRY) };
+        // The records of the layer glyphs, while there are as many of them as when they were read.
+        let carry: Vec<Option<&Dict>> = match &kept {
+            Some(Value::Array(a)) if painted_master && a.items.len() == runs.len() => a.items.iter().map(Value::as_dict).collect(),
+            Some(Value::Dict(d)) if !painted_master && matches!(runs.as_slice(), [Run::Fill(..)]) => vec![Some(d)],
+            _ => Vec::new(),
+        };
         if painted_master {
             let mut stripped = l.clone();
             stripped.info.attrs.full_color = false;
             stripped.extra.remove(Family::Ufo, MARK);
+            stripped.extra.remove(Family::Ufo, CARRY);
             stripped.shapes = stripped.shapes.into_iter().map(clear_paint).collect();
             layers.push(stripped);
         }
@@ -330,14 +408,22 @@ pub(crate) fn expand_glyph(
                 Run::Fill(attrs, shapes) => {
                     let name = layer_glyph_name(&g.name, i, taken, limit);
                     let run: Vec<Shape> = shapes.iter().filter_map(|&s| l.shapes.get(s)).cloned().collect();
-                    add_layer_glyph(&mut made, &name, &l.master, l.width, run, carry);
+                    add_layer_glyph(&mut made, &name, &l.master, l.width, run, carry.get(k).copied().flatten());
                     let mut c = Component::new(name.as_str(), 0.0, 0.0);
                     c.info.attrs = (**attrs).clone();
                     Shape::Component(c)
                 }
                 Run::Colr(s) => {
-                    let Some(shape) = l.shapes.get(*s) else { continue };
-                    shape.clone()
+                    match l.shapes.get(*s) {
+                        // The master layer keeps the component itself, the list its place.
+                        Some(Shape::Component(own)) if painted_master => {
+                            let mut c = Component::new(own.glyph.as_str(), 0.0, 0.0);
+                            c.transform = transform_as_read(own.affine().as_coeffs());
+                            Shape::Component(c)
+                        }
+                        Some(shape) => shape.clone(),
+                        None => continue,
+                    }
                 }
             };
             let mut item = template.clone();
@@ -363,9 +449,13 @@ pub(crate) fn expand_glyph(
 /// after the font's glyphs with [`GENERATED`]. `None` when nothing changes.
 pub(crate) fn expand(font: &Font) -> Option<Font> {
     let settled = crate::colorsettle::settle(font).font;
-    let font = settled.as_ref().unwrap_or(font);
+    expand_settled(settled.as_ref().unwrap_or(font)).or(settled)
+}
+
+/// [`expand`] of a font whose colour layers are settled.
+fn expand_settled(font: &Font) -> Option<Font> {
     if !font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.attrs.full_color)) {
-        return settled;
+        return None;
     }
     let mut out = font.clone();
     let mut names: HashSet<String> = HashSet::new();
@@ -386,7 +476,7 @@ pub(crate) fn expand(font: &Font) -> Option<Font> {
             out.glyphs.push(m);
         }
     }
-    if any { Some(out) } else { settled }
+    any.then_some(out)
 }
 
 /// Whether glyph `name` has a full-colour layer in `master`, as [`crate::colorkeys`] decides a
@@ -404,31 +494,48 @@ pub(crate) fn is_generated(g: &Glyph) -> bool {
 }
 
 /// Folds the layer glyphs of the colour layers just read from the list back into those layers,
-/// glyph by glyph, where the writer gives back the same ([`expand_glyph`]).
-pub(crate) fn fold(font: &mut Font) {
+/// glyph by glyph, where the writer gives back the same ([`expand_glyph`]). A warning when a master
+/// layer's record of its runs does not fit what the files have.
+pub(crate) fn fold(font: &mut Font) -> Option<String> {
     let read_from_list = |l: &Layer| !l.is_master_layer() && l.info.attrs.full_color && l.extra.get(Family::Ufo, MARK).is_some();
-    let bases: Vec<String> = font.glyphs.iter().filter(|g| g.layers.iter().any(read_from_list)).map(|g| g.name.clone()).collect();
+    let folds = |l: &Layer| read_from_list(l) || full_color_runs(l).is_some();
+    let bases: Vec<String> = font.glyphs.iter().filter(|g| g.layers.iter().any(folds)).map(|g| g.name.clone()).collect();
     if bases.is_empty() {
-        return;
+        return None;
     }
     let mut uses = Uses::new(font);
+    let mut apart: Vec<String> = Vec::new();
     for base in bases {
-        fold_glyph(font, &mut uses, &base);
+        if !fold_glyph(font, &mut uses, &base) {
+            apart.push(base);
+        }
     }
     if !uses.gone.is_empty() {
         font.glyphs.retain(|g| !uses.gone.contains(&g.name));
     }
+    (!apart.is_empty()).then(|| {
+        format!(
+            "GlyphCraft's record of the fills of full-colour master layers no longer fits the colour layer list or the outlines and was dropped; the master layers open without colour, their paints as the list has them: {}",
+            crate::ufo::listed(&apart)
+        )
+    })
 }
 
 /// What [`fold_layers`] gives: the glyph with folded layers, the layer glyphs it took in and the
 /// masters each was taken in, the masters whose master layer it painted, and the masters with a
-/// list layer of the glyph itself.
+/// list layer of the glyph itself. When the runs of some masters cannot be joined, only those
+/// masters (`refused`) count.
 struct Folded {
     glyph: Glyph,
     used: Vec<(String, Vec<String>)>,
     own: Vec<String>,
     selfs: Vec<String>,
+    refused: Vec<String>,
 }
+
+/// The masters whose master layer the first paints of its entry are to be joined into, and the number
+/// of shapes in each paint ([`full_color_runs`]).
+type Joins = BTreeMap<String, Vec<usize>>;
 
 #[cfg(test)]
 thread_local! {
@@ -676,18 +783,31 @@ impl Mentions {
     }
 }
 
-fn fold_glyph(font: &mut Font, uses: &mut Uses, base: &str) {
-    let Some(read) = uses.live(font, base).cloned() else { return };
-    let all = fold_layers(font, uses, &read, true);
+/// Folds the glyph `base`; `false` when a master layer of it has a record of its runs and is not
+/// painted by them.
+fn fold_glyph(font: &mut Font, uses: &mut Uses, base: &str) -> bool {
+    let Some(read) = uses.live(font, base).cloned() else { return true };
+    let mut joins: Joins = read.layers.iter().filter_map(|l| Some((l.master.clone(), full_color_runs(l)?))).collect();
+    let asked = joins.len();
+    let mut all = fold_layers(font, uses, &read, &|_| true, &joins);
+    while !all.refused.is_empty() {
+        joins.retain(|m, _| !all.refused.contains(m));
+        all = fold_layers(font, uses, &read, &|_| true, &joins);
+    }
     let mut exclude: HashSet<String> =
         all.used.iter().filter(|(name, masters)| !removable(font, uses, base, name, masters)).map(|(n, _)| n.clone()).collect();
-    // Each try that fails leaves out at least one more layer glyph.
-    for _ in 0..=all.used.len() {
-        let f = fold_layers_without(font, uses, &read, &exclude);
+    // Each try that fails leaves out at least one more layer glyph or joins one master layer less.
+    for _ in 0..=all.used.len().saturating_add(joins.len()) {
+        let f = fold_layers(font, uses, &read, &|name| !exclude.contains(name), &joins);
+        if !f.refused.is_empty() {
+            joins.retain(|m, _| !f.refused.contains(m));
+            continue;
+        }
         // A layer of a component of the glyph itself stays only folded into its master layer.
-        if f.own.len() != f.selfs.len() || (f.used.is_empty() && f.own.is_empty()) {
+        if f.own.len() != f.selfs.len() || (f.used.is_empty() && f.own.is_empty() && joins.is_empty()) {
             break;
         }
+        let before = (exclude.len(), joins.len());
         match comes_back(font, uses, &read, &f) {
             Ok(()) => {
                 if let Ok(mut g) = font.glyph_mut(base) {
@@ -698,107 +818,206 @@ fn fold_glyph(font: &mut Font, uses: &mut Uses, base: &str) {
                 for (name, _) in &f.used {
                     uses.go(font, name);
                 }
-                return;
+                return joins.len() == asked;
             }
-            Err(differ) => {
-                let before = exclude.len();
-                exclude.extend(differ);
-                if exclude.len() == before {
-                    break;
+            Err(Differs::Layers(masters)) => {
+                joins.retain(|m, _| !masters.contains(m));
+                if joins.len() == before.1 {
+                    exclude.extend(f.used.into_iter().map(|(n, _)| n));
                 }
             }
+            Err(Differs::Glyphs(names)) => exclude.extend(names),
+        }
+        if (exclude.len(), joins.len()) == before {
+            break;
         }
     }
     // A layer painting the glyph's own outline cannot stay a component of the glyph itself.
     for master in all.selfs {
         uses.unread(font, &master, base);
     }
+    asked == 0
 }
 
-fn fold_layers_without(font: &Font, uses: &Uses, read: &Glyph, bad: &HashSet<String>) -> Folded {
-    let mut f = fold_layers_filtered(font, uses, read, &|name| !bad.contains(name));
-    f.used.retain(|(n, _)| !bad.contains(n));
-    f
+/// What a list layer takes of the layer glyph it paints.
+struct Taken {
+    name: String,
+    /// The paint of the list.
+    attrs: ShapeAttrs,
+    /// The glyph's shapes, without paint.
+    shapes: Vec<Shape>,
+    /// What the writer needs to give the glyph back ([`CARRY`]).
+    carry: Dict,
 }
 
-fn fold_layers(font: &Font, uses: &Uses, read: &Glyph, with_glyphs: bool) -> Folded {
-    fold_layers_filtered(font, uses, read, &|_| with_glyphs)
+/// What the list layer `l`, at position `i` of the entry of `base`, takes of `base.color<i>`; `None`
+/// when it does not paint that glyph in place with a fill, `fold` refuses the glyph, or the glyph
+/// has more than a layer can keep.
+fn layer_glyph(font: &Font, uses: &Uses, base: &str, l: &Layer, i: usize, fold: &dyn Fn(&str) -> bool) -> Option<Taken> {
+    let [Shape::Component(c)] = l.shapes.as_slice() else { return None };
+    if !plain_fill(c) || c.glyph != format!("{base}.color{i}") || !fold(&c.glyph) {
+        return None;
+    }
+    let source = uses.live(font, &c.glyph)?;
+    let sl = source.layer(&l.master)?;
+    let plain = |s: &Shape| match s {
+        Shape::Path(p) => p.info.attrs.is_empty(),
+        Shape::Component(c) => c.info.attrs.is_empty(),
+        Shape::Image(_) | Shape::Raw(_) => false,
+    };
+    let ufo_only = |x: &glyphcraft_model::Extra| x.iter().all(|e| e.family == Family::Ufo);
+    if sl.shapes.is_empty() || !sl.shapes.iter().all(plain) || !ufo_only(&source.extra) || !ufo_only(&sl.extra) {
+        return None;
+    }
+    let mut carry = Dict::new();
+    if let Some(f) = &source.file_name {
+        carry.insert("fileName", Value::String(f.as_str().into()));
+    }
+    let as_dict = |x: &glyphcraft_model::Extra| {
+        Value::Dict(Dict { entries: x.iter().map(|e| (e.key.clone(), e.value.clone())).collect(), ..Default::default() })
+    };
+    carry.insert("glyph", as_dict(&source.extra));
+    carry.insert("layer", as_dict(&sl.extra));
+    Some(Taken { name: c.glyph.clone(), attrs: c.info.attrs.clone(), shapes: sl.shapes.clone(), carry })
 }
 
-/// `read` with its list layers folded: one-component layers of `read.color<i>` glyphs that `fold`
-/// allows take the glyph's shapes, and a layer of the glyph itself paints its master layer.
-fn fold_layers_filtered(font: &Font, uses: &Uses, read: &Glyph, fold: &dyn Fn(&str) -> bool) -> Folded {
-    let mut glyph = read.clone();
-    let mut used: Vec<(String, Vec<String>)> = Vec::new();
-    let mut own = Vec::new();
-    let mut selfs = Vec::new();
+/// Whether the list paints the glyph of `c` in place with a fill of its own.
+fn plain_fill(c: &Component) -> bool {
+    c.transform.is_identity() && c.extra.is_empty() && (c.info.attrs.fill_color.is_some() || c.info.attrs.gradient.is_some())
+}
+
+/// Whether `l` is a full-colour layer read from the list.
+fn paint_of_list(l: &Layer) -> bool {
+    list_shaped(l) && l.info.attrs.full_color && l.extra.get(Family::Ufo, MARK).is_some()
+}
+
+/// A master layer painted by the first paints of its entry.
+struct Joined {
+    layer: Layer,
+    /// The ids of the list layers it stands for.
+    ids: Vec<String>,
+    /// The layer glyphs it takes in.
+    names: Vec<String>,
+}
+
+/// The master layer of `read` in `master` with the fills of the first layers of its entry, as many
+/// as `counts` has numbers, each for that many of its shapes; `None` when the shapes of those
+/// layers, joined in order, are not exactly the master layer's, or one of them is neither a layer
+/// glyph ([`layer_glyph`]) nor the component of a colour glyph.
+fn join(font: &Font, uses: &Uses, read: &Glyph, master: &str, counts: &[usize], fold: &dyn Fn(&str) -> bool) -> Option<Joined> {
+    let l = read.layers.iter().find(|l| l.is_master_layer() && l.master == master)?;
+    let total = counts.iter().try_fold(0usize, |n, c| n.checked_add(*c))?;
+    if total != l.shapes.len() || !can_paint_own(font, master, &read.name) {
+        return None;
+    }
+    let list: Vec<&Layer> = read.layers.iter().filter(|o| o.master == master && list_shaped(o)).take(counts.len()).collect();
+    if list.len() != counts.len() || !list.iter().all(|o| paint_of_list(o)) {
+        return None;
+    }
+    let mut layer = l.clone();
+    layer.shapes.clear();
+    let mut names = Vec::new();
+    let mut carry = Vec::with_capacity(counts.len());
+    let mut rest = l.shapes.as_slice();
+    for (i, (item, count)) in list.iter().zip(counts).enumerate() {
+        let (run, after) = rest.split_at_checked(*count)?;
+        rest = after;
+        if let Some(t) = layer_glyph(font, uses, &read.name, item, i, fold) {
+            if t.shapes.as_slice() != run {
+                return None;
+            }
+            layer.shapes.extend(t.shapes.into_iter().map(|s| with_paint(s, &t.attrs)));
+            carry.push(Value::Dict(t.carry));
+            names.push(t.name);
+            continue;
+        }
+        let ([Shape::Component(c)], [Shape::Component(own)]) = (item.shapes.as_slice(), run) else { return None };
+        if !c.info.attrs.is_empty() || !c.extra.is_empty() || c.glyph != own.glyph || c.affine().as_coeffs() != own.affine().as_coeffs() {
+            return None;
+        }
+        layer.shapes.push(Shape::Component(own.clone()));
+        carry.push(Value::Dict(Dict::new()));
+    }
+    layer.info.attrs.full_color = true;
+    if let Some(form) = list.first().and_then(|o| o.extra.get(Family::Ufo, MARK)) {
+        layer.extra.insert(Family::Ufo, MARK, form.clone());
+    }
+    layer.extra.insert(Family::Ufo, CARRY, array(carry));
+    Some(Joined { layer, ids: list.iter().map(|o| o.id.clone()).collect(), names })
+}
+
+/// `read` with its list layers folded: the first layers of the masters in `joins` paint the master
+/// layer, one-component layers of `read.color<i>` glyphs that `fold` allows take the glyph's shapes,
+/// and a layer of the glyph itself paints its master layer.
+fn fold_layers(font: &Font, uses: &Uses, read: &Glyph, fold: &dyn Fn(&str) -> bool, joins: &Joins) -> Folded {
+    let mut out = Folded { glyph: read.clone(), used: Vec::new(), own: Vec::new(), selfs: Vec::new(), refused: Vec::new() };
+    let mut drop_ids: HashSet<String> = HashSet::new();
+    let mut painted: Vec<Layer> = Vec::new();
+    let mut taken: Vec<(String, String)> = Vec::new();
+    for (master, counts) in joins {
+        match join(font, uses, read, master, counts, fold) {
+            Some(j) => {
+                drop_ids.extend(j.ids);
+                taken.extend(j.names.into_iter().map(|n| (n, master.clone())));
+                painted.push(j.layer);
+            }
+            None => out.refused.push(master.clone()),
+        }
+    }
+    if !out.refused.is_empty() {
+        return out;
+    }
     let mut index: HashMap<String, usize> = HashMap::new();
-    let mut drop_ids = Vec::new();
-    let mut painted: Vec<(String, ShapeAttrs, Option<Value>)> = Vec::new();
-    for l in glyph.layers.iter_mut() {
+    for l in out.glyph.layers.iter_mut() {
         if !list_shaped(l) {
             continue;
         }
         let slot = index.entry(l.master.clone()).or_insert(0);
         let i = *slot;
         *slot = slot.saturating_add(1);
-        if !l.info.attrs.full_color || l.extra.get(Family::Ufo, MARK).is_none() {
+        if drop_ids.contains(&l.id) || !paint_of_list(l) {
             continue;
         }
         let Some(Shape::Component(c)) = l.shapes.first() else { continue };
-        let plain_fill = c.transform.is_identity() && c.extra.is_empty() && (c.info.attrs.fill_color.is_some() || c.info.attrs.gradient.is_some());
         if c.glyph == read.name {
-            selfs.push(l.master.clone());
-            if plain_fill && i == 0 && can_paint_own(font, &l.master, &read.name) {
-                painted.push((l.master.clone(), c.info.attrs.clone(), l.extra.get(Family::Ufo, MARK).cloned()));
-                drop_ids.push(l.id.clone());
-                own.push(l.master.clone());
+            out.selfs.push(l.master.clone());
+            if plain_fill(c)
+                && i == 0
+                && can_paint_own(font, &l.master, &read.name)
+                && let Some(m) = read.layers.iter().find(|m| m.is_master_layer() && m.master == l.master)
+            {
+                let mut m = m.clone();
+                m.info.attrs.full_color = true;
+                m.shapes = std::mem::take(&mut m.shapes).into_iter().map(|s| with_paint(s, &c.info.attrs)).collect();
+                if let Some(form) = l.extra.get(Family::Ufo, MARK) {
+                    m.extra.insert(Family::Ufo, MARK, form.clone());
+                }
+                painted.push(m);
+                drop_ids.insert(l.id.clone());
+                out.own.push(l.master.clone());
             }
             continue;
         }
-        if !plain_fill || c.glyph != format!("{}.color{i}", read.name) || !fold(&c.glyph) {
-            continue;
-        }
-        let Some(source) = uses.live(font, &c.glyph) else { continue };
-        let Some(sl) = source.layer(&l.master) else { continue };
-        let plain = |s: &Shape| match s {
-            Shape::Path(p) => p.info.attrs.is_empty(),
-            Shape::Component(c) => c.info.attrs.is_empty(),
-            Shape::Image(_) | Shape::Raw(_) => false,
-        };
-        let ufo_only = |x: &glyphcraft_model::Extra| x.iter().all(|e| e.family == Family::Ufo);
-        if sl.shapes.is_empty() || !sl.shapes.iter().all(plain) || !ufo_only(&source.extra) || !ufo_only(&sl.extra) {
-            continue;
-        }
-        let attrs = c.info.attrs.clone();
-        let name = c.glyph.clone();
-        let mut carry = Dict::new();
-        if let Some(f) = &source.file_name {
-            carry.insert("fileName", Value::String(f.as_str().into()));
-        }
-        let as_dict = |x: &glyphcraft_model::Extra| {
-            Value::Dict(Dict { entries: x.iter().map(|e| (e.key.clone(), e.value.clone())).collect(), ..Default::default() })
-        };
-        carry.insert("glyph", as_dict(&source.extra));
-        carry.insert("layer", as_dict(&sl.extra));
-        l.shapes = sl.shapes.iter().cloned().map(|s| with_paint(s, &attrs)).collect();
-        l.extra.insert(Family::Ufo, CARRY, Value::Dict(carry));
-        match used.iter_mut().find(|(n, _)| *n == name) {
-            Some((_, masters)) => masters.push(l.master.clone()),
-            None => used.push((name, vec![l.master.clone()])),
+        let Some(t) = layer_glyph(font, uses, &read.name, l, i, fold) else { continue };
+        l.shapes = t.shapes.into_iter().map(|s| with_paint(s, &t.attrs)).collect();
+        l.extra.insert(Family::Ufo, CARRY, Value::Dict(t.carry));
+        taken.push((t.name, l.master.clone()));
+    }
+    out.glyph.layers.retain(|l| !drop_ids.contains(&l.id));
+    for p in painted {
+        if let Some(m) = out.glyph.layers.iter_mut().find(|l| l.is_master_layer() && l.master == p.master) {
+            *m = p;
         }
     }
-    glyph.layers.retain(|l| !drop_ids.contains(&l.id));
-    for (master, attrs, form) in painted {
-        if let Some(m) = glyph.layers.iter_mut().find(|l| l.is_master_layer() && l.master == master) {
-            m.info.attrs.full_color = true;
-            m.shapes = std::mem::take(&mut m.shapes).into_iter().map(|s| with_paint(s, &attrs)).collect();
-            if let Some(form) = form {
-                m.extra.insert(Family::Ufo, MARK, form);
-            }
+    let mut at: HashMap<String, usize> = HashMap::new();
+    for (name, master) in taken {
+        let i = *at.entry(name.clone()).or_insert(out.used.len());
+        match out.used.get_mut(i) {
+            Some((_, masters)) => masters.push(master),
+            None => out.used.push((name, vec![master])),
         }
     }
-    Folded { glyph, used, own, selfs }
+    out
 }
 
 /// Whether the layer glyph `name`, taken in `masters` by `base`'s layers, can leave the font: it
@@ -815,12 +1034,17 @@ fn removable(font: &Font, uses: &Uses, base: &str, name: &str, masters: &[String
     !uses.kerned.contains(name) && !uses.grouped.contains(name) && !uses.coded.has(name) && !uses.listed.has(name) && !uses.ordered.has(name)
 }
 
-/// Whether the writer gives back `read` and the layer glyphs `f` took in from the folded glyph;
-/// otherwise the layer glyphs to leave out on the next try (all of them when the glyph itself
-/// differs).
-fn comes_back(font: &Font, uses: &Uses, read: &Glyph, f: &Folded) -> Result<(), Vec<String>> {
+/// What the writer gives back otherwise than it was read.
+enum Differs {
+    /// The layers of the glyph itself in these masters; none when something else of it does.
+    Layers(Vec<String>),
+    /// These layer glyphs.
+    Glyphs(Vec<String>),
+}
+
+/// Whether the writer gives back `read` and the layer glyphs `f` took in from the folded glyph.
+fn comes_back(font: &Font, uses: &Uses, read: &Glyph, f: &Folded) -> Result<(), Differs> {
     let used: HashSet<&str> = f.used.iter().map(|(n, _)| n.as_str()).collect();
-    let all = || f.used.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
     let taken = |n: &str| uses.live(font, n).is_some() && !used.contains(n);
     let coloured = |name: &str, master: &str| {
         if name == read.name {
@@ -830,12 +1054,38 @@ fn comes_back(font: &Font, uses: &Uses, read: &Glyph, f: &Folded) -> Result<(), 
         }
     };
     let limit = uses.live_glyphs(font).saturating_add(1);
-    let Some((glyph, made)) = expand_glyph(&f.glyph, &taken, &coloured, limit) else { return Err(all()) };
-    if glyph != *read || made.len() != used.len() || !made.iter().all(|m| used.contains(m.name.as_str())) {
-        return Err(all());
+    let Some((glyph, made)) = expand_glyph(&f.glyph, &taken, &coloured, limit) else { return Err(Differs::Layers(Vec::new())) };
+    if let Some(masters) = differing(&glyph, read) {
+        return Err(Differs::Layers(masters));
     }
-    let differ: Vec<String> = made.iter().filter(|m| uses.live(font, &m.name).is_none_or(|o| *o != **m)).map(|m| m.name.clone()).collect();
-    if differ.is_empty() { Ok(()) } else { Err(differ) }
+    if made.len() != used.len() || !made.iter().all(|m| used.contains(m.name.as_str())) {
+        return Err(Differs::Glyphs(f.used.iter().map(|(n, _)| n.clone()).collect()));
+    }
+    let same = |m: &Glyph| uses.live(font, &m.name).is_some_and(|o| differing(m, o).is_none());
+    let differ: Vec<String> = made.iter().filter(|m| !same(m)).map(|m| m.name.clone()).collect();
+    if differ.is_empty() { Ok(()) } else { Err(Differs::Glyphs(differ)) }
+}
+
+/// The masters whose layers differ between `a` and `b`, none of them when only something else does;
+/// `None` when the glyphs are the same. The files of each master hold its layers only, so the
+/// order of layers of different masters is no difference.
+fn differing(a: &Glyph, b: &Glyph) -> Option<Vec<String>> {
+    fn by_master(g: &Glyph) -> BTreeMap<&str, Vec<&Layer>> {
+        let mut out: BTreeMap<&str, Vec<&Layer>> = BTreeMap::new();
+        for l in &g.layers {
+            out.entry(l.master.as_str()).or_default().push(l);
+        }
+        out
+    }
+    if a == b {
+        return None;
+    }
+    let (of_a, of_b) = (by_master(a), by_master(b));
+    let masters: BTreeSet<&str> = of_a.keys().chain(of_b.keys()).copied().collect();
+    let masters: Vec<String> = masters.into_iter().filter(|m| of_a.get(m) != of_b.get(m)).map(str::to_string).collect();
+    let mut rest = a.clone();
+    rest.layers.clone_from(&b.layers);
+    if masters.is_empty() && rest == *b { None } else { Some(masters) }
 }
 
 /// What the list leaves out of the colour layers of `font`, as the model has them, and which of
@@ -844,7 +1094,8 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
     let settled = crate::colorsettle::settle(font);
     let font = settled.font.as_ref().unwrap_or(font);
     let (mut attrs, mut layers, mut pairs, mut masters) = (0usize, 0usize, 0usize, 0usize);
-    for g in font.glyphs.iter() {
+    let stated = master_runs(font);
+    for (at, g) in font.glyphs.iter().enumerate() {
         for (place, l) in g.layers.iter().enumerate() {
             if l.extra.get(Family::Ufo, MARK).is_some()
                 && let Some((_, entry)) = crate::colorkeys::pair(font, l)
@@ -864,7 +1115,8 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
                 continue;
             }
             let painted_master = paints_master(l);
-            masters += usize::from(painted_master && !master_comes_back(font, g, place, l));
+            let in_place = || matches!(leading_runs(font, g, place, l).as_deref(), Some([Run::Fill(..)]));
+            masters += usize::from(painted_master && !stated.contains_key(&(at, place)) && !in_place());
             let listed = !l.is_master_layer() && full_color_layer(l) && l.anchors.is_empty() && splits(l);
             if !(painted_master || listed) {
                 continue;
@@ -903,7 +1155,7 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
         out.push(format!("the names, widths and other layer data of colour palette layers in the colour layer list ({pairs})"));
     }
     if masters > 0 {
-        out.push(format!("the full colour of master layers, which the colour layer list gives back as full-colour layers of their own ({masters})"));
+        out.push(format!("the full colour of master layers whose paints the reader could not tell from the glyph's other colour layers; they open as full-colour layers of their own ({masters})"));
     }
     if settled.unlisted > 0 {
         out.push(format!(

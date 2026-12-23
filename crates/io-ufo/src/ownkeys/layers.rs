@@ -21,6 +21,7 @@ use glyphcraft_plist::Value;
 
 use super::codec::{Fields, canon, dict_of, extra_field, extra_of, extra_value, field, flag, items_of, list, num, numbers, string, text};
 use super::{Doc, data_layer, lib_ids, libs, set_entry, taken, with_rest};
+use crate::colorglyphs::MAX_RUNS;
 use crate::fontinfo::number;
 use crate::{designspace, glif, glyphkeys, ufo};
 
@@ -28,6 +29,9 @@ use crate::{designspace, glif, glyphkeys, ufo};
 pub(super) const GLYPH: &str = "com.glyphcraft.glyph";
 /// A layer's data, in the lib of its GLIF.
 pub(super) const LAYER: &str = "com.glyphcraft.layer";
+/// The part of a master layer's entry that says how many shapes each of its fills in the colour
+/// layer list has ([`crate::colorglyphs`]).
+const RUNS: &str = "fullColorRuns";
 /// The name a layer without one gets in a UFO.
 const UNNAMED: &str = "unnamed";
 /// The `Glyphs.lastChange` key of glyphsLib, which keeps a date the font asks not to write.
@@ -422,9 +426,23 @@ fn set_background(b: Option<&mut Background>, v: &Value, width: f64) -> bool {
     rest.is_none()
 }
 
+fn runs_value(runs: &[usize]) -> Option<Value> {
+    runs.iter().map(|n| u32::try_from(*n).ok().map(|n| number(f64::from(n)))).collect::<Option<Vec<_>>>().map(list)
+}
+
+/// The numbers of a [`RUNS`] part: whole ones above 0, at most as many as a layer has runs.
+fn runs_of(v: &Value) -> Option<Vec<usize>> {
+    items_of(v, |n| super::place_of(n).filter(|n| *n > 0)).filter(|r| !r.is_empty() && r.len() <= MAX_RUNS)
+}
+
+/// The [`RUNS`] of the master layer `l` as a file states them, before the layer has taken its entry.
+pub(crate) fn full_color_runs(l: &Layer) -> Option<Vec<usize>> {
+    l.info.user_data.get(LAYER).filter(|_| l.is_master_layer()).and_then(Value::as_dict).and_then(|d| d.get(RUNS)).and_then(runs_of)
+}
+
 /// The layer's data that its GLIF and glyphsLib's keys do not give back. `written` is the layer as the
-/// files hold it.
-fn layer_fields(font: &Font, l: &Layer, written: &Layer, seen: &Seen<'_>, designspace: bool) -> Fields {
+/// files hold it, `runs` the runs of a master layer that the reader finds in the colour layer list.
+fn layer_fields(font: &Font, l: &Layer, written: &Layer, seen: &Seen<'_>, runs: Option<&[usize]>, designspace: bool) -> Fields {
     let i = &*l.info;
     let a = &i.attrs;
     let mut f = Fields::default();
@@ -445,6 +463,7 @@ fn layer_fields(font: &Font, l: &Layer, written: &Layer, seen: &Seen<'_>, design
     f.opt("extra", extra_value(&l.extra));
     // Where the colour layer list paints a master layer, the list says it.
     f.flag("fullColor", a.full_color && !crate::colorglyphs::paints_master(written));
+    f.opt(RUNS, runs.and_then(runs_value));
     f.opt("guides", guides_value(&i.guides));
     if glyphkeys::own_hints_lost(l) {
         f.opt("hints", hints_value(&i.hints));
@@ -500,16 +519,30 @@ fn word_of(v: &Value) -> Option<u16> {
     Some(n as u16)
 }
 
+/// Whether the entry `v` of the master layer `l` is that of a UFO layer which a designspace makes a
+/// source: only the entries of other layers than master layers have these parts.
+fn of_ufo_layer(l: &Layer, v: &Value) -> bool {
+    let says = |key: &str| v.as_dict().and_then(|d| d.get(key)).and_then(Value::as_str).is_some();
+    l.is_master_layer() && (says("id") || says("nameInFile"))
+}
+
+/// Whether the source says itself what the part `key` of such an entry ([`of_ufo_layer`]) says:
+/// the layer's id, name and place in the design space.
+fn said_by_source(key: &str) -> bool {
+    matches!(key, "coordinates" | "id" | "name" | "nameInFile")
+}
+
 /// Takes the parts of an entry into the layer `l`; the parts that are not understood come back.
 /// `taken_ids` are the ids of the glyph's other layers and of the font's masters.
 fn set_layer(l: &mut Layer, v: &Value, taken_ids: &HashSet<String>) -> Option<Value> {
     let in_file = v.as_dict().and_then(|d| d.get("nameInFile")).and_then(Value::as_str).map(str::to_string);
-    let (width, master) = (l.width, l.is_master_layer());
+    let (width, master, of_layer) = (l.width, l.is_master_layer(), of_ufo_layer(l, v));
     // The id is set last: it is what tells a master layer.
     let mut id = None;
     let rest = taken(v, |k, v| {
         let i = &mut *l.info;
         match k {
+            _ if of_layer && said_by_source(k) => false,
             "annotations" => {
                 let Some(a) = items_of(v, annotation_of) else { return false };
                 if glyphkeys::annotations_as_read(&a) == Some(i.annotations.clone()) {
@@ -531,6 +564,8 @@ fn set_layer(l: &mut Layer, v: &Value, taken_ids: &HashSet<String>) -> Option<Va
             "coordinates" if !master => items_of(v, gap).map(|c| i.attrs.coordinates = c).is_some(),
             "extra" => add_extra(&mut l.extra, v),
             "fullColor" => v.as_bool().map(|b| i.attrs.full_color = b).is_some(),
+            // The colour layer list was read with it.
+            RUNS if master => runs_of(v).is_some(),
             "guides" => set_guides(&mut i.guides, v, Some(width)),
             "hints" => {
                 let Some(h) = items_of(v, hint_of) else { return false };
@@ -555,8 +590,6 @@ fn set_layer(l: &mut Layer, v: &Value, taken_ids: &HashSet<String>) -> Option<Va
                 None => false,
             },
             "image" => set_image(i.image.as_mut(), v),
-            // The entry of a UFO layer that is a source of its own: its name is the source's.
-            "name" | "nameInFile" if master && in_file.is_some() => false,
             "name" => {
                 if !is_unset(v) && v.as_str().is_none() {
                     return false;
@@ -675,6 +708,7 @@ pub(super) fn stow(font: &Font, out: &mut Font, doc: Doc<'_>) {
             }
         }
         let alternates = if designspace { designspace::alternate_ids(font) } else { Vec::new() };
+        let runs = crate::colorglyphs::master_runs(made);
         for (gi, (g, new)) in font.glyphs.iter().zip(made.glyphs.iter()).enumerate() {
             if let Some(li) = data_layer(g, &ids)
                 && let Some(l) = g.layers.get(li)
@@ -698,7 +732,7 @@ pub(super) fn stow(font: &Font, out: &mut Font, doc: Doc<'_>) {
                     })
                 };
                 let seen = Seen { name: name.filter(|_| !l.is_master_layer()), id, alternate };
-                found.push((gi, li, LAYER, layer_fields(font, l, written, &seen, designspace)));
+                found.push((gi, li, LAYER, layer_fields(font, l, written, &seen, runs.get(&(gi, li)).map(Vec::as_slice), designspace)));
             }
         }
     }
@@ -742,10 +776,10 @@ pub(super) fn unstow(font: &mut Font, bad: &mut Vec<String>) {
         let name = g.name.clone();
         for l in &mut g.layers {
             if let Some(v) = l.info.user_data.get(LAYER).cloned() {
+                let of_layer = of_ufo_layer(l, &v);
                 let rest = set_layer(l, &v, &ids);
                 ids.insert(l.id.clone());
-                let of_layer = l.is_master_layer() && v.as_dict().is_some_and(|d| d.get("nameInFile").and_then(Value::as_str).is_some());
-                let damaged = rest.as_ref().and_then(|r| taken(r, |k, _| of_layer && matches!(k, "id" | "name" | "nameInFile")));
+                let damaged = rest.as_ref().and_then(|r| taken(r, |k, _| of_layer && said_by_source(k)));
                 if let Some(rest) = &damaged {
                     bad.extend(super::rest_names(LAYER, rest).into_iter().map(|n| format!("{n} of glyph `{name}`")));
                 }

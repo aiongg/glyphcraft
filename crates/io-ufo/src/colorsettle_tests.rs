@@ -199,7 +199,7 @@ fn a_master_layer_the_list_cannot_hold_keeps_its_full_colour() {
 }
 
 #[test]
-fn a_master_layer_of_several_fills_is_named_as_lost() {
+fn a_master_layer_of_several_fills_comes_back_unless_a_glyph_has_the_name_of_a_run() {
     let mut font = font_with(|_| Vec::new());
     let fill = |index: u16| ShapeAttrs { fill_color: Some(Color::Palette { index, alpha: 1.0 }), ..Default::default() };
     let paint = |font: &mut Font, shapes: Vec<Shape>| {
@@ -211,5 +211,16 @@ fn a_master_layer_of_several_fills_is_named_as_lost() {
     assert!(!has_loss(&font, "the full colour of master layers"), "{:?}", crate::ufo::info_losses(&font));
     assert!(reopened(&font).glyph("A").unwrap().layers[0].info.attrs.full_color);
     paint(&mut font, vec![rect(fill(0)), rect(fill(1))]);
+    assert!(!has_loss(&font, "the full colour of master layers"), "{:?}", crate::ufo::info_losses(&font));
+    let back = reopened(&font);
+    let a = back.glyph("A").unwrap();
+    assert_eq!((a.layers.len(), a.layers[0].info.attrs.full_color), (1, true));
+    assert_eq!(a.layers[0].shapes, font.glyph("A").unwrap().layers[0].shapes);
+
+    // The run then gets another name, which the reader does not take for a run's.
+    font.add_glyph("A.color0", Vec::new(), 600.0).unwrap();
     assert!(has_loss(&font, "the full colour of master layers"), "{:?}", crate::ufo::info_losses(&font));
+    let back = reopened(&font);
+    assert!(!back.glyph("A").unwrap().layers[0].info.attrs.full_color);
+    assert_eq!(other_layers(&back, "A").iter().filter(|l| l.info.attrs.full_color).count(), 2);
 }

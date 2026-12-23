@@ -30,7 +30,7 @@
 
 use glyphcraft_cff::{self as cff, Number, PathOp, PrivateDict, TopDict, Widths};
 use glyphcraft_geom::{BezPath, PathEl, Point};
-use glyphcraft_hinting::settings::{DEFAULT_BLUE_FUZZ, DEFAULT_BLUE_SCALE, PS_AUTOHINT_FONT_INFO};
+use glyphcraft_hinting::settings::{DEFAULT_BLUE_FUZZ, DEFAULT_BLUE_SCALE, FAMILY_ALIGNMENT_ZONES, PS_AUTOHINT_FONT_INFO};
 use glyphcraft_hinting::validate::{Severity, validate_hint_settings};
 use glyphcraft_hinting::{HintSettings, MAX_PS_BLUE_PAIRS, MAX_PS_OTHER_BLUE_PAIRS, MAX_PS_STEMS_WRITTEN};
 use glyphcraft_model::plist::{Num, Value};
@@ -460,8 +460,16 @@ pub(crate) fn private_dict(font: &Resolved, settings: Option<&HintSettings>, war
         settings.map(|s| s.family_zones.iter().map(|z| AlignmentZone { pos: z.position, size: z.size }).collect()).unwrap_or_default();
     let (zone_family, zone_family_other) = blue_values(&family_zones);
     let ufo_list = |key: &str| if ufo { param(params, &[key], numbers) } else { None };
-    let family = ufo_list("postscriptFamilyBlues").unwrap_or(zone_family);
-    let family_other = ufo_list("postscriptFamilyOtherBlues").unwrap_or(zone_family_other);
+    let (ufo_family, ufo_family_other) = (ufo_list("postscriptFamilyBlues"), ufo_list("postscriptFamilyOtherBlues"));
+    family_zones_check(
+        &[
+            ("postscriptFamilyBlues", ufo_family.as_ref(), &zone_family),
+            ("postscriptFamilyOtherBlues", ufo_family_other.as_ref(), &zone_family_other),
+        ],
+        warnings,
+    );
+    let family = ufo_family.unwrap_or(zone_family);
+    let family_other = ufo_family_other.unwrap_or(zone_family_other);
     let mut p = PrivateDict::default();
     if [&blues, &other, &family, &family_other].iter().any(|l| !l.is_empty()) {
         p.blue_fuzz = Number::Int(ot_round(param(params, &["blueFuzz", "postscriptBlueFuzz"], float).unwrap_or(DEFAULT_BLUE_FUZZ)) as i64);
@@ -485,6 +493,26 @@ pub(crate) fn private_dict(font: &Resolved, settings: Option<&HintSettings>, war
         p.stem_snap_v = sorted(v);
     }
     p
+}
+
+/// Warns when a UFO's own list of family blues keeps Family Alignment Zones that say something else
+/// from the export. `lists` are the parameter with the list, its values and those of the zones.
+fn family_zones_check(lists: &[(&str, Option<&Vec<f64>>, &Vec<f64>)], warnings: &mut Vec<String>) {
+    let whole = |v: &[f64]| v.iter().map(|x| ot_round(*x)).collect::<Vec<_>>();
+    let wins = |list: &[f64], zones: &[f64]| !zones.is_empty() && whole(list) != whole(zones);
+    let names: Vec<String> =
+        lists.iter().filter(|(_, list, zones)| list.is_some_and(|l| wins(l, zones))).map(|(name, ..)| format!("`{name}`")).collect();
+    if names.is_empty() {
+        return;
+    }
+    let warning = format!(
+        "the parameter `{FAMILY_ALIGNMENT_ZONES}` has no effect where the font also has {}, whose values are written; remove or disable the latter to export the zones",
+        names.join(" and ")
+    );
+    // The autohinter asks for the same dict again.
+    if !warnings.contains(&warning) {
+        warnings.push(warning);
+    }
 }
 
 /// The first `max` pairs of the zone list `name`, with a warning when it has more: a longer
