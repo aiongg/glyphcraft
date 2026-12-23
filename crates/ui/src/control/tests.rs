@@ -462,9 +462,9 @@ fn a_dialog_number_field_takes_arithmetic() {
 }
 
 /// `ui.menu.list` names each row's Option alternate and lists the alternate after it with `alternateOf`; the
-/// alternate is invoked by its own id, as a click with Alt held runs it.
+/// alternate is invoked by its own id, as a click with Alt held runs it. A row's own parameters are listed too.
 #[test]
-fn the_menu_list_reports_option_alternates() {
+fn the_menu_list_reports_option_alternates_and_parameters() {
     let mut t = TestApp::new();
     let menus = t.ok("ui.menu.list", json!({}));
     let items: Vec<Value> = menus.as_array().into_iter().flatten().flat_map(|m| m["items"].as_array().cloned().unwrap_or_default()).collect();
@@ -480,6 +480,8 @@ fn the_menu_list_reports_option_alternates() {
     assert!(at("view.reopenLastClosedTab").is_none(), "the alternate has no row of its own");
     let tidy = at("path.tidyUpPaths").expect("a Tidy Up Paths row");
     assert_eq!(items[tidy + 1]["alternateOf"], "path.tidyUpPaths");
+    let same_width = items.iter().find(|i| i["label"] == "Same Width").expect("a Same Width row");
+    assert!(same_width["params"].is_object(), "a row that gives its command parameters lists them: {same_width}");
 
     t.ok("engine.execute", json!({"command": "view.newTab", "params": {"glyphs": ["A"]}}));
     let tabs = t.ok("ui.inspect", json!({}))["tabs"].as_array().map_or(0, Vec::len);

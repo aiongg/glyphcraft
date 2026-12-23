@@ -165,7 +165,10 @@ pub fn load(root: &Path) -> Result<Inventory, Vec<String>> {
                 continue;
             }
         };
-        for (kind_name, value) in &table {
+        // The table keeps the file's order or sorts, by the features the packages built along ask of `toml`.
+        let mut kinds: Vec<_> = table.iter().collect();
+        kinds.sort_by(|a, b| a.0.cmp(b.0));
+        for (kind_name, value) in kinds {
             let Some(kind) = KINDS.iter().find(|k| *k == kind_name).copied() else {
                 errors.push(format!("{file}: unknown row kind [[{kind_name}]]"));
                 continue;

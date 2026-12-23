@@ -69,8 +69,8 @@ fn flatten(app: &GlyphCraftApp, nodes: &[Node], path: &mut Vec<String>, out: &mu
     }
 }
 
-/// One item of the `ui.menu.list` reply: `command` under `label` at `path`, greyed out unless `enabled`; a
-/// greyed item says why (the engine's reason, else the row's `tooltip`).
+/// One item of the `ui.menu.list` reply: `command`, with the `params` the row gives it, under `label` at `path`, greyed
+/// out unless `enabled`; a greyed item says why (the engine's reason, else the row's `tooltip`).
 fn menu_entry(app: &GlyphCraftApp, command: &CommandRef, label: &str, path: &[String], enabled: bool, tooltip: Option<&str>) -> Value {
     let id = command.id.as_str();
     let spec = glyphcraft_engine::find_command(id);
@@ -83,6 +83,9 @@ fn menu_entry(app: &GlyphCraftApp, command: &CommandRef, label: &str, path: &[St
     let check = spec.map(|s| (s.enabled)(&app.session));
     let enabled = enabled && !matches!(check, Some(Err(_)));
     let mut entry = json!({"command": id, "label": label, "path": path, "shortcut": shortcut.unwrap_or_default(), "enabled": enabled});
+    if command.params.as_object().is_some_and(|given| !given.is_empty()) {
+        super::set(&mut entry, "params", command.params.clone());
+    }
     if !enabled {
         // A row the engine allows is greyed out by the selection, which put why in its tooltip.
         let reason = match check {
