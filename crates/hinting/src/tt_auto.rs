@@ -467,8 +467,8 @@ pub fn snapping_exceptions(text: &str) -> Result<Vec<(u16, u16)>, String> {
 /// replaced ([`autohint_fpgm`]): nothing under half a pixel, half a pixel up to three quarters,
 /// from there whole pixels. `prep` leaves that row in the zone's overshoot entry.
 ///
-/// Returns the `cvt ` entries to append after `layout`'s (each zone's overshoot edge, its position
-/// plus its size, so the rasterizer scales it as it scales the zones; none when `cvt ` has no
+/// Returns the `cvt ` entries to append after `layout`'s (each zone's overshoot edge
+/// ([`overshoot_edge`]), so the rasterizer scales it as it scales the zones; none when `cvt ` has no
 /// room, which leaves out the x-height scaling and the overshoots) and the program to append to
 /// `prep`. Storage: [`S_X_SCALED`] and [`S_X_FITTED`], after the font programs' own, and that pair
 /// of each zone group ([`group_storage`]).
@@ -482,7 +482,7 @@ pub fn autohint_prep(
     let mut t = stem_mode_program(options);
     let _ = writeln!(t, "PUSH {S_HINT_SIZE} {}\nMPPEM[ ]\nPUSH {}\nMIN[ ]\nMAX[ ]\nWS[ ]", options.hinting_range_min, options.hinting_range_max);
     let cvt = match layout.overshoot(0) {
-        Some(_) => settings.tt_zones.iter().map(|z| (z.position + z.size).round().clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16).collect(),
+        Some(_) => settings.tt_zones.iter().map(|z| overshoot_edge(z).round().clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16).collect(),
         None => Vec::new(),
     };
     let exceptions = snapping_exceptions(&options.x_height_snapping_exceptions)
@@ -502,6 +502,12 @@ pub fn autohint_prep(
         let _ = writeln!(t, "MPPEM[ ]\nPUSH {}\nGT[ ]\nIF[ ]\nPUSH 1 1\nINSTCTRL[ ]\nEIF[ ]", options.hinting_limit.min(MAX_OPTION_PPM));
     }
     Ok((cvt, glyphcraft_ttasm::assemble(&t)?))
+}
+
+/// Where the round extremes of a zone end: its position plus its size. A zone one unit high is that of
+/// letters without an overshoot, and ends at its position, which is the height the x-height scales by.
+fn overshoot_edge(zone: &TtZone) -> f64 {
+    if zone.size.abs() <= 1.0 { zone.position } else { zone.position + zone.size }
 }
 
 /// The `prep` text that stores the stem width mode of the rendering target: the grayscale mode
