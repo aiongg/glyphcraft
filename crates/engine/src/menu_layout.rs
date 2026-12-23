@@ -424,7 +424,7 @@ pub fn places() -> Vec<(Vec<&'static str>, Entry)> {
                 Menu(title, inner) => {
                     let mut path = path.to_vec();
                     path.push(*title);
-                    level(&path, *inner, out);
+                    level(&path, inner, out);
                 }
                 other => out.push((path.to_vec(), *other)),
             }
@@ -432,7 +432,7 @@ pub fn places() -> Vec<(Vec<&'static str>, Entry)> {
     }
     let mut out = Vec::new();
     for (title, entries) in MENUS {
-        level(&[*title], *entries, &mut out);
+        level(&[*title], entries, &mut out);
     }
     out
 }
