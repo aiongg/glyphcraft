@@ -62,6 +62,7 @@ use crate::kerning;
 use crate::libkeys;
 use crate::names::{glyph_file_name, layer_dir_name};
 use crate::ownkeys::{self, Carried, Doc};
+use crate::ownlayer::OwnLayer;
 use crate::shapekeys;
 use crate::ufo1;
 use crate::valid;
@@ -78,9 +79,9 @@ const FEATURES: &str = "features.fea";
 pub(crate) const FEATURES_KEY: &str = glyphcraft_model::feature_text::UFO_FEATURES;
 const LAYERINFO: &str = "layerinfo.plist";
 const CONTENTS: &str = "contents.plist";
-const DEFAULT_DIR: &str = "glyphs";
+pub(crate) const DEFAULT_DIR: &str = "glyphs";
 /// The name only the default layer may have.
-const DEFAULT_LAYER: &str = "public.default";
+pub(crate) const DEFAULT_LAYER: &str = "public.default";
 /// What a layer without a name is called, with a number.
 const UNNAMED: &str = "layer";
 const KERN1: &str = "public.kern1.";
@@ -374,6 +375,8 @@ pub(crate) struct ReadUfo {
     pub format_version: u32,
     /// What was read in a plainer form than the files state, or left out.
     pub warnings: Vec<String>,
+    /// The layer read in the default layer's place.
+    pub own_layer: Option<OwnLayer>,
 }
 
 /// The master extra key of the glyphs whose files were skipped: UFO layer directory → glyph name →
@@ -415,14 +418,16 @@ fn leave_out_doubled_dirs(pairs: &mut Vec<(String, String)>, root: &mut Value, w
 
 /// Gives the layers of a `layercontents.plist` that share a name a name each, in `pairs` and in
 /// the list as it was read: a layer's id and place in the document follow from its name. So does
-/// a layer without a name, and one other than the default layer named `public.default`.
-fn rename_doubled_layers(pairs: &mut [(String, String)], root: &mut Value, warnings: &mut Vec<String>) {
+/// a layer without a name, and one other than the default layer named `public.default`. The layer at
+/// `named`, which a designspace source names, keeps its name.
+fn rename_doubled_layers(pairs: &mut [(String, String)], root: &mut Value, named: Option<usize>, warnings: &mut Vec<String>) {
     let mut taken: HashSet<String> = pairs.iter().map(|(n, _)| n.clone()).collect();
-    let mut seen: HashSet<String> = pairs.iter().filter(|(_, d)| d == DEFAULT_DIR).map(|(n, _)| n.clone()).collect();
+    let mut seen: HashSet<String> =
+        pairs.iter().enumerate().filter(|(i, (_, d))| d == DEFAULT_DIR || named == Some(*i)).map(|(_, (n, _))| n.clone()).collect();
     let mut next: HashMap<String, usize> = HashMap::new();
     for (i, (name, dir)) in pairs.iter_mut().enumerate() {
         let usable = !name.is_empty() && name != DEFAULT_LAYER;
-        if dir == DEFAULT_DIR || usable && seen.insert(name.clone()) {
+        if dir == DEFAULT_DIR || named == Some(i) || usable && seen.insert(name.clone()) {
             continue;
         }
         let base = if name.is_empty() { UNNAMED } else { name.as_str() };
@@ -473,6 +478,21 @@ pub(crate) fn kept_default_layer(m: &Master) -> String {
 
 /// Reads the UFO in `files` as the master `master_id`.
 pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
+    read_master_as(files, master_id, None)
+}
+
+/// The layer a designspace source names of a UFO that no source uses without one.
+#[derive(Clone, Copy)]
+pub(crate) struct Named<'a> {
+    pub layer: &'a str,
+    /// The layers other sources of the UFO name.
+    pub others: &'a [&'a str],
+}
+
+/// [`read_master`], with the layer `named` in the place of the UFO's default layer
+/// ([`crate::ownlayer`]).
+pub(crate) fn read_master_as(files: &Files, master_id: &str, named: Option<Named<'_>>) -> Result<ReadUfo> {
+    let traded: Files;
     let meta_doc = read_plist(files, METAINFO)?.ok_or_else(|| bad(METAINFO, "missing: this is not a UFO"))?;
     let plist_style = PlistStyle::of(&meta_doc);
     let Value::Dict(mut meta) = meta_doc.root else { return Err(bad(METAINFO, "the file does not hold a dictionary")) };
@@ -578,7 +598,9 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
     }
 
     // layers
-    let layer_list: Vec<(String, String)> = match plists.value(LAYERCONTENTS)? {
+    let mut list_root: Option<Value> = None;
+    let named_at: Option<usize>;
+    let mut layer_list: Vec<(String, String)> = match plists.value(LAYERCONTENTS)? {
         Some(mut root) => {
             let pairs = root.as_array().ok_or_else(|| bad(LAYERCONTENTS, "the file does not hold a list"))?;
             let mut out = Vec::new();
@@ -592,13 +614,15 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
                 }
             }
             leave_out_doubled_dirs(&mut out, &mut root, &mut warnings);
-            rename_doubled_layers(&mut out, &mut root, &mut warnings);
-            master.extra.push(Family::Ufo, LAYERCONTENTS, root);
+            named_at = named.and_then(|own| named_layer(&out, own.layer));
+            rename_doubled_layers(&mut out, &mut root, named_at, &mut warnings);
+            list_root = Some(root);
             out
         }
         None => {
+            named_at = named.filter(|own| own.layer == DEFAULT_LAYER).map(|_| 0);
             if upconvert {
-                master.extra.push(Family::Ufo, LAYERCONTENTS, ufo1::layer_contents());
+                list_root = Some(ufo1::layer_contents());
             }
             vec![("public.default".to_string(), DEFAULT_DIR.to_string())]
         }
@@ -606,6 +630,33 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
     if !layer_list.iter().any(|(_, d)| d == DEFAULT_DIR) {
         return Err(bad(LAYERCONTENTS, "no layer is stored in `glyphs`"));
     }
+    // The named layer trades places with the default one. Messages name the files as they are.
+    let mut own_layer: Option<OwnLayer> = None;
+    if let Some(own) = named {
+        let as_listed = list_root.clone().unwrap_or_else(ufo1::layer_contents);
+        let trade = named_at
+            .and_then(|at| OwnLayer::new(&layer_list, at, &as_listed, own.others))
+            .ok_or_else(|| bad(LAYERCONTENTS, format!("the source `{master_id}` uses the layer `{}`, which the UFO does not have", own.layer)))?;
+        if trade.trades() {
+            traded = trade.files(files.clone());
+            plists.files = &traded;
+            let mut root = as_listed;
+            trade.to_model(&mut layer_list, &mut root);
+            list_root = Some(root);
+        }
+        trade.keep(&mut master);
+        own_layer = Some(trade);
+    }
+    if let Some(root) = list_root {
+        master.extra.push(Family::Ufo, LAYERCONTENTS, root);
+    }
+    let files = plists.files;
+    let shown = |path: &str| own_layer.as_ref().map_or_else(|| path.to_string(), |own| own.path(path));
+    let shown_error = |e: UfoError| match e {
+        UfoError::Syntax { file, error } => UfoError::Syntax { file: shown(&file), error },
+        UfoError::Bad { at, message } => UfoError::Bad { at: shown(&at), message },
+        other => other,
+    };
     let mut layerinfo = Dict::new();
     let mut contents_kept = Dict::new();
     let mut skipped_glifs = Dict::new();
@@ -624,21 +675,25 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
             return Err(bad(LAYERCONTENTS, format!("`{dir}` is not a directory name")));
         }
         let contents_path = format!("{dir}/{CONTENTS}");
-        let Some(contents) = plists.dict(&contents_path)? else {
+        let contents_shown = shown(&contents_path);
+        let Some(contents) = plists.dict(&contents_path).map_err(shown_error)? else {
             // Listed but absent: an empty layer, and written as one. Files in its directory stay
             // in the document's files.
             if warnings.len() < MAX_WARNINGS {
-                warnings.push(format!("{contents_path} is missing: the layer `{layer_name}` is read as empty"));
+                warnings.push(format!(
+                    "{contents_shown} is missing: the layer `{}` is read as empty",
+                    own_layer.as_ref().map_or_else(|| layer_name.clone(), |own| own.file_name(layer_name))
+                ));
             }
             missing_dirs.push(Value::String(dir.as_str().into()));
             continue;
         };
         consumed.insert(contents_path.clone());
         let info_path = format!("{dir}/{LAYERINFO}");
-        if let Some(v) = plists.value(&info_path)? {
+        if let Some(v) = plists.value(&info_path).map_err(shown_error)? {
             let color = v.as_dict().and_then(|d| d.get("color"));
             if color.is_some_and(|c| !c.as_str().is_some_and(valid::color)) && warnings.len() < MAX_WARNINGS {
-                warnings.push(format!("{info_path} has a colour that is not four numbers from 0 to 1"));
+                warnings.push(format!("{} has a colour that is not four numbers from 0 to 1", shown(&info_path)));
             }
             layerinfo.insert(layer_name.as_str(), v);
             consumed.insert(info_path);
@@ -658,19 +713,19 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
             if !seen.insert(name) {
                 continue;
             }
-            let file = file.as_str().ok_or_else(|| bad(&contents_path, format!("`{name}` has no file name")))?;
+            let file = file.as_str().ok_or_else(|| bad(&contents_shown, format!("`{name}` has no file name")))?;
             if !is_plain_file(file) {
-                return Err(bad(&contents_path, format!("`{file}` is not a file name")));
+                return Err(bad(&contents_shown, format!("`{file}` is not a file name")));
             }
             let path = format!("{dir}/{file}");
-            let glif_text = match text(files, &path)? {
+            let glif_text = match text(files, &path).map_err(shown_error)? {
                 Some(t) if !t.trim_start_matches('\u{feff}').trim().is_empty() => t,
                 found => {
                     let list = if found.is_some() { &mut empty } else { &mut absent };
                     list.push(format!("{name} ({file})"));
                     skipped_left = skipped_left
                         .checked_sub(1)
-                        .ok_or_else(|| bad(&contents_path, format!("more than {MAX_SKIPPED} glyph files are missing or empty")))?;
+                        .ok_or_else(|| bad(&contents_shown, format!("more than {MAX_SKIPPED} glyph files are missing or empty")))?;
                     // The name is new here; looking for it would make reading quadratic.
                     skipped.entries.push((name.into(), str_value(file)));
                     continue;
@@ -678,7 +733,7 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
             };
             consumed.insert(path.clone());
             let id = if is_default { master_id.to_string() } else { layer_id(master_id, layer_name) };
-            let g = glif::read(glif_text, &path, &id, master_id)?;
+            let g = glif::read(glif_text, &shown(&path), &id, master_id)?;
             if g.comments {
                 commented.push(name.to_string());
             }
@@ -745,16 +800,16 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
             ("names files with XML comments, which saving leaves out", &commented),
         ] {
             if !names.is_empty() {
-                warnings.push(format!("{contents_path} {what}: {}", listed(names)));
+                warnings.push(format!("{contents_shown} {what}: {}", listed(names)));
             }
         }
         for (problem, names) in &problems {
             if warnings.len() < MAX_WARNINGS {
-                warnings.push(format!("{contents_path} names files with {}: {}", problem.text(), listed(names)));
+                warnings.push(format!("{contents_shown} names files with {}: {}", problem.text(), listed(names)));
             }
         }
         if seen.len() < contents.entries.len() && doubled.is_empty() {
-            warnings.push(format!("{contents_path} lists a glyph more than once; it was read once"));
+            warnings.push(format!("{contents_shown} lists a glyph more than once; it was read once"));
         }
         drop((last, seen));
         if !skipped.is_empty() {
@@ -921,7 +976,13 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
         files: rest,
         format_version,
         warnings,
+        own_layer,
     })
+}
+
+/// The place in `list` of the layer `name`: the default layer first where it has that name.
+fn named_layer(list: &[(String, String)], name: &str) -> Option<usize> {
+    list.iter().position(|(n, d)| n == name && d == DEFAULT_DIR).or_else(|| list.iter().position(|(n, _)| n == name))
 }
 
 /// The UFO layer that holds the master layers' backgrounds.
@@ -1505,7 +1566,7 @@ fn int_value(v: u16) -> Value {
     Value::Number(Number::int(i64::from(v)))
 }
 
-fn str_value(s: &str) -> Value {
+pub(crate) fn str_value(s: &str) -> Value {
     Value::String(s.into())
 }
 
@@ -1752,11 +1813,22 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
             layers.push((n.clone(), dir));
         }
     }
-    let layer_value = Value::Array(Array {
-        items: layers.iter().map(|(n, d)| Value::Array(Array { items: vec![str_value(n), str_value(d)], ..Default::default() })).collect(),
-        ..Default::default()
-    });
-    let kept_lc = ufo_get(&master.extra, LAYERCONTENTS).filter(|v| **v == layer_value).cloned();
+    // A layer read in the default layer's place goes back to its own.
+    let own_layer = if target.designspace { OwnLayer::of(master) } else { None };
+    let (layer_value, kept_lc) = match &own_layer {
+        Some(own) => {
+            let v = own.list_back(&layers);
+            (v.clone(), ufo_get(&master.extra, LAYERCONTENTS).map(|_| v))
+        }
+        None => {
+            let v = Value::Array(Array {
+                items: layers.iter().map(|(n, d)| Value::Array(Array { items: vec![str_value(n), str_value(d)], ..Default::default() })).collect(),
+                ..Default::default()
+            });
+            let kept = ufo_get(&master.extra, LAYERCONTENTS).filter(|k| **k == v).cloned();
+            (v, kept)
+        }
+    };
     if version >= 3 && (from_ufo && kept_lc.is_some() || !from_ufo || upgraded || layers.len() > 1 || ufo_get(&master.extra, LAYERCONTENTS).is_some())
     {
         out.insert(LAYERCONTENTS.into(), plist(LAYERCONTENTS, &kept_lc.unwrap_or(layer_value)));
@@ -2159,6 +2231,13 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
                 out.entry(rel.to_string()).or_insert_with(|| bytes.to_vec());
             }
         }
+    }
+    let Some(own) = own_layer.filter(OwnLayer::trades) else { return Ok(out) };
+    let mut out = own.files(out);
+    if own.lacks_default(&layers) {
+        let path = format!("{DEFAULT_DIR}/{CONTENTS}");
+        let empty = plist(&path, &Value::Dict(Dict::new()));
+        out.entry(path).or_insert(empty);
     }
     Ok(out)
 }

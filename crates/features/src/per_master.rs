@@ -237,7 +237,8 @@ fn differences(base: &[Token<'_>], varies: &[bool], own: &[Token<'_>]) -> Result
 type Placed<'a> = (&'a [f64], &'a Master, Option<&'a str>);
 
 /// The variable font's feature code from the files of the masters of `layout`, whose first is the
-/// origin. A master made of a UFO layer has no file of its own and takes no part in the values.
+/// origin. A master made of a UFO layer has no file of its own and takes no part in the values; nor
+/// does one that gives the font only its glyphs ([`Font::gives_only_glyphs`]).
 pub fn merge(font: &Font, layout: &VarLayout) -> Merged {
     let mut merged = Merged::default();
     // One master per location, with its own code where it has some.
@@ -246,7 +247,8 @@ pub fn merge(font: &Font, layout: &VarLayout) -> Merged {
     let mut own_base: Option<&str> = None;
     for (i, m) in layout.masters().iter().enumerate() {
         let Ok(master) = font.master(&m.id) else { continue };
-        if master.extra.get(Family::Designspace, "layer").is_some() || masters.iter().any(|(at, ..)| *at == m.location.as_slice()) {
+        let only_glyphs = master.extra.get(Family::Designspace, "layer").is_some() || i > 0 && font.gives_only_glyphs(master);
+        if only_glyphs || masters.iter().any(|(at, ..)| *at == m.location.as_slice()) {
             continue;
         }
         let own = match master_code(font, master) {
