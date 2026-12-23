@@ -267,6 +267,19 @@ pub fn replaces_as_written(p: &crate::Param, zones: &[AlignmentZone], stems_h: &
 /// error, or `None` to take the layer's shapes as they are.
 pub type DrawLayer<'a> = dyn FnMut(&Glyph, &Layer) -> Option<Result<Vec<BezPath>, String>> + 'a;
 
+/// The key of a master's `extra` (designspace family) for a source that names a layer of a UFO that no
+/// source uses through its default layer: a dictionary whose `layer` is the layer's name in the files.
+/// The master has the font information, kerning and other data of that UFO, and the layer's glyphs.
+pub const OWN_LAYER: &str = "ownLayer";
+
+impl Master {
+    /// The UFO layer this master of a designspace was read from in the place of its UFO's default
+    /// layer ([`OWN_LAYER`]).
+    pub fn own_layer(&self) -> Option<&str> {
+        self.extra.get(crate::Family::Designspace, OWN_LAYER)?.as_dict()?.get("layer")?.as_str()
+    }
+}
+
 impl Font {
     /// A master's alignment zones as the reference reads a format 3 master: the overshoot of
     /// every metric but the italic angle that has one, in the font's metric order, then the
@@ -290,11 +303,14 @@ impl Font {
     /// `master`, or for a source that is a layer of another source's UFO, and so has no font
     /// information in the files, the master that UFO belongs to, unless `master` was given a list.
     pub fn hint_list_master<'a>(&'a self, master: &'a Master, name: &str) -> &'a Master {
+        if master.params.0.iter().any(|p| !p.disabled && p.name == name) { master } else { self.ufo_master(master) }
+    }
+
+    /// The master whose UFO `master` of a designspace is in: another one for a source that is a layer of
+    /// that one's UFO, else `master`.
+    fn ufo_master<'a>(&'a self, master: &'a Master) -> &'a Master {
         let stated = |m: &'a Master, key: &str| m.extra.get(crate::Family::Designspace, key).and_then(glyphcraft_plist::Value::as_str);
         let Some(file) = stated(master, "filename").filter(|_| stated(master, "layer").is_some()) else { return master };
-        if master.params.0.iter().any(|p| !p.disabled && p.name == name) {
-            return master;
-        }
         // `./A.ufo` is `A.ufo`; the same spelling comes first, as in the designspace reader.
         let place = |f: &str| f.split('/').filter(|part| *part != ".").map(str::to_string).collect::<Vec<_>>();
         let mains = || self.masters.iter().filter(move |m| stated(m, "layer").is_none());
@@ -302,6 +318,14 @@ impl Font {
             .find(|m| stated(m, "filename") == Some(file))
             .or_else(|| mains().find(|m| stated(m, "filename").is_some_and(|f| place(f) == place(file))))
             .unwrap_or(master)
+    }
+
+    /// Whether master `m` of a designspace gives a font its glyphs and nothing else: it is a layer of a
+    /// UFO that no source uses through its default layer ([`Master::own_layer`]), and not the default
+    /// source. As in ufo2ft, its font information, kerning and features count for nothing.
+    pub fn gives_only_glyphs(&self, m: &Master) -> bool {
+        let of_such = || m.extra.get(crate::Family::Designspace, "layer").is_some() && self.ufo_master(m).own_layer().is_some();
+        if m.own_layer().is_some() { crate::axes::default_source(self).is_some_and(|d| d.id != m.id) } else { of_such() }
     }
 
     /// The master that a static build of this font uses when nothing else is asked for: the
@@ -435,6 +459,10 @@ impl Font {
             let mut out = ResolvedGlyph::new(g.name.clone(), 0.0);
             out.unicodes.clone_from(&g.unicodes);
             out.export = g.export;
+            // A source that names a layer has the glyphs of that layer, whatever others its UFO has.
+            if master.own_layer().is_some() && g.layer(&master.id).is_none() {
+                out.export = false;
+            }
             let stated = |v: &Option<String>| v.clone().filter(|v| !v.is_empty());
             out.production_name = stated(&g.info.production);
             out.category = stated(&g.info.category);
@@ -443,7 +471,7 @@ impl Font {
                 alternates += 1;
             }
             let Some(layer) = crate::alternates::normal_layer(g, &master.id) else {
-                if g.export {
+                if out.export {
                     missing.push(g.name.clone());
                 }
                 glyphs.push(out);

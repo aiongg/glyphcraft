@@ -435,12 +435,14 @@ fn keep_uneven_corners(
     options.components.keep_open_corners = kept;
 }
 
-/// The `MVAR` values of the masters: the origin's metrics first, then each master source's.
-fn mvar_values(origin: &crate::info::GlobalMetrics, sources: &[Source]) -> Result<Vec<(Tag, VarValue)>, CompileError> {
+/// The `MVAR` values of the masters: the origin's metrics first, then each master source's, those that
+/// give only their glyphs ([`Font::gives_only_glyphs`]) left out.
+fn mvar_values(font: &Font, origin: &crate::info::GlobalMetrics, sources: &[Source]) -> Result<Vec<(Tag, VarValue)>, CompileError> {
     // Masters that share a location (or the origin's) give one value.
     let mut masters: Vec<(&[f64], &crate::info::GlobalMetrics)> = Vec::new();
     for s in sources {
-        if s.master.is_none() {
+        let Some(id) = &s.master else { continue };
+        if font.masters.iter().any(|m| m.id == *id && font.gives_only_glyphs(m)) {
             continue;
         }
         if s.normalized.iter().any(|v| *v != 0.0) && !masters.iter().any(|(l, _)| *l == s.normalized.as_slice()) {
@@ -877,7 +879,7 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
             let vvar = hvar::build_vvar(axis_count, &heights, origins.as_deref())?;
             extra.tables.push((Tag::new(b"VVAR"), dump("VVAR", write_fonts::dump_table(&vvar))?));
         }
-        let metrics = mvar::with_code_values(mvar_values(metrics, &sources)?, &code.metric_variations, &axis_tags);
+        let metrics = mvar::with_code_values(mvar_values(font, metrics, &sources)?, &code.metric_variations, &axis_tags);
         if let Some(mvar) = mvar::build_mvar(axis_count, &metrics)? {
             extra.tables.push((Tag::new(b"MVAR"), dump("MVAR", write_fonts::dump_table(&mvar))?));
         }
