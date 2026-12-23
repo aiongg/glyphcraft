@@ -25,8 +25,8 @@
 //! | the same in a feature block with a `condition`, or with a `language` after the lookup that inherits the rules before it | the lookup moved before the feature block, which stays whole |
 //! | `standalone lookup …` outside any block | the keyword dropped |
 //! | `sub @A by @B [x];`, `sub @A by @B @One;` | the one-member class written as its glyph, so it repeats |
-//! | `language A B C;` and the statements up to the next `script`, `language` or the block's end | the statement and the statements once per tag; a named lookup block is written once and referred to by name after that, and a class definition is written once; each repeat starts under the `condition` and with the lookup flags its `language` statement stood under, and a repeated reference is followed by the flags its block sets |
-//! | a rule after a lookup block that is not written there any more (one moved before the feature block, or a reference in a repeat), when it could go into the lookup of the rule before the block | a lookup block without rules in the block's place, which ends the lookup as the block did |
+//! | `language A B C;` and the statements up to the next `script`, `language` or the block's end | the statement and the statements once per tag; a named lookup block is written once and referred to by name after that, and a class definition is written once; the rules before a named block are written for every tag before the block is, and the first tag's `language` statement again after them, so the lookups keep their order; each repeat starts under the `condition` and with the lookup flags of the place it repeats, and a repeated reference is followed by the flags its block sets |
+//! | a standalone lookup moved before the feature block, when a rule or an included file stands before it in the block | a lookup block without rules in its place, which ends the lookup before it as the block did |
 //! | `sub @A by @B @C;` | unchanged: the compiler reads it |
 //!
 //! A feature entry is lowered with its `feature tag { … } tag;` wrapper: the `standalone`
@@ -63,9 +63,9 @@ pub struct FileState {
     breaks: Breaks,
 }
 
-/// The names of the lookup blocks without rules ([`lookup_break`]) that stand for a block the
-/// lowering took away: a reference to a lookup does not end the lookup before it, so the rules on
-/// both sides would share one, in which only one of them applies to a glyph.
+/// The names of the lookup blocks without rules ([`lookup_break`]) that stand for a standalone lookup
+/// the lowering took out of a feature block: without them the rules on both sides could share a
+/// lookup, in which only one of them applies to a glyph.
 #[derive(Clone, Debug, Default)]
 struct Breaks {
     /// More underscores than follow [`BREAK`] anywhere in the code so far.
@@ -1018,7 +1018,7 @@ impl<'a> Lowering<'a> {
 }
 
 /// What the first pass leaves in a feature block where it took a standalone lookup out, for the second
-/// to take away again ([`Mark`]). As written code the first pass refuses it.
+/// to take away again ([`split_languages`]). As written code the first pass refuses it.
 const TAKEN: &str = "standalone;";
 
 /// Whether the feature block after `lexer` (which has read the word `feature`) needs its
@@ -1086,25 +1086,28 @@ fn single_glyph(name: &str) -> bool {
 /// Words that may follow the tags of a `language` statement.
 const LANGUAGE_OPTIONS: &[&str] = &["exclude_dflt", "include_dflt", "excludeDFLT", "includeDFLT", "required"];
 
-/// A `language` statement with several tags in a feature block, and the rules after it.
+/// A `language` statement with several tags in a feature block, and the statements after it, or a
+/// further stretch of them ([`split_languages`]). The first language is written when it opens.
 struct LanguageSection<'t> {
+    /// The statement as written, which messages point at.
     statement: Range<usize>,
     tags: Vec<String>,
     options: String,
-    /// From the end of the statement.
-    start: usize,
-    /// What is written for the first language only, named lookup blocks and class definitions.
-    once: Vec<Once>,
-    /// The places in the section that standalone lookups were taken from.
-    marks: Vec<Mark>,
-    /// The `condition` statement in effect at the section's start (`condition;` for none).
+    /// The `condition` statement in effect at the `language` statement (`condition;` for none).
     condition: &'t str,
-    /// The lookup flags there.
+    /// Where the stretch starts.
+    start: usize,
+    /// The `condition` statement in effect there, and the lookup flags.
+    start_condition: &'t str,
     flags: Flags<'t>,
-    /// The offset behind each statement of the section that sets the flags, and the flags.
+    /// What is written for the first language only.
+    once: Vec<Once>,
+    /// The offset behind each statement of the stretch that sets the flags, and the flags.
     flag_changes: Vec<(usize, &'t str)>,
-    /// The `condition` statements in the section.
+    /// The `condition` statements in the stretch.
     conditions: Vec<Range<usize>>,
+    /// A rule outside lookup blocks, or an included file that may have some, stands in the stretch.
+    ruled: bool,
 }
 
 /// A part of a section that its repeats don't have.
@@ -1112,178 +1115,8 @@ struct Once {
     range: Range<usize>,
     /// What they have in its place.
     with: String,
-    /// The lookup before it must end there in the repeats ([`Breaks`]).
+    /// The lookup before it ends there ([`Breaks`]).
     breaks: bool,
-}
-
-/// A [`TAKEN`] in the text, and whether the lookup before it must end there ([`Breaks`]).
-struct Mark {
-    range: Range<usize>,
-    breaks: bool,
-}
-
-/// Writes what stands in the text for `marks`, which it empties: nothing, or a break.
-fn write_marks(out: &mut Out<'_>, marks: &mut Vec<Mark>, breaks: &mut Breaks) {
-    for mark in marks.drain(..) {
-        let with = if mark.breaks { breaks.write() } else { String::new() };
-        out.replace(mark.range, &with);
-    }
-}
-
-/// The rules the compiler puts into lookups of their own: two of one kind in a row share a lookup, and
-/// a single substitution shares that of a multiple or ligature substitution.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Rule {
-    Single,
-    Multiple,
-    Ligature,
-    Alternate,
-    ContextualSub,
-    Reverse,
-    SinglePos,
-    Pair,
-    Cursive,
-    MarkToBase,
-    MarkToLigature,
-    MarkToMark,
-    ContextualPos,
-}
-
-impl Rule {
-    /// The kind of the rule whose first word, `word`, `lexer` has read; `None` for another statement.
-    fn read<'t>(lexer: &Lexer<'t>, mut word: &'t str) -> Option<Self> {
-        let mut ahead = lexer.clone();
-        let ignore = word == "ignore";
-        if matches!(word, "ignore" | "enum" | "enumerate") {
-            let next = ahead.next_significant()?;
-            word = ahead.text(next);
-        }
-        let substitutes = match word {
-            "rsub" | "reversesub" => return Some(Self::Reverse),
-            "sub" | "substitute" => true,
-            "pos" | "position" => false,
-            _ => return None,
-        };
-        let number = |w: &str| {
-            let w = w.trim_start_matches('-');
-            w.starts_with('$') || w.trim_start_matches('.').starts_with(|c: char| c.is_ascii_digit())
-        };
-        let (mut depth, mut marked, mut from, mut by) = (0usize, ignore, false, false);
-        // The glyphs and classes on each side of `by`; positioning rules have one side.
-        let (mut left, mut right) = (0usize, 0usize);
-        let mut attaches = None;
-        while let Some(tok) = ahead.next_significant() {
-            let mut glyph = false;
-            match tok.kind {
-                Kind::Punct(b';' | b'{' | b'}') => break,
-                Kind::Punct(b'\'') => marked = true,
-                Kind::Punct(b'[' | b'<' | b'(') => {
-                    glyph = depth == 0 && tok.is(b'[');
-                    depth = depth.saturating_add(1);
-                }
-                Kind::Punct(b']' | b'>' | b')') => depth = depth.saturating_sub(1),
-                Kind::Word if depth == 0 => match ahead.text(tok) {
-                    "by" if substitutes => by = true,
-                    "from" if substitutes => from = true,
-                    "lookup" => marked = true,
-                    "NULL" => {}
-                    "cursive" if !substitutes => attaches = Some(Self::Cursive),
-                    "base" if !substitutes => attaches = Some(Self::MarkToBase),
-                    "ligature" if !substitutes => attaches = Some(Self::MarkToLigature),
-                    // Also what a mark is attached to a base with.
-                    "mark" if !substitutes => attaches = attaches.or(Some(Self::MarkToMark)),
-                    w => glyph = substitutes || !number(w),
-                },
-                _ => {}
-            }
-            let side = if by { &mut right } else { &mut left };
-            *side = side.saturating_add(usize::from(glyph));
-        }
-        Some(match (substitutes, attaches) {
-            (true, _) if marked => Self::ContextualSub,
-            (false, _) if marked => Self::ContextualPos,
-            (true, _) if from => Self::Alternate,
-            (true, _) if left > 1 => Self::Ligature,
-            (true, _) if right == 1 => Self::Single,
-            (true, _) => Self::Multiple,
-            (false, Some(attaches)) => attaches,
-            (false, None) if left > 1 => Self::Pair,
-            (false, None) => Self::SinglePos,
-        })
-    }
-
-    /// Whether a rule of the kind `next` goes into the lookup of this kind before it.
-    fn joins(self, next: Self) -> bool {
-        let mixes = |a: Self, b: Self| a == Self::Single && matches!(b, Self::Multiple | Self::Ligature);
-        self == next || mixes(self, next) || mixes(next, self)
-    }
-}
-
-/// Lookup flags: the bits, and whether classes of marks are named with them; `None` for a statement
-/// that is not followed.
-type FlagValue = Option<(u16, bool)>;
-
-/// The words of a `lookupflag` statement that are read, more than there are flags.
-const MAX_FLAG_WORDS: usize = 8;
-
-fn flag_value(statement: &str) -> FlagValue {
-    let mut bits = 0u16;
-    let words = statement.split(|c: char| c.is_ascii_whitespace() || c == ';').filter(|w| !w.is_empty()).skip(1);
-    for (n, word) in words.enumerate() {
-        if n >= MAX_FLAG_WORDS {
-            return None;
-        }
-        bits |= match word {
-            "RightToLeft" => 1,
-            "IgnoreBaseGlyphs" => 2,
-            "IgnoreLigatures" => 4,
-            "IgnoreMarks" => 8,
-            "MarkAttachmentType" | "UseMarkFilteringSet" => return Some((bits, true)),
-            number => number.parse::<u16>().ok()?,
-        };
-    }
-    Some((bits, false))
-}
-
-/// The lookup flags a rule may have.
-type RuleFlags = Vec<FlagValue>;
-
-/// Whether rules with the flags `a` and `b` may have the same. Those that name classes may name equal
-/// ones.
-fn may_be_same(a: &[FlagValue], b: &[FlagValue]) -> bool {
-    a.iter().any(|a| b.iter().any(|b| a.is_none() || b.is_none() || a == b))
-}
-
-/// The lookup that rules outside lookup blocks go into, followed through a feature block.
-#[derive(Default)]
-struct Run {
-    /// Its kind, and the flags of its last rule.
-    last: Option<(Rule, RuleFlags)>,
-    /// The number of the last block taken away since that rule.
-    taken: Option<usize>,
-}
-
-impl Run {
-    fn end(&mut self) {
-        *self = Self::default();
-    }
-
-    /// The block with this number was taken away.
-    fn take(&mut self, number: usize) {
-        if self.last.is_some() {
-            self.taken = Some(number);
-        }
-    }
-
-    /// Goes on with a rule. Answers the block that has to be made up for: one that kept this rule out
-    /// of the lookup before it.
-    fn rule(&mut self, rule: Rule, flags: RuleFlags) -> Option<usize> {
-        let joined = self.last.as_ref().filter(|(last, before)| last.joins(rule) && may_be_same(before, &flags)).map(|(last, _)| *last);
-        let taken = self.taken.take().filter(|_| joined.is_some());
-        let kind = joined.filter(|last| taken.is_none() && *last != Rule::Single).unwrap_or(rule);
-        self.last = Some((kind, flags));
-        taken
-    }
 }
 
 /// The `lookupflag` statement without flags.
@@ -1291,8 +1124,6 @@ const NO_FLAGS: &str = "lookupflag 0;";
 /// Most conditions the flags are followed under: more than a feature block may have
 /// (`fea_variable.rs`).
 const MAX_FLAG_CONDITIONS: usize = 4_096;
-/// Most of them looked at to find the flags a rule may have.
-const MAX_FLAGS_READ: usize = 16;
 
 /// The lookup flags in force in a feature block. A font has the rules of a `condition`, and the
 /// flags set there, or not, by its location; what follows needs the statements of both cases.
@@ -1320,15 +1151,6 @@ impl<'t> Flags<'t> {
         }
         self.set.push((condition, statement));
     }
-
-    /// The flags a rule under `condition` may have.
-    fn of_rule(&self, condition: &str) -> RuleFlags {
-        match self.set.as_slice() {
-            [.., (known, statement)] if *known == condition || *known == BARE_CONDITION => vec![flag_value(statement)],
-            set if set.len() > MAX_FLAGS_READ => vec![None],
-            set => set.iter().map(|(_, statement)| flag_value(statement)).collect(),
-        }
-    }
 }
 
 /// The second pass over already lowered text: `language A B C;` and the statements that follow
@@ -1337,9 +1159,15 @@ impl<'t> Flags<'t> {
 /// written once, and the repeats refer to it by name; so is a class definition, which holds from
 /// there to the end of the text. The rules of a repeat have the lookup flags they have for the first
 /// language. A feature block starts in `first_system`, or an earlier one the text declares before it.
-/// The rules of a `condition` in the section are repeated with the others. A block that a repeat
-/// only refers to, or that the first pass took away ([`TAKEN`]), ends the lookup before it as it did
-/// where it was written. `None` when the text has neither.
+/// The rules of a `condition` in the section are repeated with the others.
+///
+/// Lookups apply in the order of their blocks and rules in the text, wherever a feature names them. So
+/// the rules before a named block are written for every language before the block is: they are a
+/// stretch of their own, and `language A;` goes on with the block, for a language that is named again
+/// keeps what it has.
+///
+/// Where the first pass took a block away ([`TAKEN`]), the lookup before it ends as it did there. `None`
+/// when the text has neither.
 fn split_languages(
     text: &str,
     mut first_system: Option<(String, String)>,
@@ -1358,11 +1186,8 @@ fn split_languages(
     let mut flags = Flags::new();
     // The script and language in force in the feature block.
     let mut system = (String::new(), String::new());
-    // The marks outside a section that are not written yet.
-    let mut marks: Vec<Mark> = Vec::new();
-    // The lookup in the text, where a mark is a block taken away, and in the repeats of the open
-    // section, where all that is written once is.
-    let (mut here, mut repeated) = (Run::default(), Run::default());
+    // Whether the feature block has a rule outside lookup blocks so far, or an included file.
+    let mut ruled = false;
     while let Some(tok) = lexer.next_significant() {
         if stmt_start
             && stack.is_empty()
@@ -1385,9 +1210,7 @@ fn split_languages(
                 if feature_pending {
                     flags = Flags::new();
                     system = first_system.clone().unwrap_or_else(|| ("DFLT".to_string(), "dflt".to_string()));
-                }
-                if in_feature {
-                    here.end();
+                    ruled = false;
                 }
                 stack.push(std::mem::take(&mut feature_pending));
                 stmt_start = true;
@@ -1396,10 +1219,8 @@ fn split_languages(
             Kind::Punct(b'}') => {
                 if stack.pop() == Some(true) {
                     if let Some(open) = section.take() {
-                        close_section(&mut out, text, open, tok.start, &mut grown, &flags, breaks)?;
+                        close_section(&mut out, text, &open, tok.start, &mut grown, &flags, breaks)?;
                     }
-                    write_marks(&mut out, &mut marks, breaks);
-                    here.end();
                     condition = BARE_CONDITION;
                 }
                 stmt_start = true;
@@ -1415,11 +1236,8 @@ fn split_languages(
             "feature" => feature_pending = true,
             "script" | "language" if in_feature => {
                 if let Some(open) = section.take() {
-                    close_section(&mut out, text, open, tok.start, &mut grown, &flags, breaks)?;
+                    close_section(&mut out, text, &open, tok.start, &mut grown, &flags, breaks)?;
                 }
-                write_marks(&mut out, &mut marks, breaks);
-                here.end();
-                repeated.end();
                 if lexer.text(tok) == "script" {
                     if clears_flags(&lexer, &mut system) {
                         flags.state(condition, NO_FLAGS);
@@ -1445,19 +1263,21 @@ fn split_languages(
                     system.1.clone_from(last);
                 }
                 if let Some(end) = end
-                    && tags.len() > 1
+                    && let [first, _, ..] = tags.as_slice()
                 {
+                    out.replace(tok.start..end, &format!("language {first}{options};"));
                     section = Some(LanguageSection {
                         statement: tok.start..end,
                         tags,
                         options,
-                        start: end,
-                        once: Vec::new(),
-                        marks: Vec::new(),
                         condition,
+                        start: end,
+                        start_condition: condition,
                         flags: flags.clone(),
+                        once: Vec::new(),
                         flag_changes: Vec::new(),
                         conditions: Vec::new(),
+                        ruled: false,
                     });
                 }
             }
@@ -1524,7 +1344,9 @@ fn split_languages(
             }
             "lookup" if in_feature => {
                 // A named block: `lookup name [useExtension] {` … `} name;`.
-                let Some(open) = section.as_mut() else { continue };
+                if section.is_none() {
+                    continue;
+                }
                 let mut ahead = lexer.clone();
                 let Some(name) = ahead.next_significant().filter(|t| t.kind == Kind::Word) else { continue };
                 let mut brace = ahead.next_significant();
@@ -1558,7 +1380,11 @@ fn split_languages(
                         end = semi.end;
                     }
                 }
-                repeated.take(open.once.len());
+                if let Some(open) = section.take_if(|open| open.ruled) {
+                    close_section(&mut out, text, &open, tok.start, &mut grown, &flags, breaks)?;
+                    section = Some(next_stretch(&mut out, open, tok.start, condition, flags.clone()));
+                }
+                let Some(open) = section.as_mut() else { continue };
                 open.once.push(Once { range: tok.start..end, with: format!("lookup {};", lexer.text(name)), breaks: false });
             }
             "standalone" if in_feature => {
@@ -1566,24 +1392,16 @@ fn split_languages(
                 let Some(end) = ahead.next_significant().filter(|t| t.is(b';')) else { continue };
                 let range = tok.start..end.end;
                 if let Some(open) = section.as_mut() {
-                    repeated.take(open.once.len());
-                    open.once.push(Once { range: range.clone(), with: String::new(), breaks: false });
+                    open.once.push(Once { range: range.clone(), with: String::new(), breaks: open.ruled });
                 }
-                let marks = section.as_mut().map_or(&mut marks, |open| &mut open.marks);
-                here.take(marks.len());
-                marks.push(Mark { range, breaks: false });
+                // Also where the rules around it could not share a lookup: the break adds none.
+                let with = if ruled { breaks.write() } else { String::new() };
+                out.replace(range, &with);
             }
-            word @ ("sub" | "substitute" | "rsub" | "reversesub" | "pos" | "position" | "enum" | "enumerate" | "ignore") if in_feature => {
-                let Some(rule) = Rule::read(&lexer, word) else { continue };
-                let found = flags.of_rule(condition);
-                if let Some(open) = section.as_mut()
-                    && let Some(once) = repeated.rule(rule, found.clone()).and_then(|n| open.once.get_mut(n))
-                {
-                    once.breaks = true;
-                }
-                let marks = section.as_mut().map_or(&mut marks, |open| &mut open.marks);
-                if let Some(mark) = here.rule(rule, found).and_then(|n| marks.get_mut(n)) {
-                    mark.breaks = true;
+            "sub" | "substitute" | "rsub" | "reversesub" | "pos" | "position" | "enum" | "enumerate" | "ignore" | "include" if in_feature => {
+                ruled = true;
+                if let Some(open) = section.as_mut() {
+                    open.ruled = true;
                 }
             }
             word if in_feature && word.starts_with('@') => {
@@ -1608,9 +1426,8 @@ fn split_languages(
         }
     }
     if let Some(open) = section.take() {
-        close_section(&mut out, text, open, text.len(), &mut grown, &flags, breaks)?;
+        close_section(&mut out, text, &open, text.len(), &mut grown, &flags, breaks)?;
     }
-    write_marks(&mut out, &mut marks, breaks);
     if !out.changed {
         return Ok(None);
     }
@@ -1687,12 +1504,35 @@ const BARE_CONDITION: &str = "condition;";
 /// Longest `condition` statement read when languages are written out.
 const MAX_CONDITION_BYTES: usize = 4_096;
 
-/// Writes the first language in place of the statement and the repeats at `end`, where the lookup
-/// flags are `flags`.
+/// Opens the stretch of `open`, which is closed, that goes on at `at` under `condition` and with `flags`,
+/// and writes the first language there.
+fn next_stretch<'t>(out: &mut Out<'_>, open: LanguageSection<'t>, at: usize, condition: &'t str, flags: Flags<'t>) -> LanguageSection<'t> {
+    let mut again = String::new();
+    if open.condition != condition {
+        again.push_str(&format!("\n{}", open.condition));
+    }
+    again.push_str(&format!("\nlanguage {}{};\n", open.tags.first().map(String::as_str).unwrap_or_default(), open.options));
+    if open.condition != condition {
+        again.push_str(&format!("{condition}\n"));
+    }
+    out.replace(at..at, &again);
+    LanguageSection {
+        start: at,
+        start_condition: condition,
+        flags,
+        once: Vec::new(),
+        flag_changes: Vec::new(),
+        conditions: Vec::new(),
+        ruled: false,
+        ..open
+    }
+}
+
+/// Writes the repeats of `section`, a stretch that ends at `end`, where the lookup flags are `flags`.
 fn close_section(
     out: &mut Out<'_>,
     text: &str,
-    mut section: LanguageSection<'_>,
+    section: &LanguageSection<'_>,
     end: usize,
     grown: &mut usize,
     flags: &Flags<'_>,
@@ -1725,19 +1565,28 @@ fn close_section(
     }
     repeat.push_str(text.get(copied..end).unwrap_or_default());
     pieces.push(repeat);
-    // Each repeat starts under the condition the section started under; the last condition of the
-    // section holds after it.
-    let (reset, after) = match section.conditions.last() {
-        Some(last) => (format!("\n{}", section.condition), format!("\n{}", text.get(last.clone()).unwrap_or(BARE_CONDITION))),
-        None => (String::new(), String::new()),
+    // The `language` statement of each repeat stands under the condition of the one written, and the
+    // rules start under the condition they started under; the last condition of the stretch holds
+    // after it.
+    let moved = section.condition != section.start_condition;
+    let after = match section.conditions.last() {
+        Some(last) => format!("\n{}", text.get(last.clone()).unwrap_or(BARE_CONDITION)),
+        None => String::new(),
+    };
+    let reset = if moved || !section.conditions.is_empty() { format!("\n{}", section.condition) } else { String::new() };
+    let restart = match moved {
+        true => format!("\n{}\n", section.start_condition),
+        // A further stretch starts at its lookup block, without the line end behind the statement.
+        false if section.start > section.statement.end => "\n".to_string(),
+        false => String::new(),
     };
     // The flags in force behind the `condition` statement of a repeat, and what sets those of the
-    // section's start.
+    // stretch's start.
     let unchanged = section.flags.set == flags.set;
     let (reset, flags_again) = match section.flags.set.as_slice() {
         _ if unchanged => (reset, String::new()),
-        [(_, statement)] => (reset, format!(" {statement}")),
-        [.., (condition, statement)] if *condition == section.condition => (reset, format!(" {statement}")),
+        [(_, statement)] if !moved => (reset, format!(" {statement}")),
+        [.., (condition, statement)] if !moved && *condition == section.condition => (reset, format!(" {statement}")),
         // Set under other conditions, which the location may or may not meet.
         set => {
             let size = set.iter().fold(0usize, |n, (condition, statement)| n.saturating_add(condition.len()).saturating_add(statement.len()));
@@ -1754,20 +1603,22 @@ fn close_section(
     // A break holds its name twice, with at most twenty digits.
     let break_len = lookup_break(BREAK).len().saturating_add(breaks.underscores.saturating_add(20).saturating_mul(2));
     let repeat_len = pieces.iter().fold(0usize, |n, piece| n.saturating_add(piece.len()).saturating_add(break_len));
-    let per_language = repeat_len.saturating_add(flags_again.len()).saturating_add(reset.len()).saturating_add(after.len()).saturating_add(32);
-    *grown = grown.saturating_add(per_language.saturating_mul(section.tags.len()));
+    // The conditions are written once more for the first language of the next stretch, as the tags are.
+    let per_language = [repeat_len, flags_again.len(), reset.len(), restart.len(), after.len(), section.options.len(), 32]
+        .into_iter()
+        .chain([section.condition.len(), section.start_condition.len()])
+        .fold(0usize, usize::saturating_add);
+    let tags_len = section.tags.iter().fold(0usize, |n, tag| n.saturating_add(tag.len()));
+    *grown = grown.saturating_add(per_language.saturating_mul(section.tags.len())).saturating_add(tags_len.saturating_mul(2));
     if *grown > MAX_LOWER_BYTES {
         return Err(vec![too_large(section.statement.clone())]);
     }
-    let mut tags = section.tags.iter();
-    let first = tags.next().map(String::as_str).unwrap_or_default();
-    out.replace(section.statement.clone(), &format!("language {first}{};", section.options));
-    write_marks(out, &mut section.marks, breaks);
     let mut inserted = String::new();
-    for tag in tags {
+    for tag in section.tags.iter().skip(1) {
         inserted.push_str(&reset);
         inserted.push_str(&format!("\nlanguage {tag}{};", section.options));
         inserted.push_str(&flags_again);
+        inserted.push_str(&restart);
         for (n, piece) in pieces.iter().enumerate() {
             if n > 0 {
                 inserted.push_str(&breaks.write());
