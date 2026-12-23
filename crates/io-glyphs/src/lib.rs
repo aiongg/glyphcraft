@@ -38,6 +38,7 @@ mod lenient;
 mod package;
 mod palettes;
 mod path_attributes;
+mod replaced_lists;
 mod shape;
 mod ufo_records;
 mod uvs;
@@ -103,7 +104,7 @@ pub fn write(font: &Font) -> Result<String> {
 /// What [`write`] leaves out of the document because the format version it writes has no place
 /// for it, one line each: zones beyond the overshoots (versions 3 and 4), glyph metadata the
 /// version has no key for, and what versions 2 and 3 cannot hold of a version 4 `Color Palettes`
-/// dictionary. The axis data only a designspace states travels in the font user data
+/// dictionary; and a list kept from a UFO that zones or stems set since replace. The axis data only a designspace states travels in the font user data
 /// (`org.glyphcraft.designspace`), and what the UFO and designspace readers keep about their
 /// files under `com.glyphcraft.ufoRecords`.
 pub fn info_losses(font: &Font) -> Vec<String> {
@@ -112,6 +113,7 @@ pub fn info_losses(font: &Font) -> Vec<String> {
     out.extend(shape::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3)));
     out.extend(palettes::losses(font, font.source.glyphs_version.unwrap_or(3)));
     out.extend(ufo_records::losses(font));
+    out.extend(replaced_lists::losses(font, font.source.glyphs_version.unwrap_or(3)));
     // Versions 3 and 4 hold alignment zones only as the metrics' overshoots; version 2 writes
     // the other zones into `alignmentZones`.
     if font.source.glyphs_version.unwrap_or(3) != 2 {
@@ -154,7 +156,8 @@ fn write_root(font: &Font) -> Result<(Dict, Dialect)> {
         4 => Dialect::Glyphs4,
         v => return Err(GlyphsError::Unsupported(format!("writing format version {v}"))),
     };
-    let font = ufo_records::with_records(path_attributes::with_keys(font, version));
+    let font = replaced_lists::without(font, version);
+    let font = ufo_records::with_records(path_attributes::with_keys(&font, version));
     let root = if version == 2 { v2::write_font(&font)? } else { write_font(&font, version)? };
     Ok((root, dialect))
 }
