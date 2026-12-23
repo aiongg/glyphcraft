@@ -509,11 +509,12 @@ fn a_master_layer_of_several_fills_comes_back() {
             let (back, warnings) = crate::ufo::read_reporting(&files).unwrap();
             assert_eq!(warnings, Vec::<String>::new(), "{what}");
             assert_eq!(back.glyphs.len(), 3, "{what}: the made glyphs are gone");
-            let (a, b) = (painted(&back, "A"), painted(&font, "A"));
-            assert_eq!(a.len(), if more { 2 } else { 1 }, "{what}");
-            for (a, b) in a.iter().zip(&b) {
-                assert_eq!(comparable(&a.shapes), comparable(&b.shapes), "{what}");
+            // Only a master layer has a record of its fills: each fill of the other layer opens as a layer.
+            let mut want = vec![comparable(&shapes)];
+            if more {
+                want.extend([comparable(&row(140.0, &[1])), comparable(&row(240.0, &[0]))]);
             }
+            assert_eq!(painted(&back, "A").iter().map(|l| comparable(&l.shapes)).collect::<Vec<_>>(), want, "{what}");
             assert!(back.glyph("A").unwrap().layers[0].info.attrs.full_color, "{what}");
             assert_eq!(crate::ufo::write(&back).unwrap(), files, "{what}: written again the same");
         }
@@ -555,7 +556,7 @@ fn master_layers_with_fills_of_their_own_come_back_from_a_designspace() {
         let (back, warnings) = crate::designspace::read_reporting(&out.document, &out.ufos).unwrap();
         assert!(!warnings.iter().any(|w| w.contains(RECORD_DROPPED)), "{what}: {warnings:?}");
         assert_eq!(back.glyphs.len(), font.glyphs.len(), "{what}: the made glyphs are gone");
-        let shapes = |font: &Font| -> Vec<(String, bool, Vec<Shape>)> {
+        let layers = |font: &Font| -> Vec<(String, bool, Vec<Shape>)> {
             let mut out: Vec<_> = font
                 .glyph("A")
                 .unwrap()
@@ -566,7 +567,13 @@ fn master_layers_with_fills_of_their_own_come_back_from_a_designspace() {
             out.sort_by(|a, b| a.0.cmp(&b.0));
             out
         };
-        assert_eq!(shapes(&back), shapes(&font), "{what}");
+        let mut want = layers(&font);
+        if !dark_master {
+            // Only a master layer has a record of its fills: each fill of the other layer opens as a layer.
+            want.retain(|(key, ..)| key != "m02 false");
+            want.splice(1..1, [row(110.0, &[0]), row(210.0, &[1])].map(|shapes| ("m02 false".to_string(), true, shapes)));
+        }
+        assert_eq!(layers(&back), want, "{what}");
     }
 }
 
