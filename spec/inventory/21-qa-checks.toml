@@ -238,7 +238,7 @@ milestone = "M3"
 summary = "A cubic segment changes its bending direction (has an inflection) between its nodes. The fix inserts a node at each inflection."
 ref = "Editor audit convention (inflection points)"
 status = "inferred"
-notes = "Report-only until the command path.addInflections exists."
+notes = "The fix addInflections runs `path.addInflections` through `audit.fix`."
 
 [[check]]
 id = "check.outlines.almostStraightCurve"
@@ -1641,7 +1641,7 @@ milestone = "M12"
 summary = "The file contains a table outside a configured allow-list (`allowedTables`), for delivery pipelines that reject unknown tables."
 ref = "fontbakery adobefonts/unsupported_tables"
 status = "docs"
-notes = "Built in M12.51 without the project value: the compiled-font checks do not receive the document's project values yet, so the check is skipped with that reason until the binary context carries them (the allow-list logic is built and tested)."
+notes = "Built in M12.51. `allowedTables` comes from the source's audit settings (`audit.config.set`) or the run's `values`; without it, as on a font file audited with no `values`, the check is skipped with that reason."
 
 [[check]]
 id = "check.tables.dsig"
@@ -1712,7 +1712,7 @@ milestone = "M12"
 summary = "OS/2.fsSelection bits 0 (italic), 5 (bold) and 6 (regular) do not match the style, or disagree with the bold and italic bits of head.macStyle. The fix sets all of them from the style-linking settings."
 ref = "fontbakery opentype/fsselection; fontbakery opentype/mac_style; comparefamily single-face test 14"
 status = "docs"
-notes = "The style comes from the names, never the file name: italic when name ID 2 or 17 contains Italic or Oblique (the format has one bit for both), bold when name ID 2 begins with Bold or a variable font's default weight is 700 (FontBakery reads the file name). The fix syncStyleLinking runs font.instance.syncStyleLinking (docs/spec/21-qa.md § 5); it stays report-only until audit.fix dispatches source fixes to their commands."
+notes = "The style comes from the names, never the file name: italic when name ID 2 or 17 contains Italic or Oblique (the format has one bit for both), bold when name ID 2 begins with Bold or a variable font's default weight is 700 (FontBakery reads the file name). The fix syncStyleLinking runs font.instance.syncStyleLinking (docs/spec/21-qa.md § 5), through audit.fix on the open document or a source file; a compiled font file skips fixes that edit a source."
 
 [[check]]
 id = "check.tables.vendorId"
@@ -1724,7 +1724,7 @@ milestone = "M12"
 summary = "OS/2.achVendID differs from the vendor ID configured for the project (`vendorId`); when none is configured, an empty, placeholder or unregistered ID is a warning."
 ref = "fontbakery opentype/vendor_id; fontbakery googlefonts/vendor_id"
 status = "docs"
-notes = "Built in M12.51 without the project value: the compiled-font checks do not receive the document's project values yet, so the ID is compared with the vendor registry only (empty, placeholder and unregistered IDs are warnings); the comparison with a configured ID is built and tested."
+notes = "Built in M12.51. `vendorId` comes from the source's audit settings (`audit.config.set`) or the run's `values`; without it the ID is compared with the vendor registry only (empty, placeholder and unregistered IDs are warnings)."
 
 [[check]]
 id = "check.tables.codePageRanges"
@@ -1771,7 +1771,7 @@ milestone = "M12"
 summary = "OS/2.fsType is not the configured embedding permission (`fsType`: 0 installable for open fonts, 8 editable for the Adobe and Microsoft conventions)."
 ref = "fontbakery googlefonts/fstype; fontbakery microsoft/fstype; comparefamily family test 14"
 status = "docs"
-notes = "Built in M12.51 without the project value: the compiled-font checks do not receive the document's project values yet, so the check is skipped with that reason until the binary context carries them (the comparison is built and tested)."
+notes = "Built in M12.51. `fsType` comes from the source's audit settings (`audit.config.set`) or the run's `values`; without it, as on a font file audited with no `values`, the check is skipped with that reason."
 
 [[check]]
 id = "check.tables.lowestRecPpem"
@@ -2015,7 +2015,7 @@ milestone = "M12"
 summary = "GPOS contains a type 7 (contextual, non-chaining) lookup, which at least one major shaping engine does not apply. The fix recompiles the rules as chaining context lookups (type 8)."
 ref = "fontbakery gpos7"
 status = "docs"
-notes = "Finds type 7 lookups directly and inside extension lookups. The fix recompileLayout runs tables.recompileLayout on the compiled font (docs/spec/21-qa.md § 5); it stays report-only until that command is built."
+notes = "Finds type 7 lookups directly and inside extension lookups. The fix recompileLayout runs tables.recompileLayout on the compiled font (docs/spec/21-qa.md § 5), through audit.fix."
 
 [[check]]
 id = "check.layout.cjkSpacingFeatures"
@@ -2977,7 +2977,7 @@ milestone = "M12"
 summary = "post.underlineThickness or underlinePosition differs between the fonts of a family, so underlines jump where styles are mixed on a line. The fix copies the regular face's values."
 ref = "fontbakery opentype/family/underline_thickness; comparefamily family test 15"
 status = "docs"
-notes = "Typographic families; each font is compared with the first one that has a post table. The fix is report-only until the Font Info commands exist (M7)."
+notes = "Typographic families; each font is compared with the first one that has a post table. The fix syncFamilyValues runs font.info.syncFamilyValues through audit.fix; on font files it recalculates the fields (docs/spec/21-qa.md § 5)."
 
 [[check]]
 id = "check.family.verticalMetrics"
@@ -2989,7 +2989,7 @@ milestone = "M12"
 summary = "The fonts of a family differ in a vertical metric: typo ascender, descender or line gap, win ascent or descent, or hhea ascent, descent or line gap. The fix applies the largest extent to every font."
 ref = "fontbakery family/vertical_metrics"
 status = "docs"
-notes = "Typographic families. A font without OS/2 or hhea is reported and the comparison of its family is skipped. The fix is report-only until the Font Info commands exist (M7)."
+notes = "Typographic families. A font without OS/2 or hhea is reported and the comparison of its family is skipped. The fix syncFamilyValues runs font.info.syncFamilyValues through audit.fix; on font files it recalculates the fields (docs/spec/21-qa.md § 5)."
 
 [[check]]
 id = "check.family.superfamilyVerticalMetrics"
@@ -3487,7 +3487,7 @@ milestone = "M12"
 summary = "The font info sets values the compiler generates itself or that are obsolete: openTypeNameUniqueID, openTypeNameVersion, postscriptUniqueID or year. The fix clears them."
 ref = "fontbakery ufo_unnecessary_fields"
 status = "docs"
-notes = "Looks for the properties uniqueID and versionString and the parameters openTypeNameUniqueID, openTypeNameVersion, postscriptUniqueID, year, uniqueID and versionString, on the font and on each master. Report-only until a Font Info command clears them."
+notes = "Looks for the properties uniqueID and versionString and the parameters openTypeNameUniqueID, openTypeNameVersion, postscriptUniqueID, year, uniqueID and versionString, on the font and on each master. The fix clearGeneratedFields runs font.info.clearGeneratedFields through audit.fix, which clears them."
 guesses = [
   "versionString and uniqueID are reported in .glyphs sources too, since they compile to the same name records as the UFO keys FontBakery names.",
 ]
@@ -4053,10 +4053,10 @@ milestone = "M12"
 summary = "Writes the last results of a target to a file: the JSON result document, a plain-text log, a Markdown report grouped by check, or a self-contained HTML report."
 ref = "fontbakery --json, --ghmarkdown, --html; fontTools varLib.interpolatable --json, --html, --output; AFDKO comparefamily -l"
 status = "docs"
-notes = "The last results come from audit.results, so a path target works once the run on compiled fonts keeps its results; until then the command line passes the document it got from audit.run as `results`. `runId` (M12.64b) refuses the export when the document no longer keeps that run. A `path` that is one of the audited files is refused. The Font Audit panel exports the run it lists as `results`."
+notes = "The results written are those audit.results returns: the last run of the open document, or of a path target among the eight audited last. A result document passed as `results` is written instead. `runId` (M12.64b) refuses the export when the document no longer keeps that run. A `path` that is one of the audited files is refused. The Font Audit panel exports the run it lists as `results`."
 guesses = [
   "Without `format`, the format follows the extension of `path` (.json, .txt, .md, .html) and is JSON for any other; a look at how the command line is used would settle it.",
-  "A result document can be passed in as `results` instead of naming a target, so a run on files can be exported without being kept; settled once the run on compiled fonts keeps its results.",
+  "A result document can be passed in as `results` instead of naming a target, so a run can be exported whether or not the session still keeps it; how the command line is used would settle whether that is needed.",
   "The Markdown and HTML reports end with the checks that were skipped or failed to run, with their reasons; the reference tools' reports would settle whether to list them.",
 ]
 
