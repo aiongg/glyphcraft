@@ -232,7 +232,7 @@ impl Refs<'_> {
                 ColorLayerKind::IColor(_) | ColorLayerKind::Svg => {}
             }
             if layers.len() > MAX_LAYER_GLYPHS {
-                return Err(ColorError::LimitExceeded { what: "layer glyphs in one colour glyph", limit: MAX_LAYER_GLYPHS });
+                return Err(ColorError::LimitExceeded { what: "layer glyphs in one color glyph", limit: MAX_LAYER_GLYPHS });
             }
         }
         Ok((!layers.is_empty()).then_some(Paint::Layers(layers)))
@@ -285,7 +285,7 @@ impl Refs<'_> {
                 });
             }
             if out.len() > MAX_LAYER_GLYPHS {
-                return Err(ColorError::LimitExceeded { what: "layer glyphs in one colour glyph", limit: MAX_LAYER_GLYPHS });
+                return Err(ColorError::LimitExceeded { what: "layer glyphs in one color glyph", limit: MAX_LAYER_GLYPHS });
             }
         }
         Ok(())
@@ -304,16 +304,16 @@ impl Refs<'_> {
         let why = if !target.export {
             Some(format!("`{}` does not export", c.glyph))
         } else if depth >= crate::MAX_PAINT_DEPTH || self.reach.leads_back(font, self.master, &c.glyph, &base.name) {
-            Some(format!("its colour layers lead back to `{}` or nest more than {} deep", base.name, crate::MAX_PAINT_DEPTH))
+            Some(format!("its color layers lead back to `{}` or nest more than {} deep", base.name, crate::MAX_PAINT_DEPTH))
         } else if !self.paints(target, depth + 1) {
-            Some(format!("`{}` has no colour layers that paint", c.glyph))
+            Some(format!("`{}` has no color layers that paint", c.glyph))
         } else {
             None
         };
         match why {
             None => true,
             Some(why) => {
-                warnings.push(format!("the component of `{}` on a colour layer is drawn as its outline: {why}", c.glyph));
+                warnings.push(format!("the component of `{}` on a color layer is drawn as its outline: {why}", c.glyph));
                 false
             }
         }

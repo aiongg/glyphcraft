@@ -95,10 +95,10 @@ impl Palettes {
         }
         let rows = palettes.first().map_or(0, Vec::len);
         if rows > MAX_PALETTE_ROWS {
-            return Err(ColorError::LimitExceeded { what: "colours in a palette", limit: MAX_PALETTE_ROWS });
+            return Err(ColorError::LimitExceeded { what: "colors in a palette", limit: MAX_PALETTE_ROWS });
         }
         if palettes.iter().any(|p| p.len() != rows) {
-            return Err(ColorError::BadPalettes("the palettes have different numbers of colours".into()));
+            return Err(ColorError::BadPalettes("the palettes have different numbers of colors".into()));
         }
         Ok(Palettes { rows, palettes })
     }
@@ -135,13 +135,13 @@ impl Palettes {
     pub fn add_row_with(&self, colors: &[Rgba]) -> Result<Palettes, ColorError> {
         let wanted = self.palettes.len().max(1);
         if colors.len() != wanted {
-            return Err(ColorError::BadPalettes(format!("{} colours given for {wanted} palettes", colors.len())));
+            return Err(ColorError::BadPalettes(format!("{} colors given for {wanted} palettes", colors.len())));
         }
         if self.palettes.is_empty() {
             return Ok(Palettes { rows: 1, palettes: vec![colors.to_vec()] });
         }
         if self.rows >= MAX_PALETTE_ROWS {
-            return Err(ColorError::LimitExceeded { what: "colours in a palette", limit: MAX_PALETTE_ROWS });
+            return Err(ColorError::LimitExceeded { what: "colors in a palette", limit: MAX_PALETTE_ROWS });
         }
         let mut next = self.clone();
         for (p, c) in next.palettes.iter_mut().zip(colors) {
@@ -372,14 +372,12 @@ pub fn parse(value: &Value) -> Result<Palettes, ColorError> {
     let mut palettes = Vec::with_capacity(lists.len());
     for (p, colours) in lists.into_iter().enumerate() {
         if colours.len() != rows {
-            return Err(bad(format!("palette {p} has {} colours, palette 0 has {rows}", colours.len())));
+            return Err(bad(format!("palette {p} has {} colors, palette 0 has {rows}", colours.len())));
         }
         let parsed = colours
             .iter()
             .enumerate()
-            .map(|(row, c)| {
-                colour(c, scale).ok_or_else(|| bad(format!("palette {p}, colour {row} is not a colour with components from 0 to {scale}")))
-            })
+            .map(|(row, c)| colour(c, scale).ok_or_else(|| bad(format!("palette {p}, color {row} is not a color with components from 0 to {scale}"))))
             .collect::<Result<Vec<_>, _>>()?;
         palettes.push(parsed);
     }
@@ -396,9 +394,9 @@ fn check_palette_count(n: usize) -> Result<(), ColorError> {
 
 /// One palette's colours, its length checked before anything is read from it.
 fn list(value: &Value, index: usize) -> Result<&[Value], ColorError> {
-    let a = value.as_array().ok_or_else(|| bad(format!("palette {index} is not a list of colours")))?;
+    let a = value.as_array().ok_or_else(|| bad(format!("palette {index} is not a list of colors")))?;
     if a.items.len() > MAX_PALETTE_ROWS {
-        return Err(ColorError::LimitExceeded { what: "colours in a palette", limit: MAX_PALETTE_ROWS });
+        return Err(ColorError::LimitExceeded { what: "colors in a palette", limit: MAX_PALETTE_ROWS });
     }
     Ok(&a.items)
 }

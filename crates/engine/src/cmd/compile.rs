@@ -1221,6 +1221,8 @@ fn swap(stages: &mut [Stage]) -> Result<()> {
             }
             match set_aside(target) {
                 Ok(backup) => aside.push((backup, target.clone())),
+                // Another build into the same folder set it aside meanwhile.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => {
                     failure = Some(format!("cannot replace {}: {e}", target.display()));
                     break 'aside;
@@ -1330,6 +1332,25 @@ mod stage_tests {
         let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left, ["A.ttf"]);
         assert_eq!(std::fs::read(dir.join("A.ttf")).unwrap(), b"old");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Builds that write the same file at the same time all succeed, whichever sets the earlier file aside.
+    #[test]
+    fn builds_at_once_into_one_file_all_succeed() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-stage-shared-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let build = || {
+            for _ in 0..200 {
+                let mut stage = Stage::new(dir.clone(), false, false);
+                stage.put("A.ttf", b"font", &mut Vec::new()).unwrap();
+                stage.commit().unwrap();
+            }
+        };
+        std::thread::scope(|scope| (0..4).for_each(|_| drop(scope.spawn(build))));
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, ["A.ttf"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

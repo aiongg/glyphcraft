@@ -346,7 +346,7 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
     }
     if added > 0 {
         out.push(format!(
-            "the colours of full-colour layers in the colour layer list that are not palette entries, added to the end of each colour palette ({added})"
+            "the colors of full-color layers in the color layer list that are not palette entries, added to the end of each color palette ({added})"
         ));
     }
     if other > 0 {

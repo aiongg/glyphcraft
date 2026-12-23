@@ -47,14 +47,14 @@ pub enum ColorError {
     MissingLayer { glyph: String, layer: String },
     /// A `Color Palettes` value that cannot be read: not a list of lists of colours, a ragged
     /// table, or a component out of range.
-    #[error("the colour palettes cannot be read: {0}")]
+    #[error("the color palettes cannot be read: {0}")]
     BadPalettes(String),
     #[error("there is no palette {0}")]
     NoSuchPalette(usize),
-    #[error("there is no colour {0} in the palettes")]
+    #[error("there is no color {0} in the palettes")]
     NoSuchRow(usize),
     /// A palette row that colour layers still use; nothing is removed.
-    #[error("colour {row} is used by {}", .glyphs.join(", "))]
+    #[error("color {row} is used by {}", .glyphs.join(", "))]
     RowInUse { row: usize, glyphs: Vec<String> },
     #[error("the last palette cannot be removed")]
     LastPalette,

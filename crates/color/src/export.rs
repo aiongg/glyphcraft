@@ -362,7 +362,7 @@ pub fn plan_master(font: &Font, master_id: &str, switches: &Switches) -> ExportP
     let palettes = match palette::read(font, Some(master_id)) {
         Ok(p) => Some(p),
         Err(e) => {
-            plan.problems.push(warning(None, format!("{e}; the colour layers that use the palettes are not exported")));
+            plan.problems.push(warning(None, format!("{e}; the color layers that use the palettes are not exported")));
             None
         }
     };
@@ -382,7 +382,7 @@ pub fn plan_master(font: &Font, master_id: &str, switches: &Switches) -> ExportP
             Some(_) => {
                 let mut notes = Vec::new();
                 let paint = paints.paint(glyph, &mut notes).unwrap_or_else(|e| {
-                    plan.problems.push(warning(Some(&glyph.name), format!("its colour layers are not exported: {e}")));
+                    plan.problems.push(warning(Some(&glyph.name), format!("its color layers are not exported: {e}")));
                     None
                 });
                 plan.problems.extend(notes.into_iter().map(|n| warning(Some(&glyph.name), n)));
@@ -470,7 +470,7 @@ fn layered_masters(font: &Font, problems: &mut Vec<Problem>) -> Vec<(String, Rgb
         let Some(value) = m.params.get(MASTER_COLOR) else { continue };
         match master_color(value) {
             Some(color) => out.push((m.id.clone(), color)),
-            None => problems.push(warning(None, format!("the {MASTER_COLOR} of master `{}` is not a colour; the master is left out", m.name))),
+            None => problems.push(warning(None, format!("the {MASTER_COLOR} of master `{}` is not a color; the master is left out", m.name))),
         }
     }
     out
@@ -558,7 +558,7 @@ fn check_rows(glyph: &str, paint: &Paint, rows: usize, problems: &mut Vec<Proble
     used.sort_unstable();
     used.dedup();
     for index in used.into_iter().filter(|&i| usize::from(i) >= rows) {
-        problems.push(warning(Some(glyph), format!("it uses colour {index}, but the palettes have {rows} colours")));
+        problems.push(warning(Some(glyph), format!("it uses color {index}, but the palettes have {rows} colors")));
     }
 }
 
