@@ -817,35 +817,22 @@ fn build_with(
             continue;
         }
         // Propagation reads the job's source as stored; the drawing reads it prepared.
-        let source_job = crate::export_steps::prepare(font, job, &ctx, &mut report.warnings)?;
-        // An instance away from the masters is built from the font interpolated at it.
-        let instanced = match glyphcraft_compile::needs_instance_font(&source_job, &job.target) {
-            Some(_) => match glyphcraft_compile::sources_at(&source_job, &job.target, &options, &mut report.warnings) {
-                Ok((s, p)) => Some((s.into_owned(), p.into_owned())),
+        let crate::export_steps::JobFonts { source: job_source, drawn } =
+            match crate::export_steps::job_fonts(whole, &prepared, job, &options, &ctx, &mut report.warnings)? {
+                Ok(fonts) => fonts,
                 Err(e) => {
                     if req.strict && is_incompatible(&e) {
                         let Some(found) = found.as_deref_mut() else { return Err(e.into()) };
-                        super::export_check::add_incompatible(found, whole, &source_job, job, &options, e);
+                        super::export_check::add_incompatible(found, whole, whole, job, &options, e);
                         continue;
                     }
-                    report.skipped.push(skip_interpolated(job, &e, &source_job, &options));
+                    report.skipped.push(skip_interpolated(job, &e, whole, &options));
                     continue;
                 }
-            },
-            None => None,
-        };
-        let (font, prepared_job): (&Font, std::borrow::Cow<'_, Font>) = match &instanced {
-            Some((s, p)) => (s, std::borrow::Cow::Borrowed(p)),
-            None => (
-                &source_job,
-                match &source_job {
-                    std::borrow::Cow::Borrowed(_) => std::borrow::Cow::Borrowed(&*prepared),
-                    std::borrow::Cow::Owned(f) => glyphcraft_compile::prepare_source(f, &mut report.warnings),
-                },
-            ),
-        };
-        let resolved = glyphcraft_compile::drawing::resolve(&prepared_job, &job.target)?;
-        let job_options = glyphcraft_compile::with_instance_feature_axes(&options, &source_job, &job.target);
+            };
+        let font: &Font = &job_source;
+        let resolved = glyphcraft_compile::drawing::resolve(&drawn, &job.target)?;
+        let job_options = glyphcraft_compile::with_instance_feature_axes(&options, whole, &job.target);
         let stem = stem(font, &job.target, &resolved, &options, source, req.naming.postscript_names);
         let folder = match crate::export_steps::export_folder(&resolved, &options) {
             Ok(folder) => folder,
@@ -854,7 +841,7 @@ fn build_with(
                 continue;
             }
         };
-        let (flavours, containers) = match req.outputs(&source_job, job, &mut report.warnings) {
+        let (flavours, containers) = match req.outputs(whole, job, &mut report.warnings) {
             Ok(outputs) => outputs,
             Err(reason) => {
                 report.skipped.push(skip(job, &reason));
@@ -2194,15 +2181,14 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
     let mut glyph_order: Option<Vec<String>> = None;
     let mut production_names: Option<Map<String, Value>> = None;
     work::plan(jobs.len());
+    let whole = font;
     for job in &jobs {
         work::check()?;
         work::advance(1, &job.label);
         // Propagation reads the job's source as stored; the drawing reads it prepared.
-        let source_job = crate::export_steps::prepare(font, job, &ctx, &mut warnings)?;
-        // An instance away from the masters is built from the font interpolated at it.
-        let instanced = match glyphcraft_compile::needs_instance_font(&source_job, &job.target) {
-            Some(_) => match glyphcraft_compile::sources_at(&source_job, &job.target, &req.options, &mut warnings) {
-                Ok((s, p)) => Some((s.into_owned(), p.into_owned())),
+        let crate::export_steps::JobFonts { source: job_source, drawn } =
+            match crate::export_steps::job_fonts(whole, &prepared, job, &req.options, &ctx, &mut warnings)? {
+                Ok(fonts) => fonts,
                 Err(e) => {
                     if req.strict && is_incompatible(&e) {
                         return Err(e.into());
@@ -2210,20 +2196,9 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
                     skipped.push(skip(job, &format!("it cannot be interpolated: {e}")));
                     continue;
                 }
-            },
-            None => None,
-        };
-        let (font, prepared_job): (&Font, std::borrow::Cow<'_, Font>) = match &instanced {
-            Some((s, p)) => (s, std::borrow::Cow::Borrowed(p)),
-            None => (
-                &source_job,
-                match &source_job {
-                    std::borrow::Cow::Borrowed(_) => std::borrow::Cow::Borrowed(&*prepared),
-                    std::borrow::Cow::Owned(f) => glyphcraft_compile::prepare_source(f, &mut warnings),
-                },
-            ),
-        };
-        let resolved = glyphcraft_compile::drawing::resolve(&prepared_job, &job.target)?;
+            };
+        let font: &Font = &job_source;
+        let resolved = glyphcraft_compile::drawing::resolve(&drawn, &job.target)?;
         let stem = stem(font, &job.target, &resolved, &req.options, source, req.naming.postscript_names);
         let folder = match crate::export_steps::export_folder(&resolved, &req.options) {
             Ok(folder) => folder,
@@ -2232,7 +2207,7 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
                 continue;
             }
         };
-        let (flavours, containers) = match req.outputs(&source_job, job, &mut warnings) {
+        let (flavours, containers) = match req.outputs(whole, job, &mut warnings) {
             Ok(outputs) => outputs,
             Err(reason) => {
                 skipped.push(skip(job, &reason));
@@ -2247,7 +2222,7 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
         }
         instances.push(json!({ "instance": job.label, "source": job.source, "master": resolved.master, "location": resolved.location }));
         for &flavour in &flavours {
-            let plan_options = glyphcraft_compile::with_instance_feature_axes(&req.options, &source_job, &job.target);
+            let plan_options = glyphcraft_compile::with_instance_feature_axes(&req.options, whole, &job.target);
             let plan = glyphcraft_compile::plan::plan_resolved_from(font, resolved.clone(), flavour, &plan_options)?;
             let files: Vec<Value> = containers
                 .iter()

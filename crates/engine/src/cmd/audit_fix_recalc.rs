@@ -289,6 +289,23 @@ fn glyph_boxes(f: &FontRef<'_>) -> Result<Vec<Option<[i16; 4]>>> {
     Ok(out)
 }
 
+/// `font` with every glyph's stored xMin equal to its left side bearing; `None` when that is so
+/// already. A glyph is drawn moved by its side bearing less the stored xMin, a composite by those
+/// of a component it takes its metrics from (USE_MY_METRICS, at any depth). In this font nothing
+/// moves, so a composite is drawn where its points lie, whatever the stored boxes say. `stored`:
+/// the boxes of [`stored_boxes`].
+fn drawn_in_place(font: &SfntFont, f: &FontRef<'_>, stored: &[Option<[i16; 4]>]) -> Result<Option<SfntFont>> {
+    let mut boxes = Vec::new();
+    for (gid, stored) in stored.iter().enumerate() {
+        let (Some([x0, y0, x1, y1]), Ok(id)) = (*stored, u16::try_from(gid)) else { continue };
+        let left = lsb(f, gid);
+        if x0 != left {
+            boxes.push((id, [left, y0, x1, y1]));
+        }
+    }
+    if boxes.is_empty() { Ok(None) } else { patch::set_glyph_bounds(font, &boxes).map(Some).map_err(tables_err) }
+}
+
 /// The boxes stored in `glyf`, for glyphs with outline data.
 fn stored_boxes(f: &FontRef<'_>) -> Option<Vec<Option<[i16; 4]>>> {
     let (loca, glyf, maxp) = (f.loca(None).ok()?, f.glyf().ok()?, f.maxp().ok()?);
@@ -433,7 +450,13 @@ fn step(field: &str, font: &SfntFont, changes: &mut Changes) -> Result<Step> {
         }
         "glyf.bounds" => {
             let Some(stored) = stored_boxes(&f) else { return Ok(na("the font has no TrueType outlines")) };
-            let fresh = glyph_boxes(&f)?;
+            let fresh = match drawn_in_place(font, &f, &stored)? {
+                Some(still) => {
+                    let still = View::new(&still)?;
+                    glyph_boxes(&still.font()?)?
+                }
+                None => glyph_boxes(&f)?,
+            };
             let mut set_boxes = Vec::new();
             for (gid, (old, new)) in stored.iter().zip(&fresh).enumerate() {
                 if let (Some(old), Some(new)) = (old, new)

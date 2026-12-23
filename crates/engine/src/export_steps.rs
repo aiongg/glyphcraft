@@ -4,9 +4,14 @@
 //!
 //! 1. linked sources: Import Font and Import Master refreshed from their files ([`crate::linked`]),
 //!    once per export ([`linked`]);
-//! 2. PreFilter strings on the target master's layers, components still in place;
+//! 2. PreFilter strings on the target master's layers, components still in place (in an
+//!    interpolated instance the corner, cap, segment, smart and pinned components and the brushes
+//!    are drawn already);
 //! 3. Scale to UPM, through `glyphcraft_fontinfo::scale`;
 //! 4. Filter strings, after every composite of the target master's layers is decomposed.
+//!
+//! The steps of a static instance that the compiler interpolates run after interpolating, on the
+//! font of one master made at the instance ([`job_fonts`]).
 //!
 //! A variable font's steps run in [`prepare_variable`] instead, in the same order: the filters of
 //! its variable font setting on every master and on the intermediate and alternate layers too,
@@ -57,7 +62,8 @@
 //! `glyphcraft_compile::export_params`.
 //!
 //! File › Export, `font.compile`, the CLI, the control channel and the oracle harness all build
-//! through `cmd::compile::build`, which calls [`linked`] once and [`prepare`] for every job.
+//! through `cmd::compile::build`, which calls [`linked`] once and [`job_fonts`] for every job;
+//! `font.compilePlan` calls the same two.
 //!
 //! Rows: `Filter`, `PreFilter`, the `filter.customParameter.*` rows (`.autohinting`: M10.31),
 //! `export.instanceExportFolder` (M7.10); `Import Font`, `Import Master` (M7.12); `Scale to UPM`
@@ -71,7 +77,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_compile::export_params::DISABLE_AUTOMATIC;
-use glyphcraft_compile::{Flavour, Options};
+use glyphcraft_compile::{CompileError, Flavour, Options};
 use glyphcraft_geom::{Affine, Point};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Num, Number, Value as PValue};
@@ -128,14 +134,80 @@ pub(crate) fn linked<'f>(font: &'f Font, path: Option<&Path>, warnings: &mut Vec
     })
 }
 
-/// The font `job` is built from: `font` (already [`linked`]) itself when no step applies, else a
-/// changed copy. Warnings name the parameters that could not be used.
-pub(crate) fn prepare<'f>(font: &'f Font, job: &Job, ctx: &StepContext, warnings: &mut Vec<String>) -> Result<Cow<'f, Font>> {
-    let mut font = Cow::Borrowed(font);
-    // A target that is not a static instance at a master is left to the compiler to report.
-    let Some(master) = target_master(&font, &job.target) else { return Ok(font) };
+/// The fonts one job is built from.
+pub(crate) struct JobFonts<'f> {
+    /// The font as stored, which gives the kerning, the features and the anchors.
+    pub source: Cow<'f, Font>,
+    /// [`Self::source`] with its corners, caps, smart components and the like drawn
+    /// (`glyphcraft_compile::prepare_source`), which gives the outlines.
+    pub drawn: Cow<'f, Font>,
+}
+
+/// The fonts `job` is built from, with its steps run. `font` is the whole font (already
+/// [`linked`]), and `prepared` what `glyphcraft_compile::prepare_source` makes of it.
+///
+/// A static instance the compiler interpolates (`glyphcraft_compile::needs_instance_font`: one
+/// away from the masters, for example) is interpolated first, and its steps run on that font of
+/// one master: the parameters of the font, of the interpolated master (the origin master's, its
+/// numbers interpolated) and of the instance apply. Without a step it is the font the compiler
+/// makes, unchanged.
+///
+/// The inner error is one of interpolating the instance.
+pub(crate) fn job_fonts<'f>(
+    font: &'f Font,
+    prepared: &'f Cow<'_, Font>,
+    job: &Job,
+    options: &Options,
+    ctx: &StepContext,
+    warnings: &mut Vec<String>,
+) -> Result<std::result::Result<JobFonts<'f>, CompileError>> {
+    if glyphcraft_compile::needs_instance_font(font, &job.target).is_some() {
+        let (source, drawn) = match glyphcraft_compile::sources_at(font, &job.target, options, warnings) {
+            Ok(pair) => pair,
+            Err(e) => return Ok(Err(e)),
+        };
+        // Smart components can only be drawn in the masters, whose layers they interpolate, so
+        // the steps read the drawing made there. A font without anything to draw is one font.
+        let own = matches!(prepared, Cow::Owned(_)).then_some(&*drawn);
+        let stepped = run_steps(&source, own, job, ctx, warnings)?.map(|Stepped { source, drawn }| {
+            let drawn = drawn.unwrap_or_else(|| source.clone());
+            JobFonts { source: Cow::Owned(source), drawn: Cow::Owned(drawn) }
+        });
+        return Ok(Ok(stepped.unwrap_or(JobFonts { source, drawn })));
+    }
+    Ok(Ok(match run_steps(font, None, job, ctx, warnings)? {
+        Some(Stepped { source, .. }) => {
+            let drawn = glyphcraft_compile::prepare_source(&source, warnings).into_owned();
+            JobFonts { source: Cow::Owned(source), drawn: Cow::Owned(drawn) }
+        }
+        None => JobFonts { source: Cow::Borrowed(font), drawn: Cow::Borrowed(&**prepared) },
+    }))
+}
+
+/// A font the steps changed.
+struct Stepped {
+    source: Font,
+    /// The drawing, when it is a font of its own.
+    drawn: Option<Font>,
+}
+
+/// Adds the texts of `notes` that `warnings` lacks.
+fn add_new(warnings: &mut Vec<String>, notes: Vec<String>) {
+    for note in notes {
+        if !warnings.contains(&note) {
+            warnings.push(note);
+        }
+    }
+}
+
+/// `font` with the steps of `job` run on the master its target sits at; `None` when none applies.
+/// `drawn` is the drawing of `font` when the caller has made one, and gets the same steps.
+/// Warnings name the parameters that could not be used.
+fn run_steps(font: &Font, drawn: Option<&Font>, job: &Job, ctx: &StepContext, warnings: &mut Vec<String>) -> Result<Option<Stepped>> {
+    // A target without a master is left to the compiler to report.
+    let Some(master) = target_master(font, &job.target) else { return Ok(None) };
     let (pre, post, upm, autohinting) = {
-        let levels = levels(&font, &master, &job.target);
+        let levels = levels(font, &master, &job.target);
         let autohinting = autohinting_asked(&levels, warnings);
         let mut pre = filter_strings(&levels, PRE_FILTER, warnings);
         let mut post = filter_strings(&levels, FILTER, warnings);
@@ -151,32 +223,53 @@ pub(crate) fn prepare<'f>(font: &'f Font, job: &Job, ctx: &StepContext, warnings
         }
         (usable(pre, warnings)?, usable(post, warnings)?, scale_target(&levels, warnings), autohinting)
     };
+    let upm = upm.filter(|u| *u != font.units_per_em);
+    if !autohinting && pre.is_empty() && upm.is_none() && post.is_empty() {
+        return Ok(None);
+    }
+    let mut source = font.clone();
+    let mut drawn = drawn.cloned();
     if autohinting {
-        font = Cow::Owned(autohint_on(font.into_owned(), job, warnings));
+        source = autohint_on(source, job, warnings);
+        // It has reported why it could not.
+        drawn = drawn.map(|d| autohint_on(d, job, &mut Vec::new()));
     }
-
     if !pre.is_empty() {
-        font = Cow::Owned(run_filters(font.into_owned(), &master, &pre, warnings)?);
+        source = run_filters(source, &master, &pre, warnings)?;
+        if let Some(d) = drawn {
+            let mut notes = Vec::new();
+            drawn = Some(run_filters(d, &master, &pre, &mut notes)?);
+            add_new(warnings, notes);
+        }
     }
-    if let Some(upm) = upm.filter(|u| *u != font.units_per_em) {
-        font = Cow::Owned(scaled(&font, upm, &job.label, warnings)?);
+    if let Some(upm) = upm {
+        source = scaled(&source, upm, &job.label, warnings)?;
+        if let Some(d) = drawn {
+            let mut notes = Vec::new();
+            drawn = Some(scaled(&d, upm, &job.label, &mut notes)?);
+            add_new(warnings, notes);
+        }
     }
     if !post.is_empty() {
         // The levels override each other as resolving merges them: the instance's value, else the
         // master's, else the font's.
-        let disabled = levels(&font, &master, &job.target)
+        let disabled = levels(&source, &master, &job.target)
             .into_iter()
             .rev()
             .flatten()
             .find_map(|p| p.get(DISABLE_AUTOMATIC).and_then(param_flag))
             .unwrap_or(false);
         // Before the composites are drawn, which copy their bases' outlines and not their anchors.
-        let mut placed = font.into_owned();
-        bake_origin(&mut placed, &master);
-        let decomposed = decompose_master(&placed, &master, ctx.data, !disabled, warnings);
-        font = Cow::Owned(run_filters(decomposed, &master, &post, warnings)?);
+        bake_origin(&mut source, &master);
+        if let Some(d) = &mut drawn {
+            bake_origin(d, &master);
+        }
+        let decomposed = decompose_master(&source, drawn, &master, ctx.data, !disabled, warnings);
+        source = run_filters(decomposed, &master, &post, warnings)?;
+        // Nothing is left to draw in it.
+        drawn = None;
     }
-    Ok(font)
+    Ok(Some(Stepped { source, drawn }))
 }
 
 /// `font`, which `label` is built from, scaled to `upm` units per em. A scaling that cannot be done
@@ -197,7 +290,7 @@ pub fn filtered_master(font: &Font, master: &str, warnings: &mut Vec<String>) ->
     crate::cmd::install()?;
     let data = crate::glyph_data::builtin()?;
     let job = Job { label: master.to_string(), source: "master", target: Target::Master(master.to_string()) };
-    Ok(prepare(font, &job, &StepContext { data: &data }, warnings)?.into_owned())
+    Ok(run_steps(font, None, &job, &StepContext { data: &data }, warnings)?.map_or_else(|| font.clone(), |stepped| stepped.source))
 }
 
 /// The font the variable font of `setting` is built from: `font` with the setting's PreFilter and
@@ -323,7 +416,7 @@ impl VariableSteps<'_> {
             let drawn = decompose_special_layers(&out, specials, notes);
             for (master, _) in specials {
                 crate::work::check()?;
-                let decomposed = decompose_master(&out, master, self.data, self.propagates, notes);
+                let decomposed = decompose_master(&out, None, master, self.data, self.propagates, notes);
                 out = Cow::Owned(run_filters(decomposed, master, post, notes)?);
             }
             for (master, layers) in specials {
@@ -461,7 +554,8 @@ fn webfont_containers(params: &Params, label: &str, warnings: &mut Vec<String>) 
 }
 
 /// The id of the master whose layers `target` draws: the master itself, or the one a static
-/// instance sits at. `None` for anything else.
+/// instance sits at (in a font interpolated at the instance, its only one). `None` for anything
+/// else.
 fn target_master(font: &Font, target: &Target) -> Option<String> {
     match target {
         Target::Master(id) => font.master(id).ok().map(|m| m.id.clone()),
@@ -1002,11 +1096,12 @@ fn bake_origin_where(font: &mut Font, baked: impl Fn(&Layer) -> bool) {
 
 /// `font` as Filter strings see it: corner and smart components drawn, then every component of
 /// the master layers of `master` replaced by the outlines it stands for, each composite keeping
-/// the anchors it inherited when the export `propagates` them. A glyph whose components cannot be
+/// the anchors it inherited when the export `propagates` them. `drawn` is `font` with the corner
+/// and smart components drawn, when the caller has it. A glyph whose components cannot be
 /// resolved keeps them, with a warning.
-fn decompose_master(font: &Font, master: &str, data: &GlyphData, propagates: bool, warnings: &mut Vec<String>) -> Font {
+fn decompose_master(font: &Font, drawn: Option<Font>, master: &str, data: &GlyphData, propagates: bool, warnings: &mut Vec<String>) -> Font {
     let inherited = if propagates { inherited_anchors(font, master, data, warnings) } else { None };
-    let mut out = glyphcraft_compile::prepare_source(font, warnings).into_owned();
+    let mut out = drawn.unwrap_or_else(|| glyphcraft_compile::prepare_source(font, warnings).into_owned());
     let mut budget = MAX_DECOMPOSED_ELEMENTS;
     let mut changes: Vec<(usize, Vec<Shape>)> = Vec::new();
     let mut kept: Vec<(String, String)> = Vec::new();
