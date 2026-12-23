@@ -139,7 +139,9 @@ convert curves.
    as fontc writes them; the option to keep every on-curve node writes glyphs as fontmake does by
    default (`compile.dropImpliedOnCurves`).
 4. **Direction** (TrueType only). Reverse contours unless told to keep them
-   (`compile.reverseContourDirection`).
+   (`compile.reverseContourDirection`). Opening a font with TrueType outlines turns its contours
+   round, into the direction sources are drawn in, so this step gives them the font's own direction
+   again and CFF outlines need no step. In such a document `outlines.keepDirection` has no effect.
 
    The source's `sortContours` and `reverseContourDirection` filters (`compile.sourceFilters`)
    run on a glyph's own contours before step 1 when they say `pre`, else between steps 2 and 3.
@@ -1079,10 +1081,8 @@ makeotf in these points:
   the Macintosh name ID 17 alone.
 - A TrueType source built as TrueType keeps its glyph order and code points; a
   GlyphOrderAndAliasDB that is applied must list the same glyphs in the same order. Its contours
-  keep their direction unless `outlines.keepDirection` is given or the areas of the default
-  master's contours add up to PostScript direction, as after Correct Path Direction: they are
-  reversed then. The reference keeps the direction of such a source too. A release build gets no
-  stub `DSIG` unless `stub-dsig` or the project file asks for one.
+  have the source font's direction, and a release build gets no stub `DSIG` unless `stub-dsig` or
+  the project file asks for one.
 - An opened OpenType font states the top of its underline, as `post` does, so its `post` keeps the
   position and the CFF table gets the centre, half the thickness lower.
 - A CID-keyed source, and one whose feature code has a `table vmtx` block, gets `vhea`, `vmtx`

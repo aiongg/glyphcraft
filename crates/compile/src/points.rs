@@ -376,7 +376,8 @@ pub(crate) fn kept_nodes(font: &Font, glyph: &str, master: &str) -> Vec<Point> {
     source_nodes(layer).into_iter().flatten().filter(|n| n.1).map(|n| n.0).collect()
 }
 
-/// Where the nodes of a closed quadratic path are among the points of its contour.
+/// Where the nodes of a closed quadratic path are among the points of its contour, in the order the
+/// layer's imported program numbers them.
 pub(crate) struct NodeOrder {
     /// Per node, its place in [`path_points`] of [`glyphcraft_model::Path::to_contour`].
     places: Vec<usize>,
@@ -387,7 +388,17 @@ pub(crate) struct NodeOrder {
 /// The [`NodeOrder`] of each path of `layer`; `None` when it holds anything but closed quadratic
 /// paths with an on-curve node and no stray handles.
 pub(crate) fn node_orders(layer: &Layer) -> Option<Vec<NodeOrder>> {
-    layer.shapes.iter().map(|s| if let Shape::Path(p) = s { node_order(p) } else { None }).collect()
+    let turned = glyphcraft_hinting::imported::numbers_turned(layer);
+    let order = |s: &Shape| {
+        let Shape::Path(p) = s else { return None };
+        let mut order = node_order(p)?;
+        // As `Path::turn` orders the nodes of a path that has an on-curve one.
+        if turned && let Some(rest) = order.places.get_mut(1..) {
+            rest.reverse();
+        }
+        Some(order)
+    };
+    layer.shapes.iter().map(order).collect()
 }
 
 fn node_order(path: &glyphcraft_model::Path) -> Option<NodeOrder> {
@@ -424,7 +435,7 @@ fn node_order(path: &glyphcraft_model::Path) -> Option<NodeOrder> {
 }
 
 /// The glyph of `contours`, which the paths of `orders` were drawn as, with the paths' nodes as
-/// its points, in their order; `None` when the contours are not theirs.
+/// its points, in the order of `orders`; `None` when the contours are not theirs.
 pub(crate) fn in_node_order(contours: &[BezPath], orders: &[NodeOrder]) -> Option<SimpleGlyph> {
     if contours.len() != orders.len() {
         return None;
@@ -643,7 +654,7 @@ pub fn point_indexes(font: &Font, target: &Target, glyph: &str, options: &Option
     let settings = outline::Settings {
         flavour: Flavour::TrueType,
         tolerance: options.conversion_tolerance(&resolved),
-        keep_direction: options.keep_direction,
+        keep_direction: options.keeps_direction(Some(&*source)),
         curves: options.curves,
         drop_implied: options.drop_implied_on_curves,
         max_expanded: MAX_EXPANDED_ELEMENTS,

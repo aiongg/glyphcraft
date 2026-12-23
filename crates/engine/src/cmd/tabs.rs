@@ -334,7 +334,16 @@ fn select_master(s: &mut Session, v: &Value) -> Result<Value> {
 
 /// The tab view commands change: the showing one, or while Font View shows, the one shown last.
 pub(super) fn current_tab(s: &Session, p: &Params) -> Result<u64> {
-    s.edit_tabs().and_then(DocTabs::current).ok_or_else(|| p.bad("no Edit View tab is open: view.newTab opens one"))
+    let tabs = s.edit_tabs();
+    tabs.and_then(DocTabs::current).ok_or_else(|| {
+        p.bad(match tabs {
+            // The tab shown last was closed or lost its glyphs, or none of the open ones was shown yet.
+            Some(tabs) if !tabs.strip().tabs().is_empty() => {
+                "Font View shows, and none of the open tabs is the one shown last: view.showTab shows one"
+            }
+            _ => "no Edit View tab is open: view.newTab opens one",
+        })
+    })
 }
 
 fn select_layer(s: &mut Session, v: &Value) -> Result<Value> {

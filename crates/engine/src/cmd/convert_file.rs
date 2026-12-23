@@ -754,6 +754,7 @@ impl Settings {
         let (font, mut left_behind) = prepare(font, &steps, true)?;
         let bytes = glyphcraft_tables::write(&font, &WriteOptions::default())?;
         let mut decompiled = glyphcraft_decompile::decompile(&bytes, None)?;
+        crate::io::turn_truetype_contours(&mut decompiled.font);
         left_behind.extend(decompiled.warnings);
         let model = &mut decompiled.font;
         let used: HashSet<u32> = model.glyphs.iter().flat_map(|g| g.unicodes.iter().copied()).collect();
@@ -917,7 +918,8 @@ fn ufo(font: &SfntFont, mut steps: PrepareOptions) -> Result<Converted> {
     }
     let (font, mut left_behind) = prepare(font, &steps, true)?;
     let bytes = glyphcraft_tables::write(&font, &WriteOptions::default())?;
-    let decompiled = glyphcraft_decompile::decompile(&bytes, None)?;
+    let mut decompiled = glyphcraft_decompile::decompile(&bytes, None)?;
+    crate::io::turn_truetype_contours(&mut decompiled.font);
     left_behind.extend(decompiled.warnings);
     let mut files = glyphcraft_io_ufo::ufo::write(&decompiled.font)?;
     let (strikes, partly) = crate::io::ufo_strikes::files(&decompiled.font);

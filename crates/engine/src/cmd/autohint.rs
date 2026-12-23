@@ -6,7 +6,7 @@
 //! Each glyph is hinted as a CFF export of the master would hint it
 //! (`glyphcraft_compile::cff_hints`): the master's outline with components decomposed, drawn as
 //! a charstring draws it, against the zones and stems of the Private dict that export writes.
-//! A glyph of an opened TrueType font, drawn clockwise around its ink, is turned to the direction
+//! A glyph of an opened compiled font that is drawn clockwise around its ink is turned to the direction
 //! the autohinter reads; the outline in the font stays as it is.
 //! Only stems are stored: a layer holds stem and ghost hints, and an export builds the hint
 //! masks from them again; counter masks and flex are the export's alone. Each edge is linked to
@@ -442,9 +442,10 @@ fn layer_dict(font: &Font, layer: &Layer, at: Option<&[f64]>, warnings: &mut Vec
 
 /// The contours of `outline` as the autohinter reads them, and the drawing steps they come from.
 ///
-/// The autohinter takes the inside of counter-clockwise contours for ink. An opened TrueType font
-/// keeps its contours as the font draws them, clockwise around the ink, and the space between two
-/// such edges is a counter to the autohinter, not a stem: such an outline is turned. `turn` holds
+/// The autohinter takes the inside of counter-clockwise contours for ink. A glyph of an opened
+/// compiled font may run clockwise around its ink, where the font itself has it the wrong way
+/// round, and the space between two such edges is a counter to the autohinter, not a stem: such an
+/// outline is turned. `turn` holds
 /// that decision for the masters of one glyph, made on the first that draws anything, so that
 /// their contours keep matching.
 pub(super) fn hinted_outline(font: &Font, outline: &BezPath, turn: &mut Option<bool>) -> (Vec<BezPath>, Vec<PathOp>) {

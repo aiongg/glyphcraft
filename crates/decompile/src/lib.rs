@@ -141,7 +141,8 @@ pub fn sniff(bytes: &[u8]) -> Option<&'static str> {
 }
 
 /// Reads a compiled font (a Type 1 font and a bare CFF font program too). `face` chooses a
-/// member of a collection.
+/// member of a collection. TrueType contours run as in the font, outer ones clockwise; the engine
+/// turns them round when it opens the font as a document.
 pub fn decompile(bytes: &[u8], face: Option<u32>) -> Result<Decompiled, DecompileError> {
     if type1::is_type1(bytes) {
         return type1::decompile_type1(bytes);

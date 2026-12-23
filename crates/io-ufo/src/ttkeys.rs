@@ -15,9 +15,11 @@
 //! **The glyph id.** A glyph program belongs to one outline, named by `id`: the `HashPointPen`
 //! digest of the TrueType glyph (its advance, each point's type and position, and each
 //! component's base glyph drawn in place with the component's transform), or the SHA-512 of that
-//! text once it is 128 characters or longer. The reader takes a program only when `id` is the
-//! digest of the outline read beside it, as ufo2ft compiles a program only then; any other
-//! stays user data, written back as it was, and the reader says why. The writer writes a program
+//! text once it is 128 characters or longer. A TrueType compiler reverses a source's contours, so
+//! the glyph `id` names may have the points of the outline beside it as they are or turned round
+//! ([`glyphcraft_model::Path::turn`]). The reader takes a program when `id` is the digest of
+//! either, and keeps which one the program numbers; any other stays user data, written back as it
+//! was, and the reader says why. The writer writes a program
 //! only while it still belongs to its layer's outline ([`ImportedProgram::Current`]) and the
 //! layer is one a TrueType glyph can be made of point for point: closed quadratic contours, or
 //! components alone. Any other program stays in the layer's user data, under GlyphCraft's keys.
@@ -33,7 +35,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
-use glyphcraft_hinting::imported::{ImportedProgram, imported_program};
+use glyphcraft_hinting::imported::{ImportedProgram, imported_program, numbered, numbers_turned, set_numbers_turned};
 use glyphcraft_hinting::settings::{CVT_TABLE, FPGM_TABLE_ASSEMBLY, IMPORTED_GLYPH_PROGRAM_KEY, IMPORTED_OUTLINE_KEY, PREP_TABLE_ASSEMBLY};
 use glyphcraft_hinting::{MAX_CONTROL_TEXT, MAX_CVT_ENTRIES};
 use glyphcraft_model::{Family, Font, Layer, Master, NodeKind, Params, Shape};
@@ -132,7 +134,7 @@ pub(crate) fn glyph_to_model(v: &Value) -> Result<String, String> {
 /// while it says the same. `width` is the advance the file states, which the id names.
 pub(crate) fn glyph_to_ufo(font: &Font, layer: &Layer, width: f64, kept: Option<&Value>) -> Option<Value> {
     let ImportedProgram::Current(assembly) = imported_program(layer) else { return None };
-    let id = outline_id_at(font, layer, width)?;
+    let id = outline_id_at(font, layer, width, numbers_turned(layer))?;
     if let Some(k) = kept
         && glyph_program(k).is_ok_and(|p| p.assembly == assembly && p.id == id)
     {
@@ -143,6 +145,16 @@ pub(crate) fn glyph_to_ufo(font: &Font, layer: &Layer, width: f64, kept: Option<
     d.insert(VERSION, string(FORMAT_VERSION));
     d.insert(ID, string(&id));
     Some(Value::Dict(d))
+}
+
+/// Sets which way round a program just read from `v` numbers the nodes of `layer`: turned round when
+/// only that outline has the id `v` states. `width` is the advance the file states.
+pub(crate) fn number_by_id(font: &Font, layer: &mut Layer, width: f64, v: &Value) {
+    let Some(id) = v.as_dict().and_then(|d| d.get(ID)).and_then(Value::as_str) else { return };
+    let names = |turned| outline_id_at(font, layer, width, turned).as_deref() == Some(id);
+    if !names(false) && names(true) {
+        set_numbers_turned(layer, true);
+    }
 }
 
 /// Whether the GLIF lib writer leaves layer user-data key `key` out: `keys`, the lib entries the
@@ -159,7 +171,9 @@ pub(crate) fn read_warnings(font: &Font) -> Vec<String> {
             let Some(v) = l.info.user_data.get(INSTRUCTIONS) else { continue };
             let reason = match glyph_program(v) {
                 Err(e) => e,
-                Ok(p) if outline_id_at(font, l, file_width(l)).as_deref() != Some(p.id) => "its id does not match the outline".to_string(),
+                Ok(p) if [false, true].iter().all(|t| outline_id_at(font, l, file_width(l), *t).as_deref() != Some(p.id)) => {
+                    "its id does not match the outline".to_string()
+                }
                 Ok(_) => "the outline cannot be written as a TrueType glyph point for point".to_string(),
             };
             found.push(format!("`{}` ({reason})", g.name));
@@ -197,15 +211,16 @@ fn file_width(l: &Layer) -> f64 {
 }
 
 /// The `HashPointPen` id of the TrueType glyph the layer makes, or `None` when the layer is not
-/// one a TrueType glyph is made of point for point.
+/// one a TrueType glyph is made of point for point. The points are the nodes as they are.
 pub fn outline_id(font: &Font, layer: &Layer) -> Option<String> {
-    outline_id_at(font, layer, layer.width)
+    outline_id_at(font, layer, layer.width, false)
 }
 
-/// [`outline_id`] for a file that states the advance `width`.
-fn outline_id_at(font: &Font, layer: &Layer, width: f64) -> Option<String> {
+/// [`outline_id`] for a file that states the advance `width`, with every path turned round when
+/// `turned`, those of the glyphs its components draw included.
+fn outline_id_at(font: &Font, layer: &Layer, width: f64, turned: bool) -> Option<String> {
     let mut text = format!("w{}", round(width)?);
-    draw(font, layer, &mut text, 0)?;
+    draw(font, layer, turned, &mut text, 0)?;
     Some(hashed(text))
 }
 
@@ -230,7 +245,7 @@ fn round(v: f64) -> Option<i64> {
 }
 
 /// Appends what `HashPointPen` records for the layer's glyph.
-fn draw(font: &Font, layer: &Layer, out: &mut String, depth: usize) -> Option<()> {
+fn draw(font: &Font, layer: &Layer, turned: bool, out: &mut String, depth: usize) -> Option<()> {
     if depth > MAX_COMPONENT_DEPTH || out.len() > MAX_ID_TEXT {
         return None;
     }
@@ -246,6 +261,7 @@ fn draw(font: &Font, layer: &Layer, out: &mut String, depth: usize) -> Option<()
                 if !p.closed || p.nodes.iter().any(|n| n.kind == NodeKind::Curve) {
                     return None;
                 }
+                let p = numbered(p, turned);
                 // An on-curve point after an off-curve one ends a quadratic segment (`q`), any
                 // other a line (`l`); the first looks back to the last.
                 let mut after_off = p.nodes.last().is_some_and(|n| n.kind == NodeKind::OffCurve);
@@ -263,7 +279,7 @@ fn draw(font: &Font, layer: &Layer, out: &mut String, depth: usize) -> Option<()
             Shape::Component(c) => {
                 let base = font.glyph(&c.glyph)?.layer(&layer.master)?;
                 out.push('[');
-                draw(font, base, out, depth + 1)?;
+                draw(font, base, turned, out, depth + 1)?;
                 let [xx, xy, yx, yy, dx, dy] = c.affine().as_coeffs();
                 let (dx, dy) = (round(dx)?, round(dy)?);
                 // The 2×2 part as `F2Dot14` stores it (no negative zero); Python prints the identity as

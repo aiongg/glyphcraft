@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_hinting::imported::{ImportedProgram, imported_program, set_imported_program};
+use glyphcraft_hinting::imported::{ImportedProgram, imported_program, numbers_turned, set_imported_program};
 use glyphcraft_model::{Component, Font, Node, NodeKind, Path, Shape};
 use glyphcraft_plist::{Dict, Value};
 
@@ -226,6 +226,23 @@ fn a_changed_outline_keeps_its_program_under_glyphcrafts_keys_only() {
     assert!(!h.contains(INSTRUCTIONS) && h.contains(IMPORTED_GLYPH_PROGRAM_KEY), "{h}");
     // The composite's own components did not change, so its program is still written.
     assert!(s(&out["glyphs/H_c.glif"]).contains(INSTRUCTIONS));
+}
+
+/// A compiler reverses a source's contours, so a program and its id may be made for the points
+/// turned round: the first stays first. The composite's id has its base's points the same way.
+#[test]
+fn a_program_made_for_the_reversed_contours_is_read_and_written_back() {
+    let mut files = hinted();
+    let turned = "l50+0l50+700l150+700l150+0|";
+    let as_drawn = H_ID.trim_start_matches("w600");
+    edit(&mut files, "glyphs/H_.glif", as_drawn, turned);
+    edit(&mut files, "glyphs/H_c.glif", as_drawn, turned);
+    let (font, warnings) = unchanged(&files);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    for (name, text) in [("H", H_PROGRAM), ("Hc", HC_PROGRAM)] {
+        assert_eq!(program(&font, name), ImportedProgram::Current(text));
+        assert!(numbers_turned(&font.glyph(name).unwrap().layers[0]), "{name}");
+    }
 }
 
 #[test]

@@ -140,6 +140,11 @@ impl Renumbered {
         }
     }
 
+    /// The renamed glyphs' names after the edit, by their names before it.
+    pub(crate) fn names_after(&self) -> HashMap<&str, &str> {
+        self.before.iter().filter_map(|(now, was)| Some((was.as_deref()?, now.as_str()))).collect()
+    }
+
     /// The glyph of `old`, the font before the edit, that the glyph named `name` after it was.
     pub(crate) fn glyph_before<'a>(&self, old: &'a Font, name: &str) -> Option<&'a Arc<Glyph>> {
         match self.before.get(name) {
@@ -174,7 +179,7 @@ pub enum RemapMode {
 pub fn remap_after_edit(old: &Font, mut new: Font, mode: RemapMode, skip: &Renumbered) -> Result<(Font, RemapReport), HintingError> {
     let mut report = RemapReport::default();
     // Before the glyphs are compared: removing or reordering metrics changes no glyph.
-    crate::remap_guides::renumber_line_links(old, &mut new);
+    crate::remap_guides::renumber_line_links(old, &mut new, skip);
     let (now, before) = (new.glyphs.as_arcs(), old.glyphs.as_arcs());
     if std::ptr::eq(now, before) {
         return Ok((new, report));
