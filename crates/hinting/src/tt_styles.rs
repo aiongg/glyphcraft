@@ -4,8 +4,9 @@
 //! by its own x-height; what follows is fitted to ttfautohint 1.8.4's output on synthetic fonts
 //! (`docs/plans/M10.md`, M10.52), its source not read.
 //!
-//! The zones of a build form groups. Group 0 holds the master's TT zones, for Latin. A script
-//! whose x-height lies in the master's `xHeight` zone joins it; any other script whose letters the
+//! The zones of a build form groups. Group 0 holds the master's TT zones, for Latin, and a zone for
+//! each height of the Latin letters that none of them covers. A script
+//! whose x-height lies in the x-height zone of that group joins it; any other script whose letters the
 //! font draws has a group of its own, with zones measured on its letters. A group's zones scale
 //! by the group's x-height, or only round ([`Script::scales`] off, or no x-height letter drawn).
 //! Group [`NO_ZONES`] is for the glyphs of no script: their stems are hinted without zones.
@@ -656,6 +657,9 @@ fn zone(name: String, m: &Measured) -> TtZone {
     TtZone { name, position: flat, size: if size == 0.0 { one } else { size }, ..TtZone::default() }
 }
 
+/// Highest and lowest place of a measured Latin zone, in font units.
+const MAX_ZONE_HEIGHT: f64 = 16_383.0;
+
 /// The letters the Latin zones are measured on ([`measured_zones`]): the name of the zone, its
 /// side and the letters that end there. The x-height and cap-height letters are those the
 /// ttfautohint manual lists.
@@ -674,16 +678,7 @@ const LATIN_ZONES: [(&str, bool, &[char]); 5] = [
 /// the capitals). [`crate::prepare_settings`] adds the zones of the other scripts.
 pub fn measured_zones(font: &Font, master: &str) -> Vec<TtZone> {
     let mut out: Vec<TtZone> = Vec::new();
-    for (name, top, list) in LATIN_ZONES {
-        let names: Vec<&String> = list
-            .iter()
-            .filter_map(|c| font.glyphs.iter().find(|g| g.unicodes.contains(&u32::from(*c))))
-            .filter(|g| g.layer(master).is_some_and(|l| !l.shapes.is_empty()))
-            .map(|g| &g.name)
-            .collect();
-        let Some(largest) = clusters(font, master, &names, top).into_iter().max_by_key(|c| c.letters.len()) else { continue };
-        let Some(at) = edges(font, master, &largest.letters, top) else { continue };
-        let measured = Measured { top, main: at, here: at, letters: largest.letters.len(), class: Class::Caseless };
+    for (name, measured) in latin(font, master, master) {
         if held(&out, 0.0, &measured).is_none() {
             out.push(zone(name.to_string(), &measured));
         }
@@ -691,28 +686,100 @@ pub fn measured_zones(font: &Font, master: &str) -> Vec<TtZone> {
     out
 }
 
+/// The zones of [`LATIN_ZONES`] with a drawn letter: which letters make each is decided on `main`,
+/// their heights are read on both masters.
+fn latin(font: &Font, main: &str, here: &str) -> Vec<(&'static str, Measured)> {
+    let mut out = Vec::new();
+    for (name, top, list) in LATIN_ZONES {
+        let names: Vec<&String> = list
+            .iter()
+            .filter_map(|c| font.glyphs.iter().find(|g| g.unicodes.contains(&u32::from(*c))))
+            .filter(|g| g.layer(main).is_some_and(|l| !l.shapes.is_empty()))
+            .map(|g| &g.name)
+            .collect();
+        let Some(largest) = clusters(font, main, &names, top).into_iter().max_by_key(|c| c.letters.len()) else { continue };
+        let Some(on_main) = edges(font, main, &largest.letters, top) else { continue };
+        let on_here = if here == main { None } else { edges(font, here, &largest.letters, top) };
+        out.push((name, Measured { top, main: on_main, here: on_here.unwrap_or(on_main), letters: largest.letters.len(), class: Class::Caseless }));
+    }
+    out
+}
+
+/// What [`complete_latin`] adds to a master's TT zones.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct LatinZones {
+    /// The zones to append to the main master's list, and to the settings' list, one for one.
+    pub main: Vec<TtZone>,
+    pub here: Vec<TtZone>,
+    /// The place in either list, the added zones included, of the zone the x-height letters end in;
+    /// `None` without such a letter.
+    pub x_zone: Option<usize>,
+}
+
+/// The heights of the Latin letters that none of the main master's TT zones covers, as zones
+/// ([`LATIN_ZONES`]), since ttfautohint measures its own and hints a font without zones too. A zone of
+/// the master that covers a part of a measured one stands for it.
+pub(crate) fn complete_latin(font: &Font, settings: &HintSettings, main_zones: &[TtZone], fuzz: f64) -> LatinZones {
+    let mut out = LatinZones::default();
+    if settings.tt_zones.len() != main_zones.len() {
+        return out;
+    }
+    let main = if font.master(&settings.main_master).is_ok() { settings.main_master.as_str() } else { settings.master.as_str() };
+    let fuzz = if fuzz.is_finite() { fuzz.max(0.0) } else { 0.0 };
+    let mut all = main_zones.to_vec();
+    for (name, measured) in latin(font, main, &settings.master) {
+        let at = held(&all, fuzz, &measured).or_else(|| overlapping(&all, fuzz, &measured));
+        if at.is_none() {
+            let Measured { main: (a, b), here: (c, d), .. } = measured;
+            // What a `cvt ` entry cannot hold is no zone.
+            if all.len() >= MAX_TT_ZONES || [a, b, c, d].iter().any(|v| v.abs() > MAX_ZONE_HEIGHT) {
+                continue;
+            }
+            let name = if all.iter().any(|z| z.name == name) { format!("autohint {name}") } else { name.to_string() };
+            out.here.push(zone(name.clone(), &measured));
+            let on_main = zone(name, &Measured { here: measured.main, ..measured });
+            out.main.push(on_main.clone());
+            all.push(on_main);
+        }
+        if name == "xHeight" {
+            out.x_zone = at.or_else(|| all.len().checked_sub(1));
+        }
+    }
+    out
+}
+
+/// The zone of `zones` that shares a height with `m`, on its side.
+fn overlapping(zones: &[TtZone], fuzz: f64, m: &Measured) -> Option<usize> {
+    let (bottom, top) = (m.main.0.min(m.main.1), m.main.0.max(m.main.1));
+    zones.iter().position(|z| {
+        let (lo, hi) = (z.position.min(z.position + z.size) - fuzz, z.position.max(z.position + z.size) + fuzz);
+        z.size != 0.0 && (z.size > 0.0) == m.top && lo <= top && bottom <= hi
+    })
+}
+
 /// What [`measure_scripts`] adds.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct ScriptZones {
     /// The zones of its groups are numbered from the first of `zones`.
     pub styles: Styles,
-    /// A script that shares the master's `xHeight` zone draws an x-height letter.
+    /// A script that shares the master's x-height zone draws an x-height letter.
     pub x_height: bool,
-    /// A letter of one of the scripts has its top in the zone: `xHeight`, `capHeight`.
+    /// A letter of one of the scripts has its top in the zone: the x-height zone, `capHeight`.
     pub holds: [bool; 2],
     /// Zones to append to the settings' list, in order.
     pub zones: Vec<TtZone>,
 }
 
 /// Measures the scripts other than Latin that the font draws; `main_zones` are the main master's
-/// TT zones and `fuzz` its TTFBlueFuzz; `settings` are the master's being built.
-pub(crate) fn measure_scripts(font: &Font, settings: &HintSettings, main_zones: &[TtZone], fuzz: f64) -> ScriptZones {
+/// TT zones, `latin_x` the one of them the Latin x-height letters end in (`None`: the one named
+/// `xHeight`) and `fuzz` its TTFBlueFuzz; `settings` are the master's being built.
+pub(crate) fn measure_scripts(font: &Font, settings: &HintSettings, main_zones: &[TtZone], latin_x: Option<usize>, fuzz: f64) -> ScriptZones {
     let mut out = ScriptZones::default();
     out.styles.scripts.insert(0, 0);
     let main = if font.master(&settings.main_master).is_ok() { settings.main_master.as_str() } else { settings.master.as_str() };
     let fuzz = if fuzz.is_finite() { fuzz.max(0.0) } else { 0.0 };
     let named = |n: &str| main_zones.iter().position(|z| z.name == n);
-    let (x_zone, cap_zone) = (named("xHeight"), named("capHeight"));
+    let (x_zone, cap_zone) = (latin_x.or_else(|| named("xHeight")), named("capHeight"));
     let room = MAX_TT_ZONES.saturating_sub(settings.tt_zones.len());
     for (s, list) in letters(font, main) {
         let Some(script) = script_info(s) else { continue };
@@ -1062,6 +1129,37 @@ mod tests {
         };
         assert_eq!(sizes(&x), [60.0]);
         assert!(!sizes(&cyr).is_empty() && sizes(&cyr).iter().all(|s| ![40.0, 60.0].contains(s)), "{:?}", sizes(&cyr));
+    }
+
+    /// A UFO or a compiled font may state no zones, or zones without the metrics' names. The rows are
+    /// those of the same letters with named zones.
+    #[test]
+    fn latin_letters_have_zones_and_scaling_without_named_ones() {
+        let mut font = boxes(&[('x', 516.0), ('v', 516.0), ('H', 700.0), ('E', 700.0)]);
+        let options = TtAutohintOptions::default();
+        let rows = |font: &Font| [9, 12, 16, 20, 27].map(|ppem| (top(font, 'x', &options, ppem), top(font, 'H', &options, ppem)));
+        let named = rows(&font);
+        assert_eq!(named[1].0, 7.0, "6.19 pixels go up with the x-height scaling");
+
+        let masters = std::sync::Arc::make_mut(&mut font.masters);
+        masters[0].metric_values.iter_mut().for_each(|v| v.over = 0.0);
+        let mut settings = HintSettings::for_master(&font, "m01").unwrap();
+        assert!(settings.tt_zones.is_empty());
+        let measured = crate::prepare_settings(&font, &mut settings, &options);
+        let names: Vec<&str> = settings.tt_zones.iter().map(|z| z.name.as_str()).collect();
+        assert_eq!(names, ["baseline", "xHeight", "capHeight"]);
+        assert_eq!((measured.own_zones, measured.x_zone, measured.x_height), (0, Some(1), true));
+        assert_eq!(rows(&font), named, "no zones at all");
+
+        // The master's own zone under another name scales, and the heights it lacks are added.
+        let masters = std::sync::Arc::make_mut(&mut font.masters);
+        masters[0].zones = vec![glyphcraft_model::AlignmentZone { pos: 510.0, size: 12.0 }];
+        let mut settings = HintSettings::for_master(&font, "m01").unwrap();
+        let measured = crate::prepare_settings(&font, &mut settings, &options);
+        let names: Vec<&str> = settings.tt_zones.iter().map(|z| z.name.as_str()).collect();
+        assert_eq!(names, ["zone 1", "baseline", "capHeight"]);
+        assert_eq!((measured.own_zones, measured.x_zone), (1, Some(0)));
+        assert_eq!(top(&font, 'x', &options, 12), 7.0);
     }
 
     /// Outside the hint set range the origin of a stem in no zone is placed as at the range's end,

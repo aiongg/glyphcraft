@@ -71,6 +71,11 @@ pub const FN_AUTO_OVERSHOOT: u8 = 11;
 /// entry (−1: none), the group's scaled x-height and its fitted one. The caller reads both from
 /// storage, where their numbers are constants the analysis of a program can follow.
 pub const FN_AUTO_STEM_GROUP: u8 = 12;
+/// Rounds the origin of an autohinted stem that lies in no zone: point, lowest and highest size of
+/// the hinting range. Outside the range the rounding is done at the nearest of the two, on the
+/// point's position scaled to it, and the result scaled back: a hint set of the range's end,
+/// stretched to the size.
+pub const FN_AUTO_ROUND: u8 = 13;
 
 /// Storage set by `prep`: 1 when overshoots show at this size.
 pub const S_SHOW_OVERSHOOTS: u8 = 0;
