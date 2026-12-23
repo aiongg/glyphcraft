@@ -559,6 +559,37 @@ fn every_language_of_a_statement_applies_the_lookups_in_the_order_they_are_writt
 }
 
 #[test]
+fn a_class_defined_again_has_the_same_members_for_every_language() {
+    for (before, body) in [
+        // Twice behind the statement, and once ahead of it.
+        ("", "@x = [a]; sub @x by c; @x = [b]; sub @x by d;"),
+        ("@x = [a];", "sub @x by c; @x = [b]; sub @x by d;"),
+        // Changed in a named block, and behind it.
+        ("@x = [a];", "sub @x by c; lookup n { @x = [b]; sub @x by d; } n; sub i by f; @x = [e]; sub @x by i;"),
+        ("", "lookup n { @x = [b]; sub a by b; } n; sub @x by c; @x = [e]; sub @x by i;"),
+    ] {
+        let code = |tags: &str| static_text(&format!("{before} feature ccmp {{ script latn; language {tags} exclude_dflt; {body} }} ccmp;"));
+        let (alone, all) = (code("AZE"), code("AZE CRT TRK"));
+        for language in [b"AZE ", b"CRT ", b"TRK "] {
+            for glyph in ["a", "b", "e", "i"] {
+                assert_eq!(latin_result(&all, language, glyph), latin_result(&alone, b"AZE ", glyph), "{glyph}: {before} {body}\n{all}");
+            }
+        }
+    }
+    // Also a class of an earlier text of the file.
+    let mut state = FileState::default();
+    lower_after("@x = [a];", false, &mut state).unwrap();
+    let (text, _) = lower_after("feature ccmp { language AZE CRT; sub @x by c; @x = [b]; sub @x by d; } ccmp;", false, &mut state).unwrap();
+    assert!(text.contains("language CRT;\n@x = [a]; sub @x by c; @x = [b]; sub @x by d;"), "{text}");
+}
+
+#[test]
+fn a_mark_class_under_several_languages_is_defined_once() {
+    let text = static_text("feature mark { language AZE CRT; markClass acute <anchor 0 0> @TOP; pos base a <anchor 1 2> mark @TOP; } mark;");
+    assert_eq!((text.matches("markClass").count(), text.matches("pos base").count()), (1, 2), "{text}");
+}
+
+#[test]
 fn a_named_block_behind_other_rules_is_one_lookup_for_every_language() {
     // `liga` names the block too: a copy of it would apply a second time where both features do.
     let lowered = static_text(

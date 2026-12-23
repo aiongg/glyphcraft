@@ -25,7 +25,7 @@
 //! | the same in a feature block with a `condition`, or with a `language` after the lookup that inherits the rules before it | the lookup moved before the feature block, which stays whole |
 //! | `standalone lookup …` outside any block | the keyword dropped |
 //! | `sub @A by @B [x];`, `sub @A by @B @One;` | the one-member class written as its glyph, so it repeats |
-//! | `language A B C;` and the statements up to the next `script`, `language` or the block's end | the statement and the statements once per tag; a named lookup block is written once and referred to by name after that, and a class definition is written once; the rules before a named block are written for every tag before the block is, and the first tag's `language` statement again after them, so the lookups keep their order; each repeat starts under the `condition` and with the lookup flags of the place it repeats, and a repeated reference is followed by the flags its block sets |
+//! | `language A B C;` and the statements up to the next `script`, `language` or the block's end | the statement and the statements once per tag; a named lookup block is written once and referred to by name after that, and a class definition is written once unless it changes a class, a `markClass` statement always; the rules before a named block are written for every tag before the block is, and the first tag's `language` statement again after them, so the lookups keep their order; each repeat starts under the `condition` and with the lookup flags of the place it repeats, and a repeated reference is followed by the flags its block sets |
 //! | a standalone lookup moved before the feature block, when a rule or an included file stands before it in the block | a lookup block without rules in its place, which ends the lookup before it as the block did |
 //! | `sub @A by @B @C;` | unchanged: the compiler reads it |
 //!
@@ -61,6 +61,8 @@ pub struct FileState {
     /// is `DFLT dflt`.
     first_system: Option<(String, String)>,
     breaks: Breaks,
+    /// Class name (with its `@`) to its last definition, as lowered.
+    definitions: HashMap<String, String>,
 }
 
 /// The names of the lookup blocks without rules ([`lookup_break`]) that stand for a standalone lookup
@@ -100,6 +102,7 @@ impl FileState {
             classes: HashMap::new(),
             first_system: None,
             breaks: Breaks::default(),
+            definitions: HashMap::new(),
             hyphenated: glyphs.into_iter().filter(|g| g.contains('-')).map(str::to_string).collect(),
         }
     }
@@ -125,7 +128,7 @@ pub fn lower_after(code: &str, variable: bool, state: &mut FileState) -> Result<
     let first_system = state.first_system.clone();
     let (text, map) = Lowering::new(code, variable, state).run()?;
     state.breaks.avoid(&text);
-    match split_languages(&text, first_system, &mut state.breaks) {
+    match split_languages(&text, first_system, &mut state.breaks, &mut state.definitions) {
         Ok(None) => Ok((text, map)),
         Ok(Some((split, split_map))) => Ok((split, OffsetMap::compose(&map, &split_map))),
         Err(found) => Err(found.into_iter().map(|d| Diagnostic { span: map.source_range(d.span.clone()), ..d }).collect()),
@@ -1101,22 +1104,30 @@ struct LanguageSection<'t> {
     start_condition: &'t str,
     flags: Flags<'t>,
     /// What is written for the first language only.
-    once: Vec<Once>,
+    once: Vec<Once<'t>>,
     /// The offset behind each statement of the stretch that sets the flags, and the flags.
     flag_changes: Vec<(usize, &'t str)>,
     /// The `condition` statements in the stretch.
     conditions: Vec<Range<usize>>,
     /// A rule outside lookup blocks, or an included file that may have some, stands in the stretch.
     ruled: bool,
+    /// The classes the stretch defines.
+    defined: HashSet<&'t str>,
+    /// Those of them that have other members ahead of a definition: the repeats define them again.
+    redefined: HashSet<&'t str>,
+    /// The definitions that give such classes the members they have at the stretch's start.
+    restore: String,
 }
 
 /// A part of a section that its repeats don't have.
-struct Once {
+struct Once<'t> {
     range: Range<usize>,
     /// What they have in its place.
     with: String,
     /// The lookup before it ends there ([`Breaks`]).
     breaks: bool,
+    /// The class it defines: one that is defined again stays in the repeats.
+    class: Option<&'t str>,
 }
 
 /// The `lookupflag` statement without flags.
@@ -1157,7 +1168,8 @@ impl<'t> Flags<'t> {
 /// it, up to the next `script` or `language` statement or the end of the feature block, become
 /// `language A;` with the statements, then the same for B and C. A named lookup block is
 /// written once, and the repeats refer to it by name; so is a class definition, which holds from
-/// there to the end of the text. The rules of a repeat have the lookup flags they have for the first
+/// there to the end of the text, unless the class has other members ahead of it: then each repeat starts
+/// with those and defines the class again in its place. The rules of a repeat have the lookup flags they have for the first
 /// language. A feature block starts in `first_system`, or an earlier one the text declares before it.
 /// The rules of a `condition` in the section are repeated with the others.
 ///
@@ -1172,6 +1184,7 @@ fn split_languages(
     text: &str,
     mut first_system: Option<(String, String)>,
     breaks: &mut Breaks,
+    definitions: &mut HashMap<String, String>,
 ) -> Result<Option<(String, OffsetMap)>, Vec<Diagnostic>> {
     let mut out = Out::new(text);
     let mut lexer = Lexer::new(text);
@@ -1278,6 +1291,9 @@ fn split_languages(
                         flag_changes: Vec::new(),
                         conditions: Vec::new(),
                         ruled: false,
+                        defined: HashSet::new(),
+                        redefined: HashSet::new(),
+                        restore: String::new(),
                     });
                 }
             }
@@ -1385,14 +1401,14 @@ fn split_languages(
                     section = Some(next_stretch(&mut out, open, tok.start, condition, flags.clone()));
                 }
                 let Some(open) = section.as_mut() else { continue };
-                open.once.push(Once { range: tok.start..end, with: format!("lookup {};", lexer.text(name)), breaks: false });
+                open.once.push(Once { range: tok.start..end, with: format!("lookup {};", lexer.text(name)), breaks: false, class: None });
             }
             "standalone" if in_feature => {
                 let mut ahead = lexer.clone();
                 let Some(end) = ahead.next_significant().filter(|t| t.is(b';')) else { continue };
                 let range = tok.start..end.end;
                 if let Some(open) = section.as_mut() {
-                    open.once.push(Once { range: range.clone(), with: String::new(), breaks: open.ruled });
+                    open.once.push(Once { range: range.clone(), with: String::new(), breaks: open.ruled, class: None });
                 }
                 // Also where the rules around it could not share a lookup: the break adds none.
                 let with = if ruled { breaks.write() } else { String::new() };
@@ -1404,8 +1420,17 @@ fn split_languages(
                     open.ruled = true;
                 }
             }
-            word if in_feature && word.starts_with('@') => {
+            // The compiler refuses one behind a rule that uses a mark class, and it holds for the whole file.
+            "markClass" if in_feature => {
                 let Some(open) = section.as_mut() else { continue };
+                let mut ahead = lexer.clone();
+                let end = std::iter::from_fn(|| ahead.next_significant()).find(|t| matches!(t.kind, Kind::Punct(b';' | b'{' | b'}')));
+                if let Some(end) = end.filter(|t| t.is(b';')) {
+                    open.once.push(Once { range: tok.start..end.end, with: String::new(), breaks: false, class: None });
+                }
+            }
+            // In lookup blocks and outside features too: it holds for the rules behind it.
+            word if word.starts_with('@') => {
                 let mut ahead = lexer.clone();
                 if !ahead.next_significant().is_some_and(|t| t.is(b'=')) {
                     continue;
@@ -1418,9 +1443,19 @@ fn split_languages(
                         None => break None,
                     }
                 };
-                if let Some(end) = end {
-                    open.once.push(Once { range: tok.start..end, with: String::new(), breaks: false });
+                let Some(end) = end else { continue };
+                let before = definitions.insert(word.to_string(), text.get(tok.start..end).unwrap_or_default().to_string());
+                let Some(open) = section.as_mut().filter(|_| in_feature) else { continue };
+                if !open.defined.insert(word) {
+                    open.redefined.insert(word);
+                } else if let Some(before) = before.filter(|_| open.ruled) {
+                    open.redefined.insert(word);
+                    // One made of other classes may have other members by now.
+                    if !before.get(word.len()..).unwrap_or_default().contains('@') {
+                        open.restore.push_str(&format!("\n{before}"));
+                    }
                 }
+                open.once.push(Once { range: tok.start..end, with: String::new(), breaks: false, class: Some(word) });
             }
             _ => {}
         }
@@ -1524,6 +1559,9 @@ fn next_stretch<'t>(out: &mut Out<'_>, open: LanguageSection<'t>, at: usize, con
         flag_changes: Vec::new(),
         conditions: Vec::new(),
         ruled: false,
+        defined: HashSet::new(),
+        redefined: HashSet::new(),
+        restore: String::new(),
         ..open
     }
 }
@@ -1543,9 +1581,9 @@ fn close_section(
     let mut pieces: Vec<String> = Vec::new();
     let mut repeat = String::with_capacity(rules.len());
     let mut copied = section.start;
-    for Once { range, with, breaks } in &section.once {
-        // A lookup or class definition inside rules left out.
-        if range.start < copied {
+    for Once { range, with, breaks, class } in &section.once {
+        // A lookup or class definition inside rules left out, or a class the repeats define again.
+        if range.start < copied || class.is_some_and(|class| section.redefined.contains(class)) {
             continue;
         }
         repeat.push_str(text.get(copied..range.start).unwrap_or_default());
@@ -1604,7 +1642,7 @@ fn close_section(
     let break_len = lookup_break(BREAK).len().saturating_add(breaks.underscores.saturating_add(20).saturating_mul(2));
     let repeat_len = pieces.iter().fold(0usize, |n, piece| n.saturating_add(piece.len()).saturating_add(break_len));
     // The conditions are written once more for the first language of the next stretch, as the tags are.
-    let per_language = [repeat_len, flags_again.len(), reset.len(), restart.len(), after.len(), section.options.len(), 32]
+    let per_language = [repeat_len, flags_again.len(), reset.len(), restart.len(), after.len(), section.options.len(), section.restore.len(), 32]
         .into_iter()
         .chain([section.condition.len(), section.start_condition.len()])
         .fold(0usize, usize::saturating_add);
@@ -1618,6 +1656,7 @@ fn close_section(
         inserted.push_str(&reset);
         inserted.push_str(&format!("\nlanguage {tag}{};", section.options));
         inserted.push_str(&flags_again);
+        inserted.push_str(&section.restore);
         inserted.push_str(&restart);
         for (n, piece) in pieces.iter().enumerate() {
             if n > 0 {
