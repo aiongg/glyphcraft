@@ -572,6 +572,7 @@ mod tests {
         let font = FontRef::new(&out.bytes).unwrap();
 
         assert_eq!(font.head().unwrap().font_revision(), Fixed::from_f64(2.5));
+        assert_eq!(names(&font, 5), names(&plain, 5), "the version string keeps the source's version");
         let (hhea, before) = (font.hhea().unwrap(), plain.hhea().unwrap());
         assert_eq!((hhea.ascender().to_i16(), hhea.caret_offset()), (950, 20));
         assert_eq!((hhea.descender(), hhea.line_gap()), (before.descender(), before.line_gap()), "fields the block leaves out");

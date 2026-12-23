@@ -640,3 +640,32 @@ fn display_items_say_what_may_change_on_each_side() {
     refused(&mut s, "guide.displayItems", json!({"glyph": "A", "box": [0, 0, 1e300, 10]}));
     refused(&mut s, "guide.displayItems", json!({"glyph": "nosuchglyph"}));
 }
+
+/// `selection.move` with `duplicate` leaves the guides named where they are and moves a copy of each, with its
+/// properties, in the scope it is in.
+#[test]
+fn moving_a_duplicate_copies_a_local_and_a_global_guide() {
+    let mut s = session();
+    run(&mut s, "guide.add", json!({"glyph": "A", "x": 10, "y": 20, "angle": 90}));
+    run(&mut s, "guide.addGlobal", json!({"x": 300, "y": 400}));
+    let (local, global) = (json!({"scope": "local", "index": 0}), json!({"scope": "global", "index": 0}));
+    run(&mut s, "guide.setProperties", json!({"glyph": "A", "guide": local, "name": "stem"}));
+    run(&mut s, "guide.setProperties", json!({"glyph": "A", "guide": global, "name": "bar"}));
+    let places = |s: &mut Session, glyph: &str| -> Vec<(String, String, f64, f64)> {
+        let text = |g: &Value, key: &str| g[key].as_str().unwrap_or_default().to_string();
+        guides(s, glyph).iter().map(|g| (text(g, "scope"), text(g, "name"), g["x"].as_f64().unwrap(), g["y"].as_f64().unwrap())).collect()
+    };
+    let row = |scope: &str, name: &str, x: f64, y: f64| (scope.to_string(), name.to_string(), x, y);
+
+    let before = places(&mut s, "A");
+    let out = run(&mut s, "selection.move", json!({"glyph": "A", "guides": [local, global], "dx": 7, "dy": -3, "duplicate": true}));
+    assert_eq!(out["selection"]["guides"], json!([{"scope": "local", "index": 1}, {"scope": "global", "index": 1}]), "the copies");
+    let mut found = places(&mut s, "A");
+    found.sort_by(|a, b| (&a.0, a.2).partial_cmp(&(&b.0, b.2)).unwrap());
+    let globals = [row("global", "bar", 300.0, 400.0), row("global", "bar", 307.0, 397.0)];
+    let want = [globals[0].clone(), globals[1].clone(), row("local", "stem", 10.0, 20.0), row("local", "stem", 17.0, 17.0)];
+    assert_eq!(found, want);
+    assert_eq!(places(&mut s, "B"), globals, "the global copy shows in every glyph, the local one does not");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(places(&mut s, "A"), before, "one undo step");
+}

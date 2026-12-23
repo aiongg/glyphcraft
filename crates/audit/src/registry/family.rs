@@ -29,7 +29,7 @@ const BASE: CheckSpec = CheckSpec {
     run: Runner::Family(f::max_four_fonts_per_family_name),
 };
 
-/// The Font Info fix of `docs/spec/21-qa.md` § 5; report-only until the Font Info commands exist.
+/// The Font Info fix of `docs/spec/21-qa.md` § 5, which `audit.fix` runs.
 const SYNC_FAMILY_VALUES: Option<FixSpec> = Some(FixSpec {
     id: "syncFamilyValues",
     command: Some("font.info.syncFamilyValues"),

@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use glyphcraft_model::{
-    AlignmentZone, Axis, AxisLabel, AxisRange, Features, KernContext, Localized, NumberDef, PropertyValue, Snippet, StyleClass, blue_values, metric,
+    AlignmentZone, Axis, AxisLabel, AxisRange, Features, KernContext, Localized, NumberDef, Params, PropertyValue, Snippet, StyleClass, blue_values,
+    metric,
 };
 use glyphcraft_plist::{openstep, xmlplist};
 
@@ -1214,5 +1215,186 @@ fn blue_values_another_tool_changed_replace_the_users_list_and_the_zones() {
         assert!(!back.masters[0].params.0.iter().any(glyphcraft_model::Param::is_set_by_user), "{edit:?}");
         Arc::make_mut(&mut back.info).settings.grid_length = Some(5.0);
         assert_eq!(blues_of(&ufo::write(&back).unwrap()), edit);
+    }
+}
+
+/// One list of numbers of a UFO's font information.
+fn file_list(files: &Files, key: &str) -> Vec<f64> {
+    let root = xmlplist::parse(&s(files, "fontinfo.plist")).unwrap().root;
+    let list = root.as_dict().unwrap().get(key).and_then(Value::as_array).unwrap_or_else(|| panic!("no {key}"));
+    list.items.iter().map(|v| v.as_num().unwrap().as_f64()).collect()
+}
+
+/// The UFO with another list for `key`, as another tool would write it.
+fn with_file_list(files: &Files, key: &str, list: &[f64]) -> Files {
+    let info = s(files, "fontinfo.plist");
+    let old = part(&info, &format!("    <key>{key}</key>"), "</array>\n");
+    let items: String = list.iter().map(|v| format!("      <integer>{v}</integer>\n")).collect();
+    replaced(files, "fontinfo.plist", old, &format!("    <key>{key}</key>\n    <array>\n{items}    </array>\n"))
+}
+
+/// A list the user gave a master.
+fn users(name: &str, list: &str) -> Param {
+    let mut p = Param::new(name, plist(list).without_spellings());
+    p.mark_hint_list();
+    p
+}
+
+/// A list of stem widths the user set stands before the master's stems and comes back with them, until
+/// another tool changes either stem list: the document then has both of the file's.
+#[test]
+fn stem_lists_another_tool_changed_replace_the_users_list_and_the_stems() {
+    let mut font = Font::new("Lists");
+    font.stems = Arc::new(vec![stem("", true, None), stem("", false, None)]);
+    let m = &mut Arc::make_mut(&mut font.masters)[0];
+    m.stem_values = vec![52.0, 91.0];
+    m.params.0.push(users("postscriptStemSnapH", "(35, 46)"));
+    let files = ufo::write(&font).unwrap();
+    let keys = ["postscriptStemSnapH", "postscriptStemSnapV"];
+    let lists = |files: &Files| keys.map(|k| file_list(files, k));
+    assert_eq!(lists(&files), [vec![35.0, 46.0], vec![91.0]]);
+    let back = ufo::read(&files).unwrap();
+    let (b, m) = (&back.masters[0], &font.masters[0]);
+    assert_eq!((&back.stems, &b.stem_values, &b.params), (&font.stems, &m.stem_values, &m.params));
+    assert_eq!(ufo::write(&back).unwrap(), files);
+    for (key, edit) in [(keys[0], vec![35.0, 47.0]), (keys[0], vec![40.0]), (keys[1], vec![95.0]), (keys[1], vec![91.0, 99.0])] {
+        let edited = with_file_list(&files, key, &edit);
+        let mut back = ufo::read(&edited).unwrap();
+        assert!(!back.masters[0].params.0.iter().any(Param::is_set_by_user), "{key} {edit:?}");
+        Arc::make_mut(&mut back.info).settings.grid_length = Some(5.0);
+        assert_eq!(lists(&ufo::write(&back).unwrap()), lists(&edited), "{key} {edit:?}");
+    }
+}
+
+/// In a designspace, lists the user set on one master leave the other sources as they are, come back,
+/// and never cost a source a list when another tool edits one of the UFOs.
+#[test]
+fn lists_the_user_set_on_one_source_of_a_designspace_come_back_and_survive_edits() {
+    let mut font = two_masters();
+    let lists = [users("postscriptBlueValues", "(-20, 0, 480, 495)"), users("postscriptStemSnapH", "(60, 70)")];
+    Arc::make_mut(&mut font.masters)[0].params.0.extend(lists);
+    let out = designspace::write(&font).unwrap();
+    let keys = ["postscriptBlueValues", "postscriptOtherBlues", "postscriptStemSnapH", "postscriptStemSnapV"];
+    let lists = |ufos: &BTreeMap<String, Files>, file: &str| keys.map(|k| file_list(&ufos[file], k));
+    let dark = back_file(&out.ufos, "Dark");
+    let regular = out.ufos.keys().find(|f| **f != dark).unwrap().clone();
+    let of_regular = lists(&out.ufos, &regular);
+    assert_eq!((&of_regular[0], &of_regular[2], &of_regular[3]), (&vec![-20.0, 0.0, 480.0, 495.0], &vec![60.0, 70.0], &vec![82.0, 90.0]));
+    assert_eq!(lists(&out.ufos, &dark)[2..], [vec![100.0], vec![140.0, 150.0]]);
+
+    let (back, warnings) = designspace::read_reporting(&out.document, &out.ufos).unwrap();
+    assert_eq!(warnings, Vec::<String>::new());
+    assert_eq!(back.stems, font.stems);
+    for (b, m) in back.masters.iter().zip(font.masters.iter()) {
+        let shown = |m: &Master| m.params.0.iter().map(|p| p.encode(false)).collect::<Vec<_>>();
+        assert_eq!((shown(b), &b.zones, &b.stem_values, &b.metric_values), (shown(m), &m.zones, &m.stem_values, &m.metric_values), "{}", m.name);
+    }
+    let again = designspace::write(&back).unwrap();
+    assert_eq!((again.document, again.ufos), (out.document.clone(), out.ufos.clone()));
+
+    // The file another tool edits, the list, and which of the user's lists stay.
+    let bottom: Vec<f64> = [-400.0, -390.0].into_iter().chain(file_list(&out.ufos[&dark], keys[1])).collect();
+    let edits = [
+        (&dark, keys[3], vec![141.0, 150.0], vec![keys[0]]),
+        (&dark, keys[2], vec![101.0], vec![keys[0]]),
+        (&regular, keys[3], vec![83.0, 90.0], vec![keys[0]]),
+        (&regular, keys[0], vec![-20.0, 0.0, 470.0, 485.0], vec![keys[2]]),
+        (&dark, keys[1], bottom, vec![keys[0], keys[2]]),
+    ];
+    for (file, key, list, stay) in edits {
+        let mut ufos = out.ufos.clone();
+        ufos.insert(file.clone(), with_file_list(&ufos[file], key, &list));
+        let mut back = designspace::read(&out.document, &ufos).unwrap();
+        let kept: Vec<&str> = back.masters[0].params.0.iter().filter(|p| p.is_set_by_user()).map(|p| p.name.as_str()).collect();
+        assert_eq!(kept, stay, "{file} {key}");
+        Arc::make_mut(&mut back.info).settings.grid_length = Some(5.0);
+        let saved = designspace::write(&back).unwrap().ufos;
+        for f in [&regular, &dark] {
+            assert_eq!(lists(&saved, f), lists(&ufos, f), "{f} after an edit of {key} in {file}");
+        }
+    }
+}
+
+/// Lists without a mark, on the font itself or on a master as a `.glyphs` file has them, are in the UFO, come back,
+/// and give way to what another tool writes in their place.
+#[test]
+fn lists_of_the_font_and_unmarked_ones_reach_a_ufo_and_give_way_to_edits() {
+    let list = |name: &str, value: &str| Param::new(name, plist(value).without_spellings());
+    let mut font = Font::new("Lists");
+    font.stems = Arc::new(vec![stem("", true, None), stem("", false, None)]);
+    Arc::make_mut(&mut font.info).params.0.push(list("postscriptBlueValues", "(-20, 0, 480, 495)"));
+    let m = &mut Arc::make_mut(&mut font.masters)[0];
+    m.stem_values = vec![52.0, 91.0];
+    m.zones = vec![AlignmentZone { pos: 650.0, size: 12.0 }, AlignmentZone { pos: -300.0, size: -9.0 }];
+    m.params.0.push(list("postscriptStemSnapH", "(35, 46)"));
+    let files = ufo::write(&font).unwrap();
+    let blues = (vec![-20.0, 0.0, 480.0, 495.0], vec![-309.0, -300.0]);
+    let keys = ["postscriptStemSnapH", "postscriptStemSnapV"];
+    let stems = |files: &Files| keys.map(|k| file_list(files, k));
+    assert_eq!((blues_of(&files), stems(&files)), (blues.clone(), [vec![35.0, 46.0], vec![91.0]]));
+
+    let (back, warnings) = ufo::read_reporting(&files).unwrap();
+    assert_eq!(warnings, Vec::<String>::new());
+    let stated = |params: &Params| params.0.iter().filter(|p| p.states_hint_list()).map(|p| p.name.clone()).collect::<Vec<_>>();
+    assert_eq!((stated(&back.info.params), stated(&back.masters[0].params)), (stated(&font.info.params), stated(&font.masters[0].params)));
+    assert_eq!((&back.masters[0].zones, &back.masters[0].stem_values), (&font.masters[0].zones, &font.masters[0].stem_values));
+    assert_eq!(ufo::write(&back).unwrap(), files);
+
+    // An edit of the blue values takes the font's list with it, and leaves the stems alone.
+    for edit in [(vec![-20.0, 0.0, 470.0, 485.0], blues.1.clone()), (blues.0.clone(), vec![-250.0, -240.0])] {
+        let edited = with_blues(&files, Some(700.0), &edit.0, &edit.1);
+        let mut back = ufo::read(&edited).unwrap();
+        assert_eq!((stated(&back.info.params), stated(&back.masters[0].params)), (Vec::new(), vec![keys[0].to_string()]), "{edit:?}");
+        Arc::make_mut(&mut back.info).settings.grid_length = Some(5.0);
+        let saved = ufo::write(&back).unwrap();
+        assert_eq!((blues_of(&saved), stems(&saved)), (edit, stems(&files)));
+    }
+    // And the other way round.
+    let edited = with_file_list(&files, keys[1], &[95.0]);
+    let mut back = ufo::read(&edited).unwrap();
+    assert_eq!((stated(&back.info.params), stated(&back.masters[0].params)), (vec!["postscriptBlueValues".to_string()], Vec::new()));
+    Arc::make_mut(&mut back.info).settings.grid_length = Some(5.0);
+    let saved = ufo::write(&back).unwrap();
+    assert_eq!((blues_of(&saved), stems(&saved)), (blues, [vec![35.0, 46.0], vec![95.0]]));
+}
+
+/// In a designspace the font's list is in every source without one of its own; another tool's edit of one source
+/// leaves the others what they had.
+#[test]
+fn lists_of_the_font_reach_every_source_of_a_designspace_and_survive_edits_of_one() {
+    let list = |name: &str, value: &str| Param::new(name, plist(value).without_spellings());
+    let mut font = two_masters();
+    let of_font = [list("postscriptBlueValues", "(-20, 0, 480, 495)"), list("postscriptStemSnapH", "(60, 70)")];
+    Arc::make_mut(&mut font.info).params.0.extend(of_font);
+    Arc::make_mut(&mut font.masters)[1].params.0.push(list("postscriptStemSnapH", "(100, 110)"));
+    let out = designspace::write(&font).unwrap();
+    let keys = ["postscriptBlueValues", "postscriptOtherBlues", "postscriptStemSnapH", "postscriptStemSnapV"];
+    let lists = |ufos: &BTreeMap<String, Files>, file: &str| keys.map(|k| file_list(&ufos[file], k));
+    let dark = back_file(&out.ufos, "Dark");
+    let regular = out.ufos.keys().find(|f| **f != dark).unwrap().clone();
+    for (file, stems) in [(&regular, vec![60.0, 70.0]), (&dark, vec![100.0, 110.0])] {
+        let found = lists(&out.ufos, file);
+        assert_eq!((&found[0], &found[2]), (&vec![-20.0, 0.0, 480.0, 495.0], &stems), "{file}");
+    }
+    let (back, warnings) = designspace::read_reporting(&out.document, &out.ufos).unwrap();
+    assert_eq!(warnings, Vec::<String>::new());
+    let again = designspace::write(&back).unwrap();
+    assert_eq!((again.document, again.ufos), (out.document.clone(), out.ufos.clone()));
+
+    let edits = [
+        (&regular, keys[0], vec![-20.0, 0.0, 470.0, 485.0]),
+        (&dark, keys[0], vec![-20.0, 0.0, 510.0, 525.0]),
+        (&regular, keys[2], vec![61.0, 70.0]),
+        (&dark, keys[3], vec![141.0, 150.0]),
+    ];
+    for (file, key, list) in edits {
+        let mut ufos = out.ufos.clone();
+        ufos.insert(file.clone(), with_file_list(&ufos[file], key, &list));
+        let mut back = designspace::read(&out.document, &ufos).unwrap();
+        Arc::make_mut(&mut back.info).settings.grid_length = Some(5.0);
+        let saved = designspace::write(&back).unwrap().ufos;
+        for f in [&regular, &dark] {
+            assert_eq!(lists(&saved, f), lists(&ufos, f), "{f} after an edit of {key} in {file}");
+        }
     }
 }

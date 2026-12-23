@@ -1779,6 +1779,41 @@ fn debug_lookups_write_the_debg_table_only_when_asked() {
     assert!(json.contains("\"GPOS\": {\"0\": [\"None\""), "{json}");
 }
 
+/// Use Extension Kerning writes the kerning's pair lookups as extension lookups, with the same values; other lookups
+/// stay as they are.
+#[test]
+fn use_extension_kerning_writes_the_pair_lookups_as_extensions() {
+    use glyphcraft_model::Snippet;
+    use skrifa::raw::tables::gpos::PositionLookup;
+    let mut f = kern_font();
+    let features = Arc::make_mut(&mut f.features);
+    features.features.push(Snippet { name: "cpsp".into(), code: "pos A <5 0 10 0>;".into(), ..Default::default() });
+    // Pairs, extensions and single adjustments.
+    let count = |f: &Font| {
+        let out = compile_ttf(f, &Options::default()).unwrap();
+        let list = FontRef::new(&out.bytes).unwrap().gpos().unwrap().lookup_list().unwrap();
+        let (mut pairs, mut extensions, mut singles) = (0, 0, 0);
+        for lookup in list.lookups().iter() {
+            match lookup.unwrap() {
+                PositionLookup::Pair(_) => pairs += 1,
+                PositionLookup::Extension(_) => extensions += 1,
+                PositionLookup::Single(_) => singles += 1,
+                _ => {}
+            }
+        }
+        assert_eq!(latn_av(&out), -80, "{:?}", out.warnings);
+        (pairs, extensions, singles)
+    };
+    assert_eq!(count(&f), (1, 0, 1));
+    let mut set = |on: bool| {
+        let info = Arc::make_mut(&mut f.info);
+        info.params.set("Use Extension Kerning", glyphcraft_model::plist::Value::Bool(on));
+        count(&f)
+    };
+    assert_eq!(set(true), (0, 1, 1));
+    assert_eq!(set(false), (1, 0, 1));
+}
+
 #[test]
 fn feature_code_is_compiled_with_the_generated_kerning() {
     use glyphcraft_model::Snippet;

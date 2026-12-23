@@ -3,8 +3,8 @@
 //!
 //! The lists follow the format's property keys and glyphsLib (`font.info.listFields` records the
 //! guess). The plural keys (`designers`, `copyrights`) are the localizable properties; format 2's
-//! singular spellings read as the same field. The Masters tab offers no field of its own: a
-//! master's properties are kept as read.
+//! singular spellings read as the same field. A master takes the fields the Font and Exports tabs
+//! share: its value stands in place of the font's.
 //!
 //! Rows: `font.info.listFields`, `font.info.addField`, `font.info.removeField`,
 //! `font.info.setLocalizedValue`, `font.properties`, `master.properties`, `instance.properties`
@@ -33,7 +33,8 @@ pub struct FieldSpec {
 
 const FONT: Scopes = Scopes::FONT;
 const INSTANCE: Scopes = Scopes::INSTANCE;
-const SHARED: Scopes = Scopes::FONT.with(Scopes::INSTANCE);
+const MASTER: Scopes = Scopes::MASTER;
+const SHARED: Scopes = Scopes::FONT.with(Scopes::MASTER).with(Scopes::INSTANCE);
 
 const fn built_in(key: &'static str, label: &'static str, scopes: Scopes) -> FieldSpec {
     FieldSpec { key, label, scopes, localizable: false, built_in: true }
@@ -47,8 +48,8 @@ const fn localized(key: &'static str, label: &'static str, scopes: Scopes) -> Fi
     FieldSpec { key, label, scopes, localizable: true, built_in: false }
 }
 
-/// A field list: `head` entries, the added fields the Font and Exports tabs share (in picker
-/// order), then `tail` entries.
+/// A field list: `head` entries, the added fields every scope takes (in picker order), then `tail`
+/// entries.
 macro_rules! field_list {
     ($($head:expr),* ; $($tail:expr),*) => {
         &[
@@ -86,7 +87,7 @@ static FONT_FIELDS: &[FieldSpec] = field_list!(
     built_in("date", "Creation Date", FONT);
 );
 
-static MASTER_FIELDS: &[FieldSpec] = &[built_in("name", "Master Name", Scopes::MASTER)];
+static MASTER_FIELDS: &[FieldSpec] = field_list!(built_in("name", "Master Name", MASTER););
 
 static INSTANCE_FIELDS: &[FieldSpec] = field_list!(
     built_in("name", "Style Name", INSTANCE),
@@ -312,7 +313,9 @@ mod tests {
         assert_eq!(field(Scope::Font, "familyName").map(|f| f.built_in), Some(true));
         assert_eq!(field(Scope::Instance, "styleName").map(|f| f.key), Some("styleNames"));
         assert!(field(Scope::Font, "styleNames").is_none());
-        assert!(field(Scope::Master, "designers").is_none());
+        assert!(fields(Scope::Master).iter().all(|f| f.scopes.allows(Scope::Master)));
+        assert_eq!(field(Scope::Master, "designer").map(|f| f.key), Some("designers"));
+        assert!(field(Scope::Master, "styleNames").is_none(), "an export's");
         let upm = field(Scope::Font, "unitsPerEm").unwrap();
         assert!(check_text(upm, "1000").is_ok());
         assert!(check_text(upm, "15").is_err() && check_text(upm, "1000.5").is_err() && check_text(upm, "x").is_err());

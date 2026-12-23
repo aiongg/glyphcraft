@@ -166,9 +166,9 @@ fn guideline_as_read(g: &Guide) -> Option<Value> {
     guideline(g)
 }
 
-/// What the file gets of the value `v` the user set for `key`, one of [`KEYS`]: the first numbers of
-/// a list that is longer than the format allows, and how many there are beyond them. `None` for a
-/// value the format does not allow.
+/// What the file gets of the value `v` the user set for `key`: of a list of blue values or stem widths
+/// longer than the format allows, its first numbers, and how many there are beyond them. `None` for
+/// a value the format does not allow.
 pub(crate) fn set_by_user(key: &str, mut v: Value) -> Option<(Value, usize)> {
     let most = match key {
         BLUES => valid::MAX_BLUES,
@@ -181,8 +181,25 @@ pub(crate) fn set_by_user(key: &str, mut v: Value) -> Option<(Value, usize)> {
         beyond = a.items.len().saturating_sub(most);
         a.items.truncate(most);
     }
-    // These keys are the same in every version of the format.
+    // Version 3 allows least, and the lists are the same in every version.
     valid::font_info(key, &v, 3).then_some((v, beyond))
+}
+
+/// The report line for the zones or stems of `d` that a list `written` for `key`, which the user set,
+/// keeps out of the file. `None` when the list says what they say, or there are none.
+pub(crate) fn stood_before(d: &Design, key: &str, written: Option<&Value>) -> Option<String> {
+    let (what, own) = match key {
+        BLUES => ("alignment zones", blue_values(&d.zones).0),
+        OTHER_BLUES => ("alignment zones", blue_values(&d.zones).1),
+        STEMS_H => ("stems", d.stems_h.clone()),
+        STEMS_V => ("stems", d.stems_v.clone()),
+        _ => return None,
+    };
+    let list: Vec<f64> = written?.as_array()?.items.iter().filter_map(Value::as_num).map(|n| n.as_f64()).collect();
+    if own.iter().all(|v| *v == 0.0) || own == list {
+        return None;
+    }
+    Some(format!("{what} of the master, in place of which the file has the parameter `{key}`"))
 }
 
 /// Writes `d` into `out`, except the keys in `skip`; what has no place goes to `lost`. `mine` is
