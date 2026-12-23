@@ -1,4 +1,5 @@
-# Source: Glyphs 4 Handbook (public web handbook, glyphsapp.com/learn), chapters
+# Source: Glyphs 4 Handbook (public web handbook, glyphsapp.com/learn, and, where it says more,
+#   its PDF edition of 18 August 2026), chapters
 #   "Glyphs", "Create", and "Edit View" up to and including the section "Guides"
 #   (intro, Drawing Paths, Editing Paths, Strokes, Compositing, Anchors, Guides).
 #   The rest of "Edit View" (Info Box onward) is inventoried in a sibling file.
@@ -2626,7 +2627,7 @@ milestone = "M3"
 summary = "The final outline of a layer is the composite of its shapes taken in their stored order; order matters because a mask only affects the shapes below it."
 ref = "Edit View › Compositing"
 status = "handbook"
-notes = "Built in M3.11 (`glyphcraft_pathops::composite`; `glyphcraft_compile::drawing::layer_outline`, which the canvas and export share): strokes are expanded, then each mask acts on everything before it, components included. Version 4's intersecting mask (value 2) keeps only what lies inside it. At export, a layer whose composite cannot be made (a stroke width given as an expression) is compiled from its shapes as they are, with a warning. Documented, not yet observed."
+notes = "Built in M3.11 (`glyphcraft_pathops::composite`; `glyphcraft_compile::drawing::layer_outline`, which the canvas and export share): strokes are expanded, then each mask acts on everything before it, components included. Version 4's intersecting mask (value 2) keeps only what lies inside it. At export, a layer whose composite cannot be made (a stroke width given as an expression) is compiled from its shapes as they are, with a warning. In a variable font or interpolatable masters each source's composite is made on its own, and a masked glyph whose composites differ in points between the sources is refused. Documented, not yet observed."
 guesses = [
   "Export applies strokes and masks before overlap removal, so a glyph whose layer has a stroke or a mask is compiled as contours only; the handbook does not say how the reference exports them.",
 ]
@@ -2644,7 +2645,7 @@ milestone = "M3"
 summary = "Sets or clears the Mask flag of the selected path (a Palette checkbox in the reference). A mask path is subtracted from every shape below it in shape order; it stays a normal editable path, so the subtraction is live."
 ref = "Edit View › Masking"
 status = "handbook"
-notes = "Built in M3.11: writes mask value 1 (subtract), which every format version reads as a mask. H2.path.3: `mode: intersect` writes value 2, version 4's intersecting mask, which keeps only what lies inside the mask; a document of an earlier format version also gets the native attribute `maskMode`, because those versions read value 2 as subtract. Clearing the mask removes both. Documented, not yet observed."
+notes = "Built in M3.11: writes mask value 1 (subtract), which every format version reads as a mask. H2.path.3: `mode: intersect` writes value 2, version 4's intersecting mask, which keeps only what lies inside the mask; a document of an earlier format version also gets the native attribute `maskMode`, because those versions read value 2 as subtract. Clearing the mask removes both. A variable font cannot take a masked glyph whose masks cut outlines with different points in its sources (`compositing.shapesCombineInOrder`). Documented, not yet observed."
 guesses = [
   "An intersecting mask in a document of .glyphs version 3 is kept with GlyphCraft's own path attribute `maskMode`, which a version 3 .glyphs file has no key for; the layer's user data keeps it under `com.glyphcraft.pathAttributes`, and other programs read the mask as subtracting. Converting a version 4 document to an earlier version gives its intersecting masks the attribute.",
   "Only paths take the mask flag, though a mask cuts components below it too (03a question 23).",

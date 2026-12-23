@@ -1,6 +1,7 @@
 # Source: Glyphs 4 Handbook, chapter "Edit View", sections Info Box, Glyph Display, Background,
 #         Entering Text, Measuring, Annotating, Images, Previewing & Testing
-#         (https://handbook.glyphsapp.com/edit-view/ ; scratch copy handbook/03-edit-view.txt, lines 557-1087)
+#         (https://handbook.glyphsapp.com/edit-view/ ; scratch copy handbook/03-edit-view.txt, lines 557-1087),
+#         and the PDF edition of 18 August 2026 where it says more
 # Date:   2026-10-07
 # All wording is our own. Labels, menu paths and shortcuts match the reference where it states them.
 # Rows marked `inferred` are GlyphCraft designs (mostly headless forms of pointer-only actions).

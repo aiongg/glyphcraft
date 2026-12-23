@@ -2,8 +2,9 @@
 
 Behaviour notes for `spec/inventory/03a-edit-view-drawing.toml`.
 Source: Glyphs 4 Handbook, chapters "Glyphs", "Create" and "Edit View" up to and including
-"Guides" (2026-10-07). Info Box, glyph display, background, text entry, measuring, annotating,
-images and previewing are in the sibling notes for the second half of the chapter.
+"Guides" (web pages, 2026-10-07; the PDF edition of 18 August 2026 where it says more). Info Box,
+glyph display, background, text entry, measuring, annotating, images and previewing are in the
+sibling notes for the second half of the chapter.
 
 Notation: ids in `code` are rows of the inventory. Shortcuts use Mac notation (`Alt` = Option).
 "Inferred" means the command is our own headless form of something the reference only offers as a
@@ -1057,8 +1058,9 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
     with incompatible masters; whether alternate and intermediate layers are included for
     commands other than Correct Path Direction.
     **Answered for M3 (our decision, 2026-10-09):** nodes are matched by address. A layer whose
-    structure differs is skipped and listed in the result (`skipped: [{layer, reason}]`). Intermediate
-    and alternate layers that match take part (§ 11 › In all masters).
+    structure differs is left alone; a master or intermediate layer among them is listed in the
+    result (`skipped: [{glyph, layer, reason}]`). Intermediate and alternate layers that match take
+    part (§ 11 › In all masters).
 12. **Super-smooth**: the construction used for star and raindrop nodes, the minimum straight
     length, and what points export emits.
     **Deferred** to the interaction-fidelity pass: without the construction, a guess would change

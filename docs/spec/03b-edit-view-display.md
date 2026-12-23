@@ -2,8 +2,9 @@
 
 Behaviour notes for `spec/inventory/03b-edit-view-display.toml`.
 Source: Glyphs 4 Handbook, chapter "Edit View", sections Info Box to Previewing & Testing
-(https://handbook.glyphsapp.com/edit-view/), read 2026-10-07. Drawing, path editing, components,
-anchors and guides are covered in the other Edit View notes.
+(https://handbook.glyphsapp.com/edit-view/), read 2026-10-07, with the PDF edition of 18 August
+2026 where it says more. Drawing, path editing, components, anchors and guides are covered in the
+other Edit View notes.
 
 ## Info box
 

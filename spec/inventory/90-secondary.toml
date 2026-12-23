@@ -3450,7 +3450,7 @@ summary = "Attaches a name to a contour, kept in the source. FontLab names nodes
 ref = "FontForge Point menu › Name Contour; FontLab 8 What's new › Edit & refine › Node names"
 status = "docs"
 origin = "fontforge"
-notes = "Documented in the reference user manual; not yet observed in the running app. The name is stored as the path's `com.glyphcraft.contourName` value; the native format keeps it. `.glyphs` files keep it in the layer's user data (`com.glyphcraft.pathAttributes`, `com.glyphcraft.backgroundPathAttributes` for the background). UFO files have no place for it, and saving one reports the names as lost."
+notes = "Documented in the reference user manual; not yet observed in the running app. The name is stored as the path's `com.glyphcraft.contourName` value; the native format keeps it. `.glyphs` files keep it in the layer's user data (`com.glyphcraft.pathAttributes`, `com.glyphcraft.backgroundPathAttributes` for the background). A UFO 3 keeps it in the contour's object lib (`com.glyphcraft.path`); where there are no object libs (UFO 2, a full-colour layer written through the colour layer list) saving reports the names as lost."
 guesses = [
   "An empty name removes the name; the manual does not say how a name is cleared.",
 ]
