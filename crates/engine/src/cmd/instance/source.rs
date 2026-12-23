@@ -123,8 +123,9 @@ pub(super) fn instantiate(p: &Params<'_>, input: &Path, req: &OutputRequest) -> 
     let remove_overlaps = p.bool_or("removeOverlaps", false)?;
     let _ = p.bool_or("ignoreOverlapErrors", false)?;
 
-    let (mut font, mut warnings) = crate::io::open(input, None)?;
-    if font.source.format == SourceFormat::Binary {
+    let mut native = false;
+    let (mut font, mut warnings) = crate::io::open_source(input, None, &mut native)?;
+    if !native && font.source.format == SourceFormat::Binary {
         return Err(EngineError::Unsupported(format!("instancing {}: it opens as a compiled font, not as a source", input.display())));
     }
     refuse_without_axes(p, &font)?;

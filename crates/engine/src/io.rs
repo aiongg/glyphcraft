@@ -304,6 +304,15 @@ pub fn open(path: &Path, face: Option<u32>) -> Result<(Font, Vec<String>)> {
     open_source(path, face, &mut false)
 }
 
+/// [`open`] for a command that writes the source back: the font and the format of its file, which is
+/// native for every native file, also one that holds a font first read from a compiled one.
+pub(crate) fn open_with_format(path: &Path, face: Option<u32>) -> Result<(Font, SourceFormat)> {
+    let mut native = false;
+    let (font, _) = open_source(path, face, &mut native)?;
+    let format = if native { SourceFormat::Native } else { font.source.format };
+    Ok((font, format))
+}
+
 /// The format of the file a font was read from: the native one when `native` (a native file can
 /// hold a font read from another format or a compiled one), else the font's own source format.
 /// Refuses a file whose extension names another format than its content.
