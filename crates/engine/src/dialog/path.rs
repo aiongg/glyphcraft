@@ -16,7 +16,7 @@
 //! - Find / Replace Outline (`dialog.findOutline`): searches the font for the paths of a pattern glyph with
 //!   `path.findOutlinePattern` and replaces them with the paths of a replacement glyph with
 //!   `path.replaceOutlinePattern`. The glyphs searched are the selected ones, or every glyph when none is selected.
-//!   Edit › Find Outline… runs Find All, then shows the matches with Replace All; Edit › Replace Outline… runs Replace
+//!   Edit › Find › Find Outline… runs Find All, then shows the matches with Replace All; Edit › Find › Replace Outline… runs Replace
 //!   All, and its actions menu copies the list of matches. Nothing changes until Replace All, one undo step.
 
 use crate::Session;
@@ -61,12 +61,12 @@ pub const SPECS: &[DialogSpec] = &[
         Fields::Shaped(Shaped { fields: condense_fields, given: condense_given, params: condense_params, link: no_link }),
     ),
     DialogSpec::new("dialog.filterChangeXHeight", "Change x-Height", "filter.changeXHeight", Fields::Fixed(x_height_fields)),
-    // Edit › Replace Outline….
+    // Edit › Find › Replace Outline….
     DialogSpec::new("dialog.findOutline", "Replace Outline", REPLACE_COMMAND, Fields::Fixed(replace_fields))
         .run_on_ok()
         .buttons("Replace All", "")
         .actions(&[Action { id: "copyOutlineMatches", label: "Copy Matches", command: FIND_COMMAND }]),
-    // Edit › Find Outline….
+    // Edit › Find › Find Outline….
     DialogSpec::new("dialog.findOutline", "Find Outline", FIND_COMMAND, Fields::Fixed(find_fields)).run_on_ok().buttons("Find All", ""),
     // What Find All found, with Replace All on the same glyphs.
     DialogSpec::new("dialog.findOutline", "Find Outline", REPLACE_COMMAND, Fields::Targeted(found_fields))

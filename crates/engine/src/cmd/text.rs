@@ -78,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "edit.addPlaceholder",
             "Add Placeholder",
-            ["Edit"],
+            ["Edit", "Sample Text"],
             Some("Cmd+Alt+Shift+P"),
             "{tab?: id (default: the showing tab's, else \"1\"), at?: index} insert a placeholder, which shows the current glyph, in place of the selection or at `at` → the text as editView.getText reports it",
             has_doc,

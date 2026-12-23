@@ -60,7 +60,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             query "path.findOutlinePattern",
             "Find Outline…",
-            ["Edit"],
+            ["Edit", "Find"],
             None,
             "{pattern: [{closed?: bool (default true), nodes: [{x, y, type?: \"line\" | \"curve\" | \"qcurve\" | \"offcurve\" (default line), smooth?: bool}]}] (at most 256 paths and 1,024 nodes) | patternGlyph: name (its paths on each layer searched, from its layer with the same id; empty is none), glyph?: name | glyphs?: [names] (default every glyph; the pattern's and the replacement's own glyphs are never searched), layer?: id | layers?: [ids] (default: every master layer), allowFlipped?: bool (default false: translation only; true also finds mirrored and half-turned copies), endpointsLoose?: bool (default false; for a pattern of one open path of at least three nodes, four with `allowRotated` or `allowScaled`: its end nodes give only the direction and least length of the segments that lead to them), tolerance?: number (font units, 0 to 10, default 0.5), allowRotated?: bool (default false: also turned by any angle), allowScaled?: bool (default false: also scaled evenly, 0.1 to 10)} every place in the unlocked paths of those layers where the pattern occurs point for point: closed pattern paths match whole contours, an open pattern path a run of consecutive nodes inside a contour, its end nodes by position and on-curve status only. Matches do not overlap; at most 100,000 are listed. Replacement parameters are ignored, so a Replace request can be tried here first. A layer the pattern glyph lacks is listed in `skipped`. Past the work limit the search stops and says so in `stopped` → {matches: [{id, glyph, layer, paths: [{shape, start, nodes}], transform: [xx, yx, xy, yy, dx, dy], flipped: bool, error}], count, glyphs: [names], skipped: [{glyph?, layer?, reason}], stopped: string | null, text: one line per match}",
             has_doc,
@@ -70,7 +70,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "path.replaceOutlinePattern",
             "Replace Outline…",
-            ["Edit"],
+            ["Edit", "Find"],
             None,
             "{the parameters of path.findOutlinePattern, replacement: [path as in `pattern`] (at most 1,024 nodes) | replacementGlyph: name (its paths on each layer, as `patternGlyph`), matches?: [ids from path.findOutlinePattern] (default: all)} replace the matches of path.findOutlinePattern, or only those named in `matches`, with the replacement moved, turned and scaled by the match's transform (and reversed when the transform mirrors). Closed patterns: the matched contours go and the replacement paths take the place of the first of them, with its attributes; an empty replacement removes the matches. A pattern of one open path: the replacement must be one open path whose end nodes are on-curve where the pattern's are; it replaces the matched run inside its contour, its first node where the run's first was, keeping the kind of the segment that arrives there; an end node that lands within the tolerance and a grid step of the run's end node (always, with endpointsLoose) takes its position. Other patterns are refused. New nodes are rounded to the grid; hints on changed paths go. Locked glyphs are skipped and listed. An id in `matches` that the search no longer finds refuses the call. Nothing changes when a result would be an invalid path or too large → {glyphs: [names], replaced: count, skipped: [{glyph?, layer?, reason}], stopped: string | null}",
             has_doc,

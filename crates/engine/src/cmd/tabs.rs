@@ -69,7 +69,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "view.showNextTab",
             "Show Next Tab",
-            ["View", "Navigation"],
+            ["View"],
             Some("Ctrl+Tab"),
             "{} show the tab to the right (after the last: Font View) → {tab: id | null, position}",
             has_doc,
@@ -78,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "view.showPreviousTab",
             "Show Previous Tab",
-            ["View", "Navigation"],
+            ["View"],
             Some("Ctrl+Shift+Tab"),
             "{} show the tab to the left (before Font View: the last tab) → {tab: id | null, position}",
             has_doc,

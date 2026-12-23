@@ -503,7 +503,7 @@ Location (only if every master has it), else locations of instances, else extern
 
 ## 11. Several fonts
 
-- **Compare Fonts** (Edit › Compare Fonts…; `edit.compareFonts`, `window.compareFonts`): two
+- **Compare Fonts** (Edit › Compare › Compare Fonts…; `edit.compareFonts`, `window.compareFonts`): two
   document pop-ups (open documents only), a master pop-up under each, and a two-column list
   grouped into font info, master metrics, glyph outlines and kerning pairs, each group
   collapsible. Select a row, then Use Left or Use Right copies that value across
@@ -511,7 +511,7 @@ Location (only if every master has it), else locations of instances, else extern
   masters. Headless: `compareFonts.diff`. Its glyph rows compare the master layer's drawing,
   metrics keys and guides, the glyph's code points, category, export flag and metrics keys, and
   which special layers the master has (unobserved in the reference; a guess in the row).
-- **Compare Family** (Edit › Compare Family…; `edit.compareFamily`, `window.compareFamily`): one
+- **Compare Family** (Edit › Compare › Compare Family…; `edit.compareFamily`, `window.compareFamily`): one
   column per open document, one row per glyph. Attribute menu: Component Names, Anchors, Left
   Kerning Group, Right Kerning Group, Glyphs (`compareFamily.setAttribute`). Empty value `--`;
   absent glyph `(missing glyph)`, or a struck-through red ring in Glyphs mode. Filter: All,

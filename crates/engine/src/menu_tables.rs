@@ -33,7 +33,35 @@ pub const DIALOG_ROWS: &[&str] = &[
     "kerning.removePairsByRule",
     "kerning.verticalFromHorizontal",
     "font.overlayFonts",
+    "file.revertTo",
 ];
+
+/// The rows of a command that needs a word from the person: one per word, in place of the command's own row.
+pub struct Variants {
+    pub command: &'static str,
+    /// The parameter that takes the word.
+    pub param: &'static str,
+    /// The rows sit in a submenu named after the command.
+    pub submenu: bool,
+    /// Each word with its row's label.
+    pub rows: &'static [(&'static str, &'static str)],
+}
+
+/// The commands with a row per word, in both menu bars.
+pub const VARIANTS: &[Variants] = &[
+    Variants { command: "path.scaleToSameSize", param: "dimension", submenu: false, rows: &[("width", "Same Width"), ("height", "Same Height")] },
+    Variants {
+        command: "path.setServantNode",
+        param: "axis",
+        submenu: true,
+        rows: &[("x", "Follow Horizontally"), ("y", "Follow Vertically"), ("both", "Follow in Both Directions"), ("none", "Do Not Follow")],
+    },
+];
+
+/// The rows per word of the command `id`, when it has them.
+pub fn variants(id: &str) -> Option<&'static Variants> {
+    VARIANTS.iter().find(|v| v.command == id)
+}
 
 /// The menus of the menu bar, in order. A row whose path starts elsewhere is not shown.
 pub const MENU_ORDER: &[&str] = &["File", "Edit", "Font", "Glyph", "Path", "Filter", "View", "Script", "Window", "Help"];

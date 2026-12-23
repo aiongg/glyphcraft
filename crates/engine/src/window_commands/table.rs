@@ -1,4 +1,5 @@
-//! The rows of [`super::WINDOW_COMMANDS`], in the order the window lists them: within a menu this is the menu's order.
+//! The rows of [`super::WINDOW_COMMANDS`], in the order the window lists them. The menus have the order of
+//! [`crate::menu_layout`].
 //! `cargo xtask parity` compares them with the inventory and with the tables of the window in `crates/ui`.
 
 use super::{WindowSpec, window};
@@ -702,7 +703,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
     window(
         "view.setSpacingCutOff",
         "Cut-Off Band",
-        &["View"],
+        &["View", "Text"],
         None,
         "{on?: bool (default: true when a height is given, else the opposite of now), bottom?: units|null, top?: units|null} draw the Space Center's preview inverted between two heights; a height left out keeps its value, and null means the baseline (bottom) or the x-height of the master shown (top)",
     )
@@ -710,7 +711,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
     window(
         "view.setPreferredSuffix",
         "Prefer Suffix",
-        &["View"],
+        &["View", "Text"],
         None,
         "{suffix?: string (absent or empty: none)} show, for every glyph of the Space Center's text, its variant named with this suffix (`sc` or `.sc` both mean `.sc`) when the font has one",
     ),
@@ -864,7 +865,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
     window(
         "edit.compareFonts",
         "Compare Fonts…",
-        &["Edit"],
+        &["Edit", "Compare"],
         None,
         "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}} show the Compare Fonts panel on two masters of one or two open documents. A side not given keeps the panel's last one (the first time: the active document on the left, the next open document on the right, or the active document's second master when no other document is open); a document given without a master takes its first master. The rows are compareFonts.diff's for the two sides; ui.inspect reports the panel under compareFonts",
     ),
@@ -878,7 +879,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
     window(
         "edit.compareFamily",
         "Compare Family…",
-        &["Edit"],
+        &["Edit", "Compare"],
         None,
         "{} show the Compare Family panel: one column per open document (its first master) and one row per glyph, showing the chosen attribute. The table is read now, when the attribute or filter changes and on Update, not after every edit. ui.inspect reports the panel under compareFamily",
     ),
@@ -1011,7 +1012,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
     window(
         "view.previewWaterfall",
         "Preview Waterfall",
-        &["View"],
+        &["View", "Text"],
         None,
         "{on?: bool (default: toggle), sizes?: [points, 4 to 1000] (at most 32), useOpticalSize?: bool} show the Text Preview as a waterfall: the Edit View tab's text, or Font View's selection while Font View shows, once per size. With useOpticalSize, each line draws in the master whose optical-size axis value lies nearest the line's size",
     ),
@@ -1273,21 +1274,21 @@ pub(super) const ROWS: &[WindowSpec] = &[
     window(
         "edit.selectSampleText",
         "Select Sample Text…",
-        &["Edit"],
+        &["Edit", "Sample Text"],
         Some("Cmd+Alt+F"),
         "{index?: integer, text?: string} without index or text, open the sample strings window; index puts that string (counted over all groups in order, from 0) into the edit view in place of its whole text, text puts the given string there; /name, /Placeholder and \\n are read as in the settings. The window closes after a choice unless it is pinned",
     ),
     window(
         "edit.selectNextSampleString",
         "Select Next Sample String",
-        &["Edit", "Other"],
+        &["Edit", "Sample Text"],
         None,
         "{} replace the edit view's text with the sample string after the last one chosen (none chosen yet: the first); after the last string comes the first",
     ),
     window(
         "edit.selectPreviousSampleString",
         "Select Previous Sample String",
-        &["Edit", "Other"],
+        &["Edit", "Sample Text"],
         None,
         "{} replace the edit view's text with the sample string before the last one chosen (none chosen yet: the last); before the first string comes the last",
     ),
@@ -1407,7 +1408,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
     window(
         "view.animateAxis",
         "Animate Axis",
-        &["View"],
+        &["View", "Text"],
         None,
         "{axis?: tag (default: the axis under way, else the first with a range), on?: bool} sweep the previews back and forth along one axis, from the location they show (omitted `on`: toggle). Opens the Preview Area when no preview and no Glyph Sources panel shows; closing the last of them ends the sweep",
     )
