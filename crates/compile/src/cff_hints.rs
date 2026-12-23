@@ -306,8 +306,8 @@ fn end(op: &PathOp) -> (f64, f64) {
 }
 
 /// Whether the outline `path` of a glyph of `font` is hinted with its contours turned: `font` was
-/// opened from a compiled font, which keeps the contours as that font draws them, and the signed
-/// areas of the contours add up to less than nothing, as TrueType draws ink. The space between two
+/// opened from a compiled font, which may have them the wrong way round, and the signed areas of
+/// the contours add up to less than nothing. The space between two
 /// such edges is a counter to the autohinter, not a stem. `None` for such a font's outline that
 /// covers no area, which leaves the decision to the glyph's next master: the masters of a glyph
 /// are turned together or not at all, so that their contours keep matching.

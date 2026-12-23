@@ -155,8 +155,8 @@ fn closed_cubic_contours(path: &BezPath) -> Vec<BezPath> {
 }
 
 /// `contours` with the ink on the side the autohinter expects, inside counter-clockwise contours.
-/// An opened TrueType font keeps its contours as the font draws them, clockwise around the ink,
-/// and the space between two such edges is a counter to the autohinter, not a stem.
+/// An outline may run clockwise around its ink, as a contour a compiled font has the wrong way
+/// round does, and the space between two such edges is a counter to the autohinter, not a stem.
 fn ink_inside(contours: Vec<BezPath>) -> Vec<BezPath> {
     if contours.iter().map(|c| c.area()).sum::<f64>() < 0.0 { contours.iter().map(BezPath::reverse_subpaths).collect() } else { contours }
 }

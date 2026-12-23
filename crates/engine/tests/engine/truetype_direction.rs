@@ -320,3 +320,29 @@ fn a_source_saved_from_an_opened_truetype_font_exports_the_same() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// `outlines.convertCurves` reverses a source's contours as cu2qu does, for a compile that then
+/// keeps their direction; that holds too for a file saved from an opened TrueType font.
+#[test]
+fn a_converted_file_of_an_opened_truetype_font_keeps_its_direction_on_request() {
+    let dir = temp("converted");
+    let (ttf, _) = first(source(), &dir, "ttf");
+    let saved = dir.join("Saved.glyphcraft");
+    run(&mut opened(&ttf), "file.saveAs", json!({"path": saved}));
+    for (name, options, clockwise) in [("reversed", json!({}), true), ("drawn", json!({"keepDirection": true}), false)] {
+        let converted = dir.join(format!("{name}.glyphcraft"));
+        let mut p = json!({"input": saved, "to": "quadratic", "output": converted});
+        p.as_object_mut().unwrap().extend(options.as_object().unwrap().clone());
+        run(&mut Session::new(), "outlines.convertCurves", p);
+        let mut s = opened(&converted);
+        let runs_clockwise = nodes(&s, "A")[1] == (0.0, 300.0);
+        assert_eq!(runs_clockwise, clockwise, "{name}: {:?}", nodes(&s, "A"));
+        let (_, bytes) = build_with(&mut s, &dir, &format!("{name}.ttf"), "ttf", json!({"keepDirection": clockwise}));
+        assert!(all_run(&areas(&bytes, 'A'), true), "{name}: {:?}", areas(&bytes, 'A'));
+    }
+    let wound = dir.join("wound.glyphcraft");
+    run(&mut Session::new(), "outlines.correctDirection", json!({"input": saved, "flavour": "truetype", "output": wound}));
+    let (_, bytes) = build_with(&mut opened(&wound), &dir, "wound.ttf", "ttf", json!({"keepDirection": true}));
+    assert!(all_run(&areas(&bytes, 'A'), true), "wound: {:?}", areas(&bytes, 'A'));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
