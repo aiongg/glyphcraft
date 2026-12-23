@@ -556,3 +556,25 @@ fn an_image_copied_into_another_document_names_the_same_file() {
     let copied = run(&mut s, "image.getInfo", json!({"glyph": "A", "layer": made["masters"][0]["id"]}))["image"].clone();
     assert_eq!(found(&copied), moved);
 }
+
+/// `image.ignoredAtExport`: an ordinary export of a font with a placed image is the font without it.
+#[test]
+fn a_placed_image_adds_nothing_to_an_export() {
+    let dir = folder("export");
+    let file = write(&dir, "A.png", &png(100, 50, None));
+    let mut s = Session::with_document();
+    run(&mut s, "path.addRectangle", json!({"glyph": "A", "x": 300, "y": 300, "width": 100, "height": 100}));
+    let export = |s: &mut Session, name: &str| {
+        let out = dir.join(name);
+        run(s, "file.exportStatic", json!({"destination": out, "timestamp": 0}));
+        std::fs::read(out).unwrap()
+    };
+    let names = ["Font.ttf", "Font.otf"];
+    let plain = names.map(|name| export(&mut s, name));
+    // On a glyph with an outline, and on one without.
+    run(&mut s, "glyph.addImage", json!({"files": [file], "glyphs": ["A", "space"]}));
+    assert_ne!(info(&mut s, "space"), Value::Null);
+    for (name, plain) in names.into_iter().zip(&plain) {
+        assert!(export(&mut s, name) == *plain, "{name}");
+    }
+}

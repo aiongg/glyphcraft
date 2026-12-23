@@ -437,7 +437,7 @@ over 16 MB is left out and the save reports it.
 
 Blue value and stem lists that the UFO reader kept as written are ordinary custom parameters in `.glyphs`. One that
 zones or stems set since replace ([40-compile.md](40-compile.md), Private DICT) is not written, because it would win over them
-when the file is opened again; the save reports it. A list the user gave a value stays: it wins over the zones and stems here too. Versions 3 and 4 hold a master's zones only as overshoots, so there
+when the file is opened again; the save reports it. A list the user gave a value stays: it wins over the zones and stems here too, and a UFO saved from the `.glyphs` file has it. Versions 3 and 4 hold a master's zones only as overshoots, so there
 the overshoots alone decide.
 
 ### 3.3 Consequences for the model

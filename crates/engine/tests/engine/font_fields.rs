@@ -123,7 +123,6 @@ fn localizable_fields_gain_and_lose_languages() {
     let listed = run(&mut s, "font.info.listFields", json!({"scope": "font", "query": "family"}));
     let keys: Vec<&str> = listed["fields"].as_array().unwrap().iter().map(|f| f["key"].as_str().unwrap()).collect();
     assert_eq!(keys, ["familyNames", "WWSFamilyName", "WWSSubfamilyName"]);
-    assert_eq!(run(&mut s, "font.info.listFields", json!({"scope": "master"}))["fields"], json!([]));
 
     // A new familyNames starts from the Family Name, in the default language.
     run(&mut s, "font.info.addField", json!({"scope": "font", "key": "familyNames"}));
@@ -158,6 +157,34 @@ fn localizable_fields_gain_and_lose_languages() {
         run(&mut s, "edit.undo", json!({}));
     }
     assert_eq!(s.font().unwrap(), &start);
+}
+
+/// A master takes the fields every scope shares, and its value stands in place of the font's.
+#[test]
+fn a_master_takes_the_shared_fields() {
+    let mut s = session();
+    let list = |s: &mut Session, p: Value| -> Vec<(String, bool)> {
+        let r = run(s, "font.info.listFields", p);
+        r["fields"].as_array().unwrap().iter().map(|f| (f["key"].as_str().unwrap().to_string(), f["present"].as_bool().unwrap())).collect()
+    };
+    let of_font = list(&mut s, json!({"scope": "font"}));
+    assert_eq!(list(&mut s, json!({"scope": "master"})), of_font);
+    assert!(of_font.iter().any(|(key, _)| key == "designers"));
+
+    run(&mut s, "font.info.set", json!({"values": {"designers": "Ana", "vendorID": "FCFT"}}));
+    let r = run(&mut s, "font.info.addField", json!({"scope": "master", "targets": ["m01"], "key": "designer", "value": "Bo"}));
+    assert_eq!(r["key"], "designers");
+    let present: Vec<String> = list(&mut s, json!({"scope": "master", "target": "m01"})).into_iter().filter(|(_, p)| *p).map(|(k, _)| k).collect();
+    assert_eq!(present, ["designers"]);
+    let font = s.font().unwrap();
+    let r = font.resolve(&font.default_target().unwrap()).unwrap();
+    assert_eq!((r.properties.value("designers"), r.properties.value("vendorID")), (Some("Bo"), Some("FCFT")));
+
+    refused(&mut s, "font.info.addField", json!({"scope": "master", "targets": ["m01"], "key": "designers"}));
+    refused(&mut s, "font.info.addField", json!({"scope": "master", "targets": ["m01"], "key": "styleNames"}));
+    refused(&mut s, "font.info.addField", json!({"scope": "master", "targets": ["m01"], "key": "name"}));
+    run(&mut s, "font.info.removeField", json!({"scope": "master", "targets": ["m01"], "keys": ["designers"]}));
+    assert!(s.font().unwrap().masters[0].properties.is_empty());
 }
 
 /// A localized edit of several exports is one undo step: a language change keeps each export's own text, an added
@@ -262,13 +289,18 @@ fn rows_paste_into_another_font_and_an_export() {
     assert_eq!((r["added"].as_u64(), r["skipped"].as_array().unwrap().len()), (Some(0), 3));
     assert_eq!(undo_steps(&mut b), steps);
 
-    // Into an export: its General section offers both fields. A master offers none.
+    // Into an export: its General section offers both fields, and so does a master's.
     let r = run(&mut b, "font.info.pasteRows", json!({"scope": "instance", "targets": ["Regular"], "text": text}));
     assert_eq!(r["added"].as_u64(), Some(3));
     assert_eq!(b.font().unwrap().instances[0].properties.value("designers"), Some("Ana"));
     let r = run(&mut b, "font.info.pasteRows", json!({"scope": "master", "targets": ["m01"], "text": text}));
-    assert_eq!((r["added"].as_u64(), r["skipped"].as_array().unwrap().len()), (Some(1), 2));
-    assert_eq!(r["skipped"][0]["target"], 0);
+    assert_eq!((r["added"].as_u64(), r["skipped"].as_array().unwrap().len()), (Some(3), 0));
+    assert_eq!(b.font().unwrap().masters[0].properties.value("designers"), Some("Ana"));
+    // An export's field is none of a master's.
+    let rows = json!([{"kind": "field", "key": "styleNames", "value": "Bold"}, {"kind": "field", "key": "uniqueID", "value": "1"}]);
+    let r = run(&mut b, "font.info.pasteRows", json!({"scope": "master", "targets": ["m01"], "rows": rows}));
+    assert_eq!((r["added"].as_u64(), r["skipped"].as_array().unwrap().len()), (Some(1), 1));
+    assert_eq!((r["skipped"][0]["key"].as_str(), r["skipped"][0]["target"].as_u64()), (Some("styleNames"), Some(0)));
 
     // Built-in rows by key, pasted from the JSON form and from the row list.
     run(&mut a, "font.info.set", json!({"values": {"unitsPerEm": 2048}}));

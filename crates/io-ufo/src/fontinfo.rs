@@ -1378,6 +1378,46 @@ mod tests {
         );
     }
 
+    /// The reader switches off only what the format does not allow: that stays in the file, and any other value that
+    /// is off was switched off by the user.
+    #[test]
+    fn a_kept_value_that_is_off_stays_only_where_the_format_does_not_allow_it() {
+        let off = |p: Param| Param { disabled: true, ..p };
+        let info = |params: Vec<Param>| Info { params: Params(params), ..Default::default() };
+        let (odd, even) = (int_list(&[-10, 0, 5]), int_list(&[-10, 0]));
+        for (key, allowed, not) in [
+            (design::BLUES, even.clone(), odd.clone()),
+            (design::STEMS_V, int_list(&[80, 90]), string("wide")),
+            ("openTypeHheaDescender", int(-250), string("low")),
+        ] {
+            let (out, lost) = write(&info(vec![off(raw_param(key, &allowed))]), 1000.0, None);
+            assert_eq!((out.get(key), lost), (None, vec![format!("parameter `{key}` (switched off)")]), "{key}");
+            let (out, lost) = write(&info(vec![off(raw_param(key, &not))]), 1000.0, None);
+            assert_eq!((out.get(key), lost), (Some(&not), Vec::new()), "{key}");
+        }
+        // A list the user adds beside one that cannot be used is the file's, wherever it stands.
+        for user_first in [false, true] {
+            let mut params = vec![off(raw_param(design::BLUES, &odd)), Param::new(design::BLUES, even.clone())];
+            if user_first {
+                params.reverse();
+            }
+            let (out, lost) = write(&info(params), 1000.0, None);
+            assert_eq!(out.get(design::BLUES), Some(&even));
+            assert_eq!(lost, ["`postscriptBlueValues` as the file had it, which the values set since replace"]);
+        }
+        // Of two lists of one name the first counts.
+        let two = info(vec![Param::new(design::BLUES, even.clone()), Param::new(design::BLUES, int_list(&[-20, 0]))]);
+        let (out, lost) = write(&two, 1000.0, None);
+        assert_eq!((out.get(design::BLUES), lost), (Some(&even), vec!["parameter `postscriptBlueValues` (repeated)".to_string()]));
+
+        // A master's list that is off leaves the font's in use, and one that is on replaces it.
+        let font = info(vec![Param::new(design::BLUES, even.clone())]);
+        let own = Param::new(design::BLUES, int_list(&[-20, 0]));
+        let blues = |master: Info| write(&effective(&font, &master), 1000.0, None).0.remove(design::BLUES);
+        assert_eq!(blues(info(vec![off(own.clone())])), Some(even.clone()));
+        assert_eq!(blues(info(vec![own])), Some(int_list(&[-20, 0])));
+    }
+
     #[test]
     fn zones_and_stems_a_list_of_the_user_keeps_out_of_the_file_are_reported() {
         let zone = |pos: f64, size: f64| glyphcraft_model::AlignmentZone { pos, size };
