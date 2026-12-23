@@ -511,11 +511,17 @@ fn feature_at(b: &[u8], index: usize, plain: usize, at: i16) -> usize {
 /// The offsets of the lookups a shaper has at `at` for the features of a language system, as it
 /// finds the system: the script or `DFLT`, the language or the default one.
 fn lookups_at(b: &[u8], script: &[u8; 4], language: &[u8; 4], at: i16) -> Vec<usize> {
+    let lookup = |index: usize| u16_at(b, 8) + u16_at(b, u16_at(b, 8) + 2 + 2 * index);
+    lookup_numbers_at(b, script, language, at).into_iter().map(lookup).collect()
+}
+
+/// The numbers of those lookups in the lookup list, which give the order a shaper applies them in.
+fn lookup_numbers_at(b: &[u8], script: &[u8; 4], language: &[u8; 4], at: i16) -> Vec<usize> {
     let mut out = Vec::new();
     if b.is_empty() {
         return out;
     }
-    let (scripts, features, lookups) = (u16_at(b, 4), u16_at(b, 6), u16_at(b, 8));
+    let (scripts, features) = (u16_at(b, 4), u16_at(b, 6));
     let listed = records(b, scripts, scripts);
     let Some((_, table)) = listed.iter().find(|r| r.0 == *script).or_else(|| listed.iter().find(|r| r.0 == *b"DFLT")) else { return out };
     let languages = records(b, *table, table + 2);
@@ -526,7 +532,7 @@ fn lookups_at(b: &[u8], script: &[u8; 4], language: &[u8; 4], at: i16) -> Vec<us
         let index = u16_at(b, system + 6 + 2 * i);
         let feature = feature_at(b, index, features[index].1, at);
         for j in 0..u16_at(b, feature + 2) {
-            out.push(lookups + u16_at(b, lookups + 2 + 2 * u16_at(b, feature + 4 + 2 * j)));
+            out.push(u16_at(b, feature + 4 + 2 * j));
         }
     }
     out
@@ -535,8 +541,13 @@ fn lookups_at(b: &[u8], script: &[u8; 4], language: &[u8; 4], at: i16) -> Vec<us
 /// The `(lookup flags, glyph, substitute)` of the single substitutions a shaper has at `at` for a
 /// language system of a `GSUB` table.
 fn rules(b: &[u8], script: &[u8; 4], language: &[u8; 4], at: i16) -> std::collections::BTreeSet<(usize, usize, usize)> {
+    single_substitutions(b, lookups_at(b, script, language, at))
+}
+
+/// What [`rules`] gives, for the lookups at the offsets `lookups`.
+fn single_substitutions(b: &[u8], lookups: Vec<usize>) -> std::collections::BTreeSet<(usize, usize, usize)> {
     let mut out = std::collections::BTreeSet::new();
-    for lookup in lookups_at(b, script, language, at) {
+    for lookup in lookups {
         assert_eq!(u16_at(b, lookup), 1, "a single substitution");
         for k in 0..u16_at(b, lookup + 4) {
             let subtable = lookup + u16_at(b, lookup + 6 + 2 * k);
@@ -752,6 +763,113 @@ fn positioning_features_whose_conditions_overlap_apply_together() {
             assert_eq!(advances(&varied, b"latn", b"dflt", normalized(wght)), advances(&plain, b"latn", b"dflt", 0), "{body} at {wght}");
         }
     }
+}
+
+/// The rules of each lookup a shaper applies at `at` to Latin text, in the order it applies them.
+fn applied(b: &[u8], at: i16) -> Vec<Vec<(usize, usize, usize)>> {
+    let numbers: std::collections::BTreeSet<usize> = lookup_numbers_at(b, b"latn", b"dflt", at).into_iter().collect();
+    let lookup = |index: usize| u16_at(b, 8) + u16_at(b, u16_at(b, 8) + 2 + 2 * index);
+    numbers.into_iter().map(|index| single_substitutions(b, vec![lookup(index)]).into_iter().collect()).collect()
+}
+
+/// Compares the lookups of the variable font of `body` at each sample weight with the static font's.
+fn assert_same_lookups(body: &str) {
+    let code = format!("{SYSTEMS}{body}");
+    let varied = overlaid(&code, None).unwrap_or_else(|e| panic!("{code}\n{e:?}")).gsub.unwrap_or_default();
+    for wght in SAMPLES {
+        let plain = gsub(&at(&code, &weight(), &[wght]), false, None);
+        assert_eq!(applied(&varied, normalized(wght)), applied(&plain, 0), "{body} at {wght}");
+    }
+}
+
+/// `{1}`, `{2}` and `{3}` are conditions. Each stretch starts with a lookup of its own, as the rules
+/// of two stretches share a lookup in the static font alone.
+#[test]
+fn a_named_lookup_applies_in_its_place_in_every_region() {
+    let regions = [
+        // One in the other, either way round.
+        ("500 < wght", "600 < wght < 800"),
+        ("600 < wght < 800", "500 < wght"),
+        // A partial overlap, either way round.
+        ("500 < wght < 700", "600 < wght < 800"),
+        ("600 < wght < 800", "500 < wght < 700"),
+        // Equal, and without a common weight.
+        ("600 < wght", "600 < wght"),
+        ("wght < 500", "600 < wght"),
+    ];
+    let bodies = [
+        // Rules on both sides of a block, which could share a lookup, and which feed each other.
+        "{1} sub a by b; lookup n { sub e by f; } n; sub b by c; {2} lookup m { sub c by d; } m; sub d by e;",
+        // A block behind a rule only, and two blocks in a row.
+        "{1} sub a by b; lookup n { sub b by c; } n; {2} lookup m { sub c by d; } m; lookup o { sub d by e; } o;",
+        // Blocks alone.
+        "{1} lookup n { sub b by c; } n; {2} lookup m { sub c by d; } m;",
+        // A block without rules.
+        "{1} sub a by b; lookup x { } x; sub b by c; {2} lookup m { sub c by d; } m; lookup y { # sub a by b;\n } y; sub d by e;",
+        // Flags set in a block hold behind it.
+        "{1} lookup n { lookupflag IgnoreMarks; sub a by b; } n; sub b by c; lookupflag 0; {2} lookup m { sub c by d; } m; sub d by e;",
+        // Blocks named again in their own stretch.
+        "{1} sub a by b; lookup n { sub b by c; } n; lookup n; {2} lookup m { sub c by d; } m; sub d by e; lookup m;",
+        // Rules outside the conditions, with a lookup that both stretches name.
+        "lookup o { sub f by e; } o; {1} lookup o; sub a by b; lookup n { sub b by c; } n; {2} lookup m { sub c by d; } m; lookup o;",
+    ];
+    for body in bodies {
+        for (one, two) in regions {
+            let body = body.replace("{1}", &format!("condition {one};")).replace("{2}", &format!("condition {two};"));
+            assert_same_lookups(&format!("feature ccmp {{ {body} }} ccmp;"));
+        }
+    }
+}
+
+/// The third condition makes a region ahead of the one in which the second stretch names the lookup of
+/// the first, so the lookup has a new name there.
+#[test]
+fn a_reference_behind_a_lookup_written_again_names_the_new_one() {
+    let body = "condition 500 < wght; sub a by b; lookup n { sub b by c; } n; condition 600 < wght; lookup n; lookup m { sub c by d; } m; \
+                condition 700 < wght < 800; lookup o { sub d by e; } o;";
+    let code = format!("feature ccmp {{ {body} }} ccmp;");
+    assert_same_lookups(&code);
+    let text = variable(&code, &weight()).unwrap();
+    assert_eq!(text.matches("lookup n {").count(), 1, "{text}");
+    assert_eq!(text.matches("lookup n;").count(), 1, "the first region alone has the lookup itself: {text}");
+    // The names keep clear of the code's own.
+    let taken = code.replace("lookup o {", "lookup n_gcRegion0 {").replace("} o;", "} n_gcRegion0;");
+    assert_same_lookups(&taken);
+}
+
+#[test]
+fn a_copied_lookup_keeps_its_contextual_references_and_leaves_out_mark_classes() {
+    let code = "feature ccmp { condition 500 < wght; sub a by b; lookup n { sub b by c; } n; sub b' lookup n c; \
+                lookup m useExtension { sub c by d; } m; condition 600 < wght; sub d by e; } ccmp;";
+    let text = variable(code, &weight()).unwrap();
+    assert!(text.contains("sub b' lookup n c;"), "{text}");
+    assert!(text.contains("lookup n_gcRegion0 { sub b by c; } n_gcRegion0; sub b' lookup n_gcRegion0 c;"), "{text}");
+    assert!(text.contains("lookup m_gcRegion1 useExtension { sub c by d; } m_gcRegion1;"), "{text}");
+    let marks = "feature mark { condition 500 < wght; pos base c <anchor 1 1> mark @LOW; \
+                 lookup m { markClass f <anchor 0 0> @TOP; pos base a <anchor 0 0> mark @TOP; } m; condition 600 < wght; pos a 10; } mark;";
+    let text = variable(marks, &weight()).unwrap();
+    assert_eq!(text.matches("mark @TOP;").count(), 2, "{text}");
+    assert_eq!(text.matches("markClass").count(), 1, "{text}");
+}
+
+#[test]
+fn another_feature_cannot_apply_a_lookup_with_several_names() {
+    let rules = "condition 500 < wght; sub a by b; lookup n { sub b by c; } n; condition 600 < wght; sub c by d;";
+    for other in ["condition 500 < wght; lookup n;", "lookup n;"] {
+        let code = format!("feature ccmp {{ {rules} }} ccmp; feature liga {{ {other} }} liga;");
+        let error = refused(&code, &weight());
+        assert!(error.message.contains("lookup `n`") && error.message.contains("feature `ccmp`"), "{}", error.message);
+        assert_eq!(code.get(error.offset..error.offset + error.len), Some("n"), "{other}");
+        // In a rule, and in the next text of the assembly.
+        let mut syntax = VariableSyntax::new(weight(), LowerTarget::Variable);
+        syntax.lower(&format!("feature ccmp {{ {rules} }} ccmp;")).unwrap();
+        syntax.lower("feature calt { sub b' lookup n c; } calt;").unwrap();
+        assert!(syntax.lower(&format!("feature liga {{ {other} }} liga;")).is_err(), "{other}");
+    }
+    // One lookup that every region refers to has one name.
+    let single =
+        "feature ccmp { condition 500 < wght; lookup n { sub b by c; } n; condition 600 < wght; sub c by d; } ccmp; feature liga { lookup n; } liga;";
+    variable(single, &weight()).unwrap();
 }
 
 /// The upper limit is inclusive in a variable font, so both conditions hold there.
