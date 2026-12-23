@@ -78,14 +78,13 @@ fn key(out: &mut String, k: &str) {
 }
 
 /// A scalar; a float with a whole value that a 64-bit float holds exactly is written as an
-/// integer, which reads back to the same float.
+/// integer, which reads back to the same float; negative zero is 0.
 fn scalar(out: &mut String, v: &Value) {
     if let Value::Number(n) = v
         && n.is_f64()
         && let Some(f) = n.as_f64()
         && f.fract() == 0.0
         && f.abs() < 9_007_199_254_740_992.0
-        && !(f == 0.0 && f.is_sign_negative())
     {
         // In range of i64 by the check above.
         #[allow(clippy::cast_possible_truncation)]
@@ -116,10 +115,11 @@ mod tests {
 
     #[test]
     fn numbers_read_back_exactly() {
-        for f in [0.0, -0.0, 1.0, -3.0, 0.1, 1e21, 123456789.125, 9007199254740993.0, f64::MAX] {
+        for f in [0.0, 1.0, -3.0, 0.1, 1e21, 123456789.125, 9007199254740993.0, f64::MAX] {
             let text = layout(json!([f]));
             let back: Vec<f64> = serde_json::from_str(&text).unwrap();
             assert_eq!(back[0].to_bits(), f.to_bits(), "{f} written as {text}");
         }
+        assert_eq!(layout(json!([-0.0, 1.0])), "[0, 1]", "negative zero is written as 0");
     }
 }

@@ -458,7 +458,8 @@ Behaviour to observe in the reference:
   `{{{token}}}`; glyphsLib reads the same form.
 - The complete list of optional General fields per tab, which of them are localizable, and whether
   the Masters tab offers any. **Guess** (`font.info.listFields`): the property keys of the file
-  format and glyphsLib's list; plural keys localizable; none on the Masters tab. § 8 check 2.
+  format and glyphsLib's list; plural keys localizable; a master takes the
+  Font tab's fields. § 8 check 2.
 - What the Scale to UPM button scales besides outlines (metrics, zones, stems, kerning, anchors,
   guides, components, custom parameter values) and how it rounds. **Guess**
   (`font.info.scaleToUnitsPerEm`): everything measured in units, rounded to the grid. Check 10.

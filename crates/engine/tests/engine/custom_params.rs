@@ -242,6 +242,38 @@ fn enabling_a_name_property_the_font_lacks_is_refused() {
     assert!(e.contains("has no `designers`"), "{e}");
 }
 
+/// The list a UFO saved from the open document has for `name`.
+fn saved_list(s: &Session, name: &str) -> String {
+    let files = glyphcraft_io_ufo::ufo::write(s.font().unwrap()).unwrap();
+    let text: String = String::from_utf8(files["fontinfo.plist"].clone()).unwrap().split_whitespace().collect();
+    let list = text.split_once(&format!("<key>{name}</key><array>")).unwrap().1.split_once("</array>").unwrap().0;
+    list.replace("<integer>", "").replace("</integer>", " ").trim().to_string()
+}
+
+/// A list a master did not have is the user's too, however it is given, also where one was deleted.
+#[test]
+fn a_list_given_to_a_master_without_one_is_saved_in_a_ufo() {
+    let name = "postscriptBlueValues";
+    let value = json!([-20, 0, 480, 495]);
+    let mut donor = Session::with_document();
+    run(&mut donor, "font.customParameters.add", json!({"scope": "master", "name": name, "value": value}));
+    let text = run(&mut donor, "font.info.copyRows", json!({"scope": "master", "keys": [name]}))["text"].clone();
+    let mut s = Session::new();
+    s.add_document(Font::new("Lists"), None).unwrap();
+    let zones = saved_list(&s, name);
+    assert_ne!(zones, "-20 0 480 495");
+    for (id, params) in [
+        ("font.customParameters.add", json!({"scope": "master", "name": name, "value": value})),
+        ("font.customParameters.set", json!({"scope": "master", "name": name, "value": value, "addMissing": true})),
+        ("font.info.pasteRows", json!({"scope": "master", "text": text})),
+    ] {
+        run(&mut s, id, params);
+        assert_eq!(saved_list(&s, name), "-20 0 480 495", "{id}");
+        run(&mut s, "font.customParameters.remove", json!({"scope": "master", "name": name}));
+        assert_eq!(saved_list(&s, name), zones, "{id}");
+    }
+}
+
 /// Zones set since replace a list a UFO's reader kept, until the user sets or pastes a value; the native
 /// file keeps that, and undo takes it back.
 #[test]
@@ -257,12 +289,7 @@ fn a_list_kept_from_a_ufo_is_the_users_once_set_or_pasted() {
     files.insert("fontinfo.plist".into(), odd.into_bytes());
     let mut font = ufo::read(&files).unwrap();
     Arc::make_mut(&mut font.masters)[0].zones.push(AlignmentZone { pos: 650.0, size: 12.0 });
-    let saved = |s: &Session| -> String {
-        let files = ufo::write(s.font().unwrap()).unwrap();
-        let text: String = String::from_utf8(files["fontinfo.plist"].clone()).unwrap().split_whitespace().collect();
-        let list = text.split_once(&format!("<key>{name}</key><array>")).unwrap().1.split_once("</array>").unwrap().0;
-        list.replace("<integer>", "").replace("</integer>", " ").trim().to_string()
-    };
+    let saved = |s: &Session| saved_list(s, name);
 
     let mut donor = Session::with_document();
     run(&mut donor, "font.customParameters.add", json!({"scope": "master", "name": name, "value": [-20, 0, 480, 495]}));
