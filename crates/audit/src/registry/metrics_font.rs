@@ -221,8 +221,8 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     },
     CheckSpec {
         id: "check.metrics.capsVerticallyCentred",
-        label: "Capitals centred vertically",
-        description: "The capitals are not centred between hhea.ascender and hhea.descender within 18% of 1.2 em.",
+        label: "Capitals centered vertically",
+        description: "The capitals are not centered between hhea.ascender and hhea.descender within 18% of 1.2 em.",
         severity: Warn,
         profile: Universal,
         codes: &["not-centred"],

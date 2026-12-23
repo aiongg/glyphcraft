@@ -272,7 +272,7 @@ fn hint_special_layers(p: &Params, font: &Font, glyphs: &[String], layer_id: &st
             continue;
         };
         if !is_outline_layer(layer) {
-            out.skipped.push(json!({"glyph": name, "layer": layer_id, "reason": "a colour layer is not hinted"}));
+            out.skipped.push(json!({"glyph": name, "layer": layer_id, "reason": "a color layer is not hinted"}));
             continue;
         }
         let at = intermediate_location(font, layer);

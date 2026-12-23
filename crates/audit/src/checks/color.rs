@@ -35,7 +35,7 @@ pub(crate) const MIN_BRIGHTNESS: Threshold = Threshold {
     default: 0.1,
     min: 0.0,
     max: 0.5,
-    doc: "Share of full brightness a fixed layer colour must keep from black and from white.",
+    doc: "Share of full brightness a fixed layer color must keep from black and from white.",
 };
 
 fn table_place(tag: &str) -> Location {
@@ -115,7 +115,7 @@ pub(crate) fn palette_brightness(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink:
             Hit::new(
                 "glyphs-too-dark-or-too-bright",
                 format!(
-                    "A colour layer of `{glyph}` uses palette entry {index}, which is too {side} (brightness {} of 255) to read on a {} background; use the text colour or a lighter or darker colour.",
+                    "A color layer of `{glyph}` uses palette entry {index}, which is too {side} (brightness {} of 255) to read on a {} background; use the text color or a lighter or darker color.",
                     num(brightness),
                     if side == "dark" { "dark" } else { "light" }
                 ),
@@ -296,7 +296,7 @@ mod tests {
     fn layer_colours_near_black_or_white_are_reported() {
         let font =
             |indices| sfnt(vec![(b"maxp", maxp(4)), (b"COLR", colr0(indices)), (b"CPAL", cpal(&[(200, 40, 40), (10, 10, 10), (250, 250, 250)]))]);
-        assert!(run(&font([0, 0xFFFF]), "check.color.paletteBrightness").findings.is_empty(), "mid red and the text colour pass");
+        assert!(run(&font([0, 0xFFFF]), "check.color.paletteBrightness").findings.is_empty(), "mid red and the text color pass");
         let r = run(&font([0, 1]), "check.color.paletteBrightness");
         assert_eq!(codes(&r), ["glyphs-too-dark-or-too-bright"]);
         assert_eq!(r.findings[0].location.glyph, "gid3");
@@ -308,7 +308,7 @@ mod tests {
         let spec = find("check.color.paletteBrightness").unwrap();
         let bytes = font([1, 2]);
         let ctx = BinaryCtx::new("f0", &bytes, 0, &NoServices).unwrap();
-        assert!(audit_binary(&ctx, &[spec], &config).findings.is_empty(), "a zero margin lets every colour pass");
+        assert!(audit_binary(&ctx, &[spec], &config).findings.is_empty(), "a zero margin lets every color pass");
     }
 
     /// `head`, `hhea`, `hmtx`, `loca` (short) and `glyf` for three glyphs: an empty .notdef, glyph 1 as given

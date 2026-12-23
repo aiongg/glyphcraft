@@ -368,7 +368,7 @@ pub(super) fn move_in_width(layer: &mut Layer, field: Field, delta: f64, both: B
         Field::Right => shift_layer(layer, -delta, both),
         Field::Top => set_vert_origin(layer, origin - delta),
         Field::Bottom => set_vert_origin(layer, origin + delta),
-        Field::Width | Field::VertWidth | Field::VertOrigin => Err("only a sidebearing is centred in the width".into()),
+        Field::Width | Field::VertWidth | Field::VertOrigin => Err("only a sidebearing is centered in the width".into()),
     }
 }
 

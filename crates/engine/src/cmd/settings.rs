@@ -40,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Standard",
             [],
             None,
-            "{} returns every colour of Settings › Appearance, in both the light and the dark set, to its default (the section's Standard button) → {reset: [id]}",
+            "{} returns every color of Settings › Appearance, in both the light and the dark set, to its default (the section's Standard button) → {reset: [id]}",
             always,
             reset_colors
         ),
@@ -237,7 +237,7 @@ mod tests {
         assert_eq!(s.settings().get("appearance.color.cornerNodes.dark").unwrap(), standard);
         assert_eq!(s.settings().get("appearance.color.cornerNodes.light").unwrap(), json!("#2d6cdf"));
         assert_eq!(s.settings().get("appearance.color.canvas.dark").unwrap(), json!("#1e1e1e"));
-        assert_eq!(s.settings().get("appearance.handleSize").unwrap(), json!("large"), "the handle size is no colour");
+        assert_eq!(s.settings().get("appearance.handleSize").unwrap(), json!("large"), "the handle size is no color");
     }
 
     /// The exported text imports back with no change; an edited line changes that setting alone.

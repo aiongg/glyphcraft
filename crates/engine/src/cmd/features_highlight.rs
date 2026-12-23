@@ -23,10 +23,10 @@ use crate::{Result, Session};
 pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
         query "font.features.highlight",
-        "Colour Feature Code",
+        "Color Feature Code",
         [],
         None,
-        "{kind?: \"prefix\"|\"class\"|\"feature\", name?: string, index?: number, code?: string (the editor's unsaved text; at most 4 MB)} the stretches of feature code to colour, from the entry `kind` and `name` (its stored code, or `code` when given) or from `code` alone; the diagnostics of the last compile that fall in the entry, placed by line and column. Text not covered by a span is plain → {spans: [{kind: \"keyword\"|\"tag\"|\"glyphName\"|\"className\"|\"lookupName\"|\"number\"|\"string\"|\"comment\"|\"token\"|\"punctuation\", start, end (UTF-8 byte offsets), startUtf16, endUtf16}], count, truncated: bool (the coloured text ended at a cap), diagnostics: [{id, severity, message, range, line, column}], current: bool (the last compile still describes the font), stale: bool (`code` differs from the stored text, so no diagnostics are given)}. Refused: neither `kind` nor `code`, code over 4 MB",
+        "{kind?: \"prefix\"|\"class\"|\"feature\", name?: string, index?: number, code?: string (the editor's unsaved text; at most 4 MB)} the stretches of feature code to color, from the entry `kind` and `name` (its stored code, or `code` when given) or from `code` alone; the diagnostics of the last compile that fall in the entry, placed by line and column. Text not covered by a span is plain → {spans: [{kind: \"keyword\"|\"tag\"|\"glyphName\"|\"className\"|\"lookupName\"|\"number\"|\"string\"|\"comment\"|\"token\"|\"punctuation\", start, end (UTF-8 byte offsets), startUtf16, endUtf16}], count, truncated: bool (the colored text ended at a cap), diagnostics: [{id, severity, message, range, line, column}], current: bool (the last compile still describes the font), stale: bool (`code` differs from the stored text, so no diagnostics are given)}. Refused: neither `kind` nor `code`, code over 4 MB",
         has_doc,
         highlight
     )]

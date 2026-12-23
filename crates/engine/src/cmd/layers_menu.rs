@@ -30,9 +30,9 @@ const ONLY_BACKUPS: &str = "Only a backup layer can become the master layer";
 const ONE_BACKUP: &str = "Select one backup layer of each master";
 const MASTER_NOT_INTERMEDIATE: &str = "A master layer cannot be an intermediate layer";
 const ONE_GLYPH: &str = "Select one glyph";
-const MASTER_NO_COLOR: &str = "A master layer cannot be a colour layer: add a backup layer first";
+const MASTER_NO_COLOR: &str = "A master layer cannot be a color layer: add a backup layer first";
 const BACKUP_NO_PLACE: &str = "A backup layer has no place between the masters to interpolate at";
-const COLOR_NOT_INTERPOLATED: &str = "Colour layers are not interpolated";
+const COLOR_NOT_INTERPOLATED: &str = "Color layers are not interpolated";
 
 /// The items that turn a layer into a colour layer.
 pub const COLOR_KINDS: [&str; 4] = ["layer.convertToColor", "layer.convertToColorPalette", "layer.convertToIColor", "layer.convertToSvg"];

@@ -119,7 +119,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Color Label",
             [],
             None,
-            "{glyphs: [names], color: 0..11 | name | null} sets the glyph colour label by index or name (red, orange, brown, yellow, lightGreen, darkGreen, cyan, blue, purple, pink, lightGray, darkGray); null clears it → {glyphs: [names]}",
+            "{glyphs: [names], color: 0..11 | name | null} sets the glyph color label by index or name (red, orange, brown, yellow, lightGreen, darkGreen, cyan, blue, purple, pink, lightGray, darkGray); null clears it → {glyphs: [names]}",
             has_doc,
             set_color_label
         )
@@ -129,7 +129,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Layer Color Label",
             [],
             None,
-            "{glyphs: [names], layer?: id (default: the first master's layer), color: 0..11 | name | null} sets the colour label of one layer of each glyph; null clears it. Locked glyphs and glyphs without the layer are skipped and listed → {glyphs: [names], skipped: [{glyph, reason}]}",
+            "{glyphs: [names], layer?: id (default: the first master's layer), color: 0..11 | name | null} sets the color label of one layer of each glyph; null clears it. Locked glyphs and glyphs without the layer are skipped and listed → {glyphs: [names], skipped: [{glyph, reason}]}",
             has_doc,
             set_layer_color_label
         )
@@ -189,7 +189,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Update Glyph Info",
             ["Glyph"],
             None,
-            "{glyphs: [names], updateFeatureCode?: bool (default false: the glyph names in hand-written feature code follow, as in glyph.rename)} re-derives the glyphs' properties from the glyph data: a production, alternative or code-point name becomes the nice name (not when the font uses custom naming), the Unicode values become the glyph data's for the name (a name it does not know keeps them), and stored category, subcategory, script, production name, case and direction are dropped. Sort name, tags, colour labels, note and the export flag stay. A nice name that is already taken leaves that glyph's name and Unicode values as they were and is listed in `kept` → {glyphs: [final names], renamed: [{from, to}], kept: [{glyph, name, reason}], updated: [{name, place}], stillUsed: [{name, place}]}",
+            "{glyphs: [names], updateFeatureCode?: bool (default false: the glyph names in hand-written feature code follow, as in glyph.rename)} re-derives the glyphs' properties from the glyph data: a production, alternative or code-point name becomes the nice name (not when the font uses custom naming), the Unicode values become the glyph data's for the name (a name it does not know keeps them), and stored category, subcategory, script, production name, case and direction are dropped. Sort name, tags, color labels, note and the export flag stay. A nice name that is already taken leaves that glyph's name and Unicode values as they were and is listed in `kept` → {glyphs: [final names], renamed: [{from, to}], kept: [{glyph, name, reason}], updated: [{name, place}], stillUsed: [{name, place}]}",
             has_doc,
             update_glyph_info
         )

@@ -177,7 +177,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Align Horizontal Centers",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?} moves each selected object so its horizontal centre is the centre of the selection's box: they share one vertical axis. Objects as for transform.alignLeft → {glyph, moved: count, message?}",
+            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?} moves each selected object so its horizontal center is the center of the selection's box: they share one vertical axis. Objects as for transform.alignLeft → {glyph, moved: count, message?}",
             has_doc,
             align_center_horizontal
         )
@@ -207,7 +207,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Align Vertical Centers",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?} moves each selected object so its vertical centre is the centre of the selection's box: they share one horizontal axis. Objects as for transform.alignLeft → {glyph, moved: count, message?}",
+            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?} moves each selected object so its vertical center is the center of the selection's box: they share one horizontal axis. Objects as for transform.alignLeft → {glyph, moved: count, message?}",
             has_doc,
             align_center_vertical
         )
@@ -227,7 +227,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Align Selection",
             ["Path"],
             Some("Cmd+Shift+A"),
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index] (paths, or one component), anchors?: [name], axis?: \"auto\" (default) | \"vertical\" | \"horizontal\", origin?: origin (default the box centre)} lines the selected nodes, handles and anchors up on one coordinate. vertical: they share one x; horizontal: one y; auto collapses the smaller of the selection's width and height (a tie shares one x). The coordinate is the origin's (see transform.mirrorHorizontal): the box's left, centre or right for a box origin. A smooth node's handles move with it. One node alone moves onto the nearest node of the background. One anchor with one point moves horizontally above or below the point, with two points between them, along the master's italic angle; the points stay. One component (in `shapes`) with one node moves so its origin point lands on the node: the base glyph's `origin` anchor, else where its baseline meets its left sidebearing line; a locked or automatically aligned component refuses it. Fewer than two points change nothing → {glyph, moved: count, axis?: \"x\" | \"y\", coordinate?, anchor?, x?, component?, origin?: [x, y], message?}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index] (paths, or one component), anchors?: [name], axis?: \"auto\" (default) | \"vertical\" | \"horizontal\", origin?: origin (default the box center)} lines the selected nodes, handles and anchors up on one coordinate. vertical: they share one x; horizontal: one y; auto collapses the smaller of the selection's width and height (a tie shares one x). The coordinate is the origin's (see transform.mirrorHorizontal): the box's left, center or right for a box origin. A smooth node's handles move with it. One node alone moves onto the nearest node of the background. One anchor with one point moves horizontally above or below the point, with two points between them, along the master's italic angle; the points stay. One component (in `shapes`) with one node moves so its origin point lands on the node: the base glyph's `origin` anchor, else where its baseline meets its left sidebearing line; a locked or automatically aligned component refuses it. Fewer than two points change nothing → {glyph, moved: count, axis?: \"x\" | \"y\", coordinate?, anchor?, x?, component?, origin?: [x, y], message?}",
             has_doc,
             align_selection
         )
@@ -2013,7 +2013,7 @@ fn transformations(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 const WIDTHS_DIFFER: &str = "the export scales each glyph about x = 0 and scales its advance; Transformations scales it about half the advance and keeps the advance. The exported glyphs have different advances, so no one offset makes the two agree: the export places the outlines elsewhere than Transformations does";
-const ORIGINS_DIFFER: &str = "Transformations uses the layer centre as the origin of ideographic glyphs, the export the metric height for every glyph, so the export places the outlines of some glyphs elsewhere than Transformations does";
+const ORIGINS_DIFFER: &str = "Transformations uses the layer center as the origin of ideographic glyphs, the export the metric height for every glyph, so the export places the outlines of some glyphs elsewhere than Transformations does";
 const ORDER_DIFFERS: &str = "the export slants before it scales, Transformations scales before it slants; with a different horizontal and vertical scale the export gives another slant, and another position, than Transformations does";
 
 /// The settings whose export string gives what `t` gives as parameters of `path.transformations`.

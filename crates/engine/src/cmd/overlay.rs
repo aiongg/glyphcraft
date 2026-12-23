@@ -61,7 +61,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Overlay Fonts…",
             ["Font"],
             None,
-            "{layers: [{font: index|title|path (an open document: its position, title or the path it was opened from), master?: id|name|index (default: the first master), color?: \"#RRGGBB\"|\"#RRGGBBAA\" (default: opaque black), opacity?: number 0 to 1 (default: 1), offset?: [x, y] (default: [0, 0]), scale?: number above 0, at most 100 (default: 1)}] (from the bottom up, at most 256), output: colorLayers|masters} stack the matching glyphs (by name) of the sources into a new untitled document. The bottom source supplies font info, features, glyph records, metrics and kerning; glyphs only other sources have are added. Outlines are copied with components resolved to paths, scaled about the origin (after scaling to the bottom source's units per em) and moved by the offset; the bottom source's scale also applies to widths, vertical metrics and kerning. colorLayers: one master whose master layers hold every source's outlines, plus one Color Palette layer per source that draws the glyph, painting in palette row = the source's position, and one palette of the sources' colours (alpha × opacity). masters: one master per source, named after it, each with the bottom source's widths, metrics and kerning. No source changes → {title, document: index, output, glyphs: count, masters: [{id, name, source}], palette?: [\"#RRGGBBAA\"] (colorLayers), warnings: [string]}",
+            "{layers: [{font: index|title|path (an open document: its position, title or the path it was opened from), master?: id|name|index (default: the first master), color?: \"#RRGGBB\"|\"#RRGGBBAA\" (default: opaque black), opacity?: number 0 to 1 (default: 1), offset?: [x, y] (default: [0, 0]), scale?: number above 0, at most 100 (default: 1)}] (from the bottom up, at most 256), output: colorLayers|masters} stack the matching glyphs (by name) of the sources into a new untitled document. The bottom source supplies font info, features, glyph records, metrics and kerning; glyphs only other sources have are added. Outlines are copied with components resolved to paths, scaled about the origin (after scaling to the bottom source's units per em) and moved by the offset; the bottom source's scale also applies to widths, vertical metrics and kerning. colorLayers: one master whose master layers hold every source's outlines, plus one Color Palette layer per source that draws the glyph, painting in palette row = the source's position, and one palette of the sources' colors (alpha × opacity). masters: one master per source, named after it, each with the bottom source's widths, metrics and kerning. No source changes → {title, document: index, output, glyphs: count, masters: [{id, name, source}], palette?: [\"#RRGGBBAA\"] (colorLayers), warnings: [string]}",
             has_doc,
             overlay_fonts
         ),
@@ -70,7 +70,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Overlay Fonts Preview",
             [],
             None,
-            "{layers: [the sources, as font.overlayFonts takes them], glyphs: [names] (1 to 1000)} the outlines font.overlayFonts would stack, for a view to paint: for each glyph, each source that has it from the bottom up, with its colour (alpha × opacity) and its outline as SVG path data in the bottom source's font units (y up), components resolved, scaled and moved. `width` is the glyph's advance as the new font would have it; null when no source has the glyph. A source whose outline cannot be drawn is left out with a warning → {unitsPerEm, glyphs: [{glyph, width, layers: [{source: index in layers, color: \"#RRGGBBAA\", path: string}]}], warnings: [string]}",
+            "{layers: [the sources, as font.overlayFonts takes them], glyphs: [names] (1 to 1000)} the outlines font.overlayFonts would stack, for a view to paint: for each glyph, each source that has it from the bottom up, with its color (alpha × opacity) and its outline as SVG path data in the bottom source's font units (y up), components resolved, scaled and moved. `width` is the glyph's advance as the new font would have it; null when no source has the glyph. A source whose outline cannot be drawn is left out with a warning → {unitsPerEm, glyphs: [{glyph, width, layers: [{source: index in layers, color: \"#RRGGBBAA\", path: string}]}], warnings: [string]}",
             has_doc,
             overlay_preview
         ),
@@ -79,7 +79,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Overlay Fonts Defaults",
             [],
             None,
-            "{glyph?: name} the settings the Overlay Fonts dialog opens with → {layers: [{font: document index, color: \"#RRGGBBAA\", opacity: 1, scale: 1, offset: [0, 0]}] (one per open document, at most 8, bottom first; the colours cycle through six), output: \"colorLayers\", glyphs: [names] (the glyph given, else the active font's first three)}",
+            "{glyph?: name} the settings the Overlay Fonts dialog opens with → {layers: [{font: document index, color: \"#RRGGBBAA\", opacity: 1, scale: 1, offset: [0, 0]}] (one per open document, at most 8, bottom first; the colors cycle through six), output: \"colorLayers\", glyphs: [names] (the glyph given, else the active font's first three)}",
             has_doc,
             overlay_defaults
         ),
@@ -147,9 +147,9 @@ fn sources(s: &Session, p: &Params) -> Result<Vec<Source>> {
         let color = match field("color") {
             None => Rgba::BLACK,
             Some(Value::String(text)) => {
-                Rgba::parse_hex(text).ok_or_else(|| p.bad(format!("`{at}.color` must be a colour written #RRGGBB or #RRGGBBAA, got \"{text}\"")))?
+                Rgba::parse_hex(text).ok_or_else(|| p.bad(format!("`{at}.color` must be a color written #RRGGBB or #RRGGBBAA, got \"{text}\"")))?
             }
-            Some(_) => return Err(p.bad(format!("`{at}.color` must be a colour written #RRGGBB or #RRGGBBAA"))),
+            Some(_) => return Err(p.bad(format!("`{at}.color` must be a color written #RRGGBB or #RRGGBBAA"))),
         };
         let opacity = match field("opacity") {
             None => 1.0,

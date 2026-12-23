@@ -45,7 +45,7 @@ const MAX_COLOR_WORK: u64 = 1 << 30;
 const MAX_LAID_PIXELS: u64 = 1 << 27;
 /// Most outline segments one picture fills.
 const MAX_SEGMENTS: usize = 4_000_000;
-const TOO_MANY_LARGE: &str = "Some colour glyphs are drawn as outlines: the picture holds too many large ones";
+const TOO_MANY_LARGE: &str = "Some color glyphs are drawn as outlines: the picture holds too many large ones";
 /// Most warnings one reply lists.
 const MAX_WARNINGS: usize = 64;
 
@@ -56,7 +56,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Render Text Preview",
             [],
             None,
-            "{text: string (at most 1,000,000 characters), master?: id or name | instance?: name or index | location?: {axis tag: value} | font?: path of a compiled font file (one of them; default: the first master), face?: index (with `font`: a member of a collection, default 0), size?: points (4 to 1000, default 36), pixelsPerPoint?: number (0.25 to 8, default 1), lineLength?: number (default: 600 points at `size`), lineUnit?: \"units\" | \"em\" (thousandths of an em) | \"points\" (at `size`) (default \"units\"), direction?: \"default\" | \"ltr\" | \"rtl\" (default: the first letter's), orientation?: \"horizontal\" | \"vertical\", runs?: [{start, end, direction: \"ltr\" | \"rtl\"}] (character ranges with their own direction), features?: [tag, or -tag to switch a default off], format?: \"png\" | \"svg\" (default \"png\"), color?: bool (default true; false draws every glyph as its outline), palette?: index (with `color`: a palette of the compiled font, default 0), firstLine?: number (default 0), lineCount?: number (default: as many as fit)} the text as a picture, black on white, laid out as `textPreview.layout` lays it out and drawn from the compiled font: the master or the static instance built with its colour tables and export switches, an instance between masters from its own interpolated outlines, or the font file. A location, and a document that does not compile, are drawn from the document's outlines without colour, with a warning. A character the font lacks leaves its room empty. `nextLine` is the line after the last one drawn → {format, width, height (pixels), scale: pixels per font unit, origin: [x, y] (the pixel at the layout's (0, 0)), direction, master, instance, file?: {path, face, family, style} (with `font`), compiled: bool (drawn from a compiled font), shaped, lineTotal, firstLine, nextLine, glyphs: number drawn, colorGlyphs: number of them drawn in colour, warnings, png?: base64, svg?: string}",
+            "{text: string (at most 1,000,000 characters), master?: id or name | instance?: name or index | location?: {axis tag: value} | font?: path of a compiled font file (one of them; default: the first master), face?: index (with `font`: a member of a collection, default 0), size?: points (4 to 1000, default 36), pixelsPerPoint?: number (0.25 to 8, default 1), lineLength?: number (default: 600 points at `size`), lineUnit?: \"units\" | \"em\" (thousandths of an em) | \"points\" (at `size`) (default \"units\"), direction?: \"default\" | \"ltr\" | \"rtl\" (default: the first letter's), orientation?: \"horizontal\" | \"vertical\", runs?: [{start, end, direction: \"ltr\" | \"rtl\"}] (character ranges with their own direction), features?: [tag, or -tag to switch a default off], format?: \"png\" | \"svg\" (default \"png\"), color?: bool (default true; false draws every glyph as its outline), palette?: index (with `color`: a palette of the compiled font, default 0), firstLine?: number (default 0), lineCount?: number (default: as many as fit)} the text as a picture, black on white, laid out as `textPreview.layout` lays it out and drawn from the compiled font: the master or the static instance built with its color tables and export switches, an instance between masters from its own interpolated outlines, or the font file. A location, and a document that does not compile, are drawn from the document's outlines without color, with a warning. A character the font lacks leaves its room empty. `nextLine` is the line after the last one drawn → {format, width, height (pixels), scale: pixels per font unit, origin: [x, y] (the pixel at the layout's (0, 0)), direction, master, instance, file?: {path, face, family, style} (with `font`), compiled: bool (drawn from a compiled font), shaped, lineTotal, firstLine, nextLine, glyphs: number drawn, colorGlyphs: number of them drawn in color, warnings, png?: base64, svg?: string}",
             always,
             render
         )
@@ -247,7 +247,7 @@ fn render(s: &mut Session, v: &Value) -> Result<Value> {
                         continue;
                     }
                     warnings.add(if svg {
-                        "Some colour glyphs are drawn as outlines: their images are too large together for one SVG".into()
+                        "Some color glyphs are drawn as outlines: their images are too large together for one SVG".into()
                     } else {
                         TOO_MANY_LARGE.into()
                     });
