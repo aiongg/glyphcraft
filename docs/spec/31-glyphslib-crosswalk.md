@@ -420,7 +420,12 @@ GlyphCraft then places the zones in the model (`crates/io-ufo/src/ufo.rs`, `plac
 at the position of one of the UFO's metrics becomes that metric's overshoot; a zone at 0 becomes
 the overshoot of a `baseline` metric added for it; a zone of size 0 and the rest are the master's
 other zones. A file whose lists the rule would not give back unchanged keeps them as written, until
-zones are set on the master: those then replace both lists, and the loss report names them.
+zones are set on the master: those then replace both lists, and the loss report names them. A list
+whose value the user sets (`font.customParameters.set`, or a pasted row) is no longer replaced: it is
+written in place of what the zones or stems say, the first numbers of one longer than the format allows,
+and the zones give the other blue list. A value the format does not allow is left out and reported.
+When another tool then changes either blue list, both are read from the file, and the zones with them;
+the stem lists likewise.
 
 ---
 

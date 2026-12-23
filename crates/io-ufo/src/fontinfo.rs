@@ -37,7 +37,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use glyphcraft_model::ufo_instance::{CODE_PAGE_BITS, NAMES, RENAMED};
-use glyphcraft_model::{DEFAULT_LANGUAGE, Family, Localized, Param, Params, Properties, Property, PropertyValue};
+use glyphcraft_model::{DEFAULT_LANGUAGE, Family, Localized, Param, Params, Properties, Property, PropertyValue, replaces_as_written};
 use glyphcraft_plist::{Array, Dict, Num, Number, Value};
 
 use crate::design::{self, Design};
@@ -837,16 +837,42 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
     let mut lost: Vec<String> = Vec::new();
     let mut raw_keys: Vec<String> = Vec::new();
     // Raw values first: they stand for exactly what the file had. One that is switched off (the
-    // format does not allow it) gives way to what the model holds for its key; the design values
-    // settle that below ([`design::replaced`]).
+    // format does not allow it) gives way to what the model holds for its key, and a design list to
+    // the master's zones or stems ([`replaces_as_written`]). A value the user set in place of the
+    // file's is written as any other parameter's is.
     let mut unusable: Vec<&Param> = Vec::new();
     for p in info.params.0.iter().filter(|p| is_raw(p)) {
-        raw_keys.push(p.name.clone());
-        if p.disabled && !design::KEYS.contains(&p.name.as_str()) {
+        let (key, what) = (p.name.as_str(), format!("parameter `{}`", p.name));
+        let of_design = design::KEYS.contains(&key);
+        if replaces_as_written(p, &info.design.zones, &info.design.stems_h, &info.design.stems_v) {
+            lost.push(format!("`{key}` as the file had it, which the values set since replace"));
+            continue;
+        }
+        if p.disabled && of_design && p.is_set_by_user() {
+            lost.push(format!("{what} (switched off)"));
+            continue;
+        }
+        if p.disabled && !of_design {
+            raw_keys.push(p.name.clone());
             unusable.push(p);
             continue;
         }
-        set(&mut out, &mut lost, &p.name, p.value.without_spellings(), &format!("parameter `{}`", p.name));
+        let value = if p.is_set_by_user() {
+            let typed = coerce(kind_of(key).unwrap_or(Kind::Any), &p.value);
+            let fits = if of_design { typed.and_then(|v| design::set_by_user(key, v)) } else { typed.map(|v| (v, 0)) };
+            let Some((v, beyond)) = fits else {
+                lost.push(format!("{what}: not a value `{key}` can hold"));
+                continue;
+            };
+            if beyond > 0 {
+                lost.push(format!("{what}: numbers beyond those `{key}` holds ({beyond})"));
+            }
+            v
+        } else {
+            p.value.without_spellings()
+        };
+        raw_keys.push(p.name.clone());
+        set(&mut out, &mut lost, key, value, &what);
     }
     let mut records: Vec<Record> = Vec::new();
     for p in &info.properties.0 {
@@ -1016,11 +1042,6 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
     if !records.is_empty() {
         let items = records.iter().map(record_value).collect();
         set(&mut out, &mut lost, RECORDS, Value::Array(Array { items, ..Default::default() }), "localised names");
-    }
-    for key in design::replaced(&info.design, &raw_keys) {
-        raw_keys.retain(|k| k != key);
-        out.remove(key);
-        lost.push(format!("`{key}` as the file had it, which the values set since replace"));
     }
     // Guides added beside a list the reader could not take follow it.
     let mut raw_guides: Vec<Value> = Vec::new();

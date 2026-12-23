@@ -1618,3 +1618,37 @@ fn a_kept_list_that_zones_or_stems_replace_is_not_written() {
     assert_eq!(kept(2, 0.0, vec![zone], 0.0), names[2..]);
     assert_eq!(kept(3, 0.0, vec![zone], 0.0), names);
 }
+
+/// The list the user gave a value stays beside zones and stems; the others give way to them.
+#[test]
+fn a_kept_list_the_user_set_is_written() {
+    use glyphcraft_model::{AlignmentZone, Param, StemDef};
+    let names = ["postscriptBlueValues", "postscriptOtherBlues", "postscriptStemSnapH", "postscriptStemSnapV"];
+    let list =
+        |a: i64, b: i64| Value::Array(Array { items: vec![Value::Number(Number::int(a)), Value::Number(Number::int(b))], ..Default::default() });
+    for version in [2, 3, 4] {
+        for set in names {
+            let mut font = Font::new("Kept");
+            font.source.glyphs_version = Some(version);
+            font.stems = Arc::new(vec![StemDef { horizontal: true, ..Default::default() }, StemDef::default()]);
+            let m = &mut Arc::make_mut(&mut font.masters)[0];
+            m.metric_values[0].over = 16.0;
+            m.zones = vec![AlignmentZone { pos: 650.0, size: 12.0 }];
+            m.stem_values = vec![80.0, 95.0];
+            for name in names {
+                let mut p = Param::new(name, list(20, 10));
+                p.extra.push(Family::Ufo, glyphcraft_model::AS_WRITTEN, Value::Number(Number::int(1)));
+                if name == set {
+                    p.set_value(list(30, 45));
+                }
+                m.params.0.push(p);
+            }
+            let back = read(&write(&font).unwrap()).unwrap();
+            let params = &back.masters[0].params;
+            let left: Vec<&str> = params.0.iter().map(|p| p.name.as_str()).filter(|n| names.contains(n)).collect();
+            assert_eq!(left, [set], "{version}");
+            let values = params.get(set).and_then(Value::as_array).map(|a| a.items.iter().map(|v| v.as_num().unwrap().as_f64()).collect::<Vec<_>>());
+            assert_eq!(values, Some(vec![30.0, 45.0]), "{version}: {set}");
+        }
+    }
+}

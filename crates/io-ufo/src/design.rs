@@ -22,7 +22,7 @@
 
 use std::collections::HashSet;
 
-use glyphcraft_model::{AlignmentZone, Family, Guide, blue_values, replaces_as_written};
+use glyphcraft_model::{AlignmentZone, Family, Guide, blue_values};
 use glyphcraft_plist::{Array, Dict, Value};
 
 use crate::fontinfo::{number, string};
@@ -166,10 +166,23 @@ fn guideline_as_read(g: &Guide) -> Option<Value> {
     guideline(g)
 }
 
-/// The keys of `raw` that values set in the model since the file was read replace: a raw key gives
-/// the model none.
-pub(crate) fn replaced(d: &Design, raw: &[String]) -> Vec<&'static str> {
-    KEYS.into_iter().filter(|k| raw.iter().any(|r| r == k) && replaces_as_written(k, &d.zones, &d.stems_h, &d.stems_v)).collect()
+/// What the file gets of the value `v` the user set for `key`, one of [`KEYS`]: the first numbers of
+/// a list that is longer than the format allows, and how many there are beyond them. `None` for a
+/// value the format does not allow.
+pub(crate) fn set_by_user(key: &str, mut v: Value) -> Option<(Value, usize)> {
+    let most = match key {
+        BLUES => valid::MAX_BLUES,
+        OTHER_BLUES => valid::MAX_OTHER_BLUES,
+        STEMS_H | STEMS_V => valid::MAX_STEM_SNAPS,
+        _ => usize::MAX,
+    };
+    let mut beyond = 0;
+    if let Value::Array(a) = &mut v {
+        beyond = a.items.len().saturating_sub(most);
+        a.items.truncate(most);
+    }
+    // These keys are the same in every version of the format.
+    valid::font_info(key, &v, 3).then_some((v, beyond))
 }
 
 /// Writes `d` into `out`, except the keys in `skip`; what has no place goes to `lost`. `mine` is
@@ -190,10 +203,14 @@ pub(crate) fn write(d: &Design, skip: &[String], mine: Option<&Dict>, out: &mut 
 
 fn write_typed(d: &Design, skip: &[String], out: &mut Vec<(String, Value)>, lost: &mut Vec<String>) {
     let skipped = |k: &str| skip.iter().any(|s| s == k);
-    if !skipped(BLUES) && !skipped(OTHER_BLUES) {
+    if !skipped(BLUES) || !skipped(OTHER_BLUES) {
         if d.zones.iter().all(|z| z.pos.is_finite() && z.size.is_finite()) {
             let (blues, other) = blue_values(&d.zones);
             for (key, list, most) in [(BLUES, blues, valid::MAX_BLUES), (OTHER_BLUES, other, valid::MAX_OTHER_BLUES)] {
+                // The user may have set one of the two lists; the zones then give the other.
+                if skipped(key) {
+                    continue;
+                }
                 if !list.is_empty() {
                     out.push((key.into(), number_list(first(&list, most))));
                 }

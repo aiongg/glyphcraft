@@ -1154,3 +1154,65 @@ fn only_whole_numbers_above_0_count_the_shapes_of_a_fill() {
         assert_eq!(font.glyph("A").unwrap().layers[0].info.user_data.get(layers::LAYER).is_none(), sound, "{what}");
     }
 }
+
+/// A UFO whose blue values the reader keeps as written, with a zone set since, and `list` the user
+/// gave the blue values.
+fn with_user_blues(list: &str) -> Font {
+    let odd = with_blues(&ufo::write(&Font::new("Lists")).unwrap(), Some(700.0), &[500.0, 512.0, -12.0, 0.0], &[-200.0, -216.0]);
+    let mut font = ufo::read(&odd).unwrap();
+    let m = &mut Arc::make_mut(&mut font.masters)[0];
+    m.zones = vec![AlignmentZone { pos: 650.0, size: 12.0 }, AlignmentZone { pos: -300.0, size: -9.0 }];
+    let p = m.params.0.iter_mut().find(|p| p.name == "postscriptBlueValues").unwrap();
+    assert!(p.is_as_written() && !p.is_set_by_user());
+    p.set_value(plist(list).without_spellings());
+    font
+}
+
+/// The user's list is the file's, the zones give the other one, and both come back.
+#[test]
+fn a_kept_list_the_user_set_is_saved_and_comes_back_with_the_zones() {
+    let zones = (vec![650.0, 662.0], vec![-309.0, -300.0]);
+    let long: Vec<f64> = (0..16).map(|i| f64::from(i) * 10.0).collect();
+    let cases = [
+        ("(-20, 0, 480, 495)", vec![-20.0, 0.0, 480.0, 495.0]),
+        // Not in the order the reader makes zones of.
+        ("(480, 495, -20, 0)", vec![480.0, 495.0, -20.0, 0.0]),
+        ("(\"-20\", \"0\")", vec![-20.0, 0.0]),
+        ("(0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150)", long[..14].to_vec()),
+        // The format holds pairs of numbers only.
+        ("(-20, 0, 480)", zones.0.clone()),
+        ("(low, high)", zones.0.clone()),
+        ("()", Vec::new()),
+    ];
+    for (list, want) in cases {
+        let font = with_user_blues(list);
+        let files = ufo::write(&font).unwrap();
+        assert_eq!(blues_of(&files), (want, zones.1.clone()), "{list}");
+        let (back, warnings) = ufo::read_reporting(&files).unwrap();
+        assert_eq!(warnings, Vec::<String>::new(), "{list}");
+        let (b, m) = (&back.masters[0], &font.masters[0]);
+        assert_eq!((&b.params, &b.zones, &b.metric_values), (&m.params, &m.zones, &m.metric_values), "{list}");
+        assert_eq!(ufo::write(&back).unwrap(), files, "{list}");
+    }
+}
+
+/// Lists another tool changed are what the document then exports: neither the user's list nor the
+/// zones it stood before come back.
+#[test]
+fn blue_values_another_tool_changed_replace_the_users_list_and_the_zones() {
+    let files = ufo::write(&with_user_blues("(-20, 0, 480, 495)")).unwrap();
+    let (user, zones) = blues_of(&files);
+    let edits: [(Vec<f64>, Vec<f64>); 5] = [
+        (vec![-20.0, 0.0, 470.0, 485.0], zones.clone()),
+        (user.clone(), vec![-250.0, -240.0]),
+        (user.clone(), Vec::new()),
+        (vec![480.0, 495.0, -20.0, 0.0], zones),
+        (Vec::new(), Vec::new()),
+    ];
+    for edit in edits {
+        let mut back = ufo::read(&with_blues(&files, Some(700.0), &edit.0, &edit.1)).unwrap();
+        assert!(!back.masters[0].params.0.iter().any(glyphcraft_model::Param::is_set_by_user), "{edit:?}");
+        Arc::make_mut(&mut back.info).settings.grid_length = Some(5.0);
+        assert_eq!(blues_of(&ufo::write(&back).unwrap()), edit);
+    }
+}

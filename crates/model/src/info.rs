@@ -13,7 +13,7 @@
 //! OpenStep text, or XML text when it holds what OpenStep cannot say (a boolean, a date, a real that
 //! is a whole number).
 
-use glyphcraft_plist::{Dict, Layout, Num, Value, openstep};
+use glyphcraft_plist::{Dict, Layout, Num, Number, Value, openstep};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -40,11 +40,29 @@ impl Param {
     pub fn is_as_written(&self) -> bool {
         self.extra.get(Family::Ufo, AS_WRITTEN).is_some()
     }
+
+    /// Whether a value kept as a UFO had it ([`Param::is_as_written`]) has been given another by the
+    /// user, which every export and save then uses ([`crate::replaces_as_written`]).
+    pub fn is_set_by_user(&self) -> bool {
+        matches!(self.extra.get(Family::Ufo, AS_WRITTEN), Some(Value::Number(n)) if n.value().as_f64() == f64::from(SET_BY_USER))
+    }
+
+    /// Gives the parameter the user's value. (A value worked out from the one it has, as when a font
+    /// is scaled, goes into the field: it is no more the user's than before.)
+    pub fn set_value(&mut self, value: Value) {
+        self.value = value;
+        if self.is_as_written() {
+            self.extra.insert(Family::Ufo, AS_WRITTEN, Value::Number(Number::int(i64::from(SET_BY_USER))));
+        }
+    }
 }
 
 /// The [`Param::extra`] key (UFO family) of a value of a UFO's `fontinfo.plist` that its reader
-/// could not turn into the model's own form and kept as it was, under its UFO name.
+/// could not turn into the model's own form and kept under its UFO name: 1 for the value the file
+/// had, 2 for one the user set in its place.
 pub const AS_WRITTEN: &str = "raw";
+
+const SET_BY_USER: i32 = 2;
 
 /// A yes-or-no parameter's value: a boolean, or a number (also as text) that is on unless it is
 /// 0, as glyphsLib reads these parameters. `None` for any other value.
@@ -81,7 +99,7 @@ impl Params {
     pub fn set(&mut self, name: &str, value: Value) {
         match self.0.iter_mut().find(|p| p.name == name) {
             Some(p) => {
-                p.value = value;
+                p.set_value(value);
                 p.disabled = false;
             }
             None => self.0.push(Param::new(name, value)),
