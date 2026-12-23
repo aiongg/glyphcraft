@@ -88,7 +88,7 @@ fn all_features() -> Option<Vec<String>> {
 type Case = (&'static str, &'static str, &'static str, fn(&mut SubsetOptions));
 
 /// Every test of the suite that compares the subset with a `.ttx` file.
-const CASES: [Case; 44] = [
+const CASES: [Case; 46] = [
     ("layout scripts", "layout_scripts", "expect_layout_scripts", |o| {
         o.all_glyphs = true;
         o.layout_features = all_features();

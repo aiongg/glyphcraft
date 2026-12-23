@@ -901,11 +901,14 @@ fn a_filter_shifts_every_source_of_a_composite_by_its_bases_origin() {
     }
 }
 
-/// Two masters, Thin (100, the origin) and Black (700), and these static instances: name, weight and parameters. In
+/// A static instance: name, weight and parameters.
+type Placed<'a> = (&'a str, f64, Vec<(&'a str, PValue)>);
+
+/// Two masters, Thin (100, the origin) and Black (700), and these static instances. In
 /// Thin and Black, `H` is a rectangle from x 30 to 330 and from 90 to 690, with advances 600 and 900; `B` is a composite
 /// of it placed at x 12 and 42; `S` is a smart component halfway between bars 90 and 330 wide, and 180 and 600. The pair
 /// H H is kerned by -30 and -90.
-fn between_masters(instances: Vec<(&str, f64, Vec<(&str, PValue)>)>) -> Session {
+fn between_masters(instances: Vec<Placed<'_>>) -> Session {
     use glyphcraft_engine::model::{
         Axis, Extra, Font, Glyph, GlyphInfo, GlyphInfoBox, GlyphTable, Layer, Master, PartProperty, SmartPole, SmartValue,
     };

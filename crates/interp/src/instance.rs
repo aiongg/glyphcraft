@@ -2824,7 +2824,8 @@ mod tests {
             |values: &[i64]| Value::Array(Array { items: values.iter().map(|n| Value::Number(Number::int(*n))).collect(), ..Default::default() });
         // The list, what Thin and Black have, the instances at Thin, midway and at Black, and whether
         // the one midway is noted.
-        let cases: [(&str, Lists<'_>, [Option<&[i64]>; 3], bool); 7] = [
+        type Case<'a> = (&'a str, Lists<'a>, [Option<&'a [i64]>; 3], bool);
+        let cases: [Case<'_>; 7] = [
             (blues, [Some(&[480, 496]), None], [Some(&[480, 496]), Some(&[510, 528]), None], false),
             (blues, [None, Some(&[520, 536])], [None, Some(&[510, 523]), Some(&[520, 536])], false),
             (blues, [Some(&[480, 496]), Some(&[520, 537])], [Some(&[480, 496]), Some(&[500, 517]), Some(&[520, 537])], false),
