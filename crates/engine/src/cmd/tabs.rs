@@ -451,7 +451,7 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
             json!({
                 "id": tab.id,
                 "position": at.saturating_add(2),
-                "title": names.iter().take(TITLE_GLYPHS).copied().collect::<Vec<_>>().join(" "),
+                "title": crate::text_session::text_of(font, names.iter().take(TITLE_GLYPHS).copied()),
                 "more": names.len() > TITLE_GLYPHS,
                 "glyph": text.and_then(edited_glyph),
                 "layer": edited.and_then(|e| e.layer),

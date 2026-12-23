@@ -105,11 +105,11 @@ fn palette_commands_edit_the_font_palettes_and_keep_every_palette_the_same_lengt
     // Refusals change nothing.
     refused(&mut s, "colorPalette.setColor", json!({"index": 0, "color": "red"}), "#RRGGBB");
     refused(&mut s, "colorPalette.setColor", json!({"palette": 5, "index": 0, "color": "#FFFFFF"}), "palette 5");
-    refused(&mut s, "colorPalette.setColor", json!({"index": 9, "color": "#FFFFFF"}), "colour 9");
+    refused(&mut s, "colorPalette.setColor", json!({"index": 9, "color": "#FFFFFF"}), "color 9");
     refused(&mut s, "colorPalette.addColor", json!({"colors": ["#FFFFFF"]}), "2 palettes");
     refused(&mut s, "colorPalette.addColor", json!({"color": "#FFFFFF", "colors": ["#FFFFFF", "#FFFFFF"]}), "not both");
     refused(&mut s, "colorPalette.addPalette", json!({"copyFrom": 7}), "palette 7");
-    refused(&mut s, "colorPalette.removeColor", json!({"index": 3}), "colour 3");
+    refused(&mut s, "colorPalette.removeColor", json!({"index": 3}), "color 3");
 }
 
 #[test]
@@ -211,8 +211,8 @@ fn unreadable_stored_palettes_refuse_edits() {
         Ok(())
     })
     .unwrap();
-    refused(&mut s, "colorPalette.list", json!({}), "palette 1 has 1 colours");
-    refused(&mut s, "colorPalette.addColor", json!({}), "palette 1 has 1 colours");
+    refused(&mut s, "colorPalette.list", json!({}), "palette 1 has 1 colors");
+    refused(&mut s, "colorPalette.addColor", json!({}), "palette 1 has 1 colors");
 }
 
 #[test]
@@ -276,5 +276,5 @@ fn generate_dark_palette_appends_a_dark_palette_that_cpal_version_1_flags() {
 
     refused(&mut s, "color.generateDarkPalette", json!({"palette": 9}), "no palette 9");
     let mut empty = Session::with_document();
-    refused(&mut empty, "color.generateDarkPalette", json!({}), "no colour palettes");
+    refused(&mut empty, "color.generateDarkPalette", json!({}), "no color palettes");
 }

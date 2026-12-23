@@ -60,7 +60,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Stroke Width",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?: \"foreground\" | \"background\", shapes?: [index] (paths; `paths` is accepted too; default: every path of the layer), width: number | null (font units, 0 to 10000; null is 0, no visible stroke)} set the stroke width of the paths. A path without a stroke colour gets an opaque black one. Refused on a layer that is not full-colour and on a locked glyph → {glyph, layer, shapes: [index], attributes: [{shape, fill, fillTransparent, stroke: {width, alignment, color, transparent}, gradient, shadow, innerShadow, patternImage}]}",
+            "{glyph: name, layer: id (a full-color layer), side?: \"foreground\" | \"background\", shapes?: [index] (paths; `paths` is accepted too; default: every path of the layer), width: number | null (font units, 0 to 10000; null is 0, no visible stroke)} set the stroke width of the paths. A path without a stroke color gets an opaque black one. Refused on a layer that is not full-color and on a locked glyph → {glyph, layer, shapes: [index], attributes: [{shape, fill, fillTransparent, stroke: {width, alignment, color, transparent}, gradient, shadow, innerShadow, patternImage}]}",
             has_doc,
             set_stroke_width
         ),
@@ -69,7 +69,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Stroke Alignment",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), alignment: \"center\" | \"inside\" | \"outside\"} place the stroke on the path, inside it (left of the path direction for a counter-clockwise path) or outside it → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (default: every path), alignment: \"center\" | \"inside\" | \"outside\"} place the stroke on the path, inside it (left of the path direction for a counter-clockwise path) or outside it → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
             has_doc,
             set_stroke_alignment
         ),
@@ -78,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Stroke Color",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), color: \"#RRGGBB\" | \"#RRGGBBAA\" | {palette, alpha?}} set the stroke colour of the paths → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (default: every path), color: \"#RRGGBB\" | \"#RRGGBBAA\" | {palette, alpha?}} set the stroke color of the paths → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
             has_doc,
             set_stroke_color
         ),
@@ -87,7 +87,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Stroke",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path)} set the stroke width of the paths to 0 and the stroke colour to fully transparent → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (default: every path)} set the stroke width of the paths to 0 and the stroke color to fully transparent → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
             has_doc,
             remove_stroke
         ),
@@ -96,7 +96,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Fill Color",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), color: \"#RRGGBB\" | \"#RRGGBBAA\" | {palette, alpha?}} set the solid fill of the paths. Refused when a path has a gradient, which replaces the fill → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (default: every path), color: \"#RRGGBB\" | \"#RRGGBBAA\" | {palette, alpha?}} set the solid fill of the paths. Refused when a path has a gradient, which replaces the fill → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
             has_doc,
             set_fill_color
         ),
@@ -105,7 +105,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Fill",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path)} make the fill of the paths fully transparent. Refused when a path has a gradient → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (default: every path)} make the fill of the paths fully transparent. Refused when a path has a gradient → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
             has_doc,
             remove_fill
         ),
@@ -114,7 +114,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Gradient",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), type?: \"linear\" | \"radial\" | \"conic\" (default linear), stops?: [{offset: 0..1, color: \"#RRGGBBAA\" | {palette, alpha?}}] (2 to 256; default: the path's fill colour at 0 and the same colour fully transparent at 1), extend?: \"pad\" | \"repeat\" | \"reflect\" (default pad)} give the paths a gradient, which replaces their fill; a gradient they had is replaced. A new linear gradient runs from the left middle to the right middle of the path's bounds; a radial one is centred, from radius 0 to half the width; a conic one is centred and turns 360° → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`; gradient positions are fractions of the path's bounds)",
+            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (default: every path), type?: \"linear\" | \"radial\" | \"conic\" (default linear), stops?: [{offset: 0..1, color: \"#RRGGBBAA\" | {palette, alpha?}}] (2 to 256; default: the path's fill color at 0 and the same color fully transparent at 1), extend?: \"pad\" | \"repeat\" | \"reflect\" (default pad)} give the paths a gradient, which replaces their fill; a gradient they had is replaced. A new linear gradient runs from the left middle to the right middle of the path's bounds; a radial one is centered, from radius 0 to half the width; a conic one is centered and turns 360° → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`; gradient positions are fractions of the path's bounds)",
             has_doc,
             add_gradient
         ),
@@ -123,7 +123,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Gradient",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path)} remove the gradient of the paths, which shows their fill colour again. Refused when none of the paths has a gradient → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (default: every path)} remove the gradient of the paths, which shows their fill color again. Refused when none of the paths has a gradient → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
             has_doc,
             remove_gradient
         ),
@@ -132,7 +132,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Gradient Type",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), type?: \"linear\" | \"radial\" | \"conic\", extend?: \"pad\" | \"repeat\" | \"reflect\"} change the gradient of the paths; at least one of `type` and `extend`. A new type places the gradient as `attributes.addGradient` does and keeps the stops. Refused when a path has no gradient → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (default: every path), type?: \"linear\" | \"radial\" | \"conic\", extend?: \"pad\" | \"repeat\" | \"reflect\"} change the gradient of the paths; at least one of `type` and `extend`. A new type places the gradient as `attributes.addGradient` does and keeps the stops. Refused when a path has no gradient → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
             has_doc,
             set_gradient_type
         ),
@@ -141,7 +141,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Gradient Stop",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), offset?: 0..1 (default: the middle of the widest gap between the path's stops, 0 and 1 counting as ends), color?: \"#RRGGBB\" | \"#RRGGBBAA\" | {palette, alpha?} (default: the gradient's colour at `offset`)} insert a colour stop into the gradient of each path, after the stops at the same offset. Refused when a path has no gradient or already has 256 stops → {glyph, layer, shapes, attributes, stops: [index] (the new stop's index, path by path)}",
+            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (default: every path), offset?: 0..1 (default: the middle of the widest gap between the path's stops, 0 and 1 counting as ends), color?: \"#RRGGBB\" | \"#RRGGBBAA\" | {palette, alpha?} (default: the gradient's color at `offset`)} insert a color stop into the gradient of each path, after the stops at the same offset. Refused when a path has no gradient or already has 256 stops → {glyph, layer, shapes, attributes, stops: [index] (the new stop's index, path by path)}",
             has_doc,
             add_gradient_stop
         ),
@@ -150,7 +150,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Gradient Stop",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), stop: index} delete a colour stop from the gradient of each path. Refused when a path has no gradient, no such stop, or only two stops → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (default: every path), stop: index} delete a color stop from the gradient of each path. Refused when a path has no gradient, no such stop, or only two stops → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
             has_doc,
             remove_gradient_stop
         ),
@@ -159,7 +159,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Gradient Stop Color",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), stop: index, color?: \"#RRGGBB\" | \"#RRGGBBAA\" | {palette, alpha?}, offset?: 0..1} recolour or move one colour stop of the gradient of each path; at least one of `color` and `offset`. A moved stop is placed after the stops at its new offset. Refused when a path has no gradient or no such stop → {glyph, layer, shapes, attributes, stops: [index] (the stop's index afterwards, path by path)}",
+            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (default: every path), stop: index, color?: \"#RRGGBB\" | \"#RRGGBBAA\" | {palette, alpha?}, offset?: 0..1} recolor or move one color stop of the gradient of each path; at least one of `color` and `offset`. A moved stop is placed after the stops at its new offset. Refused when a path has no gradient or no such stop → {glyph, layer, shapes, attributes, stops: [index] (the stop's index afterwards, path by path)}",
             has_doc,
             set_gradient_stop_color
         ),
@@ -168,7 +168,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Gradient Stops",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), stops: [{offset: 0..1, color: \"#RRGGBB\" | \"#RRGGBBAA\" | {palette, alpha?}}] (2 to 256)} replace the colour stops of the gradient of each path with `stops`, sorted by offset (stops at one offset keep their order), as one undo step: what a gradient bar edit that adds, removes, moves and recolours stops at once sends. Refused when a path has no gradient → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (default: every path), stops: [{offset: 0..1, color: \"#RRGGBB\" | \"#RRGGBBAA\" | {palette, alpha?}}] (2 to 256)} replace the color stops of the gradient of each path with `stops`, sorted by offset (stops at one offset keep their order), as one undo step: what a gradient bar edit that adds, removes, moves and recolors stops at once sends. Refused when a path has no gradient → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
             has_doc,
             set_gradient_stops
         ),
@@ -177,7 +177,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Gradient Position",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), start: [x, y], end?: [x, y], relative?: bool (default false: font units; true: fractions of the path's bounds, within ±1000)} place the gradient of each path: the start and end of a linear gradient, the centre of a radial gradient's start circle and of its end circle, the centre of a conic gradient (which takes no `end`). Without `end` the end moves with the start. Font units are converted to fractions of each path's bounds, so a path without width or height needs `relative`. Refused when a path has no gradient → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (default: every path), start: [x, y], end?: [x, y], relative?: bool (default false: font units; true: fractions of the path's bounds, within ±1000)} place the gradient of each path: the start and end of a linear gradient, the center of a radial gradient's start circle and of its end circle, the center of a conic gradient (which takes no `end`). Without `end` the end moves with the start. Font units are converted to fractions of each path's bounds, so a path without width or height needs `relative`. Refused when a path has no gradient → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
             has_doc,
             set_gradient_position
         ),
@@ -186,7 +186,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Attributes",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path)} what the paths share: → {glyph, layer, shapes, shared: {fill, strokeWidth, strokeAlignment, strokeColor, gradient, gradientType, gradientStops, strokeTransparent, fillTransparent, shadow, innerShadow, patternImage} (each the value every path has, or {mixed: true} when they differ; colours as the attribute commands report them: \"#RRGGBBAA\", or {palette, alpha, resolved?} with `resolved` the hex palette 0 gives), anyGradient: whether some path has a gradient, attributes: [one entry per path as the attribute commands report it]}",
+            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (default: every path)} what the paths share: → {glyph, layer, shapes, shared: {fill, strokeWidth, strokeAlignment, strokeColor, gradient, gradientType, gradientStops, strokeTransparent, fillTransparent, shadow, innerShadow, patternImage} (each the value every path has, or {mixed: true} when they differ; colors as the attribute commands report them: \"#RRGGBBAA\", or {palette, alpha, resolved?} with `resolved` the hex palette 0 gives), anyGradient: whether some path has a gradient, attributes: [one entry per path as the attribute commands report it]}",
             has_doc,
             describe_paths
         ),
@@ -195,7 +195,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Attribute",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), attribute: \"gradient\" | \"shadow\" | \"innerShadow\" | \"patternImage\", …} add a style to the paths. `gradient` takes the parameters of `attributes.addGradient`. `shadow` and `innerShadow` take blur?: number (font units, 0 to 10000), offset?: [x, y] (font units, within ±10000), color?: \"#RRGGBBAA\" | {palette, alpha?}; a new one is black at 50 % opacity with blur 10 and offset [10, −10], and given keys change an existing one. `patternImage` takes image?: path (a file reference). Shadows and pattern images are drawn by image export only and never written to a font → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (default: every path), attribute: \"gradient\" | \"shadow\" | \"innerShadow\" | \"patternImage\", …} add a style to the paths. `gradient` takes the parameters of `attributes.addGradient`. `shadow` and `innerShadow` take blur?: number (font units, 0 to 10000), offset?: [x, y] (font units, within ±10000), color?: \"#RRGGBBAA\" | {palette, alpha?}; a new one is black at 50 % opacity with blur 10 and offset [10, −10], and given keys change an existing one. `patternImage` takes image?: path (a file reference). Shadows and pattern images are drawn by image export only and never written to a font → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
             has_doc,
             add_attribute
         ).files(const { &[FileParam::read("image")] }),
@@ -204,7 +204,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Attribute",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), attribute: \"gradient\" | \"shadow\" | \"innerShadow\" | \"patternImage\"} remove one added style from the paths; without its gradient a path shows its fill colour again. Refused when none of the paths has that attribute → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (default: every path), attribute: \"gradient\" | \"shadow\" | \"innerShadow\" | \"patternImage\"} remove one added style from the paths; without its gradient a path shows its fill color again. Refused when none of the paths has that attribute → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
             has_doc,
             remove_attribute
         ),
@@ -213,7 +213,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Gradient Geometry",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), startRadius?, endRadius? (radial: fractions of the path's width, 0 to 1000), angle? (radial: the rotation of the ellipse in degrees, within ±360), circle?: bool (radial: circles stay circles in a box of any proportions, whatever the angle; other apps draw ellipses), startAngle?, sweep? (conic: degrees, within ±360; `sweep` is what a report calls the conic `angle`)} set the radii and angles of the gradient of each path; at least one. Refused when a path has no gradient or one of another type → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (default: every path), startRadius?, endRadius? (radial: fractions of the path's width, 0 to 1000), angle? (radial: the rotation of the ellipse in degrees, within ±360), circle?: bool (radial: circles stay circles in a box of any proportions, whatever the angle; other apps draw ellipses), startAngle?, sweep? (conic: degrees, within ±360; `sweep` is what a report calls the conic `angle`)} set the radii and angles of the gradient of each path; at least one. Refused when a path has no gradient or one of another type → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
             has_doc,
             set_gradient_geometry
         ),
@@ -389,7 +389,7 @@ fn targets(p: &Params, s: &Session) -> Result<Targets> {
     let r = t.resolve(font)?;
     if !is_full_color(r.layer) {
         return Err(p.bad(format!(
-            "layer `{}` of `{}` is not a full-colour layer: path attributes belong to the paths of full-colour layers",
+            "layer `{}` of `{}` is not a full-color layer: path attributes belong to the paths of full-color layers",
             r.layer.id, t.glyph
         )));
     }
@@ -444,7 +444,7 @@ fn check_rows<'a>(p: &Params, s: &Session, t: &Targets, colors: impl IntoIterato
     let r = t.resolve(font)?;
     let rows = palette::read(font, Some(&r.layer.master)).map_err(|e| p.bad(e.to_string()))?.rows();
     if usize::from(highest) >= rows {
-        return Err(p.bad(format!("the palettes have {rows} colours, so there is no colour {highest}")));
+        return Err(p.bad(format!("the palettes have {rows} colors, so there is no color {highest}")));
     }
     Ok(())
 }
@@ -474,18 +474,18 @@ const COLOR_FORMS: &str = "\"#RRGGBB\", \"#RRGGBBAA\" or {palette, alpha?}";
 fn parse_color(p: &Params, key: &str, v: &Value) -> Result<Color> {
     match v {
         Value::String(text) => {
-            let rgba = Rgba::parse_hex(text).ok_or_else(|| p.bad(format!("`{key}` must be a colour {COLOR_FORMS}, got \"{text}\"")))?;
+            let rgba = Rgba::parse_hex(text).ok_or_else(|| p.bad(format!("`{key}` must be a color {COLOR_FORMS}, got \"{text}\"")))?;
             Ok(Color::Rgba(rgba.to_f64()))
         }
         Value::Object(o) => {
             if let Some(other) = o.keys().find(|k| !matches!(k.as_str(), "palette" | "alpha" | "resolved")) {
-                return Err(p.bad(format!("`{key}` has an unknown key `{other}`: a palette colour is {{palette, alpha?}}")));
+                return Err(p.bad(format!("`{key}` has an unknown key `{other}`: a palette color is {{palette, alpha?}}")));
             }
             let index = o
                 .get("palette")
                 .and_then(Value::as_u64)
                 .and_then(|n| u16::try_from(n).ok())
-                .ok_or_else(|| p.bad(format!("`{key}.palette` must be a colour index from 0 to 65535")))?;
+                .ok_or_else(|| p.bad(format!("`{key}.palette` must be a color index from 0 to 65535")))?;
             let alpha = match o.get("alpha") {
                 None => 1.0,
                 Some(a) => {
@@ -494,7 +494,7 @@ fn parse_color(p: &Params, key: &str, v: &Value) -> Result<Color> {
             };
             Ok(Color::Palette { index, alpha })
         }
-        other => Err(p.bad(format!("`{key}` must be a colour {COLOR_FORMS}, found {}", kind(other)))),
+        other => Err(p.bad(format!("`{key}` must be a color {COLOR_FORMS}, found {}", kind(other)))),
     }
 }
 

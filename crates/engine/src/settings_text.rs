@@ -71,7 +71,7 @@ fn describe(kind: Kind, default: DefaultValue) -> String {
         Kind::Choice(choices) => format!("one of {}", choices.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", ")),
         Kind::Number { min, max } => format!("a number from {min} to {max}"),
         Kind::Text => "text".to_string(),
-        Kind::Color => "a colour as \"#rrggbb\" or \"#rrggbbaa\"".to_string(),
+        Kind::Color => "a color as \"#rrggbb\" or \"#rrggbbaa\"".to_string(),
     };
     let default = match default {
         DefaultValue::Bool(b) => b.to_string(),

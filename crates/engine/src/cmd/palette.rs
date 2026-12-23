@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Color Palettes",
             [],
             None,
-            "{master?: id} the palettes that apply: the font's `Color Palettes`, or with `master` that master's own when it has one, else the font's. Palettes and colours count from 0 → {master: id|null, source: \"font\"|\"master\"|null (null: no palettes), rows: count of colours in every palette, palettes: [[\"#RRGGBBAA\" per colour] per palette]}",
+            "{master?: id} the palettes that apply: the font's `Color Palettes`, or with `master` that master's own when it has one, else the font's. Palettes and colors count from 0 → {master: id|null, source: \"font\"|\"master\"|null (null: no palettes), rows: count of colors in every palette, palettes: [[\"#RRGGBBAA\" per color] per palette]}",
             has_doc,
             list
         ),
@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Color",
             [],
             None,
-            "{color?: \"#RRGGBB\"|\"#RRGGBBAA\" (default: opaque black), colors?: [one colour per palette], master?: id} append a colour row to every palette; give `color` for the same colour in every palette or `colors` for one each, not both. With no palette yet, the first palette is made. With `master`, that master's own palettes are edited (made from the font's when it has none) → {index: the new row, rows, palettes: count}",
+            "{color?: \"#RRGGBB\"|\"#RRGGBBAA\" (default: opaque black), colors?: [one color per palette], master?: id} append a color row to every palette; give `color` for the same color in every palette or `colors` for one each, not both. With no palette yet, the first palette is made. With `master`, that master's own palettes are edited (made from the font's when it has none) → {index: the new row, rows, palettes: count}",
             has_doc,
             add_color
         ),
@@ -53,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Color",
             [],
             None,
-            "{index: row, master?: id} remove a colour row from every palette. Palette layers and shape colours that use a later row move down by one in the same step, so they keep their colour. Refused while a layer uses the row, naming the glyphs → {removed: index, rows, renumbered: [glyph names]}",
+            "{index: row, master?: id} remove a color row from every palette. Palette layers and shape colors that use a later row move down by one in the same step, so they keep their color. Refused while a layer uses the row, naming the glyphs → {removed: index, rows, renumbered: [glyph names]}",
             has_doc,
             remove_color
         ),
@@ -62,7 +62,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Palette Color",
             [],
             None,
-            "{palette?: number (default: 0), index: row, color: \"#RRGGBB\"|\"#RRGGBBAA\", master?: id} change one colour of one palette → {palette, index, color: \"#RRGGBBAA\"}",
+            "{palette?: number (default: 0), index: row, color: \"#RRGGBB\"|\"#RRGGBBAA\", master?: id} change one color of one palette → {palette, index, color: \"#RRGGBBAA\"}",
             has_doc,
             set_color
         ),
@@ -71,7 +71,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Palette",
             [],
             None,
-            "{copyFrom?: palette (default: 0), master?: id} append a palette holding a copy of palette `copyFrom`'s colours; with no palette yet, an empty palette → {palette: the new palette's number, palettes: count, rows}",
+            "{copyFrom?: palette (default: 0), master?: id} append a palette holding a copy of palette `copyFrom`'s colors; with no palette yet, an empty palette → {palette: the new palette's number, palettes: count, rows}",
             has_doc,
             add_palette
         ),
@@ -127,7 +127,7 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// A colour parameter written `#RRGGBB` or `#RRGGBBAA`.
 fn colour(p: &Params, key: &str, text: &str) -> Result<Rgba> {
-    Rgba::parse_hex(text).ok_or_else(|| p.bad(format!("`{key}` must be a colour written #RRGGBB or #RRGGBBAA, got \"{text}\"")))
+    Rgba::parse_hex(text).ok_or_else(|| p.bad(format!("`{key}` must be a color written #RRGGBB or #RRGGBBAA, got \"{text}\"")))
 }
 
 /// A palette number or row index parameter (whole number from 0).
@@ -178,11 +178,11 @@ fn add_color(s: &mut Session, raw: &Value) -> Result<Value> {
         (None, None) => vec![Rgba::BLACK; wanted],
         (None, Some(_)) => {
             if p.opt_array("colors")?.is_some_and(|a| a.len() > MAX_PALETTES) {
-                return Err(p.bad(format!("`colors` may hold at most {MAX_PALETTES} colours")));
+                return Err(p.bad(format!("`colors` may hold at most {MAX_PALETTES} colors")));
             }
             let texts = p.strings("colors")?;
             if texts.len() != wanted {
-                return Err(p.bad(format!("`colors` holds {} colours; give one for each of the {wanted} palettes", texts.len())));
+                return Err(p.bad(format!("`colors` holds {} colors; give one for each of the {wanted} palettes", texts.len())));
             }
             texts.iter().map(|t| colour(&p, "colors", t)).collect::<Result<Vec<_>>>()?
         }
@@ -238,7 +238,7 @@ fn remove_color(s: &mut Session, raw: &Value) -> Result<Value> {
     let row = required(&p, "index")?;
     let next = palettes.remove_row(row).map_err(|e| p.bad(e.to_string()))?;
     // Rows stop below 65,535, so a row that exists fits a palette index.
-    let row16 = u16::try_from(row).map_err(|_| p.bad(format!("there is no colour {row} in the palettes")))?;
+    let row16 = u16::try_from(row).map_err(|_| p.bad(format!("there is no color {row} in the palettes")))?;
     let scope = Scope::new(font, master.as_deref());
     let users: Vec<&str> =
         font.glyphs.iter().filter(|g| g.layers.iter().any(|l| scope.covers(l) && indices(l).any(|i| i == row16))).map(|g| g.name.as_str()).collect();
@@ -246,7 +246,7 @@ fn remove_color(s: &mut Session, raw: &Value) -> Result<Value> {
         let named = users.iter().take(MAX_NAMED_GLYPHS).copied().collect::<Vec<_>>().join(", ");
         let more = users.len().saturating_sub(MAX_NAMED_GLYPHS);
         let more = if more > 0 { format!(" and {more} more glyphs") } else { String::new() };
-        return Err(p.bad(format!("colour {row} is used by {named}{more}: give those layers another colour first")));
+        return Err(p.bad(format!("color {row} is used by {named}{more}: give those layers another color first")));
     }
     let later: Vec<String> =
         font.glyphs.iter().filter(|g| g.layers.iter().any(|l| scope.covers(l) && indices(l).any(|i| i > row16))).map(|g| g.name.clone()).collect();

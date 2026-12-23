@@ -63,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Masters",
             [],
             None,
-            "{} the masters in list order, each with the colours it is displayed in (the Master Color, Master Background Color and Master Stroke Color parameters and their Dark forms, as [r, g, b, a] from 0 to 255; null when the parameter is missing, disabled or not a colour) → {masters: [{index, id, name, icon, axes: {tag: number}, colors: {color, colorDark, background, backgroundDark, stroke, strokeDark}}]}",
+            "{} the masters in list order, each with the colors it is displayed in (the Master Color, Master Background Color and Master Stroke Color parameters and their Dark forms, as [r, g, b, a] from 0 to 255; null when the parameter is missing, disabled or not a color) → {masters: [{index, id, name, icon, axes: {tag: number}, colors: {color, colorDark, background, backgroundDark, stroke, strokeDark}}]}",
             has_doc,
             list
         ),

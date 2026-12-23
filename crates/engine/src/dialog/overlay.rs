@@ -42,9 +42,9 @@ fn fields(session: &mut Session, _: &Map<String, Value>) -> Result<Made, String>
             Field::choice(
                 "output",
                 "Output",
-                &[("colorLayers", "Colour Layers"), ("masters", "Masters")],
+                &[("colorLayers", "Color Layers"), ("masters", "Masters")],
                 "colorLayers",
-                "One colour-layered master, or one master per source",
+                "One color-layered master, or one master per source",
             ),
             Field::custom("glyphs", "Preview Glyphs", NAMES, Value::Null, list("glyphs"), "Glyph names the preview draws"),
         ],

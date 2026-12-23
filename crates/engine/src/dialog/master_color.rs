@@ -45,7 +45,7 @@ fn fields(_: &crate::Session) -> Vec<Field> {
         COLOR_KIND,
         Value::Null,
         json!(hex(START)),
-        "The preview colour of the masters' filled outlines, #RRGGBBAA; the alpha is the opacity",
+        "The preview color of the masters' filled outlines, #RRGGBBAA; the alpha is the opacity",
     )]
 }
 
@@ -102,7 +102,7 @@ fn given(session: &crate::Session, p: &Map<String, Value>) -> Result<Map<String,
     let targets: Vec<Value> = match p.get("targets") {
         None | Some(Value::Null) => match font.masters.as_slice() {
             [only] => vec![json!(only.id)],
-            _ => return Err("give `targets`: the masters whose colour to set".into()),
+            _ => return Err("give `targets`: the masters whose color to set".into()),
         },
         Some(Value::Array(list)) if list.len() <= MAX_TARGETS => list.clone(),
         Some(Value::Array(_)) => return Err(format!("`targets` names at most {MAX_TARGETS} masters")),
@@ -139,5 +139,5 @@ fn params(v: &Map<String, Value>) -> Map<String, Value> {
 fn link(_: &mut Map<String, Value>, _: &str) {}
 
 fn check(field: &Field, value: &Value) -> Result<Value, String> {
-    value.as_str().and_then(parse_hex).map(|c| json!(hex(c))).ok_or_else(|| format!("`{}` must be a colour written #RRGGBB or #RRGGBBAA", field.key))
+    value.as_str().and_then(parse_hex).map(|c| json!(hex(c))).ok_or_else(|| format!("`{}` must be a color written #RRGGBB or #RRGGBBAA", field.key))
 }

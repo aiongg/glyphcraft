@@ -33,7 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Interpolation Type",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), points: [[shape, node]], axis: tag, toward?: \"up\" | \"down\" (default up), type: \"linear\" | \"intermediatePoint\" | \"handles\" | \"rotation\"} sets how the nodes travel along the span: linear removes the curve; intermediatePoint puts the point where the node is halfway along its present path; handles takes the cubic equal to an intermediate point (or to the present path through its halfway position), the straight line for a linear node; rotation turns about the automatic centre (the middle of the path's bounding boxes) in the automatic direction. A node already of the type is left as it is. Needs a font with an axis and two masters → {glyph, layer (the layer that keeps the curves), axis, changed: [[shape, node]]}",
+            "{glyph: name, layer?: id (default: the first master's layer), points: [[shape, node]], axis: tag, toward?: \"up\" | \"down\" (default up), type: \"linear\" | \"intermediatePoint\" | \"handles\" | \"rotation\"} sets how the nodes travel along the span: linear removes the curve; intermediatePoint puts the point where the node is halfway along its present path; handles takes the cubic equal to an intermediate point (or to the present path through its halfway position), the straight line for a linear node; rotation turns about the automatic center (the middle of the path's bounding boxes) in the automatic direction. A node already of the type is left as it is. Needs a font with an axis and two masters → {glyph, layer (the layer that keeps the curves), axis, changed: [[shape, node]]}",
             hoi_enabled,
             set_interpolation_type
         )
@@ -43,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Interpolation Control Points",
             [],
             None,
-            "{glyph: name, layer?: id, points: [[shape, node]] (one node), axis: tag, toward?: \"up\" | \"down\" (default up), positions: [[x, y]] (one or two, glyph coordinates)} the headless form of dragging a knob: two positions make the curve's two handles (lower, then upper); one position moves a rotation's centre, or makes any other curve an intermediate point there → {glyph, layer, axis, changed: [[shape, node]]}",
+            "{glyph: name, layer?: id, points: [[shape, node]] (one node), axis: tag, toward?: \"up\" | \"down\" (default up), positions: [[x, y]] (one or two, glyph coordinates)} the headless form of dragging a knob: two positions make the curve's two handles (lower, then upper); one position moves a rotation's center, or makes any other curve an intermediate point there → {glyph, layer, axis, changed: [[shape, node]]}",
             hoi_enabled,
             set_control_points
         )
@@ -64,7 +64,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Center Rotation in Bounds",
             [],
             None,
-            "{glyph: name, layer?: id, points: [[shape, node]], axis: tag, toward?: \"up\" | \"down\" (default up)} puts the centre of each rotation among the nodes back at the automatic centre, the middle of the path's bounding boxes on the two layers; nodes without a rotation are left alone, and nodes with none are refused → {glyph, layer, axis, changed: [[shape, node]]}",
+            "{glyph: name, layer?: id, points: [[shape, node]], axis: tag, toward?: \"up\" | \"down\" (default up)} puts the center of each rotation among the nodes back at the automatic center, the middle of the path's bounding boxes on the two layers; nodes without a rotation are left alone, and nodes with none are refused → {glyph, layer, axis, changed: [[shape, node]]}",
             hoi_enabled,
             center_rotation
         )
@@ -304,7 +304,7 @@ fn set_control_points(s: &mut Session, v: &Value) -> Result<Value> {
             hoi::handles_to_timing(&span, *h1, *h2)
                 .ok_or_else(|| p.bad("the node is at the same place on both layers, or a handle is too far out, so the handles cannot be set"))?,
         ),
-        _ => return Err(p.bad("`positions` must hold one point (an intermediate point or a rotation centre) or two (the handles)")),
+        _ => return Err(p.bad("`positions` must hold one point (an intermediate point or a rotation center) or two (the handles)")),
     };
     let changes = if t.curve.as_ref() == Some(&new) { Vec::new() } else { vec![(t.at, Some(new))] };
     scope.write(s, &p, "Set Interpolation Control Points", changes)

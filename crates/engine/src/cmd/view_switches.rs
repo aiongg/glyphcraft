@@ -116,7 +116,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Show Master Compatibility",
             ["View"],
             Some("Cmd+Ctrl+Alt+N"),
-            "{on?: bool} draw every master, intermediate and alternate layer of the edited glyph beside it: shapes tinted by their index, lines joining start nodes, component centres, anchors and selected points across the layers, segments green (compatible), yellow (turning more than 20°) or red (incompatible) (omitted: toggle) → {on: bool}",
+            "{on?: bool} draw every master, intermediate and alternate layer of the edited glyph beside it: shapes tinted by their index, lines joining start nodes, component centers, anchors and selected points across the layers, segments green (compatible), yellow (turning more than 20°) or red (incompatible) (omitted: toggle) → {on: bool}",
             always,
             |s, v| flip(s, v, "view.showMasterCompatibility")
         ),
@@ -269,7 +269,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Show Stem Widths",
             ["View", "Measure"],
             None,
-            "{on?: bool} label each stem of the edited layer from 20 to 250 units wide with its width, coloured by how it compares with the master's stem values: one of them, near one (with a dot beside the label), or neither (omitted: toggle) → {on: bool}",
+            "{on?: bool} label each stem of the edited layer from 20 to 250 units wide with its width, colored by how it compares with the master's stem values: one of them, near one (with a dot beside the label), or neither (omitted: toggle) → {on: bool}",
             always,
             |s, v| flip(s, v, "view.showStemWidths")
         ),

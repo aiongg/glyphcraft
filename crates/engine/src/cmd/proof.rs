@@ -967,7 +967,7 @@ fn settings(p: &Params<'_>, v: &Value, key: &str) -> Result<Vec<(String, Setting
                 Value::String(text) => SettingValue::parse(text),
                 _ => None,
             };
-            let value = parsed.ok_or_else(|| p.bad(format!("setting `{name}` needs a number, true or false, or a colour [r, g, b]")))?;
+            let value = parsed.ok_or_else(|| p.bad(format!("setting `{name}` needs a number, true or false, or a color [r, g, b]")))?;
             Ok((name.clone(), value))
         })
         .collect()
