@@ -95,7 +95,7 @@ pub(crate) fn build(
     let dict = settings
         .as_ref()
         .filter(|s| !hinting.strip && s.export_ps_hints)
-        .and_then(|_| cff_hints::autohint_dict(&private, &font.master, &mut dict_warnings));
+        .and_then(|_| cff_hints::autohint_dict(&private, f64::from(font.units_per_em), &font.master, &mut dict_warnings));
     if autohint {
         warnings.append(&mut dict_warnings);
     }

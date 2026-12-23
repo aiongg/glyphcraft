@@ -749,7 +749,7 @@ pub(crate) mod tests {
             ..ZoneSet::default()
         };
         let stems = StemSet { h: vec![50.0], v: vec![80.0] };
-        FdDict::new("test", &zones, &stems, false).unwrap()
+        FdDict::new("test", &zones, &stems, None).unwrap()
     }
 
     fn mask(h: &[bool], v: &[bool]) -> HintMask {

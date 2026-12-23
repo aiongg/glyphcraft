@@ -57,8 +57,9 @@ const OVERLAP_AREA_TOLERANCE: f64 = 1.0;
 /// as otfautohint reads them from a compiled font (StemSnap first, then StdHW/StdVW). Identical
 /// zones are merged first: the Private dict keeps the duplicates the source has, which the
 /// autohinter would reject as overlapping. Zones or stems the autohinter cannot use leave it
-/// running without them, with a warning; `None` (with a warning) only when even that fails.
-pub fn autohint_dict(private: &PrivateDict, name: &str, warnings: &mut Vec<String>) -> Option<FdDict> {
+/// running without them, with a warning; `None` (with a warning) only when even that fails. `em` is
+/// the font's units per em, the stem width of a direction without standard stems.
+pub fn autohint_dict(private: &PrivateDict, em: f64, name: &str, warnings: &mut Vec<String>) -> Option<FdDict> {
     let value = |n: &Number| match *n {
         Number::Int(i) => i as f64,
         Number::Real(r) => r,
@@ -84,7 +85,7 @@ pub fn autohint_dict(private: &PrivateDict, name: &str, warnings: &mut Vec<Strin
         if snap.is_empty() { std.map(value).into_iter().collect() } else { snap.iter().map(value).collect() }
     };
     let stems = StemSet { h: stems(&private.stem_snap_h, private.std_hw.as_ref()), v: stems(&private.stem_snap_v, private.std_vw.as_ref()) };
-    let first = match FdDict::new(name, &set, &stems, false) {
+    let first = match FdDict::new(name, &set, &stems, None) {
         Ok(d) => return Some(d),
         Err(e) => e,
     };
@@ -92,7 +93,7 @@ pub fn autohint_dict(private: &PrivateDict, name: &str, warnings: &mut Vec<Strin
     // zones left out, then the stems too.
     let fallbacks = [(&set, &stems), (&ZoneSet::default(), &stems), (&ZoneSet::default(), &StemSet::default())];
     for (zones, stems) in fallbacks {
-        if let Ok(d) = FdDict::new(name, zones, stems, true) {
+        if let Ok(d) = FdDict::new(name, zones, stems, Some(em)) {
             warnings.push(format!("PostScript autohinting: {first}; the glyphs were autohinted without what cannot be used"));
             return Some(d);
         }
@@ -108,7 +109,7 @@ pub fn master_autohint_dict(font: &Font, master: &str, warnings: &mut Vec<String
     let resolved = font.resolve(&Target::Master(master.to_string())).map_err(|e| e.to_string())?;
     let settings = HintSettings::for_master(font, master).map_err(|e| e.to_string())?;
     let private = crate::cff::private_dict(&resolved, Some(&settings), warnings);
-    Ok(autohint_dict(&private, master, warnings))
+    Ok(autohint_dict(&private, f64::from(font.units_per_em), master, warnings))
 }
 
 /// The autohinter's options for an export: otfautohint's defaults with what the PostScript
@@ -125,8 +126,9 @@ pub fn export_options(settings: &HintSettings) -> Options {
 /// autohinter finds on its outline: a hand-hinted one where no mask of its own falls inside it,
 /// and one that is not hinted as flex alone. `options` come from [`export_options`]; with
 /// PostScript Autohint All a glyph that is autohinted loses its hand hints. `whole`: the coordinates are written in whole units,
-/// so an autohinted `path` is rewritten as the charstring draws it; otherwise it stays as it is and
-/// the hints, still in whole units, are placed on its steps. Warnings go to `warnings`.
+/// so an autohinted `path` is rewritten as the charstring draws it, unless the writer would join
+/// lines of the result ([`writes_back`]); otherwise it stays as it is and the hints, still in whole
+/// units, are placed on its steps. Warnings go to `warnings`.
 #[allow(clippy::too_many_arguments)]
 pub fn glyph_hints(
     font: &Font,
@@ -168,7 +170,7 @@ pub fn glyph_hints(
     let turn = clockwise(font, &drawn) == Some(true);
     let mut hints = autohinted_turned(&glyph.name, &drawn, turn, dict, options, warnings);
     if let Some(found) = &mut hints {
-        if whole {
+        if whole && writes_back(&drawn) {
             *path = drawn;
         } else {
             place_on_steps(found, &starts, path);
@@ -199,7 +201,8 @@ fn place_on_steps(hints: &mut CharstringHints, starts: &[usize], path: &[PathOp]
 }
 
 /// The flex of a glyph that gets no stem hints; `None`, with no warning, when there is none. With
-/// `whole` coordinates and any flex, `path` is rewritten as the charstring draws it. `font` is the
+/// `whole` coordinates and any flex, `path` is rewritten as the charstring draws it, unless the
+/// writer would join lines of the result ([`writes_back`]). `font` is the
 /// source the glyph comes from.
 fn flex_alone(font: &Font, name: &str, path: &mut Vec<PathOp>, whole: bool, dict: &FdDict, options: &Options) -> Option<CharstringHints> {
     // Flex is two curves in a row: most glyphs need no run of the autohinter.
@@ -215,6 +218,7 @@ fn flex_alone(font: &Font, name: &str, path: &mut Vec<PathOp>, whole: bool, dict
     if let Some((_, from)) = &other_way {
         turn_back(&mut hints, &drawn, from);
     }
+    let whole = whole && writes_back(&drawn);
     let drawn = if whole {
         drawn
     } else {
@@ -235,6 +239,14 @@ fn flex_alone(font: &Font, name: &str, path: &mut Vec<PathOp>, whole: bool, dict
 /// vertical) step right after a line of the same direction is joined to it. Successive movetos keep the last.
 pub fn charstring_path(path: &[PathOp]) -> Vec<PathOp> {
     charstring_path_mapped(path).0
+}
+
+/// Whether the charstring writer draws `drawn`, a path [`charstring_path`] made, step for step. It
+/// does not when a curve that became a line stands before a line of the same direction: the writer
+/// joins two lines, but not a line to a curve it turns into one, so only the path `drawn` was made
+/// from is written as `drawn`.
+fn writes_back(drawn: &[PathOp]) -> bool {
+    charstring_path(drawn) == drawn
 }
 
 /// [`charstring_path`], with, per step of the result, the index in `path` of the first step it
@@ -885,7 +897,7 @@ mod tests {
             blue_fuzz: 1.0,
             ..Default::default()
         };
-        let dict = FdDict::new("t", &zones, &StemSet { h: vec![80.0], v: vec![80.0] }, false).unwrap();
+        let dict = FdDict::new("t", &zones, &StemSet { h: vec![80.0], v: vec![80.0] }, None).unwrap();
         let mut warnings = Vec::new();
         let direct = autohinted("boxes", &clean, &dict, &Options::default(), &mut warnings).unwrap();
         assert!(direct.masks.len() >= 2, "the overlap needs hint replacement: {direct:?}");
@@ -906,7 +918,7 @@ mod tests {
             blue_fuzz: 1.0,
             ..Default::default()
         };
-        let dict = FdDict::new("t", &zones, &StemSet { h: vec![80.0], v: vec![80.0] }, false).unwrap();
+        let dict = FdDict::new("t", &zones, &StemSet { h: vec![80.0], v: vec![80.0] }, None).unwrap();
         let settings = HintSettings::for_master(&font, "m01").unwrap();
         let run = |settings: &HintSettings, autohint: bool| {
             let mut path = [rect(0.0, 0.0, 200.0, 80.0), rect(400.0, 40.0, 600.0, 120.0)].concat();
@@ -941,7 +953,7 @@ mod tests {
             blue_fuzz: 1.0,
             ..Default::default()
         };
-        let dict = FdDict::new("t", &zones, &StemSet { h: vec![80.0], v: vec![80.0] }, false).unwrap();
+        let dict = FdDict::new("t", &zones, &StemSet { h: vec![80.0], v: vec![80.0] }, None).unwrap();
         let font = Font::new("Fractions");
         let settings = HintSettings::for_master(&font, "m01").unwrap();
         let run = |path: &[PathOp], whole: bool, autohint: bool| {
@@ -983,7 +995,7 @@ mod tests {
             blue_fuzz: 1.0,
             ..Default::default()
         };
-        let dict = FdDict::new("t", &zones, &StemSet { h: vec![80.0], v: vec![80.0] }, false).unwrap();
+        let dict = FdDict::new("t", &zones, &StemSet { h: vec![80.0], v: vec![80.0] }, None).unwrap();
         let source = Font::new("Drawn");
         let mut opened = Font::new("Opened");
         opened.source.format = SourceFormat::Binary;
@@ -1083,7 +1095,7 @@ mod tests {
             blue_fuzz: 1.0,
             ..Default::default()
         };
-        let dict = FdDict::new("t", &zones, &StemSet { h: vec![80.0], v: vec![80.0] }, false).unwrap();
+        let dict = FdDict::new("t", &zones, &StemSet { h: vec![80.0], v: vec![80.0] }, None).unwrap();
         let allow = Options { allow_changes: true, reorder_contours: true, ..Options::default() };
         let run = |path: &[PathOp], options: &Options| autohinted_reporting("o", path, &dict, options, &mut Vec::new(), &mut Vec::new()).unwrap();
 

@@ -246,8 +246,9 @@ the fonts can be checked with other readers (fontTools' `TTFont(...).ensureDecom
   - `crates/tables/crosscheck/optimize.py`: the `optimize` steps (`gvar` IUP, implied on-curve points, variation
     store, `GPOS` compaction, `COLR` layer reuse) against the same work done by fontTools.
   - `crates/autohint/tests/oracle/corpus.py`: the PostScript autohinter against otfautohint over the corpus's
-    static CFF builds, glyph by glyph: stems, hint masks, counter masks and flex. Its Python is an AFDKO
-    installation's.
+    static CFF builds, glyph by glyph: stems, hint masks, counter masks and flex. `--compiled PATH...` hints
+    compiled CFF and CFF2 fonts instead, decodes every glyph with fontTools and compares it with otfautohint's.
+    Its Python is an AFDKO installation's.
   - `crates/render/crosscheck/hinted_freetype.py`: hinted outlines (through the `hinted_dump` example) against
     FreeType's TrueType interpreter at 8 to 72 PPM, on the corpus's hinted fonts, GlyphCraft's instructed and
     autohinted exports and a synthetic font of every instruction. Its Python is that of the next script.
