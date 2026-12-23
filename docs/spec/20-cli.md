@@ -1423,6 +1423,7 @@ Engine command: `font.subset`.
 | pyftsubset | `--flavor` | --flavor woff\|woff2\|none |  |
 | pyftsubset | `--with-zopfli` | --with-zopfli (refused with --flavor woff: no zopfli compressor) |  |
 | pyftsubset | `--retain-gids` | --retain-gids |  |
+| pyftsubset | `--retain-all-variation-sequences` | --retain-all-variation-sequences (not built) | a variation sequence stays only when its selector is among the code points kept (fontTools 4.69) |
 | pyftsubset | `--notdef-glyph / --no-notdef-glyph` | same |  |
 | pyftsubset | `--notdef-outline / --no-notdef-outline` | same |  |
 | pyftsubset | `--recommended-glyphs / --no-recommended-glyphs` | same |  |
@@ -2579,6 +2580,9 @@ Engine command: `audit.checkInterpolation`.
 | varLib.interpolatable | `--ignore-missing` | --ignore-missing |  |
 | varLib.interpolatable | `--name` | --master |  |
 | varLib.interpolatable | `-v / --verbose / --debug` | -v / -vv |  |
+| varLib.interpolatable | `-j / --jobs` | -j / --jobs | accepted; the test itself runs as one job |
+| varLib.interpolatable | `--progress` | --progress (not built) | progress bar of fontTools 4.69 |
+| varLib.interpolatable | `--show-graph` | --show-graph (not built) | prints the master comparison tree (fontTools 4.69) |
 | buildcff2vf | `-c / --check-compat` | check interpolation (compile --check-compatibility=fix to repair flat curves) |  |
 | fontmake | `--check-compatibility` | check interpolation (or compile --check-compatibility) |  |
 
@@ -2736,6 +2740,7 @@ Engine command: `font.proof`.
 | pens.svgPathPen | `--glyphs` | --glyphs |  |
 | pens.svgPathPen | `-y` | --face |  |
 | pens.svgPathPen | `--variations` | --location |  |
+| pens.svgPathPen | `--precision` | --precision (not built) | decimal places of the path data (fontTools 4.69) |
 
 ### `features`
 
@@ -3241,6 +3246,7 @@ multiple-master snapshots, CID-keyed sources with CMap resources, FontMenuNameDB
 | pyftsubset | --lazy (undocumented) | Loading strategy of the reference library. |
 | ttLib | --lazy / --no-lazy | Loading strategy of the reference library; tables are always read on demand here. |
 | varLib.interpolatable | --ps | PostScript report output; PDF and HTML reports are kept. |
+| ttLib.beyond64k | the whole tool | Fonts beyond 65,535 glyphs wait until the format is final (fontTools 4.69). |
 | cffLib.specializer | charstring program typed as positional arguments, --num-regions | Developer harness that specialises a charstring given on the command line. optimize --charstrings works on fonts and reads the region count from the font. |
 | varLib.merger | (library only, no command line) | Its job, merging per-master tables into variable tables, happens inside compile. |
 | fontmake | --use-mutatormath | Hidden option for an interpolation library fontmake itself no longer uses. |
