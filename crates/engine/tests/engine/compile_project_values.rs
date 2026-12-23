@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use skrifa::raw::TableProvider;
 use skrifa::raw::ps::cff::CffFontRef;
 use skrifa::raw::ps::cs::CommandSink;
+use skrifa::raw::tables::glyf::Glyph;
 use skrifa::raw::types::{Fixed, Tag};
 use skrifa::{FontRef, GlyphId, MetadataProvider};
 
@@ -159,6 +160,15 @@ fn cff_strings(bytes: &[u8]) -> (Option<String>, Vec<String>) {
     let index = font.cff().unwrap().strings();
     let strings = (0..index.count() as usize).filter_map(|i| index.get(i)).map(|s| String::from_utf8_lossy(s).into_owned()).collect();
     (cff.metadata().unwrap().full_name().map(str::to_string), strings)
+}
+
+/// The signed area of the polygon through the points of the one-contour TrueType glyph `gid`.
+fn glyf_area(bytes: &[u8], gid: u32) -> f64 {
+    let font = FontRef::new(bytes).unwrap();
+    let glyph = font.loca(None).unwrap().get_glyf(GlyphId::new(gid), &font.glyf().unwrap()).unwrap().unwrap();
+    let Glyph::Simple(glyph) = glyph else { panic!("glyph {gid} is a composite") };
+    let points: Vec<(f64, f64)> = glyph.points().map(|p| (f64::from(p.x), f64::from(p.y))).collect();
+    points.iter().zip(points.iter().cycle().skip(1)).map(|(a, b)| a.0 * b.1 - b.0 * a.1).sum::<f64>() / 2.0
 }
 
 /// The points of glyph `gid` as its charstring states them, fractions kept.
@@ -480,6 +490,16 @@ fn a_compiled_source_keeps_its_underline_and_its_contours() {
     assert_eq!(table(&again, b"glyf"), table(&truetype, b"glyf"));
     let (turned, _) = build(&ttf, "turned.ttf", json!({"projectOptions": [], "outlines": {"keepDirection": false}}));
     assert_eq!(table(&turned, b"glyf"), table(&truetype, b"glyf"), "the direction is the font's own either way");
+
+    // Correct Path Direction leaves the exported direction as it is.
+    let mut s = Session::new();
+    s.execute("file.open", &json!({ "path": ttf, "keepGlyphNames": true })).unwrap();
+    s.execute("path.correctPathDirectionForAllMasters", &json!({"glyphs": [".notdef", "a"]})).unwrap();
+    let out = dir.join("corrected.ttf");
+    s.execute("font.compile", &json!({"formats": ["ttf"], "destination": out, "timestamp": 0, "projectOptions": []})).unwrap();
+    for bytes in [&truetype, &std::fs::read(&out).unwrap()] {
+        assert!(glyf_area(bytes, 1) < 0.0, "outer contours run clockwise");
+    }
 
     // The reference leaves the stub `DSIG` of a release build out of a TrueType source's font.
     let (release, _) = build(&ttf, "release.ttf", json!({"projectOptions": ["release"]}));
