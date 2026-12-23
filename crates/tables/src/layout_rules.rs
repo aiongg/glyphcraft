@@ -4,8 +4,7 @@
 //! Substitutions come from the `GSUB` lookups each feature uses: single, multiple, alternate and
 //! ligature substitutions, written `feat: a -> b`, `feat: a -> b c`, `feat: a -> [b c]` and
 //! `feat: f i -> f_i`, under the first glyph of their input. Contextual and reverse chaining
-//! lookups name glyphs only through their contexts and the lookups they call; they are counted in
-//! [`LayoutRules::skipped`], not listed.
+//! lookups are counted in [`LayoutRules::skipped`]; [`contextual_rules`] lists what they do.
 //!
 //! Positioning is the layout normaliser's flattening of `GPOS` ([`crate::normalize`]): pair,
 //! mark and cursive rules as a shaping engine applies them, each rule under its first glyph with
@@ -18,9 +17,15 @@ use read_fonts::tables::gsub::{SingleSubst, SubstitutionSubtables};
 use read_fonts::types::Tag as RTag;
 use read_fonts::{FontData, TableProvider};
 
-use crate::normalize::{NormalizeOptions, normalize_by_name};
+use crate::normalize::{MAX_WORK, NormalizeOptions, normalize_by_name};
 use crate::sfnt::{SfntFont, tag_str};
 use crate::{Result, TablesError};
+
+mod context;
+#[cfg(test)]
+mod context_tests;
+
+pub use context::{ContextRules, MAX_CONTEXT_TEXT, MAX_CONTEXT_WORK};
 
 /// Most substitution rules one font lists.
 pub const MAX_RULES: usize = 2_000_000;
@@ -42,6 +47,22 @@ pub struct LayoutRules {
     pub skipped: usize,
 }
 
+/// What the listings of several fonts, or of one font at several locations, may still cost
+/// together.
+#[derive(Clone, Copy, Debug)]
+pub struct LayoutWork {
+    /// For [`layout_rules_within`]: the layout normaliser's units, and one for each substitution.
+    pub rules: usize,
+    /// For [`contextual_rules`].
+    pub contexts: usize,
+}
+
+impl Default for LayoutWork {
+    fn default() -> Self {
+        LayoutWork { rules: MAX_WORK, contexts: MAX_CONTEXT_WORK }
+    }
+}
+
 struct Provider<'a>(&'a SfntFont);
 
 impl<'a> TableProvider<'a> for Provider<'a> {
@@ -53,15 +74,29 @@ impl<'a> TableProvider<'a> for Provider<'a> {
 /// The substitutions of `font`, per glyph, when `substitutions`, and its positioning rules when
 /// `positioning`.
 pub fn layout_rules(font: &SfntFont, substitutions: bool, positioning: bool) -> Result<LayoutRules> {
+    layout_rules_within(font, substitutions, positioning, &mut LayoutWork::default())
+}
+
+/// [`layout_rules`] taking what it does from `work`.
+pub fn layout_rules_within(font: &SfntFont, substitutions: bool, positioning: bool, work: &mut LayoutWork) -> Result<LayoutRules> {
     let mut out = LayoutRules::default();
     if substitutions && font.get(*b"GSUB").is_some() {
-        gsub_rules(font, &mut out)?;
+        let count = gsub_rules(font, &mut out)?;
+        work.rules = work.rules.checked_sub(count).ok_or(TablesError::TooLarge { what: "the work of listing the layout rules", limit: MAX_WORK })?;
     }
     if positioning && font.get(*b"GPOS").is_some() {
-        let text = normalize_by_name(font, &NormalizeOptions { tables: vec![*b"GPOS"], ..NormalizeOptions::default() })?;
+        let options = NormalizeOptions { tables: vec![*b"GPOS"], ..NormalizeOptions::default() };
+        let text = normalize_by_name(font, &options, &mut work.rules)?;
         out.positioning = gpos_rules(&text);
     }
     Ok(out)
+}
+
+/// The contextual, chaining and reverse chaining substitution rules of `font` by what they do,
+/// under each glyph they can start at. Takes what it does from `work`; fails with
+/// [`TablesError::TooLarge`] when that runs out or the rules pass [`MAX_CONTEXT_TEXT`].
+pub fn contextual_rules(font: &SfntFont, work: &mut LayoutWork) -> Result<ContextRules> {
+    context::context_rules(font, &crate::reorder::names::glyph_names(font)?, &mut work.contexts)
 }
 
 fn bad(what: &str, e: impl std::fmt::Display) -> TablesError {
@@ -98,7 +133,8 @@ impl SubstRule {
     }
 }
 
-fn gsub_rules(font: &SfntFont, out: &mut LayoutRules) -> Result<()> {
+/// Adds the plain substitutions of `font` to `out` and returns their number.
+fn gsub_rules(font: &SfntFont, out: &mut LayoutRules) -> Result<usize> {
     let mut count = 0usize;
     out.skipped += gsub_substitutions(font, |rule| {
         count += 1;
@@ -109,7 +145,7 @@ fn gsub_rules(font: &SfntFont, out: &mut LayoutRules) -> Result<()> {
         out.substitutions.entry(first).or_default().insert(rule.text());
         Ok(())
     })?;
-    Ok(())
+    Ok(count)
 }
 
 /// Calls `visit` for every single, multiple, alternate and ligature rule of the `GSUB` lookups
