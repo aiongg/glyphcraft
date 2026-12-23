@@ -2,7 +2,7 @@
 
 The short note the next session reads first. Keep it current; sessions end without warning.
 
-_Updated: 2026-12-23: plan36 rounds 1 to 11 landed. Gate: fmt, spec, parity, layers, brands, assets, wasm and doctests pass; tests: 8,941 of 8,943 passed in the full run (61 skipped), and the two that failed passed in a rerun: one was a fault in the test, the other a two-second time limit missed on a loaded machine. Clippy is clean. Generated docs are current._
+_Updated: 2026-12-23: plan36 rounds 1 to 14 landed. Gate: fmt, spec, parity, layers, brands, assets, wasm and doctests pass; tests: 8,989 of 8,995 passed in the full run (60 skipped), and the six that failed passed after fixes, in a rerun of the areas those fixes touch (1,675 of 1,675). Clippy passed before those fixes and has not run on them. Generated docs are current._
 
 ## State of the tree
 
@@ -19,14 +19,16 @@ _Updated: 2026-12-23: plan36 rounds 1 to 11 landed. Gate: fmt, spec, parity, lay
     sequences, axis rules), strokes inside a counter lost by `audit.fix`, wrong substitutions in feature code repeated for
     several languages, hints and guide links that lost their nodes after renames, and work that grew with the square of
     the input when a damaged font opens.
-  - Ignored: `locked_glyphs::a_font_wide_audit_fix_lists_the_locked_glyphs` (new). `audit.fix` compiles a source as TrueType
-    only, so its autohint step never runs on one; the fix-queue line has the proposal.
+  - Rounds 13 and 14 (the fixes for the open points, and their reviews): an opened TrueType font keeps its contour direction
+    in every export; no alignment zone is lost when another tool changes a UFO's metrics; a full-colour master layer with
+    several fills comes back from a UFO or designspace; audits of a source also run the checks of CFF fonts; rules repeated
+    for several languages and named lookups under conditions apply in the order of the text. Six tests failed on the first
+    run; one was a real fault: commands on source files refused a native file saved from an opened compiled font.
   - The gate's random path test (`crates/pathops`) has a limit of 20 seconds a case, against hangs; the ignored
     `random_paths_never_panic_and_finish_within_a_second`, run alone, checks one second a case.
-  - Open points are in `.thoughts/plan36/fix-queue.txt`. First: one way to lose data, found by reading: when another tool
-    removes a metric from a UFO while two zones sit at its position, the next save can drop one zone. An ordinary compile of
-    an opened TrueType font turns its contours the wrong way round (a project compile keeps them); the fix is being written.
-  - Next: round 12 and 13 (the fixes for the open points), then the doc packages and a regrade of ROADMAP's parity table.
+  - Open points are in `.thoughts/plan36/fix-queue.txt`. One from the last review: a full-colour layer that is not a master
+    layer comes back from a UFO as one layer per fill, and the save does not say so.
+  - Next: the doc packages and a regrade of ROADMAP's parity table.
   - Batch 1a (30 branches: H4.io.1 … H7.open.3): one compile error, two clippy groups, a TOML row three lanes edited, and 20
     tests the lanes had not run (fixtures and expectations) fixed; H5.test.7's planAvar test ignored with a fix-queue line.
     Registration files (`cmd/mod.rs`, the engine test mod list, `command_ids.txt`, inventory TOMLs) merge as a union
