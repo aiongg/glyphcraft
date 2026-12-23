@@ -215,8 +215,21 @@ const GLYPH: &[Entry] = &[
     Row("glyph.relocateStartPoints"),
     Row("glyph.replaceWithInstance"),
     Line,
-    Menu("PostScript Hinting", &[Row("hint.ps.autohintGlyph"), Row("hint.ps.clearGlyphHints")]),
-    Menu("TrueType Hinting", &[Row("hint.tt.autohintGlyph"), Row("hint.tt.removeHints")]),
+    Menu(
+        "PostScript Hinting",
+        &[Row("hint.ps.autohintGlyph"), Row("hint.ps.clearGlyphHints"), Line, Row("autohint.ps.run"), Row("hint.ps.fixZones")],
+    ),
+    Menu(
+        "TrueType Hinting",
+        &[
+            Row("hint.tt.autohintGlyph"),
+            Row("hint.tt.removeHints"),
+            Row("hint.tt.setProgramText"),
+            Line,
+            Row("autohint.tt.run"),
+            Row("hint.tt.removeImportedHinting"),
+        ],
+    ),
     Menu("Images", &[Row("glyph.addImage"), Row("glyph.autotraceImage"), Line, Row("bitmap.regenerateGlyphs"), Row("bitmap.removeGlyphs")]),
 ];
 
@@ -226,11 +239,14 @@ const PATH: &[Entry] = &[
     Row("path.correctPathDirection"),
     Row("path.reverseContours"),
     Row("path.addExtremes"),
+    Row("path.addInflections"),
     Row("path.roundCoordinates"),
     Row("path.roundToCluster"),
+    Row("path.eraseOpenCorners"),
     Line,
     Row("path.transformations"),
     Row("path.alignSelection"),
+    Row("autometer.setStemWidth"),
     Menu(
         "Align Points",
         &[Row("path.spacePoints"), Row("path.makeParallel"), Row("path.scaleToSameSize"), Row("path.collapsePoints"), Line, Row("path.alignToMask")],
