@@ -110,7 +110,8 @@ pub fn specs() -> Vec<CommandSpec> {
             has_doc,
             slice_contours
         )
-        .targets(&[K::Layer, K::Guides]),
+        .targets(&[K::Layer, K::Guides])
+        .context(&["canvas.guide"]),
     ]
 }
 

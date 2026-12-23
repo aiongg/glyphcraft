@@ -85,7 +85,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "autometer.setStemWidth",
             "Set Stem Width",
-            [],
+            ["Path"],
             None,
             "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", stem: index (in `autometer.measure`'s stems with the same minWidth and maxWidth), width?: units | by?: units | snap?: true, minWidth?: units = 20, maxWidth?: units = 250} give one stem a new width: `width` sets it (at least 1), `by` adds to it (within ±2000), `snap` sets it to the nearest of the master's stem values of its direction. The nodes on both edges move apart or together by half the change each, their handles with them; a horizontal stem's edge on the baseline, x-height, cap height, ascender or descender stays and the other edge takes the whole change. Moved points land on the font's grid; the result's `width` is the one the stem then has. Refused when the stem's edges are not carried by nodes of the side's paths (a component's stem, a round stem without a node at its extreme) → {glyph, layer, stem, was, width, moved: number of nodes moved}",
             has_doc,

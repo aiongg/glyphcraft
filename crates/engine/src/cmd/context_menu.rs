@@ -185,6 +185,7 @@ const ORDER: &[&str] = &[
     "guide.unlock",
     "guide.remove",
     "guide.toggleMeasurement",
+    "guide.sliceContours",
     "hint.ps.addHorizontalHint",
     "hint.ps.addVerticalHint",
     "hint.ps.makeGhostHint",

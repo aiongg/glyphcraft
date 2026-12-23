@@ -27,7 +27,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "hint.tt.setProgramText",
             "Set TrueType Hint Program",
-            [],
+            ["Glyph", "TrueType Hinting"],
             None,
             "{glyph: name, master?: id (default the main master), program: string} replace the layer's TrueType instructions with the text program, one instruction per line: `Snap 0.3 zone \"x-height\"`, `Stem 0.3 0.5 stem \"Thin\" triple`, `Shift 0.3 0.5`, `Interpolate 0.3 0.5 0.4`, `Delta 0.3 \"Bold\" 12-14 up 16 down`; points are `path.node`, `path.node&path.node`, `lsb` or `rsb`; options `rounding up|down|none|gdiOnly|round`, `horizontal`; `;` starts a comment. Each instruction is checked against the points the ones before it touch, and a Delta needs a hint master (the main master, or with a discrete axis the one of each other value of it). Text without an instruction removes them. Text that does not parse, or fails a check, changes nothing and names the line → {glyph, layer, instructions: count, program: the normalised text, changed: bool}",
             has_doc,

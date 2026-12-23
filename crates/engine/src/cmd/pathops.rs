@@ -147,7 +147,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "path.addInflections",
             "Add Inflections",
-            [],
+            ["Path"],
             None,
             "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index]} or {glyphs: [names], layer?: id | layers?: [ids]}. Adds a smooth node at each inflection of the cubic segments whose two end nodes are in `points`, of the paths in `shapes`, or of every path, splitting each segment there without changing the outline (new points on the grid). An inflection within 1 unit of a segment end gets no node → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
             has_doc,

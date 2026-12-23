@@ -105,6 +105,13 @@ pub fn selection_targets(scene: &Scene, selection: &Selection, spec: &CommandSpe
                     copy(&mut m, "side");
                 }
             }
+            // A corner is a node: handles selected with it say nothing.
+            TargetKind::Points if spec.id == "path.eraseOpenCorners" => {
+                let nodes = selection.on_curve_points(scene);
+                if !nodes.is_empty() {
+                    m.insert("points".into(), Value::Array(nodes.iter().map(|&(s, n)| json!([s, n])).collect()));
+                }
+            }
             TargetKind::Points => copy(&mut m, "points"),
             TargetKind::Segments if !takes_points => {
                 let segments = selected_segments(scene, selection);
