@@ -218,7 +218,7 @@ How each row is known. `handbook` and `docs` come from public documentation, `in
 | `path.expandOutline` | Expand Outline | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
 | `path.expandOutlineForAllMasters` | Expand Outline for All Masters | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
 | `path.setMask` | Mask | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
-| `path.setReversePaths` | Reverse Paths | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
+| `path.setReversePaths` | Draw and Export Reversed | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
 | `filter.shapeOrder` | Shape Order | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
 | `anchor.add` | Add Anchor | M6 | `spec/inventory/03a-edit-view-drawing.toml` |
 | `anchor.rename` | Rename | M6 | `spec/inventory/03a-edit-view-drawing.toml` |
@@ -633,7 +633,7 @@ How each row is known. `handbook` and `docs` come from public documentation, `in
 | `font.info.rows.cut` | Cut Font Info Rows | M7 | `spec/inventory/06-font-info.toml` |
 | `font.info.rows.paste` | Paste Font Info Rows | M7 | `spec/inventory/06-font-info.toml` |
 | `font.info.rows.delete` | Delete Font Info Rows | M7 | `spec/inventory/06-font-info.toml` |
-| `font.features.highlight` | Colour Feature Code | M8 | `spec/inventory/06-font-info.toml` |
+| `font.features.highlight` | Color Feature Code | M8 | `spec/inventory/06-font-info.toml` |
 | `text.codeEdit` | Code Editor Key | M8 | `spec/inventory/06-font-info.toml` |
 | `text.bracketPair` | Bracket Pair | M8 | `spec/inventory/06-font-info.toml` |
 | `font.features.findStep` | Step Through Feature Code Matches | M8 | `spec/inventory/06-font-info.toml` |
@@ -1339,7 +1339,7 @@ How each row is known. `handbook` and `docs` come from public documentation, `in
 | `bitmap.glyphView` | Bitmap Glyph View | M13 | `spec/inventory/90-secondary.toml` |
 | `bitmap.transform` | Transform Bitmap | M13 | `spec/inventory/90-secondary.toml` |
 | `view.setFontViewStrike` | Show Strike in Font View | M13 | `spec/inventory/90-secondary.toml` |
-| `bitmap.importStrikes` | Import Bitmap Strikes… | M13 | `spec/inventory/90-secondary.toml` |
+| `bitmap.importStrikes` | Bitmap Strikes from File… | M13 | `spec/inventory/90-secondary.toml` |
 | `bitmap.exportStrikes` | Export Bitmap Strikes… | M13 | `spec/inventory/90-secondary.toml` |
 | `bitmap.setStrikeProperties` | Set Strike Properties | M13 | `spec/inventory/90-secondary.toml` |
 | `bitmap.editRegion` | Edit Pixel Region | M13 | `spec/inventory/90-secondary.toml` |
@@ -1358,7 +1358,7 @@ How each row is known. `handbook` and `docs` come from public documentation, `in
 | `cid.convertToCid` | Convert to CID-Keyed… | M13 | `spec/inventory/90-secondary.toml` |
 | `cid.flatten` | Flatten CID Font | M13 | `spec/inventory/90-secondary.toml` |
 | `cid.editSubfonts` | Edit CID Sub-fonts | M13 | `spec/inventory/90-secondary.toml` |
-| `file.importMetricsFile` | Import Kerning from Metrics File… | M13 | `spec/inventory/90-secondary.toml` |
+| `file.importMetricsFile` | Kerning from Metrics File… | M13 | `spec/inventory/90-secondary.toml` |
 | `window.spaceCenter` | Space Center | M13 | `spec/inventory/90-secondary.toml` |
 | `view.setSpacingCutOff` | Cut-Off Band | M13 | `spec/inventory/90-secondary.toml` |
 | `view.setSpaceCenterDisplay` | Space Center Display Options | M13 | `spec/inventory/90-secondary.toml` |
@@ -1366,7 +1366,7 @@ How each row is known. `handbook` and `docs` come from public documentation, `in
 | `spaceCenter.layout` | Space Center Layout | M13 | `spec/inventory/90-secondary.toml` |
 | `spaceCenter.setColumnValue` | Set Space Center Column Value | M13 | `spec/inventory/90-secondary.toml` |
 | `view.setPreferredSuffix` | Prefer Suffix | M13 | `spec/inventory/90-secondary.toml` |
-| `guide.setAppearance` | Guide Colour and Magnetism | M13 | `spec/inventory/90-secondary.toml` |
+| `guide.setAppearance` | Guide Color and Magnetism | M13 | `spec/inventory/90-secondary.toml` |
 | `guide.sliceContours` | Slice Along Guide | M13 | `spec/inventory/90-secondary.toml` |
 | `view.showIndexes` | Show Indexes | M13 | `spec/inventory/90-secondary.toml` |
 | `view.showCurveLength` | Show Curve Length | M13 | `spec/inventory/90-secondary.toml` |
