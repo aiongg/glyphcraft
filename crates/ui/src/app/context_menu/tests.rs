@@ -148,6 +148,27 @@ fn component_items_follow_the_state_of_the_selected_components() {
     assert_eq!(reverse(&mut app, json!({"shapes": [1]})), "Reverse All Contours", "a component is no path");
 }
 
+/// An anchor's menu renames it at its place on the canvas and removes it.
+#[test]
+fn an_anchor_offers_its_name_and_its_removal() {
+    let mut app = edit_app();
+    app.session.execute("anchor.add", &json!({"glyph": "A", "name": "top", "x": 200, "y": 500})).unwrap();
+    app.drain();
+    let list = |app: &mut GlyphCraftApp| call(app, "ui.contextMenu.list", json!({"x": 200, "y": 500}));
+    let menu = list(&mut app);
+    assert_eq!(menu["sections"][0]["context"], "canvas.anchor", "{menu}");
+    assert_eq!(commands(&menu, 0), ["anchor.editName", "anchor.remove"]);
+    assert_eq!(menu["sections"][0]["items"][1]["label"], "Remove Anchor");
+    call(&mut app, "ui.contextMenu.invoke", json!({"command": "anchor.editName"}));
+    app.drain();
+    assert_eq!(app.overlays.anchor.as_ref().map(|edit| edit.anchor.as_str()), Some("top"));
+    app.overlays.anchor = None;
+
+    list(&mut app);
+    call(&mut app, "ui.contextMenu.invoke", json!({"command": "anchor.remove"}));
+    assert!(layer(&app).anchors.is_empty());
+}
+
 #[test]
 fn a_click_on_empty_canvas_keeps_the_selection_and_the_window_path_runs_items() {
     let mut app = edit_app();

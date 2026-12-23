@@ -142,6 +142,9 @@ pub const POINT_ITEMS: &[&str] = &["hint.tt.snapPoint", "hint.tt.addStemHint", "
 /// The component section's Show Smart Glyph Settings: the settings of the clicked component's glyph.
 const SMART_GLYPH_SETTINGS: &str = "smartGlyph.showSettings";
 
+/// The anchor section's Edit Anchor Name: the field that renames the one selected anchor at its place.
+const EDIT_ANCHOR_NAME: &str = "anchor.editName";
+
 /// Shell commands that context menus show, with their rows' `context` (engine commands carry theirs in
 /// `CommandSpec::context`). One the app does not have yet is left out.
 const UI_CONTEXT: &[(&str, &[&str])] = &[
@@ -149,6 +152,7 @@ const UI_CONTEXT: &[(&str, &[&str])] = &[
     ("path.clearFocusOnPaths", &[CANVAS]),
     ("glyph.showGlyphsUsingAsComponent", &[CANVAS]),
     (SMART_GLYPH_SETTINGS, &[COMPONENT]),
+    (EDIT_ANCHOR_NAME, &[ANCHOR]),
 ];
 
 /// Engine commands the object sections show, whose registry entries list no context.
@@ -162,6 +166,8 @@ const OBJECT_ITEMS: &[(&str, &[&str])] = &[
     ("segmentComponent.decompose", &[NODE, SEGMENT]),
     ("brush.add", &[NODE, SEGMENT, PATH]),
     ("brush.decompose", &[NODE, SEGMENT]),
+    ("component.flatten", &[COMPONENT]),
+    ("anchor.remove", &[ANCHOR]),
 ];
 
 /// Commands whose registry entries list a context but that the menus leave out: the attachment anchor is chosen from
@@ -204,7 +210,7 @@ const ALTERNATES: &[&str] = &[
 
 /// Items whose command removes something from the glyph: their rows show the danger tone.
 pub const DESTRUCTIVE: &[&str] =
-    &["guide.remove", "hint.ps.deleteHints", "hint.ps.clearGlyphHints", "hint.tt.deleteInstructions", "hint.tt.removeHints"];
+    &["guide.remove", "anchor.remove", "hint.ps.deleteHints", "hint.ps.clearGlyphHints", "hint.tt.deleteInstructions", "hint.tt.removeHints"];
 
 /// The order of context menu items: the order of their inventory rows. A command missing here comes after these, in
 /// registry order.
@@ -932,6 +938,8 @@ fn ui_enabled(app: &GlyphCraftApp, id: &str) -> Result<(), String> {
         "path.focusOnSelectedPath" if selection.points.is_empty() => Err("select a point of the paths to focus on first".into()),
         "path.clearFocusOnPaths" if app.tools.focus.is_none() => Err("no path has the focus".into()),
         GUIDE_PROPERTIES if selection.guides.len() != 1 => Err("select one guide first".into()),
+        EDIT_ANCHOR_NAME if selection.anchors.len() != 1 => Err("select one anchor first".into()),
+        EDIT_ANCHOR_NAME if scene_of(app).is_some_and(|(scene, _)| scene.locked) => Err("the glyph is locked: unlock it first".into()),
         _ => Ok(()),
     }
 }
@@ -968,6 +976,7 @@ pub fn params_for(app: &mut GlyphCraftApp, menu: &CanvasMenu, id: &str) -> Value
     let components = scene_of(app).and_then(|(scene, selection)| item_state::component_targets(app.session.font().ok(), &scene, selection, id));
     if let Some(components) = components {
         m.insert("components".into(), json!(components));
+        m.remove("shapes");
     }
     match item_state::one_layer(id) {
         "path.makeNodeFirst" => {

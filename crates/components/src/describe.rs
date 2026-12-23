@@ -85,6 +85,14 @@ pub struct ComponentBox {
     pub anchor: Option<String>,
 }
 
+/// Whether component `c` of `layer` is nested: the layer of its base glyph that it reads holds components and no paths,
+/// so `component.flatten` replaces it.
+pub fn is_nested(font: &Font, layer: &Layer, c: &Component) -> bool {
+    font.glyph(&c.glyph)
+        .and_then(|g| base_layer(font, g, layer, c))
+        .is_some_and(|l| l.shapes.iter().any(|s| matches!(s, Shape::Component(_))) && !l.shapes.iter().any(|s| matches!(s, Shape::Path(_))))
+}
+
 /// The corner component part of the Info box.
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]

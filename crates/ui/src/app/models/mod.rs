@@ -10,6 +10,7 @@ pub mod color;
 pub mod compare;
 pub mod compare_list;
 pub mod compatibility;
+pub mod component_state;
 pub mod components;
 pub mod console;
 pub mod designspace;

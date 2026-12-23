@@ -85,14 +85,18 @@ controls = [
   "slant to the right, in degrees",
   "rotation, counterclockwise degrees",
   "arrow button, top right: insert the base glyph into the tab text left of the current glyph and start editing it",
+  "Align Automatically and Lock checkboxes",
+  "Decompose button, and Flatten on a component of a glyph made of components",
+  "Drawn From: the layer of the base glyph a single component shows, and a position on each axis of the font",
 ]
 area = "components"
 milestone = "M6"
 summary = "Second Info box that appears to the right of the main one while a component is selected and describes the glyph the component references. Position edits are ignored while the component is automatically aligned."
 ref = "Edit View › Measuring › Measuring with the Info box"
 status = "handbook"
-notes = "Documented, not yet observed. M6.11: `crates/ui/src/panels/info_box_component.rs`. The box sits to the right of the selection box while Show Info is on and a component is selected. The name opens the glyph picker for component.setBaseGlyph; the fields run component.setTransform; the arrow runs component.editBaseGlyph. X and Y are greyed out on an aligned component (only X when it is aligned horizontally) and every field on a locked one. Several selected: the box shows their number after the name, a field holds the value they share and is empty where they differ (the name reads `Multi`), an edit sets all of them in one undo step, and the arrow opens the first one's glyph (M6.34). Members that cannot take the edit (locked, or a position on an aligned one) are left alone and named in the status line; the handbook states that the box appears with one or multiple components selected."
+notes = "Documented, not yet observed. M6.11: `crates/ui/src/panels/info_box_component.rs`. The box sits to the right of the selection box while Show Info is on and a component is selected. The name opens the glyph picker for component.setBaseGlyph; the fields run component.setTransform; the arrow runs component.editBaseGlyph. X and Y are greyed out on an aligned component (only X when it is aligned horizontally) and every field on a locked one. Several selected: the box shows their number after the name, a field holds the value they share and is empty where they differ (the name reads `Multi`), an edit sets all of them in one undo step, and the arrow opens the first one's glyph (M6.34). Members that cannot take the edit (locked, or a position on an aligned one) are left alone and named in the status line; the handbook states that the box appears with one or multiple components selected. Below the fields (`info_box_component_state.rs`) the checkboxes run component.enableAutomaticAlignment, component.disableAutomaticAlignment, component.lock and component.unlock on the members they can change, the buttons run component.decompose and component.flatten, and Drawn From and the axis fields run component.setInstanceLocation."
 guesses = [
+  "The checkboxes, the Decompose and Flatten buttons and Drawn From in the box are our own; the handbook lists none of them there, and the reference app has the first three in the component's context menu.",
   "An edit in the box with several components selected sets the value on every one that can take it, X and Y included (they move to the same place), and the anchor menu lists the anchors all of them share; the reference app with two components selected settles it.",
   "A component whose transform is a matrix with slant that cannot be shown as scale and rotation shows only X and Y, the other fields empty and greyed out; a component with such a matrix in the reference app settles it.",
 ]

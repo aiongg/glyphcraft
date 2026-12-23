@@ -467,7 +467,7 @@ milestone = "M6"
 summary = "Context-menu item that turns only the selected components into their contents, one level deep: components nested inside them are kept as components."
 ref = "Reusing Shapes › Components › Decomposing"
 status = "handbook"
-notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 17:30–17:36: Decompose is listed in the context menu of a component. Its effect is not shown. Documented, not yet observed. The project decided what a lock means here: a locked component named by its index is refused with a message, and nothing changes; without indices the locked components stay as they are and are listed in `skipped`. The context menu shows Decompose greyed out with that message while a selected component is locked."
+notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 17:30–17:36: Decompose is listed in the context menu of a component. Its effect is not shown. Documented, not yet observed. The project decided what a lock means here: a locked component named by its index is refused with a message, and nothing changes; without indices the locked components stay as they are and are listed in `skipped`. The context menu shows Decompose greyed out with a message while a selected component is locked, and so does the Decompose button of the component Info box."
 guesses = [
   "Decomposing one level adds no anchors to the layer; a smart component becomes its interpolated outline; corner, cap, segment and brush components inside the base glyph are applied before its paths are copied. Decomposing such components in the reference app settles it.",
   "A smart component that cannot be interpolated is decomposed from its base layer, as the editor draws it, with a warning; the reference app with incompatible pole layers settles it.",
@@ -1123,7 +1123,7 @@ milestone = "M6"
 summary = "Opens the Smart Glyph Settings (tabs Properties and Layers) for a smart glyph. Reached from the component context menu, or with Edit › Info for Selection (Cmd+Alt+I) while in the smart glyph."
 ref = "Reusing Shapes › Smart Components › Setting up Smart Glyphs"
 status = "handbook"
-notes = "Documented, not yet observed. A window that blocks nothing; open: false closes it. In Edit View, Edit › Info for Selection in a smart glyph with nothing selected opens this window (M6.32); a smart glyph is one with properties, one named `_smart.…` or `_part.…`, a CJK radical or a Hangul Jamo (`smart.glyphDetection`), so the first property can be added from this window; the component context menu's Show Smart Glyph Settings opens it for the clicked component's glyph."
+notes = "Documented, not yet observed. A window that blocks nothing; open: false closes it. In Edit View, Edit › Info for Selection in a smart glyph with nothing selected opens this window (M6.32); a smart glyph is one with properties, one named `_smart.…` or `_part.…`, a CJK radical or a Hangul Jamo (`smart.glyphDetection`), so the first property can be added from this window; the Smart Component section of the Palette has a button that opens it for any edited glyph; the component context menu's Show Smart Glyph Settings opens it for the clicked component's glyph."
 guesses = [
   "Info for Selection in a smart glyph with nodes or other objects selected opens the Selection Info panel; trying it with a node selected in a smart glyph in the reference app settles it.",
   "With no glyph given, the window shows the edited glyph, else the first glyph selected in Font View; using Info for Selection in the reference app with nothing selected in a smart glyph settles it.",
@@ -1208,7 +1208,7 @@ milestone = "M6"
 summary = "What a click on a layer's Minimum or Maximum checkbox does: ticking an end sets that pole, unticking the end the layer holds clears it. Runs smartGlyph.setLayerPole with the resulting pole."
 ref = "Reusing Shapes › Smart Components › Smart Glyph Layers Settings"
 status = "handbook"
-notes = "Built in H11.small.1 from the dialog's pole_command. Documented, not yet observed."
+notes = "Built in H11.small.1 from the dialog's pole_command. In the window the Minimum and Maximum checkboxes of Smart Glyph Settings (tab Layers) do the same through smartGlyph.setLayerPole. Documented, not yet observed."
 own = true
 
 [[command]]
@@ -1325,13 +1325,16 @@ guesses = [
 id = "palette.smartComponent"
 label = "Smart component settings (Palette)"
 location = "palette"
-controls = ["same per-property slider, number field and 0/1 checkbox as the Smart Component settings dialog"]
+controls = ["same per-property slider, number field and 0/1 checkbox as the Smart Component settings dialog", "Smart Glyph Settings… button while no smart component is selected"]
 area = "components"
 milestone = "M6"
 summary = "The same per-instance controls shown at the bottom of the Palette. They are present only while the Palette is open, View › Show Info is checked and a smart component is selected."
 ref = "Reusing Shapes › Smart Components › Using Smart Components"
 status = "handbook"
-notes = "Documented, not yet observed. The section shares its controls with the Smart Component settings window and acts on the selected smart components of the edited layer."
+notes = "Documented, not yet observed. The section shares its controls with the Smart Component settings window and acts on the selected smart components of the edited layer. While no smart component is selected, its button Smart Glyph Settings… opens that window for the glyph being edited, whatever its name, so an ordinary glyph can get its first property."
+guesses = [
+  "The button that opens the Smart Glyph Settings of the edited glyph from this section is our own; the reference app reaches them from the component's context menu and Info for Selection.",
+]
 
 [[behavior]]
 id = "smart.badgeInInfoBox"

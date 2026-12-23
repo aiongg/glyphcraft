@@ -3,15 +3,16 @@
 //! | Rule | Items |
 //! |---|---|
 //! | [`visible`] | Lock Path or Unlock Path, never both; a guide's Lock or Unlock, Make Global or Make Local; Guide Properties… for one editable guide; Open Corner for a selected corner node that is not an open end; Make Node First for nodes of closed paths; Decompose Corner on a node that holds a corner component; Add Cap Component for the two nodes of one straight segment; Add Segment Component for selected segments; Add Brush for selected segments or nodes that end one; Decompose Cap, Segment Component or Brush for one selected or on a selected node |
-//! | [`component_targets`] | the component section: Enable Automatic Alignment, Disable Automatic Alignment, Lock Component and Unlock Component act on the selected components whose state they change and hide when there are none |
+//! | [`component_targets`] | the component section: Enable Automatic Alignment, Disable Automatic Alignment, Lock Component, Unlock Component and Flatten Components act on the selected components they change and hide when there are none |
 //! | [`label`] | Reverse Selected Contours while a path is selected, Reverse All Contours otherwise |
-//! | [`ready`] | Connect Nodes needs two open ends; Close Open Paths needs an open path |
+//! | [`ready`] | Connect Nodes needs two open ends; Close Open Paths needs an open path; Decompose needs every selected component unlocked |
 //! | [`checked`] | Locked (the glyph), Measurement Guide |
 
 use std::collections::BTreeSet;
 
 use glyphcraft_engine::CommandSpec;
 use glyphcraft_engine::components::align::aligned_components;
+use glyphcraft_engine::components::describe::is_nested;
 use glyphcraft_engine::model::corner::{CornerTarget, corner_hint, is_corner};
 use glyphcraft_engine::model::{Font, Layer, LayerSide, Path, Shape};
 use glyphcraft_engine::params::TargetKind;
@@ -124,11 +125,13 @@ pub fn visible(scene: &Scene, selection: &Selection, id: &str) -> bool {
 }
 
 /// The selected components the component section's item `id` acts on, by shape index: for the alignment and lock items
-/// those whose state it changes, so that an item without any hides. `None` for an item of another section. Component
+/// those whose state it changes, so that an item without any hides (Enable Automatic Alignment refuses a locked component,
+/// and every one in a font that turns alignment off), for Flatten Components the unlocked nested ones. `None` for an
+/// item of another section. Component
 /// commands act on the foreground, so there are none while the background is edited.
 pub fn component_targets(font: Option<&Font>, scene: &Scene, selection: &Selection, id: &str) -> Option<Vec<usize>> {
     let state = id.strip_prefix("component.")?;
-    if !matches!(state, "setBaseGlyph" | "enableAutomaticAlignment" | "disableAutomaticAlignment" | "lock" | "unlock") {
+    if !matches!(state, "setBaseGlyph" | "enableAutomaticAlignment" | "disableAutomaticAlignment" | "lock" | "unlock" | "flatten") {
         return None;
     }
     if scene.side == LayerSide::Background {
@@ -136,11 +139,15 @@ pub fn component_targets(font: Option<&Font>, scene: &Scene, selection: &Selecti
     }
     let aligned: BTreeSet<usize> = font.map(|f| aligned_components(f, &scene.layer).into_iter().map(|(i, _)| i).collect()).unwrap_or_default();
     let locked = |i: usize| matches!(scene.layer.shapes.get(i), Some(Shape::Component(c)) if c.info.locked);
+    let alignment_off = font.is_some_and(|f| f.info.settings.disables_automatic_alignment == Some(true));
     let wanted = |i: &usize| match state {
-        "enableAutomaticAlignment" => !aligned.contains(i),
+        "enableAutomaticAlignment" => !alignment_off && !locked(*i) && !aligned.contains(i),
         "disableAutomaticAlignment" => aligned.contains(i),
         "lock" => !locked(*i) && !aligned.contains(i),
         "unlock" => locked(*i),
+        "flatten" => {
+            !locked(*i) && matches!((font, scene.layer.shapes.get(*i)), (Some(f), Some(Shape::Component(c))) if is_nested(f, &scene.layer, c))
+        }
         _ => true,
     };
     Some(selected_components(&scene.layer, selection).into_iter().filter(wanted).collect())
@@ -148,6 +155,9 @@ pub fn component_targets(font: Option<&Font>, scene: &Scene, selection: &Selecti
 
 /// The label the item shows in place of its command's; `None` for the command's own.
 pub fn label(scene: &Scene, selection: &Selection, id: &str) -> Option<&'static str> {
+    if id == "anchor.remove" {
+        return Some(if selection.anchors.len() > 1 { "Remove Anchors" } else { "Remove Anchor" });
+    }
     if id != "path.reverseContours" {
         return None;
     }
@@ -167,6 +177,10 @@ pub fn ready(scene: &Scene, selection: &Selection, id: &str) -> Result<(), Strin
         "path.closeOpenPaths" => {
             let open = target_paths(scene, selection).iter().any(|p| !p.closed && p.nodes.iter().filter(|n| n.on_curve()).count() >= 2);
             if open { Ok(()) } else { Err("none of the selected paths is open".into()) }
+        }
+        "component.decompose" => {
+            let locked = |i: &usize| matches!(scene.layer.shapes.get(*i), Some(Shape::Component(c)) if c.info.locked);
+            if selection.shapes.iter().any(locked) { Err("a selected component is locked: unlock it to decompose it".into()) } else { Ok(()) }
         }
         _ => Ok(()),
     }

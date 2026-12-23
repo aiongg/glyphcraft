@@ -71,6 +71,8 @@ const OBJECT_ITEMS: &[(&str, &[&str])] = &[
     ("segmentComponent.decompose", &[NODE, SEGMENT]),
     ("brush.add", &[NODE, SEGMENT, PATH]),
     ("brush.decompose", &[NODE, SEGMENT]),
+    ("component.flatten", &[COMPONENT]),
+    ("anchor.remove", &[ANCHOR]),
 ];
 
 /// Engine commands the glyph section shows, whose registry entries list no context.
@@ -85,13 +87,15 @@ const SHELL_ITEMS: &[(&str, &str, &[&str])] = &[
     (SHOW_IN_FONT_VIEW, "Show Glyph in Font View", &[CANVAS]),
     (rules::GUIDE_PROPERTIES, "Guide Properties…", &[GUIDE]),
     ("smartGlyph.showSettings", "Show Smart Glyph Settings", &[COMPONENT]),
+    ("anchor.editName", "Edit Anchor Name", &[ANCHOR]),
 ];
 
 /// The glyph section's Show Glyph in Font View: selects the edited glyph in Font View and shows Font View.
 pub const SHOW_IN_FONT_VIEW: &str = "contextMenu.showGlyphInFontView";
 
 /// Items whose command removes something from the glyph: their rows show the danger tone.
-const DESTRUCTIVE: &[&str] = &["guide.remove", "hint.ps.deleteHints", "hint.ps.clearGlyphHints", "hint.tt.deleteInstructions", "hint.tt.removeHints"];
+const DESTRUCTIVE: &[&str] =
+    &["guide.remove", "anchor.remove", "hint.ps.deleteHints", "hint.ps.clearGlyphHints", "hint.tt.deleteInstructions", "hint.tt.removeHints"];
 
 /// What runs several engine commands as one undo step.
 const BATCH: &str = "command.batch";
@@ -688,6 +692,8 @@ impl Menu<'_> {
             "path.focusOnSelectedPath" if self.selection.points.is_empty() => Err("select a point of the paths to focus on first".into()),
             "path.clearFocusOnPaths" if self.scene.focus.is_none() => Err("no path has the focus".into()),
             rules::GUIDE_PROPERTIES if self.selection.guides.len() != 1 => Err("select one guide first".into()),
+            "anchor.editName" if self.selection.anchors.len() != 1 => Err("select one anchor first".into()),
+            "anchor.editName" if self.scene.locked => Err("the glyph is locked: unlock it first".into()),
             _ => Ok(()),
         }
     }
@@ -736,6 +742,7 @@ impl Menu<'_> {
         let place = if matches!(hit, Some(Hit::Node { .. })) { hit_at } else { click };
         if let Some(components) = rules::component_targets(self.session.font().ok(), scene, selection, id) {
             m.insert("components".into(), json!(components));
+            m.remove("shapes");
         }
         match rules::one_layer(id) {
             "path.makeNodeFirst" => {

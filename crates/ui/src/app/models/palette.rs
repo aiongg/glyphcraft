@@ -163,6 +163,8 @@ pub struct InfoBoxModel {
     /// The selected component, and the selected corner, cap, segment component and brush or those on the selected nodes
     /// (`super::components`).
     pub component: Option<ComponentBox>,
+    /// The position expressions of the anchor selected alone (`panels::info_box_anchor`).
+    pub anchor: Option<super::component_state::AnchorBox>,
     pub corner: Option<CornerBox>,
     pub cap: Option<CapBox>,
     pub segment: Option<SegmentBox>,
@@ -334,7 +336,8 @@ pub fn project(models: &mut PaletteModels, cx: &mut ProjectCx<'_>, tools: &Tools
         _ => StrokeModel::default(),
     };
     super::set(&mut models.stroke, stroke);
-    super::set(&mut models.smart, smart(cx, tools).unwrap_or_default());
+    let editing = || SmartModel { editing: edit.as_ref().map(|e| e.glyph.clone()), ..Default::default() };
+    super::set(&mut models.smart, smart(cx, tools).unwrap_or_else(editing));
 }
 
 /// What the selection gives, read once per projection.
@@ -419,6 +422,7 @@ fn info_box(cx: &mut ProjectCx<'_>, edit: Option<&Edit>, described: Option<&Valu
     {
         let data = cx.session.glyph_data().ok();
         b.component = components::component_box(font, data.as_deref(), &edit.glyph, layer, &edit.selection);
+        b.anchor = super::component_state::anchor_box(&edit.glyph, layer, &edit.selection);
         b.corner = components::corner_box(font, &edit.glyph, layer, &edit.selection);
         b.cap = components::cap_box(font, &edit.glyph, layer, &edit.selection);
         b.segment = components::segment_box(font, &edit.glyph, layer, &edit.selection, false);

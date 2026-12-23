@@ -2794,7 +2794,7 @@ milestone = "M6"
 summary = "Opens the field that renames an anchor of the edited layer, at the anchor's place on the canvas: what double-clicking an anchor, or Return with an anchor selected, does."
 ref = "Edit View › Adding, Editing, & Removing Anchors"
 status = "handbook"
-notes = "Documented, not yet observed. Return or a click outside the field runs anchor.rename, Escape keeps the name; a name that is empty, taken or refused keeps the field open with the reason under it. Refused in text mode and in a locked glyph."
+notes = "Documented, not yet observed. Return or a click outside the field runs anchor.rename, Escape keeps the name; a name that is empty, taken or refused keeps the field open with the reason under it. Refused in text mode and in a locked glyph. The canvas context menu of an anchor has it as Edit Anchor Name."
 guesses = [
   "A click outside the field commits the typed name, as it does for a new anchor; trying it on an existing anchor in the reference app settles it.",
 ]
@@ -2827,7 +2827,10 @@ summary = "Removes the named anchors from a layer, the headless form of selectin
 ref = "Edit View › Adding, Editing, & Removing Anchors"
 status = "inferred"
 own = true
-notes = "Our own headless form of selecting anchors and pressing Delete. A locked anchor refuses it."
+notes = "Our own headless form of selecting anchors and pressing Delete. A locked anchor refuses it. The canvas context menu of an anchor offers it for the selected anchors, as Remove Anchor or Remove Anchors."
+guesses = [
+  "The anchor's context menu holds Edit Anchor Name and Remove Anchor; a secondary click on an anchor in the reference app settles it.",
+]
 
 [[command]]
 id = "glyph.setAnchors"
