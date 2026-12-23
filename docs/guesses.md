@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4553 guesses on 2124 rows (921 of them live commands).**
+**4561 guesses on 2125 rows (921 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -3776,6 +3776,10 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `roundtrip.nativeVersioned` (behavior) | M1 | inferred | – | Writing a newer document as .glyphcraft drops the keys this version does not know, once dropNewer says so: under a higher version their meaning may have changed. |
 | `roundtrip.nativeVersioned` (behavior) | M1 | inferred | – | No save from such a document writes over a file of a newer version. |
 | `roundtrip.glyphsPackageLayout` (behavior) | M1 | docs | – | A slash in a class, prefix or feature name becomes `_` in the name of its file. |
+| `roundtrip.ufoMastersShareStructure` (behavior) | M1 | inferred | – | An edited value (a glyph's kerning group, export setting, production name or class; a member put into or taken out of another group) goes to every source, also to one whose own value differed; the values nobody edited stay each source's own. |
+| `roundtrip.ufoMastersShareStructure` (behavior) | M1 | inferred | – | A source with a glyph order of its own keeps it when glyphs are renamed, added or deleted; it gets the font's order once the glyphs are put in another order. |
+| `roundtrip.ufoMastersShareStructure` (behavior) | M1 | inferred | – | A source without a groups.plist gets the font's groups once a glyph's kerning group or another group was edited; deleting or renaming a glyph is no such edit. |
+| `roundtrip.ufoMastersShareStructure` (behavior) | M1 | inferred | – | Removing a source, putting the sources in another order or making another one the default edits no value: each source left keeps its own groups, export list, name maps and glyph order. The new default source gets the font's feature code and font-wide names and numbers. |
 | `roundtrip.binaryPassThroughTables` (behavior) | M12 | inferred | – | Stored tables are copied only when the whole glyph order is unchanged, since each of them indexes glyphs by id; settled by opening a TrueType font with an LTSH or hdmx table in the reference app, exporting it unchanged and checking whether the table is still there. |
 | `glyphs2` (format) | M1 | docs | – | A master added to a file without masters is called Regular and sits at 100 on every axis (0 in version 3). |
 | `glyphs3` (format) | M1 | docs | – | A gray colour `(gray, alpha)` is read as an RGBA colour with equal components, and the shape remembers which of its colours the file wrote as gray so that they are written as gray again. Settled by watching whether the reference app writes a colour picked from the gray swatches as gray. |
@@ -3795,6 +3799,10 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `ufo1` (format) | M13 | docs | – | Font-info keys a UFO 1 does not define are dropped, as ufoLib drops them, so the saved UFO 3 holds only valid keys. |
 | `designspace5` (format) | M1 | docs | – | A dimension naming no axis of the document, and a mapping with an empty input or output, are dropped on read. |
 | `designspace5` (format) | M1 | docs | – | `familyNames` read from an instance keeps the family name as its `dflt` entry, first; the other three properties hold only the languages the children state. |
+| `designspace5` (format) | M1 | docs | – | Where no source uses a UFO without a `layer` and the default source is not on it, the first source of the UFO in the document holds its font information and kerning for editing; no reference tool reads them. |
+| `designspace5` (format) | M1 | docs | – | A copy of a source that is one layer of a UFO is saved as a further layer of it (`bold #2`). |
+| `designspace5` (format) | M1 | docs | – | When the source that holds a UFO is removed while others are layers of it, the first of those holds it: the UFO keeps its other layers, kerning, groups, lib and font information, with that source's name as the style name (unless that is only `public.default`), and loses the removed source's layer (a default layer stays, empty). |
+| `designspace5` (format) | M1 | docs | – | Glyphs that only the UFO's default layer has are left out of a build without a warning; ufo2ft logs one. |
 | `variable-ttf.open` (format) | M9 | inferred | – | A variable font beyond the limits (more than 256 avar points on an axis, more than 2,000,000 layers to make) opens as its default instance with the reason among the warnings rather than being refused; settled by checking what users expect when a huge variable font opens. |
 | `variable-ttf.open` (format) | M9 | inferred | – | A peak becomes a master when every coordinate is -1, 0 or 1, or when at least half of the glyphs with variations use it; any other peak becomes an intermediate layer of the glyphs that use it, on the nearest master. Settled by opening fonts built from sources with known masters and intermediate layers and comparing. |
 | `variable-ttf.open` (format) | M9 | inferred | – | A variation index in feature code is written at every master, in normalized coordinates, even where the font's regions are finer than the masters; the value then follows the masters' interpolation. |
@@ -3907,7 +3915,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `compile.instancePublicFontInfo` (behavior) | M9 | docs | – | Values of a wrong type, and master design values (blue values, stem snaps, guidelines), are left out with a warning; ufo2ft sets whatever it is given. |
 | `compile.instancePublicFontInfo` (behavior) | M9 | docs | – | The designspace's styleName and style-map names never replace an instance's: an instance here always has a style name of its own. |
 | `compile.instancePublicFontInfo` (behavior) | M9 | docs | – | openTypeOS2Selection does not turn off Use Typo Metrics or Has WWS Names when the sources turn them on. |
-| `compile.instanceLayoutInterpolation` (behavior) | M9 | docs | – | Once the glyphs' kerning groups no longer are those of the default source's groups.plist (edited since the designspace was read), every UFO master reads the glyphs' groups, as the UFOs are then written. |
+| `compile.instanceLayoutInterpolation` (behavior) | M9 | docs | – | A glyph whose kerning group was edited since the designspace was read has the new group in every UFO master; for the other glyphs each UFO master keeps the groups of its own groups.plist, as the UFOs are then written. |
 | `compile.instanceLayoutInterpolation` (behavior) | M9 | docs | – | An anchor missing in one master varies over the layers that have it, with a warning, instead of failing the export; an anchor the default master lacks is left out of the font, with a warning. An export from the reference app of such a font would settle it. |
 | `compile.instanceLayoutInterpolation` (behavior) | M9 | docs | – | A named instance that lies on a UFO master compiles that master's own feature file, so it agrees with the variable font there; fontmake's instancer would give it the default source's. |
 | `compile.mixedGlyphsBecomeSimple` (behavior) | M2 | observed | – | Overlap removal merges the contours of the new glyph with each other, not with the components, which stay components; fontc removes no overlaps. |

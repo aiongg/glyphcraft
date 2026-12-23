@@ -1380,7 +1380,7 @@ notes = "The groups, `public.glyphOrder`, `public.skipExportGlyphs`, `public.pos
 guesses = [
   "An edited value (a glyph's kerning group, export setting, production name or class; a member put into or taken out of another group) goes to every source, also to one whose own value differed; the values nobody edited stay each source's own.",
   "A source with a glyph order of its own keeps it when glyphs are renamed, added or deleted; it gets the font's order once the glyphs are put in another order.",
-  "A source without a groups.plist gets the font's groups once a group was edited.",
+  "A source without a groups.plist gets the font's groups once a glyph's kerning group or another group was edited; deleting or renaming a glyph is no such edit.",
   "Removing a source, putting the sources in another order or making another one the default edits no value: each source left keeps its own groups, export list, name maps and glyph order. The new default source gets the font's feature code and font-wide names and numbers.",
 ]
 

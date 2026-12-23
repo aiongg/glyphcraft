@@ -3527,6 +3527,29 @@ struct SideEdits<'a> {
     second: Option<Option<&'a str>>,
 }
 
+/// Whether a glyph's kerning group or another group of the font was edited since the sources were read.
+/// A deleted glyph's groups are no edit, nor is its name gone from a group.
+fn groups_edited(font: &Font, version: u32, scopes: &Scopes<'_>) -> bool {
+    let files: Vec<(Dict, kerning::Renames)> = scopes.bases.iter().map(|m| read_groups(font, m, version)).collect();
+    let read: Vec<ReadGroups<'_>> = files.iter().map(|(groups, renames)| kern_sides(groups, renames)).collect();
+    // Without a record the source of a glyph that neither this master nor the default one has is not known.
+    let known = |g: &&Glyph| scopes.base_of.contains_key(g.name.as_str()) || scopes.first_holds(g);
+    if font.glyphs.iter().map(|g| &**g).filter(known).any(|g| scopes.edits(&read, g).is_some()) {
+        return true;
+    }
+    let had = scopes.first().map(names_read).unwrap_or_default();
+    let deleted = |n: &str| had.contains(n) && font.glyph(n).is_none();
+    let others = read.first().map(|r| r.others.as_slice()).unwrap_or_default();
+    let was: HashMap<&str, &Group> = others.iter().map(|g| (g.name.as_str(), g)).collect();
+    let same = |now: &Group| {
+        was.get(now.name.as_str()).is_some_and(|was| {
+            let left = |g: &Group| g.members.iter().filter(|n| !deleted(n)).cloned().collect::<Vec<_>>();
+            left(was) == left(now)
+        })
+    };
+    font.groups.len() != others.len() || !font.groups.iter().all(same)
+}
+
 /// `groups.plist` of a master that keeps its own ([`Scopes`]): the file as read, with what was edited
 /// since. A glyph whose kerning group on a side was edited leaves its groups of that side and joins
 /// the new one, and a deleted glyph leaves every kerning group. Members that were taken out of or put
@@ -3535,9 +3558,7 @@ struct SideEdits<'a> {
 fn own_groups(font: &Font, master: &Master, version: u32, scopes: &Scopes<'_>) -> Dict {
     if ufo_get(&master.extra, GROUPS).is_none() {
         // A source without the file gets the font's groups once they were edited.
-        let edited = scopes.first().is_some_and(|default| {
-            write_groups(font, default, version, &Scope::new(font, default)) != kept_dict(default, GROUPS).0
-        });
+        let edited = groups_edited(font, version, scopes);
         return if edited { write_groups(font, master, version, &scopes.own) } else { Dict::new() };
     }
     let (mut groups, renames) = read_groups(font, master, version);
