@@ -170,6 +170,14 @@ const CASES: [Case; 44] = [
     ("cmap 14, default", "cmap14_font1", "cmap14_font1.uvs", |o| o.unicodes = vec![0x4E05, 0xE0100]),
     ("cmap 14, non-default without selector", "cmap14_font1", "cmap14_font1.no_uvs_non_default", |o| o.unicodes = vec![0x4E10]),
     ("cmap 14, non-default", "cmap14_font1", "cmap14_font1.uvs_non_default", |o| o.unicodes = vec![0x4E10, 0xE0100]),
+    ("cmap 14, every sequence, default", "cmap14_font1", "cmap14_font1.uvs", |o| {
+        o.unicodes = vec![0x4E05];
+        o.retain_all_variation_sequences = true;
+    }),
+    ("cmap 14, every sequence, non-default", "cmap14_font1", "cmap14_font1.uvs_non_default", |o| {
+        o.unicodes = vec![0x4E10];
+        o.retain_all_variation_sequences = true;
+    }),
     ("pair classes, first class 0", "GPOS_PairPos_Format2_PR_2221", "GPOS_PairPos_Format2_ClassDef1_useClass0.subset", |o| {
         o.text = "'!'".into();
         o.layout_features = features(&["test"]);

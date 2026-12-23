@@ -97,6 +97,10 @@ pub fn plan(font: &SfntFont, options: &SubsetOptions) -> Result<Plan> {
             }
         }
     }
+    if options.retain_all_variation_sequences {
+        let sequences = cmap.variations.values().flatten();
+        glyphs.extend(sequences.filter(|(base, g)| plan.unicodes.contains(base) && (*g as usize) < n).map(|(_, g)| *g));
+    }
     plan.missing_unicodes = plan.unicodes.iter().copied().filter(|u| !cmap.mapped.contains_key(u)).collect();
     if options.all_unicodes {
         plan.missing_unicodes.retain(|u| !cmap.variations.contains_key(u));

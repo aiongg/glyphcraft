@@ -1403,8 +1403,9 @@ The removed glyphs leave every master and layer. Then:
   class, or uses a class that became empty, is removed.
 
 fontmake's `--subset` runs pyftsubset on the compiled font, so it also keeps the glyphs that feature rules
-reach. The source subset compiles to the same glyph set as the compiled font subset with
-`--no-layout-closure`. Options that only change compiled tables have no effect on a source;
+reach. A glyph that a variation sequence of a kept character selects stays when the selector is among the code
+points kept, or with `--retain-all-variation-sequences`; the sequences of removed glyphs go. The source
+subset compiles to the same glyph set as the compiled font subset with `--no-layout-closure`. Options that only change compiled tables have no effect on a source;
 `--retain-gids`, `--recommended-glyphs`, `--flavor`, `--fd` and `--exclude-fd` are refused. A designspace
 subset needs another folder or `--in-place`, because its UFOs keep their file names.
 
@@ -1423,7 +1424,7 @@ Engine command: `font.subset`.
 | pyftsubset | `--flavor` | --flavor woff\|woff2\|none |  |
 | pyftsubset | `--with-zopfli` | --with-zopfli (refused with --flavor woff: no zopfli compressor) |  |
 | pyftsubset | `--retain-gids` | --retain-gids |  |
-| pyftsubset | `--retain-all-variation-sequences` | --retain-all-variation-sequences (not built) | a variation sequence stays only when its selector is among the code points kept (fontTools 4.69) |
+| pyftsubset | `--retain-all-variation-sequences` | same | off by default: a variation sequence stays only when its selector is among the code points kept (fontTools 4.69) |
 | pyftsubset | `--notdef-glyph / --no-notdef-glyph` | same |  |
 | pyftsubset | `--notdef-outline / --no-notdef-outline` | same |  |
 | pyftsubset | `--recommended-glyphs / --no-recommended-glyphs` | same |  |
@@ -1761,8 +1762,9 @@ anything else and is the PostScript matrix convention, not the font's FontMatrix
 `OS/2`, `vhea`, `post`, `BASE`; kerning and anchors in GPOS including variation deltas; `MATH`
 values, heights and connector lengths (percentages stay); `gvar`, `cvar`, `HVAR`, `VVAR`, `MVAR` deltas; CFF
 private-dictionary zones and stems and the `FontMatrix` (1 / units per em, written when it is not 0.001);
-`cvt` values. Values are rounded to integers. `COLR`, `VARC`, `SVG`, `JSTF`, `PCLT` and the Apple and Graphite
-tables are kept as they are, and a warning names those the font has. TrueType instructions are kept but rarely remain correct, so a warning recommends
+`cvt` values; the coordinates, radii, translations, centres and clip boxes of `COLR` version 1 and the
+translations and centres of `VARC`, with their deltas. Values are rounded to integers. `SVG`, `JSTF`, `PCLT` and
+the Apple and Graphite tables are kept as they are, and a warning names those the font has. TrueType instructions are kept but rarely remain correct, so a warning recommends
 re-hinting. `maxp` and `head.flags` bit 1 are recalculated as fontTools' `maxp.recalc` does, and
 `post` is written again as scaleUpem writes it (see `instance` for the rule by version).
 
@@ -2550,7 +2552,8 @@ Engine commands: `audit.compareFamily`, and for the four reports `audit.report.m
 Tests whether the masters of a design interpolate cleanly: same glyphs, closed contours, same number of contours and points with the same curve types, contours in the same order, the same start point on each contour, and no kinks or weight anomalies appearing between masters. Input is one variable font, designspace or multi-master source, or several fonts or UFOs that are the masters.
 
 ```
-glyphcraft-cli check interpolation INPUT... [--glyphs LIST] [--tolerance F] [--kinkiness F] [--show-all] [--ignore-missing] [--master NAME]... [--report PATH]
+glyphcraft-cli check interpolation INPUT... [--glyphs LIST] [--tolerance F] [--kinkiness F] [--show-all] [--ignore-missing] [--master NAME]... [--report PATH] [--progress]
+glyphcraft-cli check interpolation INPUT... --show-graph [--json] [--report PATH]
 ```
 
 Problem types, in the reference's order of severity: missing glyph, open path, path count, node count,
@@ -2559,6 +2562,9 @@ overweight. Each master is compared with its neighbour toward the default master
 each type and their thresholds are specified in `docs/spec/21-qa.md`.
 
 Exit status 1 when any problem is found.
+
+`--show-graph` prints which master is compared with which as a tree, with normalized locations when the masters
+have any, and runs no check; the options that choose or grade checks are refused with it.
 
 The editor query `interpolation.checkCompatibility` reports the first structural mismatch per layer pair
 of an open document; this audit reports every mismatch and adds the geometric tests, and works on files
@@ -2581,8 +2587,8 @@ Engine command: `audit.checkInterpolation`.
 | varLib.interpolatable | `--name` | --master |  |
 | varLib.interpolatable | `-v / --verbose / --debug` | -v / -vv |  |
 | varLib.interpolatable | `-j / --jobs` | -j / --jobs | accepted; the test itself runs as one job |
-| varLib.interpolatable | `--progress` | --progress (not built) | progress bar of fontTools 4.69 |
-| varLib.interpolatable | `--show-graph` | --show-graph (not built) | prints the master comparison tree (fontTools 4.69) |
+| varLib.interpolatable | `--progress` | --progress | a bar on standard error when that is a terminal (fontTools 4.69) |
+| varLib.interpolatable | `--show-graph` | --show-graph | prints the master comparison tree and runs no check (fontTools 4.69) |
 | buildcff2vf | `-c / --check-compat` | check interpolation (compile --check-compatibility=fix to repair flat curves) |  |
 | fontmake | `--check-compatibility` | check interpolation (or compile --check-compatibility) |  |
 
@@ -2668,6 +2674,7 @@ copy N of the `digi` layout. The frequently used settings have the dedicated opt
 | `--units N` | boxes, hints, digi, synopsis, vorg | print numbers in N units per em; drawings keep their size |
 | `--fit-bbox L,B,R,T` | outline, palette+outline | each page shows this font-unit rectangle |
 | `--scale SX[,SY]` | every layout but waterfall and hints | stretch glyphs and advances (0.05 to 20) |
+| `--precision N` | SVG, every layout but waterfall | at most N decimal places in the path data (0 to 6, default 3); positions on the page keep three |
 | `--margins T,R,B,L` | PDF and SVG | page margins in points, default 36 |
 | `--point-labels LIST` | PDF and SVG | parts of a point label: index, type, position |
 | `--baseline BASE` | boxes, hints, digi | em-box bottom from the ideographic baseline of the `BASE` table |
@@ -2740,7 +2747,7 @@ Engine command: `font.proof`.
 | pens.svgPathPen | `--glyphs` | --glyphs |  |
 | pens.svgPathPen | `-y` | --face |  |
 | pens.svgPathPen | `--variations` | --location |  |
-| pens.svgPathPen | `--precision` | --precision (not built) | decimal places of the path data (fontTools 4.69) |
+| pens.svgPathPen | `--precision` | --precision | decimal places of the path data, 0 to 6; 3 by default, 2 in fontTools 4.69 |
 
 ### `features`
 

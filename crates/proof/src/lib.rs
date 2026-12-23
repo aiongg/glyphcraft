@@ -153,6 +153,10 @@ pub struct TextRun {
     pub font: Option<usize>,
 }
 
+/// The most decimal places [`ProofOptions::precision`] takes: outline coordinates are 32-bit
+/// floats, which hold no more.
+pub const MAX_PRECISION: u8 = 6;
+
 /// What [`proof`] makes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProofOptions {
@@ -221,6 +225,9 @@ pub struct ProofOptions {
     /// One group of glyph names per page group, in order; a group starts on a new page. Replaces
     /// `glyphs` when not empty.
     pub page_groups: Vec<Vec<String>>,
+    /// Decimal places of the path data in an SVG proof, at most [`MAX_PRECISION`]; `None` is
+    /// three. The other formats do not read it.
+    pub precision: Option<u8>,
 }
 
 impl Default for ProofOptions {
@@ -257,6 +264,7 @@ impl Default for ProofOptions {
             runs: Vec::new(),
             run_fonts: Vec::new(),
             page_groups: Vec::new(),
+            precision: None,
         }
     }
 }
@@ -321,8 +329,12 @@ pub fn proof_set(fonts: &[&[u8]], face: u32, options: &ProofOptions) -> Result<P
     match options.format {
         ProofFormat::Html => Ok(Proof { files: vec![html::write(face, &gids, options, &first.embed, first.container)?], pages: 1 }),
         ProofFormat::Svg => {
+            let decimals = options.precision.unwrap_or(text::DECIMALS);
+            if decimals > MAX_PRECISION {
+                return Err(ProofError::BadOptions(format!("precision is from 0 to {MAX_PRECISION}")));
+            }
             let doc = page::layout(&faces, &gids, options, Some(embedded(first.embed.clone(), first.container, options)))?;
-            let files = svg::write(&doc);
+            let files = svg::write_rounded(&doc, decimals);
             Ok(Proof { pages: files.len(), files })
         }
         // The PDF draws waterfall text as outlines, so it embeds no font.

@@ -28,7 +28,7 @@ use crate::services::{CompatIssue, CompatKind, CompatibilityReport, MAX_COMPAT_I
 use crate::{GlyphCtx, Hit, Location, MAX_LAYER_NODES, MAX_LAYER_SHAPES, Nth, Params, Sink, SourceCtx, Threshold, num};
 
 /// Most masters the compatibility checks compare; a source with more is skipped with a reason.
-pub(crate) const MAX_COMPAT_MASTERS: usize = 256;
+pub const MAX_COMPAT_MASTERS: usize = 256;
 /// Most intermediate layers of one glyph taken into the comparison.
 pub(crate) const MAX_INTERMEDIATE_LAYERS: usize = 256;
 /// Most points a contour may have for the start-point and weight tests (they take quadratic
@@ -194,15 +194,48 @@ fn master_tree(font: &Font, space: &Space) -> Tree {
     Tree { order, parent, norm }
 }
 
+/// A master in the tree the interpolation tests walk ([`master_graph`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ComparedMaster {
+    pub id: String,
+    pub name: String,
+    /// The id of the neighbour it is compared with; `None` for a master a tree starts from.
+    pub compared_with: Option<String>,
+    /// Per axis tag, where the master sits: from -1 to 1 around the default master (0), axes at 0
+    /// left out; on an axis of listed values the design value itself, always there.
+    pub location: Vec<(String, f64)>,
+}
+
+/// Every master in the order the interpolation tests visit them, each after the neighbour it is
+/// compared with. `None` for a font with more masters than the tests take.
+pub fn master_graph(font: &Font) -> Option<Vec<ComparedMaster>> {
+    if font.masters.len() > MAX_COMPAT_MASTERS {
+        return None;
+    }
+    let space = Space::new(font);
+    let tree = master_tree(font, &space);
+    let node = |i: usize| {
+        let master = font.masters.get(i)?;
+        let norm = tree.norm.get(i)?;
+        let place = |(a, axis): (usize, &glyphcraft_model::Axis)| {
+            let discrete = space.axes.get(a).is_some_and(|x| x.3);
+            let value = if discrete { axes::design_value(&master.location, a) } else { norm.get(a).copied().unwrap_or(0.0) };
+            (discrete || value != 0.0).then(|| (axis.tag.clone(), value))
+        };
+        Some(ComparedMaster {
+            id: master.id.clone(),
+            name: master.name.clone(),
+            compared_with: tree.parent.get(i).copied().flatten().and_then(|p| font.masters.get(p)).map(|m| m.id.clone()),
+            location: font.axes.iter().enumerate().filter_map(place).collect(),
+        })
+    };
+    Some(tree.order.iter().filter_map(|&i| node(i)).collect())
+}
+
 /// The master pairs the interpolation tests compare, as `(master id, neighbour id)` in the order
 /// they are visited. Empty for a font with more masters than the tests take.
 pub fn compared_masters(font: &Font) -> Vec<(String, String)> {
-    if font.masters.len() > MAX_COMPAT_MASTERS {
-        return Vec::new();
-    }
-    let tree = master_tree(font, &Space::new(font));
-    let id = |i: usize| font.masters.get(i).map(|m| m.id.clone());
-    tree.order.iter().filter_map(|&i| Some((id(i)?, id(tree.parent.get(i).copied().flatten()?)?))).collect()
+    master_graph(font).unwrap_or_default().into_iter().filter_map(|m| Some((m.id, m.compared_with?))).collect()
 }
 
 /// A layer that takes part in the comparison: a master layer or an intermediate layer.

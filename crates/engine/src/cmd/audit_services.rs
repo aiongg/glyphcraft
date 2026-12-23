@@ -32,8 +32,8 @@ use serde_json::{Map, Value, json};
 use super::file_io::{self, InputKind, OutputRequest};
 use super::master_set;
 use super::*;
-use crate::EngineError;
 use crate::params::Params;
+use crate::{EngineError, work};
 
 mod glyph_hash;
 mod outline_cleanup;
@@ -67,6 +67,15 @@ impl AuditServices for EngineServices {
 
     fn compatibility(&self, font: &Font) -> std::result::Result<CompatibilityReport, Unavailable> {
         Ok(glyphcraft_audit::structural_report(font))
+    }
+
+    fn glyphs_checked(&self, done: usize, total: usize) -> bool {
+        if done == 0 {
+            work::plan(total)
+        } else {
+            work::advance(1, "glyph checks")
+        }
+        !work::cancelled()
     }
 
     fn designspace_problems(&self, font: &Font) -> std::result::Result<Vec<DesignspaceProblem>, Unavailable> {
@@ -571,7 +580,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Check Interpolation",
             [],
             None,
-            "{target?: \"document\" | path | [paths] (default the open document; several paths are single-master fonts or sources taken as the masters in that order, matched by glyph name, each neighbour compared, each master named by its file stem), glyphs?: [names, indexes, ranges, /CID], masters?: [ids], tolerance?: number = 0.95 (10 or more is read as a percentage), kinkiness?: number = 0.5, ignoreMissing?: bool, showAll?: bool} the master-compatibility audit of a multi-master source, designspace or set of master files: missing glyphs, open paths, path, node and node-type mismatches, contour order, start points, kinks and thin interpolations, each master compared with its neighbour toward the default master. Results keep the problem-type order → the result document of audit.run with masterGraph: [{master, comparedWith}] (the pairs compared); with showAll, `glyphsWithoutProblems` lists the other glyphs of the selection",
+            "{target?: \"document\" | path | [paths] (default the open document; several paths are single-master fonts or sources taken as the masters in that order, matched by glyph name, each neighbour compared, each master named by its file stem), glyphs?: [names, indexes, ranges, /CID], masters?: [ids], tolerance?: number = 0.95 (10 or more is read as a percentage), kinkiness?: number = 0.5, ignoreMissing?: bool, showAll?: bool, graphOnly?: bool} the master-compatibility audit of a multi-master source, designspace or set of master files: missing glyphs, open paths, path, node and node-type mismatches, contour order, start points, kinks and thin interpolations, each master compared with its neighbour toward the default master. Results keep the problem-type order → the result document of audit.run with masterGraph: [{master, comparedWith}] (the pairs compared); with showAll, `glyphsWithoutProblems` lists the other glyphs of the selection. With graphOnly, which takes only `target`, no check runs → {masterGraph: [{master, name, comparedWith: id | null, location: {tag: value}}]}: every master after the one it is compared with, null for one a tree starts from, and where it sits from -1 to 1 around the default master (axes at 0 left out; an axis of listed values gives its design value; no location for a list of files)",
             always,
             check_interpolation
         )
@@ -871,7 +880,10 @@ const INTERPOLATION_ORDER: [&str; 9] = [
 fn check_interpolation(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("audit.checkInterpolation", v)?;
     if matches!(p.get("target"), Some(Value::Array(_))) {
-        return on_master_files(s, &p, v, "audit.checkInterpolation");
+        return on_master_files(s, &p, v, check_interpolation);
+    }
+    if p.bool_or("graphOnly", false)? {
+        return master_graph(s, &p);
     }
     let tolerance = number(&p, "tolerance", 0.0, 100.0)?.map(|t| if t >= 10.0 { t / 100.0 } else { t }).filter(|t| *t <= 1.0);
     if p.get("tolerance").is_some() && tolerance.is_none() {
@@ -905,7 +917,8 @@ fn check_interpolation(s: &mut Session, v: &Value) -> Result<Value> {
     q.insert("config".into(), Value::Object(config));
     q.insert("maxResults".into(), json!(ALL_FINDINGS));
     q.insert("includePassed".into(), json!(show_all));
-    let mut report = s.execute("audit.run", &Value::Object(q))?;
+    // Called directly, not as a command of its own, so that its progress is this command's.
+    let mut report = super::audit::run(s, &Value::Object(q))?;
     if let Some(Value::Array(results)) = report.get_mut("results") {
         let rank = |r: &Value| {
             let check = r.get("check").and_then(Value::as_str).unwrap_or("");
@@ -937,14 +950,36 @@ fn check_interpolation(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(report)
 }
 
-/// Runs `id` with the parameters `v` on the master files `target` lists: one path is that file,
-/// several are joined into a document of a session of their own.
-fn on_master_files(s: &mut Session, p: &Params, v: &Value, id: &str) -> Result<Value> {
+/// `graphOnly`: the tree of masters the checks compare, without running one.
+fn master_graph(s: &Session, p: &Params) -> Result<Value> {
+    for key in ["glyphs", "masters", "tolerance", "kinkiness", "ignoreMissing", "showAll"] {
+        if p.get(key).is_some() {
+            return Err(p.bad(format!("`{key}` does not apply with `graphOnly`, which runs no check")));
+        }
+    }
+    let font = report_font(s, p)?;
+    let graph = glyphcraft_audit::master_graph(&font).ok_or_else(|| {
+        p.bad(format!("the font has {} masters; the checks compare at most {}", font.masters.len(), glyphcraft_audit::MAX_COMPAT_MASTERS))
+    })?;
+    let graph: Vec<Value> = graph
+        .into_iter()
+        .map(|m| {
+            let location: Map<String, Value> = m.location.into_iter().map(|(tag, v)| (tag, json!(v))).collect();
+            json!({"master": m.id, "name": m.name, "comparedWith": m.compared_with, "location": location})
+        })
+        .collect();
+    Ok(json!({"masterGraph": graph}))
+}
+
+/// Calls `run`, the function of the command `p` belongs to, with the parameters `v` on the master
+/// files `target` lists: one path is that file, several are joined into a document of a session of
+/// their own.
+fn on_master_files(s: &mut Session, p: &Params, v: &Value, run: fn(&mut Session, &Value) -> Result<Value>) -> Result<Value> {
     let paths = p.strings("target")?;
     let mut params = v.as_object().cloned().unwrap_or_default();
     if let [one] = paths.as_slice() {
         params.insert("target".into(), json!(one));
-        return s.execute(id, &Value::Object(params));
+        return run(s, &Value::Object(params));
     }
     master_set::check_count(p, paths.len())?;
     let fonts = paths.iter().map(|path| Ok(((*path).to_string(), master_set::open(path)?))).collect::<Result<Vec<_>>>()?;
@@ -961,7 +996,15 @@ fn on_master_files(s: &mut Session, p: &Params, v: &Value, id: &str) -> Result<V
     let mut own = s.without_documents();
     own.push_document(set.font, None);
     params.remove("target");
-    let mut result = own.execute(id, &Value::Object(params))?;
+    let mut result = run(&mut own, &Value::Object(params))?;
+    // The files have no design locations, only their order.
+    if p.bool_or("graphOnly", false)? {
+        for master in result.get_mut("masterGraph").and_then(Value::as_array_mut).into_iter().flatten() {
+            if let Some(master) = master.as_object_mut() {
+                master.remove("location");
+            }
+        }
+    }
     // `audit.export` refuses to write the report over these.
     for at in ["/target", "/report/target"] {
         if let Some(target) = result.pointer_mut(at).and_then(Value::as_object_mut) {
@@ -980,7 +1023,7 @@ fn interpolation_report(s: &mut Session, v: &Value) -> Result<Value> {
     use base64::Engine as _;
     let p = Params::new("audit.interpolationReport", v)?;
     if matches!(p.get("target"), Some(Value::Array(_))) {
-        return on_master_files(s, &p, v, "audit.interpolationReport");
+        return on_master_files(s, &p, v, interpolation_report);
     }
     let pdf = p.opt_str("pdf")?.filter(|x| !x.is_empty()).map(std::path::PathBuf::from);
     let html = p.opt_str("html")?.filter(|x| !x.is_empty()).map(std::path::PathBuf::from);

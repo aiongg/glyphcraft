@@ -174,6 +174,11 @@ fn choose(p: &Params<'_>, font: &Font, sel: &Selection<'_>) -> Result<Chosen> {
         unicodes.extend(mirrors);
     }
     kept.extend(unicodes.iter().filter_map(|u| cmap.get(u).copied()));
+    for (s, _) in glyphcraft_model::effective_variation_sequences(font) {
+        if unicodes.contains(&s.base) && (o.retain_all_variation_sequences || o.all_unicodes || unicodes.contains(&s.selector)) {
+            kept.extend(by_name.get(s.glyph.as_str()).copied());
+        }
+    }
     let missing_unicodes: Vec<u32> = unicodes.iter().copied().filter(|u| !cmap.contains_key(u)).collect();
     if !missing_unicodes.is_empty() && !o.ignore_missing_unicodes {
         let list: Vec<String> = missing_unicodes.iter().map(|u| format!("U+{u:04X}")).collect();
@@ -265,6 +270,9 @@ fn prune(font: &mut Font, all: &HashSet<String>, removed: &HashSet<String>) -> R
         return report;
     }
     font.glyphs.retain(|g| !removed.contains(&g.name));
+    if font.info.variation_sequences.iter().any(|s| removed.contains(&s.glyph)) {
+        Arc::make_mut(&mut font.info).variation_sequences.retain(|s| !removed.contains(&s.glyph));
+    }
     if font.bitmap_strikes.iter().any(|s| s.glyphs.iter().any(|g| removed.contains(&g.glyph))) {
         for s in Arc::make_mut(&mut font.bitmap_strikes).iter_mut() {
             s.glyphs.retain(|g| !removed.contains(&g.glyph));

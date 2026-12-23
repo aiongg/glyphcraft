@@ -139,7 +139,7 @@ pub fn needs_cff(spec: &CheckSpec) -> bool {
 }
 
 /// Runs the glyph checks among `checks` on each glyph of the context's font, or on the glyphs
-/// in `glyphs`.
+/// in `glyphs`, telling the services how far it is ([`crate::AuditServices::glyphs_checked`]).
 pub fn run_glyphs(
     ctx: &AuditContext<'_>,
     services: &dyn crate::AuditServices,
@@ -153,13 +153,17 @@ pub fn run_glyphs(
     if ready.is_empty() {
         return;
     }
-    for g in ctx.font.glyphs.as_arcs() {
-        if glyphs.is_some_and(|set| !set.contains(&g.name)) {
-            continue;
-        }
+    let chosen: Vec<_> = ctx.font.glyphs.as_arcs().iter().filter(|g| glyphs.is_none_or(|set| set.contains(&g.name))).collect();
+    if !services.glyphs_checked(0, chosen.len()) {
+        return;
+    }
+    for (i, g) in chosen.iter().enumerate() {
         let gctx = GlyphCtx::new(ctx, g, services);
         let report = audit_glyph(&gctx, &ready, config);
         tally.absorb(&ready, report);
+        if !services.glyphs_checked(i.saturating_add(1), chosen.len()) {
+            return;
+        }
     }
 }
 

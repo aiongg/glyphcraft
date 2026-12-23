@@ -376,3 +376,60 @@ fn a_format_2_subtable_keeps_the_characters_asked_for() {
     let new = |old: u32| result.glyph_map[&old];
     assert_eq!(crate::ttx::core::cmap::wide_mappings(&out[12..]).unwrap(), [(0x41, new(1)), (0x8433, new(3))]);
 }
+
+/// The sequences of `font`'s format 14 subtable: selector, base and the glyph, `None` for a
+/// default one.
+fn sequences_of(font: &SfntFont) -> Vec<(u32, u32, Option<u32>)> {
+    let bytes = write(font, &WriteOptions::default()).unwrap();
+    let font = FontRef::new(&bytes).unwrap();
+    let cmap = font.cmap().unwrap();
+    let mut out = Vec::new();
+    for record in cmap.encoding_records() {
+        let read_fonts::tables::cmap::CmapSubtable::Format14(t) = record.subtable(cmap.offset_data()).unwrap() else { continue };
+        for selector in t.var_selector() {
+            let vs = selector.var_selector().to_u32();
+            if let Some(Ok(def)) = selector.default_uvs(t.offset_data()) {
+                for range in def.ranges() {
+                    let start = range.start_unicode_value().to_u32();
+                    out.extend((start..=start + u32::from(range.additional_count())).map(|u| (vs, u, None)));
+                }
+            }
+            if let Some(Ok(mapped)) = selector.non_default_uvs(t.offset_data()) {
+                out.extend(mapped.uvs_mapping().iter().map(|m| (vs, m.unicode_value().to_u32(), Some(u32::from(m.glyph_id())))));
+            }
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
+#[test]
+fn every_variation_sequence_of_a_kept_character_stays_when_asked_for() {
+    let mut f = source();
+    let sequence = |base, selector, glyph: &str| glyphcraft_model::VariationSequence { base, selector, glyph: glyph.into() };
+    std::sync::Arc::make_mut(&mut f.info).variation_sequences = vec![
+        sequence(0x41, 0xFE00, "acute"),
+        sequence(0x41, 0xFE01, "A"),
+        sequence(0x41, 0xE0100, "parenleft"),
+        sequence(0x56, 0xE0100, "parenright"),
+    ];
+    let out = compile(&f, &f.default_target().unwrap(), CompileFlavour::TrueType, &Options::default()).unwrap();
+    let font = read(&out.bytes, 0).unwrap();
+    let gid = |name| gid_of(&font, name);
+    assert_eq!(
+        sequences_of(&font),
+        [(0xFE00, 0x41, Some(gid("acute"))), (0xFE01, 0x41, None), (0xE0100, 0x41, Some(gid("parenleft"))), (0xE0100, 0x56, Some(gid("parenright")))],
+        "the test font has them all"
+    );
+    let kept = |unicodes: Vec<u32>, retain_all_variation_sequences| {
+        let r = subset(&font, &SubsetOptions { unicodes, retain_all_variation_sequences, ..SubsetOptions::default() }).unwrap();
+        let old: BTreeMap<u32, u32> = r.glyph_map.iter().map(|(old, new)| (*new, *old)).collect();
+        let sequences: Vec<_> = sequences_of(&r.font).into_iter().map(|(vs, u, g)| (vs, u, g.map(|g| old[&g]))).collect();
+        (sequences, r.glyph_map.len())
+    };
+    // `.notdef` is always there.
+    assert_eq!(kept(vec![0x41], false), (vec![], 2), "no selector is asked for");
+    assert_eq!(kept(vec![0x41, 0xFE00], false), (vec![(0xFE00, 0x41, Some(gid("acute")))], 3));
+    let all = vec![(0xFE00, 0x41, Some(gid("acute"))), (0xFE01, 0x41, None), (0xE0100, 0x41, Some(gid("parenleft")))];
+    assert_eq!(kept(vec![0x41], true), (all, 4), "the sequences of V go");
+}

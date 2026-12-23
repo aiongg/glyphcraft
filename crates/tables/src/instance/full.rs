@@ -45,6 +45,20 @@ pub fn full_instance(font: &SfntFont, location: &[(Tag, f64)]) -> Result<SfntFon
     full_instance_with(font, location, &InstanceOptions::default())
 }
 
+/// The variable `font` with its layout tables as they act at `location`, as [`full_instance`]
+/// makes them: feature variations resolved, positioning and carets with their deltas applied.
+/// The other tables stay those of the default location, without the variation tables, so this
+/// serves for reading the layout only.
+pub fn layout_instance(font: &SfntFont, location: &[(Tag, f64)]) -> Result<SfntFont> {
+    let pinned = pin_location(font, location)?;
+    let mut out = font.clone();
+    otl::instantiate_layout(&mut out, &pinned.normalized)?;
+    for tag in VARIATION_TABLES {
+        out.remove(*tag);
+    }
+    Ok(out)
+}
+
 /// [`full_instance`] with the options of [`InstanceOptions`] other than `limits`.
 pub fn full_instance_with(font: &SfntFont, location: &[(Tag, f64)], options: &InstanceOptions) -> Result<SfntFont> {
     if font.get(*b"fvar").is_none() {
