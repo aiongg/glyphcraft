@@ -341,6 +341,7 @@ fn duplicate_glyph(s: &mut Session, v: &Value) -> Result<Value> {
         copies.insert(name.clone(), copy);
     }
     let order: Vec<String> = names.iter().filter_map(|n| copies.get(n).map(|c| c.name.clone())).collect();
+    let made: Vec<(String, String)> = names.iter().filter_map(|n| copies.get(n).map(|c| (n.clone(), c.name.clone()))).collect();
     s.edit("Duplicate Glyph", |font| {
         if font.glyphs.len().saturating_add(copies.len()) > MAX_GLYPHS {
             return Err(ModelError::TooManyGlyphs.into());
@@ -353,6 +354,7 @@ fn duplicate_glyph(s: &mut Session, v: &Value) -> Result<Value> {
             }
         }
         font.glyphs = GlyphTable::from_glyphs(out);
+        glyphcraft_model::ufo_kept::copy_glyphs(font, &made);
         Ok(())
     })?;
     Ok(json!({"glyphs": order, "copies": pairs}))

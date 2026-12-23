@@ -366,3 +366,43 @@ fn a_cancelled_compress_changes_nothing_and_each_run_reports() {
     assert_eq!(out["runs"], 2);
     assert!(seen.borrow().len() >= 2);
 }
+
+/// The second UFO of a designspace has a member the first lacks in a shared group, and a group of its own.
+#[test]
+fn a_renamed_group_and_a_copied_glyph_reach_the_groups_each_ufo_has_of_its_own() {
+    use glyphcraft_io_ufo::designspace;
+    let mut s = font_with(&[("T", Some("T"), Some("T")), ("n", None, None)]);
+    s.edit("axis", |font| {
+        Arc::make_mut(&mut font.axes).push(glyphcraft_engine::model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        for (m, at) in Arc::make_mut(&mut font.masters).iter_mut().zip([400.0, 700.0]) {
+            m.location = vec![at];
+        }
+        Ok(())
+    })
+    .unwrap();
+    let mut written = designspace::write(s.font().unwrap()).unwrap();
+    let bold = written.ufos.keys().find(|k| k.contains("Bold")).unwrap().clone();
+    let groups = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n  <dict>\n    <key>public.kern1.T</key>\n    <array>\n      <string>T</string>\n      <string>n</string>\n    </array>\n    <key>public.kern2.own</key>\n    <array>\n      <string>n</string>\n    </array>\n  </dict>\n</plist>\n";
+    written.ufos.get_mut(&bold).unwrap().insert("groups.plist".into(), groups.as_bytes().to_vec());
+    let font = designspace::read(&written.document, &written.ufos).unwrap();
+    s.edit("load", |f| {
+        *f = font;
+        Ok(())
+    })
+    .unwrap();
+
+    undoable(&mut s, "kerning.renameGroup", json!({"side": "left", "from": "T", "to": "Tee", "scope": "font"}));
+    let copy = undoable(&mut s, "glyph.duplicateGlyph", json!({"glyphs": ["n"]}))["glyphs"][0].as_str().unwrap().to_string();
+    let out = designspace::write(s.font().unwrap()).unwrap();
+    let text: String = String::from_utf8(out.ufos[&bold]["groups.plist"].clone()).unwrap().split_whitespace().collect();
+    for list in [
+        format!("<key>public.kern1.Tee</key><array><string>T</string><string>n</string><string>{copy}</string></array>"),
+        format!("<key>public.kern2.own</key><array><string>n</string><string>{copy}</string></array>"),
+    ] {
+        assert!(text.contains(&list), "{list} in {text}");
+    }
+    assert!(!text.contains("public.kern1.T<"), "{text}");
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    assert!(designspace::write(s.font().unwrap()).unwrap().ufos == written.ufos, "undone, the UFOs are the ones read");
+}
