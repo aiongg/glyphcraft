@@ -96,6 +96,9 @@ const MAX_PASSES: usize = 16;
 pub(crate) const MAX_COLR_DEPTH: usize = 64;
 /// Most colour layers read for one base glyph.
 const MAX_LIST_LAYERS: usize = 1024;
+/// The first palette index [`as_read`] gives a colour the writer adds to the palettes, past the
+/// entries a font has, so that no colour of the font is taken for an added one.
+const ADDED_BASE: usize = 1 << 15;
 /// Most transform paints read around one glyph paint.
 const MAX_WRAPPERS: usize = 16;
 /// The name of a full-colour layer read from the list, as the reference names such layers.
@@ -519,7 +522,8 @@ fn with_geometry(font: &Font, master: &str, c: &Component, kind: GradientKind) -
 
 /// Turns the entries of each master's list into colour layers, where the writer gives the entry
 /// back; the other entries stay user data. Warnings when some entries stayed user data because
-/// their boxes were past the budget, and for what [`GRADIENTS`] keeps that does not fit.
+/// their boxes were past the budget, and for what [`GRADIENTS`] and the records of painted master
+/// layers ([`crate::colorglyphs::fold`]) keep that does not fit.
 pub(crate) fn read(font: &mut Font) -> Vec<String> {
     // Adding colour layers leaves the master layers, and so the outlines, as they are.
     let _boxes = Scope::enter();
@@ -561,7 +565,7 @@ pub(crate) fn read(font: &mut Font) -> Vec<String> {
     }
     let refused = Scope::refused().saturating_sub(before);
     let mut warnings = read_gradients(font);
-    crate::colorglyphs::fold(font);
+    warnings.extend(crate::colorglyphs::fold(font));
     if refused > 0 {
         warnings.push(format!(
             "some entries of the colour layer list stay user data, not colour layers: measuring their outlines' boxes went past {MAX_BOX_SEGMENTS} outline segments"
@@ -693,9 +697,26 @@ fn glyph_value(font: &Font, g: &Glyph, master: &str, base: usize, added: &mut Ve
             .collect();
         return Some(array(pairs));
     }
-    let mut paints = Vec::with_capacity(layers.len());
-    for (_, item) in &layers {
-        paints.push(match item {
+    let paints = paints(font, master, layers.iter().map(|(_, i)| i), base, added)?;
+    let form = layers.first().and_then(|(l, _)| l.extra.get(Family::Ufo, MARK)).and_then(Value::as_str);
+    Some(match form {
+        Some("list") => array(paints),
+        Some("single") if paints.len() == 1 => paints.into_iter().next()?,
+        _ => dict(vec![("Format", int(format::LAYERS)), ("Layers", array(paints))]),
+    })
+}
+
+/// The paints of an entry that is not a list of pairs, one for each of `items`.
+fn paints<'a, 'b: 'a>(
+    font: &Font,
+    master: &str,
+    items: impl Iterator<Item = &'a Item<'b>>,
+    base: usize,
+    added: &mut Vec<[f64; 4]>,
+) -> Option<Vec<Value>> {
+    let mut out = Vec::new();
+    for item in items {
+        out.push(match item {
             Item::Pair(name, entry) => {
                 let index = match entry {
                     PaletteEntry::Index(i) => *i,
@@ -707,12 +728,33 @@ fn glyph_value(font: &Font, g: &Glyph, master: &str, base: usize, added: &mut Ve
             Item::Paint(c) => leaf(font, master, c, base, added)?,
         });
     }
-    let form = layers.first().and_then(|(l, _)| l.extra.get(Family::Ufo, MARK)).and_then(Value::as_str);
-    Some(match form {
-        Some("list") => array(paints),
-        Some("single") if paints.len() == 1 => paints.into_iter().next()?,
-        _ => dict(vec![("Format", int(format::LAYERS)), ("Layers", array(paints))]),
-    })
+    Some(out)
+}
+
+/// The components the reader makes of the paints the writer gives glyph `name` in `master`;
+/// `None` when it writes none, or an entry the reader leaves in the lib. `font` is the font as the
+/// writer writes it ([`crate::colorglyphs::expand`]).
+pub(crate) fn as_read(font: &Font, name: &str, master: &str) -> Option<Vec<Component>> {
+    let m = font.masters.iter().find(|m| m.id == master)?;
+    // A master that is a layer of another source's UFO has no lib, and a list of another form than a
+    // dictionary stays as it is.
+    if m.extra.get(Family::Designspace, "layer").is_some() || m.user_data.get(COLOR_LAYERS).is_some_and(|v| v.as_dict().is_none()) {
+        return None;
+    }
+    let g = font.glyph(name)?;
+    let items: Vec<Item> = g.layers.iter().filter(|l| l.master == master).filter_map(|l| listed(font, l)).collect();
+    if items.len() > MAX_LIST_LAYERS || items.iter().all(|i| matches!(i, Item::Pair(..))) {
+        return None;
+    }
+    let paints = paints(font, master, items.iter(), ADDED_BASE, &mut Vec::new())?;
+    let mut seen = HashSet::new();
+    paints.iter().enumerate().map(|(k, v)| read_leaf(font, master, name, v, k == 0, &mut seen)).collect()
+}
+
+/// The transform the reader gives a component that the paints of the list move by `m`.
+pub(crate) fn transform_as_read(m: [f64; 6]) -> Transform {
+    let [xx, yx, xy, yy, dx, dy] = m;
+    if [xx, yx, xy, yy] == [1.0, 0.0, 0.0, 1.0] { Transform::translate(dx, dy) } else { Transform::Matrix(m) }
 }
 
 /// The `PaintGlyph` of component `c` in its transform paints.
@@ -1160,12 +1202,7 @@ fn read_leaf(font: &Font, master: &str, base: &str, v: &Value, first: bool, seen
             c.extra.insert(Family::Ufo, PAINT_RANGE, range);
         }
     }
-    let [xx, yx, xy, yy, dx, dy] = m;
-    if [xx, yx, xy, yy] == [1.0, 0.0, 0.0, 1.0] {
-        c.transform = Transform::translate(dx, dy);
-    } else {
-        c.transform = Transform::Matrix(m);
-    }
+    c.transform = transform_as_read(m);
     let recorded = array(wrappers);
     if !close(&recorded, &array(default_wrappers(&m))) {
         c.extra.insert(Family::Ufo, PAINT_TRANSFORM, recorded);
