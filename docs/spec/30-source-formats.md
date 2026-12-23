@@ -409,7 +409,7 @@ instance's UFO is built, not kept, and gets none of these keys.
 | Point `name`, point/contour/component/anchor/guideline `identifier`, object libs | node `attr.userData` (nodes), `userData`/`attr` of the object; contour identifiers in the path's `attr` |
 | GLIF file names, layer directory names, `layerinfo.plist` colour and lib | the records below (implemented, P12.files.10) |
 | Non-kerning groups | classes after the feature classes, named in font `userData` `com.schriftgestaltung.Glyphs.groupsNotInFeature`, as glyphsLib writes them (implemented, M1.7) |
-| Kerning group member order, members not in the font, empty kerning groups, per-master group differences | the records below (implemented, P12.files.10) |
+| Kerning group member order, members not in the font, empty kerning groups, per-master group differences | the records below (implemented, P12.files.10); each master's own groups follow renamed, copied and deleted glyphs and renamed groups, and an edited value goes to every master (`crates/model/src/ufo_kept.rs`, `own_groups` in `crates/io-ufo/src/ufo.rs`) |
 | Primary code point order; code points, note, mark colour or lib that differ between masters' GLIFs | the records below (implemented, P12.files.10) |
 | Anchor and guideline colour; unnamed anchors | `userData` / `attr` of the object |
 | `public.postscript.hints`, and otfautohint's `com.adobe.type.autohint.v2` | the stems as the layer's PostScript hints and the dictionary in `com.glyphcraft.psAutohint` user data, written back under its own key while its id names the outline and its stems are the layer's hints (`crates/io-ufo/src/pskeys.rs`; [13 § 10](13-postscript-hinting.md)); a dictionary that cannot be taken stays `userData` under its own key |
