@@ -745,7 +745,7 @@ fn hinting_with(
             delta_column: delta_column.as_deref(),
             auto_stems: auto.is_some(),
             auto_group: group,
-            hinting_range: auto.as_ref().map(|a| (a.options.hinting_range_min, a.options.hinting_range_max)),
+            zone_reach: glyphcraft_hinting::zone_reach(f64::from(source.units_per_em)),
         };
         match glyph_program(&cx) {
             Ok(p) => {
