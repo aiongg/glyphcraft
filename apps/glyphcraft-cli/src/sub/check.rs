@@ -6,11 +6,16 @@
 //! fail), 1 when one does or a check failed to run, 2 for a usage error, 3 for an input that
 //! cannot be read, 4 when the run itself failed. Ignored and skipped results never count.
 
+use std::cell::Cell;
 use std::collections::HashSet;
+use std::io::{IsTerminal as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use glyphcraft_engine::format::{output, write_atomic};
 use glyphcraft_engine::settings_file::load_check_setup;
+use glyphcraft_engine::work::{self, Report, Token};
 use glyphcraft_engine::{EngineError, Session};
 use serde_json::{Map, Value, json};
 
@@ -40,7 +45,8 @@ const USAGE: &str = "\
   glyphcraft-cli check family DIR|FONT... [--tolerance N] [--menu-names] [--metrics] [--panose] [--layout] [--single LIST] [--family LIST] [--no-hints] [-l PATH]
       [--expect-url URL] [--expect-vendor ID]
   glyphcraft-cli check interpolation INPUT... [--glyphs LIST] [--tolerance F] [--kinkiness F] [--show-all] [--ignore-missing] [--master NAME]... [--report PATH]
-      [--pdf PATH] [--html PATH]
+      [--pdf PATH] [--html PATH] [--progress]
+  glyphcraft-cli check interpolation INPUT... --show-graph [--json] [--report PATH]
 ";
 
 /// Options every form shares: output, report and exit status.
@@ -183,6 +189,12 @@ const INTERPOLATION: &[OptSpec] = &{
             "also draw each glyph with problems on a page of a PDF report: both masters and their halfway interpolation",
         ),
         OptSpec::value("html", "PATH", "", "the same illustrated report as one HTML page"),
+        OptSpec::switch(
+            "show-graph",
+            false,
+            "print which master is compared with which, as a tree with their normalized locations, and run no check",
+        ),
+        OptSpec::switch("progress", false, "show a progress bar on standard error when that is a terminal"),
         c[0],
         c[1],
         c[2],
@@ -1047,6 +1059,10 @@ fn interpolation(argv: &[String]) -> Outcome {
     if p.positional.is_empty() {
         return Err(usage("give one variable font, designspace or multi-master source, or the master files"));
     }
+    if p.switch("show-graph") {
+        return show_graph(&p, &o);
+    }
+    let progress = p.switch("progress") && !o.quiet && std::io::stderr().is_terminal();
     let mut s = Session::new();
     let mut q = Map::new();
     q.insert("target".into(), target(&p.positional));
@@ -1070,7 +1086,7 @@ fn interpolation(argv: &[String]) -> Outcome {
     let drawn: Vec<(&str, String)> =
         ["pdf", "html"].into_iter().filter_map(|k| p.value(k).filter(|v| !v.is_empty()).map(|v| (k, v.to_string()))).collect();
     if drawn.is_empty() {
-        let doc = exec(&mut s, "audit.checkInterpolation", &Value::Object(q))?;
+        let doc = with_progress(progress, || exec(&mut s, "audit.checkInterpolation", &Value::Object(q)))?;
         return finish(&mut s, doc, &mut o);
     }
     // The illustrated report runs the same check and returns its findings.
@@ -1078,7 +1094,168 @@ fn interpolation(argv: &[String]) -> Outcome {
         q.insert(k.into(), json!(v));
     }
     let read: Vec<&str> = p.positional.iter().map(String::as_str).collect();
-    let mut drawn = exec(&mut s, "audit.interpolationReport", &Value::Object(q)).map_err(|f| judged(&read, f))?;
+    let mut drawn = with_progress(progress, || exec(&mut s, "audit.interpolationReport", &Value::Object(q))).map_err(|f| judged(&read, f))?;
     let doc = drawn.get_mut("report").map(Value::take).unwrap_or(Value::Null);
     finish(&mut s, doc, &mut o)
+}
+
+/// How long the progress bar stands before it is drawn again.
+const REDRAW: Duration = Duration::from_millis(100);
+
+/// The progress bar of `done` out of `total` units, 20 cells wide.
+fn bar(done: u64, total: u64) -> String {
+    let total = total.max(1);
+    let done = done.min(total);
+    let filled = usize::try_from(done.saturating_mul(20) / total).unwrap_or(0).min(20);
+    format!("[{}{}] {done}/{total}", "#".repeat(filled), "-".repeat(20 - filled))
+}
+
+/// Runs `f`, showing how far it is on standard error when `wanted`.
+fn with_progress<T>(wanted: bool, f: impl FnOnce() -> T) -> T {
+    if !wanted {
+        return f();
+    }
+    // The last counts, when the bar was last drawn, and whether it was drawn at all.
+    let state = Rc::new(Cell::new((0u64, 0u64, Instant::now(), false)));
+    let seen = Rc::clone(&state);
+    let draw = |done: u64, total: u64| {
+        let mut err = std::io::stderr();
+        // A closed standard error stops no check.
+        let _ = write!(err, "\r{}", bar(done, total)).and_then(|()| err.flush());
+    };
+    let report: Report = Rc::new(move |done, total, _: &str| {
+        let (_, _, last, drawn) = seen.get();
+        if last.elapsed() < REDRAW {
+            seen.set((done, total, last, drawn));
+            return;
+        }
+        draw(done, total);
+        seen.set((done, total, Instant::now(), true));
+    });
+    let result = work::with(Token::new(), Some(report), f);
+    let (done, total, _, drawn) = state.get();
+    if drawn {
+        draw(done, total);
+        let _ = writeln!(std::io::stderr());
+    }
+    result
+}
+
+/// `--show-graph`: prints which master is compared with which, and writes it to `--report`.
+fn show_graph(p: &args::Parsed, o: &Output) -> Outcome {
+    let given = |name: &str| {
+        let default = INTERPOLATION.iter().find(|s| s.name == name).map_or("", |s| s.default);
+        p.switch(name) || !p.list(name).is_empty() || p.value(name).is_some_and(|v| v != default)
+    };
+    let refused = [
+        "glyphs",
+        "master",
+        "name",
+        "tolerance",
+        "kinkiness",
+        "show-all",
+        "ignore-missing",
+        "pdf",
+        "html",
+        "min-severity",
+        "fail-on",
+        "include-ignored",
+    ];
+    if let Some(name) = refused.into_iter().find(|name| given(name)) {
+        return Err(usage(format!("--{name} does not apply with --show-graph, which runs no check")));
+    }
+    if !matches!(o.format.as_str(), "text" | "json") {
+        return Err(usage(format!("--show-graph prints text or json, not {}", o.format)));
+    }
+    if let Some(report) = &o.report
+        && p.positional.iter().any(|input| place(Path::new(input)) == place(Path::new(report)))
+    {
+        return Err(usage(format!("the report {report} would replace an input: give another path")));
+    }
+    let doc = exec(&mut Session::new(), "audit.checkInterpolation", &json!({"target": target(&p.positional), "graphOnly": true}))?;
+    let masters = doc.get("masterGraph").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let tree = tree_lines(masters);
+    if let Some(path) = &o.report {
+        let json = Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("json"));
+        let mut text = if json { serde_json::to_string_pretty(&doc).map_err(|e| Failure::Failed(e.to_string()))? } else { tree.join("\n") };
+        text.push('\n');
+        write_atomic(Path::new(path), text.as_bytes()).map_err(|e| Failure::Failed(format!("cannot write the report {path}: {e}")))?;
+    }
+    match o.format.as_str() {
+        _ if o.quiet => Ok(()),
+        "json" => io::out_json(&doc),
+        _ => tree.iter().try_for_each(|line| out(line)),
+    }
+}
+
+/// The masters of a `masterGraph` as a tree, each under the one it is compared with. A master is
+/// listed after its neighbour, so a neighbour is looked for among the earlier ones only.
+fn tree_lines(masters: &[Value]) -> Vec<String> {
+    let id = |m: &Value, key: &str| m.get(key).and_then(Value::as_str).map(str::to_string);
+    let mut children: Vec<Vec<usize>> = vec![Vec::new(); masters.len()];
+    let mut roots = Vec::new();
+    for (i, m) in masters.iter().enumerate() {
+        let parent = id(m, "comparedWith").and_then(|up| masters.iter().take(i).position(|m| id(m, "master").as_ref() == Some(&up)));
+        match parent.and_then(|p| children.get_mut(p)) {
+            Some(list) => list.push(i),
+            None => roots.push(i),
+        }
+    }
+    let mut lines = Vec::with_capacity(masters.len());
+    let mut stack: Vec<(usize, String, &str)> = roots.into_iter().rev().map(|i| (i, String::new(), "")).collect();
+    while let Some((i, prefix, branch)) = stack.pop() {
+        let Some(m) = masters.get(i) else { continue };
+        let mut line = format!("{prefix}{branch}{}", id(m, "name").unwrap_or_default());
+        if let Some(location) = m.get("location").and_then(Value::as_object) {
+            let place: Vec<String> = location.iter().map(|(tag, v)| format!("{tag}={v}")).collect();
+            line.push_str(&if place.is_empty() { " (default)".to_string() } else { format!(" (normalized: {})", place.join(" ")) });
+        }
+        lines.push(line);
+        let below = match branch {
+            "" => prefix,
+            "└── " => prefix + "    ",
+            _ => prefix + "│   ",
+        };
+        let own = children.get(i).map(Vec::as_slice).unwrap_or_default();
+        for (n, &child) in own.iter().enumerate().rev() {
+            stack.push((child, below.clone(), if n + 1 == own.len() { "└── " } else { "├── " }));
+        }
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bar_fills_with_the_units_done() {
+        assert_eq!(bar(0, 0), "[--------------------] 0/1");
+        assert_eq!(bar(5, 20), "[#####---------------] 5/20");
+        assert_eq!(bar(30, 20), "[####################] 20/20");
+        assert!(bar(u64::MAX, u64::MAX).starts_with("[#"));
+    }
+
+    #[test]
+    fn the_tree_puts_each_master_under_its_neighbour() {
+        let m = |id: &str, up: Value, location: Value| json!({"master": id, "name": id.to_uppercase(), "comparedWith": up, "location": location});
+        let graph = [
+            m("a", Value::Null, json!({})),
+            m("b", json!("a"), json!({"wght": -1.0})),
+            m("c", json!("a"), json!({"wght": 0.5})),
+            m("d", json!("b"), json!({"wdth": 1.0, "wght": -1.0})),
+            m("i", Value::Null, json!({"ital": 1.0})),
+        ];
+        let want = [
+            "A (default)",
+            "├── B (normalized: wght=-1.0)",
+            "│   └── D (normalized: wdth=1.0 wght=-1.0)",
+            "└── C (normalized: wght=0.5)",
+            "I (normalized: ital=1.0)",
+        ];
+        assert_eq!(tree_lines(&graph), want);
+        // Not a tree: a master is its own neighbour, or names one that comes later.
+        let odd = [m("a", json!("a"), json!({})), m("b", json!("c"), json!({})), m("c", Value::Null, json!({}))];
+        assert_eq!(tree_lines(&odd), ["A (default)", "B (default)", "C (default)"]);
+    }
 }

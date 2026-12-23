@@ -417,6 +417,13 @@ pub trait AuditServices {
         let _ = font;
         Err(Unavailable::new("the source files cannot be read again here"))
     }
+
+    /// Told how many of the `total` glyphs the glyph checks run on are done: 0 before the first,
+    /// then after each. The checks stop when it answers false; the run is then of no use.
+    fn glyphs_checked(&self, done: usize, total: usize) -> bool {
+        let _ = (done, total);
+        true
+    }
 }
 
 /// No services at all: every check that needs one skips. For tests and for runs without an

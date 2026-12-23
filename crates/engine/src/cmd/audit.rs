@@ -1618,7 +1618,7 @@ fn glyph_changed(then: &Font, now: &Font, glyph: &str) -> bool {
 
 // ── audit.run, audit.results ────────────────────────────────────────────────────────────────────
 
-fn run(s: &mut Session, v: &Value) -> Result<Value> {
+pub(super) fn run(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("audit.run", v)?;
     let all = p.bool_or("all", false)?;
     if let Some(paths) = target_paths(&p)? {
