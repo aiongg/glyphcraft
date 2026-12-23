@@ -447,6 +447,32 @@ fn global_links_follow_the_edited_glyph_a_rename_and_a_removal() {
     assert!(message.contains("`B.alt`") && message.contains("2 links"), "{message}");
 }
 
+/// A global guide at x 300 linked to [`BAR`] in `A` and `B`, then `steps` in one batch.
+fn global_after_batch(steps: Value) -> (Session, Value) {
+    let mut s = Session::with_document();
+    for glyph in ["A", "B"] {
+        add_path(&mut s, glyph, &BAR);
+    }
+    let g = run(&mut s, "guide.addGlobal", json!({"x": 300, "angle": 90}))["guide"].clone();
+    for glyph in ["A", "B"] {
+        run(&mut s, "guide.makePowerGuide", json!({"glyph": glyph, "guides": [g]}));
+    }
+    let out = one_step(&mut s, "command.batch", json!({"steps": steps}));
+    (s, out)
+}
+
+#[test]
+fn a_global_link_follows_its_glyph_when_one_step_renames_and_edits_or_removes_it() {
+    let rename = json!({"command": "glyph.rename", "params": {"glyph": "B", "newName": "B.alt"}});
+    let (s, out) = global_after_batch(json!([rename, {"command": "edit.delete", "params": {"glyph": "B.alt", "points": [[0, 1]]}}]));
+    for glyph in ["A", "B.alt"] {
+        assert_eq!(linked(&s, glyph, &global_guide(&s, 0)), [(300.0, 0.0), (300.0, 100.0)], "{glyph}: {out}");
+    }
+    let (s, out) = global_after_batch(json!([rename, {"command": "glyph.removeGlyph", "params": {"glyphs": ["B.alt"]}}]));
+    let links = guide_data::links(&global_guide(&s, 0));
+    assert!(links.len() == 2 && links.iter().all(|l| l.glyph.as_deref() == Some("A")), "{links:?} {out}");
+}
+
 // ── metric lines and alignment zones ────────────────────────────────────────────────────────────
 // A new font's metrics: 0 ascender, 1 cap height, 2 x-height (500, zone 16), 3 baseline (0,
 // zone -16), 4 descender.
@@ -614,6 +640,26 @@ fn line_links_follow_node_edits_renames_removals_and_the_metric_list() {
     let out = one_step(&mut s, "glyph.removeGlyph", json!({"glyphs": ["A"]}));
     assert!(line_links(&s).is_empty(), "{out}");
     assert!(out["hintUpkeep"]["removed"][0].as_str().unwrap().contains("baseline line"), "{out}");
+}
+
+#[test]
+fn line_links_follow_a_rename_a_node_edit_and_the_metric_list_in_one_step() {
+    let mut s = session_with_line_links();
+    let steps = json!([
+        {"command": "glyph.rename", "params": {"glyph": "B", "newName": "B.alt"}},
+        {"command": "edit.delete", "params": {"glyph": "B.alt", "points": [[0, 0]]}},
+        {"command": "font.metrics.remove", "params": {"metric": 0}},
+    ]);
+    let out = one_step(&mut s, "command.batch", json!({"steps": steps}));
+    let want = vec![
+        link(X_HEIGHT - 1, false, "A", 4),
+        link(X_HEIGHT - 1, false, "A", 5),
+        link(X_HEIGHT - 1, false, "B.alt", 1),
+        link(X_HEIGHT - 1, true, "B.alt", 0),
+        link(BASELINE - 1, false, "A", 0),
+        link(BASELINE - 1, false, "A", 6),
+    ];
+    assert_eq!(line_links(&s), want, "{out}");
 }
 
 #[test]

@@ -3,8 +3,9 @@
 //! (`docs/spec/21-qa.md` § 6): `audit.checkOutlines`, `audit.checkInterpolation` and
 //! `audit.compareFamily`. Each shortcut turns its options into one `audit.run` call.
 //!
-//! Services: the in-memory compile of a source's instances, with the source map that lets
-//! binary findings name source glyphs and Font Info fields, and the master-compatibility report
+//! Services: the in-memory compile of a source's instances (as TrueType, and as CFF for the checks
+//! that need it), with the source map that lets binary findings name source glyphs and Font Info
+//! fields, and the master-compatibility report
 //! (`glyphcraft_audit::structural_report`), the designspace problems, shaping through `glyphcraft_shaping`, and automatic
 //! alignment and the default anchors (`glyphcraft_components`). The TTX
 //! round trip and rasterising answer "not available", which makes the checks that need them skip
@@ -37,6 +38,11 @@ use crate::params::Params;
 mod glyph_hash;
 mod outline_cleanup;
 
+/// The `format` of an instance compiled as TrueType.
+const TRUETYPE_FORMAT: &str = "ttf";
+/// The `format` of an instance compiled as CFF.
+pub(super) const CFF_FORMAT: &str = "otf";
+
 /// The services the engine gives the audit.
 #[derive(Clone, Default)]
 pub struct EngineServices {
@@ -52,7 +58,7 @@ fn unavailable(e: impl std::fmt::Display) -> Unavailable {
 
 impl AuditServices for EngineServices {
     fn compile_instances(&self, font: &Font) -> std::result::Result<Vec<CompiledInstance>, Unavailable> {
-        let (instances, notes) = self.compile_all(font);
+        let (instances, notes) = self.compile_all(font, &[Flavour::TrueType]);
         if instances.is_empty() {
             return Err(Unavailable::new(notes.first().cloned().unwrap_or_else(|| "the source has nothing to compile".into())));
         }
@@ -368,9 +374,10 @@ impl EngineServices {
     }
 
     /// Compiles each exporting static instance of `font` (the default master when it has none),
-    /// at most [`MAX_SOURCE_INSTANCES`], as TrueType, and the variable font when the source has
-    /// several masters. Returns what compiled and one note per thing that did not.
-    pub fn compile_all(&self, font: &Font) -> (Vec<CompiledInstance>, Vec<String>) {
+    /// at most [`MAX_SOURCE_INSTANCES`], in each of `flavours`, and with TrueType also the variable
+    /// font when the source has several masters. Returns what compiled, one flavour after the
+    /// other, and one note per thing that did not.
+    pub fn compile_all(&self, font: &Font, flavours: &[Flavour]) -> (Vec<CompiledInstance>, Vec<String>) {
         let options = Options::default();
         let mut out = Vec::new();
         let mut notes = Vec::new();
@@ -390,27 +397,34 @@ impl EngineServices {
             notes.push(format!("the source exports {} instances; the binary checks read the first {MAX_SOURCE_INSTANCES}", targets.len()));
             targets.truncate(MAX_SOURCE_INSTANCES);
         }
-        for (name, target) in targets {
-            let params = match &target {
-                Target::Instance(n) => font.instances.get(*n).map(|i| &i.params),
-                Target::Master(_) => None,
+        for &flavour in flavours {
+            let (format, readers) = match flavour {
+                Flavour::TrueType => (TRUETYPE_FORMAT, "the binary checks"),
+                Flavour::Cff => (CFF_FORMAT, "the checks of CFF fonts"),
             };
-            match glyphcraft_compile::compile(font, &target, Flavour::TrueType, &options) {
-                Ok(c) => out.push(CompiledInstance {
-                    name: name.clone(),
-                    format: "ttf",
-                    variable: false,
-                    bytes: c.bytes,
-                    map: source_map(Some(name), params, c.glyph_order),
-                }),
-                Err(e) => notes.push(format!("the instance {name} could not be compiled, so the binary checks skip it: {e}")),
+            for (name, target) in &targets {
+                let params = match target {
+                    Target::Instance(n) => font.instances.get(*n).map(|i| &i.params),
+                    Target::Master(_) => None,
+                };
+                match glyphcraft_compile::compile(font, target, flavour, &options) {
+                    Ok(c) => out.push(CompiledInstance {
+                        name: name.clone(),
+                        format,
+                        variable: false,
+                        bytes: c.bytes,
+                        map: source_map(Some(name.clone()), params, c.glyph_order),
+                    }),
+                    Err(e) => notes.push(format!("the instance {name} could not be compiled, so {readers} skip it: {e}")),
+                }
             }
-        }
-        if font.masters.len() > 1 {
+            if flavour != Flavour::TrueType || font.masters.len() < 2 {
+                continue;
+            }
             match glyphcraft_compile::var::compile_variable(font, None, &options, &VariableOptions::default()) {
                 Ok(v) => out.push(CompiledInstance {
                     name: v.file_stem.clone(),
-                    format: "ttf",
+                    format: TRUETYPE_FORMAT,
                     variable: true,
                     bytes: v.compiled.bytes,
                     map: source_map(None, None, v.compiled.glyph_order),

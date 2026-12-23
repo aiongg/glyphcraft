@@ -3,7 +3,7 @@
 
 use crate::CheckGroup::Family;
 use crate::CheckScope;
-use crate::Precondition::ProjectValue;
+use crate::Precondition::{ProjectValue, Table};
 use crate::Profile::{Opentype, Strict, Universal};
 use crate::Severity::{Fail, Info, Warn};
 use crate::checks::family as f;
@@ -255,6 +255,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
         label: "Blue value array sizes",
         description: "Within the fonts of a style-linked group that share a glyph set, BlueValues or OtherBlues have a different number of entries.",
         codes: &["blue-values-count-differs", "other-blues-count-differs"],
+        preconditions: &[Table("CFF ")],
         run: Runner::Family(f::blue_value_array_sizes),
         ..BASE
     },
@@ -264,6 +265,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
         description: "FamilyBlues or FamilyOtherBlues are unusable: absent although the BlueValues differ (warning), not equal to the BlueValues of any font that uses them (warning), unique to one font, or over the zone limits.",
         codes: &["no-family-blues", "no-base-font", "unique", "too-many-zones", "odd-count"],
         code_severities: &[("no-family-blues", Warn), ("no-base-font", Warn)],
+        preconditions: &[Table("CFF ")],
         run: Runner::Family(f::family_blues),
         ..BASE
     },
@@ -273,6 +275,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
         description: "BlueScale or BlueShift differs between the fonts of a style-linked group.",
         severity: Info,
         codes: &["blue-scale-differs", "blue-shift-differs"],
+        preconditions: &[Table("CFF ")],
         run: Runner::Family(f::blue_scale_and_shift),
         ..BASE
     },
