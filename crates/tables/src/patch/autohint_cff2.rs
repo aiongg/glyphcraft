@@ -34,7 +34,8 @@ use read_fonts::types::{F2Dot14, GlyphId16};
 use read_fonts::{FontData, FontRead};
 
 use super::autohint_cff::{
-    CffAutohint, CffAutohintOptions, CffHinted, CffSkipped, MAX_DICT_ENTRIES, MAX_FONT_DICTS, from_subr, read_private, round_stems, write_table,
+    CffAutohint, CffAutohintOptions, CffHinted, CffSkipped, MAX_DICT_ENTRIES, MAX_FONT_DICTS, from_subr, read_private, round_stems, units_per_em,
+    write_table,
 };
 use crate::limits::{MAX_CFF2_STACK, MAX_CHARSTRING_MEMORY, max_charstring};
 use crate::sfnt::SfntFont;
@@ -60,6 +61,8 @@ pub struct Cff2HintSetup {
     pub names: Vec<String>,
     /// Each Font DICT's Private DICT at the default location, in FDArray order.
     pub privates: Vec<PrivateDict>,
+    /// The font's units per em (`head`), 1000 when it has none.
+    pub em: f64,
     /// The lowest and highest y of the font: `head`'s box, else −0.25 and 1.25 em.
     pub y_range: (f64, f64),
 }
@@ -323,13 +326,12 @@ fn glyph_names(font: &SfntFont, count: usize) -> Vec<String> {
 fn y_range(font: &SfntFont) -> (f64, f64) {
     let head = font.get(HEAD);
     let read = |at: usize| head.and_then(|h| h.get(at..at + 2)).and_then(|b| <[u8; 2]>::try_from(b).ok());
-    let upm = read(18).map_or(1000.0, |b| f64::from(u16::from_be_bytes(b)));
-    let upm = if upm > 0.0 { upm } else { 1000.0 };
+    let em = units_per_em(font);
     match (read(38), read(42)) {
         (Some(lo), Some(hi)) if i16::from_be_bytes(lo) < i16::from_be_bytes(hi) => {
             (f64::from(i16::from_be_bytes(lo)), f64::from(i16::from_be_bytes(hi)))
         }
-        _ => (-0.25 * upm, 1.25 * upm),
+        _ => (-0.25 * em, 1.25 * em),
     }
 }
 
@@ -341,7 +343,7 @@ pub fn cff2_hint_setup(font: &SfntFont) -> Result<Cff2HintSetup> {
     let origin = vec![0.0; source.axis_count];
     let privates = (0..source.privates.len()).map(|fd| source.private_at(fd, &origin).map_err(invalid)).collect::<Result<Vec<_>>>()?;
     let count = subr::charstrings_of_table(data, true).map_err(from_subr)?.charstrings.len();
-    Ok(Cff2HintSetup { names: glyph_names(font, count), privates, y_range: y_range(font) })
+    Ok(Cff2HintSetup { names: glyph_names(font, count), privates, em: units_per_em(font), y_range: y_range(font) })
 }
 
 // ── Autohinting ─────────────────────────────────────────────────────────────────────────────────
@@ -608,11 +610,16 @@ impl Pen {
         Ok(())
     }
 
+    /// A path that draws before its first moveto starts at the origin, as in the `CFF ` reader.
+    fn start(&mut self) {
+        if self.path.is_empty() {
+            self.path.push(Step::Move((self.x.clone(), self.y.clone())));
+        }
+    }
+
     fn line_by(&mut self, dx: &[f64], dy: &[f64]) -> std::result::Result<(), String> {
         self.check()?;
-        if self.path.is_empty() {
-            return Err("it draws before its first moveto".into());
-        }
+        self.start();
         self.x = add(&self.x, dx);
         self.y = add(&self.y, dy);
         self.path.push(Step::Line((self.x.clone(), self.y.clone())));
@@ -621,9 +628,7 @@ impl Pen {
 
     fn curve_by(&mut self, d: [&[f64]; 6]) -> std::result::Result<(), String> {
         self.check()?;
-        if self.path.is_empty() {
-            return Err("it draws before its first moveto".into());
-        }
+        self.start();
         let [dxa, dya, dxb, dyb, dxc, dyc] = d;
         let a = (add(&self.x, dxa), add(&self.y, dya));
         let b = (add(&a.0, dxb), add(&a.1, dyb));

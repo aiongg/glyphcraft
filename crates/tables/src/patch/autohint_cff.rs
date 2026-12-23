@@ -44,6 +44,8 @@ pub struct CffHintSetup {
     /// Each glyph's name: the charset's, or `cidNNNNN` in a CID-keyed font.
     pub names: Vec<String>,
     pub cid: bool,
+    /// The font's units per em (`head`), 1000 when it has none.
+    pub em: f64,
     /// The lowest and highest y of the font: the FontBBox, else −0.25 and 1.25 em.
     pub y_range: (f64, f64),
 }
@@ -230,14 +232,18 @@ pub fn cff_hint_setup(font: &SfntFont) -> Result<CffHintSetup> {
         })
         .collect();
 
-    let upm =
-        font.get(HEAD).and_then(|h| h.get(18..20)).and_then(|b| <[u8; 2]>::try_from(b).ok()).map_or(1000.0, |b| f64::from(u16::from_be_bytes(b)));
-    let upm = if upm > 0.0 { upm } else { 1000.0 };
+    let em = units_per_em(font);
     let y_range = match bbox {
         Some([_, y_min, _, y_max]) => (y_min.to_f64(), y_max.to_f64()),
-        None => (-0.25 * upm, 1.25 * upm),
+        None => (-0.25 * em, 1.25 * em),
     };
-    Ok(CffHintSetup { privates, names, cid, y_range })
+    Ok(CffHintSetup { privates, names, cid, em, y_range })
+}
+
+/// `head`'s units per em, 1000 when it has none.
+pub(super) fn units_per_em(font: &SfntFont) -> f64 {
+    let read = font.get(HEAD).and_then(|h| h.get(18..20)).and_then(|b| <[u8; 2]>::try_from(b).ok()).map(u16::from_be_bytes);
+    read.filter(|em| *em > 0).map_or(1000.0, f64::from)
 }
 
 fn cff_glyph_count(data: &[u8]) -> Result<usize> {
@@ -445,11 +451,17 @@ impl Pen {
         Ok(())
     }
 
+    /// A path that draws before its first moveto starts at the pen's position, the origin, as the
+    /// reference reads it. The moveto becomes part of the outline and is written.
+    fn start(&mut self) {
+        if self.path.is_empty() {
+            self.path.push(PathOp::MoveTo((self.x, self.y)));
+        }
+    }
+
     fn line_by(&mut self, dx: f64, dy: f64) -> std::result::Result<(), String> {
         self.check()?;
-        if self.path.is_empty() {
-            return Err("it draws before its first moveto".into());
-        }
+        self.start();
         self.x += dx;
         self.y += dy;
         self.path.push(PathOp::LineTo((self.x, self.y)));
@@ -458,9 +470,7 @@ impl Pen {
 
     fn curve_by(&mut self, d: [f64; 6]) -> std::result::Result<(), String> {
         self.check()?;
-        if self.path.is_empty() {
-            return Err("it draws before its first moveto".into());
-        }
+        self.start();
         let [dxa, dya, dxb, dyb, dxc, dyc] = d;
         let a = (self.x + dxa, self.y + dya);
         let b = (a.0 + dxb, a.1 + dyb);

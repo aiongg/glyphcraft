@@ -145,6 +145,9 @@ fn decode_reads_blends_and_vsindex() {
     let d = decode(&code, 0, &[1]).unwrap();
     assert_eq!(d.path, [Step::Move((vec![10.0, 1.0], vec![20.0, 2.0])), Step::Line((vec![40.0, 6.0], vec![20.0, 2.0]))]);
     assert!(!d.hinted);
+    // Without a moveto the path starts at the origin, in every master.
+    let d = decode(&[n(30), n(5), n(1), 16, 6], 0, &[1]).unwrap();
+    assert_eq!(d.path, [Step::Move((vec![0.0, 0.0], vec![0.0, 0.0])), Step::Line((vec![30.0, 5.0], vec![0.0, 0.0]))]);
     // A vsindex after a drawing operator, a list that does not exist and a varying blend count
     // are refused.
     assert!(decode(&[n(0), n(0), 21, n(0), 15], 0, &[1]).is_err());

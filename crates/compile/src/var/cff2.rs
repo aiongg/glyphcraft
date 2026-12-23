@@ -217,6 +217,7 @@ impl<'a> HintContext<'a> {
         }
         let mut out = HashMap::new();
         let mut notes = Vec::new();
+        let em = f64::from(prepared.units_per_em);
         for id in masters {
             let resolved = crate::drawing::resolve(prepared, &Target::Master(id.clone()))?;
             let Some(settings) = crate::cff::hint_settings(prepared, &resolved, &mut notes) else { continue };
@@ -227,7 +228,7 @@ impl<'a> HintContext<'a> {
             let private = crate::cff::private_dict(&resolved, Some(&settings), &mut Vec::new());
             let autohint = settings.autohint.unwrap_or(hinting.autohint);
             let mut dict_notes = Vec::new();
-            let dict = if settings.export_ps_hints { crate::cff_hints::autohint_dict(&private, &resolved.master, &mut dict_notes) } else { None };
+            let dict = if settings.export_ps_hints { crate::cff_hints::autohint_dict(&private, em, &resolved.master, &mut dict_notes) } else { None };
             if autohint {
                 notes.append(&mut dict_notes);
             }
@@ -238,7 +239,7 @@ impl<'a> HintContext<'a> {
             .map(|f| {
                 f.subfonts
                     .iter()
-                    .map(|(name, private)| private.as_ref().and_then(|p| crate::cff_hints::autohint_dict(p, name, &mut fd_notes)))
+                    .map(|(name, private)| private.as_ref().and_then(|p| crate::cff_hints::autohint_dict(p, em, name, &mut fd_notes)))
                     .collect()
             })
             .unwrap_or_default();

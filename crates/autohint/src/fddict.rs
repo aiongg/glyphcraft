@@ -128,8 +128,10 @@ pub(crate) const OTHER_BLUE_KEYS: [(&str, &str); 5] = [
 /// the font's bounding box, which this crate does not know.
 pub const INACTIVE_ZONE_LOW: f64 = -32_768.0;
 pub const INACTIVE_ZONE_HIGH: f64 = 32_767.0;
-/// The stem width a direction without standard stems gets when the autohinter runs anyway
-/// (otfautohint uses the em size: wider than any hint, so it changes nothing).
+/// The stem width a direction without standard stems gets when the autohinter runs anyway and the
+/// em size is not known. With a known em the width is the em, as in otfautohint: a stem much wider
+/// than the widest standard stem loses to its rivals, so the width decides whether a glyph as tall
+/// as the capitals keeps the stem from its bottom to its top.
 pub const DUMMY_STEM: f64 = 1000.0;
 
 /// Which of the four zone lists a [`ZoneKey`] belongs to (`buildBlueLists`' index `i`).
@@ -236,21 +238,22 @@ fn private_zones(zones: &[Zone], other: bool, family: bool) -> Result<Vec<ZoneKe
 }
 
 /// One direction's standard stems as `getPrivateFDDict` reads them: sorted and truncated; with
-/// none (or a single width below 1) the dummy width, when that is allowed.
-fn private_stems(stems: &[f64], dir: &str, allow_no_blues: bool) -> Result<Vec<f64>, AutohintError> {
+/// none, when `em` allows it, or with a single width below 1, the em size ([`DUMMY_STEM`] when it
+/// is not known or below 1).
+fn private_stems(stems: &[f64], dir: &str, em: Option<f64>) -> Result<Vec<f64>, AutohintError> {
     if stems.len() > MAX_ZONES {
         return Err(AutohintError::LimitExceeded { what: "standard stems in one direction", limit: MAX_ZONES });
     }
     if stems.iter().any(|s| !s.is_finite()) {
         return Err(AutohintError::BadStems(format!("a {dir} stem width is not a usable number")));
     }
-    if stems.is_empty() && !allow_no_blues {
+    if stems.is_empty() && em.is_none() {
         return Err(AutohintError::BadStems(format!("there is no {dir} standard stem")));
     }
     let mut sorted = stems.to_vec();
     sorted.sort_by(f64::total_cmp);
     if matches!(sorted.as_slice(), [] | [_]) && sorted.first().is_none_or(|s| *s < 1.0) {
-        return Ok(vec![DUMMY_STEM]);
+        return Ok(vec![em.filter(|em| em.is_finite() && *em >= 1.0).map_or(DUMMY_STEM, whole)]);
     }
     Ok(sorted.into_iter().map(whole).collect())
 }
@@ -263,10 +266,10 @@ impl FdDict {
     /// OtherBlues zones are read (the keys otfautohint has; the CFF limits too). Sorted zones
     /// must not overlap and must be at least `2 × BlueFuzz + 1` apart. Values are truncated to
     /// whole units. More than [`MAX_ZONES`] zones in one list is an error. Fewer than two
-    /// BlueValues zones, or a direction without stems, is an error unless `allow_no_blues`; then
-    /// the zones are two inactive ones ([`INACTIVE_ZONE_LOW`], [`INACTIVE_ZONE_HIGH`]) and the
-    /// stems [`DUMMY_STEM`].
-    pub fn new(name: &str, zones: &ZoneSet, stems: &StemSet, allow_no_blues: bool) -> Result<Self, AutohintError> {
+    /// BlueValues zones, or a direction without stems, is an error unless `without` gives the em
+    /// size; then the zones are two inactive ones ([`INACTIVE_ZONE_LOW`],
+    /// [`INACTIVE_ZONE_HIGH`]) and the stem as wide as the em.
+    pub fn new(name: &str, zones: &ZoneSet, stems: &StemSet, without: Option<f64>) -> Result<Self, AutohintError> {
         for list in [&zones.blue_values, &zones.other_blues, &zones.family_blues, &zones.family_other_blues] {
             if list.len() > MAX_ZONES {
                 return Err(AutohintError::LimitExceeded { what: "alignment zones in one list", limit: MAX_ZONES });
@@ -277,7 +280,7 @@ impl FdDict {
         }
         let fuzz = whole(zones.blue_fuzz);
         let blues = if zones.blue_values.len() < 2 {
-            if !allow_no_blues {
+            if without.is_none() {
                 return Err(AutohintError::BadZones("fewer than 4 BlueValues: the baseline zone and at least one top zone are needed".into()));
             }
             vec![
@@ -296,8 +299,8 @@ impl FdDict {
             family_pairs: build(ZoneList::Family, &private_zones(&zones.family_blues, false, true)?)?,
             other_family_pairs: build(ZoneList::OtherFamily, &private_zones(&zones.family_other_blues, true, true)?)?,
             blue_fuzz: fuzz,
-            dominant_h: private_stems(&stems.h, "horizontal", allow_no_blues)?,
-            dominant_v: private_stems(&stems.v, "vertical", allow_no_blues)?,
+            dominant_h: private_stems(&stems.h, "horizontal", without)?,
+            dominant_v: private_stems(&stems.v, "vertical", without)?,
             baseline,
             ..Self::default()
         })
@@ -339,7 +342,7 @@ mod tests {
         // The Private dict BlueValues [-12 0 500 512 700 712], OtherBlues [-260 -250], StemSnapH
         // [70.9], StemSnapV [80]: otfautohint's FDDict has the pairs below (values truncated).
         let z = zones(&[(700.0, 712.0), (-12.7, 0.0), (500.0, 512.0)], &[(-260.0, -250.0)], 1.0);
-        let d = FdDict::new("m", &z, &stems(&[70.9], &[80.0]), false).unwrap();
+        let d = FdDict::new("m", &z, &stems(&[70.9], &[80.0]), None).unwrap();
         assert_eq!(
             d.blue_pairs,
             vec![pair(0.0, -12.0, "BaselineYCoord", true), pair(512.0, 500.0, "CapHeight", false), pair(712.0, 700.0, "LcHeight", false)]
@@ -351,7 +354,7 @@ mod tests {
     #[test]
     fn fd_dict_new_refuses_what_otfautohint_refuses_unless_told_otherwise() {
         let ok_stems = stems(&[70.0], &[80.0]);
-        let bad = |z: ZoneSet, s: &StemSet| FdDict::new("m", &z, s, false);
+        let bad = |z: ZoneSet, s: &StemSet| FdDict::new("m", &z, s, None);
         assert!(matches!(bad(zones(&[(-12.0, 0.0)], &[], 1.0), &ok_stems), Err(AutohintError::BadZones(_))), "fewer than 4 BlueValues");
         assert!(
             matches!(bad(zones(&[(-12.0, 0.0), (500.0, 520.0), (510.0, 530.0)], &[], 1.0), &ok_stems), Err(AutohintError::BadZones(_))),
@@ -367,9 +370,12 @@ mod tests {
         let many = ZoneSet { blue_values: vec![zone(0.0, 0.0); MAX_ZONES + 1], ..ZoneSet::default() };
         assert!(matches!(bad(many, &ok_stems), Err(AutohintError::LimitExceeded { .. })));
 
-        let d = FdDict::new("m", &ZoneSet::default(), &StemSet::default(), true).unwrap();
+        let d = FdDict::new("m", &ZoneSet::default(), &StemSet::default(), Some(2048.0)).unwrap();
         let tops: Vec<f64> = d.blue_pairs.iter().map(|p| p.top).collect();
         assert_eq!(tops, vec![INACTIVE_ZONE_LOW, INACTIVE_ZONE_HIGH], "inactive zones outside every glyph");
-        assert_eq!((d.dominant_h, d.dominant_v), (vec![DUMMY_STEM], vec![DUMMY_STEM]));
+        assert_eq!((d.dominant_h, d.dominant_v), (vec![2048.0], vec![2048.0]), "the em size");
+        let one_direction = |em: f64| FdDict::new("m", &ZoneSet::default(), &stems(&[70.0], &[]), Some(em)).unwrap();
+        assert_eq!((one_direction(2000.0).dominant_h, one_direction(2000.0).dominant_v), (vec![70.0], vec![2000.0]));
+        assert_eq!((one_direction(0.0).dominant_v, one_direction(f64::NAN).dominant_v), (vec![DUMMY_STEM], vec![DUMMY_STEM]), "no usable em");
     }
 }

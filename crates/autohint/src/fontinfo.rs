@@ -1106,7 +1106,7 @@ end GlyphSet ST_Smallcaps
     fn base() -> FdDict {
         let zone = |bottom, top| Zone { bottom, top, is_bottom: false, name: String::new() };
         let zones = ZoneSet { blue_values: vec![zone(-12.0, 0.0), zone(700.0, 712.0)], blue_fuzz: 1.0, ..ZoneSet::default() };
-        let mut d = FdDict::new("base", &zones, &StemSet { h: vec![70.0], v: vec![80.0] }, false).unwrap();
+        let mut d = FdDict::new("base", &zones, &StemSet { h: vec![70.0], v: vec![80.0] }, None).unwrap();
         d.font_name = Some("Test".into());
         d
     }

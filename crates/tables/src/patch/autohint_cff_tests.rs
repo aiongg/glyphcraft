@@ -119,7 +119,7 @@ fn font() -> SfntFont {
 
 fn run(font: &SfntFont, hint_all: bool) -> CffAutohint {
     let setup = cff_hint_setup(font).unwrap();
-    let dict = autohint_dict(&setup.privates[0], "Test", &mut Vec::new()).unwrap();
+    let dict = autohint_dict(&setup.privates[0], setup.em, "Test", &mut Vec::new()).unwrap();
     let options = CffAutohintOptions { hint_all, round_stems: true };
     autohint_cff(font, &setup, &options, &|name| name != "skipme", &mut |g| {
         Ok(autohinted(g.name, g.path, &dict, &Default::default(), &mut Vec::new()).map(Into::into))
@@ -218,4 +218,20 @@ fn autohint_cff_refuses_a_cff2_table() {
     let mut font = SfntFont::new(Flavour::Cff);
     font.insert(*b"glyf", Vec::new());
     assert!(matches!(cff_hint_setup(&font), Err(TablesError::MissingTable(_))));
+}
+
+#[test]
+fn a_path_without_a_first_moveto_starts_at_the_origin() {
+    // 80 hlineto; 0 700 rlineto; -80 hlineto; endchar: a stem drawn from the origin.
+    let n = |v: i32| (v + 139) as u8;
+    let mut code = vec![n(80), 6, n(0)];
+    code.extend([28, 2, 188, 5, n(-80), 6, 14]);
+    let d = decode(&code).unwrap();
+    assert_eq!(d.path, [PathOp::MoveTo((0.0, 0.0)), PathOp::LineTo((80.0, 0.0)), PathOp::LineTo((80.0, 700.0)), PathOp::LineTo((0.0, 700.0))]);
+    // 0 10 20 30 40 50 rrcurveto first.
+    let curve = decode(&[n(0), n(10), n(20), n(30), n(40), n(50), 8, 14]).unwrap();
+    assert_eq!(curve.path, [PathOp::MoveTo((0.0, 0.0)), PathOp::CurveTo((0.0, 10.0), (20.0, 40.0), (60.0, 90.0))]);
+    // The outline is written back with its moveto.
+    let again = decode(&encode_charstring("g", &d.path, None, d.width).unwrap()).unwrap();
+    assert_eq!(again.path, d.path);
 }

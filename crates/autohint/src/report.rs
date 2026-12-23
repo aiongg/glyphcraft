@@ -376,7 +376,7 @@ mod tests {
     fn dict() -> FdDict {
         let zone = |bottom, top| Zone { bottom, top, is_bottom: false, name: String::new() };
         let zones = ZoneSet { blue_values: vec![zone(-12.0, 0.0), zone(500.0, 512.0), zone(700.0, 712.0)], blue_fuzz: 1.0, ..ZoneSet::default() };
-        FdDict::new("test", &zones, &StemSet { h: vec![70.0], v: vec![80.0] }, false).unwrap()
+        FdDict::new("test", &zones, &StemSet { h: vec![70.0], v: vec![80.0] }, None).unwrap()
     }
 
     fn inputs<'a>(glyphs: &'a [(&'static str, Vec<BezPath>)], dict: &'a FdDict, options: &'a Options) -> Vec<HintInput<'a>> {
