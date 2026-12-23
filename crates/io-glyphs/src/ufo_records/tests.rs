@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use glyphcraft_model::{Background, Extra, Family, Font, UserData};
+use glyphcraft_model::{Anchor, Background, Component, Extra, Family, Font, Node, NodeKind, Path, Shape, UserData};
 use glyphcraft_plist::{Dict, Value, xmlplist};
 
 use super::{BACKGROUND_KEY, KEY, MAX_RECORD_BYTES};
@@ -100,6 +100,94 @@ fn user_data_keeps_its_types() {
             assert_eq!(u.get("b.on"), Some(&Value::Number(glyphcraft_plist::Number::int(0))), "{version}");
             assert_eq!(u.get("c.number"), Some(&one), "{version}");
         }
+    }
+}
+
+/// The user data of each node, component and anchor of a layer and of its background.
+fn of_shapes(l: &glyphcraft_model::Layer) -> Vec<UserData> {
+    let b = l.info.background.as_ref().unwrap();
+    let mut out = Vec::new();
+    for (shapes, anchors) in [(&l.shapes, &l.anchors), (&b.shapes, &b.anchors)] {
+        for s in shapes {
+            match s {
+                Shape::Path(p) => out.extend(p.nodes.iter().map(|n| n.info.user_data.clone())),
+                Shape::Component(c) => out.push(c.info.user_data.clone()),
+                other => panic!("{other:?}"),
+            }
+        }
+        out.extend(anchors.iter().map(|a| a.info.user_data.clone()));
+    }
+    out
+}
+
+/// The same for the objects of a drawing, each with values of its own; one without such types gets no records.
+#[test]
+fn the_user_data_of_nodes_components_and_anchors_keeps_its_types() {
+    let user = |n: i64| {
+        let mut d = Dict::new();
+        d.insert("a.list", xmlplist::parse_fragment("<array><false/><date>2026-10-08T12:00:00Z</date><string>a \"b\"</string></array>").unwrap());
+        d.insert("b.on", Value::Bool(n % 2 == 0));
+        d.insert("c.number", Value::Number(glyphcraft_plist::Number::int(n)));
+        UserData(d)
+    };
+    let drawing = |first: i64| {
+        let node = |x: f64, y: f64, n: Option<i64>| {
+            let mut node = Node::new(x, y, NodeKind::Line);
+            if let Some(n) = n {
+                node.info.user_data = user(n);
+            }
+            node
+        };
+        let nodes = vec![node(0.0, 0.0, Some(first)), node(100.0, 0.0, None), node(50.0, 80.0, Some(first + 1))];
+        let mut c = Component::new("B", 10.0, 0.0);
+        c.info.user_data = user(first + 2);
+        let mut a = Anchor::new("top", 50.0, 700.0);
+        a.info.user_data = user(first + 3);
+        (vec![Shape::Path(Path { closed: true, nodes, info: Default::default(), extra: Extra::new() }), Shape::Component(c)], vec![a])
+    };
+    for version in [2, 3, 4] {
+        let mut font = Font::new("Shapes");
+        font.source.glyphs_version = Some(version);
+        let lost = info_losses(&font);
+        {
+            let mut a = font.glyph_mut("A").unwrap();
+            let l = &mut a.layers[0];
+            (l.shapes, l.anchors) = drawing(10);
+            let (shapes, anchors) = drawing(20);
+            l.info.background = Some(Background { shapes, anchors, ..Default::default() });
+        }
+        assert_eq!(info_losses(&font), lost, "{version}");
+        let written = write(&font).unwrap();
+        assert_eq!(written.matches(KEY).count(), 8, "{version}: {written}");
+        let (back, warnings) = read_reporting(&written).unwrap();
+        assert!(warnings.is_empty(), "{version}: {warnings:?}");
+        let (was, now) = (of_shapes(&font.glyph("A").unwrap().layers[0]), of_shapes(&back.glyph("A").unwrap().layers[0]));
+        assert_eq!(now, was, "{version}");
+        assert_eq!(write(&back).unwrap(), written, "{version}");
+    }
+}
+
+/// A node whose text another program laid out in its own way keeps that text, types in its user data or not.
+#[test]
+fn a_node_with_types_in_its_user_data_keeps_the_layout_of_the_file() {
+    for (version, ours, theirs) in [(2, " LINE {", " LINE  {"), (3, "name = foo;", "name = \"foo\";"), (4, "name = foo;", "name = \"foo\";")] {
+        let mut font = Font::new("Layout");
+        font.source.glyphs_version = Some(version);
+        let mut user = Dict::new();
+        user.insert("a.date", xmlplist::parse_fragment("<date>2026-10-08T12:00:00Z</date>").unwrap());
+        user.insert("b.on", Value::Bool(true));
+        let mut nodes = vec![Node::new(0.0, 0.0, NodeKind::Line), Node::new(100.0, 0.0, NodeKind::Line), Node::new(50.0, 80.0, NodeKind::Line)];
+        nodes[1].info.name = Some("foo".into());
+        nodes[1].info.user_data = UserData(user.clone());
+        font.glyph_mut("A").unwrap().layers[0].shapes =
+            vec![Shape::Path(Path { closed: true, nodes, info: Default::default(), extra: Extra::new() })];
+        let written = write(&font).unwrap();
+        assert_eq!(written.matches(ours).count(), 1, "{version}: {written}");
+        let file = written.replace(ours, theirs);
+        let back = read_reporting(&file).unwrap().0;
+        let Shape::Path(p) = &back.glyph("A").unwrap().layers[0].shapes[0] else { panic!() };
+        assert_eq!(p.nodes[1].info.user_data.0, user, "{version}");
+        assert_eq!(write(&back).unwrap(), file, "{version}");
     }
 }
 

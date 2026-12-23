@@ -56,7 +56,8 @@ are from ttfautohint 1.8's help text (M10 planning pass):
 | ttfa-table | off | TTFA table recording every parameter |
 
 Control instructions address points by index; Show Point Indexes (`hint.tt.showPointIndexes`,
-headless `hint.tt.getPointIndexes`) displays them on on-curve nodes.
+headless `hint.tt.getPointIndexes`) displays them on on-curve nodes. For a glyph with its own program, the points that control
+instructions count are those the query gives with `autohint: true`.
 
 ### A compiled font
 
@@ -477,7 +478,13 @@ The export (M10.19, `crates/compile/src/tt_hints.rs` and `points.rs`):
 | `head` | bits 2 and 3 set when the font has programs (guess) |
 | variable | the default master's `cvt `, `fpgm`, `prep`; no Delta instructions, no `cvar` yet (a warning says so) |
 
-`hint.tt.getPointIndexes` returns the same point map for one glyph.
+`hint.tt.getPointIndexes` returns the same point map for one glyph of a static font. A glyph
+exported with its own program (`hint.tt.setAssembly`, or kept from an opened font) is written from
+its layer's nodes, overlaps kept, so its nodes are its points, in the order the program numbers
+them. The export and the query share the decision: hints exported and not stripped, Autohint off,
+the outline unchanged since the program was stored and made of closed quadratic paths, the build at
+its master, and the font programs present when the program needs them. `ownProgram: true` gives the
+numbers for a program about to be set, `autohint: true` those of an autohinted export.
 
 Unhinted export (no instructions, autohint off): no `cvt `, `fpgm`, glyph programs; a minimal `prep`
 and a `gasp` suited to unhinted rendering are a separate export decision (see the compile spec).

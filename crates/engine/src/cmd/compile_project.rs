@@ -208,6 +208,7 @@ pub(super) fn prepare(p: &Params, project: &Project, font: &Font, options: &mut 
     if let Some(finish) = &mut options.project {
         finish.mac_script = given.mac_script;
         finish.mac_language = given.mac_language;
+        finish.version_bump = super::compile_outlines::bump(p)?;
     }
     if !prepared.cid_keyed {
         // They are the ids of the Mac Roman subtable then.

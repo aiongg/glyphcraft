@@ -921,9 +921,14 @@ pub(crate) fn layout_tables(
         variable,
         feature_axes: options.feature_axes.as_ref(),
     };
-    // A project compile groups rules into lookups as the reference's feature compiler does.
-    let layout_options =
-        layout::LayoutOptions { lookup_per_rule_type: options.project.is_some(), debug_lookups: options.debug_lookups, ..Default::default() };
+    // A project compile groups rules into lookups and writes the font revision as the reference's
+    // feature compiler does.
+    let layout_options = layout::LayoutOptions {
+        lookup_per_rule_type: options.project.is_some(),
+        revision: options.project.as_ref().map(makeotf::Finish::revision).unwrap_or_default(),
+        debug_lookups: options.debug_lookups,
+        ..Default::default()
+    };
     let mut tables = layout::build(&input, &layout_options, warnings)?;
     if options.stub_gsub && tables.compiled.gsub.is_none() {
         tables.compiled.gsub = Some(STUB_GSUB.to_vec());

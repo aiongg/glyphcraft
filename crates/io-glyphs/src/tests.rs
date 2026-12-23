@@ -1575,3 +1575,46 @@ fn a_mask_does_the_same_in_the_version_written() {
         assert_eq!(modes(&same), modes(&font), "{version}");
     }
 }
+
+/// A list kept from a UFO is an ordinary parameter in the file, so one that zones or stems set since replace is left out.
+#[test]
+fn a_kept_list_that_zones_or_stems_replace_is_not_written() {
+    use glyphcraft_model::{AlignmentZone, Param, StemDef};
+    let names = ["postscriptBlueValues", "postscriptOtherBlues", "postscriptStemSnapH", "postscriptStemSnapV"];
+    let kept = |version: u32, over: f64, zones: Vec<AlignmentZone>, stem: f64| {
+        let mut font = Font::new("Kept");
+        font.source.glyphs_version = Some(version);
+        font.stems = Arc::new(vec![StemDef { name: "bar".into(), horizontal: true, ..Default::default() }]);
+        let m = &mut Arc::make_mut(&mut font.masters)[0];
+        m.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+        m.metric_values[0].over = over;
+        m.zones = zones;
+        m.stem_values = vec![stem];
+        for name in names {
+            let items = vec![Value::Number(Number::int(20)), Value::Number(Number::int(10))];
+            let mut p = Param::new(name, Value::Array(Array { items, ..Default::default() }));
+            p.extra.push(Family::Ufo, glyphcraft_model::AS_WRITTEN, Value::Number(Number::int(1)));
+            m.params.0.push(p);
+        }
+        // A parameter without the mark is the user's own.
+        m.params.0.push(Param::new("postscriptBlueFuzz", Value::Number(Number::int(3))));
+        let lost = info_losses(&font);
+        let back = read(&write(&font).unwrap()).unwrap();
+        let left: Vec<String> = back.masters[0].params.0.iter().map(|p| p.name.clone()).filter(|n| names.contains(&n.as_str())).collect();
+        assert!(back.masters[0].params.get("postscriptBlueFuzz").is_some());
+        for name in names {
+            let told = lost.iter().any(|l| l.contains(&format!("`{name}` kept from a UFO")));
+            assert_eq!(told, !left.iter().any(|n| n == name), "{version}: {name} in {lost:?}");
+        }
+        left
+    };
+    let zone = AlignmentZone { pos: 650.0, size: 12.0 };
+    for version in [2, 3, 4] {
+        assert_eq!(kept(version, 0.0, Vec::new(), 0.0), names, "{version}: nothing set");
+        assert_eq!(kept(version, 16.0, Vec::new(), 0.0), names[2..], "{version}: an overshoot");
+        assert_eq!(kept(version, 0.0, Vec::new(), 80.0), [names[0], names[1], names[3]], "{version}: a horizontal stem");
+    }
+    // Only version 2 holds a zone that is no overshoot; without it the kept lists are all the file has.
+    assert_eq!(kept(2, 0.0, vec![zone], 0.0), names[2..]);
+    assert_eq!(kept(3, 0.0, vec![zone], 0.0), names);
+}
