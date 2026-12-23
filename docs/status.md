@@ -2,7 +2,7 @@
 
 The short note the next session reads first. Keep it current; sessions end without warning.
 
-_Updated: 2026-12-23: plan36 rounds 1 to 14 landed. Gate: fmt, spec, parity, layers, brands, assets, wasm and doctests pass; tests: 8,989 of 8,995 passed in the full run (60 skipped), and the six that failed passed after fixes, in a rerun of the areas those fixes touch (1,675 of 1,675). Clippy passed before those fixes and has not run on them. Generated docs are current._
+_Updated: 2026-12-23: plan36 rounds 1 to 14 landed. Gate: fmt, spec, parity, layers, brands, assets, wasm and doctests pass; tests: 8,989 of 8,995 passed in the full run (60 skipped), and the six that failed passed after fixes, in a rerun of the areas those fixes touch (1,675 of 1,675). Clippy is clean. Generated docs are current._
 
 ## State of the tree
 
