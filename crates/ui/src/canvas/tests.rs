@@ -334,7 +334,7 @@ fn the_canvas_and_the_fill_take_the_appearance_colours() {
     assert_eq!(count(&painted(&app, paint::background::canvas_shapes), canvas), 1);
     assert!(app.view.display.fill_preview && app.tools.view.fills, "Fill Preview fills under the Hand tool");
     let outline = painted(&app, paint::outline::shapes);
-    let filled = outline.iter().any(|s| matches!(s, Shape::Mesh(m) if m.vertices.first().is_some_and(|v| v.color == ink)));
+    let filled = outline.iter().any(|s| matches!(s, Shape::Mesh(m) if m.vertices.iter().any(|v| v.color == ink)));
     assert!(filled, "the fill takes the foreground colour");
     assert!(count(&outline, ink) >= 1, "so does the stroke");
 }

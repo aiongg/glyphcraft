@@ -1,7 +1,6 @@
-//! The outline of a grid cell. A glyph's contours overlap and hold counters, which a polygon fill cannot show, so
-//! the outline is filled by the nonzero rule in horizontal bands: each band's spans become quads of one mesh, in the
-//! surface's ink. A glyph with a colour drawing (`canvas::color::cell_color`) is drawn in colour instead. A strike
-//! bitmap ([`paint_strike`]) is one texture per bitmap, its pixels sharp, tinted with the ink.
+//! The outline of a grid cell, filled by the nonzero rule in the surface's ink ([`nonzero`]). A glyph with a colour
+//! drawing (`canvas::color::cell_color`) is drawn in colour instead. A strike bitmap ([`paint_strike`]) is one texture
+//! per bitmap, its pixels sharp, tinted with the ink.
 
 use craft::ui::primitives::ContentPainterCx;
 use egui::{Mesh, Pos2, Rect, Shape, pos2};
@@ -11,11 +10,8 @@ use craft::ui::primitives::TextureCache;
 use crate::app::models::font_view::{CellArt, StrikeCell, StrikeShown};
 use crate::canvas::images::PlacedImage;
 use crate::canvas::images::tokens::ImageTokens;
+use crate::canvas::paint::fill::nonzero;
 
-/// Most bands one cell is filled in; a taller cell takes bands of more than a point.
-const MAX_BANDS: usize = 256;
-/// Bands thinner than this, in points, are skipped.
-const MIN_BAND: f32 = 0.01;
 /// The share of the cell the font's ascender-to-descender height takes.
 const FILL_SHARE: f32 = 0.8;
 /// The share of the cell everything the glyphs reach takes, accents above the ascender included.
@@ -29,22 +25,6 @@ const CORNER_MIN: f32 = 6.0;
 const CORNER_MAX: f32 = 14.0;
 /// Widest and tallest strike bitmap a cell draws, in pixels; a larger one leaves the cell empty.
 pub const MAX_STRIKE_CELL_SIDE: u16 = 512;
-
-/// An edge in screen points, top end first, with its winding: +1 when the contour runs down it.
-#[derive(Clone, Copy)]
-struct Edge {
-    top: Pos2,
-    bottom: Pos2,
-    winding: i32,
-}
-
-impl Edge {
-    fn x_at(&self, y: f32) -> f32 {
-        let y = y.clamp(self.top.y, self.bottom.y);
-        let dy = self.bottom.y - self.top.y;
-        if dy <= f32::EPSILON { self.top.x } else { self.top.x + (y - self.top.y) * (self.bottom.x - self.top.x) / dy }
-    }
-}
 
 /// The vertical extent a cell shows, in font units: the font's ascender and descender, and how far the glyphs reach
 /// past them. Every cell of a grid is drawn in one frame, so the glyphs have one size and one baseline.
@@ -112,19 +92,13 @@ pub fn paint_in(cx: &ContentPainterCx<'_>, rect: Rect, art: &CellArt, frame: Cel
         return;
     }
     let to_screen = |[x, y]: [f32; 2]| pos2(origin.x + x * scale, origin.y - y * scale);
-    let mut edges = Vec::new();
-    for contour in &art.contours {
-        let points: Vec<Pos2> = contour.iter().copied().map(to_screen).collect();
-        for (i, &a) in points.iter().enumerate() {
-            let b = points.get(i + 1).or(points.first()).copied().unwrap_or(a);
-            if (a.y - b.y).abs() <= f32::EPSILON {
-                continue;
-            }
-            edges.push(if a.y < b.y { Edge { top: a, bottom: b, winding: 1 } } else { Edge { top: b, bottom: a, winding: -1 } });
-        }
+    let contours: Vec<Vec<Pos2>> = art.contours.iter().map(|c| c.iter().chain(c.first()).copied().map(to_screen).collect()).collect();
+    // A glyph may reach past the sides of its cell, not past its top and bottom.
+    let clip = cx.painter.clip_rect();
+    let clip = Rect::from_x_y_ranges(clip.x_range(), clip.y_range().intersection(rect.y_range()));
+    if let Some(mesh) = nonzero(&contours, clip, cx.ink(), cx.painter.pixels_per_point()) {
+        cx.painter.add(Shape::mesh(mesh));
     }
-    let Some(mesh) = fill(&edges, rect, cx.ink()) else { return };
-    cx.painter.add(Shape::mesh(mesh));
 }
 
 /// Where a strike bitmap lies in `rect`: the strike's line band centred in the cell and the advance centred across
@@ -213,63 +187,11 @@ pub fn paint_incompatible(cx: &ContentPainterCx<'_>, rect: Rect) {
     cx.painter.add(Shape::mesh(mesh));
 }
 
-/// The nonzero fill of `edges` inside `rect` as one mesh; `None` when nothing is filled.
-fn fill(edges: &[Edge], rect: Rect, color: egui::Color32) -> Option<Mesh> {
-    let top = edges.iter().map(|e| e.top.y).fold(f32::INFINITY, f32::min).max(rect.top());
-    let bottom = edges.iter().map(|e| e.bottom.y).fold(f32::NEG_INFINITY, f32::max).min(rect.bottom());
-    if !(top.is_finite() && bottom.is_finite() && bottom - top > MIN_BAND) {
-        return None;
-    }
-    let bands = ((bottom - top).ceil() as usize).clamp(1, MAX_BANDS);
-    let step = (bottom - top) / bands as f32;
-    let mut mesh = Mesh::default();
-    let mut crossing: Vec<(f32, f32, f32, i32)> = Vec::new();
-    for band in 0..bands {
-        let (y0, y1) = (top + band as f32 * step, top + (band + 1) as f32 * step);
-        let mid = (y0 + y1) / 2.0;
-        crossing.clear();
-        crossing.extend(edges.iter().filter(|e| e.top.y <= mid && e.bottom.y > mid).map(|e| (e.x_at(mid), e.x_at(y0), e.x_at(y1), e.winding)));
-        crossing.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut winding = 0;
-        let mut start: Option<(f32, f32)> = None;
-        for &(_, x0, x1, w) in &crossing {
-            let was = winding;
-            winding += w;
-            match (was == 0, winding == 0) {
-                (true, false) => start = Some((x0, x1)),
-                (false, true) => {
-                    if let Some((l0, l1)) = start.take() {
-                        quad(&mut mesh, [pos2(l0, y0), pos2(x0, y0), pos2(x1, y1), pos2(l1, y1)], color);
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    (!mesh.is_empty()).then_some(mesh)
-}
-
-fn quad(mesh: &mut Mesh, corners: [Pos2; 4], color: egui::Color32) {
-    let Ok(base) = u32::try_from(mesh.vertices.len()) else { return };
-    for p in corners {
-        mesh.colored_vertex(p, color);
-    }
-    mesh.add_triangle(base, base + 1, base + 2);
-    mesh.add_triangle(base, base + 2, base + 3);
-}
-
 #[cfg(test)]
 mod tests {
-    use egui::{Color32, Rect, pos2};
+    use egui::{Rect, pos2};
 
-    use super::{CellFrame, Edge, fill, place};
-
-    fn square(x0: f32, y0: f32, x1: f32, y1: f32, winding: i32) -> [Edge; 2] {
-        // The two vertical sides; the horizontal ones add nothing to a band fill.
-        let (down, up) =
-            (Edge { top: pos2(x1, y0), bottom: pos2(x1, y1), winding }, Edge { top: pos2(x0, y0), bottom: pos2(x0, y1), winding: -winding });
-        [down, up]
-    }
+    use super::{CellFrame, place};
 
     /// Accents above the ascender stay inside the cell, and a glyph without one keeps the same size and baseline.
     #[test]
@@ -284,16 +206,5 @@ mod tests {
         assert_eq!(place(400.0, grid.with_reach([700.0, 0.0]), rect), Some((scale, origin)), "a capital without an accent");
         let (scale, origin) = place(400.0, grid.with_reach([3000.0, 0.0]), rect).expect("placed");
         assert!(origin.y - 3000.0 * scale > 0.0, "a glyph taller than the grid's frame is made smaller");
-    }
-
-    /// A counter running the other way stays empty: the band across the middle of an O has two spans.
-    #[test]
-    fn a_counter_is_left_unfilled() {
-        let mut edges = square(0.0, 0.0, 30.0, 30.0, 1).to_vec();
-        edges.extend(square(10.0, 10.0, 20.0, 20.0, -1));
-        let mesh = fill(&edges, Rect::from_min_max(pos2(0.0, 0.0), pos2(30.0, 30.0)), Color32::WHITE).expect("filled");
-        let middle: Vec<f32> = mesh.vertices.iter().filter(|v| (v.pos.y - 15.0).abs() < 0.6).map(|v| v.pos.x).collect();
-        assert!(!middle.is_empty());
-        assert!(middle.iter().all(|x| *x <= 10.0 + 1e-3 || *x >= 20.0 - 1e-3), "{middle:?}");
     }
 }

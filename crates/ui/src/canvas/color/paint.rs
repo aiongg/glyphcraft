@@ -80,19 +80,20 @@ fn draw_items(painter: &Painter, key: u64, items: &[Item], to_screen: Affine, pl
         ColorImage::from_rgba_premultiplied([width as usize, height as usize], &pixels)
     };
     let texture = TextureCache::texture_with(painter.ctx(), ("glyphcraftColor", key, scale.to_bits()), TextureOptions::LINEAR, image);
-    textured_quad(painter, texture, corners);
+    painter.add(textured_quad(texture, corners, UNTINTED));
 }
 
-/// A texture drawn on the quad `corners` (the texture's top left, top right, bottom right and bottom left on screen).
-fn textured_quad(painter: &Painter, texture: egui::TextureId, corners: [Pos2; 4]) {
+/// A texture, its colours times `tint`, on the quad `corners` (the texture's top left, top right, bottom right and
+/// bottom left on screen).
+pub fn textured_quad(texture: egui::TextureId, corners: [Pos2; 4], tint: Color32) -> Shape {
     let mut mesh = Mesh::with_texture(texture);
     let uvs = [pos2(0.0, 0.0), pos2(1.0, 0.0), pos2(1.0, 1.0), pos2(0.0, 1.0)];
     for (pos, uv) in corners.into_iter().zip(uvs) {
-        mesh.vertices.push(Vertex { pos, uv, color: UNTINTED });
+        mesh.vertices.push(Vertex { pos, uv, color: tint });
     }
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(0, 2, 3);
-    painter.add(Shape::mesh(mesh));
+    Shape::mesh(mesh)
 }
 
 /// An iColor image as a textured quad: `to_screen` maps the image's pixels (y up from its bottom left) to screen
@@ -107,7 +108,7 @@ fn draw_bitmap(painter: &Painter, bitmap: &Bitmap, to_screen: Affine) {
     let size = [image.width as usize, image.height as usize];
     let key = ("glyphcraftColorBitmap", std::sync::Arc::as_ptr(image) as usize, image.width, image.height);
     let texture = TextureCache::texture_with(painter.ctx(), key, TextureOptions::LINEAR, || ColorImage::from_rgba_unmultiplied(size, &image.pixels));
-    textured_quad(painter, texture, corners);
+    painter.add(textured_quad(texture, corners, UNTINTED));
 }
 
 /// The edited glyph's colour picture, under its outline.

@@ -83,8 +83,7 @@ pub fn outline_shapes(cx: &PaintCx<'_>, path: &BezPath, stroke: Stroke) -> Vec<S
 /// The closed contours of `path` (font units) filled in `colour` by the nonzero rule, through the camera and inside
 /// the canvas body.
 pub fn fill_shapes(cx: &PaintCx<'_>, path: &BezPath, colour: Color32) -> Option<Shape> {
-    let closed: Vec<Vec<Pos2>> = flatten(path, cx.camera.affine()).into_iter().filter(|c| c.first() == c.last()).collect();
-    fill::nonzero(&closed, cx.rect, colour).map(Shape::mesh)
+    fill::nonzero(&flatten(path, cx.camera.affine()), cx.rect, colour, cx.painter.pixels_per_point()).map(Shape::mesh)
 }
 
 /// The screen point of the font point `[x, y]`, when it is finite.
