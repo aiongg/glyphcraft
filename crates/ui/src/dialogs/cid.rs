@@ -13,7 +13,7 @@ use glyphcraft_engine::model::MAX_NAME_LEN;
 use glyphcraft_engine::model::cid::{CidFont, is_cid_keyed};
 use serde_json::{Map, Value, json};
 
-use super::fields::{Field, Kind, MAX_CHOICES};
+use super::fields::{Field, Kind, MAX_CHOICES, Needed};
 use super::interp::{OpenFonts, no_link};
 use super::spec::{DialogSpec, Fields, Shaped};
 
@@ -59,7 +59,7 @@ fn whole(values: &Map<String, Value>, key: &str) -> i64 {
 
 /// A CMap file has no extension of its own.
 fn cmap_field(doc: &str) -> Field {
-    Field::open_file("cmap", "CMap File", &[], doc)
+    Field::open_file("cmap", "CMap File", &[], doc).needed(Needed::Never)
 }
 
 /// The CMap path of `values` as the command's `cmap`; left out when empty.

@@ -593,13 +593,13 @@ notes = "Documented, not yet observed. In text mode Space types a space; Cmd+Spa
 [[command]]
 id = "view.showNodes"
 label = "Show Nodes"
-menu = ["View", "Nodes"]
+menu = []
 shortcut = ""
 kind = "engine"
 params = "{on?: bool}"
 area = "drawing"
 milestone = "M3"
-summary = "Master toggle for drawing on-curve and off-curve points in Edit View. In the reference this entry is a submenu of three separate switches (foreground layer, background layer, Extra Nodes). As a GlyphCraft design choice the bare command flips the foreground switch, so it can carry a shortcut."
+summary = "Master toggle for drawing on-curve and off-curve points in Edit View. In the reference this entry is a submenu of three separate switches (foreground layer, background layer, Extra Nodes). As a GlyphCraft design choice the bare command flips the foreground switch, so it can carry a shortcut. View › Nodes › In Foreground is its menu row."
 ref = "Edit View › Glyph Display › View Options"
 status = "handbook"
 

@@ -1054,6 +1054,10 @@ pub fn params_for(app: &mut GlyphCraftApp, menu: &CanvasMenu, id: &str) -> Value
             m.insert("glyphs".into(), json!(menu.glyphs()));
             m.insert("export".into(), json!(!exports));
         }
+        "path.setReversePaths" => {
+            let reversed = scene_says(&|scene, selection| json!(item_state::paths_reversed(scene, selection)));
+            m.insert("reverse".into(), json!(reversed != Some(Value::Bool(true))));
+        }
         "path.setMask" => {
             let shapes: Vec<usize> = m
                 .get("shapes")

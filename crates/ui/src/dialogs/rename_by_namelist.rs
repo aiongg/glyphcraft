@@ -30,7 +30,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::encodings::{NameSource, PlannedRename, preview_renames};
 use serde_json::{Map, Value, json};
 
-use super::fields::{Custom, Field};
+use super::fields::{Custom, Field, Needed};
 use super::spec::{DialogSpec, Fields, Shaped};
 
 /// The command the dialog runs.
@@ -87,7 +87,8 @@ fn fields(_: &Session) -> Vec<Field> {
             "file",
             "Where the new names come from: a name-list file, pasted lines, or the glyph data's nice or production names",
         ),
-        Field::open_file(FILE, "Name List File", &["nam", "txt"], "A name-list file: lines 0x0041 A, U+0041 A or A;0041"),
+        Field::open_file(FILE, "Name List File", &["nam", "txt"], "A name-list file: lines 0x0041 A, U+0041 A or A;0041")
+            .needed(Needed::While { key: SOURCE, is: "file" }),
         Field::text_area(TEXT, "Name List", MAX_TEXT_CHARS, 6, "The lines of a name list, pasted: 0x0041 A, U+0041 A or A;0041"),
         Field::bool(UPDATE, "Update References", true, "Components, metrics keys, kerning, groups and the glyph order follow the new names"),
         Field::custom(

@@ -125,6 +125,41 @@ fn import_features_equals_the_command() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// OK waits for the file a dialog reads, and not for one it can do without: another source, typed rules, an optional
+/// CMap. Confirming before that names the field in plain words.
+#[test]
+fn ok_waits_until_a_needed_file_is_chosen() {
+    let mut app = plain();
+    let can = |app: &GlyphCraftApp| app.dialogs.open.as_ref().unwrap().can_confirm();
+    let rows: &[(&str, &str, Option<(&str, Value)>)] = &[
+        ("dialog.importFeatures", "file", None),
+        ("dialog.importMetrics", "file", None),
+        ("dialog.importKerningFile", "path", None),
+        ("dialog.importKerning", "path", None),
+        ("dialog.compareWithFile", "path", None),
+        ("dialog.editGlyphData", "path", None),
+        ("dialog.renameGlyphsByNamelist", "file", Some(("source", json!("nice")))),
+        ("dialog.buildFromConstructions", "path", Some(("rules", json!("Aacute=A+acute")))),
+    ];
+    for (dialog, file, without) in rows {
+        form_open(&mut app, json!({"dialog": dialog}));
+        assert!(!can(&app), "{dialog} opens with no file");
+        let refused = crate::dialogs::form::confirm(&mut app).unwrap_err();
+        assert!(refused.contains("choose a file") && !refused.contains('`'), "{dialog}: {refused}");
+        call(&mut app, "ui.dialog.set", json!({"field": file, "value": "/nowhere/font.txt"}));
+        assert!(can(&app), "{dialog} has a file");
+        if let Some((key, value)) = without {
+            call(&mut app, "ui.dialog.set", json!({"field": file, "value": ""}));
+            assert!(!can(&app), "{dialog} lost its file");
+            call(&mut app, "ui.dialog.set", json!({"field": key, "value": value}));
+            assert!(can(&app), "{dialog} needs no file with {key}");
+        }
+        crate::dialogs::form::cancel(&mut app).unwrap();
+    }
+    form_open(&mut app, json!({"dialog": "dialog.convertToCid"}));
+    assert!(can(&app), "the CMap file is optional");
+}
+
 #[test]
 fn an_import_with_files_for_missing_glyphs_asks_and_add_glyphs_adds_them() {
     let dir = temp("outlines");

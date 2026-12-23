@@ -208,9 +208,14 @@ impl OpenDialog {
         self.third().and_then(|t| t.ok_caption).unwrap_or(self.buttons[0])
     }
 
-    /// Whether OK can be pressed: a preview that failed leaves nothing to keep.
+    /// Whether OK can be pressed: a preview that failed leaves nothing to keep, and a file to read has to be chosen.
     pub fn can_confirm(&self) -> bool {
-        self.error.is_none() || self.mode == Mode::RunOnOk
+        self.missing_file().is_none() && (self.error.is_none() || self.mode == Mode::RunOnOk)
+    }
+
+    /// The label of the file field OK waits for.
+    pub fn missing_file(&self) -> Option<&str> {
+        self.fields.iter().find(|f| f.needs_file(&self.values)).map(|f| f.label.as_str())
     }
 
     pub fn field(&self, key: &str) -> Result<&Field, String> {
@@ -566,6 +571,9 @@ fn confirm_by(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     }
     commit_edit(app)?;
     let Some(d) = &app.dialogs.open else { return Err("no dialog is open".into()) };
+    if let Some(label) = d.missing_file() {
+        return Err(format!("{}: choose a file for {label} first", d.title));
+    }
     if d.mode == Mode::RunOnOk {
         return run_on_ok(app, person);
     }
@@ -653,7 +661,7 @@ pub fn choose(app: &mut GlyphCraftApp, key: &str, then_ok: bool) -> Result<(), S
     let field = d.field(key)?;
     let request = match &field.kind {
         Kind::Folder => PickRequest::folder(field.label.clone()),
-        Kind::File { save, extensions } => {
+        Kind::File { save, extensions, .. } => {
             let mut request = if *save { PickRequest::save(field.label.clone()) } else { PickRequest::open(field.label.clone()) };
             for extension in extensions {
                 request = request.filter(extension.to_ascii_uppercase(), &[extension.as_str()]);

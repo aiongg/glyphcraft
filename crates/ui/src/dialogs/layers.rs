@@ -17,7 +17,7 @@ use glyphcraft_engine::interp::labels::{brace_label, bracket_label};
 use glyphcraft_engine::model::{Font, Glyph};
 use serde_json::{Map, Value, json};
 
-use super::fields::{Field, Kind, MAX_CHOICES};
+use super::fields::{Field, Kind, MAX_CHOICES, Needed};
 use super::spec::{After, DialogSpec, Fields, Shaped};
 use crate::app::{GlyphCraftApp, Msg};
 
@@ -89,7 +89,8 @@ fn source_fields(session: &Session) -> Vec<Field> {
             THIS_FONT,
             "Where the outlines come from: this font (a copy of the current outlines), a font file or another open document",
         ),
-        Field::open_file("file", "File", &["glyphcraft", "glyphs", "otf", "ttf"], "The font file, when Source is The File Below"),
+        Field::open_file("file", "File", &["glyphcraft", "glyphs", "otf", "ttf"], "The font file, when Source is The File Below")
+            .needed(Needed::While { key: "source", is: FILE }),
     ]
 }
 

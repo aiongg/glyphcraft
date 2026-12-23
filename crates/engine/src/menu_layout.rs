@@ -315,18 +315,7 @@ const VIEW: &[Entry] = &[
     Row("view.zoomToActiveLayer"),
     Row("view.zoomToActualSize"),
     Line,
-    Menu(
-        "Nodes",
-        &[
-            Row("view.showNodes"),
-            Line,
-            Row("view.showNodesInForeground"),
-            Row("view.showNodesInBackground"),
-            Row("view.showExtraNodes"),
-            Line,
-            Row("view.showIndexes"),
-        ],
-    ),
+    Menu("Nodes", &[Row("view.showNodesInForeground"), Row("view.showNodesInBackground"), Row("view.showExtraNodes"), Line, Row("view.showIndexes")]),
     Row("view.showMetrics"),
     Row("view.showGuides"),
     Row("view.showAnchors"),
@@ -530,7 +519,7 @@ mod tests {
         let rows = shown(vec![
             ("view.lockOutline", VIEW_MENU),
             ("view.showIndexes", NODES_MENU),
-            ("view.showNodes", NODES_MENU),
+            ("view.showNodesInForeground", NODES_MENU),
             ("view.newTab", VIEW_MENU),
             ("view.closeTab", VIEW_MENU),
         ]);
@@ -539,7 +528,7 @@ mod tests {
             "view.newTab",
             "view.closeTab",
             "--- View",
-            "view.showNodes",
+            "view.showNodesInForeground",
             "--- View › Nodes",
             "view.showIndexes",
             "--- View",
@@ -555,10 +544,10 @@ mod tests {
         let rows = shown(vec![
             ("view.new", NODES_MENU),
             ("view.other", &["View", "Elsewhere"]),
-            ("view.showNodes", NODES_MENU),
+            ("view.showNodesInForeground", NODES_MENU),
             ("view.lockOutline", VIEW_MENU),
         ]);
-        assert_eq!(rows, ["recent", "view.showNodes", "view.new", "--- View", "view.lockOutline", "view.other"]);
+        assert_eq!(rows, ["recent", "view.showNodesInForeground", "view.new", "--- View", "view.lockOutline", "view.other"]);
     }
 
     #[test]

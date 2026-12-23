@@ -12,11 +12,7 @@ use crate::view_state::{BeamHeight, Indexes, switch_key};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        cmd!("view.showNodes", "Show Nodes", ["View", "Nodes"], None, "{on?: bool} (omitted: toggle) → {on: bool}", always, |s, v| flip(
-            s,
-            v,
-            "view.showNodes"
-        )),
+        cmd!("view.showNodes", "Show Nodes", [], None, "{on?: bool} (omitted: toggle) → {on: bool}", always, |s, v| flip(s, v, "view.showNodes")),
         cmd!(
             "view.showNodesInForeground",
             "In Foreground",

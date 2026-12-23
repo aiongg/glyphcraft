@@ -16,7 +16,7 @@ use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
 use super::export::master_field;
-use super::fields::{Field, Kind, MAX_CHOICES};
+use super::fields::{Field, Kind, MAX_CHOICES, Needed};
 use super::spec::{After, DialogSpec, Fields, Shaped, Tab};
 
 pub const SPECS: &[DialogSpec] = &[
@@ -121,7 +121,8 @@ fn font_fields(session: &Session) -> Vec<Field> {
     vec![
         document_field(session),
         // A UFO is a folder, so the path is typed; Choose… picks a .glyphs file.
-        Field::open_file("file", "File", &["glyphs"], "The path of the .glyphs file or the UFO folder to import from"),
+        Field::open_file("file", "File", &["glyphs"], "The path of the .glyphs file or the UFO folder to import from")
+            .needed(Needed::While { key: "sourceDocument", is: "" }),
         Field::text("sourceMaster", "Source Master", 255, "The id or name of the source's master; empty: its first master"),
         into_master(session),
         // Its own key, so the file tab's ticked box does not carry over to a source that is often a .glyphs file.

@@ -55,7 +55,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .targets(&[TargetKind::Glyphs]),
         cmd!(
             "bitmap.regenerateGlyphs",
-            "Regenerate Bitmap Glyphs…",
+            "Regenerate Bitmap Glyphs",
             ["Glyph", "Images"],
             None,
             "{glyphs?: [name] (default: every exported glyph), strikes?: [{ppem: number, depth?: number}] (default: all; without depth, every depth of the size)} draws the glyphs' bitmaps again from the first master's outlines, or from the placed PDF of a glyph without outlines, as bitmap.setStrikes fills a new strike, as one undo step. The new bitmaps replace hand edits and references; each keeps the code of the bitmap it replaces, and the strikes keep their metrics. Glyphs that are not exported are skipped. Refused, changing nothing: a font without strikes, a strike the font lacks, a glyph the font lacks, none of the glyphs exported, a bitmap wider or taller than 1,024 pixels, more than 67,108,864 pixels to draw for one strike or 268,435,456 for all, bitmaps over 64 MiB for one strike or 256 MiB for all the font's strikes → {strikes: [label], glyphs, skipped: [name], warnings?: [string]}",
@@ -65,7 +65,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .targets(&[TargetKind::Glyphs]),
         cmd!(
             "bitmap.removeGlyphs",
-            "Remove Bitmap Glyphs…",
+            "Remove Bitmap Glyphs",
             ["Glyph", "Images"],
             None,
             "{glyphs: [name], strikes?: [{ppem: number, depth?: number}] (default: all; without depth, every depth of the size)} deletes the glyphs' bitmaps from the strikes as one undo step; outlines and other strikes stay. References to a removed bitmap from the other glyphs of its strike are removed too, and those glyphs are listed. Refused, changing nothing: no glyphs, a glyph the font lacks, a font without strikes, a strike the font lacks, none of the glyphs with a bitmap in the strikes → {strikes: [label], removed, unlinked: [name]}",

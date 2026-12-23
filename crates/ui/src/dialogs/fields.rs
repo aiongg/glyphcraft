@@ -55,6 +55,19 @@ pub struct Custom {
     pub row: Option<CustomRowFn>,
 }
 
+/// When a dialog's OK waits for a file to read: it stays greyed out while the field is empty.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Needed {
+    Always,
+    /// While the field `key` has the text `is` (the source pop-up on A File, an empty text field).
+    While {
+        key: &'static str,
+        is: &'static str,
+    },
+    /// The dialog does its job without the file.
+    Never,
+}
+
 /// What a field holds.
 #[derive(Clone, Debug)]
 pub enum Kind {
@@ -79,7 +92,7 @@ pub enum Kind {
     /// `extensions` are the types the chooser offers (lowercase, without the dot; empty offers every file); a file to
     /// write gets the first when the person types none. An empty path is no file: the field is left out of the
     /// parameters.
-    File { save: bool, extensions: Vec<String> },
+    File { save: bool, extensions: Vec<String>, needed: Needed },
     /// An order of the rows `labels`: the value lists every row index once, the first row on top.
     Order { labels: Vec<String> },
     /// A list of `rows`. With `select`, the value lists the selected rows in the list's order; without, the list only
@@ -165,14 +178,46 @@ impl Field {
         Self::of(key, label, Kind::Folder, json!(""), doc)
     }
 
-    /// A path of an existing file to read, empty at first.
+    /// A path of an existing file to read, empty at first. OK waits for it ([`Needed::Always`]); see [`Self::needed`].
     pub fn open_file(key: &str, label: &str, extensions: &[&str], doc: &str) -> Self {
-        Self::of(key, label, Kind::File { save: false, extensions: extensions.iter().map(|e| e.to_string()).collect() }, json!(""), doc)
+        Self::of(
+            key,
+            label,
+            Kind::File { save: false, extensions: extensions.iter().map(|e| e.to_string()).collect(), needed: Needed::Always },
+            json!(""),
+            doc,
+        )
     }
 
     /// A path of a file to write, empty at first.
     pub fn save_file(key: &str, label: &str, extensions: &[&str], doc: &str) -> Self {
-        Self::of(key, label, Kind::File { save: true, extensions: extensions.iter().map(|e| e.to_string()).collect() }, json!(""), doc)
+        Self::of(
+            key,
+            label,
+            Kind::File { save: true, extensions: extensions.iter().map(|e| e.to_string()).collect(), needed: Needed::Never },
+            json!(""),
+            doc,
+        )
+    }
+
+    /// A file field that OK waits for only in the case `when`.
+    pub fn needed(mut self, when: Needed) -> Self {
+        if let Kind::File { needed, .. } = &mut self.kind {
+            *needed = when;
+        }
+        self
+    }
+
+    /// Whether OK waits for this field's file: it is empty, and `values` make it needed.
+    pub fn needs_file(&self, values: &Map<String, Value>) -> bool {
+        let Kind::File { save: false, needed, .. } = &self.kind else { return false };
+        let text = |key: &str| values.get(key).and_then(Value::as_str).map(str::trim).unwrap_or_default();
+        text(&self.key).is_empty()
+            && match needed {
+                Needed::Always => true,
+                Needed::While { key, is } => text(key) == *is,
+                Needed::Never => false,
+            }
     }
 
     /// An order of the rows `labels`, at first as listed.
@@ -359,7 +404,7 @@ impl Field {
                 if matches!(self.kind, Kind::Multi { .. }) { "multi" } else { "choice" }
             }
             Kind::Folder => "folder",
-            Kind::File { save, extensions } => {
+            Kind::File { save, extensions, .. } => {
                 m.insert("extensions".into(), json!(extensions));
                 if *save { "saveFile" } else { "openFile" }
             }
@@ -415,7 +460,7 @@ impl Field {
             }
             Kind::Folder => Param::new(self.key.clone(), label, ParamKind::text("")).browse(PathKind::Folder),
             Kind::File { save: true, .. } => Param::new(self.key.clone(), label, ParamKind::text("")).browse(PathKind::SaveFile),
-            Kind::File { save: false, extensions } => {
+            Kind::File { save: false, extensions, .. } => {
                 let extensions: Vec<&str> = extensions.iter().map(String::as_str).collect();
                 Param::new(self.key.clone(), label, ParamKind::text("")).browse(PathKind::open_file(&extensions))
             }

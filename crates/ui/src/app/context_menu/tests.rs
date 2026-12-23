@@ -169,6 +169,21 @@ fn an_anchor_offers_its_name_and_its_removal() {
     assert!(layer(&app).anchors.is_empty());
 }
 
+/// Reverse Paths shows a check mark while the selected path has it on, and then turns it off.
+#[test]
+fn reverse_paths_turns_on_and_off_again() {
+    let mut app = edit_app();
+    for on in [true, false] {
+        app.tools.selection = serde_json::from_value(json!({"shapes": [0]})).unwrap();
+        let menu = call(&mut app, "ui.contextMenu.list", json!({"x": 400, "y": 100}));
+        let items = menu["sections"].as_array().unwrap().iter().flat_map(|s| s["items"].as_array().unwrap());
+        let item = items.into_iter().find(|i| i["command"] == "path.setReversePaths").unwrap_or_else(|| panic!("{menu}"));
+        assert_eq!(item["checked"], !on, "{item}");
+        call(&mut app, "ui.contextMenu.invoke", json!({"command": "path.setReversePaths"}));
+        assert_eq!(layer(&app).paths().next().unwrap().info.attrs.reverse_paths, on);
+    }
+}
+
 /// The menu of one guide cuts the paths along it.
 #[test]
 fn slice_along_guide_cuts_the_paths_at_the_clicked_guide() {

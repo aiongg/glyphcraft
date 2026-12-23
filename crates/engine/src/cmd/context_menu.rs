@@ -800,6 +800,9 @@ impl Menu<'_> {
                 m.insert("glyphs".into(), json!([scene.glyph]));
                 m.insert("export".into(), json!(!exports));
             }
+            "path.setReversePaths" => {
+                m.insert("reverse".into(), json!(!rules::paths_reversed(scene, selection)));
+            }
             "path.setMask" => {
                 let shapes: Vec<usize> = m
                     .get("shapes")

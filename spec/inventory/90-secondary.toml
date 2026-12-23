@@ -4372,7 +4372,7 @@ guesses = [
 
 [[command]]
 id = "bitmap.regenerateGlyphs"
-label = "Regenerate Bitmap Glyphs…"
+label = "Regenerate Bitmap Glyphs"
 menu = ["Glyph", "Images"]
 shortcut = ""
 kind = "engine"
@@ -4392,7 +4392,7 @@ guesses = [
 
 [[command]]
 id = "bitmap.removeGlyphs"
-label = "Remove Bitmap Glyphs…"
+label = "Remove Bitmap Glyphs"
 menu = ["Glyph", "Images"]
 shortcut = ""
 kind = "engine"

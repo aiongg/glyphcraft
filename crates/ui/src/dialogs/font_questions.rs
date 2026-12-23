@@ -16,7 +16,7 @@ use glyphcraft_engine::model::MAX_NAME_LEN;
 use serde_json::{Map, Value, json};
 
 use super::export::master_field;
-use super::fields::{Field, Kind, MAX_CHOICES};
+use super::fields::{Field, Kind, MAX_CHOICES, Needed};
 use super::spec::{DialogSpec, Fields, Shaped};
 use crate::app::GlyphCraftApp;
 use crate::shell::kerning_tools::{DEFAULT_MAX_DIFFERENCE, MAX_DIFFERENCE};
@@ -213,7 +213,8 @@ fn group_fields(_: &Session) -> Vec<Field> {
 fn rule_fields(_: &Session) -> Vec<Field> {
     vec![
         Field::text_area("rules", "Rules", MAX_RULES_TEXT, RULE_LINES, "The construction rules, one per line"),
-        Field::open_file("path", "Rules File", &[], "A text file of construction rules, read when no rules are typed"),
+        Field::open_file("path", "Rules File", &[], "A text file of construction rules, read when no rules are typed")
+            .needed(Needed::While { key: "rules", is: "" }),
         Field::bool("overwrite", "Rebuild Glyphs That Exist", true, "Off: glyphs the font has stay as they are"),
     ]
 }

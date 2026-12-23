@@ -31,6 +31,8 @@ craft::ui::words! {
     pub struct DialogWords {
         /// The menu of a dialog's actions, at its bottom left.
         actions: "glyphcraftDialog.actions" = "Actions";
+        /// Why OK is greyed out while a file field is empty.
+        choose_file: "glyphcraftDialog.chooseFile" = "Choose a file first";
     }
 }
 
@@ -70,6 +72,8 @@ pub struct FormView {
     /// The actions menu: id and label.
     pub actions: Vec<(String, String)>,
     pub can_confirm: bool,
+    /// OK waits for a file to be chosen.
+    pub needs_file: bool,
 }
 
 impl FormView {
@@ -90,6 +94,7 @@ impl FormView {
             third_key: third.map(|t| t.key.to_string()),
             actions: d.actions.iter().map(|a| (a.id.to_string(), a.label.to_string())).collect(),
             can_confirm: d.can_confirm(),
+            needs_file: d.missing_file().is_some(),
         }
     }
 
@@ -209,6 +214,9 @@ pub fn view(ui: &mut Ui, v: &FormView, rows: &mut DialogFields) -> Shown {
     let actions: Vec<Entry<String>> = v.actions.iter().map(|(id, label)| Entry::new(id.clone(), Label::from(label.clone()))).collect();
     let title = Label::from(v.title.clone());
     let mut dialog = FormDialog::new(title.clone(), Bind::bound(&mut *rows)).accept_stays_open(true).alt_resets(false).ok_enabled(v.can_confirm);
+    if v.needs_file {
+        dialog = dialog.ok_reason(words.choose_file.clone());
+    }
     if !v.ok.is_empty() {
         dialog = dialog.ok_label(Label::from(v.ok.clone()));
     }
