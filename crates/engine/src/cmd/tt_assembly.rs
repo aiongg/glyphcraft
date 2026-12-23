@@ -21,7 +21,9 @@
 
 use std::sync::Arc;
 
-use glyphcraft_hinting::imported::{ImportedProgram, imported_program, remove_imported_program, set_imported_program};
+use glyphcraft_hinting::imported::{
+    ImportedProgram, imported_program, numbers_turned, remove_imported_program, set_imported_program, set_numbers_turned,
+};
 use glyphcraft_hinting::settings::{CVT_TABLE, FPGM_TABLE_ASSEMBLY, IMPORTED_GLYPH_PROGRAM_KEY, PREP_TABLE_ASSEMBLY, main_master};
 use glyphcraft_hinting::tt_instructions;
 use glyphcraft_hinting::ttasm::{self, AsmError, MAX_GLYPH_PROGRAM_BYTES, MAX_PROGRAM_TEXT};
@@ -442,6 +444,9 @@ fn run(s: &mut Session, v: &Value) -> Result<Value> {
                 ImportedProgram::Absent | ImportedProgram::Stale => None,
             };
             let absent = matches!(imported_program(layer), ImportedProgram::Absent);
+            // A new text numbers the points as the one it replaces, and the first one in an opened TrueType font as that
+            // font does.
+            let turned = if absent { font.source.truetype_outlines } else { numbers_turned(layer) };
             let changed = if remove { !absent } else { current != Some(assembled.text.as_str()) };
             if !remove && tt_instructions(layer).is_ok_and(|list| !list.is_empty()) {
                 warnings.push("the layer also has TrueType Instructor hints: export writes these instructions in their place".into());
@@ -462,6 +467,7 @@ fn run(s: &mut Session, v: &Value) -> Result<Value> {
                             remove_imported_program(layer);
                         } else {
                             set_imported_program(layer, assembled.text.clone());
+                            set_numbers_turned(layer, turned);
                         }
                         Ok(())
                     })

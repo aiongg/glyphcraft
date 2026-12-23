@@ -30,6 +30,7 @@ pub const METHODS: &[(&str, Method)] = &[("ui.elements", list)];
 const KEEP_PASSES: u32 = 600;
 /// Frames drawn before a request is answered: the one that applies what the requests before it fired, the first one
 /// with a tree, and one in which the widgets that describe themselves from the pass before have done so.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub const FRAMES: u64 = 3;
 /// Most elements kept of one window.
 const MAX_WINDOW_ELEMENTS: usize = 20_000;

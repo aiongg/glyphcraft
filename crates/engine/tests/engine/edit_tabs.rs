@@ -154,6 +154,24 @@ fn each_tab_keeps_its_master_layers_and_side() {
 }
 
 #[test]
+fn a_command_on_the_tab_shown_last_says_that_only_other_tabs_are_open() {
+    let (mut s, regular, _) = two_masters();
+    let pick = json!({"glyphs": ["A"], "layer": regular});
+    assert!(refused(&mut s, "layers.select", pick.clone()).contains("view.newTab opens one"));
+    run(&mut s, "view.newTab", json!({"glyphs": ["A"]}));
+    run(&mut s, "view.newTab", json!({"glyphs": ["B"]}));
+    run(&mut s, "fontView.show", json!({}));
+    run(&mut s, "view.closeTab", json!({"index": 3}));
+    assert_eq!(strip(&mut s), (vec![1], None));
+    for (id, params) in [("layers.select", pick.clone()), ("path.editBackground", json!({}))] {
+        let error = refused(&mut s, id, params);
+        assert!(error.contains("view.showTab shows one") && !error.contains("no Edit View tab is open"), "{id}: {error}");
+    }
+    run(&mut s, "view.showTab", json!({"index": 2}));
+    run(&mut s, "layers.select", pick);
+}
+
+#[test]
 fn a_deleted_layer_falls_back_to_its_master_and_undo_brings_it_back() {
     let (mut s, regular, bold) = two_masters();
     let backup = run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["A"], "name": "Backup"}))["layer"].as_str().unwrap().to_string();

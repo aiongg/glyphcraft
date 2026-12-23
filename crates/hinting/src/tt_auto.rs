@@ -1530,8 +1530,8 @@ fn ps_stems(input: &AutoGlyph, zones: &[(f64, f64, bool)], warnings: &mut Vec<St
     if contours.is_empty() {
         return StemEdges::default();
     }
-    // The analysis takes the inside of counter-clockwise contours for ink; a layer of an opened
-    // TrueType font is drawn clockwise. Only the edges are used, so the direction is free here.
+    // The analysis takes the inside of counter-clockwise contours for ink; a layer may
+    // be drawn clockwise. Only the edges are used, so the direction is free here.
     let clockwise = contours.iter().map(|c| c.area()).sum::<f64>() < 0.0;
     let contours: Vec<BezPath> = if clockwise { contours.iter().map(BezPath::reverse_subpaths).collect() } else { contours };
     let settings = input.settings;

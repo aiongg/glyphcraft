@@ -21,14 +21,18 @@ mod tests;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Glyph};
+use glyphcraft_model::Font;
+#[cfg(not(target_arch = "wasm32"))]
+use glyphcraft_model::Glyph;
 use serde_json::{Map, Value, json};
 
 use super::common::{report_locked, skip_locked};
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
-use compare::{Change, Options, Part, Place, What};
+#[cfg(not(target_arch = "wasm32"))]
+use compare::Place;
+use compare::{Change, Options, Part, What};
 
 /// Most changes one source diff lists.
 pub const MAX_SOURCE_CHANGES: usize = 1_000_000;

@@ -617,6 +617,11 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
     refuse_failed(p, &failed, o.ignore_errors)?;
     let mut after = session.font()?.clone();
     std::sync::Arc::make_mut(&mut after.info).settings = settings;
+    let reversed = o.action == OutlineAction::CorrectDirection && matches!(o.winding, Winding::TrueType | Winding::Reverse);
+    if reversed && Lists::read(p)?.without_empty().is_none() {
+        // As in `mark_curves`: the contours no longer run as opening the font left them.
+        after.source.truetype_outlines = false;
+    }
     let changed: Vec<&str> =
         after.glyphs.iter().filter(|g| before.glyph(&g.name).is_none_or(|old| old.layers != g.layers)).map(|g| g.name.as_str()).collect();
     let summary = json!({"kind": "source", "changed": changed, "skipped": skipped, "failed": failed});
@@ -850,7 +855,13 @@ fn leave_unmatched(p: &Params, font: &glyphcraft_model::Font, glyphs: &mut Vec<S
 /// Records in the masters of a converted font saved as UFO which curves it has now
 /// ([`CURVE_TYPE_KEY`]), when every glyph was converted: `complete` says none failed or was
 /// skipped. A conversion to cubic takes the record away in any format.
+///
+/// A document once opened from a TrueType font whose contours were reversed here holds them the
+/// TrueType way, like any other converted source: `outlines.keepDirection` has to keep them so.
 fn mark_curves(font: &mut glyphcraft_model::Font, format: crate::io::SaveFormat, r: &CurveRequest, complete: bool) {
+    if r.whole && !r.to_cubic && !r.keep_direction {
+        font.source.truetype_outlines = false;
+    }
     let whole = r.whole && complete;
     if r.to_cubic {
         if font.masters.iter().all(|m| m.user_data.get(CURVE_TYPE_KEY).is_none()) {

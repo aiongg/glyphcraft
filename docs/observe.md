@@ -32,11 +32,11 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1843 rows to check: 3652 guesses and 1248 observe steps.**
+**1844 rows to check: 3653 guesses and 1249 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
-| **Built milestones (M0 to M6)** | all | **662** |
+| **Built milestones (M0 to M6)** | all | **663** |
 | Built milestones (M0 to M6) | Edit View: drawing, guides, layers and the Palette | 167 |
 | Built milestones (M0 to M6) | Edit View: text mode and preview | 37 |
 | Built milestones (M0 to M6) | Components and anchors | 89 |
@@ -46,7 +46,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 | Built milestones (M0 to M6) | Font View | 130 |
 | Built milestones (M0 to M6) | Font Info and features | 34 |
 | Built milestones (M0 to M6) | Interpolation | 1 |
-| Built milestones (M0 to M6) | Files: open, import, export | 72 |
+| Built milestones (M0 to M6) | Files: open, import, export | 73 |
 | Built milestones (M0 to M6) | Settings and the window | 20 |
 | Built milestones (M0 to M6) | Elsewhere | 8 |
 | **Later milestones (after M6)** | all | **1181** |
@@ -66,7 +66,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 | Later milestones (after M6) | Scripts, plug-ins and URLs | 66 |
 | Later milestones (after M6) | Elsewhere | 30 |
 
-## Built milestones (M0 to M6) (662)
+## Built milestones (M0 to M6) (663)
 
 ### Edit View: drawing, guides, layers and the Palette (167)
 
@@ -2239,7 +2239,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: In a two-master font, give `A` an intermediate layer at the midpoint with its `top` anchor moved, and `Aacute` an intermediate layer at the same location under the other master: note where the acute sits on `Aacute`'s intermediate layer.
   - Observe: Remove `A`'s intermediate layer and move `Aacute`'s to a quarter of the way: note whether the acute and the width follow `A` interpolated there or `A`'s master layer.
 
-### Files: open, import, export (72)
+### Files: open, import, export (73)
 
 - [ ] `file.save` (M1, handbook, live): Save
   - Guess: The save chooser offers one filter with every source extension, and the chosen extension picks the format (no extension: the native format); the reference's format pop-up in its save sheet is documented but its layout is not observed.
@@ -2284,6 +2284,9 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Open a TTF whose glyphs are named uni0041, uni0410 and glyph00005, and note which names change.
   - Observe: Open a UFO whose features.fea substitutes a glyph named uni0411, and note whether that glyph is renamed and whether the feature code changes.
   - Observe: With Keep Glyph Names from Imported Files on, open a TTF, then note whether Font Info › Other shows Use Custom Naming checked.
+- [ ] `open.truetypeKeepsQuadratic` (behavior, M1, handbook): TrueType outlines are imported as quadratic curves, not converted
+  - Guess: An opened TrueType font shows its contours in the PostScript direction, as sources are drawn; no source says whether the reference turns them round on opening or shows them as the font has them.
+  - Observe: Open a TTF that GlyphCraft exported from T1, select a contour and note its direction and start node, then export it as TTF again and compare the order of the points with the first file.
 - [ ] `file.exportUfo` (M1, handbook, live): Export UFO
   - Guess: The export stops at a UFO of the same name that this document did not export; whether the reference asks, replaces or renames is not observed.
 - [ ] `file.open` (M1, handbook, live): Open…
@@ -2581,8 +2584,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `audit.outlineFixOrder` (behavior, M3, docs): Outline fixes run in a fixed order: coincident points, flat curves and…
   - Guess: The findings of binary checks are not computed again between layer steps; their calls (widths, anchors, emptying a glyph) do not depend on point addresses. Comparing with a run that recompiles before each step would settle whether it matters.
 - [ ] `audit.run` (M3, docs, live): Run Audit
-  - Guess: A source's instances are compiled as TrueType for the binary checks whatever outline format the source exports, and at most 32 of them; a run of the reference auditors on a source would settle whether the CFF flavour or every instance should be read.
-  - Guess: On a source, the family checks receive every instance compiled from it, the variable font included; checks that should compare only the static instances would need the reference tools' behaviour on sources to settle it.
+  - Guess: Whatever outline format the source exports, its instances are compiled as TrueType for the binary checks, and also as CFF for the checks that need CFF outlines, at most 32 instances; a run of the reference auditors on a source would settle whether only the exported format, or every instance, should be read.
+  - Guess: On a source, the family checks receive every instance compiled from it, the variable font included (those that need CFF outlines, the static instances compiled as CFF); checks that should compare only the static instances would need the reference tools' behaviour on sources to settle it.
 - [ ] `audit.fix` (M3, docs, live): Fix Issues
   - Guess: An outline fix on a composite glyph only reports unless `safeOnly` is false (21-qa question 4).
   - Guess: The fixes of M12 run in the three stages and the order of docs/spec/21-qa.md § 5 › Fix calls (glyph data, then layers, then kerning, feature code and hints); no reference tool fixes all of these, so a case where the order changes the result would settle it.
@@ -6325,7 +6328,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `open.postscriptHintsPreserved` (behavior, M10, handbook): From a CFF or Type 1 font, most glyph-level stem hints, the…
   - Guess: Imported stem hints are numbers, none linked to nodes, and a stem repeated by hint replacement is kept once; opening a CFF font with hint replacement in the reference app would show whether it keeps repeats or links edges to nodes.
 - [ ] `ufo.truetypeGlyphInstructions` (behavior, M10, docs): A GLIF lib's public.truetype.instructions (assembly, formatVersion "1", id) is read into the…
-  - Guess: The id is computed on the outline as stored, in the UFO's point order, which is what a compiler that keeps the contour direction makes of it; a UFO compiled with contours reversed (ufo2ft's default for TrueType) would see different ids. Compiling a UFO with instructions written by the reference app would show which direction its ids assume.
+  - Guess: An id is accepted for the outline in the UFO's point order, which a compiler that keeps the contour direction makes of it, and for the outline with its contours reversed and their first points kept, which ufo2ft makes of it by default for TrueType. A program read is written back with the id of the order it numbers, and one of an opened TrueType font with that of the font's points. Compiling a UFO with instructions written by the reference app would show which direction its ids assume.
   - Guess: A layer with both contours and components, cubic curves or open contours gets no public.truetype.instructions, since the compilers change its points; its program stays under GlyphCraft's keys.
 - [ ] `ufo.truetypeFontInstructions` (behavior, M10, docs): lib.plist's public.truetype.instructions is read into the master: controlValue into the cvt Table…
   - Guess: Stated maxp values below what the programs need are raised to the need, where ufo2ft writes them as stated; a font with a too-low stated value would crash a rasterizer otherwise.

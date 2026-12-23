@@ -89,6 +89,11 @@ impl Alternates {
         self.records.len()
     }
 
+    /// How many substitutions the records that convert have.
+    pub(crate) fn pairs(&self) -> usize {
+        self.records.iter().map(|r| r.pairs.len()).sum()
+    }
+
     /// Every record of the table converts.
     pub(crate) fn complete(&self) -> bool {
         !self.records.is_empty() && self.records.len() == self.total
