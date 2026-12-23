@@ -146,7 +146,10 @@ pub fn assemble(font: &Font, entries: &Features, target: &Target, values: &dyn T
     let lower_target = if target.is_variable() { LowerTarget::Variable } else { LowerTarget::Static(values.location()) };
     let mut syntax = VariableSyntax::new(values.feature_axes(), lower_target);
     let mut state = FileState::new(values.glyphs().iter().map(String::as_str));
-    groups.iter().flat_map(|(_, list)| list.iter()).for_each(|entry| state.avoid_names(&entry.code));
+    for entry in groups.iter().flat_map(|(_, list)| list.iter()) {
+        state.avoid_names(&entry.code);
+        syntax.avoid_names(&entry.code);
+    }
     let mut pieces: Vec<(EntryRef, String, OffsetMap)> = Vec::new();
     let mut diagnostics: Vec<EntryDiagnostic> = Vec::new();
     let mut warnings: Vec<EntryDiagnostic> = Vec::new();
