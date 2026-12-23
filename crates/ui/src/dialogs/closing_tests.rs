@@ -1,14 +1,17 @@
 //! A person can leave every dialog: each one the window has opens, and Escape, its × and its cancel button close it for
-//! good. The keys and clicks go through the window, frame by frame, as the desktop app runs them.
+//! good. The other buttons do their job, and a dialog that closed opens again. The keys and clicks go through the window,
+//! frame by frame, as the desktop app runs them.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use craft::host::{Host, Picked, ScriptedFiles};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WindowKey;
 use craft::ui::shell::WindowDialogs;
+use craft::ui::testing::Frames;
 use craft::ui::testing::input::key_press;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, pos2};
 use glyphcraft_engine::Session;
@@ -17,7 +20,7 @@ use serde_json::{Value, json};
 
 use super::{SPECS, filters_with_params, form, generated_id};
 use crate::app::recovery::{Leftover, Problem, RecoveryHost, Snapshot};
-use crate::app::{Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 use crate::shell::components::{SmartGlyphView, SmartTargets};
 use crate::testing::TestApp;
 
@@ -232,6 +235,7 @@ fn modules(dir: &Path) -> Vec<Row> {
         no_button(row("craft: recovered documents", |t| crate::app::recovery::start(&mut t.app, Some(Box::new(OneLeftover))))),
         // Escape does not close it while its callout marks a menu: craft shows the
         // callout as a popover over the palette, and Escape reaches the top layer only.
+        // craft-libs 3019d5f7e4 passes it on to the palette: with that version, `escape` is true.
         Row { escape: false, outside: true, cross: false, button: false, ..shell("craft: the command palette", "app.commandPalette", json!({})) },
     ];
     for (id, params) in [
@@ -461,4 +465,95 @@ fn escape_the_cross_and_cancel_close_every_module_dialog() {
 #[test]
 fn escape_the_cross_and_cancel_close_every_spec_dialog() {
     check(specs);
+}
+
+/// Presses the button `label` of the window's dialog.
+fn press(t: &mut TestApp, label: &str) {
+    let found = buttons(t);
+    let at = found.iter().rev().find(|b| b.label == label).unwrap_or_else(|| panic!("no {label} among {found:?}")).at;
+    for events in click(at) {
+        t.frame_with(events);
+    }
+    t.frames(SETTLE);
+}
+
+/// The dialogs whose app state says "open" while they show: the button does its job and closes the dialog, its command
+/// closes it too, and after each of the two it opens again.
+#[test]
+fn ok_does_its_job_and_a_closed_dialog_opens_again() {
+    let shell = |id: &'static str, params: Value| (id, params);
+    let text = |t: &TestApp| crate::canvas::text::reply(&t.app)["text"].clone();
+    let components = |t: &TestApp| json!(t.app.session.font().unwrap().glyph("B").unwrap().layers[0].shapes.len());
+    type Did = fn(&TestApp) -> Value;
+    type Call = (&'static str, Value);
+    let picker = "editView.chooseGlyph";
+    let jobs: [(Call, Call, &str, Did); 3] = [
+        (shell("edit.find", json!({"query": "A"})), shell("edit.find", json!({"open": false})), "Insert", text),
+        (shell(picker, json!({"glyph": "B", "query": "A"})), shell(picker, json!({"open": false})), "Choose", components),
+        (shell("edit.selectSampleText", json!({})), shell("edit.selectSampleText", json!({"index": 1})), "Choose", text),
+    ];
+    for (open, close, button, did) in jobs {
+        let mut t = app(None);
+        let run = |t: &mut TestApp, (id, params): &Call| {
+            t.app.status.clear();
+            send(t, Msg::Shell(CommandRef::with_params(*id, params.clone())));
+            t.frames(SETTLE);
+            assert!(t.app.status.is_empty(), "{id} {params}: {}", t.app.status);
+        };
+        run(&mut t, &open);
+        assert!(shows(&t), "{open:?} opens it");
+        run(&mut t, &close);
+        assert!(!shows(&t), "{close:?} closes it");
+        run(&mut t, &("editView.setText", json!({"text": "B"})));
+        run(&mut t, &open);
+        assert!(shows(&t), "{open:?} opens it after its command closed it");
+        let before = did(&t);
+        press(&mut t, button);
+        assert!(!shows(&t), "{open:?}: {button} closes it");
+        assert_ne!(did(&t), before, "{open:?}: {button} does its job: {}", t.app.status);
+        run(&mut t, &open);
+        assert!(shows(&t), "{open:?} opens it after {button}");
+    }
+}
+
+/// A save refused because another program changed the file, answered in each way, while a device waits for the preview:
+/// each of the two questions gets its own answer.
+#[test]
+fn the_changed_on_disk_question_and_the_device_notice_each_get_their_answer() {
+    for button in ["Replace", "Save As…", "Cancel"] {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-ui-changed-{}-{}", button.len(), std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (path, elsewhere) = (dir.join("Font.glyphspackage"), dir.join("Other.glyphspackage"));
+        let files = ScriptedFiles::answering([Picked::Paths(vec![elsewhere.clone()])]);
+        let host = Host::builder(APP).files(Arc::new(files)).build();
+        let mut t = TestApp::over(Frames::new(), GlyphCraftApp::with_edit_tab(session(), Arc::new(host)));
+        t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": path}}));
+        let width = |path: &Path| {
+            let mut s = Session::new();
+            s.execute("file.open", &json!({"path": path})).unwrap();
+            s.font().unwrap().glyph("A").unwrap().layers[0].width
+        };
+        let mut other = Session::new();
+        other.execute("file.open", &json!({"path": path})).unwrap();
+        other.execute("spacing.setWidth", &json!({"glyphs": ["A"], "value": 1234})).unwrap();
+        other.execute("file.save", &json!({})).unwrap();
+        t.ok("engine.execute", json!({"command": "spacing.setWidth", "params": {"glyphs": ["A"], "value": 777}}));
+
+        send(&mut t, Msg::run("file.save", json!({})));
+        t.frames(SETTLE);
+        assert!(shows(&t), "the save asks: {}", t.app.status);
+        assert!(t.app.session.sharing_mut().ask("192.168.1.20", &[]));
+        t.frames(SETTLE);
+        press(&mut t, button);
+        assert_eq!(width(&path), if button == "Replace" { 777.0 } else { 1234.0 }, "{button}: {}", t.app.status);
+        assert_eq!(elsewhere.exists(), button == "Save As…", "{button}: {}", t.app.status);
+        assert_eq!(t.app.session.active().unwrap().modified(), button == "Cancel", "{button}: {}", t.app.status);
+        assert_eq!(t.app.view.changed_on_disk, None, "{button}");
+
+        assert!(shows(&t), "{button}: the device is asked about next");
+        press(&mut t, "Accept");
+        assert!(!shows(&t) && t.app.session.sharing().pending.is_empty(), "{button}: {}", t.app.status);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -325,6 +325,12 @@ impl StackDialog for SettingsDialog {
 /// The notice for a device that asks to see External Preview.
 struct DeviceNotice(String);
 
+/// The prompt of the notice, before its words. It is an instance of its own, so that neither its answer nor the one of
+/// another [`StandardPrompt`] is taken for the other's.
+fn device_prompt(message: String) -> StandardPrompt {
+    StandardPrompt::custom(message).instance("external preview device")
+}
+
 /// Opens the window while the app asks for it, refreshes it, posts what the person did and closes it when the app
 /// closed it; asks about each new External Preview device while the window is closed.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
@@ -351,14 +357,14 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
 }
 
 fn device_notice(host: &mut DialogHost, app: &mut GlyphCraftApp) {
-    if let Some(answer) = host.take::<StandardPrompt>().and_then(DialogResult::ok) {
-        let mut answer = answer;
-        if let Some(DeviceNotice(device)) = answer.take_tag::<DeviceNotice>() {
-            match answer.choice {
-                PromptChoice::Proceed => app.sent.push(Msg::run("sharing.answerDevice", json!({ "device": device, "trust": true }))),
-                PromptChoice::Alternate => app.sent.push(Msg::run("sharing.answerDevice", json!({ "device": device, "trust": false }))),
-                _ => {}
-            }
+    let id = device_prompt(String::new()).id();
+    if let Some(mut answer) = host.take_by_id::<StandardPrompt>(id).and_then(DialogResult::ok)
+        && let Some(DeviceNotice(device)) = answer.take_tag::<DeviceNotice>()
+    {
+        match answer.choice {
+            PromptChoice::Proceed => app.sent.push(Msg::run("sharing.answerDevice", json!({ "device": device, "trust": true }))),
+            PromptChoice::Alternate => app.sent.push(Msg::run("sharing.answerDevice", json!({ "device": device, "trust": false }))),
+            _ => {}
         }
     }
     let pending = &app.session.sharing().pending;
@@ -370,7 +376,7 @@ fn device_notice(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let Some(device) = pending.iter().find(|d| !st.noticed.contains(d)).cloned() else { return };
     st.noticed.push(device.clone());
     let words = SettingsWords::english();
-    let prompt = StandardPrompt::custom(format!("{} {device}", words.device_asks.as_str()))
+    let prompt = device_prompt(format!("{} {device}", words.device_asks.as_str()))
         .paragraph(words.device_note.clone())
         .button(PromptChoice::Proceed, words.accept.clone())
         .button(PromptChoice::Alternate, words.refuse.clone())

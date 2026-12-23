@@ -65,7 +65,7 @@ impl TestApp {
     }
 
     /// `app` on `frames`, after its first frame.
-    fn over(mut frames: Frames, app: GlyphCraftApp) -> TestApp {
+    pub(crate) fn over(mut frames: Frames, app: GlyphCraftApp) -> TestApp {
         frames.screen(egui::vec2(SCREEN[0], SCREEN[1]));
         frames.host(Arc::clone(&app.host));
         let mut test = TestApp { app, frames };

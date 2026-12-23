@@ -11,6 +11,9 @@
 //! - A dialog the app closed ends its next `show` with `DialogResult::Cancel`. A hidden one (`opened` bound to false)
 //!   reports no close and stays on the host.
 //!
+//! Two modules that show the same dialog type (`StandardPrompt`) tell their answers apart by an instance: `take` hands
+//! an answer to whichever asks first.
+//!
 //! Form dialogs over one command's parameters are specs ([`spec::DialogSpec`]): a package lists its specs and adds one
 //! line to [`SPECS`]; `form.rs` keeps the open one in the app layer and `host.rs` shows it. `docs/ui.md` has the API.
 
