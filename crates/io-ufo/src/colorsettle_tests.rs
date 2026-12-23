@@ -1,4 +1,4 @@
-use glyphcraft_model::{Anchor, Component, Dimension, Path, ShapeAttrs};
+use glyphcraft_model::{Anchor, AxisRule, Component, Dimension, Path, ShapeAttrs};
 
 use super::*;
 use crate::colorkeys::COLOR_LAYERS;
@@ -61,6 +61,25 @@ fn list(font: &Font) -> Option<&Value> {
 
 fn has_loss(font: &Font, part: &str) -> bool {
     crate::ufo::info_losses(font).iter().any(|l| l.contains(part))
+}
+
+/// An alternate palette layer is drawn in its range only, so the mapping, which has no ranges, does
+/// not name it.
+#[test]
+fn an_alternate_palette_layer_is_not_in_the_layer_mapping_of_a_ufo() {
+    let rules = vec![AxisRule { min: Some(500.0), max: None }];
+    let font = font_with(|m| {
+        let mut alternate = palette_layer(m, 1, rect(ShapeAttrs::default()), false);
+        alternate.info.attrs.axis_rules = rules.clone();
+        vec![("A", palette_layer(m, 0, rect(ShapeAttrs::default()), false)), ("A", alternate)]
+    });
+    let plain = files_alone(&font);
+    let mapped: Vec<_> = other_layers(&plain, "A").iter().filter_map(|l| l.info.attrs.color_palette).collect();
+    assert_eq!((mapped, other_layers(&plain, "A").len()), (vec![PaletteEntry::Index(0)], 2));
+    let back = reopened(&font);
+    let layers = other_layers(&back, "A");
+    let alternate = layers.iter().find(|l| l.info.attrs.color_palette == Some(PaletteEntry::Index(1))).unwrap();
+    assert_eq!((layers.len(), &alternate.info.name, &alternate.info.attrs.axis_rules), (2, &None, &rules));
 }
 
 #[test]
@@ -155,14 +174,42 @@ fn a_colour_glyph_paint_names_only_glyphs_in_the_list() {
 }
 
 #[test]
-fn a_master_layer_painting_glyphs_the_list_cannot_hold_is_named_as_lost() {
+fn a_master_layer_the_list_cannot_hold_keeps_its_full_colour() {
+    // `A` paints a glyph the list cannot hold, `D`'s master layer has a stroke, `E`'s no shapes.
     let mut font = font_with(|m| vec![("B", full_layer(m, component("C"))), ("C", full_layer(m, component("B")))]);
     {
         let mut a = font.glyph_mut("A").unwrap();
         a.layers[0].shapes = vec![component("B")];
         a.layers[0].info.attrs.full_color = true;
     }
-    assert!(has_loss(&font, "the full colour of master layers with a component of a glyph"), "{:?}", crate::ufo::info_losses(&font));
+    let stroke = ShapeAttrs { stroke_width: Some(Dimension::Number(10.0)), ..Default::default() };
+    for (name, shapes) in [("D", vec![rect(stroke)]), ("E", Vec::new())] {
+        let mut g = font.glyph_mut(name).unwrap();
+        g.layers[0].shapes = shapes;
+        g.layers[0].info.attrs.full_color = true;
+    }
+    assert!(!has_loss(&font, "full colour") && !has_loss(&font, "drawing attributes"), "{:?}", crate::ufo::info_losses(&font));
     let back = reopened(&font);
-    assert!(!back.glyph("A").unwrap().layers[0].info.attrs.full_color);
+    for (name, shapes) in [("A", 1), ("D", 1), ("E", 0)] {
+        let layers = &back.glyph(name).unwrap().layers;
+        assert_eq!((layers.len(), layers[0].info.attrs.full_color, layers[0].shapes.len()), (1, true, shapes), "{name}");
+    }
+    assert!(matches!(&back.glyph("D").unwrap().layers[0].shapes[0], Shape::Path(p) if p.info.attrs.stroke_width == Some(Dimension::Number(10.0))));
+    assert_eq!(crate::ufo::write(&back).unwrap(), crate::ufo::write(&font).unwrap());
+}
+
+#[test]
+fn a_master_layer_of_several_fills_is_named_as_lost() {
+    let mut font = font_with(|_| Vec::new());
+    let fill = |index: u16| ShapeAttrs { fill_color: Some(Color::Palette { index, alpha: 1.0 }), ..Default::default() };
+    let paint = |font: &mut Font, shapes: Vec<Shape>| {
+        let mut a = font.glyph_mut("A").unwrap();
+        a.layers[0].shapes = shapes;
+        a.layers[0].info.attrs.full_color = true;
+    };
+    paint(&mut font, vec![rect(fill(0))]);
+    assert!(!has_loss(&font, "the full colour of master layers"), "{:?}", crate::ufo::info_losses(&font));
+    assert!(reopened(&font).glyph("A").unwrap().layers[0].info.attrs.full_color);
+    paint(&mut font, vec![rect(fill(0)), rect(fill(1))]);
+    assert!(has_loss(&font, "the full colour of master layers"), "{:?}", crate::ufo::info_losses(&font));
 }

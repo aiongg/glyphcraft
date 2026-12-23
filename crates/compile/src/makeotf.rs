@@ -39,9 +39,10 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
+use glyphcraft_geom::Shape as _;
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::ufo_instance::{file_has, read_from_ufo};
-use glyphcraft_model::{DONT_USE_PRODUCTION_NAMES, Font, GlyphTable, Param, Params, Resolved, SourceFormat};
+use glyphcraft_model::{DONT_USE_PRODUCTION_NAMES, Font, GlyphTable, Param, Params, Resolved, Shape, SourceFormat};
 use read_fonts::tables::cmap::PlatformId;
 use read_fonts::{FontRef, TableProvider};
 use write_fonts::FontBuilder;
@@ -1003,8 +1004,8 @@ pub struct Prepared {
     pub finish: Finish,
     /// Whether the source is CID-keyed or its export makes it so by a parameter.
     pub cid_keyed: bool,
-    /// Whether a TrueType font is built from a compiled one with TrueType outlines, whose contours
-    /// already run the way the font needs.
+    /// Whether a TrueType font is built from a compiled one with TrueType outlines whose contours
+    /// run the way the font needs.
     pub keep_direction: bool,
     pub warnings: Vec<String>,
 }
@@ -1235,6 +1236,18 @@ fn underline_center(resolved: &Resolved) -> Vec<(&'static str, Value)> {
     let value = |name: &str, default: f64| resolved.params.get(name).and_then(crate::info::float).unwrap_or(default);
     let center = value("underlinePosition", -100.0) - value("underlineThickness", 50.0) / 2.0;
     glyphcraft_model::plist::Number::float(center).map(|n| ("underlinePosition", Value::Number(n))).into_iter().collect()
+}
+
+/// Whether the contours of the default master add up to ink drawn counter-clockwise. An edit such
+/// as `path.correctPathDirection` turns the contours of a font opened with TrueType outlines.
+fn drawn_the_postscript_way(font: &Font) -> bool {
+    let Ok(master) = font.default_master() else { return false };
+    let layers = font.glyphs.iter().filter_map(|g| g.layer(&master.id));
+    let paths = layers.flat_map(|l| &l.shapes).filter_map(|s| match s {
+        Shape::Path(p) if p.closed => p.to_bez().ok(),
+        _ => None,
+    });
+    paths.map(|p| p.area()).sum::<f64>() > 0.0
 }
 
 impl Project {
@@ -1507,11 +1520,12 @@ impl Project {
                 "the source's weight class {w} is not used: a project compile takes it from the full name ({computed}); a `table OS/2 {{ WeightClass … }}` block in the feature code sets it"
             ));
         }
-        let keep_direction = self.truetype && compiled_source && font.source.truetype_outlines;
+        let truetype_source = self.truetype && compiled_source && font.source.truetype_outlines;
+        let keep_direction = truetype_source && !drawn_the_postscript_way(&font);
         let finish = Finish {
             // The reference builds a TrueType source's font from the source's own tables and a few
             // it makes, and the `DSIG` of a release build is not among them.
-            stub_dsig: s.stub_dsig && (!keep_direction || s.seen.contains(&Key::Dsig)),
+            stub_dsig: s.stub_dsig && (!truetype_source || s.seen.contains(&Key::Dsig)),
             stub_cmap4: s.stub_cmap4,
             two_decimals: true,
             metrics: Some(metrics::Source { full_name, bold: s.bold, italic: s.italic, trademark, version, family, cid_version }),

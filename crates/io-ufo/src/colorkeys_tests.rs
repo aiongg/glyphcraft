@@ -532,3 +532,66 @@ fn ellipses_and_sweep_knobs_of_listed_gradients_come_back() {
     assert!(warnings.len() == 1 && warnings[0].contains("could not be read"), "{warnings:?}");
     assert!(back.masters[0].user_data.get(GRADIENTS).is_some());
 }
+
+/// What the paint of a listed gradient does not say comes back from our key: that a radial one runs to the farthest
+/// corner and what end point it states, circles in a square box, and stops out of order or outside 0 to 1.
+#[test]
+fn listed_gradients_come_back_exactly() {
+    let palette = |index: u16| Color::Palette { index, alpha: 1.0 };
+    let radial = |end: (f64, f64), end_radius: f64, circle: bool| GradientKind::Radial {
+        start: (0.2939, -0.0168).into(),
+        end: end.into(),
+        start_radius: 0.0,
+        end_radius,
+        angle: 0.0,
+        circle,
+    };
+    let linear = GradientKind::Linear { start: (0.25, 0.5).into(), end: (1.0, 0.5).into() };
+    let with_stops = |kind: GradientKind, extend: Extend, stops: &[(f64, u16)]| {
+        let stops = stops.iter().map(|&(offset, index)| ColorStop { offset, color: palette(index) }).collect();
+        ShapeAttrs { gradient: Some(Gradient { kind, stops, extend }), ..Default::default() }
+    };
+    let components = [
+        // One the paint says by itself: no entry.
+        painted("a.color0", Transform::default(), gradient(linear, Extend::Pad)),
+        painted("a.color0", Transform::default(), gradient(radial((0.0, 0.0), 0.0, false), Extend::Pad)),
+        painted("a.color1", Transform::default(), gradient(radial((0.2939, -0.0168), 0.5, true), Extend::Pad)),
+        painted("a.color0", Transform::default(), with_stops(linear, Extend::Pad, &[(1.0, 1), (0.0, 0)])),
+        painted("a.color0", Transform::default(), with_stops(linear, Extend::Pad, &[(-0.5, 1), (1.5, 0)])),
+        painted("a.color0", Transform::default(), with_stops(linear, Extend::Repeat, &[(0.75, 1), (0.25, 0), (0.5, 1)])),
+        painted("a.color0", Transform::default(), with_stops(linear, Extend::Reflect, &[(0.0, 1), (0.5, 1), (0.8, 0)])),
+    ];
+    let mut font = plain();
+    let m = master(&font);
+    // `a.color1` is as high as it is wide.
+    for s in &mut font.glyph_mut("a.color1").unwrap().layers[0].shapes {
+        if let Shape::Path(p) = s {
+            p.nodes.iter_mut().filter(|n| n.y == 700.0).for_each(|n| n.y = 200.0);
+        }
+    }
+    let layers: Vec<Layer> = components.into_iter().enumerate().map(|(k, c)| full(&m, k, c)).collect();
+    font.glyph_mut("a").unwrap().layers.extend(layers.clone());
+    let out = crate::ufo::write(&font).unwrap();
+    let text = String::from_utf8(out["lib.plist"].clone()).unwrap();
+    assert_eq!((text.matches("<key>geometry</key>").count(), text.matches("<key>offsets</key>").count()), (6, 4), "{text}");
+    let back = crate::ufo::read(&out).unwrap();
+    assert_eq!(other_layers(&back, "a"), layers);
+    assert_eq!(crate::ufo::write(&back).unwrap(), out, "written again the same");
+
+    // A master layer painted by its own glyph's entry.
+    let mut font = plain();
+    let attrs = gradient(radial((0.0, 0.0), 0.0, false), Extend::Pad);
+    {
+        let mut a = font.glyph_mut("a.color0").unwrap();
+        a.layers[0].info.attrs.full_color = true;
+        for s in &mut a.layers[0].shapes {
+            if let Shape::Path(p) = s {
+                p.info.attrs = attrs.clone();
+            }
+        }
+    }
+    let back = crate::ufo::read(&crate::ufo::write(&font).unwrap()).unwrap();
+    let layer = &back.glyph("a.color0").unwrap().layers[0];
+    assert!(layer.info.attrs.full_color);
+    assert!(matches!(layer.shapes.as_slice(), [Shape::Path(p)] if p.info.attrs == attrs), "{:?}", layer.shapes);
+}

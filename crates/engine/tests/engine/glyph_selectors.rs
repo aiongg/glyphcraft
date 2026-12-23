@@ -182,7 +182,9 @@ fn every_whole_font_command_reads_the_same_glyph_lists() {
             run(&mut s, "font.convert", with(json!({ "input": font, "to": "ttf", "output": out })));
             assert_eq!(glyphs_in(&out), want, "font.convert {what}");
             let out = dir.join("Merged").with_extension(font.extension().unwrap());
-            run(&mut s, "font.merge", json!({ "fonts": [with(json!({ "path": font }))], "output": out }));
+            // One of the fonts has to give `.notdef`.
+            let notdef = json!({ "path": font, "glyphs": ".notdef" });
+            run(&mut s, "font.merge", json!({ "fonts": [with(json!({ "path": font })), notdef], "output": out }));
             assert_eq!(glyphs_in(&out), want, "font.merge {what}");
         }
         let hinted = run(&mut s, "autohint.ps.runFont", with(json!({ "font": otf, "dryRun": true })));
