@@ -2,7 +2,7 @@
 
 The short note the next session reads first. Keep it current; sessions end without warning.
 
-_Updated: 2026-12-23: plan36 rounds 1 to 17 landed. Gate: fmt, spec, parity, layers, brands, assets, wasm and doctests pass; tests: 9,055 of 9,061 passed in the full run (60 skipped), and the six that failed, all mistakes in the tests, passed after fixes, in a rerun of their areas (84 of 84). Clippy is clean; it has not seen the fixes of those six tests. Generated docs are current._
+_Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 rounds 1 to 17 landed. Gate: fmt, clippy, spec, parity, layers, brands, assets, wasm and doctests pass; tests: 9,165 of 9,165 passed in the full run (59 skipped); the last commits, in the window and xtask, passed those crates' 866 tests. Generated docs are current._
 
 ## State of the tree
 
