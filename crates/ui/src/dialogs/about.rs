@@ -70,7 +70,7 @@ fn or_unknown(text: &str) -> &str {
 pub fn licence_lines() -> Vec<String> {
     let mut lines = paragraphs(NOTICE);
     lines.push(String::new());
-    lines.push("Assets (ASSETS.md):".into());
+    lines.push("Assets:".into());
     lines.extend(ASSETS.lines().filter_map(asset_line));
     lines.truncate(MAX_LICENCE_LINES);
     lines

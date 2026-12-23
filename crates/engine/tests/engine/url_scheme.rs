@@ -237,10 +237,10 @@ fn url_show_opens_a_tab_in_each_file() {
 
     // The last file is in front.
     let list = s.query("tabs.list", &json!({})).unwrap();
-    assert_eq!((&list["active"], &list["tabs"][0]["title"], &list["tabs"][1]["title"]), (&json!(2), &json!("X Y"), &json!("C")));
+    assert_eq!((&list["active"], &list["tabs"][0]["title"], &list["tabs"][1]["title"]), (&json!(2), &json!("XY"), &json!("C")));
     run(&mut s, "document.activate", json!({"index": 0}));
     let list = s.query("tabs.list", &json!({})).unwrap();
-    assert_eq!((&list["tabs"][0]["title"], &list["tabs"][0]["layer"]), (&json!("A A B"), &json!(backup)));
+    assert_eq!((&list["tabs"][0]["title"], &list["tabs"][0]["layer"]), (&json!("AAB"), &json!(backup)));
     let layout = s.query("editView.layout", &json!({})).unwrap();
     let shown: Vec<&Value> = layout["items"].as_array().unwrap().iter().map(|i| &i["layer"]).collect();
     assert_eq!(shown, [&json!(backup), &json!(master), &json!(master)], "each listed layer shows");

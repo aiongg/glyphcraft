@@ -42,7 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Stroke",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes: [index] (paths), width?: number | null (font units, more than 0 and at most 10000; null removes the stroke and takes no other key), height?: number | null (the pen's vertical size; null: the same as width), fill?: bool (a closed path is also filled), position?: percent (−100 wholly left of the path direction, 0 centred, 100 wholly right), join?: \"miter\" | \"round\" | \"bevel\" | \"roundFull\", capStart?: \"butt\" | \"round\" | \"square\" | \"roundInset\" | \"axisAligned\", capEnd?: same as capStart, capAxis?: \"auto\" | \"x\" | \"y\" (the axis an axis-aligned cap cuts along)} write the stroke attributes of the paths; keys not given keep their values. Width and height may differ by a factor of at most 100. A locked glyph refuses it → {glyph, layer, shapes: [index], strokes: [{shape, width, height, position, join, capStart, capEnd, capAxis, fill}]}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes: [index] (paths), width?: number | null (font units, more than 0 and at most 10000; null removes the stroke and takes no other key), height?: number | null (the pen's vertical size; null: the same as width), fill?: bool (a closed path is also filled), position?: percent (−100 wholly left of the path direction, 0 centered, 100 wholly right), join?: \"miter\" | \"round\" | \"bevel\" | \"roundFull\", capStart?: \"butt\" | \"round\" | \"square\" | \"roundInset\" | \"axisAligned\", capEnd?: same as capStart, capAxis?: \"auto\" | \"x\" | \"y\" (the axis an axis-aligned cap cuts along)} write the stroke attributes of the paths; keys not given keep their values. Width and height may differ by a factor of at most 100. A locked glyph refuses it → {glyph, layer, shapes: [index], strokes: [{shape, width, height, position, join, capStart, capEnd, capAxis, fill}]}",
             has_doc,
             set_stroke
         )
@@ -52,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Expand Outline",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes?: [index] (stroked paths; default: every stroked path), keepCompatible?: bool = false} or {glyphs: [names], layer?: id | layers?: [ids], keepCompatible?: bool = false} replace each stroked path by the closed outlines of its stroke, rounded to the grid; with `keepCompatible` the outlines have the same points as the other masters' would (their strokes are built with them: one contour for each segment, corner, cap and fill, overlapping and not united), and it is an error when the masters' stroked paths differ in place or structure or one is a mask. The new paths keep the path's other attributes (mask, colour label) and have no stroke. Hints and corner components on the other paths keep pointing at the same nodes; those on an expanded path are removed. With one glyph, a layer without a stroked path, a listed shape that is not a stroked path, or a locked glyph is an error; with `glyphs` such layers are skipped → {glyph, layer, paths: count, selection: {glyph, layer, shapes: [index]}} or {glyphs: [names], skipped: [{glyph, layer?, reason}]}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes?: [index] (stroked paths; default: every stroked path), keepCompatible?: bool = false} or {glyphs: [names], layer?: id | layers?: [ids], keepCompatible?: bool = false} replace each stroked path by the closed outlines of its stroke, rounded to the grid; with `keepCompatible` the outlines have the same points as the other masters' would (their strokes are built with them: one contour for each segment, corner, cap and fill, overlapping and not united), and it is an error when the masters' stroked paths differ in place or structure or one is a mask. The new paths keep the path's other attributes (mask, color label) and have no stroke. Hints and corner components on the other paths keep pointing at the same nodes; those on an expanded path are removed. With one glyph, a layer without a stroked path, a listed shape that is not a stroked path, or a locked glyph is an error; with `glyphs` such layers are skipped → {glyph, layer, paths: count, selection: {glyph, layer, shapes: [index]}} or {glyphs: [names], skipped: [{glyph, layer?, reason}]}",
             has_doc,
             expand_outline
         )
@@ -82,7 +82,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .context(&["canvas.path"]),
         cmd!(
             "path.setReversePaths",
-            "Reverse Paths",
+            "Draw and Export Reversed",
             [],
             None,
             "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes: [index] (paths), reverse?: bool = true} set or clear the paths' Reverse Paths attribute. A flagged path is drawn and exported with its direction reversed; the path as stored does not change. A locked glyph refuses it → {glyph, layer, shapes: [index], reverse: bool}",

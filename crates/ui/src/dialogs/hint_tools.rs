@@ -25,11 +25,11 @@ use crate::app::GlyphCraftApp;
 use crate::shell::masters;
 
 pub const SPECS: &[DialogSpec] = &[
-    DialogSpec::new("dialog.autohintPostScript", "Autohint Whole Font", "autohint.ps.run", Fields::Fixed(ps_fields))
+    DialogSpec::new("dialog.autohintPostScript", "PostScript Autohint, Whole Font", "autohint.ps.run", Fields::Fixed(ps_fields))
         .run_on_ok()
         .buttons("Autohint", "")
         .message("Adds PostScript hints to every exporting glyph in every master."),
-    DialogSpec::new("dialog.autohintTrueType", "Autohint Whole Font", "autohint.tt.run", Fields::Fixed(tt_fields))
+    DialogSpec::new("dialog.autohintTrueType", "TrueType Autohint, Whole Font", "autohint.tt.run", Fields::Fixed(tt_fields))
         .run_on_ok()
         .buttons("Autohint", "")
         .message("Adds TrueType instructions to every exporting glyph."),

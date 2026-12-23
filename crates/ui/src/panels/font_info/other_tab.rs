@@ -26,6 +26,8 @@ craft::ui::words! {
         shift_tip: "glyphcraftFontInfoOther.shiftTip" = "How far arrow keys move or step values with Shift held";
         command: "glyphcraftFontInfoOther.command" = "Command Increment";
         command_tip: "glyphcraftFontInfoOther.commandTip" = "How far arrow keys move or step values with Command held";
+        ctrl: "glyphcraftFontInfoOther.ctrl" = "Ctrl Increment";
+        ctrl_tip: "glyphcraftFontInfoOther.ctrlTip" = "How far arrow keys move or step values with Ctrl held";
         custom_naming: "glyphcraftFontInfoOther.customNaming" = "Use Custom Naming";
         no_alignment: "glyphcraftFontInfoOther.noAlignment" = "Disable Automatic Alignment";
         alternates: "glyphcraftFontInfoOther.alternates" = "Keep Alternates Next to Base Glyph";
@@ -53,7 +55,7 @@ pub fn view(ui: &mut Ui, model: &OtherModel, sent: &mut Vec<Msg>) {
         ("gridSpacing", &w.grid_spacing, &w.grid_spacing_tip),
         ("gridSubdivision", &w.subdivision, &w.subdivision_tip),
         ("keyboardIncrementShift", &w.shift, &w.shift_tip),
-        ("keyboardIncrementCmd", &w.command, &w.command_tip),
+        if cfg!(target_os = "macos") { ("keyboardIncrementCmd", &w.command, &w.command_tip) } else { ("keyboardIncrementCmd", &w.ctrl, &w.ctrl_tip) },
     ];
     for (key, label, tip) in numbers {
         Field::new(label.clone()).show(ui, |ui, _| {

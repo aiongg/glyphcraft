@@ -126,7 +126,7 @@ pub(crate) const BASE_TOLERANCE: Threshold = Threshold {
     default: 0.0,
     min: 0.0,
     max: 1_000.0,
-    doc: "Units the ideographic baseline may differ from the value that centres the cap height in the em box.",
+    doc: "Units the ideographic baseline may differ from the value that centers the cap height in the em box.",
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -1631,7 +1631,7 @@ pub(crate) fn base_table(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &mut Si
                     && (c - wanted).abs() > tolerance.max(0.5)
                 {
                     let msg = format!(
-                        "The ideographic baseline of script '{}' in the BASE {axis_name} is {}; {} centres the cap height in the em box.",
+                        "The ideographic baseline of script '{}' in the BASE {axis_name} is {}; {} centers the cap height in the em box.",
                         text(stag),
                         num(c),
                         num(wanted)

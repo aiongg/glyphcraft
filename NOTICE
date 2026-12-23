@@ -9,9 +9,7 @@ ArtCraft name and logos are trademarks of the ArtCraft Team and are not used her
 
 Third-party material
 
-Each bundled third-party file has a row in ASSETS.md (path, author, source, licence), its
-licence text sits next to it, and it is summarised here. `cargo xtask assets` fails on an asset
-without a row.
+The licence text of each bundled third-party file sits next to it, and the file is summarised here.
 
   crates/glyphdata/data/glyphdata.bin, the built-in glyph database, is compiled from three
   sources (pinned in xtask/glyphdata.toml); the licence texts are in the same folder:

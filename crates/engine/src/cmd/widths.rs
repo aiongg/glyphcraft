@@ -145,7 +145,7 @@ mod measure {
     use super::color_layers_follow_master;
 
     #[test]
-    #[ignore = "measure: the cost of the colour-layer hook on a one-glyph edit of a large source"]
+    #[ignore = "measure: the cost of the color-layer hook on a one-glyph edit of a large source"]
     fn color_layer_hook_cost_on_one_glyph_edit() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/inter/src/Inter-Roman.glyphspackage");
         let Ok((font, _)) = crate::io::open(&path, None) else { return };

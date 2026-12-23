@@ -20,7 +20,7 @@ pub const BASELINES: &[([u8; 4], &str)] = &[
     (*b"icft", "Ideographic character face top edge"),
     (*b"ideo", "Ideographic em-box bottom edge"),
     (*b"idtp", "Ideographic em-box top edge"),
-    (*b"math", "Mathematical centre"),
+    (*b"math", "Mathematical center"),
     (*b"romn", "Alphabetic baseline"),
 ];
 

@@ -73,9 +73,9 @@ craft::ui::words! {
         /// The row menu's name.
         row_menu: "glyphcraftLayers.rowMenu" = "Layer";
         /// The swatch of a Color Palette layer.
-        choose_color: "glyphcraftLayers.chooseColor" = "Choose the palette colour";
+        choose_color: "glyphcraftLayers.chooseColor" = "Choose the palette color";
         /// The chooser's text colour entry.
-        text_color: "glyphcraftLayers.textColor" = "Text colour";
+        text_color: "glyphcraftLayers.textColor" = "Text color";
         /// The chooser's last entry.
         edit_palettes: "glyphcraftLayers.editPalettes" = "Edit Palettes…";
         /// An iColor layer's size field.
@@ -93,11 +93,11 @@ craft::ui::words! {
         /// Why a master layer cannot be intermediate.
         master_not_intermediate: "glyphcraftLayers.masterNotIntermediate" = "A master layer cannot be an intermediate layer";
         /// Why a master layer cannot be a colour layer.
-        master_no_color: "glyphcraftLayers.masterNoColor" = "A master layer cannot be a colour layer: add a backup layer first";
+        master_no_color: "glyphcraftLayers.masterNoColor" = "A master layer cannot be a color layer: add a backup layer first";
         /// Why a backup cannot be re-interpolated.
         backup_no_place: "glyphcraftLayers.backupNoPlace" = "A backup layer has no place between the masters to interpolate at";
         /// Why a colour layer cannot be re-interpolated.
-        color_not_interpolated: "glyphcraftLayers.colorNotInterpolated" = "Colour layers are not interpolated";
+        color_not_interpolated: "glyphcraftLayers.colorNotInterpolated" = "Color layers are not interpolated";
     }
 }
 

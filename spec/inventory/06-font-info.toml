@@ -3692,7 +3692,7 @@ notes = "GlyphCraft: crates/ui/src/dialogs/interp/masters.rs, a dialog of font.s
 
 [[command]]
 id = "font.features.highlight"
-label = "Colour Feature Code"
+label = "Color Feature Code"
 menu = []
 shortcut = ""
 kind = "engine"

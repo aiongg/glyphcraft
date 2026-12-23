@@ -10,6 +10,8 @@ use crate::shell::dock::PanelId;
 
 /// Characters of a value the panels show; a longer value ends in an ellipsis.
 const MAX_SHOWN_CHARS: usize = 200;
+/// How the key of the italic angle's row begins.
+const ITALIC_ANGLE: &str = "metric:italic angle";
 /// Rows the Compare Fonts panel holds.
 const MAX_ROWS: usize = 100_000;
 
@@ -31,7 +33,7 @@ const MAX_VALUE_DEPTH: usize = 4;
 const MAX_VALUE_ENTRIES: usize = 40;
 
 /// A stored key in words: `weightClass` reads "weight class".
-fn key_words(key: &str) -> String {
+pub(crate) fn key_words(key: &str) -> String {
     let mut out = String::with_capacity(key.len());
     let mut lower = false;
     for c in key.chars() {
@@ -77,7 +79,7 @@ fn value_text(v: &Value, depth: usize) -> String {
 }
 
 /// Whole numbers without decimals; other values as text.
-fn number_text(v: &Value) -> String {
+pub(crate) fn number_text(v: &Value) -> String {
     match v {
         Value::Number(n) => match n.as_f64() {
             Some(f) if f.fract() == 0.0 => format!("{f:.0}"),
@@ -154,7 +156,14 @@ impl DiffRow {
                 label = format!("{label} ({})", names.join(", "));
             }
         }
-        Some(DiffRow { category, key, label, left: shown(v.get("left")), right: shown(v.get("right")), first: text("first"), second: text("second") })
+        // The italic angle is stored as a metric is, with an overshoot that means nothing.
+        let angle = category == "masterMetrics" && key.starts_with(ITALIC_ANGLE);
+        let side = |k: &str| shown(v.get(k).map(|v| if angle { v.get("pos").unwrap_or(v) } else { v }));
+        let (left, right) = (side("left"), side("right"));
+        if angle && left == right {
+            return None;
+        }
+        Some(DiffRow { category, key, label, left, right, first: text("first"), second: text("second") })
     }
 }
 
@@ -390,4 +399,25 @@ pub fn project_family(model: &mut Tracked<CompareFamilyModel>, cx: &mut ProjectC
         }
     }
     super::set(model, next);
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::DiffRow;
+
+    /// A height has its overshoot beside it; the italic angle is a number, and a row that differs in nothing else goes.
+    #[test]
+    fn a_metric_reads_as_its_height_and_overshoot_and_the_angle_as_a_number() {
+        let row = |key: &str, left, right| {
+            let row = json!({"category": "masterMetrics", "key": key, "label": key, "left": left, "right": right});
+            DiffRow::from_diff(&row).map(|row| (row.left, row.right))
+        };
+        let texts = |left: &str, right: &str| Some((Some(left.to_string()), Some(right.to_string())));
+        let (flat, low) = (json!({"pos": 0.0, "over": 0.0}), json!({"pos": 0.0, "over": -11.0}));
+        assert_eq!(row("metric:baseline", flat.clone(), low.clone()), texts("0", "0, overshoot -11"));
+        assert_eq!(row("metric:italic angle", flat, low.clone()), None);
+        assert_eq!(row("metric:italic angle", json!({"pos": 12.5, "over": -11.0}), low), texts("12.50", "0"));
+    }
 }

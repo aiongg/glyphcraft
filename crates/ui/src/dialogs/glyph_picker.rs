@@ -49,7 +49,8 @@ use crate::shell::params::{flag, quoted, string};
 craft::ui::words! {
     /// The words of the component glyph picker.
     pub struct GlyphPickerWords {
-        component: "glyphcraftGlyphPicker.component" = "Choose Component";
+        component: "glyphcraftGlyphPicker.component" = "Add Component";
+        component_all: "glyphcraftGlyphPicker.componentAll" = "Add Component in All Masters";
         base: "glyphcraftGlyphPicker.base" = "Choose Base Glyph";
         corner: "glyphcraftGlyphPicker.corner" = "Choose Corner Component";
         cap: "glyphcraftGlyphPicker.cap" = "Choose Cap Component";
@@ -203,14 +204,16 @@ impl PickerState {
     }
 }
 
-/// Searches again when the purpose's list, the query or the font changed; a new search highlights its first result.
+/// Searches again when the purpose's list, the query or the font changed; a new search highlights its first result,
+/// and the list shown before anything is typed none.
 fn refresh(app: &mut GlyphCraftApp, st: &mut PickerState) {
     let key = (st.purpose, st.query.clone(), Stamp::of(&app.session, 0));
     if st.searched.as_ref() == Some(&key) {
         return;
     }
     let (results, total, error) = search(app, st.purpose, &st.query);
-    st.selected = results.first().map(|r| r.name.clone());
+    // Nothing is picked by Enter before a glyph was searched for or clicked.
+    st.selected = results.first().filter(|_| !st.query.trim().is_empty()).map(|r| r.name.clone());
     (st.results, st.total, st.error, st.searched) = (results, total, error, Some(key));
 }
 
@@ -236,6 +239,11 @@ fn search(app: &mut GlyphCraftApp, purpose: Purpose, query: &str) -> (Vec<Found>
             }
         }
         return (found, total, None);
+    }
+    if query.trim().is_empty() {
+        let Ok(font) = app.session.font() else { return (Vec::new(), 0, Some("no document is open".into())) };
+        let (found, total) = super::find_glyphs::every_glyph(font);
+        return (found.into_iter().map(|f| Found { name: f.name, unicode: f.unicode }).collect(), total, None);
     }
     match app.session.query("glyph.search", &json!({ "query": query, "mode": "all", "limit": MAX_RESULTS })) {
         Ok(v) => {
@@ -528,7 +536,8 @@ impl StackDialog for GlyphPicker {
         }
         let words = Env::of(ui).words::<GlyphPickerWords>();
         let title = match self.shown.purpose {
-            Purpose::AddComponent | Purpose::AddComponentAllMasters => words.component.clone(),
+            Purpose::AddComponent => words.component.clone(),
+            Purpose::AddComponentAllMasters => words.component_all.clone(),
             Purpose::BaseGlyph => words.base.clone(),
             Purpose::AddCorner | Purpose::CornerGlyph => words.corner.clone(),
             Purpose::AddCap | Purpose::CapGlyph => words.cap.clone(),

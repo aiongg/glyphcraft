@@ -56,7 +56,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Space Points Evenly",
             ["Path", "Align Points"],
             None,
-            "{glyph: name, layer?: id, side?, points: [[shape, node]], byRegion?: bool = false, within?: units = 100 (0 to 10000)}. Three or more points: along the axis where they spread most, the lowest and highest stay and the others go to equal steps between them, in their order. byRegion: points whose axis coordinates are at most `within` apart form a region, and each region moves as one so that the centres of the regions are equally spaced (three regions or more). One on-curve node: it moves along the line through its two on-curve neighbours to the middle between them, keeping its distance from that line. An on-curve node's handles move with it unless they are listed too; moved points are rounded to the grid → {axis?: \"x\" | \"y\", selection}",
+            "{glyph: name, layer?: id, side?, points: [[shape, node]], byRegion?: bool = false, within?: units = 100 (0 to 10000)}. Three or more points: along the axis where they spread most, the lowest and highest stay and the others go to equal steps between them, in their order. byRegion: points whose axis coordinates are at most `within` apart form a region, and each region moves as one so that the centers of the regions are equally spaced (three regions or more). One on-curve node: it moves along the line through its two on-curve neighbours to the middle between them, keeping its distance from that line. An on-curve node's handles move with it unless they are listed too; moved points are rounded to the grid → {axis?: \"x\" | \"y\", selection}",
             has_doc,
             space_points
         )

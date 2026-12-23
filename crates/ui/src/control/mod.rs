@@ -54,6 +54,7 @@ use serde_json::{Value, json};
 
 use crate::app::GlyphCraftApp;
 
+pub(crate) use elements::activated as reads_elements;
 pub use inspect::INSPECT;
 pub use window_input::{SWITCHES, Switch};
 

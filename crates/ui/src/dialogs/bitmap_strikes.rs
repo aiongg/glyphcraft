@@ -103,7 +103,7 @@ fn set_fields(session: &Session) -> Vec<Field> {
     fields.push(Field::choice(
         "depth",
         "Pixels",
-        &[("1", "Black and White"), ("2", "4 Greys"), ("4", "16 Greys"), ("8", "256 Greys")],
+        &[("1", "Black and White"), ("2", "4 Grays"), ("4", "16 Grays"), ("8", "256 Grays")],
         "1",
         "What a pixel of the added strikes can hold",
     ));

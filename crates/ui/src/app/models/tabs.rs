@@ -4,16 +4,16 @@ use craft::ui::contract::{PlainData, Tracked};
 
 use super::ProjectCx;
 
-/// Most glyph names a tab title shows; more end in the strip's "more" mark.
+/// Most glyphs a tab title shows; more end in the strip's "more" mark.
 pub const TITLE_GLYPHS: usize = 4;
 
 /// One Edit View tab as the strip shows it.
 #[derive(PlainData, Clone, Debug, Default, PartialEq)]
 pub struct TabEntry {
     pub id: u64,
-    /// The first [`TITLE_GLYPHS`] glyphs the tab shows.
-    pub glyphs: Vec<String>,
-    /// The tab shows more glyphs than `glyphs`.
+    /// The first [`TITLE_GLYPHS`] glyphs the tab shows, as text; empty when it shows none.
+    pub title: String,
+    /// The tab shows more glyphs than `title`.
     pub more: bool,
 }
 
@@ -32,10 +32,10 @@ pub fn project(model: &mut Tracked<TabsModel>, cx: &mut ProjectCx<'_>) {
         .tabs
         .iter()
         .map(|tab| {
-            let mut glyphs = crate::shell::tabs::tab_glyphs(font, view, tab);
-            let more = glyphs.len() > TITLE_GLYPHS;
-            glyphs.truncate(TITLE_GLYPHS);
-            TabEntry { id: tab.id, glyphs, more }
+            let glyphs = crate::shell::tabs::tab_glyphs(font, view, tab);
+            let first = glyphs.iter().take(TITLE_GLYPHS).map(String::as_str);
+            let title = font.map(|font| glyphcraft_engine::text_session::text_of(font, first)).unwrap_or_default();
+            TabEntry { id: tab.id, title, more: glyphs.len() > TITLE_GLYPHS }
         })
         .collect();
     super::set(model, TabsModel { tabs, active: view.tabs.active });

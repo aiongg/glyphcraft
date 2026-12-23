@@ -34,22 +34,22 @@ craft::ui::words! {
     /// The words of the Colour Layer menu.
     pub struct ColorWords {
         /// The button and its menu.
-        color_layer: "glyphcraftLayers.colorLayer" = "Colour Layer";
+        color_layer: "glyphcraftLayers.colorLayer" = "Color Layer";
         /// Why the button is off.
         pick_backup: "glyphcraftLayers.pickBackup" = "Click the row of a backup layer first; New Backup Layer adds one";
         full: "glyphcraftLayers.fullColor" = "Color";
         full_what: "glyphcraftLayers.fullColorWhat" = "Each path has its own fill, stroke or gradient";
         palette: "glyphcraftLayers.colorPalette" = "Color Palette";
-        palette_what: "glyphcraftLayers.colorPaletteWhat" = "The whole layer has one colour of the font's palettes";
+        palette_what: "glyphcraftLayers.colorPaletteWhat" = "The whole layer has one color of the font's palettes";
         icolor: "glyphcraftLayers.iColor" = "iColor";
         icolor_what: "glyphcraftLayers.iColorWhat" = "A PNG, JPEG or TIFF picture for one pixel size";
-        svg: "glyphcraftLayers.svg" = "svg";
+        svg: "glyphcraftLayers.svg" = "SVG";
         svg_what: "glyphcraftLayers.svgWhat" = "The artwork of an SVG file";
         choose_image: "glyphcraftLayers.chooseImage" = "Choose Image…";
         attributes: "glyphcraftLayers.showAttributes" = "Show Attributes";
         attributes_what: "glyphcraftLayers.showAttributesWhat" = "The panel that sets the fill, stroke and gradient of selected paths";
         /// Why Choose Image is off.
-        no_image_layer: "glyphcraftLayers.noImageLayer" = "Select one iColor or svg layer";
+        no_image_layer: "glyphcraftLayers.noImageLayer" = "Select one iColor or SVG layer";
     }
 }
 

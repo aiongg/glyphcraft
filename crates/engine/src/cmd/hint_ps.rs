@@ -53,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Horizontal Hint",
             [],
             None,
-            "{glyph: name, layer?: id (default: the main master's layer), nodes?: [[path, node]] | [[[path, node], [path, node]]], origin?: number, size?: number} add a horizontal hint (its edges are y values) at the end of the layer's PostScript hint list. Nodes are [path, node] (model order, paths only). One node: a ghost hint linked to it, a top ghost when the node lies in or nearer to a top alignment zone than to a bottom one, else a bottom ghost. Two nodes: one stem hint linked to both, the first as origin. More nodes: one stem hint per path, each path holding exactly two of them. `nodes` may instead list explicit pairs, one stem hint each. Without nodes: an unlinked stem hint at `origin` with `size`; a missing origin centres it on the layer's bounding box, a missing size is the master's first horizontal stem (50 without one) → {hints: [index], warnings: [text], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the main master's layer), nodes?: [[path, node]] | [[[path, node], [path, node]]], origin?: number, size?: number} add a horizontal hint (its edges are y values) at the end of the layer's PostScript hint list. Nodes are [path, node] (model order, paths only). One node: a ghost hint linked to it, a top ghost when the node lies in or nearer to a top alignment zone than to a bottom one, else a bottom ghost. Two nodes: one stem hint linked to both, the first as origin. More nodes: one stem hint per path, each path holding exactly two of them. `nodes` may instead list explicit pairs, one stem hint each. Without nodes: an unlinked stem hint at `origin` with `size`; a missing origin centers it on the layer's bounding box, a missing size is the master's first horizontal stem (50 without one) → {hints: [index], warnings: [text], selection: {glyph, layer}}",
             has_doc,
             add_horizontal
         )
@@ -63,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Vertical Hint",
             [],
             None,
-            "{glyph: name, layer?: id (default: the main master's layer), nodes?: [[path, node]] | [[[path, node], [path, node]]], origin?: number, size?: number} add a vertical stem hint (its edges are x values) at the end of the layer's PostScript hint list. Nodes as for Add Horizontal Hint, but a single node is refused: vertical hints have no ghost form. Without nodes: an unlinked hint at `origin` with `size`; a missing origin centres it on the layer's bounding box, a missing size is the master's first vertical stem (50 without one) → {hints: [index], warnings: [text], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the main master's layer), nodes?: [[path, node]] | [[[path, node], [path, node]]], origin?: number, size?: number} add a vertical stem hint (its edges are x values) at the end of the layer's PostScript hint list. Nodes as for Add Horizontal Hint, but a single node is refused: vertical hints have no ghost form. Without nodes: an unlinked hint at `origin` with `size`; a missing origin centers it on the layer's bounding box, a missing size is the master's first vertical stem (50 without one) → {hints: [index], warnings: [text], selection: {glyph, layer}}",
             has_doc,
             add_vertical
         )

@@ -182,7 +182,7 @@ fn text_preview_draws_colour_glyphs_from_the_compiled_font() {
     assert!(matches!(p.colors.rasters.get("V"), Some(None)), "V draws its outline");
     assert_eq!(app.models.text_preview.view.message, None);
 
-    let reason = "The colour glyphs are drawn as outlines: the font could not be built";
+    let reason = "The color glyphs are drawn as outlines: the font could not be built";
     fail_color_font(&mut app.models.text_preview, reason);
     app.drain();
     let p = page(&app);

@@ -79,7 +79,7 @@ craft::ui::words! {
         right: "glyphcraftKerningWindow.right" = "Right";
         empty: "glyphcraftKerningWindow.empty" = "No kerning pairs";
         delete: "glyphcraftKerningWindow.delete" = "Delete the selected pairs";
-        delete_tip: "glyphcraftKerningWindow.deleteTip" = "Delete the selected pairs (Option: from all masters)";
+        delete_tip: "glyphcraftKerningWindow.deleteTip" = "Delete the selected pairs (with Alt or Option held: from all masters)";
         show_all: "glyphcraftKerningWindow.showAll" = "Show All Glyphs";
         actions: "glyphcraftKerningWindow.actions" = "Actions";
         row_menu: "glyphcraftKerningWindow.rowMenu" = "Kerning pair";

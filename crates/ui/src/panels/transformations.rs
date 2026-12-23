@@ -39,7 +39,7 @@ craft::ui::words! {
         half_cap_height: "glyphcraftTransform.halfCapHeight" = "Half cap height";
         cap_height: "glyphcraftTransform.capHeight" = "Cap height";
         layer_center: "glyphcraftTransform.layerCenter" = "Layer Center";
-        layer_center_tip: "glyphcraftTransform.layerCenterTip" = "The centre of the layer: half the width, midway between ascender and descender";
+        layer_center_tip: "glyphcraftTransform.layerCenterTip" = "The center of the layer: half the width, midway between ascender and descender";
         mirror_horizontal: "glyphcraftTransform.mirrorHorizontal" = "Mirror Horizontally";
         mirror_vertical: "glyphcraftTransform.mirrorVertical" = "Mirror Vertically";
         scale_x: "glyphcraftTransform.scaleX" = "Horizontal Scale";

@@ -84,7 +84,7 @@ pub struct PreviewModel {
     #[plain_data(assume = "a kurbo path: owned points")]
     pub outline: BezPath,
     /// The glyphs drawn in colour, placed on the line; `outline` does not hold them.
-    #[plain_data(assume = "colour drawings shared between the glyphs of one name")]
+    #[plain_data(assume = "color drawings shared between the glyphs of one name")]
     pub colors: Vec<PlacedColor>,
     /// The line's extent along x: from 0 rightwards, or ending at 0 for right-to-left text.
     pub extent: [f64; 2],

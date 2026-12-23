@@ -1256,7 +1256,7 @@ notes = "Two masters side by side with the differences by category, one glyph at
 
 [[panel]]
 id = "commandConsole"
-title = "Command Console"
+title = "Macro Panel"
 modules = ["panels/command_console.rs", "app/console.rs", "app/models/console.rs"]
 queries = ["commands.list"]
 commands = ["command.batch"]

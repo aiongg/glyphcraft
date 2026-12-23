@@ -25,7 +25,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Generate Dark Palette",
         ["Font"],
         None,
-        "{palette?: number (default: 0), master?: id} append a palette for dark backgrounds derived from palette `palette`: each colour's lightness inverted in OKLab, its hue and alpha kept (a colour that would fall outside sRGB loses chroma, not hue). The new palette is named after its source with \" Dark\" added (\"Dark\" when the source has no name) and marked for dark backgrounds, which CPAL version 1 writes as its palette type; the Color Palettes value takes the dictionary form that records this. With `master`, that master's own palettes (made from the font's when it has none). Refused when there are no palettes → {palette: the new palette's number, palettes: count, rows, name, colors: [\"#RRGGBBAA\"]}",
+        "{palette?: number (default: 0), master?: id} append a palette for dark backgrounds derived from palette `palette`: each color's lightness inverted in OKLab, its hue and alpha kept (a color that would fall outside sRGB loses chroma, not hue). The new palette is named after its source with \" Dark\" added (\"Dark\" when the source has no name) and marked for dark backgrounds, which CPAL version 1 writes as its palette type; the Color Palettes value takes the dictionary form that records this. With `master`, that master's own palettes (made from the font's when it has none). Refused when there are no palettes → {palette: the new palette's number, palettes: count, rows, name, colors: [\"#RRGGBBAA\"]}",
         has_doc,
         generate_dark_palette
     )]
@@ -37,7 +37,7 @@ fn generate_dark_palette(s: &mut Session, raw: &Value) -> Result<Value> {
     let master = owner(&p, font)?;
     let (stored, palettes) = current(&p, font, master.as_deref())?;
     if palettes.is_empty() {
-        return Err(p.bad("the font has no colour palettes to derive a dark palette from"));
+        return Err(p.bad("the font has no color palettes to derive a dark palette from"));
     }
     let source = index(&p, "palette")?.unwrap_or(0);
     let colours = palettes.palette(source).ok_or_else(|| {

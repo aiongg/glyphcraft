@@ -56,12 +56,12 @@ craft::ui::words! {
         pattern_image: "glyphcraftAttributes.patternImage" = "Pattern Image";
         stroke_width: "glyphcraftAttributes.strokeWidth" = "Stroke Width";
         alignment: "glyphcraftAttributes.alignment" = "Stroke Alignment";
-        centre: "glyphcraftAttributes.centre" = "Centre";
+        centre: "glyphcraftAttributes.centre" = "Center";
         inside: "glyphcraftAttributes.inside" = "Inside";
         outside: "glyphcraftAttributes.outside" = "Outside";
-        stroke_color: "glyphcraftAttributes.strokeColor" = "Stroke Colour";
+        stroke_color: "glyphcraftAttributes.strokeColor" = "Stroke Color";
         remove_stroke: "glyphcraftAttributes.removeStroke" = "Remove Stroke";
-        fill_color: "glyphcraftAttributes.fillColor" = "Fill Colour";
+        fill_color: "glyphcraftAttributes.fillColor" = "Fill Color";
         remove_fill: "glyphcraftAttributes.removeFill" = "Remove Fill";
         gradient_type: "glyphcraftAttributes.gradientType" = "Gradient Type";
         linear: "glyphcraftAttributes.linear" = "Linear";
@@ -77,7 +77,7 @@ craft::ui::words! {
         gradient_bar: "glyphcraftAttributes.gradientBar" = "Gradient Stops";
         add_stop: "glyphcraftAttributes.addStop" = "Add Stop";
         stop_offset: "glyphcraftAttributes.stopOffset" = "Offset";
-        stop_color: "glyphcraftAttributes.stopColor" = "Stop Colour";
+        stop_color: "glyphcraftAttributes.stopColor" = "Stop Color";
         remove_stop: "glyphcraftAttributes.removeStop" = "Remove Stop";
         shadow_line: "glyphcraftAttributes.shadowLine" = "Shadow: blur {blur}, offset {x}, {y}";
         inner_shadow_line: "glyphcraftAttributes.innerShadowLine" = "Inner Shadow: blur {blur}, offset {x}, {y}";
@@ -88,7 +88,7 @@ craft::ui::words! {
         /// Shown while no glyph is edited.
         no_glyph: "glyphcraftAttributes.noGlyph" = "Open a glyph and select a path on a layer of the kind Color";
         /// Shown on a layer without colours of its own.
-        no_color_layer: "glyphcraftAttributes.noColorLayer" = "The paths of this layer have no colours of their own. In the Layers panel, click New Backup Layer, select the new layer and choose Colour Layer › Color. Then select a path.";
+        no_color_layer: "glyphcraftAttributes.noColorLayer" = "The paths of this layer have no colors of their own. In the Layers panel, click New Backup Layer, select the new layer and choose Color Layer › Color. Then select a path.";
         /// Shown on a full-colour layer without a selected path.
         no_path: "glyphcraftAttributes.noPath" = "Select a path to set its fill, stroke or gradient";
     }
@@ -425,7 +425,7 @@ mod tests {
     fn the_fill_colour_and_remove_stroke_run_the_attributes_commands() {
         let (mut fixture, posted) = fixture(AttributesModel { targets: targets(), fill_color: Some([128, 128, 128, 255]), ..Default::default() });
         fixture.settle();
-        let fill = fixture.by_label("Fill Colour").expect("the fill colour field");
+        let fill = fixture.by_label("Fill Color").expect("the fill color field");
         fixture.click(&fill).key(Key::A, Modifiers::COMMAND).type_text("#FF000080").key(Key::Enter, Modifiers::NONE).settle();
         let remove = fixture.by_label("Remove Stroke").expect("the Remove Stroke button");
         fixture.click(&remove).settle();
@@ -446,7 +446,7 @@ mod tests {
         let (mut fixture, posted) =
             fixture(AttributesModel { targets: targets(), any_gradient: true, gradient_type: Some("linear".into()), stops, ..Default::default() });
         fixture.settle();
-        assert!(fixture.by_label("Fill Colour").is_none(), "the gradient replaces the fill row");
+        assert!(fixture.by_label("Fill Color").is_none(), "the gradient replaces the fill row");
         let add = fixture.by_label("Add Stop").expect("the Add Stop button");
         fixture.click(&add).settle();
         assert_eq!(
@@ -501,7 +501,7 @@ mod tests {
         let old = vec![(0.0, [255, 0, 0, 255]), (1.0, [0, 0, 255, 128])];
         let bar = gradient_stops(&old);
         assert_eq!(bar.color.iter().map(|s| s.tag).collect::<Vec<_>>(), vec![1, 2]);
-        assert_eq!(rgba8(bar.color[1].color), [0, 0, 255, 128], "the opacity rides in the colour");
+        assert_eq!(rgba8(bar.color[1].color), [0, 0, 255, 128], "the opacity rides in the color");
         assert_eq!(stop_edit(&old, &bar), None, "nothing changed");
 
         let mut added = bar.clone();

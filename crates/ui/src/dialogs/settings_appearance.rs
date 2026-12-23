@@ -49,11 +49,11 @@ craft::ui::words! {
         large: "glyphcraftAppearance.large" = "Large";
         text_view_width: "glyphcraftAppearance.textViewWidth" = "Text View Width";
         text_view_width_note: "glyphcraftAppearance.textViewWidthNote" = "Edit View text wraps at this length, in thousandths of an em, whatever the font's units per em.";
-        colors: "glyphcraftAppearance.colors" = "Colours";
+        colors: "glyphcraftAppearance.colors" = "Colors";
         light: "glyphcraftAppearance.light" = "Light";
         dark: "glyphcraftAppearance.dark" = "Dark";
-        light_in_use: "glyphcraftAppearance.lightInUse" = "The canvas is drawn with the Light colours.";
-        dark_in_use: "glyphcraftAppearance.darkInUse" = "The canvas is drawn with the Dark colours.";
+        light_in_use: "glyphcraftAppearance.lightInUse" = "The canvas is drawn with the Light colors.";
+        dark_in_use: "glyphcraftAppearance.darkInUse" = "The canvas is drawn with the Dark colors.";
         corner_nodes: "glyphcraftAppearance.cornerNodes" = "Corner Nodes";
         smooth_nodes: "glyphcraftAppearance.smoothNodes" = "Smooth Nodes";
         alignment_zones: "glyphcraftAppearance.alignmentZones" = "Alignment Zones";
@@ -63,10 +63,10 @@ craft::ui::words! {
         canvas: "glyphcraftAppearance.canvas" = "Canvas";
         kerning_negative: "glyphcraftAppearance.kerningNegative" = "Negative Kerning";
         kerning_positive: "glyphcraftAppearance.kerningPositive" = "Positive Kerning";
-        kerning_group_text: "glyphcraftAppearance.kerningGroupText" = "Kerning Window: Groups";
-        kerning_glyph_text: "glyphcraftAppearance.kerningGlyphText" = "Kerning Window: Glyphs";
+        kerning_group_text: "glyphcraftAppearance.kerningGroupText" = "Kerning: Groups";
+        kerning_glyph_text: "glyphcraftAppearance.kerningGlyphText" = "Kerning: Glyphs";
         standard: "glyphcraftAppearance.standard" = "Standard";
-        standard_note: "glyphcraftAppearance.standardNote" = "Standard returns every colour, light and dark, to its default.";
+        standard_note: "glyphcraftAppearance.standardNote" = "Standard returns every color, light and dark, to its default.";
     }
 }
 
@@ -264,7 +264,7 @@ mod tests {
 
         let (mut fixture, posted) = shown(model);
         fixture.room(egui::vec2(700.0, 1400.0)).settle();
-        assert!(fixture.texts().iter().any(|t| t.text == "The canvas is drawn with the Light colours."));
+        assert!(fixture.texts().iter().any(|t| t.text == "The canvas is drawn with the Light colors."));
         let switch = fixture.by_label("Always use Light Mode: Edit View").expect("the Edit View switch");
         fixture.click(&switch).settle();
         let well = fixture.by_label("Corner Nodes (Dark)").expect("the dark corner-node field");

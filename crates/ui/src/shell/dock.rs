@@ -253,12 +253,12 @@ craft::ui::words! {
         modules: "glyphcraftPanel.modules" = "Modules";
         glyph_sources: "glyphcraftPanel.glyphSources" = "Glyph Sources";
         selection_info: "glyphcraftPanel.selectionInfo" = "Selection Info";
-        command_console: "glyphcraftPanel.commandConsole" = "Command Console";
+        command_console: "glyphcraftPanel.commandConsole" = "Macro Panel";
         hinting_waterfall: "glyphcraftPanel.hintingWaterfall" = "Hinting Preview";
         text_preview: "glyphcraftPanel.textPreview" = "Text Preview";
         preview: "glyphcraftPanel.preview" = "Preview";
         space_center: "glyphcraftPanel.spaceCenter" = "Space Center";
-        kerning_window: "glyphcraftPanel.kerningWindow" = "Kerning Window";
+        kerning_window: "glyphcraftPanel.kerningWindow" = "Kerning";
         kerning_pairs_preview: "glyphcraftPanel.kerningPairsPreview" = "Kerning Pairs Preview";
         kerning_groups_editor: "glyphcraftPanel.kerningGroupsEditor" = "Kerning Groups Editor";
         glyph_info: "glyphcraftPanel.glyphInfo" = "Glyph Info";

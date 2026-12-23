@@ -142,7 +142,7 @@ pub fn tabs(app: &GlyphCraftApp) -> Value {
             json!({
                 "id": tab.id,
                 "position": at + 2,
-                "title": names.iter().take(4).copied().collect::<Vec<_>>().join(" "),
+                "title": glyphcraft_engine::text_session::text_of(font, names.iter().take(4).copied()),
                 "more": names.len() > 4,
                 "glyph": edited.map(|g| g.name.as_str()),
                 "layer": layer,

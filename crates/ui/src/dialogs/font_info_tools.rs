@@ -204,8 +204,10 @@ fn changes(s: &mut Session, command: &str, params: &Map<String, Value>) -> Resul
     let mut params = params.clone();
     params.insert("dryRun".into(), json!(true));
     let reply = s.execute(command, &Value::Object(params)).map_err(|e| e.to_string())?;
+    let nothing = reply.get("changed").and_then(Value::as_array).is_none_or(Vec::is_empty);
     let found = reply.get("changed").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    Ok(vec![Field::rows("changes", "Changes", change_rows(found), "What Apply changes: the value now, then the new one")])
+    let changes = Field::rows("changes", "Changes", change_rows(found), "What Apply changes: the value now, then the new one");
+    Ok(vec![Field { blocks_ok: nothing, ..changes }])
 }
 
 /// One line per entry of a clean-up command's `changed` list.
@@ -395,6 +397,7 @@ fn own_profiles(s: &mut Session, _: &Map<String, Value>) -> Result<Vec<Field>, S
         default: json!(first),
         doc: "The profile to remove".into(),
         group: None,
+        blocks_ok: false,
         same_as: None,
     }])
 }

@@ -54,7 +54,7 @@ craft::ui::words! {
         /// The input line's name.
         input: "glyphcraftConsole.input" = "Command";
         /// The input line's placeholder.
-        placeholder: "glyphcraftConsole.placeholder" = "command {parameters}, or run --cmd ID --params JSON";
+        placeholder: "glyphcraftConsole.placeholder" = "Type a command name: the list completes it";
         /// The macro editor's name.
         editor: "glyphcraftConsole.editor" = "Macro";
         run_all: "glyphcraftConsole.runAll" = "Run All";

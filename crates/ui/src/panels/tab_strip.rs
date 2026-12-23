@@ -22,7 +22,7 @@ craft::ui::words! {
         strip: "glyphcraftTabs.strip" = "Tabs";
         /// The title of a tab whose text shows no glyph.
         empty: "glyphcraftTabs.empty" = "Empty";
-        /// After the glyph names of a tab that shows more glyphs than its title lists.
+        /// After the text of a tab that shows more glyphs than its title.
         more: "glyphcraftTabs.more" = "…";
     }
 }
@@ -64,12 +64,11 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
 
 /// A tab's title: the glyphs it shows.
 fn title(tab: &TabEntry, words: &TabStripWords) -> Label {
-    if tab.glyphs.is_empty() {
+    if tab.title.is_empty() {
         return words.empty.clone();
     }
-    let mut text = tab.glyphs.join(" ");
+    let mut text = tab.title.clone();
     if tab.more {
-        text.push(' ');
         text.push_str(words.more.as_str());
     }
     Label::from(text)
@@ -107,10 +106,7 @@ mod tests {
     #[test]
     fn the_strip_shows_and_closes_tabs_by_position() {
         let model = Tracked::new(TabsModel {
-            tabs: vec![
-                TabEntry { id: 4, glyphs: vec!["A".into()], more: false },
-                TabEntry { id: 7, glyphs: vec!["B".into(), "C".into(), "D".into(), "E".into()], more: true },
-            ],
+            tabs: vec![TabEntry { id: 4, title: "A".into(), more: false }, TabEntry { id: 7, title: "BCDE".into(), more: true }],
             active: Some(4),
         });
         let posted = Rc::new(RefCell::new(Vec::new()));
@@ -123,7 +119,7 @@ mod tests {
         fixture.settle();
         let font_view = fixture.by_label("Font View").expect("Font View's tab");
         fixture.click(&font_view).settle();
-        let long = fixture.by_label("B C D E …").expect("the second Edit View tab");
+        let long = fixture.by_label("BCDE…").expect("the second Edit View tab");
         fixture.click(&long).settle();
         let close = fixture.by_label("Close A").expect("the showing tab's close button");
         fixture.click(&close).settle();
@@ -136,7 +132,7 @@ mod tests {
     /// Tabs that do not fit the window are in the strip's overflow menu, and a pick there shows the tab.
     #[test]
     fn a_tab_that_does_not_fit_is_shown_from_the_overflow_menu() {
-        let tabs = (1..=8).map(|n| TabEntry { id: n, glyphs: vec![format!("tabnumber{n}")], more: false }).collect();
+        let tabs = (1..=8).map(|n| TabEntry { id: n, title: format!("tabnumber{n}"), more: false }).collect();
         let model = Tracked::new(TabsModel { tabs, active: None });
         let posted = Rc::new(RefCell::new(Vec::new()));
         let seen = Rc::clone(&posted);

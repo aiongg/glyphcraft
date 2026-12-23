@@ -31,6 +31,6 @@ fn fields(_: &glyphcraft_engine::Session) -> Vec<Field> {
         ),
         Field::bool("measurement", "Measurement", false, "Show the distances between the guide's crossings with the outlines"),
         Field::text("name", "Name", MAX_TEXT, "Shown at the guide's left end; empty for none"),
-        Field::text("color", "Colour", MAX_TEXT, "r,g,b,a with numbers from 0 to 1; empty for the standard local or global colour"),
+        Field::text("color", "Color", MAX_TEXT, "r,g,b,a with numbers from 0 to 1; empty for the standard local or global color"),
     ]
 }

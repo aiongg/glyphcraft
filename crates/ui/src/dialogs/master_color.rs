@@ -48,7 +48,7 @@ fn fields(_: &glyphcraft_engine::Session) -> Vec<Field> {
         COLOR_KIND,
         Value::Null,
         json!(hex(START)),
-        "The preview colour of the masters' filled outlines, #RRGGBBAA; the alpha is the opacity",
+        "The preview color of the masters' filled outlines, #RRGGBBAA; the alpha is the opacity",
     )]
 }
 
@@ -105,7 +105,7 @@ fn given(session: &glyphcraft_engine::Session, p: &Map<String, Value>) -> Result
     let targets: Vec<Value> = match p.get("targets") {
         None | Some(Value::Null) => match font.masters.as_slice() {
             [only] => vec![json!(only.id)],
-            _ => return Err("give `targets`: the masters whose colour to set".into()),
+            _ => return Err("give `targets`: the masters whose color to set".into()),
         },
         Some(Value::Array(list)) if list.len() <= MAX_TARGETS => list.clone(),
         Some(Value::Array(_)) => return Err(format!("`targets` names at most {MAX_TARGETS} masters")),
@@ -142,7 +142,7 @@ fn params(v: &Map<String, Value>) -> Map<String, Value> {
 fn link(_: &mut Map<String, Value>, _: &str) {}
 
 fn check(field: &Field, value: &Value) -> Result<Value, String> {
-    value.as_str().and_then(parse_hex).map(|c| json!(hex(c))).ok_or_else(|| format!("`{}` must be a colour written #RRGGBB or #RRGGBBAA", field.key))
+    value.as_str().and_then(parse_hex).map(|c| json!(hex(c))).ok_or_else(|| format!("`{}` must be a color written #RRGGBB or #RRGGBBAA", field.key))
 }
 
 fn row(ui: &mut Ui, rows: &mut DialogFields, _: &mut CustomContext, field: &Field) -> Response {
@@ -183,7 +183,7 @@ mod tests {
         let shown = form::open_command(&mut app, &open).unwrap();
         assert_eq!(shown["fields"][0]["value"], json!("#000000FF"), "{shown}");
         form::set(&mut app, "color", &json!("#FF000080")).unwrap();
-        assert_eq!(master_color(&app).as_deref(), Some("255,0,0,128"), "the colour previews");
+        assert_eq!(master_color(&app).as_deref(), Some("255,0,0,128"), "the color previews");
         form::cancel(&mut app).unwrap();
         assert_eq!(master_color(&app).as_deref(), Some("0,0,0,255"), "Cancel puts it back");
         form::open_command(&mut app, &open).unwrap();

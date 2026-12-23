@@ -66,7 +66,8 @@ craft::ui::words! {
         export: "glyphcraftShortcuts.export" = "Export…";
         none: "glyphcraftShortcuts.none" = "Every command has its built-in shortcut.";
         one: "glyphcraftShortcuts.one" = "One command has a shortcut of your own.";
-        note: "glyphcraftShortcuts.note" = "Click a command's shortcut in the list, or select a command without one, and press the keys. A shortcut needs Cmd, Ctrl, Alt or Shift.";
+        note: "glyphcraftShortcuts.note" = "Click a command's shortcut in the list, or select a command without one, and press the keys. A shortcut needs Command, Control, Option or Shift.";
+        note_pc: "glyphcraftShortcuts.notePc" = "Click a command's shortcut in the list, or select a command without one, and press the keys. A shortcut needs Ctrl, Alt or Shift.";
         /// Why a key cannot be given to a command.
         fixed: "glyphcraftShortcuts.fixed" = "This key cannot be changed.";
     }
@@ -95,7 +96,8 @@ pub fn section(ui: &mut Ui, customized: usize, sent: &mut Vec<Msg>) {
             sent.push(Msg::run("settings.exportShortcuts", json!({})));
         }
     });
-    Text::new(words.note.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
+    let note = if cfg!(target_os = "macos") { &words.note } else { &words.note_pc };
+    Text::new(note.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
 }
 
 fn run_command(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {

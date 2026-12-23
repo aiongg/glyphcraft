@@ -63,7 +63,7 @@ const MODES: [(&str, &str); 4] = [
     ("lsbAndWidth", "LSB and Width (RSB follows)"),
     ("rsbAndWidth", "RSB and Width (LSB follows)"),
     ("bothSidebearings", "Both Sidebearings (width follows)"),
-    ("widthCentered", "Width, Outline Centred"),
+    ("widthCentered", "Width, Outline Centered"),
 ];
 
 /// Most files the missing-glyph question lists (the engine imports at most this many in one call).
@@ -113,6 +113,7 @@ fn document_field(session: &Session) -> Field {
         default: json!(""),
         doc: "Another open document to import from, or a .glyphs or UFO file".into(),
         group: None,
+        blocks_ok: false,
         same_as: None,
     }
 }

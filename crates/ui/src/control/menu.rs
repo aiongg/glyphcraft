@@ -41,8 +41,9 @@ fn flatten(app: &GlyphCraftApp, nodes: &[Node], path: &mut Vec<String>, out: &mu
     for node in nodes {
         match node {
             Node::Item(item) => {
-                let id = item.command.id.as_str();
-                let mut entry = menu_entry(app, &item.command, &item.label, path, item.enabled, item.tooltip.as_deref());
+                let command = crate::app::catalog::own_command(item.command.clone());
+                let id = command.id.as_str();
+                let mut entry = menu_entry(app, &command, &item.label, path, item.enabled, item.tooltip.as_deref());
                 if let ItemKind::Check(on) | ItemKind::Radio(on) = item.kind {
                     super::set(&mut entry, "checked", json!(on));
                 }
@@ -99,7 +100,9 @@ fn menu_entry(app: &GlyphCraftApp, command: &CommandRef, label: &str, path: &[St
 fn in_menu(nodes: &[Node], id: &str, depth: usize) -> bool {
     depth <= MAX_DEPTH
         && nodes.iter().any(|node| match node {
-            Node::Item(item) => item.command.id == id || item.alternate.as_ref().is_some_and(|a| a.command.id == id),
+            Node::Item(item) => {
+                crate::app::catalog::own_command(item.command.clone()).id == id || item.alternate.as_ref().is_some_and(|a| a.command.id == id)
+            }
             Node::Submenu { children, .. } => in_menu(children, id, depth + 1),
             _ => false,
         })

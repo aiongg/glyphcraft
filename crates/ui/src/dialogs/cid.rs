@@ -130,6 +130,7 @@ fn edit_fields(session: &Session) -> Vec<Field> {
         kind: Kind::Choice { choices, labels },
         doc,
         group: None,
+        blocks_ok: false,
         same_as: None,
     };
     let add = format!("The sub-font to add: an empty one, or the glyphs of another open font{note}");

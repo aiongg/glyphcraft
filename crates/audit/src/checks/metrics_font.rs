@@ -1112,7 +1112,7 @@ fn type_network_scheme(ctx: &BinaryCtx<'_>, v: &Vertical, sink: &mut Sink) {
         if larger > 0 {
             let ratio = f64::from((above - below).abs()) / f64::from(larger);
             if ratio >= 0.3 {
-                let msg = format!("Text sits off centre on the web: {above} units above the capitals, {below} below the baseline.");
+                let msg = format!("Text sits off center on the web: {above} units above the capitals, {below} below the baseline.");
                 sink.push(Hit::new("uncentred", msg).data("ratio", ratio).place(field(ctx, "hhea", "ascender")));
             }
         }

@@ -91,7 +91,7 @@ fn colour_options(session: &Session) -> Options {
 
 fn build(font: &Font, target: &Target, options: &Options) -> BuildResult {
     let compiled = glyphcraft_engine::compile::compile(font, target, Flavour::TrueType, options)
-        .map_err(|e| format!("The colour glyphs are drawn as outlines: {e}"))?;
+        .map_err(|e| format!("The color glyphs are drawn as outlines: {e}"))?;
     Ok(Arc::new(Built { bytes: Arc::from(compiled.bytes), glyph_order: compiled.glyph_order }))
 }
 
@@ -102,12 +102,12 @@ fn start(host: &Host, font: Arc<Font>, target: Target, options: Options) -> Land
     let out = landing.clone();
     let job = move || {
         let result = glyphcraft_engine::guard::catch_panic(|| build(&font, &target, &options))
-            .unwrap_or_else(|e| Err(format!("The colour glyphs are drawn as outlines: the font could not be built ({e})")));
+            .unwrap_or_else(|e| Err(format!("The color glyphs are drawn as outlines: the font could not be built ({e})")));
         if let Ok(mut slot) = out.lock() {
             *slot = Some(result);
         }
     };
-    host.jobs().spawn("text preview colour font", Box::new(job));
+    host.jobs().spawn("text preview color font", Box::new(job));
     landing
 }
 
@@ -167,7 +167,7 @@ impl ColorFont {
                     self.made = self.made.wrapping_add(1);
                     self.renderer = Some((k, r, self.made));
                 }
-                Err(e) => self.built = Some((k, Err(format!("The colour glyphs are drawn as outlines: {e}")))),
+                Err(e) => self.built = Some((k, Err(format!("The color glyphs are drawn as outlines: {e}")))),
             }
         }
         if matches!(&self.built, Some((k, Err(_))) if k.0 == key.0 && k.2 == key.2) {
@@ -236,7 +236,7 @@ pub fn warning_line(warnings: &[(Arc<str>, String)]) -> Option<String> {
     let (glyph, first) = warnings.first()?;
     Some(match warnings.len().saturating_sub(1) {
         0 => format!("{glyph}: {first}"),
-        1 => format!("{glyph}: {first} (and 1 more colour warning)"),
-        more => format!("{glyph}: {first} (and {more} more colour warnings)"),
+        1 => format!("{glyph}: {first} (and 1 more color warning)"),
+        more => format!("{glyph}: {first} (and {more} more color warnings)"),
     })
 }

@@ -118,6 +118,8 @@ pub struct Field {
     pub doc: String,
     /// The heading the field sits under; a heading row opens each run of fields with one.
     pub group: Option<String>,
+    /// The field shows that there is nothing to do: OK is greyed out.
+    pub blocks_ok: bool,
     /// The field whose value this one takes while its lock ([`lock_key`]) is closed (a filter parameter's `sameAs`):
     /// the row is greyed then.
     pub same_as: Option<String>,
@@ -131,7 +133,7 @@ pub fn lock_key(key: &str) -> String {
 
 impl Field {
     fn of(key: &str, label: &str, kind: Kind, default: Value, doc: &str) -> Self {
-        Field { key: key.into(), label: label.into(), kind, default, doc: doc.into(), group: None, same_as: None }
+        Field { key: key.into(), label: label.into(), kind, default, doc: doc.into(), group: None, blocks_ok: false, same_as: None }
     }
 
     /// A number field.
@@ -684,7 +686,16 @@ fn filter_field(p: &Value) -> Result<Field, String> {
         other => return Err(format!("`{key}` has an unknown kind {other:?}")),
     };
     let label = Some(text("label")).filter(|l| !l.is_empty()).unwrap_or_else(|| key.clone());
-    Ok(Field { key, label, kind, default: p.get("default").cloned().unwrap_or(Value::Null), doc: text("doc"), group: None, same_as: None })
+    Ok(Field {
+        key,
+        label,
+        kind,
+        default: p.get("default").cloned().unwrap_or(Value::Null),
+        doc: text("doc"),
+        group: None,
+        blocks_ok: false,
+        same_as: None,
+    })
 }
 
 /// The values a dialog opens with: each field's default, unless `given` sets it.

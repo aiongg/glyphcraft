@@ -364,7 +364,7 @@ fn hint_special_layers(p: &Params, font: &Font, glyphs: &[String], layer_id: &st
         let skip =
             |out: &mut Outcome, reason: String| out.skipped.push(json!({"glyph": name, "master": layer.master, "layer": layer_id, "reason": reason}));
         if !is_outline_layer(layer) {
-            skip(&mut out, "a colour layer is not hinted".into());
+            skip(&mut out, "a color layer is not hinted".into());
             continue;
         }
         let at = intermediate_location(font, layer);
