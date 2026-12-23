@@ -268,8 +268,8 @@ fn glyphs_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
         ("the glyphs' notes", |i| i.note.clone()),
         // An index: the label colours; components: 8-bit ones survive a UFO.
         ("the glyphs' label colours", |i| format!("{:?}", color_form(&i.color).map(|c| c.0))),
-        ("the glyphs' colours, rounded to 8 bits", |i| format!("{:?}", color_form(&i.color).map(|c| c.1))),
-        ("the glyphs' colours", |i| format!("{:?}", i.color.is_some())),
+        ("the glyphs' colors, rounded to 8 bits", |i| format!("{:?}", color_form(&i.color).map(|c| c.1))),
+        ("the glyphs' colors", |i| format!("{:?}", i.color.is_some())),
     ];
     let layerless = font.glyphs.iter().filter(|g| g.layers.is_empty()).count();
     if font.glyphs.len() != back.glyphs.len() && font.glyphs.len() - layerless != back.glyphs.len() {
@@ -386,7 +386,7 @@ fn shape_fields(shapes: &[Shape], anchors: &[Anchor], background: bool) -> Vec<(
 
 /// The loss report line for colours of layers in the colour layer list that are not palette entries.
 const LISTED_COLOURS: &str =
-    "the colours of full-colour layers in the colour layer list that are not palette entries, added to the end of each colour palette";
+    "the colors of full-color layers in the color layer list that are not palette entries, added to the end of each color palette";
 
 /// `after`, the shapes `before` came back as in `master` of `back`, with each fill and gradient colour
 /// that was stated directly and came back as a palette entry of the same 8-bit colour stated directly
@@ -966,7 +966,7 @@ fn font_information_survives_a_designspace() {
             ("hints", layers().any(|l| !l.info.hints.is_empty())),
             ("annotations", layers().any(|l| !l.info.annotations.is_empty())),
             ("image crops and locks", layers().any(|l| l.info.image.as_ref().is_some_and(|i| i.crop.is_some() || i.locked))),
-            ("colour palette layers", layers().any(|l| l.info.attrs.color_palette.is_some())),
+            ("color palette layers", layers().any(|l| l.info.attrs.color_palette.is_some())),
             ("paths and components in one layer", layers().any(|l| {
                 l.shapes.iter().any(|s| matches!(s, Shape::Path(_))) && l.shapes.iter().any(|s| matches!(s, Shape::Component(_)))
             })),
@@ -986,7 +986,7 @@ fn font_information_survives_a_designspace() {
     assert!(checked >= 5, "only {checked} sources found");
     eprintln!(
         "{checked} sources: {zoned} with zones, {stemmed} with stems, {guided} with master guides, {instanced} with instances, {mapped} with axis maps, \
-         {noted} with glyph notes, {coloured} with glyph colours, {produced} with production names"
+         {noted} with glyph notes, {coloured} with glyph colors, {produced} with production names"
     );
     assert!(zoned > 0 && stemmed > 0 && instanced > 0 && mapped > 0, "the corpus exercises zones, stems, instances and axis maps");
     assert!(noted > 0 && coloured > 0 && produced > 0, "the corpus exercises glyph notes, colours and production names");

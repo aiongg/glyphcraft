@@ -390,14 +390,22 @@ fn paint_pane(painter: egui::Painter, ink: egui::Color32, rect: Rect, pts: &[(f3
     }
 }
 
+use crate::app::models::compare::{key_words, number_text};
+
 fn inspector(ui: &mut Ui, words: &DebuggerWords, r: &Value) {
     let numbers = |key: &str| -> Vec<String> {
         r.get(key).and_then(Value::as_array).map(|a| a.iter().enumerate().map(|(i, v)| format!("{i:>5}  {v}")).collect()).unwrap_or_default()
     };
     let mut stack = numbers("stack");
     stack.reverse();
-    let gs: Vec<String> =
-        r.get("graphicsState").and_then(Value::as_object).map(Map::iter).into_iter().flatten().map(|(k, v)| format!("{k}: {v}")).collect();
+    let gs: Vec<String> = r
+        .get("graphicsState")
+        .and_then(Value::as_object)
+        .map(Map::iter)
+        .into_iter()
+        .flatten()
+        .map(|(k, v)| format!("{}: {}", key_words(k), number_text(v)))
+        .collect();
     Stack::new().scroll(craft::ui::contract::Scroll::vertical()).show(ui, |ui, _| {
         rows(ui, words, &words.stack, &stack);
         rows(ui, words, &words.graphics_state, &gs);

@@ -244,7 +244,7 @@ impl StackDialog for SampleStringsDialog {
                     .max_rows(LIST_ROWS)
                     .show_items(ui, &source, &mut |at, icx| {
                         let Some((group, string)) = strings.get(*at) else { return ListRow::new("") };
-                        ListRow::new(group.clone()).cells(icx.cells()).cell(STRING, string.clone())
+                        ListRow::new(group.clone()).cells(icx.cells()).cell(STRING, string.replace("\\n", " ⏎ "))
                     });
                 let by_keys = out.events.iter().any(|e| matches!(e, CollectionEvent::LeadMoved { by: LeadSource::Keys, .. }));
                 for event in &out.events {

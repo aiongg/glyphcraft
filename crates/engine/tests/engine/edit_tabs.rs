@@ -59,7 +59,7 @@ fn tabs_open_show_close_and_come_back_with_their_text() {
     // Without glyphs: the glyph the showing tab edits.
     run(&mut s, "view.newTab", json!({}));
     let second = tab(&mut s, 2);
-    assert_eq!((&second["title"], &second["more"], &second["glyph"]), (&json!("H a m b"), &json!(true), &json!("H")));
+    assert_eq!((&second["title"], &second["more"], &second["glyph"]), (&json!("Hamb"), &json!(true), &json!("H")));
     assert_eq!(tab(&mut s, 3)["title"], "H");
 
     // The text commands work on the showing tab.

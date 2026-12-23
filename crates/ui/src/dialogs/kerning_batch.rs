@@ -46,7 +46,7 @@ craft::ui::words! {
         vertical_title: "glyphcraftKerningBatch.verticalTitle" = "Vertical Kerning from Horizontal";
         vertical_message: "glyphcraftKerningBatch.verticalMessage" = "Replaces the vertical kerning with the kerning of the glyphs' horizontal forms. Vertical pairs deleted:";
         pairs_from: "glyphcraftKerningBatch.pairsFrom" = "Pairs";
-        from_window: "glyphcraftKerningBatch.fromWindow" = "Rows Selected in the Kerning Window";
+        from_window: "glyphcraftKerningBatch.fromWindow" = "Rows Selected in Kerning";
         from_font_view: "glyphcraftKerningBatch.fromFontView" = "Selected Glyphs with Each Other";
         from_typed: "glyphcraftKerningBatch.fromTyped" = "Selected Glyphs with a List";
         from_list: "glyphcraftKerningBatch.fromList" = "Pairs & Phrases List";

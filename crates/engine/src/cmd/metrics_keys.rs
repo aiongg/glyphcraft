@@ -98,7 +98,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Update Metrics for All Masters",
             ["Glyph"],
             Some("Cmd+Ctrl+Alt+M"),
-            "{glyphs?: [names] (default: every glyph)} Update Metrics on every master layer of each glyph and on its layers with attributes (intermediate, alternate, colour, smart), leaving out masters that take their metrics from another master → {glyphs: [names changed], updated: [{glyph, layer, field, from, to}], skipped: [{glyph, layer?, field?, reason}]}",
+            "{glyphs?: [names] (default: every glyph)} Update Metrics on every master layer of each glyph and on its layers with attributes (intermediate, alternate, color, smart), leaving out masters that take their metrics from another master → {glyphs: [names changed], updated: [{glyph, layer, field, from, to}], skipped: [{glyph, layer?, field?, reason}]}",
             has_doc,
             update_metrics_all_masters
         )

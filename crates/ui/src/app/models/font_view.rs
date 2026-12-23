@@ -163,7 +163,7 @@ pub struct CellArt {
     pub width: f32,
     pub contours: Vec<Vec<[f32; 2]>>,
     /// The glyph in colour, drawn in place of the outline (`color.preview.paletteDrivesFontView`).
-    #[plain_data(assume = "a colour drawing behind an Arc, never changed after it is made")]
+    #[plain_data(assume = "a color drawing behind an Arc, never changed after it is made")]
     pub color: Option<Arc<color::ColorArt>>,
 }
 

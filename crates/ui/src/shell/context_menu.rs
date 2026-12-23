@@ -54,7 +54,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Open Glyph Menu",
         menu: &[],
         shortcut: None,
-        params: "{glyphs: [names], x?: number, y?: number, alt?: bool (Alt held at the click: the swatches set the layer colour instead of the glyph colour)} open Font View's glyph context menu on these glyphs at this window point",
+        params: "{glyphs: [names], x?: number, y?: number, alt?: bool (Alt held at the click: the swatches set the layer color instead of the glyph color)} open Font View's glyph context menu on these glyphs at this window point",
     },
     UiCommand {
         id: SHOW_TAGS,

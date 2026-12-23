@@ -20,7 +20,7 @@ pub const SPECS: &[DialogSpec] = &[
 fn glyph_as_image_fields(session: &Session) -> Vec<Field> {
     vec![
         Field::choice("format", "Format", &[("svg", "SVG"), ("pdf", "PDF"), ("png", "PNG")], "png", "The picture format, one file per glyph"),
-        super::common::master_field(session, "layer", "Master", "The master whose layers are drawn, colour layers included"),
+        super::common::master_field(session, "layer", "Master", "The master whose layers are drawn, color layers included"),
         Field::number("pixelsPerEm", "Pixels per Em", 1.0, 16_384.0, 256.0, "The size of PNG pictures and of the image parts of PDF pictures"),
         Field::folder("directory", "Folder", "The folder the pictures are written to; files of the same name are replaced"),
     ]

@@ -158,15 +158,15 @@ fn the_colour_layer_menu_makes_a_colour_layer_and_its_image_is_chosen_from_a_fil
         |app: &GlyphCraftApp, id: &str| menu(app, id).iter().any(|e| e.value().is_some_and(|v| v == "layer.convertToColor") && !e.is_enabled());
     assert!(refused(&app, "m01") && !refused(&app, &one));
 
-    press_all(&mut app, &["Colour Layer"]);
+    press_all(&mut app, &["Color Layer"]);
     assert!(app.models.layers.all.iter().all(|r| r.color.is_none()), "the master layer is selected: the button is off");
     shell(&mut app, "layers.select", json!({"layer": one}));
-    press_all(&mut app, &["Colour Layer", "iColor"]);
+    press_all(&mut app, &["Color Layer", "iColor"]);
     assert!(matches!(row(&app.models.layers, &one).color, Some(ColorEntry::IColor { .. })), "{}", app.status);
 
     let picture = std::env::temp_dir().join("glyphcraft-one.png");
     app.host = Arc::new(Host::builder(APP).files(Arc::new(ScriptedFiles::answering(vec![Picked::Paths(vec![picture])]))).build());
-    press_all(&mut app, &["Colour Layer", "Choose Image…"]);
+    press_all(&mut app, &["Color Layer", "Choose Image…"]);
     app.drain();
     let font = app.session.font().unwrap();
     let image = font.glyph("A").unwrap().layers.iter().find(|l| l.id == one).unwrap().info.image.clone();

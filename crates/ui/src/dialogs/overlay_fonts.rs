@@ -38,7 +38,7 @@ craft::ui::words! {
     pub struct OverlayWords {
         title: "glyphcraftOverlay.title" = "Overlay Fonts";
         font: "glyphcraftOverlay.font" = "Font";
-        color: "glyphcraftOverlay.color" = "Colour";
+        color: "glyphcraftOverlay.color" = "Color";
         opacity: "glyphcraftOverlay.opacity" = "Opacity";
         scale: "glyphcraftOverlay.scale" = "Scale";
         offset_x: "glyphcraftOverlay.offsetX" = "Offset X";
@@ -46,7 +46,7 @@ craft::ui::words! {
         remove: "glyphcraftOverlay.remove" = "Remove";
         add: "glyphcraftOverlay.add" = "Add Source";
         output: "glyphcraftOverlay.output" = "Output";
-        color_layers: "glyphcraftOverlay.colorLayers" = "Colour Layers";
+        color_layers: "glyphcraftOverlay.colorLayers" = "Color Layers";
         masters: "glyphcraftOverlay.masters" = "Masters";
         glyphs: "glyphcraftOverlay.glyphs" = "Preview Glyphs";
         preview: "glyphcraftOverlay.preview" = "Preview";

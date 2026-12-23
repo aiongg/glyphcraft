@@ -313,7 +313,7 @@ fn the_profile_dialog_shows_the_compile_groups() {
         host.run(ui);
     });
     fixture.settle();
-    for label in ["Size", "Glyphs", "Layout", "Colour", "Outlines", "Output", "Hinting"] {
+    for label in ["Size", "Glyphs", "Layout", "Color", "Outlines", "Output", "Hinting"] {
         assert!(fixture.by_label(label).is_some(), "the {label} heading");
     }
     for label in [

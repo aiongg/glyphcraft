@@ -345,14 +345,14 @@ fn colour_labels_fill_the_cell() {
     let rect_of = |fills: &[(egui::Color32, egui::Rect)], c| fills.iter().find(|(fill, _)| *fill == t.tint(c)).map(|(_, r)| *r);
 
     let (fills, _) = painted_cell(CellMarks { color: Some(glyph), ..CellMarks::default() }, 64.0);
-    let whole = rect_of(&fills, glyph).expect("the glyph's colour");
+    let whole = rect_of(&fills, glyph).expect("the glyph's color");
     assert!((whole.width() - whole.height()).abs() < 1.0, "{whole:?}");
 
     let (fills, _) = painted_cell(CellMarks { layer_color: Some(layer), ..CellMarks::default() }, 64.0);
     assert_eq!(rect_of(&fills, layer), Some(whole), "the cut-out is inside the cell's bounds");
 
     let (fills, _) = painted_cell(CellMarks { color: Some(glyph), layer_color: Some(layer), ..CellMarks::default() }, 64.0);
-    let (left, right) = (rect_of(&fills, glyph).expect("the glyph's colour"), rect_of(&fills, layer).expect("the layer's colour"));
+    let (left, right) = (rect_of(&fills, glyph).expect("the glyph's color"), rect_of(&fills, layer).expect("the layer's colour"));
     assert!((left.width() - right.width()).abs() < 0.1 && left.right() <= right.left() && right.right() == whole.right());
 }
 

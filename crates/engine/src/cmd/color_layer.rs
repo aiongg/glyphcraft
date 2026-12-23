@@ -38,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Color Palette",
             [],
             None,
-            "{glyph: name, layer: id (not a master layer), index?: int 0 to 65533 | \"*\" (the text colour; default: the layer's index if it is a palette layer, else 0)} make the layer a Color Palette layer that paints its outlines in one palette colour; any other colour kind it had is replaced and it takes its master layer's width → {glyph, layer, master, kind: \"palette\", label, index, width}",
+            "{glyph: name, layer: id (not a master layer), index?: int 0 to 65533 | \"*\" (the text color; default: the layer's index if it is a palette layer, else 0)} make the layer a Color Palette layer that paints its outlines in one palette color; any other color kind it had is replaced and it takes its master layer's width → {glyph, layer, master, kind: \"palette\", label, index, width}",
             has_doc,
             convert_to_palette
         )
@@ -49,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Palette Color of Layer",
             [],
             None,
-            "{glyph: name, layer: id (a Color Palette layer), index: int 0 to 65533 | \"*\" (the text colour)} set which palette colour the layer paints in → {glyph, layer, master, kind: \"palette\", label, index, width}",
+            "{glyph: name, layer: id (a Color Palette layer), index: int 0 to 65533 | \"*\" (the text color)} set which palette color the layer paints in → {glyph, layer, master, kind: \"palette\", label, index, width}",
             has_doc,
             set_palette_index
         )
@@ -59,7 +59,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "iColor",
             [],
             None,
-            "{glyph: name, layer: id (not a master layer), size?: int 1 to 4096 pixels per em (default: the layer's size if it is an iColor layer, else 128)} make the layer an iColor layer, one bitmap at that size for the sbix table; any other colour kind it had is replaced and it takes its master layer's width; a new size for an iColor layer scales its image as layer.setIColorSize does → {glyph, layer, master, kind: \"iColor\", label, size, width}",
+            "{glyph: name, layer: id (not a master layer), size?: int 1 to 4096 pixels per em (default: the layer's size if it is an iColor layer, else 128)} make the layer an iColor layer, one bitmap at that size for the sbix table; any other color kind it had is replaced and it takes its master layer's width; a new size for an iColor layer scales its image as layer.setIColorSize does → {glyph, layer, master, kind: \"iColor\", label, size, width}",
             has_doc,
             convert_to_icolor
         )
@@ -90,7 +90,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "svg",
             [],
             None,
-            "{glyph: name, layer: id (not a master layer)} make the layer an svg layer, which holds one referenced SVG file for the SVG table; any other colour kind it had is replaced and it takes its master layer's width → {glyph, layer, master, kind: \"svg\", label, width}",
+            "{glyph: name, layer: id (not a master layer)} make the layer an svg layer, which holds one referenced SVG file for the SVG table; any other color kind it had is replaced and it takes its master layer's width → {glyph, layer, master, kind: \"svg\", label, width}",
             has_doc,
             convert_to_svg
         )
@@ -111,7 +111,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Color",
             [],
             None,
-            "{glyph: name, layer: id (not a master layer)} make the layer a full-colour layer, on which each path carries its own fill, stroke or gradient; any other colour kind it had is replaced and it takes its master layer's width → {glyph, layer, master, kind: \"fullColor\", label, width}",
+            "{glyph: name, layer: id (not a master layer)} make the layer a full-color layer, on which each path carries its own fill, stroke or gradient; any other color kind it had is replaced and it takes its master layer's width → {glyph, layer, master, kind: \"fullColor\", label, width}",
             has_doc,
             convert_to_color
         )
@@ -122,7 +122,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Color Layers",
             [],
             None,
-            "{glyphs?: [names] (default: every glyph with a colour layer), master?: id (default: every master)} each glyph's colour layers by master, in paint order (the first is painted at the bottom) → {glyphs: [{glyph, layers: [{layer, master, kind: \"palette\" | \"fullColor\" | \"iColor\" | \"svg\", label, index?: int | \"*\", size?: int, width, image?: stored path (iColor and svg layers), exists?: bool (whether the image file can be found)}]}]}",
+            "{glyphs?: [names] (default: every glyph with a color layer), master?: id (default: every master)} each glyph's color layers by master, in paint order (the first is painted at the bottom) → {glyphs: [{glyph, layers: [{layer, master, kind: \"palette\" | \"fullColor\" | \"iColor\" | \"svg\", label, index?: int | \"*\", size?: int, width, image?: stored path (iColor and svg layers), exists?: bool (whether the image file can be found)}]}]}",
             has_doc,
             list_color_layers
         ),
@@ -307,14 +307,14 @@ fn edit_color_layer(s: &mut Session, p: &Params, label: &str, f: impl FnOnce(&mu
         crate::check_unlocked(g)?;
         let layer = g.layers.iter().find(|l| l.id == id).ok_or_else(|| p.bad(format!("glyph `{glyph}` has no layer `{id}`")))?;
         if layer.is_master_layer() {
-            return Err(p.bad(format!("`{id}` is the master layer of `{glyph}`: only a layer that is not a master layer can be a colour layer")));
+            return Err(p.bad(format!("`{id}` is the master layer of `{glyph}`: only a layer that is not a master layer can be a color layer")));
         }
         let master = g.layer(&layer.master).ok_or_else(|| p.bad(format!("glyph `{glyph}` has no master layer for the master of `{id}`")))?;
         let info = MasterInfo { width: master.width, bounds: path_bounds(master), units_per_em: f64::from(font.units_per_em) };
         let mut gm = font.glyph_mut(&glyph)?;
         let layer = gm.layers.iter_mut().find(|l| l.id == id).ok_or_else(|| p.bad(format!("glyph `{glyph}` has no layer `{id}`")))?;
         f(layer, &info)?;
-        let kind = layers::kind(layer).ok_or_else(|| p.bad(format!("layer `{id}` is not a colour layer")))?;
+        let kind = layers::kind(layer).ok_or_else(|| p.bad(format!("layer `{id}` is not a color layer")))?;
         let mut out = layer_json(layer, kind);
         if let Some(o) = out.as_object_mut() {
             o.insert("glyph".into(), json!(glyph));
@@ -339,7 +339,7 @@ fn expect_kind(p: &Params, layer: &Layer, what: &str, ok: impl Fn(&ColorLayerKin
     match layers::kind(layer) {
         Some(k) if ok(&k) => Ok(k),
         Some(k) => Err(p.bad(format!("layer `{}` is a {} layer, not {what}", layer.id, layers::label(&k)))),
-        None => Err(p.bad(format!("layer `{}` is not a colour layer, not {what}", layer.id))),
+        None => Err(p.bad(format!("layer `{}` is not a color layer, not {what}", layer.id))),
     }
 }
 

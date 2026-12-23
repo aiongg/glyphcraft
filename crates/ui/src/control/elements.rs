@@ -70,6 +70,11 @@ pub fn activate(ctx: &Context) {
     ctx.request_repaint();
 }
 
+/// Whether a request turned the trees on ([`activate`]): then they say nothing about a screen reader.
+pub fn activated(ctx: &Context) -> bool {
+    ctx.plugin_opt::<Tree>().is_some()
+}
+
 /// One element of a window, as its last pass showed it. Rectangles are in the window's points.
 #[derive(Clone, Debug)]
 pub struct Element {

@@ -72,7 +72,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Suggest Deltas…",
             [],
             None,
-            "{glyphs?: [names] (default: every exported glyph), instance?: name (as in hint.tt.debugStep), ppemRange: [number, number] (first and last whole pixel size, 1 to 400, at most 100 sizes), intent?: 'grayscale'|'cleartype'|'directwrite' (default the Instructor's, 'grayscale' in a new session), within?: number (pixels, above 0 and at most 0.5; default 0.1)} runs each glyph's TrueType program at every size of the range and lists the points whose edge passes within `within` pixels of a pixel centre along one axis, with the delta that moves the edge at least `within` away from it; only vertical deltas where the interpreter ignores horizontal moves. Glyphs made of components are skipped → {instance, intent, within, suggestions: [{glyph, ppem, point, direction: 'x'|'y', offset (edge minus pixel centre, pixels), delta (pixels, a multiple of the delta step), pixel: [column, row]}], skipped: [{glyph, reason}], truncated?: string}",
+            "{glyphs?: [names] (default: every exported glyph), instance?: name (as in hint.tt.debugStep), ppemRange: [number, number] (first and last whole pixel size, 1 to 400, at most 100 sizes), intent?: 'grayscale'|'cleartype'|'directwrite' (default the Instructor's, 'grayscale' in a new session), within?: number (pixels, above 0 and at most 0.5; default 0.1)} runs each glyph's TrueType program at every size of the range and lists the points whose edge passes within `within` pixels of a pixel center along one axis, with the delta that moves the edge at least `within` away from it; only vertical deltas where the interpreter ignores horizontal moves. Glyphs made of components are skipped → {instance, intent, within, suggestions: [{glyph, ppem, point, direction: 'x'|'y', offset (edge minus pixel center, pixels), delta (pixels, a multiple of the delta step), pixel: [column, row]}], skipped: [{glyph, reason}], truncated?: string}",
             has_doc,
             suggest_deltas
         ),
@@ -631,7 +631,7 @@ mod tests {
         let found = suggestions_for(&run, 0.1, &mut 0);
         let x: Vec<_> = found.iter().filter(|s| s.axis == 0).collect();
         assert!(!x.is_empty() && x.iter().all(|s| s.point == 0 || s.point == 3), "{found:?}");
-        assert!(x.iter().all(|s| s.delta == -0.125), "pushed left, away from the centre at 1.5");
+        assert!(x.iter().all(|s| s.delta == -0.125), "pushed left, away from the center at 1.5");
     }
 
     #[test]

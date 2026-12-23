@@ -395,6 +395,37 @@ pub fn glyph_item(font: &Font, name: &str) -> Item {
     Item::Glyph { name: name.into(), typed }
 }
 
+/// The glyphs `names` as text on one line, for a tab's title: a glyph that has a character shows it, any other shows
+/// `/name`, with a space between a name and a character after it.
+pub fn text_of<'a>(font: &Font, names: impl IntoIterator<Item = &'a str>) -> String {
+    let mut out = String::new();
+    let mut named = false;
+    for name in names {
+        let c = font.glyph(name).and_then(|g| g.unicodes.iter().find_map(|u| char::from_u32(*u).filter(|c| stands_alone(*c))));
+        match c {
+            Some(c) => {
+                if named {
+                    out.push(' ');
+                }
+                out.push(c);
+            }
+            None => {
+                out.push('/');
+                out.push_str(name);
+            }
+        }
+        named = c.is_none();
+    }
+    out
+}
+
+/// Whether `c` can be read by itself in a line of text: not a control character, a private-use one or a combining mark.
+fn stands_alone(c: char) -> bool {
+    let unreadable = matches!(c, '\u{300}'..='\u{36F}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}' | '\u{200B}'..='\u{200F}'
+        | '\u{2028}'..='\u{202E}' | '\u{20D0}'..='\u{20FF}' | '\u{E000}'..='\u{F8FF}' | '\u{FE20}'..='\u{FE2F}' | '\u{FEFF}' | '\u{F0000}'..='\u{10FFFF}');
+    !c.is_control() && !unreadable
+}
+
 /// The items one of the parameters `text` (`/name` escapes read), `chars` (every character as typed) or `glyphs` (glyph
 /// names) gives; `None` when none of them is there.
 pub fn parse_items(font: &Font, p: &Map<String, Value>) -> std::result::Result<Option<Vec<Item>>, String> {
@@ -552,6 +583,18 @@ impl SessionTextExt for Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Characters stand together, a name has its slash, and a space parts it from a character after it.
+    #[test]
+    fn a_line_of_glyphs_shows_characters_and_the_names_of_the_others() {
+        let mut font = Font::new("T");
+        for (name, code) in [("H", Some(0x48)), ("a", Some(0x61)), ("a.sc", None), ("acutecomb", Some(0x301))] {
+            assert!(font.add_glyph(name, code.into_iter().collect(), 500.0).is_ok());
+        }
+        assert_eq!(text_of(&font, ["H", "a"]), "Ha");
+        assert_eq!(text_of(&font, ["H", "a.sc", "a", "acutecomb", "gone"]), "H/a.sc a/acutecomb/gone");
+        assert_eq!(text_of(&font, []), "");
+    }
 
     #[test]
     fn a_followed_text_keeps_layers_drag_and_current_glyph_at_their_items() {

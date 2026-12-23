@@ -233,7 +233,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Rectangle",
             [],
             None,
-            "{glyph: name, layer?: id, side?, x: number, y: number, width: number, height: number (not 0), fromCenter?: bool} appends a closed rectangle with its corner (or with fromCenter its centre) at (x, y), counter-clockwise from the bottom left, corners rounded to the grid. A locked glyph refuses it → {shape: index, selection}",
+            "{glyph: name, layer?: id, side?, x: number, y: number, width: number, height: number (not 0), fromCenter?: bool} appends a closed rectangle with its corner (or with fromCenter its center) at (x, y), counter-clockwise from the bottom left, corners rounded to the grid. A locked glyph refuses it → {shape: index, selection}",
             has_doc,
             add_rectangle
         )
@@ -243,7 +243,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Ellipse",
             [],
             None,
-            "{glyph: name, layer?: id, side?, x: number, y: number, width: number, height: number (not 0), fromCenter?: bool, curve?: \"cubic\" | \"quadratic\" (default: as the layer's own curves, else the font's)} appends a closed ellipse in the box from (x, y) (or centred there), four smooth nodes at its extremes, counter-clockwise from the bottom, points rounded to the grid; on a layer that draws quadratic each quarter is fitted as a quadratic spline within one unit → {shape: index, selection}",
+            "{glyph: name, layer?: id, side?, x: number, y: number, width: number, height: number (not 0), fromCenter?: bool, curve?: \"cubic\" | \"quadratic\" (default: as the layer's own curves, else the font's)} appends a closed ellipse in the box from (x, y) (or centered there), four smooth nodes at its extremes, counter-clockwise from the bottom, points rounded to the grid; on a layer that draws quadratic each quarter is fitted as a quadratic spline within one unit → {shape: index, selection}",
             has_doc,
             add_ellipse
         )

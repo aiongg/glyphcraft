@@ -35,6 +35,13 @@ const LIST_ROWS: u16 = 16;
 /// Longest value shown beside a change, in characters.
 const MAX_VALUE_CHARS: usize = 40;
 
+/// What the merge takes, with the platform's key for picking rows one by one.
+const MERGE_MESSAGE: &str = if cfg!(target_os = "macos") {
+    "The selected differences are taken from the file. Click a row with Command held to leave it out."
+} else {
+    "The selected differences are taken from the file. Click a row with Ctrl held to leave it out."
+};
+
 pub const SPECS: &[DialogSpec] = &[
     DialogSpec::new(
         "dialog.compareWithFile",
@@ -50,7 +57,7 @@ pub const SPECS: &[DialogSpec] = &[
         .after(After { command: COMPARE, params: differences })
         .run_on_ok()
         .buttons("Merge", "")
-        .message("The selected differences are taken from the file. Click a row with Cmd or Ctrl held to leave it out."),
+        .message(MERGE_MESSAGE),
 ];
 
 craft::ui::words! {

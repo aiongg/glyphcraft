@@ -72,7 +72,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Collapse Points",
             ["Path", "Align Points"],
             None,
-            "{glyph: name, layer?: id, side?, points: [[shape, node]]} moves the on-curve nodes among the points (at least two) to the centre of their bounding box, rounded to the grid, and retracts their handles to zero length → {x, y, selection: {glyph, layer, points}}",
+            "{glyph: name, layer?: id, side?, points: [[shape, node]]} moves the on-curve nodes among the points (at least two) to the center of their bounding box, rounded to the grid, and retracts their handles to zero length → {x, y, selection: {glyph, layer, points}}",
             has_doc,
             collapse_points
         )
@@ -82,7 +82,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Same Width / Same Height",
             ["Path", "Align Points"],
             None,
-            "{glyph: name, layer?: id, side?, shapes: [index] (paths), dimension: \"width\" | \"height\", proportional?: bool (default true)} scales each path about the centre of its bounding box so that its width (or height) equals the largest among the paths; proportional scales both directions, otherwise only that one. With one path the target is the advance width, or for height the x-height (the cap height for an uppercase glyph). Factors beyond 1,000 are refused → {selection: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, shapes: [index] (paths), dimension: \"width\" | \"height\", proportional?: bool (default true)} scales each path about the center of its bounding box so that its width (or height) equals the largest among the paths; proportional scales both directions, otherwise only that one. With one path the target is the advance width, or for height the x-height (the cap height for an uppercase glyph). Factors beyond 1,000 are refused → {selection: {glyph, layer, shapes}}",
             has_doc,
             scale_to_same_size
         )

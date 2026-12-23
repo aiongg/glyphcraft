@@ -368,7 +368,7 @@ mod tests {
         let tokens = Tokens::from_settings(&settings, false);
         assert_eq!(tokens.node_corner, Color32::from_rgba_unmultiplied(0xff, 0, 0, 0x80));
         assert_eq!(tokens.node_size, standard.node_size * 1.5);
-        assert_eq!(tokens.node_smooth, standard.node_smooth, "an unset colour keeps its default");
+        assert_eq!(tokens.node_smooth, standard.node_smooth, "an unset color keeps its default");
         assert_eq!(Tokens::from_settings(&settings, true).node_corner, standard.node_corner, "the dark value is separate");
     }
 
@@ -388,7 +388,7 @@ mod tests {
         let hints = crate::canvas::hinting::tokens::HintTokens::with_opacity(light.guide_opacity);
         assert!(hints.ps_vertical.a() < crate::canvas::hinting::tokens::HintTokens::standard().ps_vertical.a(), "hint bands fade too");
         assert_eq!(standard.guide_opacity, 1.0);
-        assert_eq!(standard.metric_line, Tokens::standard(false).metric_line, "full opacity leaves the colours alone");
+        assert_eq!(standard.metric_line, Tokens::standard(false).metric_line, "full opacity leaves the colors alone");
     }
 
     /// The two sets have their own canvas and outline defaults, and a stored corner-node colour reaches the tokens in
@@ -401,7 +401,7 @@ mod tests {
         assert_eq!(light.canvas, Color32::from_rgb(0xf4, 0xf4, 0xf4));
         assert_eq!(dark.canvas, Color32::from_rgb(0x1e, 0x1e, 0x1e));
         assert_eq!(dark.outline, Color32::from_rgb(0xe6, 0xe6, 0xe6));
-        assert_eq!(dark.node_corner, light.node_corner, "the node colours share one default");
+        assert_eq!(dark.node_corner, light.node_corner, "the node colors share one default");
         let mut settings = UserSettings::new();
         settings.set("appearance.color.cornerNodes.dark", json!("#11223344")).unwrap();
         settings.set("appearance.color.canvas.light", json!("#ffffff")).unwrap();

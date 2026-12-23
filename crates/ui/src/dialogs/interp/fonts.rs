@@ -47,6 +47,7 @@ fn blend_fields(session: &Session) -> Vec<Field> {
         kind: Kind::Choice { choices: choices.clone(), labels: labels.clone() },
         doc: format!("{doc}{}", fonts.note()),
         group: None,
+        blocks_ok: false,
         same_as: None,
     };
     vec![
@@ -101,6 +102,7 @@ fn generate_fields(session: &Session) -> Vec<Field> {
             },
             doc: "The static instances to make documents of".into(),
             group: None,
+            blocks_ok: false,
             same_as: None,
         },
         Field::bool("open", "Open the Documents", true, "Open each new document; the last one becomes active"),

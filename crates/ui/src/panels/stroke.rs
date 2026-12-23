@@ -36,7 +36,7 @@ craft::ui::words! {
         height: "glyphcraftStroke.height" = "Stroke Height";
         position: "glyphcraftStroke.position" = "Position";
         left: "glyphcraftStroke.left" = "Left of the path";
-        centre: "glyphcraftStroke.centre" = "Centred on the path";
+        centre: "glyphcraftStroke.centre" = "Centered on the path";
         right: "glyphcraftStroke.right" = "Right of the path";
         left_face: "glyphcraftStroke.leftFace" = "−100";
         centre_face: "glyphcraftStroke.centreFace" = "0";

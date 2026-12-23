@@ -38,7 +38,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Bitmap Glyph Editor",
         menu: &["Window"],
         shortcut: None,
-        params: "{open?: bool (default true), glyph?: name (default: the glyph being edited, followed as it changes), strike?: {ppem, depth?} (default: the font's first strike; without depth the lowest depth of that size)} show or hide the Bitmap Glyph Editor: the glyph's bitmap in the strike, its outline scaled to the strike behind it, the bitmap at its actual size, the drawing, magnify and hand tools, the Shades palette in a grey strike and the Strike Properties button. Each stroke is one bitmap.setPixels. ui.inspect reports {open, glyph, strike, tool, level, maxLevel, outline, grid, pixelSize (null: fitted to the window), bitmap: {width, height, left, bottom, advance} | null} under bitmapEditor",
+        params: "{open?: bool (default true), glyph?: name (default: the glyph being edited, followed as it changes), strike?: {ppem, depth?} (default: the font's first strike; without depth the lowest depth of that size)} show or hide the Bitmap Glyph Editor: the glyph's bitmap in the strike, its outline scaled to the strike behind it, the bitmap at its actual size, the drawing, magnify and hand tools, the Shades palette in a gray strike and the Strike Properties button. Each stroke is one bitmap.setPixels. ui.inspect reports {open, glyph, strike, tool, level, maxLevel, outline, grid, pixelSize (null: fitted to the window), bitmap: {width, height, left, bottom, advance} | null} under bitmapEditor",
     },
     UiCommand {
         id: SET,

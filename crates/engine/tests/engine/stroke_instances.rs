@@ -54,12 +54,12 @@ fn the_instances_outline_is_as_wide_as_the_interpolated_stroke() {
 #[test]
 fn colour_layers_interpolate_their_stroke_widths() {
     let mut s = session();
-    s.edit("colour layers", |font| {
+    s.edit("color layers", |font| {
         let mut glyph = font.glyph_mut("A")?;
         let masters: Vec<_> = glyph.layers.clone();
         for (k, master) in masters.into_iter().enumerate() {
             let mut colour = master;
-            colour.id = format!("colour{k}");
+            colour.id = format!("color{k}");
             colour.info.attrs.color_palette = Some(PaletteEntry::Index(0));
             glyph.layers.push(colour);
         }

@@ -70,6 +70,7 @@ fn choice(key: &str, label: &str, choices: Vec<(String, String)>, default: &str,
         default: json!(default),
         doc: doc.into(),
         group: None,
+        blocks_ok: false,
         same_as: None,
     }
 }

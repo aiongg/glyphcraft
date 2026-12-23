@@ -48,7 +48,7 @@ const COMMANDS: &[UiCommand] = &[
         "Set Zoom",
         &[],
         None,
-        "{size: number, center?: [x, y]} set the zoom value (screen points per 1000 units, 50 to 64000); `center` is the font point to show at the window's centre",
+        "{size: number, center?: [x, y]} set the zoom value (screen points per 1000 units, 50 to 64000); `center` is the font point to show at the window's center",
     ),
     command(
         "view.zoomToRect",
@@ -62,7 +62,7 @@ const COMMANDS: &[UiCommand] = &[
         "Scroll Canvas",
         &[],
         None,
-        "{x?: number, y?: number, dx?: number, dy?: number} show font point (x, y) at the window's centre, then move the content by (dx, dy) screen points (right and down)",
+        "{x?: number, y?: number, dx?: number, dy?: number} show font point (x, y) at the window's center, then move the content by (dx, dy) screen points (right and down)",
     ),
 ];
 

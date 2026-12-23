@@ -5,7 +5,7 @@
 //! |---|---|
 //! | Recent Documents / New Document | switches between the list and the chooser (`window.startWindow {chooser}`) |
 //! | double-click or Enter on a recent document, or Open | opens it (`file.openRecent`) |
-//! | Show in Finder | shows the marked document in the file manager (`file.showInFinder`) |
+//! | Show in Finder, off macOS Show in File Manager | shows the marked document in the file manager (`file.showInFinder`) |
 //! | Show window on startup | `settings.set` of `start.showAtLaunch` |
 //! | a script in the list | shows its glyph sets on the right |
 //! | No / Yes | leaves the script out of the new document or includes it |
@@ -45,6 +45,7 @@ craft::ui::words! {
         open: "glyphcraftStart.open" = "Open";
         close: "glyphcraftStart.close" = "Close";
         show_in_finder: "glyphcraftStart.showInFinder" = "Show in Finder";
+        show_in_files: "glyphcraftStart.showInFiles" = "Show in File Manager";
         show_at_launch: "glyphcraftStart.showAtLaunch" = "Show window on startup";
         version: "glyphcraftStart.version" = "Version";
         no_recent: "glyphcraftStart.noRecent" = "No recent documents.";
@@ -181,7 +182,8 @@ fn recent_body(ui: &mut Ui, model: &StartModel, sent: &mut Vec<Msg>, words: &Sta
         }
     }
     let _ = Row::new().fill_width().show(ui, |ui, _| {
-        if Button::new(words.show_in_finder.clone()).enabled(model.selected.is_some()).show(ui).clicked()
+        let show = if cfg!(target_os = "macos") { &words.show_in_finder } else { &words.show_in_files };
+        if Button::new(show.clone()).enabled(model.selected.is_some()).show(ui).clicked()
             && let Some(path) = &model.selected
         {
             sent.push(shell("file.showInFinder", json!({ "path": path })));

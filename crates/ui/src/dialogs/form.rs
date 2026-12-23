@@ -208,9 +208,10 @@ impl OpenDialog {
         self.third().and_then(|t| t.ok_caption).unwrap_or(self.buttons[0])
     }
 
-    /// Whether OK can be pressed: a preview that failed leaves nothing to keep, and a file to read has to be chosen.
+    /// Whether OK can be pressed: a preview that failed leaves nothing to keep, a file to read has to be chosen,
+    /// and a clean-up that finds nothing to change has nothing to apply.
     pub fn can_confirm(&self) -> bool {
-        self.missing_file().is_none() && (self.error.is_none() || self.mode == Mode::RunOnOk)
+        self.missing_file().is_none() && !self.fields.iter().any(|f| f.blocks_ok) && (self.error.is_none() || self.mode == Mode::RunOnOk)
     }
 
     /// The label of the file field OK waits for.

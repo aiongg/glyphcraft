@@ -55,7 +55,7 @@ pub struct TextModel {
     /// The other glyphs of the text, each placed.
     pub glyphs: Vec<TextGlyph>,
     /// The other glyphs of the text drawn in colour (`canvas::color::text_colors`).
-    #[plain_data(assume = "colour drawings shared between the glyphs of one name")]
+    #[plain_data(assume = "color drawings shared between the glyphs of one name")]
     pub colors: Vec<crate::canvas::color::PlacedColor>,
     /// The kerned gaps as `[x0, y0, x1, y1]` and whether the kerning closes the gap.
     pub kerned: Vec<([f64; 4], bool)>,

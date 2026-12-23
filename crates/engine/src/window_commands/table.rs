@@ -53,7 +53,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Set Zoom",
         &[],
         None,
-        "{size: number, center?: [x, y]} set the zoom value (screen points per 1000 units, 50 to 64000); `center` is the font point to show at the window's centre",
+        "{size: number, center?: [x, y]} set the zoom value (screen points per 1000 units, 50 to 64000); `center` is the font point to show at the window's center",
     ),
     window(
         "view.zoomToRect",
@@ -67,7 +67,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Scroll Canvas",
         &[],
         None,
-        "{x?: number, y?: number, dx?: number, dy?: number} show font point (x, y) at the window's centre, then move the content by (dx, dy) screen points (right and down)",
+        "{x?: number, y?: number, dx?: number, dy?: number} show font point (x, y) at the window's center, then move the content by (dx, dy) screen points (right and down)",
     ),
     window(
         "fontView.setSelection",
@@ -720,7 +720,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Space Center Display Options",
         &[],
         None,
-        "{rightToLeft?: bool, centered?: bool, upsideDown?: bool, metrics?: bool, beam?: bool, beamY?: units|null, fill?: bool, stroke?: bool, inverse?: bool, guides?: bool, zones?: bool, images?: bool, color?: bool, layers?: [layer or master names] (at most 8), lineSpace?: 0.5 to 4, tracking?: units (-1000 to 1000)} set how the Space Center draws its text; options left out keep their value. rightToLeft lays the text out right to left from the right edge with the right-to-left kerning, centered centres every line, upsideDown turns the whole preview half a circle; metrics draws the glyphs' edges, beam a line at height beamY (null: half the x-height) with the margins measured where it meets each outline, fill and stroke the outlines filled and outlined, inverse light glyphs on a dark ground, guides the master's and the glyphs' guides, zones the master's alignment zones, images the placed image of each glyph's layer behind the glyphs, color colour glyphs in their colour layers (or a layered font in its Master Colors) in place of their outline, layers the outlines of those layers (by layer name or id, else the master of that name) over each glyph; lineSpace multiplies the line height and tracking adds space between glyphs. Giving beamY without beam also shows the beam",
+        "{rightToLeft?: bool, centered?: bool, upsideDown?: bool, metrics?: bool, beam?: bool, beamY?: units|null, fill?: bool, stroke?: bool, inverse?: bool, guides?: bool, zones?: bool, images?: bool, color?: bool, layers?: [layer or master names] (at most 8), lineSpace?: 0.5 to 4, tracking?: units (-1000 to 1000)} set how the Space Center draws its text; options left out keep their value. rightToLeft lays the text out right to left from the right edge with the right-to-left kerning, centered centers every line, upsideDown turns the whole preview half a circle; metrics draws the glyphs' edges, beam a line at height beamY (null: half the x-height) with the margins measured where it meets each outline, fill and stroke the outlines filled and outlined, inverse light glyphs on a dark ground, guides the master's and the glyphs' guides, zones the master's alignment zones, images the placed image of each glyph's layer behind the glyphs, color color glyphs in their color layers (or a layered font in its Master Colors) in place of their outline, layers the outlines of those layers (by layer name or id, else the master of that name) over each glyph; lineSpace multiplies the line height and tracking adds space between glyphs. Giving beamY without beam also shows the beam",
     ),
     window(
         "spaceCenter.setColumnValue",
@@ -755,7 +755,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Open Glyph Menu",
         &[],
         None,
-        "{glyphs: [names], x?: number, y?: number, alt?: bool (Alt held at the click: the swatches set the layer colour instead of the glyph colour)} open Font View's glyph context menu on these glyphs at this window point",
+        "{glyphs: [names], x?: number, y?: number, alt?: bool (Alt held at the click: the swatches set the layer color instead of the glyph color)} open Font View's glyph context menu on these glyphs at this window point",
     ),
     window(
         "fontView.showTags",
@@ -1439,7 +1439,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Bitmap Glyph Editor",
         &["Window"],
         None,
-        "{open?: bool (default true), glyph?: name (default: the glyph being edited, followed as it changes), strike?: {ppem, depth?} (default: the font's first strike; without depth the lowest depth of that size)} show or hide the Bitmap Glyph Editor: the glyph's bitmap in the strike, its outline scaled to the strike behind it, the bitmap at its actual size, the drawing, magnify and hand tools, the Shades palette in a grey strike and the Strike Properties button. Each stroke is one bitmap.setPixels. ui.inspect reports {open, glyph, strike, tool, level, maxLevel, outline, grid, pixelSize (null: fitted to the window), bitmap: {width, height, left, bottom, advance} | null} under bitmapEditor",
+        "{open?: bool (default true), glyph?: name (default: the glyph being edited, followed as it changes), strike?: {ppem, depth?} (default: the font's first strike; without depth the lowest depth of that size)} show or hide the Bitmap Glyph Editor: the glyph's bitmap in the strike, its outline scaled to the strike behind it, the bitmap at its actual size, the drawing, magnify and hand tools, the Shades palette in a gray strike and the Strike Properties button. Each stroke is one bitmap.setPixels. ui.inspect reports {open, glyph, strike, tool, level, maxLevel, outline, grid, pixelSize (null: fitted to the window), bitmap: {width, height, left, bottom, advance} | null} under bitmapEditor",
     ),
     window(
         "view.setBitmapEditor",

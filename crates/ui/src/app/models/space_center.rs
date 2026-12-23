@@ -83,7 +83,7 @@ pub struct GlyphArt {
     #[plain_data(assume = "kurbo paths: owned points")]
     pub overlays: Vec<BezPath>,
     /// The glyph in colour, drawn in place of the outline while the Color option is on.
-    #[plain_data(assume = "a colour drawing behind an Arc, never changed after it is made")]
+    #[plain_data(assume = "a color drawing behind an Arc, never changed after it is made")]
     pub color: Option<Arc<ColorArt>>,
 }
 

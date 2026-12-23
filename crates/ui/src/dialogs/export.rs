@@ -200,6 +200,7 @@ pub fn master_field(session: &Session, key: &str, label: &str, doc: &str) -> Fie
         kind: Kind::Choice { choices: masters.iter().map(|(id, _)| id.clone()).collect(), labels: masters.into_iter().map(|(_, n)| n).collect() },
         doc: doc.into(),
         group: None,
+        blocks_ok: false,
         same_as: None,
     }
 }
@@ -256,6 +257,7 @@ fn ufo_fields(session: &Session) -> Vec<Field> {
             default: json!(ids),
             doc: "The masters to write, each as its own UFO".into(),
             group: None,
+            blocks_ok: false,
             same_as: None,
         },
         Field::bool(
@@ -322,6 +324,7 @@ fn profile_fields(session: &Session) -> Vec<Field> {
             default: json!(""),
             doc: "The profile whose settings a new profile starts from".into(),
             group: None,
+            blocks_ok: false,
             same_as: None,
         },
         Field::text(
@@ -359,10 +362,10 @@ fn profile_fields(session: &Session) -> Vec<Field> {
         .in_group("Outlines"),
         Field::bool("autohint", "Autohint", false, "Add automatic hints to the exported fonts").in_group("Hinting"),
         Field::bool("cbdt", "CBDT", false, "Also write CBDT and CBLC bitmap tables from the iColor layers, for renderers that do not draw sbix")
-            .in_group("Colour"),
-        Field::bool("colr", "COLR", true, "Write the COLR and CPAL tables of palette layers").in_group("Colour"),
-        Field::bool("svg", "SVG", true, "Write the SVG table of SVG layers").in_group("Colour"),
-        Field::bool("sbix", "sbix", true, "Write the sbix table of iColor layers").in_group("Colour"),
+            .in_group("Color"),
+        Field::bool("colr", "COLR", true, "Write the COLR and CPAL tables of palette layers").in_group("Color"),
+        Field::bool("svg", "SVG", true, "Write the SVG table of SVG layers").in_group("Color"),
+        Field::bool("sbix", "sbix", true, "Write the sbix table of iColor layers").in_group("Color"),
         Field::choice(
             "subroutinize",
             "Subroutines",
@@ -527,6 +530,7 @@ fn export_fields(session: &Session) -> Vec<Field> {
             default: json!(active),
             doc: "The open fonts to export; the active one at first".into(),
             group: None,
+            blocks_ok: false,
             same_as: None,
         },
         Field::bool(
@@ -542,6 +546,7 @@ fn export_fields(session: &Session) -> Vec<Field> {
             default: json!(first),
             doc: "The profiles to export through; each writes into its own subfolder".into(),
             group: None,
+            blocks_ok: false,
             same_as: None,
         },
         Field::folder("destination", "Export Folder", "The folder the profiles' subfolders are made in; files of the same name are replaced"),

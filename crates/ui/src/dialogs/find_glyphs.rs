@@ -25,6 +25,7 @@ use craft::ui::table::Table;
 use craft::ui::text::TextField;
 use egui::Ui;
 use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Font, Glyph};
 use serde_json::{Map, Value, json};
 
 use crate::app::{GlyphCraftApp, Msg};
@@ -69,6 +70,16 @@ pub struct Found {
     pub unicode: String,
 }
 
+/// The glyphs of the font in its order, at most [`MAX_RESULTS`], and how many it has: what a search dialog lists before
+/// anything is typed.
+pub(super) fn every_glyph(font: &Font) -> (Vec<Found>, usize) {
+    let found = |g: &Glyph| {
+        let unicode = g.unicodes.first().map(|u| format!("{u:04X}")).unwrap_or_default();
+        Found { name: g.name.to_string(), unicode }
+    };
+    (font.glyphs.iter().take(MAX_RESULTS).map(|g| found(g)).collect(), font.glyphs.len())
+}
+
 /// What a search was run for: the query, the mode and the document's id and revision.
 type SearchKey = (String, String, Option<(u64, u64)>);
 
@@ -97,10 +108,17 @@ impl FindGlyphs {
         self.results.iter().filter(|r| self.selected.contains(&r.name)).map(|r| r.name.clone()).collect()
     }
 
-    /// Searches when the query, the mode or the font changed; a new search selects its first result.
+    /// Searches when the query, the mode or the font changed; a new search selects its first result. Without a query every
+    /// glyph is listed and none selected.
     fn refresh(&mut self, session: &mut Session) -> Result<(), String> {
         let key = (self.query.clone(), self.mode().to_string(), session.active().map(|d| (d.id, d.revision)));
         if self.key.as_ref() == Some(&key) {
+            return Ok(());
+        }
+        if self.query.trim().is_empty() {
+            (self.results, self.total) = session.font().map(|font| every_glyph(font)).unwrap_or_default();
+            self.selected = Vec::new();
+            self.key = Some(key);
             return Ok(());
         }
         let found = session.query("glyph.search", &json!({"query": key.0, "mode": key.1, "limit": MAX_RESULTS})).map_err(|e| e.to_string())?;

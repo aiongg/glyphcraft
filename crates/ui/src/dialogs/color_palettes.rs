@@ -47,8 +47,8 @@ craft::ui::words! {
     /// The words of the colour palettes editor.
     pub struct PaletteWords {
         table: "glyphcraftColorPalettes.table" = "Palettes";
-        cell: "glyphcraftColorPalettes.cell" = "Palette {palette}, colour {index}";
-        color: "glyphcraftColorPalettes.color" = "Colour";
+        cell: "glyphcraftColorPalettes.cell" = "Palette {palette}, color {index}";
+        color: "glyphcraftColorPalettes.color" = "Color";
         add_color: "glyphcraftColorPalettes.addColor" = "Add Color";
         remove_color: "glyphcraftColorPalettes.removeColor" = "Remove Color";
         add_palette: "glyphcraftColorPalettes.addPalette" = "Add Palette";
@@ -95,10 +95,7 @@ fn parse_table(table: &Value) -> Result<Palettes, String> {
         .iter()
         .map(|p| {
             let colours = p.as_array().ok_or("a palette is not a list")?;
-            colours
-                .iter()
-                .map(|c| c.as_str().and_then(Rgba::parse_hex).ok_or_else(|| format!("`{c}` is not a colour")))
-                .collect::<Result<Vec<_>, _>>()
+            colours.iter().map(|c| c.as_str().and_then(Rgba::parse_hex).ok_or_else(|| format!("`{c}` is not a color"))).collect::<Result<Vec<_>, _>>()
         })
         .collect::<Result<Vec<_>, _>>()?;
     Palettes::new(rows).map_err(|e| e.to_string())
@@ -106,7 +103,7 @@ fn parse_table(table: &Value) -> Result<Palettes, String> {
 
 fn fields(session: &glyphcraft_engine::Session) -> Vec<Field> {
     let palettes = session.font().ok().and_then(|f| color_palette::read(f, None).ok()).unwrap_or_default();
-    vec![Field::custom(EDITS, "", PALETTES_KIND, table(&palettes), json!([]), "The font's colour palettes; OK makes all the changes in one step")]
+    vec![Field::custom(EDITS, "", PALETTES_KIND, table(&palettes), json!([]), "The font's color palettes; OK makes all the changes in one step")]
 }
 
 /// The editor opens only on palettes it can read; `edits` is its one parameter.
@@ -144,7 +141,7 @@ fn allowed(command: &str) -> Option<&'static [&'static str]> {
 fn colour(params: &Map<String, Value>, key: &str) -> Result<Option<Rgba>, String> {
     match params.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(v) => v.as_str().and_then(Rgba::parse_hex).map(Some).ok_or_else(|| format!("`{key}` must be a colour written #RRGGBB or #RRGGBBAA")),
+        Some(v) => v.as_str().and_then(Rgba::parse_hex).map(Some).ok_or_else(|| format!("`{key}` must be a color written #RRGGBB or #RRGGBBAA")),
     }
 }
 
@@ -169,10 +166,10 @@ fn apply(palettes: &Palettes, command: &str, params: &Map<String, Value>) -> Res
         "colorPalette.addColor" => match (colour(params, "color")?, params.get("colors").filter(|v| !v.is_null())) {
             (Some(_), Some(_)) => return Err("give `color` or `colors`, not both".into()),
             (_, Some(list)) => {
-                let list = list.as_array().ok_or("`colors` must be a list of colours")?;
+                let list = list.as_array().ok_or("`colors` must be a list of colors")?;
                 let colours = list
                     .iter()
-                    .map(|c| c.as_str().and_then(Rgba::parse_hex).ok_or("`colors` must be a list of colours written #RRGGBB or #RRGGBBAA"))
+                    .map(|c| c.as_str().and_then(Rgba::parse_hex).ok_or("`colors` must be a list of colors written #RRGGBB or #RRGGBBAA"))
                     .collect::<Result<Vec<_>, _>>()?;
                 palettes.add_row_with(&colours)
             }

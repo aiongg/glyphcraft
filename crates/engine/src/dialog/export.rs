@@ -335,10 +335,10 @@ fn profile_fields(session: &Session) -> Vec<Field> {
         .in_group("Outlines"),
         Field::bool("autohint", "Autohint", false, "Add automatic hints to the exported fonts").in_group("Hinting"),
         Field::bool("cbdt", "CBDT", false, "Also write CBDT and CBLC bitmap tables from the iColor layers, for renderers that do not draw sbix")
-            .in_group("Colour"),
-        Field::bool("colr", "COLR", true, "Write the COLR and CPAL tables of palette layers").in_group("Colour"),
-        Field::bool("svg", "SVG", true, "Write the SVG table of SVG layers").in_group("Colour"),
-        Field::bool("sbix", "sbix", true, "Write the sbix table of iColor layers").in_group("Colour"),
+            .in_group("Color"),
+        Field::bool("colr", "COLR", true, "Write the COLR and CPAL tables of palette layers").in_group("Color"),
+        Field::bool("svg", "SVG", true, "Write the SVG table of SVG layers").in_group("Color"),
+        Field::bool("sbix", "sbix", true, "Write the sbix table of iColor layers").in_group("Color"),
         Field::choice(
             "subroutinize",
             "Subroutines",

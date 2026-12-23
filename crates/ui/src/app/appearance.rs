@@ -102,7 +102,7 @@ mod tests {
         app.set_system_dark(true);
         app.drain();
         assert_eq!(app.models.canvas_tokens.canvas, dark.canvas);
-        assert_eq!(app.models.canvas_tokens.node_corner, egui::Color32::from_rgb(0xff, 0, 0), "the stored dark colour");
+        assert_eq!(app.models.canvas_tokens.node_corner, egui::Color32::from_rgb(0xff, 0, 0), "the stored dark color");
         assert!(app.models.appearance.edit_view_scope().is_none() && app.models.appearance.font_view_scope().is_none());
 
         set(&mut app, EDIT_VIEW_LIGHT, json!(true));

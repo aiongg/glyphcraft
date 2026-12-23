@@ -116,10 +116,10 @@ pub fn specs() -> Vec<CommandSpec> {
         .context(&["canvas.guide"]),
         cmd!(
             "guide.setAppearance",
-            "Guide Colour and Magnetism",
+            "Guide Color and Magnetism",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", guide: {scope, index}, color?: \"r,g,b,a\" | [r, g, b, a] (numbers from 0 to 1; \"\" or null clears it), magnetism?: number (screen points from 0 to 100 within which dragged points snap to the guide; 0 turns it off), showMeasurements?: bool} set a guide's own colour, its magnetism (kept in its user data) and whether it shows the distances where it crosses the outlines. A locked guide refuses it → {guide: {scope, index}, color: text | null, magnetism: number | null, showMeasurements}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", guide: {scope, index}, color?: \"r,g,b,a\" | [r, g, b, a] (numbers from 0 to 1; \"\" or null clears it), magnetism?: number (screen points from 0 to 100 within which dragged points snap to the guide; 0 turns it off), showMeasurements?: bool} set a guide's own color, its magnetism (kept in its user data) and whether it shows the distances where it crosses the outlines. A locked guide refuses it → {guide: {scope, index}, color: text | null, magnetism: number | null, showMeasurements}",
             has_doc,
             set_appearance
         )

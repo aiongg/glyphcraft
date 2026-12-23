@@ -33,7 +33,7 @@ pub fn missing(app: &GlyphCraftApp, id: &str) -> Option<String> {
             need(font.bitmap_strikes.is_empty(), "the font has no bitmap strikes: add one with Font › Bitmap Strikes… first")
         }
         "color.generateDarkPalette" => {
-            need(palette::read(font, None).is_ok_and(|p| p.palettes().is_empty()), "the font has no colour palettes: add one in Font Info first")
+            need(palette::read(font, None).is_ok_and(|p| p.palettes().is_empty()), "the font has no color palettes: add one in Font Info first")
         }
         "edit.copyMetrics" => need(!app.targets_chosen(), "select the glyphs to change first"),
         "component.copyTransformation" if !edits => need(true, "edit a glyph with two or more components first"),

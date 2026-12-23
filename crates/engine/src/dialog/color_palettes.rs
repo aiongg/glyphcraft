@@ -56,10 +56,7 @@ pub fn parse_table(table: &Value) -> Result<Palettes, String> {
         .iter()
         .map(|p| {
             let colours = p.as_array().ok_or("a palette is not a list")?;
-            colours
-                .iter()
-                .map(|c| c.as_str().and_then(Rgba::parse_hex).ok_or_else(|| format!("`{c}` is not a colour")))
-                .collect::<Result<Vec<_>, _>>()
+            colours.iter().map(|c| c.as_str().and_then(Rgba::parse_hex).ok_or_else(|| format!("`{c}` is not a color"))).collect::<Result<Vec<_>, _>>()
         })
         .collect::<Result<Vec<_>, _>>()?;
     Palettes::new(rows).map_err(|e| e.to_string())
@@ -112,7 +109,7 @@ fn allowed(command: &str) -> Option<&'static [&'static str]> {
 fn colour(params: &Map<String, Value>, key: &str) -> Result<Option<Rgba>, String> {
     match params.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(v) => v.as_str().and_then(Rgba::parse_hex).map(Some).ok_or_else(|| format!("`{key}` must be a colour written #RRGGBB or #RRGGBBAA")),
+        Some(v) => v.as_str().and_then(Rgba::parse_hex).map(Some).ok_or_else(|| format!("`{key}` must be a color written #RRGGBB or #RRGGBBAA")),
     }
 }
 
@@ -137,10 +134,10 @@ fn apply(palettes: &Palettes, command: &str, params: &Map<String, Value>) -> Res
         "colorPalette.addColor" => match (colour(params, "color")?, params.get("colors").filter(|v| !v.is_null())) {
             (Some(_), Some(_)) => return Err("give `color` or `colors`, not both".into()),
             (_, Some(list)) => {
-                let list = list.as_array().ok_or("`colors` must be a list of colours")?;
+                let list = list.as_array().ok_or("`colors` must be a list of colors")?;
                 let colours = list
                     .iter()
-                    .map(|c| c.as_str().and_then(Rgba::parse_hex).ok_or("`colors` must be a list of colours written #RRGGBB or #RRGGBBAA"))
+                    .map(|c| c.as_str().and_then(Rgba::parse_hex).ok_or("`colors` must be a list of colors written #RRGGBB or #RRGGBBAA"))
                     .collect::<Result<Vec<_>, _>>()?;
                 palettes.add_row_with(&colours)
             }

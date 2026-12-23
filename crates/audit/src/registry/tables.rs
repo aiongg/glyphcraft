@@ -313,7 +313,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.tables.baseTable",
         label: "BASE table",
-        description: "The BASE table is missing or unreadable, its coordinate and tag counts differ, it uses unregistered baseline or script tags, offsets the default baseline, or places the ideographic baseline off the cap-height centre.",
+        description: "The BASE table is missing or unreadable, its coordinate and tag counts differ, it uses unregistered baseline or script tags, offsets the default baseline, or places the ideographic baseline off the cap-height center.",
         severity: Fail,
         profile: Strict,
         thresholds: &[t::BASE_TOLERANCE],

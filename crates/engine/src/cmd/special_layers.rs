@@ -640,7 +640,7 @@ fn reinterpolated(
     let layer = glyph.layers.iter().find(|l| l.id == id).ok_or_else(|| "the glyph has no such layer".to_string())?;
     let a = &layer.info.attrs;
     if a.color_palette.is_some() || a.full_color || a.svg || a.sbix_size.is_some() || !a.smart_poles.is_empty() {
-        return Err("colour layers and smart-glyph layers are not interpolated".into());
+        return Err("color layers and smart-glyph layers are not interpolated".into());
     }
     let sources = GlyphSources::of(font, designspace, &glyph.name).map_err(|e| e.to_string())?;
     let without = |list: &[Source]| -> Vec<Source> { list.iter().filter(|s| s.layer_id != id).cloned().collect() };

@@ -20,6 +20,7 @@ pub mod files;
 pub mod font_view;
 pub(crate) mod item_targets;
 pub mod menu_alternates;
+pub mod menu_labels;
 pub mod menu_lists;
 pub mod menu_needs;
 pub mod menu_states;
@@ -39,6 +40,7 @@ pub mod shortcuts;
 pub mod sidebar;
 pub mod startup;
 pub(crate) mod targets;
+pub mod tooltips;
 pub mod user_store;
 pub mod web_store;
 
@@ -237,6 +239,7 @@ pub struct GlyphCraftApp {
     /// The host services (language, settings, jobs, files); the same `Arc` goes into every frame.
     pub host: Arc<Host>,
     root: RootEnv,
+    tooltips: tooltips::Tooltips,
     pub catalog: Catalog,
     /// The tool rail's slots, one per tool group of `glyphcraft_tools::TOOLS`.
     pub tool_slots: Tracked<Vec<ToolSlot<&'static str>>>,
@@ -356,6 +359,7 @@ impl GlyphCraftApp {
             session,
             host,
             root: appearance::root(),
+            tooltips: tooltips::Tooltips::default(),
             catalog: Catalog::build(),
             tool_slots: Tracked::new(tool_slots()),
             dock_specs: None,
@@ -793,6 +797,7 @@ impl GlyphCraftApp {
     /// opens the dialog on those targets instead of running. `None` when the click was handled here: a question or
     /// dialog opened, or text mode posted its edits.
     pub(crate) fn fired(&mut self, command: CommandRef) -> Result<Option<Msg>, String> {
+        let command = catalog::own_command(command);
         // Quit and Close with unsaved work, and New from Glyph Sets from the menu, ask first.
         if close::fired(self, &command) || crate::shell::start::fired(self, &command) {
             return Ok(None);
@@ -865,7 +870,7 @@ fn tool_slots() -> Vec<ToolSlot<&'static str>> {
 
 impl ShellApp for GlyphCraftApp {
     fn frame_input(&mut self) -> FrameInput {
-        FrameInput::new(self.root.clone()).host(Arc::clone(&self.host)).commands(self.catalog.input())
+        FrameInput::new(self.root.clone().tooltips(self.tooltips.show)).host(Arc::clone(&self.host)).commands(self.catalog.input())
     }
 
     fn output(&mut self, output: FrameOutput) {
@@ -878,7 +883,7 @@ impl ShellApp for GlyphCraftApp {
                 // Another command the user gave the combination may come first.
                 Some((chord, command)) if by_key => shortcuts::pressed_command(self, &chord).unwrap_or(command),
                 Some((_, command)) => command,
-                None => craft_ext::ui::runtime::commands::fired_command(fired.command),
+                None => catalog::own_command(craft_ext::ui::runtime::commands::fired_command(fired.command)),
             };
             // A key fires only the commands whose shortcut works where the window is (a tool's keys not in Font View).
             if by_key && !catalog::shortcut_works(&command.id, self.font_view_shows(), self.view.tool) {
@@ -950,6 +955,7 @@ impl ShellApp for GlyphCraftApp {
         if let Some(panels) = self.file_panels.as_mut() {
             panels.pump::<eframe::Frame>(None);
         }
+        self.tooltips.after_pass(ui.ctx());
         crate::control::after_ui(self, ui.ctx());
     }
 

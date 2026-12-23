@@ -45,7 +45,7 @@ craft::ui::words! {
         center_y: "glyphcraftHoiBox.centerY" = "Center Y";
         center: "glyphcraftHoiBox.center" = "Center Rotation in Bounds";
         /// The tooltip of the centre button.
-        center_tip: "glyphcraftHoiBox.centerTip" = "Put the centre back in the middle of the path's bounds on both layers";
+        center_tip: "glyphcraftHoiBox.centerTip" = "Put the center back in the middle of the path's bounds on both layers";
         direction: "glyphcraftHoiBox.direction" = "Rotation Direction";
         automatic: "glyphcraftHoiBox.automatic" = "Automatic";
         clockwise: "glyphcraftHoiBox.clockwise" = "Clockwise";
@@ -224,7 +224,7 @@ mod tests {
         assert_eq!(*posted.borrow(), vec![expected("hoi.setControlPoints", json!({"positions": [[250.0, 260.0]]}))]);
 
         let (mut f, posted) = fixture(rotation());
-        let center = f.by_label("Center Rotation in Bounds").expect("the centre button");
+        let center = f.by_label("Center Rotation in Bounds").expect("the center button");
         f.click(&center).settle();
         assert_eq!(*posted.borrow(), vec![expected("hoi.centerRotation", json!({}))]);
 

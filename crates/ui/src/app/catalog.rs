@@ -53,6 +53,19 @@ pub fn shortcut_works(id: &str, font_view: bool, tool: &str) -> bool {
     }
 }
 
+/// craft's own Select All, which holds Cmd+A for the text field or list that has the keyboard, and the app's. The menu
+/// row carries craft's, or its key would show as taken by another command.
+const CRAFT_SELECT_ALL: &str = "edit.select_all";
+const SELECT_ALL: &str = "edit.selectAll";
+
+/// `command` as the app names it.
+pub fn own_command(mut command: CommandRef) -> CommandRef {
+    if command.id == CRAFT_SELECT_ALL {
+        command.id = SELECT_ALL.into();
+    }
+    command
+}
+
 /// What a fired command is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -114,6 +127,7 @@ impl Catalog {
             Err(e) => (None, Some(e)),
         };
         let input = app.clone().map_or_else(CommandInput::new, |app| CommandInput::new().catalog(app));
+        let dialogs = crate::dialogs::commands_with_dialogs();
         Catalog {
             app,
             input,
@@ -121,7 +135,7 @@ impl Catalog {
             overrides: Arc::default(),
             module_keys: Vec::new(),
             shortcuts_at: None,
-            menu: Tracked::new(menu(|_| true, &MenuStates::default(), &[], &[], &[], &[])),
+            menu: Tracked::new(menu(|_| true, &MenuStates { dialogs: &dialogs, ..MenuStates::default() }, &[], &[], &[], &[])),
             error,
             generation,
             enabled: Vec::new(),
@@ -138,7 +152,7 @@ impl Catalog {
             checks: Vec::new(),
             greyed: Vec::new(),
             greyed_key: None,
-            dialogs: crate::dialogs::commands_with_dialogs(),
+            dialogs,
         }
     }
 
@@ -198,6 +212,7 @@ impl Catalog {
         self.input = self.input.clone().overrides(Arc::clone(&self.overrides));
         let module_keys = super::shortcuts::module_keys(&custom);
         self.custom = custom;
+        self.rebuild_menu();
         if self.module_keys == module_keys {
             return;
         }
@@ -311,7 +326,12 @@ impl Catalog {
     fn rebuild_menu(&mut self) {
         let enabled = &self.enabled;
         let extra: Vec<Row> = self.dynamic.iter().chain(&self.documents).cloned().collect();
-        let states = MenuStates { checks: &self.checks, greyed: &self.greyed };
+        let states = MenuStates {
+            checks: &self.checks,
+            greyed: &self.greyed,
+            dialogs: &self.dialogs,
+            own_select_all: self.custom.iter().any(|(id, _)| id == SELECT_ALL),
+        };
         let rebuilt = menu(|at| enabled.get(at).copied().unwrap_or(true), &states, &self.lists, &self.recent, &self.panels, &extra);
         if *self.menu != rebuilt {
             *self.menu = rebuilt;
@@ -415,6 +435,10 @@ fn shell_def(command: &UiCommand) -> CommandDef {
 struct MenuStates<'a> {
     checks: &'a [(&'static str, bool)],
     greyed: &'a [(&'static str, String)],
+    /// The commands with a dialog, whose rows end in an ellipsis (`menu_labels`).
+    dialogs: &'a [&'static str],
+    /// The user gave Select All a shortcut of their own, which is the app's command's.
+    own_select_all: bool,
 }
 
 impl MenuStates<'_> {
@@ -439,7 +463,8 @@ impl MenuStates<'_> {
 fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, lists: &[Row], recent: &[Row], panels: &[Row], extra: &[Row]) -> MenuBar {
     let mut listed: Vec<(&'static str, &'static [&'static str], Row)> = Vec::new();
     for (at, spec) in glyphcraft_engine::cmd::command_specs().iter().enumerate().filter(|(_, spec)| has_engine_row(spec)) {
-        let mut row = states.checked(Row::new(spec.menu, CommandRef::new(spec.id), spec.label), spec.id);
+        let mut row =
+            states.checked(Row::new(spec.menu, CommandRef::new(spec.id), super::menu_labels::label(spec.id, spec.label, states.dialogs)), spec.id);
         row.enabled = enabled(at);
         if row.enabled
             && let Some(why) = states.greyed(spec.id)
@@ -454,7 +479,11 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, lists: &[Row],
         }
     }
     for command in shell_commands::MODULES.iter().flat_map(|module| module.commands).filter(|c| has_shell_row(c)) {
-        let mut row = states.checked(Row::new(command.menu, CommandRef::new(command.id), command.label), command.id);
+        let label = super::menu_labels::label(command.id, command.label, states.dialogs);
+        let mut row = states.checked(Row::new(command.menu, CommandRef::new(command.id), label), command.id);
+        if command.id == SELECT_ALL && !states.own_select_all {
+            row.command = CommandRef::new(CRAFT_SELECT_ALL);
+        }
         if let Some(why) = states.greyed(command.id) {
             row.enabled = false;
             row.tooltip = Some(why.to_string());
