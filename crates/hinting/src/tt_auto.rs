@@ -46,6 +46,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use glyphcraft_autohint::fddict::DUMMY_STEM;
 use glyphcraft_autohint::{FdDict, HintInput, Options as PsOptions, StemSet, Zone, ZoneSet, hint_glyph};
 use glyphcraft_geom::{BezPath, PathEl, Shape as _};
 use glyphcraft_model::{Font, Layer, Node, NodeKind, Shape};
@@ -1608,7 +1609,7 @@ fn fd_dict(name: &str, zones: &[(f64, f64, bool)], stems: &StemSet) -> Option<Fd
     let set = ZoneSet { blue_values, other_blues, blue_fuzz: 0.0, ..ZoneSet::default() };
     [(&set, stems), (&ZoneSet::default(), stems), (&ZoneSet::default(), &StemSet::default())]
         .into_iter()
-        .find_map(|(z, s)| FdDict::new(name, z, s, true).ok())
+        .find_map(|(z, s)| FdDict::new(name, z, s, Some(DUMMY_STEM)).ok())
 }
 
 /// The control instructions of one glyph, resolved to nodes.

@@ -274,6 +274,11 @@ table, because Type 1 is read and not written. `-c` changes the outlines of a `C
   zone/stem sets plus glyph lists (names or regular expressions). Once any override exists, global
   values are ignored and unmatched glyphs get a set with zones outside the font bounding box.
   Minimum content of a set: baseline pair, one top-zone pair, DominantH, DominantV.
+- **Missing zones or stems** (`autohint.ps.noZonesStems`): a direction without standard stems gets
+  the em size as its stem width, as in otfautohint, so a glyph as tall as the capitals can keep the
+  stem from its bottom to its top. Inactive zones stand in for missing alignment zones. otfautohint
+  puts them on the font's lowest and highest point when the font reaches past −0.25 or 1.25 em, and
+  the tallest glyph then gets ghost stems there; GlyphCraft puts them outside every glyph.
 - **Segment limit** (`autohint.ps.maxSegments`): otfautohint compacts a direction's segments and
   then skips the direction when more than the limit remain, which leaves the glyph's bounding box as
   its stem there; for explicitly named glyphs it has no limit. GlyphCraft keeps the limit of 100 for

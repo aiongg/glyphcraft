@@ -105,12 +105,11 @@ fn base_dict(p: &Params, font: &Font, master: &str) -> Result<(FdDict, Vec<Strin
                 finite.len()
             ));
         }
-        let list: Vec<f64> = finite.into_iter().take(MAX_STEM_SNAP).collect();
-        if list.is_empty() { vec![upm] } else { list }
+        finite.into_iter().take(MAX_STEM_SNAP).collect::<Vec<f64>>()
     };
     let stems = StemSet { h: stems(&settings.stems_h, "horizontal"), v: stems(&settings.stems_v, "vertical") };
     let name = font.master(master)?.name.clone();
-    let mut dict = FdDict::new(&name, &zone_set(&settings), &stems, true).map_err(|e| p.bad(e.to_string()))?;
+    let mut dict = FdDict::new(&name, &zone_set(&settings), &stems, Some(upm)).map_err(|e| p.bad(e.to_string()))?;
     dict.em_units = Some(upm);
     dict.font_name = Some(name);
     Ok((dict, warnings))
