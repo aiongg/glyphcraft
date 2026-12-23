@@ -202,10 +202,23 @@ pub fn ready(scene: &Scene, selection: &Selection, id: &str) -> Result<(), Strin
     }
 }
 
+/// Whether every selected path has Reverse Paths on, so that the item turns it off.
+pub fn paths_reversed(scene: &Scene, selection: &Selection) -> bool {
+    let Some(spec) = crate::find_command("path.setReversePaths") else { return false };
+    let targets = selection_targets(scene, selection, spec);
+    let shapes = targets.get("shapes").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let reversed = |v: &Value| {
+        let path = v.as_u64().and_then(|i| usize::try_from(i).ok()).and_then(|i| scene.path(i));
+        path.is_some_and(|p| p.info.attrs.reverse_paths)
+    };
+    !shapes.is_empty() && shapes.iter().all(reversed)
+}
+
 /// Whether a checkable item shows its check mark; `None` for an item that is not checkable.
 pub fn checked(scene: &Scene, selection: &Selection, id: &str) -> Option<bool> {
     match id {
         "glyph.toggleLocked" => Some(scene.locked),
+        "path.setReversePaths" => Some(paths_reversed(scene, selection)),
         "guide.toggleMeasurement" => {
             let shown: Vec<bool> = selection.guides.iter().filter_map(|&r| guide_drag::guide(scene, r)).map(|g| g.show_measurement).collect();
             Some(!shown.is_empty() && shown.iter().all(|&s| s))

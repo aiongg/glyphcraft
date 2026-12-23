@@ -133,7 +133,7 @@ fn switch_rows_are_checked_as_the_host_says_or_as_in_a_new_window() {
     let mut s = Session::with_document();
     let bar = query(&mut s, "menus.bar", json!({"window": true}));
     assert_eq!((&row(&bar, "window.palette")["checked"], &row(&bar, "window.previewPanel")["checked"]), (&json!(true), &json!(false)));
-    assert_eq!((&row(&bar, "view.showNodes")["checked"], &row(&bar, "path.togglePowerNudge")["checked"]), (&json!(true), &json!(false)));
+    assert_eq!((&row(&bar, "view.showNodesInForeground")["checked"], &row(&bar, "path.togglePowerNudge")["checked"]), (&json!(true), &json!(false)));
 
     s.execute("path.togglePowerNudge", &json!({})).unwrap();
     s.execute("view.showNodes", &json!({})).unwrap();
@@ -141,8 +141,8 @@ fn switch_rows_are_checked_as_the_host_says_or_as_in_a_new_window() {
     assert_eq!((&row(&bar, "window.palette")["checked"], &row(&bar, "window.previewPanel")["checked"]), (&json!(false), &json!(true)));
     let plain = query(&mut s, "menus.bar", json!({}));
     for bar in [&bar, &plain] {
-        // One switch, two rows.
-        assert_eq!((&row(bar, "view.showNodes")["checked"], &row(bar, "view.showNodesInForeground")["checked"]), (&json!(false), &json!(false)));
+        // Show Nodes flips the switch this row shows.
+        assert_eq!(row(bar, "view.showNodesInForeground")["checked"], false);
         assert_eq!(row(bar, "path.togglePowerNudge")["checked"], true);
     }
 
@@ -161,7 +161,7 @@ fn shortcuts_are_displayed_as_the_platform_shows_them() {
         let r = row(&bar, "window.kerning");
         assert_eq!((&r["shortcut"], &r["display"]), (&json!("Cmd+Alt+K"), &json!(kerning)));
         assert_eq!(row(&bar, "edit.undo")["display"], undo);
-        assert_eq!(row(&bar, "view.showNodes")["display"], Value::Null);
+        assert_eq!(row(&bar, "view.showNodesInBackground")["display"], Value::Null);
         assert!(row(&bar, "view.closeTab")["alternate"]["display"].is_string());
         let r = query(&mut s, "shortcuts.resolve", json!({"key": "Z", "cmd": true, "platform": platform}));
         assert_eq!((&r["command"], &r["display"]), (&json!("edit.undo"), &json!(undo)));
