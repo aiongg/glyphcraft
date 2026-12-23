@@ -1071,7 +1071,7 @@ milestone's rows as due a planning pass before they are built (`docs/execution-p
      claims for a dialog, a panel or a focused component, and (UI.47b) clicks and drags on a painted picture. Taken
      from craft itself (UI.39): the Stroke palette's click-and-hold Cap Axis menu (a menu opened by `Trigger::Hold`)
      and paste outside a text field (`craft::platform::clipboard`, which reads the system clipboard on the desktop;
-     the browser build still waits for a paste event that craft drops). The craft pin is at `a5f2a11` (craft-libs main).
+     the browser build still waits for a paste event that craft drops). The craft pin is at `8f2543c6` (craft-libs main).
    - Parity audit gaps (old window against new, by how much a person would miss them):
      1. Done (UI.40, UI.47c, UI.48a, UI.48b): the multi-tab Edit View, with a tab set per document (switching documents
         shows each one's tabs, closing a document drops them); a window and each new document open on Font View; File ›
@@ -1839,7 +1839,7 @@ on, so the engine track, where oracles prove correctness, goes first.
   M14.4 leftovers in part: Reopen Last Closed Tab as Close Tab's Option alternate, Expand Outline for All Masters as
   Expand Outline's alternate in the context menu, `alternate` and `alternateOf` in `ui.menu.list`; Delete in All
   Masters stays a key, since Delete has no menu row. M14.4c: About GlyphCraft shows the
-  version, a graphics line (wgpu; the adapter is "not reported" until the framework hands it to the app) and the
+  version, a graphics line (wgpu; with the adapter in use on the desktop) and the
   licences, NOTICE and a line per ASSETS.md row, in a scrolling list.
 - **Built:** M9.32 the Info box's Interpolation Curve part (for one selected node of a font with an
   axis and two masters: the Interpolation Type pop-up, the knob coordinates, Center Rotation in Bounds and the
