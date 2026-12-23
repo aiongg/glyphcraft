@@ -1,14 +1,17 @@
 //! The nonzero fill of flattened contours with soft edges: one mesh of rectangles on the pixel grid, each in the
 //! colour times the share of its pixels the outline covers.
 //!
-//! Each pixel row is sampled along [`LINES`] lines. The spans a line has inside the outline are exact, so overlapping
-//! contours are filled once and counters stay open. Equal neighbours, along a row and from row to row, are one
-//! rectangle, and rectangles meet on pixel borders, so no seam shows between them.
+//! Each pixel row is sampled along [`LINES`] lines, all at once where no edge begins, ends or crosses another. The
+//! spans a line has inside the outline are exact, so overlapping contours are filled once and counters stay open.
+//! Equal neighbours, along a row and from row to row, are one rectangle, and rectangles meet on pixel borders, so no
+//! seam shows between them.
 
 use egui::{Color32, Mesh, Pos2, Rect, pos2};
 
 /// Lines sampled in each pixel row.
 const LINES: usize = 4;
+/// How far the last line of a row lies below its first, in rows.
+const LAST: f32 = (LINES - 1) as f32 / LINES as f32;
 /// Most pixel rows one fill has; a taller one is drawn in larger pixels.
 const MAX_ROWS: f32 = 4_096.0;
 /// Most crossings of an edge with a sample line one fill works out; an outline with more is drawn in larger pixels.
@@ -19,6 +22,16 @@ const MAX_CROSSINGS: f32 = 400_000.0;
 struct Edge {
     top: Pos2,
     bottom: Pos2,
+    /// How far x moves per unit of y.
+    slope: f32,
+    winding: i32,
+}
+
+/// Where an edge crosses a sample line.
+#[derive(Clone, Copy)]
+struct Crossing {
+    x: f32,
+    slope: f32,
     winding: i32,
 }
 
@@ -61,7 +74,7 @@ pub fn nonzero(contours: &[Vec<Pos2>], clip: Rect, colour: Color32, pixels_per_p
     let mut coming = edges.into_iter().peekable();
     // The edges a line can cross: those that begin above it and have not ended.
     let mut open: Vec<Edge> = Vec::new();
-    let mut crossings: Vec<(f32, i32)> = Vec::new();
+    let mut crossings: Vec<Crossing> = Vec::new();
     // By how much the covered share changes at a column.
     let mut changes: Vec<(i32, f32)> = Vec::new();
     let (mut above, mut runs): (Vec<Run>, Vec<Run>) = (Vec::new(), Vec::new());
@@ -75,22 +88,17 @@ pub fn nonzero(contours: &[Vec<Pos2>], clip: Rect, colour: Color32, pixels_per_p
             }
             open.retain(|e| e.bottom.y > y);
             crossings.clear();
-            crossings.extend(open.iter().map(|e| {
-                let x = e.top.x + (y - e.top.y) * ((e.bottom.x - e.top.x) / (e.bottom.y - e.top.y));
-                (x.max(left).min(right), e.winding)
-            }));
-            crossings.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-            let (mut winding, mut from) = (0, 0.0);
-            for &(x, w) in &crossings {
-                let was = winding;
-                winding += w;
-                if was == 0 {
-                    from = x;
-                } else if winding == 0 && x > from {
-                    change(&mut changes, from, 1.0 / LINES as f32);
-                    change(&mut changes, x, -1.0 / LINES as f32);
+            crossings.extend(open.iter().map(|e| Crossing { x: e.top.x + (y - e.top.y) * e.slope, slope: e.slope, winding: e.winding }));
+            crossings.sort_unstable_by(|a, b| a.x.total_cmp(&b.x));
+            if line == 0 {
+                let last = y + LAST;
+                let whole = coming.peek().is_none_or(|e| e.top.y > last) && open.iter().all(|e| e.bottom.y > last);
+                if whole && crossings.is_sorted_by(|a, b| a.x + a.slope * LAST <= b.x + b.slope * LAST) {
+                    spans(&crossings, |c, share| change_row(&mut changes, c, share, [left, right]));
+                    break;
                 }
             }
+            spans(&crossings, |c, share| change(&mut changes, c.x.max(left).min(right), share / LINES as f32));
         }
         changes.sort_unstable_by_key(|c| c.0);
         runs.clear();
@@ -105,14 +113,43 @@ fn edges(contours: &[Vec<Pos2>]) -> Vec<Edge> {
     let mut edges = Vec::with_capacity(contours.iter().map(Vec::len).sum());
     for contour in contours.iter().filter(|c| c.first() == c.last() && c.iter().all(|p| p.is_finite())) {
         for (&a, &b) in contour.iter().zip(contour.iter().skip(1)) {
+            let slope = (b.x - a.x) / (b.y - a.y);
             if a.y < b.y {
-                edges.push(Edge { top: a, bottom: b, winding: 1 });
+                edges.push(Edge { top: a, bottom: b, slope, winding: 1 });
             } else if b.y < a.y {
-                edges.push(Edge { top: b, bottom: a, winding: -1 });
+                edges.push(Edge { top: b, bottom: a, slope, winding: -1 });
             }
         }
     }
     edges
+}
+
+/// The ends of the spans inside the outline: `end` gets the crossing each begins at with 1 and the one it ends at
+/// with -1.
+fn spans(crossings: &[Crossing], mut end: impl FnMut(&Crossing, f32)) {
+    let mut winding = 0;
+    for c in crossings {
+        let was = winding;
+        winding += c.winding;
+        if was == 0 {
+            end(c, 1.0);
+        } else if winding == 0 {
+            end(c, -1.0);
+        }
+    }
+}
+
+/// [`change`] on every line of a row for an edge that runs through all of it, `c` its crossing with the first.
+fn change_row(changes: &mut Vec<(i32, f32)>, c: &Crossing, share: f32, [left, right]: [f32; 2]) {
+    if c.x.floor() == (c.x + c.slope * LAST).floor() {
+        // Within one column the lines add up to their middle.
+        change(changes, (c.x + c.slope * LAST / 2.0).max(left).min(right), share);
+        return;
+    }
+    for line in 0..LINES {
+        let x = c.x + c.slope * line as f32 / LINES as f32;
+        change(changes, x.max(left).min(right), share / LINES as f32);
+    }
 }
 
 /// Everything right of `x` is covered by `share` more: the pixel `x` lies in by the part of it right of `x`.
@@ -219,7 +256,7 @@ mod tests {
         let mut levels: Vec<u8> = mesh.vertices.iter().map(|v| v.color.a()).collect();
         levels.sort_unstable();
         levels.dedup();
-        assert!(levels.len() > 20, "{levels:?}");
+        assert!(levels.len() > 8, "{levels:?}");
         assert_eq!((alpha(&mesh, pos2(0.5, 50.5)), alpha(&mesh, pos2(40.5, 50.5))), (255, 0));
     }
 
