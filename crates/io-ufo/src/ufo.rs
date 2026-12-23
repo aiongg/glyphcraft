@@ -2665,7 +2665,11 @@ pub(crate) fn font_losses(font: &Font, files: FilesFrom, carried: Carried) -> Ve
 /// With `ufo_kept` (saving as one UFO), only the designspace document's parts.
 pub fn kept_data_losses(font: &Font, ufo_kept: bool) -> Vec<String> {
     let document = font.extra.get(Family::Designspace, "document").and_then(Value::as_str);
-    let document = document.map(|t| document_data(t, font.extra.get(Family::Designspace, "rules").is_some())).unwrap_or_default();
+    let mut document = document.map(|t| document_data(t, font.extra.get(Family::Designspace, "rules").is_some())).unwrap_or_default();
+    let traded = font.masters.iter().filter_map(OwnLayer::of).filter(OwnLayer::trades).count();
+    if traded > 0 {
+        document.push(format!("which UFO layer is the default one, where a source names another layer ({traded})"));
+    }
     if ufo_kept {
         return document;
     }

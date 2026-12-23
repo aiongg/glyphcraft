@@ -454,13 +454,14 @@ impl Font {
 
         let mut glyphs = Vec::with_capacity(self.glyphs.len());
         let (mut alternates, mut undrawable, mut missing) = (0usize, 0usize, Vec::new());
+        // Such a source has the glyphs of its layer, whatever others its UFO has.
+        let of_layer = master.own_layer().is_some() || self.gives_only_glyphs(master);
         for g in crate::glyph_order(self).into_iter().filter_map(|i| self.glyphs.as_arcs().get(i)) {
             let bad = |message: String| ModelError::BadOutline { glyph: g.name.clone(), message };
             let mut out = ResolvedGlyph::new(g.name.clone(), 0.0);
             out.unicodes.clone_from(&g.unicodes);
             out.export = g.export;
-            // A source that names a layer has the glyphs of that layer, whatever others its UFO has.
-            if master.own_layer().is_some() && g.layer(&master.id).is_none() {
+            if of_layer && g.layer(&master.id).is_none() {
                 out.export = false;
             }
             let stated = |v: &Option<String>| v.clone().filter(|v| !v.is_empty());

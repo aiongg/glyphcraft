@@ -47,7 +47,7 @@ fn pairs(list: &Value) -> Vec<(&str, &str)> {
 }
 
 /// `base`, or the first of `base #2`, `base #3`… that `free` takes.
-fn first_free(base: &str, free: impl Fn(&str) -> bool) -> String {
+pub(crate) fn first_free(base: &str, free: impl Fn(&str) -> bool) -> String {
     let mut name = base.to_string();
     let mut n = 2usize;
     while !free(&name) {
@@ -125,6 +125,11 @@ impl OwnLayer {
     /// Whether the UFO had a layer of this name.
     pub(crate) fn lists(&self, layer: &str) -> bool {
         pairs(&self.list).iter().any(|(n, _)| *n == layer)
+    }
+
+    /// The names the UFO's layers had, and those its exchanged layers go back to.
+    pub(crate) fn file_names(&self) -> impl Iterator<Item = &str> {
+        pairs(&self.list).into_iter().map(|(n, _)| n).chain(self.names.iter().map(|(f, _)| f.as_str()))
     }
 
     /// The model's name of a layer of the UFO.
