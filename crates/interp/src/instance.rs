@@ -1897,26 +1897,34 @@ fn side_groups(font: &Font, master: Option<&Master>, direction: PairDirection) -
     }
 }
 
-/// The groups a master's pairs are read with when an instance is interpolated: the file's of a
-/// master read from its own UFO, the glyphs' for the others. The right groups are `first`.
-pub(crate) fn groups_of(font: &Font, master: Option<&Master>) -> KernGroups {
-    let mut out = KernGroups { first: HashMap::new(), second: HashMap::new() };
-    if let Some(dict) = master.and_then(|m| m.extra.get(Family::Ufo, UFO_GROUPS)).and_then(Value::as_dict) {
-        for (name, members) in &dict.entries {
-            let name = name.as_str();
-            let (map, group) = match (name.strip_prefix("public.kern1."), name.strip_prefix("public.kern2.")) {
-                (Some(g), _) => (&mut out.first, g),
-                (_, Some(g)) => (&mut out.second, g),
-                _ => continue,
-            };
-            for m in members.as_array().map(|a| a.items.as_slice()).unwrap_or_default() {
-                if let Some(glyph) = m.as_str() {
-                    map.entry(glyph.to_string()).or_insert_with(|| group.to_string());
-                }
+/// The kerning groups of a master's `groups.plist` as read; `None` without that file. The right
+/// groups are `first`.
+pub(crate) fn file_groups(master: &Master) -> Option<KernGroups> {
+    let dict = master.extra.get(Family::Ufo, UFO_GROUPS).and_then(Value::as_dict)?;
+    let mut out = KernGroups::default();
+    for (name, members) in &dict.entries {
+        let name = name.as_str();
+        let (map, group) = match (name.strip_prefix("public.kern1."), name.strip_prefix("public.kern2.")) {
+            (Some(g), _) => (&mut out.first, g),
+            (_, Some(g)) => (&mut out.second, g),
+            _ => continue,
+        };
+        for m in members.as_array().map(|a| a.items.as_slice()).unwrap_or_default() {
+            if let Some(glyph) = m.as_str() {
+                map.entry(glyph.to_string()).or_insert_with(|| group.to_string());
             }
         }
-        return out;
     }
+    Some(out)
+}
+
+/// The groups a master's pairs are read with when an instance is interpolated: its own of a
+/// master read from a UFO ([`crate::kern_groups::current`]), the glyphs' for the others.
+fn groups_of(font: &Font, master: Option<&Master>) -> KernGroups {
+    if let Some(own) = master.and_then(|m| crate::kern_groups::current(font, m)) {
+        return own;
+    }
+    let mut out = KernGroups::default();
     for g in font.glyphs.iter() {
         if let Some(r) = &g.kern_groups.right {
             out.first.insert(g.name.clone(), r.clone());

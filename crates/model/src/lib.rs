@@ -52,6 +52,7 @@ pub mod smart_stuff;
 pub mod strike;
 pub mod ufo_classes;
 pub mod ufo_instance;
+pub mod ufo_kept;
 mod variation;
 pub mod windows_language;
 
