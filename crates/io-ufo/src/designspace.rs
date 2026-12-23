@@ -1150,9 +1150,6 @@ fn placed_layer_sources(font: &Font) -> Result<Option<Font>> {
             ));
         };
         let own = OwnLayer::of(main);
-        if own.is_none() {
-            continue;
-        }
         let is_default = own.as_ref().map_or_else(|| ufo::kept_default_layer(main) == layer, |own| own.layer == layer);
         let is_first = seen.insert((f.as_str(), layer));
         let as_read = || own.is_none() && read.contains(&m.id) && !font.glyphs.iter().any(|g| g.layer(&m.id).is_some());

@@ -333,6 +333,29 @@ fn a_layer_source_whose_ufo_nobody_has_is_not_written() {
     assert!(message.contains("Own.ufo") && message.contains("`bold`") && message.contains("undo"), "{message}");
 }
 
+#[test]
+fn a_copy_of_a_layer_of_another_sources_ufo_gets_a_layer_of_its_own() {
+    let main = ("Own.ufo", "main", None, 300);
+    let ufos = Ufos::from([("Own.ufo".to_string(), full())]);
+    // Two sources the document has with one layer stay as they are: the second is read without glyphs.
+    let doubled = document(&[main, BOLD, ("Own.ufo", "again", Some("bold"), 500)]);
+    let out = write(&read(&doubled, &ufos).unwrap()).unwrap();
+    assert_eq!((out.document, changed(&ufos["Own.ufo"], &out.ufos["Own.ufo"])), (doubled, Vec::new()));
+
+    let mut s = session(read(&document(&[main, BOLD]), &ufos).unwrap());
+    let copy = run(&mut s, "font.master.duplicate", json!({"masters": ["bold"]}))["masters"][0]["id"].as_str().unwrap().to_string();
+    s.edit("edit the copy", |f| {
+        f.glyph_mut("A")?.layer_mut(&copy).unwrap().width = 777.0;
+        Ok(())
+    })
+    .unwrap();
+    let out = write(s.font().unwrap()).unwrap();
+    assert!(out.document.contains("layer=\"bold #2\""), "{}", out.document);
+    let back = read(&out.document, &out.ufos).unwrap();
+    let widths = |g: &str| ["main", "bold", &copy].map(|m| width(&back, g, m));
+    assert_eq!((widths("A"), widths("V")), ([Some(500.0), Some(800.0), Some(777.0)], [Some(520.0), Some(840.0), Some(840.0)]));
+}
+
 /// A session with `font` open.
 fn session(font: Font) -> Session {
     let mut s = Session::with_document();
