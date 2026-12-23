@@ -570,6 +570,63 @@ fn master_layers_with_fills_of_their_own_come_back_from_a_designspace() {
     }
 }
 
+/// Whether the files of `font` give the master layer of `A` its two fills back without a warning, and
+/// are written again the same.
+fn two_fills_come_back(what: &str, font: &Font) -> Files {
+    let losses = crate::ufo::info_losses(font);
+    assert!(!losses.iter().any(|l| l.contains(MASTER_LOSS)), "{what}: {losses:?}");
+    let files = crate::ufo::write(font).unwrap();
+    two_fills_read(what, &files);
+    files
+}
+
+fn two_fills_read(what: &str, files: &Files) {
+    let (back, warnings) = crate::ufo::read_reporting(files).unwrap();
+    assert_eq!(warnings, Vec::<String>::new(), "{what}");
+    let fills = |s: &Shape| look(s).map(|(_, a)| a.clone());
+    let layers: Vec<Vec<_>> = painted(&back, "A").iter().map(|l| l.shapes.iter().map(fills).collect()).collect();
+    assert_eq!(layers, [[Some(palette_fill(0)), Some(palette_fill(1))]], "{what}");
+    assert!(back.glyph("A").unwrap().layers[0].info.attrs.full_color, "{what}");
+    assert_eq!(crate::ufo::write(&back).unwrap(), *files, "{what}: written again the same");
+}
+
+/// Each GLIF has identifiers and a usual spelling of numbers of its own, so the file of a made glyph
+/// may not say of a shape what the file of the master layer says.
+#[test]
+fn copied_identifiers_and_mixed_spellings_keep_the_fills_of_a_master_layer() {
+    // A copied contour has the identifiers of the first, which one GLIF holds once.
+    let mut font = crate::ufo::read(&ufo(PALETTES)).unwrap();
+    let m = font.masters[0].id.clone();
+    let mut shapes = row(100.0, &[0, 1]);
+    for s in &mut shapes {
+        let Shape::Path(p) = s else { continue };
+        p.info.identifier = Some("contour1".into());
+        p.nodes[0].info.identifier = Some("point1".into());
+    }
+    paint_master(&mut font, "A", &m, shapes);
+    let files = two_fills_come_back("copied identifiers", &font);
+    assert!(String::from_utf8_lossy(&files[&glif_of(&files, "A")]).contains("contour1"));
+
+    // The second contour has the decimal points that the rest of the file does not have.
+    let mut files = ufo(PALETTES);
+    let square = |x: &str, y: &str| format!("<point x=\"{x}\" y=\"{y}\" type=\"line\"/>");
+    let second = [("300.0", "0.0"), ("380.0", "0.0"), ("380.0", "700.0"), ("300.0", "700.0")].map(|(x, y)| square(x, y)).join("\n      ");
+    edit(&mut files, "glyphs/A_.glif", "", "    </contour>\n", &format!("    </contour>\n    <contour>\n      {second}\n    </contour>\n"));
+    let mut font = crate::ufo::read(&files).unwrap();
+    let shapes = font.glyph("A").unwrap().layers[0].shapes.iter().zip([0, 1]).map(|(s, i)| with_paint(s.clone(), &palette_fill(i))).collect();
+    paint_master(&mut font, "A", &m, shapes);
+    let mut files = two_fills_come_back("mixed spellings", &font);
+    assert!(String::from_utf8_lossy(&files[&glif_of(&files, "A")]).contains("x=\"300.0\""), "the file keeps its spelling");
+
+    // A tool that spells the tags of every file its own way.
+    for glyph in ["A", "A.color0", "A.color1"] {
+        let path = glif_of(&files, glyph);
+        let text = String::from_utf8(files[&path].clone()).unwrap().replace(".0\"", "\"").replace("\"/>", "\" />");
+        files.insert(path, text.into_bytes());
+    }
+    two_fills_read("another tool's spelling", &files);
+}
+
 type Edit<'a> = &'a dyn Fn(&mut Files);
 
 /// The record of the runs holds only while the list and the outlines are those it was written with.

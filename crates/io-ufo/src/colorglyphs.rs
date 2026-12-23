@@ -10,7 +10,8 @@
 //! | a master layer marked as full colour, with any other runs | `B.color<i>` glyphs as above, first in the entry; `B` keeps its outline without paint, and the part `fullColorRuns` of its layer key ([`crate::ownkeys`]) says how many shapes each run has |
 //!
 //! The made glyphs have no code points, are not in `public.glyphOrder` and are numbered as glyphsLib
-//! numbers them; a name already taken gets `.1`, `.2`… after it. A run whose shapes have a stroke,
+//! numbers them; a name already taken gets `.1`, `.2`… after it. The glyphs of a master layer's runs
+//! have none of the identifiers of its shapes, which `B` has too. A run whose shapes have a stroke,
 //! an invisible fill or a shape other than a path or component keeps its layer a UFO layer.
 //!
 //! The writer works on a copy of the font with these layers made into one-component layers and the
@@ -39,6 +40,9 @@ pub(crate) const GENERATED: &str = "colorLayerGlyph";
 /// file name (`fileName`) and its UFO data and its layer's (`glyph`, `layer`). A master layer has a
 /// list with one such record for each run, empty for the component of a colour glyph.
 const CARRY: &str = "colorLayerGlyph";
+/// In the record ([`CARRY`]) of a run of a master layer: the file of the layer glyph spells its tags
+/// as the master layer's file does.
+const SPELLED: &str = "spelled";
 /// Most runs one full-colour layer is split into.
 pub(crate) const MAX_RUNS: usize = 1024;
 /// Deepest plist value searched for a glyph name.
@@ -268,6 +272,39 @@ fn with_paint(mut s: Shape, attrs: &ShapeAttrs) -> Shape {
     s
 }
 
+/// A shape of a master layer as the glyph made of its run has it. The GLIFs of the two say what
+/// identifiers and spellings of numbers they have each for itself: `B` has one of two equal
+/// identifiers and its glyph the other, and `100.0` is the usual form in one file and not in the
+/// other. So the made glyph has no identifiers, and the spellings only when `spelled`.
+fn of_run(mut s: Shape, spelled: bool) -> Shape {
+    let tidy = |x: &mut glyphcraft_model::Extra| {
+        x.retain(|e| e.family != Family::Ufo || !(e.key.as_str() == "!identifier" || (e.key.as_str() == "<" && !spelled)));
+    };
+    match &mut s {
+        Shape::Path(p) => {
+            if p.info.identifier.is_some() {
+                p.info.identifier = None;
+                p.info.tidy();
+            }
+            tidy(&mut p.extra);
+            for n in p.nodes.iter_mut().filter(|n| !n.info.is_default()) {
+                n.info.identifier = None;
+                tidy(&mut n.info.extra);
+                n.info.tidy();
+            }
+        }
+        Shape::Component(c) => {
+            if c.info.identifier.is_some() {
+                c.info.identifier = None;
+                c.info.tidy();
+            }
+            tidy(&mut c.extra);
+        }
+        Shape::Image(_) | Shape::Raw(_) => {}
+    }
+    s
+}
+
 /// A layer id the glyph does not use yet, as the reader numbers the layers of an entry.
 fn fresh_id(ids: &mut HashSet<String>, master: &str, i: usize) -> String {
     let mut id = synthetic_id(master, &format!("{MARK}.{i}"));
@@ -407,8 +444,11 @@ pub(crate) fn expand_glyph(
             let shape = match run {
                 Run::Fill(attrs, shapes) => {
                     let name = layer_glyph_name(&g.name, i, taken, limit);
-                    let run: Vec<Shape> = shapes.iter().filter_map(|&s| l.shapes.get(s)).cloned().collect();
-                    add_layer_glyph(&mut made, &name, &l.master, l.width, run, carry.get(k).copied().flatten());
+                    let carry = carry.get(k).copied().flatten();
+                    let spelled = carry.is_some_and(|c| c.get(SPELLED).is_some());
+                    let run = shapes.iter().filter_map(|&s| l.shapes.get(s)).cloned();
+                    let run: Vec<Shape> = if painted_master { run.map(|s| of_run(s, spelled)).collect() } else { run.collect() };
+                    add_layer_glyph(&mut made, &name, &l.master, l.width, run, carry);
                     let mut c = Component::new(name.as_str(), 0.0, 0.0);
                     c.info.attrs = (**attrs).clone();
                     Shape::Component(c)
@@ -902,7 +942,7 @@ struct Joined {
 
 /// The master layer of `read` in `master` with the fills of the first layers of its entry, as many
 /// as `counts` has numbers, each for that many of its shapes; `None` when the shapes of those
-/// layers, joined in order, are not exactly the master layer's, or one of them is neither a layer
+/// layers, joined in order, are not the master layer's as its runs have them ([`of_run`]), or one of them is neither a layer
 /// glyph ([`layer_glyph`]) nor the component of a colour glyph.
 fn join(font: &Font, uses: &Uses, read: &Glyph, master: &str, counts: &[usize], fold: &dyn Fn(&str) -> bool) -> Option<Joined> {
     let l = read.layers.iter().find(|l| l.is_master_layer() && l.master == master)?;
@@ -922,11 +962,15 @@ fn join(font: &Font, uses: &Uses, read: &Glyph, master: &str, counts: &[usize], 
     for (i, (item, count)) in list.iter().zip(counts).enumerate() {
         let (run, after) = rest.split_at_checked(*count)?;
         rest = after;
-        if let Some(t) = layer_glyph(font, uses, &read.name, item, i, fold) {
-            if t.shapes.as_slice() != run {
-                return None;
+        if let Some(mut t) = layer_glyph(font, uses, &read.name, item, i, fold) {
+            let made = |spelled: bool| run.iter().map(|s| of_run(s.clone(), spelled)).collect::<Vec<_>>();
+            if t.shapes != made(false) {
+                if t.shapes != made(true) {
+                    return None;
+                }
+                t.carry.insert(SPELLED, Value::Bool(true));
             }
-            layer.shapes.extend(t.shapes.into_iter().map(|s| with_paint(s, &t.attrs)));
+            layer.shapes.extend(run.iter().map(|s| with_paint(s.clone(), &t.attrs)));
             carry.push(Value::Dict(t.carry));
             names.push(t.name);
             continue;
