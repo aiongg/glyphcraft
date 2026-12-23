@@ -354,6 +354,15 @@ fn a_converted_file_of_an_opened_truetype_font_keeps_its_direction_on_request() 
         let (_, bytes) = build_with(&mut s, &dir, &format!("{name}.ttf"), "ttf", json!({"keepDirection": clockwise}));
         assert!(all_run(&areas(&bytes, 'A'), true), "{name}: {:?}", areas(&bytes, 'A'));
     }
+    // The other commands that write a source file back take the saved file too.
+    for (id, params) in [("font.transform", json!({"font": saved, "scale": 0.5})), ("font.subset", json!({"font": saved, "keep": {"glyphs": ["A"]}}))]
+    {
+        let written = dir.join(format!("{id}.glyphcraft"));
+        let mut params = params;
+        params["output"] = json!(written);
+        run(&mut Session::new(), id, params);
+        assert!(!nodes(&opened(&written), "A").is_empty(), "{id}");
+    }
     let wound = dir.join("wound.glyphcraft");
     run(&mut Session::new(), "outlines.correctDirection", json!({"input": saved, "flavour": "truetype", "output": wound}));
     let (_, bytes) = build_with(&mut opened(&wound), &dir, "wound.ttf", "ttf", json!({"keepDirection": true}));
