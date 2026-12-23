@@ -157,7 +157,7 @@ pub fn autohinted(model: &glyphcraft_model::Font, glyph: &str, options: &TtAutoh
         delta_column: None,
         auto_stems: true,
         auto_group: group,
-        hinting_range: Some((options.hinting_range_min, options.hinting_range_max)),
+        zone_reach: crate::zone_reach(f64::from(model.units_per_em)),
     })
     .unwrap();
     font_of(&programs, &points, &program.bytes)

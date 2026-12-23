@@ -480,6 +480,7 @@ pub fn autohint_prep(
 ) -> Result<(Vec<i16>, Vec<u8>), HintingError> {
     use std::fmt::Write;
     let mut t = stem_mode_program(options);
+    let _ = writeln!(t, "PUSH {S_HINT_SIZE} {}\nMPPEM[ ]\nPUSH {}\nMIN[ ]\nMAX[ ]\nWS[ ]", options.hinting_range_min, options.hinting_range_max);
     let cvt = match layout.overshoot(0) {
         Some(_) => settings.tt_zones.iter().map(|z| (z.position + z.size).round().clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16).collect(),
         None => Vec::new(),
@@ -513,12 +514,31 @@ fn stem_mode_program(options: &TtAutohintOptions) -> String {
     )
 }
 
+/// The part of the em an edge may lie away from a zone and still take its row ([`zone_reach`]).
+const ZONE_REACH_EM: f64 = 1.0 / 40.0;
+
+/// How far outside a zone, in font units, an edge may lie and still take its row, for a font of
+/// `units_per_em`.
+pub fn zone_reach(units_per_em: f64) -> f64 {
+    if units_per_em.is_finite() { units_per_em.max(0.0) * ZONE_REACH_EM } else { 0.0 }
+}
+
 /// What an autohinted build adds to `fpgm` after our own functions: [`FN_AUTO_STEM`], which puts a
 /// stem's target at its distance from the origin by the stem width mode, and
 /// [`FN_AUTO_OVERSHOOT`]. The distance and the standard width (the TT stem the instruction uses)
 /// and the overshoot are first scaled by the x-height factor; [`FN_AUTO_STEM_GROUP`] runs the stem
-/// function with another zone group's factor, and [`FN_AUTO_ROUND`] rounds a stem's origin that lies in no zone,
-/// outside the hinting range as at its nearest end.
+/// function with another zone group's factor, and [`FN_AUTO_FREE`] places the origin of a stem that lies in no zone.
+///
+/// A free stem: its edges are scaled by the x-height factor and moved as far as the anchor was, the
+/// lowest edge on a zone, else the lowest free stem. A stem of at most a pixel is centred between two
+/// rows; one under 3/2 pixels has its centre 13/32 above a row; a wider one has the edge on a row that
+/// takes the smaller move, and the first stem of a glyph without an edge on a zone its lower edge.
+/// Outside the hinting range this is worked out at the range's nearest end and scaled to the size.
+/// The rules reproduce 98 of 100 places of ttfautohint 1.8.4 on synthetic bars 30 to 200 units
+/// wide at 9 to 50 PPM.
+///
+/// An edge outside a zone ([`FN_AUTO_NEAR`]) takes the zone's row while it is under half a pixel from
+/// it, as ttfautohint's edges do up to 1/40 em away ([`ZONE_REACH_EM`]).
 ///
 /// The rules are fitted to the bar heights ttfautohint 1.8.4 gives synthetic fonts of one standard
 /// width, at 9 to 100 PPM and widths of 0.1 to 15 pixels; its manual describes the modes only in
@@ -534,17 +554,27 @@ fn stem_mode_program(options: &TtAutohintOptions) -> String {
 /// of the em at 8 to 200 PPM: an overshoot under 1/2 pixel does not show, one under 3/4 shows as
 /// 1/2, and one from 3/4 up as the nearest whole number of pixels.
 pub fn autohint_fpgm() -> Result<Vec<u8>, HintingError> {
-    use crate::tt_font::{FN_AUTO_OVERSHOOT, FN_AUTO_ROUND, FN_AUTO_STEM, FN_AUTO_STEM_GROUP, FN_POINT_ROUND, FN_ROUND, S_NEGATIVE, STEM_ROUND};
+    use crate::tt_font::{
+        FN_AUTO_FREE, FN_AUTO_FREE_GROUP, FN_AUTO_NEAR, FN_AUTO_OVERSHOOT, FN_AUTO_STEM, FN_AUTO_STEM_GROUP, FN_AUTO_WIDTH, S_NEGATIVE,
+    };
     let first_fitted = S_GROUPS.saturating_add(1);
     let scale = format!(
         "PUSH {S_X_FITTED}\nRS[ ]\nPUSH {S_X_SCALED}\nRS[ ]\nNEQ[ ]\nIF[ ]\nPUSH {S_X_FITTED}\nRS[ ]\nMUL[ ]\nPUSH {S_X_SCALED}\nRS[ ]\nDIV[ ]\nEIF[ ]"
     );
     let std = format!("PUSH {S_STEM_STANDARD}\nRS[ ]");
+    // A length at the size shown, at the size of the hint set, and back.
+    let resized = |from: &str, to: &str| {
+        format!("PUSH {S_HINT_SIZE}\nRS[ ]\nMPPEM[ ]\nNEQ[ ]\nIF[ ]\n{to}\nPUSH 4096\nMUL[ ]\nMUL[ ]\n{from}\nPUSH 4096\nMUL[ ]\nDIV[ ]\nEIF[ ]")
+    };
+    let hint_size = format!("PUSH {S_HINT_SIZE}\nRS[ ]");
+    let (to_range, from_range) = (resized("MPPEM[ ]", &hint_size), resized(&hint_size, "MPPEM[ ]"));
+    let range_width = format!("PUSH {S_FREE_WIDTH}\nRS[ ]\n{to_range}");
+    let range_half = format!("{range_width}\nPUSH 32\nMUL[ ]");
     let (strong, quantized) = (StemWidthMode::Strong.number(), StemWidthMode::Quantized.number());
     Ok(glyphcraft_ttasm::assemble(&format!(
         "\
-; {FN_AUTO_STEM}: origin target width
-PUSH {FN_AUTO_STEM}
+; {FN_AUTO_WIDTH}: origin target width -> origin target signed width
+PUSH {FN_AUTO_WIDTH}
 FDEF[ ]
 DUP[ ]
 PUSH 0
@@ -679,6 +709,13 @@ RS[ ]
 IF[ ]
 NEG[ ]
 EIF[ ]
+ENDF[ ]
+
+; {FN_AUTO_STEM}: origin target width
+PUSH {FN_AUTO_STEM}
+FDEF[ ]
+PUSH {FN_AUTO_WIDTH}
+CALL[ ]
 ROLL[ ]
 SRP0[ ]
 MSIRP[0]
@@ -740,43 +777,186 @@ RS[ ]
 WS[ ]
 ENDF[ ]
 
-; {FN_AUTO_ROUND}: point lo hi
-PUSH {FN_AUTO_ROUND}
+; {FN_AUTO_FREE}: origin target width anchor
+PUSH {FN_AUTO_FREE}
 FDEF[ ]
-MPPEM[ ]
+PUSH {S_FREE_ANCHOR}
+SWAP[ ]
+WS[ ]
+; how far the anchor was moved
+PUSH {S_FREE_SHIFT} {S_FREE_ANCHOR}
+RS[ ]
+PUSH 0
+GTEQ[ ]
+IF[ ]
+PUSH {S_FREE_ANCHOR}
+RS[ ]
+GC[0]
+PUSH {S_FREE_ANCHOR}
+RS[ ]
+GC[1]
+{scale}
+SUB[ ]
+ELSE[ ]
+PUSH 0
+EIF[ ]
+WS[ ]
+PUSH {FN_AUTO_WIDTH}
+CALL[ ]
+ABS[ ]
+PUSH {S_FREE_WIDTH}
+SWAP[ ]
+WS[ ]
+; both edges, scaled and moved with the anchor
+GC[1]
+{scale}
+PUSH {S_FREE_SHIFT}
+RS[ ]
+ADD[ ]
+PUSH 2
+CINDEX[ ]
+GC[1]
+{scale}
+PUSH {S_FREE_SHIFT}
+RS[ ]
+ADD[ ]
+PUSH 2
+CINDEX[ ]
+PUSH 2
+CINDEX[ ]
+LT[ ]
+PUSH {S_NEGATIVE}
+SWAP[ ]
+WS[ ]
+PUSH 2
+CINDEX[ ]
+PUSH 2
+CINDEX[ ]
 MIN[ ]
-MAX[ ]
-; the size of the range nearest to this one
-DUP[ ]
-MPPEM[ ]
-EQ[ ]
+{to_range}
+PUSH {S_FREE_LOW}
+SWAP[ ]
+WS[ ]
+ADD[ ]
+PUSH 32
+MUL[ ]
+{to_range}
+; the centre at the size of the hint set, then where it goes
+{range_width}
+PUSH 64
+LTEQ[ ]
+IF[ ]
+FLOOR[ ]
+PUSH 32
+ADD[ ]
+ELSE[ ]
+{range_width}
+PUSH 96
+LT[ ]
+IF[ ]
+PUSH 6
+ADD[ ]
+FLOOR[ ]
+PUSH 26
+ADD[ ]
+ELSE[ ]
+PUSH {S_FREE_ANCHOR}
+RS[ ]
+PUSH 0
+LT[ ]
 IF[ ]
 POP[ ]
-PUSH {STEM_ROUND} {FN_POINT_ROUND}
-CALL[ ]
+PUSH {S_FREE_LOW}
+RS[ ]
+PUSH 32
+ADD[ ]
+FLOOR[ ]
+{range_half}
+ADD[ ]
 ELSE[ ]
-PUSH 4096
-MUL[ ]
+; the lower edge on a row, or the upper one: the closer
+DUP[ ]
+{range_half}
+SUB[ ]
+PUSH 32
+ADD[ ]
+FLOOR[ ]
+{range_half}
+ADD[ ]
 SWAP[ ]
 DUP[ ]
-GC[1]
+{range_half}
+ADD[ ]
+PUSH 32
+ADD[ ]
+FLOOR[ ]
+{range_half}
+SUB[ ]
+DUP[ ]
 PUSH 3
 CINDEX[ ]
-MUL[ ]
-MPPEM[ ]
-PUSH 4096
-MUL[ ]
-DIV[ ]
-PUSH {FN_ROUND}
-CALL[ ]
-MPPEM[ ]
-PUSH 4096
-MUL[ ]
-MUL[ ]
+SUB[ ]
+ABS[ ]
 ROLL[ ]
-DIV[ ]
-SCFS[ ]
+PUSH 4
+CINDEX[ ]
+SUB[ ]
+ABS[ ]
+GTEQ[ ]
+IF[ ]
+POP[ ]
+ELSE[ ]
+SWAP[ ]
+POP[ ]
 EIF[ ]
+EIF[ ]
+EIF[ ]
+EIF[ ]
+{from_range}
+PUSH {S_FREE_WIDTH}
+RS[ ]
+PUSH 32
+MUL[ ]
+PUSH {S_NEGATIVE}
+RS[ ]
+IF[ ]
+ADD[ ]
+ELSE[ ]
+SUB[ ]
+EIF[ ]
+SCFS[ ]
+ENDF[ ]
+
+; {FN_AUTO_FREE_GROUP}: origin target width anchor scaled fitted
+PUSH {FN_AUTO_FREE_GROUP}
+FDEF[ ]
+PUSH {S_X_FITTED}
+SWAP[ ]
+WS[ ]
+PUSH {S_X_SCALED}
+SWAP[ ]
+WS[ ]
+PUSH {FN_AUTO_FREE}
+CALL[ ]
+PUSH {S_X_SCALED} {S_GROUPS}
+RS[ ]
+WS[ ]
+PUSH {S_X_FITTED} {first_fitted}
+RS[ ]
+WS[ ]
+ENDF[ ]
+
+; {FN_AUTO_NEAR}: point position -> 1 or 0
+PUSH {FN_AUTO_NEAR}
+FDEF[ ]
+RCVT[ ]
+SWAP[ ]
+GC[1]
+SUB[ ]
+ABS[ ]
+{scale}
+PUSH 32
+LT[ ]
 ENDF[ ]
 "
     ))?)
@@ -791,6 +971,14 @@ pub const S_X_FITTED: u8 = 12;
 pub const S_STEM_MODE: u8 = 13;
 /// A local of the autohinter's stem function ([`autohint_fpgm`]).
 const S_STEM_STANDARD: u8 = 14;
+/// Storage written by [`autohint_prep`]: the size whose hint set applies, the size shown brought into
+/// the hinting range.
+const S_HINT_SIZE: u8 = 143;
+/// Locals of the function that places free stems ([`autohint_fpgm`]).
+const S_FREE_ANCHOR: u8 = 144;
+const S_FREE_SHIFT: u8 = 145;
+const S_FREE_WIDTH: u8 = 146;
+const S_FREE_LOW: u8 = 147;
 /// What the x-height zone's scaled top gets added before it is floored to a row: 5/8 of a pixel,
 /// and 13/16 from 6 PPM up to the x-height increase limit (26.6).
 const X_HEIGHT_ROUND_UP: i32 = 40;
