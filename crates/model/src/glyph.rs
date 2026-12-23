@@ -438,11 +438,22 @@ impl Path {
     /// off-curve nodes alone starts between its last node and its first, so its whole list is
     /// turned round, which keeps that start.
     pub fn turn(&mut self) {
-        let from = usize::from(self.closed && self.nodes.iter().any(Node::on_curve));
+        let from = self.turns_from();
         if let Some(rest) = self.nodes.get_mut(from..) {
             rest.reverse();
         }
         self.move_kinds_on();
+    }
+
+    /// The indices of the nodes in the order [`Path::turn`] puts them.
+    pub fn turned_order(&self) -> Vec<usize> {
+        let from = self.turns_from();
+        (0..from).chain((from..self.nodes.len()).rev()).collect()
+    }
+
+    /// The first node [`Path::turn`] moves.
+    fn turns_from(&self) -> usize {
+        usize::from(self.closed && self.nodes.iter().any(Node::on_curve))
     }
 
     /// Gives each on-curve node of a path whose nodes were just put in the opposite order the kind

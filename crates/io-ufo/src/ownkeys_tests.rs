@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use glyphcraft_model::{
-    AlignmentZone, Axis, AxisLabel, AxisRange, Features, KernContext, Localized, NumberDef, PropertyValue, Snippet, StyleClass, metric,
+    AlignmentZone, Axis, AxisLabel, AxisRange, Features, KernContext, Localized, NumberDef, PropertyValue, Snippet, StyleClass, blue_values, metric,
 };
-use glyphcraft_plist::openstep;
+use glyphcraft_plist::{openstep, xmlplist};
 
 use super::*;
 use crate::Files;
@@ -626,6 +626,156 @@ fn a_metric_another_tool_took_out_does_not_come_back() {
     values.remove(at);
     assert_eq!(back.masters[0].metric_values, values);
     assert!(!s(&ufo::write(&back).unwrap(), "fontinfo.plist").contains("capHeight"));
+}
+
+/// `files` with this cap height (none: without the key) and these blue values.
+fn with_blues(files: &Files, cap: Option<f64>, blues: &[f64], other: &[f64]) -> Files {
+    let mut info = s(files, "fontinfo.plist");
+    for (key, end) in [("capHeight", "</integer>\n"), ("postscriptBlueValues", "</array>\n"), ("postscriptOtherBlues", "</array>\n")] {
+        let start = format!("    <key>{key}</key>");
+        if info.contains(&start) {
+            info = info.replacen(part(&info.clone(), &start, end), "", 1);
+        }
+    }
+    let mut set: String = cap.map(|c| format!("    <key>capHeight</key>\n    <integer>{c}</integer>\n")).unwrap_or_default();
+    for (key, list) in [("postscriptBlueValues", blues), ("postscriptOtherBlues", other)] {
+        if !list.is_empty() {
+            let items: String = list.iter().map(|v| format!("      <integer>{v}</integer>\n")).collect();
+            set += &format!("    <key>{key}</key>\n    <array>\n{items}    </array>\n");
+        }
+    }
+    let mut out = files.clone();
+    out.insert("fontinfo.plist".into(), info.replacen("<dict>\n", &format!("<dict>\n{set}"), 1).into_bytes());
+    out
+}
+
+/// The blue values and the other blues of a UFO.
+fn blues_of(files: &Files) -> (Vec<f64>, Vec<f64>) {
+    let root = xmlplist::parse(&s(files, "fontinfo.plist")).unwrap().root;
+    let list = |key: &str| {
+        let items = root.as_dict().unwrap().get(key).and_then(Value::as_array).map(|a| a.items.clone()).unwrap_or_default();
+        items.iter().map(|v| v.as_num().unwrap().as_f64()).collect::<Vec<f64>>()
+    };
+    (list("postscriptBlueValues"), list("postscriptOtherBlues"))
+}
+
+/// Zones at one position, in which our keys and the reader of the files choose different ones as the
+/// overshoot, under every change to the metric and to the list.
+#[test]
+fn a_master_has_the_files_zones_whatever_another_tool_did_to_its_metrics() {
+    let z = |pos: f64, size: f64| AlignmentZone { pos, size };
+    // The cap height's overshoot at 700, the other zones, and a named cap height.
+    let starts: [(f64, Vec<AlignmentZone>, Option<(f64, f64)>); 7] = [
+        (16.0, vec![z(700.0, 10.0)], None),
+        (10.0, vec![z(700.0, 16.0)], None),
+        (16.0, vec![z(700.0, 16.0)], None),
+        (16.0, vec![z(700.0, 10.0), z(700.0, 16.0), z(700.0, 10.0)], None),
+        (16.0, vec![z(700.0, 10.0)], Some((700.0, 12.0))),
+        (16.0, vec![z(500.0, 6.0), z(0.0, -12.0)], Some((560.0, 16.0))),
+        (0.0, vec![z(700.0, 10.0), z(-10.0, 10.0), z(300.0, -6.0)], None),
+    ];
+    for (over, zones, named) in starts {
+        let mut font = Font::new("Zones");
+        {
+            let m = &mut Arc::make_mut(&mut font.masters)[0];
+            // Below the format's limit of seven zones.
+            m.metric_values[0].over = 0.0;
+            m.metric_values[1].over = over;
+            m.zones = zones.clone();
+            m.metric_values.extend(named.map(|(pos, over)| MetricValue { pos, over }));
+        }
+        if named.is_some() {
+            Arc::make_mut(&mut font.metrics).push(MetricDef { name: Some("small".into()), ..MetricDef::new(metric::CAP_HEIGHT) });
+        }
+        let files = ufo::write(&font).unwrap();
+        let (blues, other) = blues_of(&files);
+        let held = crate::design::zones_of(&blues, &other).unwrap();
+        // The lists in the reader's order.
+        let sorted = |(blues, other): (Vec<f64>, Vec<f64>)| blue_values(&crate::design::zones_of(&blues, &other).unwrap());
+        let same = ufo::read(&files).unwrap();
+        assert_eq!((&same.masters[0].metric_values, &same.masters[0].zones), (&font.masters[0].metric_values, &font.masters[0].zones));
+        for cap in [Some(700.0), None, Some(560.0), Some(500.0), Some(0.0), Some(710.0)] {
+            let mut lists = vec![held.clone(), Vec::new()];
+            for (k, one) in held.iter().enumerate() {
+                let mut less = held.clone();
+                less.remove(k);
+                lists.push(less);
+                lists.push(held.iter().copied().chain([*one]).collect());
+            }
+            lists.push(held.iter().copied().chain([z(cap.unwrap_or(700.0), 14.0)]).collect());
+            for list in lists {
+                let at = format!("cap height {over} and {zones:?}, named {named:?}, then cap height at {cap:?} and {list:?}");
+                let want = blue_values(&list);
+                let (mut back, warnings) = ufo::read_reporting(&with_blues(&files, cap, &want.0, &want.1)).unwrap();
+                assert_eq!(warnings, Vec::<String>::new(), "{at}");
+                let m = &back.masters[0];
+                assert_eq!(sorted(blue_values(&back.alignment_zones(m))), want, "{at}: {:?} {:?}", m.metric_values, m.zones);
+                assert_eq!(back.metric(m, metric::CAP_HEIGHT).map(|v| v.pos), cap, "{at}");
+                if cap == Some(700.0) && list == held {
+                    assert_eq!((&m.metric_values, &m.zones), (&font.masters[0].metric_values, &font.masters[0].zones), "{at}");
+                }
+                if let Some((pos, _)) = named {
+                    let i = back.metrics.iter().position(|d| d.name.is_some()).unwrap();
+                    assert_eq!(m.metric_values[i].pos, pos, "{at}");
+                }
+                // An edit elsewhere leaves them alone.
+                Arc::make_mut(&mut back.info).settings.grid_length = Some(5.0);
+                assert_eq!(sorted(blues_of(&ufo::write(&back).unwrap())), want, "{at}");
+            }
+        }
+    }
+}
+
+/// The file holds seven of the eight zones; lists out of order are kept as written, and the eighth zone
+/// does not stay to replace them.
+#[test]
+fn lists_another_tool_wrote_out_of_order_take_the_place_of_zones_beyond_the_formats_limit_too() {
+    let mut font = Font::new("Many");
+    {
+        let m = &mut Arc::make_mut(&mut font.masters)[0];
+        m.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+        m.zones = (1..=8).map(|i| AlignmentZone { pos: 100.0 * f64::from(i) + 5.0, size: 10.0 }).collect();
+    }
+    let files = ufo::write(&font).unwrap();
+    assert_eq!(blues_of(&files).0.len(), 14);
+    let blues = [500.0, 512.0, -12.0, 0.0];
+    let mut back = ufo::read(&with_blues(&files, Some(700.0), &blues, &[])).unwrap();
+    let m = &back.masters[0];
+    assert!(back.alignment_zones(m).is_empty());
+    assert!(m.params.0.iter().any(|p| p.name == "postscriptBlueValues" && p.is_as_written() && !p.disabled), "{:?}", m.params);
+    Arc::make_mut(&mut back.info).settings.grid_length = Some(5.0);
+    assert_eq!(blues_of(&ufo::write(&back).unwrap()), (blues.to_vec(), Vec::new()));
+}
+
+#[test]
+fn a_metric_another_tool_moved_moves_with_its_overshoot_and_in_the_layers_of_the_ufo() {
+    let mut font = two_masters();
+    {
+        let mut a = font.glyph_mut("A").unwrap();
+        let mut l = glyphcraft_model::Layer::new("m01", 610.0);
+        l.id = "brace-a".into();
+        l.info.attrs.coordinates = vec![Some(550.0)];
+        a.layers.push(l);
+    }
+    let out = designspace::write(&font).unwrap();
+    assert!(out.document.contains(" name=\"m01 {550}\""), "{}", out.document);
+    // A layer source of its own is a master.
+    let document = out.document.replace(" name=\"m01 {550}\"", " name=\"mid\"");
+    let main = out.document.split("<source filename=\"").nth(1).and_then(|t| t.split('"').next()).unwrap().to_string();
+    let mut ufos = out.ufos.clone();
+    // The zone of 16 moves along, the one of 3 at the old height stays.
+    let (mut blues, other) = blues_of(&ufos[&main]);
+    let top = blues.iter().position(|v| *v == 716.0).unwrap();
+    (blues[top - 1], blues[top]) = (710.0, 726.0);
+    let edited = with_blues(&ufos[&main], Some(710.0), &blues, &other);
+    ufos.insert(main, edited);
+    let back = designspace::read(&document, &ufos).unwrap();
+    let values = |id: &str| back.masters.iter().find(|m| m.id == id).unwrap().metric_values.clone();
+    let cap = back.metrics.iter().position(|d| d.is_plain(metric::CAP_HEIGHT)).unwrap();
+    assert_eq!(values("m01")[cap], MetricValue { pos: 710.0, over: 16.0 });
+    assert!(back.masters.iter().any(|m| m.id == "m01" && m.zones.contains(&AlignmentZone { pos: 700.0, size: 3.0 })));
+    assert_eq!(values("mid"), values("m01"));
+    assert_eq!(values("m02")[cap], font.masters[1].metric_values[cap]);
 }
 
 #[test]

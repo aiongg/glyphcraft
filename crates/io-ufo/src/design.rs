@@ -22,7 +22,7 @@
 
 use std::collections::HashSet;
 
-use glyphcraft_model::{AlignmentZone, Family, Guide, blue_values};
+use glyphcraft_model::{AlignmentZone, Family, Guide, blue_values, replaces_as_written};
 use glyphcraft_plist::{Array, Dict, Value};
 
 use crate::fontinfo::{number, string};
@@ -70,7 +70,7 @@ fn number_list(v: &[f64]) -> Value {
 }
 
 /// The values of `list` a key that holds `most` gets: the first ones, which a compile uses too.
-fn first(list: &[f64], most: usize) -> &[f64] {
+pub(crate) fn first(list: &[f64], most: usize) -> &[f64] {
     list.get(..most).unwrap_or(list)
 }
 
@@ -169,9 +169,7 @@ fn guideline_as_read(g: &Guide) -> Option<Value> {
 /// The keys of `raw` that values set in the model since the file was read replace: a raw key gives
 /// the model none.
 pub(crate) fn replaced(d: &Design, raw: &[String]) -> Vec<&'static str> {
-    let set = |stems: &[f64]| stems.iter().any(|v| *v != 0.0);
-    let keys = [(BLUES, !d.zones.is_empty()), (OTHER_BLUES, !d.zones.is_empty()), (STEMS_H, set(&d.stems_h)), (STEMS_V, set(&d.stems_v))];
-    keys.into_iter().filter(|(k, set)| *set && raw.iter().any(|r| r == k)).map(|(k, _)| k).collect()
+    KEYS.into_iter().filter(|k| raw.iter().any(|r| r == k) && replaces_as_written(k, &d.zones, &d.stems_h, &d.stems_v)).collect()
 }
 
 /// Writes `d` into `out`, except the keys in `skip`; what has no place goes to `lost`. `mine` is

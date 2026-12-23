@@ -32,6 +32,10 @@
 //!   its condition, and the `language` statements behind it that would take its default rules. A
 //!   language only a condition names is named after the ordinary rules too. What a block cannot
 //!   say is refused (`surroundings`).
+//! - Lookups apply in the order in which the text defines them, so a named lookup block that goes
+//!   into several regions is written again under a new name wherever a reference to the first one
+//!   would apply it too early, lose its flags, or let the rules around it share a lookup
+//!   (`write_stretch`). Other code cannot name such a lookup in a statement, and is refused.
 //! - The regions are split per feature block here. The compiler joins those of different blocks
 //!   ([`VariableSyntax::conditions`]), and gives a script that only conditions name the default
 //!   script's lookups where none of them holds, and such a language those of the script's default
@@ -251,6 +255,39 @@ pub struct VariableSyntax {
     outside: HashMap<String, NamedLanguages>,
     /// Whether the code includes files beside its feature blocks, which may hold blocks too.
     unread: bool,
+    /// The new names of lookup blocks written again.
+    names: CopyNames,
+    /// The lookups that some region has under a new name, and the feature that defines each.
+    copied: HashMap<String, String>,
+}
+
+/// How the part added to the name of a lookup block written again begins.
+const COPY: &str = "gcRegion";
+
+/// Names for lookup blocks written again, none of which the code has.
+#[derive(Clone, Debug, Default)]
+struct CopyNames {
+    /// More underscores than follow [`COPY`] anywhere in the code so far.
+    underscores: usize,
+    written: usize,
+}
+
+impl CopyNames {
+    /// Keeps the names out of the way of those in `code`.
+    fn avoid(&mut self, code: &str) {
+        for (at, _) in code.match_indices(COPY) {
+            let behind = code.as_bytes().get(at.saturating_add(COPY.len())..).unwrap_or_default();
+            let run = behind.iter().take_while(|b| **b == b'_').count();
+            self.underscores = self.underscores.max(run.saturating_add(1));
+        }
+    }
+
+    /// A new name for the lookup `name`.
+    fn take(&mut self, name: &str) -> String {
+        let new = format!("{name}_{COPY}{}{}", "_".repeat(self.underscores), self.written);
+        self.written = self.written.saturating_add(1);
+        new
+    }
 }
 
 /// A feature block with conditions, as `variation` blocks.
@@ -315,7 +352,21 @@ type Segment = (Option<Vec<Limit>>, Range<usize>, Range<usize>);
 
 impl VariableSyntax {
     pub fn new(axes: FeatureAxes, target: LowerTarget) -> Self {
-        Self { axes, target, condition_sets: Vec::new(), blocks: Vec::new(), outside: HashMap::new(), unread: false }
+        Self {
+            axes,
+            target,
+            condition_sets: Vec::new(),
+            blocks: Vec::new(),
+            outside: HashMap::new(),
+            unread: false,
+            names: CopyNames::default(),
+            copied: HashMap::new(),
+        }
+    }
+
+    /// Notes `code`, another text of the assembly, whose lookup names the lowered texts must not take.
+    pub(crate) fn avoid_names(&mut self, code: &str) {
+        self.names.avoid(code);
     }
 
     /// The condition sets of each feature block lowered so far: what
@@ -381,8 +432,10 @@ impl VariableSyntax {
         let masked = mask(code);
         if matches!(self.target, LowerTarget::Variable) {
             self.note_outside(code, &masked);
+            self.names.avoid(code);
         }
         if !has_variable_syntax(&masked) {
+            self.names_no_copied(&masked, 0..masked.len()).map_err(|e| vec![e])?;
             return Ok(Lowered { text: code.to_string(), map: OffsetMap::identity(), warnings: Vec::new() });
         }
         let (values_text, values_map) = self.lower_values(code)?;
@@ -677,6 +730,11 @@ impl VariableSyntax {
                     outside.push(copied..keyword);
                     out.copy(code, copied..keyword);
                     let tag_text = code.get(tag).unwrap_or("");
+                    if let Err(e) = self.names_no_copied(&masked, copied..end)
+                        && errors.len() < MAX_ERRORS
+                    {
+                        errors.push(e);
+                    }
                     match self.feature(code, &masked, tag_text, extension, keyword..end, body..close, &body_conditions, &mut out, warnings) {
                         Ok(()) => {}
                         Err(e) => {
@@ -693,6 +751,11 @@ impl VariableSyntax {
             if out.text.len() > MAX_CODE_BYTES {
                 return Err(vec![too_long()]);
             }
+        }
+        if let Err(e) = self.names_no_copied(&masked, copied..code.len())
+            && errors.len() < MAX_ERRORS
+        {
+            errors.push(e);
         }
         outside.push(copied..code.len());
         for range in outside {
@@ -874,9 +937,8 @@ impl VariableSyntax {
             let at = ordered.iter().position(|(other, _)| box_within(&region, other)).unwrap_or(ordered.len());
             ordered.insert(at, (region, indices));
         }
-        // Rules may go into several blocks; a lookup they define is defined in the first only.
-        let lookups: Vec<Vec<LookupBlock>> = conditional.iter().map(|(_, _, range)| lookup_blocks(masked.as_bytes(), range.clone())).collect();
-        let mut written: BTreeSet<usize> = BTreeSet::new();
+        let stretches: Vec<Vec<Piece>> = conditional.iter().map(|(_, _, range)| pieces(code, masked, range.clone())).collect();
+        let mut defined: HashMap<(usize, usize), usize> = HashMap::new();
         let mut sets: Vec<usize> = Vec::with_capacity(ordered.len());
         let mut languages: BTreeMap<System, Vec<usize>> = BTreeMap::new();
         for (i, (region, _)) in ordered.iter().enumerate() {
@@ -902,6 +964,7 @@ impl VariableSyntax {
                     name
                 }
             };
+            let mut written = Written::default();
             let mut merged = BTreeSet::new();
             for (j, (other, indices)) in ordered.iter().enumerate() {
                 if j == i || box_within(region, other) {
@@ -909,7 +972,7 @@ impl VariableSyntax {
                 }
             }
             for index in merged {
-                let Some((_, statement, range)) = conditional.get(index) else { continue };
+                let Some((_, statement, _)) = conditional.get(index) else { continue };
                 out.write(&format!("\nvariation {tag} {name} {{\n"), statement.clone());
                 let around = around.get(index);
                 for system in around.into_iter().flat_map(|a| &a.named) {
@@ -924,10 +987,8 @@ impl VariableSyntax {
                         return Err(too_long());
                     }
                 }
-                match lookups.get(index).filter(|blocks| !blocks.is_empty()) {
-                    Some(blocks) if !written.insert(index) => out.copy_referring(code, range.clone(), blocks),
-                    _ => out.copy_stripped(code, std::slice::from_ref(range)),
-                }
+                let pieces = stretches.get(index).map(Vec::as_slice).unwrap_or_default();
+                self.write_stretch(code, masked, tag, (index, pieces), &mut written, &mut defined, out)?;
                 for after in around.into_iter().flat_map(|a| &a.after) {
                     out.write(&format!("\n{after}"), statement.clone());
                     if out.text.len() > MAX_CODE_BYTES {
@@ -942,6 +1003,90 @@ impl VariableSyntax {
         }
         if !sets.is_empty() {
             self.blocks.push(LoweredBlock { feature: tag.to_string(), sets, languages });
+        }
+        Ok(())
+    }
+
+    /// The rules of a conditional stretch (its number and pieces) in one region, behind what is
+    /// `written` there. `defined` holds the pieces written in any region, by stretch and place, and the
+    /// order they came in.
+    ///
+    /// A lookup's place in the text that defines it is its place in the order of application. A
+    /// reference to a block of an earlier region therefore stands for the block only where the region
+    /// has no lookup of its own yet, and where the blocks it refers to were defined in this order.
+    /// It does not end the lookup before it, and does not leave the block's flags to the rules behind,
+    /// so a block without rules, or with a `lookupflag`, `script` or `language` statement ahead of
+    /// further rules of its stretch, is always written again.
+    #[allow(clippy::too_many_arguments)]
+    fn write_stretch(
+        &mut self,
+        code: &str,
+        masked: &str,
+        tag: &str,
+        (index, pieces): (usize, &[Piece]),
+        written: &mut Written,
+        defined: &mut HashMap<(usize, usize), usize>,
+        out: &mut Out,
+    ) -> Result<(), VariableSyntaxError> {
+        for (n, piece) in pieces.iter().enumerate() {
+            let next = defined.len();
+            let order = *defined.entry((index, n)).or_insert(next);
+            let again = order < next;
+            match piece {
+                Piece::Text { range, rules } => {
+                    out.copy_renaming(code, masked, range.clone(), &written.renamed, again);
+                    written.own |= *rules;
+                }
+                Piece::Block { block, rules, .. } if !again => {
+                    out.copy_renaming(code, masked, block.whole.clone(), &written.renamed, false);
+                    written.own |= *rules;
+                }
+                Piece::Block { block, rules, settings } => {
+                    let name = code.get(block.name.clone()).unwrap_or("");
+                    let behind = pieces.get(n.saturating_add(1)..).unwrap_or_default();
+                    let leaves = *settings && behind.iter().any(Piece::has_rules);
+                    if *rules && !leaves && !written.own && written.last.is_none_or(|last| last < order) {
+                        out.write(&format!("lookup {name};"), block.whole.clone());
+                        written.last = Some(order);
+                    } else {
+                        let name = bare(name);
+                        let new = self.names.take(name);
+                        out.copy(code, block.whole.start..block.name.start);
+                        out.write(&new, block.name.clone());
+                        out.copy_renaming(code, masked, block.name.end..block.closing.start, &written.renamed, true);
+                        out.write(&new, block.closing.clone());
+                        out.copy(code, block.closing.end..block.whole.end);
+                        written.own |= *rules;
+                        self.copied.entry(name.to_string()).or_insert_with(|| tag.to_string());
+                        written.renamed.insert(name.to_string(), new);
+                    }
+                }
+            }
+            if out.text.len().max(out.read) > MAX_CODE_BYTES {
+                return Err(too_long());
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuses a statement in `range` that applies a lookup which an earlier feature block has under
+    /// several names: where the conditions of both hold, the lookup would apply twice. In a rule its
+    /// name is fine, as every copy does the same.
+    fn names_no_copied(&self, masked: &str, range: Range<usize>) -> Result<(), VariableSyntaxError> {
+        if self.copied.is_empty() {
+            return Ok(());
+        }
+        for Reference { name, statement } in references(masked.as_bytes(), range) {
+            let lookup = bare(masked.get(name.clone()).unwrap_or(""));
+            if let Some(tag) = self.copied.get(lookup).filter(|_| statement) {
+                return Err(refusal(
+                    name,
+                    format!(
+                        "lookup `{lookup}` is defined after a condition of feature `{tag}` that overlaps another one, so a variable font has it \
+                         several times and it cannot be used here; define it before the feature block"
+                    ),
+                ));
+            }
         }
         Ok(())
     }
@@ -1337,6 +1482,8 @@ fn remap(mut e: VariableSyntaxError, map: &OffsetMap) -> VariableSyntaxError {
 struct Out {
     text: String,
     map: OffsetMap,
+    /// The bytes [`Out::copy_renaming`] has read, which may leave most of them out.
+    read: usize,
 }
 
 impl Out {
@@ -1354,13 +1501,27 @@ impl Out {
         self.map.push(start..self.text.len(), origin);
     }
 
-    /// `range` with each of the named lookup `blocks` in it written as a reference to the lookup.
-    fn copy_referring(&mut self, code: &str, range: Range<usize>, blocks: &[LookupBlock]) {
+    /// `range` with the lookups that `renamed` names under their new names where the code refers to
+    /// them. Where the text is written `again`, its `markClass` statements are left out: they hold for
+    /// the whole file, and the compiler refuses one behind a rule that uses a mark class.
+    fn copy_renaming(&mut self, code: &str, masked: &str, range: Range<usize>, renamed: &HashMap<String, String>, again: bool) {
+        self.read = self.read.saturating_add(range.len());
+        let mut edits: Vec<(Range<usize>, &str)> = Vec::new();
+        if !renamed.is_empty() {
+            let new = |name: &Range<usize>| code.get(name.clone()).and_then(|n| renamed.get(bare(n)));
+            edits.extend(references(masked.as_bytes(), range.clone()).into_iter().filter_map(|r| Some((r.name.clone(), new(&r.name)?.as_str()))));
+        }
+        if again {
+            edits.extend(mark_class_statements(masked, range.clone()).into_iter().map(|statement| (statement, "")));
+            edits.sort_by_key(|(place, _)| place.start);
+        }
         let mut at = range.start;
-        for block in blocks {
-            self.copy(code, at..block.whole.start);
-            self.write(&format!("lookup {};", code.get(block.name.clone()).unwrap_or("")), block.whole.clone());
-            at = block.whole.end;
+        for (place, with) in edits {
+            self.copy(code, at..place.start);
+            if !with.is_empty() {
+                self.write(with, place.clone());
+            }
+            at = place.end;
         }
         self.copy(code, at..range.end);
     }
@@ -1724,10 +1885,139 @@ fn feature_start(m: &[u8], from: usize) -> Option<FeatureStart> {
     None
 }
 
-/// A `lookup name { … } name;` block: all of it, and its name.
+/// A `lookup name { … } name;` block: all of it, its name, the text in its braces, and the name
+/// behind them.
 struct LookupBlock {
     whole: Range<usize>,
     name: Range<usize>,
+    body: Range<usize>,
+    closing: Range<usize>,
+}
+
+/// A part of a conditional stretch.
+enum Piece {
+    /// Text without lookup blocks, and whether it has rules, which make lookups of their own.
+    Text { range: Range<usize>, rules: bool },
+    /// A lookup block, and whether it has rules, and `lookupflag`, `script` or `language` statements,
+    /// which stay in force behind it.
+    Block { block: LookupBlock, rules: bool, settings: bool },
+}
+
+impl Piece {
+    fn has_rules(&self) -> bool {
+        match self {
+            Piece::Text { rules, .. } | Piece::Block { rules, .. } => *rules,
+        }
+    }
+}
+
+/// What a region has so far.
+#[derive(Default)]
+struct Written {
+    /// A lookup defined in this region.
+    own: bool,
+    /// The place, among the pieces of all regions, of the last block referred to.
+    last: Option<usize>,
+    /// The new names of the blocks written again here.
+    renamed: HashMap<String, String>,
+}
+
+/// The parts of `range`, without the white space at its ends.
+fn pieces(code: &str, masked: &str, range: Range<usize>) -> Vec<Piece> {
+    let text = code.get(range.clone()).unwrap_or("");
+    let start = range.start.saturating_add(text.len().saturating_sub(text.trim_start().len()));
+    let end = range.end.saturating_sub(text.len().saturating_sub(text.trim_end().len())).max(start);
+    let between = |range: Range<usize>| {
+        // A reference makes no lookup.
+        let rule = |(says, text): &(Says, &str)| matches!(says, Says::Rule) && !text.starts_with("lookup");
+        Piece::Text { rules: said(code, masked, range.clone()).iter().any(rule), range }
+    };
+    let mut out = Vec::new();
+    let mut at = start;
+    for block in lookup_blocks(masked.as_bytes(), start..end) {
+        out.push(between(at..block.whole.start));
+        at = block.whole.end;
+        let said = said(code, masked, block.body.clone());
+        let rules = said.iter().any(|(says, _)| matches!(says, Says::Rule));
+        let settings = said.iter().any(|(says, _)| !matches!(says, Says::Rule));
+        out.push(Piece::Block { block, rules, settings });
+    }
+    out.push(between(at..end));
+    out
+}
+
+/// A place that names a lookup without defining it, and whether it is a statement of its own.
+struct Reference {
+    name: Range<usize>,
+    statement: bool,
+}
+
+/// The references to lookups in `range` of the masked text, in order: `lookup name;` and the
+/// `lookup name` of contextual rules.
+fn references(m: &[u8], range: Range<usize>) -> Vec<Reference> {
+    let ends = |c: u8| c.is_ascii_whitespace() || matches!(c, b';' | b'{' | b'}' | b'[' | b']' | b'(' | b')' | b'<' | b'>' | b'\'' | b',');
+    let word_end = |mut i: usize| {
+        while i < range.end && m.get(i).is_some_and(|c| !ends(*c)) {
+            i = i.saturating_add(1);
+        }
+        i
+    };
+    let mut out = Vec::new();
+    let mut starts = true;
+    let mut i = range.start;
+    while i < range.end {
+        let Some(&c) = m.get(i) else { break };
+        if ends(c) {
+            if !c.is_ascii_whitespace() {
+                starts = matches!(c, b';' | b'{' | b'}');
+            }
+            i = i.saturating_add(1);
+            continue;
+        }
+        let word = i..word_end(i);
+        i = word.end;
+        let first = std::mem::replace(&mut starts, false);
+        if m.get(word) != Some(b"lookup".as_slice()) {
+            continue;
+        }
+        let start = skip_ws(m, i);
+        let name = start..word_end(start);
+        if name.is_empty() {
+            continue;
+        }
+        i = name.end;
+        let behind = skip_ws(m, name.end);
+        let defines = m.get(behind) == Some(&b'{') || m.get(behind..word_end(behind)) == Some(b"useExtension".as_slice());
+        if !defines {
+            out.push(Reference { name, statement: first && m.get(behind) == Some(&b';') });
+        }
+    }
+    out
+}
+
+/// The `markClass …;` statements in `range` of the masked text, in order.
+fn mark_class_statements(masked: &str, range: Range<usize>) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    let mut start = range.start;
+    for (offset, byte) in masked.get(range.clone()).unwrap_or("").bytes().enumerate() {
+        if !matches!(byte, b';' | b'{' | b'}') {
+            continue;
+        }
+        let at = range.start.saturating_add(offset);
+        let statement = masked.get(start..at).unwrap_or("").trim_start();
+        start = at.saturating_add(1);
+        let keyword =
+            statement.strip_prefix("markClass").is_some_and(|rest| rest.starts_with(|c: char| c.is_whitespace() || matches!(c, '[' | '@' | '\\')));
+        if byte == b';' && keyword {
+            out.push(at.saturating_sub(statement.len())..start);
+        }
+    }
+    out
+}
+
+/// A name without the backslash that keeps it from being read as a keyword.
+fn bare(name: &str) -> &str {
+    name.strip_prefix('\\').unwrap_or(name)
 }
 
 /// The named lookup blocks in `range` of the masked text, in order.
@@ -1764,14 +2054,16 @@ fn lookup_blocks(m: &[u8], range: Range<usize>) -> Vec<LookupBlock> {
             continue;
         }
         let Ok(Some(close)) = block_end(m, brace.saturating_add(1)) else { break };
-        let mut end = skip_ws(m, name_end(skip_ws(m, close.saturating_add(1))));
+        let closing_start = skip_ws(m, close.saturating_add(1));
+        let closing = closing_start..name_end(closing_start);
+        let mut end = skip_ws(m, closing.end);
         if m.get(end) == Some(&b';') {
             end = end.saturating_add(1);
         }
         if end > range.end {
             break;
         }
-        out.push(LookupBlock { whole: word.start..end, name });
+        out.push(LookupBlock { whole: word.start..end, name, body: brace.saturating_add(1)..close, closing });
         i = end;
         starts = true;
     }

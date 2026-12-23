@@ -19,7 +19,7 @@
 use std::borrow::Cow;
 
 use glyphcraft_model::plist::{Str, Value};
-use glyphcraft_model::{Layer, Path, Shape};
+use glyphcraft_model::{Font, Layer, Path, Shape};
 
 use crate::settings::{IMPORTED_GLYPH_PROGRAM_KEY, IMPORTED_OUTLINE_KEY};
 
@@ -105,6 +105,16 @@ pub fn imported_program(layer: &Layer) -> ImportedProgram<'_> {
 /// ([`Path::turn`]) and not as they are.
 pub fn numbers_turned(layer: &Layer) -> bool {
     layer.info.user_data.get(IMPORTED_OUTLINE_KEY).and_then(Value::as_str).is_some_and(|stored| stored.ends_with(TURNED))
+}
+
+/// Whether a program stored on `layer` of `font` from now on numbers the nodes of its paths turned
+/// round: as the one it replaces, current or not; the first one in an opened TrueType font as that
+/// font does.
+pub fn new_program_numbers_turned(font: &Font, layer: &Layer) -> bool {
+    match imported_program(layer) {
+        ImportedProgram::Absent => font.source.truetype_outlines,
+        ImportedProgram::Current(_) | ImportedProgram::Stale => numbers_turned(layer),
+    }
 }
 
 /// Says which way round the layer's imported program, which belongs to the outline as it is now,

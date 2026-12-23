@@ -88,6 +88,7 @@ mod overflow;
 mod overlap;
 mod provider;
 mod resolve;
+mod revision;
 #[cfg(test)]
 mod rows_tests;
 mod run;
@@ -112,6 +113,7 @@ pub use limits::{
     MAX_INCLUDE_FILES, MAX_LOCATIONS, MAX_NESTING_DEPTH, MAX_OVERLAID_CONDITIONS, MAX_PATH_BYTES, STACK_SIZE,
 };
 pub use output::{AnonymousBlock, Compiled, FeatureSummary, FirstPass, HeadValues, LayoutTable, MetricsValues, Os2Values, VmtxValues};
+pub use revision::{MAX_REVISION, RevisionRule, VersionBump};
 pub use split::lookup_break;
 pub use variations::{Axis, FeaVariations, Instance, Location};
 pub use write_fonts_052::types::{GlyphId16, Tag};
@@ -145,6 +147,9 @@ pub struct CompileRequest<'a> {
     /// reference app's `condition` statements do, though the code has them as `variation` blocks. Of
     /// other `variation` blocks, the first that holds is the one a shaper applies.
     pub overlaid: &'a [ConditionBlock],
+    /// What the numbers of `FontRevision` statements become, in the included files too (a project
+    /// compile).
+    pub revision: RevisionRule,
     pub limits: Limits,
 }
 
@@ -185,6 +190,7 @@ impl<'a> CompileRequest<'a> {
             lookup_per_rule_type: false,
             debug_lookups: false,
             overlaid: &[],
+            revision: RevisionRule::default(),
             limits: Limits::default(),
         }
     }

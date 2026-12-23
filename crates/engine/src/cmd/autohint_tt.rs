@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glyphcraft_compile::Options;
-use glyphcraft_compile::points::point_indexes;
+use glyphcraft_compile::points::outline_point_indexes;
 use glyphcraft_hinting::control::{self, ControlInstructions};
 use glyphcraft_hinting::settings::{hint_master_at, hint_masters, stated_tt_counts_differ};
 use glyphcraft_hinting::tt::delta_column_key;
@@ -383,7 +383,7 @@ fn hint_layer(
     let no_control = ControlInstructions::default();
     let control = prep.by_glyph.get(name).unwrap_or(&no_control);
     let map = if !control.lines.is_empty() {
-        point_indexes(font, &Target::Master(master.to_string()), name, &Options::default()).ok().flatten()
+        outline_point_indexes(font, &Target::Master(master.to_string()), name, &Options::default()).ok().flatten()
     } else {
         None
     };

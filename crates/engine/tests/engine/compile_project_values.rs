@@ -460,6 +460,43 @@ fn a_font_revision_above_the_highest_keeps_its_decimals() {
     }
 }
 
+/// A revision in a file the feature code includes, outside a block or in the `head` block itself, is
+/// capped and bumped as one in the feature file is; an ordinary compile refuses the large one.
+#[test]
+fn a_font_revision_in_an_included_file_is_capped_and_bumped() {
+    let ufo = Ufo::new(&[".notdef", "a"]);
+    let revision = |bytes: &[u8]| FontRef::new(bytes).unwrap().head().unwrap().font_revision().to_f64();
+    let dir = temp("revision-include");
+    std::fs::create_dir_all(dir.join("parts")).unwrap();
+    let main = dir.join("main.fea");
+    for (code, included) in [
+        ("include(parts/outer.fea);\n", "table head { FontRevision NUMBER; } head;\n"),
+        ("table head {\n  include(parts/head.fea);\n} head;\n", "FontRevision NUMBER; # FontRevision 5.000;"),
+    ] {
+        std::fs::write(&main, code).unwrap();
+        let write = |number: &str| {
+            for file in ["outer.fea", "head.fea"] {
+                std::fs::write(dir.join("parts").join(file), included.replace("NUMBER", number)).unwrap();
+            }
+        };
+        write("40000.250");
+        let (bytes, result) = ufo.compile("revision-in", json!({"projectOptions": [], "featureFile": main})).unwrap();
+        assert_eq!(revision(&bytes), 32767.25, "{code}");
+        assert!(result.to_string().contains("is above 32767"), "{code}: {result}");
+        let plain = ufo.compile("revision-plain", json!({"features": {"file": main}}));
+        assert!(plain.is_err(), "{code}: {plain:?}");
+
+        write("1.02");
+        for (bump, want) in [("31", 1.051), ("3.4", 3.4), ("40000.000", 1.02)] {
+            let (bytes, result) = ufo.compile("revision-bump", json!({"projectOptions": [], "featureFile": main, "bumpVersion": bump})).unwrap();
+            assert!((revision(&bytes) - want).abs() < 0.0001, "{code} {bump}: {}", revision(&bytes));
+            assert!(names(&bytes)[&(3, 3)].starts_with(&format!("{want:.3};")), "{code} {bump}");
+            assert_eq!(result.to_string().contains("is above 32767"), bump == "40000.000", "{code} {bump}: {result}");
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// An opened font states the top of its underline, as `post` does, and one with TrueType outlines
 /// is built with its contours the way it had them.
 #[test]

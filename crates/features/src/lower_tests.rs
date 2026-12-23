@@ -412,7 +412,7 @@ fn a_language_after_a_standalone_lookup_keeps_the_rules_before_it() {
     let (lowered, map) = lower(written, false).unwrap();
     assert_eq!(
         lowered,
-        "languagesystem DFLT dflt;\nlanguagesystem latn dflt;\nlookup x {\nsub c by NULL;\n} x;\nfeature ccmp {\nscript latn;\nsub a by b;\n\nsub d' lookup x c;\nlanguage DEU;\nsub e by f;\n} ccmp;"
+        "languagesystem DFLT dflt;\nlanguagesystem latn dflt;\nlookup x {\nsub c by NULL;\n} x;\nfeature ccmp {\nscript latn;\nsub a by b;\nlookup gcLookupBreak0 { } gcLookupBreak0; \nsub d' lookup x c;\nlanguage DEU;\nsub e by f;\n} ccmp;"
     );
     assert_eq!(latin_lookups(&gsub(&lowered), b"ccmp", b"DEU ").len(), 3);
     for needle in ["feature ccmp", "sub a by b", "sub d'", "sub e by f"] {
@@ -433,7 +433,7 @@ fn a_condition_covers_the_rules_after_a_standalone_lookup_too() {
     let written = "feature ccmp { condition 600 < wght; sub a by b; standalone lookup x { sub c by d; } x; sub e' lookup x c; } ccmp;";
     assert_eq!(
         lower(written, true).unwrap().0,
-        "lookup x { sub c by d; } x;\nfeature ccmp { condition 600 < wght; sub a by b;  sub e' lookup x c; } ccmp;"
+        "lookup x { sub c by d; } x;\nfeature ccmp { condition 600 < wght; sub a by b; lookup gcLookupBreak0 { } gcLookupBreak0;  sub e' lookup x c; } ccmp;"
     );
 }
 
@@ -448,14 +448,13 @@ fn languages_written_out_repeat_the_rules_of_a_condition() {
     }
 }
 
-/// The flags of the lookups `ccmp` has for a language, sorted: a repeat lists a named lookup before its
-/// own rules.
+/// The flags of the lookups `ccmp` has for a language, in the order they apply in.
 fn latin_flags(code: &str, language: &[u8; 4]) -> Vec<u16> {
     let table = gsub(code);
     let flags = lookup_flags(&table);
-    let mut found: Vec<u16> = latin_lookups(&table, b"ccmp", language).into_iter().map(|i| flags[usize::from(i)]).collect();
-    found.sort_unstable();
-    found
+    let mut lookups = latin_lookups(&table, b"ccmp", language);
+    lookups.sort_unstable();
+    lookups.into_iter().map(|i| flags[usize::from(i)]).collect()
 }
 
 #[test]
@@ -516,72 +515,152 @@ fn latin_result(code: &str, language: &[u8; 4], glyph: &str) -> String {
     GLYPHS[usize::from(id)].to_string()
 }
 
-#[test]
-fn a_block_the_lowering_takes_away_still_ends_the_lookup_before_it() {
-    let code = |tags: &str, body: &str| static_text(&format!("feature ccmp {{ script latn; language {tags} exclude_dflt; {body} }} ccmp;"));
-    let between = ["lookup n { sub e by f; } n;", "lookup n { sub e by f; } n; @x = [e]; lookup m { sub i by f; } m;", "lookup n { } n;"];
-    for between in between {
-        let lowered = code("AZE CRT TRK", &format!("sub a by b; {between} sub b by c;"));
-        for language in [b"AZE ", b"CRT ", b"TRK "] {
-            assert_eq!(latin_result(&lowered, language, "a"), "c", "{lowered}");
-        }
-        assert_eq!(lowered.matches("{ } gcLookupBreak").count(), 2, "one for each repeat: {lowered}");
-    }
-    // Moved before the feature block, also in a section with repeats.
-    let standalone = "sub a by b; standalone lookup x { sub e by f; } x; sub b by c;";
-    let moved = static_text(&format!("feature ccmp {{ script latn; {standalone} language TRK; sub d by e; }} ccmp;"));
-    assert_eq!(latin_result(&moved, b"TRK ", "a"), "c", "{moved}");
-    let both = static_text(&format!("feature ccmp {{ script latn; language AZE CRT exclude_dflt; {standalone} language TRK; sub d by e; }} ccmp;"));
-    for language in [b"AZE ", b"CRT "] {
-        assert_eq!(latin_result(&both, language, "a"), "c", "{both}");
-    }
-    assert!(!moved.contains("standalone") && !both.contains("standalone"), "{moved}\n{both}");
-    // The names keep clear of the code's own.
-    let named = code("AZE CRT", "sub a by b; lookup gcLookupBreak0 { sub e by f; } gcLookupBreak0; sub b by c;");
-    assert_eq!(latin_result(&named, b"CRT ", "a"), "c", "{named}");
+/// `code` lowered for the static font at a weight.
+fn at_weight(code: &str, weight: f64) -> String {
+    use crate::fea_variable::{FeatureAxes, FeatureAxis, LowerTarget, lower_variable_syntax};
+    let range = glyphcraft_model::AxisRange { minimum: 400.0, default: 400.0, maximum: 900.0 };
+    let axis = FeatureAxis { tag: "wght".into(), name: "Weight".into(), internal: range, external: range, map: Vec::new() };
+    let axes = FeatureAxes { axes: vec![axis], masters: Vec::new() };
+    lower_variable_syntax(&static_text(code), &axes, &LowerTarget::Static(vec![weight])).unwrap().text
 }
 
 #[test]
-fn a_block_is_made_up_for_only_where_the_rules_around_it_could_share_a_lookup() {
-    let block = "lookup n { sub e by f; } n;";
+fn every_language_of_a_statement_applies_the_lookups_in_the_order_they_are_written() {
     let bodies = [
-        // No rule on one side.
-        format!("{block} sub b by c;"),
-        format!("sub a by b; {block}"),
-        // Other kinds of rules, and other flags.
-        format!("sub a by b; {block} sub b' c by d;"),
-        format!("sub a by b; {block} sub b from [c d];"),
-        format!("sub a b by c; {block} sub d by e f;"),
-        format!("pos a 10; {block} pos a b 20;"),
-        format!("sub a by b; {block} lookupflag IgnoreMarks; sub b by c;"),
-        "sub a by b; lookup n { lookupflag IgnoreMarks; sub e by f; } n; sub b by c;".to_string(),
+        "sub a by b; lookup n { sub b by c; } n;",
+        "sub b by c; lookup n { sub a by b; } n;",
+        "lookup n { sub b by c; } n; sub a by b;",
+        "sub a by b; lookup n { sub b by c; } n; sub c by d;",
+        // The block ends the lookup before it, also without rules.
+        "sub a by b; lookup n { sub e by f; } n; sub b by c;",
+        "sub a by b; lookup n { } n; sub b by c;",
+        "sub a by b; lookup n { sub e by f; } n; @x = [e]; lookup m { sub i by f; } m; sub b by c;",
+        "sub a by b; lookup n { sub b by c; } n; lookup m { sub c by d; } m; sub d by e; lookup n;",
+        "sub a by b; lookup n { lookupflag IgnoreMarks; sub b by c; } n; sub c by d;",
+        "@x = [a]; sub @x by b; lookup n { @y = [b]; sub @y by c; } n; sub c by d;",
+        // Conditions behind the block, around it and before it.
+        "sub a by b; lookup n { sub b by c; } n; condition 600 < wght; sub c by d; condition; sub d by e;",
+        "sub a by b; condition 600 < wght; lookup n { sub b by c; } n;",
+        "condition 600 < wght; sub a by b; condition; lookup n { sub b by c; } n; sub c by d;",
+        "condition 600 < wght; lookupflag IgnoreMarks; sub a by b; condition; lookup n { sub b by c; } n; sub c by d;",
     ];
     for body in bodies {
-        let lowered = static_text(&format!("feature ccmp {{ script latn; language AZE TRK exclude_dflt; {body} }} ccmp;"));
-        assert!(lowered.contains("lookup n;") && !lowered.contains("gcLookupBreak"), "{lowered}");
-        let standalone = body.replace("lookup n", "standalone lookup n");
-        let moved = static_text(&format!("feature ccmp {{ script latn; {standalone} language TRK; sub d by e; }} ccmp;"));
-        assert!(moved.starts_with("lookup n") && !moved.contains("gcLookupBreak"), "{moved}");
+        for weight in [400.0, 700.0] {
+            let code = |tags: &str| at_weight(&format!("feature ccmp {{ script latn; language {tags} exclude_dflt; {body} }} ccmp;"), weight);
+            let (alone, all) = (code("AZE"), code("AZE CRT TRK"));
+            for language in [b"AZE ", b"CRT ", b"TRK "] {
+                assert_eq!(latin_flags(&all, language), latin_flags(&alone, b"AZE "), "{body} at {weight}\n{all}");
+                for glyph in ["a", "b", "c", "d", "e", "i"] {
+                    assert_eq!(latin_result(&all, language, glyph), latin_result(&alone, b"AZE ", glyph), "{glyph}: {body} at {weight}\n{all}");
+                }
+            }
+        }
     }
-    // The same flags in other words, and rules of two kinds that share a lookup.
-    for body in ["lookupflag 8; sub a by b; {} lookupflag IgnoreMarks; sub b by c;", "sub a b by c; {} sub d by e;", "pos a 10; {} pos a 20;"] {
+}
+
+#[test]
+fn a_class_defined_again_has_the_same_members_for_every_language() {
+    for (before, body) in [
+        // Twice behind the statement, and once ahead of it.
+        ("", "@x = [a]; sub @x by c; @x = [b]; sub @x by d;"),
+        ("@x = [a];", "sub @x by c; @x = [b]; sub @x by d;"),
+        // Changed in a named block, and behind it.
+        ("@x = [a];", "sub @x by c; lookup n { @x = [b]; sub @x by d; } n; sub i by f; @x = [e]; sub @x by i;"),
+        ("", "lookup n { @x = [b]; sub a by b; } n; sub @x by c; @x = [e]; sub @x by i;"),
+    ] {
+        let code = |tags: &str| static_text(&format!("{before} feature ccmp {{ script latn; language {tags} exclude_dflt; {body} }} ccmp;"));
+        let (alone, all) = (code("AZE"), code("AZE CRT TRK"));
+        for language in [b"AZE ", b"CRT ", b"TRK "] {
+            for glyph in ["a", "b", "e", "i"] {
+                assert_eq!(latin_result(&all, language, glyph), latin_result(&alone, b"AZE ", glyph), "{glyph}: {before} {body}\n{all}");
+            }
+        }
+    }
+    // Also a class of an earlier text of the file.
+    let mut state = FileState::default();
+    lower_after("@x = [a];", false, &mut state).unwrap();
+    let (text, _) = lower_after("feature ccmp { language AZE CRT; sub @x by c; @x = [b]; sub @x by d; } ccmp;", false, &mut state).unwrap();
+    assert!(text.contains("language CRT;\n@x = [a]; sub @x by c; @x = [b]; sub @x by d;"), "{text}");
+}
+
+#[test]
+fn a_mark_class_under_several_languages_is_defined_once() {
+    let text = static_text("feature mark { language AZE CRT; markClass acute <anchor 0 0> @TOP; pos base a <anchor 1 2> mark @TOP; } mark;");
+    assert_eq!((text.matches("markClass").count(), text.matches("pos base").count()), (1, 2), "{text}");
+}
+
+#[test]
+fn a_named_block_behind_other_rules_is_one_lookup_for_every_language() {
+    // `liga` names the block too: a copy of it would apply a second time where both features do.
+    let lowered = static_text(
+        "feature ccmp { script latn; language AZE CRT exclude_dflt; sub a by b; lookup n { sub b by c; } n; } ccmp;\n\
+         feature liga { script latn; language CRT exclude_dflt; lookup n; } liga;",
+    );
+    assert_eq!(
+        lowered,
+        "feature ccmp { script latn; language AZE exclude_dflt; sub a by b; \nlanguage CRT exclude_dflt; sub a by b; \n\
+         language AZE exclude_dflt;\nlookup n { sub b by c; } n; \nlanguage CRT exclude_dflt;\nlookup n; } ccmp;\n\
+         feature liga { script latn; language CRT exclude_dflt; lookup n; } liga;"
+    );
+    let table = gsub(&lowered);
+    assert_eq!(latin_lookups(&table, b"ccmp", b"AZE "), [0, 2]);
+    assert_eq!(latin_lookups(&table, b"ccmp", b"CRT "), [1, 2]);
+    assert_eq!(latin_lookups(&table, b"liga", b"CRT "), [2]);
+    // The `language` statements stay outside a condition that only the block is under.
+    assert_eq!(
+        static_text("feature locl { language A B; sub a by b; condition 600 < wght; lookup n { sub b by c; } n; } locl;"),
+        "feature locl { language A; sub a by b; condition 600 < wght; \ncondition;\nlanguage B; sub a by b; condition 600 < wght; \n\
+         condition 600 < wght;\ncondition;\nlanguage A;\ncondition 600 < wght;\nlookup n { sub b by c; } n; \n\
+         condition;\nlanguage B;\ncondition 600 < wght;\nlookup n; } locl;"
+    );
+}
+
+#[test]
+fn a_standalone_lookup_moved_before_its_feature_still_ends_the_lookup_before_it() {
+    let block = "standalone lookup x { sub e by f; } x;";
+    let bodies = [
+        "sub a by b; {} sub b by c;",
+        // Another kind of rule between them, which this weight does not have.
+        "sub a by b; {} condition 600 < wght; sub c' d by i; condition; sub b by c;",
+        // The same flags in other words.
+        "lookupflag 264; sub a by b; {} lookupflag IgnoreMarks; sub b by c;",
+        // A `script` statement that changes nothing.
+        "sub a by b; {} script latn; sub b by c;",
+    ];
+    for body in bodies {
         let body = body.replace("{}", block);
-        let lowered = static_text(&format!("feature ccmp {{ script latn; language AZE TRK exclude_dflt; {body} }} ccmp;"));
-        assert_eq!(lowered.matches("{ } gcLookupBreak").count(), 1, "{lowered}");
+        let moved = at_weight(&format!("feature ccmp {{ script latn; {body} language TRK; sub d by e; }} ccmp;"), 400.0);
+        assert!(moved.trim_start().starts_with("lookup x") && !moved.contains("standalone"), "{moved}");
+        assert_eq!(latin_result(&moved, b"TRK ", "a"), "c", "{moved}");
     }
+    // Also in each repeat, under a name of its own.
+    let both = static_text(&format!(
+        "feature ccmp {{ script latn; language AZE CRT TRK exclude_dflt; sub a by b; {block} sub b by c; language DEU; sub d by e; }} ccmp;"
+    ));
+    assert_eq!(both.matches("{ } gcLookupBreak").count(), 3, "{both}");
+    for language in [b"AZE ", b"CRT ", b"TRK "] {
+        assert_eq!(latin_result(&both, language, "a"), "c", "{both}");
+    }
+    let text = |before: &str| static_text(&format!("feature ccmp {{ {before} {block} sub b by c; language TRK; sub d by e; }} ccmp;"));
+    // An included file may have rules.
+    assert!(text("include(rules.fea);").contains("gcLookupBreak0"));
+    assert!(!text("lookupflag 8; lookup n { sub a by b; } n;").contains("gcLookupBreak"));
+    // The names keep clear of the code's own.
+    let named = text("sub a by b; lookup gcLookupBreak0 { sub i by f; } gcLookupBreak0;");
+    assert!(named.contains("lookup gcLookupBreak_0 { } gcLookupBreak_0;"), "{named}");
 }
 
 #[test]
 fn a_made_up_block_is_not_named_in_the_debug_table() {
     let lowered =
-        static_text("feature ccmp { script latn; language AZE TRK exclude_dflt; sub a by b; lookup n { sub e by f; } n; sub b by c; } ccmp;");
+        static_text("feature ccmp { script latn; sub a by b; standalone lookup x { sub e by f; } x; sub b by c; language TRK; sub d by e; } ccmp;");
     let files = VirtualFiles::new("features.fea", &lowered).unwrap();
     let order = GlyphOrder::new(GLYPHS.iter().map(|g| g.to_string()).collect()).unwrap();
     let compiled = glyphcraft_fea::compile(&CompileRequest { debug_lookups: true, ..CompileRequest::new(&files, &order) }).unwrap();
     let origins = compiled.lookup_debug.unwrap().gsub;
     let names: Vec<_> = origins.iter().map(|origin| origin.name.as_deref()).collect();
-    assert_eq!(names, [None, Some("n"), None, None, None], "{lowered}");
-    let place = origins[4].place.as_ref().unwrap();
+    assert_eq!(names, [Some("x"), None, None, None], "{lowered}");
+    let place = origins[2].place.as_ref().unwrap();
     let line = lowered.lines().nth(place.line - 1).unwrap();
     assert!(line.get(place.column - 1..).is_some_and(|rest| rest.starts_with("sub b by c;")), "{place:?} in {lowered}");
 }
