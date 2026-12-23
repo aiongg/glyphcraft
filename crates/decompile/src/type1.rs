@@ -18,8 +18,9 @@
 //! A multiple-master font is read at its default instance, with a warning: the blends of its
 //! charstrings (OtherSubrs 14 to 18) and the per-design zones and stem widths of its `Blend`
 //! dictionary are summed with the weights of its `WeightVector`, and what a glyph draws after its
-//! first blend is rounded to integers (after AFDKO `t1cstr.cpp` and `t1read.cpp`, Apache License
-//! 2.0). The other values of the `Blend` dictionary are not read: the font states each of them for
+//! first blend is rounded to integers. Operands are in single precision and the current point is cut
+//! to four decimals after each operation, which decides values near a half (after AFDKO `t1cstr.cpp`
+//! and `t1read.cpp`, Apache License 2.0). The other values of the `Blend` dictionary are not read: the font states each of them for
 //! the default instance too.
 //!
 //! The decrypted text form that AFDKO `detype1` writes is read too: after the commented-out
@@ -1303,8 +1304,21 @@ impl<'a> T1Run<'a> {
         if self.stack.len() >= MAX_STACK {
             return Err("operand stack overflow".into());
         }
-        self.stack.push(v);
+        self.stack.push(self.single(v));
         Ok(())
+    }
+
+    /// `v` in single precision in a multiple-master font, whose operands `tx` keeps so: a blended
+    /// coordinate near a half then rounds the same way.
+    fn single(&self, v: f64) -> f64 {
+        let single = v as f32;
+        if self.weights.is_empty() || !single.is_finite() { v } else { f64::from(single) }
+    }
+
+    /// A coordinate of the current point: in a multiple-master font cut to four decimals after each
+    /// operation, as `tx` does.
+    fn cut(&self, v: f64) -> f64 {
+        if self.weights.is_empty() { v } else { (v * 10_000.0).trunc() / 10_000.0 }
     }
 
     fn pop(&mut self) -> Result<f64, String> {
@@ -1327,8 +1341,12 @@ impl<'a> T1Run<'a> {
 
     /// Collects a stem hint.
     fn stem(&mut self, op: PsOp) {
-        let edges = |at: f64, width: f64| ((at + 0.5).floor(), (at + width + 0.5).floor() - (at + 0.5).floor());
-        self.hints.stem(match op {
+        let edges = |at: f64, width: f64| {
+            let start = self.single(at);
+            let end = self.single(start + width);
+            ((start + 0.5).floor(), (end + 0.5).floor() - (start + 0.5).floor())
+        };
+        let op = match op {
             PsOp::HStem { y, dy, kind } if self.blended => {
                 let (y, dy) = edges(y, dy);
                 PsOp::HStem { y, dy, kind }
@@ -1338,7 +1356,8 @@ impl<'a> T1Run<'a> {
                 PsOp::VStem { x, dx, kind }
             }
             other => other,
-        });
+        };
+        self.hints.stem(op);
     }
 
     fn emit(&mut self, op: PsOp) -> Result<(), String> {
@@ -1368,27 +1387,26 @@ impl<'a> T1Run<'a> {
     }
 
     fn move_by(&mut self, dx: f64, dy: f64) -> Result<(), String> {
-        self.x += dx;
-        self.y += dy;
+        (self.x, self.y) = (self.x + dx, self.y + dy);
         if let Some(points) = &mut self.flex {
             if points.len() < 16 {
                 points.push((self.x, self.y));
             }
             return Ok(());
         }
+        (self.x, self.y) = (self.cut(self.x), self.cut(self.y));
         self.emit(PsOp::Move(self.x, self.y))
     }
 
     fn line_by(&mut self, dx: f64, dy: f64) -> Result<(), String> {
-        self.x += dx;
-        self.y += dy;
+        (self.x, self.y) = (self.cut(self.x + dx), self.cut(self.y + dy));
         self.emit(PsOp::Line(self.x, self.y))
     }
 
     fn curve_by(&mut self, d: [f64; 6]) -> Result<(), String> {
         let (x1, y1) = (self.x + d[0], self.y + d[1]);
         let (x2, y2) = (x1 + d[2], y1 + d[3]);
-        let (x3, y3) = (x2 + d[4], y2 + d[5]);
+        let (x3, y3) = (self.cut(x2 + d[4]), self.cut(y2 + d[5]));
         self.x = x3;
         self.y = y3;
         self.emit(PsOp::Curve([x1, y1, x2, y2, x3, y3]))
@@ -1476,7 +1494,8 @@ impl<'a> T1Run<'a> {
             11 => return Ok(Flow::Return),
             13 => {
                 let [sbx, wx] = self.take()?;
-                (self.sbx, self.sby, self.width, self.x, self.y) = (sbx, 0.0, self.advance(wx), sbx, 0.0);
+                (self.sbx, self.sby, self.width) = (sbx, 0.0, self.advance(wx));
+                (self.x, self.y) = (self.single(self.cut(sbx)), 0.0);
             }
             14 => {
                 self.stack.clear();
@@ -1525,7 +1544,8 @@ impl<'a> T1Run<'a> {
             }
             7 => {
                 let [sbx, sby, wx, _wy] = self.take()?;
-                (self.sbx, self.sby, self.width, self.x, self.y) = (sbx, sby, self.advance(wx), sbx, sby);
+                (self.sbx, self.sby, self.width) = (sbx, sby, self.advance(wx));
+                (self.x, self.y) = (self.single(self.cut(sbx)), self.single(self.cut(sby)));
             }
             12 => {
                 let b = self.pop()?;
@@ -1550,8 +1570,7 @@ impl<'a> T1Run<'a> {
             }
             33 => {
                 let [x, y] = self.take()?;
-                self.x = x;
-                self.y = y;
+                (self.x, self.y) = (self.cut(x), self.cut(y));
             }
             other => return Err(format!("unknown operator 12 {other}")),
         }
@@ -1569,12 +1588,12 @@ impl<'a> T1Run<'a> {
             (0, &[depth, ex, ey]) => {
                 let points = self.flex.take().unwrap_or_default();
                 if let [_, (x1, y1), (x2, y2), (x3, y3), (x4, y4), (x5, y5), (x6, y6)] = points.as_slice() {
-                    self.emit(PsOp::Flex(Box::new([*x1, *y1, *x2, *y2, *x3, *y3, *x4, *y4, *x5, *y5, *x6, *y6]), depth))?;
+                    let (x6, y6) = (self.cut(*x6), self.cut(*y6));
+                    self.emit(PsOp::Flex(Box::new([*x1, *y1, *x2, *y2, *x3, *y3, *x4, *y4, *x5, *y5, x6, y6]), depth))?;
                 } else {
                     self.emit(PsOp::Line(ex, ey))?;
                 }
-                self.x = ex;
-                self.y = ey;
+                (self.x, self.y) = (self.cut(ex), self.cut(ey));
                 self.ps = vec![ey, ex];
             }
             (1, _) => {
@@ -1599,9 +1618,13 @@ impl<'a> T1Run<'a> {
                     return Err("a blend that does not fit the font's master designs".into());
                 }
                 let (first, rest) = args.split_at(count);
-                let added = rest.chunks_exact(deltas).map(|d| d.iter().zip(self.weights.iter().skip(1)).map(|(v, w)| v * w).sum::<f64>());
+                // Added up in single precision, from the first design on, as `tx` does.
+                let blend = |(v, added): (&f64, &[f64])| {
+                    let added = added.iter().zip(self.weights.iter().skip(1));
+                    finite(f64::from(added.fold(*v as f32, |sum, (d, w)| sum + *d as f32 * *w as f32)))
+                };
                 // The first `pop` takes the first value.
-                self.ps = first.iter().zip(added).map(|(v, d)| finite(v + d)).rev().collect();
+                self.ps = first.iter().zip(rest.chunks_exact(deltas)).map(blend).rev().collect();
                 self.blended = true;
             }
             (19, &[at]) => {
@@ -2301,6 +2324,15 @@ mod tests {
         // A blend in a font without masters is reported, not drawn wrong.
         let (_, warnings) = read_text(&text_font("", private, &[("A", a)]));
         assert!(warnings.iter().any(|w| w.contains("blend")), "{warnings:?}");
+    }
+
+    #[test]
+    fn the_point_of_a_multiple_master_glyph_is_cut_to_four_decimals() {
+        // 0.49995, then twice 0.50005 to the right: 0.4999, 0.9999 and 1.4999, where the sum is 1.50005.
+        let step = |first: i32, added: i32, operator: &str| format!("{first} {added} 2 14 callothersubr pop 0 {operator}");
+        let glyph = format!("0 500 hsbw {} {} {} endchar", step(0, 1, "rmoveto"), step(1, -1, "rlineto"), step(1, -1, "rlineto"));
+        let (ps, _) = read_text(&text_font("/WeightVector [0.50005 0.49995] def", "", &[("A", glyph.as_str())]));
+        assert_eq!(ps.glyphs[0].ops, [PsOp::Move(0.0, 0.0), PsOp::Line(1.0, 0.0), PsOp::Line(1.0, 0.0)]);
     }
 
     #[test]
