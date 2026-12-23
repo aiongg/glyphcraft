@@ -233,10 +233,7 @@ fn modules(dir: &Path) -> Vec<Row> {
             let _ = t.app.session.sharing_mut().ask("192.168.1.20", &[]);
         }),
         no_button(row("craft: recovered documents", |t| crate::app::recovery::start(&mut t.app, Some(Box::new(OneLeftover))))),
-        // Escape does not close it while its callout marks a menu: craft shows the
-        // callout as a popover over the palette, and Escape reaches the top layer only.
-        // craft-libs 3019d5f7e4 passes it on to the palette: with that version, `escape` is true.
-        Row { escape: false, outside: true, cross: false, button: false, ..shell("craft: the command palette", "app.commandPalette", json!({})) },
+        Row { outside: true, cross: false, button: false, ..shell("craft: the command palette", "app.commandPalette", json!({})) },
     ];
     for (id, params) in [
         ("glyph.addComponent", json!({})),
