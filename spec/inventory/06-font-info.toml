@@ -1148,8 +1148,8 @@ notes = "Built in the instance font (`crates/interp/src/instance.rs`). font.cust
 
 # ───────────────────────────── Masters tab ─────────────────────────────
 guesses = [
-  "A parameter interpolates when its value is a number, or a list of numbers of the same length, on every master; other values are taken from the origin master. Settle with a parameter that is text on one master in the reference app.",
-  "A parameter that is a whole number on every weighted master stays whole, rounded half up as fontmake rounds font info; the origin master's parameters are the ones the instance has, so one missing from the origin is left out. Settle with a parameter set only on the second master in the reference app.",
+  "A parameter interpolates when its value is a number, or a list of numbers of the same length, on every master; other values are taken from the master the instance sits at, interpolated or not, and away from the masters from the origin master. Settle with a parameter that is text on one master in the reference app.",
+  "A parameter that is a whole number on every weighted master stays whole, rounded half up as fontmake rounds font info; away from the masters the origin master's parameters are the ones the instance has, so one missing from the origin is left out, and an instance at a master has that master's. An interpolated instance of a UFO or designspace takes only numbers from masters other than the origin, as fontmake's do. Settle with a parameter set only on the second master in the reference app.",
 ]
 observe = [
   "In F1 (two masters), set a custom parameter to a number on Thin and to text on Black, export Regular and read the value written: note whether it was interpolated, taken from one master, or dropped.",

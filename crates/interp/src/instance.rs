@@ -30,8 +30,9 @@
 //!   decided: the handbook's rule) when [`InterpOptions::extrapolate`] is on; off, they are
 //!   refused with [`InterpError::OutsideDesignspace`].
 //! - At a master's location the master's own values come out unchanged (a weight of one is a
-//!   copy), so an instance at a master differs from the master only where an alternate layer
-//!   applies there.
+//!   copy, and [`values_master`] is that master), so an instance at a master differs from the
+//!   master only where an alternate layer applies there or the instance has weights or a location
+//!   of its own. In a source of the UFO family it also keeps what is no number from the origin.
 //! - A glyph whose sources cannot interpolate fails the instance when it exports; one that does
 //!   not export keeps the layer of its heaviest source, or its origin master's layer when its
 //!   sources cannot be read, with a note ([`instance_font_with_notes`]). Only the sources with a
@@ -609,9 +610,10 @@ fn take_categories(categories: &Dict, origin: &Master, glyphs: &mut [Arc<Glyph>]
 }
 
 /// The master-bound values of `font` at the design coordinates `location` (one per font axis): the
-/// origin master with its metrics, stems, alignment zones, Family Alignment Zones and numeric
+/// [`values_master`] with its metrics, stems, alignment zones, Family Alignment Zones and numeric
 /// parameters interpolated as an instance there would have them ([`instance_font_with_notes`]).
-/// The second value lists what was kept from the origin because the masters differ (zone counts).
+/// It has the origin master's id. The second value lists what was kept from one master because the
+/// masters differ (zone counts).
 pub fn master_at(font: &Font, location: &[f64], options: &InterpOptions) -> Result<(Master, Vec<String>), InterpError> {
     let (designspace, declared) = Designspace::for_static(font, location)?;
     let anchor = designspace.origin().ok_or_else(|| InterpError::BadMasterSetup("the font has no masters".into()))?;
@@ -1418,10 +1420,20 @@ fn weighted(weights: &[(String, f64)], mut value: impl FnMut(&str) -> Option<f64
     (sum.is_finite() && sum.abs() <= MAX_COORDINATE).then_some(sum)
 }
 
-/// The instance font's master: the origin master with every value that is a number on each
-/// weighted master interpolated, at the instance's location. Alignment zones, Family Alignment
-/// Zones and lists of blue values or stem widths whose number differs between the weighted masters
-/// stay the origin master's, with a note in `notes`. `inst`: the instance at `location`, when there is one.
+/// The master of `font` an instance interpolated at `location` takes everything from that does not
+/// interpolate: its parameters, properties, user data and the number of its zones. It is the
+/// master at `location`; away from the masters it is `origin`, the origin master, and so it is for
+/// a source of the UFO family, whose instances take only numbers from the other masters, as
+/// fontmake's instancer does.
+pub fn values_master<'f>(font: &'f Font, origin: &'f Master, location: &[f64]) -> &'f Master {
+    if glyphcraft_model::is_ufo_family(font.source.format) { origin } else { font.master_at(location).unwrap_or(origin) }
+}
+
+/// The instance font's master: the [`values_master`] with every value that is a number on each
+/// weighted master interpolated, at the instance's location and with the id of `origin`, which
+/// the layers name. Alignment zones, Family Alignment Zones and lists of blue values or stem
+/// widths whose number differs between the weighted masters stay the values master's, with a note
+/// in `notes`. `inst`: the instance at `location`, when there is one.
 fn interpolate_master(
     font: &Font,
     origin: &Master,
@@ -1432,9 +1444,11 @@ fn interpolate_master(
 ) -> Result<Master, InterpError> {
     let masters: HashMap<&str, &Master> = font.masters.iter().map(|m| (m.id.as_str(), m)).collect();
     let get = |id: &str| masters.get(id).copied();
-    let mut out = origin.clone();
+    let base = values_master(font, origin, location);
+    let mut out = base.clone();
+    out.id.clone_from(&origin.id);
     out.location = location.to_vec();
-    let metric_count = font.metrics.len().max(origin.metric_values.len());
+    let metric_count = font.metrics.len().max(base.metric_values.len());
     out.metric_values.resize(metric_count, Default::default());
     for (i, mv) in out.metric_values.iter_mut().enumerate() {
         let value = |id: &str| get(id).map(|m| m.metric_values.get(i).copied().unwrap_or_default());
@@ -1458,7 +1472,7 @@ fn interpolate_master(
             *v = sum;
         }
     }
-    let zone_count = origin.zones.len();
+    let zone_count = base.zones.len();
     let same_zones = weights.y.iter().filter(|(_, w)| *w != 0.0).all(|(id, _)| get(id).is_some_and(|m| m.zones.len() == zone_count));
     if !same_zones {
         let differing: Vec<String> = weights
@@ -1472,9 +1486,9 @@ fn interpolate_master(
         if !differing.is_empty() {
             notes.push(format!(
                 "the masters' alignment zones differ in number (`{}` has {zone_count}, {}), so the instance keeps the zones of `{}`",
-                origin.name,
+                base.name,
                 differing.join(", "),
-                origin.name
+                base.name
             ));
         }
     }
@@ -1488,14 +1502,14 @@ fn interpolate_master(
             }
         }
     }
-    out.params = interpolate_params(&origin.params, &weights.x, |id| get(id).map(|m| &m.params));
+    out.params = interpolate_params(&base.params, &weights.x, |id| get(id).map(|m| &m.params));
     out.params.remove(STYLE_FLAGS);
-    interpolate_family_zones(&mut out.params, origin, &weights.y, get, notes);
-    interpolate_hint_lists(font, &mut out.params, origin, weights, get, notes);
+    interpolate_family_zones(&mut out.params, base, &weights.y, get, notes);
+    interpolate_hint_lists(font, &mut out.params, base, weights, get, notes);
     // The masters' Axis Location parameters map design to user coordinates; the one master left
     // carries the instance's user location, read through the whole font's map (its own where the
     // map leaves the instance out).
-    if crate::params::axis_location(&origin.params)?.is_some() {
+    if crate::params::axis_location(&base.params)?.is_some() {
         let entries: Vec<crate::params::AxisLocationEntry> = font
             .axes
             .iter()
@@ -1558,10 +1572,10 @@ fn plist_number(v: f64) -> Option<Number> {
     if v.fract() == 0.0 && v.abs() <= MAX_COORDINATE { Some(Number::int(v as i64)) } else { Number::float(v) }
 }
 
-/// `params` (the origin master's, in the instance) with the Family Alignment Zones of the
+/// `params` (those of `origin`, the [`values_master`], in the instance) with the Family Alignment Zones of the
 /// weighted masters interpolated with the vertical `weights`, zone by zone, each kept in the form
-/// it is written in. When a weighted master states a different number of zones, or none, the
-/// origin master's stay, with a note naming the masters.
+/// it is written in. When a weighted master states a different number of zones, or none, those of
+/// `origin` stay, with a note naming the masters.
 fn interpolate_family_zones<'a>(
     params: &mut Params,
     origin: &Master,
@@ -1643,8 +1657,8 @@ fn hint_list_of(font: &Font, m: &Master, name: &str) -> (Vec<f64>, bool) {
     (if own.iter().all(|v| *v == 0.0) { Vec::new() } else { own }, false)
 }
 
-/// Where the user set one of [`HINT_LISTS`] on the origin master or a weighted one, `params` (the
-/// origin's, in the instance) gets that list interpolated over what each weighted master exports,
+/// Where the user set one of [`HINT_LISTS`] on `origin`, the [`values_master`], or a weighted one, `params`
+/// (those of `origin`, in the instance) gets that list interpolated over what each weighted master exports,
 /// number by number, as fontMath does (mathInfo.py, MIT License). Where no weighted master states the
 /// list, the instance's zones or stems apply. Where the lists differ in length, the origin's stays,
 /// or its zones or stems when it states none, with a note.
@@ -2785,6 +2799,39 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn an_instance_at_a_master_takes_that_master_s_values() {
+        let text = |t: &str| Value::String(glyphcraft_model::plist::Str::new(t));
+        let mut font = two(&[100.0, 500.0, 900.0], Vec::new());
+        {
+            let masters = Arc::make_mut(&mut font.masters);
+            for (m, note, upm) in [(0, "thin", 1000), (1, "black", 2000)] {
+                masters[m].params.set("Autohint Note", text(note));
+                masters[m].params.set("typoAscender", Value::Number(Number::int(upm)));
+            }
+            masters[1].params.set("Only In Black", text("yes"));
+            masters[1].zones = vec![glyphcraft_model::AlignmentZone { pos: -100.0, size: -10.0 }];
+        }
+        let at = |font: &Font, i: usize| {
+            let (out, notes) = instance_font_with_notes(font, i, &InterpOptions::default()).unwrap();
+            let m = &out.masters[0];
+            assert_eq!((m.id.as_str(), out.glyph("n").unwrap().layers[0].master.as_str()), ("thin", "thin"), "the layers name it");
+            assert_eq!(m.location, font.instances[i].location);
+            let note = m.params.get("Autohint Note").and_then(Value::as_str).unwrap_or_default().to_string();
+            let ascender = m.params.get("typoAscender").and_then(Value::as_num).map(|n| n.as_f64());
+            (note, ascender, m.params.get("Only In Black").is_some(), m.zones.len(), notes.iter().any(|n| n.contains("differ in number")))
+        };
+        assert_eq!(at(&font, 0), ("thin".into(), Some(1000.0), false, 0, false));
+        assert_eq!(at(&font, 1), ("thin".into(), Some(1500.0), false, 0, true), "between the masters the origin's");
+        assert_eq!(at(&font, 2), ("black".into(), Some(2000.0), true, 1, false));
+
+        let (lone, _) = master_at(&font, &[900.0], &InterpOptions::default()).unwrap();
+        assert_eq!((lone.id.as_str(), lone.params.get("Only In Black").is_some()), ("thin", true));
+
+        font.source.format = glyphcraft_model::SourceFormat::Designspace;
+        assert_eq!(at(&font, 2).0, "thin", "an instance of a designspace takes only numbers from another source");
     }
 
     #[test]
