@@ -591,7 +591,7 @@ pub(crate) fn build(
             settings
                 .as_ref()
                 .filter(|s| !hinting.strip && s.export_ps_hints)
-                .and_then(|_| cff_hints::autohint_dict(&fd.private, &font.master, &mut dict_warnings))
+                .and_then(|_| cff_hints::autohint_dict(&fd.private, f64::from(font.units_per_em), &font.master, &mut dict_warnings))
         })
         .collect();
     if autohint {

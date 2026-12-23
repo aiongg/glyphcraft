@@ -317,7 +317,7 @@ fn hint_cff(
     let mut sets: Vec<FontDictSets> = Vec::with_capacity(setup.privates.len());
     for (fd, private) in setup.privates.iter().enumerate() {
         let name = if setup.privates.len() > 1 { format!("Font DICT {fd}") } else { "Private DICT".to_string() };
-        let base = autohint_dict(private, &name, warnings);
+        let base = autohint_dict(private, setup.em, &name, warnings);
         sets.push(with_overrides(base, run.fontinfo, &setup.names, setup.y_range).map_err(|e| run.p.bad(e))?);
     }
     let options = with_counters(run.options, &sets);
@@ -357,7 +357,7 @@ fn hint_cff2(
     // Override sets that cannot be read are refused before anything is hinted.
     let mut defaults: Vec<FontDictSets> = Vec::with_capacity(setup.privates.len());
     for (fd, private) in setup.privates.iter().enumerate() {
-        let base = autohint_dict(private, &dict_name(fd), warnings);
+        let base = autohint_dict(private, setup.em, &dict_name(fd), warnings);
         defaults.push(with_overrides(base, run.fontinfo, &setup.names, setup.y_range).map_err(|e| run.p.bad(e))?);
     }
     let options = with_counters(run.options, &defaults);
@@ -373,7 +373,7 @@ fn hint_cff2(
                 // The default location's warnings were given above.
                 let mut dict_notes = Vec::new();
                 let name = format!("{} at master {m}", dict_name(g.fd));
-                let base = autohint_dict(private, &name, &mut dict_notes);
+                let base = autohint_dict(private, setup.em, &name, &mut dict_notes);
                 if m > 0 {
                     notes.append(&mut dict_notes);
                 }

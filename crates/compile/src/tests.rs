@@ -2168,11 +2168,14 @@ mod ps_hints_export {
         h: Vec<(i32, i32)>,
         v: Vec<(i32, i32)>,
         masks: usize,
+        lines: usize,
     }
 
     impl CommandSink for Stems {
         fn move_to(&mut self, _: Fixed, _: Fixed) {}
-        fn line_to(&mut self, _: Fixed, _: Fixed) {}
+        fn line_to(&mut self, _: Fixed, _: Fixed) {
+            self.lines += 1;
+        }
         fn curve_to(&mut self, _: Fixed, _: Fixed, _: Fixed, _: Fixed, _: Fixed, _: Fixed) {}
         fn close(&mut self) {}
         fn hstem(&mut self, y: Fixed, dy: Fixed) {
@@ -2376,6 +2379,34 @@ mod ps_hints_export {
         );
     }
 
+    /// A flat curve before a line of its direction is written as a line and stays apart from the
+    /// line after it, with Autohint on as without.
+    #[test]
+    fn autohinting_keeps_a_flat_curve_apart_from_the_line_after_it() {
+        use glyphcraft_model::{Node, NodeKind};
+        let mut f = to_autohint();
+        let n = Node::new;
+        let flat = Path::new(
+            true,
+            vec![
+                n(100.0, 0.0, NodeKind::Line),
+                n(180.0, 0.0, NodeKind::Line),
+                n(180.0, 700.0, NodeKind::Line),
+                n(180.0, 700.0, NodeKind::OffCurve),
+                n(140.0, 700.0, NodeKind::OffCurve),
+                n(140.0, 700.0, NodeKind::Curve),
+                n(100.0, 700.0, NodeKind::Line),
+            ],
+        );
+        f.glyph_mut("I").unwrap().layers[0].shapes = vec![Shape::Path(flat)];
+        let autohint = Options { hinting: crate::HintingOptions { autohint: true, strip: false }, ..Options::default() };
+        let export = |options: &Options| compile(&f, &Target::Master("m01".into()), Flavour::Cff, options).unwrap();
+        let (plain, hinted) = (stems(&export(&Options::default()), "I"), stems(&export(&autohint), "I"));
+        assert_eq!(hinted.v, vec![(100, 180)]);
+        assert!(plain.v.is_empty());
+        assert_eq!(hinted.lines, plain.lines, "the same number of lines");
+    }
+
     #[test]
     fn the_autohinter_s_flex_reaches_the_charstring_hints() {
         // A box whose top is a shallow dip of two curves (the port's flex sample).
@@ -2396,7 +2427,7 @@ mod ps_hints_export {
             ..Default::default()
         };
         let stems = glyphcraft_autohint::StemSet { h: vec![80.0], v: vec![80.0] };
-        let dict = glyphcraft_autohint::FdDict::new("t", &zones, &stems, false).unwrap();
+        let dict = glyphcraft_autohint::FdDict::new("t", &zones, &stems, None).unwrap();
         let mut warnings = Vec::new();
         let hints = crate::cff_hints::autohinted("flexdip", &path, &dict, &glyphcraft_autohint::Options::default(), &mut warnings).unwrap();
         assert_eq!(hints.flex, vec![3], "{hints:?} {warnings:?}");

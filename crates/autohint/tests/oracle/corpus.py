@@ -18,7 +18,13 @@ The report (`report.json`, and the totals on standard output) gives each differi
   * `stems`, `masks`, `counters`, `flex`: the first of these that differs
   * `outline`: the two fonts draw different segments, so nothing else compares
 
+A moveto that draws nothing and a mask written twice in a row do not count as differences.
+
 `--time SOURCE INSTANCE` times that instance's builds with and without autohinting.
+`--compiled PATH...` hints compiled CFF and CFF2 fonts, or every one below a folder, with the
+`autohint` subcommand, and decodes the result with fontTools: every glyph is drawn, a variable font
+at its default and at both ends of each axis, and each message, failure and changed outline is
+listed. otfautohint hints the same file, and the glyphs are compared as above (`compiled.json`).
 `--reference FONT...` takes compiled CFF fonts, strips their hints, hints them with otfautohint
 twice (the second time from a font written again by fontTools) and compares the two, a check of
 this script without a GlyphCraft build.
@@ -29,9 +35,11 @@ A test tool only; nothing here ships.
 import argparse
 import hashlib
 import json
+import logging
 import os
 import subprocess
 import sys
+import threading
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -102,10 +110,11 @@ def otfautohint(program, source, out, tmp, *options):
 class Hints(T2OutlineExtractor):
     """What a charstring says besides its outline."""
 
-    def __init__(self, charstring):
+    def __init__(self, charstring, blender=None):
         private = charstring.private
+        # A CFF2 Private dict has no widths.
         super().__init__(RecordingPen(), getattr(private, 'Subrs', []), charstring.globalSubrs,
-                         private.nominalWidthX, private.defaultWidthX)
+                         getattr(private, 'nominalWidthX', None), getattr(private, 'defaultWidthX', None), private, blender)
         self.kind, self.h, self.v, self.masks, self.counters, self.flexes = 'v', [], [], [], [], []
         self.execute(charstring)
 
@@ -163,7 +172,9 @@ class Hints(T2OutlineExtractor):
 
 
 def outline(hints):
-    return [(n, tuple((round(x, 2), round(y, 2)) for x, y in a)) for n, a in hints.pen.value if n in ('moveTo', 'lineTo', 'curveTo')]
+    """The segments drawn. A moveto with nothing drawn after it, which otfautohint drops, is left out."""
+    drawn = [(n, tuple((round(x, 2), round(y, 2)) for x, y in a)) for n, a in hints.pen.value if n in ('moveTo', 'lineTo', 'curveTo')]
+    return [s for s, after in zip(drawn, drawn[1:] + [('moveTo', ())]) if s[0] != 'moveTo' or after[0] != 'moveTo']
 
 
 def charstrings(path):
@@ -195,9 +206,16 @@ def merge_zones(font):
     return changed
 
 
+def near(a, b):
+    """Whether two outlines draw the same segments with points under a unit apart."""
+    return len(a) == len(b) and all(
+        m == n and all(abs(x - u) < 1 and abs(y - v) < 1 for (x, y), (u, v) in zip(p, q)) for (m, p), (n, q) in zip(a, b))
+
+
 def difference(ours, theirs):
     """The class of the first difference of two glyphs, and it; None when they are the same."""
-    if outline(ours) != outline(theirs):
+    # otfautohint rounds the coordinates it writes, GlyphCraft keeps a compiled font's.
+    if not near(outline(ours), outline(theirs)):
         return 'outline', ''
     a, b = (ours.h, ours.v), (theirs.h, theirs.v)
     if a != b:
@@ -206,7 +224,9 @@ def difference(ours, theirs):
         if same_shape and max(abs(x - y) for x, y in zip(flat(a), flat(b))) <= 1:
             return 'round', f'{a} / {b}'
         return 'stems', f'{a} / {b}'
-    for kind, x, y in (('counters', ours.counters, theirs.counters), ('masks', ours.masks, theirs.masks), ('flex', ours.flexes, theirs.flexes)):
+    # otfautohint can write the first mask twice in a row, which changes nothing.
+    once = lambda masks: [m for i, m in enumerate(masks) if not i or m != masks[i - 1]]
+    for kind, x, y in (('counters', ours.counters, theirs.counters), ('masks', once(ours.masks), once(theirs.masks)), ('flex', ours.flexes, theirs.flexes)):
         if x != y:
             return kind, f'{x} / {y}'
     return None
@@ -241,6 +261,117 @@ def measure(args, source, rel):
         if name in mine and name in theirs and (d := difference(mine[name], theirs[name])):
             differing[name] = d
     return {'source': rel, 'key': key, 'glyphs': len(blank), 'own hints': len(before) - len(blank), 'differing': differing, 'warnings': why or []}
+
+
+class Messages(logging.Handler):
+    """What fontTools logs, kept per thread."""
+
+    def __init__(self):
+        super().__init__(logging.WARNING)
+        self.kept = threading.local()
+
+    def emit(self, record):
+        getattr(self.kept, 'list', []).append(record.getMessage())
+
+
+MESSAGES = Messages()
+
+
+def decode(path):
+    """The hints of every glyph at each location (default first), what fontTools said or raised, and
+    whether the font varies."""
+    MESSAGES.kept.list = said = []
+    font = TTFont(path)
+    table = font['CFF2' if 'CFF2' in font else 'CFF ']
+    top = table.cff.topDictIndex[0]
+    locations = [{}]
+    if 'CFF2' in font and 'fvar' in font:
+        for axis in font['fvar'].axes:
+            locations += [{axis.axisTag: v} for v in (axis.minValue, axis.maxValue) if v != axis.defaultValue]
+    glyphs = {}
+    for location in locations:
+        blender = font.getGlyphSet(location=location).blender if location else None
+        for name in font.getGlyphOrder():
+            try:
+                glyphs.setdefault(name, []).append(Hints(top.CharStrings[name], blender))
+            except Exception as e:  # noqa: BLE001
+                said.append(f'{name} at {location}: {type(e).__name__}: {e}')
+    MESSAGES.kept.list = []
+    return glyphs, said, len(locations) > 1
+
+
+def compiled_fonts(paths):
+    """Each distinct CFF or CFF2 font once, by the bytes of its table."""
+    out, seen = [], set()
+    for path in paths:
+        for p in sorted(path.resolve().rglob('*.otf')) if path.is_dir() else [path.resolve()]:
+            try:
+                font = TTFont(p, lazy=True)
+                data = font.reader['CFF2' if 'CFF2' in font.reader else 'CFF ']
+            except Exception:  # noqa: BLE001
+                continue
+            if (key := hashlib.sha256(data).digest()) not in seen:
+                seen.add(key)
+                out.append(p)
+    return out
+
+
+def measure_compiled(args, source):
+    folder = args.out / 'compiled' / hashlib.sha256(str(source).encode()).hexdigest()[:12]
+    folder.mkdir(parents=True, exist_ok=True)
+    ours = folder / 'ours.otf'
+    ours.unlink(missing_ok=True)
+    row = {'source': str(source), 'folder': folder.name}
+    try:
+        r = subprocess.run([str(args.cli), 'autohint', str(source), '--ignore-fontinfo', '-o', str(ours)],
+                           capture_output=True, text=True, timeout=TIMEOUT_S, check=False)
+    except subprocess.TimeoutExpired:
+        return row | {'refused': 'timed out'}
+    if not ours.exists():
+        return row | {'refused': ' '.join((r.stderr + r.stdout).split())[-300:]}
+    row['reply'] = ' '.join((r.stderr + r.stdout).split())[-300:]
+    try:
+        before, said, _ = decode(source)
+        mine, messages, varies = decode(ours)
+    except Exception as e:  # noqa: BLE001
+        return row | {'refused': f'not read: {type(e).__name__}: {e}'}
+    row |= {'glyphs': len(mine), 'varies': varies, 'messages': messages, 'messages before': said}
+    row['moved'] = [n for n, g in mine.items() if [outline(x) for x in g] != [outline(x) for x in before.get(n, [])]]
+    if why := otfautohint(args.otfautohint, source, folder / 'reference.otf', args.out / 'tmp', '--ignore-fontinfo'):
+        if any(w in why for w in ('BlueValues', 'StemSnap')):
+            why = otfautohint(args.otfautohint, source, folder / 'reference.otf', args.out / 'tmp', '--ignore-fontinfo', '--no-zones-stems')
+        if why:
+            return row | {'no reference': why}
+    theirs, _, _ = decode(folder / 'reference.otf')
+    row['differing'] = {}
+    for name, glyph in mine.items():
+        found = [d for a, b in zip(glyph, theirs.get(name, [])) if (d := difference(a, b))]
+        if found:
+            row['differing'][name] = found[0]
+    return row
+
+
+def run_compiled(args):
+    logging.getLogger().addHandler(MESSAGES)
+    fonts = [p for p in compiled_fonts(args.compiled) if not args.only or args.only in str(p)]
+    with ThreadPoolExecutor(args.jobs) as pool:
+        rows = list(pool.map(lambda p: measure_compiled(args, p), fonts))
+    (args.out / 'compiled.json').write_text(json.dumps(rows, indent=1))
+    for r in rows:
+        notes = [f'{len(r[k])} {k}: {str(r[k][0])[:120]}' for k in ('messages', 'moved') if r.get(k)]
+        notes += [f'{k}: {r[k][:200]}' for k in ('refused', 'no reference') if k in r]
+        if r.get('differing'):
+            by = Counter(d[0] for d in r['differing'].values())
+            notes.append(f"{len(r['differing'])} of {r['glyphs']} glyphs differ {dict(by)}, first: {next(iter(r['differing'].items()))}"[:300])
+        if notes:
+            print(f"{r['source']}: {'; '.join(notes)}")
+    read = [r for r in rows if 'refused' not in r]
+    compared = [r for r in read if 'differing' in r]
+    total, classes = sum(r['glyphs'] for r in compared), Counter(d[0] for r in compared for d in r['differing'].values())
+    print(f"{len(rows)} fonts, {len(rows) - len(read)} refused; {sum(r['glyphs'] for r in read)} glyphs decoded in {len(read)} fonts, "
+          f"{sum(len(r['messages']) for r in read)} messages, {sum(len(r['moved']) for r in read)} outlines changed")
+    print(f'{len(compared)} fonts compared, {total} glyphs, identical {total - sum(classes.values())} = '
+          f'{100 * (total - sum(classes.values())) / max(total, 1):.2f}%, differing {dict(classes)}')
 
 
 def run(args):
@@ -315,11 +446,14 @@ def main():
     ap.add_argument('--only', help='sources whose path holds this text')
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--time', nargs=2, metavar=('SOURCE', 'INSTANCE'))
+    ap.add_argument('--compiled', nargs='+', type=Path, metavar='PATH')
     ap.add_argument('--reference', nargs='+', type=Path, metavar='FONT')
     args = ap.parse_args()
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
-    if args.reference:
+    if args.compiled:
+        run_compiled(args)
+    elif args.reference:
         reference(args)
     elif args.time:
         timing(args)
