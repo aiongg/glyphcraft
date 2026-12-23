@@ -131,7 +131,9 @@ fn import_features_equals_the_command() {
 fn ok_waits_until_a_needed_file_is_chosen() {
     let mut app = plain();
     let can = |app: &GlyphCraftApp| app.dialogs.open.as_ref().unwrap().can_confirm();
-    let rows: &[(&str, &str, Option<(&str, Value)>)] = &[
+    // A dialog, its file field, and the field and value that make the file unneeded.
+    type Case = (&'static str, &'static str, Option<(&'static str, Value)>);
+    let rows: &[Case] = &[
         ("dialog.importFeatures", "file", None),
         ("dialog.importMetrics", "file", None),
         ("dialog.importKerningFile", "path", None),

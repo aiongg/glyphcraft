@@ -192,6 +192,9 @@ impl FontViewModel {
     }
 }
 
+/// The glyphs a cell outline was made from, the outline and its highest and lowest point.
+type CachedOutline = (Vec<Arc<Glyph>>, Arc<CellArt>, [f32; 2]);
+
 /// Cell outlines kept across projections, by glyph name: the glyphs they were made from (the glyph and the glyphs
 /// it uses as components) and the outline.
 #[derive(Default)]
@@ -199,8 +202,7 @@ pub struct OutlineCache {
     master: String,
     /// What the colour drawings were made with (`canvas::color::stamp`).
     color: u64,
-    /// Per glyph, the glyphs its outline was made from, the outline and its highest and lowest point.
-    entries: HashMap<String, (Vec<Arc<Glyph>>, Arc<CellArt>, [f32; 2])>,
+    entries: HashMap<String, CachedOutline>,
     strikes: StrikeCache,
 }
 

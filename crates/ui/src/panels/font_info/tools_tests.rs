@@ -117,7 +117,9 @@ fn duplicate_copies_the_selected_exports_and_selects_the_copies() {
 /// engine takes; Remove Export Profile waits for a profile of the person's own.
 #[test]
 fn the_menus_open_their_dialogs_and_add_the_release_fields() {
-    let menus: [(FontInfoTab, &str, &[(&str, &str)]); 3] = [
+    // A tab, its menu, and each item with the dialog it opens.
+    type TabMenu = (FontInfoTab, &'static str, &'static [(&'static str, &'static str)]);
+    let menus: [TabMenu; 3] = [
         (
             FontInfoTab::Font,
             "Clean up and complete the font info",

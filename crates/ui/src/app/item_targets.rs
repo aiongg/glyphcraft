@@ -192,9 +192,12 @@ fn parallel_nodes(scene: &Scene, selection: &Selection) -> Option<Vec<(usize, us
     ((lines == 2 && each(1)) || (lines == 4 && each(2))).then_some(nodes)
 }
 
+/// Segments as `[shape, node]`, and open paths by their shape.
+type SegmentsAndGaps = (Vec<(usize, usize)>, BTreeSet<usize>);
+
 /// The segments, one per path, and the open paths whose gap Replace with Corner takes. An open path selected as a whole
 /// gives its gap. `None` when nothing is selected for it, or two segments of one path are.
-fn replaced(scene: &Scene, selection: &Selection) -> Option<(Vec<(usize, usize)>, BTreeSet<usize>)> {
+fn replaced(scene: &Scene, selection: &Selection) -> Option<SegmentsAndGaps> {
     let mut gaps: BTreeSet<usize> = selection.shapes.iter().copied().chain(selected_paths(scene, selection)).collect();
     gaps.retain(|&s| scene.path(s).is_some_and(|p| !p.closed));
     let mut segments = selected_segments(scene, selection);
