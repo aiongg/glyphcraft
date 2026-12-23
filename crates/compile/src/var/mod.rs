@@ -351,6 +351,10 @@ fn source_glyphs(
     options: &Options,
 ) -> Result<(Vec<ResolvedGlyph>, crate::info::GlobalMetrics), CompileError> {
     let mut resolved = crate::drawing::resolve(prepared, target)?;
+    // A glyph this source lacks is still one of the font: the origin's glyphs are ([`of_origin_layer`]).
+    for g in &mut resolved.glyphs {
+        g.export = prepared.glyph(&g.name).is_some_and(|p| p.export);
+    }
     let glyphs = crate::glyph_stages(Some(font), &mut resolved, flavour, options, &mut Vec::new())?;
     Ok((glyphs, crate::info::derive(&resolved, &options.style_name, &mut Vec::new()).metrics))
 }
@@ -521,6 +525,20 @@ fn font_at(
     Ok(at)
 }
 
+/// `font` with the glyphs that the origin lacks not exported, when the origin is a source that names a
+/// layer ([`glyphcraft_model::Master::own_layer`]): the layer has the glyphs of the font, as in a
+/// static build of that source. `None` when there is nothing to leave out.
+fn of_origin_layer(font: &Font, origin: &str) -> Option<Font> {
+    font.masters.iter().find(|m| m.id == origin)?.own_layer()?;
+    let lacking: HashSet<String> = font.glyphs.iter().filter(|g| g.export && g.layer(origin).is_none()).map(|g| g.name.clone()).collect();
+    if lacking.is_empty() {
+        return None;
+    }
+    let mut out = font.clone();
+    set_export(&mut out, &lacking, false);
+    Some(out)
+}
+
 /// Sets the export flag of the glyphs of `font` named in `names`.
 pub(crate) fn set_export(font: &mut Font, names: &HashSet<String>, export: bool) {
     for name in names {
@@ -649,6 +667,8 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     let font: &Font = drawn.as_ref().unwrap_or(font);
     let origin = designspace.origin().cloned().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
     let axis_count = u16::try_from(designspace.axes().len()).map_err(|_| CompileError::Table { table: "fvar", message: "too many axes".into() })?;
+    let of_layer = of_origin_layer(font, &origin.id);
+    let font: &Font = of_layer.as_ref().unwrap_or(font);
 
     let renamed = crate::export_params::renamed_masters(font, &origin.id, options, &mut notes)?;
     let font: &Font = renamed.as_ref().unwrap_or(font);

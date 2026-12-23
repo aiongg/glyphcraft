@@ -116,6 +116,7 @@ mod derived_glyphs;
 mod designspace_five;
 mod designspace_instances;
 mod designspace_layout;
+mod designspace_own_layer;
 mod detect;
 mod determinism;
 mod dialog_registry;

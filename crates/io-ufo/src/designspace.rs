@@ -46,7 +46,7 @@ use glyphcraft_plist::{Array, Dict, Value, xmlplist};
 
 use crate::fontinfo;
 use crate::ownkeys::{self, Doc};
-use crate::ownlayer::OwnLayer;
+use crate::ownlayer::{OwnLayer, first_free};
 use crate::ufo::{self, FEATURES_KEY, Named, ReadUfo, Target};
 use crate::{Files, Result, UfoError, bad};
 
@@ -1058,7 +1058,8 @@ pub(crate) fn write_plain(font: &Font) -> Result<Written> {
     {
         Arc::make_mut(&mut lowered.to_mut().info).user_data.0.insert(rules::FEATURE_TAG_KEY, Value::String(tag.as_str().into()));
     }
-    let font: &Font = &lowered;
+    let placed = placed_layer_sources(&lowered)?;
+    let font: &Font = placed.as_ref().unwrap_or(&lowered);
     let default = default_source(font).ok_or(glyphcraft_model::ModelError::NoMaster)?;
     // Each master's UFO, and which masters are layers of which UFO.
     let names = master_files(font);
@@ -1107,6 +1108,65 @@ pub(crate) fn write_plain(font: &Font) -> Result<Written> {
         None => new_document(font, &file_of, &layers),
     };
     Ok(Written { document, ufos })
+}
+
+/// `font` with a place of its own for each layer source that has none, `None` when all have one:
+/// - A UFO whose sources are all layer sources, the master they belonged to being gone, is that of the
+///   first of them, whose glyphs become its default layer.
+/// - Two sources of one layer of a UFO that no source uses without a layer: the copy, or the later one,
+///   gets a layer of its own. The reader refuses the two.
+fn placed_layer_sources(font: &Font) -> Result<Option<Font>> {
+    if font.masters.iter().all(|m| ds_str(&m.extra, "layer").is_none()) {
+        return Ok(None);
+    }
+    let held_in: Vec<String> = holding_files(font, &master_files(font)).iter().map(|f| place_text(f)).collect();
+    let read = document_masters(font)?;
+    let mut sources: Vec<(usize, &Master, &String)> = font.masters.iter().zip(&held_in).enumerate().map(|(i, (m, f))| (i, m, f)).collect();
+    // The master of each UFO, as the writer picks it.
+    sources.sort_by_key(|(_, m, _)| !read.contains(&m.id));
+    let mut mains: HashMap<&str, &Master> = HashMap::new();
+    for (_, m, f) in sources.iter().filter(|(_, m, _)| ds_str(&m.extra, "layer").is_none()) {
+        mains.entry(f.as_str()).or_insert(*m);
+    }
+    // The masters to change: the layer each gets, `None` for a UFO's default layer.
+    let mut changes: Vec<(usize, Option<String>)> = Vec::new();
+    let mut seen: HashSet<(&str, &str)> = HashSet::new();
+    let mut given: HashSet<String> = HashSet::new();
+    for (i, m, f) in &sources {
+        let Some(layer) = ds_str(&m.extra, "layer") else { continue };
+        let Some(main) = mains.get(f.as_str()).copied() else {
+            mains.insert(f.as_str(), *m);
+            changes.push((*i, None));
+            continue;
+        };
+        let Some(own) = OwnLayer::of(main) else { continue };
+        if own.layer != layer && seen.insert((f.as_str(), layer)) {
+            continue;
+        }
+        let mut taken: HashSet<String> = own.file_names().map(str::to_string).collect();
+        taken.extend(font.masters.iter().filter_map(|m| ds_str(&m.extra, "layer")).map(str::to_string));
+        for g in font.glyphs.iter() {
+            taken.extend(g.layers.iter().filter(|l| l.master == main.id).filter_map(|l| l.info.name.as_deref()).map(|n| own.file_name(n)));
+        }
+        let name = first_free(layer, |n| !taken.contains(n) && !given.contains(n));
+        given.insert(name.clone());
+        changes.push((*i, Some(name)));
+    }
+    if changes.is_empty() {
+        return Ok(None);
+    }
+    let mut out = font.clone();
+    let masters = Arc::make_mut(&mut out.masters);
+    for (i, layer) in changes {
+        let Some(m) = masters.get_mut(i) else { continue };
+        match layer {
+            Some(layer) => m.extra.insert(Family::Designspace, "layer", Value::String(layer.as_str().into())),
+            None => {
+                m.extra.remove(Family::Designspace, "layer");
+            }
+        }
+    }
+    Ok(Some(out))
 }
 
 /// The ids of the masters the kept document has sources for.
