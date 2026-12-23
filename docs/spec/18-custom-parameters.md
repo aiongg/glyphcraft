@@ -537,8 +537,9 @@ decomposed; `PreFilter` runs before and only in static fonts. Built-in filters a
   filter to, or keeps it away from, those glyphs: `RemoveOverlap; exclude:x,y,z`.
 - Third-party filters define their own argument strings and may not support `include`/`exclude`.
 - **Guess**: a static instance the compiler interpolates (`docs/spec/40-compile.md` § 1.2) is interpolated first; then
-  PreFilter, Scale to UPM and Filter run on the result. The parameters of the font, the origin master and the instance
-  apply. Its corner, cap, segment and smart components, components pinned to a master and brushes are drawn before the
+  PreFilter, Scale to UPM and Filter run on the result. The parameters of the font, the master and the instance
+  apply: the master the instance sits at (an alternate layer or Local Interpolation can be why it is interpolated), else
+  the origin master. Its corner, cap, segment and smart components, components pinned to a master and brushes are drawn before the
   PreFilter runs, because they are drawn in the masters.
 - **Guess** (`variableFontSetting.wholeFontParameters`): a variable font runs both parameters of its variable font
   setting, on every master and special layer, with Scale to UPM between them. Those of the font and its masters are not
