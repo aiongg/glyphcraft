@@ -330,6 +330,7 @@ Rules for every key:
 `lib.plist` of the default source, for the font. In a designspace, where the default source has none of these keys
 (another tool made it the default), the first source that has any gives them all. A save writes them to the default
 source and takes them out of the other sources; a copy that said something else is named in a warning on opening.
+Only the keys of this table move; the lib keys of other tools stay in every source.
 
 | Key | Form |
 |---|---|
