@@ -369,3 +369,23 @@ fn a_converted_file_of_an_opened_truetype_font_keeps_its_direction_on_request() 
     assert!(all_run(&areas(&bytes, 'A'), true), "wound: {:?}", areas(&bytes, 'A'));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A native file saved from an opened variable TrueType font is a source, and instances are made from it as from any.
+#[test]
+fn a_source_saved_from_an_opened_variable_font_gives_instances() {
+    let dir = temp("instances");
+    let (ttf, _) = first(two_masters(), &dir, "variable");
+    let saved = dir.join("Saved.glyphcraft");
+    run(&mut opened(&ttf), "file.saveAs", json!({"path": saved}));
+    let instance = |to: &str| {
+        let output = dir.join(format!("medium.{to}"));
+        run(&mut Session::new(), "font.instantiate", json!({"input": saved, "location": {"wght": 150}, "to": to, "output": output}));
+        output
+    };
+    // Halfway between 300 units and one and a half times that.
+    assert_eq!(nodes(&opened(&instance("ufo")), "A"), [(0.0, 0.0), (375.0, 0.0), (375.0, 300.0), (0.0, 300.0)]);
+    let bytes = std::fs::read(instance("ttf")).unwrap();
+    assert!(points(&bytes, 'A').0.contains(&(375, 300, true)), "{:?}", points(&bytes, 'A').0);
+    assert!(all_run(&areas(&bytes, 'A'), true), "{:?}", areas(&bytes, 'A'));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
