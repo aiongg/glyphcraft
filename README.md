@@ -5,33 +5,66 @@ Rust, and drivable by AI agents as fully as by people. It follows the convention
 Crafting Apps (VectorCraft, PhotoCraft and their siblings) and aims at parity with the leading
 commercial font editor and with the standard open font-engineering tools.
 
-**Status: `.glyphs`, UFO and designspace sources open and save, compiled fonts open, and static fonts and variable TrueType and CFF2 fonts compile with overlaps removed. Edit View, Font View, spacing, kerning and text mode (M3 to M5) are built, and the first waves of M6 to M13 add components, Font Info, feature code (compiled into exported fonts), variable-font tables, hinting, colour layers, command-line table tools, quality checks, font subsetting, a plug-in module runtime, a command console and macros, though much of that does not yet reach exported fonts. The first depth wave adds save prompts on close and quit, an Open chooser and the settings window. A second editor window built on the craft UI components is being ported panel by panel beside the current one. 960 of 1039 commands run and feature parity is about 38% by our own grading; nothing is yet compared with the reference app.** See
-[ROADMAP.md](ROADMAP.md) for the honest assessment.
+**[Feature list with the status of each feature](https://aiongg.github.io/glyphcraft/)**
 
-## What is here
+## Status
 
-| | |
-|---|---|
-| **The plan** | [charter](docs/charter.md) · [architecture](docs/architecture.md) · [decisions](docs/decisions/) · [execution plan](docs/execution-plan.md) · [testing and oracles](docs/testing.md) · [clean-room policy](docs/clean-room.md) · [references](docs/references.md) |
-| **The specification** | [`spec/inventory/`](spec/): 3,744 machine-readable rows covering every command, tool, panel, setting, custom parameter, quality check, CLI subcommand, file format and OpenType table we mean to support. [`docs/spec/`](docs/spec/README.md): 22 behaviour notes written from public documentation, each ending with its open questions |
-| **The skeleton** | A Rust workspace that passes its own gate: the font model, the native file format, a static TrueType compiler, the engine with its command registry and undo, a CLI, a JSON control channel, an MCP server and an egui desktop shell |
-| **The gate** | `cargo xtask ci`: formatting, lints that forbid panics, tests, the inventory check, the parity report, asset and vendor-name checks, crate layering, a WebAssembly build |
+GlyphCraft is an early alpha. Work on copies of your fonts.
+
+What works:
+
+- **Files.** `.glyphs`, `.glyphspackage`, UFO and designspace sources open and save, and compiled
+  fonts open for editing. A save reports what the chosen format cannot hold.
+- **Export.** Static fonts (TrueType and CFF), variable fonts (TrueType and CFF2) and colour fonts,
+  also as WOFF and WOFF2, with kerning, feature code, hinting and overlap removal.
+- **The editor window.** Font View, and Edit View in tabs with drawing tools, components, layers,
+  spacing, kerning and text; Font Info, feature code, masters and instances, colour, macros and
+  quality checks.
+- **Without the window.** Most editing commands also run from the command line, a JSON control
+  channel and an MCP server.
+
+What to expect:
+
+- Most of the listed features are built, but "built" does not mean finished in every detail: of 44
+  features recorded as complete that we tried out, 10 lacked something.
+- The window has had little use by people. Automated tests cover it, but the latest changes have not
+  been tried by hand, and some newer features can be reached only by command.
+- The editor follows public documentation of the leading commercial editor. It has not been
+  compared with that app side by side.
+- There are no installers and no update check yet: build it from source. It has run on Linux and
+  macOS; Windows is untested. The library crates build for WebAssembly, but there is no web app yet.
+
+Known problems that can lose work:
+
+- Renaming a glyph that is in a kerning group can overwrite the groups of the other masters in a UFO
+  or designspace project whose masters have different groups.
+- Pasting an extremely long run of opening brackets into a number field of a panel crashes the app.
 
 ## Try it
 
-```sh
-cargo xtask ci                      # everything below, checked
+You need [Rust](https://rustup.rs) 1.95 or newer. The first build of the window takes several minutes.
 
-# headless: draw a triangle in "A", set its width, save the source, export a font
-cargo run -p glyphcraft-cli -- run \
+```sh
+git clone https://github.com/aiongg/glyphcraft.git
+cd glyphcraft
+cargo run --release -p glyphcraft                  # the editor
+cargo run --release -p glyphcraft -- MyFont.ufo    # the editor, with a font
+```
+
+The command line draws, saves and exports without the window. This draws a triangle in "A", sets its
+width, saves the source and exports a font:
+
+```sh
+cargo run --release -p glyphcraft-cli -- run \
   --cmd path.addPath --params '{"glyph":"A","nodes":[{"x":60,"y":0},{"x":560,"y":0},{"x":310,"y":700}]}' \
   --cmd spacing.setWidth --params '{"glyphs":["A"],"value":620}' \
   --save demo.glyphcraft --export demo.ttf
 
-cargo run -p glyphcraft-cli -- commands            # every engine command, with its parameters
-cargo run -p glyphcraft -- demo.glyphcraft --control 7985    # the window, drivable over 127.0.0.1:7985
-cargo run -p glyphcraft-cli -- mcp                 # MCP server: attaches to the window, or runs headless
+cargo run --release -p glyphcraft-cli -- commands  # every engine command, with its parameters
 ```
+
+It also has tools for finished fonts, among them `check`, `subset`, `instance`, `merge`, `convert`,
+`autohint`, `diff`, `dump` and `proof`. `glyphcraft-cli help` lists them all.
 
 Use it from Claude Code and other agents:
 
@@ -40,29 +73,37 @@ cargo build --release -p glyphcraft-cli
 claude mcp add glyphcraft -- "$PWD/target/release/glyphcraft-cli" mcp
 ```
 
-Details: [`docs/development.md`](docs/development.md), [`docs/mcp.md`](docs/mcp.md),
-[`docs/control-protocol.md`](docs/control-protocol.md).
+The MCP server runs headless, or drives the window when that was started with `--control 7985`.
+Details: [`docs/mcp.md`](docs/mcp.md), [`docs/control-protocol.md`](docs/control-protocol.md).
+
+Found a fault? Please [open an issue](https://github.com/aiongg/glyphcraft/issues) with the steps and,
+if you can share it, the font.
 
 ## How it is built
 
 - **Everything is a command.** One registry of commands with ids, parameter descriptions and JSON
   results. The menus, the CLI, the control channel and the MCP server all run the same ones.
-- **Spec first.** A command has a row in the inventory before it has code; `cargo xtask parity`
-  reports how much of the inventory exists.
-- **Never crash.** No panics in shipped code; a command that fails changes nothing; every command
-  is swept with hostile parameters on every test run.
-- **Checked against oracles.** `glyphcraft-cli oracle` compares compiled fonts, table by table,
-  with what the open reference compilers produce from the same source
-  ([testing](docs/testing.md)). Over the 354-source corpus, every core table matches them or
-  has a written reason.
+- **Spec first.** [`spec/inventory/`](spec/) lists every command, tool, panel, setting, quality check,
+  file format and font table we mean to support, and [`docs/spec/`](docs/spec/README.md) describes
+  their behaviour. A command has a row there before it has code.
+- **Never crash.** Lints ban panics in our code outside tests, a command that fails changes nothing,
+  and every engine command is tested with hostile parameters.
+- **Checked against reference compilers.** `glyphcraft-cli oracle` compares compiled fonts, table by
+  table, with what fontc and fontmake produce from the same source
+  ([testing](docs/testing.md)). A difference is fixed or gets a written reason
+  ([compiling](docs/spec/40-compile.md)).
 - **Clean-room.** Specified from public documentation; no code, prose or assets copied from any
-  reference ([policy](docs/clean-room.md)).
-- **Rust only.** Built and run on Linux so far; macOS, Windows and the browser are targets (the
-  library crates already build for WebAssembly).
+  proprietary app ([policy](docs/clean-room.md)).
+- **Rust only.**
 
 ## For agents and contributors
 
-Start with [`AGENTS.md`](AGENTS.md), then [`docs/status.md`](docs/status.md).
+Start with [`AGENTS.md`](AGENTS.md), then [`docs/status.md`](docs/status.md) and
+[`docs/development.md`](docs/development.md). `cargo xtask ci` runs every check. [ROADMAP.md](ROADMAP.md)
+has the detail of what was built and measured; its overall grades date from November 2026.
+
+Background: [charter](docs/charter.md) · [architecture](docs/architecture.md) ·
+[decisions](docs/decisions/) · [execution plan](docs/execution-plan.md) · [references](docs/references.md)
 
 ## License and credits
 
