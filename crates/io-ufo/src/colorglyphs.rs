@@ -823,12 +823,12 @@ impl Mentions {
     }
 }
 
-/// Folds the glyph `base`; `false` when a master layer of it has a record of its runs and is not
-/// painted by them.
+/// Folds the glyph `base`; `false` when a master layer of it has a record of its runs and is painted
+/// neither by them nor in place.
 fn fold_glyph(font: &mut Font, uses: &mut Uses, base: &str) -> bool {
     let Some(read) = uses.live(font, base).cloned() else { return true };
     let mut joins: Joins = read.layers.iter().filter_map(|l| Some((l.master.clone(), full_color_runs(l)?))).collect();
-    let asked = joins.len();
+    let asked: Vec<String> = joins.keys().cloned().collect();
     let mut all = fold_layers(font, uses, &read, &|_| true, &joins);
     while !all.refused.is_empty() {
         joins.retain(|m, _| !all.refused.contains(m));
@@ -858,7 +858,7 @@ fn fold_glyph(font: &mut Font, uses: &mut Uses, base: &str) -> bool {
                 for (name, _) in &f.used {
                     uses.go(font, name);
                 }
-                return joins.len() == asked;
+                return asked.iter().all(|m| joins.contains_key(m) || f.own.contains(m));
             }
             Err(Differs::Layers(masters)) => {
                 joins.retain(|m, _| !masters.contains(m));
@@ -876,7 +876,7 @@ fn fold_glyph(font: &mut Font, uses: &mut Uses, base: &str) -> bool {
     for master in all.selfs {
         uses.unread(font, &master, base);
     }
-    asked == 0
+    asked.is_empty()
 }
 
 /// What a list layer takes of the layer glyph it paints.

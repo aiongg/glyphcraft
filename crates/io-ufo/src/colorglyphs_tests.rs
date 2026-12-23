@@ -680,6 +680,14 @@ fn a_record_of_fills_that_does_not_fit_leaves_every_drawing_in_a_layer() {
     assert_eq!(warnings, Vec::<String>::new());
     assert_eq!(painted(&back, "A").iter().map(|l| l.shapes.clone()).collect::<Vec<_>>(), [row(100.0, &[1, 1, 0])]);
 
+    // One fill paints the master layer in place, whatever an older record says.
+    paint_master(&mut font, "A", &m, row(100.0, &[1, 1, 1]));
+    filled.insert("lib.plist".into(), crate::ufo::write(&font).unwrap()["lib.plist"].clone());
+    let (back, warnings) = crate::ufo::read_reporting(&filled).unwrap();
+    assert_eq!(warnings, Vec::<String>::new());
+    assert_eq!(painted(&back, "A").iter().map(|l| l.shapes.clone()).collect::<Vec<_>>(), [row(100.0, &[1, 1, 1])]);
+    paint_master(&mut font, "A", &m, row(100.0, &[1, 1, 0]));
+
     // Without a record the paints may be layers that were drawn apart from the master layer.
     let (back, warnings) = crate::ufo::read_reporting(&crate::ufo::write_plain(&font).unwrap()).unwrap();
     assert_eq!(warnings, Vec::<String>::new());
