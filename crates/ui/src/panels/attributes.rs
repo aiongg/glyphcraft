@@ -1,4 +1,4 @@
-//! Attributes: stroke, fill, gradient and shadows of the selected paths of a full-colour layer, each control running an
+//! Attributes: stroke, fill, gradient, shadows and pattern image of the selected paths of a full-colour layer, each control running an
 //! `attributes.*` command on those paths (rows `inspector.attributes`, `inspector.attributes.gradientBar`).
 //!
 //! | Control | Command |
@@ -10,8 +10,10 @@
 //! | Remove Stroke | `attributes.removeStroke` |
 //! | Fill colour (hidden while a gradient is present) | `attributes.setFillColor` |
 //! | Remove Fill | `attributes.removeFill` |
-//! | Gradient type: linear, radial | `attributes.setGradientType` |
+//! | Gradient type: linear, radial, conic | `attributes.setGradientType` |
 //! | Remove Gradient | `attributes.removeGradient` |
+//! | a radial gradient's radii (percent of the path's width), rotation and Keep Circular; a conic one's start and sweep | `attributes.setGradientGeometry` |
+//! | Remove Shadow, Remove Inner Shadow, Remove Pattern Image | `attributes.removeAttribute` |
 //! | the gradient bar: a stop added, removed, dragged or recoloured | `attributes.addGradientStop`, `removeGradientStop`, `setGradientStopColor` |
 //! | Add Stop: a stop in the middle of the widest gap | `attributes.addGradientStop` |
 //! | a stop's offset or colour | `attributes.setGradientStopColor` with `offset` or `color` |
@@ -20,14 +22,14 @@
 //! A colour shows as a well beside its `#RRGGBBAA` text; a click on the well opens a colour picker with an opacity
 //! row. A fully transparent colour is a removed fill or stroke. A colour field commits on Enter or leaving it, and the
 //! picker and the gradient bar commit when a gesture ends, so one edit is one undo step. With several paths, a control shows
-//! a value only when every path has it.
+//! a value only when every path has it. Without a path to edit the panel says what to do to get one.
 
 use craft::behavior::Mixed;
 use craft::color_ui::ui::gradient::{ColorStop, GradientEditor, GradientStops, StopRows, StopRules};
 use craft::color_ui::ui::{ColorPopover, PickedColor};
 use craft::theme::Srgba;
 use craft::ui::buttons::Button;
-use craft::ui::choice::Segmented;
+use craft::ui::choice::{Checkbox, Segmented};
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Tracked};
 use craft::ui::display::{Shade, Text};
 use craft::ui::layout_components::Row;
@@ -39,7 +41,7 @@ use serde_json::{Value, json};
 
 use super::widgets::{self, NumberEdit};
 use crate::app::Msg;
-use crate::app::models::color::{AttributesModel, Rgba8, ShadowLine, hex, parse_hex};
+use crate::app::models::color::{AttributesModel, GradientShape, Missing, Rgba8, ShadowLine, hex, parse_hex};
 
 /// Longest colour text a colour field takes.
 const MAX_COLOR_TEXT: usize = 16;
@@ -64,6 +66,13 @@ craft::ui::words! {
         gradient_type: "glyphcraftAttributes.gradientType" = "Gradient Type";
         linear: "glyphcraftAttributes.linear" = "Linear";
         radial: "glyphcraftAttributes.radial" = "Radial";
+        conic: "glyphcraftAttributes.conic" = "Conic";
+        start_radius: "glyphcraftAttributes.startRadius" = "Start Radius (% of width)";
+        end_radius: "glyphcraftAttributes.endRadius" = "End Radius (% of width)";
+        rotation: "glyphcraftAttributes.rotation" = "Rotation (°)";
+        circle: "glyphcraftAttributes.circle" = "Keep Circular";
+        start_angle: "glyphcraftAttributes.startAngle" = "Start Angle (°)";
+        sweep: "glyphcraftAttributes.sweep" = "Sweep (°)";
         remove_gradient: "glyphcraftAttributes.removeGradient" = "Remove Gradient";
         gradient_bar: "glyphcraftAttributes.gradientBar" = "Gradient Stops";
         add_stop: "glyphcraftAttributes.addStop" = "Add Stop";
@@ -72,7 +81,16 @@ craft::ui::words! {
         remove_stop: "glyphcraftAttributes.removeStop" = "Remove Stop";
         shadow_line: "glyphcraftAttributes.shadowLine" = "Shadow: blur {blur}, offset {x}, {y}";
         inner_shadow_line: "glyphcraftAttributes.innerShadowLine" = "Inner Shadow: blur {blur}, offset {x}, {y}";
-        none: "glyphcraftAttributes.none" = "Select a path on a full-colour layer";
+        remove_shadow: "glyphcraftAttributes.removeShadow" = "Remove Shadow";
+        remove_inner_shadow: "glyphcraftAttributes.removeInnerShadow" = "Remove Inner Shadow";
+        pattern_line: "glyphcraftAttributes.patternLine" = "Pattern Image: {file}";
+        remove_pattern: "glyphcraftAttributes.removePattern" = "Remove Pattern Image";
+        /// Shown while no glyph is edited.
+        no_glyph: "glyphcraftAttributes.noGlyph" = "Open a glyph and select a path on a layer of the kind Color";
+        /// Shown on a layer without colours of its own.
+        no_color_layer: "glyphcraftAttributes.noColorLayer" = "The paths of this layer have no colours of their own. In the Layers panel, click New Backup Layer, select the new layer and choose Colour Layer › Color. Then select a path.";
+        /// Shown on a full-colour layer without a selected path.
+        no_path: "glyphcraftAttributes.noPath" = "Select a path to set its fill, stroke or gradient";
     }
 }
 
@@ -211,7 +229,12 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
     let m: &AttributesModel = props.model;
     let sent = &mut *props.sent;
     let Some(targets) = &m.targets else {
-        Text::new(words.none.clone()).shade(Shade::Muted).show(ui);
+        let text = match m.missing {
+            Missing::Glyph => &words.no_glyph,
+            Missing::ColorLayer => &words.no_color_layer,
+            Missing::Path => &words.no_path,
+        };
+        Text::new(text.clone()).shade(Shade::Muted).show(ui);
         return;
     };
     let run = |sent: &mut Vec<Msg>, id: &str, extra: Value| sent.push(Msg::run(id, targets.with(extra)));
@@ -257,9 +280,14 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
     }
 
     if m.any_gradient {
-        let kinds = [("linear", &words.linear), ("radial", &words.radial)];
+        let kinds = [("linear", &words.linear), ("radial", &words.radial), ("conic", &words.conic)];
         if let Some(kind) = segmented(ui, &words.gradient_type, m.gradient_type.as_ref(), &kinds) {
             run(sent, "attributes.setGradientType", json!({ "type": kind }));
+        }
+        if let Some(shape) = m.gradient_shape
+            && let Some(params) = geometry(ui, &words, shape)
+        {
+            run(sent, "attributes.setGradientGeometry", params);
         }
         let bar = GradientEditor::new(words.gradient_bar.clone(), Bind::given(gradient_stops(&m.stops)))
             .rules(StopRules::new(StopRows::Combined).stops(2, MAX_STOPS))
@@ -294,12 +322,58 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         }
     }
 
-    // Shadows: stored and drawn by image export only; listed so the person knows they are there.
-    for (template, shadow) in [(&words.shadow_line, &m.shadow), (&words.inner_shadow_line, &m.inner_shadow)] {
-        if let Some(s) = shadow {
-            Text::new(Label::from(shadow_text(template, s))).shade(Shade::Muted).show(ui);
+    // Stored and drawn by image export only; listed so the person knows they are there.
+    let effects = [
+        ("shadow", m.shadow.as_ref().map(|s| shadow_text(&words.shadow_line, s)), &words.remove_shadow),
+        ("innerShadow", m.inner_shadow.as_ref().map(|s| shadow_text(&words.inner_shadow_line, s)), &words.remove_inner_shadow),
+        ("patternImage", m.pattern_image.as_ref().map(|file| words.pattern_line.as_str().replace("{file}", file)), &words.remove_pattern),
+    ];
+    for (attribute, line, remove) in effects {
+        let Some(line) = line else { continue };
+        let _ = Row::new().wrap(true).id_salt(("glyphcraftAttributes.effect", attribute)).show(ui, |ui, _| {
+            Text::new(Label::from(line.clone())).shade(Shade::Muted).show(ui);
+            if Button::new(remove.clone()).show(ui).clicked() {
+                run(sent, "attributes.removeAttribute", json!({ "attribute": attribute }));
+            }
+        });
+    }
+}
+
+/// Largest radius the fields take, in percent of the path's width (the command's limit).
+const MAX_RADIUS: f64 = 100_000.0;
+/// Largest angle either way, in degrees.
+const MAX_ANGLE: f64 = 360.0;
+
+/// The fields of a radial or conic gradient's numbers; the parameters of the one that changed.
+fn geometry(ui: &mut Ui, words: &AttributesWords, shape: GradientShape) -> Option<Value> {
+    let mut changed = None;
+    let angle = |ui: &mut Ui, label: &Label, key: &str, value: f64| {
+        widgets::number(ui, label.clone(), Some(value)).map(|v| json!({ key: v.clamp(-MAX_ANGLE, MAX_ANGLE) }))
+    };
+    match shape {
+        GradientShape::Radial { start_radius, end_radius, angle: rotation, circle } => {
+            for (label, key, value) in [(&words.start_radius, "startRadius", start_radius), (&words.end_radius, "endRadius", end_radius)] {
+                if let Some(v) = widgets::number(ui, label.clone(), Some(value * 100.0)) {
+                    changed = Some(json!({ key: v.clamp(0.0, MAX_RADIUS) / 100.0 }));
+                }
+            }
+            // A circle has no rotation.
+            if !circle && let Some(params) = angle(ui, &words.rotation, "angle", rotation) {
+                changed = Some(params);
+            }
+            if let Some(on) = Checkbox::new(Bind::given(circle)).label(words.circle.clone()).show(ui).events.committed() {
+                changed = Some(json!({ "circle": on }));
+            }
+        }
+        GradientShape::Conic { start_angle, sweep } => {
+            for (label, key, value) in [(&words.start_angle, "startAngle", start_angle), (&words.sweep, "sweep", sweep)] {
+                if let Some(params) = angle(ui, label, key, value) {
+                    changed = Some(params);
+                }
+            }
         }
     }
+    changed
 }
 
 /// A segmented row named `label` over `current` (`None`: mixed, no segment on); the value picked.
@@ -323,7 +397,7 @@ mod tests {
 
     use super::{Props, gradient_stops, new_stop_offset, rgba8, show, srgba, stop_edit};
     use crate::app::Msg;
-    use crate::app::models::color::AttributesModel;
+    use crate::app::models::color::{AttributesModel, GradientShape, Missing, ShadowLine};
     use crate::app::models::palette::Targets;
 
     fn fixture(model: AttributesModel) -> (Fixture, Rc<RefCell<Vec<Msg>>>) {
@@ -375,6 +449,44 @@ mod tests {
             *posted.borrow(),
             vec![Msg::run("attributes.addGradientStop", json!({"glyph": "A", "layer": "color", "shapes": [0], "offset": 0.625}))]
         );
+    }
+
+    /// A radial gradient's radius is typed in percent of the path's width, and a shadow has a button that removes it.
+    #[test]
+    fn a_radius_and_remove_shadow_run_their_commands() {
+        let (mut fixture, posted) = fixture(AttributesModel {
+            targets: targets(),
+            any_gradient: true,
+            gradient_type: Some("radial".into()),
+            stops: vec![(0.0, [255, 0, 0, 255]), (1.0, [0, 0, 255, 255])],
+            gradient_shape: Some(GradientShape::Radial { start_radius: 0.0, end_radius: 0.5, angle: 0.0, circle: true }),
+            shadow: Some(ShadowLine { blur: 10.0, x: 10.0, y: -10.0 }),
+            ..Default::default()
+        });
+        fixture.settle();
+        assert!(fixture.by_label("Rotation (°)").is_none(), "a circle has no rotation");
+        let end = fixture.by_label("End Radius (% of width)").expect("the end radius field");
+        fixture.click(&end).key(Key::A, Modifiers::COMMAND).type_text("75").key(Key::Enter, Modifiers::NONE).settle();
+        let remove = fixture.by_label("Remove Shadow").expect("the Remove Shadow button");
+        fixture.click(&remove).settle();
+        assert_eq!(
+            *posted.borrow(),
+            vec![
+                Msg::run("attributes.setGradientGeometry", json!({"glyph": "A", "layer": "color", "shapes": [0], "endRadius": 0.75})),
+                Msg::run("attributes.removeAttribute", json!({"glyph": "A", "layer": "color", "shapes": [0], "attribute": "shadow"})),
+            ]
+        );
+    }
+
+    /// Without a path to edit the panel says how to get one: the way to a colour layer, or to select a path.
+    #[test]
+    fn an_empty_panel_says_what_to_do() {
+        let words = super::AttributesWords::default();
+        for (missing, text) in [(Missing::Glyph, &words.no_glyph), (Missing::ColorLayer, &words.no_color_layer), (Missing::Path, &words.no_path)] {
+            let (mut fixture, _) = fixture(AttributesModel { missing, ..Default::default() });
+            fixture.settle();
+            assert!(fixture.by_label(text.as_str()).is_some(), "{missing:?}");
+        }
     }
 
     /// Each edit of the gradient bar becomes one stop command: an added stop with its offset and colour, a removed

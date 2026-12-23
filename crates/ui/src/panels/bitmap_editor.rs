@@ -4,7 +4,8 @@
 //! The top row holds the glyph and strike, the bitmap at its actual size (one screen pixel a pixel), the tool (Magnify,
 //! Pencil, Line, Shift, Hand), the Outline and Grid switches, Recalculate (`bitmap.regenerateGlyphs` on this glyph and
 //! strike) and Strike Properties (`dialog.strikeProperties` on this strike). A secondary click on the canvas opens its
-//! menu: the rectangle and ellipse tools, the flips and quarter turns (`bitmap.transform`), Set Width
+//! menu: the rectangle and ellipse tools, the flips and quarter turns (`bitmap.transform`), Copy, Paste and
+//! Clear Pixels (`bitmap.copyRegion`, `bitmap.pasteRegion`, `bitmap.editRegion`, on the whole bitmap), Set Width
 //! (`dialog.bitmapWidth`) and Fit in Window. A Magnify click shows the pixels larger around the pixel clicked, with Alt
 //! smaller; a Hand drag moves the view. A grey strike adds the Shades palette: one swatch per level, the drawing level marked; a click picks the
 //! level. The canvas reports presses, drags and releases in strike pixels as `ViewMsg::Bitmap`; the shell turns each
@@ -31,7 +32,7 @@ use crate::app::{Msg, ViewMsg};
 use crate::canvas::tokens::Tokens;
 use crate::panels::attributes::srgba;
 use crate::panels::font_view::cells::strike_texture;
-use crate::shell::bitmap_editor::{BitmapCanvas, MAX_PIXEL_SIZE, MIN_PIXEL_SIZE, PixelFrame, SET};
+use crate::shell::bitmap_editor::{BitmapCanvas, BitmapInput, MAX_PIXEL_SIZE, MIN_PIXEL_SIZE, PixelFrame, SET};
 
 /// Pixels of room around the glyph's box and line band.
 const PAD: i32 = 2;
@@ -48,6 +49,9 @@ const GRID_SHARE: f32 = 0.35;
 /// The values of the canvas menu's items: a tool's word, a transform's `op`, or one of these.
 const FIT: &str = "fit";
 const SET_WIDTH: &str = "setWidth";
+const COPY: &str = "copy";
+const PASTE: &str = "paste";
+const CLEAR: &str = "clear";
 const TRANSFORMS: [&str; 5] = ["flipH", "flipV", "rotate90cw", "rotate90ccw", "rotate180"];
 /// Swatches to a row of the Shades palette.
 const SHADES_PER_ROW: usize = 16;
@@ -74,6 +78,11 @@ craft::ui::words! {
         rotate_cw: "glyphcraftBitmapEditor.rotateCw" = "Rotate 90° Clockwise";
         rotate_ccw: "glyphcraftBitmapEditor.rotateCcw" = "Rotate 90° Counterclockwise";
         rotate_180: "glyphcraftBitmapEditor.rotate180" = "Rotate 180°";
+        copy: "glyphcraftBitmapEditor.copy" = "Copy Pixels";
+        paste: "glyphcraftBitmapEditor.paste" = "Paste Pixels";
+        /// Why Paste Pixels is off.
+        nothing_copied: "glyphcraftBitmapEditor.nothingCopied" = "Copy the pixels of a glyph first";
+        clear: "glyphcraftBitmapEditor.clear" = "Clear Pixels";
         set_width: "glyphcraftBitmapEditor.setWidth" = "Set Width…";
         /// Why Set Width is off in a font with outlines.
         width_follows: "glyphcraftBitmapEditor.widthFollows" = "The width follows the outline";
@@ -324,6 +333,8 @@ fn menu(
     let transform = |op: &'static str, label: &Label| Entry::new(op, label.clone()).enabled(drawn);
     let width = Entry::new(SET_WIDTH, words.set_width.clone());
     let width = if model.has_outlines { width.disabled_reason(words.width_follows.clone()) } else { width };
+    let paste = Entry::new(PASTE, words.paste.clone());
+    let paste = if model.can_paste { paste } else { paste.disabled_reason(words.nothing_copied.clone()) };
     let entries: Vec<Entry<&'static str>> = vec![
         tool("rectangle", &words.rectangle),
         tool("filledRectangle", &words.filled_rectangle),
@@ -335,6 +346,10 @@ fn menu(
         transform("rotate90cw", &words.rotate_cw),
         transform("rotate90ccw", &words.rotate_ccw),
         transform("rotate180", &words.rotate_180),
+        Entry::separator(),
+        Entry::new(COPY, words.copy.clone()).enabled(drawn),
+        paste,
+        Entry::new(CLEAR, words.clear.clone()).enabled(drawn),
         Entry::separator(),
         width,
         Entry::separator(),
@@ -348,6 +363,14 @@ fn menu(
         Some(SET_WIDTH) => {
             let params = json!({"dialog": "dialog.bitmapWidth", "params": {"glyph": glyph, "strike": strike}});
             sent.push(Msg::Shell(CommandRef::with_params("dialog.open", params)));
+        }
+        Some(COPY) => sent.push(Msg::View(ViewMsg::Bitmap(BitmapInput::Copy))),
+        Some(PASTE) => sent.push(Msg::View(ViewMsg::Bitmap(BitmapInput::Paste))),
+        Some(CLEAR) => {
+            if let Some(b) = &model.bitmap {
+                let rect = json!({"x": b.left, "y": b.bottom, "width": b.width, "height": b.height});
+                sent.push(Msg::run("bitmap.editRegion", json!({"glyph": glyph, "strike": strike, "rect": rect, "op": "clear"})));
+            }
         }
         Some(op) if TRANSFORMS.contains(&op) => {
             sent.push(Msg::run("bitmap.transform", json!({"glyphs": [glyph], "strike": strike, "op": op})));

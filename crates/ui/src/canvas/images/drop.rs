@@ -4,18 +4,21 @@
 //! | Where | One file | Several files |
 //! |---|---|---|
 //! | the canvas, while an Edit View tab shows ([`take`]) | the edited glyph's active layer, on the side being edited | the glyphs their names match, on the edited layer's master |
+//! | the canvas, on an iColor or svg layer ([`layer_image`]) | that layer's image, for a file of the layer's kind (`layer.setIColorImage`, `layer.setSvgImage`) | as above |
 //! | a Font View cell (`panels::font_view::grid`, [`cell_params`]) | that glyph's layer of Font View's master | the glyphs their names match, on Font View's master |
 //!
 //! On the web a dropped file has no path, only a name, and is not placed (its bytes would need the memory store).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::assets::MAX_ADD_IMAGE_FILES;
+use glyphcraft_engine::color::layers::{self as color_layers, ColorLayerKind};
 use glyphcraft_engine::imagery::ImageFormat;
 use glyphcraft_engine::model::LayerSide;
 use serde_json::{Map, Value, json};
 
+use crate::app::files::BITMAP_EXTENSIONS;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::tools;
 
@@ -50,9 +53,27 @@ pub fn take(app: &mut GlyphCraftApp, ctx: &egui::Context) {
         i.raw.dropped_files = rest;
         ours.iter().map(|f| f.path().to_path_buf()).collect()
     });
-    if let Some(params) = canvas_params(app, &paths) {
+    if let Some((command, params)) = layer_image(app, &paths) {
+        app.sent.push(Msg::run(command, params));
+    } else if let Some(params) = canvas_params(app, &paths) {
         app.sent.push(Msg::run("glyph.addImage", params));
     }
+}
+
+/// The command that makes the one file of `paths` the image of the edited iColor or svg layer, which places it at the
+/// layer's size; `None` on another layer, on the background, or for a file of another kind.
+pub fn layer_image(app: &GlyphCraftApp, paths: &[PathBuf]) -> Option<(&'static str, Value)> {
+    let files = image_paths(paths.iter().map(PathBuf::as_path));
+    let [file] = files.as_slice() else { return None };
+    let target = tools::target(&app.session, &app.view).filter(|t| t.side == LayerSide::Foreground)?;
+    let layer = app.session.font().ok()?.glyph(&target.glyph)?.layers.iter().find(|l| l.id == target.layer)?;
+    let extension = Path::new(file).extension()?.to_str()?.to_ascii_lowercase();
+    let command = match color_layers::kind(layer)? {
+        ColorLayerKind::IColor(_) if BITMAP_EXTENSIONS.contains(&extension.as_str()) => "layer.setIColorImage",
+        ColorLayerKind::Svg if extension == "svg" => "layer.setSvgImage",
+        _ => return None,
+    };
+    Some((command, json!({"glyph": target.glyph, "layer": target.layer, "path": file})))
 }
 
 /// The `glyph.addImage` parameters for `paths` dropped on the canvas; `None` without an image or an edited glyph.

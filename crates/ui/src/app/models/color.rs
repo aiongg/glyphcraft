@@ -5,7 +5,9 @@
 
 use craft::ui::contract::{PlainData, Tracked};
 use glyphcraft_engine::color::palette::{self as color_palette, Palettes};
+use glyphcraft_engine::color_drawing::files::PATTERN_IMAGE_KEY;
 use glyphcraft_engine::model::{Color, Dimension, GradientKind, Shape, ShapeAttrs};
+use glyphcraft_model::Family;
 use glyphcraft_tools::Selection;
 use serde_json::{Value, json};
 
@@ -30,12 +32,35 @@ pub struct ShadowLine {
     pub y: f64,
 }
 
+/// Why the Attributes panel has nothing to edit.
+#[derive(PlainData, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Missing {
+    /// No glyph layer is being edited: Font View shows, or the background is edited.
+    #[default]
+    Glyph,
+    /// The edited layer is not a full-colour layer.
+    ColorLayer,
+    /// No path of the full-colour layer is selected.
+    Path,
+}
+
+/// The numbers of a radial or conic gradient, as `attributes.setGradientGeometry` takes them.
+#[derive(PlainData, Clone, Copy, Debug, PartialEq)]
+pub enum GradientShape {
+    /// Radii as fractions of the path's width, the ellipse's rotation in degrees, and whether it stays a circle.
+    Radial { start_radius: f64, end_radius: f64, angle: f64, circle: bool },
+    /// Where the sweep starts and how far it turns, in degrees.
+    Conic { start_angle: f64, sweep: f64 },
+}
+
 /// The Attributes panel. A value is `None` when the selected paths differ.
 #[derive(PlainData, Clone, Debug, Default, PartialEq)]
 pub struct AttributesModel {
     /// The targets of the `attributes.*` commands with the selected paths as `shapes`; `None` while the edited layer is
     /// not a full-colour layer or no path is selected.
     pub targets: Option<Targets>,
+    /// What is missing while `targets` is `None`.
+    pub missing: Missing,
     pub stroke_width: Option<f64>,
     /// `center`, `inside` or `outside`.
     pub alignment: Option<String>,
@@ -47,9 +72,13 @@ pub struct AttributesModel {
     pub gradient_type: Option<String>,
     /// The first gradient's stops: offset from 0 to 1 and colour.
     pub stops: Vec<(f64, Rgba8)>,
-    /// The first path's shadow and inner shadow.
+    /// The radii or angles; `None` as well for linear gradients.
+    pub gradient_shape: Option<GradientShape>,
+    /// The first shadow and inner shadow among the selected paths.
     pub shadow: Option<ShadowLine>,
     pub inner_shadow: Option<ShadowLine>,
+    /// The file name of the first pattern image among the selected paths; empty for one that names no file.
+    pub pattern_image: Option<String>,
 }
 
 /// The stroke alignments and their stored positions.
@@ -95,6 +124,16 @@ fn common<T: PartialEq, I>(items: &[I], get: impl Fn(&I) -> T) -> Option<T> {
     values.all(|v| v == first).then_some(first)
 }
 
+fn gradient_shape(kind: &GradientKind) -> Option<GradientShape> {
+    match *kind {
+        GradientKind::Linear { .. } => None,
+        GradientKind::Radial { start_radius, end_radius, angle, circle, .. } => {
+            Some(GradientShape::Radial { start_radius, end_radius, angle, circle })
+        }
+        GradientKind::Conic { start_angle, angle, .. } => Some(GradientShape::Conic { start_angle, sweep: angle }),
+    }
+}
+
 fn alignment(a: &ShapeAttrs) -> &'static str {
     let position = match a.stroke_pos {
         Some(Dimension::Number(n)) => n,
@@ -127,7 +166,7 @@ fn attributes(cx: &ProjectCx<'_>, selection: &Selection) -> Option<AttributesMod
     let font = cx.session.font().ok()?;
     let scene = scene(font, cx.session.glyph_data().ok().as_deref(), cx.view, None)?;
     if !scene.layer.info.attrs.full_color {
-        return None;
+        return Some(AttributesModel { missing: Missing::ColorLayer, ..AttributesModel::default() });
     }
     let paths: Vec<usize> = selected_paths(selection).into_iter().filter(|&s| scene.path(s).is_some()).collect();
     let attrs: Vec<ShapeAttrs> = paths
@@ -138,7 +177,7 @@ fn attributes(cx: &ProjectCx<'_>, selection: &Selection) -> Option<AttributesMod
         })
         .collect();
     if attrs.is_empty() {
-        return None;
+        return Some(AttributesModel { missing: Missing::Path, ..AttributesModel::default() });
     }
     let spec = glyphcraft_engine::find_command("attributes.setFillColor")?;
     let mut t = targets::selection_targets(&scene, selection, spec);
@@ -156,8 +195,12 @@ fn attributes(cx: &ProjectCx<'_>, selection: &Selection) -> Option<AttributesMod
         })
         .unwrap_or_default();
     let shadow = |s: Option<&glyphcraft_engine::model::Shadow>| s.map(|s| ShadowLine { blur: s.blur, x: s.offset[0], y: s.offset[1] });
-    let first = attrs.first();
+    let pattern = |a: &ShapeAttrs| {
+        let file = a.extra.get(Family::Native, PATTERN_IMAGE_KEY)?.as_str().unwrap_or_default().trim();
+        Some(file.rsplit(['/', '\\']).next().unwrap_or_default().to_string())
+    };
     Some(AttributesModel {
+        missing: Missing::default(),
         targets: Some(Targets { json: Value::Object(t).to_string(), ..Default::default() }),
         stroke_width: common(&attrs, |a| match a.stroke_width {
             Some(Dimension::Number(n)) => Some(n),
@@ -178,7 +221,9 @@ fn attributes(cx: &ProjectCx<'_>, selection: &Selection) -> Option<AttributesMod
         .flatten()
         .map(str::to_string),
         stops,
-        shadow: shadow(first.and_then(|a| a.shadow.as_ref())),
-        inner_shadow: shadow(first.and_then(|a| a.shadow_in.as_ref())),
+        gradient_shape: common(&attrs, |a| a.gradient.as_ref().and_then(|g| gradient_shape(&g.kind))).flatten(),
+        shadow: shadow(attrs.iter().find_map(|a| a.shadow.as_ref())),
+        inner_shadow: shadow(attrs.iter().find_map(|a| a.shadow_in.as_ref())),
+        pattern_image: attrs.iter().find_map(pattern),
     })
 }

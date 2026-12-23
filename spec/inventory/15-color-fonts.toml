@@ -697,16 +697,17 @@ controls = [
   "plus button beside the heading: add Gradient, Shadow, Inner Shadow, Pattern Image",
   "Stroke: width field (font units), alignment buttons centre / left / right, colour swatch, minus button",
   "Fill: colour swatch, minus button (hidden while a gradient is present)",
-  "Gradient: linear / radial type icons, gradient bar with stop knobs",
+  "Gradient: linear / radial / conic type icons, radii and rotation of a radial gradient, start and sweep of a conic one, gradient bar with stop knobs",
+  "Shadow, Inner Shadow and Pattern Image lines with a Remove button each",
   "swatch with a red diagonal line = fully transparent colour",
 ]
 area = "color"
 milestone = "M11"
 summary = "Style inspector for the selected paths of a full-colour layer, shown at the bottom of the Palette and toggled together with the Info display by View › Show Info (Cmd+Shift+I). Stroke and Fill are present from the start; the other controls appear once added with the plus button."
 ref = "Color Fonts › SVG Color Fonts › Creating SVG Glyphs"
-notes = "Built in M11.15. Shown while a path of a full-colour layer is selected; every control runs an attributes command on the selected paths, and a colour picked in a swatch runs once, when its picker closes. In the craft UI (`crates/ui`) the Attributes panel shows each colour as a swatch beside its `#RRGGBBAA` text field, which runs its command when it commits; it follows the layer the canvas edits. Documented, not yet observed."
+notes = "Built in M11.15. Shown while a path of a full-colour layer is selected; every control runs an attributes command on the selected paths, and a colour picked in a swatch runs once, when its picker closes. In the craft UI (`crates/ui`) the Attributes panel shows each colour as a swatch beside its `#RRGGBBAA` text field, which runs its command when it commits; it follows the layer the canvas edits. Without a path to edit it says how to get one: make a colour layer in the Layers panel, or select a path. A pattern image asks for its file. Documented, not yet observed."
 guesses = [
-  "The stroke alignment buttons read Centre, Left and Right, and shadows show as read-only lines (blur and offset), without a minus button. Settled by adding a shadow in the reference's inspector.",
+  "The stroke alignment buttons read Centre, Left and Right, and shadows show as read-only lines (blur and offset) with a Remove button. Settled by adding a shadow in the reference's inspector.",
   "With several paths selected the bar shows the first path's gradient and the other controls show a value only when every path has it. Settled by selecting two paths with different gradients in the reference.",
 ]
 status = "handbook"
