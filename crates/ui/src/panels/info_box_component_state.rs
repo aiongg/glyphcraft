@@ -25,7 +25,7 @@ use serde_json::{Map, Value, json};
 
 use super::widgets::{self, NumberEdit};
 use crate::app::Msg;
-use crate::app::models::component_state::{ComponentSource, ComponentState};
+use crate::app::models::component_state::ComponentSource;
 use crate::app::models::components::ComponentBox;
 
 craft::ui::words! {

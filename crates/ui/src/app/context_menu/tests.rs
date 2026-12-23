@@ -9,7 +9,7 @@ use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Pos2, Rect, vec2};
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Font, Layer};
+use glyphcraft_engine::model::{Font, Layer, Shape};
 use serde_json::{Value, json};
 
 use super::glyph_menu::{self, GlyphAction, MAX_MENU_TAGS, Mark};
@@ -180,7 +180,7 @@ fn reverse_paths_turns_on_and_off_again() {
         let item = items.into_iter().find(|i| i["command"] == "path.setReversePaths").unwrap_or_else(|| panic!("{menu}"));
         assert_eq!(item["checked"], !on, "{item}");
         call(&mut app, "ui.contextMenu.invoke", json!({"command": "path.setReversePaths"}));
-        assert_eq!(layer(&app).paths().next().unwrap().info.attrs.reverse_paths, on);
+        assert_eq!(matches!(&layer(&app).shapes[0], Shape::Path(p) if p.info.attrs.reverse_paths), on);
     }
 }
 

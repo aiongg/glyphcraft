@@ -18,6 +18,7 @@ use glyphcraft_engine::model::{Font, Layer, LayerSide, Path, Shape};
 use glyphcraft_engine::params::TargetKind;
 use glyphcraft_tools::attachment::{self, AttachmentKind};
 use glyphcraft_tools::{GuideScope, Scene, Selection, guide_drag};
+use serde_json::Value;
 
 use crate::app::models::components::{caps_on_nodes, segments_on_nodes, selected_components};
 use crate::canvas::tools::targets::{selected_segments, selection_targets};

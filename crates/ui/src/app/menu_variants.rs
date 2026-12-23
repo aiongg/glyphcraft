@@ -27,7 +27,11 @@ pub fn rows(row: &Row) -> Option<Vec<Row>> {
     let one = |&(word, label): &(&str, &str)| {
         let mut params = Map::new();
         params.insert(v.param.into(), json!(word));
-        Row { path: path.clone(), command: CommandRef::with_params(v.command, Value::Object(params)), label: label.into(), ..row.clone() }
+        let mut one = row.clone();
+        one.path = path.clone();
+        one.command = CommandRef::with_params(v.command, Value::Object(params));
+        one.label = label.into();
+        one
     };
     Some(v.rows.iter().map(one).collect())
 }
