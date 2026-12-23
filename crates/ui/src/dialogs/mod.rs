@@ -44,6 +44,7 @@ mod filters;
 pub mod find_glyphs;
 pub mod font_data;
 pub mod font_questions;
+pub mod font_info_tools;
 pub mod form;
 mod glyph_dialogs;
 pub mod glyph_list;
@@ -166,6 +167,7 @@ pub const SPECS: &[&[DialogSpec]] = &[
     macros::SPECS,
     node_dialogs::SPECS,
     glyph_dialogs::SPECS,
+    font_info_tools::SPECS,
 ];
 
 /// Whether the command `id` waits for `GlyphCraftApp::drain`.

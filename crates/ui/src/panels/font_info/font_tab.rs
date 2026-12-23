@@ -8,6 +8,9 @@
 //! | the version stepper | `font.info.stepVersion` |
 //! | Update | `font.info.updateDate` |
 //! | the plus beside General or Custom Parameters | `font.info.openDialog` with the field or parameter picker |
+//! | the menu beside General | the clean-up dialogs and Add Release Fields ([`super::tools_menu`]) |
+//! | the arrows beside Custom Parameters | `font.customParameters.move` ([`super::param_order`]) |
+//! | Names for Axis Values, Variation Sequences | their dialogs and removals ([`super::font_lists`]) |
 //! | the plus beside Axes | `font.axes.add` |
 //! | an axis's name, predefined axis, tag, Hidden | `font.axes.set` by index |
 //! | a drag in the axis list (with several axes) | `font.axes.reorder` |
@@ -32,7 +35,7 @@ use egui::Ui;
 use serde_json::{Value as Json, json};
 
 use super::param_value::number_json;
-use super::rows;
+use super::{font_lists, param_order, rows, tools_menu};
 use crate::app::Msg;
 use crate::app::models::font_info::{AxisModel, FontInfoModel, PredefinedAxis};
 use crate::shell::font_info::{InfoDialog, Target, open_params};
@@ -86,7 +89,9 @@ pub fn view(ui: &mut Ui, model: &FontInfoModel, sent: &mut Vec<Msg>) {
     let open = |dialog: InfoDialog| Msg::Shell(CommandRef::with_params("font.info.openDialog", open_params(&dialog)));
 
     let mut posted = Vec::new();
-    let plus = rows::section(ui, "general", words.general.clone(), words.add_field.clone(), |ui| {
+    let mut picked = Vec::new();
+    let tools = |ui: &mut Ui| tools_menu::font(ui, &font.fields, &mut picked);
+    let plus = rows::section_with(ui, "general", words.general.clone(), words.add_field.clone(), tools, |ui| {
         Field::new(words.family_name.clone()).show(ui, |ui, _| {
             if let Some(text) = TextField::new(words.family_name.clone(), Bind::given(font.family_name.clone())).show(ui).events.committed() {
                 posted.push(set("familyName", json!(text.trim())));
@@ -149,6 +154,7 @@ pub fn view(ui: &mut Ui, model: &FontInfoModel, sent: &mut Vec<Msg>) {
         });
         rows::rows(ui, &font.fields, &target, &model.masters, &mut posted);
     });
+    posted.append(&mut picked);
     if plus {
         posted.push(open(InfoDialog::FieldPicker(target.clone())));
     }
@@ -159,12 +165,12 @@ pub fn view(ui: &mut Ui, model: &FontInfoModel, sent: &mut Vec<Msg>) {
         posted.push(Msg::run("font.axes.add", json!({})));
     }
 
-    let plus = rows::section(ui, "parameters", words.parameters.clone(), words.add_parameter.clone(), |ui| {
-        rows::rows(ui, &font.params, &target, &model.masters, &mut posted);
-    });
+    let (title, add) = (words.parameters.clone(), words.add_parameter.clone());
+    let plus = param_order::section(ui, "parameters", title, add, &font.params, &target, &model.masters, &mut posted);
     if plus {
         posted.push(open(InfoDialog::ParameterPicker(target)));
     }
+    font_lists::view(ui, &font.lists, !font.axes.is_empty(), &mut posted);
     sent.extend(posted);
 }
 
@@ -195,8 +201,8 @@ fn axis_order(ui: &mut Ui, axes: &[AxisModel], words: &FontTabWords, sent: &mut 
     }
 }
 
-/// The axes: their order list when there are several, then per axis the name, the predefined-axis picker, the tag,
-/// Hidden and minus, then its warnings. Every control addresses its axis by index, so two axes of one tag each edit their own.
+/// The axes: their order list when there are several, then per axis the name, the predefined-axis picker and the tag,
+/// Hidden and minus under them, then its warnings. Every control addresses its axis by index, so two axes of one tag each edit their own.
 fn axes(ui: &mut Ui, axes: &[AxisModel], predefined: &[PredefinedAxis], words: &FontTabWords, sent: &mut Vec<Msg>) {
     if axes.is_empty() {
         Text::new(words.no_axes.clone()).shade(Shade::Muted).show(ui);
@@ -228,6 +234,9 @@ fn axes(ui: &mut Ui, axes: &[AxisModel], predefined: &[PredefinedAxis], words: &
                 if let Some(tag) = TextField::new(words.axis_tag.clone(), Bind::given(axis.tag.clone())).show(ui).events.committed() {
                     sent.push(set("tag", json!(tag.trim())));
                 }
+            });
+            // On a line of its own: beside the fields a narrow panel leaves the label no room.
+            Row::new().id_salt(("axisHidden", at)).show(ui, |ui, _| {
                 let hidden = Checkbox::new(Bind::given(axis.hidden)).label(words.hidden.clone()).tooltip(words.hidden_tip.clone()).show(ui);
                 if let Some(on) = hidden.events.committed() {
                     sent.push(set("hidden", json!(on)));

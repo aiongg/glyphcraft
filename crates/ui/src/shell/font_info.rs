@@ -307,7 +307,8 @@ fn placed(id: &str, reply: &Value) -> Option<Placed> {
         "font.instance.add" | "font.instance.addVariableFontSetting" => Placed::Exports(one(Some(reply))?),
         "font.instance.addForEachMaster" => Placed::Exports(list("instances")?),
         "font.instance.reorder" => Placed::Exports(moved()?),
-        "font.instance.remove" => Placed::Exports(Vec::new()),
+        "font.instance.duplicate" => Placed::Exports(reply.get("instances")?.as_array()?.iter().take(MAX_TARGETS).filter_map(index).collect()),
+        "font.instance.remove" | "font.instance.cleanUp" => Placed::Exports(Vec::new()),
         _ => return None,
     })
 }

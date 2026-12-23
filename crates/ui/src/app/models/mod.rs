@@ -19,6 +19,7 @@ pub mod font_audit;
 pub mod font_exports;
 pub mod font_features;
 pub mod font_info;
+pub mod font_lists;
 pub mod font_masters;
 pub mod font_view;
 pub mod glyph;

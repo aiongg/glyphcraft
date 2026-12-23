@@ -483,8 +483,7 @@ controls = [
   "Creation Date: date and time field with an update button that sets it to now",
   "optional localizable fields: value field, language menu, plus button",
   "Axes heading with plus button; per axis: name field with predefined names, four-character tag field, Hidden checkbox",
-  "Custom Parameters heading with plus button; one row per parameter with its value editor",
-]
+  "Custom Parameters heading with plus button; one row per parameter with its value editor", "menu button beside General (ours): Add Release Fields, Sync Version String, Clean Up Names, Clean Up Names Keep Line Breaks, Clear Generated Font Info", "up and down arrows beside Custom Parameters (ours): move the selected parameter", "Names for Axis Values (ours): one row per STAT name of several axis values, with plus, edit and minus", "Variation Sequences (ours): one row per sequence, with plus and minus"]
 area = "font-info"
 milestone = "M7"
 summary = "First tab of Font Info: metadata shared by every exported font file, the design axes, and the font-level custom parameters."
@@ -1169,8 +1168,7 @@ controls = [
   "Stems heading with plus button: per stem an orientation icon (vertical/horizontal), name, value, actions button for the glyph scope",
   "Custom Parameters heading with plus button",
   "Number Values heading with plus button: name and value per row",
-  "gray 'Multiple Values' placeholder in fields whose value differs across the selected masters",
-]
+  "gray 'Multiple Values' placeholder in fields whose value differs across the selected masters", "menu button under the list (ours): Sync Vertical Metrics, Sync Family Values, Sort Alignment Zones", "up and down arrows beside Custom Parameters (ours): move the selected parameter"]
 area = "font-info"
 milestone = "M7"
 summary = "Second tab of Font Info: the list of masters on the left and the properties of the selected master or masters on the right."
@@ -1959,7 +1957,7 @@ notes = "Documented, not yet observed."
 id = "fontInfo.exports"
 label = "Exports"
 location = "window"
-controls = ["export list sidebar (static instances and variable font settings); Cmd+click and Shift+click selection; drag to reorder; gray icon for inactive entries", "plus button (bottom-left): Add Instance, Add Instance for Each Master, Instance as Master, Add Variable Font Setting", "minus button: delete selected exports", "preview of the selected instance: a short string of its glyphs (Aang126 unless the Instance Preview parameter names others)", "General heading with plus button (optional fields such as familyNames)", "Active checkbox", "Style Name text field", "Weight Class: number field 1-1000 with a disclosure button listing 100-900", "Width Class: number field with a disclosure button listing 1-9", "Axes Coordinates: one number field per font axis", "Style Linking: Bold checkbox, Italic checkbox, base style name field", "Custom Parameters heading with plus button"]
+controls = ["export list sidebar (static instances and variable font settings); Cmd+click and Shift+click selection; drag to reorder; gray icon for inactive entries", "plus button (bottom-left): Add Instance, Add Instance for Each Master, Instance as Master, Add Variable Font Setting", "minus button: delete selected exports", "preview of the selected instance: a short string of its glyphs (Aang126 unless the Instance Preview parameter names others)", "General heading with plus button (optional fields such as familyNames)", "Active checkbox", "Style Name text field", "Weight Class: number field 1-1000 with a disclosure button listing 100-900", "Width Class: number field with a disclosure button listing 1-9", "Axes Coordinates: one number field per font axis", "Style Linking: Bold checkbox, Italic checkbox, base style name field", "Custom Parameters heading with plus button", "Duplicate button under the list (ours)", "menu button under the list (ours): Sync Style Linking, Clean Up Exports, Export Profiles, Remove Export Profile, Remove Test Installs", "up and down arrows beside Custom Parameters (ours): move the selected parameter"]
 area = "font-info"
 milestone = "M7"
 summary = "Third tab of Font Info: the list of fonts that File > Export produces, static instances and variable font settings, with the properties of the selected entries."
@@ -3892,3 +3890,159 @@ summary = "Takes a variation sequence off the font's list."
 ref = "UFO specification › lib.plist › public.unicodeVariationSequences; Handbook › Unicode Variation Sequences glyph suffix .uvNNN"
 status = "docs"
 guesses = ["A sequence that only a `.uvNNN` glyph name gives is refused, because renaming the glyph is the way to drop it."]
+
+[[panel]]
+id = "fontInfo.syncVerticalMetrics"
+label = "Sync Vertical Metrics"
+location = "dialog"
+controls = ["what the command does, in a sentence", "list of the changes it will make: target, field, value now, new value", "Apply", "Cancel"]
+area = "font-info"
+milestone = "M12"
+summary = "Shows what font.info.syncVerticalMetrics will change in this font, from its dry run, and runs it once on Apply. Opened from the menu button of Font Info › Masters."
+ref = "Our design"
+status = "inferred"
+own = true
+
+[[panel]]
+id = "fontInfo.sortZones"
+label = "Sort Alignment Zones"
+location = "dialog"
+controls = ["what the command does, in a sentence", "list of the changes it will make: target, field, value now, new value", "Apply", "Cancel"]
+area = "font-info"
+milestone = "M12"
+summary = "Shows what font.info.sortZones will change in this font, from its dry run, and runs it once on Apply. Opened from the menu button of Font Info › Masters."
+ref = "Our design"
+status = "inferred"
+own = true
+
+[[panel]]
+id = "fontInfo.syncFamilyValues"
+label = "Sync Family Values"
+location = "dialog"
+controls = ["what the command does, in a sentence", "list of the changes it will make: target, field, value now, new value", "Apply", "Cancel"]
+area = "font-info"
+milestone = "M12"
+summary = "Shows what font.info.syncFamilyValues will change in this font, from its dry run, and runs it once on Apply. Opened from the menu button of Font Info › Masters."
+ref = "Our design"
+status = "inferred"
+own = true
+
+[[panel]]
+id = "fontInfo.syncVersion"
+label = "Sync Version String"
+location = "dialog"
+controls = ["what the command does, in a sentence", "list of the changes it will make: target, field, value now, new value", "Apply", "Cancel"]
+area = "font-info"
+milestone = "M12"
+summary = "Shows what font.info.syncVersion will change in this font, from its dry run, and runs it once on Apply. Opened from the menu button of Font Info › Font."
+ref = "Our design"
+status = "inferred"
+own = true
+
+[[panel]]
+id = "fontInfo.cleanNames"
+label = "Clean Up Names"
+location = "dialog"
+controls = ["what the command does, in a sentence", "list of the changes it will make: target, field, value now, new value", "Apply", "Cancel"]
+area = "font-info"
+milestone = "M12"
+summary = "Shows what font.info.cleanNames will change in this font, from its dry run, and runs it once on Apply. Opened from the menu button of Font Info › Font."
+ref = "Our design"
+status = "inferred"
+own = true
+
+[[panel]]
+id = "fontInfo.cleanNamesKeepLines"
+label = "Clean Up Names, Keep Line Breaks"
+location = "dialog"
+controls = ["what the command does, in a sentence", "list of the changes it will make: target, field, value now, new value", "Apply", "Cancel"]
+area = "font-info"
+milestone = "M12"
+summary = "Shows what font.info.cleanNames with keepLineBreaks will change in this font, from its dry run, and runs it once on Apply. Opened from the menu button of Font Info › Font."
+ref = "Our design"
+status = "inferred"
+own = true
+
+[[panel]]
+id = "fontInfo.clearGeneratedFields"
+label = "Clear Generated Font Info"
+location = "dialog"
+controls = ["what the command does, in a sentence", "list of the changes it will make: target, field, value now, new value", "Apply", "Cancel"]
+area = "font-info"
+milestone = "M12"
+summary = "Shows what font.info.clearGeneratedFields will change in this font, from its dry run, and runs it once on Apply. Opened from the menu button of Font Info › Font."
+ref = "Our design"
+status = "inferred"
+own = true
+
+[[panel]]
+id = "fontInfo.syncStyleLinking"
+label = "Sync Style Linking"
+location = "dialog"
+controls = ["what the command does, in a sentence", "list of the changes it will make: target, field, value now, new value", "Apply", "Cancel"]
+area = "font-info"
+milestone = "M12"
+summary = "Shows what font.instance.syncStyleLinking will change in this font, from its dry run, and runs it once on Apply. Opened from the menu button of Font Info › Exports."
+ref = "Our design"
+status = "inferred"
+own = true
+
+[[panel]]
+id = "fontInfo.cleanUpExports"
+label = "Clean Up Exports"
+location = "dialog"
+controls = ["what the command does, in a sentence", "list of the changes it will make: target, field, value now, new value", "Apply", "Cancel"]
+area = "font-info"
+milestone = "M12"
+summary = "Shows what font.instance.cleanUp will change in this font, from its dry run, and runs it once on Apply. Opened from the menu button of Font Info › Exports."
+ref = "Our design"
+status = "inferred"
+own = true
+
+[[panel]]
+id = "fontInfo.axisValueName"
+label = "Name for Axis Values"
+location = "dialog"
+controls = ["name field", "one value field per axis; empty leaves the axis out", "Leave Out of Style Names, Name of an Older Font: check boxes", "translations, one per line: language tag and name", "OK", "Cancel"]
+area = "interpolation"
+milestone = "M9"
+summary = "Adds or edits a name for a combination of axis values through font.statLabels.set. Opened from the plus or an edit button of Font Info › Font › Names for Axis Values."
+ref = "Our design"
+status = "inferred"
+own = true
+
+[[panel]]
+id = "fontInfo.variationSequence"
+label = "Variation Sequence"
+location = "dialog"
+controls = ["character field: the character itself or its code point", "variation selector field, a code point", "glyph name field", "OK", "Cancel"]
+area = "features"
+milestone = "M8"
+summary = "Lists the glyph a character and a variation selector show, through font.variationSequences.add. Opened from the plus of Font Info › Font › Variation Sequences."
+ref = "Our design"
+status = "inferred"
+own = true
+
+[[panel]]
+id = "fontInfo.removeExportProfile"
+label = "Remove Export Profile"
+location = "dialog"
+controls = ["menu of the person's own export profiles", "Remove", "Cancel"]
+area = "compile"
+milestone = "M13"
+summary = "Removes one of the person's export profiles through file.removeExportProfile. Opened from the menu button of Font Info › Exports."
+ref = "Our design"
+status = "inferred"
+own = true
+
+[[panel]]
+id = "fontInfo.removeTestInstalls"
+label = "Remove Test Installs"
+location = "dialog"
+controls = ["what will be deleted, in a sentence", "Remove", "Cancel"]
+area = "compile"
+milestone = "M14"
+summary = "Asks before file.removeTestInstalls deletes the fonts test installs put in the user's font folder. Opened from the menu button of Font Info › Exports."
+ref = "Our design"
+status = "inferred"
+own = true
