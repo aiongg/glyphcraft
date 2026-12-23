@@ -2855,4 +2855,37 @@ mod tests {
             }
         }
     }
+    /// Lists a UFO's reader kept as written, in masters without zones or stems, interpolate as the user's do.
+    #[test]
+    fn lists_kept_as_written_interpolate() {
+        let name = "postscriptBlueValues";
+        let list =
+            |values: [i64; 2]| Value::Array(Array { items: values.iter().map(|n| Value::Number(Number::int(*n))).collect(), ..Default::default() });
+        let mut font = two(&[100.0, 500.0, 900.0], Vec::new());
+        font.source.format = glyphcraft_model::SourceFormat::Designspace;
+        for (m, values) in Arc::make_mut(&mut font.masters).iter_mut().zip([[480, 496], [520, 540]]) {
+            m.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+            let mut p = Param::new(name, list(values));
+            p.extra.push(glyphcraft_model::Family::Ufo, glyphcraft_model::AS_WRITTEN, Value::Number(Number::int(1)));
+            m.params.0.push(p);
+        }
+        for (i, want) in [[480, 496], [500, 518], [520, 540]].into_iter().enumerate() {
+            let (out, notes) = instance_font_with_notes(&font, i, &InterpOptions::default()).unwrap();
+            assert_eq!(out.masters[0].params.get(name), Some(&list(want)), "#{i}");
+            assert!(notes.is_empty(), "{notes:?}");
+        }
+    }
+
+    #[test]
+    fn stem_values_interpolate() {
+        let mut font = two(&[100.0, 500.0, 700.0, 900.0], Vec::new());
+        font.stems = Arc::new([true, false].map(|horizontal| glyphcraft_model::StemDef { horizontal, ..Default::default() }).to_vec());
+        for (m, stems) in Arc::make_mut(&mut font.masters).iter_mut().zip([[40.0, 50.0], [60.0, 90.0]]) {
+            m.stem_values = stems.to_vec();
+        }
+        for (i, want) in [[40.0, 50.0], [50.0, 70.0], [55.0, 80.0], [60.0, 90.0]].into_iter().enumerate() {
+            let out = instance_font_with_notes(&font, i, &InterpOptions::default()).unwrap().0;
+            assert_eq!(out.masters[0].stem_values, want, "#{i}");
+        }
+    }
 }

@@ -10,8 +10,9 @@
 //! files say of our zones is worked out from the zones, not read back.
 //!
 //! A list the user set ([`glyphcraft_model::Param::states_hint_list`]), on the master or the font, stands
-//! in the files in place of what the zones say. While the files still have it, the zones are as we stored them; when another tool changed
-//! either list of blue values, the master has the file's lists and nothing else.
+//! in the files in place of what the zones say. While the files still have it, the zones are as we stored
+//! them; when another tool changed either list of blue values, the master has the file's lists and nothing
+//! else.
 
 use std::sync::Arc;
 

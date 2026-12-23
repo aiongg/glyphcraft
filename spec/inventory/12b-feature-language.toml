@@ -1180,10 +1180,10 @@ status = "docs"
 id = "fea.table.head.fontRevision"
 area = "features"
 milestone = "M8"
-summary = "`FontRevision 1.001;` sets the font version as a decimal with three fraction digits, stored as 16.16 fixed and also used for the version name string; fewer digits are accepted with a warning about how the value will be read. fea-rs: yes; a later statement overrides an earlier one with a warning. crates/fea warns of fewer than three decimals."
+summary = "`FontRevision 1.001;` sets the font version as a decimal with three fraction digits, stored as 16.16 fixed; makeotf also takes the version name string from it; fewer digits are accepted with a warning about how the value will be read. fea-rs: yes; a later statement overrides an earlier one with a warning. crates/fea warns of fewer than three decimals."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §9.c"
 status = "docs"
-notes = "GlyphCraft refuses a `table head` block without a FontRevision statement, on which fea-rs panics. Output (M8.8): the value goes into `head` only, as fontc and feaLib write it; the version name string keeps the source's version. A whole part above 32767 is an error (fea-rs); a project compile writes 32767 for it, with a warning, as makeotf 5.0.1 does, in included files too (`CompileRequest::revision`)."
+notes = "GlyphCraft refuses a `table head` block without a FontRevision statement, on which fea-rs panics. Output (M8.8): the value goes into `head` only, as fontc and feaLib write it, and the version name string keeps the source's version; a project compile writes it into the version name string too, as makeotf does. A whole part above 32767 is an error (fea-rs); a project compile writes 32767 for it, with a warning, as makeotf 5.0.1 does, in included files too (`CompileRequest::revision`)."
 
 [[behavior]]
 id = "fea.table.hhea"

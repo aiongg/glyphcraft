@@ -830,6 +830,11 @@ mod tests {
             p
         };
         bold.params.0.push(list("postscriptStemSnapV", 120));
+        // Kept as the file had it: the user did not set it.
+        let mut kept = Param::new("postscriptOtherBlues", list("postscriptOtherBlues", -200).value);
+        kept.extra.push(crate::Family::Ufo, crate::AS_WRITTEN, int(1));
+        assert!(kept.is_as_written() && !kept.is_set_by_user());
+        bold.params.0.push(kept);
         masters[0].params.0.push(list("postscriptStemSnapH", 40));
         masters.push(bold);
         Arc::make_mut(&mut f.extra).insert(crate::Family::Designspace, "defaultSource", Value::String("m01".into()));
@@ -838,6 +843,7 @@ mod tests {
         assert_eq!(r.params.get("vendorID"), None, "text comes from the default source");
         assert_eq!(r.params.get("hheaAscender"), Some(&int(950)), "numbers are the master's");
         assert_eq!(r.params.get("postscriptStemSnapV"), Some(&list("postscriptStemSnapV", 120).value), "so are the lists the user set");
+        assert_eq!(r.params.get("postscriptOtherBlues"), Some(&list("postscriptOtherBlues", -200).value), "and those kept as written");
         assert_eq!(r.params.get("postscriptStemSnapH"), None, "the default source's list is its own");
         assert_eq!(r.params.get("panose"), None, "no digit is shared");
         assert_eq!(r.params.get("underlinePosition"), Some(&int(-100)), "glyphsLib's default: no file states one");
