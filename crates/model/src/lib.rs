@@ -69,7 +69,9 @@ pub use glyph_props::{GlyphProps, Prop, PropSource, data_props, glyph_props};
 pub use glyphcraft_glyphdata as glyphdata;
 pub use glyphcraft_plist as plist;
 pub use hoi::{DEFAULT_HOI_TIME, Hoi, HoiAxis, HoiCenter, HoiCurve, HoiDirection, HoiTiming};
-pub use info::{DEFAULT_LANGUAGE, LANGUAGES, Localized, Param, Params, Properties, Property, PropertyValue, UserData, language_id, param_flag};
+pub use info::{
+    AS_WRITTEN, DEFAULT_LANGUAGE, LANGUAGES, Localized, Param, Params, Properties, Property, PropertyValue, UserData, language_id, param_flag,
+};
 pub use kerning::{KernContext, KernFirst, KernGroups, KernTable, KernWrite, Kerning, MasterKerning, glyphs_side, side_group, ufo_side};
 pub use layer_info::{Annotation, AxisRule, Background, Hint, Image, LayerAttrs, LayerInfo, LayerInfoBox, PaletteEntry, SmartPole};
 pub use order::{
@@ -82,7 +84,7 @@ pub use rare::{Rare, RareDefault};
 pub use rename::{GlyphReference, RenameReport, Renamed, rename_glyphs};
 pub use resolve::{
     DONT_USE_PRODUCTION_NAMES, Metrics, ORIGIN_ANCHOR, Resolved, ResolvedAxis, ResolvedComponent, ResolvedGlyph, StyleLinking, Target, blue_values,
-    is_ufo_family, location_class, strip_instance_info, user_class,
+    is_ufo_family, location_class, replaces_as_written, strip_instance_info, user_class,
 };
 pub use shape_info::{
     Alignment, AnchorInfo, AnchorInfoBox, ComponentInfo, ComponentInfoBox, Dimension, NodeInfo, NodeInfoBox, Orientation, PathInfo, PathInfoBox,

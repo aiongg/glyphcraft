@@ -319,6 +319,9 @@ Rules for every key:
 - **The file wins.** On opening, the stored data is written and read the same way and compared with the file. Where
   they differ, another tool changed the file: its value replaces ours (one parameter, metric, stem, zone, pair or
   instance field at a time), and the rest stays.
+  Zones are compared as one list for each master, overshoots included and equal zones counted, because a UFO does not say
+  which zone is an overshoot. The master ends up with the zones of the file: where a tool moved or removed a metric
+  and left its zone, the zone stays as one of the master's other zones.
 - **Damage never keeps a file from opening.** An entry of another form, or a part this version does not know, stays in
   the lib as it is and is named in a warning. In a dictionary the sound parts are still read; a list is read whole or
   not at all. A list holds at most 10,000 entries.
@@ -327,6 +330,7 @@ Rules for every key:
 `lib.plist` of the default source, for the font. In a designspace, where the default source has none of these keys
 (another tool made it the default), the first source that has any gives them all. A save writes them to the default
 source and takes them out of the other sources; a copy that said something else is named in a warning on opening.
+Only the keys of this table move; the lib keys of other tools stay in every source.
 
 | Key | Form |
 |---|---|
@@ -423,14 +427,18 @@ What the UFO and designspace readers keep about their files (their `Extra` entri
 user data as a string under `com.glyphcraft.ufoRecords`: the font's in the font `userData`, each
 master's, glyph's and layer's in its own, and a background's in its layer's under
 `com.glyphcraft.ufoBackgroundRecords`. The string is the native format's JSON form of the entries,
-which keeps booleans, dates and data. User data entries of those objects and of instances that hold
-a boolean or a date are in it too, and get these types back unless the user data has since changed;
-in the user data of nodes, components and anchors they become numbers and text, which the save
-reports. Opening the file gives the objects their entries back, so
+which keeps booleans, dates and data. User data entries of those objects that hold a boolean or a date
+are in it too, and get these types back unless the user data has since changed; instances, nodes,
+components and anchors have the key in their own user data for this. Opening the file gives the objects their entries back, so
 saving as a UFO or designspace writes what the files held: per-master groups, feature code, code
 points, notes and mark colours, layer colours, kept GLIF elements, rules that are not alternate
 layers, location labels and variable-font subsets. The contents of `data/` are not carried. A string
 over 16 MB is left out and the save reports it.
+
+Blue value and stem lists that the UFO reader kept as written are ordinary custom parameters in `.glyphs`. One that
+zones or stems set since replace ([40-compile.md](40-compile.md), Private DICT) is not written, because it would win over them
+when the file is opened again; the save reports it. Versions 3 and 4 hold a master's zones only as overshoots, so there
+the overshoots alone decide.
 
 ### 3.3 Consequences for the model
 

@@ -38,6 +38,7 @@ mod lenient;
 mod package;
 mod palettes;
 mod path_attributes;
+mod replaced_lists;
 mod shape;
 mod ufo_records;
 mod uvs;
@@ -103,23 +104,16 @@ pub fn write(font: &Font) -> Result<String> {
 /// What [`write`] leaves out of the document because the format version it writes has no place
 /// for it, one line each: zones beyond the overshoots (versions 3 and 4), glyph metadata the
 /// version has no key for, and what versions 2 and 3 cannot hold of a version 4 `Color Palettes`
-/// dictionary. The axis data only a designspace states travels in the font user data
+/// dictionary; and a list kept from a UFO that zones or stems set since replace. The axis data only a designspace states travels in the font user data
 /// (`org.glyphcraft.designspace`), and what the UFO and designspace readers keep about their
 /// files under `com.glyphcraft.ufoRecords`.
 pub fn info_losses(font: &Font) -> Vec<String> {
     let mut out = glyph::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3));
-    // The format has no booleans or dates: the user data of nodes, components and anchors read from a
-    // UFO comes back with 1 and 0 and with text for them. Other objects' types are in their records.
-    let n = untyped_shape_data(font);
-    if n > 0 {
-        out.push(format!(
-            "booleans and dates in the user data of nodes, components and anchors ({n} objects), which the format holds as numbers and text"
-        ));
-    }
     out.extend(layer::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3)));
     out.extend(shape::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3)));
     out.extend(palettes::losses(font, font.source.glyphs_version.unwrap_or(3)));
     out.extend(ufo_records::losses(font));
+    out.extend(replaced_lists::losses(font, font.source.glyphs_version.unwrap_or(3)));
     // Versions 3 and 4 hold alignment zones only as the metrics' overshoots; version 2 writes
     // the other zones into `alignmentZones`.
     if font.source.glyphs_version.unwrap_or(3) != 2 {
@@ -162,7 +156,8 @@ fn write_root(font: &Font) -> Result<(Dict, Dialect)> {
         4 => Dialect::Glyphs4,
         v => return Err(GlyphsError::Unsupported(format!("writing format version {v}"))),
     };
-    let font = ufo_records::with_records(path_attributes::with_keys(font, version));
+    let font = replaced_lists::without(font, version);
+    let font = ufo_records::with_records(path_attributes::with_keys(&font, version));
     let root = if version == 2 { v2::write_font(&font)? } else { write_font(&font, version)? };
     Ok((root, dialect))
 }
@@ -1532,22 +1527,3 @@ fn tidy(fields: Decomposed, m: [f64; 4]) -> Decomposed {
 mod reader_cases_tests;
 #[cfg(test)]
 mod tests;
-
-/// How many nodes, components and anchors of the font have a value in their user data that the format
-/// has no type for.
-fn untyped_shape_data(font: &Font) -> usize {
-    use glyphcraft_model::{Shape, UserData};
-    let has = |u: &UserData| u.0.entries.iter().any(|(_, v)| ufo_records::has_untyped(v));
-    let mut n = 0;
-    for l in font.glyphs.iter().flat_map(|g| &g.layers) {
-        for s in &l.shapes {
-            match s {
-                Shape::Path(p) => n += p.nodes.iter().filter(|x| has(&x.info.user_data)).count(),
-                Shape::Component(c) => n += usize::from(has(&c.info.user_data)),
-                Shape::Image(_) | Shape::Raw(_) => {}
-            }
-        }
-        n += l.anchors.iter().filter(|a| has(&a.info.user_data)).count();
-    }
-    n
-}

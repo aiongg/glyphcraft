@@ -175,6 +175,56 @@ fn blue_values_are_written_with_their_companions_only_when_there_is_a_zone() {
     assert!(companions(&some), "{some:?}");
 }
 
+/// The reader keeps blue values and stem lists it cannot turn into zones and stems as the file has
+/// them. Zones and stems set since are what the font exports; a parameter the user made stays.
+#[test]
+fn zones_and_stems_set_since_replace_the_lists_kept_from_a_ufo() {
+    let keys = ["BlueValues", "OtherBlues", "StemSnapH", "StemSnapV"];
+    // The four lists of a font with these zones and stem widths (horizontal, vertical).
+    let lists = |kept: bool, zones: &[(f64, f64)], overshoot: f64, stems: [f64; 2]| -> Vec<Vec<f64>> {
+        let mut f = ufo();
+        f.stems = Arc::new(vec![
+            glyphcraft_model::StemDef { horizontal: true, ..Default::default() },
+            glyphcraft_model::StemDef { horizontal: false, ..Default::default() },
+        ]);
+        let m = &mut Arc::make_mut(&mut f.masters)[0];
+        for v in &mut m.metric_values {
+            v.over = 0.0;
+        }
+        m.metric_values[0].over = overshoot;
+        m.zones = zones.iter().map(|&(pos, size)| glyphcraft_model::AlignmentZone { pos, size }).collect();
+        m.stem_values = stems.to_vec();
+        for (name, values) in [
+            ("postscriptBlueValues", [-11.0, 0.0]),
+            ("postscriptOtherBlues", [-222.0, -205.0]),
+            ("postscriptStemSnapH", [33.0, 44.0]),
+            ("postscriptStemSnapV", [77.0, 88.0]),
+        ] {
+            let mut p = glyphcraft_model::Param::new(name, numbers(&values));
+            if kept {
+                p.extra.push(Family::Ufo, glyphcraft_model::AS_WRITTEN, Value::Number(Number::int(1)));
+            }
+            m.params.0.push(p);
+        }
+        let top = m.metric_values[0].pos;
+        let written = crate::cff::private_dict_entries(&f, &f.default_target().unwrap(), &mut Vec::new()).unwrap();
+        // The overshoot's zone is told by its size, whatever the metric's position.
+        let shown = |v: f64| if overshoot != 0.0 && v >= top { v - top } else { v };
+        keys.iter().map(|k| written.iter().find(|(n, _)| n == k).unwrap().1.iter().map(|v| shown(*v)).collect()).collect()
+    };
+    let (blues, other, h, v) = (vec![-11.0, 0.0], vec![-222.0, -205.0], vec![33.0, 44.0], vec![77.0, 88.0]);
+    let file = vec![blues, other.clone(), h.clone(), v.clone()];
+    assert_eq!(lists(true, &[], 0.0, [0.0, 0.0]), file, "nothing set: the file's lists");
+    // One list of zones makes both kinds of blue values.
+    assert_eq!(lists(true, &[(500.0, 13.0)], 0.0, [0.0, 0.0]), [vec![500.0, 513.0], vec![], h.clone(), v.clone()]);
+    assert_eq!(lists(true, &[(-300.0, -9.0)], 0.0, [0.0, 0.0]), [vec![], vec![-309.0, -300.0], h.clone(), v.clone()]);
+    assert_eq!(lists(true, &[], 14.0, [0.0, 0.0]), [vec![0.0, 14.0], vec![], h.clone(), v.clone()], "a metric's overshoot is a zone");
+    // Each direction of stems by itself.
+    assert_eq!(lists(true, &[], 0.0, [52.0, 0.0]), [file[0].clone(), other.clone(), vec![52.0], v]);
+    assert_eq!(lists(true, &[], 0.0, [0.0, 91.0]), [file[0].clone(), other, h, vec![91.0]]);
+    assert_eq!(lists(false, &[(500.0, 13.0)], 14.0, [52.0, 91.0]), file, "the user's own parameters");
+}
+
 /// Where glyph `gid`'s charstring moves and draws to. [`drawn`] gives whole units, as `FreeType`
 /// does.
 fn stated_points(out: &Compiled, gid: GlyphId) -> Vec<(f64, f64)> {
