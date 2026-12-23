@@ -295,7 +295,7 @@ impl ManagerDialog {
             }
             (Some(image), None) => {
                 let make = || (**image).clone();
-                Picture::new(words.preview_of.clone(), PREVIEW_KEY ^ shot.key, &make)
+                Picture::new(words.preview_of.clone(), PREVIEW_KEY ^ shot.key, make)
                     .aspect(ThumbAspect::new(4, 3))
                     .extent(PictureSize::Thumb(ThumbSize::Large))
                     .show(ui);

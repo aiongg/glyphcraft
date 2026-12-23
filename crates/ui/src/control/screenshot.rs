@@ -27,7 +27,7 @@ pub fn finish(finished: Vec<Finished>) {
     for shot in finished {
         let reply = match shot.result {
             Ok(image) => {
-                let mut reply = screenshot_reply(shot.token, image, shot.region, shot.geometry, shot.path.as_deref(), &mut write);
+                let mut reply = screenshot_reply(shot.token, image, shot.region, shot.geometry, shot.path.as_deref(), shot.form, &mut write);
                 if let Some(result) = reply.get_mut("result").and_then(Value::as_object_mut) {
                     if let Some(png) = result.remove("base64") {
                         result.insert("png".into(), png);

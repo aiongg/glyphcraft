@@ -82,7 +82,12 @@ pub fn run(options: Options) -> Result<(), String> {
     let placement = Arc::new(Mutex::new(window_store(options.settings_dir.as_deref())));
     let spec = AppSpec::new("glyphcraft", "GlyphCraft", Defaults::new(WINDOW, WINDOW_MIN)).placement(Arc::clone(&placement));
     let icon = options.icon.clone();
-    let ran = craft_ext::ui::shell::app::run(spec, icon, move |ctx| open_window(ctx, options)).map_err(|e| e.to_string());
+    let ran = craft_ext::ui::shell::app::run(spec, icon, move |ctx, adapter| {
+        let mut app = open_window(ctx, options);
+        app.graphics = adapter.map(|adapter| dialogs::about::Graphics { backend: adapter.backend, adapter: adapter.name });
+        app
+    })
+    .map_err(|e| e.to_string());
     // The runtime writes the placement once a second; this writes what moved since.
     if let Err(e) = placement.lock().unwrap_or_else(PoisonError::into_inner).save() {
         log::warn!("the window's place was not saved: {e}");

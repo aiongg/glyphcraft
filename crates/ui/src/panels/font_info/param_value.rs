@@ -143,7 +143,7 @@ const CODE_LINES: usize = 6;
 /// The error icon and the message of the instance compile's first problem in a parameter's feature code.
 fn code_problem(ui: &mut Ui, line: u64, message: &str, words: &FontInfoWords) {
     let env = Env::of(ui);
-    let bad = egui::Color32::from(craft::theme::Srgba::from(env.tokens.color.status.bad.fg));
+    let bad = egui::Color32::from(craft::theme::Srgba::from(env.tokens.color.status.bad.text));
     Row::new().show(ui, |ui, _| {
         let side = ui.text_style_height(&egui::TextStyle::Body);
         let (rect, response) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());

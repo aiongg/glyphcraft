@@ -921,7 +921,6 @@ impl ShellApp for GlyphCraftApp {
         if ui.ctx().viewport_id() == egui::ViewportId::ROOT {
             self.dialogs.modal = ui.ctx().memory(|memory| memory.top_modal_layer().is_some());
         }
-        craft_ext::ui::runtime::windows::keep_modal_on_top(ui.ctx());
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(panels) = self.file_panels.as_mut() {
             panels.pump::<eframe::Frame>(None);

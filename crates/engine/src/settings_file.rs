@@ -239,16 +239,17 @@ impl CappedFiles {
 }
 
 impl SettingsFiles for CappedFiles {
-    fn read(&self, path: &Path) -> io::Result<Option<String>> {
+    fn read_bytes(&self, path: &Path) -> io::Result<Option<Vec<u8>>> {
         if let Ok(meta) = std::fs::metadata(path)
             && meta.len() > MAX_CONFIG_BYTES
         {
             return Err(io::Error::other(format!("{} bytes is over the limit of {MAX_CONFIG_BYTES}", meta.len())));
         }
-        match DiskFiles.read(path) {
-            Err(e) if e.kind() == io::ErrorKind::InvalidData => Ok(Some(NOT_TEXT.to_string())),
-            read => read,
-        }
+        DiskFiles.read_bytes(path)
+    }
+
+    fn read(&self, path: &Path) -> io::Result<Option<String>> {
+        Ok(self.read_bytes(path)?.map(|bytes| String::from_utf8(bytes).unwrap_or_else(|_| NOT_TEXT.to_string())))
     }
 
     fn write(&self, path: &Path, text: &str) -> io::Result<()> {
@@ -372,7 +373,7 @@ fn open_in(dir: &Path, writes: bool, problems: &mut Vec<String>) -> SettingsStor
     let legacy_size = std::fs::metadata(&legacy).map(|m| m.len()).ok();
     let importable = legacy_size.is_some_and(|size| size <= MAX_FILE_BYTES as u64);
     let open = || {
-        let files = if importable { vec![LegacyFile { path: legacy.clone(), parse: import }] } else { Vec::new() };
+        let files = if importable { vec![LegacyFile { paths: vec![legacy.clone()], parse: import }] } else { Vec::new() };
         let options = OpenOptions::new(Location::Dir(dir.to_path_buf())).legacy(files).files(Arc::new(CappedFiles { writes }));
         SettingsStore::<Config>::open_with(options)
     };
@@ -427,7 +428,12 @@ fn restore_backup(path: &Path, files: CappedFiles) -> Result<PathBuf, String> {
 }
 
 /// The settings of `settings.json`.
-fn import(bytes: &[u8]) -> Result<(Config, Vec<SectionError>), String> {
+fn import(files: &[craft_settings::migrate::LegacyInput<'_>]) -> Result<(Config, Vec<SectionError>), String> {
+    let bytes = match files.first() {
+        Some(Ok(Some(bytes))) => *bytes,
+        Some(Err(e)) => return Err(e.to_string()),
+        Some(Ok(None)) | None => return Err(format!("there is no {LEGACY_FILE}")),
+    };
     let (settings, dropped) = UserSettings::from_json(bytes).map_err(|e| e.to_string())?;
     let dropped = dropped.into_iter().map(|message| SectionError { section: LEGACY_FILE.to_string(), message }).collect();
     Ok((Config { settings: table(&settings) }, dropped))
@@ -439,7 +445,7 @@ fn read_legacy(path: &Path) -> Result<Config, String> {
     if size > MAX_FILE_BYTES as u64 {
         return Err(format!("{size} bytes is over the limit of {MAX_FILE_BYTES}"));
     }
-    import(&std::fs::read(path).map_err(|e| e.to_string())?).map(|(config, _)| config)
+    import(&[Ok(Some(&std::fs::read(path).map_err(|e| e.to_string())?))]).map(|(config, _)| config)
 }
 
 /// An empty settings folder, with its `Info` folder, for the test `tag`.

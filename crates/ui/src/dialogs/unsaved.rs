@@ -3,7 +3,7 @@
 //! Save may open the save picker. With "Apply to All" the same answer goes to each document left without asking.
 
 use craft::quit::{CloseAnswer, CloseScope};
-use craft::ui::dialog::{DialogHost, DialogResult, UnsavedChangesDialog};
+use craft::ui::dialog::{DialogHost, DialogResult, HostedUnsavedChangesDialog, UnsavedChangesDialog};
 use craft::ui::runtime::commands::CommandRef;
 use serde_json::json;
 
@@ -25,7 +25,7 @@ fn post(app: &mut GlyphCraftApp, answer: Answer) {
 }
 
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
-    if let Some(result) = host.take::<UnsavedChangesDialog>() {
+    if let Some(result) = host.take::<HostedUnsavedChangesDialog>() {
         app.view.unsaved_shown = Shown::default();
         let answer = match result {
             DialogResult::Ok(given) => {
@@ -52,12 +52,12 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         return;
     }
     let shown = Shown(Some((item, left)));
-    if app.view.unsaved_shown == shown && host.is_open::<UnsavedChangesDialog>() {
+    if app.view.unsaved_shown == shown && host.is_open::<HostedUnsavedChangesDialog>() {
         return;
     }
     let scope = if app.closing.purpose() == Some(Purpose::Close) { CloseScope::Close } else { CloseScope::Quit };
-    if !host.is_open::<UnsavedChangesDialog>() {
-        host.open(UnsavedChangesDialog::new(scope, name).remaining(left + 1));
+    if !host.is_open::<HostedUnsavedChangesDialog>() {
+        host.open(HostedUnsavedChangesDialog::new(UnsavedChangesDialog::new(scope, name).remaining(left + 1)));
         app.view.unsaved_shown = shown;
     }
 }

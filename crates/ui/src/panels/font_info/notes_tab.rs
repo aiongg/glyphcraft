@@ -34,7 +34,7 @@ pub fn view(ui: &mut Ui, note: &str, sent: &mut Vec<Msg>) {
     let out = field.show(ui);
     let env = Env::of(ui);
     let color = |c: Rgba| Color32::from(Srgba::from(c));
-    let (strong, muted, accent) = (env.tokens.color.accent.solid, env.tokens.color.text.muted, env.tokens.color.accent.solid);
+    let (strong, muted, accent) = (env.tokens.color.accent.text, env.tokens.color.text.muted, env.tokens.color.accent.text);
     out.highlight_text(ui, |text| {
         highlight(text)
             .into_iter()

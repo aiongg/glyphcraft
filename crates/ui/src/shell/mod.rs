@@ -94,27 +94,32 @@ craft::ui::words! {
     }
 }
 
+/// The version of a slot that runs in every pass: what the bars show has no version of its own to compare.
+fn every_pass(_: &GlyphCraftApp) -> Option<u64> {
+    None
+}
+
 /// Shows the window for one frame.
 pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     let notice = crate::app::open_report::notice(app);
     AppShell::new(WindowKey::main())
-        .title_bar(title_bar)
-        .options_bar(true, |ui, _, app: &mut GlyphCraftApp| {
+        .title_bar(every_pass, title_bar)
+        .options_bar(true, every_pass, |ui, _, app: &mut GlyphCraftApp| {
             let palette = window::palette_shows(app);
             bars::options(ui, bars::OptionsProps { tool: app.view.tool, palette, sent: &mut app.sent })
         })
-        .top(Slot::new("glyphcraft.notice").visible(notice.is_some()), move |ui, _, app: &mut GlyphCraftApp| {
+        .top(Slot::new("glyphcraft.notice").visible(notice.is_some()), every_pass, move |ui, _, app: &mut GlyphCraftApp| {
             if let Some(notice) = &notice {
                 bars::notice(ui, notice, &mut app.sent);
             }
         })
-        .status(true, |ui, _, app: &mut GlyphCraftApp| {
+        .status(true, every_pass, |ui, _, app: &mut GlyphCraftApp| {
             let edit = bars::edit_state(app);
             let hoi = crate::canvas::hoi::axis_choice(app);
             let GlyphCraftApp { status, models, sent, .. } = app;
             bars::status(ui, bars::StatusProps { status, reason: models.compatibility.line(), features: &models.features, edit, hoi, sent });
         })
-        .start(Slot::new("glyphcraft.tools").size(SlotSize::RailWidth), |ui, _, app: &mut GlyphCraftApp| {
+        .start(Slot::new("glyphcraft.tools").size(SlotSize::RailWidth), every_pass, |ui, _, app: &mut GlyphCraftApp| {
             let GlyphCraftApp { tool_slots, view, sent, .. } = app;
             rail::show(ui, rail::RailProps { slots: tool_slots, current: &view.tool, last_used: &view.tools_last_used, sent });
         })

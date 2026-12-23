@@ -6,5 +6,5 @@ mod mixed;
 mod pick;
 
 pub use danger::{DANGER_ICON, danger_icon};
-pub use mixed::{EntryMark, MarkedEntry, entry_rows, mixed_dash};
+pub use mixed::{EntryMark, MarkedEntry, entry_rows};
 pub use pick::{MarkedPick, PickMarked};
