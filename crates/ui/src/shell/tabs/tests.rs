@@ -22,7 +22,7 @@ fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) -> String {
 
 /// The titles of the Edit View tabs after the one the test started with.
 fn opened(app: &GlyphCraftApp) -> Vec<String> {
-    app.models.tabs.tabs.iter().skip(1).map(|t| t.glyphs.join(" ")).collect()
+    app.models.tabs.tabs.iter().skip(1).map(|t| t.title.clone()).collect()
 }
 
 #[test]
@@ -36,7 +36,7 @@ fn tabs_open_switch_close_and_reopen() {
     assert_eq!((app.view.tabs.position(), app.view.glyph.as_deref()), (3, Some("A")), "the new tab shows and edits its first glyph");
     assert_eq!(shell(&mut app, "view.newTab", json!({"text": "CA"})), "");
     assert_eq!(shell(&mut app, "view.editSelectedGlyphs", json!({"glyphs": ["A", "B"]})), "");
-    assert_eq!((opened(&app), app.view.tabs.position()), (vec!["A B".to_string(), "C A".into()], 3), "an open tab is reused");
+    assert_eq!((opened(&app), app.view.tabs.position()), (vec!["AB".to_string(), "CA".into()], 3), "an open tab is reused");
     shell(&mut app, "view.editSelectedGlyphs", json!({"glyphs": ["D"]}));
     assert_eq!(app.view.tabs.tabs.len(), 4);
 
@@ -51,10 +51,10 @@ fn tabs_open_switch_close_and_reopen() {
     shell(&mut app, "view.closeTab", json!({}));
     assert_eq!((opened(&app).len(), app.view.tabs.position(), app.view.glyph.as_deref()), (2, 3, Some("A")), "the tab to the left shows");
     shell(&mut app, "view.reopenLastClosedTab", json!({}));
-    assert_eq!((opened(&app)[1].as_str(), app.view.tabs.position()), ("C A", 4), "back where it was");
+    assert_eq!((opened(&app)[1].as_str(), app.view.tabs.position()), ("CA", 4), "back where it was");
     shell(&mut app, "view.closeOtherTabs", json!({"keep": 5}));
     assert_eq!((opened(&app), app.view.tabs.tabs.len(), app.view.tabs.position()), (Vec::<String>::new(), 1, 2));
-    assert_eq!(app.models.tabs.tabs[0].glyphs, ["D"]);
+    assert_eq!(app.models.tabs.tabs[0].title, "D");
     assert!(shell(&mut app, "view.closeTab", json!({"index": 1})).contains("Font View cannot be closed"));
     assert!(shell(&mut app, "view.showTab", json!({"index": 3})).contains("no tab at position 3"));
     assert_eq!(app.view.tabs.closed.len(), 3, "every closed tab can come back");
@@ -147,26 +147,26 @@ fn a_window_and_a_new_document_open_on_font_view() {
 fn each_document_keeps_its_own_tabs() {
     let mut app = app();
     assert_eq!(shell(&mut app, "view.newTab", json!({"text": "AB"})), "");
-    assert_eq!((opened(&app), app.view.tabs.position(), app.view.glyph.as_deref()), (vec!["A B".to_string()], 3, Some("A")));
+    assert_eq!((opened(&app), app.view.tabs.position(), app.view.glyph.as_deref()), (vec!["AB".to_string()], 3, Some("A")));
 
     app.run_now(Msg::run("file.new", json!({})), false).unwrap();
     assert!(app.font_view_shows() && app.view.tabs.tabs.is_empty(), "a new document opens on Font View");
     assert_eq!(shell(&mut app, "view.newTab", json!({"text": "C"})), "");
     assert_eq!(shell(&mut app, "fontView.show", json!({})), "");
-    assert_eq!(app.models.tabs.tabs.iter().map(|t| t.glyphs.join(" ")).collect::<Vec<_>>(), vec!["C".to_string()]);
+    assert_eq!(app.models.tabs.tabs.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["C"]);
 
     app.run_now(Msg::run("document.activate", json!({"index": 0})), false).unwrap();
     assert_eq!(
         (opened(&app), app.view.tabs.position(), app.view.glyph.as_deref()),
-        (vec!["A B".to_string()], 3, Some("A")),
+        (vec!["AB".to_string()], 3, Some("A")),
         "the first document's tabs come back with the tab that showed"
     );
     app.run_now(Msg::run("document.activate", json!({"index": 1})), false).unwrap();
     assert!(app.view.tabs.font_view_shows(), "the second document shows Font View again");
-    assert_eq!(app.models.tabs.tabs.iter().map(|t| t.glyphs.join(" ")).collect::<Vec<_>>(), vec!["C".to_string()]);
+    assert_eq!(app.models.tabs.tabs.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["C"]);
 
     app.run_now(Msg::run("file.close", json!({})), false).unwrap();
-    assert_eq!(opened(&app), vec!["A B".to_string()], "closing the second document shows the first one's tabs");
+    assert_eq!(opened(&app), vec!["AB".to_string()], "closing the second document shows the first one's tabs");
     assert!(app.view.tabs.others.is_empty(), "the closed document's tabs are dropped");
 }
 
@@ -192,7 +192,7 @@ fn display_strings_open_as_tabs_and_saving_writes_the_open_tabs() {
     assert!(app.font_view_shows(), "Font View stays showing");
     assert_eq!(app.view.tabs.tabs.len(), 2);
     assert!(app.status.contains("10000"), "{}", app.status);
-    assert_eq!(app.models.tabs.tabs[0].glyphs, ["H", "O", "a"]);
+    assert_eq!(app.models.tabs.tabs[0].title, "HO/a");
     assert_eq!(app.view.tabs.tabs[1].state.text.text.len(), glyphcraft_textlayout::MAX_ITEMS);
 
     assert_eq!(shell(&mut app, "view.closeTab", json!({"index": 3})), "");
@@ -204,7 +204,7 @@ fn display_strings_open_as_tabs_and_saving_writes_the_open_tabs() {
 
     let mut reopened = GlyphCraftApp::new(Session::new(), Arc::new(Host::builder(APP).build()));
     reopened.run_now(Msg::run("file.open", json!({"path": path})), false).unwrap();
-    assert_eq!(reopened.models.tabs.tabs.iter().map(|t| t.glyphs.join(" ")).collect::<Vec<_>>(), ["H O a", "V A"]);
+    assert_eq!(reopened.models.tabs.tabs.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["HO/a", "VA"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -221,18 +221,18 @@ fn renamed_and_removed_glyphs_follow_into_the_tabs() {
     shell(&mut app, "view.newTab", json!({"glyphs": ["x.two"]}));
     shell(&mut app, "view.closeTab", json!({}));
     shell(&mut app, "view.showTab", json!({"index": 3}));
-    assert_eq!((opened(&app), app.view.tabs.closed.len()), (vec!["x.one x.two".to_string(), "x.three".into()], 1));
+    assert_eq!((opened(&app), app.view.tabs.closed.len()), (vec!["/x.one/x.two".to_string(), "/x.three".into()], 1));
 
     app.run_now(Msg::run("glyph.rename", json!({"glyph": "x.one", "newName": "x.first", "updateInfo": false})), false).unwrap();
-    assert_eq!(opened(&app), vec!["x.first x.two".to_string(), "x.three".into()]);
+    assert_eq!(opened(&app), vec!["/x.first/x.two".to_string(), "/x.three".into()]);
     assert_eq!(app.view.glyph.as_deref(), Some("x.first"), "the edited glyph follows its new name");
 
     app.run_now(Msg::run("glyph.removeGlyph", json!({"glyphs": ["x.two"]})), false).unwrap();
-    assert_eq!(opened(&app), vec!["x.first".to_string(), "x.three".into()]);
+    assert_eq!(opened(&app), vec!["/x.first".to_string(), "/x.three".into()]);
     assert!(app.view.tabs.closed.is_empty(), "the closed tab that held only x.two is forgotten");
 
     app.run_now(Msg::run("glyph.removeGlyph", json!({"glyphs": ["x.three"]})), false).unwrap();
-    assert_eq!((opened(&app), app.view.tabs.position()), (vec!["x.first".to_string()], 3), "the showing tab stays");
+    assert_eq!((opened(&app), app.view.tabs.position()), (vec!["/x.first".to_string()], 3), "the showing tab stays");
     app.run_now(Msg::run("glyph.removeGlyph", json!({"glyphs": ["x.first"]})), false).unwrap();
     assert!(app.font_view_shows(), "the showing tab left without glyphs closes and Font View shows");
     assert!(opened(&app).is_empty() && app.view.tabs.closed.is_empty());

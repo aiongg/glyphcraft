@@ -116,7 +116,7 @@ impl FindGlyphs {
             return Ok(());
         }
         if self.query.trim().is_empty() {
-            (self.results, self.total) = session.font().map(|font| every_glyph(font)).unwrap_or_default();
+            (self.results, self.total) = session.font().map(every_glyph).unwrap_or_default();
             self.selected = Vec::new();
             self.key = Some(key);
             return Ok(());
