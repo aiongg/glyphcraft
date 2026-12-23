@@ -32,31 +32,31 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1845 rows to check: 3658 guesses and 1250 observe steps.**
+**1858 rows to check: 3692 guesses and 1250 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
-| **Built milestones (M0 to M6)** | all | **663** |
+| **Built milestones (M0 to M6)** | all | **665** |
 | Built milestones (M0 to M6) | Edit View: drawing, guides, layers and the Palette | 167 |
 | Built milestones (M0 to M6) | Edit View: text mode and preview | 37 |
-| Built milestones (M0 to M6) | Components and anchors | 89 |
+| Built milestones (M0 to M6) | Components and anchors | 90 |
 | Built milestones (M0 to M6) | Filters | 39 |
 | Built milestones (M0 to M6) | Spacing and metrics keys | 23 |
 | Built milestones (M0 to M6) | Kerning and the Kerning window | 42 |
 | Built milestones (M0 to M6) | Font View | 130 |
 | Built milestones (M0 to M6) | Font Info and features | 34 |
 | Built milestones (M0 to M6) | Interpolation | 1 |
-| Built milestones (M0 to M6) | Files: open, import, export | 73 |
+| Built milestones (M0 to M6) | Files: open, import, export | 74 |
 | Built milestones (M0 to M6) | Settings and the window | 20 |
 | Built milestones (M0 to M6) | Elsewhere | 8 |
-| **Later milestones (after M6)** | all | **1182** |
-| Later milestones (after M6) | Edit View: drawing, guides, layers and the Palette | 103 |
+| **Later milestones (after M6)** | all | **1193** |
+| Later milestones (after M6) | Edit View: drawing, guides, layers and the Palette | 109 |
 | Later milestones (after M6) | Edit View: text mode and preview | 33 |
-| Later milestones (after M6) | Components and anchors | 51 |
+| Later milestones (after M6) | Components and anchors | 54 |
 | Later milestones (after M6) | Filters | 5 |
 | Later milestones (after M6) | Spacing and metrics keys | 15 |
-| Later milestones (after M6) | Kerning and the Kerning window | 19 |
-| Later milestones (after M6) | Font View | 26 |
+| Later milestones (after M6) | Kerning and the Kerning window | 20 |
+| Later milestones (after M6) | Font View | 27 |
 | Later milestones (after M6) | Font Info and features | 377 |
 | Later milestones (after M6) | Interpolation | 116 |
 | Later milestones (after M6) | Hinting | 127 |
@@ -66,7 +66,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 | Later milestones (after M6) | Scripts, plug-ins and URLs | 66 |
 | Later milestones (after M6) | Elsewhere | 30 |
 
-## Built milestones (M0 to M6) (663)
+## Built milestones (M0 to M6) (665)
 
 ### Edit View: drawing, guides, layers and the Palette (167)
 
@@ -583,6 +583,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The row menu acts on every selected row when the clicked one is selected; Use as Master then needs one backup of each master, and the intermediate and alternate editors need one row and one glyph. A right-click on one of three selected rows settles it.
   - Guess: The master layer becomes active when the active layer is deleted, also when another master is the current one.
   - Guess: While a row is dragged, an accent-coloured line between rows shows where it will land, and the master row is outlined when a backup dropped there would replace the master layer.
+  - Guess: A Colour Layer menu beside the buttons offers the four colour kinds with a line on each, besides the row's context menu; the image of an iColor or svg layer is chosen there or in the row's context menu, or dropped on the canvas.
   - Guess: Dropping on a row's upper half puts the dragged row above it, on its lower half below it.
   - Guess: A row that is not a backup, dropped on its own master's row, moves to the top of that master's rows.
   - Guess: A backup dropped on another master's row is refused, as Use as Master restores a backup only into its own master.
@@ -644,6 +645,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `view.showAnchors` (M6, handbook, live): Show Anchors
   - Guess: Show Anchors is on by default; the View menu of a fresh install of the reference app settles it.
 - [ ] `infoBox.component` (panel, M6, handbook): Info Box (component / base glyph)
+  - Guess: The checkboxes, the Decompose and Flatten buttons and Drawn From in the box are our own; the handbook lists none of them there, and the reference app has the first three in the component's context menu.
   - Guess: An edit in the box with several components selected sets the value on every one that can take it, X and Y included (they move to the same place), and the anchor menu lists the anchors all of them share; the reference app with two components selected settles it.
   - Guess: A component whose transform is a matrix with slant that cannot be shown as scale and rotation shows only X and Y, the other fields empty and greyed out; a component with such a matrix in the reference app settles it.
   - Observe: Select two components of different scale with View › Show Info on: note what the component Info box shows, then type 50 into its horizontal scale and note which of them change.
@@ -766,7 +768,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A tab whose text holds several glyphs fits the whole text in the canvas the first time it draws, and so does a text that replaces the whole text (editView.setText, a sample string); typing keeps the zoom. Opening several glyphs in a new tab of the reference app settles it.
   - Guess: The canvas scrolls freely past the edited glyph's advance box, so the text around it can be scrolled into view; the framework's default keeps the document on screen.
 
-### Components and anchors (89)
+### Components and anchors (90)
 
 - [ ] `export.underscoreGlyphsOmitted` (behavior, M2, inferred): Non-exporting glyphs, which underscore-named part glyphs are by default, are left out…
   - Guess: Components that use non-exporting glyphs are decomposed at export; our inference from the non-export rule.
@@ -1044,6 +1046,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A component without a stored value shows the value its glyph's default pole layer draws (the master layer's end of the range); opening the settings of a new smart component in the reference app settles it.
   - Guess: With components whose values differ, the number field is empty and the checkbox shows a mixed state, and a value typed or ticked sets all of them; selecting two components with different values in the reference app settles it.
   - Guess: The slider sets the value when the drag ends, so a drag is one undo step and the outline follows on release; dragging the slider in the reference app shows whether it previews during the drag.
+- [ ] `palette.smartComponent` (panel, M6, handbook): Smart component settings (Palette)
+  - Guess: The button that opens the Smart Glyph Settings of the edited glyph from this section is our own; the reference app reaches them from the component's context menu and Info for Selection.
 - [ ] `popover.cornerLayerSize` (panel, M6, handbook): Corner Layer Size
   - Guess: The editor of a corner glyph's Intermediate layer asks Width and Height only, not the font's axes, and the percentages are kept in the layer's name; a corner glyph saved by the reference app settles both.
 - [ ] `infoBox.cornerComponent` (panel, M6, handbook): Corner component Info box
@@ -2239,7 +2243,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: In a two-master font, give `A` an intermediate layer at the midpoint with its `top` anchor moved, and `Aacute` an intermediate layer at the same location under the other master: note where the acute sits on `Aacute`'s intermediate layer.
   - Observe: Remove `A`'s intermediate layer and move `Aacute`'s to a quarter of the way: note whether the acute and the width follow `A` interpolated there or `A`'s master layer.
 
-### Files: open, import, export (73)
+### Files: open, import, export (74)
 
 - [ ] `file.save` (M1, handbook, live): Save
   - Guess: The save chooser offers one filter with every source extension, and the chosen extension picks the format (no extension: the native format); the reference's format pop-up in its save sheet is documented but its layout is not observed.
@@ -2323,6 +2327,11 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: No save from such a document writes over a file of a newer version.
 - [ ] `roundtrip.glyphsPackageLayout` (behavior, M1, docs): A package keeps its split exactly: glyph files under `glyphs/` named by…
   - Guess: A slash in a class, prefix or feature name becomes `_` in the name of its file.
+- [ ] `roundtrip.ufoMastersShareStructure` (behavior, M1, inferred): Saving a multi-master document to designspace writes font-wide data once per UFO…
+  - Guess: An edited value (a glyph's kerning group, export setting, production name or class; a member put into or taken out of another group) goes to every source, also to one whose own value differed; the values nobody edited stay each source's own.
+  - Guess: A source with a glyph order of its own keeps it when glyphs are renamed, added or deleted; it gets the font's order once the glyphs are put in another order.
+  - Guess: A source without a groups.plist gets the font's groups once a glyph's kerning group or another group was edited; deleting or renaming a glyph is no such edit.
+  - Guess: Removing a source, putting the sources in another order or making another one the default edits no value: each source left keeps its own groups, export list, name maps and glyph order. The new default source gets the font's feature code and font-wide names and numbers.
 - [ ] `glyphs2` (format, M1, docs): Glyphs file, format version 2 (no .formatVersion key)
   - Guess: A master added to a file without masters is called Regular and sits at 100 on every axis (0 in version 3).
   - Observe: Open a hand-written version 2 file with an empty fontMaster list and one glyph with one layer; note whether it opens, and the master's name and id on saving.
@@ -2343,6 +2352,10 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `designspace5` (format, M1, docs): Designspace document, format 5.x
   - Guess: A dimension naming no axis of the document, and a mapping with an empty input or output, are dropped on read.
   - Guess: `familyNames` read from an instance keeps the family name as its `dflt` entry, first; the other three properties hold only the languages the children state.
+  - Guess: Where no source uses a UFO without a `layer` and the default source is not on it, the first source of the UFO in the document holds its font information and kerning for editing; no reference tool reads them.
+  - Guess: A copy of a source that is one layer of a UFO is saved as a further layer of it (`bold #2`).
+  - Guess: When the source that holds a UFO is removed while others are layers of it, the first of those holds it: the UFO keeps its other layers, kerning, groups, lib and font information, with that source's name as the style name (unless that is only `public.default`), and loses the removed source's layer (a default layer stays, empty).
+  - Guess: Glyphs that only the UFO's default layer has are left out of a build without a warning; ufo2ft logs one.
 - [ ] `ttc.open` (format, M1, handbook): OpenType collection (opened for editing)
   - Guess: The list opens with its first font chosen and offers no Open All button; selecting every row opens all.
   - Observe: Open a collection of several fonts: note whether a list appears or every member opens, and how the windows are titled.
@@ -2601,9 +2614,9 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `audit.toggleMarkers` (M3, inferred, live): Show Audit Markers
   - Guess: Markers are on when the app starts; the default is ours.
 
-## Later milestones (after M6) (1182)
+## Later milestones (after M6) (1193)
 
-### Edit View: drawing, guides, layers and the Palette (103)
+### Edit View: drawing, guides, layers and the Palette (109)
 
 - [ ] `anchors.ccmpAlongsideMark` (behavior, M8, handbook): When the mark feature is generated and glyphs such as idotless and…
   - Guess: ccmp follows from the glyph names alone, whether or not the marks carry anchors for the mark feature; Update in the reference app on a font with idotless and an anchorless acutecomb would settle it.
@@ -2770,11 +2783,13 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `path.scaleToSameSize` (M13, docs, live): Same Width / Same Height
   - Guess: A glyph counts as uppercase when its case says so or one of its code points is an uppercase letter; trying a glyph without code points in the reference would settle it.
 - [ ] `edit.storeSelection` (M13, docs, live): Store Selection
+  - Guess: The menu item asks for a name in a dialog that offers the first free Selection 1, 2, 3…, and is greyed out with nothing selected.
   - Guess: Selected anchors and components are stored with the nodes, by anchor name and shape index; FontLab documents node selections only, and its panel on a selection with a component would settle it.
   - Guess: Storing an empty selection is refused; FontLab's Add button with nothing selected would settle it.
 - [ ] `edit.getStoredSelections` (M13, inferred, live): Get Stored Selections
   - Guess: A query that maps stored selections onto any layer is our addition for agents and scripts; FontLab has no such command.
 - [ ] `edit.recallSelection` (M13, docs, live): Recall Selection
+  - Guess: The menu item is a submenu of the edited glyph's stored selections by name, one greyed row without any.
   - Guess: On a layer where only part of a stored selection resolves (an incompatible master), the parts that resolve are selected and the reply counts the rest as missing; recalling where nothing resolves is refused. FontLab's panel on an incompatible master would settle it.
 - [ ] `view.lockOutline` (M13, docs, live): Lock Outline
   - Guess: The lock drops the pointer and key edits whose command changes paths, nodes or components, and a drag that moves nodes and anchors together is refused whole. The reference app with a mixed selection would settle it.
@@ -2906,15 +2921,27 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Any font the open path reads (sources too, not only compiled fonts) can be a reference, drawn from its first master.
   - Guess: The reference glyph is drawn as a thin translucent green outline behind the edited glyph, with no fill; the reference app's colour is not documented, and its observe step would settle it.
   - Observe: In Fontra, drop a compiled font on the Reference font panel, type a character in the custom character field and a language code such as 'tr', and note which glyph is drawn behind the edited one and in what colour.
+- [ ] `dialog.slideNode` (panel, M13, docs): Slide Node Along Curve
+  - Guess: The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them.
 - [ ] `palette.selections` (panel, M13, docs): Selections
   - Guess: The section sits after Transformations in the Palette and shows only the edited glyph's entries; FontLab's panel placement would settle it.
   - Guess: Add with a name that already exists replaces that entry rather than refusing; observing the panel's Add on a duplicate name would settle it.
   - Observe: In FontLab 8, store a selection named 'stem' in one master, switch to another master and click the entry: check whether the same node indexes are selected and whether a mismatched master selects part or nothing.
 - [ ] `palette.measurements` (panel, M13, docs): Measurements
   - Guess: The section shows the current master only, not a table of all masters, to fit the Palette's width.
+- [ ] `dialog.guideThickness` (panel, M13, docs): Set Guide Thickness
+  - Guess: The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them.
+- [ ] `dialog.guideMarkers` (panel, M13, docs): Add Guide Markers
+  - Guess: The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them.
 - [ ] `dialog.findOutline` (panel, M13, docs): Find / Replace Outline
   - Guess: The pattern and the replacement are drawn in glyphs of their own and named in the dialog, in place of the reference's two small outline editors; drawing panes inside the dialog would settle it.
   - Guess: Restricting to selected glyphs is the selection itself: the selected glyphs, or every glyph when none is selected; an explicit checkbox would settle it.
+- [ ] `dialog.insertNodeAt` (panel, M13, docs): Insert Node at Coordinate
+  - Guess: The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them.
+- [ ] `dialog.nameContour` (panel, M13, docs): Name Contour
+  - Guess: The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them.
+- [ ] `dialog.nonLinearTransform` (panel, M13, docs): Non-Linear Transform
+  - Guess: The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them.
 - [ ] `palette.referenceFont` (panel, M13, docs): Reference Font
   - Guess: Fonts are added by typing or pasting a path; dropping files onto the section is not built. The reference app's drop behaviour would settle whether anything else happens on drop.
   - Guess: The list keeps at most 16 fonts and loads only the selected one; the reference app does not document a limit.
@@ -3112,7 +3139,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A Waterfall button in the Text Preview's top row; the View menu item runs the same command.
   - Observe: In the reference app, turn on the waterfall with the Edit View text and then a Font View selection, and note the default sizes and whether each line is labelled.
 
-### Components and anchors (51)
+### Components and anchors (54)
 
 - [ ] `anchors.contextual` (behavior, M8, handbook): An anchor whose name starts with an asterisk (for example *bottom) is…
   - Guess: The contextual features are appended after the font's code, so their lookups come before the generated cursive and kerning lookups in the lookup list; a fontmake build with kerning, cursive and contextual anchors would settle the order.
@@ -3259,6 +3286,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A code point or colour that cannot be read makes the rule an error; the original drops it silently.
   - Guess: A number before a position name works with + and * (`10+top`), and position names may hold dots (`top.alt`); the original fails on both.
 - [ ] `component.copyTransformation` (M13, docs, live): Copy Component Transformation
+  - Guess: The menu item opens a dialog that takes the first selected component as the source and ticks the other selected ones, or with one selected every other component of the layer; it needs two components in the edited layer.
   - Guess: A target entry without `glyph` or `layer` means the source glyph and the source layer's id; the reference copies to whatever is selected, so it has no such default.
   - Guess: An automatically aligned target takes the scale, rotation and slant but keeps the position alignment gives it on the aligned axes; the reference has no automatic alignment, so nothing settles this but use.
 - [ ] `font.detectComposites` (M13, docs, live): Detect Composites
@@ -3295,7 +3323,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `anchor.removeExpressions` (M13, docs, live): Remove Anchor Expressions
   - Guess: Without `glyph` or `glyphs` it acts on every glyph, and locked glyphs are skipped and listed; the reference acts on the selection.
 - [ ] `anchor.setExpressions` (M13, docs, live): Set Anchor Expressions
-  - Guess: Expressions are set by a command of their own, where the reference types them into the anchor's coordinate fields; a syntax error refuses the command.
+  - Guess: Expressions are set by a command of their own and typed into fields beside the coordinates, where the reference types them into the anchor's coordinate fields; a syntax error refuses the command.
 - [ ] `glyph.addSmallCaps` (M13, docs, live): Add Small Caps…
   - Guess: An accent, path or anchor over a derived base keeps its relative place across the base's advance (one in the middle stays in the middle, one near the right side stays near it), and several bases side by side each take their own derived advance; the reference documents neither, and an accented small cap made with it would settle it.
   - Guess: Anchors and components beside an outline whose stems change move with the stems around them, as in Change Weight; the reference documents nothing about anchors here.
@@ -3314,12 +3342,19 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A suffix without a leading dot gets one (sups gives one.sups); the reference's handling of a bare extension would settle it.
   - Observe: Select the figures of a test font, run Add Subscripts/Superscripts with the defaults and feature sups, and record the copies' names, heights, offsets and stem widths, and the lookup.
 - [ ] `font.buildFromConstructions` (M13, docs, live): Build Glyphs from Constructions…
+  - Guess: The menu item's dialog takes the rules typed into a text box, or a rules file when none are typed; the status line says how many glyphs were built and why the first unusable rule was not used.
   - Guess: Components a rule places are stored with automatic alignment off, so the realignment after every edit keeps the rule's positions; the original runs where there is no automatic alignment, so nothing there settles it.
   - Guess: Built glyphs get a colour label only when a rule, the file's `# MarkGlyphs:` line or `markColor` gives one; the extension's sheet marks them red by default. Building with the extension's first-use settings would show whether that default stands.
   - Guess: A rule without a `#` note leaves an existing glyph's note as it is; the extension writes the rule's note, empty or not.
   - Guess: A new glyph gets a layer for every master; `masters` limits only which master layers of existing glyphs are rebuilt.
   - Guess: Kerning applied with a backslash also moves the marks placed over the kerned base; the original measures them from where the unkerned base would be, which looks like an oversight.
   - Observe: Build `Aacute = A + acute` with the extension's first-use settings and note whether the new glyph gets a mark colour.
+- [ ] `dialog.addSmallCaps` (panel, M13, docs): Add Small Caps
+  - Guess: The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them.
+- [ ] `dialog.addSubSuperscripts` (panel, M13, docs): Add Subscripts / Superscripts
+  - Guess: The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them.
+- [ ] `dialog.autoLayerRecipe` (panel, M13, docs): Set Auto Layer Recipe
+  - Guess: The layout of the dialog is our own; the secondary reference's documentation shows none.
 
 ### Filters (5)
 
@@ -3407,6 +3442,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: FontForge: run Center in Width, then Thirds in Width, on an outline with an odd amount of space, with the grid off: note the two sidebearings.
   - Observe: FontForge: run it on a glyph of references only and on an empty glyph: note what changes.
 - [ ] `edit.copyMetrics` (M13, docs, live): Copy Width / Sidebearings
+  - Guess: The menu item asks which glyph to copy from, which values and in which masters; the selected glyphs, or the edited one, are changed.
   - Guess: GlyphCraft copies straight from `from` to the glyphs in `to` in one command, layer by layer with the same layer id (the first master by default); without `to` it only returns the values. FontForge copies to a clipboard and pastes later; commands take explicit targets, so the two steps are one.
   - Guess: The values apply in the order width, lsb, rsb, vertical advance, so copying lsb and rsb together decides the width. A copied value removes the metrics key its field showed, as typing a number does.
   - Observe: FontForge: copy the width of A and paste it onto two selected glyphs: note which layers change.
@@ -3476,7 +3512,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `spacing.autoSpacePercent` (setting, M14, docs): Auto Space Percentage
   - Guess: The default is 5% and the range -100 to 100, the same as the `percentOfUpm` parameter of `spacing.autoSpace`.
 
-### Kerning and the Kerning window (19)
+### Kerning and the Kerning window (20)
 
 - [ ] `kerning.groupClassNames` (behavior, M8, handbook): Every kerning group is available in feature code as a glyph class…
   - Guess: Only the `@MMK_L_`/`@MMK_R_` classes the code refers to and no class entry defines are written, before the first entry, with the glyphs the target exports in font order, and a group without such glyphs stays undefined so the compiler names the reference. The place, before every feature, is settled (note); the expanded code of a reference export settles the rest.
@@ -3553,12 +3589,15 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Next on the last row and previous on the first leave the list where it is instead of wrapping round.
   - Observe: FontLab: step from a pair to a phrase and back and note what happens to the rest of the text.
   - Observe: FontLab: step past the last and before the first row and note the selection.
+- [ ] `kerning.stepGroupMember` (M13, docs, live): Next / Previous Group Member
+  - Guess: The menu item is a submenu of four rows, next and previous for the left and for the right glyph, greyed out without a pair at the current glyph.
 - [ ] `kerning.autoKernPairList` (M13, docs, live): Auto Kern Pair List
   - Guess: The values are proposed for review and stored only on Apply, refused when the font changed in between; the reference applies them at once as far as its documentation says.
   - Observe: FontLab: press the Auto button with three pairs selected and note whether the values are stored at once; undo once.
 - [ ] `kerning.nextGroupMember` (M13, docs, live): Next Kerning Group Member
   - Guess: Members are stepped in glyph order and wrap round from the last to the first.
 - [ ] `kerning.buildGroups` (M13, docs, live): Build Kerning Groups…
+  - Guess: The menu item's dialog stores the groups at once, as one undo step, for two or more glyphs selected in Font View, else for every letter and figure; the Kerning Groups Editor shows a proposal first.
   - Guess: Progress and cancel: per side, one unit per glyph profile read and one per glyph grouped; a cancel stops and changes nothing. Our choice.
   - Guess: Two glyphs fall in one group while the root mean square of their side profiles' differences over the band stays under maxDifference; FontForge does not describe its grouping rule.
   - Guess: Each profile is compared as its depth inward from the side's extreme, clipped to `depth`, or to `depthShare` of the x-height (default 0.2; on the corpus measure, docs/plans/M13.md § "M13.21c", shares from 10% to 50% agree with the sources' groups about equally well); rows inside the x-height (cap height) where only one glyph has ink count as the full clipping depth, rows in the overshoot zones where only one has ink are left out. Over several masters the largest difference counts.
@@ -3610,7 +3649,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: RoboFont: note whether the members are also listed under the stacked drawing and whether glyphs can be dropped there.
   - Observe: RoboFont: note whether the Groups Editor floats, and whether it has a way to build groups from shapes.
 
-### Font View (26)
+### Font View (27)
 
 - [ ] `smartFilter.rule.custom` (behavior, M8, handbook): Rule Custom holds a free-form glyph predicate written in the same expression…
   - Guess: lastChange compares dates in time order and ignores a time zone: the files we read store UTC dates (+0000), and a date without a time counts as midnight.
@@ -3669,6 +3708,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `glyph.listDependencies` (M13, docs, live): Show Dependencies
   - Guess: Glyphs that use the glyph through other composites are listed too, with their depth and the glyph they reach it through, nearest first; the reference's documentation does not say whether nested references are shown.
 - [ ] `edit.pasteAfter` (M13, docs, live): Paste After
+  - Guess: The menu item pastes the copied glyphs on the clipboard into the edited glyph, and is greyed out in Font View.
   - Guess: Glyphs copied in a font of other units per em are scaled to this font's, advance widths included, as edit.paste scales them; `scale: false` pastes the numbers as they are.
   - Guess: Only whole copied glyphs paste after; a drawing fragment copied from a layer has no advance width and is refused. Pasting a selection from an outline window in the secondary reference would settle it.
   - Guess: Paths and components are pasted; anchors are not, so a word glyph does not get several anchors of one name. The secondary reference's result with anchored glyphs would settle it.
@@ -3710,6 +3750,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The used-as-component section lists direct users only; Show Dependencies lists the nested ones.
   - Guess: The decomposition sections use Unicode's canonical decompositions, one level and full together, so U+1EA4 lists both U+00C2 and U+0041, and characters the font has no glyph for are listed dimmed.
   - Guess: Clicking an entry opens the glyph in a new tab; the reference's documentation does not say whether it replaces the current glyph instead.
+- [ ] `dialog.setStatus` (panel, M13, docs): Set Status
+  - Guess: The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them.
 - [ ] `dialog.renameGlyphsByNamelist` (panel, M13, docs): Rename Glyphs by Name List
   - Guess: The dialog renames the glyphs selected in Font View, and every glyph when none is selected; the reference renames the whole font, which renaming with a selection in it would confirm.
   - Guess: Pasted text is offered beside a file, and the Renames list shows at most 2,000 rows; the reference reads a file only and shows no list.
@@ -4269,7 +4311,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Entries are renamed by double-clicking them and reordered by dragging them within their group; trying both in the reference app settles it.
 - [ ] `fontInfo.featurePicker` (panel, M8, handbook): Add Feature
   - Guess: A feature added from the picker is generated automatically when Update could write its code for the font, else it starts empty and manual; adding smcp to a font with and without .sc glyphs in the reference app settles it.
-- [ ] `file.exportFeatures` (M8, inferred, live): Export Features
+- [ ] `file.exportFeatures` (M8, inferred, live): Export Features…
   - Guess: The reference app documents no feature-file export; the command exists for the command line and automation.
   - Guess: The fea export assembles the stored entries without running Update first, so automatic entries are written as they were last updated; running Update before the export gives the regenerated code.
   - Guess: The fea-kern export names group classes as the reference's feature code does (`@MMK_L_` for a right-side group, `@MMK_R_` for a left-side group, `@MMK_T_` for a bottom group, `@MMK_B_` for a top group) and leaves out pairs whose glyphs are missing or whose names feature code cannot spell, counting them in the warnings.
@@ -5528,7 +5570,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: T1: in n, select the last hint and press Tab; note whether the selection wraps to the first hint. Then select two hints and press Tab; note which hint is selected next.
 - [ ] `hint.ps.selectPreviousHint` (M10, handbook, live): Select Previous Hint
   - Guess: Shift+Tab wraps from the first hint to the last and, with several hints selected, moves back from the one earliest in list order; the reference app would settle it.
-- [ ] `autohint.ps.run` (M10, docs, live): Autohint PostScript
+- [ ] `autohint.ps.run` (M10, docs, live): Autohint Whole Font
   - Guess: The autohinter is a port of otfautohint with its defaults; which autohinter the reference app runs is not documented, and a reference export compared with otfautohint's output on the same font would show whether they agree.
   - Guess: The masters of one glyph are hinted together so their stems match, and one by one when their outlines are not compatible; a reference export of a two-master font would show whether its instances' hints come from one master.
   - Observe: T1: export as CFF with Autohint on; export it again unhinted and run otfautohint on that file; compare the hstem and vstem lists and the hint masks glyph by glyph and note every glyph where they differ.
@@ -5676,7 +5718,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: T3: add an Alternate layer for master 1 of n with instructions of its own, export as TTF and read n's glyph program; note which layer's instructions were used.
 - [ ] `hinting.tt.export.compileError` (behavior, M10, handbook): When a glyph's instructions cannot be compiled the reference reports 'There was…
   - Guess: A glyph whose instructions fail to compile is exported unhinted and the export goes on, with a warning naming the glyph; a reference export of a glyph with a broken instruction would show whether it stops instead.
-- [ ] `autohint.tt.run` (M10, inferred, live): Autohint TrueType
+- [ ] `autohint.tt.run` (M10, inferred, live): Autohint Whole Font
   - Guess: Whether an edge outside a zone is close enough to take its row is measured from the flat edge of the zone and scaled by the x-height of the Latin zones in every script; a flat extreme outside a zone that belongs to no stem stays where it is, where ttfautohint moves it onto the row too.
   - Guess: Above 3/4 pixel of overshoot a GlyphCraft autohinted build keeps flat extremes on the zone's row and puts round ones the rounded overshoot past it, where ttfautohint leaves both to its free edges, whose flat tops are then off the row by up to half a pixel.
   - Guess: The built-in TrueType autohinter is GlyphCraft's own (decided in M10 § 7, question 2): Snap and Stem instructions from the PostScript autohinter's zone and stem analysis, compiled with the manual-instruction compiler; ttfautohint runs instead when the TTFAutohint binary path parameter names one; the reference app's built-in autohinter is ttfautohint.
@@ -6094,7 +6136,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The chooser and the Edit View preview always use palette 0. Settled by opening the chooser in a font with two palettes in the reference.
   - Observe: Palette font (two palettes): click the swatch of a palette layer in the Layers palette; note which palette's colours the chooser lists.
 - [ ] `inspector.attributes` (panel, M11, handbook): Attributes
-  - Guess: The stroke alignment buttons read Centre, Left and Right, and shadows show as read-only lines (blur and offset), without a minus button. Settled by adding a shadow in the reference's inspector.
+  - Guess: The stroke alignment buttons read Centre, Left and Right, and shadows show as read-only lines (blur and offset) with a Remove button. Settled by adding a shadow in the reference's inspector.
   - Guess: With several paths selected the bar shows the first path's gradient and the other controls show a value only when every path has it. Settled by selecting two paths with different gradients in the reference.
 - [ ] `inspector.attributes.gradientBar` (panel, M11, handbook): Gradient bar
   - Guess: A knob released more than two bar heights above or below the bar removes its stop. Settled by dragging a stop away in the reference and noting the distance.
@@ -6130,6 +6172,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A Color Palettes value in the list forms (versions 2 and 3) is converted to the version 4 dictionary, the only form that records background styles; settled by what the reference keeps when it saves such a font in an older format.
   - Observe: Colour font with one palette: generate a dark palette, export, and dump CPAL; note the palette count, version, palette types and labels, and each dark colour against its source.
 - [ ] `bitmap.setStrikes` (M13, docs, live): Bitmap Strikes…
+  - Guess: The menu item's dialog has check boxes for the strikes to remove and a field for the sizes to add, separated by commas, all with one depth.
   - Guess: A strike to remove given without a depth removes every depth of that size, and one to add without a depth is black and white; the secondary reference's dialog lists sizes with their depth, so its behaviour for a bare size would settle it.
   - Guess: Adding a strike the font already has is refused rather than ignored.
   - Guess: Rasterising draws the first master's exported glyphs only; glyphs that are not exported get no bitmap. Rasterising a font with an unexported glyph in the secondary reference would settle it.
@@ -6137,11 +6180,11 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Each bitmap spans the outline's box rounded out to whole pixels, so an empty glyph has a 0 × 0 bitmap that keeps its advance.
   - Guess: A glyph without outlines draws its placed PDF, as dark as the page is, with transparent counting as white; neither reference rasterises placed artwork into strikes, so this is our choice.
   - Guess: A placed PDF too large for a bitmap is left out with a warning rather than refusing the strike, since a template image is often larger than the glyph.
-- [ ] `bitmap.regenerateGlyphs` (M13, docs, live): Regenerate Bitmap Glyphs…
+- [ ] `bitmap.regenerateGlyphs` (M13, docs, live): Regenerate Bitmap Glyphs
   - Guess: Without `glyphs` every exported glyph is drawn again, so a strike that covered only some glyphs gains bitmaps for the rest; the secondary reference acts on the font view selection. Regenerating with nothing selected in the secondary reference would settle it.
   - Guess: A glyph that is not exported is skipped and listed, as when a strike is first rasterised.
   - Guess: A regenerated bitmap keeps the code its file gave the old one, so a strike in a non-Unicode encoding still exports with its codes.
-- [ ] `bitmap.removeGlyphs` (M13, docs, live): Remove Bitmap Glyphs…
+- [ ] `bitmap.removeGlyphs` (M13, docs, live): Remove Bitmap Glyphs
   - Guess: References to a removed bitmap from other glyphs of the same strike are removed with it, and those glyphs are listed in the result, rather than refusing the removal. Removing a referenced bitmap in the secondary reference would settle it.
   - Guess: A call that would remove nothing (none of the glyphs has a bitmap in the chosen strikes) is refused rather than reported as an empty change.
 - [ ] `window.bitmapEditor` (M13, inferred, live): Bitmap Glyph Editor
@@ -6268,7 +6311,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A GDEF base class on a glyph the glyph data calls a mark sets no category; the GlyphClassDef statement then stays feature code. Opening such a font in the reference app and reading the glyph's category would settle it.
   - Observe: Open a compiled OTF exported from F1 (Latin features) with a lookup used by two features and contextual kerning: note whether a prefix named Prefix holds the shared lookup, and what happens to the contextual kerning.
   - Observe: Open the same OTF and note whether the languagesystem statements appear as their own prefix, and whether lookups used by one feature appear inside that feature or in Prefix.
-- [ ] `metrics.importKerning` (M8, inferred, live): Import Kerning from Feature Code
+- [ ] `metrics.importKerning` (M8, inferred, live): Kerning from Feature File…
   - Guess: Pairs replace the master's pairs in each direction the file has rules for (as file.importMetrics does), so export then import gives back the same table.
   - Guess: A glyph named in two classes of one side keeps the first class; glyphs no class names keep their groups, since the fea-kern export writes only the groups pairs use.
   - Guess: A lookup is right to left when it holds `lookupflag RightToLeft` or its name holds `rtl` (the fea-kern export names it `kern_rtl`); every other rule of `kern` and `dist` is left to right, and every rule of `vkrn` is vertical.
@@ -6313,7 +6356,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The designspace's styleName and style-map names never replace an instance's: an instance here always has a style name of its own.
   - Guess: openTypeOS2Selection does not turn off Use Typo Metrics or Has WWS Names when the sources turn them on.
 - [ ] `compile.instanceLayoutInterpolation` (behavior, M9, docs): fontmake's feature writers interpolate kerning and anchors for instances but not explicit…
-  - Guess: Once the glyphs' kerning groups no longer are those of the default source's groups.plist (edited since the designspace was read), every UFO master reads the glyphs' groups, as the UFOs are then written.
+  - Guess: A glyph whose kerning group was edited since the designspace was read has the new group in every UFO master; for the other glyphs each UFO master keeps the groups of its own groups.plist, as the UFOs are then written.
   - Guess: An anchor missing in one master varies over the layers that have it, with a warning, instead of failing the export; an anchor the default master lacks is left out of the font, with a warning. An export from the reference app of such a font would settle it.
   - Guess: A named instance that lies on a UFO master compiles that master's own feature file, so it agrees with the variable font there; fontmake's instancer would give it the default source's.
 - [ ] `compile.nameIdAllocation` (behavior, M9, docs): Axis, instance and STAT label names are allocated from name id 256…
@@ -6489,6 +6532,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: With layers, a layer added since the save is removed and a deleted one is put back. The secondary reference reverts whole glyphs only, so nothing there settles it.
   - Guess: A reverted glyph keeps its layers of masters added since the save and leaves out the saved ones of masters deleted since; the secondary reference has no masters, so nothing there settles it.
 - [ ] `bitmap.importStrikes` (M13, docs, live): Import Bitmap Strikes…
+  - Guess: The menu item asks for the files with a file chooser and adds their strikes; importing as backgrounds is left to the command line.
   - Guess: A bitmap goes to the glyph whose code point is its code when the file's codes are Unicode, else to the glyph of its name; the summary names both keys but not their order. Importing a BDF whose names and codes disagree into the secondary reference would settle it.
   - Guess: Bitmaps that match no glyph are left out and listed; no glyph is created for them. Importing a BDF with an extra glyph into a font without it, in the secondary reference, would settle it.
   - Guess: A file none of whose strikes has a bitmap that matches a glyph is refused, changing nothing; a strike that matches nothing in a file whose other strikes match (such as a symbol font in a FON file) is left out with a warning.
@@ -6500,6 +6544,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: With asBackground, the background images are PNG files written to a folder the caller names (`imagesFolder`, needed), named like UFO glyph files so names differing only in case do not collide; undo removes the images and keeps the files.
   - Guess: With asBackground, a bitmap is black with its grey level as opacity, and its image goes on the first master's layer only, replacing that layer's background image.
 - [ ] `bitmap.exportStrikes` (M13, docs, live): Export Bitmap Strikes…
+  - Guess: The menu item's dialog has a tab for one file per strike, a bitmap-only font, a TrueType font with the strikes in it, and a Windows FON file; embedding into another compiled font is left to the command line.
   - Guess: Files written to a folder are named after the family and the strike, `Family-12.bdf`, or `Family-12@4.bdf` for a grey strike; the secondary reference's file names for several strikes would settle it.
   - Guess: A strike with no stated point size or resolution is written at 72 dpi, so its point size equals its pixel size, and one with no name takes the family name.
   - Guess: A bitmap without a stored code takes the first code point of its glyph when the strike's codes are Unicode.
@@ -6839,8 +6884,10 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `dialog.actions` (M13, docs, live): Actions
   - Guess: Actions sits in the Script menu beside the action-set commands, without a shortcut; FontLab's menu place and shortcut are not documented in the sources read.
 - [ ] `script.runActionSet` (M13, docs, live): Run Action Set
+  - Guess: The menu item is a submenu of the macros in the Macros folder, which run on the selection as the Script menu's own rows do.
   - Guess: Action sets and macros are one file format and one command; FontLab keeps action sets in its Actions folder apart from scripts, a split GlyphCraft does not copy.
 - [ ] `script.saveActionSet` (M13, docs, live): Save Action Set
+  - Guess: The menu item saves the action set built in the Actions window under a name asked in a dialog, and is greyed out while that set is empty.
   - Guess: An existing file is replaced only when `replace` is true, otherwise the save is refused; FontLab's documentation does not say what saving over an existing set does.
 - [ ] `actions.list` (M13, inferred, live): List Actions
   - Guess: A command is an action when it is a journalled editing command with the `glyphs` target and a `glyphs` parameter in its doc; the reference app's list of actions is not documented command by command.
@@ -6880,7 +6927,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Without `format`, the format follows the extension of `path` (.json, .txt, .md, .html) and is JSON for any other; a look at how the command line is used would settle it.
   - Guess: A result document can be passed in as `results` instead of naming a target, so a run can be exported whether or not the session still keeps it; how the command line is used would settle whether that is needed.
   - Guess: The Markdown and HTML reports end with the checks that were skipped or failed to run, with their reasons; the reference tools' reports would settle whether to list them.
-- [ ] `audit.checkOutlines` (M12, docs, live): Check Outlines
+- [ ] `audit.checkOutlines` (M12, docs, live): Check Outlines…
   - Guess: A fix of a source given by path is refused; the command line opens it, fixes it and saves it.
   - Guess: In a compiled font, collinear points are removed only when they are within 0.01 units of the line (flat curves use `tolerance`), coordinates are not rounded again, contour order is restored by the first point each contour shares with an original one, and a failed glyph does not stop the others. Comparing with checkoutlinesufo on an OTF would settle it.
   - Guess: The clean-up keeps node types, smooth flags and node names; the reference redraws the glyph through a segment pen, which loses smooth flags and point names. Running it on a UFO with smooth points would show whether that matters to users.

@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4561 guesses on 2125 rows (921 of them live commands).**
+**4594 guesses on 2140 rows (923 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -55,8 +55,10 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `app.recoverDocuments` | M14 | inferred | yes | A recovered project saves over its file without asking, since a project file holds only instance settings; a recovered font document asks first. |
 | `app.recoverDocuments` | M14 | inferred | yes | A headless host (mcp --headless --recovery) copies after a request, not on a timer, so a document changed and then left idle is copied by the next request; and it keeps the copies of documents still unsaved when it ends, which the window would have asked about first. |
 | `app.crashReportOnNextLaunch` | M14 | inferred | yes | The reports are plain JSON files in a folder of the app's own, at most 20, and are never uploaded; the reference leaves reporting to the system. |
+| `file.listVersions` | M14 | inferred | yes | In the window, Browse Versions… opens a dialog with the kept versions as a pop-up menu, by date, time and size, and a Revert button; it is greyed out until the document has a file. |
 | `file.listVersions` | M14 | inferred | yes | Versions are kept by GlyphCraft in a Versions folder beside the recovery folder, not by the system, because the system's version browser is a macOS service GlyphCraft does not use; the limits (20 versions, 256 MiB, 90 days per document) are ours. |
 | `file.listVersions` | M14 | inferred | yes | A save that writes the same font as the file holds keeps no version. |
+| `file.revertTo` | M14 | inferred | yes | The window's File menu has no row of this name: Browse Versions… lists the versions and reverts to one. |
 | `file.revertTo` | M14 | inferred | yes | Reverting opens the version as unsaved changes in the same document, so Undo returns to the state before; the reference app's version browser replaces the document's contents in a similar way but its undo behaviour is not recorded here. |
 | `dialog.open` | M3 | inferred | yes | One dialog is open at a time in a session, whichever document it acts on. |
 | `dialog.open` | M3 | inferred | yes | A filter dialog opens with the values of its last OK in the session, in the engine as in the window. |
@@ -68,6 +70,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `commands.availability` | M3 | inferred | yes | The query answers for the active document; naming a document to ask about is not supported. |
 | `menus.bar` | M3 | inferred | yes | The Window menu lists 32 documents itself and the rest under More Documents, as the window does; open projects are not listed, since their rows run a window command. |
 | `menus.bar` | M3 | inferred | yes | Menus without rows are left out. |
+| `menus.bar` | M3 | inferred | yes | The groups, their order and the submenus of each menu are ours: what people use most stands in the menu itself, the rest in named submenus. |
 | `menus.bar` | M3 | inferred | yes | In each menu the window's own commands follow the engine's and come before the macros, the filter modules and the documents, as in the window. The reference app's order of the View and Window menus would settle it. |
 | `menus.bar` | M3 | inferred | yes | A name in `switches` that no switch has is refused, so that a misspelt one is noticed. |
 | `menus.bar` | M3 | inferred | yes | A greyed row from menus.dynamicRows gives its tooltip as the disabled reason. |
@@ -205,6 +208,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `anchor.rename` | M6 | handbook | yes | Renaming an anchor to a name already on the layer is refused with a message, and the field stays open with the message under it; the reference app settles it. |
 | `anchor.rename` | M6 | handbook | yes | Adding an anchor and typing its name in the field that opens is one undo step; Undo after naming takes the anchor away rather than giving back its first name. |
 | `anchor.editName` | M6 | handbook | yes | A click outside the field commits the typed name, as it does for a new anchor; trying it on an existing anchor in the reference app settles it. |
+| `anchor.remove` | M6 | inferred | yes | The anchor's context menu holds Edit Anchor Name and Remove Anchor; a secondary click on an anchor in the reference app settles it. |
 | `glyph.setAnchors` | M6 | handbook | yes | Set Anchors adds only the default anchors the layer lacks and leaves existing anchors where they are; Set Anchors on a glyph with a moved anchor in the reference app settles it. |
 | `glyph.setAnchors` | M6 | handbook | yes | The default anchors come from our table in `components::default_anchors` (M6.3): letters get top (cap height for uppercase; x-height for lowercase, or the ascender when the outline rises above the middle between the two; the outline's top without a case) and bottom (baseline), centred on the outline and slanted by the italic angle, plus ogonek for A E I O U a e i idotless o u, center for D H L O T d h l o t and topright for L O U d l o t u; marks above get _top at the x-height (cap height for .case) and top on the outline's top, marks below _bottom on the baseline and bottom on the outline's bottom, ogonekcomb _ogonek, horncomb and caroncomb.alt _topright; Han, Hangul, Kana, Yi and Bopomofo letters get none; the anchors stored in corpus sources saved by the reference app measure the table (M6 plan § 5). |
 | `glyph.setAnchors` | M6 | handbook | yes | A ligature named after its parts gets caret_1 to caret_(n-1) on the baseline, dividing the advance width equally; Set Anchors on f_f_l in the reference app settles it. |
@@ -600,6 +604,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `infoBox.glyph` (panel) | M5 | handbook | – | With several glyphs selected in the text, the Info box describes the glyph after the cursor only, and the Unicode value is shown, not edited. |
 | `infoBox.glyph` (panel) | M5 | handbook | – | At each outer edge the kern field sits on the sidebearing row and the group field with its lock on the width row; a screenshot of the reference app's Info box in text mode would settle it. |
 | `infoBox.glyph` (panel) | M5 | handbook | – | The preceding glyph's box sits beside the glyph box, on the side where the preceding glyph is drawn; the reference app with the Text tool would settle it. |
+| `infoBox.component` (panel) | M6 | handbook | – | The checkboxes, the Decompose and Flatten buttons and Drawn From in the box are our own; the handbook lists none of them there, and the reference app has the first three in the component's context menu. |
 | `infoBox.component` (panel) | M6 | handbook | – | An edit in the box with several components selected sets the value on every one that can take it, X and Y included (they move to the same place), and the anchor menu lists the anchors all of them share; the reference app with two components selected settles it. |
 | `infoBox.component` (panel) | M6 | handbook | – | A component whose transform is a matrix with slant that cannot be shown as scale and rotation shows only X and Y, the other fields empty and greyed out; a component with such a matrix in the reference app settles it. |
 | `infoBox.image` (panel) | M11 | handbook | – | Width and height are edited independently, without a proportion lock. Settled by typing a new width for a selected image in the reference's Info box and reading its height. |
@@ -644,7 +649,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | Row | Milestone | Status | Live | Guess |
 |---|---|---|---|---|
 | `window.palette` | M3 | handbook | yes | With every Palette panel closed one at a time, Window › Palette opens the panels the default layout docks at the end edge; settle by closing the reference app's Palette sections one by one and choosing Window › Palette. |
-| `window.togglePanel` | M3 | inferred | yes | The panel rows sit in a Panels submenu of the Window menu rather than in the Window menu itself, which keeps the windows the reference lists there apart; settle against the reference app's Window menu. |
+| `window.togglePanel` | M3 | inferred | yes | The panel rows sit in a Panels submenu of the Window menu rather than in the Window menu itself, which keeps the windows the reference lists there apart, and a panel with a row of its own in the Window menu is not in the submenu; settle against the reference app's Window menu. |
 | `palette.toggleSection` | M3 | handbook | yes | A section collapses with the panels tabbed in its dock group (Dimensions, Transformations and Fit Curve share one by default); the reference stacks its sections, each with its own chevron. |
 | `palette.toggleSection` | M3 | handbook | yes | Plug-in sections collapse together with the Modules panel, not one by one. |
 | `palette.setModuleValue` | M13 | inferred | yes | A module's field values last for the session and are not saved with the document or the settings; the handbook does not say whether plug-in Palette sections keep their values, and a plug-in section in the reference app, edited and reopened after a restart, settles it. |
@@ -699,6 +704,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `palette.layers` (panel) | M3 | handbook | – | The row menu acts on every selected row when the clicked one is selected; Use as Master then needs one backup of each master, and the intermediate and alternate editors need one row and one glyph. A right-click on one of three selected rows settles it. |
 | `palette.layers` (panel) | M3 | handbook | – | The master layer becomes active when the active layer is deleted, also when another master is the current one. |
 | `palette.layers` (panel) | M3 | handbook | – | While a row is dragged, an accent-coloured line between rows shows where it will land, and the master row is outlined when a backup dropped there would replace the master layer. |
+| `palette.layers` (panel) | M3 | handbook | – | A Colour Layer menu beside the buttons offers the four colour kinds with a line on each, besides the row's context menu; the image of an iColor or svg layer is chosen there or in the row's context menu, or dropped on the canvas. |
 | `palette.layers` (panel) | M3 | handbook | – | Dropping on a row's upper half puts the dragged row above it, on its lower half below it. |
 | `palette.layers` (panel) | M3 | handbook | – | A row that is not a backup, dropped on its own master's row, moves to the top of that master's rows. |
 | `palette.layers` (panel) | M3 | handbook | – | A backup dropped on another master's row is refused, as Use as Master restores a backup only into its own master. |
@@ -1806,6 +1812,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `dialog.smartComponentSettings` (panel) | M6 | handbook | – | A component without a stored value shows the value its glyph's default pole layer draws (the master layer's end of the range); opening the settings of a new smart component in the reference app settles it. |
 | `dialog.smartComponentSettings` (panel) | M6 | handbook | – | With components whose values differ, the number field is empty and the checkbox shows a mixed state, and a value typed or ticked sets all of them; selecting two components with different values in the reference app settles it. |
 | `dialog.smartComponentSettings` (panel) | M6 | handbook | – | The slider sets the value when the drag ends, so a drag is one undo step and the outline follows on release; dragging the slider in the reference app shows whether it previews during the drag. |
+| `palette.smartComponent` (panel) | M6 | handbook | – | The button that opens the Smart Glyph Settings of the edited glyph from this section is our own; the reference app reaches them from the component's context menu and Info for Selection. |
 | `popover.cornerLayerSize` (panel) | M6 | handbook | – | The editor of a corner glyph's Intermediate layer asks Width and Height only, not the font's axes, and the percentages are kept in the layer's name; a corner glyph saved by the reference app settles both. |
 | `infoBox.cornerComponent` (panel) | M6 | handbook | – | The box describes the selected corner components, else those on the selected nodes; the reference app with a node selected that holds a corner settles it. |
 | `dialog.cornerPicker` (panel) | M6 | handbook | – | The list shows every corner glyph of the font while the field is empty and narrows to names that contain every typed word; the reference app settles it. |
@@ -2728,7 +2735,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `dialog.colorPalettes` (panel) | M11 | handbook | – | A click on a row's number selects the row that minus removes, and a click on a palette's heading opens a menu with Remove Palette. Settled by removing a row and a palette in the reference's editor. |
 | `palette.layers.colorLayerEntry` (panel) | M11 | handbook | – | Double-clicking the bold kind label of an iColor row edits its size, while double-clicking the name still renames the layer. Settled by double-clicking an iColor entry in the reference. |
 | `palette.layers.paletteColorChooser` (panel) | M11 | handbook | – | The chooser and the Edit View preview always use palette 0. Settled by opening the chooser in a font with two palettes in the reference. |
-| `inspector.attributes` (panel) | M11 | handbook | – | The stroke alignment buttons read Centre, Left and Right, and shadows show as read-only lines (blur and offset), without a minus button. Settled by adding a shadow in the reference's inspector. |
+| `inspector.attributes` (panel) | M11 | handbook | – | The stroke alignment buttons read Centre, Left and Right, and shadows show as read-only lines (blur and offset) with a Remove button. Settled by adding a shadow in the reference's inspector. |
 | `inspector.attributes` (panel) | M11 | handbook | – | With several paths selected the bar shows the first path's gradient and the other controls show a value only when every path has it. Settled by selecting two paths with different gradients in the reference. |
 | `inspector.attributes.gradientBar` (panel) | M11 | handbook | – | A knob released more than two bar heights above or below the bar removes its stop. Settled by dragging a stop away in the reference and noting the distance. |
 | `dialog.masterColorPicker` (panel) | M11 | handbook | – | The colour is stored as the text `R,G,B,A` with components from 0 to 255 (the picker also reads `#RRGGBBAA` and a list of numbers). Settled by saving a font with a Master Color from the reference and reading the stored value. |
@@ -2869,6 +2876,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `view.showReporter` | M13 | inferred | yes | Reporters draw only the glyph being edited (with `active` true), not the other glyphs of the Edit View text; observing a reporter plug-in on a line of several glyphs would settle it. |
 | `view.showReporter` | M13 | inferred | yes | A reporter that fails is not run again until its layer, scale or module changes, and its error is written at the top left of the canvas; the reference's handling of a failing reporter is not documented. |
 | `view.showReporter` | M13 | inferred | yes | Reporters run with their default parameters; there is no form for reporter parameters. |
+| `script.recordMacro` | M13 | inferred | yes | In the window, Record Macro is one row: it starts a recording and then has a check mark; chosen again it asks for a name and saves the macro, discards the recording or goes on recording. |
 | `script.recordMacro` | M13 | inferred | yes | A recording also stops taking steps once their parameters reach 64 MiB as JSON, and says so as for the step limit. Our own limit: the reference has no recorder. |
 | `menus.dynamicRows` | M10 | inferred | yes | At most 512 rows are listed per section; the rest are left out. |
 | `pluginManager.scriptsLoadWithoutRelaunch` (behavior) | M13 | inferred | – | Folders are checked by comparing file names, sizes and modification times when the window regains focus and every 5 seconds, rather than with an operating-system file watcher, so the same code works on every platform; a reference behaviour is not involved. |
@@ -3551,6 +3559,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `window.tableViewer` (panel) | M12 | inferred | – | The table list is at the left and the selected table's view at the right, with the hex pane under the tree; a look at the companion tool's window would settle the layout. |
 | `window.tableViewer` (panel) | M12 | inferred | – | Differing tables are marked in the list by a byte comparison, and the field-level differences of one table are shown as a line comparison of its decoded text in a Differences view rather than as marks on tree records; the companion tool's comparison display would settle it. |
 | `window.tableViewer` (panel) | M12 | inferred | – | The search keeps the matching records with the records above them, and matches only records already read; the companion tool's search would settle whether it reads the whole table. |
+| `dialog.mergeFromFile` (panel) | M13 | inferred | – | Every difference is selected at first. |
 
 ## `21-qa-checks.toml`
 
@@ -3755,6 +3764,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `window.fontAudit` (panel) | M12 | inferred | – | The panel sits at the top right of the window and lists sixteen rows before it scrolls; a layout review would settle it. |
 | `dialog.auditProfile` (panel) | M12 | inferred | – | A built-in profile opens as a read-only draft that includes it, and Duplicate turns that into a user profile `<id>-copy` that includes the built-in one instead of listing its checks; nothing settles it. |
 | `dialog.auditProfile` (panel) | M12 | inferred | – | Project values are edited in the profile dialog although they belong to the document, not to the profile, because the inventory row lists them there; a design review would settle it. |
+| `dialog.checkOutlines` (panel) | M12 | inferred | – | The box Selected Glyphs is off at first, so the check covers the whole font. |
 
 ## `30-formats.toml`
 
@@ -4031,9 +4041,11 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `path.alignToMask` | M13 | docs | yes | Points snap to background nodes and handles alike, and a moved on-curve node takes its unselected handles along; aligning a curve's node to a background node in the reference would settle it. |
 | `path.collapsePoints` | M13 | docs | yes | The centre is the middle of the selected nodes' bounding box, rounded to the grid, and at least two on-curve nodes are needed; collapsing three uneven nodes in the reference would settle it. |
 | `path.scaleToSameSize` | M13 | docs | yes | A glyph counts as uppercase when its case says so or one of its code points is an uppercase letter; trying a glyph without code points in the reference would settle it. |
+| `edit.storeSelection` | M13 | docs | yes | The menu item asks for a name in a dialog that offers the first free Selection 1, 2, 3…, and is greyed out with nothing selected. |
 | `edit.storeSelection` | M13 | docs | yes | Selected anchors and components are stored with the nodes, by anchor name and shape index; FontLab documents node selections only, and its panel on a selection with a component would settle it. |
 | `edit.storeSelection` | M13 | docs | yes | Storing an empty selection is refused; FontLab's Add button with nothing selected would settle it. |
 | `edit.getStoredSelections` | M13 | inferred | yes | A query that maps stored selections onto any layer is our addition for agents and scripts; FontLab has no such command. |
+| `edit.recallSelection` | M13 | docs | yes | The menu item is a submenu of the edited glyph's stored selections by name, one greyed row without any. |
 | `edit.recallSelection` | M13 | docs | yes | On a layer where only part of a stored selection resolves (an incompatible master), the parts that resolve are selected and the reply counts the rest as missing; recalling where nothing resolves is refused. FontLab's panel on an incompatible master would settle it. |
 | `view.lockOutline` | M13 | docs | yes | The lock drops the pointer and key edits whose command changes paths, nodes or components, and a drag that moves nodes and anchors together is refused whole. The reference app with a mixed selection would settle it. |
 | `view.lockOutline` | M13 | docs | yes | Menu shortcuts run commands by name, so they still edit the outline while it is locked. The reference app's Delete key and transform shortcuts while locked would settle it. |
@@ -4078,6 +4090,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `guide.addMarkers` | M13 | docs | yes | Marker positions are measured along the guide from its knob, in the guide's direction; `clear: true` removes them all. |
 | `guide.addMarkers` | M13 | docs | yes | The snap line at a marker is infinite, like a guide, rather than a short segment near the guide. |
 | `guide.addMarkers` | M13 | docs | yes | The gestures work in the Magnet tool only; the clicks that make an Alt+double-click also add a marker where they land, a whole number of units from the knob. |
+| `component.copyTransformation` | M13 | docs | yes | The menu item opens a dialog that takes the first selected component as the source and ticks the other selected ones, or with one selected every other component of the layer; it needs two components in the edited layer. |
 | `component.copyTransformation` | M13 | docs | yes | A target entry without `glyph` or `layer` means the source glyph and the source layer's id; the reference copies to whatever is selected, so it has no such default. |
 | `component.copyTransformation` | M13 | docs | yes | An automatically aligned target takes the scale, rotation and slant but keeps the position alignment gives it on the aligned axes; the reference has no automatic alignment, so nothing settles this but use. |
 | `font.detectComposites` | M13 | docs | yes | A match needs every point of the other glyph's outline within 0.5 unit after the best translation, or after a translation and flip when `flips` is on; FontLab gives no tolerance. |
@@ -4105,9 +4118,11 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `component.setInstanceLocation` | M13 | docs | yes | A smart component is drawn by its smart values, so a location on one is refused. |
 | `component.setInstanceLocation` | M13 | docs | yes | Anchors and automatic alignment follow the layer the component reads (its pin, else its own layer), not the location; the secondary reference settles it. |
 | `anchor.removeExpressions` | M13 | docs | yes | Without `glyph` or `glyphs` it acts on every glyph, and locked glyphs are skipped and listed; the reference acts on the selection. |
-| `anchor.setExpressions` | M13 | docs | yes | Expressions are set by a command of their own, where the reference types them into the anchor's coordinate fields; a syntax error refuses the command. |
+| `anchor.setExpressions` | M13 | docs | yes | Expressions are set by a command of their own and typed into fields beside the coordinates, where the reference types them into the anchor's coordinate fields; a syntax error refuses the command. |
 | `dialog.actions` | M13 | docs | yes | Actions sits in the Script menu beside the action-set commands, without a shortcut; FontLab's menu place and shortcut are not documented in the sources read. |
+| `script.runActionSet` | M13 | docs | yes | The menu item is a submenu of the macros in the Macros folder, which run on the selection as the Script menu's own rows do. |
 | `script.runActionSet` | M13 | docs | yes | Action sets and macros are one file format and one command; FontLab keeps action sets in its Actions folder apart from scripts, a split GlyphCraft does not copy. |
+| `script.saveActionSet` | M13 | docs | yes | The menu item saves the action set built in the Actions window under a name asked in a dialog, and is greyed out while that set is empty. |
 | `script.saveActionSet` | M13 | docs | yes | An existing file is replaced only when `replace` is true, otherwise the save is refused; FontLab's documentation does not say what saving over an existing set does. |
 | `filter.adjustStems` | M13 | docs | yes | Both edges of a stem move by half the change, so the stem keeps its centre line; the secondary reference running a rule on a stem away from the sidebearings would settle it. |
 | `filter.adjustStems` | M13 | docs | yes | A horizontal stem's edge on the baseline, x-height, cap height, ascender or descender stays and the other edge takes the whole change; the secondary reference on a serif sitting on the baseline would settle it. |
@@ -4171,6 +4186,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `kerning.loadPairList` | M13 | docs | yes | `\uXXXX` takes exactly four hex digits; anything else stays as written. |
 | `kerning.stepPairList` | M13 | docs | yes | A pair goes in place of the pair at the current glyph and keeps the rest of the tab's text, while a phrase replaces the whole text; watching the reference app step from a pair to a phrase would settle it. |
 | `kerning.stepPairList` | M13 | docs | yes | Next on the last row and previous on the first leave the list where it is instead of wrapping round. |
+| `kerning.stepGroupMember` | M13 | docs | yes | The menu item is a submenu of four rows, next and previous for the left and for the right glyph, greyed out without a pair at the current glyph. |
 | `kerning.autoKernPairList` | M13 | docs | yes | The values are proposed for review and stored only on Apply, refused when the font changed in between; the reference applies them at once as far as its documentation says. |
 | `kerning.nextGroupMember` | M13 | docs | yes | Members are stepped in glyph order and wrap round from the last to the first. |
 | `glyph.matchMasters` | M9 | docs | yes | Match Masters never adds or removes nodes: a layer whose paths differ in node structure from the reference's is reported and left alone; settled by watching the reference app on a glyph with a missing node. |
@@ -4332,11 +4348,13 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `file.revertGlyph` | M13 | docs | yes | Without glyphs, every glyph that differs from the saved file is reverted; glyphs added since the save are left alone and naming one is refused. Reverting a glyph added since the save in the secondary reference would settle it. |
 | `file.revertGlyph` | M13 | docs | yes | With layers, a layer added since the save is removed and a deleted one is put back. The secondary reference reverts whole glyphs only, so nothing there settles it. |
 | `file.revertGlyph` | M13 | docs | yes | A reverted glyph keeps its layers of masters added since the save and leaves out the saved ones of masters deleted since; the secondary reference has no masters, so nothing there settles it. |
+| `edit.copyMetrics` | M13 | docs | yes | The menu item asks which glyph to copy from, which values and in which masters; the selected glyphs, or the edited one, are changed. |
 | `edit.copyMetrics` | M13 | docs | yes | GlyphCraft copies straight from `from` to the glyphs in `to` in one command, layer by layer with the same layer id (the first master by default); without `to` it only returns the values. FontForge copies to a clipboard and pastes later; commands take explicit targets, so the two steps are one. |
 | `edit.copyMetrics` | M13 | docs | yes | The values apply in the order width, lsb, rsb, vertical advance, so copying lsb and rsb together decides the width. A copied value removes the metrics key its field showed, as typing a number does. |
 | `edit.copyLayerToLayer` | M13 | docs | yes | The mode defaults to replace, and replace keeps the target's images; widths, anchors and the background are not copied. The secondary reference's dialog defaults would settle it. |
 | `edit.copyLayerToLayer` | M13 | docs | yes | A glyph without one of the two layers is skipped and listed rather than refusing the command. The secondary reference has font-wide layers, so nothing there settles it. |
 | `edit.copyLayerToLayer` | M13 | docs | yes | The dialog lists the masters and the names of the glyphs' other layers; a name stands for each glyph's first layer of that name that is not a master layer, else for the master called so. |
+| `edit.pasteAfter` | M13 | docs | yes | The menu item pastes the copied glyphs on the clipboard into the edited glyph, and is greyed out in Font View. |
 | `edit.pasteAfter` | M13 | docs | yes | Glyphs copied in a font of other units per em are scaled to this font's, advance widths included, as edit.paste scales them; `scale: false` pastes the numbers as they are. |
 | `edit.pasteAfter` | M13 | docs | yes | Only whole copied glyphs paste after; a drawing fragment copied from a layer has no advance width and is refused. Pasting a selection from an outline window in the secondary reference would settle it. |
 | `edit.pasteAfter` | M13 | docs | yes | Paths and components are pasted; anchors are not, so a word glyph does not get several anchors of one name. The secondary reference's result with anchored glyphs would settle it. |
@@ -4358,6 +4376,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `hint.tt.suggestDeltas` | M13 | docs | yes | Where the interpreter is in backward compatibility mode (the smooth intents unless prep turns it off) only vertical deltas are suggested, as horizontal moves are ignored there; the secondary reference's suggestions on such a font would settle it. |
 | `hint.tt.suggestDeltas` | M13 | docs | yes | Glyphs made of components are skipped and listed as skipped; the secondary reference's handling of composites would settle it. |
 | `hint.ps.reviewHints` | M13 | docs | yes | The command has no menu item, since the app has no Hints menu; it runs from the command search, the console and agents. Adding a Hints menu would settle where it goes. |
+| `bitmap.setStrikes` | M13 | docs | yes | The menu item's dialog has check boxes for the strikes to remove and a field for the sizes to add, separated by commas, all with one depth. |
 | `bitmap.setStrikes` | M13 | docs | yes | A strike to remove given without a depth removes every depth of that size, and one to add without a depth is black and white; the secondary reference's dialog lists sizes with their depth, so its behaviour for a bare size would settle it. |
 | `bitmap.setStrikes` | M13 | docs | yes | Adding a strike the font already has is refused rather than ignored. |
 | `bitmap.setStrikes` | M13 | docs | yes | Rasterising draws the first master's exported glyphs only; glyphs that are not exported get no bitmap. Rasterising a font with an unexported glyph in the secondary reference would settle it. |
@@ -4384,6 +4403,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `view.setFontViewStrike` | M13 | docs | yes | A pixel is `magnification` points (1 by default), shrunk to fit when the strike's line band or the bitmap's advance would not fit 80% of the cell; the strike's ascent and descent (else four fifths of the em above the baseline) set the band, centred in the cell. FontForge's font view at a strike's size would settle the placement. |
 | `view.setFontViewStrike` | M13 | docs | yes | While a strike shows, cells skip placed images and always show the glyph name. |
 | `view.setFontViewStrike` | M13 | docs | yes | The View menu lists the strikes in a Font View Strike submenu with Outlines first, keeping the magnification already set; the reference lists the sizes in the View menu itself with a separate Bitmap Magnification item. |
+| `bitmap.importStrikes` | M13 | docs | yes | The menu item asks for the files with a file chooser and adds their strikes; importing as backgrounds is left to the command line. |
 | `bitmap.importStrikes` | M13 | docs | yes | A bitmap goes to the glyph whose code point is its code when the file's codes are Unicode, else to the glyph of its name; the summary names both keys but not their order. Importing a BDF whose names and codes disagree into the secondary reference would settle it. |
 | `bitmap.importStrikes` | M13 | docs | yes | Bitmaps that match no glyph are left out and listed; no glyph is created for them. Importing a BDF with an extra glyph into a font without it, in the secondary reference, would settle it. |
 | `bitmap.importStrikes` | M13 | docs | yes | A file none of whose strikes has a bitmap that matches a glyph is refused, changing nothing; a strike that matches nothing in a file whose other strikes match (such as a symbol font in a FON file) is left out with a warning. |
@@ -4394,6 +4414,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `bitmap.importStrikes` | M13 | docs | yes | With asBackground, only one strike is placed: the size `strike` names, else the largest size whose bitmaps match a glyph, the first of the files when two have it; the other strikes are named in a warning. |
 | `bitmap.importStrikes` | M13 | docs | yes | With asBackground, the background images are PNG files written to a folder the caller names (`imagesFolder`, needed), named like UFO glyph files so names differing only in case do not collide; undo removes the images and keeps the files. |
 | `bitmap.importStrikes` | M13 | docs | yes | With asBackground, a bitmap is black with its grey level as opacity, and its image goes on the first master's layer only, replacing that layer's background image. |
+| `bitmap.exportStrikes` | M13 | docs | yes | The menu item's dialog has a tab for one file per strike, a bitmap-only font, a TrueType font with the strikes in it, and a Windows FON file; embedding into another compiled font is left to the command line. |
 | `bitmap.exportStrikes` | M13 | docs | yes | Files written to a folder are named after the family and the strike, `Family-12.bdf`, or `Family-12@4.bdf` for a grey strike; the secondary reference's file names for several strikes would settle it. |
 | `bitmap.exportStrikes` | M13 | docs | yes | A strike with no stated point size or resolution is written at 72 dpi, so its point size equals its pixel size, and one with no name takes the family name. |
 | `bitmap.exportStrikes` | M13 | docs | yes | A bitmap without a stored code takes the first code point of its glyph when the strike's codes are Unicode. |
@@ -4408,6 +4429,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `bitmap.setStrikeProperties` | M13 | docs | yes | A rename or resize rewrites the stored `FONT`, `POINT_SIZE` and `RESOLUTION_X`/`RESOLUTION_Y` properties themselves, so BDF and UFO files state the new values too; it wins over a value for them in the same call's `properties`, adds none that is missing, and leaves `PIXEL_SIZE` and the name's parts (`FAMILY_NAME`, `WEIGHT_NAME`…) alone. A PCF the secondary reference's BDF Info dialog has edited, converted from its BDF output, would show which it changes. |
 | `bitmap.editRegion` | M13 | inferred | yes | A flip mirrors the selected rectangle, not the box of its lit pixels. |
 | `bitmap.pasteRegion` | M13 | inferred | yes | A level darker than the strike holds is clamped to its darkest rather than scaled from the depth it was copied at. |
+| `kerning.buildGroups` | M13 | docs | yes | The menu item's dialog stores the groups at once, as one undo step, for two or more glyphs selected in Font View, else for every letter and figure; the Kerning Groups Editor shows a proposal first. |
 | `kerning.buildGroups` | M13 | docs | yes | Progress and cancel: per side, one unit per glyph profile read and one per glyph grouped; a cancel stops and changes nothing. Our choice. |
 | `kerning.buildGroups` | M13 | docs | yes | Two glyphs fall in one group while the root mean square of their side profiles' differences over the band stays under maxDifference; FontForge does not describe its grouping rule. |
 | `kerning.buildGroups` | M13 | docs | yes | Each profile is compared as its depth inward from the side's extreme, clipped to `depth`, or to `depthShare` of the x-height (default 0.2; on the corpus measure, docs/plans/M13.md § "M13.21c", shares from 10% to 50% agree with the sources' groups about equally well); rows inside the x-height (cap height) where only one glyph has ink count as the full clipping depth, rows in the overshoot zones where only one has ink are left out. Over several masters the largest difference counts. |
@@ -4481,6 +4503,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `file.reviewExternalChanges` | M13 | docs | yes | Font-level data is grouped into ten parts (info, axes, masters, instances, kerning, features, groups, glyph order, bitmap strikes, other), each accepted whole; the manual mentions font-level data without saying how finely it is split. |
 | `file.reviewExternalChanges` | M13 | docs | yes | Glyph data apart from the layers (code points, export, kerning groups, metadata) is one item per glyph, beside one item per changed layer; changing a glyph's code point in a UFO while it is open in the reference settles how it is listed. |
 | `file.reviewExternalChanges` | M13 | docs | yes | With the masters or the axes accepted too, a locked glyph the file changes refuses the review, since a new set of masters needs layers in every glyph. No source describes this; a request for the other choice would settle it. |
+| `font.buildFromConstructions` | M13 | docs | yes | The menu item's dialog takes the rules typed into a text box, or a rules file when none are typed; the status line says how many glyphs were built and why the first unusable rule was not used. |
 | `font.buildFromConstructions` | M13 | docs | yes | Components a rule places are stored with automatic alignment off, so the realignment after every edit keeps the rule's positions; the original runs where there is no automatic alignment, so nothing there settles it. |
 | `font.buildFromConstructions` | M13 | docs | yes | Built glyphs get a colour label only when a rule, the file's `# MarkGlyphs:` line or `markColor` gives one; the extension's sheet marks them red by default. Building with the extension's first-use settings would show whether that default stands. |
 | `font.buildFromConstructions` | M13 | docs | yes | A rule without a `#` note leaves an existing glyph's note as it is; the extension writes the rule's note, empty or not. |
@@ -4574,9 +4597,12 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `drag.ghostOutline` (behavior) | M13 | docs | – | The dotted cross-hair through the pointer is not offered. The reference app's appearance settings would settle whether it is worth a switch. |
 | `view.showCurvature` | M13 | inferred | no | The comb sits on the outside of each curve and its length scales with curvature times a user factor, not with the square root of curvature or with zoom. |
 | `view.showCurvature` | M13 | inferred | no | Combs show for cubic and quadratic segments alike, and on every master layer in the edit view text, not only the active glyph. |
+| `dialog.slideNode` (panel) | M13 | docs | – | The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them. |
 | `palette.selections` (panel) | M13 | docs | – | The section sits after Transformations in the Palette and shows only the edited glyph's entries; FontLab's panel placement would settle it. |
 | `palette.selections` (panel) | M13 | docs | – | Add with a name that already exists replaces that entry rather than refusing; observing the panel's Add on a duplicate name would settle it. |
 | `palette.measurements` (panel) | M13 | docs | – | The section shows the current master only, not a table of all masters, to fit the Palette's width. |
+| `dialog.guideThickness` (panel) | M13 | docs | – | The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them. |
+| `dialog.guideMarkers` (panel) | M13 | docs | – | The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them. |
 | `dialog.actions` (panel) | M13 | docs | – | Each action's parameter form is the command's own dialog when it has one, and otherwise a JSON editor checked against the command's params doc; FontLab's dialog lists only its own actions, each with a form. |
 | `dialog.actions` (panel) | M13 | docs | – | Visible layers are the active layer plus every layer marked visible in any glyph of the scope, sent as one `layers` list, so a glyph without one of those layers skips it; how FontLab picks visible layers per glyph would settle it. |
 | `dialog.actions` (panel) | M13 | docs | – | A command that takes only one `layer` runs once per layer of the scope, and one that takes `allMasters` gets it when the scope is every master; FontLab's actions all take a layer scope of their own. |
@@ -4594,6 +4620,12 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `dialog.exportWindowContents` (panel) | M13 | docs | – | A small dialog with the file and the scale comes before the save chooser, and the format follows the file's extension (.pdf or .svg); exporting in the reference would show whether it asks anything besides the file. |
 | `dialog.findOutline` (panel) | M13 | docs | – | The pattern and the replacement are drawn in glyphs of their own and named in the dialog, in place of the reference's two small outline editors; drawing panes inside the dialog would settle it. |
 | `dialog.findOutline` (panel) | M13 | docs | – | Restricting to selected glyphs is the selection itself: the selected glyphs, or every glyph when none is selected; an explicit checkbox would settle it. |
+| `dialog.insertNodeAt` (panel) | M13 | docs | – | The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them. |
+| `dialog.nameContour` (panel) | M13 | docs | – | The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them. |
+| `dialog.addSmallCaps` (panel) | M13 | docs | – | The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them. |
+| `dialog.addSubSuperscripts` (panel) | M13 | docs | – | The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them. |
+| `dialog.nonLinearTransform` (panel) | M13 | docs | – | The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them. |
+| `dialog.autoLayerRecipe` (panel) | M13 | docs | – | The layout of the dialog is our own; the secondary reference's documentation shows none. |
 | `dialog.ttInstructions` (panel) | M13 | docs | – | Parse stores the text at once (one undo step) instead of waiting for the dialog to close; watching the secondary reference's dialog would show whether its changes apply only on OK. |
 | `dialog.ttInstructions` (panel) | M13 | docs | – | The dialog has a Cancel button that drops the edited text and shows the listing again; the documentation names Edit and Parse only. |
 | `window.ttDebugger` (panel) | M13 | docs | – | The window lays out the instruction list, glyph pane and inspector side by side in one window, rather than in separate panes; the secondary reference's debugger window would settle it. |
@@ -4634,6 +4666,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `palette.relatedGlyphs` (panel) | M13 | docs | – | The used-as-component section lists direct users only; Show Dependencies lists the nested ones. |
 | `palette.relatedGlyphs` (panel) | M13 | docs | – | The decomposition sections use Unicode's canonical decompositions, one level and full together, so U+1EA4 lists both U+00C2 and U+0041, and characters the font has no glyph for are listed dimmed. |
 | `palette.relatedGlyphs` (panel) | M13 | docs | – | Clicking an entry opens the glyph in a new tab; the reference's documentation does not say whether it replaces the current glyph instead. |
+| `dialog.setStatus` (panel) | M13 | docs | – | The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them. |
 | `dialog.adjustByVariation` (panel) | M9 | docs | – | The dialog starts relative, at offset 0 on every axis, on the first master; the secondary reference's dialog would settle its defaults. |
 | `dialog.setMasterLocations` (panel) | M9 | docs | – | The table is typed as text pairs rather than edited as rows; the secondary reference's dialog would show its layout. |
 | `dialog.addVariation` (panel) | M9 | docs | – | The tag starts at the first registered axis the font lacks; the secondary reference's dialog would settle its default. |
