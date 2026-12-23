@@ -49,7 +49,6 @@ use glyphcraft_features::assemble::MORX_PREFIX;
 use glyphcraft_fontinfo::glyphset::{Entry, FlagKey, GlyphFacts, GlyphList, GlyphPattern, KernSide, MetricsSide, ReencodeList, RenameList};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::param_names::FIXED_PITCH;
-use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Features, Font, Glyph, Layer, NodeKind, PaletteEntry, Params, Resolved, ResolvedGlyph, Shape, Target, param_flag};
 
 use crate::CompileError;

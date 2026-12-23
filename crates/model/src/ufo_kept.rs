@@ -225,9 +225,9 @@ mod tests {
         let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
         crate::rename_glyphs(&mut f, &[pair("A", "B"), pair("B", "A")]).unwrap();
         assert_eq!(record(&f), [pair("A", "B"), pair("B", "A")], "a swap");
-        crate::rename_glyphs(&mut f, &[pair("A", "X")]).unwrap();
-        assert_eq!(record(&f), [pair("B", "A"), pair("X", "B")]);
-        crate::rename_glyphs(&mut f, &[pair("B", "A"), pair("X", "B")]).unwrap();
+        crate::rename_glyphs(&mut f, &[pair("A", "A.x")]).unwrap();
+        assert_eq!(record(&f), [pair("A.x", "B"), pair("B", "A")]);
+        crate::rename_glyphs(&mut f, &[pair("B", "A"), pair("A.x", "B")]).unwrap();
         assert_eq!(f.masters, before);
     }
 }
