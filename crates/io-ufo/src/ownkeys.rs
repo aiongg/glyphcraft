@@ -21,6 +21,7 @@
 mod codec;
 mod features;
 mod layers;
+mod zones;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -998,19 +999,8 @@ fn restore(font: &mut Font, doc: Doc<'_>, bad: &mut Vec<String>) {
     // Metrics, stems and numbers.
     let plain = metric_defs(&read.metrics);
     if let Some((defs, values)) = claim_defs::<Metric>(font, doc, METRICS, bad, &plain, |m| &m.metric_values) {
-        // A master that is a layer of a UFO has the values of that UFO's.
-        let file = |m: &Master| m.extra.get(Family::Designspace, "filename").and_then(Value::as_str).map(str::to_string);
-        let by_file: HashMap<String, Vec<MetricValue>> =
-            values.iter().rev().filter_map(|(i, v)| Some((file(font.masters.get(*i)?)?, v.clone()))).collect();
-        let of_layers: Vec<Option<Vec<MetricValue>>> =
-            font.masters.iter().map(|m| if is_layer(m) { by_file.get(crate::designspace::ufo_of(font, m)?).cloned() } else { None }).collect();
         font.metrics = Arc::new(defs.into_iter().map(|d| d.0).collect());
         let masters = Arc::make_mut(&mut font.masters);
-        for (m, v) in masters.iter_mut().zip(of_layers) {
-            if let Some(v) = v {
-                m.metric_values = v;
-            }
-        }
         for (i, v) in values {
             if let Some(m) = masters.get_mut(i) {
                 m.metric_values = v;
@@ -1159,9 +1149,11 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
     // The font's stem of each of the file's: the horizontal ones first.
     let of_file: Vec<usize> =
         [true, false].into_iter().flat_map(|h| stems.iter().enumerate().filter(move |(_, d)| d.horizontal == h).map(|(i, _)| i)).collect();
+    let mut zone_edits: Vec<(usize, zones::Edit)> = Vec::new();
     for i in libs(ours, doc) {
-        let (Some(b), Some(f)) = (back_master(base, i, doc), file.masters.get(i)) else { continue };
+        let (Some(m), Some(b), Some(f)) = (ours.masters.get(i), back_master(base, i, doc), file.masters.get(i)) else { continue };
         let params = changed_names(&b.params.0, &f.params.0, doc.elsewhere());
+        let mut zones = zones::Edit::new((&*ours, m), (file, f), &params);
         let properties = changed_names(&b.properties.0, &f.properties.0, &[]);
         let metrics: Vec<(MetricDef, MetricValue)> = file
             .metrics
@@ -1170,22 +1162,25 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
             .filter_map(|(k, d)| {
                 let now = f.metric_values.get(k).copied()?;
                 let was = base.metrics.iter().position(|b| b.kind == d.kind).and_then(|k| b.metric_values.get(k)).copied();
-                (was != Some(now)).then(|| (d.clone(), now))
+                // A UFO does not say where the baseline is, only that a zone lies at 0.
+                let theirs = if d.kind == metric::BASELINE { zones.adds(now.pos, now.over) } else { was.map(|v| v.pos) != Some(now.pos) };
+                theirs.then(|| (d.clone(), now))
             })
             .collect();
+        zones.moved = metrics.iter().map(|(d, _)| d.kind.clone()).filter(|k| k != metric::BASELINE).collect();
         let stem_values: Vec<(usize, f64)> = if same_stems {
             let was = |k: usize| b.stem_values.get(k).copied();
             f.stem_values.iter().enumerate().filter(|(k, v)| was(*k) != Some(**v)).filter_map(|(k, v)| Some((*of_file.get(k)?, *v))).collect()
         } else {
             Vec::new()
         };
-        let (added, gone): (Vec<_>, Vec<_>) =
-            (f.zones.iter().filter(|z| !b.zones.contains(z)).copied().collect(), b.zones.iter().filter(|z| !f.zones.contains(z)).copied().collect());
         let moved = doc == Doc::Designspace && !same_place(&b.location, &f.location, ours.axes.len());
         // One source without stems beside others that have them.
         let unstemmed = same_stems && f.stem_values.is_empty() && !b.stem_values.is_empty();
         let lists = params.is_empty() && properties.is_empty() && metrics.is_empty() && stem_values.is_empty() && !unstemmed;
-        if lists && added.is_empty() && gone.is_empty() && !moved {
+        let same_zones = zones.is_empty();
+        zone_edits.push((i, zones));
+        if lists && same_zones && !moved {
             continue;
         }
         any = true;
@@ -1200,8 +1195,8 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
             if m.metric_values.len() <= at {
                 m.metric_values.resize(at + 1, MetricValue::default());
             }
-            if let Some(slot) = m.metric_values.get_mut(at) {
-                *slot = v;
+            if let Some(slot) = m.metric_values.get_mut(at).filter(|_| d.kind != metric::BASELINE) {
+                slot.pos = v.pos;
             }
         }
         let Some(m) = Arc::make_mut(&mut ours.masters).get_mut(i) else { continue };
@@ -1222,20 +1217,6 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
                 *slot = v;
             }
         }
-        // A zone of the file may be the overshoot of a metric it has no key for.
-        for z in gone {
-            match m.zones.iter().position(|o| *o == z) {
-                Some(k) => {
-                    m.zones.remove(k);
-                }
-                None => {
-                    if let Some(v) = m.metric_values.iter_mut().find(|v| v.pos == z.pos && v.over == z.size) {
-                        v.over = 0.0;
-                    }
-                }
-            }
-        }
-        m.zones.extend(added);
         if moved {
             m.location = f.location.clone();
         }
@@ -1246,7 +1227,17 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
             m.params.0.retain(|p| !crate::fontinfo::repeats_date(p, &date));
         }
     }
-    any |= drop_metrics(ours, base, file, doc);
+    let dropped = drop_metrics(ours, base, file, doc);
+    any |= dropped;
+    for (i, edit) in zone_edits {
+        if (dropped || !edit.is_empty())
+            && let Some(f) = file.masters.get(i)
+            && let Some(m) = Arc::make_mut(&mut ours.masters).get_mut(i)
+        {
+            edit.settle(&ours.metrics, m, (file, f));
+        }
+    }
+    share_with_layers(ours);
     if doc == Doc::Designspace {
         let axes = ours.axes.len();
         for (k, (b, f)) in base.instances.iter().zip(file.instances.iter()).enumerate() {
@@ -1274,8 +1265,36 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
     any
 }
 
+/// Gives each master that is a layer of a UFO the metric values of that UFO's master.
+fn share_with_layers(font: &mut Font) {
+    let file = |m: &Master| m.extra.get(Family::Designspace, "filename").and_then(Value::as_str).map(str::to_string);
+    let mut by_file: HashMap<String, Vec<MetricValue>> = HashMap::new();
+    for m in font.masters.iter().filter(|m| !is_layer(m)) {
+        if let Some(name) = file(m) {
+            by_file.entry(name).or_insert_with(|| m.metric_values.clone());
+        }
+    }
+    let of_layers: Vec<(usize, Vec<MetricValue>)> = font
+        .masters
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| is_layer(m))
+        .filter_map(|(i, m)| Some((i, by_file.get(designspace::ufo_of(font, m)?)?.clone())))
+        .collect();
+    if of_layers.is_empty() {
+        return;
+    }
+    let masters = Arc::make_mut(&mut font.masters);
+    for (i, v) in of_layers {
+        if let Some(m) = masters.get_mut(i) {
+            m.metric_values = v;
+        }
+    }
+}
+
 /// Takes the metrics out of `ours` that its files hold (`base`) and `file` no longer does: another
-/// tool removed them. Returns whether there were any.
+/// tool removed them. Their overshoots go with them; [`zones::Edit::settle`] keeps those the file still
+/// has as zones. Returns whether there were any.
 fn drop_metrics(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>) -> bool {
     let stated = |font: &Font, m: Option<&Master>, kind: &str| {
         let k = font.metrics.iter().position(|d| d.kind == kind)?;
@@ -1284,6 +1303,10 @@ fn drop_metrics(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>) -> bool
     let mut any = false;
     for def in base.metrics.iter() {
         let kind = def.kind.as_str();
+        // The files say of the baseline only that a zone lies at 0.
+        if kind == metric::BASELINE {
+            continue;
+        }
         // The files hold the plain metric of each kind.
         let Some(at) = ours.metrics.iter().position(|o| o.is_plain(kind)) else { continue };
         let gone = |i: &usize| stated(base, back_master(base, *i, doc), kind).is_some() && stated(file, file.masters.get(*i), kind).is_none();
@@ -1292,8 +1315,7 @@ fn drop_metrics(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>) -> bool
             continue;
         }
         any = true;
-        // The baseline is in the files as a zone only: what goes with it is its overshoot.
-        if kind != metric::BASELINE && file.metrics.iter().all(|d| d.kind != kind) {
+        if file.metrics.iter().all(|d| d.kind != kind) {
             Arc::make_mut(&mut ours.metrics).remove(at);
             for m in Arc::make_mut(&mut ours.masters).iter_mut().filter(|m| m.metric_values.len() > at) {
                 m.metric_values.remove(at);
@@ -1302,10 +1324,10 @@ fn drop_metrics(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>) -> bool
         }
         for i in gone {
             let Some(m) = Arc::make_mut(&mut ours.masters).get_mut(i) else { continue };
-            if kind != metric::BASELINE && m.metric_values.len() == at + 1 {
+            if m.metric_values.len() == at + 1 {
                 m.metric_values.pop();
             } else if let Some(v) = m.metric_values.get_mut(at) {
-                *v = MetricValue { pos: if kind == metric::BASELINE { v.pos } else { 0.0 }, over: 0.0 };
+                *v = MetricValue::default();
             }
         }
     }
