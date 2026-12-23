@@ -41,7 +41,7 @@ use glyphcraft_ttasm::{FunctionTable, MAX_GLYPH_PROGRAM_BYTES, MAX_PROGRAM_TEXT,
 
 use crate::replay::describe;
 use crate::tt_font::{
-    FN_AUTO_STEM, FN_AUTO_STEM_GROUP, FN_POINT_DELTA, FN_POINT_ROUND, FN_ROUND, FN_STEM, FN_TRIPLE, FN_ZONE_DISTANCE, FN_ZONE_SNAP, S_GDI,
+    FN_AUTO_ROUND, FN_AUTO_STEM, FN_AUTO_STEM_GROUP, FN_POINT_DELTA, FN_POINT_ROUND, FN_STEM, FN_TRIPLE, FN_ZONE_DISTANCE, FN_ZONE_SNAP, S_GDI,
     STEM_NO_ROUNDING, STEM_ROUND, stem_mode,
 };
 use crate::{
@@ -481,16 +481,10 @@ impl Compiler<'_, '_> {
         self.line(format_args!("PUSH {} {mode} {FN_POINT_ROUND}\nCALL[ ]", p.index));
     }
 
-    /// Rounds `p` as `point_round` does at sizes from `lo` to `hi` PPM. At other sizes the rounding
-    /// is done at the nearest of the two, on the point's position scaled to it, and the result
-    /// scaled back: a hint set of the range's end, stretched to the size.
+    /// Rounds `p` as `point_round` does at sizes from `lo` to `hi` PPM, and at others as at the
+    /// nearest of the two ([`FN_AUTO_ROUND`]).
     fn range_round(&mut self, p: Pt, lo: u16, hi: u16) {
-        let clamp = format!("MPPEM[ ]\nPUSH {lo}\nMAX[ ]\nPUSH {hi}\nMIN[ ]\nPUSH 4096\nMUL[ ]");
-        let size = "MPPEM[ ]\nPUSH 4096\nMUL[ ]";
-        let index = p.index;
-        self.line(format_args!(
-            "MPPEM[ ]\nPUSH {lo}\nGTEQ[ ]\nMPPEM[ ]\nPUSH {hi}\nLTEQ[ ]\nAND[ ]\nIF[ ]\nPUSH {index} {STEM_ROUND} {FN_POINT_ROUND}\nCALL[ ]\nELSE[ ]\nPUSH {index} {index}\nGC[1]\n{clamp}\nMUL[ ]\n{size}\nDIV[ ]\nPUSH {FN_ROUND}\nCALL[ ]\n{size}\nMUL[ ]\n{clamp}\nDIV[ ]\nSCFS[ ]\nEIF[ ]"
-        ));
+        self.line(format_args!("PUSH {} {lo} {hi} {FN_AUTO_ROUND}\nCALL[ ]", p.index));
     }
 
     fn round_after(&mut self, p: Pt, rounding: Rounding) {

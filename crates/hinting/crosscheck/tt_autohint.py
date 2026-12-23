@@ -163,19 +163,45 @@ def ttfautohint(program: Path, font: Path, options: str, out: Path) -> str:
 # ── what is measured ────────────────────────────────────────────────────────────────────────────
 
 
-def contours(glyph) -> list[list[tuple[int, int, int, bool]]]:
-    """(point number, x, y, on curve) of each contour."""
+# A point: (glyf point, glyf point), the same one twice, or the two off-curve points it is implied
+# between. Builds of one source number their points differently, because a build may leave out an
+# on-curve point halfway between two off-curve ones, so points are compared by place ([`places`]).
+Ref = tuple[int, int]
+
+
+def contours(glyph) -> list[list[tuple[Ref, float, float, bool]]]:
+    """(point, x, y, on curve) of each contour, the implied on-curve points included."""
     out, start = [], 0
     for end in glyph.endPtsOfContours:
-        out.append([(i, *glyph.coordinates[i], bool(glyph.flags[i] & 1)) for i in range(start, end + 1)])
+        ring = [(i, *glyph.coordinates[i], bool(glyph.flags[i] & 1)) for i in range(start, end + 1)]
+        full = []
+        for (i, x, y, on), (j, x2, y2, on2) in zip(ring, ring[1:] + ring[:1]):
+            full.append(((i, i), x, y, on))
+            if not on and not on2 and i != j:
+                full.append(((i, j), (x + x2) / 2, (y + y2) / 2, True))
+        out.append(full)
         start = end + 1
     return out
 
 
-def extremes(glyph) -> list[tuple[int, int, bool]]:
+def places(outline, other) -> dict[Ref, Ref]:
+    """The point of `other` at the place of each on-curve point of `outline`, contour by contour;
+    points without one, a unit or less away, are left out."""
+    out: dict[Ref, Ref] = {}
+    for a, b in zip(outline, other):
+        free = [p for p in b if p[3]]
+        for ref, x, y, on in a:
+            near = min(free, default=None, key=lambda p: max(abs(p[1] - x), abs(p[2] - y))) if on else None
+            if near and max(abs(near[1] - x), abs(near[2] - y)) <= 1:
+                out[ref] = near[0]
+                free.remove(near)
+    return out
+
+
+def extremes(outline) -> list[tuple[Ref, float, bool]]:
     """(point, y, is a top) of the on-curve points of each flat run that is a local extreme."""
     out = []
-    for c in contours(glyph):
+    for c in outline:
         n = len(c)
         start = next((i for i in range(n) if c[i][2] != c[(i + 1) % n][2]), None)
         if start is None:
@@ -193,11 +219,11 @@ def extremes(glyph) -> list[tuple[int, int, bool]]:
     return out
 
 
-def bars(glyph, upem: int) -> list[tuple[int, int]]:
+def bars(outline, upem: int) -> list[tuple[Ref, Ref]]:
     """(point on the lower edge, point on the upper edge) of each horizontal bar: two flat
     straight segments that overlap by half and lie less than a quarter em apart, nothing between."""
     flat = []
-    for c in contours(glyph):
+    for c in outline:
         for a, b in zip(c, c[1:] + c[:1]):
             if a[3] and b[3] and a[2] == b[2] and abs(a[1] - b[1]) >= upem * 0.08:
                 flat.append((a[2], min(a[1], b[1]), max(a[1], b[1]), a[0], b[1] > a[1]))
@@ -217,19 +243,26 @@ def bars(glyph, upem: int) -> list[tuple[int, int]]:
 
 
 class Hinted:
-    """Hinted point heights of a font, in pixels."""
+    """Hinted point heights of a font, in pixels, by the points of the unhinted outlines."""
 
-    def __init__(self, path: str):
+    def __init__(self, path: str, outlines: dict[str, list]):
         self.face = freetype.Face(path)
+        self.glyf = TTFont(path)["glyf"]
+        self.outlines = outlines
+        self.places: dict[str, dict[Ref, Ref]] = {}
 
-    def heights(self, glyph: str, ppem: int, mode: str) -> list[float]:
+    def heights(self, glyph: str, ppem: int, mode: str) -> dict[Ref, float]:
+        if glyph not in self.places:
+            g = self.glyf[glyph]
+            self.places[glyph] = places(self.outlines[glyph], contours(g)) if g.numberOfContours > 0 else {}
         self.face.set_pixel_sizes(0, ppem)
         # Without NO_AUTOHINT FreeType hints a font that has no programs with its own autohinter.
         self.face.load_glyph(
             self.face.get_name_index(glyph.encode()),
             MODES[mode] | freetype.FT_LOAD_NO_BITMAP | freetype.FT_LOAD_NO_AUTOHINT,
         )
-        return [p[1] / 64 for p in self.face.glyph.outline.points]
+        y = [p[1] for p in self.face.glyph.outline.points]
+        return {ref: (y[i] + y[j]) / 128 for ref, (i, j) in self.places[glyph].items()}
 
 
 def describe(path: str, zone_list: list[tuple[float, float, bool]]) -> dict:
@@ -237,7 +270,7 @@ def describe(path: str, zone_list: list[tuple[float, float, bool]]) -> dict:
     font = TTFont(path)
     glyf, cmap = font["glyf"], font.getBestCmap() or {}
     upem = font["head"].unitsPerEm
-    simple = {n: glyf[n] for n in font.getGlyphOrder() if glyf[n].numberOfContours > 0}
+    simple = {n: contours(glyf[n]) for n in font.getGlyphOrder() if glyf[n].numberOfContours > 0}
     script_of = {n: unicodedata.script(chr(cp)) for cp, n in sorted(cmap.items(), reverse=True) if n in simple}
     letters = Counter(script_of[n] for cp, n in cmap.items() if n in simple and unicodedata.category(chr(cp))[0] == "L")
     if not letters:
@@ -247,7 +280,7 @@ def describe(path: str, zone_list: list[tuple[float, float, bool]]) -> dict:
         return {"skip": "no glyph names"}
     os2 = font["OS/2"]
     named = {"x": getattr(os2, "sxHeight", 0), "cap": getattr(os2, "sCapHeight", 0)}
-    found: dict[str, list[tuple[int, int]]] = {}
+    found: dict[str, list[tuple[Ref, int]]] = {}
     for name, g in simple.items():
         if name == ".notdef":
             continue
@@ -266,13 +299,14 @@ def describe(path: str, zone_list: list[tuple[float, float, bool]]) -> dict:
             bar_list[name] = found_bars
     data = font.reader["glyf"] + str(upem).encode()
     hashed = hashlib.sha256(data).hexdigest()
-    return {"extremes": found, "rows": row_zone, "bars": bar_list, "hash": hashed, "scripts": script_of, "main": main}
+    outlines = {n: simple[n] for n in set(found) | set(bar_list)}
+    return {"extremes": found, "rows": row_zone, "bars": bar_list, "hash": hashed, "scripts": script_of, "main": main, "outlines": outlines}
 
 
 def measure(what: dict, path: str, mode: str) -> dict:
     """Zone extremes on their row, the row heights and the bar heights of one hinted font."""
-    font = Hinted(path)
-    on_row = total = 0
+    font = Hinted(path, what["outlines"])
+    on_row = total = lost = 0
     rows: dict[str, float] = {}
     by_script: dict[str, list[int]] = {}
     widths: dict[tuple[str, int, int], float] = {}
@@ -281,9 +315,13 @@ def measure(what: dict, path: str, mode: str) -> dict:
         for name in sorted(set(what["extremes"]) | set(what["bars"])):
             y = font.heights(name, ppem, mode)
             for point, zone in what["extremes"].get(name, []):
+                if point not in y:
+                    lost += 1
+                    continue
                 per_zone.setdefault((zone, what["scripts"].get(name, "Zyyy")), []).append(round(y[point], 2))
             for i, (lo, hi) in enumerate(what["bars"].get(name, [])):
-                widths[(name, i, ppem)] = y[hi] - y[lo]
+                if lo in y and hi in y:
+                    widths[(name, i, ppem)] = y[hi] - y[lo]
         for (_, script), ys in per_zone.items():
             row = Counter(round(v) for v in ys).most_common(1)[0][0]
             on = sum(min(abs(v - row), abs(abs(v - row) - 0.5)) <= ON_ROW for v in ys)
@@ -295,19 +333,19 @@ def measure(what: dict, path: str, mode: str) -> dict:
         for key, zone in what["rows"].items():
             if (zone, what["main"]) in per_zone:
                 rows[f"{key}{ppem}"] = Counter(per_zone[zone, what["main"]]).most_common(1)[0][0]
-    return {"on": on_row, "of": total, "rows": rows, "widths": widths, "scripts": by_script}
+    return {"on": on_row, "of": total, "rows": rows, "widths": widths, "scripts": by_script, "lost": lost}
 
 
 def compare(what: dict, ours: str, theirs: str) -> dict:
     out = {"size": Path(ours).stat().st_size, "ref_size": Path(theirs).stat().st_size}
     for mode in MODES:
         a, b = measure(what, ours, mode), measure(what, theirs, mode)
-        r = {"on": a["on"], "of": a["of"], "ref_on": b["on"], "scripts": a["scripts"], "ref_scripts": b["scripts"]}
+        r = {"on": a["on"], "of": a["of"], "ref_on": b["on"], "ref_of": b["of"], "lost": a["lost"], "scripts": a["scripts"], "ref_scripts": b["scripts"]}
         for key in ("x", "cap"):
-            mine = {k: v for k, v in a["rows"].items() if k.startswith(key)}
+            mine = {k: v for k, v in a["rows"].items() if k.startswith(key) and k in b["rows"]}
             r[f"{key}_rows"] = [sum(abs(v - b["rows"][k]) <= ON_ROW for k, v in mine.items()), len(mine)]
             r[f"{key}_misses"] = [f"{k} {v:g} (ref {b['rows'][k]:g})" for k, v in mine.items() if abs(v - b["rows"][k]) > ON_ROW]
-        same = [abs(v - b["widths"][k]) <= SAME_WIDTH for k, v in a["widths"].items()]
+        same = [abs(v - b["widths"][k]) <= SAME_WIDTH for k, v in a["widths"].items() if k in b["widths"]]
         r["bars"] = [sum(same), len(same)]
         out[mode] = r
     return out
@@ -322,7 +360,8 @@ def total(results: list[dict], mode: str) -> dict[str, str]:
     of = sum(r[mode]["of"] for r in results)
     return {
         "zone extremes": percent([sum(r[mode]["on"] for r in results), of]),
-        "zone extremes, ttfautohint": percent([sum(r[mode]["ref_on"] for r in results), of]),
+        "zone extremes, ttfautohint": percent([sum(r[mode]["ref_on"] for r in results), sum(r[mode]["ref_of"] for r in results)]),
+        "zone extremes without a point at their place": str(sum(r[mode]["lost"] for r in results)),
         "x rows": percent(add("x_rows")),
         "cap rows": percent(add("cap_rows")),
         "bar heights": percent(add("bars")),
@@ -373,11 +412,12 @@ def run(args, name: str, options: str, corpus: Path, files: list[Path]) -> None:
         by_script: dict[str, list[int]] = {}
         for r in results:
             for script, (on, of) in r[mode]["scripts"].items():
-                pair = by_script.setdefault(script, [0, 0, 0])
+                pair = by_script.setdefault(script, [0, 0, 0, 0])
                 pair[0] += on
                 pair[1] += of
                 pair[2] += r[mode]["ref_scripts"].get(script, [0, 0])[0]
-        report[f"total {mode}"] |= {f"zones {s}": f"{percent([on, of])}, ttfautohint {percent([ref, of])}" for s, (on, of, ref) in sorted(by_script.items())}
+                pair[3] += r[mode]["ref_scripts"].get(script, [0, 0])[1]
+        report[f"total {mode}"] |= {f"zones {s}": f"{percent([on, of])}, ttfautohint {percent([ref, ref_of])}" for s, (on, of, ref, ref_of) in sorted(by_script.items())}
     (out / "report.json").write_text(json.dumps(report, indent=1))
     print(f"== {name} ({options or 'no options'}): {len(results)} fonts of {len(files)} sources")
     for reason, n in Counter(why.split(":")[0] if not why.startswith("same") else "same outlines" for _, why in skipped).most_common():

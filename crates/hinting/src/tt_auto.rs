@@ -52,7 +52,7 @@ use glyphcraft_model::{Font, Layer, Node, NodeKind, Shape};
 
 use crate::control::{ControlInstructions, ControlKind};
 use crate::tt::delta_column_key;
-use crate::tt_styles::{Styles, ZoneGroup, measure_scripts};
+use crate::tt_styles::{Styles, ZoneGroup, complete_latin, measure_scripts};
 use crate::{DeltaDir, Direction, HintSettings, HintingError, NodeRef, PointMap, Rounding, StemRef, TtInstruction, TtKind, TtPoint, TtZone, ZoneRef};
 
 /// Most nodes of one layer the autohinter looks at (the TrueType point limit).
@@ -494,7 +494,8 @@ pub fn autohint_prep(
     }
     let zones: Vec<usize> = (0..settings.tt_zones.len()).filter(|k| measured.styles.zone_group(*k) == 0).collect();
     let named_x = zones.iter().copied().find(|k| settings.tt_zones.get(*k).is_some_and(|z| z.name == "xHeight"));
-    let group = ZoneGroup { zones, x_height: named_x.filter(|_| measured.x_height) };
+    let x_zone = measured.x_zone.filter(|k| zones.contains(k)).or(named_x);
+    let group = ZoneGroup { zones, x_height: x_zone.filter(|_| measured.x_height) };
     t.push_str(&group_rows(options, settings, layout, &exceptions, &align, &NumberedGroup { number: 0, group }));
     if options.hinting_limit > 0 {
         let _ = writeln!(t, "MPPEM[ ]\nPUSH {}\nGT[ ]\nIF[ ]\nPUSH 1 1\nINSTCTRL[ ]\nEIF[ ]", options.hinting_limit.min(MAX_OPTION_PPM));
@@ -516,7 +517,8 @@ fn stem_mode_program(options: &TtAutohintOptions) -> String {
 /// stem's target at its distance from the origin by the stem width mode, and
 /// [`FN_AUTO_OVERSHOOT`]. The distance and the standard width (the TT stem the instruction uses)
 /// and the overshoot are first scaled by the x-height factor; [`FN_AUTO_STEM_GROUP`] runs the stem
-/// function with another zone group's factor.
+/// function with another zone group's factor, and [`FN_AUTO_ROUND`] rounds a stem's origin that lies in no zone,
+/// outside the hinting range as at its nearest end.
 ///
 /// The rules are fitted to the bar heights ttfautohint 1.8.4 gives synthetic fonts of one standard
 /// width, at 9 to 100 PPM and widths of 0.1 to 15 pixels; its manual describes the modes only in
@@ -532,7 +534,7 @@ fn stem_mode_program(options: &TtAutohintOptions) -> String {
 /// of the em at 8 to 200 PPM: an overshoot under 1/2 pixel does not show, one under 3/4 shows as
 /// 1/2, and one from 3/4 up as the nearest whole number of pixels.
 pub fn autohint_fpgm() -> Result<Vec<u8>, HintingError> {
-    use crate::tt_font::{FN_AUTO_OVERSHOOT, FN_AUTO_STEM, FN_AUTO_STEM_GROUP, S_NEGATIVE};
+    use crate::tt_font::{FN_AUTO_OVERSHOOT, FN_AUTO_ROUND, FN_AUTO_STEM, FN_AUTO_STEM_GROUP, FN_POINT_ROUND, FN_ROUND, S_NEGATIVE, STEM_ROUND};
     let first_fitted = S_GROUPS.saturating_add(1);
     let scale = format!(
         "PUSH {S_X_FITTED}\nRS[ ]\nPUSH {S_X_SCALED}\nRS[ ]\nNEQ[ ]\nIF[ ]\nPUSH {S_X_FITTED}\nRS[ ]\nMUL[ ]\nPUSH {S_X_SCALED}\nRS[ ]\nDIV[ ]\nEIF[ ]"
@@ -736,6 +738,45 @@ WS[ ]
 PUSH {S_X_FITTED} {first_fitted}
 RS[ ]
 WS[ ]
+ENDF[ ]
+
+; {FN_AUTO_ROUND}: point lo hi
+PUSH {FN_AUTO_ROUND}
+FDEF[ ]
+MPPEM[ ]
+MIN[ ]
+MAX[ ]
+; the size of the range nearest to this one
+DUP[ ]
+MPPEM[ ]
+EQ[ ]
+IF[ ]
+POP[ ]
+PUSH {STEM_ROUND} {FN_POINT_ROUND}
+CALL[ ]
+ELSE[ ]
+PUSH 4096
+MUL[ ]
+SWAP[ ]
+DUP[ ]
+GC[1]
+PUSH 3
+CINDEX[ ]
+MUL[ ]
+MPPEM[ ]
+PUSH 4096
+MUL[ ]
+DIV[ ]
+PUSH {FN_ROUND}
+CALL[ ]
+MPPEM[ ]
+PUSH 4096
+MUL[ ]
+MUL[ ]
+ROLL[ ]
+DIV[ ]
+SCFS[ ]
+EIF[ ]
 ENDF[ ]
 "
     ))?)
@@ -982,10 +1023,12 @@ pub struct MeasuredZones {
     /// The font draws a letter of the x-height zone, so its zones scale with the x-height
     /// ([`autohint_prep`]).
     pub x_height: bool,
+    /// The zone the Latin x-height letters end in, whatever its name; `None`: the one named `xHeight`.
+    pub x_zone: Option<usize>,
     /// The zones of each script ([`prepare_settings`]).
     pub styles: Styles,
     /// The master's own zones at the start of the settings' list; [`prepare_settings`] appends the
-    /// scripts' after them.
+    /// measured ones after them.
     pub own_zones: usize,
     /// The places those zones had among all the master's zones, before some were left out.
     kept: Vec<usize>,
@@ -1049,11 +1092,12 @@ fn drop_zones(settings: &mut HintSettings, (left_out, x_height): (Vec<String>, b
     let listed = settings.tt_zones.len();
     let kept: Vec<usize> = settings.tt_zones.iter().enumerate().filter(|(_, z)| !left_out.contains(&z.name)).map(|(k, _)| k).collect();
     settings.tt_zones.retain(|z| !left_out.contains(&z.name));
-    MeasuredZones { left_out, x_height, styles: Styles::default(), own_zones: kept.len(), kept, listed, warnings: Vec::new() }
+    MeasuredZones { left_out, x_height, x_zone: None, styles: Styles::default(), own_zones: kept.len(), kept, listed, warnings: Vec::new() }
 }
 
 /// Prepares `settings` for an autohinted build: leaves out the zones without letters
-/// ([`drop_unmeasured_zones`]; a letter of a script that shares the zone counts too), appends the
+/// ([`drop_unmeasured_zones`]; a letter of a script that shares the zone counts too), appends zones
+/// for the heights of the Latin letters that no zone of the master covers and the
 /// zones measured on the letters of the other scripts ([`crate::tt_styles`]) and, when the master has
 /// no horizontal TT stem, adds one of the standard width ([`standard_stem`]). Which zones stay is
 /// decided on the main master's letters with its zones and TTFBlueFuzz, so every master of a
@@ -1070,10 +1114,20 @@ pub fn prepare_settings_with(font: &Font, settings: &mut HintSettings, options: 
         true => None,
         false => HintSettings::for_master(font, &settings.main_master).ok(),
     };
-    let (zones, fuzz) = main.as_ref().map_or((&settings.tt_zones, settings.tt_blue_fuzz), |m| (&m.tt_zones, m.tt_blue_fuzz));
-    let scripts = measure_scripts(font, settings, zones, fuzz);
+    let from = main.as_ref().unwrap_or(&*settings);
+    let (mut zones, fuzz) = (from.tt_zones.clone(), from.tt_blue_fuzz);
+    let listed = settings.tt_zones.len();
+    let latin = complete_latin(font, settings, &zones, fuzz);
+    zones.extend(latin.main);
+    settings.tt_zones.extend(latin.here);
+    let scripts = measure_scripts(font, settings, &zones, latin.x_zone, fuzz);
     let gone = unmeasured_zones(font, main.as_ref().unwrap_or(&*settings), scripts.holds);
     let mut measured = drop_zones(settings, gone);
+    measured.x_zone = latin.x_zone.and_then(|x| measured.kept.iter().position(|k| *k == x));
+    // The added zones are none of the master's.
+    measured.listed = listed;
+    measured.kept.retain(|k| *k < listed);
+    measured.own_zones = measured.kept.len();
     // Checked here, since the count the font programs compare with is that of the zones that stay.
     if settings.tt_family_zones_threshold.is_some()
         && let Ok(family) = crate::settings::family_tt_zones(font)
