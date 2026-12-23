@@ -9,11 +9,14 @@
 //! at -10 of size 10 beside one at 0 of size -16 is not in the order the reader expects), so what the
 //! files say of our zones is worked out from the zones, not read back.
 //!
-//! A list the user set ([`glyphcraft_model::Param::is_set_by_user`]) stands in the files in place of what
-//! the zones say. While the files still have it, the zones are as we stored them; when another tool changed
-//! either list of blue values, the master has the file's lists and nothing else.
+//! A list the user set ([`glyphcraft_model::Param::states_hint_list`]), on the master or the font, stands
+//! in the files in place of what the zones say. While the files still have it, the zones are as we stored
+//! them; when another tool changed either list of blue values, the master has the file's lists and nothing
+//! else.
 
-use glyphcraft_model::{AlignmentZone, Font, Master, MetricDef, blue_values, metric};
+use std::sync::Arc;
+
+use glyphcraft_model::{AlignmentZone, Font, Master, MetricDef, Param, blue_values, metric};
 
 use crate::design::{self, BLUES, OTHER_BLUES, STEMS_H, STEMS_V};
 use crate::{fontinfo, valid};
@@ -52,10 +55,40 @@ pub(super) const BLUE_LISTS: [&str; 2] = [BLUES, OTHER_BLUES];
 /// The lists of stem widths.
 pub(super) const STEM_LISTS: [&str; 2] = [STEMS_H, STEMS_V];
 
-/// Whether the user set one of `lists` on `m`, so that the files have it and not what the zones or
-/// stems of `m` say.
-pub(super) fn sets_list(m: &Master, lists: &[&str]) -> bool {
-    m.params.0.iter().any(|p| !p.disabled && p.is_set_by_user() && lists.contains(&p.name.as_str()))
+/// Whether the user set one of `lists` on `m`, or on the font for a master without one of its own, so
+/// that the files have it and not what the zones or stems of `m` say.
+pub(super) fn sets_list(font: &Font, m: &Master, lists: &[&str]) -> bool {
+    let states = |p: &Param| p.states_hint_list() && lists.contains(&p.name.as_str());
+    m.params.0.iter().any(states) || font.info.params.0.iter().any(|p| states(p) && !has_own(m, &p.name))
+}
+
+/// Whether `m` has a parameter `name` that is on, which takes the place of the font's.
+fn has_own(m: &Master, name: &str) -> bool {
+    m.params.0.iter().any(|p| !p.disabled && p.name == name)
+}
+
+/// Moves the `lists` the font states to its `masters` without one of their own, which changes no file:
+/// another tool gave one of them other lists.
+pub(super) fn give_to_masters(font: &mut Font, masters: &[usize], lists: &[&str]) {
+    let stated = |p: &Param| p.states_hint_list() && lists.contains(&p.name.as_str());
+    if !font.info.params.0.iter().any(stated) {
+        return;
+    }
+    let mut moved: Vec<Param> = Vec::new();
+    Arc::make_mut(&mut font.info).params.0.retain(|p| {
+        let goes = stated(p);
+        // The first of a name is the one in use.
+        if goes && !moved.iter().any(|m| m.name == p.name) {
+            moved.push(p.clone());
+        }
+        !goes
+    });
+    let all = Arc::make_mut(&mut font.masters);
+    for i in masters {
+        let Some(m) = all.get_mut(*i) else { continue };
+        let missing: Vec<Param> = moved.iter().filter(|p| !has_own(m, &p.name)).cloned().collect();
+        m.params.0.extend(missing);
+    }
 }
 
 /// Another tool's edit of a master's zones, worked out before the master changes.
@@ -78,7 +111,7 @@ impl Edit {
     /// tool changed.
     pub(super) fn new((ours, m): (&Font, &Master), (base, b): (&Font, &Master), (file, f): (&Font, &Master), params: &[String]) -> Self {
         let blues = |name: &str| name == BLUES || name == OTHER_BLUES;
-        if sets_list(m, &BLUE_LISTS) {
+        if sets_list(ours, m, &BLUE_LISTS) {
             let lists = |font: &Font, m: &Master| blue_values(&font.alignment_zones(m));
             let edited = params.iter().any(|n| blues(n)) || lists(base, b) != lists(file, f);
             let of = if edited { file.alignment_zones(f) } else { ours.alignment_zones(m).into_iter().map(as_read).collect() };

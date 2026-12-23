@@ -37,7 +37,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use glyphcraft_model::ufo_instance::{CODE_PAGE_BITS, NAMES, RENAMED};
-use glyphcraft_model::{DEFAULT_LANGUAGE, Family, Localized, Param, Params, Properties, Property, PropertyValue, replaces_as_written};
+use glyphcraft_model::{DEFAULT_LANGUAGE, Family, HINT_LISTS, Localized, Param, Params, Properties, Property, PropertyValue, replaces_as_written};
 use glyphcraft_plist::{Array, Dict, Num, Number, Value};
 
 use crate::design::{self, Design};
@@ -784,15 +784,11 @@ pub(crate) fn effective(font: &Info, master: &Info) -> Info {
         }
     }
     // A name the master has replaces every font parameter of that name (or of the same UFO key,
-    // for a raw one).
-    let taken: Vec<&str> = master.params.0.iter().map(|p| if is_raw(p) { p.name.as_str() } else { ufo_key_of(&p.name) }).collect();
-    let mut params: Vec<Param> = font
-        .params
-        .0
-        .iter()
-        .filter(|p| !master.params.0.iter().any(|m| m.name == p.name) && !taken.contains(&ufo_key_of(&p.name)))
-        .cloned()
-        .collect();
+    // for a raw one). A blue value or stem list that is off leaves the font's in use, as in an export.
+    let own: Vec<&Param> = master.params.0.iter().filter(|p| !(p.disabled && HINT_LISTS.contains(&p.name.as_str()))).collect();
+    let taken: Vec<&str> = own.iter().map(|p| if is_raw(p) { p.name.as_str() } else { ufo_key_of(&p.name) }).collect();
+    let mut params: Vec<Param> =
+        font.params.0.iter().filter(|p| !own.iter().any(|m| m.name == p.name) && !taken.contains(&ufo_key_of(&p.name))).cloned().collect();
     params.extend(master.params.0.iter().cloned());
     let date = if master.params.0.iter().any(|p| p.name == CREATED) { None } else { font.date.clone() };
     Info { properties, params: Params(params), date, design: master.design.clone() }
@@ -838,32 +834,49 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
     let mut raw_keys: Vec<String> = Vec::new();
     // Raw values first: they stand for exactly what the file had. One that is switched off (the
     // format does not allow it) gives way to what the model holds for its key, and a design list to
-    // the master's zones or stems ([`replaces_as_written`]). A value the user set in place of the
-    // file's is written as any other parameter's is.
+    // the master's zones or stems ([`replaces_as_written`]). The user's value, set in place of the
+    // file's or a list of blue values or stems without the mark, is written as any other parameter's is:
+    // one that the format does not allow is left out. So is every one the user switched off: the reader
+    // switches off only what the format does not allow.
     let mut unusable: Vec<&Param> = Vec::new();
-    for p in info.params.0.iter().filter(|p| is_raw(p)) {
+    let mut listed: Vec<&str> = Vec::new();
+    for p in info.params.0.iter().filter(|p| is_raw(p) || HINT_LISTS.contains(&p.name.as_str())) {
         let (key, what) = (p.name.as_str(), format!("parameter `{}`", p.name));
-        let of_design = design::KEYS.contains(&key);
+        let users = !is_raw(p) || p.is_set_by_user();
         if replaces_as_written(p, &info.design.zones, &info.design.stems_h, &info.design.stems_v) {
             lost.push(format!("`{key}` as the file had it, which the values set since replace"));
             continue;
         }
-        if p.disabled && of_design && p.is_set_by_user() {
+        if p.disabled && (users || crate::valid::font_info(key, &p.value, 3)) {
             lost.push(format!("{what} (switched off)"));
             continue;
         }
-        if p.disabled && !of_design {
+        // Guidelines go together with the guides added since, below.
+        if p.disabled && key != design::GUIDELINES {
             raw_keys.push(p.name.clone());
             unusable.push(p);
             continue;
         }
-        let value = if p.is_set_by_user() {
-            let typed = coerce(kind_of(key).unwrap_or(Kind::Any), &p.value);
-            let fits = if of_design { typed.and_then(|v| design::set_by_user(key, v)) } else { typed.map(|v| (v, 0)) };
-            let Some((v, beyond)) = fits else {
+        if HINT_LISTS.contains(&key) {
+            // The first one counts, usable or not, as in an export.
+            if listed.contains(&key) {
+                lost.push(format!("{what} (repeated)"));
+                continue;
+            }
+            listed.push(key);
+        }
+        let value = if users {
+            let kind = kind_of(key).unwrap_or(Kind::Any);
+            let typed = coerce(kind, &p.value);
+            let whole = typed.as_ref().and_then(|v| whole_numbers(kind, v));
+            let rounded = whole.is_some();
+            let Some((v, beyond)) = whole.or(typed).and_then(|v| design::set_by_user(key, v)) else {
                 lost.push(format!("{what}: not a value `{key}` can hold"));
                 continue;
             };
+            if rounded {
+                lost.push(format!("{what}: rounded, as `{key}` holds whole numbers"));
+            }
             if beyond > 0 {
                 lost.push(format!("{what}: numbers beyond those `{key}` holds ({beyond})"));
             }
@@ -916,7 +929,7 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
     let (mut selection, mut selection_rest): (Vec<i64>, Option<Vec<i64>>) = (Vec::new(), None);
     let mut selection_set = false;
     let (mut code_pages, mut code_page_rest): (Option<Vec<i64>>, Vec<i64>) = (None, Vec::new());
-    for p in info.params.0.iter().filter(|p| !is_raw(p)) {
+    for p in info.params.0.iter().filter(|p| !is_raw(p) && !HINT_LISTS.contains(&p.name.as_str())) {
         let what = format!("parameter `{}`", p.name);
         if p.disabled {
             lost.push(format!("{what} (switched off)"));
@@ -987,7 +1000,8 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
                         continue;
                     }
                 };
-                // The master's design values are written from its fields alone.
+                // The guidelines are written from the master's guides alone; its blue values and stems are
+                // written above.
                 if ELSEWHERE.contains(&ufo) || design::KEYS.contains(&ufo) {
                     lost.push(what);
                     continue;
@@ -1053,6 +1067,9 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
     }
     let mut typed = Vec::new();
     design::write(&info.design, &raw_keys, mine, &mut typed, &mut lost);
+    for key in &raw_keys {
+        lost.extend(design::stood_before(&info.design, key, out.get(key)));
+    }
     for (k, mut v) in typed {
         if k == design::GUIDELINES
             && let Value::Array(a) = &mut v
@@ -1330,6 +1347,100 @@ mod tests {
             assert!(i.params.0.iter().any(|p| p.name == key && is_raw(p) && p.disabled), "{key}: {:?}", i.params);
         }
         assert!(mismatches(&info, &write(&i, 1000.0, Some(&info)).0).is_empty());
+    }
+
+    /// A value the user gave in place of one kept as written is written as any other parameter's.
+    #[test]
+    fn a_kept_value_the_user_set_is_checked_and_rounded_and_left_out_when_off() {
+        let half = Value::Number(Number::float(750.5).unwrap());
+        let mut i = Info::default();
+        for (key, value, disabled) in [
+            ("openTypeHheaAscender", half, false),
+            ("openTypeHheaDescender", int(-250), true),
+            ("openTypeOS2WidthClass", int(12), false),
+            ("openTypeOS2WeightClass", int(450), false),
+        ] {
+            let mut p = raw_param(key, &string("as the file had it"));
+            p.set_value(value);
+            i.params.0.push(Param { disabled, ..p });
+        }
+        let (out, lost) = write(&i, 1000.0, None);
+        assert_eq!(out.get("openTypeHheaAscender"), Some(&int(751)));
+        assert_eq!(out.get("openTypeOS2WeightClass"), Some(&int(450)));
+        assert!(!out.contains_key("openTypeHheaDescender") && !out.contains_key("openTypeOS2WidthClass"), "{out:?}");
+        assert_eq!(
+            lost,
+            [
+                "parameter `openTypeHheaAscender`: rounded, as `openTypeHheaAscender` holds whole numbers",
+                "parameter `openTypeHheaDescender` (switched off)",
+                "parameter `openTypeOS2WidthClass`: not a value `openTypeOS2WidthClass` can hold",
+            ]
+        );
+    }
+
+    /// The reader switches off only what the format does not allow: that stays in the file, and any other value that
+    /// is off was switched off by the user.
+    #[test]
+    fn a_kept_value_that_is_off_stays_only_where_the_format_does_not_allow_it() {
+        let off = |p: Param| Param { disabled: true, ..p };
+        let info = |params: Vec<Param>| Info { params: Params(params), ..Default::default() };
+        let (odd, even) = (int_list(&[-10, 0, 5]), int_list(&[-10, 0]));
+        for (key, allowed, not) in [
+            (design::BLUES, even.clone(), odd.clone()),
+            (design::STEMS_V, int_list(&[80, 90]), string("wide")),
+            ("openTypeHheaDescender", int(-250), string("low")),
+        ] {
+            let (out, lost) = write(&info(vec![off(raw_param(key, &allowed))]), 1000.0, None);
+            assert_eq!((out.get(key), lost), (None, vec![format!("parameter `{key}` (switched off)")]), "{key}");
+            let (out, lost) = write(&info(vec![off(raw_param(key, &not))]), 1000.0, None);
+            assert_eq!((out.get(key), lost), (Some(&not), Vec::new()), "{key}");
+        }
+        // A list the user adds beside one that cannot be used is the file's, wherever it stands.
+        for user_first in [false, true] {
+            let mut params = vec![off(raw_param(design::BLUES, &odd)), Param::new(design::BLUES, even.clone())];
+            if user_first {
+                params.reverse();
+            }
+            let (out, lost) = write(&info(params), 1000.0, None);
+            assert_eq!(out.get(design::BLUES), Some(&even));
+            assert_eq!(lost, ["`postscriptBlueValues` as the file had it, which the values set since replace"]);
+        }
+        // Of two lists of one name the first counts.
+        let two = info(vec![Param::new(design::BLUES, even.clone()), Param::new(design::BLUES, int_list(&[-20, 0]))]);
+        let (out, lost) = write(&two, 1000.0, None);
+        assert_eq!((out.get(design::BLUES), lost), (Some(&even), vec!["parameter `postscriptBlueValues` (repeated)".to_string()]));
+
+        // A master's list that is off leaves the font's in use, and one that is on replaces it.
+        let font = info(vec![Param::new(design::BLUES, even.clone())]);
+        let own = Param::new(design::BLUES, int_list(&[-20, 0]));
+        let blues = |master: Info| write(&effective(&font, &master), 1000.0, None).0.remove(design::BLUES);
+        assert_eq!(blues(info(vec![off(own.clone())])), Some(even.clone()));
+        assert_eq!(blues(info(vec![own])), Some(int_list(&[-20, 0])));
+    }
+
+    #[test]
+    fn zones_and_stems_a_list_of_the_user_keeps_out_of_the_file_are_reported() {
+        let zone = |pos: f64, size: f64| glyphcraft_model::AlignmentZone { pos, size };
+        let mut i = Info {
+            design: Design { zones: vec![zone(650.0, 12.0), zone(-300.0, -9.0)], stems_h: vec![52.0], stems_v: vec![91.0], ..Default::default() },
+            ..Default::default()
+        };
+        // The list of horizontal stems says what the stems say.
+        for (key, list) in [(design::BLUES, &[-20, 0][..]), (design::STEMS_H, &[52][..]), (design::STEMS_V, &[88, 91][..])] {
+            let mut p = Param::new(key, int_list(list));
+            p.mark_hint_list();
+            i.params.0.push(p);
+        }
+        let (out, lost) = write(&i, 1000.0, None);
+        assert_eq!(out.get(design::BLUES), Some(&int_list(&[-20, 0])));
+        assert_eq!(out.get(design::OTHER_BLUES), Some(&int_list(&[-309, -300])));
+        assert_eq!(
+            lost,
+            [
+                "alignment zones of the master, in place of which the file has the parameter `postscriptBlueValues`",
+                "stems of the master, in place of which the file has the parameter `postscriptStemSnapV`",
+            ]
+        );
     }
 
     #[test]

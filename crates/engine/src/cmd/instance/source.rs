@@ -854,6 +854,9 @@ fn custom_params(made: &mut Font, inst: &Instance, label: &str, warnings: &mut V
     if let Some(master) = std::sync::Arc::make_mut(&mut made.masters).first_mut() {
         for p in params.iter().filter(|p| !NOT_CARRIED.contains(&p.name.as_str())) {
             master.params.set(&p.name, p.value.clone());
+            if let Some(set) = master.params.0.iter_mut().find(|q| q.name == p.name) {
+                set.mark_hint_list();
+            }
         }
         for prop in inst.properties.0.iter().filter(|p| CARRIED_PROPERTIES.contains(&p.key.as_str())) {
             match master.properties.0.iter_mut().find(|q| q.key == prop.key) {

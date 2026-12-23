@@ -1107,6 +1107,7 @@ milestone = "M1"
 summary = "Numbers are written as the shortest decimal text that reads back to the same 64-bit float, without exponent notation; whole values are written without a decimal point and negative zero as 0. The same routine serves every text writer, so a value never changes its spelling between two saves."
 ref = "GlyphsSDK GlyphsFileFormatv3.md › Syntax (number grammar has no exponent); norad designspace tests (decimal values saved exactly)"
 status = "inferred"
+notes = "Every writer gives the shortest digits, but each text format has its own routine. The native file writes negative zero as 0 and other floats as serde_json does, with an exponent for very large and very small values. A .glyphs file (`canonical_number` in `crates/plist`) has no exponent, and a negative zero is `-0`. A UFO's property lists and GLIF fractions are written as Python writes a float (`py_float_repr`), as fontTools does, with an exponent from 1e16 up and below 0.0001."
 
 [[behavior]]
 id = "roundtrip.coordinatesNotRounded"
