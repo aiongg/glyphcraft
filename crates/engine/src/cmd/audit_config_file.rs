@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 use super::*;
 use crate::params::Params;
 
+#[cfg(not(target_arch = "wasm32"))]
 const MAX_FILE: u64 = 1 << 20;
 const MAX_ENTRIES: usize = 1024;
 const MAX_WARNINGS: usize = 100;

@@ -548,6 +548,7 @@ pub struct Session {
     /// The local crash reports ([`crash_reports`]).
     crash: crash_reports::State,
     /// Where earlier versions of saved files are kept ([`versions`]); `None` keeps none.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     versions_dir: Option<std::path::PathBuf>,
     /// The user's custom glyph data files.
     user_glyph_data: glyph_data::CustomData,

@@ -29,13 +29,14 @@
 //! when it is opened; this module lays its lines out as one file.
 //!
 //! Input is untrusted: every record, glyph and rule read is charged to a work budget
-//! ([`crate::features::MAX_LAYOUT_WORK`]), the text is capped at
+//! ([`crate::features::MAX_LAYOUT_WORK`]), the rules read may hold at most
+//! [`glyphcraft_decompile::fea::write::MAX_LAYOUT_MEMORY`] bytes, the text is capped at
 //! [`crate::limits::MAX_FEATURE_SOURCE`] bytes, and lookup nesting is followed at most
 //! [`glyphcraft_decompile::fea::MAX_NESTING`] deep.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use glyphcraft_decompile::fea::write::{FeaError, Line, Piece, ReadOptions, Writer};
+use glyphcraft_decompile::fea::write::{FeaError, Line, MAX_LAYOUT_MEMORY, Piece, ReadOptions, Writer};
 use read_fonts::TableProvider;
 
 use crate::features::{BASE, Budget, DFLT_LANG, GDEF, GPOS, GSUB, MAX_LAYOUT_WORK, Provider, glyph_names, read_err};
@@ -240,6 +241,7 @@ fn tables_error(e: FeaError) -> TablesError {
     match e {
         FeaError::Invalid(m) => TablesError::Invalid(m),
         FeaError::TooMuchWork => TablesError::TooLarge { what: "the layout tables (units of work to read them)", limit: MAX_LAYOUT_WORK },
+        FeaError::TooMuchMemory => TablesError::TooLarge { what: "the rules of the layout tables (bytes in memory)", limit: MAX_LAYOUT_MEMORY },
         FeaError::TooLong(limit) => TablesError::TooLarge { what: "the feature code", limit },
     }
 }
