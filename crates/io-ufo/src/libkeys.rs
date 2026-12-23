@@ -945,8 +945,8 @@ mod tests {
             let mut files = ufo::write_plain(&Font::new("Meta")).unwrap();
             let meta = format!("<key>public.openTypeMeta</key><dict><key>slng</key><array>{tags}</array></dict></dict>\n</plist>");
             let old = text(&files, "lib.plist");
-            let at = old.rfind("</dict>").unwrap();
-            files.insert("lib.plist".into(), format!("{}{meta}", &old[..at]).into_bytes());
+            let (keys, _) = old.rsplit_once("</dict>").unwrap();
+            files.insert("lib.plist".into(), format!("{keys}{meta}").into_bytes());
             files
         };
         for tags in ["<string>Latn,Cyrl</string>", "<string>Latn, Cyrl</string><string>Grek</string>", "<string>Latn</string>"] {

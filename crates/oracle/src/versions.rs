@@ -189,7 +189,7 @@ mod tests {
             .unwrap();
         let fontmake = describe(Oracle::Fontmake, &root.join("bin/fontmake"));
         assert!(fontmake.warnings.is_empty(), "{fontmake:?}");
-        assert!(fontmake.label().contains(&format!("glyphslib 6.99.0 ({})", &commit[..7])), "{}", fontmake.label());
+        assert!(fontmake.label().contains(&format!("glyphslib 6.99.0 ({})", commit.get(..7).unwrap())), "{}", fontmake.label());
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
