@@ -68,6 +68,28 @@ environment variable (`GLYPHCRAFT_FONTC`, `GLYPHCRAFT_FONTMAKE`), then `PATH`, t
 locations `~/.cargo/bin/fontc`, `~/.local/share/uv/tools/fontmake/bin/fontmake` and
 `~/.local/bin/fontmake`.
 
+#### The pinned reference tools
+
+The readers follow the tests of fontc and glyphsLib at the commits `xtask/corpus.toml` pins, which
+are newer than the releases that call themselves the same version. Measure against tools built from
+those commits, in a folder of their own (`DIR` here):
+
+```sh
+cargo install --locked --git https://github.com/googlefonts/fontc --rev COMMIT --root DIR fontc
+uv venv --python 3.12 DIR/fontmake
+uv pip install --python DIR/fontmake/bin/python fontmake==3.12.1 ufo2ft==3.9.1 fonttools==4.66.1 \
+    "glyphsLib @ git+https://github.com/googlefonts/glyphsLib@COMMIT"
+glyphcraft-cli oracle --corpus --reference-bin DIR/bin/fontc
+glyphcraft-cli oracle --corpus --against fontmake --reference-bin DIR/fontmake/bin/fontmake
+```
+
+`COMMIT` is the full commit of the `fontc` or the `glyphslib` row. When a pin moves, build the tool
+again and rerun the corpus.
+
+Every run names the versions it compares with (`tool` in the JSON report) and warns when fontc or
+glyphsLib is not known to be the pinned build. The commit comes from the installer's own record, so
+a binary copied out of its install folder has none.
+
 ### How outputs are compared
 
 Byte equality is the wrong test: two correct compilers differ in table order, padding, offsets,

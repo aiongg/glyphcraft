@@ -89,6 +89,9 @@ milestone = "M2"
 summary = "Weight and width class, fsType, vendor id, fsSelection, PANOSE, family class, typo and win metrics, sub/superscript and strikeout metrics, x-height and cap height, xAvgCharWidth, Unicode and code page range bits, first/last char index, default and break char, usMaxContext. Computed fields are derived from cmap, hmtx and GSUB/GPOS; a FEA table OS/2 block overrides only the fields it names. write-fonts derives the table version from which optional fields are present (4 when the version 2 fields are set, 5 with optical size bounds)."
 ref = "fontc fontbe/src/os2.rs; write-fonts src/tables/os2.rs; AFDKO docs/MakeOTFUserGuide.md, hotconv/hot.cpp"
 status = "docs"
+guesses = [
+  "A source without a vendor ID gets `NONE`, as fontmake writes it, where fontc writes four spaces; an export of the reference app from a font without one settles it.",
+]
 
 [[table]]
 tag = "name"

@@ -68,6 +68,12 @@ sources = ["/AlumniSans-wononly", "/BlankAlternateLayers", "decreasing_axis/axis
 reason = "Source reading: the font box includes the glyphs the reference makes of alternate layers (see maxp); M8, M9."
 
 [[allow]]
+table = "CFF"
+key = "CFF Top FontBBox"
+sources = ["/BlankAlternateLayers", "decreasing_axis/axis.glyphs"]
+reason = "Source reading: the font box, as in head."
+
+[[allow]]
 table = "cmap"
 key = "cmap *"
 oracle = "fontmake"
@@ -318,6 +324,22 @@ theirs = "*Unnamed*"
 reason = "A source without a family name: glyphsLib names the family `Unnamed font`; fontc writes no family name and builds the other names without one (GlyphCraft follows fontc)."
 
 [[allow]]
+table = "CFF"
+key = "CFF font name"
+keys = ["CFF Top FullName", "CFF Top FamilyName"]
+oracle = "fontmake"
+theirs = "Unnamed*"
+reason = "A source without a family name, as in the name table."
+
+[[allow]]
+table = "CFF"
+key = "CFF Top version"
+oracle = "fontmake"
+ours = "0.0"
+theirs = "1.0"
+reason = "A source without a version (see head)."
+
+[[allow]]
 table = "OS/2"
 key = "OS/2.usLastCharIndex"
 oracle = "fontmake"
@@ -376,20 +398,6 @@ masters_only = true
 reason = "As for the weight class: ufo2ft's default 5 for a master's UFO; fontc takes the class from the master's location on the width axis (GlyphCraft follows fontc)."
 
 [[allow]]
-table = "cmap"
-key = "cmap variation *"
-oracle = "fontmake"
-ours = "absent"
-reason = "Unicode variation sequences: ufo2ft writes a format 14 subtable, fontc 1.0.0 none (GlyphCraft follows fontc)."
-
-[[allow]]
-table = "cmap"
-key = "cmap subtables"
-oracle = "fontmake"
-theirs = "*0/5 format 14*"
-reason = "The format 14 subtable of Unicode variation sequences (see `cmap variation`)."
-
-[[allow]]
 table = "head"
 key = "head.flags"
 oracle = "fontmake"
@@ -431,6 +439,7 @@ reason = "Follows from the metrics a version 2 master lacks (see OS/2 and head).
 [[allow]]
 table = "CFF"
 key = "CFF .notdef *"
+keys = ["CFF Top FontBBox"]
 sources = ["/ItalicItalic.glyphs", "/MasterNameNotExactlyItalic.glyphs", "/MasterNames-Italic.glyphs"]
 oracle = "fontmake"
 reason = "Follows from the metrics a version 2 master lacks (see OS/2 and head)."
@@ -469,6 +478,7 @@ reason = "Follows from the order of the metric values (see OS/2 and head)."
 [[allow]]
 table = "CFF"
 key = "CFF .notdef *"
+keys = ["CFF Top FontBBox"]
 sources = ["/LocalizedNames.glyphs"]
 oracle = "fontmake"
 reason = "Follows from the order of the metric values (see OS/2 and head)."
@@ -873,6 +883,13 @@ ours = "0.037"
 reason = "The default the handbook gives for a source without a blueScale parameter; fontmake computes it from the tallest zone (docs/spec/40-compile.md § 4a, Private DICT defaults)."
 
 [[allow]]
+table = "CFF2"
+key = "CFF2 * BlueScale"
+oracle = "fontmake"
+ours = "0.037 (*"
+reason = "The same defaults of a default master with alignment zones (see above), when another master has none: both compilers give that one the format's default, 0.039625, so the value varies."
+
+[[allow]]
 table = "CFF"
 key = "CFF * BlueFuzz"
 oracle = "fontmake"
@@ -885,6 +902,14 @@ key = "CFF2 * BlueFuzz"
 oracle = "fontmake"
 theirs = "0"
 reason = "fontmake always writes 0; GlyphCraft writes the source's blueFuzz, else the handbook's default 1 (docs/spec/40-compile.md § 4a, Private DICT defaults)."
+
+[[allow]]
+table = "CFF2"
+key = "CFF2 * BlueFuzz"
+oracle = "fontmake"
+ours = "1"
+theirs = "0 (*"
+reason = "fontmake writes 0 for a master with alignment zones and the format's default 1 for one without, so its value varies; GlyphCraft writes the default 1 for both (docs/spec/40-compile.md § 4a, Private DICT defaults)."
 
 [[allow]]
 table = "CFF"
@@ -1050,9 +1075,10 @@ reason = "See the generated `.notdef` above: fontmake's metrics vary with the ma
 [[allow]]
 table = "outlines"
 key = ".notdef outline at midpoint *"
+keys = [".notdef outline at intermediate layer *"]
 oracle = "fontmake"
 sources = ["/wght_var.designspace", "/wght_var_wide_axis.designspace"]
-reason = "A generated `.notdef` at a midpoint: fontmake's value is one unit off fontc's and GlyphCraft's (docs/spec/40-compile.md § 4)."
+reason = "A generated `.notdef` between the masters: fontmake's value is one unit off fontc's and GlyphCraft's (docs/spec/40-compile.md § 4)."
 
 # A master of a designspace that leaves out the metrics its default source states: the references
 # take the library's defaults for it, GlyphCraft keeps the font's value.
@@ -1101,3 +1127,66 @@ key = "* outline at instance *"
 oracle = "fontmake"
 sources = ["/WghtVar_Avar.glyphs", "/WghtVar_Avar.glyphspackage"]
 reason = "Follows from the origin (see the fvar entry of these sources): in a CFF2 font an instance between masters is computed around a different default, which moves a coordinate at a half unit by one unit. The masters agree."
+
+[[allow]]
+table = "CFF2"
+key = "CFF2 * BlueValues"
+keys = ["CFF2 * OtherBlues", "CFF2 * BlueScale"]
+oracle = "fontmake"
+sources = ["oswald/sources/Oswald.glyphs", "/Oswald-AE-comb.glyphs", "/WghtVar_Avar.glyphs", "/WghtVar_Avar.glyphspackage"]
+reason = "Follows from the origin (see the fvar entries of these sources): the default value is another master's. In Oswald the values at each master agree; in WghtVar_Avar only the Regular master has alignment zones, and a font whose masters have different numbers of zones gets the default master's."
+
+[[allow]]
+table = "CFF2"
+key = "CFF2 Top FontMatrix"
+oracle = "fontmake"
+ours = "0.0009765625 0 0 0.0009765625 0 0"
+theirs = "0.00097656 0 0 0.00097656 0 0"
+reason = "1/1024: fontmake's value is rounded to eight decimals."
+
+# --- Where a reference differs from its own other builds, or from a decision of ours ---------------
+
+[[allow]]
+table = "OS/2"
+key = "OS/2.usWeightClass"
+oracle = "fontmake"
+source = "/ManyToOneAxisMap.glyphs › Black"
+ours = "900"
+theirs = "1000"
+reason = "The map gives the design value 1000 to the weights 900 and 1000. The variable fonts of fontmake, fontc and GlyphCraft all put the instance at 900; fontmake's static instance takes the class of the other."
+
+[[allow]]
+table = "OS/2"
+key = "OS/2.achVendID"
+oracle = "fontc"
+ours = "\"NONE\""
+theirs = "\"    \""
+reason = "Decided difference: a source without a vendor ID gets `NONE`, as fontmake writes; fontc writes four spaces."
+
+[[allow]]
+table = "name"
+key = "name 3/1/0x0409/3"
+oracle = "fontc"
+ours = "*;NONE;*"
+theirs = "*;    ;*"
+reason = "The unique id holds the vendor ID (see OS/2)."
+
+[[allow]]
+table = "name"
+key = "name 3/1/0x0409/4"
+source = "/CustomNameTableInFea.ufo"
+reason = "Name IDs 1 to 6 are reserved in feature code (feature file specification 9.e, row `fea.table.name.reserved`): GlyphCraft leaves the statement out, both references write it."
+
+[[allow]]
+table = "GSUB"
+key = "lookup 0"
+keys = ["lookup 1"]
+oracle = "fontc"
+source = "/manual_bracket_layer_and_component_has_one_too.glyphs"
+reason = "Decided difference: where the ranges of two alternate layers overlap, the narrower one applies."
+
+[[allow]]
+table = "GSUB variations"
+key = "rvrn: uni0247 -> uni0247.BRACKET.varAlt0* at master Black (wght=900)"
+source = "/manual_bracket_layer_and_component_has_one_too.glyphs"
+reason = "Decided difference: where the ranges of two alternate layers overlap, the narrower one applies."

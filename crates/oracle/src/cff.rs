@@ -364,8 +364,11 @@ pub(crate) fn compare_dicts(a: &FontRef, b: &FontRef, common: &Common, cff2: boo
         }
     } else {
         let (ex, ey) = (x.encoding(), y.encoding());
+        // read-fonts takes the charset to go on to the end of the table, so a code of no glyph can
+        // map to a glyph past the last one, by the bytes that follow the charset.
         let name = |g: Option<GlyphId>, ours: bool| {
-            let g = g.filter(|g| g.to_u32() != 0)?;
+            let count = if ours { x.num_glyphs() } else { y.num_glyphs() };
+            let g = g.filter(|g| (1..count).contains(&g.to_u32()))?;
             let found = common.iter().find(|(_, x, y)| g == if ours { *x } else { *y });
             Some(Value::Text(found.map(|(n, ..)| n.clone()).unwrap_or_else(|| "a glyph only this font has".into())))
         };
