@@ -162,6 +162,8 @@ fn autohint_ps_list_fd_dicts_lists_the_instances_between_masters() {
         font.stems = Arc::new(vec![StemDef { name: "v".into(), horizontal: false, ..StemDef::default() }]);
         let mut light = font.default_master()?.clone();
         light.location = vec![100.0];
+        // The only zones: a new master's metrics have overshoots, which would overlap these.
+        light.metric_values.iter_mut().for_each(|v| v.over = 0.0);
         light.zones = vec![AlignmentZone { pos: 700.0, size: 10.0 }, AlignmentZone { pos: 0.0, size: -10.0 }];
         light.stem_values = vec![40.0];
         let mut bold = light.clone();

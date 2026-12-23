@@ -263,7 +263,7 @@ fn a_list_given_to_a_master_without_one_is_saved_in_a_ufo() {
     let value = json!([-20, 0, 480, 495]);
     let mut donor = Session::with_document();
     run(&mut donor, "font.customParameters.add", json!({"scope": "master", "name": name, "value": value}));
-    let text = run(&mut donor, "font.info.copyRows", json!({"scope": "master", "keys": [name]}))["text"].clone();
+    let text = run(&mut donor, "font.info.copyRows", json!({"scope": "master", "target": "m01", "keys": [name]}))["text"].clone();
     let mut s = Session::new();
     s.add_document(Font::new("Lists"), None).unwrap();
     let zones = saved_list(&s, name);
@@ -271,7 +271,7 @@ fn a_list_given_to_a_master_without_one_is_saved_in_a_ufo() {
     for (id, params) in [
         ("font.customParameters.add", json!({"scope": "master", "name": name, "value": value})),
         ("font.customParameters.set", json!({"scope": "master", "name": name, "value": value, "addMissing": true})),
-        ("font.info.pasteRows", json!({"scope": "master", "text": text})),
+        ("font.info.pasteRows", json!({"scope": "master", "targets": "m01", "text": text})),
     ] {
         run(&mut s, id, params);
         assert_eq!(saved_list(&s, name), "-20 0 480 495", "{id}");
@@ -299,10 +299,10 @@ fn a_list_kept_from_a_ufo_is_the_users_once_set_or_pasted() {
 
     let mut donor = Session::with_document();
     run(&mut donor, "font.customParameters.add", json!({"scope": "master", "name": name, "value": [-20, 0, 480, 495]}));
-    let text = run(&mut donor, "font.info.copyRows", json!({"scope": "master", "keys": [name]}))["text"].clone();
+    let text = run(&mut donor, "font.info.copyRows", json!({"scope": "master", "target": "m01", "keys": [name]}))["text"].clone();
     let ways = [
         ("font.customParameters.set", json!({"scope": "master", "name": name, "value": [-20, 0, 480, 495]})),
-        ("font.info.pasteRows", json!({"scope": "master", "text": text})),
+        ("font.info.pasteRows", json!({"scope": "master", "targets": "m01", "text": text})),
     ];
     let dir = std::env::temp_dir().join(format!("glyphcraft-kept-lists-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
