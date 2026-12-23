@@ -374,11 +374,28 @@ impl DimHinter<'_> {
         if r1.0 > r2.0 { r1 } else { r2 }
     }
 
+    /// Switches off, of every two stems still on in `good` that `sc` marks as conflicting, the one
+    /// with the lower weight, or the later one when the weights are equal.
+    fn keep_heavier(&self, sc: &[Vec<bool>], good: &mut [bool]) {
+        let weight = |i: usize| self.st.hs.weights.get(i).copied().unwrap_or(0.0);
+        let mut order: Vec<usize> = (0..good.len()).filter(|&i| at(good, i)).collect();
+        order.sort_by(|&a, &b| weight(b).total_cmp(&weight(a)));
+        let mut kept: Vec<usize> = Vec::with_capacity(order.len());
+        for i in order {
+            if kept.iter().any(|&k| at2(sc, i, k)) {
+                set(good, i, false);
+            } else {
+                kept.push(i);
+            }
+        }
+    }
+
     /// Builds the overlap and ghost tables and every element's mask (`convertToMasks`).
     /// *Shared* (M10.12).
     ///
     /// Stems that are bad in some master, or out of order against another stem in some master,
-    /// are switched off in `good_mask` (when conflicts are removed). Two good stems overlap when
+    /// are switched off in `good_mask` (when conflicts are removed); no two good stems then change
+    /// order between masters. Two good stems overlap when
     /// they come within the band margin of each other, or change order, in any master.
     /// `main_mask` holds the main values that do not overlap one another.
     pub fn convert_to_masks(&mut self) {
@@ -417,6 +434,11 @@ impl DimHinter<'_> {
         if has_conflicts {
             let pin: Vec<bool> = good.iter().map(|g| !g).collect();
             good = self.unconflict(&sc, Some(&good), Some(&pin));
+            // The search can leave two stems on that change order. The original writes them, and a
+            // variable font's stems are then out of order in a master; a CFF2 glyph has one order.
+            if stems.len() > 1 {
+                self.keep_heavier(&sc, &mut good);
+            }
         }
 
         let mut has_overlaps = false;
@@ -836,6 +858,15 @@ mod tests {
         for (e, want) in expected.into_iter().enumerate() {
             assert_eq!(r.masks[e].as_deref(), want, "element {e}");
         }
+    }
+
+    #[test]
+    fn no_two_stems_that_change_order_between_masters_stay() {
+        // The first two stems lie above the third in the second master. The original's search
+        // removes the first and keeps the other two.
+        let above = [(500.0, 580.0), (550.0, 630.0), (400.0, 480.0), (700.0, 680.0)];
+        let r = mask_case(&[&ONE, &above]);
+        assert_eq!(r.good, [false, false, true, true]);
     }
 
     #[test]

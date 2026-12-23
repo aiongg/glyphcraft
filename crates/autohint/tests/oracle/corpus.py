@@ -18,6 +18,8 @@ The report (`report.json`, and the totals on standard output) gives each differi
   * `stems`, `masks`, `counters`, `flex`: the first of these that differs
   * `outline`: the two fonts draw different segments, so nothing else compares
 
+A moveto that draws nothing and a mask written twice in a row do not count as differences.
+
 `--time SOURCE INSTANCE` times that instance's builds with and without autohinting.
 `--compiled PATH...` hints compiled CFF and CFF2 fonts, or every one below a folder, with the
 `autohint` subcommand, and decodes the result with fontTools: every glyph is drawn, a variable font
@@ -170,7 +172,9 @@ class Hints(T2OutlineExtractor):
 
 
 def outline(hints):
-    return [(n, tuple((round(x, 2), round(y, 2)) for x, y in a)) for n, a in hints.pen.value if n in ('moveTo', 'lineTo', 'curveTo')]
+    """The segments drawn. A moveto with nothing drawn after it, which otfautohint drops, is left out."""
+    drawn = [(n, tuple((round(x, 2), round(y, 2)) for x, y in a)) for n, a in hints.pen.value if n in ('moveTo', 'lineTo', 'curveTo')]
+    return [s for s, after in zip(drawn, drawn[1:] + [('moveTo', ())]) if s[0] != 'moveTo' or after[0] != 'moveTo']
 
 
 def charstrings(path):
@@ -220,7 +224,9 @@ def difference(ours, theirs):
         if same_shape and max(abs(x - y) for x, y in zip(flat(a), flat(b))) <= 1:
             return 'round', f'{a} / {b}'
         return 'stems', f'{a} / {b}'
-    for kind, x, y in (('counters', ours.counters, theirs.counters), ('masks', ours.masks, theirs.masks), ('flex', ours.flexes, theirs.flexes)):
+    # otfautohint can write the first mask twice in a row, which changes nothing.
+    once = lambda masks: [m for i, m in enumerate(masks) if not i or m != masks[i - 1]]
+    for kind, x, y in (('counters', ours.counters, theirs.counters), ('masks', once(ours.masks), once(theirs.masks)), ('flex', ours.flexes, theirs.flexes)):
         if x != y:
             return kind, f'{x} / {y}'
     return None

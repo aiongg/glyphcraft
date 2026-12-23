@@ -1045,6 +1045,7 @@ milestone = "M10"
 summary = "A font with no alignment zones or no stem widths is rejected unless --no-zones-stems is given, in which case glyphs are hinted from their own geometry alone. GlyphCraft should surface the same condition as an export warning rather than a silent result."
 ref = "AFDKO otfautohint --help"
 status = "docs"
+notes = "A direction without standard stems is hinted with the font's units per em as its stem width, as otfautohint 5.0.1 does (checked on the corpus, M10.33). Zones that are missing are replaced by two that no glyph reaches; otfautohint's lie on the font's lowest and highest point when it is very tall, where they give the tallest glyph ghost stems (docs/spec/13-postscript-hinting.md, section 10)."
 
 [[behavior]]
 id = "autohint.ps.maxSegments"
@@ -1147,6 +1148,7 @@ milestone = "M10"
 summary = "CFF2 requires a glyph's stems to be listed in increasing order of their lower edge, then of their upper edge, with no duplicates, and that order must hold in every master. A stem that would fall out of order in some master relative to the default master's order is dropped; checking the masters is sufficient because, without extrapolation, any order change inside the design space shows up in at least one master."
 ref = "AFDKO docs/otfautohint_Notes.md › Stem ordering"
 status = "docs"
+notes = "otfautohint 5.0.1's search for the stems to drop can leave two on that change order, and it then writes a CFF2 glyph whose stems are out of order in a master (`u.sups` of AFDKO's test font font_var.otf). GlyphCraft runs the same search and then drops the lighter stem of each such pair (M10.37)."
 
 [[behavior]]
 id = "autohint.ps.variable.keepConflicts"
