@@ -18,7 +18,8 @@ and in total:
     pixel row, the row most extremes of that zone are on in their script's glyphs, or half a pixel
     out (an overshoot from half a pixel up); also per script;
   * x-height and cap-height rows: the height most extremes of that zone have, equal to
-    ttfautohint's at the same size;
+    ttfautohint's at the same size; also for the fonts of at least LARGE zone extremes alone, since
+    many sources are test fonts of a few letters;
   * stem widths: the heights of horizontal bars of A to Z, a to z and 0 to 9, equal to
     ttfautohint's within 1/16 pixel;
   * the size of the hinted font against ttfautohint's.
@@ -53,6 +54,8 @@ INSTANCE = [
     ("inter/src/Inter-Italic.glyphspackage", "Italic"),
     ("oswald/sources/Oswald.glyphs", "Regular"),
 ]
+# Zone extremes from which a font counts as more than a few letters.
+LARGE = 100
 RUNS = {
     "default": "",
     "natural": "--stem-width-mode=nnn",
@@ -358,12 +361,16 @@ def percent(pair) -> str:
 def total(results: list[dict], mode: str) -> dict[str, str]:
     add = lambda key: [sum(r[mode][key][0] for r in results), sum(r[mode][key][1] for r in results)]  # noqa: E731
     of = sum(r[mode]["of"] for r in results)
+    large = [r[mode] for r in results if r[mode]["of"] >= LARGE * len(PPEMS)]
+    rows = lambda key: percent([sum(r[key][0] for r in large), sum(r[key][1] for r in large)])  # noqa: E731
     return {
         "zone extremes": percent([sum(r[mode]["on"] for r in results), of]),
         "zone extremes, ttfautohint": percent([sum(r[mode]["ref_on"] for r in results), sum(r[mode]["ref_of"] for r in results)]),
         "zone extremes without a point at their place": str(sum(r[mode]["lost"] for r in results)),
         "x rows": percent(add("x_rows")),
         "cap rows": percent(add("cap_rows")),
+        f"x rows, fonts of {LARGE} extremes or more": rows("x_rows"),
+        f"cap rows, fonts of {LARGE} extremes or more": rows("cap_rows"),
         "bar heights": percent(add("bars")),
         "size": percent([sum(r["size"] for r in results), sum(r["ref_size"] for r in results)]),
     }
