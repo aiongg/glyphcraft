@@ -328,7 +328,11 @@ fn font_compare_glyphs_compares_substitutions_positioning_and_bitmaps() {
     let mut s = Session::new();
     let r = run(&mut s, "font.compareGlyphs", json!({ "a": a, "b": b, "what": ["substitutions", "positioning"] }));
     assert_eq!(r["same"], json!(false));
-    assert_eq!(r["substitutions"], json!([{ "glyph": "f", "onlyInA": ["liga: f i -> f_i"], "onlyInB": ["liga: f l -> f_l"] }]), "{r}");
+    assert_eq!(
+        r["substitutions"],
+        json!([{ "glyph": "f", "onlyInA": ["liga: f i -> f_i"], "onlyInB": ["liga: f l -> f_l"], "masters": ["Regular"] }]),
+        "{r}"
+    );
     let kern = &r["positioning"][0];
     assert_eq!(kern["glyph"], json!("A"), "{r}");
     assert!(kern["onlyInA"][0].as_str().unwrap().contains("-50") && kern["onlyInB"][0].as_str().unwrap().contains("-60"), "{r}");
@@ -344,6 +348,77 @@ fn font_compare_glyphs_compares_substitutions_positioning_and_bitmaps() {
     let rows = super::compare_extra::compare_bitmaps(&x, &y).unwrap();
     let kinds: Vec<Value> = rows.iter().map(|r| r["difference"].clone()).collect();
     assert_eq!(kinds, [json!("strikeOnlyInA"), json!("strikeOnlyInB")]);
+}
+
+/// Two masters that interpolate, Regular and Bold, with A V kerning of -50 in Regular and
+/// `bold` in Bold; the features are calt with `calt` and, from weight 600 up, `heavy`.
+fn two_master_layout(bold: f64, calt: &str, heavy: &str) -> Font {
+    let mut f = version_a();
+    f.glyphs.remove("C");
+    let names: Vec<String> = f.glyphs.iter().map(|g| g.name.to_string()).collect();
+    for name in names {
+        set_glyph(&mut f, &name, |g| {
+            if g.layer("m02").is_none() {
+                let mut layer = g.layers[0].clone();
+                (layer.id, layer.master) = ("m02".into(), "m02".into());
+                g.layers.push(layer);
+            }
+            g.kern_groups = Default::default();
+        });
+    }
+    f.kerning = Arc::new(kern(&[("m01", "A", "V", -50.0), ("m02", "A", "V", bold)]));
+    let mut features = Features { features: vec![snippet("calt", calt)], ..Features::default() };
+    if !heavy.is_empty() {
+        let code = format!("conditionset heavy {{\n  wght 600 700;\n}} heavy;\nvariation rvrn heavy {{\n  {heavy}\n}} rvrn;");
+        features.prefixes.push(snippet("heavy", &code));
+    }
+    f.features = Arc::new(features);
+    f
+}
+
+fn compare_layout(a: &Path, b: &Path) -> Value {
+    run(&mut Session::new(), "font.compareGlyphs", json!({ "a": a, "b": b, "what": ["substitutions", "positioning"] }))
+}
+
+#[test]
+fn font_compare_glyphs_compares_contextual_rules_by_what_they_do() {
+    let d = dir("compare-context");
+    let (a, b) = (d.join("A.glyphs"), d.join("B.glyphs"));
+    let with = |code: &str| {
+        let mut f = layout_version("f_i", -50.0, 0xF0);
+        f.features = Arc::new(Features { features: vec![snippet("calt", code)], ..Features::default() });
+        f
+    };
+    save(&with("sub x a' by b; sub x c' by d;"), &a);
+    save(&with("sub x a' by b; sub x c' by e;"), &b);
+    let r = compare_layout(&a, &b);
+    let expected = json!([{ "glyph": "c", "onlyInA": ["calt: x c' -> 1: c -> d"], "onlyInB": ["calt: x c' -> 1: c -> e"], "masters": ["Regular"] }]);
+    assert_eq!((&r["same"], &r["substitutions"], &r["skippedLookups"]), (&json!(false), &expected, &json!(0)), "{r}");
+    assert_eq!(compare_layout(&a, &a)["same"], json!(true));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn font_compare_glyphs_compares_the_layout_at_every_master() {
+    let d = dir("compare-masters");
+    let (a, b, binary) = (d.join("A.glyphcraft"), d.join("B.glyphcraft"), d.join("B.ttf"));
+    save(&two_master_layout(-80.0, "sub x a' by b;", ""), &a);
+    let other = two_master_layout(-90.0, "sub x a' by b;", "sub e by f;");
+    save(&other, &b);
+    let built = glyphcraft_compile::var::compile_variable(&other, None, &Default::default(), &Default::default()).unwrap();
+    std::fs::write(&binary, built.compiled.bytes).unwrap();
+    // The source and the variable font made from it differ from A at Bold alone.
+    for b in [&b, &binary] {
+        let r = compare_layout(&a, b);
+        assert_eq!(r["mastersCompared"], json!(["Regular", "Bold"]), "{r}");
+        assert!(r.get("warnings").is_none(), "{r}");
+        assert_eq!(r["substitutions"], json!([{ "glyph": "e", "onlyInA": [], "onlyInB": ["rvrn: e -> f"], "masters": ["Bold"] }]), "{r}");
+        let kern = r["positioning"].as_array().unwrap();
+        assert_eq!((kern.len(), &kern[0]["glyph"], &kern[0]["masters"]), (1, &json!("A"), &json!(["Bold"])), "{r}");
+        assert!(kern[0]["onlyInA"][0].as_str().unwrap().contains("-80") && kern[0]["onlyInB"][0].as_str().unwrap().contains("-90"), "{r}");
+    }
+    assert_eq!(compare_layout(&b, &binary)["same"], json!(true));
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 #[test]

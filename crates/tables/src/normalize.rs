@@ -71,9 +71,10 @@ pub fn normalize(font: &SfntFont, options: &NormalizeOptions) -> Result<String> 
 }
 
 /// [`normalize`] for comparing two fonts by glyph name: glyph sets are sorted by name, not by
-/// glyph id, and a font with a `CFF ` table names its glyphs as that table does.
-pub(crate) fn normalize_by_name(font: &SfntFont, options: &NormalizeOptions) -> Result<String> {
-    run_named(font, options, MAX_WORK, MAX_PAIR_RULES, true)
+/// glyph id, and a font with a `CFF ` table names its glyphs as that table does. Takes its work
+/// from `work`, which holds at most [`MAX_WORK`].
+pub(crate) fn normalize_by_name(font: &SfntFont, options: &NormalizeOptions, work: &mut usize) -> Result<String> {
+    run_named(font, options, work, MAX_PAIR_RULES, true)
 }
 
 /// [`normalize`] with a work limit of `max_work` units.
@@ -82,11 +83,11 @@ fn run(font: &SfntFont, options: &NormalizeOptions, max_work: usize) -> Result<S
 }
 
 /// [`normalize`] with a work limit of `max_work` units and at most `max_pair_rules` pair rules kept.
-fn run_within(font: &SfntFont, options: &NormalizeOptions, max_work: usize, max_pair_rules: usize) -> Result<String> {
-    run_named(font, options, max_work, max_pair_rules, false)
+fn run_within(font: &SfntFont, options: &NormalizeOptions, mut max_work: usize, max_pair_rules: usize) -> Result<String> {
+    run_named(font, options, &mut max_work, max_pair_rules, false)
 }
 
-fn run_named(font: &SfntFont, options: &NormalizeOptions, max_work: usize, max_pair_rules: usize, by_name: bool) -> Result<String> {
+fn run_named(font: &SfntFont, options: &NormalizeOptions, work: &mut usize, max_pair_rules: usize, by_name: bool) -> Result<String> {
     let wanted = Wanted::from_options(&options.tables)?;
     let provider = Provider { font };
     let coords = location_coords(&provider, &options.location)?;
@@ -104,7 +105,7 @@ fn run_named(font: &SfntFont, options: &NormalizeOptions, max_work: usize, max_p
 
     let names = if by_name { names::NameMap::for_comparison(font)? } else { names::NameMap::from_font(&provider)? };
     let mut out = Out::default();
-    let mut budget = Budget { left: max_work, pair_rules_left: max_pair_rules, mark_pairs_left: MAX_MARK_PAIRS };
+    let mut budget = Budget { left: *work, pair_rules_left: max_pair_rules, mark_pairs_left: MAX_MARK_PAIRS };
 
     if (wanted.all || wanted.gdef)
         && has_carets
@@ -120,6 +121,7 @@ fn run_named(font: &SfntFont, options: &NormalizeOptions, max_work: usize, max_p
         gpos::print(&mut out, &gpos, gdef.as_ref(), &names, coords.as_deref(), &mut budget)?;
     }
     // GSUB: the oracle prints no rules for it, so neither does this.
+    *work = budget.left;
     Ok(out.text)
 }
 

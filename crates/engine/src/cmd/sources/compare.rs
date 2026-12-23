@@ -933,6 +933,28 @@ fn same_outline(a: &[PathEl], b: &[PathEl], tol: f64) -> bool {
         })
 }
 
+/// A master two fonts have: its name in A and its ids.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct MatchedMaster {
+    pub name: String,
+    pub a: String,
+    pub b: String,
+}
+
+/// The masters both fonts have, A's default master first; the two default masters when none
+/// match.
+pub(super) fn matched_masters(a: &Font, b: &Font) -> Result<Vec<MatchedMaster>> {
+    let mm = MasterMap::new(a, b);
+    let default = a.default_master()?;
+    let mut out: Vec<MatchedMaster> =
+        mm.ids(a, b).into_iter().filter_map(|(x, y)| Some(MatchedMaster { name: a.master(&x).ok()?.name.clone(), a: x, b: y? })).collect();
+    out.sort_by_key(|m| m.a != default.id);
+    if out.is_empty() {
+        out.push(MatchedMaster { name: default.name.clone(), a: default.id.clone(), b: b.default_master()?.id.clone() });
+    }
+    Ok(out)
+}
+
 /// Glyph-level comparison of two fonts, by glyph name and matched master.
 pub(super) fn compare_glyphs(a: &Font, b: &Font, what: What, tol: f64, inlined: bool) -> Result<GlyphReport> {
     let mm = MasterMap::new(a, b);

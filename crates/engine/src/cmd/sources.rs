@@ -14,6 +14,7 @@
 mod apply;
 mod compare;
 mod compare_extra;
+mod compare_layout;
 #[cfg(test)]
 #[cfg(not(target_arch = "wasm32"))]
 mod tests;
@@ -87,7 +88,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Compare Glyphs of Two Fonts…",
             [],
             None,
-            "{a: document title | path, b: document title | path, what?: [\"glyphSet\"|\"outlines\"|\"names\"|\"bitmaps\"|\"substitutions\"|\"positioning\"], outlineMatch?: \"exact\"|\"near\", tolerance?: number, acceptInlinedComponents?: bool, differencesToBackground?: bool} compare the glyphs of two fonts (open documents, sources or compiled fonts) by glyph name and matched master: glyphs only one has, glyphs whose outlines or components differ, and glyphs whose code points differ (default: glyphSet, outlines and names). near: coordinates within tolerance (default 1 unit; giving a tolerance means near) count as equal. acceptInlinedComponents: compare the drawn outlines, so components and the same contours drawn in place are equal. differencesToBackground: a must be the active document; each differing outline of b is put into the background of a's layer, as one undo step; a locked glyph is skipped. bitmaps compares the bitmap strikes (matched by size and depth) glyph by glyph: difference strikeOnlyInA, strikeOnlyInB, onlyInA, onlyInB, pixels or advance. substitutions and positioning compare the compiled layout (a compiled font's own tables, else the font compiled in memory at its default master) as rules per glyph: GSUB single, multiple, alternate and ligature substitutions under their first input glyph (contextual lookups are counted in skippedLookups), and the GPOS pair, mark and cursive rules the layout normaliser prints → {same: bool, onlyInA: [name], onlyInB: [name], outlines: [{glyph, master}], names: [{glyph, a: [codepoint], b: [codepoint]}], bitmaps?: [{glyph, ppem, depth, difference}], substitutions?: [{glyph, onlyInA: [rule], onlyInB: [rule]}], skippedLookups?: number, positioning?: [{glyph, onlyInA: [rule], onlyInB: [rule]}], copiedToBackground?: number, skipped?: [{glyph, reason}] (glyphs whose background was left)}",
+            "{a: document title | path, b: document title | path, what?: [\"glyphSet\"|\"outlines\"|\"names\"|\"bitmaps\"|\"substitutions\"|\"positioning\"], outlineMatch?: \"exact\"|\"near\", tolerance?: number, acceptInlinedComponents?: bool, differencesToBackground?: bool} compare the glyphs of two fonts (open documents, sources or compiled fonts) by glyph name and matched master: glyphs only one has, glyphs whose outlines or components differ, and glyphs whose code points differ (default: glyphSet, outlines and names). near: coordinates within tolerance (default 1 unit; giving a tolerance means near) count as equal. acceptInlinedComponents: compare the drawn outlines, so components and the same contours drawn in place are equal. differencesToBackground: a must be the active document; each differing outline of b is put into the background of a's layer, as one undo step; a locked glyph is skipped. bitmaps compares the bitmap strikes (matched by size and depth) glyph by glyph: difference strikeOnlyInA, strikeOnlyInB, onlyInA, onlyInB, pixels or advance. substitutions and positioning compare the compiled layout (a compiled font's own tables, else the font compiled in memory) at every master both fonts have, at most 128 (mastersCompared; the default masters when none match), as rules per glyph, each difference once with the masters it is at: GSUB single, multiple, alternate and ligature substitutions under their first input glyph; contextual, chaining and reverse chaining rules under each glyph they can start at, with their context and what the lookups they call do to its glyphs, so formats and lookup numbers do not count (orderDiffers: rules both have are tried in another order; skippedLookups: the contextual lookups left out because their rules are too many to list, else 0); and the GPOS pair, mark and cursive rules the layout normaliser prints. warnings names a source compiled at each master because its masters do not make a variable font → {same: bool, onlyInA: [name], onlyInB: [name], outlines: [{glyph, master}], names: [{glyph, a: [codepoint], b: [codepoint]}], bitmaps?: [{glyph, ppem, depth, difference}], mastersCompared?: [name], substitutions?: [{glyph, onlyInA: [rule], onlyInB: [rule], masters: [name], orderDiffers?: true}], skippedLookups?: number, positioning?: [{glyph, onlyInA: [rule], onlyInB: [rule], masters: [name]}], warnings?: [string], copiedToBackground?: number, skipped?: [{glyph, reason}] (glyphs whose background was left)}",
             always,
             compare_glyphs
         ).files(const { &[FileParam::read("a").document(), FileParam::read("b").document()] }),
@@ -332,19 +333,15 @@ fn merge_from_file(_: &mut Session, _: &Value) -> Result<Value> {
     Err(EngineError::Unsupported("merging from a source file by path in the browser".into()))
 }
 
-/// The compiled font whose layout `font.compareGlyphs` reads for the font `r` names: the file
-/// itself when it is a compiled font, else `font` (an open document or a source) compiled in
-/// memory at its default master.
-fn layout_font(r: &str, font: &Font, open_document: bool) -> Result<glyphcraft_tables::sfnt::SfntFont> {
+/// The compiled font at `r`; `None` for a source and for an open document.
+fn compiled_file(r: &str, open_document: bool) -> Result<Option<glyphcraft_tables::sfnt::SfntFont>> {
     #[cfg(not(target_arch = "wasm32"))]
     if !open_document && let Some(input) = super::file_io::read_unless_folder(std::path::Path::new(r))?.filter(|i| i.kind.is_font()) {
-        return super::file_io::input_font(&input.bytes, 0);
+        return super::file_io::input_font(&input.bytes, 0).map(Some);
     }
     #[cfg(target_arch = "wasm32")]
     let _ = (r, open_document);
-    let compiled =
-        glyphcraft_compile::compile(font, &font.default_target()?, glyphcraft_compile::Flavour::TrueType, &glyphcraft_compile::Options::default())?;
-    Ok(glyphcraft_tables::sfnt::read(&compiled.bytes, 0)?)
+    Ok(None)
 }
 
 /// An open document named by title or path, else a file read from `r`; with the open
@@ -403,22 +400,20 @@ fn compare_glyphs(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let report = compare::compare_glyphs(&a, &b, what, tol, inlined)?;
     let bitmap_rows = if bitmaps { compare_extra::compare_bitmaps(&a, &b)? } else { Vec::new() };
-    let (mut substitution_rows, mut positioning_rows, mut skipped) = (Vec::new(), Vec::new(), 0usize);
-    if substitutions || positioning {
-        let la = glyphcraft_tables::layout_rules::layout_rules(&layout_font(p.str("a")?, &a, a_doc.is_some())?, substitutions, positioning)?;
-        let lb = glyphcraft_tables::layout_rules::layout_rules(&layout_font(p.str("b")?, &b, b_doc.is_some())?, substitutions, positioning)?;
-        substitution_rows = compare_extra::compare_rules(&la.substitutions, &lb.substitutions);
-        positioning_rows = compare_extra::compare_rules(&la.positioning, &lb.positioning);
-        skipped = la.skipped + lb.skipped;
-    }
+    let layout = if substitutions || positioning {
+        let side_a = compare_layout::Input { font: &a, file: compiled_file(p.str("a")?, a_doc.is_some())? };
+        let side_b = compare_layout::Input { font: &b, file: compiled_file(p.str("b")?, b_doc.is_some())? };
+        Some(compare_layout::compare(side_a, side_b, substitutions, positioning)?)
+    } else {
+        None
+    };
     let mut reply = json!({
         "same": report.only_a.is_empty()
             && report.only_b.is_empty()
             && report.outlines.is_empty()
             && report.names.is_empty()
             && bitmap_rows.is_empty()
-            && substitution_rows.is_empty()
-            && positioning_rows.is_empty(),
+            && layout.as_ref().is_none_or(|l| l.substitutions.is_empty() && l.positioning.is_empty()),
         "onlyInA": report.only_a,
         "onlyInB": report.only_b,
         "outlines": report.outlines.iter().map(|(g, m, ..)| json!({ "glyph": g, "master": m })).collect::<Vec<_>>(),
@@ -428,12 +423,18 @@ fn compare_glyphs(s: &mut Session, p: &Value) -> Result<Value> {
         if bitmaps {
             m.insert("bitmaps".into(), Value::Array(bitmap_rows));
         }
-        if substitutions {
-            m.insert("substitutions".into(), Value::Array(substitution_rows));
-            m.insert("skippedLookups".into(), json!(skipped));
-        }
-        if positioning {
-            m.insert("positioning".into(), Value::Array(positioning_rows));
+        if let Some(layout) = layout {
+            m.insert("mastersCompared".into(), json!(layout.masters));
+            if substitutions {
+                m.insert("substitutions".into(), Value::Array(layout.substitutions));
+                m.insert("skippedLookups".into(), json!(layout.skipped));
+            }
+            if positioning {
+                m.insert("positioning".into(), Value::Array(layout.positioning));
+            }
+            if !layout.warnings.is_empty() {
+                m.insert("warnings".into(), json!(layout.warnings));
+            }
         }
     }
     if to_background {
