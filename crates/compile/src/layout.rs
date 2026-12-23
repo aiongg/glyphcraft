@@ -81,6 +81,8 @@ pub struct LayoutOptions {
     /// target's MakeOTF Compatibility Mode parameter turns it on as well
     /// ([`crate::makeotf::compatibility_mode`]).
     pub lookup_per_rule_type: bool,
+    /// What the code's `FontRevision` numbers become ([`glyphcraft_fea::CompileRequest::revision`]).
+    pub revision: glyphcraft_fea::RevisionRule,
     /// Also build the `Debg` table: for each lookup of `GSUB` and `GPOS`, the place in the
     /// assembled code, its name and a feature that uses it
     /// ([`glyphcraft_fea::CompileRequest::debug_lookups`]). The generated kerning and mark
@@ -90,7 +92,14 @@ pub struct LayoutOptions {
 
 impl Default for LayoutOptions {
     fn default() -> Self {
-        Self { regenerate_automatic: true, gpos: true, implicit: true, lookup_per_rule_type: false, debug_lookups: false }
+        Self {
+            regenerate_automatic: true,
+            gpos: true,
+            implicit: true,
+            lookup_per_rule_type: false,
+            revision: glyphcraft_fea::RevisionRule::default(),
+            debug_lookups: false,
+        }
     }
 }
 
@@ -389,6 +398,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     request.debug_lookups = opts.debug_lookups;
     request.lookup_per_rule_type = opts.lookup_per_rule_type || crate::makeotf::compatibility_mode(resolved);
     request.first_name_id = input.first_name_id;
+    request.revision = opts.revision;
     request.variations = variable_features.as_ref().map(|v| v as &dyn glyphcraft_fea::FeaVariations);
     request.instance = static_location.as_ref().map(|at| at.instance());
     let first = match &assembly {

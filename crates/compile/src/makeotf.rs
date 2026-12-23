@@ -36,9 +36,9 @@ pub mod metrics;
 mod names;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::ops::Range;
 use std::sync::Arc;
 
+use glyphcraft_fea::{RevisionRule, VersionBump};
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::ufo_instance::{file_has, read_from_ufo};
 use glyphcraft_model::{DONT_USE_PRODUCTION_NAMES, Font, GlyphTable, Param, Params, Resolved, SourceFormat};
@@ -948,9 +948,19 @@ pub struct Finish {
     /// A release build: TrueType outlines get `post` 3.0 unless the export or the source states
     /// a format.
     pub release: bool,
+    /// The change to the feature code's `FontRevision` (makeotf's `-rev`).
+    pub version_bump: Option<VersionBump>,
     /// The typographic style (name ID 17) is only a Macintosh name, as the reference writes one
     /// it takes from the PostScript name.
     pub no_windows_style: bool,
+}
+
+impl Finish {
+    /// What the `FontRevision` statements of the feature code and its included files become: the
+    /// reference writes the highest whole part a font holds for a larger one.
+    pub fn revision(&self) -> RevisionRule {
+        RevisionRule { cap: true, bump: self.version_bump }
+    }
 }
 
 /// The menu names the reference takes from a PostScript name when no FontMenuNameDB entry gives
@@ -1144,62 +1154,6 @@ fn cff_version(font: &Font) -> Option<String> {
     match (part(font.version_major, "versionMajor"), part(font.version_minor, "versionMinor")) {
         (Some(major), Some(minor)) => Some(format!("{major}.{minor}")),
         (major, minor) => major.or(minor),
-    }
-}
-
-/// The highest major version a FontRevision holds.
-pub const MAX_REVISION: u16 = 32_767;
-
-/// The first `FontRevision` number of `code` at or after byte `from` that is not in a comment:
-/// where its whole part and its decimals stand.
-pub fn font_revision(code: &str, from: usize) -> Option<(Range<usize>, Range<usize>)> {
-    const KEYWORD: &str = "FontRevision";
-    let mut at = from;
-    loop {
-        let found = at + code.get(at..)?.find(KEYWORD)?;
-        at = found + KEYWORD.len();
-        let line = code.get(..found)?.rsplit(['\n', '\r']).next().unwrap_or_default();
-        let rest = code.get(at..)?;
-        let number = rest.trim_start();
-        if line.contains('#') || number.len() == rest.len() {
-            continue;
-        }
-        let start = at + (rest.len() - number.len());
-        let length = number.bytes().take_while(|b| b.is_ascii_digit() || *b == b'.').count();
-        let Some((major, minor)) = number.get(..length)?.split_once('.') else { continue };
-        if !major.is_empty() && !minor.is_empty() && !minor.contains('.') {
-            let point = start + major.len();
-            return Some((start..point, point + 1..start + length));
-        }
-    }
-}
-
-/// Writes [`MAX_REVISION`] for a larger whole part of a `FontRevision` in the feature code, the
-/// decimals kept, as the reference does.
-fn cap_font_revision(font: &mut Font, warnings: &mut Vec<String>) {
-    let above = |code: &str, from: usize| {
-        let mut at = from;
-        while let Some((major, decimals)) = font_revision(code, at) {
-            at = decimals.end;
-            if code.get(major.clone()).is_some_and(|m| !m.parse::<u128>().is_ok_and(|m| m <= u128::from(MAX_REVISION))) {
-                return Some(major);
-            }
-        }
-        None
-    };
-    if !font.features.prefixes.iter().chain(&font.features.features).any(|s| !s.disabled && above(&s.code, 0).is_some()) {
-        return;
-    }
-    let features = Arc::make_mut(&mut font.features);
-    for snippet in features.prefixes.iter_mut().chain(&mut features.features).filter(|s| !s.disabled) {
-        let mut from = 0;
-        while let Some(major) = above(&snippet.code, from) {
-            from = major.start;
-            snippet.code.replace_range(major, &MAX_REVISION.to_string());
-            warnings.push(format!(
-                "a FontRevision of the feature code is above {MAX_REVISION}, the highest a font holds: {MAX_REVISION} is written for its whole part"
-            ));
-        }
     }
 }
 
@@ -1433,7 +1387,6 @@ impl Project {
             let prefix = glyphcraft_model::Snippet { code: code.clone(), ..Default::default() };
             font.features = Arc::new(glyphcraft_model::Features { prefixes: vec![prefix], ..Default::default() });
         }
-        cap_font_revision(&mut font, &mut warnings);
 
         // Menu names.
         let target = font.default_target().map_err(|e| ProjectError(e.to_string()))?;
@@ -1519,6 +1472,7 @@ impl Project {
             mac_language: s.mac_language,
             no_windows_style,
             release: s.release,
+            version_bump: None,
         };
         Ok(Prepared { font, subroutinize: s.subroutinize, finish, cid_keyed, warnings })
     }
