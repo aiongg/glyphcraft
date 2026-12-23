@@ -121,8 +121,9 @@ pub fn autohinted(model: &glyphcraft_model::Font, glyph: &str, options: &TtAutoh
     let n = u16::try_from(points.len()).unwrap();
     let map = crate::VecPointMap { paths: vec![(0..n).map(Some).collect()], count: n };
     let control = crate::control::ControlInstructions::default();
-    let crate::GlyphStyle::Group(group) = measured.styles.of(model, glyph, options) else { panic!("`{glyph}` is not hinted") };
-    let zones = measured.styles.zones_of(group, &(0..settings.tt_zones.len()).collect::<Vec<_>>());
+    let style = measured.styles.of(model, glyph, options);
+    let Some(group) = style.group() else { panic!("`{glyph}` is not hinted") };
+    let zones = measured.styles.zones_of(style, &(0..settings.tt_zones.len()).collect::<Vec<_>>());
     let hints = crate::autohint_glyph(&crate::AutoGlyph {
         glyph,
         layer,

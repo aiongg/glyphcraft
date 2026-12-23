@@ -1446,8 +1446,9 @@ pub fn autohint_tt(
     let mut prepared = settings.clone();
     let measured = prepare_settings_with(font, &mut prepared, options, control);
     let settings = &prepared;
-    let crate::GlyphStyle::Group(group) = measured.styles.of(font, glyph, options) else { return Ok(Vec::new()) };
-    let zones = measured.styles.zones_of(group, &settings.tt_zones_for(font, glyph));
+    let style = measured.styles.of(font, glyph, options);
+    let Some(group) = style.group() else { return Ok(Vec::new()) };
+    let zones = measured.styles.zones_of(style, &settings.tt_zones_for(font, glyph));
     let stems = measured.styles.stems_of(group, settings, settings.tt_stems_for(font, glyph));
     let column = font.master(&settings.main_master).ok().map(|m| delta_column_key(&m.location));
     let control = control.by_glyph(font, &mut Vec::new()).remove(glyph).unwrap_or_default();

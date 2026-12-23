@@ -669,9 +669,10 @@ fn hinting_with(
         let mut zones = settings.tt_zones_for(source, source_name);
         let mut group = 0;
         if let Some(auto) = &auto {
-            let glyphcraft_hinting::GlyphStyle::Group(own) = measured.styles.of(source, source_name, &auto.options) else { continue };
+            let style = measured.styles.of(source, source_name, &auto.options);
+            let Some(own) = style.group() else { continue };
             group = own;
-            zones = measured.styles.zones_of(group, &zones);
+            zones = measured.styles.zones_of(style, &zones);
         }
         let mut stems = settings.tt_stems_for(source, source_name);
         if auto.is_some() {
