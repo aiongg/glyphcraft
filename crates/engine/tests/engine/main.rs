@@ -331,6 +331,7 @@ mod thickness;
 mod transform;
 mod transform_align;
 mod transform_metrics;
+mod truetype_direction;
 mod tt_assembly;
 mod tt_debug;
 mod tt_program_text;

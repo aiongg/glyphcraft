@@ -10,9 +10,16 @@
 //! closedness and its nodes in order (on-curve flag and coordinates rounded to whole units), and
 //! each component's base glyph and transform. It is FNV-1a over that data, written as 16
 //! hexadecimal digits, so it stays the same across builds and platforms.
+//!
+//! A program numbers the nodes of the layer's paths either as they are or as [`Path::turn`] puts
+//! them. The second is so for a font opened with its contours turned into the direction sources
+//! are drawn in ([`turn_layer`]): the program still numbers the points of the font. The stored
+//! fingerprint, always that of the paths as they are, then ends in ` turned`.
+
+use std::borrow::Cow;
 
 use glyphcraft_model::plist::{Str, Value};
-use glyphcraft_model::{Layer, Shape};
+use glyphcraft_model::{Layer, Path, Shape};
 
 use crate::settings::{IMPORTED_GLYPH_PROGRAM_KEY, IMPORTED_OUTLINE_KEY};
 
@@ -26,6 +33,9 @@ pub enum ImportedProgram<'a> {
     /// The layer has a program, but its outline changed since the font was opened.
     Stale,
 }
+
+/// Ends the stored fingerprint of a program that numbers the nodes of the paths turned round.
+const TURNED: &str = " turned";
 
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
@@ -86,12 +96,53 @@ pub fn imported_program(layer: &Layer) -> ImportedProgram<'_> {
     let data = &layer.info.user_data;
     let Some(text) = data.get(IMPORTED_GLYPH_PROGRAM_KEY).and_then(Value::as_str) else { return ImportedProgram::Absent };
     match data.get(IMPORTED_OUTLINE_KEY).and_then(Value::as_str) {
-        Some(stored) if stored == outline_fingerprint(layer) => ImportedProgram::Current(text),
+        Some(stored) if stored.strip_suffix(TURNED).unwrap_or(stored) == outline_fingerprint(layer) => ImportedProgram::Current(text),
         _ => ImportedProgram::Stale,
     }
 }
 
-/// Stores `assembly` as the layer's imported program, for the outline the layer has now.
+/// Whether the layer's imported program numbers the nodes of its paths turned round
+/// ([`Path::turn`]) and not as they are.
+pub fn numbers_turned(layer: &Layer) -> bool {
+    layer.info.user_data.get(IMPORTED_OUTLINE_KEY).and_then(Value::as_str).is_some_and(|stored| stored.ends_with(TURNED))
+}
+
+/// Says which way round the layer's imported program, which belongs to the outline as it is now,
+/// numbers the nodes ([`numbers_turned`]). A layer without a program stays as it is.
+pub fn set_numbers_turned(layer: &mut Layer, turned: bool) {
+    if layer.info.user_data.get(IMPORTED_GLYPH_PROGRAM_KEY).is_none() {
+        return;
+    }
+    let stored = format!("{}{}", outline_fingerprint(layer), if turned { TURNED } else { "" });
+    layer.info.user_data.0.insert(IMPORTED_OUTLINE_KEY, Value::String(Str::new(stored)));
+}
+
+/// Turns every path of the layer round ([`Path::turn`]). An imported program that belongs to the
+/// outline goes on numbering the points it did; one that does not is still left out.
+pub fn turn_layer(layer: &mut Layer) {
+    let turned = matches!(imported_program(layer), ImportedProgram::Current(_)).then(|| !numbers_turned(layer));
+    for shape in &mut layer.shapes {
+        if let Shape::Path(p) = shape {
+            p.turn();
+        }
+    }
+    if let Some(turned) = turned {
+        set_numbers_turned(layer, turned);
+    }
+}
+
+/// `path` with its nodes in the order a program numbers them.
+pub fn numbered(path: &Path, turned: bool) -> Cow<'_, Path> {
+    if !turned {
+        return Cow::Borrowed(path);
+    }
+    let mut p = path.clone();
+    p.turn();
+    Cow::Owned(p)
+}
+
+/// Stores `assembly` as the layer's imported program, for the outline the layer has now, its nodes
+/// numbered as they are.
 pub fn set_imported_program(layer: &mut Layer, assembly: String) {
     let fingerprint = outline_fingerprint(layer);
     let data = &mut layer.info.user_data.0;
@@ -114,7 +165,7 @@ pub fn remove_imported_program(layer: &mut Layer) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use glyphcraft_model::{Component, Node, NodeKind, Path, Transform};
+    use glyphcraft_model::{Component, Node, NodeKind, Transform};
 
     use super::*;
 
@@ -166,6 +217,44 @@ mod tests {
         assert_eq!(imported_program(&l), ImportedProgram::Absent);
         assert!(l.info.user_data.is_empty());
         assert!(!remove_imported_program(&mut l));
+    }
+
+    #[test]
+    fn a_turned_layer_keeps_its_program_and_turns_back_exactly() {
+        let n = |x, y, k| Node::new(x, y, k);
+        let (off, line, quad) = (NodeKind::OffCurve, NodeKind::Line, NodeKind::QCurve);
+        let mut l = layer();
+        // One that starts off-curve, and one without an on-curve node.
+        l.shapes.push(Shape::Path(Path::new(
+            true,
+            vec![n(0.0, 300.0, off), n(0.0, 0.0, quad), n(200.0, 0.0, line), n(200.0, 400.0, off), n(100.0, 700.0, off), n(0.0, 600.0, quad)],
+        )));
+        l.shapes.push(Shape::Path(Path::new(true, vec![n(0.0, 0.0, off), n(50.0, 0.0, off), n(60.0, 70.0, off)])));
+        set_imported_program(&mut l, "SVTCA[0]".into());
+        let before = l.clone();
+        turn_layer(&mut l);
+        let nodes = |l: &Layer, i: usize| -> Vec<(f64, f64, NodeKind)> {
+            let Shape::Path(p) = &l.shapes[i] else { panic!() };
+            p.nodes.iter().map(|n| (n.x, n.y, n.kind)).collect()
+        };
+        assert_eq!(nodes(&l, 0), [(0.0, 0.0, line), (100.0, 100.0, line), (150.0, 50.0, off), (100.0, 0.0, quad)]);
+        assert_eq!(
+            nodes(&l, 1),
+            [(0.0, 300.0, off), (0.0, 600.0, quad), (100.0, 700.0, off), (200.0, 400.0, off), (200.0, 0.0, quad), (0.0, 0.0, line)]
+        );
+        assert_eq!(nodes(&l, 2), [(60.0, 70.0, off), (50.0, 0.0, off), (0.0, 0.0, off)]);
+        assert_eq!((imported_program(&l), numbers_turned(&l)), (ImportedProgram::Current("SVTCA[0]"), true));
+
+        // Reversed by hand, the outline is no longer the program's, though its nodes are in the font's order again.
+        let mut reversed = l.clone();
+        for s in &mut reversed.shapes {
+            let Shape::Path(p) = s else { panic!() };
+            p.turn();
+        }
+        assert_eq!(imported_program(&reversed), ImportedProgram::Stale);
+
+        turn_layer(&mut l);
+        assert_eq!(l, before);
     }
 
     #[test]

@@ -1003,9 +1003,6 @@ pub struct Prepared {
     pub finish: Finish,
     /// Whether the source is CID-keyed or its export makes it so by a parameter.
     pub cid_keyed: bool,
-    /// Whether a TrueType font is built from a compiled one with TrueType outlines, whose contours
-    /// already run the way the font needs.
-    pub keep_direction: bool,
     pub warnings: Vec<String>,
 }
 
@@ -1507,11 +1504,11 @@ impl Project {
                 "the source's weight class {w} is not used: a project compile takes it from the full name ({computed}); a `table OS/2 {{ WeightClass … }}` block in the feature code sets it"
             ));
         }
-        let keep_direction = self.truetype && compiled_source && font.source.truetype_outlines;
+        let from_truetype = self.truetype && compiled_source && font.source.truetype_outlines;
         let finish = Finish {
             // The reference builds a TrueType source's font from the source's own tables and a few
             // it makes, and the `DSIG` of a release build is not among them.
-            stub_dsig: s.stub_dsig && (!keep_direction || s.seen.contains(&Key::Dsig)),
+            stub_dsig: s.stub_dsig && (!from_truetype || s.seen.contains(&Key::Dsig)),
             stub_cmap4: s.stub_cmap4,
             two_decimals: true,
             metrics: Some(metrics::Source { full_name, bold: s.bold, italic: s.italic, trademark, version, family, cid_version }),
@@ -1523,7 +1520,7 @@ impl Project {
             no_windows_style,
             release: s.release,
         };
-        Ok(Prepared { font, subroutinize: s.subroutinize, finish, cid_keyed, keep_direction, warnings })
+        Ok(Prepared { font, subroutinize: s.subroutinize, finish, cid_keyed, warnings })
     }
 }
 
