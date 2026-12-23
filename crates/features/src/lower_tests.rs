@@ -583,7 +583,7 @@ fn a_made_up_block_is_not_named_in_the_debug_table() {
     assert_eq!(names, [None, Some("n"), None, None, None], "{lowered}");
     let place = origins[4].place.as_ref().unwrap();
     let line = lowered.lines().nth(place.line - 1).unwrap();
-    assert!(line[place.column - 1..].starts_with("sub b by c;"), "{place:?} in {lowered}");
+    assert!(line.get(place.column - 1..).is_some_and(|rest| rest.starts_with("sub b by c;")), "{place:?} in {lowered}");
 }
 
 #[test]
