@@ -43,6 +43,7 @@ use codec::{
     same_defs, same_list, set_instance_field, set_setting, settings_fields, string, take_theirs, text, values_for, zones_of, zones_value,
 };
 pub(crate) use layers::full_color_runs;
+use zones::{BLUE_LISTS, STEM_LISTS, sets_list};
 
 // The font's, in the default source.
 const SETTINGS: &str = "com.glyphcraft.settings";
@@ -1139,14 +1140,24 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
     }
     // Stems: by direction, in order; another number of them is another list.
     let (stems, base_stems) = (ours.stems.clone(), base.stems.clone());
-    if !same_defs(&base_stems, &file.stems) {
+    // Where the user set a list of stems, the files have it in place of the master's widths: an edit
+    // then gives every master the file's lists.
+    let stem_lists_edited = libs(ours, doc).into_iter().any(|i| ours.masters.get(i).is_some_and(|m| sets_list(m, &STEM_LISTS)))
+        && libs(ours, doc).into_iter().any(|i| match (back_master(base, i, doc), file.masters.get(i)) {
+            (Some(b), Some(f)) => {
+                b.stem_values != f.stem_values
+                    || changed_names(&b.params.0, &f.params.0, doc.elsewhere()).iter().any(|n| STEM_LISTS.contains(&n.as_str()))
+            }
+            _ => false,
+        });
+    let same_stems = same_defs(&base_stems, &file.stems) && !stem_lists_edited;
+    if !same_stems {
         any = true;
         ours.stems = file.stems.clone();
         for (m, f) in Arc::make_mut(&mut ours.masters).iter_mut().zip(file.masters.iter()) {
             m.stem_values = f.stem_values.clone();
         }
     }
-    let same_stems = same_defs(&base_stems, &file.stems);
     // The font's stem of each of the file's: the horizontal ones first.
     let of_file: Vec<usize> =
         [true, false].into_iter().flat_map(|h| stems.iter().enumerate().filter(move |(_, d)| d.horizontal == h).map(|(i, _)| i)).collect();
@@ -1154,7 +1165,13 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
     for i in libs(ours, doc) {
         let (Some(m), Some(b), Some(f)) = (ours.masters.get(i), back_master(base, i, doc), file.masters.get(i)) else { continue };
         let params = changed_names(&b.params.0, &f.params.0, doc.elsewhere());
-        let mut zones = zones::Edit::new((&*ours, m), (file, f), &params);
+        let mut zones = zones::Edit::new((&*ours, m), (base, b), (file, f), &params);
+        // The lists of which the master gets all the file has, and none of its own.
+        let retaken: Vec<&str> = [(BLUE_LISTS, zones.replaces_lists), (STEM_LISTS, !same_stems && sets_list(m, &STEM_LISTS))]
+            .into_iter()
+            .filter(|(_, whole)| *whole)
+            .flat_map(|(names, _)| names)
+            .collect();
         let properties = changed_names(&b.properties.0, &f.properties.0, &[]);
         let metrics: Vec<(MetricDef, MetricValue)> = file
             .metrics
@@ -1178,7 +1195,7 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
         let moved = doc == Doc::Designspace && !same_place(&b.location, &f.location, ours.axes.len());
         // One source without stems beside others that have them.
         let unstemmed = same_stems && f.stem_values.is_empty() && !b.stem_values.is_empty();
-        let lists = params.is_empty() && properties.is_empty() && metrics.is_empty() && stem_values.is_empty() && !unstemmed;
+        let lists = params.is_empty() && retaken.is_empty() && properties.is_empty() && metrics.is_empty() && stem_values.is_empty() && !unstemmed;
         let same_zones = zones.is_empty();
         zone_edits.push((i, zones));
         if lists && same_zones && !moved {
@@ -1201,8 +1218,8 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
             }
         }
         let Some(m) = Arc::make_mut(&mut ours.masters).get_mut(i) else { continue };
-        for n in params {
-            take_theirs(&mut m.params.0, &f.params.0, &n);
+        for n in params.iter().map(String::as_str).filter(|n| !retaken.contains(n)).chain(retaken.iter().copied()) {
+            take_theirs(&mut m.params.0, &f.params.0, n);
         }
         for n in properties {
             take_theirs(&mut m.properties.0, &f.properties.0, &n);

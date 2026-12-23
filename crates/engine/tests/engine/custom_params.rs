@@ -241,3 +241,58 @@ fn enabling_a_name_property_the_font_lacks_is_refused() {
     let e = refused(&mut s, "font.customParameters.set", json!({"scope": "font", "name": "designers", "enabled": true}));
     assert!(e.contains("has no `designers`"), "{e}");
 }
+
+/// Zones set since replace a list a UFO's reader kept, until the user sets or pastes a value; the native
+/// file keeps that, and undo takes it back.
+#[test]
+fn a_list_kept_from_a_ufo_is_the_users_once_set_or_pasted() {
+    use glyphcraft_engine::model::AlignmentZone;
+    use glyphcraft_io_ufo::ufo;
+    let name = "postscriptBlueValues";
+    let mut files = ufo::write(&Font::new("Lists")).unwrap();
+    let info = String::from_utf8(files["fontinfo.plist"].clone()).unwrap();
+    // A pair the reader cannot make a zone of, so both lists are kept.
+    let odd = info.replace("<integer>-216</integer>\n      <integer>-200</integer>", "<integer>-200</integer>\n      <integer>-216</integer>");
+    assert_ne!(odd, info);
+    files.insert("fontinfo.plist".into(), odd.into_bytes());
+    let mut font = ufo::read(&files).unwrap();
+    Arc::make_mut(&mut font.masters)[0].zones.push(AlignmentZone { pos: 650.0, size: 12.0 });
+    let saved = |s: &Session| -> String {
+        let files = ufo::write(s.font().unwrap()).unwrap();
+        let text: String = String::from_utf8(files["fontinfo.plist"].clone()).unwrap().split_whitespace().collect();
+        let list = text.split_once(&format!("<key>{name}</key><array>")).unwrap().1.split_once("</array>").unwrap().0;
+        list.replace("<integer>", "").replace("</integer>", " ").trim().to_string()
+    };
+
+    let mut donor = Session::with_document();
+    run(&mut donor, "font.customParameters.add", json!({"scope": "master", "name": name, "value": [-20, 0, 480, 495]}));
+    let text = run(&mut donor, "font.info.copyRows", json!({"scope": "master", "keys": [name]}))["text"].clone();
+    let ways = [
+        ("font.customParameters.set", json!({"scope": "master", "name": name, "value": [-20, 0, 480, 495]})),
+        ("font.info.pasteRows", json!({"scope": "master", "text": text})),
+    ];
+    let dir = std::env::temp_dir().join(format!("glyphcraft-kept-lists-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (id, params) in ways {
+        let mut s = Session::new();
+        s.add_document(font.clone(), None).unwrap();
+        assert_eq!(saved(&s), "650 662", "{id}");
+        // The checkbox gives the list no value.
+        for on in [false, true] {
+            run(&mut s, "font.customParameters.set", json!({"scope": "master", "name": name, "enabled": on}));
+        }
+        assert_eq!(saved(&s), "650 662", "{id}");
+        run(&mut s, id, params);
+        assert_eq!(saved(&s), "-20 0 480 495", "{id}");
+        let path = dir.join("kept.glyphcraft").to_string_lossy().into_owned();
+        let mut copy = Session::new();
+        copy.add_document(s.font().unwrap().clone(), None).unwrap();
+        run(&mut copy, "file.saveAs", json!({"path": path}));
+        let mut other = Session::new();
+        run(&mut other, "file.open", json!({"path": path}));
+        assert_eq!(saved(&other), "-20 0 480 495", "{id}");
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(saved(&s), "650 662", "{id}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

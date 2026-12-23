@@ -407,6 +407,8 @@ fn elliptical_gradients_of_shapes_and_of_a_painted_master_layer_come_back() {
 
 /// The start of the save report's line for master layers that open as separate layers.
 const MASTER_LOSS: &str = "the full colour of master layers";
+/// The start of its line for other full-colour layers that open as several.
+const SPLIT_LOSS: &str = "full-colour layers of several fills";
 const RECORD_DROPPED: &str = "no longer fits the colour layer list or the outlines";
 
 fn palette_fill(index: u16) -> ShapeAttrs {
@@ -487,6 +489,7 @@ fn a_master_layer_of_several_fills_comes_back() {
             }
             let losses = crate::ufo::info_losses(&font);
             assert!(!losses.iter().any(|l| l.contains(MASTER_LOSS)), "{what}: {losses:?}");
+            assert_eq!(losses.iter().any(|l| l.starts_with(SPLIT_LOSS)), more, "{what}: {losses:?}");
 
             let mut files = crate::ufo::write(&font).unwrap();
             let plain = crate::ufo::read_plain(&files).unwrap().0;
@@ -518,6 +521,52 @@ fn a_master_layer_of_several_fills_comes_back() {
             assert!(back.glyph("A").unwrap().layers[0].info.attrs.full_color, "{what}");
             assert_eq!(crate::ufo::write(&back).unwrap(), files, "{what}: written again the same");
         }
+    }
+}
+
+/// The save report counts the full-colour layers other than master layers that open as several, and no
+/// colour for a component that paints a colour glyph.
+#[test]
+fn full_colour_layers_that_open_as_several_are_reported() {
+    let component = |glyph: &str, attrs: ShapeAttrs| {
+        let mut c = Component::new(glyph, 30.0, 0.0);
+        c.info.attrs = attrs;
+        Shape::Component(c)
+    };
+    let plain = ShapeAttrs::default;
+    let orange = || fill(Color::Rgba([1.0, 0.5, 0.0, 1.0]));
+    // The layers of `A`, how many of them open as several, and how many have a colour the palettes lack.
+    // `B` is a colour glyph and `C` is not.
+    let cases: [(&str, Vec<Vec<Shape>>, usize, usize); 7] = [
+        ("one fill of several shapes", vec![row(100.0, &[1, 1])], 0, 0),
+        ("two fills and three", vec![row(100.0, &[0, 1]), row(120.0, &[1]), row(140.0, &[0, 1, 0])], 2, 0),
+        ("a colour glyph alone", vec![vec![component("B", plain())]], 0, 0),
+        ("a fill and a colour glyph", vec![vec![rect(100.0, 0.0, 180.0, 700.0, palette_fill(0)), component("B", plain())]], 1, 0),
+        ("two colour glyphs", vec![vec![component("B", plain()), component("B", plain())]], 1, 0),
+        ("a glyph without colours, in the default grey", vec![vec![component("C", plain())]], 0, 1),
+        ("a colour glyph with a fill of its own", vec![vec![component("B", orange())]], 0, 1),
+    ];
+    for (what, layers, split, added) in cases {
+        let mut font = crate::ufo::read(&ufo(PALETTES)).unwrap();
+        let m = font.masters[0].id.clone();
+        paint_master(&mut font, "B", &m, row(120.0, &[1]));
+        let count = layers.len();
+        let layers = layers.into_iter().enumerate().map(|(k, shapes)| full_color(&m, &format!("L{k}"), shapes));
+        font.glyph_mut("A").unwrap().layers.extend(layers);
+        let losses = crate::ufo::info_losses(&font);
+        let number = |start: &str| {
+            let line = losses.iter().find(|l| l.starts_with(start))?;
+            line.rsplit_once('(')?.1.strip_suffix(')')?.parse::<usize>().ok()
+        };
+        assert_eq!(number(SPLIT_LOSS).unwrap_or(0), split, "{what}: {losses:?}");
+        assert_eq!(number("the colours of full-colour layers in the colour layer list").unwrap_or(0), added, "{what}: {losses:?}");
+
+        // The report is what happens: more layers only where it says so, more colours only where it says so.
+        let files = crate::ufo::write(&font).unwrap();
+        let back = crate::ufo::read(&files).unwrap();
+        assert_eq!(painted(&back, "A").len() > count, split > 0, "{what}");
+        let colours = lib_value(&files, COLOR_PALETTES).as_array().and_then(|p| p.items.first()?.as_array().map(|p| p.items.len()));
+        assert_eq!(colours, Some(2 + added), "{what}");
     }
 }
 

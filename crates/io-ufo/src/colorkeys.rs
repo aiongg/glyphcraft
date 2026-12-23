@@ -335,7 +335,7 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
                 unmeasured += 1;
             }
             let Some(Item::Paint(c)) = item else { continue };
-            paint_losses(c, &mut added, &mut other);
+            paint_losses(c, colr_glyph(font, &master.id, c), &mut added, &mut other);
         }
     }
     let mut out = Vec::new();
@@ -357,10 +357,12 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
     out
 }
 
-/// Counts what the list leaves out of one listed full-colour layer's component `c`.
-fn paint_losses(c: &Component, added: &mut usize, other: &mut usize) {
+/// Counts what the list leaves out of one listed full-colour layer's component `c`. One that paints
+/// its glyph's colour layers (`colr`, [`colr_glyph`]) has no colour of its own in the list.
+fn paint_losses(c: &Component, colr: bool, added: &mut usize, other: &mut usize) {
     let a = &c.info.attrs;
     let colors: Vec<Color> = match &a.gradient {
+        _ if colr => Vec::new(),
         Some(g) => g.stops.iter().map(|s| s.color).collect(),
         None => vec![a.fill_color.unwrap_or(Color::Rgba(DEFAULT_FILL))],
     };
