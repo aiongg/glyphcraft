@@ -16,7 +16,8 @@ use glyphcraft_model::{Family, Master, OWN_LAYER};
 use glyphcraft_plist::{Array, Dict, Str, Value};
 
 use crate::Files;
-use crate::ufo::{BACKGROUND, BACKGROUND_SUFFIX, DEFAULT_DIR, DEFAULT_LAYER, str_value};
+use crate::names::layer_dir_name;
+use crate::ufo::{BACKGROUND, BACKGROUND_SUFFIX, DEFAULT_DIR, DEFAULT_LAYER, LAYERCONTENTS, named_layer, str_value};
 
 /// The model's name for the UFO's default layer, where the file's cannot stay.
 const FOREGROUND: &str = "foreground";
@@ -35,7 +36,7 @@ pub(crate) struct OwnLayer {
 }
 
 /// The name and directory pairs of a `layercontents.plist`.
-fn pairs(list: &Value) -> Vec<(&str, &str)> {
+pub(crate) fn pairs(list: &Value) -> Vec<(&str, &str)> {
     let items = list.as_array().map(|a| a.items.as_slice()).unwrap_or_default();
     items
         .iter()
@@ -93,6 +94,35 @@ impl OwnLayer {
         Some(Self { layer: layer.clone(), dir: dir.clone(), names, list: root.clone() })
     }
 
+    /// The exchange for the layer `layer` of the UFO that `holder` is the master of, when the source of
+    /// that layer becomes its master. `others` are the layers the UFO's further sources name.
+    pub(crate) fn for_layer(holder: &Master, layer: &str, others: &[&str]) -> Option<Self> {
+        let root = Self::of(holder).map(|own| own.list).or_else(|| holder.extra.get(Family::Ufo, LAYERCONTENTS).cloned());
+        let mut list: Vec<(String, String)> =
+            root.as_ref().map(pairs).unwrap_or_default().into_iter().map(|(n, d)| (n.to_string(), d.to_string())).collect();
+        if !list.iter().any(|(_, d)| d == DEFAULT_DIR) {
+            list.insert(0, (DEFAULT_LAYER.to_string(), DEFAULT_DIR.to_string()));
+        }
+        let at = match named_layer(&list, layer) {
+            Some(at) => at,
+            None => {
+                let taken = list.iter().map(|(_, d)| d.to_lowercase()).collect();
+                list.push((layer.to_string(), layer_dir_name(layer, &taken)?));
+                list.len() - 1
+            }
+        };
+        let root = root.filter(|root| pairs(root).len() == list.len()).unwrap_or_else(|| list_value(&list));
+        Self::new(&list, at, &root, others)
+    }
+
+    /// The `layercontents.plist` of the UFO as the model has it.
+    pub(crate) fn model_list(&self) -> Value {
+        let mut list: Vec<(String, String)> = pairs(&self.list).into_iter().map(|(n, d)| (n.to_string(), d.to_string())).collect();
+        let mut root = self.list.clone();
+        self.to_model(&mut list, &mut root);
+        root
+    }
+
     /// What `m` was read with, when it is such a source.
     pub(crate) fn of(m: &Master) -> Option<Self> {
         let d = m.extra.get(Family::Designspace, OWN_LAYER)?.as_dict()?;
@@ -147,7 +177,7 @@ impl OwnLayer {
     }
 
     /// The directory that has the place of `dir`: the named layer's and `glyphs` trade places, either way.
-    fn dir<'a>(&'a self, dir: &'a str) -> &'a str {
+    pub(crate) fn dir<'a>(&'a self, dir: &'a str) -> &'a str {
         if dir == DEFAULT_DIR {
             &self.dir
         } else if dir == self.dir {

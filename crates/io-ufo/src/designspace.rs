@@ -46,7 +46,7 @@ use glyphcraft_plist::{Array, Dict, Value, xmlplist};
 
 use crate::fontinfo;
 use crate::ownkeys::{self, Doc};
-use crate::ownlayer::{OwnLayer, first_free};
+use crate::ownlayer::{self, OwnLayer, first_free};
 use crate::ufo::{self, FEATURES_KEY, Named, ReadUfo, Target};
 use crate::{Files, Result, UfoError, bad};
 
@@ -1117,11 +1117,10 @@ pub(crate) fn write_plain(font: &Font) -> Result<Written> {
     Ok(Written { document, ufos })
 }
 
-/// `font` with a place of its own for each layer source that has none, `None` when all have one:
-/// - A UFO whose sources are all layer sources, the master they belonged to being gone, is that of the
-///   first of them, whose glyphs become its default layer.
-/// - Two sources of one layer of a UFO that no source uses without a layer: the copy, or the later one,
-///   gets a layer of its own. The reader refuses the two.
+/// `font` with a place of its own for each layer source that has none, `None` when all have one. No
+/// source is written to the default layer of its UFO, nor to the layer of another source: the later one,
+/// or the one the document does not have, gets a further layer (`bold #2`). A source of the document that
+/// was read without glyphs, its layer being another's, stays as it is while it has none.
 fn placed_layer_sources(font: &Font) -> Result<Option<Font>> {
     if font.masters.iter().all(|m| ds_str(&m.extra, "layer").is_none()) {
         return Ok(None);
@@ -1135,29 +1134,42 @@ fn placed_layer_sources(font: &Font) -> Result<Option<Font>> {
     for (_, m, f) in sources.iter().filter(|(_, m, _)| ds_str(&m.extra, "layer").is_none()) {
         mains.entry(f.as_str()).or_insert(*m);
     }
-    // The masters to change: the layer each gets, `None` for a UFO's default layer.
-    let mut changes: Vec<(usize, Option<String>)> = Vec::new();
+    // The masters to change, with the layer each gets.
+    let mut changes: Vec<(usize, String)> = Vec::new();
     let mut seen: HashSet<(&str, &str)> = HashSet::new();
     let mut given: HashSet<String> = HashSet::new();
     for (i, m, f) in &sources {
         let Some(layer) = ds_str(&m.extra, "layer") else { continue };
         let Some(main) = mains.get(f.as_str()).copied() else {
-            mains.insert(f.as_str(), *m);
-            changes.push((*i, None));
-            continue;
+            return Err(bad(
+                f,
+                format!(
+                    "the source `{}` is its layer `{layer}`, and no source has the rest of the UFO: undo the removal of the one that had it, or save in another format",
+                    m.id
+                ),
+            ));
         };
-        let Some(own) = OwnLayer::of(main) else { continue };
-        if own.layer != layer && seen.insert((f.as_str(), layer)) {
+        let own = OwnLayer::of(main);
+        if own.is_none() {
             continue;
         }
-        let mut taken: HashSet<String> = own.file_names().map(str::to_string).collect();
+        let is_default = own.as_ref().map_or_else(|| ufo::kept_default_layer(main) == layer, |own| own.layer == layer);
+        let is_first = seen.insert((f.as_str(), layer));
+        let as_read = || own.is_none() && read.contains(&m.id) && !font.glyphs.iter().any(|g| g.layer(&m.id).is_some());
+        if is_first && !is_default || as_read() {
+            continue;
+        }
+        let in_file = |n: String| own.as_ref().map_or_else(|| n.clone(), |own| own.file_name(&n));
+        let mut taken: HashSet<String> = own.iter().flat_map(OwnLayer::file_names).map(str::to_string).collect();
+        let listed = main.extra.get(Family::Ufo, ufo::LAYERCONTENTS).map(ownlayer::pairs).unwrap_or_default();
+        taken.extend(listed.into_iter().map(|(n, _)| in_file(n.to_string())));
         taken.extend(font.masters.iter().filter_map(|m| ds_str(&m.extra, "layer")).map(str::to_string));
         for g in font.glyphs.iter() {
-            taken.extend(g.layers.iter().filter(|l| l.master == main.id).filter_map(|l| l.info.name.as_deref()).map(|n| own.file_name(n)));
+            taken.extend(g.layers.iter().filter(|l| l.master == main.id).filter_map(|l| ufo::ufo_layer_name(font, l)).map(in_file));
         }
         let name = first_free(layer, |n| !taken.contains(n) && !given.contains(n));
         given.insert(name.clone());
-        changes.push((*i, Some(name)));
+        changes.push((*i, name));
     }
     if changes.is_empty() {
         return Ok(None);
@@ -1165,21 +1177,182 @@ fn placed_layer_sources(font: &Font) -> Result<Option<Font>> {
     let mut out = font.clone();
     let masters = Arc::make_mut(&mut out.masters);
     for (i, layer) in changes {
-        let Some(m) = masters.get_mut(i) else { continue };
-        match layer {
-            Some(layer) => m.extra.insert(Family::Designspace, "layer", Value::String(layer.as_str().into())),
-            None => {
-                m.extra.remove(Family::Designspace, "layer");
-            }
+        if let Some(m) = masters.get_mut(i) {
+            m.extra.insert(Family::Designspace, "layer", Value::String(layer.as_str().into()));
         }
     }
     Ok(Some(out))
 }
 
-/// Before the masters `gone` are removed from `font`: what their UFOs said of the values the glyphs have
-/// stays known ([`ufo_kept::keep_removed`]).
+/// Before the masters `gone` are removed from `font`: keeps for the sources that stay what only those
+/// had of the files. What their UFOs said of the values the glyphs have stays known
+/// ([`ufo_kept::keep_removed`]), and a UFO that further sources are layers of goes to the first of them.
 pub fn release_masters(font: &mut Font, gone: &BTreeSet<String>) {
     ufo::release_values(font, gone);
+    for at in 0..font.masters.len() {
+        if font.masters.get(at).is_some_and(|m| gone.contains(&m.id) && ufo::read_from_ufo(m)) {
+            hand_over_ufo(font, at, gone);
+        }
+    }
+}
+
+/// Gives the UFO of the master at `at`, which is removed with the others in `gone`, to the first source
+/// left that is a layer of it, unless a source left has the UFO already. A UFO's data is not that of the
+/// source that holds it: the new holder gets the kept files, the kerning, the layers that are no source's,
+/// and the font information where it has none of its own. Its layer takes the place of the UFO's default
+/// one in the model ([`OwnLayer`]). The removed source's own layer goes with it.
+fn hand_over_ufo(font: &mut Font, at: usize, gone: &BTreeSet<String>) -> Option<()> {
+    let holder = font.masters.get(at)?.clone();
+    let file = ds_str(&holder.extra, "filename")?.to_string();
+    let read = document_masters(font).unwrap_or_default();
+    let on_file = |m: &Master| !gone.contains(&m.id) && ds_str(&m.extra, "filename").is_some_and(|f| same_place(f, &file));
+    let mut left: Vec<(usize, Option<&str>, bool)> =
+        font.masters.iter().enumerate().filter(|(_, m)| on_file(m)).map(|(i, m)| (i, ds_str(&m.extra, "layer"), !read.contains(&m.id))).collect();
+    if left.iter().any(|(_, layer, _)| layer.is_none()) {
+        return None;
+    }
+    left.sort_by_key(|(_, _, new)| *new);
+    let (to, layer) = left.first().and_then(|(i, layer, _)| Some((*i, (*layer)?)))?;
+    let mut others: Vec<&str> = left.iter().filter_map(|(_, l, _)| *l).filter(|l| *l != layer).collect();
+    others.sort_unstable();
+    others.dedup();
+    let old = OwnLayer::of(&holder);
+    let new = OwnLayer::for_layer(&holder, layer, &others)?;
+    // From the model's names and directories with the old holder to those with the new one.
+    let in_file = |name: &str| old.as_ref().map_or_else(|| name.to_string(), |own| own.file_name(name));
+    let name = |n: &str| new.model_name(&in_file(n)).to_string();
+    let dir = |d: &str| new.dir(old.as_ref().map_or(d, |own| own.dir(d))).to_string();
+    let path = |p: &str| new.path(&old.as_ref().map_or_else(|| p.to_string(), |own| own.path(p)));
+    let keyed = |v: &Value, key: &dyn Fn(&str) -> String| match v {
+        Value::Dict(d) => Value::Dict(d.entries.iter().map(|(k, v)| (key(k.as_str()).as_str().into(), v.clone())).collect()),
+        other => other.clone(),
+    };
+    let to_id = font.masters.get(to)?.id.clone();
+
+    let mut kept: Vec<(String, Value)> = Vec::new();
+    for e in holder.extra.of(Family::Ufo) {
+        let value = match e.key.as_str() {
+            ufo::LAYERCONTENTS => new.model_list(),
+            "contents" | ufo::SKIPPED => keyed(&e.value, &dir),
+            "layerinfo" => keyed(&e.value, &name),
+            "plistStyles" => keyed(&e.value, &path),
+            "missingLayers" => {
+                let dirs = e.value.as_array().into_iter().flat_map(|a| &a.items).filter_map(Value::as_str);
+                Value::Array(Array { items: dirs.map(|d| Value::String(dir(d).into())).collect(), ..Default::default() })
+            }
+            _ => e.value.clone(),
+        };
+        kept.push((e.key.as_str().to_string(), value));
+    }
+    // The layers' libs are in the user data by the layers' names, that of the holder's own layer too.
+    let mut user_data: Vec<(String, Value)> = Vec::new();
+    for (k, v) in &holder.user_data.0.entries {
+        let key = match k.as_str().strip_prefix(crate::glyphkeys::LAYER_LIB) {
+            Some(ufo::DEFAULT_LAYER) => continue,
+            Some(n) if in_file(n) == new.layer => format!("{}{}", crate::glyphkeys::LAYER_LIB, ufo::DEFAULT_LAYER),
+            Some(n) => format!("{}{}", crate::glyphkeys::LAYER_LIB, name(n)),
+            None => k.as_str().to_string(),
+        };
+        user_data.push((key, v.clone()));
+    }
+
+    let prefix = format!("{file}/");
+    if font.files.0.keys().any(|p| p.starts_with(&prefix)) {
+        let files = std::mem::take(&mut Arc::make_mut(&mut font.files).0);
+        let moved = files.into_iter().map(|(p, bytes)| match p.strip_prefix(&prefix) {
+            Some(rest) => (format!("{prefix}{}", path(rest)), bytes),
+            None => (p, bytes),
+        });
+        Arc::make_mut(&mut font.files).0 = moved.collect();
+    }
+    for i in 0..font.glyphs.len() {
+        let has = |l: &glyphcraft_model::Layer| l.master == holder.id && !l.is_master_layer() || l.master == to_id && l.is_master_layer();
+        if !font.glyphs.as_arcs().get(i).is_some_and(|g| g.layers.iter().any(has)) {
+            continue;
+        }
+        let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
+        let (unicodes, note, color) = (g.unicodes.clone(), g.info.note.clone(), g.info.color.clone());
+        let taken: HashSet<String> = g.layers.iter().map(|l| l.id.clone()).collect();
+        for l in &mut g.layers {
+            if l.master == to_id && l.is_master_layer() {
+                keep_own_values(l, &unicodes, &note, color.as_ref());
+            } else if l.master == holder.id && !l.is_master_layer() && l.info.attrs.axis_rules.is_empty() {
+                // An alternate layer is the removed source's drawing, of a glyph of its own in the files.
+                l.master.clone_from(&to_id);
+                if let Some(was) = l.info.name.take() {
+                    let now = name(&was);
+                    // The id a layer without one in the files gets, which is not written.
+                    let id = crate::glyphkeys::synthetic_id(&to_id, &now);
+                    if l.id == crate::glyphkeys::synthetic_id(&holder.id, &was) && !taken.contains(&id) {
+                        l.id = id;
+                    }
+                    l.info.name = Some(now);
+                }
+            }
+        }
+    }
+    let kerning = Arc::make_mut(&mut font.kerning);
+    for table in [&mut kerning.ltr, &mut kerning.rtl, &mut kerning.vertical] {
+        if !table.0.iter().any(|k| k.master == to_id)
+            && let Some(k) = table.0.iter_mut().find(|k| k.master == holder.id)
+        {
+            k.master.clone_from(&to_id);
+        }
+    }
+    for c in &mut kerning.context {
+        if !c.values.iter().any(|(m, _)| *m == to_id)
+            && let Some((m, _)) = c.values.iter_mut().find(|(m, _)| *m == holder.id)
+        {
+            m.clone_from(&to_id);
+        }
+    }
+
+    let m = Arc::make_mut(&mut font.masters).get_mut(to)?;
+    m.extra.retain(|e| e.family != Family::Ufo);
+    m.extra.remove(Family::Designspace, "layer");
+    m.extra.insert(Family::Designspace, "filename", Value::String(file.as_str().into()));
+    new.keep(m);
+    for (key, value) in kept {
+        m.extra.push(Family::Ufo, key, value);
+    }
+    for (key, value) in user_data {
+        if m.user_data.get(&key).is_none() {
+            m.user_data.0.insert(key, value);
+        }
+    }
+    fn or<T: Default + PartialEq>(own: &mut T, theirs: T) {
+        if *own == T::default() {
+            *own = theirs;
+        }
+    }
+    // A layer source without a style name has its layer's, which is none for a font.
+    if m.name == ufo::DEFAULT_LAYER {
+        m.name = holder.name;
+    }
+    or(&mut m.metric_values, holder.metric_values);
+    or(&mut m.stem_values, holder.stem_values);
+    or(&mut m.number_values, holder.number_values);
+    or(&mut m.zones, holder.zones);
+    or(&mut m.guides, holder.guides);
+    or(&mut m.properties, holder.properties);
+    or(&mut m.params, holder.params);
+    Some(())
+}
+
+/// Notes on a layer that becomes a UFO's default one in the model which code points, note and colour of
+/// the glyph it was read beside, where its file states others, as [`merge_glyph`] does.
+fn keep_own_values(l: &mut glyphcraft_model::Layer, unicodes: &[u32], note: &str, color: Option<&glyphcraft_model::ColorLabel>) {
+    let own = ufo::code_points_of(l.extra.get(Family::Ufo, "unicodes"));
+    if !own.is_empty() && own != unicodes {
+        l.extra.insert(Family::Ufo, "unicodesRead", code_points(unicodes));
+    }
+    if l.extra.get(Family::Ufo, "note").and_then(Value::as_str).is_some_and(|own| own != note) {
+        l.extra.insert(Family::Ufo, "noteRead", Value::String(note.into()));
+    }
+    if ufo::glif_mark_color(l).is_some_and(|own| Some(&own) != color) {
+        let text = color.and_then(crate::glif::mark_color_text).unwrap_or_default();
+        l.extra.insert(Family::Ufo, "markColorRead", Value::String(text.into()));
+    }
 }
 
 fn code_points(list: &[u32]) -> Value {

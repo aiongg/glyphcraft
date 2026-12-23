@@ -229,11 +229,108 @@ fn copied_and_orphaned_layer_sources_get_a_place_of_their_own() {
     let font = reopened(&mut s, "removed");
     assert_eq!(font.masters.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["bold"]);
     assert_eq!((width(&font, "A", "bold"), width(&font, "V", "bold")), (Some(800.0), Some(840.0)));
+    assert_eq!(font.masters[0].own_layer(), Some("bold"));
+}
+
+/// [`own`] with something in every file a UFO can have.
+fn full() -> Files {
+    let mut files = own("public.default");
+    let info = String::from_utf8(files["fontinfo.plist"].clone()).unwrap();
+    let more = "<key>openTypeOS2VendorID</key><string>OWN </string><key>postscriptBlueValues</key><array><integer>-10</integer><integer>0</integer></array>\
+<key>postscriptStemSnapH</key><array><integer>40</integer></array><key>guidelines</key><array><dict><key>x</key><integer>12</integer></dict></array></dict>";
+    files.insert("fontinfo.plist".into(), info.replacen("</dict>", more, 1).into_bytes());
+    let lists = |body: &str| plist(&format!("<dict>{body}</dict>"));
+    files.insert(
+        "groups.plist".into(),
+        lists("<key>caps</key><array><string>A</string></array><key>public.kern1.A</key><array><string>A</string><string>V</string></array>"),
+    );
+    files.insert(
+        "lib.plist".into(),
+        lists("<key>org.example.kept</key><string>yes</string><key>public.glyphOrder</key><array><string>V</string><string>A</string><string>B</string></array>"),
+    );
+    files.insert("features.fea".into(), b"feature liga { sub A by V; } liga;\n".to_vec());
+    files.insert("data/org.example.txt".into(), b"kept".to_vec());
+    for (dir, color) in [("glyphs", "1,0,0,1"), ("glyphs.bold", "0,1,0,1")] {
+        let lib = format!("<key>color</key><string>{color}</string><key>lib</key><dict><key>org.example.of</key><string>{dir}</string></dict>");
+        files.insert(format!("{dir}/layerinfo.plist"), lists(&lib));
+    }
+    as_written(files)
 }
 
 /// The value a property list of a UFO holds, by its text.
 fn value(bytes: &[u8]) -> plist::Value {
     xmlplist::parse(std::str::from_utf8(bytes).unwrap()).unwrap().root.without_spellings()
+}
+
+#[test]
+fn a_removed_source_leaves_the_ufo_to_the_other_sources_of_it() {
+    let regular = ("Own.ufo", "regular", Some("public.default"), 500);
+    let main = ("Own.ufo", "main", None, 300);
+    // The sources, the first being removed, and the layers that go: the removed one's and its background.
+    let light: &[&str] = &["glyphs.light/", "glyphs.light.background/"];
+    let table: [(&[SourceOf<'_>], &[&str]); 5] = [
+        (&[LIGHT, BOLD], light),
+        (&[LIGHT, BOLD, regular], light),
+        (&[LIGHT, regular], light),
+        (&[regular, BOLD], &["glyphs/", "glyphs.public.background/"]),
+        (&[main, BOLD], &["glyphs/", "glyphs.public.background/"]),
+    ];
+    let ufos = Ufos::from([("Own.ufo".to_string(), full())]);
+    for (sources, removed) in table {
+        let what = format!("{sources:?}");
+        let doc = document(sources);
+        let font = read(&doc, &ufos).unwrap();
+        assert_eq!(changed(&ufos["Own.ufo"], &write(&font).unwrap().ufos["Own.ufo"]), Vec::<String>::new(), "{what}: as read");
+        let before: Vec<Option<f64>> = sources.iter().map(|(_, id, ..)| width(&font, "A", id)).collect();
+        let mut s = session(font);
+        run(&mut s, "font.master.remove", json!({"masters": [sources[0].1]}));
+        let out = write(s.font().unwrap()).unwrap();
+        let left: Vec<SourceOf<'_>> = sources[1..].to_vec();
+        // The axis starts at the source that is the default one now.
+        let sources_of = |doc: &str| doc.split_once("<sources>").unwrap().1.to_string();
+        assert_eq!(sources_of(&out.document), sources_of(&document(&left)), "{what}");
+
+        let mut expected = ufos["Own.ufo"].clone();
+        expected.retain(|path, _| !removed.iter().any(|dir| path.starts_with(dir)));
+        // A UFO has a default layer, with glyphs or without.
+        expected.entry("glyphs/contents.plist".into()).or_insert_with(|| plist("<dict></dict>"));
+        let after = &out.ufos["Own.ufo"];
+        assert_eq!(after.keys().collect::<Vec<_>>(), expected.keys().collect::<Vec<_>>(), "{what}");
+        for (path, bytes) in &expected {
+            let (is, was) = (&after[path], bytes);
+            if path == "layercontents.plist" {
+                let (list, all) = (value(is), value(was));
+                let gone = |dir: &str| dir != "glyphs" && removed.contains(&format!("{dir}/").as_str());
+                let left: Vec<_> =
+                    all.as_array().unwrap().items.iter().filter(|p| !gone(p.as_array().unwrap().items[1].as_str().unwrap())).cloned().collect();
+                assert_eq!(list.as_array().unwrap().items, left, "{what}");
+            } else if path == "fontinfo.plist" {
+                // The font information names the source that has the UFO.
+                let (plist::Value::Dict(mut is), plist::Value::Dict(mut was)) = (value(is), value(was)) else { panic!("{what}") };
+                let style = |d: &plist::Dict| d.get("styleName").and_then(plist::Value::as_str).map(str::to_string);
+                let named = if left[0].1 == "bold" { Some("bold".to_string()) } else { style(&was) };
+                assert_eq!(style(&is), named, "{what}");
+                is.retain(|k, _| k != "styleName");
+                was.retain(|k, _| k != "styleName");
+                assert_eq!(is.lookup(), was.lookup(), "{what}");
+            } else if path.ends_with(".plist") {
+                assert_eq!(value(is), value(was), "{what}: {path}");
+            } else {
+                assert_eq!(String::from_utf8_lossy(is), String::from_utf8_lossy(was), "{what}: {path}");
+            }
+        }
+        // Every source left has its glyphs again.
+        let back = read(&out.document, &out.ufos).unwrap();
+        assert_eq!(left.iter().map(|(_, id, ..)| width(&back, "A", id)).collect::<Vec<_>>(), before[1..], "{what}");
+    }
+}
+
+#[test]
+fn a_layer_source_whose_ufo_nobody_has_is_not_written() {
+    let mut font = read(&document(&[LIGHT, BOLD]), &Ufos::from([("Own.ufo".to_string(), full())])).unwrap();
+    Arc::make_mut(&mut font.masters).remove(0);
+    let message = write(&font).err().unwrap().to_string();
+    assert!(message.contains("Own.ufo") && message.contains("`bold`") && message.contains("undo"), "{message}");
 }
 
 /// A session with `font` open.
