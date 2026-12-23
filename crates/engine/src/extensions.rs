@@ -33,7 +33,6 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_plugins::reporter::ReporterCache;
@@ -1265,9 +1264,12 @@ pub(crate) struct ModuleSet {
     pub(crate) filters: Vec<ModuleEntry>,
 }
 
+/// Which filter modules a build could run ([`ModuleScope::stamp`]).
+pub(crate) type ModuleStamp = Vec<(u64, bool)>;
+
 thread_local! {
     /// The modules in force on this thread ([`ModuleScope`]).
-    static MODULES: RefCell<Option<Rc<ModuleSet>>> = const { RefCell::new(None) };
+    static MODULES: RefCell<Option<Arc<ModuleSet>>> = const { RefCell::new(None) };
 }
 
 /// Makes a session's filter modules visible to the export filter step (`export_steps`) while one command (or one
@@ -1275,11 +1277,21 @@ thread_local! {
 /// Export builds run deep inside commands that have no other way to the session's
 /// `ExtensionState`; the sessions the steps open for built-in filters enter their own, empty,
 /// scope and restore this one.
-pub(crate) struct ModuleScope(Option<Rc<ModuleSet>>);
+pub(crate) struct ModuleScope(Option<Arc<ModuleSet>>);
 
 impl ModuleScope {
     /// Enters the filter modules of `ext`; none when it has none.
     pub(crate) fn enter(ext: &ExtensionState) -> ModuleScope {
+        Self::enter_set(Self::modules_of(ext))
+    }
+
+    /// Enters `set`, for work that another thread does for a session.
+    pub(crate) fn enter_set(set: Option<Arc<ModuleSet>>) -> ModuleScope {
+        ModuleScope(MODULES.with(|m| m.replace(set)))
+    }
+
+    /// The filter modules of `ext`; `None` when it has none.
+    pub(crate) fn modules_of(ext: &ExtensionState) -> Option<Arc<ModuleSet>> {
         let filters: Vec<ModuleEntry> = ext
             .registry
             .list()
@@ -1287,13 +1299,18 @@ impl ModuleScope {
             .filter(|m| m.plugin.kind() == Kind::Filter)
             .map(|m| ModuleEntry { plugin: Arc::clone(&m.plugin), runnable: ext.runnable(m.plugin.id(), Kind::Filter).map(|_| ()) })
             .collect();
-        let set = (!filters.is_empty()).then(|| Rc::new(ModuleSet { filters }));
-        ModuleScope(MODULES.with(|m| m.replace(set)))
+        (!filters.is_empty()).then(|| Arc::new(ModuleSet { filters }))
     }
 
     /// The modules in force on this thread.
-    pub(crate) fn current() -> Option<Rc<ModuleSet>> {
+    pub(crate) fn current() -> Option<Arc<ModuleSet>> {
         MODULES.with(|m| m.borrow().clone())
+    }
+
+    /// The modules in force on this thread, each as its load number and whether it can run: a font
+    /// kept from an earlier build stands only while these stay the same.
+    pub(crate) fn stamp() -> ModuleStamp {
+        Self::current().map(|set| set.filters.iter().map(|m| (m.plugin.serial(), m.runnable.is_ok())).collect()).unwrap_or_default()
     }
 }
 

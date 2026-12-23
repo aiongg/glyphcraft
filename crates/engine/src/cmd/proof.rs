@@ -764,9 +764,9 @@ impl Built {
     }
 }
 
-/// What a kept build was made of: the document, its revision, the target and whether it has the
-/// layout tables.
-type BuildKey = (u64, u64, Target, bool);
+/// What a kept build was made of: the document, its revision, the target, whether it has the
+/// layout tables and the filter modules it could run.
+type BuildKey = (u64, u64, Target, bool, crate::extensions::ModuleStamp);
 
 /// The last build of a document's proof.
 #[derive(Clone, Debug, Default)]
@@ -838,7 +838,7 @@ impl Source {
 
     /// [`Source::build`] at `target`, whose label is `name`.
     pub(super) fn build_target(&self, kept: &mut KeptBuild, name: String, target: Target, shaped: bool) -> Result<Built> {
-        let key = (self.id, self.revision, target, shaped);
+        let key = (self.id, self.revision, target, shaped, crate::extensions::ModuleScope::stamp());
         if let Some((of, built)) = &kept.0
             && *of == key
         {
@@ -851,7 +851,8 @@ impl Source {
             ..Options::default()
         };
         super::compile::source_includes(&mut options, self.path.as_deref());
-        let compiled = glyphcraft_compile::compile(&self.font, &key.2, Flavour::TrueType, &options)?;
+        let job = super::compile::Job { label: name.clone(), source: "proof", target: key.2.clone() };
+        let compiled = crate::export_steps::compile_exported(&self.font, &job, Flavour::TrueType, &options, &self.glyph_data)?;
         let named = glyphcraft_proof::select_glyphs(&compiled.bytes, 0, &Selection::default())?;
         let names = compiled.glyph_order.into_iter().zip(named).collect();
         let label = format!("{} {name}", self.font.family_name).trim().to_string();
@@ -868,6 +869,8 @@ pub struct DocumentProof {
     params: Value,
     run_fonts: Vec<RunFont>,
     roots: Option<Arc<crate::file_access::AutomationRoots>>,
+    /// The session's filter modules, which a Filter parameter may name.
+    modules: Option<Arc<crate::extensions::ModuleSet>>,
 }
 
 /// The proof `font.proof` makes with `params`, which have `document` and no output. A master or instance the
@@ -882,12 +885,14 @@ pub fn document_proof(s: &mut Session, params: Value) -> Result<DocumentProof> {
     keeps_documents(s, &params)?;
     let kept = s.slot_mut::<KeptBuild>().clone();
     let run_fonts = run_fonts_of(s, &params)?;
-    Ok(DocumentProof { source, kept, params, run_fonts, roots: crate::file_access::current() })
+    let modules = crate::extensions::ModuleScope::modules_of(&s.extensions);
+    Ok(DocumentProof { source, kept, params, run_fonts, roots: crate::file_access::current(), modules })
 }
 
 impl DocumentProof {
     /// What `font.proof` answers, and the build for [`keep_build`].
     pub fn run(mut self) -> (Result<Value>, KeptBuild) {
+        let _modules = crate::extensions::ModuleScope::enter_set(self.modules.take());
         let (source, kept) = (&self.source, &mut self.kept);
         let made = crate::file_access::confine(self.roots.as_ref(), || {
             crate::guard::catch_panic(|| proof_with(&self.params, &self.run_fonts, None, &mut |p, shaped| source.build(kept, p, shaped)))

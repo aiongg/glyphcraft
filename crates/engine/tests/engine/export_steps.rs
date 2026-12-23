@@ -1193,3 +1193,91 @@ fn a_bad_scale_between_the_masters_is_reported() {
         assert_eq!(warned(&out, "Scale to UPM parameter was not used"), 1, "{command}: {out}");
     }
 }
+
+/// The audit's binary checks, a document's proof and Text Preview read the font the export writes: Filter and Scale to
+/// UPM run, at a master and between the masters.
+#[test]
+fn what_checks_or_shows_an_export_reads_the_font_it_writes() {
+    use glyphcraft_engine::cmd::audit_services::EngineServices;
+    use glyphcraft_engine::compile::Flavour;
+    use glyphcraft_engine::preview_font::drawn_font;
+    use glyphcraft_engine::preview_shapers::PreviewPlace;
+    let steps = || vec![("Filter", text("Transformations;OffsetX:30")), ("Scale to UPM", text("2000"))];
+    for at in [400.0, 700.0] {
+        let mut s = between_masters(vec![("One", at, steps())]);
+        let exported = shown(&built_by(&mut s, "file.exportStatic"));
+        assert_eq!((exported.upm, exported.b.1), (2000, false), "at {at}");
+
+        let (audited, notes) = EngineServices::default().compile_all(s.font().unwrap(), &[Flavour::TrueType, Flavour::Cff]);
+        let of = |format: &str| &audited.iter().find(|c| c.format == format && !c.variable).unwrap_or_else(|| panic!("{format}: {notes:?}")).bytes;
+        assert_eq!(shown(of("ttf")), exported, "the audit at {at}");
+        assert_eq!(units_per_em(of("otf")), 2000, "the audit's CFF font at {at}");
+
+        let drawn = drawn_font(&mut s, &PreviewPlace::Instance(0)).unwrap().unwrap();
+        assert_eq!(shown(&drawn.bytes), exported, "Text Preview at {at}");
+
+        let head = run(&mut s, "tables.tree", json!({"document": true, "instance": "One", "table": "head", "search": "unitsPerEm"}));
+        assert!(head.to_string().contains("2000"), "the proof's font at {at}: {head}");
+    }
+
+    let s = variable_session(vec![("VF", vec![("Scale to UPM", text("2000"))])]);
+    let (audited, notes) = EngineServices::default().compile_all(s.font().unwrap(), &[Flavour::TrueType]);
+    let variable = audited.iter().find(|c| c.variable).unwrap_or_else(|| panic!("{notes:?}"));
+    assert_eq!(units_per_em(&variable.bytes), 2000, "the audit's variable font");
+}
+
+/// Text Preview lays text out in the document's units, and a font of other units per em is drawn at the same size.
+#[test]
+fn a_text_preview_of_a_scaled_instance_keeps_its_size() {
+    let picture = |params: Vec<(&str, PValue)>| {
+        let mut s = between_masters(vec![("Black", 700.0, params)]);
+        let out = run(&mut s, "textPreview.render", json!({"text": "HBS", "instance": "Black", "format": "svg"}));
+        assert_eq!(out["compiled"], true, "{out}");
+        (out["svg"].clone(), out["width"].clone())
+    };
+    let plain = picture(vec![]);
+    assert_eq!(picture(vec![("Scale to UPM", text("2000"))]), plain);
+    assert_ne!(picture(vec![("Filter", text("Transformations;OffsetX:30"))]).0, plain.0, "a filter shows");
+}
+
+/// A document's proof made on another thread runs the session's filter modules.
+#[test]
+fn a_proof_on_another_thread_runs_the_filter_modules_of_the_session() {
+    use glyphcraft_engine::cmd::proof::document_proof;
+    let params = json!({"document": true, "layout": "outline", "glyphs": ["A"]});
+    let data = |r: &Value| r["proofs"][0]["dataBase64"].as_str().unwrap().to_string();
+    let plain = data(&run(&mut font_with_square(), "font.proof", params.clone()));
+
+    let mut s = font_with_square();
+    add_param(&mut s, false, "Filter", text("Square"));
+    let proof = document_proof(&mut s, params.clone()).unwrap();
+    let (made, _) = std::thread::spawn(move || proof.run()).join().unwrap();
+    let made = data(&made.unwrap());
+    assert!(made != plain, "the module ran");
+    assert!(made == data(&run(&mut s, "font.proof", params.clone())), "as in the session");
+
+    // A module turned off since is seen without an edit.
+    s.extensions_mut().registry.set_enabled("Square", false).unwrap();
+    let e = s.execute("font.proof", &params).unwrap_err().to_string();
+    assert!(e.contains("turned off"), "{e}");
+}
+
+/// A master whose layer carries a range exports the drawing of its `[]` layer, which is the normal one.
+#[test]
+fn a_master_with_a_range_exports_its_normal_drawing() {
+    use glyphcraft_engine::model::AxisRule;
+    let mut s = between_masters(vec![]);
+    s.edit("a [] layer", |font| {
+        let mut h = font.glyph_mut("H")?;
+        let mut normal = h.layers[0].clone();
+        normal.id = "thinNormal".into();
+        normal.shapes = vec![Shape::Path(Contour::rect(0.0, 0.0, 300.0, 700.0))];
+        normal.info.attrs.axis_rules = vec![AxisRule { min: None, max: None }];
+        h.layers[0].info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+        h.layers.push(normal);
+        Ok(())
+    })
+    .unwrap();
+    let h = probe(&built_by(&mut s, "file.exportStatic"), 'H');
+    assert_eq!((h.x_min, h.x_max), (0.0, 300.0));
+}
