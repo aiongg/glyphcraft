@@ -300,6 +300,34 @@ fn masters_are_compared_with_their_neighbour_toward_the_default() {
 }
 
 #[test]
+fn the_master_graph_lists_every_master_after_its_neighbour_with_its_place() {
+    let mut font = font();
+    Arc::make_mut(&mut font.axes).push(Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() });
+    let masters = Arc::make_mut(&mut font.masters);
+    for m in masters.iter_mut() {
+        m.location.push(0.0);
+    }
+    masters.push(Master { id: "m03".into(), name: "Light".into(), location: vec![300.0, 0.0], ..Default::default() });
+    masters.push(Master { id: "m04".into(), name: "Medium".into(), location: vec![550.0, 0.0], ..Default::default() });
+    masters.push(Master { id: "m05".into(), name: "Italic".into(), location: vec![400.0, 1.0], ..Default::default() });
+    let graph = master_graph(&font).unwrap();
+    let at = |id: &str| graph.iter().position(|m| m.id == id).unwrap();
+    let up = |id: &str| graph[at(id)].compared_with.clone();
+    let place = |id: &str| graph[at(id)].location.iter().map(|(t, v)| format!("{t}={v}")).collect::<Vec<_>>().join(" ");
+    assert_eq!(graph.len(), 5);
+    assert_eq!((up("m01"), up("m05")), (None, None), "no step leads from one listed value to another");
+    assert_eq!([up("m03"), up("m04"), up("m02")], ["m01", "m01", "m04"].map(|id| Some(id.to_string())));
+    assert!(at("m01") < at("m04") && at("m04") < at("m02"));
+    assert_eq!([place("m01"), place("m02"), place("m03"), place("m04")], ["ital=0", "wght=1 ital=0", "wght=-1 ital=0", "wght=0.5 ital=0"]);
+    assert_eq!(place("m05"), "ital=1");
+    assert_eq!(compared_masters(&font).len(), 3, "the pairs leave out where a tree starts");
+    let masters = Arc::make_mut(&mut font.masters);
+    let last = masters[0].clone();
+    masters.resize(MAX_COMPAT_MASTERS + 1, last);
+    assert!(master_graph(&font).is_none() && compared_masters(&font).is_empty());
+}
+
+#[test]
 fn an_open_path_is_reported_and_stops_the_other_tests() {
     let mut font = font();
     let mut open = nodes(&rect(0.0, 0.0, 100.0, 100.0));

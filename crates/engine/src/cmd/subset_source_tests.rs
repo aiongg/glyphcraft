@@ -154,3 +154,28 @@ fn feature_code_loses_removed_glyphs_rule_by_rule() {
     // Code that names no removed glyph comes back unchanged.
     assert_eq!(p.code("sub a by b; # c\n"), "sub a by b; # c\n");
 }
+
+#[test]
+fn a_source_subset_keeps_the_glyphs_of_variation_sequences_as_a_compiled_one_does() {
+    let d = dir("sequences");
+    let input = d.join("Sequences.glyphcraft");
+    let mut f = source();
+    let sequence = |base, selector, glyph: &str| glyphcraft_model::VariationSequence { base, selector, glyph: glyph.into() };
+    Arc::make_mut(&mut f.info).variation_sequences =
+        vec![sequence(0x41, 0xFE00, "A.sc"), sequence(0x41, 0xFE01, "f_i"), sequence(0x42, 0xFE00, "B.sc")];
+    crate::io::save(&f, &input, crate::io::SaveFormat::Native).unwrap();
+    let mut s = Session::new();
+    for (keep, all, glyphs) in [
+        (json!({"unicodes": [0x41]}), false, vec![".notdef", "A"]),
+        (json!({"unicodes": [0x41, 0xFE00]}), false, vec![".notdef", "A", "A.sc"]),
+        (json!({"unicodes": [0x41]}), true, vec![".notdef", "A", "A.sc", "f_i"]),
+    ] {
+        let output = d.join("Out.glyphcraft");
+        let r = s.execute("font.subset", &json!({"font": input, "keep": keep, "retainAllVariationSequences": all, "output": output})).unwrap();
+        assert_eq!(r["retained"], json!(glyphs), "{keep} {all}");
+        let (out, _) = crate::io::open(&output, None).unwrap();
+        let left: Vec<&str> = out.info.variation_sequences.iter().map(|s| s.glyph.as_str()).collect();
+        assert_eq!(left, glyphs[2..], "the sequences of removed glyphs go");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}

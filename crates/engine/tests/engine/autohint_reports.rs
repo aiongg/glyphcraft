@@ -151,6 +151,58 @@ fn autohint_ps_list_fd_dicts_assigns_glyphs_to_override_sets() {
     assert!(err.to_string().contains("line 2"), "{err}");
 }
 
+/// With `allInstances` every exporting static instance follows the masters, with the zones and stems it
+/// interpolates to.
+#[test]
+fn autohint_ps_list_fd_dicts_lists_the_instances_between_masters() {
+    use glyphcraft_engine::model::{AlignmentZone, Axis, Instance, StemDef};
+    let mut s = session();
+    s.edit("masters", |font| {
+        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        font.stems = Arc::new(vec![StemDef { name: "v".into(), horizontal: false, ..StemDef::default() }]);
+        let mut light = font.default_master()?.clone();
+        light.location = vec![100.0];
+        light.zones = vec![AlignmentZone { pos: 700.0, size: 10.0 }, AlignmentZone { pos: 0.0, size: -10.0 }];
+        light.stem_values = vec![40.0];
+        let mut bold = light.clone();
+        bold.id = "m02".into();
+        bold.location = vec![200.0];
+        bold.zones = vec![AlignmentZone { pos: 740.0, size: 20.0 }, AlignmentZone { pos: 0.0, size: -20.0 }];
+        bold.stem_values = vec![120.0];
+        font.masters = Arc::new(vec![light, bold]);
+        let at = |name: &str, wght: f64| Instance { name: name.into(), location: vec![wght], ..Instance::default() };
+        let hidden = Instance { exports: false, ..at("Hidden", 125.0) };
+        let variable = Instance { kind: Some("variable".into()), ..at("VF", 100.0) };
+        font.instances = Arc::new(vec![hidden, at("Medium", 150.0), variable]);
+        Ok(())
+    })
+    .unwrap();
+    let before = s.font().unwrap().clone();
+    let r = run(&mut s, "autohint.ps.listFdDicts", json!({"allInstances": true}));
+    let dicts = r["dicts"].as_array().unwrap();
+    let places: Vec<(&Value, &Value)> = dicts.iter().map(|d| (&d["master"], &d["instance"])).collect();
+    assert_eq!(places, [(&json!("m01"), &Value::Null), (&json!("m02"), &Value::Null), (&Value::Null, &json!("Medium"))], "{r}");
+    let medium = dicts.last().unwrap();
+    assert_eq!((&medium["instanceIndex"], &medium["fontName"]), (&json!(1), &json!("Medium")));
+    assert_eq!(medium["blueValues"], json!([[-15.0, 0.0], [720.0, 735.0]]));
+    assert_eq!(medium["dominantV"], json!([80.0]));
+    assert_eq!(medium["glyphs"], dicts.first().unwrap()["glyphs"]);
+    assert_eq!(*s.font().unwrap(), before, "a report changes nothing");
+    let r = run(&mut s, "autohint.ps.listFdDicts", json!({}));
+    assert_eq!(r["dicts"].as_array().map(Vec::len), Some(1), "the default master alone");
+
+    // An instance no master setup gives is named in a warning; the others are still listed.
+    s.edit("bad", |font| {
+        Arc::make_mut(&mut font.instances).insert(0, Instance { name: "Nowhere".into(), location: vec![1e12], ..Instance::default() });
+        Ok(())
+    })
+    .unwrap();
+    let r = run(&mut s, "autohint.ps.listFdDicts", json!({"allInstances": true}));
+    assert!(r["dicts"].as_array().unwrap().iter().any(|d| d["instance"] == "Medium"), "{r}");
+    assert!(r["dicts"].as_array().unwrap().iter().all(|d| d["instance"] != "Nowhere"), "{r}");
+    assert!(r["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("Nowhere")), "{r}");
+}
+
 /// More standard stems than a CFF font keeps are cut to the first 12, and the reports say so.
 #[test]
 fn autohint_ps_list_fd_dicts_warns_when_the_stems_are_cut() {

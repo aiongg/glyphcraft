@@ -1,11 +1,8 @@
-//! The parts of `font.compareGlyphs` beyond outlines and code points (H.cli.11): bitmap strikes,
-//! compared in the fonts as opened, and substitutions and positioning, compared as the compiled
-//! layout tables apply them ([`glyphcraft_tables::layout_rules`]).
+//! The bitmap strikes of `font.compareGlyphs` (H.cli.11), compared in the fonts as opened.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use glyphcraft_model::{BitmapStrike, Font, StrikeGlyph};
-use glyphcraft_tables::layout_rules::Rules;
 use serde_json::{Value, json};
 
 use crate::Result;
@@ -58,17 +55,4 @@ fn flat(s: &BitmapStrike) -> Result<std::borrow::Cow<'_, BitmapStrike>> {
         Some(f) => Ok(std::borrow::Cow::Owned(f)),
         None => Ok(std::borrow::Cow::Borrowed(s)),
     }
-}
-
-/// The glyphs whose rules differ: `{glyph, onlyInA: [rule], onlyInB: [rule]}` in glyph-name order.
-pub(super) fn compare_rules(a: &Rules, b: &Rules) -> Vec<Value> {
-    let empty = BTreeSet::new();
-    let names: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
-    names
-        .into_iter()
-        .filter_map(|name| {
-            let (x, y) = (a.get(name).unwrap_or(&empty), b.get(name).unwrap_or(&empty));
-            (x != y).then(|| json!({ "glyph": name, "onlyInA": x.difference(y).collect::<Vec<_>>(), "onlyInB": y.difference(x).collect::<Vec<_>>() }))
-        })
-        .collect()
 }

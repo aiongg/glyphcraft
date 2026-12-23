@@ -53,6 +53,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("vertical", false, "set the text layout top to bottom, in columns from the right"),
     OptSpec::switch("no-palt-in-kern", false, "text layout: leave the palt advance changes out of the pair kerning"),
     OptSpec::value("units", "font|N", "font", "boxes, hints, digi, synopsis and vorg print numbers in N units per em (1000) instead of the font's"),
+    OptSpec::value("precision", "N", "", "SVG: decimal places of the path data, 0 to 6 (default 3)"),
     OptSpec::list("fit-bbox", "L,B,R,T", "", "outline pages show this font-unit rectangle instead of one fitted to each glyph"),
     OptSpec::list("scale", "SX[,SY]", "", "stretch every glyph and its advance by SX horizontally and SY (default SX) vertically"),
     OptSpec::list("margins", "T,R,B,L", "", "page margins in points, top, right, bottom, left (default 36 on every side)"),
@@ -225,6 +226,10 @@ fn params(parsed: &args::Parsed) -> Result<Map<String, Value>, Failure> {
     if let Some(v) = parsed.value("units").filter(|v| !v.is_empty() && *v != "font") {
         let n = v.parse::<f64>().ok().filter(|n| n.is_finite()).ok_or_else(|| usage(format!("--units takes font or a number, got `{v}`")))?;
         p.insert("units".into(), json!(n));
+    }
+    if let Some(v) = parsed.value("precision").filter(|v| !v.is_empty()) {
+        let n = v.parse::<u8>().map_err(|_| usage(format!("--precision takes a number of decimal places, got `{v}`")))?;
+        p.insert("precision".into(), json!(n));
     }
     for (option, key, count) in [("fit-bbox", "fitBbox", 4usize), ("margins", "margins", 4)] {
         let list = parsed.list(option);
@@ -505,6 +510,8 @@ mod tests {
             "BASE",
             "--units",
             "1000",
+            "--precision",
+            "2",
             "--fit-bbox",
             "0,-200,1000,800",
             "--scale",
@@ -527,13 +534,16 @@ mod tests {
         let p = params(&args::parse(OPTIONS, &args).unwrap()).unwrap();
         assert_eq!(p["baseline"], "BASE");
         assert_eq!(p["units"], 1000.0);
+        assert_eq!(p["precision"], 2);
         assert_eq!(p["fitBbox"], json!([0.0, -200.0, 1000.0, 800.0]));
         assert_eq!(p["scale"], json!({ "x": 1.5 }));
         assert_eq!(p["margins"], json!([10.0, 20.0, 30.0, 40.0]));
         assert_eq!((p["cidLayout"].as_str(), p["errorLog"].as_str()), (Some("p.txt"), Some("e.log")));
         assert_eq!(p["pointLabels"], json!(["index", "type"]));
         assert_eq!((p["vertical"].as_bool(), p["paltInKern"].as_bool()), (Some(true), Some(false)));
-        let bad: Vec<String> = ["A.otf", "--margins", "1,2"].iter().map(|s| s.to_string()).collect();
-        assert!(params(&args::parse(OPTIONS, &bad).unwrap()).is_err());
+        for bad in [["A.otf", "--margins", "1,2"], ["A.otf", "--precision", "fine"]] {
+            let bad: Vec<String> = bad.iter().map(|s| s.to_string()).collect();
+            assert!(params(&args::parse(OPTIONS, &bad).unwrap()).is_err());
+        }
     }
 }

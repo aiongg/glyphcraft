@@ -412,6 +412,23 @@ fn check_interpolation_takes_master_files_in_order() {
         "neighbours in the order given"
     );
 
+    // The tree alone: as text, as JSON and into a file. The files have an order and no locations.
+    let (code, stdout, stderr) = cli(&["check", "interpolation", &light, &middle, &bold, "--show-graph"]);
+    assert_eq!((code, stdout.as_str()), (0, "Light\n└── Middle\n    └── Bold\n"), "{stderr}");
+    let tree = dir.join("tree.txt");
+    let (code, stdout, _) = cli(&["check", "interpolation", &light, &middle, &bold, "--show-graph", "--json", "-o", tree.to_str().unwrap()]);
+    let doc: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(code, 0);
+    assert_eq!(doc["masterGraph"][0], json!({"master": "Light", "name": "Light", "comparedWith": null}));
+    assert_eq!(std::fs::read_to_string(&tree).unwrap(), "Light\n└── Middle\n    └── Bold\n");
+    for refused in [["--glyphs", "A"], ["--tolerance", "0.5"], ["--format", "html"], ["--pdf", "x.pdf"], ["-o", light.as_str()]] {
+        let (code, _, stderr) = cli(&["check", "interpolation", &light, &middle, "--show-graph", refused[0], refused[1]]);
+        assert_eq!(code, 2, "{refused:?}: {stderr}");
+    }
+    // Standard error is no terminal here, so nothing is drawn.
+    let (_, _, stderr) = cli(&["check", "interpolation", &light, &bold, "--glyphs", "A", "--progress"]);
+    assert!(!stderr.contains("[#") && !stderr.contains("[-"), "{stderr}");
+
     // A glyph two masters have and a third lacks, and two masters restricted by name.
     let without = master_ufo(&dir, "Sparse", 1000, None);
     let (_, stdout, _) = cli(&["check", "interpolation", &light, &middle, &without, "--json"]);
