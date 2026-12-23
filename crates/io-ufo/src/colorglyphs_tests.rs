@@ -1,4 +1,6 @@
-use glyphcraft_model::{ColorStop, Extend, GradientKind, Node, NodeKind, Path, Transform};
+use std::sync::Arc;
+
+use glyphcraft_model::{Axis, ColorStop, Extend, GradientKind, Node, NodeKind, Path, Transform};
 use glyphcraft_plist::Num;
 
 use super::*;
@@ -401,4 +403,228 @@ fn elliptical_gradients_of_shapes_and_of_a_painted_master_layer_come_back() {
     assert_eq!(gradients(&back), gradients(&font));
     assert_eq!(gradients(&back).len(), 3);
     assert_eq!(crate::ufo::write(&back).unwrap(), out);
+}
+
+/// The start of the save report's line for master layers that open as separate layers.
+const MASTER_LOSS: &str = "the full colour of master layers";
+const RECORD_DROPPED: &str = "no longer fits the colour layer list or the outlines";
+
+fn palette_fill(index: u16) -> ShapeAttrs {
+    fill(Color::Palette { index, alpha: 1.0 })
+}
+
+/// Rectangles side by side, from `x` on, one for each palette index.
+fn row(x: f64, fills: &[u16]) -> Vec<Shape> {
+    let mut left = x;
+    let mut out = Vec::new();
+    for index in fills {
+        out.push(rect(left, 0.0, left + 80.0, 700.0, palette_fill(*index)));
+        left += 100.0;
+    }
+    out
+}
+
+/// Shapes to compare: a path as it is, a component by its glyph, its place and its paint, because a
+/// GLIF gives it a matrix.
+fn comparable(shapes: &[Shape]) -> Vec<(Option<Shape>, String, [f64; 6], ShapeAttrs)> {
+    shapes
+        .iter()
+        .map(|s| match s {
+            Shape::Component(c) => (None, c.glyph.clone(), c.affine().as_coeffs(), c.info.attrs.clone()),
+            other => (Some(other.clone()), String::new(), [0.0; 6], ShapeAttrs::default()),
+        })
+        .collect()
+}
+
+fn paint_master(font: &mut Font, glyph: &str, master: &str, shapes: Vec<Shape>) {
+    let mut g = font.glyph_mut(glyph).unwrap();
+    let l = g.layer_mut(master).unwrap();
+    l.info.attrs.full_color = true;
+    l.shapes = shapes;
+}
+
+/// The path of the GLIF of `glyph` in the default layer.
+fn glif_of(files: &Files, glyph: &str) -> String {
+    let name = format!("name=\"{glyph}\"");
+    files.iter().find(|(k, v)| k.starts_with("glyphs/") && String::from_utf8_lossy(v).contains(&name)).map(|(k, _)| k.clone()).unwrap()
+}
+
+/// Replaces the first `from` after `after` in the file at `path`.
+fn edit(files: &mut Files, path: &str, after: &str, from: &str, to: &str) {
+    let text = String::from_utf8(files[path].clone()).unwrap();
+    let (before, rest) = text.split_once(after).unwrap_or_else(|| panic!("{after} in {text}"));
+    assert!(rest.contains(from), "{from} in {rest}");
+    let text = format!("{before}{after}{}", rest.replacen(from, to, 1));
+    files.insert(path.to_string(), text.into_bytes());
+}
+
+#[test]
+fn a_master_layer_of_several_fills_comes_back() {
+    let moved = |glyph: &str, x: f64, attrs: ShapeAttrs| {
+        let mut c = Component::new(glyph, x, 0.0);
+        c.info.attrs = attrs;
+        Shape::Component(c)
+    };
+    // `B`'s master layer is full colour, so a component of it without a fill paints its colours.
+    let colour_glyph = || moved("B", 300.0, ShapeAttrs::default());
+    let first = || rect(100.0, 0.0, 180.0, 700.0, palette_fill(0));
+    let cases: [(&str, Vec<Shape>, Vec<usize>); 5] = [
+        ("two fills", row(100.0, &[0, 0, 1]), vec![2, 1]),
+        ("a fill that comes twice", row(100.0, &[0, 1, 1, 0]), vec![1, 2, 1]),
+        ("a component with a fill", vec![moved("C", 20.0, palette_fill(1)), first()], vec![1, 1]),
+        ("a component of a colour glyph", vec![first(), colour_glyph()], vec![1, 1]),
+        ("that component alone", vec![colour_glyph()], vec![1]),
+    ];
+    for (what, shapes, runs) in cases {
+        for more in [false, true] {
+            let what = format!("{what}, another full-colour layer: {more}");
+            let mut font = crate::ufo::read(&ufo(PALETTES)).unwrap();
+            let m = font.masters[0].id.clone();
+            paint_master(&mut font, "B", &m, row(120.0, &[1]));
+            paint_master(&mut font, "A", &m, shapes.clone());
+            if more {
+                font.glyph_mut("A").unwrap().layers.push(full_color(&m, "L1", row(140.0, &[1, 0])));
+            }
+            let losses = crate::ufo::info_losses(&font);
+            assert!(!losses.iter().any(|l| l.contains(MASTER_LOSS)), "{what}: {losses:?}");
+
+            let mut files = crate::ufo::write(&font).unwrap();
+            let plain = crate::ufo::read_plain(&files).unwrap().0;
+            assert_eq!(full_color_runs(&plain.glyph("A").unwrap().layers[0]), Some(runs.clone()), "{what}");
+            assert_eq!(full_color_runs(&plain.glyph("B").unwrap().layers[0]), None, "{what}: one fill needs no record");
+
+            // Another tool's file names for the made glyphs stay.
+            let made: Vec<String> = files
+                .iter()
+                .filter(|(k, v)| k.starts_with("glyphs/") && String::from_utf8_lossy(v).contains(".color"))
+                .map(|(k, _)| k.clone())
+                .collect();
+            for path in made.iter().filter(|p| p.ends_with(".glif")) {
+                let old = path.strip_prefix("glyphs/").unwrap();
+                edit(&mut files, "glyphs/contents.plist", "", &format!("<string>{old}</string>"), &format!("<string>own_{old}</string>"));
+                let v = files.remove(path).unwrap();
+                files.insert(format!("glyphs/own_{old}"), v);
+            }
+
+            let (back, warnings) = crate::ufo::read_reporting(&files).unwrap();
+            assert_eq!(warnings, Vec::<String>::new(), "{what}");
+            assert_eq!(back.glyphs.len(), 3, "{what}: the made glyphs are gone");
+            let (a, b) = (painted(&back, "A"), painted(&font, "A"));
+            assert_eq!(a.len(), if more { 2 } else { 1 }, "{what}");
+            for (a, b) in a.iter().zip(&b) {
+                assert_eq!(comparable(&a.shapes), comparable(&b.shapes), "{what}");
+            }
+            assert!(back.glyph("A").unwrap().layers[0].info.attrs.full_color, "{what}");
+            assert_eq!(crate::ufo::write(&back).unwrap(), files, "{what}: written again the same");
+        }
+    }
+}
+
+/// Each source of a designspace has a list of its own, so a glyph may be painted in place in one and
+/// in runs in another.
+#[test]
+fn master_layers_with_fills_of_their_own_come_back_from_a_designspace() {
+    let cases: [(&[u16], &[u16], bool); 4] =
+        [(&[0, 0, 1], &[0, 1, 0], true), (&[0, 0], &[1, 0], true), (&[1, 0], &[0], true), (&[0], &[0, 1], false)];
+    for (light, dark, dark_master) in cases {
+        let what = format!("{light:?} and {dark:?}, the second on its master layer: {dark_master}");
+        let mut font = Font::new("Painted");
+        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        let mut bold = font.masters[0].clone();
+        (bold.id, bold.name, bold.location) = ("m02".into(), "Bold".into(), vec![700.0]);
+        Arc::make_mut(&mut font.masters).push(bold);
+        for name in font.glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>() {
+            let mut g = font.glyph_mut(&name).unwrap();
+            let mut l = g.layers[0].clone();
+            (l.id, l.master) = ("m02".into(), "m02".into());
+            g.layers.push(l);
+        }
+        paint_master(&mut font, "A", "m01", row(100.0, light));
+        if dark_master {
+            paint_master(&mut font, "A", "m02", row(110.0, dark));
+        } else {
+            let mut a = font.glyph_mut("A").unwrap();
+            a.layer_mut("m02").unwrap().shapes = vec![rect(50.0, 0.0, 550.0, 700.0, ShapeAttrs::default())];
+            a.layers.push(full_color("m02", "L1", row(110.0, dark)));
+        }
+        let losses = crate::designspace::info_losses(&font);
+        assert!(!losses.iter().any(|l| l.contains(MASTER_LOSS)), "{what}: {losses:?}");
+
+        let out = crate::designspace::write(&font).unwrap();
+        let (back, warnings) = crate::designspace::read_reporting(&out.document, &out.ufos).unwrap();
+        assert!(!warnings.iter().any(|w| w.contains(RECORD_DROPPED)), "{what}: {warnings:?}");
+        assert_eq!(back.glyphs.len(), font.glyphs.len(), "{what}: the made glyphs are gone");
+        let shapes = |font: &Font| -> Vec<(String, bool, Vec<Shape>)> {
+            let mut out: Vec<_> = font
+                .glyph("A")
+                .unwrap()
+                .layers
+                .iter()
+                .map(|l| (format!("{} {}", l.master, l.is_master_layer()), l.info.attrs.full_color, l.shapes.clone()))
+                .collect();
+            out.sort_by(|a, b| a.0.cmp(&b.0));
+            out
+        };
+        assert_eq!(shapes(&back), shapes(&font), "{what}");
+    }
+}
+
+type Edit<'a> = &'a dyn Fn(&mut Files);
+
+/// The record of the runs holds only while the list and the outlines are those it was written with.
+#[test]
+fn a_record_of_fills_that_does_not_fit_leaves_every_drawing_in_a_layer() {
+    let mut font = crate::ufo::read(&ufo(PALETTES)).unwrap();
+    let m = font.masters[0].id.clone();
+    paint_master(&mut font, "A", &m, row(100.0, &[0, 0, 1]));
+    let files = crate::ufo::write(&font).unwrap();
+    let (a, run) = (glif_of(&files, "A"), glif_of(&files, "A.color1"));
+    let swap = |files: &mut Files| {
+        for (from, to) in [("A.color0", "A.swap"), ("A.color1", "A.color0"), ("A.swap", "A.color1")] {
+            edit(files, "lib.plist", COLOR_LAYERS, &format!("<string>{from}</string>"), &format!("<string>{to}</string>"));
+        }
+    };
+    let cases: [(&str, usize, Edit<'_>); 6] = [
+        ("the outline changed", 2, &|f| edit(f, &a, "", "x=\"100\"", "x=\"90\"")),
+        ("the paints in another order", 2, &swap),
+        ("a made glyph changed", 2, &|f| edit(f, &run, "", "x=\"300\"", "x=\"290\"")),
+        ("a made glyph in use", 2, &|f| {
+            f.insert("features.fea".into(), b"feature ss01 {\n    sub A by A.color1;\n} ss01;\n".to_vec());
+        }),
+        ("a number that does not add up", 2, &|f| edit(f, &a, "fullColorRuns", "<integer>2</integer>", "<integer>3</integer>")),
+        ("no list", 0, &|f| edit(f, "lib.plist", "", COLOR_LAYERS, "org.example.colorLayers")),
+    ];
+    for (what, layers, change) in cases {
+        let mut files = files.clone();
+        change(&mut files);
+        let (back, warnings) = crate::ufo::read_reporting(&files).unwrap();
+        assert!(matches!(warnings.as_slice(), [w] if w.contains(RECORD_DROPPED) && w.ends_with(": A")), "{what}: {warnings:?}");
+        let master = &back.glyph("A").unwrap().layers[0];
+        assert_eq!((master.info.attrs.full_color, master.shapes.len()), (false, 3), "{what}");
+        assert_eq!(painted(&back, "A").len(), layers, "{what}");
+        let again = crate::ufo::read_reporting(&crate::ufo::write(&back).unwrap()).unwrap().1;
+        assert_eq!(again, Vec::<String>::new(), "{what}: the record is gone");
+    }
+
+    // A damaged record stays in the file.
+    let mut damaged = files.clone();
+    edit(&mut damaged, &a, "fullColorRuns", "<integer>2</integer>", "<integer>0</integer>");
+    let (back, warnings) = crate::ufo::read_reporting(&damaged).unwrap();
+    assert!(matches!(warnings.as_slice(), [w] if w.contains("`fullColorRuns`")), "{warnings:?}");
+    assert_eq!((back.glyph("A").unwrap().layers[0].info.attrs.full_color, painted(&back, "A").len()), (false, 2));
+    assert!(String::from_utf8_lossy(&crate::ufo::write(&back).unwrap()[&a]).contains("fullColorRuns"));
+
+    // Another tool's fills are the list's to say.
+    paint_master(&mut font, "A", &m, row(100.0, &[1, 1, 0]));
+    let mut filled = files.clone();
+    filled.insert("lib.plist".into(), crate::ufo::write(&font).unwrap()["lib.plist"].clone());
+    let (back, warnings) = crate::ufo::read_reporting(&filled).unwrap();
+    assert_eq!(warnings, Vec::<String>::new());
+    assert_eq!(painted(&back, "A").iter().map(|l| l.shapes.clone()).collect::<Vec<_>>(), [row(100.0, &[1, 1, 0])]);
+
+    // Without a record the paints may be layers that were drawn apart from the master layer.
+    let (back, warnings) = crate::ufo::read_reporting(&crate::ufo::write_plain(&font).unwrap()).unwrap();
+    assert_eq!(warnings, Vec::<String>::new());
+    assert_eq!((back.glyph("A").unwrap().layers[0].info.attrs.full_color, painted(&back, "A").len()), (false, 2));
 }
