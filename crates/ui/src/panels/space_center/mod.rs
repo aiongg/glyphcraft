@@ -33,6 +33,7 @@ use craft::ui::text::{NumberField, TextField};
 use egui::Ui;
 use serde_json::{Value, json};
 
+use super::widgets::labelled;
 use crate::app::Msg;
 use crate::app::models::space_center::{MatrixColumn, SpaceCenterModel};
 use crate::canvas::images::cells::CellImages;
@@ -142,17 +143,25 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
 
 fn fields(ui: &mut Ui, words: &SpaceCenterWords, model: &SpaceCenterModel, sent: &mut Vec<Msg>) {
     let state = &model.state;
-    let _ = Row::new().fill_width().show(ui, |ui, _| {
-        for (key, label, current) in
-            [("text", &words.text, &state.text), ("before", &words.before, &state.before), ("after", &words.after, &state.after)]
-        {
-            let mut typed = current.clone();
+    let mut field = |ui: &mut Ui, key: &str, label: &Label, current: &String| {
+        let mut typed = current.clone();
+        let _ = labelled(ui, label, |ui| {
             TextField::new(label.clone(), Bind::bound(&mut typed)).show(ui);
-            if typed != *current {
-                sent.push(shell("window.spaceCenter", json!({ key: typed })));
-            }
+        });
+        if typed != *current {
+            sent.push(shell("window.spaceCenter", json!({ key: typed })));
         }
+    };
+    field(ui, "text", &words.text, &state.text);
+    let _ = Row::new().fill_width().show(ui, |ui, _| {
+        field(ui, "before", &words.before, &state.before);
+        field(ui, "after", &words.after, &state.after);
     });
+}
+
+/// The number committed in a field over `value` with `label` beside it.
+fn number(ui: &mut Ui, label: &Label, value: f64) -> Option<f64> {
+    labelled(ui, label, |ui| NumberField::new(label.clone(), Bind::given(Some(value))).show(ui).edit.events.committed().copied().flatten()).flatten()
 }
 
 fn options(ui: &mut Ui, words: &SpaceCenterWords, model: &SpaceCenterModel, sent: &mut Vec<Msg>) {
@@ -161,7 +170,7 @@ fn options(ui: &mut Ui, words: &SpaceCenterWords, model: &SpaceCenterModel, sent
     let modes: Vec<Entry<LineMode>> =
         LineMode::ALL.into_iter().zip([&words.multi, &words.single, &words.waterfall]).map(|(mode, label)| Entry::new(mode, label.clone())).collect();
     let _ = Row::new().fill_width().wrap(true).show(ui, |ui, _| {
-        if let Some(Some(size)) = NumberField::new(words.size.clone(), Bind::given(Some(state.size))).show(ui).edit.events.committed() {
+        if let Some(size) = number(ui, &words.size, state.size) {
             sent.push(shell("window.spaceCenter", json!({ "size": size })));
         }
         if let Some(mode) = Segmented::new(words.line_mode.clone(), Bind::given(state.line_mode), &modes).show(ui).events.committed()
@@ -170,8 +179,10 @@ fn options(ui: &mut Ui, words: &SpaceCenterWords, model: &SpaceCenterModel, sent
             sent.push(shell("window.spaceCenter", json!({ "lineMode": mode.id() })));
         }
         let suffix = state.suffix.clone().unwrap_or_default();
-        if let Some(typed) = TextField::new(words.suffix.clone(), Bind::given(suffix.clone())).show(ui).events.committed()
-            && *typed != suffix
+        let typed =
+            labelled(ui, &words.suffix, |ui| TextField::new(words.suffix.clone(), Bind::given(suffix.clone())).show(ui).events.committed().cloned());
+        if let Some(typed) = typed.flatten()
+            && typed != suffix
         {
             sent.push(shell("view.setPreferredSuffix", json!({ "suffix": typed })));
         }
@@ -179,10 +190,10 @@ fn options(ui: &mut Ui, words: &SpaceCenterWords, model: &SpaceCenterModel, sent
             sent.push(shell("view.setSpacingCutOff", json!({ "on": on })));
         }
         display_menu(ui, words, model, sent);
-        if let Some(Some(v)) = NumberField::new(words.line_space.clone(), Bind::given(Some(display.line_space))).show(ui).edit.events.committed() {
+        if let Some(v) = number(ui, &words.line_space, display.line_space) {
             sent.push(shell("view.setSpaceCenterDisplay", json!({ "lineSpace": v })));
         }
-        if let Some(Some(v)) = NumberField::new(words.tracking.clone(), Bind::given(Some(display.tracking))).show(ui).edit.events.committed() {
+        if let Some(v) = number(ui, &words.tracking, display.tracking) {
             sent.push(shell("view.setSpaceCenterDisplay", json!({ "tracking": v })));
         }
     });
@@ -279,10 +290,18 @@ fn matrix(ui: &mut Ui, words: &SpaceCenterWords, model: &SpaceCenterModel, sent:
 fn cells(ui: &mut Ui, words: &SpaceCenterWords, model: &SpaceCenterModel, sent: &mut Vec<Msg>) {
     let selected = model.state.selected.and_then(|s| model.columns.get(s).map(|c| (s, c)));
     let _ = Row::new().fill_width().show(ui, |ui, _| {
-        for (row, label) in [(MatrixRow::Left, &words.cell_left), (MatrixRow::Width, &words.cell_width), (MatrixRow::Right, &words.cell_right)] {
+        // The short names of the matrix's columns stand beside the fields: three fields share the panel's width.
+        for (row, label, beside) in [
+            (MatrixRow::Left, &words.cell_left, &words.left),
+            (MatrixRow::Width, &words.cell_width, &words.width),
+            (MatrixRow::Right, &words.cell_right, &words.right),
+        ] {
             let shown = format_value(selected.and_then(|(_, c)| c.value(row)));
-            let out = TextField::new(label.clone(), Bind::given(shown.clone())).enabled(selected.is_some()).show(ui);
-            if let (Some(typed), Some((column, _))) = (out.events.committed(), selected)
+            let typed = labelled(ui, beside, |ui| {
+                let field = TextField::new(label.clone(), Bind::given(shown.clone())).enabled(selected.is_some());
+                field.show(ui).events.committed().cloned()
+            });
+            if let (Some(typed), Some((column, _))) = (typed.flatten(), selected)
                 && typed.trim() != shown
                 && !typed.trim().is_empty()
             {

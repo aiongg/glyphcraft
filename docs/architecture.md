@@ -128,7 +128,8 @@ JSON out. Ids follow the reference's menu structure (`file.*`, `edit.*`, `glyph.
 `hint.tt.*`, `audit.*`, `tables.*`).
 
 Each command module has a table (`specs()`), and `COMMAND_TABLES` in `cmd/mod.rs` lists the
-tables in registry order: the order menus and listings show commands in. The tables are installed
+tables in registry order: the order listings show commands in. The menus have an order of their own, the
+table of groups and submenus in `crates/engine/src/menu_layout.rs`. The tables are installed
 once per process (`cmd::install`, called when a session is created); `cmd::registry` builds the
 registry from them, refuses an id registered twice, and answers lookups.
 `crates/engine/tests/engine/command_ids.txt` pins the full id order.

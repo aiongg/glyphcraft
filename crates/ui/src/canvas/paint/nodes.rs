@@ -1,4 +1,4 @@
-//! Nodes and handles, with the display conventions of `docs/spec/03a` § 4 (View › Show Nodes):
+//! Nodes and handles, with the display conventions of `docs/spec/03a` § 4 (View › Nodes):
 //!
 //! | Item | Drawn as |
 //! |---|---|

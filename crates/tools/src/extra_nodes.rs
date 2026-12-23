@@ -71,7 +71,7 @@ pub fn extra_nodes_within(layer: &Layer, work: usize) -> Vec<ExtraNode> {
 
 /// Every place where `layer`'s paths cross one another or themselves, at least [`NODE_DISTANCE`]
 /// from the end nodes of both segments, each place once, in the order found, at most
-/// [`MAX_EXTRA_NODES`]: what View › Show Nodes › Extra Nodes marks. Empty when the layer has more
+/// [`MAX_EXTRA_NODES`]: what View › Nodes › Extra Nodes marks. Empty when the layer has more
 /// segments than can be compared or the comparison runs past [`MAX_CROSSING_POINT_WORK`].
 pub fn crossing_points(layer: &Layer) -> Vec<Point> {
     let mut segments = Vec::new();

@@ -98,7 +98,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "edit.copyMetrics",
             "Copy Width / Sidebearings",
-            ["Edit"],
+            ["Edit", "Copy and Paste"],
             None,
             "{from: glyph, what: ['width' | 'lsb' | 'rsb' | 'verticalAdvance'], to?: [names], layers?: [ids] (default: the first master)} give each glyph in `to` the chosen metrics of `from`, layer by layer (the same layer id in both), without changing outlines: width sets the advance, lsb moves the contents and the width with them, rsb sets the width, verticalAdvance the vertical width; applied in that order, so lsb and rsb together decide the width. A copied value replaces the metrics key of its field. Without `to`, only the values are given. Layers that are empty (for lsb and rsb), under automatic alignment (for width, lsb and rsb) or missing are skipped, as are locked glyphs → {from, values: {layer id: {width?, lsb?, rsb?, verticalAdvance?}}, glyphs: [names changed], skipped: [{glyph, layer?, reason}]}",
             has_doc,

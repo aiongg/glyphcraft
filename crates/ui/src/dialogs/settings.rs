@@ -4,7 +4,7 @@
 //! | Section | Body |
 //! |---|---|
 //! | Appearance | the switches, the handle size, the light and dark colour wells and Standard (`super::settings_appearance`) |
-//! | User Settings | the `user.*` switches and the crash-report contact fields (`settings.set`) |
+//! | User Settings | the `user.*` switches (`settings.set`) and where crash reports go; GlyphCraft sends none, so `user.sendCrashReports` and its contact fields have no control |
 //! | Sample Strings | the groups, plus and minus, the shown group's strings one per line, Default (`settings.*SampleString*`) |
 //! | Sharing | Enable External Preview (`settings.set`), the page's address, the devices waiting with Accept and Refuse (`sharing.answerDevice`), Reset while a device is trusted (`settings.resetTrustedDevices`) |
 //! | Extensions | the Extension Manager's Indexes tab (`super::extension_indexes`) and Open Extension Manager… (`window.pluginManager`) |
@@ -49,11 +49,8 @@ craft::ui::words! {
         no_localization: "glyphcraftSettings.noLocalization" = "Disable Localization";
         no_localization_note: "glyphcraftSettings.noLocalizationNote" = "Keeps the interface in English. Takes effect after GlyphCraft restarts.";
         versions: "glyphcraftSettings.versions" = "Use Versions";
-        versions_note: "glyphcraftSettings.versionsNote" = "Not used yet: GlyphCraft writes a file only when you save it and keeps no earlier versions.";
-        crash_reports: "glyphcraftSettings.crashReports" = "Send Crash Reports";
-        name: "glyphcraftSettings.name" = "Name";
-        email: "glyphcraftSettings.email" = "Email";
-        crash_note: "glyphcraftSettings.crashNote" = "Not used yet: GlyphCraft sends no crash reports. The choice and the contact details are kept.";
+        versions_note: "glyphcraftSettings.versionsNote" = "Each save keeps what the file held before, and closing a font saves it. File › Browse Versions… lists the earlier versions.";
+        crash_note: "glyphcraftSettings.crashNote" = "After a crash, GlyphCraft saves a report on this computer. It sends nothing.";
         groups: "glyphcraftSettings.groups" = "Group";
         add_group: "glyphcraftSettings.addGroup" = "Add Group";
         remove_group: "glyphcraftSettings.removeGroup" = "Remove Group";
@@ -87,9 +84,6 @@ const USER_SWITCHES: [(&str, SwitchWords); 4] = [
     ("user.disableLocalization", |w| (&w.no_localization, &w.no_localization_note)),
     ("user.useVersions", |w| (&w.versions, &w.versions_note)),
 ];
-const CRASH_REPORTS: &str = "user.sendCrashReports";
-const CRASH_NAME: &str = "user.crashReportName";
-const CRASH_EMAIL: &str = "user.crashReportEmail";
 
 /// External Preview as the Sharing section shows it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -107,11 +101,8 @@ pub struct SettingsModel {
     pub section: String,
     /// A font is open: the settings can be edited as text (a dialog acts on the open font).
     pub has_font: bool,
-    /// The `user.*` switches, by id, and the two contact fields.
+    /// The `user.*` switches, by id.
     pub switches: Vec<(String, bool)>,
-    pub crash_reports: bool,
-    pub crash_name: String,
-    pub crash_email: String,
     pub groups: Vec<Group>,
     /// The group the Sample Strings section shows.
     pub group: usize,
@@ -127,15 +118,11 @@ impl SettingsModel {
     pub fn of(app: &GlyphCraftApp) -> SettingsModel {
         let settings = app.session.settings();
         let bool_of = |id: &str| settings.get_bool(id).unwrap_or(false);
-        let text_of = |id: &str| settings.get(id).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
         let state = app.session.sharing();
         SettingsModel {
             section: settings_state::current(&app.view.settings).to_string(),
             has_font: app.session.active().is_some(),
             switches: USER_SWITCHES.iter().map(|(id, _)| ((*id).to_string(), bool_of(id))).collect(),
-            crash_reports: bool_of(CRASH_REPORTS),
-            crash_name: text_of(CRASH_NAME),
-            crash_email: text_of(CRASH_EMAIL),
             groups: settings_state::groups(&app.session),
             group: app.view.settings.group,
             sharing: SharingModel {
@@ -195,16 +182,6 @@ fn user_settings(ui: &mut Ui, model: &SettingsModel, sent: &mut Vec<Msg>, words:
             sent.push(set(id, json!(next)));
         }
         note(ui, text);
-    }
-    if let Some(next) = Checkbox::new(Bind::given(model.crash_reports)).label(words.crash_reports.clone()).show(ui).events.committed() {
-        sent.push(set(CRASH_REPORTS, json!(next)));
-    }
-    for (id, label, value) in [(CRASH_NAME, &words.name, &model.crash_name), (CRASH_EMAIL, &words.email, &model.crash_email)] {
-        Field::new(label.clone()).show(ui, |ui, _| {
-            if let Some(text) = TextField::new(label.clone(), Bind::given(value.clone())).show(ui).events.committed() {
-                sent.push(set(id, json!(text)));
-            }
-        });
     }
     note(ui, &words.crash_note);
     let as_text = Button::new(words.as_text.clone()).tooltip(words.as_text_note.clone()).enabled(model.has_font).show(ui);

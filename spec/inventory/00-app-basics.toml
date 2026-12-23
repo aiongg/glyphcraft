@@ -119,7 +119,7 @@ guesses = [
 [[command]]
 id = "edit.copyAttributes"
 label = "Copy Attributes"
-menu = ["Edit"]
+menu = ["Edit", "Copy and Paste"]
 shortcut = ""
 kind = "engine"
 params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], shapes?: [index], tags?: bool} → {text: string, kind: path|node|tags, tags?: [string]}"
@@ -142,7 +142,7 @@ observe = [
 [[command]]
 id = "edit.pasteAttributes"
 label = "Paste Attributes"
-menu = ["Edit"]
+menu = ["Edit", "Copy and Paste"]
 shortcut = ""
 kind = "engine"
 params = "{glyph?: name, layer?: id, side?: foreground|background, points?: [[shape, node]], shapes?: [index], glyphs?: [name], text: string, scale?: bool} → {glyph, kind: path|node, changed: count, selection, scaled?: {from, to}} | {glyphs, kind: tags, changed: count, tags}"
@@ -334,13 +334,13 @@ guesses = [
 [[command]]
 id = "path.convertToCubic"
 label = "Convert to Cubic"
-menu = ["Path", "Other"]
+menu = ["Path", "Convert"]
 shortcut = ""
 kind = "engine"
 params = "{glyph: name, layer?: id, side?} | {glyphs: [names], layer?: id | layers?: [ids]} | {glyphs | glyph, allMasters: true} → {glyphs, skipped, segments: count}"
 area = "path-ops"
 milestone = "M3"
-summary = "Rewrites quadratic segments as cubic ones, exactly (every quadratic curve has one cubic form). The opposite, path.convertToQuadratic, approximates within the compiler's tolerance. Path › Other in Font View runs it on every selected glyph (fontView.batch.convertToCubic)."
+summary = "Rewrites quadratic segments as cubic ones, exactly (every quadratic curve has one cubic form). The opposite, path.convertToQuadratic, approximates within the compiler's tolerance. Path › Convert in Font View runs it on every selected glyph (fontView.batch.convertToCubic)."
 ref = "Font View › Batch-Processing › Batch Commands"
 status = "handbook"
 notes = "Each implied on-curve point of a quadratic spline becomes a smooth node."
@@ -823,13 +823,14 @@ kind = "engine"
 params = "{view?: edit|fontView, targets?: {glyphs?, layer?, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?, image?}, textMode?: bool, dialogs?: [id], window?: bool, switches?: {key: bool}, platform?: mac|windows|linux} → {menus: [{title, rows: [{command, label, path, shortcut, display, enabled, disabledReason?, params?, tooltip?, checked?, edited?, host?: true, alternate?: {command, label, shortcut, display, enabled, disabledReason?}} | {separator: true, path}]}]}"
 area = "ui-chrome"
 milestone = "M3"
-summary = "The menu bar as a query, for a UI to draw its menus from. Menus in the order File, Edit, Font, Glyph, Path, Filter, View, Script, Window, Help; in each, the engine commands with a menu path in registry order, with the user's shortcut where set. Each row's enabled state and reason are those of `commands.availability` for the same parameters. A command run while Option is held is the `alternate` of its base row (Tidy up Paths carries Tidy up Paths for All Masters) and has no row; rows a dialog takes (Auto Kern, Overlay Fonts…) are left out. Undo and Redo read Undo <step> and Redo <step>. File › Open Recent lists the recent files and Clear Menu; the Window menu ends with the open documents, the active one checked and an unsaved one marked edited; the Script and Filter menus end with the macros and filter modules of `menus.dynamicRows`. With `window` the window's own commands (crates/engine/src/window_commands.rs) follow the engine's in each menu, each with `host: true` because the window runs it; a switch's row is `checked` as `switches` says, else as in a new window. `display` is the shortcut in the symbols of `platform`."
+summary = "The menu bar as a query, for a UI to draw its menus from. Menus in the order File, Edit, Font, Glyph, Path, Filter, View, Script, Window, Help; in each, the engine commands with a menu path in the order, groups and submenus of `MENUS` (crates/engine/src/menu_layout.rs), a separator between groups, with the user's shortcut where set. Each row's enabled state and reason are those of `commands.availability` for the same parameters. A command run while Option is held is the `alternate` of its base row (Tidy up Paths carries Tidy up Paths for All Masters) and has no row; rows a dialog takes (Auto Kern, Overlay Fonts…) are left out. Undo and Redo read Undo <step> and Redo <step>. File › Open Recent lists the recent files and Clear Menu; the Window menu ends with the open documents, the active one checked and an unsaved one marked edited; the Script and Filter menus end with the macros and filter modules of `menus.dynamicRows`. With `window` the window's own commands (crates/engine/src/window_commands.rs) stand at their places in the same order, each with `host: true` because the window runs it; a switch's row is `checked` as `switches` says, else as in a new window. `display` is the shortcut in the symbols of `platform`."
 ref = "GlyphCraft design (decision 0004, item 6)"
 status = "inferred"
 own = true
 guesses = [
   "The Window menu lists 32 documents itself and the rest under More Documents, as the window does; open projects are not listed, since their rows run a window command.",
   "Menus without rows are left out.",
+  "The groups, their order and the submenus of each menu are ours: what people use most stands in the menu itself, the rest in named submenus.",
   "In each menu the window's own commands follow the engine's and come before the macros, the filter modules and the documents, as in the window. The reference app's order of the View and Window menus would settle it.",
   "A name in `switches` that no switch has is refused, so that a misspelt one is noticed.",
   "A greyed row from menus.dynamicRows gives its tooltip as the disabled reason.",

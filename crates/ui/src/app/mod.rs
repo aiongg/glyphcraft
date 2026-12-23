@@ -663,6 +663,8 @@ impl GlyphCraftApp {
         crate::canvas::mark_cloud::refresh(self);
         // Before the stamp: the last answer of several passes projects the models again.
         models::incompatibility::scan(self);
+        crate::shell::compare_fonts::start(self);
+        crate::shell::compare_in_list::start(self);
         let stamp = Stamp::of(&self.session, self.view_revision);
         let mut cx = ProjectCx { session: &mut self.session, view: &self.view };
         let projected = self.models.project(stamp, &mut cx);
@@ -963,6 +965,9 @@ impl ShellApp for GlyphCraftApp {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod menu_order_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]

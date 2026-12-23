@@ -46,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "edit.copyLayerToLayer",
             "Copy Layer to Layer…",
-            ["Edit"],
+            ["Edit", "Copy and Paste"],
             None,
             "{glyphs?: [names] (default: every glyph), from: layer id | fromName: layer name, to: layer id | toName: layer name, mode?: \"replace\" | \"append\" (default replace)} copies the paths and components of layer `from` into layer `to` of each glyph, as one undo step. A name stands for each glyph's first layer of that name that is not a master layer, or for the master layer of the master called so. replace removes the paths and components `to` had (its images and other shapes stay); append adds the copies after them. Widths, anchors and the background are not copied. A glyph without both layers, and a locked glyph the copy would change, is skipped and listed; when no glyph has both layers the command fails → {copied: [names], skipped: [{glyph, reason}]}",
             has_doc,
@@ -56,7 +56,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "edit.pasteAfter",
             "Paste After",
-            ["Edit"],
+            ["Edit", "Copy and Paste"],
             None,
             "{glyph: name, layer?: id (default: the first master's layer), json?: string, text?: string, scale?: bool (default true)} pastes copied glyphs (the text edit.copy returns with `glyphs`) into the layer after its content: each copied glyph's paths and components are moved right by the layer's advance width, then the advance grows by that glyph's width, so several copied glyphs line up as a word. Each copied glyph gives its layer of the same master (by id, else by name), else of the master shown when copying, else its first master layer. Images and shapes the model keeps unread are left out. Glyphs copied in a font of other units per em are scaled to this font's, as edit.paste scales them; `scale: false` pastes the numbers as they are. A component of the glyph itself, a component loop, or a locked glyph refuses it; a drawing fragment is refused: copy whole glyphs → {pasted: [names], width: the new advance, skipped?: shapes left out, scaled?: {from, to} (units per em), selection}",
             has_doc,
@@ -66,7 +66,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             query "font.compareLayers",
             "Compare Layers…",
-            ["Edit"],
+            ["Edit", "Compare"],
             None,
             "{glyphs?: [names] (default: every glyph), layerA: layer id | nameA: layer name, layerB: layer id | nameB: layer name, tolerance?: units (default 0)} compares two layers of each glyph (a name stands for each glyph's first layer of that name that is not a master layer, or for the master layer of the master called so): the advance widths, and the paths and components in order (each node's kind and position, each component's glyph and transform). Positions, widths and component offsets may differ by up to `tolerance` on each axis. A glyph without both layers is listed in `missing`; when no glyph has both the command fails. The shell selects `different` and scrolls to `first` → {different: [names], first?: name, same: count, missing: [names], details: [{glyph, reason}]}",
             has_doc,

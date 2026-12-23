@@ -44,6 +44,23 @@ pub fn shows(app: &GlyphCraftApp) -> bool {
     app.view.workspace.layout().panel_state(&PanelId::CompareInList) != craft::behavior::dock::PanelState::Hidden
 }
 
+/// Puts a panel that shows with none of its documents open on every open font, as `font.compareInTable` does: the
+/// panel can be opened with the saved layout as well. Called before each projection.
+pub fn start(app: &mut GlyphCraftApp) {
+    let documents = app.session.documents();
+    let open = app.view.compare_in_list.docs.iter().any(|id| documents.iter().any(|d| d.id == *id));
+    if open || documents.is_empty() || !shows(app) {
+        return;
+    }
+    match resolve_documents(&app.session, None) {
+        Ok(docs) => {
+            app.view.compare_in_list.docs = docs;
+            app.view_changed();
+        }
+        Err(e) => log::warn!("Compare Fonts in List: {e}"),
+    }
+}
+
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     if command.id != "font.compareInTable" {
         return Err(format!("no Compare Fonts in List command `{}`", command.id));

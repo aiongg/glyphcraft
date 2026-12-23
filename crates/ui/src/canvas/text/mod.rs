@@ -47,9 +47,9 @@ pub struct EditText {
     pub text: Text,
     pub direction: WritingDirection,
     pub kerning: KerningMode,
-    /// View › Show Group Members.
+    /// View › Show More › Show Group Members.
     pub group_members: bool,
-    /// View › Show Measurement Line, and the line's height above the baseline (`None`: half the x-height).
+    /// View › Measure › Show Measurement Line, and the line's height above the baseline (`None`: half the x-height).
     pub measurement: bool,
     pub measurement_height: Option<f64>,
     /// Moves with every change to the text, its cursor or its layout options.
@@ -58,7 +58,7 @@ pub struct EditText {
     pub drag: Option<usize>,
     /// The preview features the text is shaped with.
     pub features: features::Features,
-    /// Edit › Select Sample Text: the window and the string chosen last.
+    /// Edit › Sample Text › Select Sample Text: the window and the string chosen last.
     pub samples: crate::dialogs::sample_strings::SampleStrings,
     /// Find Glyphs: the pop-up, its search and its selected results.
     pub find: crate::dialogs::find_glyphs::FindGlyphs,

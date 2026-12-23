@@ -24,7 +24,7 @@
 [[command]]
 id = "view.showTunniLines"
 label = "Tunni Lines"
-menu = ["View"]
+menu = ["View", "Show More"]
 shortcut = ""
 kind = "engine"
 params = "{on?: bool}"
@@ -83,7 +83,7 @@ observe = [
 [[command]]
 id = "path.selectTunniLines"
 label = "Edit Tunni Lines"
-menu = ["Path"]
+menu = ["Path", "Curves"]
 shortcut = ""
 kind = "engine"
 params = "{glyph, layer?, side?, points?: [[shape, node]], segments?: [[shape, node]], glyph: name}"
@@ -137,7 +137,7 @@ observe = [
 [[command]]
 id = "path.setCurveTension"
 label = "Set Curve Tension"
-menu = ["Path"]
+menu = ["Path", "Curves"]
 shortcut = ""
 kind = "engine"
 params = "{glyph, layer?, side?, points?: [[shape, node]], segments?: [[shape, node]], glyph: name} or {glyphs, layer? | layers?}, tension?: percent, relative?: bool"
@@ -159,7 +159,7 @@ guesses = [
 [[command]]
 id = "view.showCurveTension"
 label = "Show Curve Tension"
-menu = ["View", "Show"]
+menu = ["View", "Show More"]
 shortcut = ""
 kind = "engine"
 params = "{on?: bool}"
@@ -192,7 +192,7 @@ guesses = [
 [[command]]
 id = "path.harmonizeNodes"
 label = "Harmonize Nodes"
-menu = ["Path"]
+menu = ["Path", "Curves"]
 shortcut = ""
 kind = "engine"
 params = "{glyph, layer?, side?, points?: [[shape, node]], glyph: name} or {glyphs, layer? | layers?}"
@@ -211,7 +211,7 @@ guesses = [
 [[command]]
 id = "path.harmonizeHandles"
 label = "Harmonize Handles"
-menu = ["Path", "Handles"]
+menu = ["Path", "Curves"]
 shortcut = ""
 kind = "engine"
 params = "{glyph, layer?, side?, points?: [[shape, node]], glyph: name} or {glyphs, layer? | layers?}, order?: 'g2' | 'g3'"
@@ -513,7 +513,7 @@ guesses = [
 [[command]]
 id = "path.replaceWithCorner"
 label = "Replace with Corner"
-menu = ["Path"]
+menu = ["Path", "Nodes"]
 shortcut = ""
 kind = "engine"
 params = "{glyph, layer?, side?, segments?: [[shape, node]], shapes?: [index] (open paths: their gap), glyph: name}"
@@ -677,7 +677,7 @@ guesses = [
 [[command]]
 id = "view.lockOutline"
 label = "Lock Outline"
-menu = ["View", "Lock"]
+menu = ["View"]
 shortcut = ""
 kind = "engine"
 params = "{on?: bool}"
@@ -899,7 +899,7 @@ guesses = [
 [[command]]
 id = "view.showDetailsAcrossGlyphs"
 label = "Details Across Glyphs"
-menu = ["View"]
+menu = ["View", "Show More"]
 shortcut = ""
 kind = "engine"
 params = "{on?: bool}"
@@ -1358,7 +1358,7 @@ observe = ["Open the reference's opacity settings and note the label and range o
 [[command]]
 id = "component.copyTransformation"
 label = "Copy Component Transformation"
-menu = ["Edit"]
+menu = ["Edit", "Copy and Paste"]
 shortcut = ""
 kind = "engine"
 params = "{glyph: name, layer?: id, component: index, to: [{glyph?: name, layer?: id, components: [indices]}]}"
@@ -1430,7 +1430,7 @@ observe = [
 [[command]]
 id = "glyph.setAutoLayerRecipe"
 label = "Set Auto Layer Recipe"
-menu = ["Glyph"]
+menu = ["Glyph", "Build"]
 shortcut = ""
 kind = "engine"
 params = "{glyph?, glyphs?, masters?: [id], recipe?: string, auto?: bool}"
@@ -1491,7 +1491,7 @@ observe = [
 [[command]]
 id = "anchor.removeExpressions"
 label = "Remove Anchor Expressions"
-menu = ["Glyph", "Anchors"]
+menu = ["Glyph"]
 shortcut = ""
 kind = "engine"
 params = "{glyph?, glyphs?, layers?: [id], anchors?: [name]}"
@@ -1899,7 +1899,7 @@ guesses = [
 [[command]]
 id = "view.showMetricsBeam"
 label = "Metrics Beam"
-menu = ["View"]
+menu = ["View", "Show More"]
 shortcut = ""
 kind = "engine"
 params = "{on?: bool, y?: number}"
@@ -2582,7 +2582,7 @@ observe = [
 [[command]]
 id = "view.animateAxis"
 label = "Animate Axis"
-menu = ["View"]
+menu = ["View", "Text"]
 shortcut = ""
 kind = "ui"
 params = "{axis?: tag (default: the axis under way, else the first with a range), on?: bool}"
@@ -2628,7 +2628,7 @@ observe = [
 [[command]]
 id = "view.showOutlineAtLocation"
 label = "Show Outline at Location"
-menu = ["View"]
+menu = ["View", "Show More"]
 shortcut = ""
 kind = "engine"
 params = "{on?: bool}"
@@ -2989,7 +2989,7 @@ location = "dialog"
 controls = ["file with Choose… (a save chooser offering PDF and SVG)", "points per em", "Export… button: asks where to save when no file is given"]
 area = "proofing"
 milestone = "M13"
-summary = "The dialog of File › Export › Window Contents…: writes what the canvas shows (the edited glyph in its shown layer of the current master) as one PDF or SVG page with file.exportWindowContents; the file's extension chooses the format."
+summary = "The dialog of File › Export › Export Window Contents…: writes what the canvas shows (the edited glyph in its shown layer of the current master) as one PDF or SVG page with file.exportWindowContents; the file's extension chooses the format."
 ref = "FontLab 8 What's new › Formats (File › Export › Window Contents; Preview panel as PDF)"
 status = "docs"
 origin = "fontlab"
@@ -3126,7 +3126,7 @@ origin = "fontlab"
 [[command]]
 id = "view.previewWaterfall"
 label = "Preview Waterfall"
-menu = ["View"]
+menu = ["View", "Text"]
 shortcut = ""
 kind = "ui"
 params = "{on?: bool, sizes?: [number], useOpticalSize?: bool}"
@@ -3351,7 +3351,7 @@ summary = "Searches glyph outlines for a drawn shape and optionally replaces eve
 ref = "FontForge dialogs › Finding shapes within glyphs; FontLab 8 What's new › Edit & refine (Edit › Find Outline)"
 status = "docs"
 origin = "fontforge"
-notes = "Documented, not yet observed. Edit › Find Outline… opens the search (pattern glyph, Allow Flipped, Loose End Points, Tolerance); Find All lists the matches in a follow-up dialog whose Replace All takes a replacement glyph. Edit › Replace Outline… opens the same fields with the replacement and runs Replace All directly; its … menu copies the list of matches. The dialog offers no Find Next or single Replace; the commands give each match an id and replace chosen ones."
+notes = "Documented, not yet observed. Edit › Find › Find Outline… opens the search (pattern glyph, Allow Flipped, Loose End Points, Tolerance); Find All lists the matches in a follow-up dialog whose Replace All takes a replacement glyph. Edit › Replace Outline… opens the same fields with the replacement and runs Replace All directly; its … menu copies the list of matches. The dialog offers no Find Next or single Replace; the commands give each match an id and replace chosen ones."
 guesses = [
   "The pattern and the replacement are drawn in glyphs of their own and named in the dialog, in place of the reference's two small outline editors; drawing panes inside the dialog would settle it.",
   "Restricting to selected glyphs is the selection itself: the selected glyphs, or every glyph when none is selected; an explicit checkbox would settle it.",
@@ -3360,7 +3360,7 @@ guesses = [
 [[command]]
 id = "path.findOutlinePattern"
 label = "Find Outline…"
-menu = ["Edit"]
+menu = ["Edit", "Find"]
 shortcut = ""
 kind = "engine"
 params = "{pattern: [path] | patternGlyph: name, glyph? | glyphs?, layer? | layers?, allowFlipped?: bool, endpointsLoose?: bool, tolerance?: number, allowRotated?: bool, allowScaled?: bool}"
@@ -3382,7 +3382,7 @@ guesses = [
 [[command]]
 id = "path.replaceOutlinePattern"
 label = "Replace Outline…"
-menu = ["Edit"]
+menu = ["Edit", "Find"]
 shortcut = ""
 kind = "engine"
 params = "{the parameters of path.findOutlinePattern, replacement: [path as in `pattern`] (at most 1,024 nodes) | replacementGlyph: name (its paths on each layer, as `patternGlyph`), matches?: [match ids]}"
@@ -3408,7 +3408,7 @@ observe = [
 [[command]]
 id = "path.findIntersections"
 label = "Add Nodes at Intersections"
-menu = ["Path"]
+menu = ["Path", "Nodes"]
 shortcut = ""
 kind = "engine"
 params = "{glyph, layer?, side?, shapes?: [index], glyph: name} or {glyphs, layer? | layers?}"
@@ -3483,7 +3483,7 @@ guesses = [
 [[command]]
 id = "path.makeArc"
 label = "Make Arc"
-menu = ["Path"]
+menu = ["Path", "Curves"]
 shortcut = ""
 kind = "engine"
 params = "{glyph: name, layer?: id, side?, segments?: [[shape, node]], ends?: [[shape, node], [shape, node]]}"
@@ -3504,7 +3504,7 @@ guesses = [
 [[command]]
 id = "path.insertNodeAt"
 label = "Insert Node at Coordinate…"
-menu = ["Path"]
+menu = ["Path", "Nodes"]
 shortcut = ""
 kind = "engine"
 params = "{glyph, layer?, side?, segment: segmentRef, x?: number, y?: number, glyph: name}"
@@ -3688,7 +3688,7 @@ origin = "fontforge"
 [[command]]
 id = "glyph.addSmallCaps"
 label = "Add Small Caps…"
-menu = ["Glyph"]
+menu = ["Glyph", "Build"]
 shortcut = ""
 kind = "engine"
 params = "{glyphs?, masters?: [id], suffix?: string, height?: number, stemScale?: {h?: number, v?: number}, petite?: bool, includeSymbols?: bool}"
@@ -3733,7 +3733,7 @@ guesses = [
 [[command]]
 id = "glyph.addSubSuperscripts"
 label = "Add Subscripts / Superscripts…"
-menu = ["Glyph"]
+menu = ["Glyph", "Build"]
 shortcut = ""
 kind = "engine"
 params = "{glyphs?, masters?: [id], suffix: string, feature: tag, scale?: number, stemScale?: number, shiftY?: number}"
@@ -3809,7 +3809,7 @@ guesses = [
 [[command]]
 id = "glyph.autotraceImage"
 label = "Autotrace Image"
-menu = ["Glyph"]
+menu = ["Glyph", "Images"]
 shortcut = ""
 kind = "engine"
 params = "{glyphs?, layer?: id, threshold?: number, smoothness?: number, removeImage?: bool}"
@@ -3879,7 +3879,7 @@ guesses = ["A fontRef is an open document's title or path; anything else is read
 [[command]]
 id = "font.compareLayers"
 label = "Compare Layers…"
-menu = ["Edit"]
+menu = ["Edit", "Compare"]
 shortcut = ""
 kind = "engine"
 params = "{glyphs?, layerA: id | nameA: name, layerB: id | nameB: name, tolerance?: number}"
@@ -3973,7 +3973,7 @@ guesses = [
 [[command]]
 id = "edit.copyMetrics"
 label = "Copy Width / Sidebearings"
-menu = ["Edit"]
+menu = ["Edit", "Copy and Paste"]
 shortcut = ""
 kind = "engine"
 params = "{from: glyph, what: ['width', 'lsb', 'rsb', 'verticalAdvance'], to?: [glyph], layers?: [id]}"
@@ -3997,7 +3997,7 @@ observe = [
 [[command]]
 id = "edit.copyLayerToLayer"
 label = "Copy Layer to Layer…"
-menu = ["Edit"]
+menu = ["Edit", "Copy and Paste"]
 shortcut = ""
 kind = "engine"
 params = "{glyphs?, from: id | fromName: name, to: id | toName: name, mode?: 'replace' | 'append'}"
@@ -4059,7 +4059,7 @@ notes = "M3.90 (`crates/ui/src/dialogs/layers.rs`). The status line names the gl
 [[command]]
 id = "edit.pasteAfter"
 label = "Paste After"
-menu = ["Edit"]
+menu = ["Edit", "Copy and Paste"]
 shortcut = ""
 kind = "engine"
 params = "{glyph, layer?, json?, text?, scale?: bool, glyph: name}"
@@ -4373,7 +4373,7 @@ guesses = [
 [[command]]
 id = "bitmap.regenerateGlyphs"
 label = "Regenerate Bitmap Glyphs…"
-menu = ["Glyph"]
+menu = ["Glyph", "Images"]
 shortcut = ""
 kind = "engine"
 params = "{glyphs?, strikes?: [{ppem: number, depth?: number}]}"
@@ -4393,7 +4393,7 @@ guesses = [
 [[command]]
 id = "bitmap.removeGlyphs"
 label = "Remove Bitmap Glyphs…"
-menu = ["Glyph"]
+menu = ["Glyph", "Images"]
 shortcut = ""
 kind = "engine"
 params = "{glyphs, strikes?: [{ppem: number, depth?: number}], glyphs: [name]}"
@@ -5431,7 +5431,7 @@ observe = [
 [[command]]
 id = "view.setSpacingCutOff"
 label = "Cut-Off Band"
-menu = ["View"]
+menu = ["View", "Text"]
 shortcut = ""
 kind = "ui"
 params = "{on?: bool, bottom?: number, top?: number}"
@@ -5554,7 +5554,7 @@ notes = "Window state only: it turns a column index of the window's current text
 [[command]]
 id = "view.setPreferredSuffix"
 label = "Prefer Suffix"
-menu = ["View"]
+menu = ["View", "Text"]
 shortcut = ""
 kind = "ui"
 params = "{suffix?: string}"
@@ -5633,7 +5633,7 @@ notes = "Moved from M12 to M13 by the M12 planning pass: a secondary-reference f
 [[command]]
 id = "view.showIndexes"
 label = "Show Indexes"
-menu = ["View"]
+menu = ["View", "Nodes"]
 shortcut = ""
 kind = "engine"
 params = "{points?: bool, segments?: bool, contours?: bool, components?: bool, anchors?: bool}"
@@ -5652,7 +5652,7 @@ guesses = [
 [[command]]
 id = "view.showCurveLength"
 label = "Show Curve Length"
-menu = ["View"]
+menu = ["View", "Show More"]
 shortcut = ""
 kind = "engine"
 params = "{on?: bool}"
@@ -5747,7 +5747,7 @@ origin = "robofont"
 [[command]]
 id = "font.buildFromConstructions"
 label = "Build Glyphs from Constructions…"
-menu = ["Glyph"]
+menu = ["Glyph", "Build"]
 shortcut = ""
 kind = "engine"
 params = "{rules?: string, path?: path (one of the two), glyphs?: [names], masters?: [id], overwrite?: bool, autoUnicodes?: bool, markColor?: [r, g, b, a] | false, preview?: bool}"

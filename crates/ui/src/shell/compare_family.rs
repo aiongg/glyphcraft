@@ -23,7 +23,7 @@ const COMMANDS: &[UiCommand] = &[
     UiCommand {
         id: "edit.compareFamily",
         label: "Compare Family…",
-        menu: &["Edit"],
+        menu: &["Edit", "Compare"],
         shortcut: None,
         params: "{} show the Compare Family panel: one column per open document (its first master) and one row per glyph, showing the chosen attribute. The table is read now, when the attribute or filter changes and on Update, not after every edit. ui.inspect reports the panel under compareFamily",
     },

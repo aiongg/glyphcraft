@@ -183,7 +183,7 @@ fn find_all_lists_the_matches_and_replace_all_replaces_them() {
     direct.session.execute("path.replaceOutlinePattern", &json!({"patternGlyph": "a", "replacementGlyph": "b"})).unwrap();
     assert!(font(&app).same_as(&font(&direct)));
 
-    // Edit › Replace Outline… copies the matches from its actions menu.
+    // Edit › Find › Replace Outline… copies the matches from its actions menu.
     let mut app = dotted();
     let opened = open(&mut app, json!({"dialog": "dialog.findOutline", "params": {"patternGlyph": "a", "replacementGlyph": "b"}}));
     assert_eq!(opened["command"], "path.replaceOutlinePattern");

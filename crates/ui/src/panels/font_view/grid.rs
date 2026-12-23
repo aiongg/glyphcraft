@@ -3,8 +3,8 @@
 //! and badges mark the glyph's state (`marks`); the tile's tooltip says them, after the glyph's note.
 //! The grid lays out only the tiles in view, so a font of tens of thousands of glyphs scrolls as a small one does.
 //! A tile draws its glyph's placed image behind the glyph (`canvas::images::cells`), and image files dropped onto a
-//! tile go on that glyph as Glyph › Add Image… places them (`canvas::images::drop::cell_params`). A glyph in a status
-//! (`glyph.setStatus`, or the font's default status) has a thin bar of the status colour along the tile's foot. With a
+//! tile go on that glyph as Glyph › Images › Add Image… places them (`canvas::images::drop::cell_params`). A glyph in
+//! a status (`glyph.setStatus`, or the font's default status) has a thin bar of the status colour along the tile's foot. With a
 //! strike shown (`view.setFontViewStrike`) a tile draws its glyph's bitmap in that strike instead of the outline and
 //! image, and always shows the name, so a glyph without a bitmap is an empty tile with its name. A glyph whose layers
 //! cannot interpolate has a red top-left corner, and the reason as its tooltip; a tile drawn before its glyph was checked
@@ -82,7 +82,7 @@ pub fn show(ui: &mut Ui, model: &FontViewModel, images: &CellImages, sent: &mut 
     let caption = if labels { CaptionPlace::Below } else { CaptionPlace::None };
     let tokens = &marks::MarkTokens::standard();
     let strike = model.strike;
-    let (ascender, descender) = (model.ascender, model.descender);
+    let frame = cells::CellFrame::new(model.ascender, model.descender).with_reach([model.top, model.bottom]);
     let mut selection = keys::selection(model);
     let source = Shown::new(model);
     let mut unchecked = Vec::new();
@@ -133,6 +133,7 @@ pub fn show(ui: &mut Ui, model: &FontViewModel, images: &CellImages, sent: &mut 
             let state = &glyph.marks;
             let marked = state.any() || labels && state.unicode != UnicodeMark::None;
             let art = glyph.art.as_ref().map(Arc::clone);
+            let frame = frame.with_reach(glyph.reach);
             let image = if strike.is_some() { None } else { images.by_glyph.get(&glyph.name).map(Arc::clone) };
             let bitmap = strike.zip(glyph.bitmap.as_ref().map(Arc::clone));
             let status = glyph.status_color;
@@ -141,10 +142,10 @@ pub fn show(ui: &mut Ui, model: &FontViewModel, images: &CellImages, sent: &mut 
                     let width = art.as_ref().map_or(0.0, |a| a.width);
                     marks::paint_colors(cx, rect, state, tokens);
                     if let Some(image) = &image {
-                        cells::paint_image(cx, rect, image, width, ascender, descender);
+                        cells::paint_image(cx, rect, image, width, frame);
                     }
                     if let Some(art) = &art {
-                        cells::paint(cx, rect, art, ascender, descender);
+                        cells::paint_in(cx, rect, art, frame);
                     }
                     if let Some((shown, cell)) = &bitmap {
                         cells::paint_strike(cx, rect, cell, shown);

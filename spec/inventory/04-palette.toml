@@ -57,7 +57,7 @@ status = "inferred"
 own = true
 notes = "`crates/ui` only (UI.41c): the panel ids are `PanelId::id`. A panel open behind another tab of its group counts as open, so its row closes it."
 guesses = [
-  "The panel rows sit in a Panels submenu of the Window menu rather than in the Window menu itself, which keeps the windows the reference lists there apart; settle against the reference app's Window menu.",
+  "The panel rows sit in a Panels submenu of the Window menu rather than in the Window menu itself, which keeps the windows the reference lists there apart, and a panel with a row of its own in the Window menu is not in the submenu; settle against the reference app's Window menu.",
 ]
 
 [[command]]

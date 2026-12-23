@@ -44,6 +44,12 @@ craft::ui::words! {
     }
 }
 
+/// The listed command `id` with its menu path.
+pub(super) fn listed(id: &str) -> Option<(&'static str, &'static [&'static str])> {
+    let id = LISTED.iter().find(|listed| **listed == id)?;
+    place(id).map(|(_, menu)| (*id, menu))
+}
+
 /// The label and menu path of a listed command.
 fn place(id: &str) -> Option<(&'static str, &'static [&'static str])> {
     glyphcraft_engine::find_command(id)

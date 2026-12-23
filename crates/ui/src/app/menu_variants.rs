@@ -1,4 +1,5 @@
-//! Menu rows of a command that needs a word from the person: one row per word in place of the command's own row.
+//! Menu rows of a command that needs a word from the person: one row per word in place of the command's own row
+//! (`glyphcraft_engine::menu_tables::VARIANTS`).
 //!
 //! | Command | Rows |
 //! |---|---|
@@ -11,37 +12,14 @@
 use craft::menu::Row;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::CommandSpec;
+use glyphcraft_engine::menu_tables::variants;
 use serde_json::{Map, Value, json};
 
 use super::{GlyphCraftApp, item_targets};
 
-struct Variants {
-    command: &'static str,
-    /// The parameter that takes the word.
-    param: &'static str,
-    /// The rows sit in a submenu named after the command.
-    submenu: bool,
-    /// Each word with its row's label.
-    rows: &'static [(&'static str, &'static str)],
-}
-
-const VARIANTS: &[Variants] = &[
-    Variants { command: "path.scaleToSameSize", param: "dimension", submenu: false, rows: &[("width", "Same Width"), ("height", "Same Height")] },
-    Variants {
-        command: "path.setServantNode",
-        param: "axis",
-        submenu: true,
-        rows: &[("x", "Follow Horizontally"), ("y", "Follow Vertically"), ("both", "Follow in Both Directions"), ("none", "Do Not Follow")],
-    },
-];
-
-fn of(id: &str) -> Option<&'static Variants> {
-    VARIANTS.iter().find(|v| v.command == id)
-}
-
 /// The rows that take the place of `row`, with its state; `None` when it keeps its own.
 pub fn rows(row: &Row) -> Option<Vec<Row>> {
-    let v = of(&row.command.id)?;
+    let v = variants(&row.command.id)?;
     let mut path = row.path.clone();
     if v.submenu {
         path.push(row.label.clone());
@@ -57,7 +35,7 @@ pub fn rows(row: &Row) -> Option<Vec<Row>> {
 /// `command` with the selection's targets when it is a row of this module: it gives the word and nothing else. Fired
 /// without its word (a shortcut), or on a selection that does not fit, it refuses. Any other command stays as it is.
 pub fn fill(app: &mut GlyphCraftApp, command: CommandRef) -> Result<CommandRef, String> {
-    let Some((v, spec)) = of(&command.id).zip(glyphcraft_engine::find_command(&command.id)) else { return Ok(command) };
+    let Some((v, spec)) = variants(&command.id).zip(glyphcraft_engine::find_command(&command.id)) else { return Ok(command) };
     let given = command.params.as_object().cloned().unwrap_or_default();
     if given.keys().any(|key| key != v.param) {
         return Ok(command);

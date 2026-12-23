@@ -2,7 +2,7 @@
 //! components and anchors as named children of the canvas, in the layer's order, with their coordinates as values and
 //! whether they are selected.
 //!
-//! The list follows what is drawn: no nodes without View › Show Nodes, no anchors without Show Anchors, nothing outside
+//! The list follows what is drawn: no nodes without View › Nodes, no anchors without Show Anchors, nothing outside
 //! the canvas, and [`MAX_ITEMS`] things at most. It is made only on a pass whose AccessKit tree somebody reads
 //! (`craft_ext::ui::runtime::access::listening`).
 

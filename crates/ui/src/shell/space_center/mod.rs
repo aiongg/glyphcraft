@@ -56,14 +56,14 @@ const COMMANDS: &[UiCommand] = &[
     UiCommand {
         id: "view.setSpacingCutOff",
         label: "Cut-Off Band",
-        menu: &["View"],
+        menu: &["View", "Text"],
         shortcut: None,
         params: "{on?: bool (default: true when a height is given, else the opposite of now), bottom?: units|null, top?: units|null} draw the Space Center's preview inverted between two heights; a height left out keeps its value, and null means the baseline (bottom) or the x-height of the master shown (top)",
     },
     UiCommand {
         id: "view.setPreferredSuffix",
         label: "Prefer Suffix",
-        menu: &["View"],
+        menu: &["View", "Text"],
         shortcut: None,
         params: "{suffix?: string (absent or empty: none)} show, for every glyph of the Space Center's text, its variant named with this suffix (`sc` or `.sc` both mean `.sc`) when the font has one",
     },

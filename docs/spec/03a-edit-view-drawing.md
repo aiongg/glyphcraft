@@ -130,7 +130,7 @@ Display conventions:
 | Coincident neighbouring nodes | red circle | `nodes.duplicateHighlight` |
 | Point of a locked path under the pointer | red | `paths.lockedPointsHoverRed` |
 
-`view.showNodesInForeground` (`Cmd+Shift+N`, View › Show Nodes › In Foreground) toggles node display.
+`view.showNodesInForeground` (`Cmd+Shift+N`, View › Nodes › In Foreground) toggles node display.
 
 How GlyphCraft reads the conventions (M3.2, our decisions where the handbook is silent):
 

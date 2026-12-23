@@ -230,7 +230,7 @@ ending alignment; meant for composites whose marks reach outside the glyph box.
   `kerning.setLeftGroup`, `kerning.setRightGroup`, `kerning.setTopGroup`,
   `kerning.setBottomGroup`; query `kerning.listGroups`.
 - Renaming is done in the Kerning window (`kerning.renameGroup`, section 3.8).
-- View › Show Group Members (`view.showGroupMembers`): draws fellow members in the background
+- View › Show More › Show Group Members (`view.showGroupMembers`): draws fellow members in the background
   for the current glyph and the glyph before it only, each with the group that faces the pair
   (current glyph: left group) (`kerning.groupMembersDisplayScope`).
 

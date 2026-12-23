@@ -40,7 +40,7 @@ craft::ui::words! {
         glyph: "glyphcraftCompareInList.glyph" = "Glyph";
         no_value: "glyphcraftCompareInList.noValue" = "–";
         no_rows: "glyphcraftCompareInList.noRows" = "No glyph to list.";
-        closed: "glyphcraftCompareInList.closed" = "The compared fonts are closed.";
+        closed: "glyphcraftCompareInList.closed" = "Open a font to list its glyphs.";
         of: "glyphcraftCompareInList.of" = "of";
         listed: "glyphcraftCompareInList.listed" = "glyphs are listed.";
     }

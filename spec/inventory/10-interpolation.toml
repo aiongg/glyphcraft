@@ -1868,7 +1868,7 @@ status = "handbook"
 [[command]]
 id = "edit.compareFonts"
 label = "Compare Fonts…"
-menu = ["Edit"]
+menu = ["Edit", "Compare"]
 shortcut = ""
 kind = "ui"
 params = "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}}"
@@ -1984,7 +1984,7 @@ observe = [
 [[command]]
 id = "edit.compareFamily"
 label = "Compare Family…"
-menu = ["Edit"]
+menu = ["Edit", "Compare"]
 shortcut = ""
 kind = "ui"
 params = "{}"

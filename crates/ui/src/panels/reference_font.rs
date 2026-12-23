@@ -7,7 +7,7 @@ use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, Track
 use craft::ui::display::{Shade, Text};
 use craft::ui::layout_components::Row;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, Label};
 use craft::ui::text::TextField;
 use egui::Ui;
 use serde_json::{Value, json};
@@ -49,6 +49,11 @@ fn committed(ui: &mut Ui, field: TextField<'_>) -> Option<String> {
     field.show(ui).events.committed().cloned()
 }
 
+/// [`committed`] of a field over `value` with `label` beside it.
+fn labelled(ui: &mut Ui, label: &Label, value: &str) -> Option<String> {
+    super::widgets::labelled(ui, label, |ui| committed(ui, TextField::new(label.clone(), Bind::given(value.to_string())))).flatten()
+}
+
 fn view(props: &mut Props<'_>, ui: &mut Ui) {
     let words = Env::of(ui).words::<ReferenceFontWords>();
     let model: &ReferenceFontModel = props.model;
@@ -81,13 +86,13 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
     if show != model.show {
         sent.push(set(json!({ "show": show })));
     }
-    let _ = Row::new().show(ui, |ui, _| {
-        if let Some(c) = committed(ui, TextField::new(words.character.clone(), Bind::given(model.character.clone())))
+    let _ = Row::new().fill_width().show(ui, |ui, _| {
+        if let Some(c) = labelled(ui, &words.character, &model.character)
             && c != model.character
         {
             sent.push(set(json!({ "character": c })));
         }
-        if let Some(l) = committed(ui, TextField::new(words.language.clone(), Bind::given(model.language.clone())))
+        if let Some(l) = labelled(ui, &words.language, &model.language)
             && l != model.language
         {
             sent.push(set(json!({ "language": l })));

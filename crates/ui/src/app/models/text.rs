@@ -66,7 +66,7 @@ pub struct TextModel {
     /// Show Group Members: the members' outlines, placed.
     #[plain_data(assume = "kurbo paths: owned points")]
     pub members: Vec<BezPath>,
-    /// View › Show Measurement Line, while it shows.
+    /// View › Measure › Show Measurement Line, while it shows.
     pub measurement: Option<MeasurementLine>,
     /// View › Show Metrics in text mode: each glyph's sidebearings and width (`spacing.metricsOverlayInTextMode`).
     pub labels: Vec<MetricsLabel>,

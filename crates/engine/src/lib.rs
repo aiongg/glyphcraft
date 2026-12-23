@@ -48,6 +48,7 @@ pub mod io;
 pub(crate) mod linked;
 pub mod log;
 pub mod macros;
+pub mod menu_layout;
 pub mod menu_tables;
 mod module_input;
 /// The thread limit of the compiler's per-glyph stages.

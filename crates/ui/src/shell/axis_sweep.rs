@@ -32,7 +32,7 @@ const COMMANDS: &[UiCommand] = &[
     UiCommand {
         id: "view.animateAxis",
         label: "Animate Axis",
-        menu: &["View"],
+        menu: &["View", "Text"],
         shortcut: None,
         params: "{axis?: tag (default: the axis under way, else the first with a range), on?: bool} sweep the previews back and forth along one axis, from the location they show (omitted `on`: toggle). Opens the Preview Area when no preview and no Glyph Sources panel shows; closing the last of them ends the sweep",
     },

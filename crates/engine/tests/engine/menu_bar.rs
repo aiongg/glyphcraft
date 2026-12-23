@@ -46,6 +46,28 @@ fn menus_follow_the_menu_order_with_file_first() {
     }
 }
 
+/// The rows come in groups with a separator between them: none at a menu's start or end, no two in a row. Quit ends File.
+#[test]
+fn separators_stand_between_the_groups() {
+    let mut s = Session::with_document();
+    for params in [json!({}), json!({"window": true})] {
+        let menus = bar(&mut s, params);
+        for m in &menus {
+            let rows = m["rows"].as_array().unwrap();
+            let line = |r: &Value| r["separator"] == true && r["path"].as_array().unwrap().len() == 1;
+            let own: Vec<bool> = rows.iter().map(line).collect();
+            assert!(own.first() == Some(&false) && own.last() == Some(&false), "{}", m["title"]);
+            assert!(own.windows(2).all(|w| w != [true, true]), "{}", m["title"]);
+        }
+    }
+    let menus = bar(&mut s, json!({"window": true}));
+    let file: Vec<&str> = menu(&menus, "File").iter().filter(|r| r["path"] == json!(["File"])).filter_map(|r| r["command"].as_str()).collect();
+    let place = |id: &str| file.iter().position(|c| *c == id).unwrap_or_else(|| panic!("{id} is in File itself"));
+    let order = ["file.new", "file.open", "file.save", "file.revertToSaved", "file.export", "font.info", "file.print", "app.quit"];
+    assert!(order.windows(2).all(|w| place(w[0]) < place(w[1])), "{file:?}");
+    assert_eq!(file.last(), Some(&"app.quit"));
+}
+
 #[test]
 fn undo_reads_nothing_to_undo_then_the_step_it_takes_back() {
     let mut s = Session::with_document();
