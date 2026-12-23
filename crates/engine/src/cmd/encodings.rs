@@ -89,7 +89,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "file.exportEncodingFile",
             "Export Encoding File…",
-            [],
+            ["File", "Export"],
             None,
             "{path: file, name?: string (the title in the file's header; default the family name), glyphs?: [names] (the slots, in this order; default every glyph in the font's order)} writes an encoding file: a header line with the title and one line `glyphName slot` per glyph, slots from 0 in order, which view.filterByEncodingFile reads back as the same slots. A glyph whose name the reader would refuse (outside the naming rules, or one that reads as a number) is left out, and the slots stay consecutive. The file is written atomically; refused when it would pass 8 MiB or 65,536 slots → {path, name?, slots, skipped: [names], skippedCount}",
             has_doc,
@@ -100,7 +100,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "font.exportNamelist",
             "Export Name List…",
-            [],
+            ["File", "Export"],
             None,
             "{path: file, unencoded?: bool (default false: also write the unencoded glyphs' names as bare lines)} writes the font's mapping as a name list: a header line with the family name and one line `0x0041 A` per code point, in the font's glyph order, where the first glyph with a code point names it. font.renameGlyphsByNamelist reads the file back; its bare lines are the names createMissing adds. A glyph whose name the reader would refuse is left out. The file is written atomically → {path, names, unencoded, skipped: [names], skippedCount}",
             has_doc,

@@ -1,0 +1,331 @@
+//! File › Import › Compare and Merge Version…: two dialogs in a row.
+//!
+//! 1. `dialog.compareWithFile` over `document.compareWithFile`: the other version's file, which parts to compare and
+//!    whether to compare only the selected glyphs. Nothing changes.
+//! 2. `dialog.mergeFromFile` over `document.mergeFromFile`, asked when the two differ: the list of differences, all
+//!    selected. Merge takes the selected ones from the file into the font as one undo step.
+//!
+//! The second dialog compares again when it opens, so its list is what the font and the file hold then. Without
+//! differences the status line says so (`app::notices`), and it also names the locked glyphs a merge left alone.
+
+use std::borrow::Cow;
+use std::collections::HashSet;
+
+use craft::behavior::{Selection, keyed};
+use craft::ui::contract::{Bind, Props as _, ShowCollection as _};
+use craft::ui::list::{List, ListRow};
+use craft::ui::patterns::form_dialogs::{CustomContext, DialogFields, FieldValue};
+use craft::ui::runtime::env::{Label, WordSet as _};
+use egui::{Response, Ui};
+use glyphcraft_engine::Session;
+use serde_json::{Map, Value, json};
+
+use super::fields::{Custom, Field, Kind, MAX_LIST_ROWS};
+use super::scope;
+use super::spec::{After, DialogSpec, Fields, Shaped};
+
+/// The command the first dialog runs, whose answer asks the second.
+pub const COMPARE: &str = "document.compareWithFile";
+/// The command the second dialog runs.
+pub const MERGE: &str = "document.mergeFromFile";
+/// The second dialog's field: the ids of the changes to take.
+const TAKE: &str = "take";
+/// Rows the list shows before it scrolls.
+const LIST_ROWS: u16 = 16;
+/// Longest value shown beside a change, in characters.
+const MAX_VALUE_CHARS: usize = 40;
+
+pub const SPECS: &[DialogSpec] = &[
+    DialogSpec::new(
+        "dialog.compareWithFile",
+        "Compare and Merge Version",
+        COMPARE,
+        Fields::Shaped(Shaped { fields: compare_fields, given: |_, given| Ok(given.clone()), params: compare_params, link: |_, _| {} }),
+    )
+    .run_on_ok()
+    .buttons("Compare", "")
+    .message("Compares the open font with another version of it. You choose what to take from the file next.")
+    .from_window(scope::from_window),
+    DialogSpec::new("dialog.mergeFromFile", "Merge Changes from File", MERGE, Fields::Targeted(merge_fields))
+        .after(After { command: COMPARE, params: differences })
+        .run_on_ok()
+        .buttons("Merge", "")
+        .message("The selected differences are taken from the file. Cmd-click a row to leave it out."),
+];
+
+craft::ui::words! {
+    /// The words of the list of differences.
+    pub struct MergeWords {
+        info: "glyphcraftMerge.info" = "Font Info";
+        masters: "glyphcraftMerge.masters" = "Masters";
+        instances: "glyphcraftMerge.instances" = "Instances";
+        axes: "glyphcraftMerge.axes" = "Axes";
+        kerning: "glyphcraftMerge.kerning" = "Kerning";
+        features: "glyphcraftMerge.features" = "Features";
+        glyphs: "glyphcraftMerge.glyphs" = "Glyphs";
+        added: "glyphcraftMerge.added" = "added";
+        removed: "glyphcraftMerge.removed" = "removed";
+        renamed: "glyphcraftMerge.renamed" = "renamed";
+        changed: "glyphcraftMerge.changed" = "changed";
+        /// Before how many differences there are, when the list cannot hold them.
+        too_many: "glyphcraftMerge.tooMany" = "Too many differences to list. Compare fewer parts or only the selected glyphs. Found:";
+    }
+}
+
+fn compare_fields(_: &Session) -> Vec<Field> {
+    let parts = [
+        ("glyphs", "Glyphs"),
+        ("info", "Font Info"),
+        ("masters", "Masters"),
+        ("instances", "Instances"),
+        ("axes", "Axes"),
+        ("kerning", "Kerning"),
+        ("features", "Features"),
+    ];
+    let all = parts.map(|(part, _)| part);
+    vec![
+        // A UFO and a .glyphspackage are folders, so their path is typed.
+        Field::open_file(
+            "path",
+            "Other Version",
+            &["glyphcraft", "glyphs", "ufoz", "designspace"],
+            "The font source to compare with; type the path of a UFO or a .glyphspackage folder",
+        ),
+        Field::multi("parts", "Compare", &parts, &all, "The parts of the font to compare"),
+        scope::field(),
+    ]
+}
+
+fn compare_params(values: &Map<String, Value>) -> Map<String, Value> {
+    let mut out = Map::new();
+    for key in ["path", "parts"] {
+        if let Some(v) = values.get(key) {
+            out.insert(key.into(), v.clone());
+        }
+    }
+    scope::apply(values, &mut out);
+    out
+}
+
+/// What the second dialog opens with: the compared file, parts and glyphs; `None` when nothing differs.
+fn differences(request: &Value, result: &Value) -> Option<Map<String, Value>> {
+    if result.get("changes")?.as_array()?.is_empty() {
+        return None;
+    }
+    let mut out = Map::new();
+    out.insert("path".into(), request.get("path")?.clone());
+    // A null `glyphs` is every glyph; it keeps the dialog from reading the selection.
+    out.insert("glyphs".into(), request.get("glyphs").cloned().unwrap_or(Value::Null));
+    for key in ["parts", "tolerance"] {
+        if let Some(v) = request.get(key).filter(|v| !v.is_null()) {
+            out.insert(key.into(), v.clone());
+        }
+    }
+    Some(out)
+}
+
+/// The list of differences between the font and the file `targets` names.
+fn merge_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<Vec<Field>, String> {
+    let found = session.query(COMPARE, &Value::Object(targets.clone())).map_err(|e| e.to_string())?;
+    let changes = found.get("changes").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    if changes.len() > MAX_LIST_ROWS {
+        return Err(format!("{} {}", MergeWords::english().too_many.as_str(), changes.len()));
+    }
+    let words = MergeWords::english();
+    let rows: Vec<Value> =
+        changes.iter().filter_map(|change| Some(json!({"id": change.get("id")?.as_str()?, "text": describe(change, &words)}))).collect();
+    let ids: Vec<Value> = rows.iter().filter_map(|row| row.get("id").cloned()).collect();
+    Ok(vec![Field::custom(
+        TAKE,
+        "Differences",
+        Custom { name: "changes", check, row: Some(row) },
+        json!({ "rows": rows }),
+        Value::Array(ids),
+        "What the file has otherwise than the font; the selected ones are taken from the file",
+    )])
+}
+
+/// One difference as a line: `A, Bold: width changed (500 → 520)`.
+fn describe(change: &Value, words: &MergeWords) -> String {
+    let text = |key: &str| change.get(key).and_then(Value::as_str).unwrap_or_default();
+    let part = match text("part") {
+        "info" => &words.info,
+        "masters" => &words.masters,
+        "instances" => &words.instances,
+        "axes" => &words.axes,
+        "kerning" => &words.kerning,
+        "features" => &words.features,
+        _ => &words.glyphs,
+    };
+    let kind = match text("kind") {
+        "added" => &words.added,
+        "removed" => &words.removed,
+        "renamed" => &words.renamed,
+        _ => &words.changed,
+    };
+    let mut line = match text("glyph") {
+        "" => part.as_str().to_string(),
+        glyph => glyph.to_string(),
+    };
+    if !text("master").is_empty() {
+        line.push_str(", ");
+        line.push_str(text("master"));
+    }
+    line.push_str(": ");
+    if !text("field").is_empty() {
+        line.push_str(&spaced(text("field")));
+        line.push(' ');
+    }
+    line.push_str(kind.as_str());
+    if let (Some(a), Some(b)) = (change.get("a").and_then(short), change.get("b").and_then(short)) {
+        line.push_str(&format!(" ({a} → {b})"));
+    }
+    line
+}
+
+/// `kernGroups` as `kern groups`. A field with a space in it is a name or a pair and stays.
+fn spaced(field: &str) -> String {
+    if field.contains(' ') {
+        return field.to_string();
+    }
+    let mut out = String::new();
+    let mut before_lower = false;
+    for c in field.chars() {
+        if c.is_ascii_uppercase() && before_lower {
+            out.push(' ');
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+        before_lower = c.is_ascii_lowercase();
+    }
+    out
+}
+
+/// A number, a switch or a short text; `None` for anything longer.
+fn short(value: &Value) -> Option<String> {
+    match value {
+        Value::Number(n) => Some(n.to_string()),
+        Value::Bool(b) => Some(b.to_string()),
+        Value::String(s) if !s.is_empty() && s.chars().count() <= MAX_VALUE_CHARS && !s.contains('\n') => Some(s.clone()),
+        _ => None,
+    }
+}
+
+/// The rows of the list: id and text.
+fn rows_of(field: &Field) -> Vec<(&str, &str)> {
+    let Kind::Custom { data, .. } = &field.kind else { return Vec::new() };
+    let list = data.get("rows").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    list.iter().filter_map(|r| Some((r.get("id")?.as_str()?, r.get("text")?.as_str()?))).collect()
+}
+
+/// The ids to take, each one of the list's, in the list's order.
+fn check(field: &Field, value: &Value) -> Result<Value, String> {
+    let bad = || format!("`{}` must be a list of ids of the listed differences", field.key);
+    let rows = rows_of(field);
+    let known: HashSet<&str> = rows.iter().map(|(id, _)| *id).collect();
+    let mut chosen = HashSet::new();
+    for id in value.as_array().ok_or_else(bad)? {
+        chosen.insert(id.as_str().filter(|id| known.contains(id)).ok_or_else(bad)?);
+    }
+    Ok(json!(rows.iter().map(|(id, _)| *id).filter(|id| chosen.contains(id)).collect::<Vec<_>>()))
+}
+
+fn row(ui: &mut Ui, fields: &mut DialogFields, _: &mut CustomContext, field: &Field) -> Response {
+    let rows = rows_of(field);
+    let current = match fields.get(&field.key) {
+        Some(FieldValue::Json(v)) => v.clone(),
+        _ => field.default.clone(),
+    };
+    let chosen: HashSet<&str> = current.as_array().map(|l| l.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let before: Vec<usize> = rows.iter().enumerate().filter(|(_, (id, _))| chosen.contains(id)).map(|(at, _)| at).collect();
+    let lead = before.last().copied();
+    let mut picked = Selection::new(before.clone(), lead, lead);
+    let positions: Vec<usize> = (0..rows.len()).collect();
+    let text = |at: &usize| rows.get(*at).map(|(_, text)| (*text).to_string()).unwrap_or_default();
+    let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(text(at)));
+    let out = List::<usize>::new(Label::from(field.label.clone()))
+        .max_rows(LIST_ROWS)
+        .selection(Bind::bound(&mut picked))
+        .id_salt(("glyphcraftMergeList", field.key.as_str()))
+        .show_items(ui, &source, &mut |at, _| ListRow::new(text(at)));
+    let after: HashSet<usize> = picked.items.iter().copied().collect();
+    if after != before.iter().copied().collect::<HashSet<_>>() {
+        let next: Vec<&str> = rows.iter().enumerate().filter(|(at, _)| after.contains(at)).map(|(_, (id, _))| *id).collect();
+        fields.set(field.key.clone(), FieldValue::Json(json!(next)));
+    }
+    out.response
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+mod tests {
+    use std::sync::Arc;
+
+    use craft::host::Host;
+    use craft::ui::runtime::commands::CommandRef;
+    use craft::ui::runtime::env::WordSet as _;
+    use glyphcraft_engine::Session;
+    use serde_json::json;
+
+    use super::{MergeWords, describe};
+    use crate::app::{APP, GlyphCraftApp};
+    use crate::dialogs::form;
+
+    fn width(app: &GlyphCraftApp, glyph: &str) -> f64 {
+        app.session.font().unwrap().glyph(glyph).unwrap().layers[0].width
+    }
+
+    /// Two glyphs differ in the other version: the differences are listed after the comparison, only the one left
+    /// selected is taken, and a comparison with an equal file asks nothing.
+    #[test]
+    fn only_the_selected_differences_are_merged() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-ui-merge-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Other.glyphcraft");
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut other = Session::with_document();
+        for (glyph, value) in [("A", 321), ("B", 432)] {
+            other.execute("spacing.setWidth", &json!({"glyphs": [glyph], "value": value})).unwrap();
+        }
+        other.execute("file.saveAs", &json!({"path": file.to_string_lossy()})).unwrap();
+        let (a, b) = (width(&app, "A"), width(&app, "B"));
+        assert!(a != 321.0 && b != 432.0);
+
+        let compare = |app: &mut GlyphCraftApp| {
+            app.fire(CommandRef::new(super::COMPARE));
+            form::set(app, "path", &json!(file.to_string_lossy())).unwrap();
+            form::set(app, "parts", &json!(["glyphs"])).unwrap();
+            form::confirm(app).unwrap();
+        };
+        compare(&mut app);
+        let shown = form::inspect(&app);
+        assert_eq!(shown["dialog"], "dialog.mergeFromFile", "{}", app.status);
+        let rows = shown["fields"][0]["rows"].as_array().unwrap().clone();
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        let of_b = rows.iter().find(|r| r["text"].as_str().unwrap().starts_with("B,")).unwrap();
+        form::set(&mut app, "take", &json!([of_b["id"]])).unwrap();
+        form::confirm(&mut app).unwrap();
+        assert_eq!((width(&app, "A"), width(&app, "B")), (a, 432.0));
+
+        app.session.execute("spacing.setWidth", &json!({"glyphs": ["A"], "value": 321})).unwrap();
+        compare(&mut app);
+        assert!(app.dialogs.open.is_none(), "nothing differs");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_difference_reads_as_a_line() {
+        let words = MergeWords::english();
+        let line = |change| describe(&change, &words);
+        assert_eq!(
+            line(json!({"part": "glyphs", "kind": "changed", "glyph": "A", "master": "Bold", "field": "width", "a": 500, "b": 520})),
+            "A, Bold: width changed (500 → 520)"
+        );
+        assert_eq!(line(json!({"part": "glyphs", "kind": "added", "glyph": "B", "b": {}})), "B: added");
+        assert_eq!(
+            line(json!({"part": "info", "kind": "changed", "field": "familyName", "a": "One", "b": "Two"})),
+            "Font Info: family name changed (One → Two)"
+        );
+    }
+}

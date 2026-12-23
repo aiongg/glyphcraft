@@ -30,6 +30,7 @@ use crate::shell::dock::PanelId;
 /// only opens a window (its row never closes it) is not a switch.
 pub const SWITCHES: &[&str] = &[
     "audit.toggleLiveAudit",
+    "audit.toggleMarkers",
     "view.showNodes",
     "view.showNodesInForeground",
     "view.showNodesInBackground",

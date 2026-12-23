@@ -33,6 +33,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::cmd::audit_services::outline_run_params;
 use serde_json::{Map, Value, json};
 
 use self::run::{BUILT_IN, CheckInfo, Filter, GROUP_BY, GROUPS, Item, MAX_CHECKS, MAX_FONTS, MAX_ITEMS, Run, SEVERITIES, TARGETS};
@@ -530,6 +531,27 @@ fn list_report(app: &mut GlyphCraftApp, report: Value, doc: u64, target: String,
     st.current = None;
     set_visible(app, true);
     refresh_profiles(app);
+}
+
+/// After an engine command the person ran: the results of Check Outlines (what is left, after a repair) become the panel's
+/// run, and a new default profile shows in the profile pop-up.
+pub fn after_run(app: &mut GlyphCraftApp, command: &str, request: &Value, result: &Value) {
+    match command {
+        "audit.checkOutlines" => {
+            let report = result.get("remaining").unwrap_or(result);
+            let on_document = request.get("target").and_then(Value::as_str).is_none_or(|t| t == "document");
+            let Some(doc) = app.session.active().map(|d| d.id).filter(|_| on_document && report.get("results").is_some()) else { return };
+            // The checks again, for the run a fix or an ignore starts.
+            let Ok(mut params) = outline_run_params(request) else { return };
+            params.insert("includeIgnored".into(), json!(true));
+            let target = if params.contains_key("glyphs") { "selectedGlyphs" } else { "font" };
+            let profile = app.view.font_audit.profile.clone();
+            list_report(app, report.clone(), doc, target.into(), Value::Object(params), profile);
+        }
+        "audit.profile.setDefault" => refresh_profiles(app),
+        _ => return,
+    }
+    app.view_changed();
 }
 
 fn progress_of(app: &GlyphCraftApp) -> Result<Progress, String> {

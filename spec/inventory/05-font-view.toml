@@ -1317,7 +1317,7 @@ milestone = "M4"
 summary = "Reorders a filter within the Filters list or moves it into or out of a folder (drag and drop in the UI)."
 ref = "Font View › Filtering Font View › Managing Filters"
 status = "handbook"
-notes = "Kind `engine`: filters and the scripts the Languages section lists live in the user settings (the owner's decision, docs/plans/M4.md § 7 question 4), which the engine holds so that agents, the CLI and fontView.queryGlyphs reach them; they change no document and make no undo step. In the window one drop of a dragged filter or folder runs it once; `index` counts the entries of `parent` without the moved one."
+notes = "Kind `engine`: filters and the scripts the Languages section lists live in the user settings (the owner's decision, docs/plans/M4.md § 7 question 4), which the engine holds so that agents, the CLI and fontView.queryGlyphs reach them; they change no document and make no undo step. In the window one drop of a dragged filter or folder runs it once; `index` counts the entries of `parent` without the moved one. The sidebar also moves a filter from its menus: Move Up, Move Down, into a folder beside it and out of its folder."
 
 # ───────────────────────────── Images ─────────────────────────────
 
@@ -4303,6 +4303,32 @@ status = "inferred"
 own = true
 notes = "Built headless in M4.22. The rows stay in M14 with the Glyph Data Editor; open decision 4 in docs/plans/depth.md would move them to M4."
 guesses = ["The edits apply in the order remove, change, add, and a problem the file already had refuses the call until the same call fixes it."]
+
+[[panel]]
+id = "dialog.saveGlyphData"
+label = "Save Glyph Data File"
+location = "dialog"
+controls = ["contents pop-up: the selected glyphs, all built-in glyph data, no glyphs", "file field", "Save / Cancel"]
+area = "font-view"
+milestone = "M14"
+summary = "Writes a glyph data file with glyphData.writeFile, from the glyphs selected in the Glyph Info panel or from all built-in data."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "Built (UI.8) in `crates/ui/src/dialogs/glyph_data_file.rs`. Save as File… in the Glyph Info panel opens it."
+
+[[panel]]
+id = "dialog.editGlyphData"
+label = "Edit Glyph Data File"
+location = "dialog"
+controls = ["file field", "action pop-up: add, change or remove a glyph", "name, category, subcategory, script, code point, production name, sort name and description fields", "Save / Cancel"]
+area = "font-view"
+milestone = "M14"
+summary = "Adds, changes or removes one entry of a glyph data file with glyphData.setEntries."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "Built (UI.8) in `crates/ui/src/dialogs/glyph_data_file.rs`. Edit File… in the Glyph Info panel opens it. A field left empty is not written, so a change cannot clear one."
 
 [[command]]
 id = "glyphData.compareFiles"

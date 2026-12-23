@@ -1126,8 +1126,8 @@ guesses = [
 
 [[command]]
 id = "metrics.importKerning"
-label = "Import Kerning from Feature Code"
-menu = []
+label = "Kerning from Feature File…"
+menu = ["File", "Import"]
 shortcut = ""
 kind = "engine"
 params = '{path?: file, text?: string, format?: "fea-kern", master?: id, importKerningGroups?: bool}'
@@ -1136,7 +1136,7 @@ milestone = "M8"
 summary = "Reads the kerning of a feature file into one master: the class definitions as kerning groups and the pair rules of its kern (or dist) and vkrn features as pairs. Headless form; reads what file.exportFeatures writes with format fea-kern."
 ref = "Import & Export › Importing OpenType Features"
 status = "inferred"
-notes = "Built (H4.io.1) in `crates/engine/src/cmd/metrics_io.rs` with the reader `crates/spacing/src/fea_kern.rs`; one undo step, refused for a linked master. Reads `@name = [...]` classes (a class inside a class is expanded), and in `feature kern` or `feature dist`, directly or in nested lookups, `pos a b v;`, `enum pos @a b v;` and `pos @a @b <v 0 v 0>;` (the x advance is the value); in `feature vkrn` the same rules give vertical pairs, with the y advance as the value. Outside `vkrn` a lookup with `lookupflag RightToLeft` or a name holding `rtl` gives right-to-left pairs. A class is a group on the side that faces the pair where it stands (so a class used first in a right-to-left rule is a left-side group); `MMK_L_`, `MMK_R_`, `MMK_T_` (a bottom group) and `MMK_B_` (a top group) prefixes are dropped from the group name. Pairs replace the master's pairs in each direction the file has rules for. Groups are set on the listed glyphs only; other glyphs keep theirs. Rules that are not a plain pair, other features and inline classes are counted in `skipped`. Limits: 16 MB, 65,535 classes, 262,140 class members, 500,000 pairs, blocks 8 deep, values from -32,768 to 32,767."
+notes = "Built (H4.io.1) in `crates/engine/src/cmd/metrics_io.rs` with the reader `crates/spacing/src/fea_kern.rs`; one undo step, refused for a linked master. Reads `@name = [...]` classes (a class inside a class is expanded), and in `feature kern` or `feature dist`, directly or in nested lookups, `pos a b v;`, `enum pos @a b v;` and `pos @a @b <v 0 v 0>;` (the x advance is the value); in `feature vkrn` the same rules give vertical pairs, with the y advance as the value. Outside `vkrn` a lookup with `lookupflag RightToLeft` or a name holding `rtl` gives right-to-left pairs. A class is a group on the side that faces the pair where it stands (so a class used first in a right-to-left rule is a left-side group); `MMK_L_`, `MMK_R_`, `MMK_T_` (a bottom group) and `MMK_B_` (a top group) prefixes are dropped from the group name. Pairs replace the master's pairs in each direction the file has rules for. Groups are set on the listed glyphs only; other glyphs keep theirs. Rules that are not a plain pair, other features and inline classes are counted in `skipped`. Limits: 16 MB, 65,535 classes, 262,140 class members, 500,000 pairs, blocks 8 deep, values from -32,768 to 32,767. In the window its dialog is dialog.importKerning."
 guesses = [
   "Pairs replace the master's pairs in each direction the file has rules for (as file.importMetrics does), so export then import gives back the same table.",
   "A glyph named in two classes of one side keeps the first class; glyphs no class names keep their groups, since the fea-kern export writes only the groups pairs use.",
@@ -1276,10 +1276,36 @@ guesses = [
   "The file is typed as a path, as in the other import dialogs, until the shell has a file chooser limited to .fea files.",
 ]
 
+[[panel]]
+id = "dialog.importKerning"
+label = "Import Kerning"
+location = "dialog"
+controls = ["file field limited to .fea files", "master pop-up", "Import Kerning Groups", "Import / Cancel"]
+area = "spacing-kerning"
+milestone = "M8"
+summary = "Asks for the feature file and the master of metrics.importKerning."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "Built (UI.8) in `crates/ui/src/dialogs/feature_files.rs`. The master is the one shown."
+
+[[panel]]
+id = "dialog.exportFeatures"
+label = "Export Features"
+location = "dialog"
+controls = ["contents pop-up: features, or kerning", "master pop-up", "file field", "Export / Cancel"]
+area = "features"
+milestone = "M8"
+summary = "Asks what file.exportFeatures writes and where."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "Built (UI.8) in `crates/ui/src/dialogs/feature_files.rs`. Export without a file asks the file chooser."
+
 [[command]]
 id = "file.exportFeatures"
-label = "Export Features"
-menu = []
+label = "Export Features…"
+menu = ["File", "Export"]
 shortcut = ""
 kind = "engine"
 params = '{format?: "fea"|"fea-kern", master?: id, path?: path, destination?: folder, fileName?: string}'
@@ -1288,7 +1314,7 @@ milestone = "M8"
 summary = "Writes a feature file, or returns its text: the font's enabled prefixes, classes and features assembled for one master as export compiles them (`fea`), or the master's kerning as a `kern` feature, and a `vkrn` feature for vertical pairs, with the groups they use as classes (`fea-kern`). Headless form of the feature-file formats; file.importFeatures reads the first back to the same entries."
 ref = "AFDKO OpenTypeFeatureFileSpecification; Import & Export › Importing Font Data › Importing Feature Files"
 status = "inferred"
-notes = "Built (M8.22) in `crates/engine/src/cmd/features_io.rs`. fea: `glyphcraft_features::assemble` for the master, tokens expanded and the extensions lowered. fea-kern: the stored pairs of the master (of the master it follows, when linked), a lookup per direction holding glyph pairs, then glyph–group pairs as `enum` rules, then group pairs; right-to-left pairs carry `<v 0 v 0>`; vertical pairs go into `feature vkrn` as `<0 0 0 v>`, the y advance the generated `vkrn` has; values rounded half up. `destination` with `fileName` (default Family-Master, Family-Master-kern) adds .fea; the file is written atomically."
+notes = "Built (M8.22) in `crates/engine/src/cmd/features_io.rs`. fea: `glyphcraft_features::assemble` for the master, tokens expanded and the extensions lowered. fea-kern: the stored pairs of the master (of the master it follows, when linked), a lookup per direction holding glyph pairs, then glyph–group pairs as `enum` rules, then group pairs; right-to-left pairs carry `<v 0 v 0>`; vertical pairs go into `feature vkrn` as `<0 0 0 v>`, the y advance the generated `vkrn` has; values rounded half up. `destination` with `fileName` (default Family-Master, Family-Master-kern) adds .fea; the file is written atomically. In the window its dialog is dialog.exportFeatures."
 guesses = [
   "The reference app documents no feature-file export; the command exists for the command line and automation.",
   "The fea export assembles the stored entries without running Update first, so automatic entries are written as they were last updated; running Update before the export gives the regenerated code.",

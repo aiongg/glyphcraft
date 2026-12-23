@@ -112,6 +112,19 @@ guesses = [
 ]
 
 [[panel]]
+id = "dialog.settingsText"
+label = "Settings as Text"
+location = "dialog"
+controls = ["text box with one setting per line and a comment above each", "Save / Cancel"]
+area = "ui-chrome"
+milestone = "M14"
+summary = "Every setting as text to edit, also those without a control in the Settings window; Save runs settings.importText."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "Built (UI.8) in `crates/ui/src/dialogs/settings_text.rs`. Settings › User Settings › Edit as Text… opens it while a font is open. It stands in for app.openPreferencesEditor."
+
+[[panel]]
 id = "window.settings"
 label = "Settings"
 location = "window"

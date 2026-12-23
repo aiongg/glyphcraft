@@ -9,6 +9,7 @@
 //! | `file.open` | several files of every format `file.open` reads ([`super::open::OPEN_EXTENSIONS`]), and modules and macros, which install ([`super::dropped::open_as_install`]) |
 //! | `file.openFolder` | a folder (a `.ufo`, `.glyphspackage` or `.sfdir` source) |
 //! | `file.saveAs` | a file to write, offered as the document's title with its format's extension |
+//! | `file.exportWithModule` | a file to write, offered as the document's title with the format module's first extension |
 //! | `file.save` | as Save As, for a document without a file it can write back to (never saved, or a compiled font) |
 //! | `file.importOutlines` | several SVG or EPS files, into `files` |
 //! | `file.print` with `saveAs` | a PDF file to write the pages to, into `output` |
@@ -37,6 +38,7 @@ pub const PICKED: &[(&str, &str)] = &[
     ("file.open", "path"),
     ("file.openFolder", "path"),
     ("file.saveAs", "path"),
+    ("file.exportWithModule", "path"),
     ("file.save", "path"),
     ("file.importOutlines", "files"),
     ("file.print", "output"),
@@ -137,6 +139,18 @@ fn request(session: &Session, command: &CommandRef) -> Option<(PickRequest, &'st
                 return None;
             }
             (save_as(session, "Save")?, Fill::One)
+        }
+        "file.exportWithModule" => {
+            let module = command.params.get("module").and_then(Value::as_str)?;
+            let manifest = session.extensions().registry.get(module)?.plugin.manifest();
+            let first = manifest.extensions.first()?.as_str();
+            let all: Vec<&str> = manifest.extensions.iter().map(String::as_str).collect();
+            let request = PickRequest::save("export")
+                .title("Export")
+                .filter(manifest.name.clone(), &all)
+                .file_name(format!("{}.{first}", session.active()?.title))
+                .suggested_extension(first);
+            (request, Fill::One)
         }
         "file.importOutlines" => (PickRequest::open_many("import").title("Import Outlines").filter("SVG or EPS", &["svg", "eps"]), Fill::All),
         "file.print" => {
@@ -302,7 +316,27 @@ fn read_installs(command: &str, files: Vec<(String, Vec<u8>)>, failed: &mut Vec<
 mod tests {
     use glyphcraft_model::SourceFormat;
 
-    use super::{SAVE_EXTENSIONS, save_extension};
+    use craft::ui::runtime::commands::CommandRef;
+    use glyphcraft_engine::Session;
+    use glyphcraft_engine::plugins::fixtures;
+    use serde_json::json;
+
+    use super::{SAVE_EXTENSIONS, request, save_extension};
+    use crate::app::menus_dynamic::{EXPORT_FORMAT, rows};
+
+    /// A format module that writes files has a File › Export row, and the row asks for a file with the module's extension.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_format_module_is_exported_from_its_menu_row() {
+        let mut session = Session::with_document();
+        let manifest = r#"{"id":"org.test.toy","name":"Toy Format","version":"1","kind":"format","extensions":["toy"]}"#;
+        session.extensions_mut().registry.install_bytes(&fixtures::returning(manifest, "{}"), None).unwrap();
+        let rows = rows(&session, &[], None);
+        let row = rows.iter().find(|r| r.command.id == EXPORT_FORMAT).unwrap();
+        assert_eq!((row.path.clone(), row.label.as_str()), (vec!["File".to_string(), "Export".to_string()], "Toy Format"));
+        assert!(request(&session, &row.command).is_some());
+        assert!(request(&session, &CommandRef::with_params(EXPORT_FORMAT, json!({"module": "org.test.toy", "path": "a.toy"}))).is_none());
+    }
 
     /// A UFOZ document saves back to a UFOZ, and the save chooser offers the format (M1.11).
     #[test]

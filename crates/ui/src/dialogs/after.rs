@@ -25,6 +25,7 @@ pub fn after_run(app: &mut GlyphCraftApp, command: &str, request: &Value, result
     crate::shell::components::after_run(app, command, result);
     crate::shell::font_info::after_run(app, command, result);
     super::layers::after_run(app, command, result);
+    crate::shell::font_audit::after_run(app, command, request, result);
     if app.dialogs.open.is_some() {
         return;
     }

@@ -4979,7 +4979,7 @@ guesses = [
 [[command]]
 id = "file.exportEncodingFile"
 label = "Export Encoding File…"
-menu = []
+menu = ["File", "Export"]
 shortcut = ""
 kind = "engine"
 params = "{path: path, name?: string, glyphs?: [names]}"
@@ -4989,7 +4989,7 @@ summary = "Writes the font's glyph names (or a selection, in the order given) as
 ref = "FontLab 8 What's new since VI › Glyphs & fonts (Encoding files)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented, not yet observed. Written by `cmd::encodings::encoding_text` in the line form `name slot` and the `%%FONTLAB ENCODING: 0; Title` header that `parse_encoding` reads; the title is the family name unless `name` gives one, with `;` and control characters blanked and at most 256 bytes. A glyph whose name the reader would refuse (outside the naming rules, or all digits or 0x…) is left out and listed in `skipped`; the slots stay consecutive. Refused when nothing is left, past 65,536 slots or past 8 MiB. The file is written atomically inside the automation write root."
+notes = "Documented, not yet observed. Written by `cmd::encodings::encoding_text` in the line form `name slot` and the `%%FONTLAB ENCODING: 0; Title` header that `parse_encoding` reads; the title is the family name unless `name` gives one, with `;` and control characters blanked and at most 256 bytes. A glyph whose name the reader would refuse (outside the naming rules, or all digits or 0x…) is left out and listed in `skipped`; the slots stay consecutive. Refused when nothing is left, past 65,536 slots or past 8 MiB. The file is written atomically inside the automation write root. In the window its dialog is dialog.exportEncodingFile."
 guesses = [
   "Slots follow the font's glyph order (or the order of `glyphs`), one glyph per slot starting at 0; the reference's own export, which would settle whether it writes slots by code page position, is not documented.",
   "Every line uses the `name slot` form with a decimal slot, because it is the form every reader of the format accepts.",
@@ -5001,7 +5001,7 @@ observe = [
 [[command]]
 id = "font.exportNamelist"
 label = "Export Name List…"
-menu = []
+menu = ["File", "Export"]
 shortcut = ""
 kind = "engine"
 params = "{path: path, unencoded?: bool}"
@@ -5011,11 +5011,37 @@ summary = "Saves the font's mapping from code points to glyph names as a name li
 ref = "FontForge Encoding menu › Save Namelist of Font"
 status = "docs"
 origin = "fontforge"
-notes = "Documented, not yet observed. Written by `cmd::encodings::namelist_text`: a `%%FONTLAB NAMETABLE: family` header and one line `0x0041 A` per code point, in the font's glyph order, where the first glyph with a code point names it (the reader keeps the first name too). With `unencoded`, each glyph without a code point adds a bare line after them. A glyph whose name the reader would refuse is left out and listed in `skipped`. Refused when nothing is left, past 200,000 entries or past 8 MiB. The file is written atomically inside the automation write root."
+notes = "Documented, not yet observed. Written by `cmd::encodings::namelist_text`: a `%%FONTLAB NAMETABLE: family` header and one line `0x0041 A` per code point, in the font's glyph order, where the first glyph with a code point names it (the reader keeps the first name too). With `unencoded`, each glyph without a code point adds a bare line after them. A glyph whose name the reader would refuse is left out and listed in `skipped`. Refused when nothing is left, past 200,000 entries or past 8 MiB. The file is written atomically inside the automation write root. In the window its dialog is dialog.exportNamelist."
 guesses = [
   "The name list has one line per code point of every glyph, in glyph order, hex digits upper case with at least four digits; the reference's file layout is not documented beyond `0x0041 A` lines.",
   "Bare lines for unencoded glyphs are our addition, so that a list can be moved to another font and recreate its glyphs with createMissing; the default is the reference's code-point lines only.",
 ]
+
+[[panel]]
+id = "dialog.exportEncodingFile"
+label = "Export Encoding File"
+location = "dialog"
+controls = ["title field", "Selected Glyphs", "file field", "Export / Cancel"]
+area = "font-view"
+milestone = "M13"
+summary = "Asks for the title, the glyphs and the file of file.exportEncodingFile."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "Built (UI.8) in `crates/ui/src/dialogs/name_files.rs`. The status line says how many glyphs were left out."
+
+[[panel]]
+id = "dialog.exportNamelist"
+label = "Export Name List"
+location = "dialog"
+controls = ["Glyphs without a Code Point", "file field", "Export / Cancel"]
+area = "font-view"
+milestone = "M13"
+summary = "Asks for the options and the file of font.exportNamelist."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "Built (UI.8) in `crates/ui/src/dialogs/name_files.rs`."
 
 [[command]]
 id = "cid.convertToCid"
@@ -5587,7 +5613,7 @@ summary = "Opens every application setting as an editable text document of keys 
 ref = "RoboFont reference › Preferences Editor; RoboFont topics › Features overview"
 status = "docs"
 origin = "robofont"
-notes = "Headless half built (H.chrome.1): settings.exportText gives the document, settings.importText saves it all or nothing. The window that edits the text is not built."
+notes = "Headless half built (H.chrome.1): settings.exportText gives the document, settings.importText saves it all or nothing. In the window dialog.settingsText edits the text; a window of its own is not built."
 
 # =====================================================================================================
 # Fontra — per-glyph design space, references, collaboration
