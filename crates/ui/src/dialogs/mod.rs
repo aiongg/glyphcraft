@@ -32,6 +32,7 @@ mod filters;
 pub mod find_glyphs;
 pub mod font_data;
 pub mod form;
+mod glyph_dialogs;
 pub mod glyph_list;
 pub mod glyph_picker;
 mod glyph_set;
@@ -46,6 +47,7 @@ pub mod kerning_questions;
 pub mod layers;
 pub mod loss_question;
 pub mod master_color;
+mod node_dialogs;
 pub mod open_report;
 pub mod os2_bits;
 pub mod overlay_fonts;
@@ -144,6 +146,8 @@ pub const SPECS: &[&[DialogSpec]] = &[
     rename_by_namelist::SPECS,
     status_definitions::SPECS,
     layers::SPECS,
+    node_dialogs::SPECS,
+    glyph_dialogs::SPECS,
 ];
 
 /// Runs every dialog module for this pass.

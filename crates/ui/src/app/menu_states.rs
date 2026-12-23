@@ -12,7 +12,10 @@
 //! A selected placed image supplies the commands that take `image` (Move, Delete, the transformations), with or without
 //! other objects selected.
 //!
-//! Never greyed: commands that open a dialog when fired without parameters (the dialog asks for what is missing), the
+//! Some items need more than their command's target lists, or something of the font (one segment, a corner node, an image):
+//! `item_targets` says why each is greyed out, before the rules above.
+//!
+//! Never greyed otherwise: commands that open a dialog when fired without parameters (the dialog asks for what is missing), the
 //! component pickers, the Edit menu's clipboard rows (a focused list or text mode takes them), and in text mode the
 //! Delete row.
 
@@ -126,6 +129,12 @@ pub fn greyed(app: &GlyphCraftApp) -> Vec<(&'static str, String)> {
     let image = canvas.is_some() && crate::canvas::images::is_selected(app);
     let mut out = Vec::new();
     for spec in glyphcraft_engine::cmd::command_specs() {
+        if !spec.menu.is_empty()
+            && let Some(why) = super::item_targets::refusal(app, canvas.as_ref(), spec.id)
+        {
+            out.push((spec.id, why));
+            continue;
+        }
         if spec.menu.is_empty() || spec.targets.is_empty() || exempt(app, spec, text_mode) {
             continue;
         }

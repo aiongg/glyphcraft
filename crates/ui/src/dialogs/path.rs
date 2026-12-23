@@ -258,7 +258,7 @@ const MAX_ADD: f64 = 10_000.0;
 const MAX_HEIGHT: f64 = 10_000.0;
 
 /// The default master's metric `kind`, or the format's value.
-fn metric_of(session: &Session, kind: &str) -> f64 {
+pub(super) fn metric_of(session: &Session, kind: &str) -> f64 {
     session
         .font()
         .ok()

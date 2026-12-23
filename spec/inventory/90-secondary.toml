@@ -263,7 +263,7 @@ summary = "Declares the selected nodes as servants on the x or y axis so they al
 ref = "FontLab 8 What's new › Edit & refine › Contour tool (Servant declarations; Clear Genius & Servant)"
 status = "docs"
 origin = "fontlab"
-notes = "GlyphCraft: the link is stored in the node's user data (com.glyphcraft.servant), so .glyphs and UFO keep it. A declared servant follows moves of its neighbours in the Select tool with Power Nudge on or off, as FontLab documents, and is placed by the same walk and proportions as Power Nudge's servants. `layer.displayAids` with `nudgeRoles` reports the status of each on-curve node and marks the declared ones. Documented, not yet observed in the reference app."
+notes = "GlyphCraft: the link is stored in the node's user data (com.glyphcraft.servant), so .glyphs and UFO keep it. A declared servant follows moves of its neighbours in the Select tool with Power Nudge on or off, as FontLab documents, and is placed by the same walk and proportions as Power Nudge's servants. `layer.displayAids` with `nudgeRoles` reports the status of each on-curve node and marks the declared ones. Documented, not yet observed in the reference app. In the window: a submenu with Follow Horizontally, Follow Vertically, Follow in Both Directions and Do Not Follow, on the selected nodes."
 guesses = [
   "axis both declares a servant on both axes; FontLab offers only X-Servant and Y-Servant, and turning both on for one node in FontLab would show whether that is possible.",
   "A declared servant follows only when it is reached from a moved node over other servants (or Power Nudge's smooth nodes), not from anywhere on the contour; FontLab does not say which edits count as neighbouring.",
@@ -305,6 +305,22 @@ guesses = [
   "Right and Up slide toward the next node, Left and Down back, whichever way the outline runs on screen; the reference's notes do not say which arrow goes which way.",
   "A slide does not continue past the next node into the following segment; it stops just short of it, as the drag does.",
   "Slid points keep their exact positions on the curve instead of landing on the grid, so the curve keeps its shape.",
+]
+
+[[panel]]
+id = "dialog.slideNode"
+label = "Slide Node Along Curve"
+location = "dialog"
+controls = ["Distance"]
+area = "drawing"
+milestone = "M13"
+summary = "The dialog of Path › Nodes › Slide Node Along Curve: how far the selected node slides."
+ref = "FontLab 8 What's new › Edit & refine › Contour tool (Slide)"
+status = "docs"
+origin = "fontlab"
+notes = "Built in crates/ui/src/dialogs/node_dialogs.rs. Every change previews; OK is one undo step. The item waits for one selected node. Documented as a command, not yet observed as a dialog."
+guesses = [
+  "The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them.",
 ]
 
 [[behavior]]
@@ -507,7 +523,7 @@ summary = "Deletes the selected segment, or the gap of an open contour, and join
 ref = "FontLab 8 What's new › Edit & refine › Other contour operations"
 status = "docs"
 origin = "fontlab"
-notes = "The gap of an open path is addressed by giving the path in `shapes`. Refused when the neighbours are within 5° of parallel (the reference says the angle must be large enough) or when their extensions meet behind them. Documented in the reference's help; not yet observed."
+notes = "The gap of an open path is addressed by giving the path in `shapes`. Refused when the neighbours are within 5° of parallel (the reference says the angle must be large enough) or when their extensions meet behind them. Documented in the reference's help; not yet observed. In the window: the selected segment of each path, or the gap of an open path selected as a whole; two selected segments of one path grey the item out."
 guesses = [
   "One segment or gap per path per call, and neighbours whose extensions meet behind them are refused rather than shortened; trying both in the reference would settle it.",
 ]
@@ -561,7 +577,7 @@ summary = "Scales several selected paths about their own centres so they share o
 ref = "FontLab 8 What's new › Edit & refine › Node names (Scale paths to same width or height)"
 status = "docs"
 origin = "fontlab"
-notes = "Several paths match the largest among them; one path matches the advance width, or for height the x-height (the cap height for an uppercase glyph), each scaled about its own centre, as the reference's help documents; not yet observed."
+notes = "Several paths match the largest among them; one path matches the advance width, or for height the x-height (the cap height for an uppercase glyph), each scaled about its own centre, as the reference's help documents; not yet observed. In the window: two rows, Same Width and Same Height, on the paths selected as a whole."
 guesses = [
   "A glyph counts as uppercase when its case says so or one of its code points is an uppercase letter; trying a glyph without code points in the reference would settle it.",
 ]
@@ -1157,6 +1173,22 @@ guesses = [
 ]
 
 
+[[panel]]
+id = "dialog.guideThickness"
+label = "Set Guide Thickness"
+location = "dialog"
+controls = ["Thickness"]
+area = "guides-metrics"
+milestone = "M13"
+summary = "The dialog of Path › Guides › Set Guide Thickness: the distance to the selected guide's second edge."
+ref = "FontLab 8 What's new › Consistency & precision › Snapping suggestions (Centerline snapping); Ghost hints (Guide conversion)"
+status = "docs"
+origin = "fontlab"
+notes = "Built in crates/ui/src/dialogs/node_dialogs.rs. Every change previews; OK is one undo step. It opens on the present thickness. `toHint` has no field. The item waits for one selected guide that is not locked. Documented as a command, not yet observed as a dialog."
+guesses = [
+  "The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them.",
+]
+
 [[command]]
 id = "guide.addMarkers"
 label = "Add Guide Markers"
@@ -1177,6 +1209,22 @@ guesses = [
   "The gestures work in the Magnet tool only; the clicks that make an Alt+double-click also add a marker where they land, a whole number of units from the knob.",
 ]
 
+
+[[panel]]
+id = "dialog.guideMarkers"
+label = "Add Guide Markers"
+location = "dialog"
+controls = ["Markers", "Distance"]
+area = "guides-metrics"
+milestone = "M13"
+summary = "The dialog of Path › Guides › Add Guide Markers: markers where the selected guide crosses the outlines, one at a distance from its knob, or none."
+ref = "FontLab 8 What's new › Consistency & precision › Snapping suggestions (Guide markers); Guides and hints in the Glyph window"
+status = "docs"
+origin = "fontlab"
+notes = "Built in crates/ui/src/dialogs/node_dialogs.rs. Every change previews; OK is one undo step. The item waits for one selected guide that is not locked. Documented as a command, not yet observed as a dialog."
+guesses = [
+  "The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them.",
+]
 
 [[setting]]
 id = "appearance.guideOpacity"
@@ -3437,6 +3485,22 @@ guesses = [
   "A node goes in at every place the segment crosses the coordinate, and a segment that does not reach it is refused; the manual does not cover several or no crossings.",
 ]
 
+[[panel]]
+id = "dialog.insertNodeAt"
+label = "Insert Node at Coordinate"
+location = "dialog"
+controls = ["Coordinate", "Position"]
+area = "path-ops"
+milestone = "M13"
+summary = "The dialog of Path › Insert Node at Coordinate…: the x or y at which the selected segment gets a node."
+ref = "FontForge Point menu › Insert Point on Spline at"
+status = "docs"
+origin = "fontforge"
+notes = "Built in crates/ui/src/dialogs/node_dialogs.rs. Every change previews; OK is one undo step. It opens on the middle of the segment, along the direction in which its ends lie further apart. The item waits for one selected segment. Documented as a command, not yet observed as a dialog."
+guesses = [
+  "The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them.",
+]
+
 [[command]]
 id = "path.nameContour"
 label = "Name Contour…"
@@ -3453,6 +3517,22 @@ origin = "fontforge"
 notes = "Documented in the reference user manual; not yet observed in the running app. The name is stored as the path's `com.glyphcraft.contourName` value; the native format keeps it. `.glyphs` files keep it in the layer's user data (`com.glyphcraft.pathAttributes`, `com.glyphcraft.backgroundPathAttributes` for the background). A UFO 3 keeps it in the contour's object lib (`com.glyphcraft.path`); where there are no object libs (UFO 2, a full-colour layer written through the colour layer list) saving reports the names as lost."
 guesses = [
   "An empty name removes the name; the manual does not say how a name is cleared.",
+]
+
+[[panel]]
+id = "dialog.nameContour"
+label = "Name Contour"
+location = "dialog"
+controls = ["Name"]
+area = "drawing"
+milestone = "M13"
+summary = "The dialog of Path › Name Contour…: the name of the contour the selection is on."
+ref = "FontForge Point menu › Name Contour; FontLab 8 What's new › Edit & refine › Node names"
+status = "docs"
+origin = "fontforge"
+notes = "Built in crates/ui/src/dialogs/node_dialogs.rs. It opens on the present name; an empty name removes it. The item waits for a selection on one contour. Documented as a command, not yet observed as a dialog."
+guesses = [
+  "The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them.",
 ]
 
 [[command]]
@@ -3600,6 +3680,22 @@ observe = [
   "Run Add Small Caps twice and check whether the lookups gain duplicate entries.",
 ]
 
+[[panel]]
+id = "dialog.addSmallCaps"
+label = "Add Small Caps"
+location = "dialog"
+controls = ["Make Them From", "Kind", "Suffix", "Figures, Punctuation and Symbols Too", "Set the Height", "Height"]
+area = "components"
+milestone = "M13"
+summary = "The dialog of Glyph › Add Small Caps…: small or petite caps, from the chosen glyphs or from every letter."
+ref = "FontForge dialogs › Stylistic Transformations › Add Small Caps"
+status = "docs"
+origin = "fontforge"
+notes = "Built in crates/ui/src/dialogs/glyph_dialogs.rs. Runs once on OK. The stem scale of the command has no field: it takes the lowercase stem. Documented as a command, not yet observed as a dialog."
+guesses = [
+  "The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them.",
+]
+
 [[command]]
 id = "glyph.addSubSuperscripts"
 label = "Add Subscripts / Superscripts…"
@@ -3624,6 +3720,22 @@ observe = [
   "Select the figures of a test font, run Add Subscripts/Superscripts with the defaults and feature sups, and record the copies' names, heights, offsets and stem widths, and the lookup.",
 ]
 
+[[panel]]
+id = "dialog.addSubSuperscripts"
+label = "Add Subscripts / Superscripts"
+location = "dialog"
+controls = ["Make Them From", "Kind", "Suffix", "Size (%)", "Stem Width (%)", "Set the Vertical Shift", "Vertical Shift"]
+area = "components"
+milestone = "M13"
+summary = "The dialog of Glyph › Add Subscripts / Superscripts…: which figure or letter forms to make, from the chosen glyphs or from the figures zero to nine."
+ref = "FontForge dialogs › Stylistic Transformations › Add Subscripts/Superscripts"
+status = "docs"
+origin = "fontforge"
+notes = "Built in crates/ui/src/dialogs/glyph_dialogs.rs. Runs once on OK. The kind decides the feature (sups, subs, sinf, numr, dnom), and the suffix unless one is typed. Documented as a command, not yet observed as a dialog."
+guesses = [
+  "The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them.",
+]
+
 [[command]]
 id = "filter.nonLinearTransform"
 label = "Non-Linear Transform…"
@@ -3644,6 +3756,22 @@ guesses = [
   "Unlocked anchors move with the outline; locked anchors, components and images stay. Locked paths change and keep their lock, as in every filter (path.lockPath). Settled by running the reference on a glyph with anchors and components.",
 ]
 
+[[panel]]
+id = "dialog.nonLinearTransform"
+label = "Non-Linear Transform"
+location = "dialog"
+controls = ["New x", "New y", "Tolerance"]
+area = "path-ops"
+milestone = "M13"
+summary = "The dialog of Filter › Non-Linear Transform…: the two expressions, with an example."
+ref = "FontForge Element menu › Transformations › Non-Linear Transform; FontForge dialogs › Transform Dialog"
+status = "docs"
+origin = "fontforge"
+notes = "Built in crates/ui/src/dialogs/glyph_dialogs.rs. Every change previews; OK is one undo step. It opens on expressions that move nothing. Documented as a command, not yet observed as a dialog."
+guesses = [
+  "The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them.",
+]
+
 [[command]]
 id = "glyph.autotraceImage"
 label = "Autotrace Image"
@@ -3657,7 +3785,7 @@ summary = "Converts the placed image of each glyph into outlines. FontForge dele
 ref = "FontForge Element menu › AutoTrace; FontLab 8 What's new › Draft & draw (Autotrace); Explore & prepare › Element menu (Optically Separate)"
 status = "docs"
 origin = "fontforge"
-notes = "Our tracer is written from published descriptions of outline tracing; GPL tracers, potrace among them, are not read. It walks the pixel boundaries, straightens staircases, finds corners on a simplified polygon and fits cubic curves between them. The image is decoded within 64 megapixels and a trace keeps at most 100,000 contours. A placed PDF is traced from its first page drawn by `glyphcraft-io-pdf` at 4 pixels per point (fewer when the page would pass 64 megapixels); its crop is in points. The traced paths land where the image is drawn (its transform, and its crop when it has one). A run whose glyphs are all locked succeeds and changes nothing."
+notes = "Our tracer is written from published descriptions of outline tracing; GPL tracers, potrace among them, are not read. It walks the pixel boundaries, straightens staircases, finds corners on a simplified polygon and fits cubic curves between them. The image is decoded within 64 megapixels and a trace keeps at most 100,000 contours. A placed PDF is traced from its first page drawn by `glyphcraft-io-pdf` at 4 pixels per point (fewer when the page would pass 64 megapixels); its crop is in points. The traced paths land where the image is drawn (its transform, and its crop when it has one). A run whose glyphs are all locked succeeds and changes nothing. In the window the item is greyed out while no chosen glyph has an image on the layer shown."
 guesses = [
   "A pixel is ink when its darkness, laid on white, is above the threshold (default 0.5); transparent pixels count as white. Settled by tracing a grey and a semi-transparent scan in a reference app that has an autotracer.",
   "Smoothness runs from 0 to 1 (default 0.25): a vertex is a corner when the path turns by more than 30° + 120° × smoothness there, and curves stay within 0.3 + 1.2 × smoothness pixels of the boundary. Settled by comparing corner counts with a reference tracer on our own scans.",
@@ -4201,7 +4329,7 @@ milestone = "M13"
 summary = "Re-rasterises the selected glyphs into the chosen strikes from the current outlines, overwriting hand edits in those bitmaps."
 ref = "FontForge Element menu › Regenerate Bitmap Glyphs"
 status = "docs"
-notes = "Built in M13.63 (`crates/engine/src/cmd/bitmap_edit.rs`) on the rasteriser of bitmap.setStrikes (`rasterize_glyphs` in `bitmap_strikes.rs`): the glyphs are drawn from the first master's outlines, or from the placed PDF of a glyph without outlines, with the same pixel and byte limits, every strike measured before any is drawn. A new bitmap replaces the old one's pixels, offsets, advance and references, keeps its code, and a glyph the strike had no bitmap for gets one; the strike's metrics stay. Documented, not yet observed. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5)."
+notes = "Built in M13.63 (`crates/engine/src/cmd/bitmap_edit.rs`) on the rasteriser of bitmap.setStrikes (`rasterize_glyphs` in `bitmap_strikes.rs`): the glyphs are drawn from the first master's outlines, or from the placed PDF of a glyph without outlines, with the same pixel and byte limits, every strike measured before any is drawn. A new bitmap replaces the old one's pixels, offsets, advance and references, keeps its code, and a glyph the strike had no bitmap for gets one; the strike's metrics stay. Documented, not yet observed. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5). In the window the item is greyed out while the font has no strikes."
 origin = "fontforge"
 guesses = [
   "Without `glyphs` every exported glyph is drawn again, so a strike that covered only some glyphs gains bitmaps for the rest; the secondary reference acts on the font view selection. Regenerating with nothing selected in the secondary reference would settle it.",
@@ -4221,7 +4349,7 @@ milestone = "M13"
 summary = "Deletes the selected glyphs from the chosen strikes, leaving outlines and other strikes alone."
 ref = "FontForge Element menu › Remove Bitmap Glyphs"
 status = "docs"
-notes = "Built in M13.63 (`crates/engine/src/cmd/bitmap_edit.rs`). `glyphs` is required: the shell fills it from the selection. Without `strikes` every strike loses the glyphs' bitmaps. Documented, not yet observed. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5)."
+notes = "Built in M13.63 (`crates/engine/src/cmd/bitmap_edit.rs`). `glyphs` is required: the shell fills it from the selection. Without `strikes` every strike loses the glyphs' bitmaps. Documented, not yet observed. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5). In the window the item is greyed out while the font has no strikes."
 origin = "fontforge"
 guesses = [
   "References to a removed bitmap from other glyphs of the same strike are removed with it, and those glyphs are listed in the result, rather than refusing the removal. Removing a referenced bitmap in the secondary reference would settle it.",
@@ -5835,6 +5963,22 @@ guesses = [
 ]
 observe = [
   "In the reference app, define two statuses, give a glyph the second, and note how its cell in the font overview shows the status (bar, tint or nothing).",
+]
+
+[[panel]]
+id = "dialog.setStatus"
+label = "Set Status"
+location = "dialog"
+controls = ["Status"]
+area = "font-view"
+milestone = "M13"
+summary = "The dialog of Glyph › Set Status: puts the chosen glyphs in one of the font's statuses, or in none."
+ref = "Fontra reference › Glyph editor appearance (Development status color); Font menu › Status definitions"
+status = "docs"
+origin = "fontra"
+notes = "Built in crates/ui/src/dialogs/glyph_dialogs.rs. Every change previews; OK is one undo step. Opens on the status of the first chosen glyph. The item is greyed out while the font has no statuses. Documented as a command, not yet observed as a dialog."
+guesses = [
+  "The fields and what the dialog opens on are ours; opening the reference's own dialog would settle them.",
 ]
 
 [[behavior]]

@@ -10,6 +10,7 @@
 
 use std::path::PathBuf;
 
+use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::assets::MAX_ADD_IMAGE_FILES;
 use glyphcraft_engine::imagery::ImageFormat;
 use glyphcraft_engine::model::LayerSide;
@@ -86,6 +87,36 @@ pub fn cell_params(glyph: &str, master: &str, paths: &[PathBuf]) -> Option<Value
     match files.as_slice() {
         [] => None,
         [one] => Some(json!({"files": [one], "glyphs": [glyph], "layer": master})),
+        many => Some(json!({"files": many, "layer": master})),
+    }
+}
+
+/// `command` as the file chooser answered it: Glyph › Add Image… with its files gets the glyphs and the layer, as files
+/// dropped on the window do. One file goes on the edited glyph, or on every glyph selected in Font View; several files,
+/// and one with no glyph chosen, go on the glyphs their names match. Any other command stays as it is.
+pub fn picked(app: &GlyphCraftApp, command: CommandRef) -> CommandRef {
+    let given = command.params.as_object();
+    if command.id != "glyph.addImage" || given.is_none_or(|m| m.contains_key("glyphs") || m.contains_key("layer")) {
+        return command;
+    }
+    let files = given.and_then(|m| m.get("files")).and_then(Value::as_array);
+    let paths: Vec<PathBuf> = files.into_iter().flatten().filter_map(Value::as_str).map(PathBuf::from).collect();
+    let params = if app.font_view_shows() { font_view_params(app, &paths) } else { canvas_params(app, &paths) };
+    match params {
+        Some(params) => CommandRef::with_params(command.id, params),
+        None => command,
+    }
+}
+
+/// The `glyph.addImage` parameters for `paths` chosen while Font View shows; `None` without an image.
+fn font_view_params(app: &GlyphCraftApp, paths: &[PathBuf]) -> Option<Value> {
+    let files = image_paths(paths.iter().map(PathBuf::as_path));
+    let font = app.session.font().ok()?;
+    let master = &crate::shell::masters::current_master(font, &app.view.layers)?.id;
+    let glyphs: Vec<&String> = app.view.font_view.selected.iter().filter(|name| font.glyph(name).is_some()).collect();
+    match files.as_slice() {
+        [] => None,
+        [one] if !glyphs.is_empty() => Some(json!({"files": [one], "glyphs": glyphs, "layer": master})),
         many => Some(json!({"files": many, "layer": master})),
     }
 }

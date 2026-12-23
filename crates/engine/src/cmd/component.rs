@@ -399,7 +399,7 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
         }
         let parts = compose::components_for(&font, &data, name)
             .map_err(|e| components_error(&p, e))?
-            .ok_or_else(|| p.bad(format!("the glyph database names no components for `{name}`")))?;
+            .ok_or_else(|| p.bad(format!("`{name}` has no recipe: the glyph database names no glyphs to build it from")))?;
         let composite = compose::composite_glyph(&font, &data, name, &parts).map_err(|e| components_error(&p, e))?;
         built.push((name.clone(), parts, composite));
     }
@@ -1221,7 +1221,7 @@ mod tests {
         let e = refused(&mut s, "glyph.createComposite", json!({"glyphs": ["Aacute", "Aring"]}));
         assert!(e.contains("ringcomb"), "the message names the missing part: {e}");
         let e = refused(&mut s, "glyph.createComposite", json!({"glyph": "B"}));
-        assert!(e.contains("names no components"), "{e}");
+        assert!(e.contains("has no recipe"), "{e}");
     }
 
     #[test]

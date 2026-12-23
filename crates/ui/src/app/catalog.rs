@@ -429,7 +429,10 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, recent: &[Row]
             row.tooltip = Some(why.to_string());
         }
         row.alternate = super::menu_alternates::menu_alternate(spec.id);
-        rows.push(row);
+        match super::menu_variants::rows(&row) {
+            Some(variants) => rows.extend(variants),
+            None => rows.push(row),
+        }
         if spec.id == "file.open" {
             rows.extend(recent.iter().cloned());
         }
