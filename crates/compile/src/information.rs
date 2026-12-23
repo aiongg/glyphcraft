@@ -6,6 +6,7 @@
 //! Rows: `fontInfo.customParameters.precedence`, `fontInfo.customParameters.masterInterpolation`,
 //! `variableFontSetting.wholeFontParameters`.
 
+use glyphcraft_interp::instance::values_master;
 use glyphcraft_model::{Font, GlyphTable, Kerning, Resolved, Target};
 
 use crate::{CompileError, Options, instance_source, needs_instance_font, var};
@@ -27,9 +28,13 @@ pub struct Information {
     /// setting's parameters in place of the font's for a variable font. Stages that read a
     /// parameter from the font or from its master directly read it here.
     pub font: Font,
-    /// `font` with its levels merged; [`Resolved::master`] is the master that counts (the origin
-    /// master when the masters are interpolated, and for a variable font).
+    /// `font` with its levels merged; [`Resolved::master`] is its master (the origin master when
+    /// the masters are interpolated, and for a variable font).
     pub resolved: Resolved,
+    /// The id, in the font asked about, of the master whose parameters count. That is
+    /// [`Resolved::master`], but for an instance that is interpolated at another master than the
+    /// origin ([`values_master`]).
+    pub master: String,
     /// The masters were interpolated for a static instance.
     pub interpolated: bool,
 }
@@ -48,14 +53,20 @@ impl Information {
                     bare = instance_source(&bare, index, &Options::default(), &mut Vec::new())?;
                 }
                 let resolved = bare.resolve(target)?;
-                Ok(Self { font: bare, resolved, interpolated: index.is_some() })
+                let own = index.and_then(|i| {
+                    let origin = font.master(&resolved.master).ok()?;
+                    Some(values_master(font, origin, &font.instances.get(i)?.location).id.clone())
+                });
+                let master = own.unwrap_or_else(|| resolved.master.clone());
+                Ok(Self { font: bare, resolved, master, interpolated: index.is_some() })
             }
             Build::Variable(setting) => {
                 let bare = var::setting_font(&bare, *setting).into_owned();
                 let designspace = var::variable_designspace(&bare, *setting)?;
                 let origin = designspace.origin().map(|m| m.id.clone()).ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
                 let resolved = bare.resolve(&Target::Master(origin))?;
-                Ok(Self { font: bare, resolved, interpolated: false })
+                let master = resolved.master.clone();
+                Ok(Self { font: bare, resolved, master, interpolated: false })
             }
         }
     }
