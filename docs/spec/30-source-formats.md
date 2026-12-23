@@ -426,10 +426,9 @@ What the UFO and designspace readers keep about their files (their `Extra` entri
 user data as a string under `com.glyphcraft.ufoRecords`: the font's in the font `userData`, each
 master's, glyph's and layer's in its own, and a background's in its layer's under
 `com.glyphcraft.ufoBackgroundRecords`. The string is the native format's JSON form of the entries,
-which keeps booleans, dates and data. User data entries of those objects and of instances that hold
-a boolean or a date are in it too, and get these types back unless the user data has since changed;
-in the user data of nodes, components and anchors they become numbers and text, which the save
-reports. Opening the file gives the objects their entries back, so
+which keeps booleans, dates and data. User data entries of those objects that hold a boolean or a date
+are in it too, and get these types back unless the user data has since changed; instances, nodes,
+components and anchors have the key in their own user data for this. Opening the file gives the objects their entries back, so
 saving as a UFO or designspace writes what the files held: per-master groups, feature code, code
 points, notes and mark colours, layer colours, kept GLIF elements, rules that are not alternate
 layers, location labels and variable-font subsets. The contents of `data/` are not carried. A string
