@@ -1104,6 +1104,57 @@ fn a_filter_runs_on_the_drawing_an_instance_at_a_master_takes() {
     }
 }
 
+/// An instance at a master runs the steps of that master, not of the origin master, also when an alternate layer or Local
+/// Interpolation has it interpolated.
+#[test]
+fn an_interpolated_instance_at_a_master_runs_the_steps_of_that_master() {
+    use glyphcraft_engine::model::AxisRule;
+    for interpolated in ["not", "by an alternate layer", "by Local Interpolation"] {
+        let own = if interpolated == "by Local Interpolation" { vec![("Local Interpolation", text("100; include: S"))] } else { vec![] };
+        let mut s = between_masters(vec![("Black", 700.0, own)]);
+        s.edit("steps", |font| {
+            for (master, offset, upm) in [(0, 5, "500"), (1, 30, "2000")] {
+                let params = &mut Arc::make_mut(&mut font.masters)[master].params.0;
+                params.push(Param::new("Filter", text(&format!("Transformations;OffsetX:{offset}"))));
+                params.push(Param::new("Scale to UPM", text(upm)));
+            }
+            if interpolated == "by an alternate layer" {
+                let mut b = font.glyph_mut("B")?;
+                for (i, id) in ["thinAlternate", "blackAlternate"].into_iter().enumerate() {
+                    let mut l = b.layers[i].clone();
+                    l.id = id.into();
+                    l.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+                    b.layers.push(l);
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+        let bytes = built_by(&mut s, "file.exportStatic");
+        let h = probe(&bytes, 'H');
+        assert_eq!((units_per_em(&bytes), h.x_min, h.x_max), (2000, 210.0, 1410.0), "interpolated: {interpolated}");
+    }
+}
+
+/// In a designspace, whose masters' font-information numbers count as 0 where a master has none, a Scale to UPM that only
+/// a master other than the origin has scales no instance away from it, and does not mix with the font's.
+#[test]
+fn a_scale_of_another_master_of_a_designspace_does_not_scale_an_instance_between() {
+    use glyphcraft_engine::model::plist::Number;
+    let size = |upm: i64| Param::new("Scale to UPM", PValue::Number(Number::int(upm)));
+    for (shared, wanted) in [(None, 1000), (Some(2000), 2000)] {
+        let mut s = between_masters(vec![("Away", 300.0, vec![])]);
+        s.edit("sizes", |font| {
+            font.source.format = glyphcraft_engine::model::SourceFormat::Designspace;
+            Arc::make_mut(&mut font.masters)[1].params.0.push(size(4000));
+            Arc::make_mut(&mut font.info).params.0.extend(shared.map(size));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(units_per_em(&built_by(&mut s, "file.exportStatic")), wanted, "the font's size: {shared:?}");
+    }
+}
+
 /// An instance away from the masters is, without a step, the font the compiler interpolates, byte for byte. Running a
 /// step that changes no glyph gives the same font, and Scale to UPM gives the font a source scaled by hand gives, its
 /// kerning included.

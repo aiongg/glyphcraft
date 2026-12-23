@@ -208,7 +208,8 @@ fn boxes(font: &SfntFont) -> Vec<Option<[i16; 4]>> {
 
 /// `glyf.bounds` gives a composite the box of its points in one run, also when the stored xMin of
 /// its base, of a base's base or of the composite itself is wrong, or when its side bearing is not
-/// its xMin: drawing it would move it by that difference.
+/// its xMin, or that of an empty glyph it takes its metrics from is not 0: drawing it would move it
+/// by that difference.
 #[test]
 fn tables_recalculate_boxes_composites_where_their_points_lie() {
     use glyphcraft_engine::model::{Alignment, Component, ComponentInfo, ComponentInfoBox, Shape};
@@ -216,9 +217,16 @@ fn tables_recalculate_boxes_composites_where_their_points_lie() {
     let mut s = Session::with_document();
     run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
     run(&mut s, "path.addPath", json!({"glyph": "O", "nodes": rect(200.0, 710.0, 300.0, 800.0)}));
-    // C draws A and O, D draws C moved, E draws C where it is.
+    // C draws A and O, D draws C moved, E draws C where it is, F draws the space, whose advance it has, and O.
     s.edit("composites", |font| {
-        for (glyph, parts) in [("C", vec![("A", 0.0), ("O", 25.0)]), ("D", vec![("C", 35.0)]), ("E", vec![("C", 0.0), ("O", 400.0)])] {
+        let space = font.glyph("space").unwrap().layers[0].width;
+        font.glyph_mut("F")?.layers[0].width = space;
+        for (glyph, parts) in [
+            ("C", vec![("A", 0.0), ("O", 25.0)]),
+            ("D", vec![("C", 35.0)]),
+            ("E", vec![("C", 0.0), ("O", 400.0)]),
+            ("F", vec![("space", 0.0), ("O", 0.0)]),
+        ] {
             for (base, x) in parts {
                 let mut c = Component::new(base, x, 0.0);
                 c.info = ComponentInfoBox::new(ComponentInfo { alignment: Alignment::Disabled, ..Default::default() });
@@ -237,8 +245,11 @@ fn tables_recalculate_boxes_composites_where_their_points_lie() {
     assert_eq!(right[usize::from(gid('C'))], Some([60, 0, 560, 800]));
     assert_eq!(right[usize::from(gid('D'))], Some([95, 0, 595, 800]));
     assert_eq!(right[usize::from(gid('E'))], Some([60, 0, 700, 800]));
+    assert_eq!(right[usize::from(gid('F'))], Some([200, 710, 300, 800]));
 
-    for (wrong, side_bearing) in [(vec!['A'], None), (vec!['C'], None), (vec!['A', 'C', 'E'], None), (vec!['D'], Some('D')), (vec!['A'], Some('E'))] {
+    for (wrong, side_bearing) in
+        [(vec!['A'], None), (vec!['C'], None), (vec!['A', 'C', 'E'], None), (vec!['D'], Some('D')), (vec!['A'], Some('E')), (vec!['A'], Some(' '))]
+    {
         let bad: Vec<(u16, [i16; 4])> = wrong.iter().map(|c| (gid(*c), [-500, 0, 550, 800])).collect();
         let mut font = set_glyph_bounds(&original, &bad).unwrap();
         if let Some(c) = side_bearing {

@@ -1706,10 +1706,12 @@ fn interpolate_hint_lists<'a>(
     }
 }
 
-/// Font-information numbers fontMath does not interpolate: ufo2ft copies them from the default
-/// source.
-const NOT_INTERPOLATED: [&str; 6] =
-    ["postscriptWindowsCharacterSet", "year", "postscriptUniqueID", "macintoshFONDFamilyID", "woffMajorVersion", "woffMinorVersion"];
+/// Numbers [`ufo_instance_info`] does not interpolate. The font-information ones fontMath leaves
+/// alone: ufo2ft copies them from the default source. Scale to UPM is no font information but the
+/// size an export scales to: a master without one is not one of size 0, and the font's counts
+/// where the origin master has none.
+const NOT_INTERPOLATED: [&str; 7] =
+    ["postscriptWindowsCharacterSet", "year", "postscriptUniqueID", "macintoshFONDFamilyID", "woffMajorVersion", "woffMinorVersion", "Scale to UPM"];
 
 /// The font information of a UFO-family source's instance (`out`, whose one master is `master`):
 /// each number of the font's information that a master does not set itself is interpolated over
