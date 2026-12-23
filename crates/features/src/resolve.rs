@@ -354,6 +354,13 @@ pub(crate) fn kern_pairs(req: &KernRequest, vertical: bool, budget: &mut Budget,
     let mut ltr_groups: HashSet<KernGroup> = HashSet::new();
     let mut replaced = 0usize;
     for master in &masters {
+        // A source that gives only its glyphs counts as one without kerning.
+        if !per_master.is_empty() && req.font.masters.iter().any(|m| m.id == *master && req.font.gives_only_glyphs(m)) {
+            per_master.push(BTreeMap::new());
+            has_pairs.push(false);
+            grouping_of.push(0);
+            continue;
+        }
         let mut kerns: BTreeMap<IrPair, f64> = BTreeMap::new();
         let mut any = false;
         let mut grouping = 0;
