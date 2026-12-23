@@ -43,22 +43,29 @@ pub(super) struct Report {
 /// Compares the substitutions of `a` and `b` when `substitutions`, and their positioning when
 /// `positioning`.
 pub(super) fn compare(a: Input<'_>, b: Input<'_>, substitutions: bool, positioning: bool) -> Result<Report> {
-    let masters = matched_masters(a.font, b.font)?;
-    if masters.len() > MAX_COMPARED_MASTERS {
-        return Err(EngineError::Interaction(format!(
-            "the fonts have {} masters in common, and their layout is compared at {MAX_COMPARED_MASTERS} at most",
-            masters.len()
-        )));
-    }
-    let mut report = Report { masters: masters.iter().map(|m| m.name.clone()).collect(), ..Report::default() };
+    compare_within(a, b, substitutions, positioning, MAX_COMPARED_MASTERS, LayoutWork::default())
+}
+
+/// [`compare`] at no more than `most` masters, with `work` for the layout of each font. Where either
+/// runs out after the first master, a warning says how many of the masters were compared.
+fn compare_within(a: Input<'_>, b: Input<'_>, substitutions: bool, positioning: bool, most: usize, work: LayoutWork) -> Result<Report> {
+    let mut masters = matched_masters(a.font, b.font)?;
+    let matched = masters.len();
+    masters.truncate(most.max(1));
+    let mut report = Report::default();
     let several = masters.len() > 1;
-    let mut side_a = Side::new("a", a, several, &mut report.warnings);
-    let mut side_b = Side::new("b", b, several, &mut report.warnings);
+    let mut side_a = Side::new("a", a, several, work, &mut report.warnings);
+    let mut side_b = Side::new("b", b, several, work, &mut report.warnings);
     let (mut subs, mut pos) = (Differences::default(), Differences::default());
     let none = ContextRules::new();
-    for (i, MatchedMaster { a, b, .. }) in masters.iter().enumerate() {
+    for (i, MatchedMaster { name, a, b }) in masters.iter().enumerate() {
         crate::work::check()?;
-        let (la, lb) = (side_a.layout(a, substitutions, positioning)?, side_b.layout(b, substitutions, positioning)?);
+        let layouts = side_a.layout(a, substitutions, positioning).and_then(|la| Ok((la, side_b.layout(b, substitutions, positioning)?)));
+        let (la, lb) = match layouts {
+            Err(EngineError::Tables(TablesError::TooLarge { .. })) if i > 0 => break,
+            layouts => layouts?,
+        };
+        report.masters.push(name.clone());
         let (sa, sb) = (&la.substitutions, &lb.substitutions);
         let (ca, cb) = match (&sa.contexts, &sb.contexts) {
             (Some(ca), Some(cb)) => (ca, cb),
@@ -69,6 +76,12 @@ pub(super) fn compare(a: Input<'_>, b: Input<'_>, substitutions: bool, positioni
         };
         subs.add(i, (&sa.rules, ca), (&sb.rules, cb))?;
         pos.add(i, (&la.positioning, &none), (&lb.positioning, &none))?;
+    }
+    if report.masters.len() < matched {
+        report.warnings.push(format!(
+            "the layout was compared at the first {} of the {matched} masters both fonts have: more pass the limits of one comparison",
+            report.masters.len()
+        ));
     }
     report.substitutions = subs.rows(&report.masters);
     report.positioning = pos.rows(&report.masters);
@@ -107,7 +120,7 @@ struct Layout {
 }
 
 impl<'a> Side<'a> {
-    fn new(name: &str, input: Input<'a>, several: bool, warnings: &mut Vec<String>) -> Self {
+    fn new(name: &str, input: Input<'a>, several: bool, work: LayoutWork, warnings: &mut Vec<String>) -> Self {
         let font = input.font;
         let source = match input.file {
             Some(file) if file.get(*b"fvar").is_some() => Source::Variable(file),
@@ -122,7 +135,7 @@ impl<'a> Side<'a> {
                 }
             },
         };
-        Side { font, source, work: LayoutWork::default(), last: None }
+        Side { font, source, work, last: None }
     }
 
     /// The layout at the master `id`.
@@ -291,6 +304,24 @@ mod tests {
         // A rule only one font has does not disturb the order of the others.
         let more = json!([{ "glyph": "a", "onlyInA": [], "onlyInB": ["new"], "masters": ["Regular"] }]);
         assert_eq!(json!(rows(&a, &contexts(&[&["new", "one", "two"]]))), more);
+    }
+
+    #[test]
+    fn masters_beyond_the_limits_are_left_out_with_a_warning() {
+        let mut font = Font::new("Many");
+        font.axes = std::sync::Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        let first = Master { location: vec![100.0], ..font.masters[0].clone() };
+        let more = (2..5).map(|i| Master { id: format!("m{i}"), name: format!("M{i}"), location: vec![f64::from(i) * 100.0], ..first.clone() });
+        font.masters = std::sync::Arc::new(std::iter::once(first.clone()).chain(more).collect());
+        // A static file without layout tables on both sides: nothing is compiled.
+        let file = SfntFont::new(glyphcraft_tables::sfnt::Flavour::TrueType);
+        let input = || Input { font: &font, file: Some(file.clone()) };
+        let r = compare_within(input(), input(), false, true, 3, LayoutWork::default()).unwrap();
+        assert_eq!(r.masters, [first.name.as_str(), "M2", "M3"]);
+        assert_eq!(r.warnings.len(), 1);
+        assert!(r.warnings[0].contains("the first 3 of the 4 masters"), "{:?}", r.warnings);
+        let all = compare(input(), input(), false, true).unwrap();
+        assert_eq!((all.masters.len(), all.warnings.len()), (4, 0));
     }
 
     #[test]
