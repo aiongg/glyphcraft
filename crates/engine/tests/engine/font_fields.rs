@@ -426,9 +426,10 @@ fn pasted_parameters_match_other_spellings_and_name_parameters_become_properties
     let r = run(
         &mut s,
         "font.info.pasteRows",
-        json!({"scope": "master", "targets": ["m01"], "rows": [{"kind": "param", "key": "designerURL", "value": "x"}]}),
+        json!({"scope": "master", "targets": ["m01"], "rows": [{"kind": "param", "key": "designerURL", "value": "x"}, {"kind": "param", "key": "styleNames", "value": "x"}]}),
     );
-    assert_eq!(r["skipped"].as_array().unwrap().len(), 1, "{r}");
+    assert_eq!((r["added"].as_u64(), r["skipped"].as_array().unwrap().len()), (Some(1), 1), "an export's name is none of a master's: {r}");
+    assert_eq!(s.font().unwrap().masters[0].properties.value("designerURL"), Some("x"));
 }
 
 /// Views read settings every frame through `Session::query`, which leaves no command-log entry

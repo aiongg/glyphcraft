@@ -983,8 +983,8 @@ fn paste_row(font: &mut Font, scope: Scope, i: usize, row: &Row, mode: PasteMode
             if let Some((spec, localized)) = spec.and_then(|spec| catalog::property(spec).map(|l| (spec, l))) {
                 let has_row = params_of(font, scope, i).is_some_and(|list| list.0.iter().any(|q| super::custom_params::same(&q.name, spec.name)));
                 if !has_row {
-                    if scope == Scope::Master {
-                        report.skip(scope, i, &row.key, "a name property, which masters do not hold".into());
+                    if let Some(reason) = super::custom_params::refused_name(scope, spec.name) {
+                        report.skip(scope, i, &row.key, reason);
                         return Ok(());
                     }
                     let value = match rows::property_from_value(spec.name, &row.value, localized) {

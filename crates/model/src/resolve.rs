@@ -286,6 +286,24 @@ impl Font {
         self.stems.iter().zip(master.stem_values.iter()).filter(|(d, _)| d.horizontal == horizontal).map(|(_, v)| *v).collect()
     }
 
+    /// The master whose list `name`, one of [`crate::HINT_LISTS`], an instance at `master` takes:
+    /// `master`, or for a source that is a layer of another source's UFO, and so has no font
+    /// information in the files, the master that UFO belongs to, unless `master` was given a list.
+    pub fn hint_list_master<'a>(&'a self, master: &'a Master, name: &str) -> &'a Master {
+        let stated = |m: &'a Master, key: &str| m.extra.get(crate::Family::Designspace, key).and_then(glyphcraft_plist::Value::as_str);
+        let Some(file) = stated(master, "filename").filter(|_| stated(master, "layer").is_some()) else { return master };
+        if master.params.0.iter().any(|p| !p.disabled && p.name == name) {
+            return master;
+        }
+        // `./A.ufo` is `A.ufo`; the same spelling comes first, as in the designspace reader.
+        let place = |f: &str| f.split('/').filter(|part| *part != ".").map(str::to_string).collect::<Vec<_>>();
+        let mains = || self.masters.iter().filter(move |m| stated(m, "layer").is_none());
+        mains()
+            .find(|m| stated(m, "filename") == Some(file))
+            .or_else(|| mains().find(|m| stated(m, "filename").is_some_and(|f| place(f) == place(file))))
+            .unwrap_or(master)
+    }
+
     /// The master that a static build of this font uses when nothing else is asked for: the
     /// first one.
     pub fn default_target(&self) -> Result<Target, ModelError> {
@@ -339,7 +357,13 @@ impl Font {
             // numbers; at a master, the numbers are that master's. So are the lists of blue values and
             // stem widths, which the instancer interpolates too.
             let own = |p: &&crate::Param| matches!(p.value, glyphcraft_plist::Value::Number(_)) || crate::HINT_LISTS.contains(&p.name.as_str());
-            let numbers = Params(master.params.0.iter().filter(own).cloned().collect());
+            let mut numbers = Params(master.params.0.iter().filter(own).cloned().collect());
+            for name in crate::HINT_LISTS {
+                let of = self.hint_list_master(master, name);
+                if of.id != master.id {
+                    numbers.0.extend(of.params.0.iter().filter(|p| p.name == name).cloned());
+                }
+            }
             overlay(&mut properties, &mut params, &Properties::default(), &numbers);
         } else {
             overlay(&mut properties, &mut params, &master.properties, &master.params);
@@ -851,6 +875,18 @@ mod tests {
         // At the master itself, the master's build keeps its own information.
         let m = f.resolve(&Target::Master("m02".into())).unwrap();
         assert_eq!(m.params.get("vendorID"), Some(&Value::String("RODS".into())));
+        // A layer of the bold source's UFO has the lists of that UFO, and one of its own first.
+        let masters = Arc::make_mut(&mut f.masters);
+        masters[1].extra.insert(crate::Family::Designspace, "filename", Value::String("Bold.ufo".into()));
+        let mut medium = Master { id: "m03".into(), name: "Medium".into(), location: vec![200.0], ..Default::default() };
+        medium.extra.insert(crate::Family::Designspace, "filename", Value::String("./Bold.ufo".into()));
+        medium.extra.insert(crate::Family::Designspace, "layer", Value::String("medium".into()));
+        medium.params.0.push(list("postscriptStemSnapV", 90));
+        masters.push(medium);
+        Arc::make_mut(&mut f.instances)[0].location = vec![200.0];
+        let r = f.resolve(&Target::Instance(0)).unwrap();
+        assert_eq!(r.params.get("postscriptOtherBlues"), Some(&list("postscriptOtherBlues", -200).value));
+        assert_eq!(r.params.get("postscriptStemSnapV"), Some(&list("postscriptStemSnapV", 90).value));
     }
 
     #[test]

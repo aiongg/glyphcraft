@@ -15,7 +15,8 @@
 //! font has more glyphs.
 //!
 //! What cannot match is not listed: a first glyph the lookup passes over, a position no glyph
-//! can stand at. As in a shaping engine, a called reverse chaining lookup does nothing. Once a
+//! can stand at, a called ligature whose glyphs the rule has no place for or that an earlier
+//! ligature of its lookup always comes before. As in a shaping engine, a called reverse chaining lookup does nothing. Once a
 //! called lookup may have changed the number of glyphs, the actions after it are taken to meet
 //! any glyph of the input or of the results so far.
 
@@ -41,7 +42,8 @@ pub const MAX_CONTEXT_WORK: usize = 200_000_000;
 pub const MAX_CONTEXT_TEXT: usize = 100_000_000;
 /// What one kept rule costs beside its text, in bytes.
 const RULE_OVERHEAD: usize = 64;
-/// Deepest nesting of contextual lookups listed. A shaping engine goes deeper; fonts call one or two.
+/// Deepest nesting of contextual lookups listed; deeper ones are [`TablesError::TooLarge`]. A shaping
+/// engine goes deeper; fonts call one or two.
 const MAX_LISTED_NESTING: usize = 16;
 /// Most glyphs or replacements written in full.
 const SHOWN: usize = 8;
@@ -551,13 +553,13 @@ impl<'a> Walk<'a, '_> {
             shared = shared && record.sequence_index() != 0 && self.keeps_places(record.lookup_list_index())?;
         }
         let shared = match glyphs.first() {
-            Some(first) if shared => Some(self.actions(*first, shape)?),
+            Some(first) if shared => Some(self.actions(*first, shape, passes)?),
             _ => None,
         };
         for &glyph in glyphs {
             let action = match &shared {
                 Some(action) => action.clone(),
-                None => self.actions(glyph, shape)?,
+                None => self.actions(glyph, shape, passes)?,
             };
             let first = self.name(glyph)?;
             self.keep(glyph, format!("{before}{first}'{after} -> {action}"), out)?;
@@ -599,8 +601,9 @@ impl<'a> Walk<'a, '_> {
         self.lookups.lookups().get(usize::from(index)).map(Some).map_err(|e| bad("lookup", e))
     }
 
-    /// What the records of a rule that starts at `first` do, in their order.
-    fn actions(&mut self, first: u16, shape: &Shape<'_>) -> Result<String> {
+    /// What the records of a rule that starts at `first` do, in their order. `passes` is what the
+    /// rule's lookup passes over.
+    fn actions(&mut self, first: u16, shape: &Shape<'_>, passes: &Passes) -> Result<String> {
         if shape.records.is_empty() {
             return Ok("no change".to_string());
         }
@@ -614,8 +617,13 @@ impl<'a> Walk<'a, '_> {
         for record in shape.records {
             let place = usize::from(record.sequence_index());
             let effect = match (&anywhere, places.get(place)) {
-                (Some(glyphs), _) => self.effect(record.lookup_list_index(), glyphs)?,
-                (None, Some(glyphs)) => self.effect(record.lookup_list_index(), glyphs)?,
+                (Some(glyphs), _) => self.effect(record.lookup_list_index(), glyphs, None)?,
+                (None, Some(glyphs)) => {
+                    let next = places.iter().skip(place + 1).map(|p| &**p).chain(shape.ahead.iter().map(|set| set.glyphs.as_slice()));
+                    let next: Vec<&[u16]> = next.collect();
+                    self.charge(next.len())?;
+                    self.effect(record.lookup_list_index(), glyphs, Some((next.as_slice(), passes)))?
+                }
                 (None, None) => None,
             };
             let Some(effect) = effect else { continue };
@@ -639,8 +647,10 @@ impl<'a> Walk<'a, '_> {
         Ok(if parts.is_empty() { "no change".to_string() } else { parts.join("; ") })
     }
 
-    /// What lookup `index` does to `glyphs`, sorted; `None` when it changes none of them.
-    fn effect(&mut self, index: u16, glyphs: &[u16]) -> Result<Option<Effect>> {
+    /// What lookup `index` does to `glyphs`, sorted; `None` when it changes none of them. `next` is
+    /// what can stand at each position after them, as far as the rule says, and what the rule's
+    /// lookup passes over between those positions.
+    fn effect(&mut self, index: u16, glyphs: &[u16], next: Option<(&[&[u16]], &Passes)>) -> Result<Option<Effect>> {
         let Some(lookup) = self.called(index)? else { return Ok(None) };
         let subtables = lookup.subtables().map_err(|e| bad("lookup", e))?;
         let mut changes: Vec<String> = Vec::new();
@@ -696,17 +706,29 @@ impl<'a> Walk<'a, '_> {
             }
             SubstitutionSubtables::Ligature(list) => {
                 let list = self.read(list.iter())?;
+                let passed = self.passes(&lookup)?.text;
+                // Lookups that pass over the same glyphs count the same positions.
+                let next = next.filter(|(_, outer)| outer.text == passed).map_or(&[][..], |(next, _)| next);
                 for &glyph in glyphs {
                     self.charge(1 + list.len())?;
                     after.push(glyph);
+                    // The glyphs after the first of each ligature so far, in the order they are tried.
+                    let mut tried: HashSet<Vec<u16>> = HashSet::new();
                     for t in &list {
                         let Some(i) = t.coverage().ok().and_then(|c| c.get(GlyphId16::new(glyph))) else { continue };
                         let Ok(set) = t.ligature_sets().get(usize::from(i)) else { continue };
                         for ligature in set.ligatures().iter() {
                             self.charge(1)?;
                             let ligature = ligature.map_err(|e| bad("ligature", e))?;
+                            let rest: Vec<u16> = ligature.component_glyph_ids().iter().map(|g| g.get().to_u16()).collect();
+                            self.charge(rest.len().saturating_add(rest.len().saturating_mul(rest.len()) / 64))?;
+                            let fits = rest.iter().zip(next).all(|(g, set)| set.binary_search(g).is_ok());
+                            if !fits || (0..=rest.len()).any(|n| rest.get(..n).is_some_and(|start| tried.contains(start))) {
+                                continue;
+                            }
                             let mut parts = vec![self.name(glyph)?];
-                            parts.extend(self.names_of(ligature.component_glyph_ids().iter().map(|g| g.get().to_u16()))?);
+                            parts.extend(self.names_of(rest.iter().copied())?);
+                            tried.insert(rest);
                             let to = ligature.ligature_glyph().to_u16();
                             changes.push(format!("{} -> {}", parts.join(" "), self.name(to)?));
                             after.push(to);
@@ -715,7 +737,7 @@ impl<'a> Walk<'a, '_> {
                 }
                 moves = true;
                 if !changes.is_empty() {
-                    flags = self.passes(&lookup)?.text;
+                    flags = passed;
                 }
             }
             SubstitutionSubtables::Contextual(_) | SubstitutionSubtables::ChainContextual(_) => return self.nested(index, glyphs),
@@ -743,14 +765,14 @@ impl<'a> Walk<'a, '_> {
     /// What a called contextual lookup does: its own rules for `glyphs`, in the order they are
     /// tried for each.
     fn nested(&mut self, index: u16, glyphs: &[u16]) -> Result<Option<Effect>> {
-        // Lookups can call each other in a circle.
-        let stop = if self.nesting.contains(&index) {
-            Some("(a lookup already being applied)")
-        } else {
-            (self.nesting.len() >= MAX_LISTED_NESTING).then_some("(a lookup nested too deeply to list)")
-        };
-        if let Some(text) = stop {
-            return Ok(Some(Effect { text: text.to_string(), after: glyphs.to_vec(), moves: true }));
+        // Lookups can call each other in a circle: the text says which of them starts again, counted
+        // outwards from the calling one.
+        if let Some(out) = self.nesting.iter().rev().position(|i| *i == index) {
+            let text = if out == 0 { "(this lookup again)".to_string() } else { format!("(the lookup {out} out again)") };
+            return Ok(Some(Effect { text, after: glyphs.to_vec(), moves: true }));
+        }
+        if self.nesting.len() >= MAX_LISTED_NESTING {
+            return Err(TablesError::TooLarge { what: "the nesting of contextual lookups", limit: MAX_LISTED_NESTING });
         }
         let from = self.reached.len();
         let mut found = Vec::new();
