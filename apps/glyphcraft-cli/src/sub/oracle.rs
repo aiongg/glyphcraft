@@ -1,7 +1,7 @@
 //! `glyphcraft-cli oracle`.
 
 use super::Subcommand;
-use crate::io::{Failure, Outcome, out, usage};
+use crate::io::{Failure, Outcome, out, usage, warn};
 use serde_json::json;
 
 pub const SUBCOMMAND: Subcommand = Subcommand {
@@ -382,12 +382,19 @@ fn oracle(args: &[String]) -> Outcome {
             against.env_var()
         )));
     };
+    let build = glyphcraft_oracle::versions::describe(against, &tool);
+    if !as_json {
+        out(&format!("reference: {}", build.label()))?;
+    }
+    for w in &build.warnings {
+        warn(w);
+    }
     let allow = glyphcraft_oracle::AllowList::builtin().map_err(Failure::Failed)?;
     let keep_dir = cache.clone().or(keep);
     let settings = Settings { oracle: against, flavour, tool, timestamp, timeout, keep: keep_dir, shown, allow, options };
     let files = report.zip(report_dir);
     if variable || instances {
-        return varrun::run(&jobs, &settings, instances, as_json, files.as_ref());
+        return varrun::run(&jobs, &settings, &build, instances, as_json, files.as_ref());
     }
 
     let ours = |path: &Path| -> Result<glyphcraft_oracle::Ours, OursError> {
@@ -411,7 +418,7 @@ fn oracle(args: &[String]) -> Outcome {
             if font.masters.first().is_some_and(|first| first.id != master.id) {
                 warnings.push(format!("compiled master `{}`, the variable font origin, instead of the first", master.name));
             }
-            let hint = glyphcraft_oracle::Hint { family: font.family_name.clone(), style: master.name.clone() };
+            let hint = glyphcraft_oracle::Hint { family: font.family_name.clone(), style: font.master_name(&master).to_string() };
             // The export's PreFilter and Filter parameters, which fontmake runs through ufo2ft.
             let font = if filter_param.is_some() {
                 glyphcraft_engine::filtered_master(&font, &master.id, &mut warnings).map_err(|e| e.to_string())?
@@ -455,7 +462,7 @@ fn oracle(args: &[String]) -> Outcome {
         reports.push(report);
     }
     let summary = glyphcraft_oracle::summarise(&reports);
-    let doc = json!({ "sources": reports, "summary": summary });
+    let doc = json!({ "tool": build, "sources": reports, "summary": summary });
     if as_json {
         out(&serde_json::to_string_pretty(&doc).map_err(|e| Failure::Failed(e.to_string()))?)?;
     } else if reports.len() > 1 {
@@ -599,6 +606,7 @@ mod varrun {
     pub(super) fn run(
         jobs: &[(PathBuf, String)],
         settings: &Settings,
+        build: &glyphcraft_oracle::versions::Tool,
         instances: bool,
         as_json: bool,
         files: Option<&(glyphcraft_oracle::report::Report, PathBuf)>,
@@ -668,7 +676,7 @@ mod varrun {
         let measure = variable::measure(&reports);
         let what = if instances { "instances" } else { "variable fonts" };
         let skip_why = if instances { "without an exported static instance" } else { "with one master" };
-        let doc = json!({ "sources": reports, "summary": summary, "measure": measure, "skipped": skipped, "unreadable": unreadable });
+        let doc = json!({ "tool": build, "sources": reports, "summary": summary, "measure": measure, "skipped": skipped, "unreadable": unreadable });
         if as_json {
             out(&serde_json::to_string_pretty(&doc).map_err(|e| Failure::Failed(e.to_string()))?)?;
         } else {

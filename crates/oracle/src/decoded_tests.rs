@@ -353,6 +353,15 @@ fn a_dict_value_is_a_difference_of_its_own() {
 }
 
 #[test]
+fn the_bytes_after_a_charset_are_no_difference_of_the_encoding() {
+    let plain = cff(|_| {});
+    // Glyph ids or ranges that name `dollar`, which the font has not, wherever the reading starts.
+    let mut more = plain.clone();
+    more.extend([0, 5, 0].repeat(20));
+    assert_eq!(compared(b"CFF ", more, plain).0, []);
+}
+
+#[test]
 fn a_stem_and_a_mask_are_differences_and_the_operators_are_not() {
     let plain = cff(|_| {});
     let check = |edit: fn(&mut glyphcraft_cff::Font), expected: Difference| {
@@ -480,6 +489,8 @@ fn the_built_in_list_accepts_the_explained_colour_and_hinting_differences_only()
     assert!(accepts("fontmake", "x.ufo", "CFF", d("CFF Private BlueScale", "0.037", "0.05")));
     assert!(!accepts("fontmake", "x.ufo", "CFF", d("CFF Private BlueScale", "0.06", "0.05")));
     assert!(!accepts("fontmake", "x.ufo", "CFF", d("CFF Private BlueValues", "0 10", "0 12")));
+    assert!(accepts("fontmake", "x.ufo", "CFF2", d("CFF2 font 0 Private BlueScale", "0.037 (wght 0..1..1: +0.002625)", "0.046875")));
+    assert!(!accepts("fontmake", "x.ufo", "CFF2", d("CFF2 font 0 Private BlueScale", "0.039625", "0.046875")));
     assert!(accepts("fontmake", "x.glyphs", "CFF", d("CFF A hstems", "0..20", "none")));
     assert!(!accepts("fontmake", "x.glyphs", "CFF", d("CFF A hstems", "0..20", "0..24")));
 }
