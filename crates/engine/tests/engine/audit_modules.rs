@@ -192,7 +192,9 @@ fn a_binary_module_reads_name_in_each_font_and_a_profile_turns_a_check_off() {
     );
     let doc = run(&mut s, "audit.run", json!({"target": paths, "profile": "quiet"}));
     assert!(fonts_of(&doc, LICENSE_URL).is_empty());
-    assert_eq!(fonts_of(&doc, LICENSE), ["f3"]);
+    // `universal` has checks of CFF fonts, so each source is compiled as TrueType and as CFF: f2 and f3 are One, f4
+    // and f5 Two, and a module's check reads the TrueType font.
+    assert_eq!(fonts_of(&doc, LICENSE), ["f4"]);
     assert_eq!(result(&doc, LICENSE).unwrap()["severity"], "info");
     // A profile without binary checks does not run the module, unless it names it.
     let doc = run(&mut s, "audit.run", json!({"target": paths, "profile": "outlines"}));

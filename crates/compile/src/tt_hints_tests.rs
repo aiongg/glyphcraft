@@ -179,7 +179,7 @@ fn point_indexes_name_the_exported_points() {
 
 /// `I` of a static font of two masters (weights 100 and 200) and three instances: `Medium` at 150,
 /// `Light` at 100 and `Auto`, there too with the Autohint parameter on. `I` is two overlapping
-/// squares with the own program `text`.
+/// squares, the second one larger in the bold master, with the own program `text` in both masters.
 fn overlapping_with_a_program(text: &str) -> Font {
     let mut f = hinted_font();
     {
@@ -189,6 +189,11 @@ fn overlapping_with_a_program(text: &str) -> Font {
         glyphcraft_hinting::imported::set_imported_program(&mut g.layers[0], text.into());
     }
     let mut f = with_second_master(f);
+    {
+        let mut g = f.glyph_mut("I").unwrap();
+        g.layers[1].shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 200.0, 200.0)), Shape::Path(Path::rect(100.0, 100.0, 340.0, 340.0))];
+        glyphcraft_hinting::imported::set_imported_program(&mut g.layers[1], text.into());
+    }
     let instances = std::sync::Arc::make_mut(&mut f.instances);
     for name in ["Light", "Auto"] {
         instances.push(glyphcraft_model::Instance { name: name.into(), location: vec![100.0], ..Default::default() });
@@ -274,8 +279,9 @@ fn point_indexes_follow_the_glyphs_own_program_when_the_export_writes_it() {
             assert_eq!(map, plain, "{case}");
             continue;
         }
+        let layer = usize::from(case == "the other master");
         let glyph = f.glyph("I").unwrap();
-        for (pi, shape) in glyph.layers[0].shapes.iter().enumerate() {
+        for (pi, shape) in glyph.layers[layer].shapes.iter().enumerate() {
             let Shape::Path(path) = shape else { panic!("a path") };
             for (ni, n) in path.nodes.iter().enumerate() {
                 let p = points[usize::from(map.paths[pi][ni].unwrap())];
