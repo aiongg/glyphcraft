@@ -3,10 +3,12 @@
 //! `buildDebg`; `ttLib/tables/D__e_b_g.py`; fontTools, MIT License).
 //!
 //! fea-rs 1.0.0 records a place and a name for each lookup it builds from the code
-//! (`Opts::compile_debg`) and writes them as feaLib's JSON, with three differences that are
+//! (`Opts::compile_debg`) and writes them as feaLib's JSON, with four differences that are
 //! settled here:
 //! - a named lookup is placed at its label; feaLib places it at its first rule, so the label is
 //!   replaced by the first rule of the block of that name;
+//! - the name and label of a lookup block without rules go to the next lookup outside a block;
+//!   feaLib gives that lookup no name and the place of its first rule;
 //! - columns are byte offsets from 0; feaLib counts characters from 1;
 //! - the feature is always null; feaLib records the (script, language, feature) that comes last,
 //!   in its feature sort order (feature tag, then language, then script), among the language
@@ -196,14 +198,16 @@ pub(crate) fn build(
         gpos: vec![LookupOrigin::default(); c.gpos.as_ref().map_or(0, |t| t.lookup_list.lookups.len())],
     };
 
-    let mut first_rules = HashMap::new();
-    lookup_blocks(tree.root(), 0, &mut first_rules);
+    let mut blocks = Blocks::default();
+    lookup_blocks(tree.root(), 0, &mut blocks);
     // A named lookup moves from its label to its block's first rule. The inline lookups of a
-    // named contextual lookup carry the label's place without the name, and move with it.
+    // named contextual lookup carry the label's place without the name, and move with it. A lookup
+    // with the label of a block without rules moves to its own first rule.
     let mut moved: HashMap<LabelPlace<'_>, Option<(String, usize)>> = HashMap::new();
     for entry in &raw {
-        let first = entry.name.as_deref().and_then(|name| first_rules.get(name));
-        if let (Some(&at), Some((file, line, column))) = (first, &entry.place) {
+        let first =
+            entry.name.as_deref().and_then(|name| blocks.first_rules.get(name).copied().or_else(|| blocks.empty.get(name).copied().flatten()));
+        if let (Some(at), Some((file, line, column))) = (first, &entry.place) {
             moved.insert((entry.gpos, file.as_str(), *line, *column), (positions.locate)(at));
         }
     }
@@ -229,7 +233,7 @@ pub(crate) fn build(
         let origins = if entry.gpos { &mut debug.gpos } else { &mut debug.gsub };
         if let Some(origin) = origins.get_mut(entry.index) {
             origin.place = place;
-            origin.name = entry.name;
+            origin.name = entry.name.filter(|name| !blocks.empty.contains_key(name.as_str()));
         }
     }
 
@@ -307,18 +311,42 @@ fn resolve_places(wanted: &[Option<(String, usize)>], files: &Loaded) -> Vec<Opt
     out
 }
 
-/// The lookup blocks under `node`: each label with the position of the block's first rule.
-fn lookup_blocks<'a>(node: &'a Node, depth: usize, out: &mut HashMap<&'a str, usize>) {
+/// The lookup blocks of the code, by label.
+#[derive(Default)]
+struct Blocks<'a> {
+    /// The position of the first rule of each block with rules.
+    first_rules: HashMap<&'a str, usize>,
+    /// The blocks without rules, with the position of the first rule behind each that is in no block,
+    /// where none with rules comes before it.
+    empty: HashMap<&'a str, Option<usize>>,
+    /// Those of [`Self::empty`] whose next rule is still looked for.
+    open: Vec<&'a str>,
+}
+
+/// Adds the lookup blocks under `node` to `out`.
+fn lookup_blocks<'a>(node: &'a Node, depth: usize, out: &mut Blocks<'a>) {
     if depth > MAX_SEARCH_DEPTH {
         return;
     }
     for child in node.iter_children().filter_map(NodeOrToken::as_node) {
         if child.kind() == Kind::LookupBlockNode {
             let label = child.iter_children().filter_map(NodeOrToken::as_token).find(|t| t.kind == Kind::Label);
-            if let (Some(label), Some(rule)) = (label, first_rule(child, depth + 1)) {
-                out.entry(label.as_str()).or_insert(rule);
+            match (label, first_rule(child, depth + 1)) {
+                (Some(label), Some(rule)) => {
+                    out.first_rules.entry(label.as_str()).or_insert(rule);
+                    out.open.clear();
+                }
+                (Some(label), None) => {
+                    out.empty.entry(label.as_str()).or_insert(None);
+                    out.open.push(label.as_str());
+                }
+                (None, _) => {}
             }
-        } else if !is_rule(child.kind()) {
+        } else if is_rule(child.kind()) {
+            for label in out.open.drain(..) {
+                out.empty.insert(label, Some(child.range().start));
+            }
+        } else {
             lookup_blocks(child, depth + 1, out);
         }
     }

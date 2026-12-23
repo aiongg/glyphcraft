@@ -334,10 +334,20 @@ fn loss_reports_differ(_: &Font, _: &Font) -> bool {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
-    #![allow(clippy::unwrap_used)]
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
     use super::*;
     use glyphcraft_model::Family;
     use glyphcraft_model::plist::{Str, Value as Plist};
+
+    /// Puts the key `key` of another format on an anchor of `glyph`, where a UFO has no place for it.
+    fn add_key(font: &mut Font, glyph: &str, key: &str) {
+        let mut g = font.glyph_mut(glyph).unwrap();
+        let l = g.layer_mut("m01").unwrap();
+        if l.anchors.is_empty() {
+            l.anchors.push(glyphcraft_model::Anchor::new("top", 250.0, 700.0));
+        }
+        l.anchors[0].extra.push(Family::Glyphs, key, Plist::String(Str::new("=H")));
+    }
 
     /// A key read from another format that a UFO has no place for is named once: when the edit
     /// adds it, not again after.
@@ -346,7 +356,7 @@ mod tests {
         let mut before = Font::new("Losses");
         before.source.format = SourceFormat::Ufo;
         let mut after = before.clone();
-        after.glyph_mut("A").unwrap().extra.push(Family::Glyphs, "widthMetricsKey", Plist::String(Str::new("=H")));
+        add_key(&mut after, "A", "one");
         let w = new_losses(&before, &after);
         assert_eq!(w.len(), 1, "{w:?}");
         assert!(w[0].starts_with("the next save as ufo leaves out keys read from that format"), "{w:?}");
@@ -361,7 +371,7 @@ mod tests {
         for i in 0..2000 {
             let name = format!("g{i:04}");
             font.add_glyph(&name, Vec::new(), 500.0).unwrap();
-            font.glyph_mut(&name).unwrap().extra.push(Family::Glyphs, "widthMetricsKey", Plist::String(Str::new("=H")));
+            add_key(&mut font, &name, "one");
         }
         font.glyph_mut("I").unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Component(glyphcraft_model::Component::new("A", 0.0, 0.0)));
         font
@@ -388,7 +398,7 @@ mod tests {
         assert_eq!(names(&new), ["A", "I"], "the glyph using the edited one is compared too");
 
         let mut lossy = before.clone();
-        lossy.glyph_mut("g0500").unwrap().extra.push(Family::Glyphs, "leftMetricsKey", Plist::String(Str::new("=H")));
+        add_key(&mut lossy, "g0500", "two");
         let w = edit_warnings(&before, &lossy);
         let mut whole = new_features(&before, &lossy);
         whole.extend(new_losses(&before, &lossy));

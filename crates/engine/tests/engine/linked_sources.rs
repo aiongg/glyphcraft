@@ -175,8 +175,10 @@ fn import_font_shows_the_missing_glyphs_locked_and_saving_leaves_them_out() {
     assert!(c.info.locked, "a linked glyph is locked");
     assert_eq!(c.layers.first().map(|l| (l.master.as_str(), l.width)), Some(("m01", 620.0)));
 
-    let err = s.execute("spacing.setWidth", &json!({ "glyphs": ["C"], "value": 640 })).unwrap_err().to_string();
-    assert!(err.contains("locked"), "{err}");
+    // Run over a list, a command skips and names the locked glyphs.
+    let set = run(&mut s, "spacing.setWidth", json!({ "glyphs": ["C"], "value": 640 }));
+    assert_eq!((&set["glyphs"], &set["skipped"]), (&json!([]), &json!(["C"])), "{set}");
+    assert_eq!(s.doc().unwrap().font.glyphs.get("C").unwrap().layers.first().map(|l| l.width), Some(620.0));
 
     // Saving writes what the host file holds without its linked sources.
     let (plain, _) = open(&host, None).unwrap();

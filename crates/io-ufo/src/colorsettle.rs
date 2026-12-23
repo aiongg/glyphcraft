@@ -18,7 +18,8 @@
 //!   mapping in a font with a list.
 //!
 //! What such a UFO layer was, a full-colour layer or a palette layer and its entry, is in our own
-//! layer key ([`crate::ownkeys`]). A master layer has no such key: its full colour is lost.
+//! layer key ([`crate::ownkeys`]), and so is the full colour of a master layer the list does not
+//! hold.
 //!
 //! [`settle`] makes these changes on a copy of the font, so that [`crate::colorkeys::listed`] and
 //! [`crate::colorglyphs::expand_glyph`] decide by the layer alone.
@@ -37,8 +38,6 @@ use crate::colorkeys::{MARK, MAX_COLR_DEPTH, Scope, paintable, pair};
 pub(crate) struct Settled {
     /// `None` when no layer changes.
     pub font: Option<Font>,
-    /// Master layers taken off the list with the glyphs they paint.
-    pub uncoloured: usize,
     /// Palette layers read from the list that become UFO layers.
     pub unlisted: usize,
 }
@@ -104,9 +103,6 @@ fn settle_glyph(font: &Font, g: &Glyph, uncoloured: &dyn Fn(usize) -> bool, out:
     for (i, (l, was)) in new.layers.iter_mut().zip(&g.layers).enumerate() {
         if uncoloured(i) {
             l.info.attrs.full_color = false;
-            if was.is_master_layer() {
-                out.uncoloured = out.uncoloured.saturating_add(1);
-            }
             changed = true;
             continue;
         }

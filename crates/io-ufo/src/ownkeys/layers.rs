@@ -443,8 +443,8 @@ fn layer_fields(font: &Font, l: &Layer, written: &Layer, seen: &Seen<'_>, design
         f.put("coordinates", gaps(a.coordinates.iter().copied()));
     }
     f.opt("extra", extra_value(&l.extra));
-    // A master layer's is the colour layer list's to keep.
-    f.flag("fullColor", a.full_color && !l.is_master_layer());
+    // Where the colour layer list paints a master layer, the list says it.
+    f.flag("fullColor", a.full_color && !crate::colorglyphs::paints_master(written));
     f.opt("guides", guides_value(&i.guides));
     if glyphkeys::own_hints_lost(l) {
         f.opt("hints", hints_value(&i.hints));
@@ -518,7 +518,7 @@ fn set_layer(l: &mut Layer, v: &Value, taken_ids: &HashSet<String>) -> Option<Va
                 true
             }
             "attributeExtra" => add_extra(&mut i.attrs.extra, v),
-            "axisRules" if !master => {
+            "axisRules" => {
                 let rule = |v: &Value| match items_of(v, gap)?.as_slice() {
                     [min, max] => Some(AxisRule { min: *min, max: *max }),
                     _ => None,
@@ -530,7 +530,7 @@ fn set_layer(l: &mut Layer, v: &Value, taken_ids: &HashSet<String>) -> Option<Va
             "colorPalette" if !master => palette_of(v).map(|p| i.attrs.color_palette = i.attrs.color_palette.or(Some(p))).is_some(),
             "coordinates" if !master => items_of(v, gap).map(|c| i.attrs.coordinates = c).is_some(),
             "extra" => add_extra(&mut l.extra, v),
-            "fullColor" if !master => v.as_bool().map(|b| i.attrs.full_color = b).is_some(),
+            "fullColor" => v.as_bool().map(|b| i.attrs.full_color = b).is_some(),
             "guides" => set_guides(&mut i.guides, v, Some(width)),
             "hints" => {
                 let Some(h) = items_of(v, hint_of) else { return false };
@@ -555,6 +555,8 @@ fn set_layer(l: &mut Layer, v: &Value, taken_ids: &HashSet<String>) -> Option<Va
                 None => false,
             },
             "image" => set_image(i.image.as_mut(), v),
+            // The entry of a UFO layer that is a source of its own: its name is the source's.
+            "name" | "nameInFile" if master && in_file.is_some() => false,
             "name" => {
                 if !is_unset(v) && v.as_str().is_none() {
                     return false;
@@ -590,10 +592,12 @@ fn set_layer(l: &mut Layer, v: &Value, taken_ids: &HashSet<String>) -> Option<Va
 // ── writing ────────────────────────────────────────────────────────────────────────────────────
 
 /// Makes an alternate layer an ordinary one: neither the colour layer list, which would take a
-/// full-colour layer without rules, nor a compiler that reads the UFO gives it a meaning.
+/// full-colour layer without rules, nor the glyph's layer mapping, which would take a palette layer,
+/// nor a compiler that reads the UFO gives it a meaning.
 fn without_rules(l: &mut Layer) {
     l.info.attrs.axis_rules.clear();
     l.info.attrs.full_color = false;
+    l.info.attrs.color_palette = None;
 }
 
 /// Gives the layers a UFO would leave out a place in one: an alternate layer that no rule brings
@@ -740,7 +744,9 @@ pub(super) fn unstow(font: &mut Font, bad: &mut Vec<String>) {
             if let Some(v) = l.info.user_data.get(LAYER).cloned() {
                 let rest = set_layer(l, &v, &ids);
                 ids.insert(l.id.clone());
-                if let Some(rest) = &rest {
+                let of_layer = l.is_master_layer() && v.as_dict().is_some_and(|d| d.get("nameInFile").and_then(Value::as_str).is_some());
+                let damaged = rest.as_ref().and_then(|r| taken(r, |k, _| of_layer && matches!(k, "id" | "name" | "nameInFile")));
+                if let Some(rest) = &damaged {
                     bad.extend(super::rest_names(LAYER, rest).into_iter().map(|n| format!("{n} of glyph `{name}`")));
                 }
                 set_entry(&mut l.info.user_data.0, LAYER, rest);

@@ -678,9 +678,9 @@ pub fn info_losses(font: &Font) -> Vec<String> {
     let carried = ownkeys::carried(font, ufo::FilesFrom::Designspace);
     let mut out: Vec<String> = ufo::font_losses(font, ufo::FilesFrom::Designspace, carried);
     let alternates = rules::alternate_losses(font);
-    let blank = font.glyphs.iter().flat_map(|g| g.layers.iter()).filter(|l| glyphcraft_model::alternates::is_blank_alternate(l)).count();
+    let pairs: usize = font.glyphs.iter().map(|g| glyphcraft_model::alternates::pairs(g).count()).sum();
     let lines = [
-        (blank, "alternate layers with every bound empty, which come back as the master layer they stand for or as ordinary layers"),
+        (pairs, "alternate layers with every bound empty, which trade places with the master layer they stand for"),
         (
             alternates.ranges,
             "the rules of alternate layers that a later alternate layer of their glyph overlaps, which come back running on to the axis's end",
@@ -951,9 +951,11 @@ pub fn int_or_float(v: f64) -> String {
 }
 
 /// Writes a document as a designspace and its UFOs. Intermediate layers get sparse sources
-/// ([`sparse`]); alternate layers become glyphs of their own with rules ([`rules`]).
+/// ([`sparse`]); alternate layers become glyphs of their own with rules ([`rules`]). A master layer
+/// with a range and its `[]` layer trade places first ([`glyphcraft_model::alternates`]).
 pub fn write(font: &Font) -> Result<Written> {
-    write_plain(&ownkeys::stow(font, Doc::Designspace))
+    let turned = glyphcraft_model::alternates::with_pairs_turned(font);
+    write_plain(&ownkeys::stow(turned.as_ref().unwrap_or(font), Doc::Designspace))
 }
 
 /// [`write`] without making GlyphCraft's own lib keys ([`crate::ownkeys`]): those of the user data
@@ -2739,6 +2741,7 @@ mod tests {
         font.axes = Arc::new(model_axes);
         font.masters = Arc::new(masters);
         Arc::make_mut(&mut font.info).user_data = font_user_data(root).unwrap();
+        Arc::make_mut(&mut font.info).location_labels = location_labels::read(root, &axes).unwrap();
         if let Some(v) = axes::read_cross_mappings(root, &font.axes).unwrap() {
             Arc::make_mut(&mut font.info).user_data.0.insert(CROSS_AXIS_MAPPINGS, v);
         }
