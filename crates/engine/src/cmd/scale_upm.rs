@@ -19,7 +19,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Scale Font to Units per Em",
         [],
         None,
-        "{unitsPerEm: 16–16384} set the units per em and scale every value in font units by new ÷ old (outlines, component offsets, anchors, guides, hints, backgrounds, widths, kerning, metrics, zones, stems and the parameters measured in units), and shapes kept as stored, rounded to the grid, as one undo step; refused when a value would pass ±32768; a stored shape whose data does not read keeps its size and is named in `warnings` → {unitsPerEm, previous, warnings}",
+        "{unitsPerEm: 16–16384} set the units per em and scale every value in font units by new ÷ old (outlines, component offsets, anchors, guides, hints, backgrounds, widths, kerning, metrics, zones, stems and the parameters measured in units), and shapes kept as stored, rounded to the grid, as one undo step; refused when a value would pass ±32768; what keeps its numbers (a stored shape whose data does not read, positions in feature code, distances in filter strings and autohinter options) is named in `warnings` → {unitsPerEm, previous, warnings}",
         has_doc,
         scale_to_upm
     )]
@@ -32,7 +32,10 @@ fn scale_to_upm(s: &mut Session, p: &Value) -> Result<Value> {
     let upm = u16::try_from(upm).map_err(|_| p.bad(format!("`unitsPerEm` must be from {} to {}", UPM_RANGE.start(), UPM_RANGE.end())))?;
     let previous = s.font()?.units_per_em;
     let warnings = s.edit("Scale Font to Units per Em", |font| {
-        let (scaled, warnings) = glyphcraft_fontinfo::scale::scale_font_reporting(font, upm).map_err(|e| p.bad(e.to_string()))?;
+        let (scaled, mut warnings) = glyphcraft_fontinfo::scale::scale_font_reporting(font, upm).map_err(|e| p.bad(e.to_string()))?;
+        if upm != previous {
+            warnings.extend(glyphcraft_fontinfo::scale::unscaled_texts(&scaled));
+        }
         *font = scaled;
         Ok(warnings)
     })?;

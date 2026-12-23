@@ -84,8 +84,9 @@ const ALIASES: &[(&str, &[&str])] = &[
 ];
 
 /// Parameters measured in font units, scaled with the font: the OS/2, hhea, vhea and post
-/// metrics, the per-script metrics, the editing defaults and grids given in units, and the
-/// PostScript hinting distances.
+/// metrics, the per-script metrics, the editing defaults, distances and grids given in units, and
+/// the hinting distances. Zones and stems, whose entries hold more than lengths, are listed in
+/// `crates/fontinfo/src/scale.rs`.
 const UNITS: &[&str] = &[
     "typoAscender",
     "typoDescender",
@@ -121,6 +122,11 @@ const UNITS: &[&str] = &[
     "Design Grid",
     "blueShift",
     "blueFuzz",
+    "TTFBlueFuzz",
+    "EditView Line Height",
+    "inkTrapWidth",
+    "opticalOffset",
+    "suggestDistance",
 ];
 
 /// Parameters that may appear more than once in one list: name records, filters, linked sources,

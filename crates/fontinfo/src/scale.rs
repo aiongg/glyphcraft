@@ -4,7 +4,7 @@
 //!
 //! | Scaled | Kept |
 //! |---|---|
-//! | nodes of every path, in every layer and background, with their higher-order interpolation points and centres | component scales, rotations and slants, interpolation timings |
+//! | nodes of every path, in every layer and background, with their higher-order interpolation points and centres and their own stroke widths | component scales, rotations and slants, interpolation timings |
 //! | component offsets | metrics keys, italic angles, smart-component values |
 //! | anchors, layer and master guides (their positions, thickness and markers) | guide angles and magnetism (screen points) |
 //! | hint positions and widths (`place`) | hint node references |
@@ -15,7 +15,12 @@
 //! | master metric positions and overshoots, zones, stem widths | |
 //! | raw shapes as stored (shape groups, quartic, Hobby and spiral paths) | |
 //! | kerning in every direction, contextual kerning | |
-//! | parameters whose catalogue entry has [`crate::ParamSpec::units`] (font, masters, exports), a script before the number (`greek: 705`) kept; the UFO lengths without an entry (caret offsets, blue and stem lists, default and nominal widths); Family Alignment Zones; a UFO's `post` underline position | |
+//! | parameters whose catalogue entry has [`crate::ParamSpec::units`] (font, masters, exports), a script before the number (`greek: 705`) kept; the UFO lengths without an entry (caret offsets, blue and stem lists, default and nominal widths); a UFO's `post` underline position | how a step works: grid and keyboard steps, the curve error, the units in one point |
+//! | the zones of Family Alignment Zones and TTFZones, the widths of TTFStems | their names, filters, alignments and deltas (pixels at a size) |
+//! | the control values of `cvt Table`, whole numbers whatever the grid | one that would leave the table's range, which is no length of the font |
+//! | the hinting values of a CID font's sub-fonts, by the same names as the parameters | |
+//! | the constants of the `MATH` table, the connectors of its glyph assemblies | its three percentages |
+//! | | numbers inside texts: feature code (reported when it has positions), Filter and PreFilter strings, the TrueType autohinter's options and control instructions ([`unscaled_texts`]), expressions of anchors and strokes |
 //!
 //! A scaling that would move any value past [`crate::MAX_SCALED_COORDINATE`] is refused, and the
 //! font is unchanged. The factor is `units_per_em / font.units_per_em`, always finite.
@@ -41,7 +46,7 @@ use std::sync::Arc;
 use glyphcraft_geom::{grid_step, round_to_grid};
 use glyphcraft_model::{
     Anchor, Annotation, Dimension, Family, Font, Glyph, Guide, Hint, HoiCenter, HoiCurve, Image, KernTable, Layer, Node, Params, RawShape, Shape,
-    ShapeAttrs, Transform, guide_data, metric,
+    ShapeAttrs, Transform, UserData, cid, guide_data, metric, node_width,
 };
 use glyphcraft_plist::{Number, Str, Value};
 
@@ -56,7 +61,8 @@ pub fn scale_font(font: &Font, units_per_em: u16) -> Result<Font, ScaleError> {
     scale_font_reporting(font, units_per_em).map(|(font, _)| font)
 }
 
-/// [`scale_font`] with its warnings: the raw shapes kept at their old size.
+/// [`scale_font`] with its warnings: the raw shapes kept at their old size, and feature code that
+/// positions glyphs.
 pub fn scale_font_reporting(font: &Font, units_per_em: u16) -> Result<(Font, Vec<String>), ScaleError> {
     let settings = &font.info.settings;
     let grid = grid_step(settings.grid_length.unwrap_or(1.0), settings.grid_sub_division.unwrap_or(1.0));
@@ -92,9 +98,7 @@ pub fn scale_font_reporting(font: &Font, units_per_em: u16) -> Result<(Font, Vec
         }
         scaler.guides(&mut m.guides, &what)?;
         scaler.params(&mut m.params, &what)?;
-        for (_, v) in m.user_data.0.entries.iter_mut().filter(|(k, _)| k.as_str() == POST_UNDERLINE_POSITION) {
-            scaler.number(v, &what, 0)?;
-        }
+        scaler.font_data(&mut m.user_data, &what)?;
     }
 
     if !out.instances.is_empty() {
@@ -106,6 +110,9 @@ pub fn scale_font_reporting(font: &Font, units_per_em: u16) -> Result<(Font, Vec
 
     if !out.info.params.is_empty() {
         scaler.params(&mut Arc::make_mut(&mut out.info).params, "the font")?;
+    }
+    if FONT_DATA_KEYS.iter().any(|key| out.info.user_data.get(key).is_some()) {
+        scaler.font_data(&mut Arc::make_mut(&mut out.info).user_data, "the font")?;
     }
 
     if !out.kerning.is_empty() {
@@ -120,15 +127,63 @@ pub fn scale_font_reporting(font: &Font, units_per_em: u16) -> Result<(Font, Vec
             }
         }
     }
-    let warnings = scaler.warnings();
+    let mut warnings = scaler.warnings();
+    if positions_in_features(&out) {
+        warnings.push("the feature code positions glyphs with numbers of its own, which were not scaled".into());
+    }
     Ok((out, warnings))
+}
+
+/// Whether enabled feature code that is not generated holds a positioning rule or a named value or
+/// anchor, which are written in font units.
+fn positions_in_features(font: &Font) -> bool {
+    let f = &font.features;
+    f.prefixes.iter().chain(&f.features).filter(|s| !s.disabled && !s.automatic).any(|s| {
+        s.code
+            .lines()
+            .map(|line| line.split('#').next().unwrap_or(""))
+            .flat_map(|line| line.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '-' | '@' | '\\'))))
+            .any(|word| matches!(word, "pos" | "position" | "valueRecordDef" | "anchorDef"))
+    })
+}
+
+/// Parameters whose text may hold font units among other numbers, and the filter steps that run
+/// after a Scale to UPM.
+const TEXTS: [&str; 4] = ["Filter", "PreFilter", "TTFAutohint options", "TTFAutohint control instructions"];
+
+/// A warning for each kind of parameter of `font` whose text can hold distances that
+/// [`scale_font`] leaves as written.
+pub fn unscaled_texts(font: &Font) -> Vec<String> {
+    let lists = || font.masters.iter().map(|m| &m.params).chain(font.instances.iter().map(|i| &i.params)).chain([&font.info.params]);
+    TEXTS
+        .iter()
+        .filter(|name| lists().any(|p| p.0.iter().any(|p| p.name == **name)))
+        .map(|name| format!("the {name} parameters keep their numbers; distances in them were not scaled"))
+        .collect()
 }
 
 /// The UFO lib key of the underline position in `post`, a length kept in a master's user data.
 const POST_UNDERLINE_POSITION: &str = "public.openTypePostUnderlinePosition";
 
-/// The list of `{pos, size}` zones a font family shares.
-const FAMILY_ZONES: &str = "Family Alignment Zones";
+/// The constants of the `MATH` table, a dictionary of numbers in a master's user data, and those
+/// of them that are percentages.
+const MATH_CONSTANTS: &str = "com.nagwa.MATHPlugin.constants";
+const MATH_PERCENTAGES: [&str; 3] = ["ScriptPercentScaleDown", "ScriptScriptPercentScaleDown", "RadicalDegreeBottomRaisePercent"];
+/// The variants and assemblies of a glyph in the `MATH` table, in its user data or its layer's;
+/// each part of an assembly is `[glyph, flags, start connector, end connector]`.
+const MATH_VARIANTS: &str = "com.nagwa.MATHPlugin.variants";
+const MATH_ASSEMBLIES: [&str; 2] = ["hAssembly", "vAssembly"];
+
+/// The keys [`Scaler::font_data`] scales.
+const FONT_DATA_KEYS: [&str; 3] = [POST_UNDERLINE_POSITION, MATH_CONSTANTS, cid::FD_ARRAY_KEY];
+
+/// The control values of a font hinted elsewhere: a list, or a text of whole numbers.
+const CVT_TABLE: &str = "cvt Table";
+
+/// The parameters that are a list of dictionaries, each with the keys of its lengths, in every
+/// spelling the hinting settings read. Zones may be `{pos, size}` pairs too.
+const ENTRY_LENGTHS: [(&str, &[&str]); 3] =
+    [("Family Alignment Zones", &["pos", "position", "size"]), ("TTFZones", &["pos", "position", "size"]), ("TTFStems", &["width", "size"])];
 
 /// UFO `fontinfo.plist` keys measured in units that are parameters here and have no catalogue
 /// entry.
@@ -205,8 +260,12 @@ impl Scaler {
         if s.is_finite() { Ok(s) } else { Err(ScaleError::OutOfRange { what: what.to_string() }) }
     }
 
-    /// Every layer of `g`.
+    /// Every layer of `g`, and its assemblies in the `MATH` table.
     pub fn glyph(&self, g: &mut Glyph) -> Result<(), ScaleError> {
+        if g.info.user_data.get(MATH_VARIANTS).is_some() {
+            let what = format!("glyph `{}`", g.name);
+            self.assemblies(&mut g.info.user_data, &what)?;
+        }
         for l in &mut g.layers {
             let what = format!("glyph `{}`, layer `{}`", g.name, l.id);
             self.layer(l, &what)?;
@@ -233,6 +292,7 @@ impl Scaler {
         self.guides(&mut info.guides, what)?;
         self.hints(&mut info.hints, what)?;
         self.annotations(&mut info.annotations, what)?;
+        self.assemblies(&mut info.user_data, what)?;
         if let Some(image) = info.image.as_mut() {
             self.image(image, what)?;
         }
@@ -258,6 +318,7 @@ impl Scaler {
                         n.x = self.len(n.x, what)?;
                         n.y = self.len(n.y, what)?;
                         self.hoi(n, what)?;
+                        self.node_widths(n, what)?;
                     }
                     if !p.info.is_default() {
                         self.attrs(&mut p.info.attrs, what)?;
@@ -430,12 +491,24 @@ impl Scaler {
         Ok(())
     }
 
+    /// The node's own stroke widths, each rounded as the path's stroke width is.
+    fn node_widths(&self, n: &mut Node, what: &str) -> Result<(), ScaleError> {
+        let Some([left, right]) = node_width::get(n) else { return Ok(()) };
+        let widths = [self.stroke(left, what)?, self.stroke(right, what)?];
+        node_width::set(n, Some(widths)).map_err(|_| ScaleError::OutOfRange { what: what.to_string() })
+    }
+
+    /// A stroke's width rounded, or unrounded when it would round to 0.
+    fn stroke(&self, v: f64, what: &str) -> Result<f64, ScaleError> {
+        let rounded = self.len(v, what)?;
+        if rounded == 0.0 { self.exact(v, what) } else { Ok(rounded) }
+    }
+
     /// The stroke's width and height and the shadows of `a`; expressions are kept.
     pub fn attrs(&self, a: &mut ShapeAttrs, what: &str) -> Result<(), ScaleError> {
         for d in [&mut a.stroke_width, &mut a.stroke_height] {
             if let Some(Dimension::Number(v)) = d {
-                let rounded = self.len(*v, what)?;
-                *v = if rounded == 0.0 { self.exact(*v, what)? } else { rounded };
+                *v = self.stroke(*v, what)?;
             }
         }
         for shadow in [&mut a.shadow, &mut a.shadow_in].into_iter().flatten() {
@@ -563,28 +636,126 @@ impl Scaler {
     /// enabling one later gives a value of the right size.
     fn params(&self, params: &mut Params, owner: &str) -> Result<(), ScaleError> {
         for p in &mut params.0 {
-            let zones = p.name.as_str() == FAMILY_ZONES;
-            if !zones && !UFO_LENGTHS.contains(&p.name.as_str()) && !crate::catalog::lookup(&p.name).is_some_and(|spec| spec.units) {
-                continue;
+            let what = || format!("parameter `{}` of {owner}", p.name);
+            if let Some((_, keys)) = ENTRY_LENGTHS.iter().find(|(name, _)| p.name == *name) {
+                let what = what();
+                self.entries(&mut p.value, keys, &what)?;
+            } else if p.name == CVT_TABLE {
+                self.control_values(&mut p.value);
+            } else if is_length(&p.name) {
+                let what = what();
+                self.number(&mut p.value, &what, 0)?;
             }
-            let what = format!("parameter `{}` of {owner}", p.name);
-            if zones && let Value::Array(a) = &mut p.value {
-                for item in &mut a.items {
-                    let Value::Dict(zone) = item else { continue };
-                    for (_, v) in zone.entries.iter_mut().filter(|(k, _)| matches!(k.as_str(), "pos" | "size")) {
-                        self.number(v, &what, 0)?;
+        }
+        Ok(())
+    }
+
+    /// The lengths of a list of zones or stems: the values under `keys` of a dictionary, and every
+    /// number of a pair or of brace text.
+    fn entries(&self, list: &mut Value, keys: &[&str], what: &str) -> Result<(), ScaleError> {
+        let Value::Array(a) = list else { return Ok(()) };
+        for item in &mut a.items {
+            match item {
+                Value::Dict(entry) => {
+                    for (_, v) in entry.entries.iter_mut().filter(|(k, _)| keys.contains(&k.as_str())) {
+                        self.number(v, what, 0)?;
                     }
                 }
-                continue;
+                Value::Array(_) => self.number(item, what, 0)?,
+                Value::String(s) => {
+                    if let Some(text) = self.brace_text(s.as_str(), what)? {
+                        *s = Str::new(text);
+                    }
+                }
+                _ => {}
             }
-            self.number(&mut p.value, &what, 0)?;
+        }
+        Ok(())
+    }
+
+    /// `cvt Table`, a list or a text of numbers between commas, spaces and brackets, which stay as
+    /// written. Values are whole; anything that is no number is kept.
+    fn control_values(&self, v: &mut Value) {
+        match v {
+            Value::Number(n) => {
+                if let Some(scaled) = self.control_value(n.value().as_f64()) {
+                    *v = number_value(scaled);
+                }
+            }
+            Value::Array(a) => {
+                for item in a.items.iter_mut().filter(|item| !matches!(item, Value::Array(_))) {
+                    self.control_values(item);
+                }
+            }
+            Value::String(s) => {
+                let text = s.as_str();
+                let mut out = String::with_capacity(text.len());
+                for piece in text.split_inclusive(|c: char| c.is_whitespace() || matches!(c, ',' | '(' | ')' | '[' | ']' | '{' | '}')) {
+                    let word = piece.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, ',' | '(' | ')' | '[' | ']' | '{' | '}'));
+                    match word.parse::<f64>().ok().and_then(|n| self.control_value(n)) {
+                        Some(scaled) => out.push_str(&number_text(scaled)),
+                        None => out.push_str(word),
+                    }
+                    out.push_str(piece.get(word.len()..).unwrap_or(""));
+                }
+                *s = Str::new(out);
+            }
+            _ => {}
+        }
+    }
+
+    /// A control value scaled, or `None` for one that is no number or would leave the `cvt ` table's
+    /// range.
+    fn control_value(&self, v: f64) -> Option<f64> {
+        let scaled = round_to_grid(v * self.factor, 1.0);
+        let scaled = if scaled == 0.0 { 0.0 } else { scaled };
+        (f64::from(i16::MIN)..=f64::from(i16::MAX)).contains(&scaled).then_some(scaled)
+    }
+
+    /// What the user data of a master or the font holds in font units: a UFO's `post` underline
+    /// position, the `MATH` constants and the hinting values of a CID font's sub-fonts.
+    fn font_data(&self, data: &mut UserData, what: &str) -> Result<(), ScaleError> {
+        for (key, value) in &mut data.0.entries {
+            match (key.as_str(), value) {
+                (POST_UNDERLINE_POSITION, v) => self.number(v, what, 0)?,
+                (MATH_CONSTANTS, Value::Dict(constants)) => {
+                    for (_, v) in constants.entries.iter_mut().filter(|(k, _)| !MATH_PERCENTAGES.contains(&k.as_str())) {
+                        self.number(v, what, 0)?;
+                    }
+                }
+                (cid::FD_ARRAY_KEY, Value::Array(subfonts)) => {
+                    for subfont in &mut subfonts.items {
+                        let Value::Dict(subfont) = subfont else { continue };
+                        let Some(Value::Dict(private)) = subfont.get_mut("PrivateDict") else { continue };
+                        for (_, v) in private.entries.iter_mut().filter(|(k, _)| is_length(k.as_str())) {
+                            self.number(v, what, 0)?;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// The connectors of the `MATH` assemblies in a glyph's or a layer's user data.
+    fn assemblies(&self, data: &mut UserData, what: &str) -> Result<(), ScaleError> {
+        let Some(Value::Dict(variants)) = data.0.get_mut(MATH_VARIANTS) else { return Ok(()) };
+        for key in MATH_ASSEMBLIES {
+            let Some(Value::Array(parts)) = variants.get_mut(key) else { continue };
+            for part in &mut parts.items {
+                let Value::Array(part) = part else { continue };
+                for connector in part.items.iter_mut().skip(2) {
+                    self.number(connector, what, 0)?;
+                }
+            }
         }
         Ok(())
     }
 
     /// A parameter value's numbers scaled: a number, a text that reads as one (a script name and a
-    /// colon may stand before it), and the items of a list (to [`crate::MAX_VALUE_DEPTH`]). Other
-    /// values are kept.
+    /// colon may stand before it), and the items of a list or a dictionary (to
+    /// [`crate::MAX_VALUE_DEPTH`]). Other values are kept.
     fn number(&self, v: &mut Value, what: &str, depth: usize) -> Result<(), ScaleError> {
         match v {
             Value::Number(n) => *v = number_value(self.len(n.value().as_f64(), what)?),
@@ -604,10 +775,20 @@ impl Scaler {
                     self.number(item, what, depth + 1)?;
                 }
             }
+            Value::Dict(d) if depth < crate::MAX_VALUE_DEPTH => {
+                for (_, item) in &mut d.entries {
+                    self.number(item, what, depth + 1)?;
+                }
+            }
             _ => {}
         }
         Ok(())
     }
+}
+
+/// Whether the parameter `name`, in any of its spellings, is measured in font units.
+fn is_length(name: &str) -> bool {
+    UFO_LENGTHS.contains(&name) || crate::catalog::lookup(name).is_some_and(|spec| spec.units)
 }
 
 /// Whole numbers beyond this are written as floats (exact integers in an `f64` end at 2^53).
@@ -815,6 +996,129 @@ mod tests {
         let Some(Value::Array(zones)) = params.get("Family Alignment Zones") else { panic!("zones") };
         let zone = zones.items[0].as_dict().unwrap();
         assert_eq!((zone.get("pos"), zone.get("size")), (Some(&number(1000)), Some(&number(-24))));
+    }
+
+    fn parsed(text: &str) -> Value {
+        glyphcraft_plist::openstep::parse_value(text).unwrap()
+    }
+
+    #[test]
+    fn scale_font_scales_truetype_zones_and_stems_and_keeps_their_deltas() {
+        let mut font = font();
+        let zones = "({name = xHeight; position = 500; size = 12; align = cap; deltas = {m01 = {\"24\" = 1;};}; filter = \"name == x\";}, {name = cap; pos = \"700\"; size = 14;})";
+        Arc::make_mut(&mut font.info).params.0.push(Param::new("TTFZones", parsed("({name = xHeight; position = 501; size = 13;})")));
+        let master = &mut Arc::make_mut(&mut font.masters)[0];
+        master.params.0.push(Param::new("TTFZones", parsed(zones)));
+        master.params.0.push(Param::new(
+            "TTFStems",
+            parsed("({horizontal = 1; name = Thin; width = 16;}, {name = Wide; size = 81; deltas = {m01 = {\"9\" = -8;};};})"),
+        ));
+        master.params.0.push(Param::new("TTFBlueFuzz", parsed("2")));
+        master.params.0.push(Param::new("TTFMinimumDistance", parsed("0.25")));
+        master.params.0.push(Param::new("Family Alignment Zones", parsed("(\"{500, 12}\", (0, -11))")));
+        let big = scale_font(&font, 2000).unwrap();
+        assert_eq!(big.info.params.get("TTFZones"), Some(&parsed("({name = xHeight; position = 1002; size = 26;})")));
+        let params = &big.masters[0].params;
+        assert_eq!(
+            params.get("TTFZones"),
+            Some(&parsed(
+                "({name = xHeight; position = 1000; size = 24; align = cap; deltas = {m01 = {\"24\" = 1;};}; filter = \"name == x\";}, {name = cap; pos = \"1400\"; size = 28;})"
+            ))
+        );
+        assert_eq!(
+            params.get("TTFStems"),
+            Some(&parsed("({horizontal = 1; name = Thin; width = 32;}, {name = Wide; size = 162; deltas = {m01 = {\"9\" = -8;};};})"))
+        );
+        assert_eq!((params.get("TTFBlueFuzz"), params.get("TTFMinimumDistance")), (Some(&parsed("4")), Some(&parsed("0.25"))));
+        assert_eq!(params.get("Family Alignment Zones"), Some(&parsed("(\"{1000, 24}\", (0, -22))")));
+    }
+
+    #[test]
+    fn scale_font_scales_control_values_and_keeps_those_past_the_table() {
+        let mut font = font();
+        let master = &mut Arc::make_mut(&mut font.masters)[0];
+        master.params.0.push(Param::new("cvt Table", Value::String(Str::new("[12, -3,40 x 20000]"))));
+        Arc::make_mut(&mut font.info).params.0.push(Param::new("cvt Table", parsed("(15, \"-7\")")));
+        let big = scale_font(&font, 2000).unwrap();
+        assert_eq!(big.masters[0].params.get("cvt Table").and_then(Value::as_str), Some("[24, -6,80 x 20000]"));
+        assert_eq!(big.info.params.get("cvt Table"), Some(&parsed("(30, \"-14\")")));
+    }
+
+    #[test]
+    fn scale_font_scales_distances_the_editor_and_generated_features_read() {
+        let mut font = font();
+        let master = &mut Arc::make_mut(&mut font.masters)[0];
+        for (name, value) in [
+            ("opticalOffset", "{left = 11; right = 7;}"),
+            ("suggestDistance", "{x = 81; y = 63;}"),
+            ("inkTrapWidth", "21"),
+            ("EditView Line Height", "1210"),
+            ("TrueType Curve Error", "0.6"),
+            ("Point To Unit Ratio", "4"),
+        ] {
+            master.params.0.push(Param::new(name, parsed(value)));
+        }
+        let big = scale_font(&font, 2000).unwrap();
+        for (name, value) in [
+            ("opticalOffset", "{left = 22; right = 14;}"),
+            ("suggestDistance", "{x = 162; y = 126;}"),
+            ("inkTrapWidth", "42"),
+            ("EditView Line Height", "2420"),
+            ("TrueType Curve Error", "0.6"),
+            ("Point To Unit Ratio", "4"),
+        ] {
+            assert_eq!(big.masters[0].params.get(name), Some(&parsed(value)), "{name}");
+        }
+    }
+
+    #[test]
+    fn scale_font_scales_node_widths_math_data_and_cid_hinting_values() {
+        let mut font = font();
+        {
+            let mut g = font.glyph_mut("A").unwrap();
+            let variants = "{vVariants = (B); vAssembly = ((A, 1, 31, 17), (B, 0, 5, 0));}";
+            g.info.user_data.0.insert(MATH_VARIANTS, parsed(variants));
+            let l = g.layer_mut("m01").unwrap();
+            l.info.user_data.0.insert(MATH_VARIANTS, parsed(variants));
+            let Shape::Path(p) = &mut l.shapes[0] else { panic!("not a path") };
+            node_width::set(&mut p.nodes[1], Some([13.0, 0.0])).unwrap();
+        }
+        let master = &mut Arc::make_mut(&mut font.masters)[0];
+        master.user_data.0.insert(MATH_CONSTANTS, parsed("{AxisHeight = 251; ScriptPercentScaleDown = 70; MinConnectorOverlap = 40;}"));
+        master.user_data.0.insert(
+            cid::FD_ARRAY_KEY,
+            parsed("({FontName = Han; PrivateDict = {postscriptBlueValues = (-12, 0, 880); postscriptStemSnapH = (41); postscriptBlueScale = 0.039625; postscriptBlueFuzz = 1;};})"),
+        );
+        master.user_data.0.insert("com.example.note", parsed("251"));
+        let big = scale_font(&font, 2000).unwrap();
+        let g = big.glyph("A").unwrap();
+        let scaled = parsed("{vVariants = (B); vAssembly = ((A, 1, 62, 34), (B, 0, 10, 0));}");
+        let l = g.layer("m01").unwrap();
+        assert_eq!((g.info.user_data.get(MATH_VARIANTS), l.info.user_data.get(MATH_VARIANTS)), (Some(&scaled), Some(&scaled)));
+        let Shape::Path(p) = &l.shapes[0] else { panic!("not a path") };
+        assert_eq!((node_width::get(&p.nodes[0]), node_width::get(&p.nodes[1])), (None, Some([26.0, 0.0])));
+        let data = &big.masters[0].user_data;
+        assert_eq!(data.get(MATH_CONSTANTS), Some(&parsed("{AxisHeight = 502; ScriptPercentScaleDown = 70; MinConnectorOverlap = 80;}")));
+        assert_eq!(
+            data.get(cid::FD_ARRAY_KEY),
+            Some(&parsed(
+                "({FontName = Han; PrivateDict = {postscriptBlueValues = (-24, 0, 1760); postscriptStemSnapH = (82); postscriptBlueScale = 0.039625; postscriptBlueFuzz = 2;};})"
+            ))
+        );
+        assert_eq!(data.get("com.example.note"), Some(&parsed("251")), "another tool's data is kept");
+    }
+
+    #[test]
+    fn scale_font_reports_numbers_it_leaves_inside_texts() {
+        let mut font = font();
+        assert!(scale_font_reporting(&font, 2000).unwrap().1.is_empty() && unscaled_texts(&font).is_empty());
+        let snippet = |code: &str| glyphcraft_model::Snippet { name: "kern".into(), code: code.into(), ..Default::default() };
+        Arc::make_mut(&mut font.features).features.push(snippet("sub A by B; # pos A 10;"));
+        assert!(scale_font_reporting(&font, 2000).unwrap().1.is_empty());
+        Arc::make_mut(&mut font.features).features.push(snippet("pos A B -20;"));
+        assert_eq!(scale_font_reporting(&font, 2000).unwrap().1.len(), 1);
+        Arc::make_mut(&mut font.masters)[0].params.0.push(Param::new("Filter", Value::String(Str::new("RoundCorner;20"))));
+        assert!(unscaled_texts(&font).iter().any(|w| w.contains("Filter")));
     }
 
     fn raw(text: &str) -> Shape {
