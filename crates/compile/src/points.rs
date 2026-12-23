@@ -13,6 +13,7 @@
 //! | intersection of two segments | the created on-curve point nearest to where the two segments' chords cross |
 //! | anything else | none: an instruction on it is left out with a warning |
 //! | any node of a layer whose nodes are the glyph's points one for one (a compiled font's own outline) | the point it is, coincident points included |
+//! | any node of a glyph exported with its own program (`tt_hints.rs`) | its place among the layer's nodes, in the order the program numbers them: such a glyph is written from its nodes, without overlap removal |
 //!
 //! A glyph with instructions is written from these points ([`exported`]): the same points
 //! `write-fonts` writes from the prepared path, except that an on-curve point a source node maps
@@ -22,6 +23,7 @@
 use std::collections::HashMap;
 
 use glyphcraft_geom::{BezPath, PathEl, Point};
+use glyphcraft_hinting::imported::{new_program_numbers_turned, numbers_turned};
 use glyphcraft_hinting::{NodeRef, OutlinePoint, PointMap, TtInstruction, TtPoint};
 use glyphcraft_model::{Font, Layer, MAX_COMPONENT_DEPTH, NodeKind, ResolvedGlyph, Shape, Target};
 use read_fonts::tables::glyf::CurvePoint;
@@ -46,6 +48,8 @@ pub struct GlyphPointMap {
     /// Points created by overlap removal at intersections: (segment ends, point).
     pub intersections: Vec<(NodeRef, NodeRef, u16)>,
     pub count: u16,
+    /// The glyph's own program counts the points: they are the nodes of its layer.
+    pub own_program: bool,
 }
 
 impl PointMap for GlyphPointMap {
@@ -358,6 +362,7 @@ pub fn exported(layer: &Layer, instructions: &[TtInstruction], prepared: &Prepar
         paths: map.iter().map(|m| m.iter().map(|i| i.and_then(num)).collect()).collect(),
         intersections: crossings.into_iter().filter_map(|(a, b, i)| Some((a, b, num(i)?))).collect(),
         count: next,
+        own_program: false,
     };
     Some(Exported { glyph, outline, contour_ends, map })
 }
@@ -388,7 +393,7 @@ pub(crate) struct NodeOrder {
 /// The [`NodeOrder`] of each path of `layer`; `None` when it holds anything but closed quadratic
 /// paths with an on-curve node and no stray handles.
 pub(crate) fn node_orders(layer: &Layer) -> Option<Vec<NodeOrder>> {
-    let turned = glyphcraft_hinting::imported::numbers_turned(layer);
+    let turned = numbers_turned(layer);
     let order = |s: &Shape| {
         let Shape::Path(p) = s else { return None };
         let mut order = node_order(p)?;
@@ -625,9 +630,62 @@ fn chord_crossing(nodes: &[Vec<(Point, bool)>], a: NodeRef, b: NodeRef) -> Optio
 
 /// The exported point numbers of `glyph`'s nodes in the static TrueType font `options` make of
 /// `font` at `target`: decomposition, overlap removal and curve conversion as the export runs
-/// them on that glyph and the glyphs it uses. Export parameters that rename or decompose glyphs
-/// are not applied. `None` for a glyph that exports as a composite or without an outline.
+/// them on that glyph and the glyphs it uses, or the nodes themselves when it writes the glyph with
+/// its own program. Export parameters that rename or decompose glyphs are not applied. `None` for a
+/// glyph that exports as a composite or without an outline.
 pub fn point_indexes(font: &Font, target: &Target, glyph: &str, options: &Options) -> Result<Option<GlyphPointMap>, CompileError> {
+    indexes(font, target, glyph, options, true)
+}
+
+/// [`point_indexes`] of a font that leaves out glyphs' own programs, as an autohinted one does: the
+/// points the autohinter and its control instructions count.
+pub fn outline_point_indexes(font: &Font, target: &Target, glyph: &str, options: &Options) -> Result<Option<GlyphPointMap>, CompileError> {
+    indexes(font, target, glyph, options, false)
+}
+
+/// The point numbers a program set now as the own program of `glyph` counts in `master`'s layer
+/// (`hint.tt.setAssembly`), whether the glyph has one or not. `None` for a glyph without paths, whose
+/// program counts the points of its components; an error for one whose program no export could
+/// write.
+pub fn program_point_indexes(font: &Font, master: &str, glyph: &str) -> Result<Option<GlyphPointMap>, CompileError> {
+    let error = |message: String| CompileError::Glyph { glyph: glyph.to_string(), message };
+    let layer = font.glyph(glyph).and_then(|g| g.layer(master)).ok_or_else(|| error(format!("it has no layer for master `{master}`")))?;
+    if !layer.shapes.iter().any(|s| matches!(s, Shape::Path(_))) {
+        return Ok(None);
+    }
+    if crate::tt_hints::layer_points(layer).is_none() {
+        return Err(error("its outline is not made of closed quadratic paths alone, so it cannot be exported with a program of its own".to_string()));
+    }
+    program_map(glyph, layer, new_program_numbers_turned(font, layer)).map(Some)
+}
+
+/// The point map of a glyph exported with its own program: the nodes of the paths of `layer`, each
+/// path `turned` round or as it is.
+fn program_map(glyph: &str, layer: &Layer, turned: bool) -> Result<GlyphPointMap, CompileError> {
+    let number = |n: usize| {
+        u16::try_from(n).map_err(|_| CompileError::Glyph {
+            glyph: glyph.to_string(),
+            message: format!("the outline has more points than the {MAX_TT_POINTS} a TrueType glyph holds"),
+        })
+    };
+    let mut paths = Vec::new();
+    let mut next = 0usize;
+    for shape in &layer.shapes {
+        let Shape::Path(p) = shape else { continue };
+        let order = if turned { p.turned_order() } else { (0..p.nodes.len()).collect() };
+        let mut row = vec![None; p.nodes.len()];
+        for node in order {
+            if let Some(slot) = row.get_mut(node) {
+                *slot = Some(number(next)?);
+            }
+            next += 1;
+        }
+        paths.push(row);
+    }
+    Ok(GlyphPointMap { paths, intersections: Vec::new(), count: number(next)?, own_program: true })
+}
+
+fn indexes(font: &Font, target: &Target, glyph: &str, options: &Options, own_programs: bool) -> Result<Option<GlyphPointMap>, CompileError> {
     let mut warnings = Vec::new();
     let filtered = crate::source_filters::apply(font, &mut warnings)?;
     let font: &Font = &filtered;
@@ -668,6 +726,9 @@ pub fn point_indexes(font: &Font, target: &Target, glyph: &str, options: &Option
     let Some(g) = source.glyph(glyph) else { return Ok(None) };
     let built = hint_settings.as_ref().map_or(resolved.master.as_str(), |s| s.master.as_str());
     let Some(layer) = g.layer(built) else { return Ok(None) };
+    if own_programs && hint_settings.as_ref().is_some_and(|s| crate::tt_hints::exports_own_program(&source, s, options, glyph, prepared)) {
+        return program_map(glyph, layer, numbers_turned(layer)).map(Some);
+    }
     let instructions = hint_settings
         .as_ref()
         .and_then(|s| glyphcraft_hinting::tt::tt_source(g, &s.tt_master, &s.main_master, layer).layer())

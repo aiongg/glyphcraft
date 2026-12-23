@@ -387,7 +387,20 @@ pub(crate) fn compiles_glyph_programs(source: &Font, resolved: &Resolved, option
 /// Does [`tt_hinting`] write the glyphs' own imported programs for the font `resolved` was
 /// resolved from with `options`?
 pub(crate) fn writes_own_programs(source: &Font, resolved: &Resolved, options: &Options) -> bool {
-    !options.hinting.strip && settings_for(source, resolved, &mut Vec::new()).is_some_and(|s| s.export_tt_hints && !autohinted(&s, options))
+    settings_for(source, resolved, &mut Vec::new()).is_some_and(|s| own_programs_wanted(&s, options))
+}
+
+/// Does a build with these settings write glyphs' own programs, for the glyphs whose program can
+/// be written ([`own_program`])?
+fn own_programs_wanted(settings: &HintSettings, options: &Options) -> bool {
+    !options.hinting.strip && settings.export_tt_hints && !autohinted(settings, options)
+}
+
+/// Does the static font of `settings` hold the simple glyph `name`, prepared as `prepared`, with
+/// its own program, so with the nodes of its layer as its points?
+pub(crate) fn exports_own_program(source: &Font, settings: &HintSettings, options: &Options, name: &str, prepared: &Prepared) -> bool {
+    let Some(layer) = source.glyph(name).and_then(|g| g.layer(&settings.master)) else { return false };
+    own_programs_wanted(settings, options) && matches!(own_program(source, settings, name, layer, Some(prepared), None), OwnProgram::Glyph(_))
 }
 
 /// The layer of glyph `name` for master `built` when a variable font of `masters` (ids) can keep
@@ -534,13 +547,6 @@ fn hinting_with(
         }
         // A glyph's own program wins over its Instructor hints.
         raw = imported_glyph_programs(source, &settings, order, outlines, variable, warnings);
-        let dependent = raw.drop_dependent(order);
-        if !dependent.is_empty() {
-            warnings.push(format!(
-                "the TrueType programs of {} call functions or use the control values, storage or twilight points of the font programs they were written for, which are not exported without the cvt Table, prep Table Assembly and fpgm Table Assembly parameters, so they were left out",
-                names(&dependent)
-            ));
-        }
         let raw_gids = raw.gids();
         let overruled: Vec<String> =
             instructed.iter().filter(|(gid, _)| raw_gids.contains(gid)).filter_map(|(gid, _)| order.get(*gid).map(|g| g.name.clone())).collect();
@@ -1002,23 +1008,6 @@ impl Imported {
         self.glyphs.iter().map(|(g, _)| *g).chain(self.composites.iter().map(|(g, _)| *g)).collect()
     }
 
-    /// Removes the programs that need the font programs they were written for (see
-    /// [`glyphcraft_ttasm::uses_font_programs`]); answers the names of their glyphs.
-    fn drop_dependent(&mut self, order: &[ResolvedGlyph]) -> Vec<String> {
-        let mut dropped = Vec::new();
-        let mut keep = |gid: usize, program: &[u8]| {
-            let independent = !uses_font_programs(program);
-            if !independent && let Some(g) = order.get(gid) {
-                dropped.push(g.name.clone());
-            }
-            independent
-        };
-        self.glyphs.retain(|(gid, g)| keep(*gid, &g.instructions));
-        self.composites.retain(|(gid, p)| keep(*gid, p));
-        dropped.sort();
-        dropped
-    }
-
     fn programs(&self) -> impl Iterator<Item = &Vec<u8>> {
         self.glyphs.iter().map(|(_, g)| &g.instructions).chain(self.composites.iter().map(|(_, b)| b))
     }
@@ -1046,12 +1035,90 @@ fn raw_only(raw: Imported, warnings: &mut Vec<String>) -> Option<TtHinting> {
     Some(TtHinting { glyphs: raw.glyphs, composites: raw.composites, limits, ..TtHinting::default() })
 }
 
-/// The glyphs' own programs (`glyphcraft_hinting::imported`: imported with an opened font or set
-/// as assembly) of the layers being built, for the glyphs whose outline is unchanged since the
-/// program was stored; they win over the glyphs' Instructor hints. A simple glyph is written from its layer's nodes in
-/// the order the program numbers them, without overlap removal or a change of direction; a composite keeps the components the outline stage made. A variable
-/// font gets the programs of the glyphs whose shapes match in every master of that font, and an instance away from its master none, since its outline is not the
-/// layer's.
+/// What a font being built makes of a glyph's own program.
+enum OwnProgram {
+    /// The glyph has none, or nothing to write one on.
+    Absent,
+    /// The outline changed since the program was stored.
+    Stale,
+    /// The font is an instance away from its master, so its outline is not the layer's.
+    AwayFromMaster,
+    /// The program cannot be written, for this reason.
+    Unwritable(String),
+    /// The points of a variable font are not the program's in every master.
+    Mismatched,
+    /// The program needs the font programs it was written for ([`uses_font_programs`]), and the
+    /// font does not get them.
+    Dependent,
+    /// The program of a composite, whose components stay as the outline stage made them.
+    Composite(Vec<u8>),
+    /// The glyph, with its program, written from its layer's nodes in the order the program
+    /// numbers them, without overlap removal or a change of direction.
+    Glyph(SimpleGlyph),
+}
+
+/// The own program (`glyphcraft_hinting::imported`: imported with an opened font or set as
+/// assembly) of glyph `name`, whose layer being built is `layer`, in a font that writes such
+/// programs ([`own_programs_wanted`]). `prepared` is what the outline stage made of the glyph. A
+/// variable font takes the program of a glyph whose shapes match in every master of that font.
+fn own_program(
+    source: &Font,
+    settings: &HintSettings,
+    name: &str,
+    layer: &Layer,
+    prepared: Option<&Prepared>,
+    variable: Option<&CvarMasters>,
+) -> OwnProgram {
+    let text = match imported_program(layer) {
+        ImportedProgram::Absent => return OwnProgram::Absent,
+        ImportedProgram::Stale => return OwnProgram::Stale,
+        ImportedProgram::Current(text) => text,
+    };
+    if let Some(masters) = variable {
+        let ids = std::iter::once(masters.origin.as_str()).chain(masters.masters.iter().map(|(id, _)| id.as_str()));
+        if !masters_match(source, ids, name, layer) {
+            return OwnProgram::Mismatched;
+        }
+    } else if let Some(instance) = settings.instance.and_then(|i| source.instances.get(i))
+        && !source.master(&settings.master).is_ok_and(|m| m.location == instance.location)
+    {
+        return OwnProgram::AwayFromMaster;
+    }
+    let bytes = match glyphcraft_ttasm::assemble(text) {
+        Ok(b) if b.len() <= glyphcraft_ttasm::MAX_GLYPH_PROGRAM_BYTES => b,
+        Ok(_) => return OwnProgram::Unwritable("the program is too long".to_string()),
+        Err(e) => return OwnProgram::Unwritable(e.to_string()),
+    };
+    let Some(prepared) = prepared.filter(|_| !bytes.is_empty()) else { return OwnProgram::Absent };
+    let dependent = !imported(settings) && uses_font_programs(&bytes);
+    if matches!(prepared, Prepared::Composite(_)) {
+        // The program of a mixed glyph numbers points of contours the composite does not hold.
+        return if layer.shapes.iter().any(|s| matches!(s, glyphcraft_model::Shape::Path(_))) {
+            OwnProgram::Unwritable("its contours are a glyph of their own".to_string())
+        } else if dependent {
+            OwnProgram::Dependent
+        } else {
+            OwnProgram::Composite(bytes)
+        };
+    }
+    match layer_points(layer) {
+        // `gvar` moves the points the outline stage gave the glyph.
+        Some(glyph) if variable.is_some() && !matches!(prepared, Prepared::Points(p) if p.contours == glyph.contours) => OwnProgram::Mismatched,
+        Some(_) if dependent => OwnProgram::Dependent,
+        Some(mut glyph) => {
+            glyph.instructions = bytes;
+            glyph.overlaps = variable.is_some();
+            OwnProgram::Glyph(glyph)
+        }
+        // Outline preparation drops a contour of one point (the `.ttfautohint` glyph has one), so
+        // only an empty outline without such points has nothing to instruct.
+        None if matches!(prepared, Prepared::Empty) => OwnProgram::Absent,
+        None => OwnProgram::Unwritable("its outline is not the font's quadratic points".to_string()),
+    }
+}
+
+/// The glyphs' own programs ([`own_program`]) in the font being built; they win over the glyphs'
+/// Instructor hints. Those left out are named in `warnings`.
 fn imported_glyph_programs(
     source: &Font,
     settings: &HintSettings,
@@ -1061,67 +1128,18 @@ fn imported_glyph_programs(
     warnings: &mut Vec<String>,
 ) -> Imported {
     let mut out = Imported::default();
-    let at_master = match settings.instance.and_then(|i| source.instances.get(i)) {
-        None => true,
-        Some(instance) => source.master(&settings.master).is_ok_and(|m| m.location == instance.location),
-    };
-    let (mut stale, mut unwritable, mut mismatched, mut dropped) = (Vec::new(), Vec::new(), Vec::new(), 0usize);
+    let (mut stale, mut unwritable, mut mismatched, mut dependent, mut dropped) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), 0usize);
     for (gid, g) in order.iter().enumerate() {
         let Some(layer) = source.glyph(&g.name).and_then(|sg| sg.layer(&settings.master)) else { continue };
-        let text = match imported_program(layer) {
-            ImportedProgram::Absent => continue,
-            ImportedProgram::Stale => {
-                stale.push(g.name.clone());
-                continue;
-            }
-            ImportedProgram::Current(text) => text,
-        };
-        if let Some(masters) = variable {
-            let ids = std::iter::once(masters.origin.as_str()).chain(masters.masters.iter().map(|(id, _)| id.as_str()));
-            if !masters_match(source, ids, &g.name, layer) {
-                mismatched.push(g.name.clone());
-                continue;
-            }
-        } else if !at_master {
-            dropped += 1;
-            continue;
-        }
-        let bytes = match glyphcraft_ttasm::assemble(text) {
-            Ok(b) if b.len() <= glyphcraft_ttasm::MAX_GLYPH_PROGRAM_BYTES => b,
-            Ok(_) => {
-                unwritable.push(format!("{} (the program is too long)", g.name));
-                continue;
-            }
-            Err(e) => {
-                unwritable.push(format!("{} ({e})", g.name));
-                continue;
-            }
-        };
-        if bytes.is_empty() {
-            continue;
-        }
-        match outlines.get(gid) {
-            // The program of a mixed glyph numbers points of contours the composite does not hold.
-            Some(Prepared::Composite(_)) if layer.shapes.iter().any(|s| matches!(s, glyphcraft_model::Shape::Path(_))) => {
-                unwritable.push(format!("{} (its contours are a glyph of their own)", g.name));
-            }
-            Some(Prepared::Composite(_)) => out.composites.push((gid, bytes)),
-            // Outline preparation drops a contour of one point (the `.ttfautohint` glyph has
-            // one), so an empty outline is written from the layer's points too.
-            Some(prepared @ (Prepared::Simple(_) | Prepared::Points(_) | Prepared::Cubic(_) | Prepared::Empty)) => match layer_points(layer) {
-                // `gvar` moves the points the outline stage gave the glyph.
-                Some(glyph) if variable.is_some() && !matches!(prepared, Prepared::Points(p) if p.contours == glyph.contours) => {
-                    mismatched.push(g.name.clone());
-                }
-                Some(mut glyph) => {
-                    glyph.instructions = bytes;
-                    glyph.overlaps = variable.is_some();
-                    out.glyphs.push((gid, glyph));
-                }
-                None if matches!(prepared, Prepared::Empty) => {}
-                None => unwritable.push(format!("{} (its outline is not the font's quadratic points)", g.name)),
-            },
-            _ => {}
+        match own_program(source, settings, &g.name, layer, outlines.get(gid), variable) {
+            OwnProgram::Absent => {}
+            OwnProgram::Stale => stale.push(g.name.clone()),
+            OwnProgram::AwayFromMaster => dropped += 1,
+            OwnProgram::Unwritable(reason) => unwritable.push(format!("{} ({reason})", g.name)),
+            OwnProgram::Mismatched => mismatched.push(g.name.clone()),
+            OwnProgram::Dependent => dependent.push(g.name.clone()),
+            OwnProgram::Composite(program) => out.composites.push((gid, program)),
+            OwnProgram::Glyph(glyph) => out.glyphs.push((gid, glyph)),
         }
     }
     if !stale.is_empty() {
@@ -1138,6 +1156,13 @@ fn imported_glyph_programs(
     }
     if dropped > 0 {
         warnings.push(format!("{dropped} imported glyph programs were left out of an instance away from its master"));
+    }
+    if !dependent.is_empty() {
+        dependent.sort();
+        warnings.push(format!(
+            "the TrueType programs of {} call functions or use the control values, storage or twilight points of the font programs they were written for, which are not exported without the cvt Table, prep Table Assembly and fpgm Table Assembly parameters, so they were left out",
+            names(&dependent)
+        ));
     }
     out
 }
@@ -1159,7 +1184,7 @@ pub(crate) fn masters_match<'m>(source: &Font, mut masters: impl Iterator<Item =
 /// The `glyf` entry of a layer's paths: one contour per closed path, its nodes in the order the
 /// layer's program numbers them, rounded half up. `None` when the layer holds anything but closed quadratic paths or a
 /// coordinate does not fit.
-fn layer_points(layer: &Layer) -> Option<SimpleGlyph> {
+pub(crate) fn layer_points(layer: &Layer) -> Option<SimpleGlyph> {
     let turned = numbers_turned(layer);
     let mut contours = Vec::with_capacity(layer.shapes.len());
     for shape in &layer.shapes {
