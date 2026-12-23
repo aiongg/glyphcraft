@@ -6,6 +6,15 @@ _Updated: 2026-12-23: plan36 rounds 1 to 17 landed. Gate: fmt, spec, parity, lay
 
 ## State of the tree
 
+- **The window (UI.1 to UI.14, on craft-libs 8f2543c): the technical base for a redesign.** The owner wants a design pass
+  over the whole window before outside users see it. What was built is in `ROADMAP.md`, Shipped so far.
+  - Rules the code keeps: a dialog closes with Escape, its × and its cancel button (module doc of
+    `crates/ui/src/dialogs/mod.rs`; every dialog has a row in `dialogs/closing_tests.rs`); a menu item's place is in
+    `crates/engine/src/menu_layout.rs`; `crates/ui/src/app/menu_labels.rs` decides which items end in an ellipsis.
+  - Not merged: branch `ui-13` (3c36c8e: button rows that wrap, buttons that stay under their list, Space Center's heights).
+    It was never compiled, and the redesign replaces those layouts.
+  - Open: a macro recording cannot be stopped while no font is open; the merge list of two fonts was not timed with tens of
+    thousands of rows; the gaps listed in `README.md`.
 - **plan36 (headless depth, 14 lanes landing on master): where it stands.** What each package does is in `ROADMAP.md`,
   Shipped so far, plan36. Plan and lanes: `.thoughts/plan36/plan.md`; what landed: `.thoughts/plan36/landed.log`.
   - Lanes build nothing: they commit on branches and list them in `.thoughts/plan36/ready.txt`. A merge train merges them

@@ -352,7 +352,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `path.setMask` (M3, handbook, live): Mask
   - Guess: An intersecting mask in a document of .glyphs version 3 is kept with GlyphCraft's own path attribute `maskMode`, which a version 3 .glyphs file has no key for; the layer's user data keeps it under `com.glyphcraft.pathAttributes`, and other programs read the mask as subtracting. Converting a version 4 document to an earlier version gives its intersecting masks the attribute.
   - Guess: Only paths take the mask flag, though a mask cuts components below it too (03a question 23).
-- [ ] `path.setReversePaths` (M3, inferred, live): Reverse Paths
+- [ ] `path.setReversePaths` (M3, inferred, live): Draw and Export Reversed
   - Guess: The attribute reverses the path's own contour only; a component of a glyph that has flagged paths gets the reversed paths. The same attribute on a component is read when it is decomposed or exported (`component.decompose`, `glyph.decomposeGlyph`); this command does not set it.
   - Guess: A stroked path's stroke outline does not depend on the direction, so Reverse Paths changes nothing visible there.
   - Guess: The canvas draws the stored direction; only export applies the flag.
@@ -2907,7 +2907,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The mode defaults to replace, and replace keeps the target's images; widths, anchors and the background are not copied. The secondary reference's dialog defaults would settle it.
   - Guess: A glyph without one of the two layers is skipped and listed rather than refusing the command. The secondary reference has font-wide layers, so nothing there settles it.
   - Guess: The dialog lists the masters and the names of the glyphs' other layers; a name stands for each glyph's first layer of that name that is not a master layer, else for the master called so.
-- [ ] `guide.setAppearance` (M13, docs, live): Guide Colour and Magnetism
+- [ ] `guide.setAppearance` (M13, docs, live): Guide Color and Magnetism
   - Guess: Magnetism is a distance in screen points from 0 to 100, 0 meaning not magnetic, as the manual's number field suggests.
   - Guess: A guide without magnetism still snaps with the ordinary snap distance; magnetism replaces that distance for its guide, also when it is smaller.
 - [ ] `view.showIndexes` (M13, docs, live): Show Indexes
@@ -4288,7 +4288,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A class entry wins over a class of the same name defined in code, and the first definition in code wins over later ones.
   - Guess: Alt-clicking a lookup name shows its first 50 rules, whitespace collapsed and each cut at 300 characters.
   - Observe: In F1 (Latin features), Alt-click a class defined in the prefix, a markClass class and a lookup name in the code editor: note what each popover shows.
-- [ ] `font.features.highlight` (M8, inferred, live): Colour Feature Code
+- [ ] `font.features.highlight` (M8, inferred, live): Color Feature Code
   - Guess: The colour classes are those of the editor's highlighter (keyword, tag, glyph name, class name, lookup name, number, string, comment, token, punctuation); comparing the reference app's editor colours on one line of each would settle its classes.
 - [ ] `font.features.find` (M8, inferred, live): Find in Feature Code
   - Guess: The find options are Match Case, Whole Word and Regular Expression, case-insensitive by default; using the find bar of the reference app's feature editor would settle which exist.
@@ -6531,7 +6531,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Without glyphs, every glyph that differs from the saved file is reverted; glyphs added since the save are left alone and naming one is refused. Reverting a glyph added since the save in the secondary reference would settle it.
   - Guess: With layers, a layer added since the save is removed and a deleted one is put back. The secondary reference reverts whole glyphs only, so nothing there settles it.
   - Guess: A reverted glyph keeps its layers of masters added since the save and leaves out the saved ones of masters deleted since; the secondary reference has no masters, so nothing there settles it.
-- [ ] `bitmap.importStrikes` (M13, docs, live): Import Bitmap Strikes…
+- [ ] `bitmap.importStrikes` (M13, docs, live): Bitmap Strikes from File…
   - Guess: The menu item asks for the files with a file chooser and adds their strikes; importing as backgrounds is left to the command line.
   - Guess: A bitmap goes to the glyph whose code point is its code when the file's codes are Unicode, else to the glyph of its name; the summary names both keys but not their order. Importing a BDF whose names and codes disagree into the secondary reference would settle it.
   - Guess: Bitmaps that match no glyph are left out and listed; no glyph is created for them. Importing a BDF with an extra glyph into a font without it, in the secondary reference, would settle it.
@@ -6554,7 +6554,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: `fon` puts every chosen strike into one file, as Windows font files hold one face at several sizes, while `fnt` writes one file per strike; the secondary reference's Generate Font output for several strikes would settle it.
   - Guess: `fnt` and `fon` leave out glyphs without an 8-bit code and pixels outside the advance, listing them in `warnings`, rather than refusing the export; the secondary reference's behaviour on such a strike would settle it.
   - Guess: `embedded` without `font` compiles the open font as TrueType with the default export settings; the secondary reference embeds strikes as part of its Generate Fonts dialog.
-- [ ] `file.importMetricsFile` (M13, docs, live): Import Kerning from Metrics File…
+- [ ] `file.importMetricsFile` (M13, docs, live): Kerning from Metrics File…
   - Guess: `replace` gives a pair the master already has the file's value and keeps every other pair; `addMissing` adds only pairs the master lacks; the reference documentation does not say what happens to existing pairs. Merging a file into a font that already kerns one of its pairs in the reference app would settle it.
   - Guess: Without `masters`, the pairs go into the first master only, as other import commands do; the reference has one master per font.
   - Guess: Pairs that name a glyph (AFM) or a character code (PFM) the font lacks are left out and listed, not stored; importing a file with such a pair in the reference app would settle it.
