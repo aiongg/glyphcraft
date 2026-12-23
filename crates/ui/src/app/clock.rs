@@ -15,6 +15,19 @@ pub fn local_minute() -> Option<String> {
     }
 }
 
+/// The local date and time `secs` after the Unix epoch, as [`local_minute`] writes it; `None` on the web.
+pub fn local_minute_at(secs: i64) -> Option<String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        Some(minute(DateTime::from_unix(secs, TimeZone::Local)))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = secs;
+        None
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn minute(at: DateTime) -> String {
     format!("{:04}-{:02}-{:02} {:02}:{:02}", at.date.year, at.date.month, at.date.day, at.hour, at.minute)

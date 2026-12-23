@@ -19,6 +19,8 @@ pub mod file_questions;
 pub mod files;
 pub mod font_view;
 pub mod menu_alternates;
+pub mod menu_lists;
+pub mod menu_needs;
 pub mod menu_states;
 pub mod menus_dynamic;
 pub mod models;
@@ -694,6 +696,7 @@ impl GlyphCraftApp {
         }
         menus_dynamic::refresh(self);
         document_menu::refresh(self);
+        menu_lists::refresh(self);
         crate::shell::window::refresh_menu(self);
         menu_states::refresh(self);
     }

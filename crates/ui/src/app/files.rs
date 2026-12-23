@@ -11,6 +11,7 @@
 //! | `file.saveAs` | a file to write, offered as the document's title with its format's extension |
 //! | `file.save` | as Save As, for a document without a file it can write back to (never saved, or a compiled font) |
 //! | `file.importOutlines` | several SVG or EPS files, into `files` |
+//! | `bitmap.importStrikes` | several bitmap font files, into `paths` |
 //! | `file.print` with `saveAs` | a PDF file to write the pages to, into `output` |
 //! | `project.save` | a `.glyphcraftproject` file, for a project never saved |
 //! | `project.linkFont` | a font source for the project to link, into `font` |
@@ -39,6 +40,7 @@ pub const PICKED: &[(&str, &str)] = &[
     ("file.saveAs", "path"),
     ("file.save", "path"),
     ("file.importOutlines", "files"),
+    ("bitmap.importStrikes", "paths"),
     ("file.print", "output"),
     ("project.save", "path"),
     ("project.linkFont", "font"),
@@ -139,6 +141,8 @@ fn request(session: &Session, command: &CommandRef) -> Option<(PickRequest, &'st
             (save_as(session, "Save")?, Fill::One)
         }
         "file.importOutlines" => (PickRequest::open_many("import").title("Import Outlines").filter("SVG or EPS", &["svg", "eps"]), Fill::All),
+        // No filter: TeX files end in their resolution (`.300pk`), and Mac bitmap fonts often in nothing.
+        "bitmap.importStrikes" => (PickRequest::open_many("import").title("Import Bitmap Strikes"), Fill::All),
         "file.print" => {
             if command.params.get("saveAs").and_then(Value::as_bool) != Some(true) {
                 return None;

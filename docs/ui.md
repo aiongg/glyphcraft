@@ -227,7 +227,12 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   chosen (`targets_chosen`) every targeted command, with the refusal firing it gives; in Font View the commands on
   selected objects; in the edit view what `item_state::supplies` refuses. The reason is the row's tooltip and its
   `disabled_reason` in `ui.menu.list`. It is worked out again only when the documents, view state, choice or canvas
-  selection moved (`Catalog::greyed_for`), never while a tool drags.
+  selection moved (`Catalog::greyed_for`), never while a tool drags. A row whose command needs something else (a
+  bitmap strike, a palette, two components), or whose dialog would have nothing to offer, gets a rule in
+  `app/menu_needs.rs`; shell commands can have one too.
+- **List submenus.** A command whose one parameter is picked from a list has a submenu in place of its row
+  (`app/menu_lists.rs`: Recall Selection, Next / Previous Group Member, Run Action Set), or one greyed row with the
+  reason while the list is empty.
 - **Edit View controls.** While an Edit View tab shows, the status bar holds the Preview Area button after the
   Features menu and, at its end, the writing direction, kerning mode and zoom controls (`panels/edit_bar.rs`), read
   from the live tab each frame (`shell::bars::edit_state`).

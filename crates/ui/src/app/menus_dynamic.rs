@@ -180,7 +180,7 @@ fn reporter_rows(session: &Session, reporters: &[String]) -> Vec<Row> {
 /// nodes). A macro takes them as `glyphs`, and in Edit View their layer as `layers`. Any other command is returned as
 /// it is. With no glyph chosen ([`GlyphCraftApp::targets_chosen`]) a macro runs without targets and a filter refuses.
 pub fn fill_targets(app: &mut GlyphCraftApp, command: CommandRef) -> Result<CommandRef, String> {
-    let is_macro = command.id == RUN_MACRO || command.id == crate::shell::macro_editor::RUN_TEXT;
+    let is_macro = command.id == RUN_MACRO || command.id == super::menu_lists::RUN_SET || command.id == crate::shell::macro_editor::RUN_TEXT;
     if !is_macro && command.id != RUN_FILTER {
         return Ok(command);
     }

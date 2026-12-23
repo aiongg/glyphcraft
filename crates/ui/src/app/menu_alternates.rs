@@ -29,7 +29,8 @@ pub const ALTERNATES: &[(&str, &str)] = &[
 ];
 
 /// `(engine command, dialog)`: engine commands whose menu row the dialog's own row takes. The dialog runs the command
-/// and shows its result; the engine command keeps its id for keys, the command palette and agents.
+/// and shows its result (Browse Versions… lists the versions and reverts to one); the engine command keeps its id for
+/// keys, the command palette and agents.
 pub const DIALOG_ROWS: &[(&str, &str)] = &[
     ("kerning.auditExceptions", "dialog.auditKerningExceptions"),
     ("kerning.matchAcrossMasters", "dialog.matchKerning"),
@@ -38,6 +39,7 @@ pub const DIALOG_ROWS: &[(&str, &str)] = &[
     ("kerning.removePairsByRule", "dialog.removeKerningPairs"),
     ("kerning.verticalFromHorizontal", "dialog.verticalKerning"),
     ("font.overlayFonts", "dialog.overlayFonts"),
+    ("file.revertTo", "file.listVersions"),
 ];
 
 /// Whether the menu row of the engine command `id` is left out for a dialog's row ([`DIALOG_ROWS`]).

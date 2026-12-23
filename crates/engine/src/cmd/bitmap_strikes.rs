@@ -609,6 +609,9 @@ fn export_strikes(s: &mut Session, v: &Value) -> Result<Value> {
             out
         }
     };
+    if chosen.is_empty() {
+        return Err(p.bad("choose at least one strike (`strikes`)"));
+    }
     // The file formats hold pixels only: references are drawn in.
     let flat = chosen
         .iter()
@@ -843,7 +846,7 @@ fn set_strikes(s: &mut Session, v: &Value) -> Result<Value> {
     let add = strike_specs(&p, "add")?.unwrap_or_default();
     let remove = strike_specs(&p, "remove")?.unwrap_or_default();
     if add.is_empty() && remove.is_empty() {
-        return Err(p.bad("give `add` or `remove`"));
+        return Err(p.bad("choose a size to add (`add`) or a strike to remove (`remove`)"));
     }
     let rasterize = p.bool_or("rasterize", true)?;
     let assets = s.assets();

@@ -48,6 +48,9 @@ pub fn fired(app: &mut GlyphCraftApp, id: &str, params: &Value, targets: &Map<St
         return true;
     }
     let empty = params.is_null() || params.as_object().is_some_and(Map::is_empty);
+    if empty && (super::macros::fired(app, id) || super::font_questions::fired(app, id)) {
+        return true;
+    }
     let Some(spec) = empty.then(|| super::for_command(id)).flatten() else { return false };
     if let Err(e) = super::form::open(app, &spec, targets) {
         app.status = e;

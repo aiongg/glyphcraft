@@ -140,7 +140,7 @@ fn window(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     if open {
         let font = app.session.font().map_err(|e| e.to_string())?;
         if font.bitmap_strikes.is_empty() {
-            return Err("the font has no bitmap strikes: add one with bitmap.setStrikes first".into());
+            return Err("the font has no bitmap strikes: add one with Font › Bitmap Strikes… first".into());
         }
         let named = string(p, "glyph")?.map(str::to_string);
         match &named {

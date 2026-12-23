@@ -526,6 +526,7 @@ ref = "Settings › User Settings"
 status = "inferred"
 own = true
 guesses = [
+  "In the window, Browse Versions… opens a dialog with the kept versions as a pop-up menu, by date, time and size, and a Revert button; it is greyed out until the document has a file.",
   "Versions are kept by GlyphCraft in a Versions folder beside the recovery folder, not by the system, because the system's version browser is a macOS service GlyphCraft does not use; the limits (20 versions, 256 MiB, 90 days per document) are ours.",
   "A save that writes the same font as the file holds keeps no version.",
 ]
@@ -547,6 +548,7 @@ ref = "Settings › User Settings"
 status = "inferred"
 own = true
 guesses = [
+  "The window's File menu has no row of this name: Browse Versions… lists the versions and reverts to one.",
   "Reverting opens the version as unsaved changes in the same document, so Undo returns to the state before; the reference app's version browser replaces the document's contents in a similar way but its undo behaviour is not recorded here.",
 ]
 

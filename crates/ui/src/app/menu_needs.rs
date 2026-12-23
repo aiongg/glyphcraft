@@ -1,0 +1,53 @@
+//! Menu rows greyed out because the font, the selection or the window lacks what their command works on, beyond the
+//! rules on targets in `menu_states`: the reason is the row's tooltip. Commands with a dialog are listed here when the
+//! dialog would have nothing to offer. Engine and shell commands alike.
+
+use glyphcraft_engine::color::palette;
+
+use super::GlyphCraftApp;
+
+/// The commands [`missing`] has a rule for.
+pub const NEEDS: &[&str] = &[
+    "file.listVersions",
+    "bitmap.exportStrikes",
+    "window.bitmapEditor",
+    "color.generateDarkPalette",
+    "edit.copyMetrics",
+    "component.copyTransformation",
+    "edit.storeSelection",
+    "script.saveActionSet",
+];
+
+/// What is missing for the command `id`, as an instruction; `None` when it can run or has no rule. The engine's own
+/// `enabled` greys out its commands while no font is open.
+pub fn missing(app: &GlyphCraftApp, id: &str) -> Option<String> {
+    let need = |lacking: bool, why: &str| lacking.then(|| why.to_string());
+    if id == "script.saveActionSet" {
+        return need(app.view.actions.set.is_empty(), "build an action set in Script › Actions first");
+    }
+    let Ok(font) = app.session.font() else { return need(id == "window.bitmapEditor", "open a font first") };
+    let edits = app.targets_chosen() && !app.font_view_shows();
+    match id {
+        "file.listVersions" => need(app.session.active().is_some_and(|d| d.path.is_none()), "save the font to a file first"),
+        "bitmap.exportStrikes" | "window.bitmapEditor" => {
+            need(font.bitmap_strikes.is_empty(), "the font has no bitmap strikes: add one with Font › Bitmap Strikes… first")
+        }
+        "color.generateDarkPalette" => {
+            need(palette::read(font, None).is_ok_and(|p| p.palettes().is_empty()), "the font has no colour palettes: add one in Font Info first")
+        }
+        "edit.copyMetrics" => need(!app.targets_chosen(), "select the glyphs to change first"),
+        "component.copyTransformation" if !edits => need(true, "edit a glyph with two or more components first"),
+        "component.copyTransformation" => {
+            need(crate::dialogs::copy_to::shown_components(app) < 2, "the glyph has fewer than two components in this layer")
+        }
+        "edit.storeSelection" => {
+            let s = &app.tools.selection;
+            let nothing = s.points.is_empty() && s.shapes.is_empty() && s.anchors.is_empty();
+            need(
+                !edits || nothing,
+                if edits { "select nodes, components or anchors first" } else { "edit a glyph and select nodes, components or anchors first" },
+            )
+        }
+        _ => None,
+    }
+}
