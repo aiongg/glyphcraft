@@ -902,10 +902,10 @@ pub(crate) fn panose_family_type(ctx: &FamilyCtx<'_>, params: &Params<'_>, sink:
 pub(crate) fn underline_consistency(ctx: &FamilyCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let faces = faces(ctx, sink);
     for (name, group) in typographic(faces) {
-        let Some((first, rest)) = group.split_first() else { continue };
-        let Some((pos, thick)) = first.underline else { continue };
-        for face in rest {
-            let Some((p, t)) = face.underline else { continue };
+        // The first font with a `post` table is the one the others are compared with.
+        let mut stated = group.iter().filter_map(|face| Some((face, face.underline?)));
+        let Some((first, (pos, thick))) = stated.next() else { continue };
+        for (face, (p, t)) in stated {
             for (code, field, what, value, base) in [
                 ("position-differs", "underlinePosition", "underline position", p, pos),
                 ("thickness-differs", "underlineThickness", "underline thickness", t, thick),
