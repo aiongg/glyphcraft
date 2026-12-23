@@ -213,6 +213,9 @@ impl StackDialog for SampleStringsDialog {
     }
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Vec<Msg>>> {
+        if !self.open {
+            return Some(DialogResult::Ok(std::mem::take(&mut self.picked)));
+        }
         let words = Env::of(ui).words::<SampleStringsWords>();
         let SampleStringsDialog { strings, pinned, selection, open, picked, .. } = self;
         let before = selection.items.first().copied();
@@ -272,6 +275,12 @@ impl StackDialog for SampleStringsDialog {
 /// Opens the window when the text state asks for it, posts what the person did, and closes it when a choice closed
 /// the window.
 pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
+    if let Some(result) = host.take::<SampleStringsDialog>() {
+        app.view.text.samples.open = false;
+        if let DialogResult::Ok(mut msgs) = result {
+            app.sent.append(&mut msgs);
+        }
+    }
     let st = app.view.text.samples.clone();
     match host.get_mut::<SampleStringsDialog>() {
         None if st.open => {
@@ -286,12 +295,6 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
             }
         }
         None => {}
-    }
-    if let Some(result) = host.take::<SampleStringsDialog>() {
-        app.view.text.samples.open = false;
-        if let DialogResult::Ok(mut msgs) = result {
-            app.sent.append(&mut msgs);
-        }
     }
 }
 

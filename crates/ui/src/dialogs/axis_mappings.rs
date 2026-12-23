@@ -787,17 +787,6 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if app.view.axis_mappings.open && app.session.interaction() != Some(TITLE) {
         app.view.axis_mappings = AxisMappingsState::default();
     }
-    let model = AxisModel::of(app);
-    if let Some(dialog) = host.get_mut::<AxisMappingsDialog>() {
-        app.sent.append(&mut dialog.outbox);
-        match model {
-            Some(model) if dialog.model != model => dialog.model = model,
-            Some(_) => {}
-            None => dialog.closing = true,
-        }
-    } else if let Some(model) = model {
-        host.open(AxisMappingsDialog::new(model));
-    }
     match host.take::<AxisMappingsDialog>() {
         Some(DialogResult::Ok((mut msgs, answer))) => {
             app.sent.append(&mut msgs);
@@ -811,6 +800,19 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
             app.sent.push(Msg::Shell(CommandRef::with_params(CLOSE, json!({"confirm": false}))));
         }
         _ => {}
+    }
+    let model = AxisModel::of(app);
+    if let Some(dialog) = host.get_mut::<AxisMappingsDialog>() {
+        app.sent.append(&mut dialog.outbox);
+        match model {
+            Some(model) if dialog.model != model => dialog.model = model,
+            Some(_) => {}
+            None => dialog.closing = true,
+        }
+    } else if let Some(model) = model
+        && !super::queued(app, CLOSE)
+    {
+        host.open(AxisMappingsDialog::new(model));
     }
 }
 

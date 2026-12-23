@@ -37,8 +37,5 @@ pub fn show(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut GlyphCraftApp) {
         let view = env.view();
         SearchIndex::new(&view, entries, &Synonyms::of(&view.words::<SearchWords>()))
     });
-    let out = CommandPalette::new(words.title.clone(), entries, index, Bind::given(true)).show(ui);
-    if out.closed.is_some() {
-        surfaces.palette_open = false;
-    }
+    let _ = CommandPalette::new(words.title.clone(), entries, index, Bind::bound(&mut surfaces.palette_open)).show(ui);
 }

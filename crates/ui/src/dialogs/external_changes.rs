@@ -286,7 +286,7 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
             }
             post(app, requests);
         }
-        None if state.open => {
+        None if state.open && !super::queued(app, COMMAND.id) => {
             host.open(ExternalDialog::new(state));
         }
         None => {}

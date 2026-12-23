@@ -4,6 +4,13 @@
 //! for it, takes the answer on a later pass and turns it into messages or app state. A module adds one line to
 //! [`MODULES`].
 //!
+//! A module whose app state says "open" for as long as its dialog shows keeps to three rules, or the dialog cannot be
+//! closed (`closing_tests.rs` tries every dialog):
+//! - It takes the answer before it opens anything: `DialogHost::open` drops an answer of the same type that waits.
+//! - While the command that closes the dialog is [`queued`], the state still says "open": nothing opens until it ran.
+//! - A dialog the app closed ends its next `show` with `DialogResult::Cancel`. A hidden one (`opened` bound to false)
+//!   reports no close and stays on the host.
+//!
 //! Form dialogs over one command's parameters are specs ([`spec::DialogSpec`]): a package lists its specs and adds one
 //! line to [`SPECS`]; `form.rs` keeps the open one in the app layer and `host.rs` shows it. `docs/ui.md` has the API.
 
@@ -146,6 +153,11 @@ pub const SPECS: &[&[DialogSpec]] = &[
     layers::SPECS,
 ];
 
+/// Whether the command `id` waits for `GlyphCraftApp::drain`.
+fn queued(app: &GlyphCraftApp, id: &str) -> bool {
+    app.sent.iter().any(|msg| msg.command_id() == Some(id))
+}
+
 /// Runs every dialog module for this pass.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     for module in MODULES {
@@ -224,5 +236,7 @@ fn filter_entry(command: &str) -> Option<Value> {
     filter_list().into_iter().find(|f| f.get("command").and_then(Value::as_str) == Some(command))
 }
 
+#[cfg(test)]
+mod closing_tests;
 #[cfg(test)]
 mod tests;

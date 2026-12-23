@@ -243,6 +243,9 @@ impl StackDialog for FindGlyphsDialog {
     }
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Vec<Msg>>> {
+        if !self.open {
+            return Some(DialogResult::Cancel);
+        }
         let words = Env::of(ui).words::<FindGlyphsWords>();
         let FindGlyphsDialog { state, selection, open, picked, .. } = self;
         let modes = [
@@ -299,6 +302,12 @@ impl StackDialog for FindGlyphsDialog {
 /// Opens the pop-up when the text state asks for it, keeps it in step with the state, posts what the person did, and
 /// marks the state closed when the pop-up closes.
 pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
+    match host.take::<FindGlyphsDialog>() {
+        // The insert reads the state and closes the pop-up; one that fails leaves it open.
+        Some(DialogResult::Ok(mut msgs)) => app.sent.append(&mut msgs),
+        Some(_) => app.view.text.find.open = false,
+        None => {}
+    }
     if app.view.text.find.open
         && let Err(e) = app.view.text.find.refresh(&mut app.session)
     {
@@ -306,7 +315,7 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     }
     let st = app.view.text.find.clone();
     match host.get_mut::<FindGlyphsDialog>() {
-        None if st.open => {
+        None if st.open && !super::queued(app, "edit.find") => {
             let selection = Selection::new(st.selected.clone(), st.selected.first().cloned(), st.selected.first().cloned());
             host.open(FindGlyphsDialog { id: dialog_id("editView.findGlyphs"), state: st, selection, open: true, picked: Vec::new() });
         }
@@ -319,13 +328,5 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
             dialog.state = st;
         }
         None => {}
-    }
-    if let Some(result) = host.take::<FindGlyphsDialog>() {
-        if let DialogResult::Ok(mut msgs) = result {
-            app.sent.append(&mut msgs);
-        }
-        if !app.sent.iter().any(|m| matches!(m, Msg::Shell(c) if c.params.get("insert").is_some())) {
-            app.view.text.find.open = false;
-        }
     }
 }

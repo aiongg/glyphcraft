@@ -405,7 +405,9 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
             }
             None => dialog.closing = true,
         }
-    } else if let Some((source, font)) = model {
+    } else if let Some((source, font)) = model
+        && !super::queued(app, ID)
+    {
         host.open(CrossAxisDialog::new(CrossModel::of(&font, source)));
     }
 }

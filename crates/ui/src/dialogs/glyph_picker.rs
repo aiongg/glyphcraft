@@ -515,13 +515,17 @@ struct GlyphPicker {
 }
 
 impl StackDialog for GlyphPicker {
-    type Result = ();
+    /// What the person did in the pass that picked.
+    type Result = Intent;
 
     fn id(&self) -> DialogId {
         self.id
     }
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Self::Result>> {
+        if !self.open {
+            return Some(DialogResult::Cancel);
+        }
         let words = Env::of(ui).words::<GlyphPickerWords>();
         let title = match self.shown.purpose {
             Purpose::AddComponent | Purpose::AddComponentAllMasters => words.component.clone(),
@@ -572,7 +576,7 @@ impl StackDialog for GlyphPicker {
         match (out.accepted, out.closed) {
             (Some(accepted), _) => {
                 intent.highlight = picked(&accepted).or_else(|| shown.selected.clone());
-                Some(DialogResult::Ok(()))
+                Some(DialogResult::Ok(std::mem::take(intent)))
             }
             (None, Some(_)) => Some(DialogResult::Cancel),
             (None, None) => None,
@@ -582,49 +586,54 @@ impl StackDialog for GlyphPicker {
 
 /// Opens the picker while the app asks for it, hands typing and highlighting to the app's state, and runs the pick.
 pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
+    let answer = host.take::<GlyphPicker>();
     let Some(mut st) = app.view.components.picker.clone() else {
         // Closed by its command: the dialog closes on its next pass.
         if let Some(picker) = host.get_mut::<GlyphPicker>() {
             picker.open = false;
         }
-        let _ = host.take::<GlyphPicker>();
         return;
     };
-    if host.get_mut::<GlyphPicker>().is_none() {
-        host.open(GlyphPicker { id: dialog_id("component.glyphPicker"), shown: st.clone(), intent: Intent::default(), open: true });
-    }
-    let mut answer = None;
-    if let Some(picker) = host.get_mut::<GlyphPicker>() {
-        let intent = std::mem::take(&mut picker.intent);
-        if let Some(q) = intent.query {
-            st.query = q;
-        }
-        refresh(app, &mut st);
-        if let Some(h) = intent.highlight.filter(|h| st.results.iter().any(|r| &r.name == h)) {
-            st.selected = Some(h);
-        }
-        picker.shown = st.clone();
-    }
-    match host.take::<GlyphPicker>() {
-        Some(DialogResult::Ok(())) => answer = Some(true),
-        Some(_) => answer = Some(false),
-        None => {}
-    }
     match answer {
-        Some(true) => {
+        Some(DialogResult::Ok(intent)) => {
+            follow(app, &mut st, intent);
             match st.pick() {
                 Ok(msg) => app.sent.push(msg),
                 Err(e) => app.status = e,
             }
             app.view.components.picker = None;
+            return;
         }
-        Some(false) => app.view.components.picker = None,
-        None => {
-            if app.view.components.picker.as_ref() != Some(&st) {
-                app.view.components.picker = Some(st);
-                app.view_changed();
-            }
+        Some(_) => {
+            app.view.components.picker = None;
+            return;
         }
+        None => {}
+    }
+    let intent = host.get_mut::<GlyphPicker>().map(|picker| std::mem::take(&mut picker.intent));
+    let shown = intent.is_some();
+    follow(app, &mut st, intent.unwrap_or_default());
+    if shown {
+        if let Some(picker) = host.get_mut::<GlyphPicker>() {
+            picker.shown = st.clone();
+        }
+    } else {
+        host.open(GlyphPicker { id: dialog_id("component.glyphPicker"), shown: st.clone(), intent: Intent::default(), open: true });
+    }
+    if app.view.components.picker.as_ref() != Some(&st) {
+        app.view.components.picker = Some(st);
+        app.view_changed();
+    }
+}
+
+/// The state after what the person did: the search of the query typed, and the result highlighted in it.
+fn follow(app: &mut GlyphCraftApp, st: &mut PickerState, intent: Intent) {
+    if let Some(q) = intent.query {
+        st.query = q;
+    }
+    refresh(app, st);
+    if let Some(h) = intent.highlight.filter(|h| st.results.iter().any(|r| &r.name == h)) {
+        st.selected = Some(h);
     }
 }
 

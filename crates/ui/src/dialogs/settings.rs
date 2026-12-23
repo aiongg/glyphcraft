@@ -341,6 +341,7 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
                 app.sent.append(&mut dialog.outbox);
                 dialog.model = model;
             }
+            None if super::queued(app, "app.settings") => {}
             None => {
                 host.open(SettingsDialog::new(model));
             }

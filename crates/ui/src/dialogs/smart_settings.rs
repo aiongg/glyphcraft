@@ -158,6 +158,9 @@ impl StackDialog for SmartGlyphDialog {
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Self::Result>> {
         let words = Env::of(ui).words::<SmartSettingsWords>();
+        if !self.open {
+            return Some(DialogResult::Cancel);
+        }
         let SmartGlyphDialog { view, data, outbox, picked, open, .. } = self;
         let mut held = true;
         let title = format!("{} — {}", words.glyph_title.as_str(), view.glyph);
@@ -258,6 +261,9 @@ impl StackDialog for SmartComponentDialog {
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Self::Result>> {
         let words = Env::of(ui).words::<SmartSettingsWords>();
+        if !self.open {
+            return Some(DialogResult::Cancel);
+        }
         let SmartComponentDialog { model, outbox, open, .. } = self;
         let mut held = true;
         let out = FormDialog::new(words.component_title.clone(), Bind::bound(&mut held))
@@ -290,11 +296,13 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
 }
 
 fn run_glyph(host: &mut DialogHost, app: &mut GlyphCraftApp, stamp: Stamp) {
+    if host.take::<SmartGlyphDialog>().is_some() {
+        app.view.components.smart_glyph = None;
+    }
     let Some(view) = app.view.components.smart_glyph.clone() else {
         if let Some(d) = host.get_mut::<SmartGlyphDialog>() {
             d.open = false;
         }
-        let _ = host.take::<SmartGlyphDialog>();
         return;
     };
     if host.get_mut::<SmartGlyphDialog>().is_none() {
@@ -323,17 +331,16 @@ fn run_glyph(host: &mut DialogHost, app: &mut GlyphCraftApp, stamp: Stamp) {
             d.read_at = Some(stamp);
         }
     }
-    if host.take::<SmartGlyphDialog>().is_some() {
-        app.view.components.smart_glyph = None;
-    }
 }
 
 fn run_component(host: &mut DialogHost, app: &mut GlyphCraftApp, stamp: Stamp) {
+    if host.take::<SmartComponentDialog>().is_some() {
+        app.view.components.smart_component = None;
+    }
     let Some(targets) = app.view.components.smart_component.clone() else {
         if let Some(d) = host.get_mut::<SmartComponentDialog>() {
             d.open = false;
         }
-        let _ = host.take::<SmartComponentDialog>();
         return;
     };
     if host.get_mut::<SmartComponentDialog>().is_none() {
@@ -352,9 +359,6 @@ fn run_component(host: &mut DialogHost, app: &mut GlyphCraftApp, stamp: Stamp) {
             d.model = app.session.font().map(|f| read_components(f, &targets)).unwrap_or_default();
             d.read_at = Some(stamp);
         }
-    }
-    if host.take::<SmartComponentDialog>().is_some() {
-        app.view.components.smart_component = None;
     }
 }
 

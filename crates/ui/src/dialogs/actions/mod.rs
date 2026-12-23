@@ -1003,7 +1003,7 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
             }
             app.sent.append(&mut dialog.outbox);
         }
-        None if st.open => _ = host.open(ActionsDialog::new(ActionsModel::of(st, can_save))),
+        None if st.open && !super::queued(app, ID) => _ = host.open(ActionsDialog::new(ActionsModel::of(st, can_save))),
         None => {}
     }
 }
