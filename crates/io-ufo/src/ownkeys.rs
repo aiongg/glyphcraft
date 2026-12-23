@@ -1166,8 +1166,9 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
         let (Some(m), Some(b), Some(f)) = (ours.masters.get(i), back_master(base, i, doc), file.masters.get(i)) else { continue };
         let params = changed_names(&b.params.0, &f.params.0, doc.elsewhere());
         let mut zones = zones::Edit::new((&*ours, m), (base, b), (file, f), &params);
-        // The lists of which the master gets all the file has, and none of its own.
-        let retaken: Vec<&str> = [(BLUE_LISTS, zones.replaces_lists), (STEM_LISTS, !same_stems && sets_list(m, &STEM_LISTS))]
+        // The lists of which the master gets all the file has, and none of its own. The file's stems are
+        // every master's then, so a master whose lists the reader kept as written needs both of them.
+        let retaken: Vec<&str> = [(BLUE_LISTS, zones.replaces_lists), (STEM_LISTS, !same_stems)]
             .into_iter()
             .filter(|(_, whole)| *whole)
             .flat_map(|(names, _)| names)
