@@ -193,7 +193,7 @@ fn slide_node(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("`distance` must be a finite number within ±{MAX_SLIDE_DISTANCE}, got {distance}")));
     }
     if distance == 0.0 {
-        return Err(p.bad("`distance` is 0: nothing to slide"));
+        return Err(p.bad("the distance is 0: nothing to slide"));
     }
     let moves = {
         let font = s.font()?;
@@ -205,7 +205,7 @@ fn slide_node(s: &mut Session, v: &Value) -> Result<Value> {
         if !node.on_curve() {
             return Err(p.bad(format!("[{shape}, {index}] is a handle; only on-curve nodes slide")));
         }
-        let cannot = || p.bad(format!("node [{shape}, {index}] has no line or cubic segment to slide along that way"));
+        let cannot = || p.bad("the node has no line or cubic curve to slide along that way");
         let (after, t) = slide_place(shape, path, index, distance).ok_or_else(cannot)?;
         slide_moves_at(shape, path, index, after, t).ok_or_else(cannot)?
     };
