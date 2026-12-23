@@ -377,3 +377,43 @@ fn compile_master_finder_merges_compiled_masters() {
     assert!(!nowhere.exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Two masters at weight 100 and 700 with an instance at 300: the instance's Scale to UPM and Filter run.
+#[test]
+fn compile_runs_the_export_steps_of_an_instance_between_the_masters() {
+    let dir = temp("between");
+    let layer = |id: &str, width: i32, x0: i32, x1: i32| {
+        format!("{{layerId = {id}; width = {width}; shapes = ({{closed = 1; nodes = (({x0},0,l),({x1},0,l),({x1},700,l),({x0},700,l));}});}}")
+    };
+    let text = format!(
+        r#"{{
+.formatVersion = 3;
+axes = ({{name = Weight; tag = wght;}});
+familyName = Between;
+unitsPerEm = 1000;
+versionMajor = 1;
+versionMinor = 0;
+fontMaster = ({{id = thin; name = Thin; axesValues = (100);}}, {{id = black; name = Black; axesValues = (700);}});
+instances = ({{name = Middle; axesValues = (300); customParameters = (
+{{name = "Scale to UPM"; value = 2000;}},
+{{name = Filter; value = "Transformations;OffsetX:30";}}
+);}});
+glyphs = ({{glyphname = H; unicode = 72; layers = ({}, {});}});
+}}"#,
+        layer("thin", 600, 30, 330),
+        layer("black", 900, 90, 690)
+    );
+    let src = dir.join("Between.glyphs");
+    std::fs::write(&src, text).unwrap();
+    let out = dir.join("Middle.ttf");
+    let (code, _, stderr) =
+        cli(&["compile", src.to_str().unwrap(), "--format", "ttf", "--instances=Middle", "--timestamp", "0", "-o", out.to_str().unwrap()]);
+    assert_eq!(code, 0, "{stderr}");
+    let font = std::fs::read(&out).unwrap();
+    let head = table(&font, b"head").unwrap();
+    assert_eq!(u16::from_be_bytes([head[18], head[19]]), 2000);
+    // H from 50 to 450 between the masters, doubled, then moved by 30 units of the new size.
+    let hmtx = table(&font, b"hmtx").unwrap();
+    assert_eq!((u16::from_be_bytes([hmtx[4], hmtx[5]]), i16::from_be_bytes([hmtx[6], hmtx[7]])), (1400, 130), "advance and side bearing of H");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
