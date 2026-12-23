@@ -6,8 +6,9 @@
 //!
 //! The value is a string, the native format's JSON form of the entries, which keeps the XML
 //! property-list types (booleans, dates, data) that `.glyphs` has none of. User data entries with a
-//! boolean or a date in them are among a level's records too, and an instance's, under [`TYPED`];
-//! reading gives an entry its types back while the user data still says the same. A level whose text is
+//! boolean or a date in them are among a level's records too, under [`TYPED`], and so are those of an
+//! instance and of each node, component and anchor, of a layer or its background, in the object's own
+//! user data; reading gives an entry its types back while the user data still says the same. A level whose text is
 //! longer than [`MAX_RECORD_BYTES`] is left out and reported ([`losses`]). Reading takes a key
 //! out of the user data when it holds such entries and nothing else; otherwise it stays, with a
 //! warning.
@@ -16,7 +17,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use glyphcraft_model::{Extra, ExtraEntry, Family, Font, Layer, UserData};
+use glyphcraft_model::{Anchor, Extra, ExtraEntry, Family, Font, Layer, Shape, UserData};
 use glyphcraft_plist::{Dict, Number, Str, Value};
 
 use crate::path_attributes::put;
@@ -36,7 +37,7 @@ fn is_record(e: &ExtraEntry) -> bool {
 }
 
 /// Whether `v` holds a value `.glyphs` has no type for.
-pub(crate) fn has_untyped(v: &Value) -> bool {
+fn has_untyped(v: &Value) -> bool {
     let mut found = false;
     v.visit(&mut |v| found |= matches!(v, Value::Bool(_) | Value::Date(_)));
     found
@@ -90,8 +91,52 @@ fn background_text(x: &Extra) -> Option<String> {
     text(x, &UserData::default())
 }
 
+/// The user data of the nodes, components and anchors of a layer and of its background.
+fn shape_data(l: &Layer) -> impl Iterator<Item = &UserData> {
+    fn of<'a>(shapes: &'a [Shape], anchors: &'a [Anchor]) -> impl Iterator<Item = &'a UserData> {
+        let nodes = shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(&p.nodes) } else { None }).flatten();
+        let components = shapes.iter().filter_map(|s| if let Shape::Component(c) = s { Some(c) } else { None });
+        nodes.map(|n| &n.info.user_data).chain(components.map(|c| &c.info.user_data)).chain(anchors.iter().map(|a| &a.info.user_data))
+    }
+    of(&l.shapes, &l.anchors).chain(l.info.background.iter().flat_map(|b| of(&b.shapes, &b.anchors)))
+}
+
+/// Calls `f` with the user data [`shape_data`] gives that `wanted` picks, and the entries of its object.
+fn change_shape_data(l: &mut Layer, wanted: fn(&UserData) -> bool, f: &mut dyn FnMut(&mut UserData, &mut Extra)) {
+    fn change(shapes: &mut [Shape], anchors: &mut [Anchor], wanted: fn(&UserData) -> bool, f: &mut dyn FnMut(&mut UserData, &mut Extra)) {
+        for s in shapes {
+            match s {
+                Shape::Path(p) => {
+                    for n in p.nodes.iter_mut().filter(|n| wanted(&n.info.user_data)) {
+                        let info = &mut *n.info;
+                        f(&mut info.user_data, &mut info.extra);
+                        n.info.tidy();
+                    }
+                }
+                Shape::Component(c) if wanted(&c.info.user_data) => {
+                    f(&mut c.info.user_data, &mut c.extra);
+                    c.info.tidy();
+                }
+                Shape::Component(_) | Shape::Image(_) | Shape::Raw(_) => {}
+            }
+        }
+        for a in anchors.iter_mut().filter(|a| wanted(&a.info.user_data)) {
+            f(&mut a.info.user_data, &mut a.extra);
+            a.info.tidy();
+        }
+    }
+    change(&mut l.shapes, &mut l.anchors, wanted, f);
+    if l.info.background.is_some()
+        && let Some(b) = l.info.background.as_mut()
+    {
+        change(&mut b.shapes, &mut b.anchors, wanted, f);
+    }
+}
+
 fn layer_has_records(l: &Layer) -> bool {
-    has_records(&l.extra, &l.info.user_data) || l.info.background.as_ref().is_some_and(|b| b.extra.iter().any(is_record))
+    has_records(&l.extra, &l.info.user_data)
+        || l.info.background.as_ref().is_some_and(|b| b.extra.iter().any(is_record))
+        || shape_data(l).any(user_has_untyped)
 }
 
 fn add(user: &mut UserData, key: &str, text: Option<String>) {
@@ -133,6 +178,10 @@ pub(crate) fn with_records(mut font: Cow<'_, Font>) -> Cow<'_, Font> {
                 add(&mut l.info.user_data, KEY, own);
                 add(&mut l.info.user_data, BACKGROUND_KEY, background);
             }
+            change_shape_data(l, user_has_untyped, &mut |user, _| {
+                let t = text(&Extra::new(), user);
+                add(user, KEY, t);
+            });
         }
     }
     font
@@ -148,6 +197,7 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
         n += too_long(&g.extra, &g.info.user_data);
         for l in &g.layers {
             n += too_long(&l.extra, &l.info.user_data) + l.info.background.as_ref().map_or(0, |b| too_long(&b.extra, &none));
+            n += shape_data(l).map(|u| too_long(&Extra::new(), u)).sum::<usize>();
         }
     }
     if n == 0 {
@@ -160,6 +210,10 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
 fn read(value: &Value) -> Option<Extra> {
     let t = value.as_str().filter(|t| t.len() <= MAX_RECORD_BYTES)?;
     serde_json::from_str::<Extra>(t).ok().filter(|x| !x.is_empty() && x.iter().all(is_record))
+}
+
+fn has_key(u: &UserData) -> bool {
+    u.get(KEY).is_some()
 }
 
 #[derive(Default)]
@@ -203,7 +257,8 @@ fn take_one(user: &mut UserData, key: &str, extra: &mut Extra, of: &str, unread:
     }
 }
 
-/// Takes the records out of the user data of the font, its masters, glyphs and layers.
+/// Takes the records out of the user data of the font, its masters, instances, glyphs and layers, and of
+/// the layers' nodes, components and anchors.
 pub(crate) fn take(font: &mut Font, warnings: &mut Vec<String>) {
     let mut unread = Unread::default();
     if font.info.user_data.get(KEY).is_some() {
@@ -222,7 +277,8 @@ pub(crate) fn take(font: &mut Font, warnings: &mut Vec<String>) {
         }
     }
     for i in 0..font.glyphs.len() {
-        let in_layer = |l: &Layer| l.info.user_data.get(KEY).is_some() || l.info.user_data.get(BACKGROUND_KEY).is_some();
+        let in_shapes = |l: &Layer| shape_data(l).any(has_key);
+        let in_layer = |l: &Layer| has_key(&l.info.user_data) || l.info.user_data.get(BACKGROUND_KEY).is_some() || in_shapes(l);
         if !font.glyphs.as_arcs().get(i).is_some_and(|g| g.info.user_data.get(KEY).is_some() || g.layers.iter().any(in_layer)) {
             continue;
         }
@@ -236,7 +292,9 @@ pub(crate) fn take(font: &mut Font, warnings: &mut Vec<String>) {
             if !in_layer(l) {
                 continue;
             }
-            take_one(&mut l.info.user_data, KEY, &mut l.extra, &of, &mut unread);
+            if has_key(&l.info.user_data) {
+                take_one(&mut l.info.user_data, KEY, &mut l.extra, &of, &mut unread);
+            }
             if let Some(b) = l.info.background.as_ref()
                 && l.info.user_data.get(BACKGROUND_KEY).is_some()
             {
@@ -246,6 +304,7 @@ pub(crate) fn take(font: &mut Font, warnings: &mut Vec<String>) {
                     b.extra = extra;
                 }
             }
+            change_shape_data(l, has_key, &mut |user, extra| take_one(user, KEY, extra, &of, &mut unread));
         }
     }
     warnings.extend(unread.0);
