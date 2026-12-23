@@ -244,7 +244,7 @@ fn make_ink_trap(s: &mut Session, v: &Value) -> Result<Value> {
             master_ink_trap_width(r.master).unwrap_or_else(|| em_share(font, DEFAULT_INK_TRAP_SHARE))
         }
     };
-    let picked = per_path(s, &p, &t, "Make Ink Trap", "none of `points` is a corner node that can take an ink trap", |c, nodes| {
+    let picked = per_path(s, &p, &t, "Make Ink Trap", "none of the nodes is a corner that can take an ink trap", |c, nodes| {
         ch::make_ink_traps(c, nodes, width, step)
     })?;
     Ok(json!({ "selection": selection(&p, &t, picked) }))
@@ -271,9 +271,8 @@ fn loop_corner(s: &mut Session, v: &Value) -> Result<Value> {
         Some(v) => v,
         None => default_loop_size(font, t.resolve(font)?.master),
     };
-    let picked = per_path(s, &p, &t, "Loop Corner", "none of `points` is a corner node that can take a loop", |c, nodes| {
-        ch::loop_corners(c, nodes, size, step)
-    })?;
+    let picked =
+        per_path(s, &p, &t, "Loop Corner", "none of the nodes is a corner that can take a loop", |c, nodes| ch::loop_corners(c, nodes, size, step))?;
     Ok(json!({ "selection": selection(&p, &t, picked) }))
 }
 
@@ -308,7 +307,10 @@ fn replace_with_corner(s: &mut Session, v: &Value) -> Result<Value> {
                 if segment.is_none() && path.closed {
                     return Err(p.bad(format!("path {shape} is closed: it has no gap between its ends")));
                 }
-                let changed = ch::replace_with_corner(&to_contour(path), segment, step).map_err(|e| p.bad(format!("path {shape}: {e}")))?;
+                let changed = ch::replace_with_corner(&to_contour(path), segment, step).map_err(|e| {
+                    // The number tells several paths apart; one path needs none.
+                    p.bad(if jobs.len() > 1 { format!("path {shape}: {e}") } else { e.to_string() })
+                })?;
                 *path = to_path(&changed.contour, path);
                 out.extend(changed.nodes.iter().map(|&n| (shape, n)));
             }
