@@ -351,6 +351,10 @@ fn source_glyphs(
     options: &Options,
 ) -> Result<(Vec<ResolvedGlyph>, crate::info::GlobalMetrics), CompileError> {
     let mut resolved = crate::drawing::resolve(prepared, target)?;
+    // A glyph this source lacks is still one of the font: the origin's glyphs are ([`of_origin_layer`]).
+    for g in &mut resolved.glyphs {
+        g.export = prepared.glyph(&g.name).is_some_and(|p| p.export);
+    }
     let glyphs = crate::glyph_stages(Some(font), &mut resolved, flavour, options, &mut Vec::new())?;
     Ok((glyphs, crate::info::derive(&resolved, &options.style_name, &mut Vec::new()).metrics))
 }
@@ -435,12 +439,14 @@ fn keep_uneven_corners(
     options.components.keep_open_corners = kept;
 }
 
-/// The `MVAR` values of the masters: the origin's metrics first, then each master source's.
-fn mvar_values(origin: &crate::info::GlobalMetrics, sources: &[Source]) -> Result<Vec<(Tag, VarValue)>, CompileError> {
+/// The `MVAR` values of the masters: the origin's metrics first, then each master source's, those that
+/// give only their glyphs ([`Font::gives_only_glyphs`]) left out.
+fn mvar_values(font: &Font, origin: &crate::info::GlobalMetrics, sources: &[Source]) -> Result<Vec<(Tag, VarValue)>, CompileError> {
     // Masters that share a location (or the origin's) give one value.
     let mut masters: Vec<(&[f64], &crate::info::GlobalMetrics)> = Vec::new();
     for s in sources {
-        if s.master.is_none() {
+        let Some(id) = &s.master else { continue };
+        if font.masters.iter().any(|m| m.id == *id && font.gives_only_glyphs(m)) {
             continue;
         }
         if s.normalized.iter().any(|v| *v != 0.0) && !masters.iter().any(|(l, _)| *l == s.normalized.as_slice()) {
@@ -517,6 +523,20 @@ fn font_at(
     let mut at = glyphcraft_interp::instance::instance_font(&probe, index, &options)?;
     set_export(&mut at, left_out, true);
     Ok(at)
+}
+
+/// `font` with the glyphs that the origin lacks not exported, when the origin is a source that names a
+/// layer ([`glyphcraft_model::Master::own_layer`]): the layer has the glyphs of the font, as in a
+/// static build of that source. `None` when there is nothing to leave out.
+fn of_origin_layer(font: &Font, origin: &str) -> Option<Font> {
+    font.masters.iter().find(|m| m.id == origin)?.own_layer()?;
+    let lacking: HashSet<String> = font.glyphs.iter().filter(|g| g.export && g.layer(origin).is_none()).map(|g| g.name.clone()).collect();
+    if lacking.is_empty() {
+        return None;
+    }
+    let mut out = font.clone();
+    set_export(&mut out, &lacking, false);
+    Some(out)
 }
 
 /// Sets the export flag of the glyphs of `font` named in `names`.
@@ -647,6 +667,8 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     let font: &Font = drawn.as_ref().unwrap_or(font);
     let origin = designspace.origin().cloned().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
     let axis_count = u16::try_from(designspace.axes().len()).map_err(|_| CompileError::Table { table: "fvar", message: "too many axes".into() })?;
+    let of_layer = of_origin_layer(font, &origin.id);
+    let font: &Font = of_layer.as_ref().unwrap_or(font);
 
     let renamed = crate::export_params::renamed_masters(font, &origin.id, options, &mut notes)?;
     let font: &Font = renamed.as_ref().unwrap_or(font);
@@ -877,7 +899,7 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
             let vvar = hvar::build_vvar(axis_count, &heights, origins.as_deref())?;
             extra.tables.push((Tag::new(b"VVAR"), dump("VVAR", write_fonts::dump_table(&vvar))?));
         }
-        let metrics = mvar::with_code_values(mvar_values(metrics, &sources)?, &code.metric_variations, &axis_tags);
+        let metrics = mvar::with_code_values(mvar_values(font, metrics, &sources)?, &code.metric_variations, &axis_tags);
         if let Some(mvar) = mvar::build_mvar(axis_count, &metrics)? {
             extra.tables.push((Tag::new(b"MVAR"), dump("MVAR", write_fonts::dump_table(&mvar))?));
         }

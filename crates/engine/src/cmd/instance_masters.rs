@@ -395,6 +395,7 @@ fn imported_master(font: &Font, other: &Font, m: &Master, id: &str) -> Result<Ma
     // Its place among the files of the other font's designspace.
     out.extra.remove(Family::Designspace, "filename");
     out.extra.remove(Family::Designspace, "layer");
+    out.extra.remove(Family::Designspace, glyphcraft_model::OWN_LAYER);
     // The glyphs hold the kerning groups its kerning is made to fit.
     out.extra.remove(Family::Ufo, "groups.plist");
     Ok(out)

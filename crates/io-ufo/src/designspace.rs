@@ -4,7 +4,8 @@
 //! order, the glyphs in the default source's order followed by glyphs only other sources have,
 //! font-wide values from the default source (the one at every axis's default, else the first).
 //! A source that names a `layer` of a UFO becomes a master whose layers are that UFO layer's
-//! glyphs. Values a master's UFO held differently from the default source's (code points, file
+//! glyphs. Of a UFO that sources use only so, one is the UFO's master ([`crate::ownlayer`]): the
+//! default source if it is among them, else the first. Values a master's UFO held differently from the default source's (code points, file
 //! names, feature code, export lists, groups, font info) are kept per master and written back as
 //! long as the model has not changed the default master's.
 //!
@@ -45,7 +46,8 @@ use glyphcraft_plist::{Array, Dict, Value, xmlplist};
 
 use crate::fontinfo;
 use crate::ownkeys::{self, Doc};
-use crate::ufo::{self, FEATURES_KEY, ReadUfo, Target};
+use crate::ownlayer::{OwnLayer, first_free};
+use crate::ufo::{self, FEATURES_KEY, Named, ReadUfo, Target};
 use crate::{Files, Result, UfoError, bad};
 
 mod axes;
@@ -225,22 +227,73 @@ fn place_text(name: &str) -> String {
 }
 
 /// The `filename` of every source, as written, without repeats, in order: the UFOs to read. A
-/// layer source that spells a master's UFO in another way (`./A.ufo` for `A.ufo`) adds none.
+/// layer source that spells a master's UFO in another way (`./A.ufo` for `A.ufo`) adds none. A UFO
+/// that sources use only through layers has the spelling of the one that is its master.
 pub fn ufo_paths(text: &str) -> Result<Vec<String>> {
     let doc = xml::parse(text).map_err(|e| UfoError::Syntax { file: DOC.into(), error: e })?;
     let elements = source_elements(&doc.root);
     let own: HashSet<&str> = elements.iter().filter(|s| s.attr("layer").is_none()).filter_map(|s| s.attr("filename")).collect();
     let places: HashSet<String> = own.iter().map(|f| place_text(f)).collect();
+    let mut layers_only: Option<Vec<String>> = None;
     let mut out: Vec<String> = Vec::new();
     for s in &elements {
-        if let Some(f) = s.attr("filename")
-            && !out.iter().any(|x| x == f)
-            && (own.contains(f) || !places.contains(&place_text(f)))
-        {
+        let Some(mut f) = s.attr("filename") else { continue };
+        if !own.contains(f) {
+            let at = place_text(f);
+            if places.contains(&at) {
+                continue;
+            }
+            if layers_only.is_none() {
+                layers_only = Some(layer_only_ufos(&doc.root, &elements)?);
+            }
+            f = layers_only.iter().flatten().find(|m| place_text(m) == at).map_or(f, String::as_str);
+        }
+        if !out.iter().any(|x| x == f) {
             out.push(f.to_string());
         }
     }
     Ok(out)
+}
+
+/// The UFOs that the sources `elements` use only through layers, as the source that is the UFO's
+/// master spells each.
+fn layer_only_ufos(root: &Element, elements: &[&Element]) -> Result<Vec<String>> {
+    let axes = read_axes(root)?;
+    let labels = read_labels(root, &axes)?;
+    let mut sources = Vec::with_capacity(elements.len());
+    for (el, id) in elements.iter().zip(source_ids(elements)) {
+        // The reader refuses a source without a file name.
+        let Some(filename) = el.attr("filename") else { return Ok(Vec::new()) };
+        sources.push(SourceInfo {
+            id,
+            filename: filename.to_string(),
+            layer: el.attr("layer").map(str::to_string),
+            style_name: None,
+            location: read_location(el, &axes, &labels)?,
+        });
+    }
+    let (_, holds) = masters_of_ufos(&sources, &axes);
+    Ok(sources.iter().zip(holds).filter(|(s, holds)| *holds && s.layer.is_some()).map(|(s, _)| s.filename.clone()).collect())
+}
+
+/// The place of the default source among `sources`, and which sources are the master of a UFO: those
+/// without a `layer`, and of a UFO that has none the default source, else the first.
+fn masters_of_ufos(sources: &[SourceInfo], axes: &[AxisInfo]) -> (usize, Vec<bool>) {
+    let places: Vec<String> = sources.iter().map(|s| place_text(&s.filename)).collect();
+    let own: HashSet<&str> = sources.iter().zip(&places).filter(|(s, _)| s.layer.is_none()).map(|(_, p)| p.as_str()).collect();
+    let locations: Vec<Option<&[f64]>> =
+        sources.iter().zip(&places).map(|(s, p)| (s.layer.is_none() || !own.contains(p.as_str())).then_some(s.location.as_slice())).collect();
+    let default = default_place(&locations, axes);
+    let mut masters: HashMap<&str, usize> = HashMap::new();
+    if let Some(p) = places.get(default) {
+        masters.insert(p, default);
+    }
+    for (i, p) in places.iter().enumerate() {
+        masters.entry(p).or_insert(i);
+    }
+    let holds = sources.iter().zip(&places).enumerate();
+    let holds = holds.map(|(i, (s, p))| s.layer.is_none() || !own.contains(p.as_str()) && masters.get(p.as_str()) == Some(&i)).collect();
+    (default, holds)
 }
 
 fn ds(x: &mut Extra, key: &str, v: Value) {
@@ -320,6 +373,23 @@ fn brace_source(i: usize, elements: &[&Element], sources: &[SourceInfo], main_of
     (c.get(..n) == Some(stated) && main.location.get(n..) == Some(rest)).then_some(c)
 }
 
+/// The layers that sources other than the one at `at`, the UFO's master, name of its UFO; an error
+/// when two sources name one layer.
+fn layers_named(sources: &[SourceInfo], at: usize) -> Result<Vec<&str>> {
+    let Some(master) = sources.get(at) else { return Ok(Vec::new()) };
+    let place = place_text(&master.filename);
+    let mut seen: HashMap<&str, &str> = HashMap::new();
+    for s in sources.iter().filter(|s| place_text(&s.filename) == place) {
+        let Some(layer) = s.layer.as_deref() else { continue };
+        if let Some(first) = seen.insert(layer, &s.id) {
+            return Err(bad(&s.filename, format!("the sources `{first}` and `{}` both use the layer `{layer}`", s.id)));
+        }
+    }
+    let mut layers: Vec<&str> = seen.into_keys().filter(|l| Some(*l) != master.layer.as_deref()).collect();
+    layers.sort_unstable();
+    Ok(layers)
+}
+
 /// The place of the default source among `sources`, each its location, `None` for a layer source: the
 /// first at the axes' defaults, else the first so near to them that only the rounding of the user value
 /// lies between, else the first of all.
@@ -359,20 +429,24 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
             location: read_location(el, &axes, &labels)?,
         });
     }
-    let places: Vec<Option<&[f64]>> = sources.iter().map(|s| s.layer.is_none().then_some(s.location.as_slice())).collect();
-    let default_index = default_place(&places, &axes);
+    let (default_index, holds) = masters_of_ufos(&sources, &axes);
+    let holds = |i: usize| holds.get(i).copied().unwrap_or(false);
 
     // Read each source's UFO as its master; a UFO two sources share is read for each.
     let mut warnings: Vec<String> = Vec::new();
     let mut read: Vec<Option<ReadUfo>> = Vec::new();
     let mut main_of: HashMap<String, usize> = HashMap::new();
     for (i, s) in sources.iter().enumerate() {
-        if s.layer.is_some() {
+        if !holds(i) {
             read.push(None);
             continue;
         }
         let files = ufos.get(&s.filename).ok_or_else(|| bad(&s.filename, "the UFO is missing"))?;
-        let r = ufo::read_master(files, &s.id).map_err(|e| prefix_error(&s.filename, e))?;
+        let r = match &s.layer {
+            None => ufo::read_master(files, &s.id),
+            Some(layer) => ufo::read_master_as(files, &s.id, Some(Named { layer, others: &layers_named(&sources, i)? })),
+        };
+        let r = r.map_err(|e| prefix_error(&s.filename, e))?;
         if !main_of.contains_key(&s.filename) {
             warnings.extend(r.warnings.iter().map(|w| format!("{}: {w}", s.filename)));
             main_of.insert(s.filename.clone(), i);
@@ -381,17 +455,26 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
     }
     // A layer source may spell its UFO's name in another way than the source that reads it.
     let mut by_place: HashMap<String, usize> = HashMap::new();
-    for (i, s) in sources.iter().enumerate().filter(|(_, s)| s.layer.is_none()) {
+    for (i, s) in sources.iter().enumerate().filter(|(i, _)| holds(*i)) {
         by_place.entry(place_text(&s.filename)).or_insert(i);
     }
     for s in sources.iter().filter(|s| s.layer.is_some()) {
         if main_of.contains_key(&s.filename) {
             continue;
         }
-        let Some(main) = by_place.get(&place_text(&s.filename)) else {
-            return Err(UfoError::Unsupported(format!("`{}` is used only through layers", s.filename)));
-        };
+        let Some(main) = by_place.get(&place_text(&s.filename)) else { return Err(bad(&s.filename, "no source is the UFO's master")) };
         main_of.insert(s.filename.clone(), *main);
+    }
+    // The layers read in the default layer's place, by the UFO's master.
+    let own_layers: HashMap<usize, OwnLayer> = read.iter().enumerate().filter_map(|(i, r)| Some((i, r.as_ref()?.own_layer.clone()?))).collect();
+    let own_of = |s: &SourceInfo| main_of.get(&s.filename).and_then(|m| own_layers.get(m));
+    for (i, s) in sources.iter().enumerate() {
+        if let (Some(layer), Some(own)) = (&s.layer, own_of(s))
+            && !holds(i)
+            && !own.lists(layer)
+        {
+            return Err(bad(&s.filename, format!("the source `{}` uses the layer `{layer}`, which the UFO does not have", s.id)));
+        }
     }
     let braced: Vec<Option<Vec<f64>>> =
         (0..sources.len()).map(|i| if convert { brace_source(i, &elements, &sources, &main_of) } else { None }).collect();
@@ -452,8 +535,9 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
     }
     // Layer sources: masters made of a UFO layer's glyphs.
     let mut layer_masters: Vec<(usize, Master)> = Vec::new();
-    for (i, s) in sources.iter().enumerate() {
+    for (i, s) in sources.iter().enumerate().filter(|(i, _)| !holds(*i)) {
         let Some(layer) = &s.layer else { continue };
+        let in_model = own_of(s).map_or(layer.as_str(), |own| own.model_name(layer));
         let main = main_of.get(&s.filename).and_then(|&m| sources.get(m));
         let main_id = main.map(|m| m.id.clone()).unwrap_or_default();
         if let Some(Some(c)) = braced.get(i) {
@@ -461,9 +545,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
             let coordinates: Vec<Option<f64>> = c.iter().map(|v| Some(*v)).collect();
             for (_, glyphs) in &mut per_master_glyphs {
                 for g in glyphs.iter_mut() {
-                    for l in
-                        g.layers.iter_mut().filter(|l| l.master == main_id && !l.is_master_layer() && l.info.name.as_deref() == Some(layer.as_str()))
-                    {
+                    for l in g.layers.iter_mut().filter(|l| l.master == main_id && !l.is_master_layer() && l.info.name.as_deref() == Some(in_model)) {
                         l.info.attrs.coordinates = coordinates.clone();
                     }
                 }
@@ -481,8 +563,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         ds(&mut master.extra, "layer", Value::String(layer.as_str().into()));
         for (_, glyphs) in &mut per_master_glyphs {
             for g in glyphs.iter_mut() {
-                for l in g.layers.iter_mut().filter(|l| l.master == main_id && !l.is_master_layer() && l.info.name.as_deref() == Some(layer.as_str()))
-                {
+                for l in g.layers.iter_mut().filter(|l| l.master == main_id && !l.is_master_layer() && l.info.name.as_deref() == Some(in_model)) {
                     l.id = s.id.clone();
                     l.master = s.id.clone();
                     l.info.name = None;
@@ -962,7 +1043,15 @@ pub fn write(font: &Font) -> Result<Written> {
 /// [`write`] without making GlyphCraft's own lib keys ([`crate::ownkeys`]): those of the user data
 /// are written as they are.
 pub(crate) fn write_plain(font: &Font) -> Result<Written> {
-    let braces = sparse::braces(font);
+    if font.source.ufo_version == Some(2) && names_own_layers(font) {
+        return Err(UfoError::Unsupported("a source that names a layer of its UFO in a UFO 2, which has the default layer alone".into()));
+    }
+    let mut braces = sparse::braces(font);
+    for b in &mut braces {
+        if let Some(own) = font.masters.iter().find(|m| m.id == b.master).and_then(OwnLayer::of) {
+            b.layer = own.file_name(&b.layer);
+        }
+    }
     let rules::Lowered { font: mut lowered, rules, any, feature_tag, .. } = rules::lower(font)?;
     if any
         && let Some(tag) = feature_tag
@@ -970,7 +1059,8 @@ pub(crate) fn write_plain(font: &Font) -> Result<Written> {
     {
         Arc::make_mut(&mut lowered.to_mut().info).user_data.0.insert(rules::FEATURE_TAG_KEY, Value::String(tag.as_str().into()));
     }
-    let font: &Font = &lowered;
+    let placed = placed_layer_sources(&lowered)?;
+    let font: &Font = placed.as_ref().unwrap_or(&lowered);
     let default = default_source(font).ok_or(glyphcraft_model::ModelError::NoMaster)?;
     // Each master's UFO, and which masters are layers of which UFO.
     let names = master_files(font);
@@ -991,14 +1081,18 @@ pub(crate) fn write_plain(font: &Font) -> Result<Written> {
         let Some(main) = mains.first().copied() else {
             return Err(UfoError::Unsupported(format!("`{f}` has only layer sources")));
         };
-        let layer_masters: Vec<(&Master, String)> = on_file.iter().filter_map(|m| ds_str(&m.extra, "layer").map(|l| (*m, l.to_string()))).collect();
+        let own_layer = OwnLayer::of(main);
+        let in_model = |l: &str| own_layer.as_ref().map_or(l, |own| own.model_name(l)).to_string();
+        let layer_masters: Vec<(&Master, String)> = on_file.iter().filter_map(|m| ds_str(&m.extra, "layer").map(|l| (*m, in_model(l)))).collect();
         let target = Target { master: main, default, layer_masters: layer_masters.clone(), prefix: format!("{f}/"), designspace: true };
         let files = ufo::write_master(font, &target).map_err(|e| prefix_error(f, e))?;
         // Masters share a UFO while they agree on what is in it (a copied master does until one of
-        // the two changes). One that differs gets a UFO of its own, with the shared one's other files.
+        // the two changes). One that differs gets a UFO of its own, with the shared one's other files,
+        // and so does each that names a layer: two sources cannot name one layer of a UFO.
         for other in mains.iter().skip(1) {
+            let names_layer = own_layer.is_some() || other.own_layer().is_some();
             let mut target = Target { master: other, default, layer_masters: layer_masters.clone(), prefix: format!("{f}/"), designspace: true };
-            if ufo::write_master(font, &target).map_err(|e| prefix_error(f, e))? == files {
+            if !names_layer && ufo::write_master(font, &target).map_err(|e| prefix_error(f, e))? == files {
                 continue;
             }
             let own = ufo_file_name(font, other, &taken);
@@ -1017,11 +1111,76 @@ pub(crate) fn write_plain(font: &Font) -> Result<Written> {
     Ok(Written { document, ufos })
 }
 
+/// `font` with a place of its own for each layer source that has none, `None` when all have one:
+/// - A UFO whose sources are all layer sources, the master they belonged to being gone, is that of the
+///   first of them, whose glyphs become its default layer.
+/// - Two sources of one layer of a UFO that no source uses without a layer: the copy, or the later one,
+///   gets a layer of its own. The reader refuses the two.
+fn placed_layer_sources(font: &Font) -> Result<Option<Font>> {
+    if font.masters.iter().all(|m| ds_str(&m.extra, "layer").is_none()) {
+        return Ok(None);
+    }
+    let held_in: Vec<String> = holding_files(font, &master_files(font)).iter().map(|f| place_text(f)).collect();
+    let read = document_masters(font)?;
+    let mut sources: Vec<(usize, &Master, &String)> = font.masters.iter().zip(&held_in).enumerate().map(|(i, (m, f))| (i, m, f)).collect();
+    // The master of each UFO, as the writer picks it.
+    sources.sort_by_key(|(_, m, _)| !read.contains(&m.id));
+    let mut mains: HashMap<&str, &Master> = HashMap::new();
+    for (_, m, f) in sources.iter().filter(|(_, m, _)| ds_str(&m.extra, "layer").is_none()) {
+        mains.entry(f.as_str()).or_insert(*m);
+    }
+    // The masters to change: the layer each gets, `None` for a UFO's default layer.
+    let mut changes: Vec<(usize, Option<String>)> = Vec::new();
+    let mut seen: HashSet<(&str, &str)> = HashSet::new();
+    let mut given: HashSet<String> = HashSet::new();
+    for (i, m, f) in &sources {
+        let Some(layer) = ds_str(&m.extra, "layer") else { continue };
+        let Some(main) = mains.get(f.as_str()).copied() else {
+            mains.insert(f.as_str(), *m);
+            changes.push((*i, None));
+            continue;
+        };
+        let Some(own) = OwnLayer::of(main) else { continue };
+        if own.layer != layer && seen.insert((f.as_str(), layer)) {
+            continue;
+        }
+        let mut taken: HashSet<String> = own.file_names().map(str::to_string).collect();
+        taken.extend(font.masters.iter().filter_map(|m| ds_str(&m.extra, "layer")).map(str::to_string));
+        for g in font.glyphs.iter() {
+            taken.extend(g.layers.iter().filter(|l| l.master == main.id).filter_map(|l| l.info.name.as_deref()).map(|n| own.file_name(n)));
+        }
+        let name = first_free(layer, |n| !taken.contains(n) && !given.contains(n));
+        given.insert(name.clone());
+        changes.push((*i, Some(name)));
+    }
+    if changes.is_empty() {
+        return Ok(None);
+    }
+    let mut out = font.clone();
+    let masters = Arc::make_mut(&mut out.masters);
+    for (i, layer) in changes {
+        let Some(m) = masters.get_mut(i) else { continue };
+        match layer {
+            Some(layer) => m.extra.insert(Family::Designspace, "layer", Value::String(layer.as_str().into())),
+            None => {
+                m.extra.remove(Family::Designspace, "layer");
+            }
+        }
+    }
+    Ok(Some(out))
+}
+
 /// The ids of the masters the kept document has sources for.
 fn document_masters(font: &Font) -> Result<HashSet<String>> {
     let Some(text) = ds_str(&font.extra, "document") else { return Ok(HashSet::new()) };
     let doc = xml::parse(text).map_err(|e| UfoError::Syntax { file: DOC.into(), error: e })?;
     Ok(source_ids(&source_elements(&doc.root)).into_iter().collect())
+}
+
+/// Whether a source of `font` names a layer other than the default one of a UFO that no source uses
+/// without a layer, which a UFO 2 has no place for.
+pub fn names_own_layers(font: &Font) -> bool {
+    font.masters.iter().filter_map(OwnLayer::of).any(|own| own.trades())
 }
 
 /// The file name [`write`] gives each master's UFO: the one it was read with, else a new one no
@@ -1822,17 +1981,21 @@ fn patch_sources(
     let elements = source_elements(root);
     let ids = source_ids(&elements);
     let is_master = |id: &str| font.masters.iter().any(|m| m.id == id);
+    let names_own_layer = |id: &str| font.masters.iter().any(|m| m.id == id && m.own_layer().is_some());
     let mut matched: Vec<bool> = vec![false; braces.len()];
     let mut kinds: Vec<Kept> = Vec::new();
     for (el, id) in elements.iter().zip(&ids) {
         let kind = if is_master(id) {
             Kept::Master(id.clone())
         } else if let Some(layer) = el.attr("layer") {
-            // The master whose UFO holds the layer: the first source of the file without one.
+            // The master whose UFO holds the layer: the first source of the file without one, or the one
+            // whose layer has the default layer's place.
             let name = el.attr("filename").unwrap_or("");
             let main = |same: fn(&str, &str) -> bool| {
                 let found = |(e, i): &(&&Element, &String)| {
-                    e.attr("layer").is_none() && e.attr("filename").is_some_and(|f| same(f, name)) && is_master(i.as_str())
+                    (e.attr("layer").is_none() || names_own_layer(i.as_str()))
+                        && e.attr("filename").is_some_and(|f| same(f, name))
+                        && is_master(i.as_str())
                 };
                 elements.iter().zip(&ids).find(found)
             };
@@ -1890,6 +2053,13 @@ fn patch_sources(
                 if let Some(m) = font.masters.iter().find(|m| &m.id == id) {
                     patch_location(el, axes, &no_labels, names, &m.location, unit, 2);
                     patch_source_names(el, font, m);
+                    match source_layer(m) {
+                        Some(l) if el.attr("layer") != Some(l) => el.set_attr("layer", l),
+                        None if el.attr("layer").is_some() => {
+                            el.remove_attr("layer");
+                        }
+                        _ => {}
+                    }
                 }
             }
             Kept::Brace(m, layer) => {
@@ -1989,6 +2159,11 @@ pub(crate) fn location_element(names: &[String], loc: &[f64]) -> Option<Element>
     Some(el)
 }
 
+/// The UFO layer the source of `m` names.
+fn source_layer(m: &Master) -> Option<&str> {
+    ds_str(&m.extra, "layer").or_else(|| m.own_layer())
+}
+
 fn source_element(font: &Font, m: &Master, file_of: &HashMap<&str, String>, names: &[String]) -> Element {
     let mut el = Element::new("source");
     if let Some(f) = file_of.get(m.id.as_str()) {
@@ -2001,7 +2176,7 @@ fn source_element(font: &Font, m: &Master, file_of: &HashMap<&str, String>, name
     if !m.name.is_empty() {
         el.set_attr("stylename", &m.name);
     }
-    if let Some(l) = ds_str(&m.extra, "layer") {
+    if let Some(l) = source_layer(m) {
         el.set_attr("layer", l);
     }
     let loc: Vec<f64> = (0..names.len()).map(|i| glyphcraft_model::axes::design_value(&m.location, i)).collect();

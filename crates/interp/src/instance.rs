@@ -170,6 +170,34 @@ pub fn master_weights(designspace: &Designspace, location: &Location, options: &
     master_weights_cached(designspace, location, options, &mut ModelCache::new())
 }
 
+/// [`master_weights`] for the values the masters have beside their glyphs: metrics, font information
+/// and kerning. A master that gives only its glyphs ([`Font::gives_only_glyphs`]) has weight 0 and does
+/// not shape the others' weights.
+fn bound_weights(
+    font: &Font,
+    designspace: &Designspace,
+    location: &Location,
+    options: &InterpOptions,
+    cache: &mut ModelCache,
+) -> Result<Vec<(String, f64)>, InterpError> {
+    let only_glyphs = |id: &str| font.masters.iter().any(|m| m.id == id && font.gives_only_glyphs(m));
+    let bound: Vec<bool> = designspace.masters().iter().map(|m| !only_glyphs(&m.id)).collect();
+    // The model needs the master it starts from.
+    let starts = designspace.origin().is_some_and(|o| !only_glyphs(&o.id));
+    if !starts || bound.iter().all(|b| *b) {
+        return master_weights_cached(designspace, location, options, cache);
+    }
+    if beyond_masters(designspace, location) && !options.extrapolate {
+        return Err(InterpError::OutsideDesignspace { what: "the location".into() });
+    }
+    let masters = || designspace.masters().iter().zip(&bound);
+    let locations = masters().filter(|(_, b)| **b).map(|(m, _)| designspace.to_normalized(&m.location)).collect::<Result<Vec<_>, _>>()?;
+    let model = cache.get(&locations, options.extrapolate)?;
+    let at = designspace.to_normalized(location)?;
+    let mut scalars = clean(model.master_scalars(&at.0)).into_iter();
+    Ok(masters().map(|(m, b)| (m.id.clone(), if *b { scalars.next().unwrap_or(0.0) } else { 0.0 })).collect())
+}
+
 fn master_weights_cached(
     designspace: &Designspace,
     location: &Location,
@@ -379,9 +407,9 @@ fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict:
             MasterWeights { y: w.clone(), x: w }
         }
         None => {
-            let x = master_weights_cached(designspace, &at.x, options, &mut cache)?;
+            let x = bound_weights(font, designspace, &at.x, options, &mut cache)?;
             let y = match &at.y {
-                Some(y) => master_weights_cached(designspace, y, options, &mut cache)?,
+                Some(y) => bound_weights(font, designspace, y, options, &mut cache)?,
                 None => x.clone(),
             };
             MasterWeights { x, y }
@@ -620,9 +648,9 @@ pub fn master_at(font: &Font, location: &[f64], options: &InterpOptions) -> Resu
     let x_at = designspace.location_from_design(location)?;
     let at = At { y: y_location(&designspace, &x_at, options), x: x_at };
     let mut cache = ModelCache::new();
-    let x = master_weights_cached(&designspace, &at.x, options, &mut cache)?;
+    let x = bound_weights(font, &designspace, &at.x, options, &mut cache)?;
     let y = match &at.y {
-        Some(y) => master_weights_cached(&designspace, y, options, &mut cache)?,
+        Some(y) => bound_weights(font, &designspace, y, options, &mut cache)?,
         None => x.clone(),
     };
     let mut notes = Vec::new();

@@ -815,7 +815,10 @@ pub(super) fn prepare(
         }
         SaveFormat::Ufo | SaveFormat::Ufoz | SaveFormat::Designspace => {
             let v = pick(font.source.ufo_version, 2..=3)?;
-            let layer_sources = || font.masters.iter().any(|m| m.extra.get(glyphcraft_model::Family::Designspace, "layer").is_some());
+            let layer_sources = || {
+                font.masters.iter().any(|m| m.extra.get(glyphcraft_model::Family::Designspace, "layer").is_some())
+                    || glyphcraft_io_ufo::designspace::names_own_layers(font)
+            };
             if v == 2 && format == SaveFormat::Designspace && layer_sources() {
                 return Err(p.bad("a UFO 2 has no layers for the masters stored as layers of another UFO: save the designspace with version 3"));
             }
