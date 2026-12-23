@@ -3,7 +3,8 @@
 
 use write_fonts::tables::gdef::{Gdef, GlyphClassDef, MarkGlyphSets};
 use write_fonts::tables::gsub::{
-    Gsub, MultipleSubstFormat1, ReverseChainSingleSubstFormat1, Sequence, SingleSubst, SubstitutionChainContext, SubstitutionLookup,
+    Gsub, Ligature, LigatureSet, LigatureSubstFormat1, MultipleSubstFormat1, ReverseChainSingleSubstFormat1, Sequence, SingleSubst,
+    SubstitutionChainContext, SubstitutionLookup,
 };
 use write_fonts::tables::layout::{
     ChainedClassSequenceRule, ChainedClassSequenceRuleSet, ChainedSequenceContext, ChainedSequenceRule, ChainedSequenceRuleSet, ClassDef,
@@ -55,6 +56,11 @@ fn font(lookups: Vec<SubstitutionLookup>, used: Vec<u16>) -> SfntFont {
     let mut font = SfntFont::new(Flavour::TrueType);
     font.insert(*b"GSUB", write_fonts::dump_table(&Gsub::new(scripts, features, LookupList::new(lookups))).unwrap());
     font
+}
+
+/// A font whose `calt` uses the first lookup.
+fn font_of(lookups: Vec<SubstitutionLookup>) -> SfntFont {
+    font(lookups, vec![0])
 }
 
 fn list(font: &SfntFont) -> Result<ContextRules> {
@@ -160,7 +166,49 @@ fn lookups_that_call_each_other_end() {
     let calls = |lookup: u16| ChainedSequenceContext::format_3(vec![], vec![cov(&["c"])], vec![cov(&["f"])], vec![call(0, lookup)]);
     let flag = LookupFlag::empty();
     let font = font(vec![chain(flag, vec![calls(1)]), chain(flag, vec![calls(0)])], vec![0]);
-    assert_eq!(rules(&font, "c"), ["calt: c' f -> 1: (c' f -> 1: (a lookup already being applied))"]);
+    assert_eq!(rules(&font, "c"), ["calt: c' f -> 1: (c' f -> 1: (the lookup 1 out again))"]);
+    // Which lookup starts again is another behaviour.
+    let other = font_of(vec![chain(flag, vec![calls(1)]), chain(flag, vec![calls(1)])]);
+    assert_eq!(rules(&other, "c"), ["calt: c' f -> 1: (c' f -> 1: (this lookup again))"]);
+}
+
+#[test]
+fn lookups_nested_too_deeply_are_refused() {
+    let nested = |depth: u16| {
+        let calls = (1..=depth)
+            .map(|next| chain(LookupFlag::empty(), vec![ChainedSequenceContext::format_3(vec![], vec![cov(&["c"])], vec![], vec![call(0, next)])]));
+        font_of(calls.chain([single("c", "c.alt")]).collect())
+    };
+    assert!(rules(&nested(16), "c")[0].contains("c -> c.alt"));
+    assert!(matches!(list(&nested(17)), Err(TablesError::TooLarge { limit: 16, .. })));
+}
+
+/// `c` and the glyphs of each entry become its last glyph.
+fn ligatures(flag: LookupFlag, list: &[&[&str]]) -> SubstitutionLookup {
+    let set = list.iter().map(|names| {
+        let (to, rest) = names.split_last().unwrap();
+        Ligature::new(g(to), rest.iter().map(|n| g(n)).collect())
+    });
+    SubstitutionLookup::Ligature(Lookup::new(flag, vec![LigatureSubstFormat1::new(cov(&["c"]), vec![LigatureSet::new(set.collect())])]))
+}
+
+#[test]
+fn a_called_ligature_lookup_lists_the_ligatures_the_rule_can_reach() {
+    let flag = LookupFlag::empty();
+    let with = |called: SubstitutionLookup| {
+        let rule = ChainedSequenceContext::format_3(vec![], vec![cov(&["c"]), cov(&["d"])], vec![cov(&["f"])], vec![call(0, 1)]);
+        rules(&font_of(vec![chain(flag, vec![rule]), called]), "c")
+    };
+    // Lookups that rules share hold the ligatures of the others: `c e`, and `c d e` where an f follows.
+    let own = with(ligatures(flag, &[&["d", "x"]]));
+    assert_eq!(own, ["calt: c' d' f -> 1: c d -> x"]);
+    assert_eq!(with(ligatures(flag, &[&["e", "a"], &["d", "e", "b"], &["d", "x"]])), own);
+    // The first ligature that matches is made: `c d` before `c d f` leaves the longer one out.
+    assert_eq!(with(ligatures(flag, &[&["d", "x"], &["d", "f", "b"]])), own);
+    assert_eq!(with(ligatures(flag, &[&["d", "f", "b"], &["d", "x"]])), ["calt: c' d' f -> 1: c d -> x, c d f -> b"]);
+    // Where only the ligature passes over marks, its glyphs can stand further on.
+    let far = with(ligatures(LookupFlag::IGNORE_MARKS, &[&["f", "b"]]));
+    assert_eq!(far, ["calt: c' d' f -> 1: c f -> b {passing over marks}"]);
 }
 
 #[test]
