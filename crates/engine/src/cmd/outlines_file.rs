@@ -515,8 +515,8 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
     if p.get("minArea").is_some() {
         return Err(EngineError::Unsupported("`minArea` on a source".into()));
     }
-    let (mut font, _) = crate::io::open(input, face)?;
-    if font.source.format == glyphcraft_model::SourceFormat::Binary {
+    let (mut font, file_format) = crate::io::open_with_format(input, face)?;
+    if file_format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Unsupported("this kind of compiled font".into()));
     }
     if let Some(name) = p.opt_str("layer")? {
@@ -524,7 +524,7 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
     }
     let output = file_io::output_path(input, &request, "", None)?;
     let format = SaveFormat::of_path(&output)
-        .or_else(|| SaveFormat::of_source(font.source.format))
+        .or_else(|| SaveFormat::of_source(file_format))
         .ok_or_else(|| EngineError::Io(format!("cannot tell which format to save {} in", output.display())))?;
     let mut glyphs = chosen_in_source(p, &font)?;
     let mut skipped = skip_locked(&font, &mut glyphs);
@@ -786,8 +786,8 @@ fn prepare_curves(p: &Params, input: &Path, r: &CurveRequest) -> Result<Done> {
 fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: OutputRequest, face: Option<u32>, suffix: &str) -> Result<Done> {
     use crate::io::SaveFormat;
     Stamp::refuse(p, "a source")?;
-    let (mut font, _) = crate::io::open(input, face)?;
-    if font.source.format == glyphcraft_model::SourceFormat::Binary {
+    let (mut font, file_format) = crate::io::open_with_format(input, face)?;
+    if file_format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Unsupported("this kind of compiled font".into()));
     }
     if let Some(name) = p.opt_str("layer")? {
@@ -795,7 +795,7 @@ fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: Ou
     }
     let output = file_io::output_path(input, &request, suffix, None)?;
     let format = SaveFormat::of_path(&output)
-        .or_else(|| SaveFormat::of_source(font.source.format))
+        .or_else(|| SaveFormat::of_source(file_format))
         .ok_or_else(|| EngineError::Io(format!("cannot tell which format to save {} in", output.display())))?;
     let mut glyphs = chosen_in_source(p, &font)?;
     let max_error = r.max_error_em * f64::from(font.units_per_em);
@@ -921,11 +921,12 @@ fn prepare_curves_masters(p: &Params, inputs: &[&str], r: &CurveRequest) -> Resu
     super::master_set::check_count(p, inputs.len())?;
     let mut fonts = Vec::with_capacity(inputs.len());
     for input in inputs {
-        let mut font = super::master_set::open(input)?;
+        let (font, file_format) = crate::io::open_with_format(Path::new(input), None)?;
+        let mut font = std::sync::Arc::new(font);
         if let Some(name) = p.opt_str("layer")? {
             font = std::sync::Arc::new(super::file::with_layer(p, glyphcraft_model::Font::clone(&font), name, &mut Vec::new())?);
         }
-        if font.source.format == glyphcraft_model::SourceFormat::Binary || super::audit::is_compiled_font(Path::new(input)) {
+        if file_format == glyphcraft_model::SourceFormat::Binary || super::audit::is_compiled_font(Path::new(input)) {
             return Err(EngineError::Unsupported(format!("`interpolatable` converts master sources together: {input} is a compiled font")));
         }
         fonts.push(((*input).to_string(), font));
