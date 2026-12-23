@@ -258,6 +258,57 @@ fn check_interpolation_keeps_the_problem_order() {
     }
 }
 
+/// The check itself reports its progress, glyph by glyph, and a cancel stops it; with `graphOnly` it
+/// gives the tree of masters and runs nothing.
+#[test]
+fn check_interpolation_reports_its_glyphs_and_gives_the_tree_alone() {
+    use glyphcraft_engine::{EngineError, work};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let mut s = Session::with_document();
+    s.edit("setup", |font| {
+        let mut m = font.default_master()?.clone();
+        m.id = "m02".into();
+        m.name = "Bold".into();
+        std::sync::Arc::make_mut(&mut font.masters).push(m);
+        Ok(())
+    })
+    .unwrap();
+    let glyphs = s.font().unwrap().glyphs.len();
+    let mut check = |params: Value, stop_at: Option<usize>| {
+        let token = work::Token::new();
+        let seen: Rc<RefCell<Vec<(u64, u64)>>> = Rc::default();
+        let (to, stop) = (Rc::clone(&seen), token.clone());
+        let report: work::Report = Rc::new(move |done, total, _: &str| {
+            to.borrow_mut().push((done, total));
+            if Some(to.borrow().len()) == stop_at {
+                stop.cancel();
+            }
+        });
+        let result = work::with(token, Some(report), || s.execute("audit.checkInterpolation", &params));
+        let seen = seen.borrow().clone();
+        (result, seen)
+    };
+    let (result, seen) = check(json!({}), None);
+    result.unwrap();
+    assert!(seen.len() >= glyphs, "{glyphs} glyphs: {seen:?}");
+    assert!(seen.last().is_some_and(|(done, total)| done == total && *total >= glyphs as u64), "{seen:?}");
+    let (result, seen) = check(json!({}), Some(5));
+    assert!(matches!(result, Err(EngineError::Cancelled)), "{result:?}");
+    assert_eq!(seen.len(), 5);
+
+    let (result, seen) = check(json!({"graphOnly": true}), None);
+    let graph = result.unwrap();
+    assert!(seen.is_empty() && graph.get("results").is_none());
+    let names: Vec<&str> = graph["masterGraph"].as_array().unwrap().iter().filter_map(|m| m["name"].as_str()).collect();
+    assert_eq!(names.len(), 2);
+    assert!(names.contains(&"Bold"));
+    for bad in [json!({"graphOnly": true, "glyphs": ["A"]}), json!({"graphOnly": true, "tolerance": 0.9}), json!({"graphOnly": 1})] {
+        assert!(check(bad.clone(), None).0.is_err(), "{bad}");
+    }
+}
+
 #[test]
 fn compare_family_maps_the_reference_test_numbers() {
     let dir = scratch("compare");

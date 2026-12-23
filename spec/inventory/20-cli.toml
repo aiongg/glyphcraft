@@ -1925,7 +1925,7 @@ guesses = ["-l has the long name --log-output, since --log and --log-file are th
 
 [[cli]]
 id = "check interpolation"
-usage = "glyphcraft-cli check interpolation INPUT... [--glyphs LIST] [--tolerance F] [--kinkiness F] [--show-all] [--ignore-missing] [--master NAME]... [--report PATH] [--pdf PATH] [--html PATH]"
+usage = "glyphcraft-cli check interpolation INPUT... [--glyphs LIST] [--tolerance F] [--kinkiness F] [--show-all] [--ignore-missing] [--master NAME]... [--report PATH] [--pdf PATH] [--html PATH] [--progress] | --show-graph"
 options = [
   "INPUT...: one variable font or multi-master source, or two or more master fonts or UFOs, compared as neighbours in the order given",
   "--glyphs SELECTOR: glyphs to test; default all",
@@ -1937,11 +1937,13 @@ options = [
   "--report PATH: write the findings to a file (JSON, text, Markdown or HTML by extension)",
   "--pdf PATH: also write the illustrated report (audit.interpolationReport): each glyph with problems on a page, both masters and their halfway interpolation",
   "--html PATH: the same illustrated report as one HTML page",
+  "--show-graph: print which master is compared with which, as a tree with their normalized locations, and run no check",
+  "--progress: show a progress bar on standard error when that is a terminal",
   "[global options]: -o/--output, --output-dir, --in-place, --no-clobber, --face, --json, -q/--quiet, -v/--verbose, --log, --log-file, --color, -j/--jobs, --timing, --trace, --backtrace, --options, --save-options, --dry-run, --timestamp, @FILE, -h/--help, --version (behavior rows cli.global.*)",
 ]
 command = "audit.checkInterpolation"
 equivalents = [
-  "varLib.interpolatable: FILE…; --glyphs; --show-all; --tolerance; --kinkiness; --json; --pdf / --html; --quiet; --output; --ignore-missing; --name; -v / --verbose / --debug",
+  "varLib.interpolatable: FILE…; --glyphs; --show-all; --tolerance; --kinkiness; --json; --pdf / --html; --quiet; --output; --ignore-missing; --name; --show-graph; --progress; -v / --verbose / --debug",
   "buildcff2vf: -c / --check-compat",
   "fontmake: --check-compatibility",
 ]
@@ -1950,7 +1952,7 @@ milestone = "M12"
 summary = "Tests whether the masters of a design interpolate cleanly: same glyphs, closed contours, same number of contours and points with the same curve types, contours in the same order, the same start point on each contour, and no kinks or weight anomalies appearing between masters. Input is one variable font, designspace or multi-master source, or several fonts or UFOs that are the masters."
 ref = "fontTools varLib.interpolatable; AFDKO buildcff2vf -c; fontmake --check-compatibility; docs/spec/21-qa.md › varLib.interpolatable"
 status = "docs"
-notes = "Built in M12.44 on audit.checkInterpolation. The reference names --name (for --master) and --output (for --report) are accepted. One input: several master files are refused with a usage error. --pdf and --html (H.qa.5) run audit.interpolationReport instead, which runs the same check once, writes the drawings and returns the findings printed as without them; the layout is ours (guesses on audit.interpolationReport)."
+notes = "Built in M12.44 on audit.checkInterpolation. The reference names --name (for --master) and --output (for --report) are accepted. Several master files are joined in the order given. --pdf and --html (H.qa.5) run audit.interpolationReport instead, which runs the same check once, writes the drawings and returns the findings printed as without them; the layout is ours (guesses on audit.interpolationReport)."
 
 [[cli]]
 id = "proof"

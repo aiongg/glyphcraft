@@ -2551,7 +2551,8 @@ Engine commands: `audit.compareFamily`, and for the four reports `audit.report.m
 Tests whether the masters of a design interpolate cleanly: same glyphs, closed contours, same number of contours and points with the same curve types, contours in the same order, the same start point on each contour, and no kinks or weight anomalies appearing between masters. Input is one variable font, designspace or multi-master source, or several fonts or UFOs that are the masters.
 
 ```
-glyphcraft-cli check interpolation INPUT... [--glyphs LIST] [--tolerance F] [--kinkiness F] [--show-all] [--ignore-missing] [--master NAME]... [--report PATH]
+glyphcraft-cli check interpolation INPUT... [--glyphs LIST] [--tolerance F] [--kinkiness F] [--show-all] [--ignore-missing] [--master NAME]... [--report PATH] [--progress]
+glyphcraft-cli check interpolation INPUT... --show-graph [--json] [--report PATH]
 ```
 
 Problem types, in the reference's order of severity: missing glyph, open path, path count, node count,
@@ -2560,6 +2561,9 @@ overweight. Each master is compared with its neighbour toward the default master
 each type and their thresholds are specified in `docs/spec/21-qa.md`.
 
 Exit status 1 when any problem is found.
+
+`--show-graph` prints which master is compared with which as a tree, with normalized locations when the masters
+have any, and runs no check; the options that choose or grade checks are refused with it.
 
 The editor query `interpolation.checkCompatibility` reports the first structural mismatch per layer pair
 of an open document; this audit reports every mismatch and adds the geometric tests, and works on files
@@ -2582,8 +2586,8 @@ Engine command: `audit.checkInterpolation`.
 | varLib.interpolatable | `--name` | --master |  |
 | varLib.interpolatable | `-v / --verbose / --debug` | -v / -vv |  |
 | varLib.interpolatable | `-j / --jobs` | -j / --jobs | accepted; the test itself runs as one job |
-| varLib.interpolatable | `--progress` | --progress (not built) | progress bar of fontTools 4.69 |
-| varLib.interpolatable | `--show-graph` | --show-graph (not built) | prints the master comparison tree (fontTools 4.69) |
+| varLib.interpolatable | `--progress` | --progress | a bar on standard error when that is a terminal (fontTools 4.69) |
+| varLib.interpolatable | `--show-graph` | --show-graph | prints the master comparison tree and runs no check (fontTools 4.69) |
 | buildcff2vf | `-c / --check-compat` | check interpolation (compile --check-compatibility=fix to repair flat curves) |  |
 | fontmake | `--check-compatibility` | check interpolation (or compile --check-compatibility) |  |
 
