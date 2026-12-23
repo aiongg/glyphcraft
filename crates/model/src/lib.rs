@@ -52,6 +52,7 @@ pub mod smart_stuff;
 pub mod strike;
 pub mod ufo_classes;
 pub mod ufo_instance;
+pub mod ufo_kept;
 mod variation;
 pub mod windows_language;
 
@@ -84,8 +85,8 @@ pub use props_cache::PropsCache;
 pub use rare::{Rare, RareDefault};
 pub use rename::{GlyphReference, RenameReport, Renamed, rename_glyphs};
 pub use resolve::{
-    DONT_USE_PRODUCTION_NAMES, Metrics, ORIGIN_ANCHOR, Resolved, ResolvedAxis, ResolvedComponent, ResolvedGlyph, StyleLinking, Target, blue_values,
-    is_ufo_family, location_class, replaces_as_written, strip_instance_info, user_class,
+    DONT_USE_PRODUCTION_NAMES, Metrics, ORIGIN_ANCHOR, OWN_LAYER, Resolved, ResolvedAxis, ResolvedComponent, ResolvedGlyph, StyleLinking, Target,
+    blue_values, is_ufo_family, location_class, replaces_as_written, strip_instance_info, user_class,
 };
 pub use shape_info::{
     Alignment, AnchorInfo, AnchorInfoBox, ComponentInfo, ComponentInfoBox, Dimension, NodeInfo, NodeInfoBox, Orientation, PathInfo, PathInfoBox,

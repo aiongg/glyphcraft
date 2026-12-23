@@ -65,7 +65,7 @@ use glyphcraft_model::param_names::{STYLE_FLAGS, by_name, catalogue_name};
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{
     Family, Font, Glyph, GlyphTable, HINT_LISTS, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, Param, Params, Path,
-    Shape, Transform, blue_values, hint_list, replaces_as_written, ufo_classes,
+    Shape, Transform, blue_values, hint_list, replaces_as_written, ufo_classes, ufo_kept,
 };
 
 use crate::InterpError;
@@ -168,6 +168,34 @@ pub fn adjusts_interpolation(font: &Font, instance: usize) -> bool {
 /// variation model of the masters.
 pub fn master_weights(designspace: &Designspace, location: &Location, options: &InterpOptions) -> Result<Vec<(String, f64)>, InterpError> {
     master_weights_cached(designspace, location, options, &mut ModelCache::new())
+}
+
+/// [`master_weights`] for the values the masters have beside their glyphs: metrics, font information
+/// and kerning. A master that gives only its glyphs ([`Font::gives_only_glyphs`]) has weight 0 and does
+/// not shape the others' weights.
+fn bound_weights(
+    font: &Font,
+    designspace: &Designspace,
+    location: &Location,
+    options: &InterpOptions,
+    cache: &mut ModelCache,
+) -> Result<Vec<(String, f64)>, InterpError> {
+    let only_glyphs = |id: &str| font.masters.iter().any(|m| m.id == id && font.gives_only_glyphs(m));
+    let bound: Vec<bool> = designspace.masters().iter().map(|m| !only_glyphs(&m.id)).collect();
+    // The model needs the master it starts from.
+    let starts = designspace.origin().is_some_and(|o| !only_glyphs(&o.id));
+    if !starts || bound.iter().all(|b| *b) {
+        return master_weights_cached(designspace, location, options, cache);
+    }
+    if beyond_masters(designspace, location) && !options.extrapolate {
+        return Err(InterpError::OutsideDesignspace { what: "the location".into() });
+    }
+    let masters = || designspace.masters().iter().zip(&bound);
+    let locations = masters().filter(|(_, b)| **b).map(|(m, _)| designspace.to_normalized(&m.location)).collect::<Result<Vec<_>, _>>()?;
+    let model = cache.get(&locations, options.extrapolate)?;
+    let at = designspace.to_normalized(location)?;
+    let mut scalars = clean(model.master_scalars(&at.0)).into_iter();
+    Ok(masters().map(|(m, b)| (m.id.clone(), if *b { scalars.next().unwrap_or(0.0) } else { 0.0 })).collect())
 }
 
 fn master_weights_cached(
@@ -379,9 +407,9 @@ fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict:
             MasterWeights { y: w.clone(), x: w }
         }
         None => {
-            let x = master_weights_cached(designspace, &at.x, options, &mut cache)?;
+            let x = bound_weights(font, designspace, &at.x, options, &mut cache)?;
             let y = match &at.y {
-                Some(y) => master_weights_cached(designspace, y, options, &mut cache)?,
+                Some(y) => bound_weights(font, designspace, y, options, &mut cache)?,
                 None => x.clone(),
             };
             MasterWeights { x, y }
@@ -551,9 +579,8 @@ fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict:
     let mut kerning = interpolate_kerning(font, &weights.x, &origin.id, options.round_kerning)?;
     // As fontmake's instancer: a source that states classes gives them to the instance on it.
     if let Some(categories) = source_categories(font, &inst.location) {
-        // The glyphs hold the classes of the font's own origin.
-        let read_from = glyphcraft_model::axes::origin(font).unwrap_or(origin);
-        take_categories(categories, read_from, &mut glyphs, &mut master);
+        let read_from = ufo_classes::read_source(font);
+        take_categories(categories, read_from.as_deref().unwrap_or(origin), &mut glyphs, &mut master);
     }
     // The pairs are interpolated under the names the masters kern; the swaps then rename them.
     crate::doc_rules::rename_references(&renamed, &mut kerning, &mut out.groups, &mut master);
@@ -563,14 +590,16 @@ fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict:
     // default source than the font.
     out.masters = Arc::new(vec![master]);
     out.glyphs = GlyphTable::from_glyphs(glyphs);
+    // The kerning is made to fit the glyphs' groups.
+    ufo_kept::forget_sources(&mut out);
     Ok((out, notes, stand_ins))
 }
 
 /// The `public.openTypeCategories` of the source a static instance at the design `location` takes
 /// in place of the default source's (ufo2ft's instantiator, 3.11; MIT License): the map of the
 /// master at that location, else of the default source of the location's part of the discrete
-/// axes, when that is not the font's origin and its map says something else. `None` otherwise,
-/// and for a font that is not of the UFO family.
+/// axes, when it says something else than that of the font's origin or of the source the glyphs were
+/// read from. `None` otherwise, and for a font that is not of the UFO family.
 pub fn source_categories<'f>(font: &'f Font, location: &[f64]) -> Option<&'f Dict> {
     if !glyphcraft_model::is_ufo_family(font.source.format) {
         return None;
@@ -583,7 +612,10 @@ pub fn source_categories<'f>(font: &'f Font, location: &[f64]) -> Option<&'f Dic
     let map = ufo_classes::kept_map(&at.extra).filter(|m| !m.is_empty())?;
     let designspace = Designspace::new(font).ok()?;
     let origin = font.master(&designspace.origin()?.id).ok()?;
-    (at.id != origin.id && ufo_classes::kept_map(&origin.extra) != Some(map)).then_some(map)
+    // The instance's master is made of the origin, and its glyphs hold the classes of the source they
+    // were read from.
+    let unlike = |m: &Master| ufo_classes::kept_map(&m.extra) != Some(map);
+    (unlike(origin) || ufo_kept::default_source(font).is_some_and(|m| unlike(&m))).then_some(map)
 }
 
 /// Gives the instance's glyphs and its one master the class map of a source. `origin` is the master
@@ -620,9 +652,9 @@ pub fn master_at(font: &Font, location: &[f64], options: &InterpOptions) -> Resu
     let x_at = designspace.location_from_design(location)?;
     let at = At { y: y_location(&designspace, &x_at, options), x: x_at };
     let mut cache = ModelCache::new();
-    let x = master_weights_cached(&designspace, &at.x, options, &mut cache)?;
+    let x = bound_weights(font, &designspace, &at.x, options, &mut cache)?;
     let y = match &at.y {
-        Some(y) => master_weights_cached(&designspace, y, options, &mut cache)?,
+        Some(y) => bound_weights(font, &designspace, y, options, &mut cache)?,
         None => x.clone(),
     };
     let mut notes = Vec::new();
@@ -1899,26 +1931,34 @@ fn side_groups(font: &Font, master: Option<&Master>, direction: PairDirection) -
     }
 }
 
-/// The groups a master's pairs are read with when an instance is interpolated: the file's of a
-/// master read from its own UFO, the glyphs' for the others. The right groups are `first`.
-pub(crate) fn groups_of(font: &Font, master: Option<&Master>) -> KernGroups {
-    let mut out = KernGroups { first: HashMap::new(), second: HashMap::new() };
-    if let Some(dict) = master.and_then(|m| m.extra.get(Family::Ufo, UFO_GROUPS)).and_then(Value::as_dict) {
-        for (name, members) in &dict.entries {
-            let name = name.as_str();
-            let (map, group) = match (name.strip_prefix("public.kern1."), name.strip_prefix("public.kern2.")) {
-                (Some(g), _) => (&mut out.first, g),
-                (_, Some(g)) => (&mut out.second, g),
-                _ => continue,
-            };
-            for m in members.as_array().map(|a| a.items.as_slice()).unwrap_or_default() {
-                if let Some(glyph) = m.as_str() {
-                    map.entry(glyph.to_string()).or_insert_with(|| group.to_string());
-                }
+/// The kerning groups of a master's `groups.plist` as read; `None` without that file. The right
+/// groups are `first`.
+pub(crate) fn file_groups(master: &Master) -> Option<KernGroups> {
+    let dict = master.extra.get(Family::Ufo, UFO_GROUPS).and_then(Value::as_dict)?;
+    let mut out = KernGroups::default();
+    for (name, members) in &dict.entries {
+        let name = name.as_str();
+        let (map, group) = match (name.strip_prefix("public.kern1."), name.strip_prefix("public.kern2.")) {
+            (Some(g), _) => (&mut out.first, g),
+            (_, Some(g)) => (&mut out.second, g),
+            _ => continue,
+        };
+        for m in members.as_array().map(|a| a.items.as_slice()).unwrap_or_default() {
+            if let Some(glyph) = m.as_str() {
+                map.entry(glyph.to_string()).or_insert_with(|| group.to_string());
             }
         }
-        return out;
     }
+    Some(out)
+}
+
+/// The groups a master's pairs are read with when an instance is interpolated: its own of a
+/// master read from a UFO ([`crate::kern_groups::current`]), the glyphs' for the others.
+fn groups_of(font: &Font, master: Option<&Master>) -> KernGroups {
+    if let Some(own) = master.and_then(|m| crate::kern_groups::current(font, m)) {
+        return own;
+    }
+    let mut out = KernGroups::default();
     for g in font.glyphs.iter() {
         if let Some(r) = &g.kern_groups.right {
             out.first.insert(g.name.clone(), r.clone());

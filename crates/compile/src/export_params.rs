@@ -49,8 +49,7 @@ use glyphcraft_features::assemble::MORX_PREFIX;
 use glyphcraft_fontinfo::glyphset::{Entry, FlagKey, GlyphFacts, GlyphList, GlyphPattern, KernSide, MetricsSide, ReencodeList, RenameList};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::param_names::FIXED_PITCH;
-use glyphcraft_model::plist::{Str, Value};
-use glyphcraft_model::{Family, Features, Font, Glyph, Layer, NodeKind, PaletteEntry, Params, Resolved, ResolvedGlyph, Shape, Target, param_flag};
+use glyphcraft_model::{Features, Font, Glyph, Layer, NodeKind, PaletteEntry, Params, Resolved, ResolvedGlyph, Shape, Target, param_flag};
 
 use crate::CompileError;
 use crate::info::{float, int};
@@ -82,9 +81,6 @@ pub const DISABLE_AUTOMATIC: &str = "DisableAllAutomaticBehaviour";
 const WEBFONT_DROPPED_NAMES: [u16; 8] = [0, 7, 8, 9, 11, 12, 13, 14];
 /// The `OS/2` embedding bits Webfont Only writes: restricted licence embedding.
 const WEBFONT_FS_TYPE: u16 = 0x0002;
-
-/// The kept UFO file that holds a master's kerning groups.
-const UFO_GROUPS: &str = "groups.plist";
 
 /// Glyphs Keep Glyphs never drops.
 const ALWAYS_KEPT: [&str; 2] = [".notdef", "space"];
@@ -468,7 +464,6 @@ pub(crate) fn renamed_source(font: &Font, params: &Params, data: Option<&GlyphDa
         warnings.push(format!("`{RENAME_GLYPHS}`: hints, colours and other data kept by glyph name were not renamed: {e}"));
         return None;
     }
-    rename_in_kept_groups(&mut out, &pairs.iter().map(|(old, new)| (old.as_str(), new.as_str())).collect());
     // A variation sequence, like a code point, stays with the name.
     if out.info.variation_sequences != font.info.variation_sequences {
         std::sync::Arc::make_mut(&mut out.info).variation_sequences = font.info.variation_sequences.clone();
@@ -489,27 +484,6 @@ pub(crate) fn renamed_source(font: &Font, params: &Params, data: Option<&GlyphDa
         }
     }
     Some(out)
-}
-
-/// Renames the members of the groups each UFO master keeps from its file: a master pairs by its own
-/// groups only while they and the glyphs' agree ([`glyphcraft_interp::kern_groups`]).
-fn rename_in_kept_groups(font: &mut Font, names: &HashMap<&str, &str>) {
-    if font.masters.iter().all(|m| m.extra.get(Family::Ufo, UFO_GROUPS).is_none()) {
-        return;
-    }
-    for m in Arc::make_mut(&mut font.masters).iter_mut() {
-        let Some(Value::Dict(groups)) = m.extra.get(Family::Ufo, UFO_GROUPS) else { continue };
-        let mut groups = groups.clone();
-        for (_, members) in &mut groups.entries {
-            let Value::Array(members) = members else { continue };
-            for member in &mut members.items {
-                if let Some(new) = member.as_str().and_then(|old| names.get(old)) {
-                    *member = Value::String(Str::new(*new));
-                }
-            }
-        }
-        m.extra.insert(Family::Ufo, UFO_GROUPS, Value::Dict(groups));
-    }
 }
 
 /// [`renamed_source`] for a font of several masters built around the master `origin`, whose

@@ -24,11 +24,12 @@
 //! ([`stated`]) is its stored class, else the rules' class where a kept map says that class: what
 //! a UFO written from the font states.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use crate::glyphdata::GlyphData;
 use crate::plist::{Dict, Value};
-use crate::{Family, Font, Glyph, Shape};
+use crate::{Family, Font, Glyph, Master, Shape};
 
 /// The key of the UFO lib's class map.
 pub const OPENTYPE_CATEGORIES: &str = "public.openTypeCategories";
@@ -66,16 +67,24 @@ pub fn kept_map(extra: &crate::Extra) -> Option<&Dict> {
     extra.get(Family::Ufo, LIB).and_then(Value::as_dict).and_then(|lib| lib.get(OPENTYPE_CATEGORIES)).and_then(Value::as_dict)
 }
 
+/// The master whose classes the glyphs hold: the source they were read from
+/// ([`crate::ufo_kept::default_source`]), without a record of it the font's origin
+/// ([`crate::axes::origin`]).
+pub fn read_source(font: &Font) -> Option<Cow<'_, Master>> {
+    crate::ufo_kept::default_source(font).or_else(|| crate::axes::origin(font).map(Cow::Borrowed))
+}
+
 /// The effective stated class of each glyph of a font read from a UFO, for the master `master`:
 /// the glyph's stored class, else the rules' class (`rules`, from [`rule_classes`]) where the
-/// master's kept map or the default master's says that class. The glyphs hold the classes of the
-/// font's origin ([`crate::axes::origin`]), so a master whose map says something else, as the
-/// default source of another part of the discrete axes can, gives its own classes to the glyphs
-/// whose class was not changed since the file was read.
+/// master's kept map or the default master's says that class. The glyphs hold the classes of one
+/// source ([`read_source`]), so a master whose map says something else, as the default source of
+/// another part of the discrete axes can, gives its own classes to the glyphs whose class was not
+/// changed since the file was read.
 pub fn stated(font: &Font, master: &str, rules: &HashMap<String, &'static str>) -> HashMap<String, String> {
     let says = |map: &Dict, glyph: &Glyph| map.get(&glyph.name).and_then(Value::as_str).map(str::to_string);
     let own = font.master(master).ok().and_then(|m| kept_map(&m.extra));
-    let read = crate::axes::origin(font).and_then(|m| kept_map(&m.extra));
+    let source = read_source(font);
+    let read = source.as_deref().and_then(|m| kept_map(&m.extra));
     let other = own.filter(|m| !m.is_empty() && read != Some(*m));
     let maps: Vec<&Dict> = [own, font.default_master().ok().and_then(|m| kept_map(&m.extra))].into_iter().flatten().collect();
     let mut out = HashMap::new();
