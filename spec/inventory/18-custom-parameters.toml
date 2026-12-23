@@ -897,7 +897,7 @@ guesses = [
   "Before decomposing, each composite takes the anchors its components pass on, so mark attachment is kept; reading the mark feature of a filtered export from the reference app settles it.",
   "The filter runs on every glyph of the instance with its components decomposed first, so a TrueType export of an instance with a Filter has no composites; a Transformations Filter on an instance with a composite in the reference app settles it.",
   "A Filter on a master applies to every static export of that master; on the font it applies to every static export, which fontmake ignores but no source forbids; the reference app's picker settles where it may be added.",
-  "An instance away from the masters runs the strings of the font, of the origin master and of the instance, on its interpolated outlines; those of the other masters do not run. A Filter on one master of two and an instance between them in the reference app settles it.",
+  "An instance away from the masters runs the strings of the font, of the origin master and of the instance, on its interpolated outlines; those of the other masters do not run. One at a master runs that master's, interpolated or not. A Filter on one master of two and an instance between them in the reference app settles it.",
   "A variable font does not run the Filter and PreFilter parameters of the font and its masters; one warning says so; a font-wide Filter exported as a variable font settles it.",
 ]
 observe = [
@@ -2021,7 +2021,7 @@ status = "handbook"
 notes = "Documented, not yet observed. Neither oracle reads it (fontmake 3.12.1 with glyphsLib 6.15.0, fontc 1.0.0; probe of the M7 planning pass), so GlyphCraft follows the handbook and nothing is compared. The scaling is font.info.scaleToUnitsPerEm's, run on a copy of the font before the instance or variable font is built, after every PreFilter and before any Filter; an instance the compiler interpolates is scaled after interpolating. A variable font is scaled whole: every master, intermediate and alternate layer, and the kerning. M7 plan § 4: M7.4 (scaling), M7.10 (the export step). Checked when added or set: a whole number from 16 to 16384."
 guesses = [
   "The instance's value wins over the master's and the font's; a value that is not a whole number from 16 to 16384 is skipped with a warning, and a scaling that cannot be done refuses the export; a Scale to UPM on a master and another on its instance in the reference app settle the first part.",
-  "An instance away from the masters takes the origin master's value where the instance has none, interpolated and rounded when it is a number on every master; masters with different sizes and an instance between them in the reference app settle it.",
+  "An instance away from the masters takes the origin master's value where the instance has none, interpolated and rounded when it is a number on every master; one that only another master has does not count; masters with different sizes and an instance between them in the reference app settle it.",
   "A variable font takes the value of its variable font setting, else the font's; one on a master is reported as not used, since the font has one size; a Scale to UPM on a master of a variable export in the reference app settles it.",
 ]
 observe = [

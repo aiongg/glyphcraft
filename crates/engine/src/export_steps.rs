@@ -11,7 +11,8 @@
 //! 4. Filter strings, after every composite of the target master's layers is decomposed.
 //!
 //! The steps of a static instance that the compiler interpolates run after interpolating, on the
-//! font of one master made at the instance ([`job_fonts`]).
+//! font of one master made at the instance ([`job_fonts`]). The master whose parameters count is
+//! the one the instance sits at, else the interpolated one.
 //!
 //! A variable font's steps run in [`prepare_variable`] instead, in the same order: the filters of
 //! its variable font setting on every master and on the intermediate and alternate layers too,
@@ -148,9 +149,10 @@ pub(crate) struct JobFonts<'f> {
 ///
 /// A static instance the compiler interpolates (`glyphcraft_compile::needs_instance_font`: one
 /// away from the masters, for example) is interpolated first, and its steps run on that font of
-/// one master: the parameters of the font, of the interpolated master (the origin master's, its
-/// numbers interpolated) and of the instance apply. Without a step it is the font the compiler
-/// makes, unchanged.
+/// one master: the parameters of the font, of the master and of the instance apply. The master is
+/// the one the instance sits at, as for an instance the compiler does not interpolate; away from
+/// the masters it is the interpolated one (the origin master, its numbers interpolated). Without a
+/// step it is the font the compiler makes, unchanged.
 ///
 /// The inner error is one of interpolating the instance.
 pub(crate) fn job_fonts<'f>(
@@ -169,13 +171,14 @@ pub(crate) fn job_fonts<'f>(
         // Smart components can only be drawn in the masters, whose layers they interpolate, so
         // the steps read the drawing made there. A font without anything to draw is one font.
         let own = matches!(prepared, Cow::Owned(_)).then_some(&*drawn);
-        let stepped = run_steps(&source, own, job, ctx, warnings)?.map(|Stepped { source, drawn }| {
+        let at = target_master(font, &job.target).and_then(|id| master_params(font, &id));
+        let stepped = run_steps(&source, own, at, job, ctx, warnings)?.map(|Stepped { source, drawn }| {
             let drawn = drawn.unwrap_or_else(|| source.clone());
             JobFonts { source: Cow::Owned(source), drawn: Cow::Owned(drawn) }
         });
         return Ok(Ok(stepped.unwrap_or(JobFonts { source, drawn })));
     }
-    Ok(Ok(match run_steps(font, None, job, ctx, warnings)? {
+    Ok(Ok(match run_steps(font, None, None, job, ctx, warnings)? {
         Some(Stepped { source, .. }) => {
             let drawn = glyphcraft_compile::prepare_source(&source, warnings).into_owned();
             JobFonts { source: Cow::Owned(source), drawn: Cow::Owned(drawn) }
@@ -191,23 +194,23 @@ struct Stepped {
     drawn: Option<Font>,
 }
 
-/// Adds the texts of `notes` that `warnings` lacks.
-fn add_new(warnings: &mut Vec<String>, notes: Vec<String>) {
-    for note in notes {
-        if !warnings.contains(&note) {
-            warnings.push(note);
-        }
-    }
-}
-
 /// `font` with the steps of `job` run on the master its target sits at; `None` when none applies.
 /// `drawn` is the drawing of `font` when the caller has made one, and gets the same steps.
-/// Warnings name the parameters that could not be used.
-fn run_steps(font: &Font, drawn: Option<&Font>, job: &Job, ctx: &StepContext, warnings: &mut Vec<String>) -> Result<Option<Stepped>> {
+/// `at` is the parameter list that counts for the master, when it is not that master's own.
+/// Warnings name the parameters that could not be used and what a step could not do in the
+/// drawing: that of `drawn`, which is exported, and of `font` only without one.
+fn run_steps(
+    font: &Font,
+    drawn: Option<&Font>,
+    at: Option<&Params>,
+    job: &Job,
+    ctx: &StepContext,
+    warnings: &mut Vec<String>,
+) -> Result<Option<Stepped>> {
     // A target without a master is left to the compiler to report.
     let Some(master) = target_master(font, &job.target) else { return Ok(None) };
     let (pre, post, upm, autohinting) = {
-        let levels = levels(font, &master, &job.target);
+        let levels = levels(font, at.or_else(|| master_params(font, &master)), &job.target);
         let autohinting = autohinting_asked(&levels, warnings);
         let mut pre = filter_strings(&levels, PRE_FILTER, warnings);
         let mut post = filter_strings(&levels, FILTER, warnings);
@@ -235,25 +238,27 @@ fn run_steps(font: &Font, drawn: Option<&Font>, job: &Job, ctx: &StepContext, wa
         drawn = drawn.map(|d| autohint_on(d, job, &mut Vec::new()));
     }
     if !pre.is_empty() {
-        source = run_filters(source, &master, &pre, warnings)?;
-        if let Some(d) = drawn {
-            let mut notes = Vec::new();
-            drawn = Some(run_filters(d, &master, &pre, &mut notes)?);
-            add_new(warnings, notes);
+        match drawn.take() {
+            Some(d) => {
+                source = run_filters(source, &master, &pre, &mut Vec::new())?;
+                drawn = Some(run_filters(d, &master, &pre, warnings)?);
+            }
+            None => source = run_filters(source, &master, &pre, warnings)?,
         }
     }
     if let Some(upm) = upm {
-        source = scaled(&source, upm, &job.label, warnings)?;
-        if let Some(d) = drawn {
-            let mut notes = Vec::new();
-            drawn = Some(scaled(&d, upm, &job.label, &mut notes)?);
-            add_new(warnings, notes);
+        match drawn.take() {
+            Some(d) => {
+                source = scaled(&source, upm, &job.label, &mut Vec::new())?;
+                drawn = Some(scaled(&d, upm, &job.label, warnings)?);
+            }
+            None => source = scaled(&source, upm, &job.label, warnings)?,
         }
     }
     if !post.is_empty() {
         // The levels override each other as resolving merges them: the instance's value, else the
         // master's, else the font's.
-        let disabled = levels(&source, &master, &job.target)
+        let disabled = levels(&source, at.or_else(|| master_params(&source, &master)), &job.target)
             .into_iter()
             .rev()
             .flatten()
@@ -290,7 +295,7 @@ pub fn filtered_master(font: &Font, master: &str, warnings: &mut Vec<String>) ->
     crate::cmd::install()?;
     let data = crate::glyph_data::builtin()?;
     let job = Job { label: master.to_string(), source: "master", target: Target::Master(master.to_string()) };
-    Ok(run_steps(font, None, &job, &StepContext { data: &data }, warnings)?.map_or_else(|| font.clone(), |stepped| stepped.source))
+    Ok(run_steps(font, None, None, &job, &StepContext { data: &data }, warnings)?.map_or_else(|| font.clone(), |stepped| stepped.source))
 }
 
 /// The font the variable font of `setting` is built from: `font` with the setting's PreFilter and
@@ -573,13 +578,18 @@ fn target_master(font: &Font, target: &Target) -> Option<String> {
     }
 }
 
-/// The parameter lists of the font, the target master and the instance, in that order.
-fn levels<'a>(font: &'a Font, master: &str, target: &Target) -> [Option<&'a Params>; 3] {
+/// The parameters of the master `master`.
+fn master_params<'a>(font: &'a Font, master: &str) -> Option<&'a Params> {
+    font.masters.iter().find(|m| m.id == master).map(|m| &m.params)
+}
+
+/// The parameter lists of the font, the target master (`master`) and the instance, in that order.
+fn levels<'a>(font: &'a Font, master: Option<&'a Params>, target: &Target) -> [Option<&'a Params>; 3] {
     let instance = match target {
         Target::Instance(i) => font.instances.get(*i).map(|inst| &inst.params),
         Target::Master(_) => None,
     };
-    [Some(&font.info.params), font.masters.iter().find(|m| m.id == master).map(|m| &m.params), instance]
+    [Some(&font.info.params), master, instance]
 }
 
 /// Every enabled `name` string of `levels`, in order. A value that is not text is skipped with a
