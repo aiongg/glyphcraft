@@ -209,7 +209,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "path.convertToCubic",
             "Convert to Cubic",
-            ["Path", "Other"],
+            ["Path", "Convert"],
             None,
             "{glyph: name, layer?: id, side?} or {glyphs: [names], layer?: id | layers?: [ids]} or {glyphs | glyph, allMasters: true}. Rewrites every quadratic segment as cubic ones, exactly: a spline with several off-curve points gets a smooth node at each implied point; coordinates are not rounded → {glyphs, skipped, segments: count}",
             has_doc,
@@ -219,7 +219,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "path.convertToQuadratic",
             "Convert to Quadratic",
-            ["Path", "Other"],
+            ["Path", "Convert"],
             None,
             "{glyph: name, layer?: id, side?} or {glyphs: [names], layer?: id | layers?: [ids]} or {glyphs | glyph, allMasters: true}, tolerance?: units (0.001 to 1000; default 0.001 em, the compiler's), mixed?: bool. Rewrites every cubic segment as a quadratic spline within the tolerance; new off-curve points on the grid. With mixed, a cubic that one quadratic curve cannot replace stays cubic. With allMasters, the master layers with contours are converted together and stay compatible when their contours have the same node structure, else each alone → {glyphs, skipped, segments: count}",
             has_doc,

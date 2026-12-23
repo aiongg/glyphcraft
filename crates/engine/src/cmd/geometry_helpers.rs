@@ -34,7 +34,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "path.findIntersections",
             "Add Nodes at Intersections",
-            ["Path"],
+            ["Path", "Nodes"],
             None,
             "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", shapes?: [index] (default every path)} or {glyphs: [names], layer?: id | layers?: [ids]}. Inserts a node on each path wherever another path, or another segment of the same path, crosses or touches it, without changing the outline or removing anything. Locked paths are crossed but get no nodes. New nodes are rounded to the grid; a crossing that rounds onto an existing node adds nothing. With `glyphs`, a locked glyph or a layer where nothing crosses is listed in `skipped` → {glyphs, skipped, added: count, selection?: {glyph, layer, points} (one glyph: the new nodes)}",
             has_doc,
@@ -74,7 +74,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "path.makeArc",
             "Make Arc",
-            ["Path"],
+            ["Path", "Curves"],
             None,
             "{glyph: name, layer?: id, side?, segments?: [[shape, node]], ends?: [[shape, node], [shape, node]]}. Each segment becomes an elliptical arc between its two nodes that leaves the first along the direction the path arrives there and reaches the second along the direction the path leaves there (at an open end without a neighbouring segment, the segment's own direction). Where those two tangent lines meet ahead of the nodes, the arc is a quarter of the ellipse they frame (a quarter circle when they meet square and at equal distances); where the directions are opposite, it is half an ellipse with a new node in the middle. Any other pair of directions has no such arc and refuses. The result is cubic, rounded to the grid; both nodes become smooth where a neighbouring segment gave the direction. `ends` instead of `segments` names two open ends, of two open paths or both ends of one, and joins them with the arc a segment between them would become, by the same rule: the two paths become one at the lower shape index, or the one path closes; ends that lie on each other refuse. One undo step → {selection: {glyph, layer, shapes}}",
             has_doc,
@@ -84,7 +84,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "path.insertNodeAt",
             "Insert Node at Coordinate…",
-            ["Path"],
+            ["Path", "Nodes"],
             None,
             "{glyph: name, layer?: id, side?, segment: [shape, node], x?: number | y?: number (exactly one)}. Inserts a node, without changing the outline, at every point where the segment crosses the vertical line at x or the horizontal line at y. New nodes are rounded to the grid. A segment that never crosses the line, or meets it only at its end nodes, refuses → {nodes: [[shape, node]], selection}",
             has_doc,

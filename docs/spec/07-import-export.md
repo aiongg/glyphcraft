@@ -175,7 +175,7 @@ add formats (`open.compiledFormats`).
   Disable Automatic Alignment for Imported Files is on (`open.alignsCompositeMetrics`).
 - TrueType: quadratic curves and components are kept as they are
   (`open.truetypeKeepsQuadratic`, `open.truetypeKeepsComponents`). Quadratic paths are editable
-  but cannot be drawn new; Path › Other › Convert to Cubic converts selected paths, layers or
+  but cannot be drawn new; Path › Convert › Convert to Cubic converts selected paths, layers or
   glyphs.
 - Layout: features are rebuilt into Font Info › Features where possible; a lookup shared by
   several features goes into a prefix named `Prefix` (`open.reconstructsFeatures`). Kerning and

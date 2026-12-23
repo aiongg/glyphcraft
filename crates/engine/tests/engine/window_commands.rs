@@ -112,10 +112,10 @@ fn the_menu_bar_lists_window_commands_only_when_asked() {
         assert_eq!((&r["host"], &r["enabled"], &r["path"], &r["label"]), (&json!(true), &json!(true), &json!(c.menu), &json!(c.label)));
         assert_eq!(r.get("checked").is_some(), c.switch.is_some(), "{r}");
     }
-    let own: Vec<Value> = all_rows(&bar).into_iter().filter(|r| r.get("host").is_none()).collect();
-    assert_eq!(own, all_rows(&plain), "the engine's rows stay as they are, in their order");
+    let own = |bar: &Value| -> Vec<Value> { all_rows(bar).into_iter().filter(|r| r.get("host").is_none() && r["separator"] != true).collect() };
+    assert_eq!(own(&bar), own(&plain), "the engine's rows stay as they are, in their order");
 
-    // The window's rows follow the engine's, and the documents end the Window menu.
+    // The window's rows stand at their places, and the documents end the Window menu.
     let file = menu_rows(&bar, "File");
     let place = |id: &str| file.iter().position(|r| r["command"] == id).unwrap();
     assert!(place("file.save") < place("app.quit"));

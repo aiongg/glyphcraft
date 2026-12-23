@@ -1,4 +1,4 @@
-//! Edit › Copy Attributes and Paste Attributes (rows `edit.copyAttributes`, `edit.pasteAttributes`): how a path is
+//! Edit › Copy and Paste › Copy Attributes and Paste Attributes (rows `edit.copyAttributes`, `edit.pasteAttributes`): how a path is
 //! drawn, or what a node is, from the selection onto the selected paths or nodes.
 //!
 //! - Copying a path takes its stroke (width, height, position, join, caps, cap axis), fill, colours, gradient, shadows
@@ -40,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             query "edit.copyAttributes",
             "Copy Attributes",
-            ["Edit"],
+            ["Edit", "Copy and Paste"],
             None,
             "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points?: [[shape, node]], shapes?: [index], tags?: bool} the attributes of the first path in `shapes`, or of the first path whose on-curve nodes are all in `points`: stroke, fill, colours, gradient, shadows and mask. Else, with one on-curve node in `points`, the node's type and name; else the attributes of the first point's path. With `tags: true` (and no `points`, `shapes`, `layer` or `side`) the glyph's tags instead → {text: string (for edit.pasteAttributes), kind: \"path\" | \"node\" | \"tags\", tags?: [string]}",
             has_doc,
@@ -50,7 +50,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "edit.pasteAttributes",
             "Paste Attributes",
-            ["Edit"],
+            ["Edit", "Copy and Paste"],
             None,
             "{glyph?: name (needed for a copied path or node), layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points?: [[shape, node]], shapes?: [index], glyphs?: [names], text: string (from edit.copyAttributes), scale?: bool (default true)} with copied tags and `glyphs`, adds the tags to every glyph in `glyphs` (those it has stay; no `points` or `shapes`) → {glyphs, kind: \"tags\", changed: count of glyphs that gained a tag, tags}. Otherwise gives the copied attributes to what the targets name, replacing what it has: a path's to every path in `shapes` and of `points` (colours, gradient and shadows on a full-colour layer only), a node's type to every on-curve node in `points`, with its name when it has one. Stroke widths and shadows copied in a font of other units per em are scaled to this font's; `scale: false` keeps the numbers. No point moves → {glyph, kind: \"path\" | \"node\", changed: count, selection, scaled?: {from, to} (units per em)}",
             has_doc,

@@ -213,7 +213,11 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   types with, and a menu row or tooltip that names the command with the same parameters shows the chord. `ui.key`
   reads the same list. A handler of its own for unbound chords would have needed its own focus rules and could not
   show the chord on any surface.
-- **Window menu and Palette.** Window › Panels has a check row per dock panel (`shell/window.rs`, `refresh_menu`,
+- **Menu order.** The rows, groups and submenus of the menu bar are the table `crates/engine/src/menu_layout.rs`,
+  which the window, the Mac's menu bar and the query `menus.bar` share. A new command with a menu path needs its line
+  there; `app/menu_order_tests.rs` names the ones that are missing. Until then the row ends its menu.
+- **Window menu and Palette.** Window › Panels has a check row per dock panel that has no row of its own in the Window
+  menu (`OWN_ROWS` lists those that have one; `shell/window.rs`, `refresh_menu`,
   rebuilt when a panel opens or closes), so a closed panel can come back; craft's `WindowMenuRows` draws into a menu
   body of its own, which the data-driven menu bar has no place for. Window › Palette (`window.palette`, Cmd+Alt+P)
   hides or shows every panel docked at the end edge, as does the sidebar button at the options bar's end (the window's

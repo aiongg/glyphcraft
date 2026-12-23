@@ -1,8 +1,9 @@
-//! The menu bar as a query: every engine command with a menu path, in the window's menu order, with the user's
-//! shortcuts, the Option alternates folded into their base rows, whether each row can be chosen now and why not, the
+//! The menu bar as a query: every engine command with a menu path, in the order, groups and submenus of
+//! [`crate::menu_layout`], which the window's menu bar has as well, with the user's shortcuts, the Option alternates
+//! folded into their base rows, whether each row can be chosen now and why not, the
 //! recent files under File › Open Recent, the open documents at the end of the Window menu, and the rows of macros and
-//! filter modules. With `window` the window's own commands (`crate::window_commands`) are listed too, after the
-//! engine's rows of their menu, with the check marks of its switches. A UI draws its menus from this.
+//! filter modules. With `window` the window's own commands (`crate::window_commands`) are listed too, at their places
+//! among them, with the check marks of its switches. A UI draws its menus from this.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -11,6 +12,7 @@ use serde_json::{Map, Value, json};
 
 use super::availability::{Context, refused, switch_state};
 use super::*;
+use crate::menu_layout::{self, Placed};
 use crate::menu_tables::{self, MENU_ORDER};
 use crate::params::Params;
 use crate::shortcuts::{Custom, Platform, display};
@@ -18,8 +20,6 @@ use crate::window_commands::{WINDOW_COMMANDS, WindowSpec};
 
 /// The command a recent file's row runs; its submenu takes the place of its own row.
 const OPEN_RECENT: &str = "file.openRecent";
-/// The row after which the Open Recent submenu comes.
-const OPEN: &str = "file.open";
 /// The submenu of File that lists the recent files.
 const RECENT_MENU: &[&str] = &["File", "Open Recent"];
 /// The command a document's row runs.
@@ -47,7 +47,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Get Menu Bar",
         [],
         None,
-        "{view?: \"edit\"|\"fontView\" (default edit), targets?: {glyphs?, layer?, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?, image?} (what is chosen, as commands.availability takes it), textMode?: bool, dialogs?: [id] (commands whose dialog asks for what is missing), window?: bool (default false: list the window's commands too), switches?: {key: bool} (which of the window's own switches are on, by the `switch.key` commands.list {host: true} gives, such as {palette: false}; one left out has its state in a new window), platform?: \"mac\" | \"windows\" | \"linux\" (default this one)} → {menus: [{title, rows: [row]}]}: the menu bar. Menus in the order File, Edit, Font, Glyph, Path, Filter, View, Script, Window, Help, those without rows left out; in each, the engine commands with a menu path in registry order. A row is `{command, label, path, shortcut, display, enabled, disabledReason?, params?, tooltip?, checked?, edited?, host?: true, alternate?: {command, label, shortcut, display, enabled, disabledReason?}}` or `{separator: true, path}`; `path` is the menu and its submenus, `shortcut` the user's own where set, else the default, null for none, and `display` the same as menus on `platform` show it. enabled and disabledReason are commands.availability's answer for the same parameters; the `tooltip` of a command's row is its help text. A command run while Option is held is the `alternate` of its base row and has no row; rows a dialog takes are left out. Undo and Redo read \"Undo <step>\" and \"Redo <step>\" from the active document's history. File › Open Recent lists the recent files (`file.openRecent {path}`, a gone file disabled) and Clear Menu; the Window menu ends with the open documents (`document.activate {index}`, the active one `checked`, `edited` while unsaved, past 32 under Window › More Documents); the Script menu ends with the macros and the Filter menu with the filter modules, from menus.dynamicRows. With `window`, the rows of the window's own commands follow the engine's in each menu, before the macros, the filter modules and the documents: each has `host: true`, since the window runs it and the engine refuses it, and is always enabled; the row of an on/off switch has `checked` as `switches` says. The rows of the switches the session holds (Power Nudge, Edit Background and those of view.getDisplayOptions) always have `checked`. The View menu's rows for reporter modules and bitmap strikes are menus.dynamicRows' own",
+        "{view?: \"edit\"|\"fontView\" (default edit), targets?: {glyphs?, layer?, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?, image?} (what is chosen, as commands.availability takes it), textMode?: bool, dialogs?: [id] (commands whose dialog asks for what is missing), window?: bool (default false: list the window's commands too), switches?: {key: bool} (which of the window's own switches are on, by the `switch.key` commands.list {host: true} gives, such as {palette: false}; one left out has its state in a new window), platform?: \"mac\" | \"windows\" | \"linux\" (default this one)} → {menus: [{title, rows: [row]}]}: the menu bar. Menus in the order File, Edit, Font, Glyph, Path, Filter, View, Script, Window, Help, those without rows left out; in each, the engine commands with a menu path, grouped, with a separator between groups and the less used ones in submenus. A row is `{command, label, path, shortcut, display, enabled, disabledReason?, params?, tooltip?, checked?, edited?, host?: true, alternate?: {command, label, shortcut, display, enabled, disabledReason?}}` or `{separator: true, path}`; `path` is the menu and its submenus, `shortcut` the user's own where set, else the default, null for none, and `display` the same as menus on `platform` show it. enabled and disabledReason are commands.availability's answer for the same parameters; the `tooltip` of a command's row is its help text. A command run while Option is held is the `alternate` of its base row and has no row; rows a dialog takes are left out. Undo and Redo read \"Undo <step>\" and \"Redo <step>\" from the active document's history. File › Open Recent lists the recent files (`file.openRecent {path}`, a gone file disabled) and Clear Menu; the Window menu ends with the open documents (`document.activate {index}`, the active one `checked`, `edited` while unsaved, past 32 under Window › More Documents); the Script menu ends with the macros and the Filter menu with the filter modules, from menus.dynamicRows. With `window`, the rows of the window's own commands stand at their places among the engine's: each has `host: true`, since the window runs it and the engine refuses it, and is always enabled; the row of an on/off switch has `checked` as `switches` says. The rows of the switches the session holds (Power Nudge, Edit Background and those of view.getDisplayOptions) always have `checked`. The View menu's rows for reporter modules and bitmap strikes are menus.dynamicRows' own",
         always,
         menu_bar
     )]
@@ -60,7 +60,7 @@ fn menu_bar(s: &mut Session, v: &Value) -> Result<Value> {
     let switches = switches(&p, s)?;
     let platform = super::shortcuts::requested_platform(&p)?;
     let custom = Custom::of(s.settings());
-    let mut menus: Vec<(&'static str, Vec<Value>)> = MENU_ORDER.iter().map(|t| (*t, Vec::new())).collect();
+    let mut listed: Vec<(&'static str, &'static [&'static str], Value)> = Vec::new();
     for spec in super::registry::command_specs() {
         if spec.menu.is_empty() || spec.id == OPEN_RECENT || menu_tables::is_alternate(spec.id) || menu_tables::row_taken_by_dialog(spec.id) {
             continue;
@@ -81,30 +81,29 @@ fn menu_bar(s: &mut Session, v: &Value) -> Result<Value> {
             availability_into(&mut alt_row, refused(s, alt, &ctx));
             row.insert("alternate".into(), Value::Object(alt_row));
         }
-        place(&mut menus, spec.menu, Value::Object(row));
-        if spec.id == OPEN {
-            for row in recent_rows(s) {
-                place(&mut menus, RECENT_MENU, row);
-            }
-        }
+        listed.push((spec.id, spec.menu, Value::Object(row)));
     }
     if window {
         for spec in WINDOW_COMMANDS.iter().filter(|c| !c.menu.is_empty()) {
-            place(&mut menus, spec.menu, window_row(spec, &custom, &switches));
+            listed.push((spec.id, spec.menu, window_row(spec, &custom, &switches)));
         }
+    }
+    let mut menus: Vec<(&'static str, Vec<Value>)> = MENU_ORDER.iter().map(|t| (*t, Vec::new())).collect();
+    for placed in menu_layout::arrange(listed, recent_rows(s), Vec::new()) {
+        let row = match placed {
+            Placed::Row(row) => row,
+            Placed::Line(path) => separator(&path),
+        };
+        place(&mut menus, row);
     }
     if let Some(spec) = super::find_command(DYNAMIC_ROWS) {
         let rows = (spec.run)(s, &json!({}))?;
-        for row in script_rows(rows.get("script"), &["Script"], 0) {
-            place(&mut menus, &["Script"], row);
-        }
+        place_section(&mut menus, "Script", script_rows(rows.get("script"), &["Script"], 0));
         let filters = rows.get("filter").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-        for row in filters.iter().take(MAX_DYNAMIC_ROWS) {
-            place(&mut menus, &["Filter"], dynamic_row(row, &["Filter"]));
-        }
+        place_section(&mut menus, "Filter", filters.iter().take(MAX_DYNAMIC_ROWS).map(|row| dynamic_row(row, &["Filter"])).collect());
     }
     for row in document_rows(s) {
-        place(&mut menus, WINDOW_MENU, row);
+        place(&mut menus, row);
     }
     for row in menus.iter_mut().flat_map(|(_, rows)| rows) {
         add_display(row, platform);
@@ -160,10 +159,21 @@ fn add_display(row: &mut Value, platform: Platform) {
 }
 
 /// Adds `row` to the menu its `path` starts with; a path outside [`MENU_ORDER`] is not shown.
-fn place(menus: &mut [(&'static str, Vec<Value>)], path: &[&str], row: Value) {
-    let Some(first) = path.first() else { return };
-    if let Some((_, rows)) = menus.iter_mut().find(|(title, _)| title == first) {
+fn place(menus: &mut [(&'static str, Vec<Value>)], row: Value) {
+    let menu = row.get("path").and_then(|path| path.get(0)).and_then(Value::as_str);
+    if let Some((_, rows)) = menus.iter_mut().find(|(title, _)| Some(*title) == menu) {
         rows.push(row);
+    }
+}
+
+/// Adds `rows`, when there are any, to the end of the menu `menu` after a separator.
+fn place_section(menus: &mut [(&'static str, Vec<Value>)], menu: &str, rows: Vec<Value>) {
+    if rows.is_empty() {
+        return;
+    }
+    place(menus, separator(&[menu]));
+    for row in rows {
+        place(menus, row);
     }
 }
 

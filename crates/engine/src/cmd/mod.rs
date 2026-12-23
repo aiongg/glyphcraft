@@ -333,7 +333,8 @@ pub type Enabled = fn(&Session) -> std::result::Result<(), String>;
 pub struct CommandSpec {
     pub id: &'static str,
     pub label: &'static str,
-    /// Menu placement, e.g. `["Path", "Transformations"]`. Empty: not in a menu.
+    /// Menu placement, e.g. `["Path", "Nodes"]`. Empty: not in a menu. The row's place in that menu is its line in
+    /// `crate::menu_layout`.
     pub menu: &'static [&'static str],
     /// Default shortcut in Mac notation (`Cmd+Shift+S`); the UI maps it per platform.
     pub shortcut: Option<&'static str>,

@@ -12,7 +12,7 @@ use crate::view_state::{BeamHeight, Indexes, switch_key};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        cmd!("view.showNodes", "Show Nodes", ["View"], None, "{on?: bool} (omitted: toggle) → {on: bool}", always, |s, v| flip(
+        cmd!("view.showNodes", "Show Nodes", ["View", "Nodes"], None, "{on?: bool} (omitted: toggle) → {on: bool}", always, |s, v| flip(
             s,
             v,
             "view.showNodes"
@@ -20,7 +20,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "view.showNodesInForeground",
             "In Foreground",
-            ["View", "Show Nodes"],
+            ["View", "Nodes"],
             Some("Cmd+Shift+N"),
             "{on?: bool} (omitted: toggle) → {on: bool}",
             always,
@@ -29,13 +29,13 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "view.showNodesInBackground",
             "In Background",
-            ["View", "Show Nodes"],
+            ["View", "Nodes"],
             None,
             "{on?: bool} (omitted: toggle) → {on: bool}",
             always,
             |s, v| flip(s, v, "view.showNodesInBackground")
         ),
-        cmd!("view.showExtraNodes", "Extra Nodes", ["View", "Show Nodes"], None, "{on?: bool} (omitted: toggle) → {on: bool}", always, |s, v| flip(
+        cmd!("view.showExtraNodes", "Extra Nodes", ["View", "Nodes"], None, "{on?: bool} (omitted: toggle) → {on: bool}", always, |s, v| flip(
             s,
             v,
             "view.showExtraNodes"
@@ -45,11 +45,15 @@ pub fn specs() -> Vec<CommandSpec> {
             v,
             "view.showMetrics"
         )),
-        cmd!("view.showMetricsNames", "Show Metrics Names", ["View"], None, "{on?: bool} (omitted: toggle) → {on: bool}", always, |s, v| flip(
-            s,
-            v,
-            "view.showMetricsNames"
-        )),
+        cmd!(
+            "view.showMetricsNames",
+            "Show Metrics Names",
+            ["View", "Show More"],
+            None,
+            "{on?: bool} (omitted: toggle) → {on: bool}",
+            always,
+            |s, v| flip(s, v, "view.showMetricsNames")
+        ),
         cmd!("view.showInfo", "Show Info", ["View"], Some("Cmd+Shift+I"), "{on?: bool} (omitted: toggle) → {on: bool}", always, |s, v| flip(
             s,
             v,
@@ -105,7 +109,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "view.showOutlineAtLocation",
             "Show Outline at Location",
-            ["View"],
+            ["View", "Show More"],
             None,
             "{on?: bool} draw the edited glyph as it interpolates at the location the previews show, behind the edited layer (omitted: toggle) → {on: bool}",
             always,
@@ -141,7 +145,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "view.showGroupMembers",
             "Show Group Members",
-            ["View"],
+            ["View", "Show More"],
             None,
             "{on?: bool} draw, behind the edited pair, the other members of the edited glyph's facing kerning group and of the preceding glyph's (omitted: toggle) → {on: bool}",
             always,
@@ -159,7 +163,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "view.showMeasurementLine",
             "Show Measurement Line",
-            ["View"],
+            ["View", "Measure"],
             None,
             "{on?: bool} show the measurement line in text mode (omitted: toggle): a line at an adjustable height with each glyph's sidebearings measured on it, and thin lines at the edges of every advance. It shows only while the Text tool is active, in horizontal text → {on: bool}",
             always,
@@ -168,7 +172,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "view.showTunniLines",
             "Tunni Lines",
-            ["View"],
+            ["View", "Show More"],
             None,
             "{on?: bool} draw, for every curve segment of the edited layer, a dashed line joining the ends of its two handles and a dot where the lines through its handles meet (omitted: toggle) → {on: bool}",
             always,
@@ -177,7 +181,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "view.showCurveTension",
             "Show Curve Tension",
-            ["View", "Show"],
+            ["View", "Show More"],
             None,
             "{on?: bool} print beside each handle of every curve segment its tension: the handle's length as a percentage of the distance from its node to the point where the lines through both handles meet (omitted: toggle) → {on: bool}",
             always,
@@ -186,7 +190,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "view.showCurveLength",
             "Show Curve Length",
-            ["View"],
+            ["View", "Show More"],
             None,
             "{on?: bool} print the arc length of every curve segment beside it, in font units (omitted: toggle) → {on: bool}",
             always,
@@ -195,7 +199,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "view.showIndexes",
             "Show Indexes",
-            ["View"],
+            ["View", "Nodes"],
             None,
             "{points?: bool, segments?: bool, contours?: bool, components?: bool, anchors?: bool} label nodes and segments with their index in their path, paths and components with their shape index, and anchors with their index in the layer. The kinds given are set and the others kept; with none given, all five turn off when any is on, else all turn on → {points, segments, contours, components, anchors: bool each}",
             always,
@@ -204,7 +208,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "view.showDetailsAcrossGlyphs",
             "Details Across Glyphs",
-            ["View"],
+            ["View", "Show More"],
             None,
             "{on?: bool} draw nodes, handles and the display aids that are on for every glyph on the edited glyph's line, not only for the edited glyph (omitted: toggle) → {on: bool}",
             always,
@@ -213,7 +217,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "view.lockOutline",
             "Lock Outline",
-            ["View", "Lock"],
+            ["View"],
             None,
             "{on?: bool} refuse pointer and key edits of paths, nodes and components on the canvas while guides, anchors and metrics stay editable, with a badge on the canvas; commands run by name still edit the outline (omitted: toggle) → {on: bool}",
             always,
@@ -222,7 +226,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "view.showMetricsBeam",
             "Metrics Beam",
-            ["View"],
+            ["View", "Show More"],
             None,
             "{on?: bool, y?: number} show a horizontal line at height `y` (font units, kept per document; by default half the x-height) with the sidebearings measured where it meets the edited glyph's outline; giving `y` without `on` also shows it (omitted: toggle) → {on: bool, y: number | null (the height set for the active document; null: none, so half the x-height)}",
             always,
