@@ -1257,3 +1257,113 @@ fn a_source_made_from_an_instance_has_the_instructions_the_instance_exports_with
         assert_eq!(out.masters[0].params.0.len(), f.masters[0].params.0.len(), "instance {index}: only the masters' own parameters");
     }
 }
+
+/// A TTFZones or TTFStems parameter of one entry with `deltas`: (column, PPM), one pixel up.
+fn with_deltas(param: &str, name: &str, numbers: [(&str, i64); 2], deltas: &[(&str, u16)]) -> Param {
+    let mut table = glyphcraft_model::plist::Dict::new();
+    for (column, ppm) in deltas {
+        let mut cells = glyphcraft_model::plist::Dict::new();
+        cells.insert(ppm.to_string(), Value::Number(Number::int(1)));
+        table.insert(*column, Value::Dict(cells));
+    }
+    let mut d = glyphcraft_model::plist::Dict::new();
+    d.insert("name", Value::String(Str::new(name)));
+    for (key, v) in numbers {
+        d.insert(key, Value::Number(Number::int(v)));
+    }
+    if !deltas.is_empty() {
+        d.insert("deltas", Value::Dict(table));
+    }
+    Param::new(param, Value::Array(Array { items: vec![Value::Dict(d)], ..Default::default() }))
+}
+
+/// [`two_masters`] with a zone and a stem that differ between the masters, both with `deltas` on
+/// the main master, and the instances Medium (150), Bold (200, not interpolated) and Forced (200,
+/// interpolated with weights of its own).
+fn with_definitions(deltas: &[(&str, u16)]) -> Font {
+    let mut f = two_masters();
+    let zone = |at: i64, deltas: &[(&str, u16)]| with_deltas("TTFZones", "xHeight", [("position", at), ("size", 12)], deltas);
+    let stem = |width: i64, deltas: &[(&str, u16)]| with_deltas("TTFStems", "thick", [("width", width), ("horizontal", 1)], deltas);
+    let masters = std::sync::Arc::make_mut(&mut f.masters);
+    masters[0].params.0.extend([zone(500, deltas), stem(60, deltas)]);
+    masters[1].params.0.extend([zone(540, &[]), stem(120, &[])]);
+    let at = |name: &str, v: f64| glyphcraft_model::Instance { name: name.into(), location: vec![v], ..Default::default() };
+    let forced = glyphcraft_model::Instance { manual_interpolation: true, interpolation: vec![("m02".into(), 1.0)], ..at("Forced", 200.0) };
+    f.instances = std::sync::Arc::new(vec![at("Medium", 150.0), at("Bold", 200.0), forced]);
+    f
+}
+
+/// The pixel deltas of zones and stems an instance gets (`hinting.tt.zones.deltas`): those of its
+/// own column, else of the master it sits at, interpolated or not; between the masters none, with
+/// a warning.
+#[test]
+fn an_instance_takes_the_zone_and_stem_deltas_of_the_master_it_sits_at() {
+    let built = |f: &Font, target: Target| {
+        let out = compile(f, &target, crate::Flavour::TrueType, &Options::default()).unwrap();
+        let lost = out.warnings.iter().filter(|w| w.contains("pixel deltas do not interpolate")).cloned().collect::<Vec<_>>();
+        (table(&out, b"prep"), lost)
+    };
+    let of_masters = with_definitions(&[("m01", 12), ("m02", 14)]);
+    assert_eq!(crate::needs_instance_font(&of_masters, &Target::Instance(1)), None);
+    assert_eq!(crate::needs_instance_font(&of_masters, &Target::Instance(2)), Some(2), "the fixture tells the two paths apart");
+    let (plain, _) = built(&with_definitions(&[]), Target::Master("m02".into()));
+    let (light, _) = built(&of_masters, Target::Master("m01".into()));
+    let (bold, lost) = built(&of_masters, Target::Master("m02".into()));
+    assert!(lost.is_empty(), "{lost:?}");
+    assert!(bold != plain && light != plain && light != bold);
+
+    for i in [1, 2] {
+        assert_eq!(built(&of_masters, Target::Instance(i)), (bold.clone(), Vec::new()), "instance {i} sits at m02");
+    }
+    let (between, lost) = built(&of_masters, Target::Instance(0));
+    assert_eq!(between, plain, "no deltas between the masters");
+    assert_eq!(lost.len(), 1, "{lost:?}");
+    assert!(lost[0].contains("`Medium`") && lost[0].contains("zone `xHeight`, stem `thick`"), "{lost:?}");
+
+    // A column named after an instance goes before its master's.
+    let named = with_definitions(&[("m02", 14), ("Medium", 12), ("Bold", 12), ("Forced", 12)]);
+    for i in 0..3 {
+        assert_eq!(built(&named, Target::Instance(i)), (light.clone(), Vec::new()), "instance {i} has a column");
+    }
+    let of_others = with_definitions(&[("Bold", 12)]);
+    assert_eq!(built(&of_others, Target::Instance(0)), (plain, Vec::new()), "another instance's deltas are no loss");
+}
+
+/// A variable font has the default master's deltas, exported with a variable font setting or
+/// without one.
+#[test]
+fn a_variable_font_has_the_deltas_of_the_default_master() {
+    let mut f = with_definitions(&[("m01", 12), ("m02", 14)]);
+    let setting = glyphcraft_model::Instance { name: "VF".into(), kind: Some("variable".into()), ..Default::default() };
+    std::sync::Arc::make_mut(&mut f.instances).push(setting);
+    let built = |f: &Font, setting: Option<usize>| {
+        let var = crate::var::compile_variable(f, setting, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
+        table(&var.compiled, b"prep")
+    };
+    let light = built(&f, None);
+    assert_eq!(built(&f, Some(3)), light);
+    assert_ne!(built(&with_definitions(&[]), None), light);
+}
+
+/// An interpolated instance at a master that is not the main one has that master's zones, in the
+/// order instructions count them in and with the main master's deltas for it.
+#[test]
+fn an_interpolated_instance_at_the_second_master_lists_its_zones_as_the_main_master_does() {
+    let mut f = with_definitions(&[("m02", 14)]);
+    let zone = |name: &str, at: i64| with_deltas("TTFZones", name, [("position", at), ("size", 12)], &[]).value;
+    let add = |m: &mut glyphcraft_model::Master, first: bool, v: Value| {
+        let (Some(Value::Array(list)), Value::Array(mut more)) = (m.params.0.iter_mut().find(|p| p.name == "TTFZones").map(|p| &mut p.value), v)
+        else {
+            panic!("no zones")
+        };
+        list.items.insert(if first { 0 } else { 1 }, more.items.remove(0));
+    };
+    let masters = std::sync::Arc::make_mut(&mut f.masters);
+    add(&mut masters[0], false, zone("base", 0));
+    add(&mut masters[1], true, zone("base", -8));
+    let built = |target: Target| {
+        let out = compile(&f, &target, crate::Flavour::TrueType, &Options::default()).unwrap();
+        (table(&out, b"cvt "), table(&out, b"prep"))
+    };
+    assert_eq!(built(Target::Instance(2)), built(Target::Master("m02".into())));
+}

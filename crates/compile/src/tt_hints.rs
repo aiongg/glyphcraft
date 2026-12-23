@@ -48,6 +48,7 @@ use glyphcraft_hinting::tt::{TtSource, delta_column_key, has_tt_instructions, jo
 use glyphcraft_hinting::{
     AutoGlyph, FontPrograms, GlyphContext, GlyphOutline, HintSettings, TtAutohintOptions, autohint_glyph, glyph_program, tt_instructions,
 };
+use glyphcraft_interp::instance::values_master;
 use glyphcraft_model::axes::same_discrete_values;
 use glyphcraft_model::pinned::intermediate_location;
 use glyphcraft_model::plist::{Array, Dict, Number, Str, Value};
@@ -582,8 +583,17 @@ fn hinting_with(
         }
     };
     let instance = settings.instance.and_then(|i| source.instances.get(i));
-    let column = instance.map_or(settings.master.clone(), |i| i.name.clone());
-    let programs: FontPrograms = match glyphcraft_hinting::font_programs(&settings, &family, &column) {
+    // A static instance's own column of deltas goes before its master's; a variable font has
+    // those of the default master.
+    if let Some(inst) = instance.filter(|_| variable.is_none()) {
+        let zones = settings.tt_zones.iter_mut().map(|z| &mut z.deltas);
+        for deltas in zones.chain(settings.tt_stems.iter_mut().map(|s| &mut s.deltas)) {
+            if let Some(own) = deltas.get(&inst.name).filter(|c| !c.is_empty()).cloned() {
+                deltas.insert(settings.master.clone(), own);
+            }
+        }
+    }
+    let programs: FontPrograms = match glyphcraft_hinting::font_programs(&settings, &family, &settings.master) {
         Ok(p) => p,
         Err(e) => {
             warnings.push(format!("the TrueType font programs cannot be built ({e}); its TrueType hints were left out"));
@@ -1218,6 +1228,9 @@ fn finish(limits: &mut ProgramLimits, warnings: &mut Vec<String>) {
     limits.max_zones = limits.max_zones.max(1);
 }
 
+/// The key of a zone's or stem's pixel deltas: `{column: {PPM: shift}}`.
+const DELTAS: &str = "deltas";
+
 /// A master parameter that carries each master's TT zone positions and sizes and TT stem widths
 /// through interpolation, as a list of numbers in the main master's order. Only the compiler
 /// adds it, to the font it interpolates a static instance from.
@@ -1262,12 +1275,13 @@ fn name_list(glyphs: &[String]) -> String {
 
 /// A warning for static instance `instance` when the masters that weigh in it state different
 /// numbers of TTFZones or TTFStems: their values then do not interpolate, and the instance keeps
-/// the origin master's (`hinting.tt.export.instanceValues`).
+/// those of its [`values_master`] (`hinting.tt.export.instanceValues`).
 pub(crate) fn tt_count_note(font: &Font, instance: usize, options: &glyphcraft_interp::InterpOptions) -> Option<String> {
     if !font.masters.iter().any(|m| m.params.get(TTF_ZONES).is_some() || m.params.get(TTF_STEMS).is_some()) {
         return None;
     }
-    let (designspace, _) = glyphcraft_interp::Designspace::for_static(font, &font.instances.get(instance)?.location).ok()?;
+    let inst = font.instances.get(instance)?;
+    let (designspace, declared) = glyphcraft_interp::Designspace::for_static(font, &inst.location).ok()?;
     let location = designspace.instance_location(font, instance).ok()?;
     let weights = glyphcraft_interp::instance::master_weights(&designspace, &location, options).ok()?;
     let weighted: Vec<&Master> = weights.iter().filter(|(_, w)| *w != 0.0).filter_map(|(id, _)| font.masters.iter().find(|m| &m.id == id)).collect();
@@ -1284,7 +1298,9 @@ pub(crate) fn tt_count_note(font: &Font, instance: usize, options: &glyphcraft_i
             format!("`{}` has {} and {}", m.name, count(zones, "zone"), count(stems, "stem"))
         })
         .collect();
-    Some(format!("the masters' TTFZones and TTFStems differ in number ({}), so the instance keeps the origin master's values", list.join(", ")))
+    let origin = declared.or_else(|| designspace.origin().map(|m| m.id.clone()))?;
+    let kept = values_master(font, font.master(&origin).ok()?, &inst.location);
+    Some(format!("the masters' TTFZones and TTFStems differ in number ({}), so the instance keeps the values of `{}`", list.join(", "), kept.name))
 }
 
 /// The glyphs whose intermediate layer with instructions stands exactly at the location of
@@ -1321,8 +1337,9 @@ fn intermediate_at_instance(font: &Font, instance: usize) -> HashSet<String> {
 /// (`hinting.ps.masters.transferByNodeLink`).
 ///
 /// At a value of a discrete axis whose hint master is not the main master, the instructions come
-/// from that master and the TTFZones and TTFStems are laid out as the main master's
-/// ([`take_hints_of`], [`lay_out_definitions`]).
+/// from that master ([`take_hints_of`]). TTFZones and TTFStems that are not the main master's are
+/// laid out as it lists them ([`lay_out_definitions`]), and their deltas are those of the
+/// instance ([`settle_deltas`]).
 pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font, warnings: &mut Vec<String>) {
     let main = main_master(font);
     let hint_master = font.instances.get(instance).map_or_else(|| main.clone(), |i| hint_master_at(font, &i.location));
@@ -1333,8 +1350,66 @@ pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font, warn
         take_hints_of(font, &hint_master, &main, &own, out, warnings);
     }
     let values = set_tt_values(font, &main, out);
-    if hint_master != main {
+    // The list instructions count in is the main master's, also where the instance has the
+    // definitions of the master it sits at or was interpolated from.
+    let others = || {
+        let own = out.masters.first().and_then(|m| font.master(&m.id).ok());
+        let from = own.zip(font.instances.get(instance)).map(|(own, i)| values_master(font, own, &i.location));
+        let stated = |m: &Master| m.params.get(TTF_ZONES).is_some() || m.params.get(TTF_STEMS).is_some();
+        from.is_some_and(|m| m.id != main) && font.masters.iter().any(stated)
+    };
+    if hint_master != main || others() {
         lay_out_definitions(font, &main, values.as_deref(), out);
+    }
+    settle_deltas(font, instance, out, warnings);
+}
+
+/// Leaves the zones and stems of the instance font `out` the pixel deltas of static instance
+/// `instance` of `font` only, in the column of the one master `out` has: those of the column
+/// named after the instance, else of the master the instance sits at. Away from the masters a
+/// column of theirs counts for nothing, as a pixel at one size has no value in between; then
+/// `warnings` names the zones and stems that lose deltas, when the font has TrueType hints
+/// (guess on `hinting.tt.zones.deltas`).
+fn settle_deltas(font: &Font, instance: usize, out: &mut Font, warnings: &mut Vec<String>) {
+    let Some(inst) = font.instances.get(instance) else { return };
+    let at = font.master_at(&inst.location).map(|m| m.id.as_str());
+    let mut lost = Vec::new();
+    let Some(master) = Arc::make_mut(&mut out.masters).first_mut() else { return };
+    let id = master.id.clone();
+    for p in master.params.0.iter_mut().filter(|p| !p.disabled && (p.name == TTF_ZONES || p.name == TTF_STEMS)) {
+        let what = if p.name == TTF_ZONES { "zone" } else { "stem" };
+        let Value::Array(items) = &mut p.value else { continue };
+        for (i, item) in items.items.iter_mut().enumerate() {
+            let Value::Dict(d) = item else { continue };
+            // Deltas that cannot be read stay, for the export to report.
+            let Some(table) = d.get(DELTAS).and_then(Value::as_dict).cloned() else { continue };
+            let cells = |column: &str| table.get(column).filter(|c| c.as_dict().is_none_or(|c| !c.is_empty())).cloned();
+            if let Some(own) = cells(&inst.name).or_else(|| at.and_then(cells)) {
+                let mut settled = Dict::default();
+                settled.insert(id.as_str(), own);
+                d.insert(DELTAS, Value::Dict(settled));
+                continue;
+            }
+            d.retain(|key, _| key != DELTAS);
+            if at.is_none() && font.masters.iter().any(|m| cells(&m.id).is_some()) {
+                let name = d.get("name").and_then(Value::as_str).map_or_else(|| (i + 1).to_string(), |n| format!("`{n}`"));
+                lost.push(format!("{what} {name}"));
+            }
+        }
+    }
+    let hinted = || {
+        out.glyphs.iter().any(|g| g.layers.iter().any(has_tt_instructions))
+            || HintSettings::for_instance(out, instance, &id).is_ok_and(|s| s.autohint == Some(true))
+    };
+    if !lost.is_empty() && hinted() {
+        let more = lost.len().saturating_sub(MAX_NAMED_GLYPHS);
+        lost.truncate(MAX_NAMED_GLYPHS);
+        let rest = if more > 0 { format!(" and {more} more") } else { String::new() };
+        warnings.push(format!(
+            "instance `{}` lies between the masters, whose pixel deltas do not interpolate, so it has none for {}{rest}; deltas in a column named after the instance apply to it",
+            inst.name,
+            lost.join(", ")
+        ));
     }
 }
 
