@@ -1657,8 +1657,8 @@ fn hint_list_of(font: &Font, m: &Master, name: &str) -> (Vec<f64>, bool) {
     (if own.iter().all(|v| *v == 0.0) { Vec::new() } else { own }, false)
 }
 
-/// Where the user set one of [`HINT_LISTS`] on `origin`, the [`values_master`], or a weighted one, `params`
-/// (those of `origin`, in the instance) gets that list interpolated over what each weighted master exports,
+/// Where the user set one of [`HINT_LISTS`] on the origin master or a weighted one, `params` (the
+/// origin's, in the instance) gets that list interpolated over what each weighted master exports,
 /// number by number, as fontMath does (mathInfo.py, MIT License). Where no weighted master states the
 /// list, the instance's zones or stems apply. Where the lists differ in length, the origin's stays,
 /// or its zones or stems when it states none, with a note.
