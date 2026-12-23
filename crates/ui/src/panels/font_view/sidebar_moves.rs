@@ -50,7 +50,8 @@ pub fn moves(model: &SidebarModel, row: &SidebarRow) -> Vec<(Move, Vec<Msg>)> {
     out
 }
 
-/// The move of `row` to `index` in `parent`, and the selection that follows a selected entry to its new path.
+/// The move of `row` to `index` in `parent`, and the selection that follows the entry, or those in its folder, to the
+/// new path.
 fn post(model: &SidebarModel, row: &SidebarRow, parent: &[String], index: usize) -> Vec<Msg> {
     let mut params = json!({ "filter": path_value(&row.path), "index": index });
     // The section alone is the top level, which the command takes as no parent.
@@ -62,8 +63,12 @@ fn post(model: &SidebarModel, row: &SidebarRow, parent: &[String], index: usize)
     let mut out = vec![Msg::run("fontView.moveFilter", params)];
     let mut moved = parent.to_vec();
     moved.extend(row.path.last().cloned());
-    if moved != row.path && model.selected.contains(&row.path) {
-        let entries: Vec<Value> = model.selected.iter().map(|path| path_value(if *path == row.path { &moved } else { path })).collect();
+    if moved != row.path && model.selected.iter().any(|path| path.starts_with(&row.path)) {
+        let follow = |path: &Vec<String>| match path.strip_prefix(row.path.as_slice()) {
+            Some(inside) => path_value(&[moved.as_slice(), inside].concat()),
+            None => path_value(path),
+        };
+        let entries: Vec<Value> = model.selected.iter().map(follow).collect();
         out.push(Msg::Shell(CommandRef::with_params("fontView.selectSidebarEntries", json!({ "entries": entries, "mode": "replace" }))));
     }
     out
@@ -73,6 +78,8 @@ fn post(model: &SidebarModel, row: &SidebarRow, parent: &[String], index: usize)
 #[allow(clippy::unwrap_used)]
 mod tests {
     use serde_json::json;
+
+    use craft::ui::runtime::commands::CommandRef;
 
     use super::{Move, moves};
     use crate::app::Msg;
@@ -106,5 +113,20 @@ mod tests {
         assert_eq!(of("filters/Two", Move::Into("Folder".into())), run(json!({"filter": "filters/Two", "index": 1, "parent": "filters/Folder"})));
         assert_eq!(of("filters/Folder/Inner", Move::Out), run(json!({"filter": "filters/Folder/Inner", "index": 2})));
         assert_eq!(of("filters/One", Move::Out), None, "at the top already");
+    }
+
+    #[test]
+    fn a_selected_entry_follows_the_folder_it_is_in() {
+        let rows =
+            vec![row("filters", "section"), row("filters/Outer", "folder"), row("filters/Folder", "folder"), row("filters/Folder/Inner", "list")];
+        let selected = ["filters/Folder/Inner", "filters/Outer"].map(|p| row(p, "").path).to_vec();
+        let model = SidebarModel { has_font: true, rows, selected, ..SidebarModel::default() };
+        let entry = model.rows.iter().find(|r| r.path.join("/") == "filters/Folder").unwrap();
+        let (_, posts) = moves(&model, entry).into_iter().find(|(m, _)| *m == Move::Into("Outer".into())).unwrap();
+        let entries = json!(["filters/Outer/Folder/Inner", "filters/Outer"]);
+        assert_eq!(
+            posts.get(1),
+            Some(&Msg::Shell(CommandRef::with_params("fontView.selectSidebarEntries", json!({"entries": entries, "mode": "replace"}))))
+        );
     }
 }

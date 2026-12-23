@@ -66,6 +66,9 @@ pub(crate) fn refusal(app: &GlyphCraftApp, at: Option<&(Scene<'_>, &Selection)>,
         "glyph.setStatus" if status::definitions(font).is_empty() => {
             Some("the font has no statuses: add them with Font › Status Definitions… first".into())
         }
+        "filter.nonLinearTransform" if at.is_some() && app.view.edit_background => {
+            Some("this changes the foreground: leave the background first".into())
+        }
         "glyph.setStatus" | "filter.nonLinearTransform" => (!app.targets_chosen()).then(|| SELECT_GLYPH.into()),
         "glyph.autotraceImage" => {
             let has = |glyph: &str, layer: &str| font.glyph(glyph).is_some_and(|g| g.layers.iter().any(|l| l.id == layer && l.info.image.is_some()));

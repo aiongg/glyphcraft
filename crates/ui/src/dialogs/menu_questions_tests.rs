@@ -293,3 +293,30 @@ fn paste_after_takes_copied_glyphs_from_the_clipboard() {
     app.drain();
     assert_eq!(width(&app), before * 2.0, "{}", app.status);
 }
+
+/// Selected Glyphs with no glyph selected is refused: the command would take every glyph.
+#[test]
+fn the_selected_glyphs_box_without_a_selection_changes_nothing() {
+    let mut app = app();
+    app.run_request(Msg::Shell(CommandRef::with_params("fontView.show", json!({})))).unwrap();
+    app.drain();
+    app.view.font_view.selected.clear();
+    choose(&mut app, "audit.checkOutlines");
+    set(&mut app, "selectedGlyphs", json!(true));
+    let refused = super::form::confirm(&mut app).unwrap_err();
+    assert!(refused.contains("select glyphs first"), "{refused}");
+    assert_eq!(super::form::inspect(&app)["open"], true);
+    set(&mut app, "selectedGlyphs", json!(false));
+    confirm(&mut app);
+}
+
+#[test]
+fn foreground_commands_are_off_while_the_background_is_edited() {
+    let mut app = app();
+    app.view.edit_background = true;
+    app.drain();
+    for id in ["component.copyTransformation", "filter.nonLinearTransform"] {
+        let why = crate::app::menu_states::greyed(&app).into_iter().find(|(row, _)| *row == id).map(|(_, why)| why);
+        assert!(why.as_ref().is_some_and(|why| why.contains("background")), "{id}: {why:?}");
+    }
+}

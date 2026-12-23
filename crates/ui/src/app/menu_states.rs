@@ -116,6 +116,7 @@ fn greyed_key(app: &GlyphCraftApp) -> u64 {
     app.font_view_targets().hash(&mut h);
     app.view.font_view.selected.hash(&mut h);
     app.view.glyph.hash(&mut h);
+    app.view.edit_background.hash(&mut h);
     crate::canvas::text::text_mode(&app.view).hash(&mut h);
     app.tools.focus.hash(&mut h);
     app.tools.image.hash(&mut h);

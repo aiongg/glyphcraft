@@ -631,3 +631,18 @@ fn the_changed_on_disk_question_and_the_device_notice_each_get_their_answer() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// A click on a tab of a dialog shows that tab, the first time and on the way back.
+#[test]
+fn a_clicked_tab_shows() {
+    let mut t = app(None);
+    send(&mut t, Msg::Shell(CommandRef::with_params("file.export", json!({}))));
+    t.frames(SETTLE);
+    let tabs = |t: &mut TestApp| t.ok("ui.elements", json!({"role": "tab", "limit": 2000}))["elements"].as_array().cloned().unwrap();
+    for label in ["Variable Fonts", "OTF", "Variable Fonts"] {
+        let tab = tabs(&mut t).into_iter().find(|e| e["label"] == label).unwrap_or_else(|| panic!("no tab {label}"));
+        t.ok("ui.click", json!({"element": tab["id"]}));
+        t.frames(3 * SETTLE);
+        assert!(tabs(&mut t).iter().any(|e| e["label"] == label && e["selected"] == true), "{label} shows");
+    }
+}

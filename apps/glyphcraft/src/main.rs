@@ -190,6 +190,11 @@ fn desktop(options: glyphcraft_ui::Options) -> glyphcraft_ui::Options {
         frame_hook: Some(frame_hook),
         preview_host: Some(Box::new(glyphcraft_host::server::PreviewServer::default())),
         print_host: Some(std::sync::Arc::new(spooler::Spooler)),
+        recovery_dir: glyphcraft_engine::recovery::folder(
+            user_files::settings_dir().as_deref(),
+            glyphcraft_engine::recovery::settings_dir_is_own(None),
+            |name| std::env::var_os(name),
+        ),
         recovery: glyphcraft_engine::recovery::Copies::open(
             user_files::settings_dir().as_deref(),
             glyphcraft_engine::recovery::settings_dir_is_own(None),

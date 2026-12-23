@@ -26,3 +26,9 @@ pub fn apply(values: &Map<String, Value>, out: &mut Map<String, Value>) {
         out.insert("glyphs".into(), Value::Null);
     }
 }
+
+/// Whether the box is on while no glyph is selected: the command would read the missing `glyphs` in `params` as every
+/// glyph.
+pub fn lacks_glyphs(values: &Map<String, Value>, params: &Value) -> bool {
+    values.get(SELECTED) == Some(&Value::Bool(true)) && params.get("glyphs").and_then(Value::as_array).is_none_or(Vec::is_empty)
+}

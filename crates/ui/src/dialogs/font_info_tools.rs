@@ -285,8 +285,11 @@ fn label_fields(s: &mut Session, targets: &Map<String, Value>) -> Result<Vec<Fie
         Some(l) => Field { default: json!(l.name), ..Field::text("newName", "Name", MAX_NAME_LEN, "The name applications show") },
         None => Field::text("name", "Name", MAX_NAME_LEN, "The name applications show; a name already in the list gets these values"),
     };
+    if font.axes.len() > MAX_AXES {
+        return Err(format!("Name for Axis Values: the font has more than {MAX_AXES} axes, which this dialog cannot show"));
+    }
     let mut out = vec![name];
-    for axis in font.axes.iter().take(MAX_AXES) {
+    for axis in font.axes.iter() {
         let value = label.and_then(|l| l.location.iter().find(|(tag, _)| *tag == axis.tag)).map(|(_, v)| format_number(*v)).unwrap_or_default();
         let field = Field::text(
             &format!("{AXIS_KEY}{}", axis.tag),

@@ -45,6 +45,9 @@ pub struct Options {
     pub print_host: Option<std::sync::Arc<dyn app::print_host::PrintHost>>,
     /// Where the user's settings are kept between runs (the settings folder).
     pub user_store: Option<Box<dyn app::user_store::UserStore>>,
+    /// The folder of the copies of unsaved work: earlier versions of saved files and crash reports go into folders beside
+    /// it. `None` keeps neither.
+    pub recovery_dir: Option<std::path::PathBuf>,
     /// Where copies of unsaved work are kept until they are saved or closed.
     pub recovery: Option<Box<dyn app::recovery::RecoveryHost>>,
     /// Opens web links and shows files in the file manager (`Opener::system()` on the desktop).
@@ -134,6 +137,10 @@ pub fn open_window(ctx: &egui::Context, options: Options) -> GlyphCraftApp {
     app.clipboard_reader = options.clipboard_reader;
     app.clipboard_flavours = options.clipboard_flavours;
     app.view.extensions.downloads.fetch = options.fetch;
+    if let Some(dir) = &options.recovery_dir {
+        app.session.set_versions_dir(glyphcraft_engine::versions::folder_beside(dir));
+        app.session.crash_start(Some(dir.with_file_name(glyphcraft_engine::crash_reports::FOLDER)));
+    }
     app::startup::launch(&mut app, options.launch.as_ref());
     app::recovery::start(&mut app, options.recovery);
     if let Some(listener) = options.control {

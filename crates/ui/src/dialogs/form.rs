@@ -444,7 +444,13 @@ pub fn switch_tab(app: &mut GlyphCraftApp, index: usize) -> Result<Value, String
     // Several sets of targets are read from the selection again.
     let given = if d.also.is_empty() { d.targets.clone() } else { Map::new() };
     match open_tab_as(app, list, index, &given, &saved, Some(d.serial)) {
-        Ok(shown) => Ok(shown),
+        Ok(shown) => {
+            // The window draws a dialog anew when its revision moves, and a tab's dialog starts at zero.
+            if let Some(tab) = app.dialogs.open.as_mut() {
+                tab.revision += d.revision + 1;
+            }
+            Ok(shown)
+        }
         Err(e) => {
             // The tab showing stays, unless putting its preview away already closed it.
             if d.mode == Mode::RunOnOk {
@@ -573,6 +579,9 @@ fn confirm_by(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     let Some(d) = &app.dialogs.open else { return Err("no dialog is open".into()) };
     if let Some(label) = d.missing_file() {
         return Err(format!("{}: choose a file for {label} first", d.title));
+    }
+    if super::scope::lacks_glyphs(&d.values, &d.params()) {
+        return Err(format!("{}: select glyphs first, or turn Selected Glyphs off", d.title));
     }
     if d.mode == Mode::RunOnOk {
         return run_on_ok(app, person);

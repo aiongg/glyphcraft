@@ -36,6 +36,7 @@ pub fn missing(app: &GlyphCraftApp, id: &str) -> Option<String> {
             need(palette::read(font, None).is_ok_and(|p| p.palettes().is_empty()), "the font has no colour palettes: add one in Font Info first")
         }
         "edit.copyMetrics" => need(!app.targets_chosen(), "select the glyphs to change first"),
+        "component.copyTransformation" if edits && app.view.edit_background => need(true, "this changes the foreground: leave the background first"),
         "component.copyTransformation" if !edits => need(true, "edit a glyph with two or more components first"),
         "component.copyTransformation" => {
             need(crate::dialogs::copy_to::shown_components(app) < 2, "the glyph has fewer than two components in this layer")

@@ -122,19 +122,26 @@ pub fn picked(app: &GlyphCraftApp, command: CommandRef) -> CommandRef {
     }
     let files = given.and_then(|m| m.get("files")).and_then(Value::as_array);
     let paths: Vec<PathBuf> = files.into_iter().flatten().filter_map(Value::as_str).map(PathBuf::from).collect();
-    let params = if app.font_view_shows() { font_view_params(app, &paths) } else { canvas_params(app, &paths) };
+    let params = if app.font_view_shows() {
+        font_view_params(app, &app.view.font_view.selected, &paths)
+    } else if app.targets_chosen() {
+        canvas_params(app, &paths)
+    } else {
+        font_view_params(app, &[], &paths)
+    };
     match params {
         Some(params) => CommandRef::with_params(command.id, params),
         None => command,
     }
 }
 
-/// The `glyph.addImage` parameters for `paths` chosen while Font View shows; `None` without an image.
-fn font_view_params(app: &GlyphCraftApp, paths: &[PathBuf]) -> Option<Value> {
+/// The `glyph.addImage` parameters for `paths` chosen for the glyphs `selected` in Font View, or by their names for
+/// none; `None` without an image.
+fn font_view_params(app: &GlyphCraftApp, selected: &[String], paths: &[PathBuf]) -> Option<Value> {
     let files = image_paths(paths.iter().map(PathBuf::as_path));
     let font = app.session.font().ok()?;
     let master = &crate::shell::masters::current_master(font, &app.view.layers)?.id;
-    let glyphs: Vec<&String> = app.view.font_view.selected.iter().filter(|name| font.glyph(name).is_some()).collect();
+    let glyphs: Vec<&String> = selected.iter().filter(|name| font.glyph(name).is_some()).collect();
     match files.as_slice() {
         [] => None,
         [one] if !glyphs.is_empty() => Some(json!({"files": [one], "glyphs": glyphs, "layer": master})),
