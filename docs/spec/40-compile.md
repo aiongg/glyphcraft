@@ -727,7 +727,7 @@ all five.
 | Version string | `Version M.mmm` | same plus `;fontc <ver>` | `Version x.xxx;addfeatures <ver>`, "Development" unless `-r` | `Version M.mmm;GlyphCraft <ver>` from exports (the `versionStamp` option); a stated version string as written, `%d` forms filled |
 | Unique id | `ver;vendor;psname` | same | `x.xxx;vendor;FontName[;license]` | fontc style |
 | Static instance names and classes | glyphsLib's style-linked names (the instance's bold and italic flags and base style), its familyNames and style-map parameters; `usWeightClass` and `usWidthClass` from the location on a weight or width axis | no static instances | fontmake's, plus the keys only the handbook describes (§ 4a); without a weight or width axis, the instance's Weight Class and Width Class |
-| Vendor id default | four spaces (fontTools) | `NONE`, also for four spaces | from notice string, else `UKWN` | `NONE`, as fontc |
+| Vendor id default | `NONE` (ufo2ft); four spaces when the source states them | four spaces; fontc 1.0.0 as released `NONE` | from notice string, else `UKWN` | `NONE`, also for four spaces |
 | fsType default | not checked | bit 2 for UFO, bit 3 for Glyphs | from source font | explicit in source |
 | OS/2 version | 4 (per a write-fonts comment) | 4 | 3, or 4 when bits 7 to 9 used | 4 |
 | Typo metrics default | ascender / descender / max(0, 1.2 em + desc − asc) | same | from d-height or cap height; desc = asc − em; gap = 1.2 em − asc + desc | fontc rule |
@@ -1350,8 +1350,9 @@ the binary only; compilation never changes the source.
    Other sources get −100 and 50; confirm these against the reference app's output.
 5. **fsType default per source format.** Answered: a UFO without `openTypeOS2Type` gets bit 2,
    as fontmake writes it, and other sources bit 3 (`compile.os2FsType`).
-6. **Vendor id default.** Answered for M2: `NONE`, as fontc 1.0.0 writes it, also for a source
-   that sets four spaces (`docs/plans/M2.md` § 3). makeotf writes `UKWN`, fontmake four spaces.
+6. **Vendor id default.** Answered for M2: `NONE`, also for a source that sets four spaces
+   (`docs/plans/M2.md` § 3). fontmake writes `NONE` when the source has none, fontc at the pinned
+   commit four spaces, makeotf `UKWN`.
 7. **CFF2 table order.** write-fonts and fontTools both pick the CFF physical order only when a
    `CFF ` table is present, so CFF2 fonts get the TrueType list. Harmless, but confirm that this is
    what fontmake-built CFF2 fonts look like before our oracle diff treats order as significant.

@@ -35,6 +35,7 @@ mod rule_order;
 pub mod tools;
 mod values;
 pub mod variable;
+pub mod versions;
 
 #[cfg(test)]
 mod decoded_tests;

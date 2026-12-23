@@ -1,6 +1,6 @@
 //! Report files of a run (`--report json|html`, `--html-only`).
 //!
-//! A run writes its JSON document (the `--json` output: `sources`, `summary`, and for the
+//! A run writes its JSON document (the `--json` output: `tool`, `sources`, `summary`, and for the
 //! variable and instance runs `measure`, `skipped` and `unreadable`) to [`REPORT_JSON`] and, for `html`, a
 //! page rendered from it to [`REPORT_HTML`]. `--html-only` renders the page again from the JSON
 //! file without running anything. The page is drawn from the JSON value, not from the typed
@@ -119,6 +119,12 @@ pub fn html(doc: &Value) -> String {
         out,
         "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>Oracle comparison</title><style>{STYLE}</style></head><body>\n<h1>Oracle comparison</h1>\n"
     );
+    let components = items(doc.get("tool").and_then(|t| t.get("components")));
+    if !components.is_empty() {
+        let label = |c: &Value| [text(c.get("name")), text(c.get("version")), text(c.get("commit"))].join(" ");
+        let names: Vec<String> = components.iter().take(MAX_ROWS).map(|c| esc(label(c).trim_end())).collect();
+        let _ = writeln!(out, "<p>Reference: {}.</p>", names.join(", "));
+    }
     let summary = doc.get("summary");
     if let Some(s) = summary {
         let _ = writeln!(

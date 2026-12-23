@@ -266,17 +266,35 @@ fn meta_to_ufo(v: &Value) -> Option<Value> {
             continue;
         }
         // One entry may list several language tags, which the UFO holds as items of their own.
-        let items: Vec<Value> = if META_LISTS.contains(&tag) {
-            data.split(',').map(str::trim).filter(|t| !t.is_empty()).map(string).collect()
-        } else {
-            vec![string(data)]
-        };
+        let items: Vec<Value> = if META_LISTS.contains(&tag) { language_tags(data).collect() } else { vec![string(data)] };
         match out.get_mut(tag) {
             Some(Value::Array(a)) => a.items.extend(items),
             _ => out.insert(tag, array(items)),
         }
     }
     Some(sorted_keys(Value::Dict(out)))
+}
+
+/// The UFO's meta table with each language tag an item of its own; None when a language tag list is
+/// no array of strings.
+fn split_meta_lists(v: &Value) -> Option<Value> {
+    let mut out = Dict::new();
+    for (tag, data) in &v.as_dict()?.entries {
+        if META_LISTS.contains(&tag.as_str()) {
+            let mut tags = Vec::new();
+            for item in &data.as_array()?.items {
+                tags.extend(language_tags(item.as_str()?));
+            }
+            out.insert(tag.as_str(), array(tags));
+        } else {
+            out.insert(tag.as_str(), data.without_spellings());
+        }
+    }
+    Some(sorted_keys(Value::Dict(out)))
+}
+
+fn language_tags(list: &str) -> impl Iterator<Item = Value> {
+    list.split(',').map(str::trim).filter(|t| !t.is_empty()).map(string)
 }
 
 /// The reverse, each entry `{data, tag}` as the reference's format sorts it; the language tags of
@@ -573,13 +591,18 @@ fn typable(key: &str) -> bool {
 /// Whether the writer's value `written` for key `key` gives back the value `read` from the file.
 /// Palette colours compare as the 8-bit components the model and `CPAL` hold: a colour written
 /// with fewer decimals (`0.502` for 128, as a decompiled version 4 dictionary has it) is the
-/// same colour.
+/// same colour. The language tag lists of the meta table compare tag by tag: an item of the file
+/// may hold several (`Latn,Cyrl`), which the writer gives as items of their own.
 pub(crate) fn writes_back(key: &str, written: &Value, read: &Value) -> bool {
     if written == read {
         return true;
     }
-    let palettes = OWN_KEYS.iter().any(|(_, k, conv)| *k == key && *conv == Conv::Palettes);
-    palettes && to_model(Conv::Palettes, written).is_some_and(|w| to_model(Conv::Palettes, read).is_some_and(|r| r == w))
+    let same = |f: fn(&Value) -> Option<Value>| f(written).is_some_and(|w| f(read).is_some_and(|r| r == w));
+    match OWN_KEYS.iter().find(|(_, k, _)| *k == key).map(|(_, _, conv)| conv) {
+        Some(Conv::Palettes) => same(|v| to_model(Conv::Palettes, v)),
+        Some(Conv::Meta) => same(split_meta_lists),
+        _ => false,
+    }
 }
 
 /// What the writer gives each master read from a UFO, by master id.
@@ -914,6 +937,31 @@ mod tests {
         assert_eq!((&m.icon, &m.name_parts, &m.params), (&was.icon, &was.name_parts, &was.params));
         assert_eq!(m.user_data, was.user_data, "the typed keys are not user data");
         assert_eq!(ufo::write(&back).unwrap(), files, "it comes back unchanged");
+    }
+
+    #[test]
+    fn a_meta_table_item_with_several_language_tags_is_typed_and_kept() {
+        let lib = |tags: &str| {
+            let mut files = ufo::write_plain(&Font::new("Meta")).unwrap();
+            let meta = format!("<key>public.openTypeMeta</key><dict><key>slng</key><array>{tags}</array></dict></dict>\n</plist>");
+            let old = text(&files, "lib.plist");
+            let at = old.rfind("</dict>").unwrap();
+            files.insert("lib.plist".into(), format!("{}{meta}", &old[..at]).into_bytes());
+            files
+        };
+        for tags in ["<string>Latn,Cyrl</string>", "<string>Latn, Cyrl</string><string>Grek</string>", "<string>Latn</string>"] {
+            let font = ufo::read(&lib(tags)).unwrap();
+            assert!(font.info.params.get("meta Table").is_some(), "{tags}");
+            assert!(font.masters[0].user_data.get("public.openTypeMeta").is_none(), "{tags}");
+            // The file keeps its spelling.
+            let saved = text(&ufo::write(&font).unwrap(), "lib.plist");
+            let items: Vec<&str> = tags.split_inclusive("</string>").collect();
+            assert!(items.iter().all(|i| saved.contains(i)), "{tags}: {saved}");
+        }
+        // A list that is no list of texts is left as it is.
+        let font = ufo::read(&lib("<integer>3</integer>")).unwrap();
+        assert!(font.info.params.get("meta Table").is_none());
+        assert!(font.masters[0].user_data.get("public.openTypeMeta").is_some());
     }
 
     #[test]
