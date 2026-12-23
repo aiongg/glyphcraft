@@ -432,3 +432,30 @@ fn an_opened_variable_font_with_variable_feature_code_exports_static_fonts() {
         assert!(numbers.iter().all(|n| words.contains(n)) && !text.contains("wght"), "{target:?}: {text}");
     }
 }
+
+/// Each lookup a record adds names the substitute glyph of the next record, so each round finds one
+/// more record that stays. Past the rounds, or the work they share, every record stays; one that
+/// nothing names converts otherwise.
+#[test]
+fn records_that_name_one_another_take_a_bounded_number_of_rounds() {
+    let names: Vec<String> = (0..300).map(|i| format!("g{i}")).collect();
+    // (records in the chain, units of work, records left to convert)
+    for (chain, units, convert) in [(10u16, write::MAX_LAYOUT_WORK, 1), (200, write::MAX_LAYOUT_WORK, 0), (10, 1_500, 0)] {
+        // One glyph by the glyph `delta` after it.
+        let sub = |glyph: u16, delta: u16| (1, 1, vec![1, 6, delta, 1, 1, glyph]);
+        // Lookup 0 names glyph 11; record `k` adds lookup `k`, glyph 11 + `k` by the one before it.
+        let mut lookups = vec![sub(1, 10)];
+        lookups.extend((1..=chain).map(|k| sub(11 + k, 0xFFFF)));
+        lookups.push(sub(2, 3));
+        let mut records: Vec<((u16, u16), u16)> = (1..=chain).map(|k| ((11 + k, 10 + k), k)).collect();
+        records.push(((2, 5), chain + 1));
+        let bytes = write::tests::gsub(&lookups);
+        let mut alternates = crate::feature_variations::tests::plan_of(&records);
+        let mut leaving = Leaving { alternates: &mut alternates, layers: HashSet::new(), work: Work { units, ..Work::default() } };
+        let made = rebuild(&FontRef::new(&bytes).unwrap(), &names, &[], false, false, &HashSet::new(), &mut leaving).unwrap();
+        assert_eq!(alternates.len(), convert, "{chain} records, {units} units");
+        // Every lookup is written but that of a record that converts.
+        let rules = code(&made.features.prefixes, PREFIX).matches("sub g").count();
+        assert_eq!(rules, lookups.len() - convert, "{chain} records, {units} units");
+    }
+}
