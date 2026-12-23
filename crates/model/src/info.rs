@@ -35,7 +35,16 @@ impl Param {
     pub fn new(name: impl Into<String>, value: Value) -> Self {
         Self { name: name.into(), value, disabled: false, extra: Extra::new() }
     }
+
+    /// Whether this is a font information value kept as a UFO had it ([`AS_WRITTEN`]).
+    pub fn is_as_written(&self) -> bool {
+        self.extra.get(Family::Ufo, AS_WRITTEN).is_some()
+    }
 }
+
+/// The [`Param::extra`] key (UFO family) of a value of a UFO's `fontinfo.plist` that its reader
+/// could not turn into the model's own form and kept as it was, under its UFO name.
+pub const AS_WRITTEN: &str = "raw";
 
 /// A yes-or-no parameter's value: a boolean, or a number (also as text) that is on unless it is
 /// 0, as glyphsLib reads these parameters. `None` for any other value.
