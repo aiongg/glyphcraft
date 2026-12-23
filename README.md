@@ -27,8 +27,8 @@ What to expect:
 
 - Most of the listed features are built, but "built" does not mean finished in every detail: of 44
   features recorded as complete that we tried out, 10 lacked something.
-- The window has had little use by people. Automated tests cover it, but the latest changes have not
-  been tried by hand, and some newer features can be reached only by command.
+- The window has had little use by people. Automated tests cover it, and scripts open every menu
+  item and dialog, but few hands have worked in it.
 - The editor follows public documentation of the leading commercial editor. It has not been
   compared with that app side by side.
 - There are no installers and no update check yet: build it from source. It has run on Linux and
@@ -39,6 +39,18 @@ Known problems that can lose work:
 - Renaming a glyph that is in a kerning group can overwrite the groups of the other masters in a UFO
   or designspace project whose masters have different groups.
 - Pasting an extremely long run of opening brackets into a number field of a panel crashes the app.
+
+Known gaps in the window:
+
+- Colour: one path cannot take a palette colour (it takes a fixed colour), and a shadow's blur,
+  offset and colour cannot be edited.
+- The Bitmap Glyph Editor copies and pastes the whole bitmap, not a part of it.
+- Font View's filters move through a menu, not by dragging.
+- The Export dialog has no test install, and the embedding permission (fsType) is set as a custom
+  parameter.
+- These settings are reached by command only: the stem scale of small caps, the width of ink traps,
+  the size of loops, and Same Width and Same Height that keep no proportions.
+- Freezing features works on compiled fonts, from the command line.
 
 ## Try it
 

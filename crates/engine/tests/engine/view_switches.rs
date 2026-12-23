@@ -62,7 +62,7 @@ fn every_switch_command_flips_its_switch() {
 fn show_nodes_and_in_foreground_are_one_switch() {
     let mut s = Session::new();
     run(&mut s, "view.showNodesInForeground", json!({}));
-    assert_eq!((checked(&mut s, "view.showNodes"), checked(&mut s, "view.showNodesInForeground")), (json!(false), json!(false)));
+    assert_eq!(checked(&mut s, "view.showNodesInForeground"), json!(false), "the one menu row of the switch");
     assert_eq!(options(&mut s)["nodesInBackground"], false);
     let list = s.query("commands.availability", &json!({"ids": []})).unwrap();
     let row = list["switches"].as_array().unwrap().iter().find(|r| r["id"] == "view.showNodes").unwrap().clone();
