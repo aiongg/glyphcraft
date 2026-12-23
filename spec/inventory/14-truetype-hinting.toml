@@ -1057,7 +1057,7 @@ summary = "Edit View context-menu toggle that labels every on-curve node with it
 ref = "TrueType Hinting › Show Point Indexes"
 status = "handbook"
 guesses = ["The point numbers show with every tool, not only the TrueType Instructor, since the handbook puts the toggle in the Edit View context menu; the reference app would settle it.", "The canvas context menu offers the toggle only while the TrueType Instructor is active, so other tools' menus stay short; the reference app would settle whether every tool's menu has it."]
-notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: labels each on-curve node with the number hint.tt.getPointIndexes gives for the edited layer master, overlaps removed; the numbers are cached per document revision. The canvas context menu offers it in its Instructor section. Documented, not yet observed. The command and its state are the engine's (`cmd/hint_view.rs`), reported by `view.getDisplayOptions` under `instructor`; the window keeps its own copy."
+notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: labels each on-curve node with the number hint.tt.getPointIndexes gives for the edited layer master, overlaps removed, or the nodes' own numbers for a glyph exported with its own program; the numbers are cached per document revision. The canvas context menu offers it in its Instructor section. Documented, not yet observed. The command and its state are the engine's (`cmd/hint_view.rs`), reported by `view.getDisplayOptions` under `instructor`; the window keeps its own copy."
 
 [[command]]
 id = "hint.tt.selectInstructions"
@@ -1080,13 +1080,13 @@ label = "Get Point Indexes"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, instance?: name, master?: id, removeOverlaps?: bool (default true)}"
+params = "{glyph: name, instance?: name, master?: id, removeOverlaps?: bool (default true), autohint?: bool (default false), ownProgram?: bool (default false)}"
 area = "hinting-tt"
 milestone = "M10"
-summary = "Read-only query returning, for each source node of the glyph, the point index it receives in the exported quadratic outline. Headless counterpart of Show Point Indexes, for agents writing control instructions."
+summary = "Read-only query returning, for each source node of the glyph, the point index it receives in the exported quadratic outline. Headless counterpart of Show Point Indexes, for agents writing control instructions or glyph programs."
 ref = "TrueType Hinting › Show Point Indexes"
 status = "inferred"
-notes = "M10.19, crates/engine/src/cmd/hint_points.rs over crates/compile/src/points.rs: the numbers come from the same point map the export uses, for the main master, a master given by id or a named static instance, with overlap removal on unless removeOverlaps is false; export parameters that rename or decompose glyphs are not applied. Tested against the exported glyf."
+notes = "M10.19, crates/engine/src/cmd/hint_points.rs over crates/compile/src/points.rs: the numbers come from the same point map the export uses, for the main master, a master given by id or a named static instance, with overlap removal on unless removeOverlaps is false; export parameters that rename or decompose glyphs are not applied. A glyph the export writes with its own program (`hint.tt.setAssembly`, or kept from an opened font) has its layer's nodes as its points, in the order the program numbers them and without overlap removal; the export and the query decide that with one function (`own_program` in crates/compile/src/tt_hints.rs), and the reply says so in `ownProgram`. `ownProgram: true` gives those numbers before the glyph has a program; `autohint: true` gives those of an export with the Autohint option, which leaves such programs out and whose control instructions count these points (an instance's Autohint parameter overrides the option). The numbers are a static font's: a variable font leaves out the program of a glyph whose shapes differ between its masters, and numbers its points as it does those of any other glyph. Tested against the exported glyf."
 own = true
 
 # ---------------------------------------------------------------------------------------------

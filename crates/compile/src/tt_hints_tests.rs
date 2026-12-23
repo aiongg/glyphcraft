@@ -177,6 +177,114 @@ fn point_indexes_name_the_exported_points() {
     }
 }
 
+/// `I` of a static font of two masters (weights 100 and 200) and three instances: `Medium` at 150,
+/// `Light` at 100 and `Auto`, there too with the Autohint parameter on. `I` is two overlapping
+/// squares with the own program `text`.
+fn overlapping_with_a_program(text: &str) -> Font {
+    let mut f = hinted_font();
+    {
+        let mut g = f.glyph_mut("I").unwrap();
+        g.layers[0].width = 300.0;
+        g.layers[0].shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 200.0, 200.0)), Shape::Path(Path::rect(100.0, 100.0, 300.0, 300.0))];
+        glyphcraft_hinting::imported::set_imported_program(&mut g.layers[0], text.into());
+    }
+    let mut f = with_second_master(f);
+    let instances = std::sync::Arc::make_mut(&mut f.instances);
+    for name in ["Light", "Auto"] {
+        instances.push(glyphcraft_model::Instance { name: name.into(), location: vec![100.0], ..Default::default() });
+    }
+    instances[2].params.0.push(Param::new("Autohint", Value::Number(Number::int(1))));
+    f
+}
+
+/// The export and the point numbers agree on whether a glyph has its own program, and so on
+/// whether its points are its nodes, in every case that decides it.
+#[test]
+fn point_indexes_follow_the_glyphs_own_program_when_the_export_writes_it() {
+    const PLAIN: &str = "SVTCA[0]";
+    const CALLS: &str = "PUSHB[ ] 0\nCALL[ ]";
+    let main = || Target::Master("m01".into());
+    let default = Options::default;
+    let edit = |mut f: Font, change: fn(&mut glyphcraft_model::Layer)| {
+        change(&mut f.glyph_mut("I").unwrap().layers[0]);
+        f
+    };
+    let with_functions = |mut f: Font| {
+        for m in std::sync::Arc::make_mut(&mut f.masters) {
+            m.params.0.push(Param::new("fpgm Table Assembly", Value::String(Str::new("PUSHB[ ] 0\nFDEF[ ]\nENDF[ ]"))));
+        }
+        f
+    };
+    let without_hints = |mut f: Font| {
+        std::sync::Arc::make_mut(&mut f.info).params.0.push(Param::new("Export TrueType Hints", Value::Number(Number::int(0))));
+        f
+    };
+    // The program stored for an outline that has a cubic curve.
+    let cubic = |f: Font| {
+        edit(f, |l| {
+            let n = Node::new;
+            l.shapes = vec![Shape::Path(Path::new(
+                true,
+                vec![
+                    n(0.0, 0.0, NodeKind::Line),
+                    n(300.0, 0.0, NodeKind::Line),
+                    n(300.0, 200.0, NodeKind::OffCurve),
+                    n(200.0, 300.0, NodeKind::OffCurve),
+                    n(0.0, 300.0, NodeKind::Curve),
+                ],
+            ))];
+            glyphcraft_hinting::imported::set_imported_program(l, PLAIN.into());
+        })
+    };
+    let moved = |l: &mut glyphcraft_model::Layer| {
+        let Shape::Path(p) = &mut l.shapes[1] else { panic!("a path") };
+        p.nodes[2].x = 350.0;
+    };
+    let strip = Options { hinting: crate::HintingOptions { strip: true, ..Default::default() }, ..default() };
+    let cases: Vec<(&str, Font, Target, Options, bool)> = vec![
+        ("a master", overlapping_with_a_program(PLAIN), main(), default(), true),
+        ("overlaps kept", overlapping_with_a_program(PLAIN), main(), Options { remove_overlap: false, ..default() }, true),
+        ("the other master", overlapping_with_a_program(PLAIN), Target::Master("m02".into()), default(), true),
+        ("an instance at its master", overlapping_with_a_program(PLAIN), Target::Instance(1), default(), true),
+        ("an instance away from it", overlapping_with_a_program(PLAIN), Target::Instance(0), default(), false),
+        ("an instance with Autohint", overlapping_with_a_program(PLAIN), Target::Instance(2), default(), false),
+        ("Autohint on", overlapping_with_a_program(PLAIN), main(), autohinted(), false),
+        ("hints stripped", overlapping_with_a_program(PLAIN), main(), strip, false),
+        ("Export TrueType Hints off", without_hints(overlapping_with_a_program(PLAIN)), main(), default(), false),
+        ("an outline changed since", edit(overlapping_with_a_program(PLAIN), moved), main(), default(), false),
+        ("a cubic outline", cubic(overlapping_with_a_program(PLAIN)), main(), default(), false),
+        ("a program that cannot be assembled", overlapping_with_a_program("NOSUCH[ ]"), main(), default(), false),
+        ("calls without functions", overlapping_with_a_program(CALLS), main(), default(), false),
+        ("calls with functions", with_functions(overlapping_with_a_program(CALLS)), main(), default(), true),
+    ];
+    for (case, f, target, options, own) in cases {
+        let out = compile(&f, &target, crate::Flavour::TrueType, &options).unwrap();
+        let font = FontRef::new(&out.bytes).unwrap();
+        let id = gid(&out, "I");
+        let written = [PLAIN, CALLS].iter().any(|t| program(&font, id) == glyphcraft_ttasm::assemble(t).unwrap());
+        assert_eq!(written, own, "{case}: the export: {:?}", out.warnings);
+        let Some(RawGlyph::Simple(glyph)) = font.loca(None).unwrap().get_glyf(id, &font.glyf().unwrap()).unwrap() else { panic!("{case}: simple") };
+        let points: Vec<_> = glyph.points().collect();
+        let map = crate::points::point_indexes(&f, &target, "I", &options).unwrap().unwrap();
+        assert_eq!((map.own_program, usize::from(map.count)), (own, points.len()), "{case}");
+        // A map that leaves programs out of account is that of an autohinted export.
+        let plain = crate::points::outline_point_indexes(&f, &target, "I", &options).unwrap().unwrap();
+        assert!(!plain.own_program, "{case}");
+        if !own {
+            assert_eq!(map, plain, "{case}");
+            continue;
+        }
+        let glyph = f.glyph("I").unwrap();
+        for (pi, shape) in glyph.layers[0].shapes.iter().enumerate() {
+            let Shape::Path(path) = shape else { panic!("a path") };
+            for (ni, n) in path.nodes.iter().enumerate() {
+                let p = points[usize::from(map.paths[pi][ni].unwrap())];
+                assert_eq!((f64::from(p.x), f64::from(p.y), p.on_curve), (n.x, n.y, true), "{case}: node ({pi}, {ni})");
+            }
+        }
+    }
+}
+
 #[test]
 fn hints_are_left_out_when_stripped_or_switched_off() {
     let mut f = hinted_font();

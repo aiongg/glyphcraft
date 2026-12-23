@@ -287,12 +287,26 @@ fn a_program_set_in_an_opened_truetype_font_numbers_the_fonts_points() {
     let dir = temp("assembly");
     let (ttf, made) = first(source(), &dir, "ttf");
     let mut s = opened(&ttf);
+    let ask = |s: &mut Session, glyph: &str, own: bool| run(s, "hint.tt.getPointIndexes", json!({"glyph": glyph, "ownProgram": own}));
+    let before = ["A", "H"].map(|glyph| ask(&mut s, glyph, true));
     for glyph in ["A", "H"] {
         run(&mut s, "hint.tt.setAssembly", json!({"target": {"glyph": glyph}, "assembly": "SVTCA[1]"}));
     }
     let (_, again) = build(&mut s, &dir, "again.ttf", "ttf");
-    for c in ['A', 'H'] {
-        assert_eq!(points(&again, c), (points(&made, c).0, vec![0x01]), "{c}");
+    for (c, before) in ['A', 'H'].into_iter().zip(before) {
+        let (font, program) = points(&again, c);
+        assert_eq!((&font, program), (&points(&made, c).0, vec![0x01]), "{c}");
+        // The numbers the command gives for the text, before and after it is set.
+        let glyph = c.to_string();
+        assert_eq!(ask(&mut s, &glyph, false), before, "{c}");
+        assert_eq!(before["count"], json!(font.len()), "{c}");
+        for (path, shape) in s.font().unwrap().glyph(&glyph).unwrap().layers[0].shapes.iter().enumerate() {
+            let Shape::Path(p) = shape else { panic!("{c}: a path") };
+            for (i, n) in p.nodes.iter().enumerate() {
+                let at = font[before["paths"][path][i].as_u64().unwrap() as usize];
+                assert_eq!((f64::from(at.0), f64::from(at.1), at.2), (n.x, n.y, n.on_curve()), "{c}: node ({path}, {i})");
+            }
+        }
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -22,7 +22,7 @@
 use std::sync::Arc;
 
 use glyphcraft_hinting::imported::{
-    ImportedProgram, imported_program, numbers_turned, remove_imported_program, set_imported_program, set_numbers_turned,
+    ImportedProgram, imported_program, new_program_numbers_turned, remove_imported_program, set_imported_program, set_numbers_turned,
 };
 use glyphcraft_hinting::settings::{CVT_TABLE, FPGM_TABLE_ASSEMBLY, IMPORTED_GLYPH_PROGRAM_KEY, PREP_TABLE_ASSEMBLY, main_master};
 use glyphcraft_hinting::tt_instructions;
@@ -41,7 +41,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Set TrueType Instructions",
         [],
         None,
-        "{target: {glyph: name} | \"fpgm\" | \"prep\", master?: id (a glyph: the layer of that master, default the main master; fpgm and prep: that master's parameter, default every master, and the font-level parameter is removed), assembly: string} assemble the text and store it as the glyph's own TrueType program or as the fpgm or prep Table Assembly parameter. One instruction per line as the disassembler writes it (`SVTCA[0]`, `PUSHB[ ] 1 2`, `PUSH 1 1000`); numbers after any other instruction are pushed before it, the last on top. Text that assembles to nothing removes the program. A parse error changes nothing and names the line → {target, master, bytes, instructions, assembly: the stored text, changed: bool, warnings: [text] (a glyph program: the layer also has Instructor hints; the program needs font programs the master lacks, so export leaves it out; or it calls functions that the fpgm and prep Table Assembly parameters do not define)}",
+        "{target: {glyph: name} | \"fpgm\" | \"prep\", master?: id (a glyph: the layer of that master, default the main master; fpgm and prep: that master's parameter, default every master, and the font-level parameter is removed), assembly: string} assemble the text and store it as the glyph's own TrueType program or as the fpgm or prep Table Assembly parameter. One instruction per line as the disassembler writes it (`SVTCA[0]`, `PUSHB[ ] 1 2`, `PUSH 1 1000`); numbers after any other instruction are pushed before it, the last on top. Points have the numbers hint.tt.getPointIndexes gives with ownProgram true. Text that assembles to nothing removes the program. A parse error changes nothing and names the line → {target, master, bytes, instructions, assembly: the stored text, changed: bool, warnings: [text] (a glyph program: the layer also has Instructor hints; the program needs font programs the master lacks, so export leaves it out; or it calls functions that the fpgm and prep Table Assembly parameters do not define)}",
         has_doc,
         run
     )]
@@ -444,9 +444,7 @@ fn run(s: &mut Session, v: &Value) -> Result<Value> {
                 ImportedProgram::Absent | ImportedProgram::Stale => None,
             };
             let absent = matches!(imported_program(layer), ImportedProgram::Absent);
-            // A new text numbers the points as the one it replaces, and the first one in an opened TrueType font as that
-            // font does.
-            let turned = if absent { font.source.truetype_outlines } else { numbers_turned(layer) };
+            let turned = new_program_numbers_turned(font, layer);
             let changed = if remove { !absent } else { current != Some(assembled.text.as_str()) };
             if !remove && tt_instructions(layer).is_ok_and(|list| !list.is_empty()) {
                 warnings.push("the layer also has TrueType Instructor hints: export writes these instructions in their place".into());
