@@ -601,6 +601,7 @@ status = "docs"
 origin = "fontlab"
 notes = "Documented, not yet observed. Kept in the glyph's user data under com.glyphcraft.storedSelections as {name, nodes: [[shape, node]], anchors, components}, so .glyphs and UFO files keep it. Commands take explicit targets, so the glyph is required; the shell fills it and the lists from the Edit View selection. At most 256 entries per glyph. This command and edit.removeStoredSelection change the entry of the given name alone: entries past the 256th, or in a form this app does not read, stay in the file as they are."
 guesses = [
+  "The menu item asks for a name in a dialog that offers the first free Selection 1, 2, 3…, and is greyed out with nothing selected.",
   "Selected anchors and components are stored with the nodes, by anchor name and shape index; FontLab documents node selections only, and its panel on a selection with a component would settle it.",
   "Storing an empty selection is refused; FontLab's Add button with nothing selected would settle it.",
 ]
@@ -653,6 +654,7 @@ status = "docs"
 origin = "fontlab"
 notes = "Documented, not yet observed. Works on the edited glyph and layer; glyph and layer, when given, must name them. Replaces the Edit View selection with what resolves on the edited layer. A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 guesses = [
+  "The menu item is a submenu of the edited glyph's stored selections by name, one greyed row without any.",
   "On a layer where only part of a stored selection resolves (an incompatible master), the parts that resolve are selected and the reply counts the rest as missing; recalling where nothing resolves is refused. FontLab's panel on an incompatible master would settle it.",
 ]
 
@@ -1307,6 +1309,7 @@ status = "docs"
 origin = "fontlab"
 notes = "GlyphCraft has no element references (open decision D7, docs/plans/M13.md § 7 question 3), so the command works on components only and its label names components. The reference's label is Copy Element Transformation. Copy and paste are one command with explicit source and targets, so no transform clipboard is kept. Documented, not yet observed. A locked glyph an entry of `to` names is skipped and listed in `skipped`; a locked `glyph` an entry falls back to, and a locked component, are refused."
 guesses = [
+  "The menu item opens a dialog that takes the first selected component as the source and ticks the other selected ones, or with one selected every other component of the layer; it needs two components in the edited layer.",
   "A target entry without `glyph` or `layer` means the source glyph and the source layer's id; the reference copies to whatever is selected, so it has no such default.",
   "An automatically aligned target takes the scale, rotation and slant but keeps the position alignment gives it on the aligned axes; the reference has no automatic alignment, so nothing settles this but use.",
 ]
@@ -1618,6 +1621,7 @@ ref = "FontLab 8 What's new › Test & adjust › Actions (Action sets; Save/Ope
 status = "docs"
 origin = "fontlab"
 guesses = [
+  "The menu item is a submenu of the macros in the Macros folder, which run on the selection as the Script menu's own rows do.",
   "Action sets and macros are one file format and one command; FontLab keeps action sets in its Actions folder apart from scripts, a split GlyphCraft does not copy.",
 ]
 
@@ -1635,6 +1639,7 @@ ref = "FontLab 8 What's new › Test & adjust › Actions (Save/Open sets)"
 status = "docs"
 origin = "fontlab"
 guesses = [
+  "The menu item saves the action set built in the Actions window under a name asked in a dialog, and is greyed out while that set is empty.",
   "An existing file is replaced only when `replace` is true, otherwise the save is refused; FontLab's documentation does not say what saving over an existing set does.",
 ]
 
@@ -2228,6 +2233,9 @@ ref = "FontLab 8 What's new › Metrics & kerning › Kerning (Representative gl
 status = "docs"
 origin = "fontlab"
 notes = "The command behind `kerning.representativeGlyph` (M13.22)."
+guesses = [
+  "The menu item is a submenu of four rows, next and previous for the left and for the right glyph, greyed out without a pair at the current glyph.",
+]
 
 [[command]]
 id = "kerning.autoKernPairList"
@@ -3823,6 +3831,7 @@ status = "docs"
 origin = "fontforge"
 notes = "Moved from M5 to M13 by the M5 plan, which the owner accepted (docs/plans/M5.md § 7 question 5): it goes beyond the primary reference, like the secondary drawing aids the M3 pass moved (docs/plans/M5.md § 2)."
 guesses = [
+  "The menu item asks which glyph to copy from, which values and in which masters; the selected glyphs, or the edited one, are changed.",
   "GlyphCraft copies straight from `from` to the glyphs in `to` in one command, layer by layer with the same layer id (the first master by default); without `to` it only returns the values. FontForge copies to a clipboard and pastes later; commands take explicit targets, so the two steps are one.",
   "The values apply in the order width, lsb, rsb, vertical advance, so copying lsb and rsb together decides the width. A copied value removes the metrics key its field showed, as typing a number does.",
 ]
@@ -3892,6 +3901,7 @@ status = "docs"
 origin = "fontforge"
 notes = "Documented in the secondary reference's manual, not yet observed. The engine never reads the system clipboard: the shell passes the copied glyphs text in json or text, as for edit.paste."
 guesses = [
+  "The menu item pastes the copied glyphs on the clipboard into the edited glyph, and is greyed out in Font View.",
   "Glyphs copied in a font of other units per em are scaled to this font's, advance widths included, as edit.paste scales them; `scale: false` pastes the numbers as they are.",
   "Only whole copied glyphs paste after; a drawing fragment copied from a layer has no advance width and is refused. Pasting a selection from an outline window in the secondary reference would settle it.",
   "Paths and components are pasted; anchors are not, so a word glyph does not get several anchors of one name. The secondary reference's result with anchored glyphs would settle it.",
@@ -4180,6 +4190,7 @@ status = "docs"
 notes = "Built in M13.55b and M13.55c (`crates/engine/src/cmd/bitmap_strikes.rs`) on the model's strikes (`crates/model/src/strike.rs`): removing works; adding with `rasterize: false` gives an empty strike, and with `rasterize` on (the default) fills the strike from the outlines with the preview rasteriser (`glyphcraft_render::render_path`, anti-aliased, non-zero fill). At 1 bit a pixel is on from half coverage; at 2, 4 or 8 bits its level is the covered fraction, rounded. Each bitmap spans the outline's box in whole pixels, the advance is the glyph width scaled and rounded, and the strike's ascent and descent are the master's, scaled and rounded. A bitmap beyond 1,024 pixels a side, more than 64 Mi pixels for one strike or 256 Mi pixels for all the strikes one call adds, or bitmaps that would take the font's strikes past 256 MiB together, is refused; every new strike is measured before any is drawn. A glyph with no paths and no components whose first-master layer has a placed PDF gets the page as its bitmap (X.pdf2): the page is drawn at 4 samples across each bitmap pixel (at most 16 Mi pixels a page, charged against the strike's pixel budget, once for a page repeated on consecutive glyphs; each bitmap pixel of such a glyph is charged as its 16 samples), the image's transform and crop place it, and a pixel's level is the average darkness (alpha × (1 − luminance)) of its samples. A placed PDF that cannot be read or drawn, or would be wider or taller than 1,024 pixels, is left out and named in `warnings` instead of refusing the strike. Documented, not yet observed. Moved from M11 to M13 by the M11 planning pass: it comes from a secondary reference and goes beyond the primary one (owner decision M3 § 7, question 3; M5 § 7, question 5). The primary reference has no strikes; its handbook knows pixel fonts only as outlines drawn with the pixel tool."
 origin = "fontforge"
 guesses = [
+  "The menu item's dialog has check boxes for the strikes to remove and a field for the sizes to add, separated by commas, all with one depth.",
   "A strike to remove given without a depth removes every depth of that size, and one to add without a depth is black and white; the secondary reference's dialog lists sizes with their depth, so its behaviour for a bare size would settle it.",
   "Adding a strike the font already has is refused rather than ignored.",
   "Rasterising draws the first master's exported glyphs only; glyphs that are not exported get no bitmap. Rasterising a font with an unexported glyph in the secondary reference would settle it.",
@@ -4545,6 +4556,7 @@ status = "docs"
 notes = "Built in M13.55b (`crates/engine/src/cmd/bitmap_strikes.rs`) for BDF and PCF files, read by `crates/io-bitmap`, into the open font; M13.55e adds gzip-compressed PCF and BDF (`.pcf.gz`, `.bdf.gz`), Windows FNT and Windows FON, whose every font becomes a strike, and M13.55f adds TeX PK and GF files and Mac bitmap fonts (formats `pk`, `gf`, `nfnt`). A Mac file adds one strike per plain-style size of its first font family; the files of one import may hold 64 strikes in all. H9.bmp.1 builds `asBackground`: one strike's bitmaps are written as PNG files to `imagesFolder` and placed as background images of the glyphs' first-master layers, one pixel to units per em ÷ ppem units, with no strike added. H9.bmp.2 reads the black-and-white and grey strikes of compiled fonts (`EBLC`/`EBDT` or `bloc`/`bdat`, through the binary reader) with each bitmap carrying its glyph's code point and name there; colour strikes stay colour layers. Opening a bitmap font file on its own as a bitmap-only font is `file.open` (M13.55d). The primary reference has no strikes and its handbook says nothing about bitmap fonts, so the model addition (`crates/model/src/strike.rs`: size, depth, name, point size, resolution, ascent, descent, the file's X properties, and per glyph its code, advance, scalable width, offsets and pixels) is ours. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5). Documented, not yet checked in the secondary reference. With `asBackground`, a locked glyph is skipped and listed in `skipped`, and no image is written for it; a locked background image is refused."
 origin = "fontforge"
 guesses = [
+  "The menu item asks for the files with a file chooser and adds their strikes; importing as backgrounds is left to the command line.",
   "A bitmap goes to the glyph whose code point is its code when the file's codes are Unicode, else to the glyph of its name; the summary names both keys but not their order. Importing a BDF whose names and codes disagree into the secondary reference would settle it.",
   "Bitmaps that match no glyph are left out and listed; no glyph is created for them. Importing a BDF with an extra glyph into a font without it, in the secondary reference, would settle it.",
   "A file none of whose strikes has a bitmap that matches a glyph is refused, changing nothing; a strike that matches nothing in a file whose other strikes match (such as a symbol font in a FON file) is left out with a warning.",
@@ -4572,6 +4584,7 @@ status = "docs"
 notes = "Built in M13.55b (`crates/engine/src/cmd/bitmap_strikes.rs`) for BDF and PCF, written by `crates/io-bitmap`, and TeX PK (M13.55f; format `pk`, the default for a path ending in `.pk` or `.<dpi>pk`), each file's `warnings` naming the glyphs PK leaves out (no code, or an earlier glyph's) and those PCF writes without their code (above U+FFFF, or an earlier glyph's): `path` names the file of one strike, `destination` a folder that gets one file per strike. `embedded` and `otb` built in M13.55c on `crates/tables/src/embedded_bitmaps.rs`, which writes `EBDT` and `EBLC` version 2 in the layout fontTools compiles (checked byte for byte against fontTools 4.66 on a two-strike test): image format 1 (small metrics, byte-aligned rows, the model's own layout at 1, 2, 4 and 8 bits), index subtables of format 3, or 1 when the images span more than 64 KiB, a new subtable where more than 8 glyphs without a bitmap lie between two with one, flags 1 (horizontal metrics) and zero vertical line metrics. `embedded` writes the strikes into `font` (a TrueType or OpenType file; default: the open font compiled as TrueType), replacing its bitmap tables, and maps bitmaps to glyph ids by name, else by the glyph's code point through `cmap`. `otb` compiles the open font as TrueType and keeps `head hhea hmtx maxp cmap name OS/2 post`, with a zero-length `glyf`, a short `loca` of zeros, a version 1.0 `maxp` with only the glyph count and `maxZones` 1, and the strikes, as the secondary reference's page on bitmap-only sfnts describes for X11 `.otb` files. Refused: a strike above 255 ppem and a bitmap whose size, offsets or advance do not fit small glyph metrics (one byte each). Documented, not yet checked against files the secondary reference writes. The secondary reference does not list PCF among its export formats; we write it because the reader and writer exist. PCF writes the name, point size and resolution properties the strike's file stated, unless the strike was renamed or resized here (`bitmap.setStrikeProperties`). M13.55e adds `pcf.gz` (one file per strike, like `pcf`), `fnt` (a Windows FNT version 3 file per strike, see the `fnt` format row; what it leaves out is listed in the file's `warnings`) and `fon` (every chosen strike in the one Windows FON file `path` names; `destination` is refused). Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5). Documented, not yet checked in the secondary reference."
 origin = "fontforge"
 guesses = [
+  "The menu item's dialog has a tab for one file per strike, a bitmap-only font, a TrueType font with the strikes in it, and a Windows FON file; embedding into another compiled font is left to the command line.",
   "Files written to a folder are named after the family and the strike, `Family-12.bdf`, or `Family-12@4.bdf` for a grey strike; the secondary reference's file names for several strikes would settle it.",
   "A strike with no stated point size or resolution is written at 72 dpi, so its point size equals its pixel size, and one with no name takes the family name.",
   "A bitmap without a stored code takes the first code point of its glyph when the strike's codes are Unicode.",
@@ -4806,6 +4819,7 @@ status = "docs"
 origin = "fontforge"
 notes = "Moved from M5 to M13 by the M5 plan, which the owner accepted (docs/plans/M5.md § 7 question 5): it goes beyond the primary reference, like the secondary drawing aids the M3 pass moved (docs/plans/M5.md § 2). Built in M13.21 on the side profiles of `glyphcraft_spacing::profile`. Documented, not yet observed."
 guesses = [
+  "The menu item's dialog stores the groups at once, as one undo step, for two or more glyphs selected in Font View, else for every letter and figure; the Kerning Groups Editor shows a proposal first.",
   "Progress and cancel: per side, one unit per glyph profile read and one per glyph grouped; a cancel stops and changes nothing. Our choice.",
   "Two glyphs fall in one group while the root mean square of their side profiles' differences over the band stays under maxDifference; FontForge does not describe its grouping rule.",
   "Each profile is compared as its depth inward from the side's extreme, clipped to `depth`, or to `depthShare` of the x-height (default 0.2; on the corpus measure, docs/plans/M13.md § \"M13.21c\", shares from 10% to 50% agree with the sources' groups about equally well); rows inside the x-height (cap height) where only one glyph has ink count as the full clipping depth, rows in the overshoot zones where only one has ink are left out. Over several masters the largest difference counts.",
@@ -5094,7 +5108,7 @@ summary = "Reads kerning pairs (and ligature data where present) from a legacy m
 ref = "FontForge File menu › Merge Feature Info"
 status = "docs"
 origin = "fontforge"
-notes = "Built (M13.54) in `crates/engine/src/cmd/metrics_files.rs`: AFM through the M5 reader (`crates/spacing/src/afm.rs`), PFM through `crates/spacing/src/pfm.rs`; the file is told apart by its content. Pairs go into each master's left-to-right kerning as glyph pairs, one undo step for all masters; a refused import changes nothing. AFM values are taken as they are (font units), PFM amounts are scaled to the font's units per em. Ligature (`L`) and track kerning data are not read. The menu item has no dialog yet, so from the menu it needs `path` from a caller."
+notes = "Built (M13.54) in `crates/engine/src/cmd/metrics_files.rs`: AFM through the M5 reader (`crates/spacing/src/afm.rs`), PFM through `crates/spacing/src/pfm.rs`; the file is told apart by its content. Pairs go into each master's left-to-right kerning as glyph pairs, one undo step for all masters; a refused import changes nothing. AFM values are taken as they are (font units), PFM amounts are scaled to the font's units per em. Ligature (`L`) and track kerning data are not read. From the menu, `dialog.importKerningFile` asks for the file, the master and what happens to pairs the font has."
 guesses = [
   "`replace` gives a pair the master already has the file's value and keeps every other pair; `addMissing` adds only pairs the master lacks; the reference documentation does not say what happens to existing pairs. Merging a file into a font that already kerns one of its pairs in the reference app would settle it.",
   "Without `masters`, the pairs go into the first master only, as other import commands do; the reference has one master per font.",
@@ -5548,6 +5562,7 @@ status = "docs"
 origin = "robofont"
 notes = "Moved from M6 to M13 by the M6 planning pass: it comes from a secondary reference and goes beyond the primary one, as the M3 and M5 passes moved such rows (owner decision M3 § 7, question 3; M5 § 7, question 5). M13.17; rules follow constructions.ruleGrammar; anchors come from M6's propagation. Implemented on glyphcraft_components::construction. As the extension's builder does, the rules run in file order and each built glyph is visible to the rules after it; a line or rule that fails is listed and the others still run; overwrite and automatic code points default to on, as the builder's sheet does on first use, and the file's option comments preset them. Taken from the project's README and source, not yet observed in the running extension."
 guesses = [
+  "The menu item's dialog takes the rules typed into a text box, or a rules file when none are typed; the status line says how many glyphs were built and why the first unusable rule was not used.",
   "Components a rule places are stored with automatic alignment off, so the realignment after every edit keeps the rule's positions; the original runs where there is no automatic alignment, so nothing there settles it.",
   "Built glyphs get a colour label only when a rule, the file's `# MarkGlyphs:` line or `markColor` gives one; the extension's sheet marks them red by default. Building with the extension's first-use settings would show whether that default stands.",
   "A rule without a `#` note leaves an existing glyph's note as it is; the extension writes the rule's note, empty or not.",
@@ -6220,3 +6235,146 @@ notes = "A text listing the kinds, separated by commas; all four by default. It 
 guesses = [
   "All kinds take links by default, and the setting does not turn off links already made.",
 ]
+
+[[panel]]
+id = "dialog.bitmapStrikes"
+label = "Bitmap Strikes"
+location = "dialog"
+controls = ["check box per strike to remove", "sizes to add, separated by commas", "depth of the added strikes", "draw from the outlines"]
+area = "color"
+milestone = "M13"
+summary = "Adds bitmap strikes to the font and removes strikes."
+ref = "FontForge Element menu › Bitmap Strikes Available"
+status = "docs"
+origin = "fontforge"
+notes = "UI.2: a run-on-OK dialog over `bitmap.setStrikes` (`crates/ui/src/dialogs/bitmap_strikes.rs`), opened by the command's menu item."
+
+[[panel]]
+id = "dialog.exportBitmapStrikes"
+label = "Export Bitmap Strikes"
+location = "dialog"
+controls = ["tabs by kind of file", "check box per strike to write", "format of the separate files", "folder or file"]
+area = "import-export"
+milestone = "M13"
+summary = "Writes bitmap strikes as separate bitmap fonts, a bitmap-only font, a TrueType font with strikes or a Windows FON file."
+ref = "FontForge dialogs › Generate Font › Bitmap Formats"
+status = "docs"
+origin = "fontforge"
+notes = "UI.2: a run-on-OK dialog over `bitmap.exportStrikes` (`crates/ui/src/dialogs/bitmap_strikes.rs`), opened by the command's menu item."
+
+[[panel]]
+id = "dialog.copyMetrics"
+label = "Copy Width / Sidebearings"
+location = "dialog"
+controls = ["glyph to copy from", "check box per value", "check box per master"]
+area = "spacing-kerning"
+milestone = "M13"
+summary = "Gives the selected glyphs the width or sidebearings of another glyph."
+ref = "FontForge Edit menu › Copy Width, Copy VWidth, Copy LBearing, Copy RBearing"
+status = "docs"
+origin = "fontforge"
+notes = "UI.2: a run-on-OK dialog over `edit.copyMetrics` (`crates/ui/src/dialogs/copy_to.rs`), opened by the command's menu item."
+
+[[panel]]
+id = "dialog.copyComponentTransformation"
+label = "Copy Component Transformation"
+location = "dialog"
+controls = ["source component", "check box per component that takes the transformation"]
+area = "components"
+milestone = "M13"
+summary = "Copies the transformation of one component of the edited layer to others."
+ref = "FontLab 8 What's new › Build & assemble › Elements (Copy transformation)"
+status = "docs"
+origin = "fontlab"
+notes = "UI.2: a run-on-OK dialog over `component.copyTransformation` (`crates/ui/src/dialogs/copy_to.rs`), opened by the command's menu item."
+
+[[panel]]
+id = "dialog.importKerningFile"
+label = "Import Kerning from Metrics File"
+location = "dialog"
+controls = ["AFM or PFM file", "master the pairs go into", "which value wins for a pair the font has"]
+area = "import-export"
+milestone = "M13"
+summary = "Imports the kerning pairs of an AFM or PFM file into a master."
+ref = "FontForge File menu › Merge Feature Info"
+status = "docs"
+origin = "fontforge"
+notes = "UI.2: a run-on-OK dialog over `file.importMetricsFile` (`crates/ui/src/dialogs/font_questions.rs`), opened by the command's menu item."
+
+[[panel]]
+id = "dialog.storeSelection"
+label = "Store Selection"
+location = "dialog"
+controls = ["name"]
+area = "drawing"
+milestone = "M13"
+summary = "Asks for the name the current selection is stored under."
+ref = "FontLab 8 What's new › Edit & refine › Selections panel"
+status = "docs"
+origin = "fontlab"
+notes = "UI.2: a run-on-OK dialog over `edit.storeSelection` (`crates/ui/src/dialogs/font_questions.rs`), opened by the command's menu item."
+
+[[panel]]
+id = "dialog.buildKerningGroups"
+label = "Build Kerning Groups"
+location = "dialog"
+controls = ["largest difference", "sides", "replace existing groups"]
+area = "spacing-kerning"
+milestone = "M13"
+summary = "Builds kerning groups from glyphs whose sides have the same shape."
+ref = "FontForge dialogs › Manipulating OpenType Lookups (kerning classes: guess classes)"
+status = "docs"
+origin = "fontforge"
+notes = "UI.2: a run-on-OK dialog over `kerning.buildGroups` (`crates/ui/src/dialogs/font_questions.rs`), opened by the command's menu item."
+
+[[panel]]
+id = "dialog.buildFromConstructions"
+label = "Build Glyphs from Constructions"
+location = "dialog"
+controls = ["text box for the rules", "rules file", "rebuild glyphs that exist"]
+area = "components"
+milestone = "M13"
+summary = "Builds composite glyphs from construction rules, typed or read from a file."
+ref = "RoboFont topics › Accented glyphs (Glyph Construction positioning)"
+status = "docs"
+origin = "robofont"
+notes = "UI.2: a run-on-OK dialog over `font.buildFromConstructions` (`crates/ui/src/dialogs/font_questions.rs`), opened by the command's menu item."
+
+[[panel]]
+id = "dialog.browseVersions"
+label = "Browse Versions"
+location = "dialog"
+controls = ["pop-up menu of the kept versions by date and size", "Revert button"]
+area = "import-export"
+milestone = "M13"
+summary = "Lists the kept versions of the document's file and puts one in place of the open font."
+ref = "Settings › User Settings"
+status = "inferred"
+own = true
+notes = "UI.2: a run-on-OK dialog over `file.revertTo` (`crates/ui/src/dialogs/font_questions.rs`), opened by the command's menu item."
+
+[[panel]]
+id = "dialog.saveRecordedMacro"
+label = "Save Recorded Macro"
+location = "dialog"
+controls = ["name", "replace a macro of this name", "Save, Discard and Keep Recording buttons"]
+area = "extensions"
+milestone = "M13"
+summary = "Ends the recording and saves it as a macro, or drops it."
+ref = "Extensions › Scripts"
+status = "inferred"
+own = true
+notes = "UI.2: a run-on-OK dialog over `script.recordMacro` (`crates/ui/src/dialogs/macros.rs`), opened by the command's menu item."
+
+[[panel]]
+id = "dialog.saveActionSet"
+label = "Save Action Set"
+location = "dialog"
+controls = ["name", "replace a macro of this name"]
+area = "automation"
+milestone = "M13"
+summary = "Saves the action set of the Actions window as a macro."
+ref = "FontLab 8 What's new › Test & adjust › Actions (Save/Open sets)"
+status = "docs"
+origin = "fontlab"
+notes = "UI.2: a run-on-OK dialog over `script.saveActionSet` (`crates/ui/src/dialogs/macros.rs`), opened by the command's menu item."

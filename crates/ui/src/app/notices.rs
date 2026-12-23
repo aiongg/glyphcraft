@@ -6,6 +6,7 @@
 //! | `font.info.pasteRows`: `skipped` | the label, then each skipped row with its reason |
 //! | `component.setTransform`, `component.setAnchor` on several components: `skipped` | the label, then the base glyph of each skipped component with its reason |
 //! | `color.generateDarkPalette`: `palette`, `name` | the new palette's number and name |
+//! | `kerning.buildGroups`, `font.buildFromConstructions` | how many groups or glyphs it built (`dialogs::font_questions::notice`) |
 //! | `font.features.compile`: `errors`, `warnings`, `targetErrors`, `targetWarnings` | how many errors and warnings the code has |
 //! | `font.features.update`: `added`, `updated`, `removed` | how many entries it added, changed and removed |
 //! | any command: `formatWarnings` (what a UFO, UFOZ or designspace save would lose), else the command's own `warnings` | the first warning, and how many follow |
@@ -66,7 +67,7 @@ pub fn notice(id: &str, reply: &Value) -> Option<String> {
     if id == "color.generateDarkPalette" {
         return dark_palette(reply);
     }
-    format_warning(reply)
+    crate::dialogs::font_questions::notice(id, reply).or_else(|| format_warning(reply))
 }
 
 fn label(id: &str) -> &str {

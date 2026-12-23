@@ -88,9 +88,12 @@ pub struct Catalog {
     /// The rows of File › Open Recent (`document_menu`), after File › Open…, and what they were made for.
     recent: Vec<Row>,
     recent_key: Option<u64>,
+    /// The submenus that pick a command's parameter from a list (`menu_lists`), and what they were made for.
+    lists: Vec<Row>,
+    lists_key: Option<u64>,
     /// Each switch row's state (`menu_states::SWITCHES`), as last read.
     checks: Vec<(&'static str, bool)>,
-    /// The engine rows the selection greys out, with why, and what they were worked out for.
+    /// The rows greyed out beyond `enabled`, with why, and what they were worked out for.
     greyed: Vec<(&'static str, String)>,
     greyed_key: Option<u64>,
     /// The commands that open a dialog when fired without parameters (`dialogs::for_command`), asked once.
@@ -125,6 +128,8 @@ impl Catalog {
             documents_key: None,
             recent: Vec::new(),
             recent_key: None,
+            lists: Vec::new(),
+            lists_key: None,
             checks: Vec::new(),
             greyed: Vec::new(),
             greyed_key: None,
@@ -155,7 +160,11 @@ impl Catalog {
     pub fn allowed(&self) -> std::collections::BTreeSet<String> {
         let specs = glyphcraft_engine::cmd::command_specs().iter().enumerate();
         let engine = specs.filter(|(at, spec)| self.enabled.get(*at).copied().unwrap_or(true) && !self.greyed.iter().any(|(id, _)| *id == spec.id));
-        let shell = shell_commands::MODULES.iter().flat_map(|m| m.commands.iter()).map(|c| c.id.to_string());
+        let shell = shell_commands::MODULES
+            .iter()
+            .flat_map(|m| m.commands.iter())
+            .filter(|c| !self.greyed.iter().any(|(id, _)| *id == c.id))
+            .map(|c| c.id.to_string());
         engine.map(|(_, spec)| spec.id.to_string()).chain(shell).collect()
     }
 
@@ -252,6 +261,18 @@ impl Catalog {
         self.rebuild_menu();
     }
 
+    /// Whether the list submenus were last made for `key`.
+    pub fn lists_made_for(&self, key: u64) -> bool {
+        self.lists_key == Some(key)
+    }
+
+    /// Sets the list submenus, made for `key`.
+    pub fn set_list_rows(&mut self, key: u64, rows: Vec<Row>) {
+        self.lists_key = Some(key);
+        self.lists = rows;
+        self.rebuild_menu();
+    }
+
     /// Sets the switch rows' check marks; the menu bar is rebuilt only when one changed.
     pub fn set_checks(&mut self, checks: Vec<(&'static str, bool)>) {
         if self.checks == checks {
@@ -284,7 +305,7 @@ impl Catalog {
 
     fn rebuild_menu(&mut self) {
         let enabled = &self.enabled;
-        let extra: Vec<Row> = self.dynamic.iter().chain(&self.panels).chain(&self.documents).cloned().collect();
+        let extra: Vec<Row> = self.lists.iter().chain(&self.dynamic).chain(&self.panels).chain(&self.documents).cloned().collect();
         let states = MenuStates { checks: &self.checks, greyed: &self.greyed };
         let rebuilt = menu(|at| enabled.get(at).copied().unwrap_or(true), &states, &self.recent, &extra);
         if *self.menu != rebuilt {
@@ -417,6 +438,7 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, recent: &[Row]
             || spec.id == super::document_menu::OPEN_RECENT
             || super::menu_alternates::alternate_of(spec.id).is_some()
             || super::menu_alternates::row_taken_by_dialog(spec.id)
+            || super::menu_lists::LISTED.contains(&spec.id)
         {
             continue;
         }
@@ -435,9 +457,14 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, recent: &[Row]
         }
     }
     for module in shell_commands::MODULES {
-        let shown = |c: &&UiCommand| !c.menu.is_empty() && super::menu_alternates::alternate_of(c.id).is_none();
+        let shown =
+            |c: &&UiCommand| !c.menu.is_empty() && super::menu_alternates::alternate_of(c.id).is_none() && !super::menu_lists::LISTED.contains(&c.id);
         for command in module.commands.iter().filter(shown) {
             let mut row = states.checked(Row::new(command.menu, CommandRef::new(command.id), command.label), command.id);
+            if let Some(why) = states.greyed(command.id) {
+                row.enabled = false;
+                row.tooltip = Some(why.to_string());
+            }
             row.alternate = super::menu_alternates::menu_alternate(command.id);
             rows.push(row);
         }

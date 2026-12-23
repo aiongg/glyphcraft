@@ -12,9 +12,11 @@
 //! A selected placed image supplies the commands that take `image` (Move, Delete, the transformations), with or without
 //! other objects selected.
 //!
-//! Never greyed: commands that open a dialog when fired without parameters (the dialog asks for what is missing), the
-//! component pickers, the Edit menu's clipboard rows (a focused list or text mode takes them), and in text mode the
-//! Delete row.
+//! `menu_needs` greys out more rows, those of commands with a dialog and of shell commands included.
+//!
+//! Otherwise never greyed: commands that open a dialog when fired without parameters (the dialog asks for what is
+//! missing), the component pickers, the Edit menu's clipboard rows (a focused list or text mode takes them), and in
+//! text mode the Delete row.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -24,6 +26,7 @@ use glyphcraft_engine::view_state::switch_key;
 
 use super::GlyphCraftApp;
 use super::context_menu::{item_state, scene_of};
+use super::menu_needs;
 use crate::shell::dock::PanelId;
 
 /// The menu commands that flip an on/off switch: each row shows a check mark while its switch is on. A command that
@@ -73,6 +76,7 @@ pub const SWITCHES: &[&str] = &[
     "window.previewPanel",
     "view.animateAxis",
     "audit.showPanel",
+    "script.recordMacro",
 ];
 
 /// Edit menu rows that a focused list or text mode takes before the selection is asked (`app::clipboard`).
@@ -102,6 +106,8 @@ fn greyed_key(app: &GlyphCraftApp) -> u64 {
     let mut h = DefaultHasher::new();
     app.session.documents().len().hash(&mut h);
     app.session.active().map(|d| (d.id, d.revision)).hash(&mut h);
+    app.session.active().map(|d| d.path.is_some()).hash(&mut h);
+    app.view.actions.set.is_empty().hash(&mut h);
     app.view_revision.hash(&mut h);
     app.targets_chosen().hash(&mut h);
     app.font_view_targets().hash(&mut h);
@@ -114,19 +120,19 @@ fn greyed_key(app: &GlyphCraftApp) -> u64 {
     h.finish()
 }
 
-/// Every engine menu row the selection greys out, with why.
+/// Every menu row greyed out for what is missing (`menu_needs`) or not selected, with why.
 pub fn greyed(app: &GlyphCraftApp) -> Vec<(&'static str, String)> {
+    let mut out: Vec<(&'static str, String)> = menu_needs::NEEDS.iter().filter_map(|&id| menu_needs::missing(app, id).map(|why| (id, why))).collect();
     if app.session.font().is_err() {
-        return Vec::new();
+        return out;
     }
     let chosen = app.targets_chosen();
     let font_view = app.font_view_targets();
     let canvas = if chosen && !font_view { scene_of(app) } else { None };
     let text_mode = crate::canvas::text::text_mode(&app.view);
     let image = canvas.is_some() && crate::canvas::images::is_selected(app);
-    let mut out = Vec::new();
     for spec in glyphcraft_engine::cmd::command_specs() {
-        if spec.menu.is_empty() || spec.targets.is_empty() || exempt(app, spec, text_mode) {
+        if spec.menu.is_empty() || spec.targets.is_empty() || menu_needs::NEEDS.contains(&spec.id) || exempt(app, spec, text_mode) {
             continue;
         }
         let refused = if !chosen {
@@ -174,6 +180,7 @@ fn checked(app: &GlyphCraftApp, id: &str) -> Option<bool> {
         "window.previewPanel" => shows(PanelId::Preview),
         "view.animateAxis" => app.view.preview.sweep.is_some(),
         "audit.showPanel" => shows(PanelId::FontAudit),
+        "script.recordMacro" => app.session.extensions().recording.is_some(),
         _ => return None,
     })
 }

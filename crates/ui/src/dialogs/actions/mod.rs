@@ -596,7 +596,7 @@ fn set_steps(app: &mut GlyphCraftApp, st: &ActionsState) -> Result<Vec<Step>, St
 }
 
 /// The set as a macro object for `script.run` and `script.saveActionSet`.
-fn set_macro(st: &ActionsState) -> Map<String, Value> {
+pub(super) fn set_macro(st: &ActionsState) -> Map<String, Value> {
     let mut m = Map::new();
     m.insert("steps".into(), json!(st.set));
     if !st.set_args.is_empty() {

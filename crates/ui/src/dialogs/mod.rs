@@ -23,11 +23,13 @@ mod add_pixel_glyph;
 pub mod after;
 pub mod audit_profile;
 pub mod axis_mappings;
+mod bitmap_strikes;
 pub mod changed_on_disk;
 pub mod cid;
 pub mod collection_members;
 pub mod color_palettes;
 mod component_name;
+pub mod copy_to;
 pub mod cross_axis;
 pub mod custom_parameter_picker;
 pub mod export;
@@ -41,6 +43,7 @@ pub mod fields;
 mod filters;
 pub mod find_glyphs;
 pub mod font_data;
+pub mod font_questions;
 pub mod form;
 pub mod glyph_list;
 pub mod glyph_picker;
@@ -55,6 +58,7 @@ pub mod kerning_batch;
 pub mod kerning_questions;
 pub mod layers;
 pub mod loss_question;
+pub mod macros;
 pub mod master_color;
 pub mod open_report;
 pub mod os2_bits;
@@ -154,6 +158,10 @@ pub const SPECS: &[&[DialogSpec]] = &[
     rename_by_namelist::SPECS,
     status_definitions::SPECS,
     layers::SPECS,
+    bitmap_strikes::SPECS,
+    copy_to::SPECS,
+    font_questions::SPECS,
+    macros::SPECS,
 ];
 
 /// Whether the command `id` waits for `GlyphCraftApp::drain`.
@@ -243,3 +251,7 @@ fn filter_entry(command: &str) -> Option<Value> {
 mod closing_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+mod menu_questions_tests;

@@ -9,6 +9,7 @@
 //!   not pasted in Font View.
 //! - Copy Attributes puts the `text` of `edit.copyAttributes` on the clipboard; Paste Attributes waits for the
 //!   clipboard's text as Paste does and runs `edit.pasteAttributes` on the canvas selection.
+//! - Paste After waits for the text the same way and runs `edit.pasteAfter` with the copied glyphs on the edited glyph.
 //! - Copy Glyph Names (the glyph menus) puts the `text` of `glyph.copyGlyphNames` on the clipboard.
 //! - Edit › Paste and Paste Special fired without text wait for the clipboard's text ([`Clipboard::request`]). On the
 //!   desktop the shell reads it from the system clipboard at once ([`read_waiting`], through
@@ -74,6 +75,7 @@ const REMOVE_GLYPH: &str = "glyph.removeGlyph";
 const REMOVE_FIELD: &str = "font.info.removeField";
 const COPY_ATTRIBUTES: &str = "edit.copyAttributes";
 const PASTE_ATTRIBUTES: &str = "edit.pasteAttributes";
+const PASTE_AFTER: &str = "edit.pasteAfter";
 /// The `format` the engine writes into copied glyphs (`edit.copy` with `glyphs`).
 const GLYPHS_FORMAT: &str = "glyphcraft-glyphs";
 /// The `format` of copied corner components (`edit.copy` with `corners`).
@@ -131,6 +133,8 @@ pub enum PasteKind {
     Special,
     /// Copied attributes onto the selected paths or nodes.
     Attributes,
+    /// Copied glyphs after the content of the edited glyph.
+    After,
     /// Feature entries into the Features sidebar.
     FeatureEntries,
     /// Font Info rows into what the shown tab shows (`font.info.rows.paste`).
@@ -182,6 +186,15 @@ pub fn fired(app: &mut GlyphCraftApp, command: CommandRef) -> Option<CommandRef>
         }
         PASTE_ATTRIBUTES if command.params.get("text").is_none_or(Value::is_null) => {
             app.clipboard.request = Some(PasteKind::Attributes);
+            None
+        }
+        // In Font View, or with no glyph to paste into, the refusal comes before the clipboard is read.
+        PASTE_AFTER
+            if !app.font_view_shows()
+                && app.targets_chosen()
+                && ["json", "text"].iter().all(|k| command.params.get(k).is_none_or(Value::is_null)) =>
+        {
+            app.clipboard.request = Some(PasteKind::After);
             None
         }
         COPY if is_empty(&command.params) && in_font_view(app) => {
@@ -291,11 +304,15 @@ pub fn paste_msg(app: &mut GlyphCraftApp, text: &str, kind: PasteKind) -> Result
         let params = json!({ "project": project, "text": text });
         return Ok(Msg::Shell(CommandRef::with_params(crate::shell::project::PASTE, params)));
     }
-    if kind == PasteKind::Attributes {
+    if matches!(kind, PasteKind::Attributes | PasteKind::After) {
+        let id = if kind == PasteKind::After { PASTE_AFTER } else { PASTE_ATTRIBUTES };
         if app.font_view_shows() || !app.targets_chosen() {
-            return Err(super::select_glyph_first(PASTE_ATTRIBUTES));
+            return Err(super::select_glyph_first(id));
         }
-        let mut command = crate::canvas::tools::targets::with_targets(app, CommandRef::new(PASTE_ATTRIBUTES));
+        if kind == PasteKind::After && !holds_glyphs(text) {
+            return Err("Paste After: the clipboard holds no copied glyphs; copy glyphs in Font View first".into());
+        }
+        let mut command = crate::canvas::tools::targets::with_targets(app, CommandRef::new(id));
         let mut params = match command.params {
             Value::Object(m) => m,
             _ => Map::new(),
