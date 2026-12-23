@@ -145,7 +145,8 @@ pub(crate) struct JobFonts<'f> {
 }
 
 /// The fonts `job` is built from, with its steps run. `font` is the whole font (already
-/// [`linked`]), and `prepared` what `glyphcraft_compile::prepare_source` makes of it.
+/// [`linked`]), and `prepared` what `glyphcraft_compile::prepare_source` makes of it: `font` itself
+/// when it has nothing to draw.
 ///
 /// A static instance the compiler interpolates (`glyphcraft_compile::needs_instance_font`: one
 /// away from the masters, for example) is interpolated first, and its steps run on that font of
@@ -157,7 +158,7 @@ pub(crate) struct JobFonts<'f> {
 /// The inner error is one of interpolating the instance.
 pub(crate) fn job_fonts<'f>(
     font: &'f Font,
-    prepared: &'f Cow<'_, Font>,
+    prepared: &'f Font,
     job: &Job,
     options: &Options,
     ctx: &StepContext,
@@ -170,7 +171,7 @@ pub(crate) fn job_fonts<'f>(
         };
         // Smart components can only be drawn in the masters, whose layers they interpolate, so
         // the steps read the drawing made there. A font without anything to draw is one font.
-        let own = matches!(prepared, Cow::Owned(_)).then_some(&*drawn);
+        let own = (!std::ptr::eq(prepared, font)).then_some(&*drawn);
         let at = target_master(font, &job.target).and_then(|id| master_params(font, &id));
         let stepped = run_steps(&source, own, at, job, ctx, warnings)?.map(|Stepped { source, drawn }| {
             let drawn = drawn.unwrap_or_else(|| source.clone());
@@ -183,7 +184,7 @@ pub(crate) fn job_fonts<'f>(
             let drawn = glyphcraft_compile::prepare_source(&source, warnings).into_owned();
             JobFonts { source: Cow::Owned(source), drawn: Cow::Owned(drawn) }
         }
-        None => JobFonts { source: Cow::Borrowed(font), drawn: Cow::Borrowed(&**prepared) },
+        None => JobFonts { source: Cow::Borrowed(font), drawn: Cow::Borrowed(prepared) },
     }))
 }
 
