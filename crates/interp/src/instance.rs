@@ -65,7 +65,7 @@ use glyphcraft_model::param_names::{STYLE_FLAGS, by_name, catalogue_name};
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{
     Family, Font, Glyph, GlyphTable, HINT_LISTS, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, Param, Params, Path,
-    Shape, Transform, blue_values, hint_list, replaces_as_written, ufo_classes,
+    Shape, Transform, blue_values, hint_list, replaces_as_written, ufo_classes, ufo_kept,
 };
 
 use crate::InterpError;
@@ -579,9 +579,8 @@ fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict:
     let mut kerning = interpolate_kerning(font, &weights.x, &origin.id, options.round_kerning)?;
     // As fontmake's instancer: a source that states classes gives them to the instance on it.
     if let Some(categories) = source_categories(font, &inst.location) {
-        // The glyphs hold the classes of the font's own origin.
-        let read_from = glyphcraft_model::axes::origin(font).unwrap_or(origin);
-        take_categories(categories, read_from, &mut glyphs, &mut master);
+        let read_from = ufo_classes::read_source(font);
+        take_categories(categories, read_from.as_deref().unwrap_or(origin), &mut glyphs, &mut master);
     }
     // The pairs are interpolated under the names the masters kern; the swaps then rename them.
     crate::doc_rules::rename_references(&renamed, &mut kerning, &mut out.groups, &mut master);
@@ -592,15 +591,16 @@ fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict:
     out.masters = Arc::new(vec![master]);
     out.glyphs = GlyphTable::from_glyphs(glyphs);
     // The kerning is made to fit the glyphs' groups.
-    glyphcraft_model::ufo_kept::forget_sources(&mut out);
+    ufo_kept::forget_sources(&mut out);
     Ok((out, notes, stand_ins))
 }
 
 /// The `public.openTypeCategories` of the source a static instance at the design `location` takes
 /// in place of the default source's (ufo2ft's instantiator, 3.11; MIT License): the map of the
 /// master at that location, else of the default source of the location's part of the discrete
-/// axes, when that is not the font's origin and its map says something else. `None` otherwise,
-/// and for a font that is not of the UFO family.
+/// axes, when that is not the source the glyphs hold the classes of (the font's origin without a
+/// record of it) and its map says something else. `None` otherwise, and for a font that is not of
+/// the UFO family.
 pub fn source_categories<'f>(font: &'f Font, location: &[f64]) -> Option<&'f Dict> {
     if !glyphcraft_model::is_ufo_family(font.source.format) {
         return None;
@@ -611,9 +611,12 @@ pub fn source_categories<'f>(font: &'f Font, location: &[f64]) -> Option<&'f Dic
         None => return None,
     };
     let map = ufo_classes::kept_map(&at.extra).filter(|m| !m.is_empty())?;
-    let designspace = Designspace::new(font).ok()?;
-    let origin = font.master(&designspace.origin()?.id).ok()?;
-    (at.id != origin.id && ufo_classes::kept_map(&origin.extra) != Some(map)).then_some(map)
+    let origin = match ufo_kept::default_source(font) {
+        Some(source) => source,
+        None => Cow::Borrowed(font.master(&Designspace::new(font).ok()?.origin()?.id).ok()?),
+    };
+    let is_origin = matches!(&origin, Cow::Borrowed(m) if m.id == at.id);
+    (!is_origin && ufo_classes::kept_map(&origin.extra) != Some(map)).then_some(map)
 }
 
 /// Gives the instance's glyphs and its one master the class map of a source. `origin` is the master

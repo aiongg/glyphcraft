@@ -538,6 +538,77 @@ fn a_change_of_the_sources_leaves_each_one_its_own_lists() {
     }
 }
 
+#[test]
+fn a_change_of_the_sources_leaves_each_one_its_own_glyph_classes() {
+    use glyphcraft_engine::model::{Instance, glyphdata::GlyphData, ufo_classes};
+    use glyphcraft_interp::instance::{InterpOptions, instance_font};
+    // The class a build at `id` gives the glyph.
+    let built = |font: &Font, id: &str| {
+        let rules = ufo_classes::rule_classes(font, id, &GlyphData::new().unwrap());
+        ufo_classes::stated(font, id, &rules).remove("A").unwrap_or_default()
+    };
+    let sources = [("Light.ufo", "light", None, 300), ("Bold.ufo", "bold", None, 700), ("Mid.ufo", "mid", None, 500)];
+    // The class of the first one is what its anchor gives; the last one has no anchor.
+    let ufos: Ufos = [("Light.ufo", true, "base"), ("Bold.ufo", true, "ligature"), ("Mid.ufo", false, "mark")]
+        .into_iter()
+        .map(|(name, anchor, class)| {
+            let mut files = ufo(800, -40, &[("public.default", "glyphs", &[("A", 500), ("V", 520)])]);
+            if anchor {
+                let glif = String::from_utf8(files["glyphs/A_.glif"].clone()).unwrap();
+                files.insert("glyphs/A_.glif".into(), glif.replace("<outline>", "<anchor x=\"5\" y=\"7\" name=\"top\"/>\n<outline>").into_bytes());
+            }
+            let lib = format!("<dict><key>public.openTypeCategories</key><dict><key>A</key><string>{class}</string></dict></dict>");
+            files.insert("lib.plist".into(), plist(&lib));
+            (name.to_string(), files)
+        })
+        .collect();
+    let font = read(&document(&sources), &ufos).unwrap();
+    let table: [(&str, &[&str], &[&str]); 6] = [
+        ("nothing", &[], &["light", "bold", "mid"]),
+        ("another order", &[], &["mid", "light", "bold"]),
+        ("the default source removed", &["light"], &["bold", "mid"]),
+        ("the default source removed, and another order", &["light"], &["mid", "bold"]),
+        ("another source removed", &["bold"], &["light", "mid"]),
+        ("two sources removed", &["light", "bold"], &["mid"]),
+    ];
+    let mut wrong: Vec<String> = Vec::new();
+    for (what, gone, order) in table {
+        let mut s = session(font.clone());
+        if !gone.is_empty() {
+            run(&mut s, "font.master.remove", json!({"masters": gone}));
+        }
+        run(&mut s, "font.master.reorder", json!({"masters": [order[0]], "toIndex": 0}));
+        for edited in [None, Some("component")] {
+            if let Some(class) = edited {
+                s.edit("class", |f| {
+                    f.glyph_mut("A")?.info.opentype_category = Some(class.into());
+                    Ok(())
+                })
+                .unwrap();
+            }
+            let font = s.font().unwrap();
+            assert_eq!(font.masters.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), order, "{what}");
+            let written = write(font).unwrap().ufos;
+            for (file, id, ..) in sources.iter().filter(|(_, id, ..)| order.contains(id)) {
+                let expected = edited.map_or_else(|| lists(&ufos[*file]), |class| format!(" |  |  |  | A:{class}"));
+                let mut check = |where_: &str, found: String| {
+                    if found != expected {
+                        wrong.push(format!("{what}, {edited:?}: {id} {where_}: {found}, not {expected}"));
+                    }
+                };
+                check("saved", lists(&written[*file]));
+                check("built", format!(" |  |  |  | A:{}", built(font, id)));
+                let mut font = font.clone();
+                let location = font.master(id).unwrap().location.clone();
+                font.instances = Arc::new(vec![Instance { name: "At".into(), location, ..Default::default() }]);
+                let instance = instance_font(&font, 0, &InterpOptions::default()).unwrap();
+                check("as an instance", format!(" |  |  |  | A:{}", built(&instance, &instance.masters[0].id)));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 fn ufo_rename(font: &mut Font, from: &str, to: &str) {
     glyphcraft_engine::model::rename_glyphs(font, &[(from.to_string(), to.to_string())]).unwrap();
 }
