@@ -206,7 +206,7 @@ fn every_whole_font_command_reads_the_same_glyph_lists() {
     // The subsetter's exclusion reads the same items, on both kinds of file.
     for (font, out) in [(&ttf, dir.join("S.ttf")), (&ufo, dir.join("S.ufo"))] {
         let keep = json!({ "glyphs": ["A", "B", "C", "D"], "excludeGlyphs": "U+0042-0042 gid5" });
-        run(&mut s, "font.subset", json!({ "font": font, "keep": keep, "output": out }));
+        run(&mut s, "font.subset", json!({ "font": font, "keep": keep, "glyphNames": true, "output": out }));
         assert_eq!(glyphs_in(&out), want, "font.subset {}", font.display());
     }
     std::fs::remove_dir_all(&dir).unwrap();
