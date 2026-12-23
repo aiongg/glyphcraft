@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4544 guesses on 2121 rows (920 of them live commands).**
+**4545 guesses on 2122 rows (920 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -1399,6 +1399,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `open.alignsCompositeMetrics` (behavior) | M6 | handbook | – | A UFO counts as an imported file and is aligned on opening, because the Source Formats page points a UFO to the importing behaviours and gives it its own Disable Automatic Alignment option in Font Info; the running app opening a UFO with an out-of-date composite would settle it. |
 | `open.alignsCompositeMetrics` (behavior) | M6 | handbook | – | Aligning on opening is not an undo step and does not mark the document as edited; the reference app's edited mark after opening a UFO with an out-of-date composite settles it. |
 | `open.alignsCompositeMetrics` (behavior) | M6 | handbook | – | A compiled font is aligned on opening only when it opened with anchors; one without mark attachment keeps its composites as compiled. |
+| `open.truetypeKeepsQuadratic` (behavior) | M1 | handbook | – | An opened TrueType font shows its contours in the PostScript direction, as sources are drawn; no source says whether the reference turns them round on opening or shows them as the font has them. |
 | `open.reconstructsFeatures` (behavior) | M8 | handbook | – | Lookups that must come before a shared lookup to keep the lookup order go into Prefix as well; opening a font with a shared lookup in the middle of its lookup list in the reference app would settle it. |
 | `open.reconstructsFeatures` (behavior) | M8 | handbook | – | The languagesystem statements go into a prefix named Languagesystems; the handbook names only the Prefix entry. |
 | `open.reconstructsFeatures` (behavior) | M8 | handbook | – | A lookup only one feature uses is written inside that feature, where the feature first uses it; the handbook says only where shared lookups go. |
@@ -3755,7 +3756,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 |---|---|---|---|---|
 | `ufo.openTypeCategories` (behavior) | M4 | docs | – | glyphsLib classifies after propagating anchors into composites; a layer without anchors of its own counts its components' attaching anchors, which gives the same class for the usual accented composites. Settled by comparing with glyphsLib's UFOs of the corpus. |
 | `ufo.openTypeCategories` (behavior) | M4 | docs | – | Custom glyph data files do not change the classes, as glyphsLib reads only its built-in data here. Settled by a reference export with a custom GlyphData file. |
-| `ufo.truetypeGlyphInstructions` (behavior) | M10 | docs | – | The id is computed on the outline as stored, in the UFO's point order, which is what a compiler that keeps the contour direction makes of it; a UFO compiled with contours reversed (ufo2ft's default for TrueType) would see different ids. Compiling a UFO with instructions written by the reference app would show which direction its ids assume. |
+| `ufo.truetypeGlyphInstructions` (behavior) | M10 | docs | – | An id is accepted for the outline in the UFO's point order, which a compiler that keeps the contour direction makes of it, and for the outline with its contours reversed and their first points kept, which ufo2ft makes of it by default for TrueType. A program read is written back with the id of the order it numbers, and one of an opened TrueType font with that of the font's points. Compiling a UFO with instructions written by the reference app would show which direction its ids assume. |
 | `ufo.truetypeGlyphInstructions` (behavior) | M10 | docs | – | A layer with both contours and components, cubic curves or open contours gets no public.truetype.instructions, since the compilers change its points; its program stays under GlyphCraft's keys. |
 | `ufo.truetypeFontInstructions` (behavior) | M10 | docs | – | Stated maxp values below what the programs need are raised to the need, where ufo2ft writes them as stated; a font with a too-low stated value would crash a rasterizer otherwise. |
 | `roundtrip.extraIsPerFormat` (behavior) | M1 | inferred | – | The `org.glyphcraft.designspace` value is a dictionary whose `axes` list holds one entry per axis with such data, named by its tag (`labelNames`, `labels`, `ordering`, `range`, `values`); no source fixes the layout, and STAT labels are not also written as the reference's own axis or instance settings. |
