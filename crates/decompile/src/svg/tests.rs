@@ -245,6 +245,37 @@ fn a_glyphs_element_is_the_first_with_exactly_its_id() {
     assert!(d.warnings.iter().any(|w| w.starts_with("1 glyphs share a document")), "{:?}", d.warnings);
 }
 
+/// The text of an entity is in the document type, which is not part of the root element. Here entities
+/// also stand first and last in the root, one names another, and a comment holds a declaration.
+#[test]
+fn a_layer_file_declares_the_entities_it_names() {
+    let font = base();
+    let (a, b, c) = (gid(&font, "A"), gid(&font, "B"), gid(&font, "C"));
+    let shared = format!(
+        r##"<?xml version="1.0"?><!-- <!ENTITY st0 "fill:#123456"> -->
+        <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [
+        <!ENTITY far SYSTEM "far.txt"> <!ENTITY ns_note 'https://example.test/note'> <!ENTITY gap "  ">
+        <!ENTITY st0 "fill:&red;;stroke:none"> <!ENTITY red "#ff0000"> <!ENTITY st1 'fill:#00ff00'> <!ENTITY red "#654321"> ]>
+        <svg xmlns="http://www.w3.org/2000/svg" xmlns:note="&ns_note;">&gap;<g id="glyph{a}"><rect style="&st0;" y="-300" width="200" height="300"/></g>
+        <g id="glyph{b}"><rect style="&st1;" x="300" y="-50" width="40" height="50"/></g>&gap;</svg>"##
+    );
+    let alone = r##"<!DOCTYPE svg [<!ENTITY blue "#0000ff">]><svg xmlns="http://www.w3.org/2000/svg"><rect fill="&blue;" y="-70" width="60" height="70"/></svg>"##;
+    let table = svg_table(&[(a, b, shared.into_bytes()), (c, c, alone.as_bytes().to_vec())]);
+    let d = crate::decompile(&with_svg(&font, table), None).unwrap();
+    assert!(d.warnings.iter().all(|w| !w.contains("SVG")), "{:?}", d.warnings);
+    let [fa, fb, fc] = ["A", "B", "C"].map(|g| svg_layer_of(&d, g).unwrap());
+    for (file, at, rgb) in [(&fa, [0, 0, 200, 300], [255, 0, 0]), (&fb, [300, 0, 340, 50], [0, 255, 0]), (&fc, [0, 0, 60, 70], [0, 0, 255])] {
+        let shapes = drawn(file);
+        assert!(matches!(&shapes[..], [(found, paint)] if *found == at && solid(paint, rgb)), "{shapes:?}: {file}");
+    }
+    // Only those it names, and none that is kept in another file.
+    assert!(fa.contains("<!ENTITY red") && !fa.contains("<!ENTITY st1") && !fa.contains("SYSTEM"), "{fa}");
+    assert!(fb.contains("<!ENTITY st1") && !fb.contains("<!ENTITY red"), "{fb}");
+    let again = compile_ttf(&d.font, &options(d.assets.clone())).unwrap().bytes;
+    let table = FontRef::new(&again).unwrap().table_data(Tag::new(b"SVG ")).unwrap();
+    assert_eq!(documents(table.as_bytes()).iter().map(|d| d.0).collect::<Vec<_>>(), [a, b, c]);
+}
+
 /// The XML parser recurses on nested elements, and copies an entity's text at every reference.
 #[test]
 fn documents_the_xml_parser_cannot_take_are_left_out() {

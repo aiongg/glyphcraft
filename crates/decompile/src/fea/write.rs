@@ -1426,7 +1426,8 @@ impl<'a> Writer<'a> {
     }
 
     /// Writes the `markClass` statements of one subtable and returns the class names by class. A mark
-    /// of a class past the subtable's `count` attaches to nothing, so it is left out.
+    /// of a class past the subtable's `count` attaches to nothing, so it is left out. A class without
+    /// marks has no name: feature code cannot declare one, and nothing attaches to its anchors.
     fn mark_classes(
         &mut self,
         out: &mut LookupOut,
@@ -1435,7 +1436,7 @@ impl<'a> Writer<'a> {
         array: Result<MarkArray, ReadError>,
         count: u16,
         what: &str,
-    ) -> R<Vec<String>> {
+    ) -> R<Vec<Option<String>>> {
         let marks = self.coverage(cov, what)?;
         let array = array.map_err(|e| read_err(what, e))?;
         let data = array.offset_data();
@@ -1467,24 +1468,29 @@ impl<'a> Writer<'a> {
             line.indent = 1;
             out.body.push(line);
         }
-        let names: Vec<String> = (0..count.min(max_class.saturating_add(1))).map(|c| format!("@MC_{}_{subtable}_{c}", out.name)).collect();
-        for n in &names {
-            self.mark_class_names.insert(n.trim_start_matches('@').to_string());
-        }
+        let mut names: Vec<Option<String>> = vec![None; usize::from(count.min(max_class.saturating_add(1)))];
         for ((class, anchor), glyphs) in groups {
-            let name = names.get(usize::from(class)).cloned().unwrap_or_default();
+            let Some(slot) = names.get_mut(usize::from(class)) else { continue };
+            let name = slot.get_or_insert_with(|| format!("@MC_{}_{subtable}_{class}", out.name)).clone();
+            self.mark_class_names.insert(name.trim_start_matches('@').to_string());
             let set = self.set_piece(glyphs, true);
             out.pre.push(Line::new(0, vec![Piece::Text("markClass ".into()), set, Piece::Text(format!(" {anchor} {name};"))]));
         }
         Ok(names)
     }
 
-    /// `<anchor …> mark @class` for each class with an anchor.
-    fn attach_parts<'b>(&mut self, classes: &[String], anchor_of: impl Fn(usize) -> Option<Result<AnchorTable<'b>, ReadError>>) -> R<Vec<String>> {
+    /// `<anchor …> mark @class` for each class with marks and an anchor.
+    fn attach_parts<'b>(
+        &mut self,
+        classes: &[Option<String>],
+        anchor_of: impl Fn(usize) -> Option<Result<AnchorTable<'b>, ReadError>>,
+    ) -> R<Vec<String>> {
         let mut parts = Vec::new();
         for (c, name) in classes.iter().enumerate() {
             self.budget.charge(1)?;
-            if let Some(a) = anchor_of(c) {
+            if let Some(name) = name
+                && let Some(a) = anchor_of(c)
+            {
                 let a = self.anchor(Some(a));
                 parts.push(format!("{a} mark {name}"));
             }
