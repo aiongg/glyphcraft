@@ -203,8 +203,8 @@ pub struct FontPrograms {
 /// The `fpgm` and `prep` of `settings`, with the `cvt ` values they work on.
 ///
 /// `family_zones` are the font's TT zones (`settings::family_tt_zones`); `delta_column` is the
-/// column of the zone and stem delta tables that applies: the master id for a master's build, the
-/// instance name for an instance's. Imported programs (cvt Table, prep and fpgm Table Assembly)
+/// column of the zone and stem delta tables that applies: the id of the master built, whose cells
+/// the compiler makes those of the instance in an instance's build. Imported programs (cvt Table, prep and fpgm Table Assembly)
 /// are the compiler's business, not this function's.
 pub fn font_programs(settings: &HintSettings, family_zones: &[TtZone], delta_column: &str) -> Result<FontPrograms, HintingError> {
     let (layout, cvt) = control_values(settings, family_zones)?;
