@@ -730,7 +730,8 @@ fn read_node(v: &Value) -> Option<Node> {
 /// A node's string: the one the file had, while it still reads as the node, or the writer's.
 fn node_value(n: &Node) -> Value {
     if let Some(source) = n.info.extra.get(Family::Native, NODE_LAYOUT) {
-        let same = read_node(source).is_some_and(|read| read == *n);
+        // As text: the node may have types in its user data that the string has none of.
+        let same = read_node(source).is_some_and(|read| node_string(&read) == node_string(n));
         let kept = std::collections::HashMap::from([("node", source)]);
         let used: &[&str] = if same { &["node"] } else { &[] };
         crate::kept::record(&kept, used);

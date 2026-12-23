@@ -214,6 +214,9 @@ pub(crate) fn same_value(written: &Value, source: &Value) -> bool {
             let n = n.value().as_f64();
             (n == 1.0 && s.as_str() == "1") || (n == 0.0 && s.as_str() == "0")
         }
+        // The user data's types, which the file has no form for.
+        (Value::Bool(b), Value::Number(n)) => n.value().as_f64() == f64::from(u8::from(*b)),
+        (Value::Date(d), Value::String(s)) => d == s,
         _ => written == source,
     }
 }

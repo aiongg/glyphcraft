@@ -61,17 +61,20 @@ impl Edit {
     pub(super) fn new((ours, m): (&Font, &Master), (file, f): (&Font, &Master), params: &[String]) -> Self {
         let blues = |name: &str| name == BLUES || name == OTHER_BLUES;
         let was = in_file(&ours.alignment_zones(m));
-        let now = if !f.params.0.iter().any(|p| blues(&p.name) && fontinfo::is_raw(p)) {
+        let raw = f.params.0.iter().any(|p| blues(&p.name) && fontinfo::is_raw(p));
+        // The master gets the lists as parameters, in place of all its zones, those the file had no
+        // room for too: one left would replace the lists.
+        let as_lists = raw && params.iter().any(|n| blues(n));
+        let now = if !raw {
             file.alignment_zones(f)
-        } else if params.iter().any(|n| blues(n)) {
-            // The master gets the lists as parameters, in place of its zones.
+        } else if as_lists {
             Vec::new()
         } else {
             was.clone()
         };
         let added = without(now.clone(), &was);
         let gone = without(was, &now);
-        let mut wanted = without(ours.alignment_zones(m).into_iter().map(as_read).collect(), &gone);
+        let mut wanted = if as_lists { Vec::new() } else { without(ours.alignment_zones(m).into_iter().map(as_read).collect(), &gone) };
         wanted.extend(added.iter().copied());
         Self { wanted, added, removed: !gone.is_empty(), moved: Vec::new() }
     }
