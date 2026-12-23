@@ -1752,7 +1752,7 @@ options = [
   "--no-hint-sub: do not use hint substitution (one hint set per glyph)",
   "--no-zones-stems: accepted for scripts written for otfautohint; a font without alignment zones or stem widths is always hinted, with a warning",
   "--fontinfo-file FILE, --ignore-fontinfo: read per-glyph-set hinting parameters (FDDict and GlyphSet blocks) from FILE instead of a file named fontinfo beside the font, or ignore such a file",
-  "--print-list-fddict, --print-all-fddict: list the hint dictionaries in effect and the glyphs assigned to each, for the reference font or default instance only, or for every font or instance",
+  "--print-list-fddict, --print-all-fddict: list the hint dictionaries in effect and the glyphs assigned to each, for the default master only, or for every master and every exporting static instance",
   "--max-segments N: skip hinting a glyph in a direction when it has more than N segments there; default 100",
   "--tt-options STRING, --tt-control FILE: options and control instructions for the TrueType autohinter (TrueType input only)",
   "[global options]: -o/--output, --output-dir, --in-place, --no-clobber, --face, --json, -q/--quiet, -v/--verbose, --log, --log-file, --color, -j/--jobs, --timing, --trace, --backtrace, --options, --save-options, --dry-run, --timestamp, @FILE, -h/--help, --version (behavior rows cli.global.*)",

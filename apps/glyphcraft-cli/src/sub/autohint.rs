@@ -126,7 +126,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("fontinfo-file", "FILE", "", "hint with the override sets (FDDict and GlyphSet blocks) in FILE"),
     OptSpec::switch("ignore-fontinfo", false, "do not read the file named fontinfo beside each input"),
     OptSpec::switch("print-list-fddict", false, "list the zone-and-stem sets of the default master and their glyphs, then stop"),
-    OptSpec::switch("print-all-fddict", false, "the same for every master"),
+    OptSpec::switch("print-all-fddict", false, "the same for every master and every static instance that exports"),
     OptSpec::value("max-segments", "N", "", "leave a direction with more segments unhinted (default and at most 100; PostScript)"),
     OptSpec::value("tt-options", "STRING", "", "run the TrueType autohinter with these options (long command-line options)"),
     OptSpec::value("tt-control", "FILE", "", "run the TrueType autohinter with the control instructions in FILE"),
@@ -1004,6 +1004,9 @@ fn fd_dict_text(result: &Value) -> String {
         let field = |k: &str| d.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
         if let Some(master) = d.get("master").and_then(Value::as_str) {
             text.push_str(&format!("master {master}\n"));
+        }
+        if let Some(instance) = d.get("instance").and_then(Value::as_str) {
+            text.push_str(&format!("instance {instance}\n"));
         }
         text.push_str(&format!("{}\n{}\n", field("fontName"), field("name")));
         for (key, label) in
