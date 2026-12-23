@@ -500,16 +500,30 @@ fn word_of(v: &Value) -> Option<u16> {
     Some(n as u16)
 }
 
+/// Whether the entry `v` of the master layer `l` is that of a UFO layer which a designspace makes a
+/// source: only the entries of other layers than master layers have these parts.
+fn of_ufo_layer(l: &Layer, v: &Value) -> bool {
+    let says = |key: &str| v.as_dict().and_then(|d| d.get(key)).and_then(Value::as_str).is_some();
+    l.is_master_layer() && (says("id") || says("nameInFile"))
+}
+
+/// Whether the source says itself what the part `key` of such an entry ([`of_ufo_layer`]) says:
+/// the layer's id, name and place in the design space.
+fn said_by_source(key: &str) -> bool {
+    matches!(key, "coordinates" | "id" | "name" | "nameInFile")
+}
+
 /// Takes the parts of an entry into the layer `l`; the parts that are not understood come back.
 /// `taken_ids` are the ids of the glyph's other layers and of the font's masters.
 fn set_layer(l: &mut Layer, v: &Value, taken_ids: &HashSet<String>) -> Option<Value> {
     let in_file = v.as_dict().and_then(|d| d.get("nameInFile")).and_then(Value::as_str).map(str::to_string);
-    let (width, master) = (l.width, l.is_master_layer());
+    let (width, master, of_layer) = (l.width, l.is_master_layer(), of_ufo_layer(l, v));
     // The id is set last: it is what tells a master layer.
     let mut id = None;
     let rest = taken(v, |k, v| {
         let i = &mut *l.info;
         match k {
+            _ if of_layer && said_by_source(k) => false,
             "annotations" => {
                 let Some(a) = items_of(v, annotation_of) else { return false };
                 if glyphkeys::annotations_as_read(&a) == Some(i.annotations.clone()) {
@@ -555,8 +569,6 @@ fn set_layer(l: &mut Layer, v: &Value, taken_ids: &HashSet<String>) -> Option<Va
                 None => false,
             },
             "image" => set_image(i.image.as_mut(), v),
-            // The entry of a UFO layer that is a source of its own: its name is the source's.
-            "name" | "nameInFile" if master && in_file.is_some() => false,
             "name" => {
                 if !is_unset(v) && v.as_str().is_none() {
                     return false;
@@ -742,10 +754,10 @@ pub(super) fn unstow(font: &mut Font, bad: &mut Vec<String>) {
         let name = g.name.clone();
         for l in &mut g.layers {
             if let Some(v) = l.info.user_data.get(LAYER).cloned() {
+                let of_layer = of_ufo_layer(l, &v);
                 let rest = set_layer(l, &v, &ids);
                 ids.insert(l.id.clone());
-                let of_layer = l.is_master_layer() && v.as_dict().is_some_and(|d| d.get("nameInFile").and_then(Value::as_str).is_some());
-                let damaged = rest.as_ref().and_then(|r| taken(r, |k, _| of_layer && matches!(k, "id" | "name" | "nameInFile")));
+                let damaged = rest.as_ref().and_then(|r| taken(r, |k, _| of_layer && said_by_source(k)));
                 if let Some(rest) = &damaged {
                     bad.extend(super::rest_names(LAYER, rest).into_iter().map(|n| format!("{n} of glyph `{name}`")));
                 }
