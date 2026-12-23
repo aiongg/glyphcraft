@@ -1,23 +1,15 @@
 //! The mixed mark on a menu entry: a dash in the mark column, for a switch that is on for some of the items a menu
 //! acts on and off for the others (a tag that some of the selected glyphs carry).
 //!
-//! Meant for craft-ui-contract, `src/contract/entry.rs` (a `Mixed` state beside `checked`, from
-//! `craft_behavior::Mixed`) and craft-ui-widgets, `src/menu/item.rs` (a `Mark::Mixed` that `MenuItem::paint` draws
-//! with `glyph::dash`, and a mixed checked state on the row's AccessKit node). `Entry` and the row's mark are private
-//! to craft, so this stand-in wraps an `Entry` in [`MarkedEntry`] and shows a mixed one as an unchecked row that keeps
-//! its mark column, then paints the dash into that column. A screen reader hears the row as unchecked.
+//! Meant for craft-ui-contract, `src/contract/entry.rs`: a `Mixed` state beside `checked`, from
+//! `craft_behavior::Mixed`. `MenuItem` draws the dash and reports the mixed state (`MenuItem::mixed`), but `Entry` cannot
+//! ask for it, so this stand-in wraps an `Entry` in [`MarkedEntry`] and shows a mixed one as a `MenuItem` of its own.
 
-use craft::theme::Srgba;
 use craft::ui::contract::{Entry, Props as _, Show as _, TooltipSpec};
 use craft::ui::menu::{MenuItem, entry_rows as craft_entry_rows};
-use craft::ui::runtime::env::Env;
-use craft::ui::style::StyleCx;
-use egui::{Color32, Pos2, Rect, Stroke, Ui, Vec2};
+use egui::Ui;
 
 use super::danger_icon;
-
-/// The share of the mark's side the dash spans, as craft's check box dash.
-const DASH: f32 = 0.5;
 
 /// The mark a menu entry carries.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -100,18 +92,6 @@ impl<T> From<Entry<T>> for MarkedEntry<T> {
     }
 }
 
-/// The dash of a mixed row: across the middle of the mark square at the start of the row's content, mirrored in a
-/// right-to-left interface.
-pub fn mixed_dash(row: Rect, pad: f32, side: f32, rtl: bool) -> Option<[Pos2; 2]> {
-    if !(pad.is_finite() && side.is_finite()) || side <= 0.0 || row.width() < 2.0 * pad + side {
-        return None;
-    }
-    let x = if rtl { row.right() - pad - side / 2.0 } else { row.left() + pad + side / 2.0 };
-    let half = Vec2::new(side * DASH / 2.0, 0.0);
-    let centre = Pos2::new(x, row.center().y);
-    Some([centre - half, centre + half])
-}
-
 /// [`craft::ui::menu::entry_rows`] over marked entries: one row per entry, a caption for a heading, a rule for a
 /// separator; a checked entry carries the check, a mixed one the dash, and a danger one the danger tone. Returns the
 /// index of the entry that ran.
@@ -130,14 +110,12 @@ pub fn entry_rows<T>(ui: &mut Ui, entries: &[MarkedEntry<T>]) -> Option<usize> {
     ran
 }
 
-/// Shows a mixed or danger entry as a row of its own and returns whether it ran. A mixed row keeps its mark column
-/// empty and paints the dash there; a danger row carries the danger icon.
+/// Shows a mixed or danger entry as a row of its own, with its mark or the danger icon, and returns whether it ran.
 fn marked_row<T>(ui: &mut Ui, marked: &MarkedEntry<T>) -> bool {
     let entry = &marked.entry;
-    let mixed = marked.mark == EntryMark::Mixed;
     let mut row = MenuItem::new(entry.label().clone()).enabled(entry.is_enabled());
     row = match marked.mark {
-        EntryMark::Mixed => row.check(false),
+        EntryMark::Mixed => row.mixed(),
         EntryMark::Checked => row.check(true),
         EntryMark::Unchecked => row,
     };
@@ -149,25 +127,7 @@ fn marked_row<T>(ui: &mut Ui, marked: &MarkedEntry<T>) -> bool {
     if let Some(reason) = entry.why_disabled() {
         row = row.description(reason.as_str()).tooltip(TooltipSpec::new(reason.clone()).disabled_text(reason.clone()));
     }
-    let shown = row.show(ui);
-    if !mixed {
-        return shown.ran;
-    }
-    let env = Env::of(ui);
-    let cx = StyleCx::of_env(ui.ctx(), &env);
-    let text = &env.tokens.color.text;
-    let ink = if !entry.is_enabled() {
-        text.disabled
-    } else if shown.active {
-        text.on_accent
-    } else {
-        text.normal
-    };
-    let rect = shown.response.rect;
-    if let Some(points) = mixed_dash(rect, env.tokens.space.pad.regular, cx.control().icon, cx.direction.is_rtl()) {
-        ui.painter_at(rect).line_segment(points, Stroke::new(env.tokens.stroke.medium, Color32::from(Srgba::from(ink))));
-    }
-    shown.ran
+    row.show(ui).ran
 }
 
 #[cfg(test)]
@@ -175,11 +135,12 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
+    use craft::behavior::Mixed;
     use craft::ui::contract::overlay::Anchor;
     use craft::ui::contract::{Bind, Entry, ShowContainer as _};
     use craft::ui::menu::Menu;
     use craft::ui::testing::Fixture;
-    use egui::{Shape, pos2};
+    use egui::pos2;
 
     use super::*;
 
@@ -191,17 +152,9 @@ mod tests {
         assert_eq!(EntryMark::of_count(0, 0), EntryMark::Unchecked);
     }
 
+    /// In an open menu the mixed entry reads as mixed to assistive technology, and picking it reports its index.
     #[test]
-    fn the_dash_sits_in_the_mark_column_and_mirrors() {
-        let row = Rect::from_min_max(pos2(0.0, 0.0), pos2(120.0, 20.0));
-        assert_eq!(mixed_dash(row, 8.0, 16.0, false), Some([pos2(12.0, 10.0), pos2(20.0, 10.0)]));
-        assert_eq!(mixed_dash(row, 8.0, 16.0, true), Some([pos2(100.0, 10.0), pos2(108.0, 10.0)]));
-        assert_eq!(mixed_dash(Rect::from_min_max(pos2(0.0, 0.0), pos2(10.0, 20.0)), 8.0, 16.0, false), None);
-    }
-
-    /// In an open menu the mixed entry paints its dash inside its own row, and picking it reports its index.
-    #[test]
-    fn a_mixed_entry_shows_a_dash_and_runs() {
+    fn a_mixed_entry_reads_as_mixed_and_runs() {
         let picked = Rc::new(RefCell::new(None));
         let seen = Rc::clone(&picked);
         let mut fixture = Fixture::new(move |ui| {
@@ -222,13 +175,7 @@ mod tests {
         });
         fixture.settle();
         let row = fixture.by_label("Tag Some").expect("the mixed row");
-        let rect = row.rect;
-        let dashes = fixture
-            .frame_shapes()
-            .into_iter()
-            .filter(|shape| matches!(shape, Shape::LineSegment { points: [a, b], .. } if rect.contains(*a) && rect.contains(*b) && (a.y - b.y).abs() < f32::EPSILON))
-            .count();
-        assert_eq!(dashes, 1);
+        assert_eq!(fixture.tree().toggled_of(row.node), Some(Mixed::Mixed));
         fixture.click(&row).settle();
         assert_eq!(*picked.borrow(), Some("some"));
     }
