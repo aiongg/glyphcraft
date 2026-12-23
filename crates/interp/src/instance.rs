@@ -591,6 +591,8 @@ fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict:
     // default source than the font.
     out.masters = Arc::new(vec![master]);
     out.glyphs = GlyphTable::from_glyphs(glyphs);
+    // The kerning is made to fit the glyphs' groups.
+    glyphcraft_model::ufo_kept::forget_sources(&mut out);
     Ok((out, notes, stand_ins))
 }
 

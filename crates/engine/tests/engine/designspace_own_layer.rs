@@ -5,11 +5,13 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use glyphcraft_compile::var::{VariableOptions, compile_variable};
 use glyphcraft_compile::{Flavour, Options, compile};
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Font, Target};
+use glyphcraft_engine::model::plist::{self, xmlplist};
+use glyphcraft_engine::model::{Font, Param, Target, ufo_kept};
 use glyphcraft_io_ufo::Files;
 use glyphcraft_io_ufo::designspace::{read, ufo_paths, write};
 use glyphcraft_io_ufo::ufo::{kept_data_losses, write as write_ufo};
@@ -221,12 +223,228 @@ fn copied_and_orphaned_layer_sources_get_a_place_of_their_own() {
         assert_eq!((width(&font, "A", "light"), width(&font, "A", "bold")), (Some(600.0), Some(800.0)), "{master}");
     }
 
-    // Without the source the UFO was read for, the other one's layer is the UFO's.
+    // Without the source the UFO was read for, the other one has it.
     let mut s = open();
     run(&mut s, "font.master.remove", json!({"masters": ["light"]}));
     let font = reopened(&mut s, "removed");
     assert_eq!(font.masters.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["bold"]);
     assert_eq!((width(&font, "A", "bold"), width(&font, "V", "bold")), (Some(800.0), Some(840.0)));
+}
+
+/// The value a property list of a UFO holds, by its text.
+fn value(bytes: &[u8]) -> plist::Value {
+    xmlplist::parse(std::str::from_utf8(bytes).unwrap()).unwrap().root.without_spellings()
+}
+
+/// A session with `font` open.
+fn session(font: Font) -> Session {
+    let mut s = Session::with_document();
+    s.edit("load", |f| {
+        *f = font;
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+/// The groups of a UFO, then its glyph order, export list and production names, in one line.
+fn lists(files: &Files) -> String {
+    let dict = |path: &str| match files.get(path).map(|b| value(b)) {
+        Some(plist::Value::Dict(d)) => d,
+        _ => plist::Dict::new(),
+    };
+    let text = |v: &plist::Value| match v {
+        plist::Value::Array(a) => a.items.iter().filter_map(plist::Value::as_str).collect::<Vec<_>>().join(" "),
+        plist::Value::Dict(d) => d.entries.iter().map(|(k, v)| format!("{}:{}", k.as_str(), v.as_str().unwrap())).collect::<Vec<_>>().join(" "),
+        _ => String::new(),
+    };
+    let groups: BTreeMap<String, String> =
+        dict("groups.plist").entries.iter().map(|(k, v)| (k.as_str().replace("public.kern", ""), text(v))).collect();
+    let lib = ["public.glyphOrder", "public.skipExportGlyphs", "public.postscriptNames", "public.openTypeCategories"];
+    let of_lib = lib.map(|k| dict("lib.plist").get(k).map(text).unwrap_or_default());
+    format!("{} | {}", groups.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; "), of_lib.join(" | "))
+}
+
+/// Three sources, each with lists of its own. The default one lacks `z`, which the others group in
+/// another way each.
+fn three_listings() -> (String, Ufos) {
+    let list = |names: &str| names.split_whitespace().map(|n| format!("<string>{n}</string>")).collect::<String>();
+    let source = |glyphs: &[(&str, u32)], groups: &[(&str, &str)], order: &str, skip: &str, names: &str, classes: &str| {
+        let mut files = ufo(800, -40, &[("public.default", "glyphs", glyphs)]);
+        let groups: String = groups.iter().map(|(k, v)| format!("<key>{k}</key><array>{}</array>", list(v))).collect();
+        files.insert("groups.plist".into(), plist(&format!("<dict>{groups}</dict>")));
+        let map = |pairs: &str| {
+            let entry = |p: &str| p.split_once(':').map(|(k, v)| format!("<key>{k}</key><string>{v}</string>")).unwrap();
+            pairs.split_whitespace().map(entry).collect::<String>()
+        };
+        let lib = format!(
+            "<dict><key>public.glyphOrder</key><array>{}</array><key>public.openTypeCategories</key><dict>{}</dict>\
+<key>public.postscriptNames</key><dict>{}</dict><key>public.skipExportGlyphs</key><array>{}</array></dict>",
+            list(order),
+            map(classes),
+            map(names),
+            list(skip)
+        );
+        files.insert("lib.plist".into(), plist(&lib));
+        files
+    };
+    let (some, all) = ([("A", 500), ("H", 510), ("N", 520), ("O", 530)], [("A", 600), ("H", 610), ("N", 620), ("O", 630), ("z", 640)]);
+    let light = source(&some, &[("caps", "A H"), ("public.kern1.H", "H A")], "A H N O", "N", "A:lightA", "A:base");
+    let bold = source(
+        &all,
+        &[("boldcaps", "A O"), ("caps", "H"), ("public.kern1.H", "H N"), ("public.kern1.z", "z"), ("public.kern2.boldonly", "O")],
+        "O N H A z",
+        "N O",
+        "A:boldA",
+        "A:ligature",
+    );
+    let mid = source(&all, &[("public.kern1.H", "H"), ("public.kern1.zed", "z")], "H A N O z", "z", "A:midA z:midz", "A:base z:base");
+    let doc = document(&[("Light.ufo", "light", None, 300), ("Bold.ufo", "bold", None, 700), ("Mid.ufo", "mid", None, 500)]);
+    (doc, Ufos::from([("Light.ufo".to_string(), light), ("Bold.ufo".to_string(), bold), ("Mid.ufo".to_string(), mid)]))
+}
+
+#[test]
+fn a_change_of_the_sources_leaves_each_one_its_own_lists() {
+    fn origin(s: &mut Session, id: &str) {
+        s.edit("origin", |f| {
+            let params = &mut Arc::make_mut(&mut f.info).params;
+            params.remove("Variable Font Origin");
+            params.0.push(Param::new("Variable Font Origin", plist::Value::String(id.into())));
+            Ok(())
+        })
+        .unwrap();
+    }
+    fn remove(s: &mut Session, ids: &[&str]) {
+        run(s, "font.master.remove", json!({"masters": ids}));
+    }
+    fn mid_first(s: &mut Session) {
+        run(s, "font.master.reorder", json!({"masters": ["mid"], "toIndex": 0}));
+    }
+    type Change = fn(&mut Session);
+    let table: [(&str, Change); 11] = [
+        ("nothing", |_| {}),
+        ("remove the default source", |s| remove(s, &["light"])),
+        ("remove another source", |s| remove(s, &["bold"])),
+        ("remove the default source, then the next one", |s| {
+            remove(s, &["light"]);
+            remove(s, &["bold"]);
+        }),
+        ("remove both at once", |s| remove(s, &["light", "bold"])),
+        ("reorder", mid_first),
+        ("another default source", |s| origin(s, "bold")),
+        ("another default source, and the first one removed", |s| {
+            origin(s, "mid");
+            remove(s, &["light"]);
+        }),
+        ("a copy of the default source, which is removed", |s| {
+            run(s, "font.master.duplicate", json!({"masters": ["light"]}));
+            remove(s, &["light"]);
+        }),
+        ("reorder and remove", |s| {
+            mid_first(s);
+            remove(s, &["light"]);
+        }),
+        ("remove, and undo", |s| {
+            remove(s, &["light"]);
+            run(s, "edit.undo", json!({}));
+        }),
+    ];
+    let (doc, ufos) = three_listings();
+    let font = read(&doc, &ufos).unwrap();
+    let was: BTreeMap<&str, String> = ufos.iter().map(|(name, files)| (name.as_str(), lists(files))).collect();
+    let written =
+        |font: &Font| -> BTreeMap<String, String> { write(font).unwrap().ufos.iter().map(|(name, files)| (name.clone(), lists(files))).collect() };
+    for (what, change) in table {
+        let mut s = session(font.clone());
+        change(&mut s);
+        let changed = s.font().unwrap().clone();
+        let own = |name: &str| was.get(name).unwrap_or(&was["Light.ufo"]).clone();
+        for (name, lists) in written(&changed) {
+            assert_eq!(lists, own(&name), "{what}: {name}");
+        }
+
+        // Names and groups are changed in what each source keeps, and an edited value reaches every source.
+        let mut edited = changed.clone();
+        ufo_rename(&mut edited, "O", "Omega");
+        for (name, lists) in written(&edited) {
+            assert_eq!(lists, own(&name).replace('O', "Omega"), "{what}: {name}, a glyph renamed");
+        }
+        run(&mut s, "kerning.renameGroup", json!({"side": "left", "from": "H", "to": "stem", "scope": "font"}));
+        for (name, lists) in written(s.font().unwrap()) {
+            assert_eq!(lists, own(&name).replace("1.H=", "1.stem="), "{what}: {name}, a group renamed");
+        }
+        let mut edited = changed;
+        {
+            let mut g = edited.glyph_mut("A").unwrap();
+            g.kern_groups.right = Some("new".into());
+            g.info.production = Some("edited".into());
+            g.export = false;
+        }
+        for (name, lists) in written(&edited) {
+            assert!(lists.contains("1.new=A") && lists.contains("A:edited") && !lists.contains("H A;"), "{what}: {name} has {lists}");
+            assert!(lists.split(" | ").nth(2).unwrap().split(' ').any(|n| n == "A"), "{what}: {name} has {lists}");
+            assert!(name != "Bold.ufo" || lists.contains("2.boldonly=O; boldcaps=A O"), "{what}: {name} has {lists}");
+        }
+    }
+
+    // A build kerns with the groups that are saved, and the native format keeps what a removed source said.
+    let mut s = session(font.clone());
+    remove(&mut s, &["light"]);
+    let groups = glyphcraft_interp::kern_groups::own_kern_groups(s.font().unwrap(), "bold").unwrap();
+    assert_eq!((groups.first.get("A"), groups.first.get("N").map(String::as_str)), (None, Some("H")));
+    let native = path(&temp_dir("own-lists").join("Own.glyphcraft"));
+    let saved = written(s.font().unwrap());
+    run(&mut s, "file.saveAs", json!({"path": native}));
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({"path": native}));
+    assert_eq!(written(s.font().unwrap()), saved);
+
+    // A font that an older version saved has no record: its masters are asked. The bold source has no
+    // groups here, and not the glyph that the third one groups.
+    let mut ungrouped = ufos.clone();
+    let bold = ungrouped.get_mut("Bold.ufo").unwrap();
+    bold.remove("groups.plist").unwrap();
+    bold.remove("glyphs/z_.glif").unwrap();
+    let glyphs: String = ["A", "H", "N", "O"].map(|g| format!("<key>{g}</key><string>{g}_.glif</string>")).concat();
+    bold.insert("glyphs/contents.plist".into(), plist(&format!("<dict>{glyphs}</dict>")));
+    for ufos in [&ufos, &ungrouped] {
+        let mut font = read(&doc, ufos).unwrap();
+        for recorded in [true, false] {
+            for (name, files) in write(&font).unwrap().ufos {
+                assert_eq!(lists(&files), lists(&ufos[&name]), "{name}, with a record: {recorded}");
+            }
+            ufo_kept::forget_sources(&mut font);
+        }
+    }
+}
+
+fn ufo_rename(font: &mut Font, from: &str, to: &str) {
+    glyphcraft_engine::model::rename_glyphs(font, &[(from.to_string(), to.to_string())]).unwrap();
+}
+
+#[test]
+fn a_renamed_glyph_is_renamed_in_the_groups_of_a_ufo_used_only_through_a_layer() {
+    let (doc, mut ufos) = other_master();
+    for (name, groups) in [
+        ("Light.ufo", "<key>public.kern1.A</key><array><string>A</string></array>"),
+        (
+            "Own.ufo",
+            "<key>public.kern1.A</key><array><string>A</string><string>V</string></array><key>public.kern2.own</key><array><string>V</string></array>",
+        ),
+    ] {
+        ufos.get_mut(name).unwrap().insert("groups.plist".into(), plist(&format!("<dict>{groups}</dict>")));
+    }
+    let mut font = read(&doc, &ufos).unwrap();
+    let own =
+        |font: &Font| write(font).unwrap().ufos.iter().map(|(_, files)| lists(files).split(" | ").next().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(own(&font), ["1.A=A", "1.A=A V; 2.own=V"]);
+    ufo_rename(&mut font, "V", "W");
+    assert_eq!(own(&font), ["1.A=A", "1.A=A W; 2.own=W"]);
+    let out = write(&font).unwrap();
+    let back = read(&out.document, &out.ufos).unwrap();
+    assert_eq!((width(&back, "W", "bold"), width(&back, "V", "bold"), width(&back, "W", "light")), (Some(840.0), None, Some(620.0)));
+    ufo_rename(&mut font, "W", "V");
+    assert_eq!(changed(&ufos["Own.ufo"], &write(&font).unwrap().ufos["Own.ufo"]), Vec::<String>::new());
 }
 
 #[test]

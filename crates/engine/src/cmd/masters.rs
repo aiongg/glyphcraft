@@ -708,6 +708,7 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
     let ordered: Vec<String> = gone.iter().map(|m| m.id.clone()).collect();
     s.edit("Remove Master", |font| {
         let hints = HintLists::of(font);
+        glyphcraft_io_ufo::designspace::release_masters(font, &ids);
         Arc::make_mut(&mut font.masters).retain(|m| !ids.contains(&m.id));
         for gi in 0..font.glyphs.len() {
             let has = font.glyphs.as_arcs().get(gi).is_some_and(|g| g.layers.iter().any(|l| ids.contains(&l.master)));

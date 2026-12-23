@@ -2,12 +2,13 @@
 //!
 //! Rows: `compile.kernGroupReconciliation`.
 //!
-//! The glyphs' kerning groups are the default source's. Another source's `groups.plist` can put a
+//! The glyphs' kerning groups are those of the document's default source. Another source's `groups.plist` can put a
 //! glyph in another group, or name a group the default does not have.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
-use glyphcraft_model::{Family, Font, Glyph, Master};
+use glyphcraft_model::{Family, Font, Glyph, Master, ufo_kept};
 
 use crate::instance::file_groups;
 
@@ -21,32 +22,42 @@ pub struct KernGroups {
     pub second: HashMap<String, String>,
 }
 
-/// The master whose `groups.plist` gave the glyphs their groups.
-fn default_of(font: &Font) -> Option<&Master> {
-    let id = font.extra.get(Family::Designspace, "defaultSource").and_then(|v| v.as_str());
-    id.and_then(|id| font.masters.iter().find(|m| m.id == id)).or_else(|| font.masters.first())
+/// The source whose `groups.plist` gave the glyphs it has their groups. A font without a record of it
+/// has the document's default source, else the first master.
+fn default_of(font: &Font) -> Option<Cow<'_, Master>> {
+    ufo_kept::default_source(font).or_else(|| {
+        let id = font.extra.get(Family::Designspace, "defaultSource").and_then(|v| v.as_str());
+        id.and_then(|id| font.masters.iter().find(|m| m.id == id)).or_else(|| font.masters.first()).map(Cow::Borrowed)
+    })
 }
 
 /// The groups of `master`, read from a UFO that has a `groups.plist`: that file's, and for a glyph
-/// whose group was edited since, the glyph's, as when the UFOs are written. A glyph's group was
-/// read from the first UFO that has the glyph, the default source's before the others'. `None`
-/// without the file.
+/// whose group was edited since, the glyph's, as when the UFOs are written. What a glyph's group was
+/// read as, its source says ([`ufo_kept::glyph_source`]); without a record that is the first UFO that has the
+/// glyph, the default source's before the others'. `None` without the file.
 pub(crate) fn current(font: &Font, master: &Master) -> Option<KernGroups> {
     let mut own = file_groups(master)?;
     let default = default_of(font)?;
+    let recorded = ufo_kept::default_source(font).is_some();
     let has = |g: &Glyph, m: &Master| g.layers.iter().any(|l| l.master == m.id && l.is_master_layer());
+    let first = |g: &Glyph| {
+        let from_ufo = |m: &&Master| m.extra.get(Family::Ufo, METAINFO).is_some() && m.extra.get(Family::Designspace, "layer").is_none();
+        font.masters.iter().filter(from_ufo).find(|m| has(g, m)).map(|m| m.id.as_str())
+    };
     let mut read: HashMap<&str, KernGroups> = HashMap::new();
     for g in font.glyphs.iter() {
-        let from = if has(g, default) {
-            default
+        let from = if recorded {
+            ufo_kept::glyph_source(g, &default.id)
+        } else if has(g, &default) {
+            default.id.as_str()
         } else {
-            let from_ufo = |m: &&Master| m.extra.get(Family::Ufo, METAINFO).is_some() && m.extra.get(Family::Designspace, "layer").is_none();
-            font.masters.iter().filter(from_ufo).find(|m| has(g, m)).unwrap_or(default)
+            first(g).unwrap_or(&default.id)
         };
-        let read = read.entry(from.id.as_str()).or_insert_with(|| file_groups(from).unwrap_or_default());
+        let of_source = || file_groups(ufo_kept::source(font, from).as_deref().unwrap_or(&default)).unwrap_or_default();
+        let read = read.entry(from).or_insert_with(of_source);
         let sides = [(&mut own.first, &read.first, &g.kern_groups.right), (&mut own.second, &read.second, &g.kern_groups.left)];
         for (own, read, now) in sides {
-            if from.id != master.id && read.get(&g.name) == now.as_ref() {
+            if from != master.id && read.get(&g.name) == now.as_ref() {
                 continue;
             }
             match now {
@@ -63,7 +74,9 @@ pub(crate) fn current(font: &Font, master: &Master) -> Option<KernGroups> {
 pub fn own_kern_groups(font: &Font, master: &str) -> Option<KernGroups> {
     let default = default_of(font)?;
     let master = font.masters.iter().find(|m| m.id == master)?;
-    if master.id == default.id || file_groups(master)? == file_groups(default).unwrap_or_default() {
+    // The groups of a glyph the default source lacks are another source's.
+    let others = || font.glyphs.iter().any(|g| ufo_kept::glyph_source(g, &default.id) != default.id);
+    if matches!(&default, Cow::Borrowed(d) if d.id == master.id) || file_groups(master)? == file_groups(&default).unwrap_or_default() && !others() {
         return None;
     }
     let own = current(font, master)?;

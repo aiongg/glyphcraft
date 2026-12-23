@@ -8,17 +8,31 @@
 //! `public.skipExportGlyphs`, `public.postscriptNames` and `public.openTypeCategories`.
 //!
 //! The record [`GLYPH_NAMES`] says which glyph a name of the UFO's `contents.plist` is now.
+//!
+//! The font has one value of each of these per glyph, read from one source: the default source, or
+//! the first other one with the glyph. Whether a value was edited is asked of that source's lists,
+//! whatever became of the source since. So the font records which it was ([`READ_FROM`]), and keeps
+//! the lists of a source that is removed ([`keep_removed`]).
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::plist::{Array, Dict, Str, Value};
 use crate::ufo_classes::{LIB, OPENTYPE_CATEGORIES};
-use crate::{Extra, Family, Font, Master};
+use crate::{Extra, Family, Font, Glyph, Master};
 
 /// The key of the renamed and copied glyphs in a master's [`Extra`]: a dictionary from the glyph's
 /// name to the name the UFO was read with, or to an empty text for a copy.
 pub const GLYPH_NAMES: &str = "glyphNames";
+/// The key (designspace family) of the source that values were read from, by id: in the font's
+/// [`Extra`] the default source of the document, which every glyph without the key was read from; in
+/// a glyph's the source it was read from in its place, the default one not having the glyph. A font
+/// that an older version saved has none.
+pub const READ_FROM: &str = "readFrom";
+/// The key of the font's [`Extra`] (designspace family) with the removed sources that values were read
+/// from: a dictionary from a source's id to its entries of the UFO family.
+const REMOVED: &str = "removedSources";
 /// The kept `groups.plist`.
 const GROUPS: &str = "groups.plist";
 /// The kept `kerning.plist`.
@@ -36,31 +50,107 @@ pub fn renamed(extra: &Extra) -> impl Iterator<Item = (&str, &str)> {
     record.into_iter().flat_map(|d| &d.entries).filter_map(|(now, read)| Some((now.as_str(), read.as_str()?)))
 }
 
-fn keeps_names(m: &Master) -> bool {
-    [LIB, GROUPS, CONTENTS].iter().any(|k| m.extra.get(Family::Ufo, k).is_some())
+fn keeps_names(extra: &Extra) -> bool {
+    [LIB, GROUPS, CONTENTS].iter().any(|k| extra.get(Family::Ufo, k).is_some())
+}
+
+/// The source that the font's own values, and those of the glyphs it had, were read from: the default
+/// one of the document as it was read. `None` where the font has no such record.
+pub fn default_source(font: &Font) -> Option<Cow<'_, Master>> {
+    source(font, font.extra.get(Family::Designspace, READ_FROM)?.as_str()?)
+}
+
+/// The id of the source the values of `g` were read from, `default` being the default source's.
+pub fn glyph_source<'a>(g: &'a Glyph, default: &'a str) -> &'a str {
+    g.extra.get(Family::Designspace, READ_FROM).and_then(Value::as_str).unwrap_or(default)
+}
+
+/// The source `id` that values were read from: as it was when it was removed, with what [`keep_removed`]
+/// was given alone, else the master. A new master may have the id of a removed one.
+pub fn source<'a>(font: &'a Font, id: &str) -> Option<Cow<'a, Master>> {
+    let gone = font.extra.get(Family::Designspace, REMOVED).and_then(Value::as_dict).and_then(|d| d.get(id));
+    match gone.and_then(Value::as_dict) {
+        Some(kept) => Some(Cow::Owned(removed_source(id, kept))),
+        None => font.masters.iter().find(|m| m.id == id).map(Cow::Borrowed),
+    }
+}
+
+fn removed_source(id: &str, kept: &Dict) -> Master {
+    let mut m = Master { id: id.to_string(), ..Master::default() };
+    for (key, value) in &kept.entries {
+        m.extra.push(Family::Ufo, key.clone(), value.clone());
+    }
+    m
+}
+
+/// The removed sources that values were read from.
+pub fn removed_sources(font: &Font) -> Vec<Master> {
+    let kept = font.extra.get(Family::Designspace, REMOVED).and_then(Value::as_dict);
+    kept.into_iter().flat_map(|d| &d.entries).filter_map(|(id, v)| Some(removed_source(id.as_str(), v.as_dict()?))).collect()
+}
+
+/// Whether values were read from the source `m` and `m` is still that source.
+pub fn is_read_source(font: &Font, m: &Master) -> bool {
+    let Some(default) = font.extra.get(Family::Designspace, READ_FROM).and_then(Value::as_str) else { return false };
+    let removed = font.extra.get(Family::Designspace, REMOVED).and_then(Value::as_dict).is_some_and(|d| d.get(&m.id).is_some());
+    !removed && (default == m.id || font.glyphs.iter().any(|g| glyph_source(g, default) == m.id))
+}
+
+/// Keeps the entries of the UFO family of `sources`, which are removed from the font, each in place of
+/// what was kept of a source with its id.
+pub fn keep_removed(font: &mut Font, sources: &[Master]) {
+    if sources.is_empty() {
+        return;
+    }
+    let mut all = font.extra.get(Family::Designspace, REMOVED).and_then(Value::as_dict).cloned().unwrap_or_default();
+    for m in sources {
+        let mut kept = Dict::new();
+        kept.entries.extend(m.extra.of(Family::Ufo).map(|e| (e.key.clone(), e.value.clone())));
+        all.insert(m.id.as_str(), Value::Dict(kept));
+    }
+    Arc::make_mut(&mut font.extra).insert(Family::Designspace, REMOVED, Value::Dict(all));
+}
+
+/// Takes out the record of what the values were read from, for a font whose values are not those any
+/// more.
+pub fn forget_sources(font: &mut Font) {
+    let recorded = |k: &str| font.extra.get(Family::Designspace, k).is_some();
+    if recorded(READ_FROM) || recorded(REMOVED) {
+        let extra = Arc::make_mut(&mut font.extra);
+        extra.remove(Family::Designspace, READ_FROM);
+        extra.remove(Family::Designspace, REMOVED);
+    }
+}
+
+/// Edits what every master, and every removed source that values were read from, keeps of its UFO.
+fn edit_kept(font: &mut Font, edit: impl Fn(&mut Extra)) {
+    if font.masters.iter().any(|m| keeps_names(&m.extra)) {
+        Arc::make_mut(&mut font.masters).iter_mut().filter(|m| keeps_names(&m.extra)).for_each(|m| edit(&mut m.extra));
+    }
+    let mut removed = removed_sources(font);
+    removed.iter_mut().for_each(|m| edit(&mut m.extra));
+    keep_removed(font, &removed);
 }
 
 /// Renames glyphs (old name → new name) in what the masters keep. A new name a list already had,
 /// without a glyph, goes: the renamed glyph takes its place.
 pub(crate) fn rename_glyphs(font: &mut Font, map: &HashMap<&str, &str>) {
-    if !font.masters.iter().any(keeps_names) {
-        return;
-    }
     let taken: HashSet<&str> = map.values().copied().filter(|n| !map.contains_key(n)).collect();
     // The font's own groups keep such a name, so the kept ones do too: the two are compared.
-    let plain: HashSet<&str> = font.groups.iter().map(|g| g.name.as_str()).collect();
+    let groups = Arc::clone(&font.groups);
+    let plain: HashSet<&str> = groups.iter().map(|g| g.name.as_str()).collect();
     let none = HashSet::new();
-    for m in Arc::make_mut(&mut font.masters).iter_mut().filter(|m| keeps_names(m)) {
-        if let Some(Value::Dict(groups)) = m.extra.get(Family::Ufo, GROUPS) {
+    edit_kept(font, |extra| {
+        if let Some(Value::Dict(groups)) = extra.get(Family::Ufo, GROUPS) {
             let mut groups = groups.clone();
             for (name, members) in &mut groups.entries {
                 if let Value::Array(members) = members {
                     rename_items(members, map, if plain.contains(name.as_str()) { &none } else { &taken });
                 }
             }
-            m.extra.insert(Family::Ufo, GROUPS, Value::Dict(groups));
+            extra.insert(Family::Ufo, GROUPS, Value::Dict(groups));
         }
-        if let Some(Value::Dict(lib)) = m.extra.get(Family::Ufo, LIB) {
+        if let Some(Value::Dict(lib)) = extra.get(Family::Ufo, LIB) {
             let mut lib = lib.clone();
             for key in [GLYPH_ORDER, SKIP_EXPORT] {
                 if let Some(Value::Array(list)) = lib.get_mut(key) {
@@ -76,10 +166,10 @@ pub(crate) fn rename_glyphs(font: &mut Font, map: &HashMap<&str, &str>) {
                     }
                 }
             }
-            m.extra.insert(Family::Ufo, LIB, Value::Dict(lib));
+            extra.insert(Family::Ufo, LIB, Value::Dict(lib));
         }
-        rename_record(&mut m.extra, map);
-    }
+        rename_record(extra, map);
+    });
 }
 
 fn rename_items(list: &mut Array, map: &HashMap<&str, &str>, taken: &HashSet<&str>) {
@@ -126,16 +216,16 @@ fn store_record(extra: &mut Extra, mut names: Vec<(String, String)>) {
 /// Gives copies of glyphs (`(glyph, copy)`) the kept data of the glyph they copy: each source's own
 /// kerning groups, export list and name maps hold the copy after the glyph.
 pub fn copy_glyphs(font: &mut Font, copies: &[(String, String)]) {
-    if copies.is_empty() || !font.masters.iter().any(keeps_names) {
+    if copies.is_empty() {
         return;
     }
     // A copy takes the place of a name a list had without a glyph.
     let made: HashSet<&str> = copies.iter().map(|(_, copy)| copy.as_str()).collect();
     let map: HashMap<&str, &str> = copies.iter().map(|(glyph, copy)| (glyph.as_str(), copy.as_str())).collect();
-    for m in Arc::make_mut(&mut font.masters).iter_mut().filter(|m| keeps_names(m)) {
-        if let Some(Value::Dict(groups)) = m.extra.get(Family::Ufo, GROUPS) {
+    edit_kept(font, |extra| {
+        if let Some(Value::Dict(groups)) = extra.get(Family::Ufo, GROUPS) {
             let mut groups = groups.clone();
-            let in_kerning = kerning_names(&m.extra);
+            let in_kerning = kerning_names(extra);
             for (name, members) in &mut groups.entries {
                 let name = name.as_str();
                 let is_kern =
@@ -146,9 +236,9 @@ pub fn copy_glyphs(font: &mut Font, copies: &[(String, String)]) {
                     copy_items(members, &map, &made);
                 }
             }
-            m.extra.insert(Family::Ufo, GROUPS, Value::Dict(groups));
+            extra.insert(Family::Ufo, GROUPS, Value::Dict(groups));
         }
-        if let Some(Value::Dict(lib)) = m.extra.get(Family::Ufo, LIB) {
+        if let Some(Value::Dict(lib)) = extra.get(Family::Ufo, LIB) {
             let mut lib = lib.clone();
             if let Some(Value::Array(list)) = lib.get_mut(SKIP_EXPORT) {
                 copy_items(list, &map, &made);
@@ -165,14 +255,14 @@ pub fn copy_glyphs(font: &mut Font, copies: &[(String, String)]) {
                     values.entries.extend(copy);
                 }
             }
-            m.extra.insert(Family::Ufo, LIB, Value::Dict(lib));
+            extra.insert(Family::Ufo, LIB, Value::Dict(lib));
         }
-        if m.extra.get(Family::Ufo, CONTENTS).is_some() {
-            let mut names: Vec<(String, String)> = renamed(&m.extra).map(|(now, was)| (now.to_string(), was.to_string())).collect();
+        if extra.get(Family::Ufo, CONTENTS).is_some() {
+            let mut names: Vec<(String, String)> = renamed(extra).map(|(now, was)| (now.to_string(), was.to_string())).collect();
             names.extend(copies.iter().map(|(_, copy)| (copy.clone(), String::new())));
-            store_record(&mut m.extra, names);
+            store_record(extra, names);
         }
-    }
+    });
 }
 
 fn copy_items(list: &mut Array, map: &HashMap<&str, &str>, made: &HashSet<&str>) {

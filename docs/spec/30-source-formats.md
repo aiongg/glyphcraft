@@ -410,7 +410,7 @@ instance's UFO is built, not kept, and gets none of these keys.
 | Point, contour, component and anchor `identifier` | not written; the loss report counts them |
 | GLIF file names, layer directory names, `layerinfo.plist` colour and lib | the records below (implemented, P12.files.10) |
 | Non-kerning groups | classes after the feature classes, named in font `userData` `com.schriftgestaltung.Glyphs.groupsNotInFeature`, as glyphsLib writes them (implemented, M1.7) |
-| Kerning group member order, members not in the font, empty kerning groups, per-master group differences | the records below (implemented, P12.files.10); each master's own groups follow renamed, copied and deleted glyphs and renamed groups, and an edited value goes to every master (`crates/model/src/ufo_kept.rs`, `own_groups` in `crates/io-ufo/src/ufo.rs`) |
+| Kerning group member order, members not in the font, empty kerning groups, per-master group differences | the records below (implemented, P12.files.10); each master's own groups follow renamed, copied and deleted glyphs and renamed groups, and an edited value goes to every master. An edit is told by the source the value was read from, whatever sources are removed or reordered since (`crates/model/src/ufo_kept.rs`, `own_groups` in `crates/io-ufo/src/ufo.rs`) |
 | Primary code point order; code points, note, mark colour or lib that differ between masters' GLIFs | the records below (implemented, P12.files.10) |
 | Guideline colour and identifier | in the guide's name, as glyphsLib writes them: ` [<colour>]`, ` [#<identifier>]` |
 | Anchor colour | not written; the loss report counts it |
