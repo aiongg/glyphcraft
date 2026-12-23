@@ -304,7 +304,7 @@ keys, for what none was found for (§ 3.1a), and `org.glyphcraft.*` marks ones s
 | Feature structure (`automatic`, `disabled`, `notes`, `labels`, snippet boundaries) | comment markers in `features.fea` as glyphsLib writes them (`# Prefix: <name>`, `# automatic`, `# notes:`, `# disabled`, `featureNames`; implemented, M1.7). Notes of prefixes and classes, and what else has no marker: `com.glyphcraft.features` (implemented, § 3.1a) |
 | Bitmap strikes (model only, from imported bitmap fonts) | UFO 3: `data/com.glyphcraft.bitmapStrikes/<ppem>.bdf` (`<ppem>@<depth>.bdf` when grey) with composite bitmaps drawn in, and a `.json` beside it with the strike exactly and a checksum of the BDF; a designspace uses the default master's UFO. A BDF another program changed is read instead of the JSON (implemented, H9.strike.1) |
 | Image crop, alpha, lock, original path and type | crop, alpha, lock: glyph lib `com.schriftgestaltung.backgroundImage.crop`, `…alpha`, `…locked` (implemented, M1.7 step 8b); original path and type planned as `org.glyphcraft.image` |
-| Long axis tags, glyph-local axes, `fontType` | DS document `lib` (planned). `Virtual Master` travels in the UFOs' libs (M1.7 step 8a) and `Variable Font Origin` as the designspace's default source (step 3c) |
+| Long axis tags, glyph-local axes, `fontType` | `fontType`: `com.glyphcraft.settings` (§ 3.1a); long axis tags and glyph-local axes: DS document `lib` (planned). `Virtual Master` travels in the UFOs' libs (M1.7 step 8a) and `Variable Font Origin` as the designspace's default source (step 3c) |
 
 ### 3.1a GlyphCraft's own keys in a UFO and a designspace
 
@@ -406,12 +406,15 @@ instance's UFO is built, not kept, and gets none of these keys.
 | Font-info fields with no Glyphs property or parameter (WOFF metadata, FOND, `year`, PostScript legacy fields, family blues) | custom parameters under the UFO key name (the reference already accepts many UFO spellings as parameter names) or font `userData` |
 | Font-info values that differ per master where Glyphs has one font-level value | master custom parameter or master `properties[]` override |
 | Float `unitsPerEm` | rounded value in `unitsPerEm`, exact value in `userData` (loss report) |
-| Point `name`, point/contour/component/anchor/guideline `identifier`, object libs | node `attr.userData` (nodes), `userData`/`attr` of the object; contour identifiers in the path's `attr` |
+| Point `name`, object libs | a point's name as the node's `name`; object libs in `userData`/`attr` of the object |
+| Point, contour, component and anchor `identifier` | not written; the loss report counts them |
 | GLIF file names, layer directory names, `layerinfo.plist` colour and lib | the records below (implemented, P12.files.10) |
 | Non-kerning groups | classes after the feature classes, named in font `userData` `com.schriftgestaltung.Glyphs.groupsNotInFeature`, as glyphsLib writes them (implemented, M1.7) |
 | Kerning group member order, members not in the font, empty kerning groups, per-master group differences | the records below (implemented, P12.files.10) |
 | Primary code point order; code points, note, mark colour or lib that differ between masters' GLIFs | the records below (implemented, P12.files.10) |
-| Anchor and guideline colour; unnamed anchors | `userData` / `attr` of the object |
+| Guideline colour and identifier | in the guide's name, as glyphsLib writes them: ` [<colour>]`, ` [#<identifier>]` |
+| Anchor colour | not written; the loss report counts it |
+| Unnamed anchors | `userData` / `attr` of the object |
 | `public.postscript.hints`, and otfautohint's `com.adobe.type.autohint.v2` | the stems as the layer's PostScript hints and the dictionary in `com.glyphcraft.psAutohint` user data, written back under its own key while its id names the outline and its stems are the layer's hints (`crates/io-ufo/src/pskeys.rs`; [13 § 10](13-postscript-hinting.md)); a dictionary that cannot be taken stays `userData` under its own key |
 | `public.truetype.overlap`, `public.verticalOrigin` (when not equal to `vertOrigin` semantics), `public.unicodeVariationSequences`, `public.openTypeMeta`, any foreign lib key | layer or font `userData` under the same key name, so that writing UFO again restores it verbatim |
 | `public.truetype.instructions` (glyph lib and `lib.plist`) | the layer's imported glyph program (`com.glyphcraft.ttGlyphProgram`, kept while the glyph id names the outline) and the master's cvt Table, prep and fpgm Table Assembly parameters with its `maxp` values in `com.glyphcraft.ttMaxp` user data (H3.ufo.1, `crates/io-ufo/src/ttkeys.rs`); a value that cannot be taken stays `userData`. The other lib keys glyphsLib writes stay `userData` in the same way; the file keeps such a value until the model's data for the key is edited, which then replaces it (reported on saving) |
