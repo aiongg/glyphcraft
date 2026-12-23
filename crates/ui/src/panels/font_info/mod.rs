@@ -5,7 +5,10 @@
 //! | `mod.rs` | the panel, the tab strip and the shared words |
 //! | [`rows`] | the section headings with their plus buttons and the field and parameter rows |
 //! | [`param_value`] | the value editor of each row |
+//! | [`param_order`] | the Custom Parameters section: its rows and the arrows that move one |
+//! | [`tools_menu`] | the Clean Up and More menus |
 //! | [`font_tab`] | General (Family Name, Units per Em, Version, Creation Date, added fields), Axes, Custom Parameters |
+//! | [`font_lists`] | the Font tab's Names for Axis Values and Variation Sequences |
 //! | [`other_tab`] | Other Settings |
 //! | [`notes_tab`] | the font note, its Markdown coloured |
 //! | [`instance_preview`] | the Exports tab's preview of the selected instance |
@@ -31,11 +34,13 @@ pub mod exported_names;
 pub mod exports_tab;
 pub mod feature_previews;
 pub mod features_tab;
+pub mod font_lists;
 pub mod font_tab;
 pub mod instance_preview;
 pub mod masters_tab;
 pub mod notes_tab;
 pub mod other_tab;
+pub mod param_order;
 pub mod param_value;
 #[cfg(test)]
 mod previews_tests;
@@ -44,6 +49,9 @@ pub mod rows;
 mod tabs_tests;
 #[cfg(test)]
 mod tests;
+pub mod tools_menu;
+#[cfg(test)]
+mod tools_tests;
 
 use std::borrow::Cow;
 

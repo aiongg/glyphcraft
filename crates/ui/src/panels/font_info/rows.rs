@@ -49,11 +49,17 @@ pub enum RowAction {
 /// A section titled `title` whose header holds a plus button named `plus`; true when the plus was clicked. `salt`
 /// keeps the sections of one tab apart.
 pub fn section(ui: &mut Ui, salt: &str, title: Label, plus: Label, body: impl FnOnce(&mut Ui)) -> bool {
+    section_with(ui, salt, title, plus, |_| {}, body)
+}
+
+/// A [`section`] whose header shows `controls` before the plus button.
+pub fn section_with(ui: &mut Ui, salt: &str, title: Label, plus: Label, mut controls: impl FnMut(&mut Ui), body: impl FnOnce(&mut Ui)) -> bool {
     let mut clicked = false;
     let mut body = Some(body);
     Section::new(title)
         .id_salt(salt)
         .controls(|ui, _| {
+            controls(ui);
             clicked |= IconButton::new(IconId::new("plus")).label(plus.clone()).tooltip(plus.clone()).id_salt((salt, "plus")).show(ui).clicked();
         })
         .show(ui, |ui, _| {

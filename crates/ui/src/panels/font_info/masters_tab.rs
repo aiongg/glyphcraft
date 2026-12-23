@@ -17,7 +17,8 @@
 //! | a stem's width | `font.master.setStem` |
 //! | a stem's scope button | the stem scope dialog (`font.stems.set`) |
 //! | the plus beside Stems, a stem's minus | `font.stems.add`, `font.stems.remove` |
-//! | Custom Parameters | the shared rows; the plus opens the parameter picker |
+//! | the menu under the list | the clean-up dialogs of the metrics ([`super::tools_menu`]) |
+//! | Custom Parameters | the shared rows; the plus opens the parameter picker, the arrows move the selected one |
 //! | the plus beside Number Values | `font.numbers.add` without a name (the engine picks `value`, `value1`…) |
 //! | a number's name | `font.numbers.rename` |
 //! | a number's value | `font.master.setNumber` |
@@ -51,7 +52,7 @@ use craft::ui::text::{NumberField, TextField};
 use egui::Ui;
 use serde_json::{Value, json};
 
-use super::rows;
+use super::{param_order, rows, tools_menu};
 use crate::app::Msg;
 use crate::app::models::font_masters::MastersTabModel;
 use crate::panels::master_icons::{MasterGlyph, paint_icon};
@@ -183,9 +184,8 @@ pub fn view(ui: &mut Ui, model: &MastersTabModel, masters: &[(String, String)], 
             if plus {
                 posted.push(Msg::run("font.stems.add", json!({ "orientation": "vertical" })));
             }
-            let plus = rows::section(ui, "mastersParameters", words.parameters.clone(), words.add_parameter.clone(), |ui| {
-                rows::rows(ui, &model.params, &target, masters, &mut posted);
-            });
+            let (title, add) = (words.parameters.clone(), words.add_parameter.clone());
+            let plus = param_order::section(ui, "mastersParameters", title, add, &model.params, &target, masters, &mut posted);
             if plus {
                 posted.push(shell("font.info.openDialog", open_params(&InfoDialog::ParameterPicker(target.clone()))));
             }
@@ -264,6 +264,7 @@ fn list_buttons(ui: &mut Ui, model: &MastersTabModel, words: &MastersWords, sent
         if minus.show(ui).clicked() {
             sent.extend(remove);
         }
+        tools_menu::masters(ui, sent);
     });
 }
 

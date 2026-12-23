@@ -82,6 +82,8 @@ pub struct ExportsModel {
     pub conflicts: Vec<usize>,
     /// The first selected static instance in its own outlines.
     pub preview: Option<InstancePreview>,
+    /// The person has made an export profile.
+    pub own_profiles: bool,
 }
 
 /// One entry of the list.
@@ -131,6 +133,7 @@ pub struct ExportFields {
 pub fn project(cx: &mut ProjectCx<'_>) -> ExportsModel {
     let placement = cx.session.query("font.instance.placement", &json!({})).unwrap_or(Value::Null);
     let listed = cx.session.query("font.instance.list", &json!({})).unwrap_or(Value::Null);
+    let own_profiles = glyphcraft_engine::cmd::export_profiles::profiles(cx.session).0.iter().any(|p| !p.built_in);
     let Ok(font) = cx.session.font() else { return ExportsModel::default() };
     let count = font.instances.len();
     let selected = shown_selection(&cx.view.font_info.exports.selected, count);
@@ -151,7 +154,7 @@ pub fn project(cx: &mut ProjectCx<'_>) -> ExportsModel {
         [one] => code_problems(cx, *one, params),
         _ => params,
     };
-    let mut model = ExportsModel { entries, selected, plus, fields, rows: rows_, params, ..ExportsModel::default() };
+    let mut model = ExportsModel { entries, selected, plus, fields, rows: rows_, params, own_profiles, ..ExportsModel::default() };
     exported_names::place(&mut model, cx);
     let shown = model.fields.as_ref().and_then(|f| f.statics.first().copied());
     model.preview = shown.and_then(|at| super::instance_preview::project(cx, at));

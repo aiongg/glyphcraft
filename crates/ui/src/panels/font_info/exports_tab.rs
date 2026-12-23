@@ -7,6 +7,9 @@
 //! | drag entries | `font.instance.reorder` with every dragged one |
 //! | plus menu: Add Instance, Add Instance for Each Master, Instance as Master, Add Variable Font Setting | their `font.instance.*` command; disabled while the engine has none |
 //! | minus, or Delete, Backspace or Cmd+Delete on the list | `font.instance.remove` on the selected entries |
+//! | the Duplicate button | `font.instance.duplicate` on the selected entries |
+//! | the menu under the list | the clean-up and export profile dialogs ([`super::tools_menu`]) |
+//! | the arrows beside Custom Parameters | `font.customParameters.move` ([`super::param_order`]) |
 //! | Active | `font.instance.setActive` |
 //! | Style Name (Name for a variable font setting) | `font.instance.set` with `styleName` |
 //! | Weight Class, Width Class and their menus of standard values | `font.instance.setWeightClass`, `font.instance.setWidthClass` |
@@ -54,7 +57,7 @@ use serde_json::{Value, json};
 use super::exported_names::{self, ExportedWords};
 use super::instance_preview;
 use super::param_value::number_json;
-use super::rows;
+use super::{param_order, rows, tools_menu};
 use crate::app::Msg;
 use crate::app::models::font_exports::{ExportFields, ExportsModel, Flag, MAX_WARNINGS_SHOWN, PLUS_MENU, WEIGHT_CLASSES, WIDTH_CLASSES};
 use crate::shell::font_info::{InfoDialog, Target, open_params};
@@ -72,6 +75,7 @@ craft::ui::words! {
         to_master: "glyphcraftExports.toMaster" = "Instance as Master";
         add_variable: "glyphcraftExports.addVariable" = "Add Variable Font Setting";
         not_yet: "glyphcraftExports.notYet" = "Not available yet";
+        duplicate: "glyphcraftExports.duplicate" = "Duplicate the selected exports";
         remove: "glyphcraftExports.remove" = "Remove the selected exports";
         no_exports: "glyphcraftExports.noExports" = "This font has no exports. Add one with the plus button below the list.";
         preview: "glyphcraftExports.preview" = "Instance Preview";
@@ -181,9 +185,8 @@ pub fn view(ui: &mut Ui, model: &ExportsModel, masters: &[(String, String)], sen
             if plus {
                 posted.push(open(InfoDialog::FieldPicker(target.clone())));
             }
-            let plus = rows::section(ui, "exportsParameters", words.parameters.clone(), words.add_parameter.clone(), |ui| {
-                rows::rows(ui, &model.params, &target, masters, &mut posted);
-            });
+            let (title, add) = (words.parameters.clone(), words.add_parameter.clone());
+            let plus = param_order::section(ui, "exportsParameters", title, add, &model.params, &target, masters, &mut posted);
             if plus {
                 posted.push(open(InfoDialog::ParameterPicker(target)));
             }
@@ -251,7 +254,7 @@ fn export_list(ui: &mut Ui, model: &ExportsModel, words: &ExportsWords, sent: &m
     sent.extend(rows::list_edits(ui, &out, remove_selected(model)));
 }
 
-/// The plus menu and the minus button under the list.
+/// The plus menu, the minus and Duplicate buttons and the More menu under the list.
 fn list_buttons(ui: &mut Ui, model: &ExportsModel, words: &ExportsWords, sent: &mut Vec<Msg>) {
     Row::new().show(ui, |ui, _| {
         let plus = IconButton::new(IconId::new("plus")).label(words.add.clone()).tooltip(words.add.clone()).show(ui);
@@ -275,6 +278,11 @@ fn list_buttons(ui: &mut Ui, model: &ExportsModel, words: &ExportsWords, sent: &
         if minus.show(ui).clicked() {
             sent.extend(remove);
         }
+        let copy = IconButton::new(IconId::new("copy")).label(words.duplicate.clone()).tooltip(words.duplicate.clone());
+        if copy.enabled(!model.entries.is_empty()).show(ui).clicked() {
+            sent.push(Msg::run("font.instance.duplicate", json!({ "instances": model.selected })));
+        }
+        tools_menu::exports(ui, model.own_profiles, sent);
     });
 }
 

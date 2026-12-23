@@ -97,6 +97,8 @@ pub struct FontTabModel {
     pub axes: Vec<AxisModel>,
     /// The axes the name picker offers.
     pub predefined: Vec<PredefinedAxis>,
+    /// The names for axis values and the variation sequences; empty while another tab shows.
+    pub lists: super::font_lists::FontLists,
 }
 
 /// A Font Info warning and the field it shows under, as `font.info.get` and `font.instance.list` give it.
@@ -314,6 +316,7 @@ pub fn project(model: &mut Tracked<FontInfoModel>, cx: &mut ProjectCx<'_>) {
         params: rows(font, &target, RowKind::Param),
         axes,
         predefined,
+        lists: if tab == FontInfoTab::Font { super::font_lists::project(font) } else { Default::default() },
     };
     let map = tab == FontInfoTab::Masters;
     let mut value = FontInfoModel {
@@ -450,7 +453,7 @@ fn row_model(row: &Row, scope: Scope, font: &Font) -> RowModel {
             holders: Vec::new(),
             mark: RowMark::None,
             editor: param_editor(&row.key, &row.value, scope, font),
-            warnings: unknown_names(font, &row.key, &row.value),
+            warnings: unknown_names(font, &row.key, &row.value).into_iter().chain(refusal(&row.key, &row.value, scope)).collect(),
             picker: row_picker(&row.key),
         },
     }
@@ -495,6 +498,13 @@ fn unknown_names(font: &Font, name: &str, value: &Value) -> Vec<String> {
     let more = count.saturating_sub(listed.len());
     let rest = if more > 0 { format!(" and {more} more") } else { String::new() };
     vec![format!("the font has no {what} named {}{rest}", listed.join(", "))]
+}
+
+/// Why an export cannot use the stored value of the parameter `name` at `scope` (`refusal` in `font.info.rows`): a file
+/// may hold a value the editors would refuse.
+fn refusal(name: &str, value: &Value, scope: Scope) -> Option<String> {
+    let spec = catalog::lookup(name)?;
+    fv::check_scope(spec, scope).and_then(|()| fv::check(spec, value).map(|_| ())).err().map(|e| e.to_string())
 }
 
 /// A menu of the font's axis tags; a tag the font lacks stays in it.

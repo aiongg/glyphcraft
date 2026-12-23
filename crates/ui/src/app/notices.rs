@@ -6,6 +6,7 @@
 //! | `font.info.pasteRows`: `skipped` | the label, then each skipped row with its reason |
 //! | `component.setTransform`, `component.setAnchor` on several components: `skipped` | the label, then the base glyph of each skipped component with its reason |
 //! | `color.generateDarkPalette`: `palette`, `name` | the new palette's number and name |
+//! | `file.removeTestInstalls`: `removed`, `kept` | how many fonts were deleted and how many stayed |
 //! | `font.features.compile`: `errors`, `warnings`, `targetErrors`, `targetWarnings` | how many errors and warnings the code has |
 //! | `font.features.update`: `added`, `updated`, `removed` | how many entries it added, changed and removed |
 //! | any command: `formatWarnings` (what a UFO, UFOZ or designspace save would lose), else the command's own `warnings` | the first warning, and how many follow |
@@ -33,6 +34,8 @@ craft::ui::words! {
         added: "glyphcraftNotice.entriesAdded" = "added";
         changed: "glyphcraftNotice.entriesChanged" = "changed";
         removed: "glyphcraftNotice.entriesRemoved" = "removed";
+        /// After the number of installed test fonts that stayed.
+        kept: "glyphcraftNotice.kept" = "kept";
         nothing_to_update: "glyphcraftNotice.nothingToUpdate" = "every automatic entry is up to date";
         /// After the first warning, before how many follow.
         more_warnings: "glyphcraftNotice.moreWarnings" = "more warnings";
@@ -63,6 +66,9 @@ pub fn notice(id: &str, reply: &Value) -> Option<String> {
     if id == "font.info.pasteRows" {
         return skipped_rows(id, reply);
     }
+    if id == "file.removeTestInstalls" {
+        return Some(removed_installs(id, reply));
+    }
     if id == "color.generateDarkPalette" {
         return dark_palette(reply);
     }
@@ -71,6 +77,17 @@ pub fn notice(id: &str, reply: &Value) -> Option<String> {
 
 fn label(id: &str) -> &str {
     glyphcraft_engine::find_command(id).map_or(id, |spec| spec.label)
+}
+
+/// `Remove Test Installs: 3 removed, 1 kept`.
+fn removed_installs(id: &str, reply: &Value) -> String {
+    let count = |key: &str| reply.get(key).and_then(Value::as_array).map_or(0, Vec::len);
+    let words = ReplyNoticeWords::english();
+    let removed = format!("{}: {} {}", label(id), count("removed"), words.removed.as_str());
+    match count("kept") {
+        0 => removed,
+        kept => format!("{removed}, {kept} {}", words.kept.as_str()),
+    }
 }
 
 /// `Paste Rows: skipped Filter (cannot be set on the font), …`; each key once, with its first reason.

@@ -31,6 +31,7 @@ pub mod fields;
 mod filters;
 pub mod find_glyphs;
 pub mod font_data;
+pub mod font_info_tools;
 pub mod form;
 pub mod glyph_list;
 pub mod glyph_picker;
@@ -144,6 +145,7 @@ pub const SPECS: &[&[DialogSpec]] = &[
     rename_by_namelist::SPECS,
     status_definitions::SPECS,
     layers::SPECS,
+    font_info_tools::SPECS,
 ];
 
 /// Runs every dialog module for this pass.
