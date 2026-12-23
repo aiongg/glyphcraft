@@ -1059,7 +1059,7 @@ summary = "The reference has no recorder; scripts are written by hand. GlyphCraf
 ref = "Extensions › Scripts"
 status = "inferred"
 own = true
-notes = "Decision 0005 names recorded actions among the scripting surfaces. Saving, reloading and opening the macros folder and starting or stopping a recording are not recorded; a re-run of the last macro is recorded as script.run with that macro inline. Edits committed from a drag or a live-preview dialog are not recorded yet: they are journalled by the interaction commit, which does not pass through the recording hook."
+notes = "Decision 0005 names recorded actions among the scripting surfaces. Saving, reloading and opening the macros folder and starting or stopping a recording are not recorded; a re-run of the last macro is recorded as script.run with that macro inline. An edit committed from a drag or a live-preview dialog is recorded once, as its last previewed command."
 guesses = [
   "A recording also stops taking steps once their parameters reach 64 MiB as JSON, and says so as for the step limit. Our own limit: the reference has no recorder.",
 ]

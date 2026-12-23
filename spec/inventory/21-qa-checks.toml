@@ -4762,7 +4762,7 @@ milestone = "M12"
 summary = "Family and single-face metric comparisons accept differences up to `tolerance` design units (default 0); this applies to the BASE table, ligature width and accented-glyph width checks."
 ref = "AFDKO comparefamily -tolerance"
 status = "docs"
-notes = "audit.compareFamily (M12.44) sets `tolerance` on every selected check with a `tolerance` threshold. The BASE, ligature-width and accent-width checks it names are not in the registry yet."
+notes = "audit.compareFamily (M12.44) sets `tolerance` on every selected check with a `tolerance` threshold. The three checks are check.tables.baseTable, check.metrics.ligatureWidths and check.metrics.accentedWidths."
 
 [[behavior]]
 id = "audit.projectValues"
