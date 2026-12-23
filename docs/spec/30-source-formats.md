@@ -319,6 +319,9 @@ Rules for every key:
 - **The file wins.** On opening, the stored data is written and read the same way and compared with the file. Where
   they differ, another tool changed the file: its value replaces ours (one parameter, metric, stem, zone, pair or
   instance field at a time), and the rest stays.
+  Zones are compared as one list for each master, overshoots included and equal zones counted, because a UFO does not say
+  which zone is an overshoot. The master ends up with the zones of the file: where a tool moved or removed a metric
+  and left its zone, the zone stays as one of the master's other zones.
 - **Damage never keeps a file from opening.** An entry of another form, or a part this version does not know, stays in
   the lib as it is and is named in a warning. In a dictionary the sound parts are still read; a list is read whole or
   not at all. A list holds at most 10,000 entries.
