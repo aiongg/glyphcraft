@@ -1328,7 +1328,8 @@ fn lists_of_the_font_and_unmarked_ones_reach_a_ufo_and_give_way_to_edits() {
     m.zones = vec![AlignmentZone { pos: 650.0, size: 12.0 }, AlignmentZone { pos: -300.0, size: -9.0 }];
     m.params.0.push(list("postscriptStemSnapH", "(35, 46)"));
     let files = ufo::write(&font).unwrap();
-    let blues = (vec![-20.0, 0.0, 480.0, 495.0], vec![-309.0, -300.0]);
+    // The other blues are the master's zone and the overshoot of its descender.
+    let blues = (vec![-20.0, 0.0, 480.0, 495.0], vec![-309.0, -300.0, -216.0, -200.0]);
     let keys = ["postscriptStemSnapH", "postscriptStemSnapV"];
     let stems = |files: &Files| keys.map(|k| file_list(files, k));
     assert_eq!((blues_of(&files), stems(&files)), (blues.clone(), [vec![35.0, 46.0], vec![91.0]]));

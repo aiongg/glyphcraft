@@ -213,8 +213,8 @@ fn a_called_ligature_lookup_lists_the_ligatures_the_rule_can_reach() {
 
 #[test]
 fn listing_stops_at_the_work_limit() {
-    // Twenty lookups, each calling the next one many times: 60 to the 20th rules.
-    let mut lookups: Vec<SubstitutionLookup> = (1..=20)
+    // Fifteen lookups, a depth that is still listed, each calling the next one many times: 60 to the 15th rules.
+    let mut lookups: Vec<SubstitutionLookup> = (1..=15)
         .map(|next| {
             let calls = vec![call(0, next); 60];
             chain(LookupFlag::empty(), vec![ChainedSequenceContext::format_3(vec![], vec![cov(&["c"])], vec![], calls)])

@@ -494,9 +494,9 @@ fn proof_of_a_source_has_the_glyphs_of_its_compiled_fonts_proof() {
 fn precision_rounds_the_path_data_of_an_svg_proof() {
     let (dir, _, cff2) = weight_fonts("precision");
     let mut s = Session::new();
-    // Between the masters the stem of `I` ends at a fraction of a unit.
+    // Scaled, the stem of `I` from 100 to 200 ends at fractions of a unit.
     let mut decimals = |extra: Value, name: &str| {
-        let mut p = json!({ "glyphs": ["I"], "location": { "wght": 533 } });
+        let mut p = json!({ "glyphs": ["I"], "scale": { "x": 0.123456 } });
         p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         let paths = path_defs(&outline_svg(&mut s, &cff2, p, dir.join(name))).concat();
         let numbers = paths.split(|c: char| !c.is_ascii_digit() && c != '.');
