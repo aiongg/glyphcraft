@@ -2,7 +2,7 @@
 //!
 //! | Reply | Notice |
 //! |---|---|
-//! | `glyph.matchMasters`, `glyph.relocateStartPoints`, the two hinting Autohints, the edits that take `matchLayers`, the commands "in All Masters": `skipped` | the label, then each skipped glyph with its reason |
+//! | `glyph.matchMasters`, `glyph.relocateStartPoints`, the two hinting Autohints, `document.mergeFromFile`, the edits that take `matchLayers`, the commands "in All Masters": `skipped` | the label, then each skipped glyph with its reason |
 //! | `font.info.pasteRows`: `skipped` | the label, then each skipped row with its reason |
 //! | `component.setTransform`, `component.setAnchor` on several components: `skipped` | the label, then the base glyph of each skipped component with its reason |
 //! | `color.generateDarkPalette`: `palette`, `name` | the new palette's number and name |
@@ -10,6 +10,8 @@
 //! | `file.removeTestInstalls`: `removed`, `kept` | how many fonts were deleted and how many stayed |
 //! | `font.features.compile`: `errors`, `warnings`, `targetErrors`, `targetWarnings` | how many errors and warnings the code has |
 //! | `font.features.update`: `added`, `updated`, `removed` | how many entries it added, changed and removed |
+//! | `document.compareWithFile`: `same` | that nothing differs |
+//! | `file.exportEncodingFile`, `font.exportNamelist`: `skippedCount` | how many glyphs the file leaves out |
 //! | any command: `formatWarnings` (what a UFO, UFOZ or designspace save would lose), else the command's own `warnings` | the first warning, and how many follow |
 //!
 //! The notices of the Font View commands (`font_view::incompatible_notice`) come first.
@@ -38,19 +40,23 @@ craft::ui::words! {
         /// After the number of installed test fonts that stayed.
         kept: "glyphcraftNotice.kept" = "kept";
         nothing_to_update: "glyphcraftNotice.nothingToUpdate" = "every automatic entry is up to date";
+        same: "glyphcraftNotice.same" = "the font and the file do not differ";
+        /// After the number of glyphs a written list leaves out.
+        left_out: "glyphcraftNotice.leftOut" = "glyphs left out: the file cannot hold their names";
         /// After the first warning, before how many follow.
         more_warnings: "glyphcraftNotice.moreWarnings" = "more warnings";
     }
 }
 
 /// The commands whose reply lists, under `skipped`, the glyphs, layers or components they left alone.
-const REPORTS_SKIPPED: [&str; 6] = [
+const REPORTS_SKIPPED: [&str; 7] = [
     "glyph.matchMasters",
     "glyph.relocateStartPoints",
     "hint.tt.autohintGlyph",
     "hint.ps.autohintGlyph",
     "component.setTransform",
     "component.setAnchor",
+    "document.mergeFromFile",
 ];
 
 /// The notice for `reply` of command `id`, or `None` when it has nothing to say.
@@ -69,6 +75,13 @@ pub fn notice(id: &str, reply: &Value) -> Option<String> {
     }
     if id == "file.removeTestInstalls" {
         return Some(removed_installs(id, reply));
+    }
+    if id == crate::dialogs::merge_version::COMPARE && reply.get("same") == Some(&Value::Bool(true)) {
+        return Some(ReplyNoticeWords::english().same.as_str().to_string());
+    }
+    if matches!(id, "file.exportEncodingFile" | "font.exportNamelist") {
+        let count = reply.get("skippedCount").and_then(Value::as_u64).filter(|n| *n > 0)?;
+        return Some(format!("{count} {}", ReplyNoticeWords::english().left_out.as_str()));
     }
     if id == "color.generateDarkPalette" {
         return dark_palette(reply);

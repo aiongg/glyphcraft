@@ -9,6 +9,7 @@
 //! | [`cells`] | the outline painter of a grid cell |
 //! | [`marks`] | a grid cell's colour labels, badges and Unicode mark |
 //! | [`keys`] | what the grid's and the list's selection, keys and requests post |
+//! | `sidebar_moves` | where a filter of the sidebar can move |
 //! | [`search`] | the search field and the mode buttons |
 //! | [`status`] | the New Glyph and Remove Glyph buttons, the counts and the cell size slider |
 //!
@@ -25,6 +26,7 @@ pub mod marks;
 pub mod metrics;
 pub mod search;
 pub mod sidebar;
+mod sidebar_moves;
 pub mod status;
 
 use craft::ui::contract::{Show as _, ShowContainer as _, Tracked};

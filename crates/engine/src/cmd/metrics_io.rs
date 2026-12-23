@@ -52,8 +52,8 @@ pub fn specs() -> Vec<CommandSpec> {
         ).files(const { &[FileParam::read("file")] }),
         cmd!(
             "metrics.importKerning",
-            "Import Kerning from Feature Code",
-            [],
+            "Kerning from Feature File…",
+            ["File", "Import"],
             None,
             "{path?: file | text?: the feature code (exactly one of the two), format?: \"fea-kern\" (default), master?: id (default: the first master), importKerningGroups?: bool (default true)} reads the kerning of a feature file into one master as one undo step: what file.exportFeatures writes with format fea-kern, and the same shapes written by hand. Reads class definitions (`@name = [a b @other];`) and, in a `kern`, `dist` or `vkrn` feature (directly or in nested lookups), pair rules `pos a b 10;`, `enum pos @a b 10;` and `pos @a @b <10 0 10 0>;` (the value is the x advance; in `vkrn` it is the y advance, the last number of a value record, and the pairs are vertical); outside `vkrn` a lookup is right to left when it holds `lookupflag RightToLeft;` or its name holds `rtl`. A class becomes a kerning group on the side that faces the pair where the class stands in a rule, named without an `MMK_L_`, `MMK_R_`, `MMK_T_` or `MMK_B_` prefix; a class with such a prefix is a group also when no rule uses it. Pairs replace the master's pairs in each direction the file has rules for, with the values as given. Groups are set on the glyphs the classes list (a glyph in two classes of one side keeps the first); other glyphs keep their groups. Glyphs and groups the font lacks are listed. Rules it cannot turn into pairs (contextual, single adjustments, cursive and mark, inline classes, other features) are left out and counted in `skipped` → {master, format, kerning: {directions, pairs, unknownGlyphs, unknownGroups}, groups?: {glyphs, unknownGlyphs, overlaps}, skipped: [sentences]}",
             has_doc,

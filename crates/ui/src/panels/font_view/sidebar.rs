@@ -12,6 +12,7 @@
 //! | Actions › Add List Filter… | `dialog.open` of the List Filter Editor for a new filter of the selected glyphs |
 //! | Actions › Add Folder | `fontView.addFilterFolder` with the first free "New Folder" name |
 //! | Actions › Edit Filter… | `dialog.open` of the editor of the last selected smart or list filter |
+//! | Actions and an entry's context menu › Move Up, Move Down, Move into a folder, Move Out of Folder | `fontView.moveFilter` (`sidebar_moves`) |
 //! | Actions › Remove Filter | `fontView.removeFilter` on the last selected filter |
 //! | Actions › Show Missing Glyphs… | `dialog.open` of Missing Glyphs for the last selected entry the font lacks glyphs of |
 
@@ -25,12 +26,13 @@ use craft::ui::layout_components::Stack;
 use craft::ui::list::{List, ListRow};
 use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, Label};
 use craft_ext::ui::menu::{MarkedEntry, PickMarked as _, danger_icon};
 use egui::Ui;
 use serde_json::{Value, json};
 
 use super::inspector;
+use super::sidebar_moves::{Move, moves};
 use crate::app::models::glyph_props::GlyphPropsModel;
 use crate::app::models::sidebar::{SidebarModel, SidebarRow};
 use crate::app::sidebar::{path_value, unique_name};
@@ -50,6 +52,13 @@ craft::ui::words! {
         add_list: "glyphcraftSidebar.addListFilter" = "Add List Filter…";
         add_folder: "glyphcraftSidebar.addFolder" = "Add Folder";
         edit_filter: "glyphcraftSidebar.editFilter" = "Edit Filter…";
+        move_up: "glyphcraftSidebar.moveUp" = "Move Up";
+        move_down: "glyphcraftSidebar.moveDown" = "Move Down";
+        move_out: "glyphcraftSidebar.moveOut" = "Move Out of Folder";
+        /// Before the name of a folder.
+        move_into: "glyphcraftSidebar.moveInto" = "Move into";
+        /// Why Move Up or Move Down is off.
+        no_neighbour: "glyphcraftSidebar.noNeighbour" = "There is no entry to move past";
         remove_filter: "glyphcraftSidebar.removeFilter" = "Remove Filter";
         show_missing: "glyphcraftSidebar.showMissing" = "Show Missing Glyphs…";
         /// An entry's context menu, and why its rows are off.
@@ -216,9 +225,9 @@ fn entries(ui: &mut Ui, model: &SidebarModel, words: &SidebarWords, sent: &mut V
     }
     let row = menu_row.and_then(|i| model.rows.get(i)).filter(|r| !r.is_section());
     if let Some(row) = row {
-        let menu = Menu::context(words.row_menu.clone(), &out.response).pick_marked(ui, &row_entries(row, words));
-        if let Some(picked) = menu.picked.as_deref().and_then(|id| row_command(row, id)) {
-            sent.push(picked);
+        let menu = Menu::context(words.row_menu.clone(), &out.response).pick_marked(ui, &row_entries(model, row, words));
+        if let Some(id) = menu.picked.as_deref() {
+            sent.extend(row_command(model, row, id));
         }
         let open = (menu.closed.is_none() && menu.picked.is_none()).then(|| row.path.clone());
         if open != model.menu_row {
@@ -230,13 +239,17 @@ fn entries(ui: &mut Ui, model: &SidebarModel, words: &SidebarWords, sent: &mut V
 }
 
 /// The rows of an entry's context menu.
-fn row_entries(row: &SidebarRow, words: &SidebarWords) -> Vec<MarkedEntry<String>> {
+fn row_entries(model: &SidebarModel, row: &SidebarRow, words: &SidebarWords) -> Vec<MarkedEntry<String>> {
     let show = Entry::new(MISSING.to_string(), words.show_missing.clone());
     let mut entries: Vec<MarkedEntry<String>> =
         vec![if row.lacks_glyphs() { show } else { show.disabled_reason(words.nothing_missing.clone()) }.into()];
     if row.is_filter() {
         let edit = Entry::new(EDIT.to_string(), words.edit_filter.clone());
         entries.push(if editor(row).is_some() { edit } else { edit.disabled_reason(words.no_editor.clone()) }.into());
+        for (at, (way, posts)) in moves(model, row).into_iter().enumerate() {
+            let entry = Entry::new(format!("{MOVE}{at}"), move_label(&way, words));
+            entries.push(if posts.is_empty() { entry.disabled_reason(words.no_neighbour.clone()) } else { entry }.into());
+        }
         entries.push(MarkedEntry::new(Entry::new(REMOVE.to_string(), words.remove_filter.clone())).danger(true));
     }
     entries
@@ -246,15 +259,30 @@ fn row_entries(row: &SidebarRow, words: &SidebarWords) -> Vec<MarkedEntry<String
 const MISSING: &str = "showMissing";
 const EDIT: &str = "editFilter";
 const REMOVE: &str = "removeFilter";
+/// Before the number of one of the entry's [`moves`].
+const MOVE: &str = "move:";
 
-/// The message of the context menu's row `id` for `row`.
-fn row_command(row: &SidebarRow, id: &str) -> Option<Msg> {
-    match id {
+fn move_label(way: &Move, words: &SidebarWords) -> Label {
+    match way {
+        Move::Up => words.move_up.clone(),
+        Move::Down => words.move_down.clone(),
+        Move::Out => words.move_out.clone(),
+        Move::Into(folder) => format!("{} {folder}", words.move_into.as_str()).into(),
+    }
+}
+
+/// The messages of the context menu's row `id` for `row`.
+fn row_command(model: &SidebarModel, row: &SidebarRow, id: &str) -> Vec<Msg> {
+    if let Some(at) = id.strip_prefix(MOVE).and_then(|n| n.parse::<usize>().ok()) {
+        return moves(model, row).into_iter().nth(at).map(|(_, posts)| posts).unwrap_or_default();
+    }
+    let one = match id {
         MISSING if row.lacks_glyphs() => Some(missing(row)),
         EDIT => editor(row),
         REMOVE if row.is_filter() => Some(Msg::run("fontView.removeFilter", json!({ "filter": path_value(&row.path) }))),
         _ => None,
-    }
+    };
+    one.into_iter().collect()
 }
 
 /// The `dialog.open` of Missing Glyphs for `row`.
@@ -288,7 +316,7 @@ fn editor(row: &SidebarRow) -> Option<Msg> {
     Some(open_dialog(json!({ "dialog": dialog, "params": { "filter": path_value(&row.path) } })))
 }
 
-/// The actions menu: the new filters and folders; Edit and Remove on the last selected filter; Show Missing Glyphs on
+/// The actions menu: the new filters and folders; Edit, the moves and Remove on the last selected filter; Show Missing Glyphs on
 /// the last selected entry the font lacks glyphs of. A new list filter holds the selected glyphs.
 fn actions(ui: &mut Ui, model: &SidebarModel, selected: &[String], words: &SidebarWords, sent: &mut Vec<Msg>) {
     let picked = || model.selected.iter().rev().filter_map(|p| model.row_of(p)).filter_map(|i| model.rows.get(i));
@@ -312,6 +340,11 @@ fn actions(ui: &mut Ui, model: &SidebarModel, selected: &[String], words: &Sideb
             && let Some(open) = &edit
         {
             sent.push(open.clone());
+        }
+        for (way, posts) in chosen.map(|row| moves(model, row)).unwrap_or_default() {
+            if MenuItem::new(move_label(&way, words)).enabled(!posts.is_empty()).show(ui).ran {
+                sent.extend(posts);
+            }
         }
         let danger = danger_icon(ui, chosen.is_some(), None);
         if MenuItem::new(words.remove_filter.clone()).enabled(chosen.is_some()).icon(danger).show(ui).ran

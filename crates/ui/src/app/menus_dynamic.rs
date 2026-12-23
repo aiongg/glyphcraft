@@ -5,6 +5,7 @@
 //! |---|---|---|
 //! | Script | one per macro of the Macros folder in the listing's order (folders first, then titles in natural order); subfolders as submenus; the description as tooltip; unreadable files greyed out | `script.run {"macro": path}` |
 //! | Filter | one per filter module, by name, below a separator | `plugin.runFilter {"id"}` with the module's defaults |
+//! | File › Export | one per format module that writes files, by name; greyed out with the reason when it cannot run | `file.exportWithModule {"module"}`, which asks for the file (`super::files`) |
 //! | View | one Show row per reporter module, by name, checked while shown | `view.showReporter {"id", "on"}` |
 //! | View › Font View Strike | Outlines, then one row per bitmap strike of the active font (`12`, or `12@4` for a grey one), the shown one checked; only when the font has strikes | `view.setFontViewStrike {"strike"}` |
 //!
@@ -21,7 +22,7 @@ use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::extensions::MAX_MACRO_FOLDER_DEPTH;
 use glyphcraft_engine::macros::natural_cmp;
-use glyphcraft_engine::plugins::{Installed, Kind};
+use glyphcraft_engine::plugins::{Installed, Kind, Mode};
 use serde_json::{Map, Value, json};
 
 use super::GlyphCraftApp;
@@ -35,6 +36,8 @@ pub const RUN_FILTER: &str = "plugin.runFilter";
 pub const RUN_MACRO: &str = "script.run";
 /// The command a reporter's row runs.
 pub const SHOW_REPORTER: &str = "view.showReporter";
+/// The command a format module's Export row runs.
+pub const EXPORT_FORMAT: &str = "file.exportWithModule";
 /// Most rows one menu section lists; the rest are left out.
 pub const MAX_ROWS: usize = 512;
 
@@ -48,6 +51,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
     let mut h = DefaultHasher::new();
     session.extensions().revision().hash(&mut h);
     session.extensions().safe_mode.hash(&mut h);
+    session.active().is_some().hash(&mut h);
     reporters.hash(&mut h);
     let strike = view.font_view.strike;
     strike.map(|s| (s.ppem, s.depth)).hash(&mut h);
@@ -65,6 +69,7 @@ pub fn rows(session: &Session, reporters: &[String], strike: Option<StrikeView>)
     section(&mut out, "Script", script_rows(session));
     section(&mut out, "Filter", filter_rows(session));
     section(&mut out, "View", reporter_rows(session, reporters));
+    out.extend(export_rows(session));
     out.extend(strike_rows(session, strike));
     out
 }
@@ -150,6 +155,25 @@ fn filter_rows(session: &Session) -> Vec<Row> {
             let id = m.plugin.id();
             let mut row = Row::new(&["Filter"], CommandRef::with_params(RUN_FILTER, json!({"id": id})), m.plugin.manifest().name.clone());
             let why = ext.runnable(id, Kind::Filter).err();
+            row.enabled = why.is_none();
+            row.tooltip = why.or_else(|| description(m));
+            row
+        })
+        .collect()
+}
+
+/// File › Export: one row per format module that exports. One that cannot run now, or has no font to write, is greyed out
+/// with the reason as tooltip.
+fn export_rows(session: &Session) -> Vec<Row> {
+    let ext = session.extensions();
+    modules_of(session, Kind::Format)
+        .into_iter()
+        .filter(|m| m.plugin.manifest().supports(Mode::Export))
+        .map(|m| {
+            let id = m.plugin.id();
+            let command = CommandRef::with_params(EXPORT_FORMAT, json!({"module": id}));
+            let mut row = Row::new(&["File", "Export"], command, m.plugin.manifest().name.clone());
+            let why = ext.runnable(id, Kind::Format).err().or_else(|| session.active().is_none().then(|| "no font is open".to_string()));
             row.enabled = why.is_none();
             row.tooltip = why.or_else(|| description(m));
             row

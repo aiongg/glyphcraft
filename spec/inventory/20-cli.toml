@@ -3858,15 +3858,15 @@ guesses = ["Compare with File… sits in the File menu with no shortcut; nothing
 
 [[command]]
 id = "document.compareWithFile"
-label = "Compare Document with File"
-menu = []
+label = "Compare and Merge Version…"
+menu = ["File", "Import"]
 shortcut = ""
 kind = "engine"
 params = "{path: path, parts?: [string], glyphs?: [name], tolerance?: number} → the result of source.diff, with the open document as A"
 area = "cli-tools"
 milestone = "M13"
 summary = "Compares the active document, as it is now, with a source file, as source.diff compares two files: the document is A, the file B. Changes nothing."
-notes = "Compiled fonts are refused, as in source.diff. The change ids are the ones document.mergeFromFile takes."
+notes = "Compiled fonts are refused, as in source.diff. The change ids are the ones document.mergeFromFile takes. In the window the differences found are listed to choose from (dialog.mergeFromFile), and document.mergeFromFile takes the chosen ones."
 ref = "Our design"
 status = "inferred"
 own = true
@@ -3885,6 +3885,33 @@ notes = "The comparison is made again with the same parts, glyphs and tolerance,
 ref = "Our design"
 status = "inferred"
 own = true
+
+[[panel]]
+id = "dialog.compareWithFile"
+label = "Compare and Merge Version"
+location = "dialog"
+controls = ["file field", "check boxes for the parts to compare", "Selected Glyphs", "Compare / Cancel"]
+area = "cli-tools"
+milestone = "M13"
+summary = "Asks for the other version of the font and the parts to compare. When they differ, dialog.mergeFromFile follows."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "Built (UI.8) in `crates/ui/src/dialogs/merge_version.rs`. Without differences the status line says so."
+
+[[panel]]
+id = "dialog.mergeFromFile"
+label = "Merge Changes from File"
+location = "dialog"
+controls = ["list of the differences, one line each, to select from", "Merge / Cancel"]
+area = "cli-tools"
+milestone = "M13"
+summary = "Lists the differences dialog.compareWithFile found; Merge takes the selected ones into the font with document.mergeFromFile."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "Built (UI.8) in `crates/ui/src/dialogs/merge_version.rs`. The comparison runs again when the list opens."
+guesses = ["Every difference is selected at first."]
 
 [[command]]
 id = "font.proofStyles"

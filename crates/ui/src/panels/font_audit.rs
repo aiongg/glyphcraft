@@ -4,7 +4,7 @@
 //! |---|---|
 //! | profile and target pop-ups | `audit.showPanel {profile}`, `{target}` |
 //! | Run; Cancel beside the progress bar | `audit.panel.run {inSteps: true}`; `audit.panel.cancel` |
-//! | gear menu | `audit.editProfile`, the export row (`audit.panel.setView {exportOpen}`), `audit.clearCache` |
+//! | gear menu | `audit.editProfile`, `audit.profile.setDefault` with the chosen profile, Check Outlines (`dialog.checkOutlines`), the export row (`audit.panel.setView {exportOpen}`), `audit.clearCache` |
 //! | export row: file, format, Export | `audit.panel.setView {exportPath, exportFormat}`, `audit.panel.exportReport` |
 //! | severity choices, group menu, search, Fixable Only, Current Glyph Only, Show Ignored, group-by pop-up | `audit.filterResults` |
 //! | the result tree: press, Cmd and Shift press, group disclosure | `audit.panel.setView {selected, current}`, `{groupOpen}` |
@@ -60,6 +60,10 @@ craft::ui::words! {
         of: "glyphcraftFontAudit.of" = "of";
         options: "glyphcraftFontAudit.options" = "Options";
         edit_profiles: "glyphcraftFontAudit.editProfiles" = "Edit Profiles and Thresholds…";
+        default_for_font: "glyphcraftFontAudit.defaultForFont" = "Make This Profile the Font's Default";
+        default_for_app: "glyphcraftFontAudit.defaultForApp" = "Make This Profile the Default for All Fonts";
+        clear_default: "glyphcraftFontAudit.clearDefault" = "Clear the Font's Default Profile";
+        check_outlines: "glyphcraftFontAudit.checkOutlines" = "Check Outlines…";
         export_report: "glyphcraftFontAudit.exportReport" = "Export Report…";
         clear_cache: "glyphcraftFontAudit.clearCache" = "Clear Cache";
         report_file: "glyphcraftFontAudit.reportFile" = "Report file";
@@ -239,6 +243,18 @@ fn header(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel, sent: &mu
             if MenuItem::new(words.edit_profiles.clone()).show(ui).ran {
                 let profile = model.profile.clone().map_or(Value::Null, Value::String);
                 sent.push(shell("audit.editProfile", if profile.is_null() { json!({}) } else { json!({ "profile": profile }) }));
+            }
+            // Without a choice the pop-up shows the default itself.
+            for (label, target) in [(&words.default_for_font, "document"), (&words.default_for_app, "application")] {
+                if MenuItem::new(label.clone()).enabled(model.profile.is_some()).show(ui).ran {
+                    sent.push(Msg::run("audit.profile.setDefault", json!({ "profile": model.profile, "target": target })));
+                }
+            }
+            if MenuItem::new(words.clear_default.clone()).show(ui).ran {
+                sent.push(Msg::run("audit.profile.setDefault", json!({ "profile": null, "target": "document" })));
+            }
+            if MenuItem::new(words.check_outlines.clone()).show(ui).ran {
+                sent.push(shell("dialog.open", json!({ "command": "audit.checkOutlines" })));
             }
             if MenuItem::new(words.export_report.clone()).enabled(model.has_run).show(ui).ran {
                 sent.push(shell("audit.panel.setView", json!({ "exportOpen": !model.export_open })));
@@ -709,6 +725,33 @@ mod tests {
                 shell("audit.panel.fix", json!({ "results": ["r1"], "safeOnly": false })),
                 shell("audit.panel.run", json!({ "inSteps": true })),
                 shell("audit.nextIssue", json!({})),
+            ]
+        );
+    }
+
+    /// Options makes the chosen profile the font's default, and opens Check Outlines.
+    #[test]
+    fn the_options_menu_sets_the_default_profile() {
+        let model = Tracked::new(FontAuditModel { profile: Some("strict".into()), ..model() });
+        let posted = Rc::new(RefCell::new(Vec::new()));
+        let seen = Rc::clone(&posted);
+        let mut fixture = Fixture::new(move |ui| {
+            let mut sent = Vec::new();
+            show(ui, Props { model: &model, sent: &mut sent });
+            seen.borrow_mut().extend(sent);
+        });
+        fixture.settle();
+        for item in ["Make This Profile the Font's Default", "Check Outlines…"] {
+            let options = fixture.by_label("Options").expect("the Options button");
+            fixture.click(&options).settle();
+            let row = fixture.by_label(item).expect("the menu item");
+            fixture.click(&row).settle();
+        }
+        assert_eq!(
+            *posted.borrow(),
+            vec![
+                Msg::run("audit.profile.setDefault", json!({ "profile": "strict", "target": "document" })),
+                shell("dialog.open", json!({ "command": "audit.checkOutlines" })),
             ]
         );
     }

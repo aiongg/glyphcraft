@@ -57,6 +57,8 @@ craft::ui::words! {
         groups: "glyphcraftSettings.groups" = "Group";
         add_group: "glyphcraftSettings.addGroup" = "Add Group";
         remove_group: "glyphcraftSettings.removeGroup" = "Remove Group";
+        as_text: "glyphcraftSettings.asText" = "Edit as Text…";
+        as_text_note: "glyphcraftSettings.asTextNote" = "Every setting as a line of text, also those without a control here. Open a font first.";
         strings: "glyphcraftSettings.strings" = "Sample strings, one per line";
         defaults: "glyphcraftSettings.defaults" = "Default";
         no_groups: "glyphcraftSettings.noGroups" = "No groups. Add one with Add Group, or restore the built-in ones with Default.";
@@ -103,6 +105,8 @@ pub struct SharingModel {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SettingsModel {
     pub section: String,
+    /// A font is open: the settings can be edited as text (a dialog acts on the open font).
+    pub has_font: bool,
     /// The `user.*` switches, by id, and the two contact fields.
     pub switches: Vec<(String, bool)>,
     pub crash_reports: bool,
@@ -127,6 +131,7 @@ impl SettingsModel {
         let state = app.session.sharing();
         SettingsModel {
             section: settings_state::current(&app.view.settings).to_string(),
+            has_font: app.session.active().is_some(),
             switches: USER_SWITCHES.iter().map(|(id, _)| ((*id).to_string(), bool_of(id))).collect(),
             crash_reports: bool_of(CRASH_REPORTS),
             crash_name: text_of(CRASH_NAME),
@@ -202,6 +207,10 @@ fn user_settings(ui: &mut Ui, model: &SettingsModel, sent: &mut Vec<Msg>, words:
         });
     }
     note(ui, &words.crash_note);
+    let as_text = Button::new(words.as_text.clone()).tooltip(words.as_text_note.clone()).enabled(model.has_font).show(ui);
+    if as_text.clicked() && model.has_font {
+        sent.push(shell("dialog.open", json!({ "dialog": super::settings_text::ID })));
+    }
 }
 
 fn sample_strings(ui: &mut Ui, model: &SettingsModel, sent: &mut Vec<Msg>, words: &SettingsWords) {

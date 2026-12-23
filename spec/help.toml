@@ -737,6 +737,7 @@
 "font.features.insertSnippet" = "Inserts a ready-made piece of feature code into an entry, replacing any selected text."
 "font.features.showSnippetFolder" = "Opens the folder for your own snippet files, creating it if needed."
 "source.merge" = "Applies chosen differences from one font source file to a copy of another and writes the result."
+"document.compareWithFile" = "Compares the open font with another version of it in a file, and offers to merge the differences you choose."
 "document.mergeFromFile" = "Brings chosen differences from a font file into the open document, as one undo step."
 "font.compareGlyphs" = "Compares two fonts glyph by glyph and reports what differs, such as outlines, code points or missing glyphs."
 "spaceCenter.setValue" = "Sets a glyph's width or sidebearing from a number or a formula typed into the spacing table."

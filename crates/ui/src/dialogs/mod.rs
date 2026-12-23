@@ -26,6 +26,7 @@ pub mod auto_layer;
 pub mod axis_mappings;
 mod bitmap_strikes;
 pub mod changed_on_disk;
+mod check_outlines;
 pub mod cid;
 pub mod collection_members;
 pub mod color_palettes;
@@ -38,6 +39,7 @@ pub mod export_results;
 pub mod extension_indexes;
 pub mod extension_manager;
 pub mod external_changes;
+mod feature_files;
 pub mod feature_picker;
 pub mod field_picker;
 pub mod fields;
@@ -48,6 +50,7 @@ pub mod font_questions;
 pub mod font_info_tools;
 pub mod form;
 mod glyph_dialogs;
+pub mod glyph_data_file;
 pub mod glyph_list;
 pub mod glyph_picker;
 mod glyph_set;
@@ -65,6 +68,8 @@ pub mod loss_question;
 pub mod macros;
 pub mod master_color;
 mod node_dialogs;
+pub mod merge_version;
+mod name_files;
 pub mod open_report;
 pub mod os2_bits;
 pub mod overlay_fonts;
@@ -78,9 +83,11 @@ pub mod report_list;
 pub mod review_hints;
 pub mod rule_tree;
 pub mod sample_strings;
+pub(crate) mod scope;
 pub mod settings;
 pub mod settings_appearance;
 pub mod settings_shortcuts;
+pub mod settings_text;
 pub mod shape_order;
 pub mod sidebar_filters;
 pub mod smart_settings;
@@ -174,6 +181,12 @@ pub const SPECS: &[&[DialogSpec]] = &[
     font_info_tools::SPECS,
     hint_tools::SPECS,
     stem_width::SPECS,
+    check_outlines::SPECS,
+    feature_files::SPECS,
+    name_files::SPECS,
+    merge_version::SPECS,
+    settings_text::SPECS,
+    glyph_data_file::SPECS,
 ];
 
 /// Whether the command `id` waits for `GlyphCraftApp::drain`.

@@ -7,6 +7,7 @@
 //! | a header press | sorts by the column (`{sortBy}`) |
 //! | a click, Shift+click, Cmd+click on rows | selects rows (`{select}`) |
 //! | Add to Font | `glyphInfo.addToFont` with the selected names |
+//! | Save as File…, Edit File… | the dialogs of custom glyph data files (`dialogs::glyph_data_file`) |
 //!
 //! The table lays out only the rows in view.
 
@@ -29,6 +30,7 @@ use serde_json::{Value, json};
 
 use crate::app::Msg;
 use crate::app::models::glyph_info::{GlyphInfoModel, InfoRow};
+use crate::dialogs::glyph_data_file;
 use crate::shell::glyph_info::{Column, MAX_QUERY_CHARS, MAX_ROWS};
 
 craft::ui::words! {
@@ -51,6 +53,10 @@ craft::ui::words! {
         first: "glyphcraftGlyphInfo.first" = "The first";
         add: "glyphcraftGlyphInfo.add" = "Add to Font";
         add_tip: "glyphcraftGlyphInfo.addTip" = "Add the selected glyphs to the font";
+        save: "glyphcraftGlyphInfo.save" = "Save as File…";
+        save_tip: "glyphcraftGlyphInfo.saveTip" = "Write the data of the selected glyphs, or all of it, to a glyph data file you can edit";
+        edit: "glyphcraftGlyphInfo.edit" = "Edit File…";
+        edit_tip: "glyphcraftGlyphInfo.editTip" = "Add, change or remove a glyph in a glyph data file";
         no_font: "glyphcraftGlyphInfo.noFont" = "Open a font first";
     }
 }
@@ -81,6 +87,10 @@ pub fn show(ui: &mut Ui, mut props: Props<'_>) {
 
 fn command(params: Value) -> Msg {
     Msg::Shell(CommandRef::with_params("window.glyphInfo", params))
+}
+
+fn open_dialog(params: Value) -> Msg {
+    Msg::Shell(CommandRef::with_params("dialog.open", params))
 }
 
 /// The rows as the table's item source: the row number is the key.
@@ -177,6 +187,14 @@ fn footer(ui: &mut Ui, words: &GlyphInfoWords, model: &GlyphInfoModel, sent: &mu
         if Button::new(words.add.clone()).tooltip(tip).enabled(enabled).show(ui).clicked() && enabled {
             let names: Vec<&str> = model.selected.iter().filter_map(|&i| model.rows.get(i)).map(|r| r.name.as_str()).collect();
             sent.push(Msg::run("glyphInfo.addToFont", json!({ "names": names })));
+        }
+        let tip = |label: &Label| if model.has_font { label.clone() } else { words.no_font.clone() };
+        if Button::new(words.save.clone()).tooltip(tip(&words.save_tip)).enabled(model.has_font).show(ui).clicked() && model.has_font {
+            let names: Vec<&str> = model.selected.iter().filter_map(|&i| model.rows.get(i)).map(|r| r.name.as_str()).collect();
+            sent.push(open_dialog(json!({ "dialog": glyph_data_file::SAVE, "params": { "names": names } })));
+        }
+        if Button::new(words.edit.clone()).tooltip(tip(&words.edit_tip)).enabled(model.has_font).show(ui).clicked() && model.has_font {
+            sent.push(open_dialog(json!({ "dialog": glyph_data_file::EDIT })));
         }
     });
 }
