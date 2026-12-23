@@ -998,12 +998,12 @@ guesses = [
 id = "ufo.truetypeGlyphInstructions"
 area = "import-export"
 milestone = "M10"
-summary = "A GLIF lib's public.truetype.instructions (assembly, formatVersion \"1\", id) is read into the layer's imported glyph program when its id is the HashPointPen digest of the outline read beside it, and the program is written back under that key while it still belongs to the outline. Any other value stays as it was read, with a read warning saying why it will not be compiled."
+summary = "A GLIF lib's public.truetype.instructions (assembly, formatVersion \"1\", id) is read into the layer's imported glyph program when its id is the HashPointPen digest of the outline read beside it, its contours as they are or reversed, and the program is written back under that key while it still belongs to the outline. Any other value stays as it was read, with a read warning saying why it will not be compiled."
 ref = "UFO 3 GLIF lib public keys (public.truetype.instructions); ufo2ft instructionCompiler.py; fontTools pens/hashPointPen.py"
 status = "docs"
 notes = "H3.ufo.1 (crates/io-ufo/src/ttkeys.rs). The id is the text HashPointPen builds (w<advance>, then per point o, l or q with its rounded coordinates, | after each contour, each component as [base points(transform)]), or its SHA-512 in hex from 128 characters. The assembly is kept byte for byte; one that does not assemble, is over 1 MB or gives more than 65,535 bytes is refused. A program written only for a changed outline stays under GlyphCraft's layer keys (com.glyphcraft.ttGlyphProgram). A value read from disk that says the same as the writer's is written as it was read."
 guesses = [
-  "The id is computed on the outline as stored, in the UFO's point order, which is what a compiler that keeps the contour direction makes of it; a UFO compiled with contours reversed (ufo2ft's default for TrueType) would see different ids. Compiling a UFO with instructions written by the reference app would show which direction its ids assume.",
+  "An id is accepted for the outline in the UFO's point order, which a compiler that keeps the contour direction makes of it, and for the outline with its contours reversed and their first points kept, which ufo2ft makes of it by default for TrueType. A program read is written back with the id of the order it numbers, and one of an opened TrueType font with that of the font's points. Compiling a UFO with instructions written by the reference app would show which direction its ids assume.",
   "A layer with both contours and components, cubic curves or open contours gets no public.truetype.instructions, since the compilers change its points; its program stays under GlyphCraft's keys.",
 ]
 

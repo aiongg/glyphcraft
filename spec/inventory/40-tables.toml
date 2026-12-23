@@ -934,6 +934,7 @@ milestone = "M2"
 summary = "Sources are assumed to be drawn counter-clockwise (PostScript convention), so contours are reversed when writing TrueType outlines; --keep-direction (same name in fontmake and fontc) disables it. CFF output keeps the source direction. Composites are not touched."
 ref = "fontmake USAGE.md (--keep-direction); fontc fontc/src/args.rs, fontbe/src/glyphs.rs (reverse_contour_direction); runs of fontc 1.0.0 on the corpus (M2.1)"
 status = "observed"
+notes = "A document opened from a font with TrueType outlines has its contours turned round on opening (open.truetypeKeepsQuadratic), so reversing them gives the font's own direction. outlines.keepDirection has no effect there, since the direction the contours had in the font is what it asks to keep."
 
 [[behavior]]
 id = "compile.dropImpliedOnCurves"
