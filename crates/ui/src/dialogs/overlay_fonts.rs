@@ -456,7 +456,7 @@ impl StackDialog for OverlayDialog {
                 Segmented::new(words.output.clone(), Bind::bound(&mut settings.output), &outputs).show(ui);
                 TextField::new(words.glyphs.clone(), Bind::bound(&mut settings.glyphs)).limit(MAX_GLYPHS_CHARS).show(ui);
                 let image = || picture(preview, *paper);
-                Picture::new(words.preview.clone(), PICTURE_KEY ^ *revision, &image)
+                Picture::new(words.preview.clone(), PICTURE_KEY ^ *revision, image)
                     .aspect(ThumbAspect::new(4, 1))
                     .extent(PictureSize::Thumb(ThumbSize::Large))
                     .show(ui);

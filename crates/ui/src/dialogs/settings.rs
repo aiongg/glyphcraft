@@ -13,7 +13,7 @@
 //! ([`run`]); Later leaves it waiting in the Sharing section.
 
 use craft::ui::buttons::Button;
-use craft::ui::choice::{Checkbox, Segmented};
+use craft::ui::choice::{Checkbox, Segmented, SegmentedLayout};
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, PromptChoice, StackDialog, StandardPrompt, dialog_id};
 use craft::ui::display::{Shade, Text};
@@ -160,7 +160,7 @@ pub fn body(ui: &mut Ui, model: &SettingsModel, new_index: &mut String, sent: &m
     let words = Env::of(ui).words::<SettingsWords>();
     let entries: Vec<Entry<String>> = SECTIONS.iter().map(|s| Entry::new(s.id.to_string(), Label::Static(s.label)).enabled(s.available)).collect();
     let mut section = model.section.clone();
-    Segmented::new(words.sections.clone(), Bind::bound(&mut section), &entries).show(ui);
+    Segmented::new(words.sections.clone(), Bind::bound(&mut section), &entries).layout(SegmentedLayout::Row).show(ui);
     if section != model.section {
         sent.push(shell("app.settings", json!({ "section": section })));
     }

@@ -54,53 +54,20 @@ pub fn format_number(n: f64) -> String {
 
 /// Longest arithmetic expression a number field evaluates, in bytes.
 pub const MAX_EXPRESSION_BYTES: usize = 256;
-/// Deepest nesting of parentheses and signs in front of a number an expression may have.
-pub const MAX_EXPRESSION_DEPTH: usize = 32;
 
 /// A number typed into a text field: a number, or an arithmetic expression of numbers with `+ - * /` and parentheses
 /// (`300+50`, `(500-20)/2`), worth its result. `None` for anything else, for an expression longer than
-/// [`MAX_EXPRESSION_BYTES`] or nested deeper than [`MAX_EXPRESSION_DEPTH`], and for a result that is not finite
-/// (a division by zero).
+/// [`MAX_EXPRESSION_BYTES`] or nested deeper than craft's reader goes, and for a result that is not finite (a division
+/// by zero).
 pub fn parse_number(text: &str) -> Option<f64> {
     let text = text.trim();
     if let Ok(n) = text.parse::<f64>() {
         return n.is_finite().then_some(n);
     }
-    if text.is_empty() || text.len() > MAX_EXPRESSION_BYTES || expression_depth(text) > MAX_EXPRESSION_DEPTH {
+    if text.is_empty() || text.len() > MAX_EXPRESSION_BYTES {
         return None;
     }
     craft::behavior::Reader::new().read(text, None).ok().filter(|n| n.is_finite())
-}
-
-/// How deep `text` nests: open parentheses plus the run of signs in front of a number. The evaluator goes one level
-/// deeper for each, so this bounds its recursion.
-fn expression_depth(text: &str) -> usize {
-    let (mut open, mut signs, mut deepest) = (0usize, 0usize, 0usize);
-    let mut after_operand = false;
-    for c in text.chars().filter(|c| !c.is_whitespace()) {
-        match c {
-            '(' => {
-                open += 1;
-                signs = 0;
-                after_operand = false;
-            }
-            ')' => {
-                open = open.saturating_sub(1);
-                after_operand = true;
-            }
-            '+' | '-' if !after_operand => signs += 1,
-            '+' | '-' | '*' | '/' => {
-                signs = 0;
-                after_operand = false;
-            }
-            _ => {
-                signs = 0;
-                after_operand = true;
-            }
-        }
-        deepest = deepest.max(open + signs);
-    }
-    deepest
 }
 
 /// What the user did to a number field that may be emptied.
@@ -279,7 +246,7 @@ pub fn box_point(ui: &mut Ui, label: Label, point: Option<&str>) -> Option<&'sta
 mod tests {
     use serde_json::json;
 
-    use super::{KeyState, KeyedNumber, Label, MAX_EXPRESSION_DEPTH, format_number, key_or_number, parse_number};
+    use super::{KeyState, KeyedNumber, Label, format_number, key_or_number, parse_number};
 
     #[test]
     fn number_fields_take_arithmetic_within_their_limits() {
@@ -291,10 +258,8 @@ mod tests {
         for bad in ["", "1/0", "0/0", "2*", "(1", "H", "=H+10", "1e400"] {
             assert_eq!(parse_number(bad), None, "{bad}");
         }
-        let deep = format!("{}1{}", "(".repeat(MAX_EXPRESSION_DEPTH + 1), ")".repeat(MAX_EXPRESSION_DEPTH + 1));
-        assert_eq!(parse_number(&deep), None, "too deep");
-        let shallow = format!("{}1{}", "(".repeat(MAX_EXPRESSION_DEPTH), ")".repeat(MAX_EXPRESSION_DEPTH));
-        assert_eq!(parse_number(&shallow), Some(1.0));
+        assert_eq!(parse_number(&"(".repeat(200)), None, "too deep");
+        assert_eq!(parse_number(&format!("{}1{}", "(".repeat(32), ")".repeat(32))), Some(1.0));
         assert_eq!(parse_number(&"-".repeat(10_000)), None, "a long run of signs is refused before it is read");
         assert_eq!(parse_number(&format!("1{}", "+1".repeat(200))), None, "longer than the limit");
     }
@@ -348,21 +313,12 @@ mod tests {
         assert_eq!(*commits.borrow(), vec![("LSB", json!(50.0))]);
     }
 
-    /// Craft's number fields read every draft through `NumberCodec`, whose expression reader recurses once per
-    /// parenthesis and sign with no depth limit, and the field sets no length limit on its draft, so a long enough
-    /// paste of `(` overflows the stack. Craft offers no hook before the read; this stays ignored until craft bounds
-    /// it, and aborts the test binary when run.
+    /// A long paste of parentheses or signs into a number field is refused, not read into a stack overflow.
     #[test]
-    #[ignore = "craft bug: aborts with a stack overflow until craft bounds its expression reader"]
     fn craft_number_fields_survive_a_paste_of_deep_parentheses() {
         use craft::behavior::Codec as _;
-        let text = "(".repeat(100_000);
-        let read = std::thread::Builder::new()
-            .stack_size(8 << 20)
-            .spawn(move || craft::behavior::NumberCodec::default().parse(&text, &None).is_ok())
-            .unwrap()
-            .join()
-            .unwrap();
-        assert!(!read);
+        for deep in ["(", "-"] {
+            assert!(craft::behavior::NumberCodec::default().parse(&deep.repeat(100_000), &None).is_err(), "{deep}");
+        }
     }
 }

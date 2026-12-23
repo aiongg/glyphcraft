@@ -307,8 +307,7 @@ pub struct GlyphCraftApp {
     pub folder_poll: Option<startup::FolderPoll>,
     /// Where the browser build keeps the modules and macros it installs ([`web_store`]); the desktop app has none.
     pub web_extensions: web_store::WebExtensions,
-    /// The graphics adapter the window draws with, for About GlyphCraft; `None` while the framework does not report it
-    /// (and in tests).
+    /// The graphics adapter the window draws with, for About GlyphCraft; `None` in the browser and in tests.
     pub graphics: Option<crate::dialogs::about::Graphics>,
     /// The copies of unsaved work (`recovery`); without a host nothing is copied (tests, the browser).
     pub(crate) recovery: recovery::Recovery,
@@ -921,7 +920,6 @@ impl ShellApp for GlyphCraftApp {
         if ui.ctx().viewport_id() == egui::ViewportId::ROOT {
             self.dialogs.modal = ui.ctx().memory(|memory| memory.top_modal_layer().is_some());
         }
-        craft_ext::ui::runtime::windows::keep_modal_on_top(ui.ctx());
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(panels) = self.file_panels.as_mut() {
             panels.pump::<eframe::Frame>(None);

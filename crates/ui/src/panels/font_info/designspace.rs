@@ -229,7 +229,8 @@ fn color(c: Rgba) -> Color32 {
 fn paint(ui: &Ui, model: &DesignspaceModel, frame: &Frame, rect: Rect, moving: Option<(PointKind, Pos2)>) {
     let env = Env::of(ui);
     let colors = &env.tokens.color;
-    let (ink, muted, accent, warn) = (color(colors.text.normal), color(colors.text.muted), color(colors.accent.solid), color(colors.status.warn.fg));
+    let (ink, muted, accent, warn) =
+        (color(colors.text.normal), color(colors.text.muted), color(colors.accent.indicator), color(colors.status.warn.text));
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     let hairline = 1.0 / painter.pixels_per_point().max(0.01);
     let line = Stroke::new(hairline, muted);

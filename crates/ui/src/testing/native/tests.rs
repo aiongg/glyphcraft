@@ -37,6 +37,11 @@ fn main_focused(commands: &[(ViewportId, ViewportCommand)]) -> bool {
     commands.iter().any(|(id, command)| *id == ViewportId::ROOT && matches!(command, ViewportCommand::Focus))
 }
 
+/// Whether the main window was brought in front of the lowered palettes: craft puts it on top and back.
+fn main_raised(commands: &[(ViewportId, ViewportCommand)]) -> bool {
+    commands.iter().any(|(id, command)| *id == ViewportId::ROOT && matches!(command, ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop)))
+}
+
 /// A floated panel is a palette window, above the main one while the app is active, and takes clicks.
 #[test]
 fn a_floated_panel_is_a_palette_window_that_takes_clicks() {
@@ -61,9 +66,9 @@ fn a_form_dialog_lowers_and_blocks_a_floated_panel() {
     t.ok("ui.menu.invoke", json!({"command": "glyph.addGlyphs"}));
     assert_eq!(t.ok("ui.dialog.inspect", json!({}))["open"], true);
     assert_eq!(t.window(font_info, |w| w.level), Some(WindowLevel::Normal), "the palette goes down under the dialog");
-    assert!(main_focused(&t.take_commands()), "the main window, with the dialog, comes to the front");
+    assert!(main_raised(&t.take_commands()), "the main window, with the dialog, comes to the front");
     t.frames(3);
-    assert!(!main_focused(&t.take_commands()), "it is raised once, not every frame");
+    assert!(!main_raised(&t.take_commands()), "it is raised once, not every frame");
 
     click(&mut t, font_info, notes);
     assert_eq!(t.app.view.font_info.tab, FontInfoTab::Font, "the floating window takes no click while the dialog is open");

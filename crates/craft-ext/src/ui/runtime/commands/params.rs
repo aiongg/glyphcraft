@@ -58,9 +58,9 @@ mod tests {
     fn one_id_takes_a_binding_per_parameter_set() {
         assert!(AppCatalog::new(defs(), 1).is_ok(), "the catalog refuses no definition");
         let keymap = Keymap::new(defs(), Scopes::new(), Platform::Mac);
-        let cmd2 = Binding::parse("Cmd+2").expect("a chord").trigger.chord;
+        let cmd2 = Binding::parse("Cmd+2").expect("a chord").trigger.chord();
         // A surface that names the command with its parameters shows the chord; the bare command has none.
-        assert_eq!(keymap.shown_chord(&select(1)), Some(cmd2));
+        assert_eq!(keymap.shown_chord(&select(1)), cmd2);
         assert_eq!(keymap.shown_chord(&CommandRef::new("view.selectItem")), None);
     }
 

@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use craft::behavior::Mixed;
 use craft::ui::testing::Fixture;
 
 use super::{Answer, Pick, canvas_menu, glyph_menu};
@@ -72,20 +73,9 @@ fn a_tag_some_glyphs_carry_shows_the_mixed_mark() {
     fixture.settle();
     let tags = fixture.by_label("Tags").expect("the Tags submenu row");
     fixture.click(&tags).settle();
-    let mixed = fixture.by_label("alternate").expect("the mixed tag").rect;
-    let all = fixture.by_label("smallcap").expect("the tag every glyph carries").rect;
-    let dashes_in = |shapes: &[egui::Shape], row: egui::Rect| {
-        shapes
-            .iter()
-            .filter(|shape| {
-                matches!(shape, egui::Shape::LineSegment { points: [a, b], .. }
-                    if row.contains(*a) && row.contains(*b) && (a.y - b.y).abs() < f32::EPSILON && (a.y - row.center().y).abs() < 1.0)
-            })
-            .count()
-    };
-    let shapes = fixture.frame_shapes();
-    assert_eq!(dashes_in(&shapes, mixed), 1);
-    assert_eq!(dashes_in(&shapes, all), 0);
+    let mark = |label: &str| fixture.by_label(label).and_then(|row| fixture.tree().toggled_of(row.node));
+    assert_eq!(mark("alternate"), Some(Mixed::Mixed));
+    assert_eq!(mark("smallcap"), Some(Mixed::Same(true)));
     let alternate = fixture.by_label("alternate").expect("the mixed tag");
     fixture.click(&alternate).settle();
     assert!(answers.borrow().iter().any(|a| a.picked == Some(Pick::Tag("alternate".into()))), "{:?}", answers.borrow().last());
@@ -133,7 +123,7 @@ fn the_glyph_menu_opened_with_alt_captions_its_swatches_layer_color() {
 /// The Exports item shows a dash when some of the glyphs export and none when all do; a click reports it.
 #[test]
 fn exports_shows_the_mixed_mark() {
-    let dashes = |exports: Mark| {
+    let mark_of = |exports: Mark| {
         let menu = GlyphMenu { glyphs: vec!["a".into(), "b".into()], screen: [40.0, 40.0], exports, ..GlyphMenu::default() };
         let answers = Rc::new(RefCell::new(Vec::<Answer>::new()));
         let seen = Rc::clone(&answers);
@@ -142,20 +132,12 @@ fn exports_shows_the_mixed_mark() {
             seen.borrow_mut().push(glyph_menu(ui, &opener, &menu));
         });
         fixture.settle();
-        let row = fixture.by_label("Exports").expect("the Exports item").rect;
-        let count = fixture
-            .frame_shapes()
-            .iter()
-            .filter(|shape| {
-                matches!(shape, egui::Shape::LineSegment { points: [a, b], .. }
-                    if row.contains(*a) && row.contains(*b) && (a.y - b.y).abs() < f32::EPSILON && (a.y - row.center().y).abs() < 1.0)
-            })
-            .count();
+        let mark = fixture.by_label("Exports").and_then(|row| fixture.tree().toggled_of(row.node));
         let exports = fixture.by_label("Exports").expect("the Exports item");
         fixture.click(&exports).settle();
         assert!(answers.borrow().iter().any(|a| a.picked == Some(Pick::Export)), "{:?}", answers.borrow().last());
-        count
+        mark
     };
-    assert_eq!(dashes(Mark::Some), 1);
-    assert_eq!(dashes(Mark::All), 0);
+    assert_eq!(mark_of(Mark::Some), Some(Mixed::Mixed));
+    assert_eq!(mark_of(Mark::All), Some(Mixed::Same(true)));
 }

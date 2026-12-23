@@ -57,7 +57,8 @@ pub fn show(ui: &mut Ui, model: &FontViewModel, sent: &mut Vec<Msg>) {
             Text::new(error.clone()).show(ui);
         }
         if model.mode == ViewMode::Grid {
-            Slider::new(Bind::bound(&mut size), MIN_CELL_SIZE..=MAX_CELL_SIZE).label(words.cell_size.clone()).show(ui);
+            // `fontView.setCellSize` keeps whole points: a slider that proposes others loses its drag to the rounded value.
+            Slider::new(Bind::bound(&mut size), MIN_CELL_SIZE..=MAX_CELL_SIZE).step(1.0).label(words.cell_size.clone()).show(ui);
         }
     });
     if (size - model.cell_size).abs() >= 0.5 {
