@@ -5,7 +5,7 @@
 //!
 //! | Model, per master | UFO |
 //! |---|---|
-//! | a full-colour layer of glyph `B` whose shapes are not one component | per run of consecutive shapes with the same fill (as the compiler merges them), a glyph `B.color<i>` in the default layer holding the run's shapes without their paint, and a `PaintGlyph` of it in `B`'s entry; `i` is the paint's position in the entry |
+//! | a full-colour layer of glyph `B` whose shapes are not one component | per run of consecutive shapes with the same fill (as the compiler merges them), a glyph `B.color<i>` in the default layer holding the run's shapes without their paint, and a `PaintGlyph` of it in `B`'s entry; `i` is the paint's position in the entry. Each run comes back as a full-colour layer of its own ([`losses`]) |
 //! | a master layer marked as full colour, with one fill | a `PaintGlyph` of `B` itself, first in its entry |
 //! | a master layer marked as full colour, with any other runs | `B.color<i>` glyphs as above, first in the entry; `B` keeps its outline without paint, and the part `fullColorRuns` of its layer key ([`crate::ownkeys`]) says how many shapes each run has |
 //!
@@ -1139,7 +1139,7 @@ fn differing(a: &Glyph, b: &Glyph) -> Option<Vec<String>> {
 pub(crate) fn losses(font: &Font) -> Vec<String> {
     let settled = crate::colorsettle::settle(font);
     let font = settled.font.as_ref().unwrap_or(font);
-    let (mut attrs, mut layers, mut pairs, mut masters) = (0usize, 0usize, 0usize, 0usize);
+    let (mut attrs, mut layers, mut pairs, mut masters, mut split) = (0usize, 0usize, 0usize, 0usize, 0usize);
     let stated = master_runs(font);
     for (at, g) in font.glyphs.iter().enumerate() {
         for (place, l) in g.layers.iter().enumerate() {
@@ -1175,6 +1175,7 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
                     .filter(|a| **a != ShapeAttrs { fill_color: a.fill_color, gradient: a.gradient.clone(), ..Default::default() })
                     .count();
             }
+            split += usize::from(expands(l) && runs(l, &|name| has_full_color(font, name, &l.master)).is_some_and(|r| r.len() > 1));
             if listed {
                 let mut plain = Layer::new(&l.master, g.layer(&l.master).map_or(l.width, |m| m.width));
                 plain.info.name = Some(FULL_COLOR_NAME.to_string());
@@ -1202,6 +1203,9 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
     }
     if masters > 0 {
         out.push(format!("the full colour of master layers whose paints the reader could not tell from the glyph's other colour layers; they open as full-colour layers of their own ({masters})"));
+    }
+    if split > 0 {
+        out.push(format!("full-colour layers of several fills, each fill of which opens as a full-colour layer of its own ({split})"));
     }
     if settled.unlisted > 0 {
         out.push(format!(
