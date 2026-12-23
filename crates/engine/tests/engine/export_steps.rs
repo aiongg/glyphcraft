@@ -1281,3 +1281,47 @@ fn a_master_with_a_range_exports_its_normal_drawing() {
     let h = probe(&built_by(&mut s, "file.exportStatic"), 'H');
     assert_eq!((h.x_min, h.x_max), (0.0, 300.0));
 }
+
+/// A Filter draws a glyph made only of a smart component, which keeps the anchors the component
+/// gives it: the marks attach as without the filter, at a master, between the masters and in every
+/// master of a variable font.
+#[test]
+fn a_filter_keeps_the_anchors_a_smart_component_gives() {
+    use glyphcraft_engine::model::{Glyph, Layer};
+    // The `GPOS` table of the one export, with the anchors of the smart glyph placed by `top`.
+    let gpos = |at: Option<f64>, filter: bool, top: fn(f64) -> f64| -> Vec<u8> {
+        let params = if filter { vec![("Filter", text("Transformations;OffsetX:30;include:none"))] } else { vec![] };
+        let mut s = between_masters(vec![("One", at.unwrap_or(100.0), params)]);
+        s.edit("anchors", |font| {
+            for l in &mut font.glyph_mut("_part.bar")?.layers {
+                let right = l.shapes.iter().find_map(|s| if let Shape::Path(p) = s { p.nodes.iter().map(|n| n.x).reduce(f64::max) } else { None });
+                l.anchors.push(Anchor::new("top", top(right.unwrap()), 700.0));
+            }
+            let mut mark = Glyph::new("acutecomb");
+            mark.unicodes = vec![0x301];
+            for (id, x1) in [("thin", 60.0), ("black", 120.0)] {
+                let mut l = Layer::new(id, 0.0);
+                l.id = id.into();
+                l.shapes = vec![Shape::Path(Contour::rect(0.0, 750.0, x1, 850.0))];
+                l.anchors.push(Anchor::new("_top", x1 / 2.0, 700.0));
+                mark.layers.push(l);
+            }
+            font.glyphs.push(mark);
+            if at.is_none() {
+                Arc::make_mut(&mut font.instances)[0].kind = Some("variable".into());
+            }
+            Ok(())
+        })
+        .unwrap();
+        let bytes = if at.is_some() { built_by(&mut s, "file.exportStatic") } else { export_variable(&mut s).0.remove(0).1 };
+        let font = skrifa::FontRef::new(&bytes).unwrap();
+        let table = |tag| font.table_data(skrifa::Tag::new(tag)).map(|d| d.as_bytes().to_vec()).unwrap_or_default();
+        // A variable font holds what the second master adds in `GDEF`.
+        [table(b"GPOS"), table(b"GDEF")].concat()
+    };
+    for at in [Some(100.0), Some(700.0), Some(400.0), None] {
+        let plain = gpos(at, false, |right| right / 2.0);
+        assert!(plain != gpos(at, false, |right| right / 3.0), "{at:?}: the anchors of the smart glyph reach the font");
+        assert!(plain == gpos(at, true, |right| right / 2.0), "{at:?}: the filter keeps them");
+    }
+}

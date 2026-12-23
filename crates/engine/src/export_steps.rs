@@ -39,8 +39,8 @@
 //! session's modules reach this stage through [`ModuleScope`](crate::extensions::ModuleScope), which `Session::execute` enters
 //! for each command, also for each step of a command that runs others.
 //!
-//! Before Filter decomposes, each composite of the target master is given the anchors it would
-//! have inherited from its components, so mark attachment survives the decomposition (not for
+//! Before Filter decomposes, each glyph with a component in the target master, a smart one
+//! included, is given the anchors it would have inherited from its components, so mark attachment survives the decomposition (not for
 //! UFO-family sources, whose propagation follows their own filter list).
 //!
 //! `Autohinting`, the app function the handbook lists among the filter strings, is not a filter
@@ -293,7 +293,8 @@ fn run_steps(
         if let Some(d) = &mut drawn {
             bake_origin(d, &master);
         }
-        let decomposed = decompose_master(&source, drawn, &master, ctx.data, !disabled, warnings);
+        let inherited = if disabled { Inherited::new() } else { inherited_anchors(&source, &master, ctx.data, warnings) };
+        let decomposed = decompose_master(&source, drawn, &master, &inherited, warnings);
         source = run_filters(decomposed, &master, &post, warnings)?;
         // Nothing is left to draw in it.
         drawn = None;
@@ -443,9 +444,16 @@ impl VariableSteps<'_> {
             bake_origin_where(&mut placed, |l| l.is_master_layer() || is_special(l));
             out = Cow::Owned(placed);
             let drawn = decompose_special_layers(&out, specials, notes);
+            // Decomposing the first master draws the smart components of every master, which then
+            // pass on nothing.
+            let mut inherited = Vec::with_capacity(specials.len());
             for (master, _) in specials {
                 crate::work::check()?;
-                let decomposed = decompose_master(&out, None, master, self.data, self.propagates, notes);
+                inherited.push(if self.propagates { inherited_anchors(&out, master, self.data, notes) } else { Inherited::new() });
+            }
+            for ((master, _), inherited) in specials.iter().zip(&inherited) {
+                crate::work::check()?;
+                let decomposed = decompose_master(&out, None, master, inherited, notes);
                 out = Cow::Owned(run_filters(decomposed, master, post, notes)?);
             }
             for (master, layers) in specials {
@@ -1129,12 +1137,11 @@ fn bake_origin_where(font: &mut Font, baked: impl Fn(&Layer) -> bool) {
 // ── decomposition before Filter ─────────────────────────────────────────────────────────────────
 
 /// `font` as Filter strings see it: corner and smart components drawn, then every component of
-/// the master layers of `master` replaced by the outlines it stands for, each composite keeping
-/// the anchors it inherited when the export `propagates` them. `drawn` is `font` with the corner
+/// the master layers of `master` replaced by the outlines it stands for, each glyph of
+/// `inherited` with the anchors given there. `drawn` is `font` with the corner
 /// and smart components drawn, when the caller has it. A glyph whose components cannot be
 /// resolved keeps them, with a warning.
-fn decompose_master(font: &Font, drawn: Option<Font>, master: &str, data: &GlyphData, propagates: bool, warnings: &mut Vec<String>) -> Font {
-    let inherited = if propagates { inherited_anchors(font, master, data, warnings) } else { None };
+fn decompose_master(font: &Font, drawn: Option<Font>, master: &str, inherited: &Inherited, warnings: &mut Vec<String>) -> Font {
     let mut out = drawn.unwrap_or_else(|| glyphcraft_compile::prepare_source(font, warnings).into_owned());
     let mut budget = MAX_DECOMPOSED_ELEMENTS;
     let mut changes: Vec<(usize, Vec<Shape>)> = Vec::new();
@@ -1165,28 +1172,44 @@ fn decompose_master(font: &Font, drawn: Option<Font>, master: &str, data: &Glyph
     }
     for (i, shapes) in changes {
         let Some(mut g) = out.glyphs.get_mut_at(i) else { continue };
-        let anchors = inherited.as_ref().and_then(|map| map.get(&g.name)).cloned();
         if let Some(layer) = g.layer_mut(master) {
             layer.shapes = shapes;
-            if let Some(anchors) = anchors {
-                layer.anchors = anchors;
-            }
+        }
+    }
+    // Also where no component was left to decompose: a smart component is drawn before that.
+    for i in 0..out.glyphs.len() {
+        let Some(anchors) = out.glyphs.as_arcs().get(i).and_then(|g| inherited.get(&g.name)) else { continue };
+        if let Some(mut g) = out.glyphs.get_mut_at(i)
+            && let Some(layer) = g.layer_mut(master)
+        {
+            layer.anchors.clone_from(anchors);
         }
     }
     out
 }
 
-/// The anchors each glyph of `master` has once its components pass theirs on, by glyph name;
-/// `None` for a UFO-family source or when they cannot be worked out (with a warning).
-fn inherited_anchors(font: &Font, master: &str, data: &GlyphData, warnings: &mut Vec<String>) -> Option<HashMap<String, Vec<Anchor>>> {
+/// Anchors by glyph name.
+type Inherited = HashMap<String, Vec<Anchor>>;
+
+/// The anchors each glyph with a component in its layer of `master` has once its components, smart
+/// ones included, pass theirs on. `font` still has these components. Empty for a UFO-family source
+/// or when the anchors cannot be worked out (with a warning).
+fn inherited_anchors(font: &Font, master: &str, data: &GlyphData, warnings: &mut Vec<String>) -> Inherited {
     if glyphcraft_model::is_ufo_family(font.source.format) {
-        return None;
+        return Inherited::new();
     }
+    let has_component =
+        |name: &str| font.glyph(name).and_then(|g| g.layer(master)).is_some_and(|l| l.shapes.iter().any(|s| matches!(s, Shape::Component(_))));
     match glyphcraft_components::propagate::effective_anchors_for_master_with(font, Some(data), master) {
-        Ok(m) => Some(m.anchors.into_iter().map(|(name, list)| (name, list.into_iter().map(|a| Anchor::new(a.name, a.x, a.y)).collect())).collect()),
+        Ok(m) => m
+            .anchors
+            .into_iter()
+            .filter(|(name, _)| has_component(name))
+            .map(|(name, list)| (name, list.into_iter().map(|a| Anchor::new(a.name, a.x, a.y)).collect()))
+            .collect(),
         Err(e) => {
             warnings.push(format!("composites decomposed for the Filter parameters keep only their own anchors: {e}"));
-            None
+            Inherited::new()
         }
     }
 }
