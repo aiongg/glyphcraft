@@ -190,7 +190,9 @@ Rows: `hinting.ps.masters.mainMasterOnly`, `.transferByNodeLink`, `.fallbackToOt
 - Variable CFF2 (from otfautohint, not the handbook): one hint list and one mask set per glyph for
   the whole design space, coordinates blended.
   - Stems must be in increasing order (lower edge, then upper edge), no duplicates, in every
-    master. Out-of-order stems are removed unless conflicts are kept.
+    master. Out-of-order stems are removed unless conflicts are kept. otfautohint's search can
+    leave two stems on that change order between masters; GlyphCraft then removes the lighter one
+    (`autohint.ps.variable.stemOrdering`).
   - Two stems overlap (cannot share a mask) if they change order in any master versus the default,
     or if in any master the gap between them is below the overlap margin.
   - Checking masters is enough, provided the design space is interpolation only.
