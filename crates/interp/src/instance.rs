@@ -598,9 +598,8 @@ fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict:
 /// The `public.openTypeCategories` of the source a static instance at the design `location` takes
 /// in place of the default source's (ufo2ft's instantiator, 3.11; MIT License): the map of the
 /// master at that location, else of the default source of the location's part of the discrete
-/// axes, when that is not the source the glyphs hold the classes of (the font's origin without a
-/// record of it) and its map says something else. `None` otherwise, and for a font that is not of
-/// the UFO family.
+/// axes, when it says something else than that of the font's origin or of the source the glyphs were
+/// read from. `None` otherwise, and for a font that is not of the UFO family.
 pub fn source_categories<'f>(font: &'f Font, location: &[f64]) -> Option<&'f Dict> {
     if !glyphcraft_model::is_ufo_family(font.source.format) {
         return None;
@@ -611,12 +610,12 @@ pub fn source_categories<'f>(font: &'f Font, location: &[f64]) -> Option<&'f Dic
         None => return None,
     };
     let map = ufo_classes::kept_map(&at.extra).filter(|m| !m.is_empty())?;
-    let origin = match ufo_kept::default_source(font) {
-        Some(source) => source,
-        None => Cow::Borrowed(font.master(&Designspace::new(font).ok()?.origin()?.id).ok()?),
-    };
-    let is_origin = matches!(&origin, Cow::Borrowed(m) if m.id == at.id);
-    (!is_origin && ufo_classes::kept_map(&origin.extra) != Some(map)).then_some(map)
+    let designspace = Designspace::new(font).ok()?;
+    let origin = font.master(&designspace.origin()?.id).ok()?;
+    // The instance's master is made of the origin, and its glyphs hold the classes of the source they
+    // were read from.
+    let unlike = |m: &Master| ufo_classes::kept_map(&m.extra) != Some(map);
+    (unlike(origin) || ufo_kept::default_source(font).is_some_and(|m| unlike(&m))).then_some(map)
 }
 
 /// Gives the instance's glyphs and its one master the class map of a source. `origin` is the master
