@@ -468,7 +468,8 @@ fn a_repeated_rule_has_the_flags_it_has_for_the_first_language() {
         "lookupflag 0;",
         "lookup n { lookupflag IgnoreLigatures; sub c by d; } n;",
         "lookup n { sub c by d; } n;",
-        "lookup n { sub c by d; lookupflag IgnoreBaseGlyphs; sub e by f; } n;",
+        // The compiler allows other flags in a named lookup only behind its last rule.
+        "lookup n { sub c by d; lookupflag IgnoreBaseGlyphs; } n;",
     ];
     for before in before {
         for (i, first) in parts.iter().enumerate() {
