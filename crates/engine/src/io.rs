@@ -390,6 +390,7 @@ fn read_source(
             None => glyphcraft_decompile::to_sfnt(&bytes).ok(),
         };
         let mut d = glyphcraft_decompile::decompile(sfnt.as_deref().unwrap_or(&bytes), face)?;
+        turn_truetype_contours(&mut d.font);
         if let Some(sfnt) = &sfnt {
             keep_stored_tables(&mut d.font, sfnt, face);
         }
@@ -430,6 +431,20 @@ fn read_source(
         return open_native(&bytes, newer.take());
     }
     Ok(glyphcraft_io_glyphs::read_reporting(text)?)
+}
+
+/// Turns the contours of a decompiled font with TrueType outlines into the direction every source
+/// draws them in, outer ones counter-clockwise; a TrueType export turns them back. Other fonts
+/// stay as they are. Called again, it gives back the order the compiled font has its points in.
+pub(crate) fn turn_truetype_contours(font: &mut Font) {
+    if !font.source.truetype_outlines {
+        return;
+    }
+    for i in 0..font.glyphs.len() {
+        if let Some(mut glyph) = font.glyphs.get_mut_at(i) {
+            glyph.layers.iter_mut().for_each(glyphcraft_hinting::imported::turn_layer);
+        }
+    }
 }
 
 /// A native file. With `newer`, one of a newer format version is read as far as this build

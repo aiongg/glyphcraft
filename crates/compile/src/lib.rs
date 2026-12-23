@@ -202,7 +202,8 @@ pub struct Options {
     /// finite number: the source's TrueType Curve Error, else [`DEFAULT_CONVERSION_ERROR`].
     pub conversion_error: Option<f64>,
     /// Keep contours in the source's direction instead of reversing them for TrueType
-    /// (`compile.reverseContourDirection`).
+    /// (`compile.reverseContourDirection`). A document opened from a TrueType font gets that font's
+    /// direction either way ([`Options::keeps_direction`]).
     pub keep_direction: bool,
     /// Style name written to the `name` table. Empty: the resolved master's or instance's name.
     pub style_name: String,
@@ -298,6 +299,13 @@ pub struct Options {
 }
 
 impl Options {
+    /// Whether the contours of `font` are written in the direction they are drawn in. In a document
+    /// opened from a TrueType font they are drawn the other way round than in that font, so there
+    /// [`Self::keep_direction`] changes nothing: reversing them is what keeps the font's direction.
+    pub(crate) fn keeps_direction(&self, font: Option<&Font>) -> bool {
+        self.keep_direction && !font.is_some_and(|f| f.source.truetype_outlines)
+    }
+
     /// The cubic to quadratic tolerance of `resolved`, in font units ([`Self::conversion_error`]).
     pub(crate) fn conversion_tolerance(&self, resolved: &Resolved) -> f64 {
         let upm = f64::from(resolved.units_per_em);
@@ -819,7 +827,7 @@ pub(crate) fn compile_stages_with(
     let settings = outline::Settings {
         flavour,
         tolerance: options.conversion_tolerance(&resolved),
-        keep_direction: options.keep_direction,
+        keep_direction: options.keeps_direction(font),
         curves: options.curves,
         drop_implied: options.drop_implied_on_curves,
         max_expanded: expansion.left,

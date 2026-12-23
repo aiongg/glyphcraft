@@ -996,6 +996,13 @@ fn type_glyph(font: &Font, g: &Glyph, default_id: &str) -> Option<Glyph> {
     for pass in 0..=MAX_PASSES {
         let mut t = g.clone();
         let typed = if pass == MAX_PASSES { Vec::new() } else { apply(&mut t, default_id, &excluded) };
+        for (li, _, _) in typed.iter().filter(|(_, bg, key)| !*bg && key == crate::ttkeys::INSTRUCTIONS) {
+            if let (Some(l), Some(orig)) = (t.layers.get_mut(*li), g.layers.get(*li))
+                && let Some(v) = orig.info.user_data.get(crate::ttkeys::INSTRUCTIONS)
+            {
+                crate::ttkeys::number_by_id(font, l, orig.width, v);
+            }
+        }
         // A background is typed as a whole: one whose keys did not all type stays as read.
         for (li, l) in t.layers.iter_mut().enumerate() {
             let Some(orig) = g.layers.get(li).and_then(|o| o.info.background.as_ref()) else { continue };

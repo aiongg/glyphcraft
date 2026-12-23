@@ -1032,7 +1032,13 @@ fn report_font(s: &Session, p: &Params) -> Result<Font> {
 }
 
 fn target_font(path: &str) -> Result<Font> {
-    Ok(crate::io::open(std::path::Path::new(path), None)?.0)
+    let path = std::path::Path::new(path);
+    let (mut font, _) = crate::io::open(path, None)?;
+    // The findings on a compiled font number its nodes in the order of the font's points.
+    if super::audit::is_compiled_font(path) {
+        crate::io::turn_truetype_contours(&mut font);
+    }
+    Ok(font)
 }
 
 /// The layer a finding names: by layer id, else the master layer of a master id.
