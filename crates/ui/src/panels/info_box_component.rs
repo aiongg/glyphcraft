@@ -8,6 +8,7 @@
 //! | component | Smart badge, only on a smart component | `smartComponent.showSettings` |
 //! | component | arrow button | `component.editBaseGlyph` |
 //! | component | X, Y, horizontal and vertical scale, slant, rotation | `component.setTransform` |
+//! | component | alignment, lock, decompose, flatten, the layer or location it is drawn from | see `info_box_component_state` |
 //! | corner | corner glyph name; arrow button | the picker for `cornerComponent.setGlyph`; `cornerComponent.editGlyph` |
 //! | corner | horizontal and vertical scale; four alignment buttons | `cornerComponent.setScale`; `cornerComponent.setAlignment` |
 //! | cap | cap glyph name; arrow button | the picker for `capComponent.setGlyph`; `cornerComponent.editGlyph` on the cap's hint |
@@ -135,6 +136,7 @@ pub fn component_part(ui: &mut Ui, b: &ComponentBox, sent: &mut Vec<Msg>) {
                 }
             }
         });
+        super::info_box_component_state::view(ui, b, sent);
     });
 }
 

@@ -185,10 +185,10 @@ fn dark_palette(reply: &Value) -> Option<String> {
 }
 
 /// The first warning of a reply: from `formatWarnings` when the reply has it, else from the command's own
-/// `warnings`.
+/// `warnings`, whose entries are texts or hold one in `message` (`anchor.setExpressions`).
 fn format_warning(reply: &Value) -> Option<String> {
     let list = reply.get("formatWarnings").or_else(|| reply.get("warnings"))?.as_array()?;
-    let texts: Vec<&str> = list.iter().filter_map(Value::as_str).collect();
+    let texts: Vec<&str> = list.iter().filter_map(|w| w.as_str().or_else(|| w.get("message")?.as_str())).collect();
     let first = texts.first()?;
     Some(match texts.len() {
         1 => first.to_string(),
@@ -224,6 +224,8 @@ mod tests {
             Some("UFO drops x (+1 more warnings)")
         );
         assert_eq!(notice("glyph.newGlyph", &json!({"name": "a"})), None);
+        let reply = json!({"anchor": "top", "warnings": [{"anchor": "top", "axis": "x", "message": "there is no anchor `mid`"}]});
+        assert_eq!(notice("anchor.setExpressions", &reply).as_deref(), Some("there is no anchor `mid`"));
         let reply = json!({"hinted": [], "skipped": [{"glyph": "l", "reason": "no stems"}], "warnings": []});
         assert_eq!(notice("hint.tt.autohintGlyph", &reply).as_deref(), Some("Autohint: skipped l (no stems)"));
     }

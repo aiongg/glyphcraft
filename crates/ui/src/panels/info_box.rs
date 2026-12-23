@@ -10,6 +10,7 @@
 //! | one node | X, Y | `selection.setPosition` |
 //! | one handle | X, Y, dX, dY and its length, measured from its node | `selection.setPosition` on the handle |
 //! | one anchor | its name, over the box's fields | `anchor.rename` |
+//! | one anchor of the foreground | an expression for X and for Y (`info_box_anchor`) | `anchor.setExpressions` |
 //! | anything else | X, Y of the box at the reference point, width, height, lock | `selection.setPosition`; `transform.scale` about the reference point |
 //!
 //! A selected component, corner component or cap component adds its part below (`info_box_component`). A selected
@@ -122,6 +123,9 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         super::info_box_ps_hint::view(ui, hint, sent);
     } else if let Some(selection) = &model.selection {
         Section::new(words.selection.clone()).show(ui, |ui, _| selection_part(ui, &words, selection, sent));
+    }
+    if let Some(b) = &model.anchor {
+        super::info_box_anchor::view(ui, b, sent);
     }
     if let Some(b) = &model.component {
         super::info_box_component::component_part(ui, b, sent);

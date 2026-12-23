@@ -21,6 +21,8 @@ use glyphcraft_geom::BezPath;
 use glyphcraft_tools::Selection;
 use glyphcraft_tools::attachment;
 
+use super::component_state::{ComponentState, component_state};
+
 /// The component part of the Info box.
 #[derive(PlainData, Clone, Debug, Default, PartialEq)]
 pub struct ComponentBox {
@@ -48,6 +50,8 @@ pub struct ComponentBox {
     pub anchors: Vec<String>,
     /// The anchor they attach to as the menu shows it: the stored choice, else the first plain name offered.
     pub anchor: Option<String>,
+    /// What can be done to them, and what one selected alone is drawn from.
+    pub state: ComponentState,
 }
 
 /// The corner component part of the Info box.
@@ -122,6 +126,8 @@ pub struct SmartModel {
     /// Shape indices on the layer, ascending.
     pub components: Vec<usize>,
     pub rows: Vec<SmartRow>,
+    /// The glyph being edited, while no smart component is selected: the panel offers its Smart Glyph Settings.
+    pub editing: Option<String>,
 }
 
 impl From<describe::ComponentBox> for ComponentBox {
@@ -144,7 +150,25 @@ impl From<describe::ComponentBox> for ComponentBox {
             anchors,
             anchor,
         } = b;
-        Self { glyph, layer, components, base, x, y, scale_x, scale_y, slant, rotation, x_free, y_free, editable, smart, anchors, anchor }
+        Self {
+            glyph,
+            layer,
+            components,
+            base,
+            x,
+            y,
+            scale_x,
+            scale_y,
+            slant,
+            rotation,
+            x_free,
+            y_free,
+            editable,
+            smart,
+            anchors,
+            anchor,
+            state: ComponentState::default(),
+        }
     }
 }
 
@@ -179,7 +203,7 @@ impl From<describe::SmartModel> for SmartModel {
                 SmartRow { name, min, max, toggle, value, components }
             })
             .collect();
-        Self { glyph, layer, background, components, rows }
+        Self { glyph, layer, background, components, rows, editing: None }
     }
 }
 
@@ -199,7 +223,9 @@ fn selected_hints(selection: &Selection) -> Vec<usize> {
 /// The component part for the selected components of `layer`; `None` when no component is selected.
 pub fn component_box(font: &Font, data: Option<&GlyphData>, glyph: &str, layer: &Layer, selection: &Selection) -> Option<ComponentBox> {
     let shapes: Vec<usize> = selection.shapes.iter().copied().collect();
-    describe::component_box(font, data, glyph, layer, &shapes).map(Into::into)
+    let mut b: ComponentBox = describe::component_box(font, data, glyph, layer, &shapes)?.into();
+    b.state = component_state(font, layer, &b.components);
+    Some(b)
 }
 
 /// The corner part for the selected corners of `layer`, else for the corners on the selected nodes.

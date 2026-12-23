@@ -545,6 +545,30 @@ fn decompose_is_greyed_out_with_its_refusal_while_a_selected_component_is_locked
     assert!(reason.contains("component 3 is locked") && command.contains(reason), "{reason} / {command}");
 }
 
+/// Flatten Components takes the selected components of glyphs made of components only, unless they are locked.
+#[test]
+fn flatten_is_offered_for_unlocked_nested_components_only() {
+    let mut s = session();
+    s.edit("components", |f| {
+        f.glyph_mut("B")?.layer_mut("m01").unwrap().shapes = vec![Shape::Component(Component::new("A", 0.0, 0.0))];
+        let mut g = f.glyph_mut("T")?;
+        for base in ["A", "B"] {
+            g.layer_mut("m01").unwrap().shapes.push(Shape::Component(Component::new(base, 10.0, 20.0)));
+        }
+        Ok(())
+    })
+    .unwrap();
+    let flatten = |s: &mut Session, components: Value| {
+        let out = menu(s, json!({"selection": {"components": components}}));
+        item(&out, "component.flatten").cloned()
+    };
+    assert!(flatten(&mut s, json!([2])).is_none());
+    let nested = flatten(&mut s, json!([2, 3])).expect("the item");
+    assert_eq!((&nested["enabled"], &nested["params"]["components"]), (&json!(true), &json!([3])), "{nested}");
+    s.execute("component.lock", &json!({"glyph": "T", "components": [3]})).unwrap();
+    assert!(flatten(&mut s, json!([2, 3])).is_none());
+}
+
 /// A selection kept past an edit may name shapes that are gone, and in text mode it names shapes of one glyph: neither
 /// reaches an item's parameters.
 #[test]

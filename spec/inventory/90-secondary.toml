@@ -1427,7 +1427,7 @@ summary = "Marks a glyph layer as automatic and stores the recipe it is built fr
 ref = "FontLab 8 What's new › Build & assemble › Components, auto layers, mark attachment"
 status = "docs"
 origin = "fontlab"
-notes = "Moved from M6 to M13 by the M6 planning pass: it comes from a secondary reference and goes beyond the primary one, as the M3 and M5 passes moved such rows (owner decision M3 § 7, question 3; M5 § 7, question 5). GlyphCraft (M13.16): the recipe is a string in the layer's user data (`com.glyphcraft.autoLayerRecipe`); after every font-changing command the engine rebuilds the automatic layers whose glyph changed or whose recipe names a glyph that was added or removed, and automatic alignment then places the components. Documented by the reference, not yet observed."
+notes = "Moved from M6 to M13 by the M6 planning pass: it comes from a secondary reference and goes beyond the primary one, as the M3 and M5 passes moved such rows (owner decision M3 § 7, question 3; M5 § 7, question 5). GlyphCraft (M13.16): the recipe is a string in the layer's user data (`com.glyphcraft.autoLayerRecipe`); after every font-changing command the engine rebuilds the automatic layers whose glyph changed or whose recipe names a glyph that was added or removed, and automatic alignment then places the components. The menu item opens dialog.autoLayerRecipe. Documented by the reference, not yet observed."
 guesses = [
   "`masters` defaults to every master, which covers the reference's companion action that copies the recipe to all masters; seeing whether that action is a command of its own would settle it.",
   "Without `recipe`, a glyph keeps the recipe one of its layers has, else takes the components its name decomposes into by Create Composite's rules; the reference's default recipe is not documented.",
@@ -1463,7 +1463,7 @@ summary = "Points a component at an interpolated instance of its source glyph in
 ref = "FontLab 8 What's new › Families & variation (Select component instance; Custom glyph axes); Fontra how-to › Designing with variable components"
 status = "docs"
 origin = "fontlab"
-notes = "Moved from M9 to M13 by the M9 planning pass: a secondary-reference feature beyond the primary reference, as the M3 and M6 passes moved such rows (owner decision, docs/plans/M3.md § 7, question 3). Built as M6.24: the pin is the component's `masterId`, the location its user data `com.glyphcraft.componentLocation`; outlines, previews of masters and exports read both (crates/model/src/pinned.rs). The location interpolates the base glyph's master layers and intermediate layers, drawn with their components. Axes private to the source glyph are the smart properties of a smart glyph, set with the component's smart values."
+notes = "Moved from M9 to M13 by the M9 planning pass: a secondary-reference feature beyond the primary reference, as the M3 and M6 passes moved such rows (owner decision, docs/plans/M3.md § 7, question 3). Built as M6.24: the pin is the component's `masterId`, the location its user data `com.glyphcraft.componentLocation`; outlines, previews of masters and exports read both (crates/model/src/pinned.rs). In the window: Drawn From and the axis fields of the component Info box, for one selected component. The location interpolates the base glyph's master layers and intermediate layers, drawn with their components. Axes private to the source glyph are the smart properties of a smart glyph, set with the component's smart values."
 guesses = [
   "Export writes a component with a location or a pin as outlines, on every layer of the glyph, in all formats; building such a glyph in the secondary reference and reading its tables settles it.",
   "A location is in design coordinates, leaves the axes it does not name at the layer's master, extrapolates beyond the masters, and takes precedence over a pinned layer; the secondary reference settles it.",
@@ -1525,9 +1525,9 @@ summary = "Stores expressions for an anchor's x and y position and moves the anc
 ref = "FontLab 7 manual › Using Expressions"
 status = "docs"
 origin = "fontlab"
-notes = "GlyphCraft's command for what `anchor.positionExpressions` describes (M13.16). Documented by the reference, not yet observed."
+notes = "GlyphCraft's command for what `anchor.positionExpressions` describes (M13.16). In the window: the X = and Y = fields the Info box shows for one anchor selected on the foreground (`crates/ui/src/panels/info_box_anchor.rs`); an emptied field removes the expression. Documented by the reference, not yet observed."
 guesses = [
-  "Expressions are set by a command of their own, where the reference types them into the anchor's coordinate fields; a syntax error refuses the command.",
+  "Expressions are set by a command of their own and typed into fields beside the coordinates, where the reference types them into the anchor's coordinate fields; a syntax error refuses the command.",
 ]
 
 # =====================================================================================================
@@ -3986,6 +3986,22 @@ guesses = [
   "The mode defaults to replace, and replace keeps the target's images; widths, anchors and the background are not copied. The secondary reference's dialog defaults would settle it.",
   "A glyph without one of the two layers is skipped and listed rather than refusing the command. The secondary reference has font-wide layers, so nothing there settles it.",
   "The dialog lists the masters and the names of the glyphs' other layers; a name stands for each glyph's first layer of that name that is not a master layer, else for the master called so.",
+]
+
+[[panel]]
+id = "dialog.autoLayerRecipe"
+label = "Set Auto Layer Recipe"
+location = "dialog"
+controls = ["Automatic layers: checkbox", "Recipe: text, for one glyph", "OK / Cancel"]
+area = "components"
+milestone = "M13"
+summary = "Asks for the recipe glyph.setAutoLayerRecipe builds the glyph's layers from, or turns its automatic layers into ordinary ones."
+ref = "FontLab 8 What's new › Build & assemble › Components, auto layers, mark attachment"
+status = "docs"
+origin = "fontlab"
+notes = "`crates/ui/src/dialogs/auto_layer.rs`. The recipe field starts with the recipe a layer of the glyph has, else with the components its name decomposes into. With several glyphs chosen each takes its own, so the field is left out. OK runs the command once, on every master."
+guesses = [
+  "The layout of the dialog is our own; the secondary reference's documentation shows none.",
 ]
 
 [[panel]]

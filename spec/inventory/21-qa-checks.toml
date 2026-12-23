@@ -4862,7 +4862,7 @@ summary = "Replaces each nested component (one whose base glyph is itself made o
 ref = "Our design; ufo2ft flattenComponents filter; docs/spec/21-qa.md § 5 (fix flattenComponents)"
 status = "inferred"
 own = true
-notes = "The audit fix flattenComponents runs it; added by the M12 spec pass. A locked component follows the rule of component.decompose; `skipped` gives indices from before the command."
+notes = "The audit fix flattenComponents runs it; added by the M12 spec pass. The component context menu and the component Info box offer it for the selected components that are nested and unlocked, and hide it when there are none. A locked component follows the rule of component.decompose; `skipped` gives indices from before the command."
 guesses = [
   "The flattened components keep the inner components' settings but have automatic alignment off, so the drawn outline cannot move; comparing with the reference's flatten filter output on an automatically aligned composite would settle it.",
   "A component that was locked inside a base glyph comes onto the layer unlocked, as in component.decompose; flattening a composite of such a glyph with the reference's flatten filter would settle it.",

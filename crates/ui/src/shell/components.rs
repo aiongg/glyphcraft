@@ -8,7 +8,7 @@
 //! | `segmentComponent.editGlyph` | the arrow button of the segment component Info box | edits the segment glyph |
 //! | `brush.editGlyph` | the arrow button of the brush Info box | edits the brush glyph |
 //! | `glyph.showGlyphsUsingAsComponent` | the canvas context menu | opens a tab with every glyph that has a component of the glyph |
-//! | `smartGlyph.showSettings` | Glyph menu, the smart glyph's context menu | opens Smart Glyph Settings (`dialogs::smart_settings`) |
+//! | `smartGlyph.showSettings` | a component's context menu, Info for Selection in a smart glyph, the Smart Component panel | opens Smart Glyph Settings (`dialogs::smart_settings`) |
 //! | `smartComponent.showSettings` | the Smart badge of the component Info box | opens Smart Component Settings |
 //!
 //! After Component from Selection the new glyph is edited ([`after_run`]).

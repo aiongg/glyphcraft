@@ -7,12 +7,16 @@
 //! | range 0 to 1 | a checkbox (`smart.zeroOneRangeIsToggle`) |
 //!
 //! Every control writes through `smartComponent.setValue`; with several components one `command.batch` sets them all
-//! as one undo step. The slider posts when the drag ends, so a drag is one undo step.
+//! as one undo step. While no smart component is selected, a button opens the Smart Glyph Settings of the glyph being
+//! edited, where its properties and its layers' poles are set up. The slider posts when the drag ends, so a drag is one
+//! undo step.
 
+use craft::ui::buttons::Button;
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, Tracked};
 use craft::ui::display::{Shade, Text};
 use craft::ui::layout_components::Row;
+use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::value_drag::Slider;
 use egui::Ui;
@@ -27,6 +31,9 @@ craft::ui::words! {
     pub struct SmartComponentWords {
         /// Nothing to show.
         nothing: "glyphcraftSmartComponent.nothing" = "Select a smart component";
+        /// Opens the settings that make the glyph being edited a smart glyph.
+        set_up: "glyphcraftSmartComponent.setUp" = "Smart Glyph Settings…";
+        set_up_tip: "glyphcraftSmartComponent.setUpTip" = "Give the glyph being edited properties, and say which layer draws the ends of each";
         /// The undo label of a change to several components.
         label: "glyphcraftSmartComponent.label" = "Set Smart Component Value";
     }
@@ -44,6 +51,12 @@ pub fn show(ui: &mut Ui, mut props: Props<'_>) {
 fn view(props: &mut Props<'_>, ui: &mut Ui) {
     let model: &SmartModel = props.model;
     controls(ui, model, props.sent);
+    if let Some(glyph) = &model.editing {
+        let words = Env::of(ui).words::<SmartComponentWords>();
+        if Button::new(words.set_up.clone()).tooltip(words.set_up_tip.clone()).show(ui).clicked() {
+            props.sent.push(Msg::Shell(CommandRef::with_params("smartGlyph.showSettings", json!({ "glyph": glyph }))));
+        }
+    }
 }
 
 /// The controls for `model`; the dialog shows the same ones.
@@ -109,12 +122,31 @@ mod tests {
     use std::rc::Rc;
 
     use craft::ui::contract::Tracked;
+    use craft::ui::runtime::commands::CommandRef;
     use craft::ui::testing::Fixture;
     use serde_json::json;
 
     use super::{Props, show};
     use crate::app::Msg;
     use crate::app::models::components::{SmartModel, SmartRow};
+
+    /// With no smart component selected, the button opens the settings of the glyph being edited.
+    #[test]
+    fn the_edited_glyph_can_be_set_up_as_a_smart_glyph() {
+        let model = Tracked::new(SmartModel { editing: Some("bar".into()), ..Default::default() });
+        let posted = Rc::new(RefCell::new(Vec::new()));
+        let seen = Rc::clone(&posted);
+        let mut fixture = Fixture::new(move |ui| {
+            let mut sent = Vec::new();
+            show(ui, Props { model: &model, sent: &mut sent });
+            seen.borrow_mut().extend(sent);
+        });
+        fixture.settle();
+        let button = fixture.by_label("Smart Glyph Settings…").expect("the settings button");
+        fixture.click(&button).settle();
+        let opened = CommandRef::with_params("smartGlyph.showSettings", json!({"glyph": "bar"}));
+        assert_eq!(*posted.borrow(), vec![Msg::Shell(opened)]);
+    }
 
     /// A 0-to-1 property is a checkbox; ticking it sets 1 on every selected component that has it, as one batch.
     #[test]

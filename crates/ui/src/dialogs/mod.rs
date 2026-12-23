@@ -22,6 +22,7 @@ pub mod actions;
 mod add_pixel_glyph;
 pub mod after;
 pub mod audit_profile;
+pub mod auto_layer;
 pub mod axis_mappings;
 mod bitmap_strikes;
 pub mod changed_on_disk;
@@ -154,6 +155,7 @@ pub const SPECS: &[&[DialogSpec]] = &[
     master_color::SPECS,
     sidebar_filters::SPECS,
     component_name::SPECS,
+    auto_layer::SPECS,
     interp::SPECS,
     cid::SPECS,
     primitive_measurements::SPECS,
