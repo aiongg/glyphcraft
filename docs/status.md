@@ -2,7 +2,7 @@
 
 The short note the next session reads first. Keep it current; sessions end without warning.
 
-_Updated: 2026-12-22: plan36 rounds 1 and 2 landed (352 branches and the fixes their tests asked for). Gate: fmt, spec, parity, layers, brands, assets, wasm and doctests pass; tests: 8,141 of 8,142 passed in the full run (62 skipped), and the one that failed, the random path test in `crates/pathops`, passed with the rest of that crate's tests after its time limit was corrected. Not checked on this tree: clippy. `docs/parity.md` and `docs/observe.md` are not regenerated, and `cargo xtask guesses` fails on two rows without guesses (`project.editRow`, `font.proofStyles`); round 9 settles all of these._
+_Updated: 2026-12-23: plan36 rounds 1 to 11 landed. Gate: fmt, spec, parity, layers, brands, assets, wasm and doctests pass; tests: 8,941 of 8,943 passed in the full run (61 skipped), and the two that failed passed in a rerun: one was a fault in the test, the other a two-second time limit missed on a loaded machine. Clippy is clean. Generated docs are current._
 
 ## State of the tree
 
@@ -14,16 +14,19 @@ _Updated: 2026-12-22: plan36 rounds 1 and 2 landed (352 branches and the fixes t
   - Rounds 1 and 2 (352 branches): 133 failing tests were worked on, in the code where the test was right. Two parts are new
     and large: `crates/pathops/src/bottoms.rs` corrects the result of every boolean operation where the engine misplaces a
     curve's lowest point, and `crates/fea/src/dialect.rs` rewrites feature code that fea-rs 1.0.0 does not accept.
-  - Ignored until round 3, which has what they ask for (each has a fix-queue line): `commands_tests::
-    the_menu_shortcuts_select_all_in_two_stages_invert_and_deselect` and `outlines_file::tests::
-    outlines_on_a_source_check_their_options_and_report_locked_glyphs`.
+  - Rounds 3 to 11 (about 130 branches: the rest of the lanes, the review fixes and their reviews): 97 tests failed on the
+    first run. Many were real: values lost on a UFO or designspace save (colour layers, gradient geometry, dates, variation
+    sequences, axis rules), strokes inside a counter lost by `audit.fix`, wrong substitutions in feature code repeated for
+    several languages, hints and guide links that lost their nodes after renames, and work that grew with the square of
+    the input when a damaged font opens.
+  - Ignored: `locked_glyphs::a_font_wide_audit_fix_lists_the_locked_glyphs` (new). `audit.fix` compiles a source as TrueType
+    only, so its autohint step never runs on one; the fix-queue line has the proposal.
   - The gate's random path test (`crates/pathops`) has a limit of 20 seconds a case, against hangs; the ignored
     `random_paths_never_panic_and_finish_within_a_second`, run alone, checks one second a case.
-  - Open points are in `.thoughts/plan36/fix-queue.txt`. First: two ways to lose data, both found by reading. The first save
-    after masters that shared a UFO diverge can write over a UFO the document never read; a recovered designspace that was
-    opened from a `.glyphs` file can be force-saved in the wrong format. Both have fixes in round 6.
-  - Next: rounds 3 to 9 (the remaining branches and the review fixes, merged and compiling), then the doc packages and a
-    regrade of ROADMAP's parity table.
+  - Open points are in `.thoughts/plan36/fix-queue.txt`. First: one way to lose data, found by reading: when another tool
+    removes a metric from a UFO while two zones sit at its position, the next save can drop one zone. An ordinary compile of
+    an opened TrueType font turns its contours the wrong way round (a project compile keeps them); the fix is being written.
+  - Next: round 12 and 13 (the fixes for the open points), then the doc packages and a regrade of ROADMAP's parity table.
   - Batch 1a (30 branches: H4.io.1 … H7.open.3): one compile error, two clippy groups, a TOML row three lanes edited, and 20
     tests the lanes had not run (fixtures and expectations) fixed; H5.test.7's planAvar test ignored with a fix-queue line.
     Registration files (`cmd/mod.rs`, the engine test mod list, `command_ids.txt`, inventory TOMLs) merge as a union
