@@ -6871,7 +6871,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Whether an issue still occurs is judged only against the last kept run, with null when that run did not include the check, rather than running the check again.
 - [ ] `audit.export` (M12, docs, live): Export Audit Report
   - Guess: Without `format`, the format follows the extension of `path` (.json, .txt, .md, .html) and is JSON for any other; a look at how the command line is used would settle it.
-  - Guess: A result document can be passed in as `results` instead of naming a target, so a run on files can be exported without being kept; settled once the run on compiled fonts keeps its results.
+  - Guess: A result document can be passed in as `results` instead of naming a target, so a run can be exported whether or not the session still keeps it; how the command line is used would settle whether that is needed.
   - Guess: The Markdown and HTML reports end with the checks that were skipped or failed to run, with their reasons; the reference tools' reports would settle whether to list them.
 - [ ] `audit.checkOutlines` (M12, docs, live): Check Outlines
   - Guess: A fix of a source given by path is refused; the command line opens it, fixes it and saves it.
