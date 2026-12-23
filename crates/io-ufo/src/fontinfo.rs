@@ -48,7 +48,7 @@ pub(crate) const ELSEWHERE: [&str; 11] =
     ["familyName", "styleName", "unitsPerEm", "versionMajor", "versionMinor", "note", "ascender", "capHeight", "xHeight", "descender", "italicAngle"];
 
 /// The `Extra` key (UFO family) of a parameter written as it is.
-pub(crate) const RAW: &str = "raw";
+pub(crate) const RAW: &str = glyphcraft_model::AS_WRITTEN;
 
 /// How a UFO font-info value is typed, by the UFO specification.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -379,7 +379,7 @@ fn kept_param(key: &str, v: &Value, bad: &[String]) -> Param {
 }
 
 pub(crate) fn is_raw(p: &Param) -> bool {
-    p.extra.get(Family::Ufo, RAW).is_some()
+    p.is_as_written()
 }
 
 /// How `openTypeNameRecords` is read: records folded into properties where they can be, as `Name

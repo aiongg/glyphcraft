@@ -243,6 +243,21 @@ pub fn blue_values(zones: &[AlignmentZone]) -> (Vec<f64>, Vec<f64>) {
     (blues, other)
 }
 
+/// Whether a master's alignment zones or stem widths take the place of the list `key` of a UFO's
+/// `fontinfo.plist` that was kept as written ([`crate::Param::is_as_written`]). Its reader gives a master
+/// such a list or zones and stems, never both, so those of a master that has both were set later.
+/// The two lists of blue values go together, since one list of zones makes both. The UFO writer
+/// and the compiler share this rule.
+pub fn replaces_as_written(key: &str, zones: &[AlignmentZone], stems_h: &[f64], stems_v: &[f64]) -> bool {
+    let set = |stems: &[f64]| stems.iter().any(|v| *v != 0.0);
+    match key {
+        "postscriptBlueValues" | "postscriptOtherBlues" => !zones.is_empty(),
+        "postscriptStemSnapH" => set(stems_h),
+        "postscriptStemSnapV" => set(stems_v),
+        _ => false,
+    }
+}
+
 /// What [`Font::resolve_drawn`] asks for each glyph's layer: its whole drawing as contours, an
 /// error, or `None` to take the layer's shapes as they are.
 pub type DrawLayer<'a> = dyn FnMut(&Glyph, &Layer) -> Option<Result<Vec<BezPath>, String>> + 'a;

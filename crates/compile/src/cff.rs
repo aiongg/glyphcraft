@@ -34,7 +34,7 @@ use glyphcraft_hinting::settings::{DEFAULT_BLUE_FUZZ, DEFAULT_BLUE_SCALE, PS_AUT
 use glyphcraft_hinting::validate::{Severity, validate_hint_settings};
 use glyphcraft_hinting::{HintSettings, MAX_PS_BLUE_PAIRS, MAX_PS_OTHER_BLUE_PAIRS, MAX_PS_STEMS_WRITTEN};
 use glyphcraft_model::plist::{Num, Value};
-use glyphcraft_model::{AlignmentZone, Font, Resolved, ResolvedGlyph, blue_values, is_ufo_family};
+use glyphcraft_model::{AlignmentZone, Font, Resolved, ResolvedGlyph, blue_values, is_ufo_family, replaces_as_written};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::info::{Info, boolean, float, param, text};
@@ -446,10 +446,16 @@ fn rounded(v: &[f64]) -> Vec<Number> {
 pub(crate) fn private_dict(font: &Resolved, settings: Option<&HintSettings>, warnings: &mut Vec<String>) -> PrivateDict {
     let params = &font.params;
     let ufo = is_ufo_family(font.format);
-    // A UFO's blue values that its reader could not turn into zones are kept as written.
+    // A UFO's lists that its reader could not turn into zones or stems are parameters, kept as
+    // written until the master has zones or stems of its own.
+    let stated = |key: &str| {
+        let replaced = replaces_as_written(key, &font.zones, &font.stems_h, &font.stems_v);
+        let p = params.0.iter().find(|p| !p.disabled && p.name == key && !(replaced && p.is_as_written()))?;
+        numbers(&p.value)
+    };
     let (zone_blues, zone_other) = blue_values(&font.zones);
-    let blues = param(params, &["postscriptBlueValues"], numbers).unwrap_or(zone_blues);
-    let other = param(params, &["postscriptOtherBlues"], numbers).unwrap_or(zone_other);
+    let blues = stated("postscriptBlueValues").unwrap_or(zone_blues);
+    let other = stated("postscriptOtherBlues").unwrap_or(zone_other);
     let family_zones: Vec<AlignmentZone> =
         settings.map(|s| s.family_zones.iter().map(|z| AlignmentZone { pos: z.position, size: z.size }).collect()).unwrap_or_default();
     let (zone_family, zone_family_other) = blue_values(&family_zones);
@@ -468,8 +474,8 @@ pub(crate) fn private_dict(font: &Resolved, settings: Option<&HintSettings>, war
         p.family_other_blues = rounded(&first_pairs("FamilyOtherBlues", family_other, MAX_PS_OTHER_BLUE_PAIRS, warnings));
         blue_scale_check(&p, warnings);
     }
-    let stems_h = param(params, &["postscriptStemSnapH"], numbers).unwrap_or_else(|| font.stems_h.clone());
-    let stems_v = param(params, &["postscriptStemSnapV"], numbers).unwrap_or_else(|| font.stems_v.clone());
+    let stems_h = stated("postscriptStemSnapH").unwrap_or_else(|| font.stems_h.clone());
+    let stems_v = stated("postscriptStemSnapV").unwrap_or_else(|| font.stems_v.clone());
     if !stems_h.is_empty() && !stems_v.is_empty() {
         let round = |v: &[f64]| -> Vec<i64> { v.iter().map(|x| ot_round(*x) as i64).collect() };
         let (h, v) = (round(&first_stems("horizontal", stems_h, warnings)), round(&first_stems("vertical", stems_v, warnings)));
