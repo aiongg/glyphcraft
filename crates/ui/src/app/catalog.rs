@@ -6,6 +6,9 @@
 //! `app::shortcuts::module_keys`. All of them reach the framework as one `AppCatalog`, so keys,
 //! menu rows and the tool rail fire them the same way.
 //!
+//! The order of the menus' rows, the lines between their groups and their submenus are the engine's table
+//! `glyphcraft_engine::menu_layout`, which the engine's query `menus.bar` follows too.
+//!
 //! A menu row is greyed out when its engine command's `enabled` refuses or the selection gives it nothing to act on,
 //! and an on/off switch's row shows a check mark while the switch is on (`menu_states`).
 
@@ -17,6 +20,7 @@ use craft::ui::contract::Tracked;
 use craft::ui::runtime::commands::{AppCatalog, Binding, CommandDef, CommandInput, CommandKind, CommandRef, CommandState, CommandStates, Scope};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::CommandSpec;
+use glyphcraft_engine::menu_layout::{Placed, arrange};
 use glyphcraft_engine::shortcuts::{Custom, Platform, built_in};
 use serde_json::Value;
 
@@ -24,7 +28,7 @@ use super::shortcuts::ModuleKey;
 use crate::shell::commands::{self as shell_commands, UiCommand};
 
 /// The menus of the menu bar, in order. A row whose path starts elsewhere is not shown.
-pub const MENU_ORDER: &[&str] = &["File", "Edit", "Font", "Glyph", "Path", "Filter", "View", "Script", "Window", "Help"];
+pub use glyphcraft_engine::menu_tables::MENU_ORDER;
 
 /// The prefix of a tool's command id: `tool.select` makes the Select tool current.
 pub const TOOL_PREFIX: &str = "tool.";
@@ -79,10 +83,10 @@ pub struct Catalog {
     /// The rows that come from the extensions (`menus_dynamic`), after the catalog's own, and what they were made for.
     dynamic: Vec<Row>,
     dynamic_key: Option<u64>,
-    /// The Window menu's panel rows (`shell::window::refresh_menu`), after the dynamic rows, and what they were made for.
+    /// The rows of Window › Panels (`shell::window::refresh_menu`), and what they were made for.
     panels: Vec<Row>,
     panels_key: Option<u64>,
-    /// The Window menu's document rows (`document_menu`), after the panel rows, and what they were made for.
+    /// The Window menu's document rows (`document_menu`), after the dynamic rows, and what they were made for.
     documents: Vec<Row>,
     documents_key: Option<u64>,
     /// The rows of File › Open Recent (`document_menu`), after File › Open…, and what they were made for.
@@ -113,7 +117,7 @@ impl Catalog {
             overrides: Arc::default(),
             module_keys: Vec::new(),
             shortcuts_at: None,
-            menu: Tracked::new(menu(|_| true, &MenuStates::default(), &[], &[])),
+            menu: Tracked::new(menu(|_| true, &MenuStates::default(), &[], &[], &[])),
             error,
             generation,
             enabled: Vec::new(),
@@ -222,7 +226,7 @@ impl Catalog {
         self.rebuild_menu();
     }
 
-    /// Puts the Window menu's panel rows after the dynamic rows; rebuilt only when `key` changed.
+    /// Sets the rows of Window › Panels; rebuilt only when `key` changed.
     pub fn set_panel_rows(&mut self, key: u64, rows: impl FnOnce() -> Vec<Row>) {
         if self.panels_key == Some(key) {
             return;
@@ -284,9 +288,9 @@ impl Catalog {
 
     fn rebuild_menu(&mut self) {
         let enabled = &self.enabled;
-        let extra: Vec<Row> = self.dynamic.iter().chain(&self.panels).chain(&self.documents).cloned().collect();
+        let extra: Vec<Row> = self.dynamic.iter().chain(&self.documents).cloned().collect();
         let states = MenuStates { checks: &self.checks, greyed: &self.greyed };
-        let rebuilt = menu(|at| enabled.get(at).copied().unwrap_or(true), &states, &self.recent, &extra);
+        let rebuilt = menu(|at| enabled.get(at).copied().unwrap_or(true), &states, &self.recent, &self.panels, &extra);
         if *self.menu != rebuilt {
             *self.menu = rebuilt;
         }
@@ -406,20 +410,13 @@ impl MenuStates<'_> {
     }
 }
 
-/// The menu bar: one row per engine and shell command with a menu path, the `recent` rows after File › Open…, then the
-/// `extra` rows. `enabled(at)` answers
-/// for the engine command at index `at` of `command_specs()`; a row the selection greys out carries why as its tooltip.
-fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, recent: &[Row], extra: &[Row]) -> MenuBar {
-    let mut rows = Vec::new();
-    for (at, spec) in glyphcraft_engine::cmd::command_specs().iter().enumerate() {
-        // The recent files' submenu stands for `file.openRecent`.
-        if spec.menu.is_empty()
-            || spec.id == super::document_menu::OPEN_RECENT
-            || super::menu_alternates::alternate_of(spec.id).is_some()
-            || super::menu_alternates::row_taken_by_dialog(spec.id)
-        {
-            continue;
-        }
+/// The menu bar: one row per engine and shell command with a menu path, the `recent` rows in File › Open Recent and the
+/// `panels` rows in Window › Panels, in the order and groups of `menu_layout`, then the `extra` rows. `enabled(at)`
+/// answers for the engine command at index `at` of `command_specs()`; a row the selection greys out carries why as its
+/// tooltip.
+fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, recent: &[Row], panels: &[Row], extra: &[Row]) -> MenuBar {
+    let mut listed: Vec<(&'static str, &'static [&'static str], Row)> = Vec::new();
+    for (at, spec) in glyphcraft_engine::cmd::command_specs().iter().enumerate().filter(|(_, spec)| has_engine_row(spec)) {
         let mut row = states.checked(Row::new(spec.menu, CommandRef::new(spec.id), spec.label), spec.id);
         row.enabled = enabled(at);
         if row.enabled
@@ -429,19 +426,34 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, recent: &[Row]
             row.tooltip = Some(why.to_string());
         }
         row.alternate = super::menu_alternates::menu_alternate(spec.id);
-        rows.push(row);
-        if spec.id == "file.open" {
-            rows.extend(recent.iter().cloned());
-        }
+        listed.push((spec.id, spec.menu, row));
     }
-    for module in shell_commands::MODULES {
-        let shown = |c: &&UiCommand| !c.menu.is_empty() && super::menu_alternates::alternate_of(c.id).is_none();
-        for command in module.commands.iter().filter(shown) {
-            let mut row = states.checked(Row::new(command.menu, CommandRef::new(command.id), command.label), command.id);
-            row.alternate = super::menu_alternates::menu_alternate(command.id);
-            rows.push(row);
-        }
+    for command in shell_commands::MODULES.iter().flat_map(|module| module.commands).filter(|c| has_shell_row(c)) {
+        let mut row = states.checked(Row::new(command.menu, CommandRef::new(command.id), command.label), command.id);
+        row.alternate = super::menu_alternates::menu_alternate(command.id);
+        listed.push((command.id, command.menu, row));
     }
+    let mut rows: Vec<Row> = arrange(listed, recent.to_vec(), panels.to_vec())
+        .into_iter()
+        .map(|placed| match placed {
+            Placed::Row(row) => row,
+            Placed::Line(path) => Row::separator(&path),
+        })
+        .collect();
     rows.extend(extra.iter().cloned());
     craft::menu::from_items(MENU_ORDER, &rows)
+}
+
+/// Whether the engine command `spec` has a row of its own in the menu bar: an Alt alternate rides on its base row, a
+/// dialog's row can stand for its command, and the recent files' submenu stands for `file.openRecent`.
+pub(super) fn has_engine_row(spec: &CommandSpec) -> bool {
+    !spec.menu.is_empty()
+        && spec.id != super::document_menu::OPEN_RECENT
+        && super::menu_alternates::alternate_of(spec.id).is_none()
+        && !super::menu_alternates::row_taken_by_dialog(spec.id)
+}
+
+/// Whether the shell command `command` has a row of its own in the menu bar.
+pub(super) fn has_shell_row(command: &UiCommand) -> bool {
+    !command.menu.is_empty() && super::menu_alternates::alternate_of(command.id).is_none()
 }

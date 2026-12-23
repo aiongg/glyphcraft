@@ -391,7 +391,7 @@ Settle these by observing the reference app or its exported fonts.
     glyph's group with the id `glyph<ID>` and a transform that flips y at the baseline and applies
     the placed image's transform. nanoemoji writes the same layout in its `untouchedsvg` mode;
     neither oracle writes an SVG table from a Glyphs source.
-11. How is an image attached to an iColor layer: drag-and-drop, Glyph › Add Image, or automatic
+11. How is an image attached to an iColor layer: drag-and-drop, Glyph › Images › Add Image, or automatic
     lookup by file name? What is the default size of a new iColor layer?
     **Answered for M11 (ours):** Add Image with the iColor layer as target, a drop on the layer, or
     `layer.setIColorImage`; a new iColor layer is 128 pixels per em (guesses on

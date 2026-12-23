@@ -42,6 +42,8 @@ craft::ui::words! {
         preceding_lock: "glyphcraftInfoBoxKerning.precedingLock" = "Preceding Glyph Lock";
         /// The group of the glyph before the edited one that faces it.
         preceding_group: "glyphcraftInfoBoxKerning.precedingGroup" = "Preceding Glyph Group";
+        /// Beside the preceding glyph's group field.
+        group: "glyphcraftInfoBoxKerning.group" = "Group";
         /// Tooltip of a closed lock.
         closed: "glyphcraftInfoBoxKerning.closed" = "Kerning goes to the group; click to make this glyph an exception";
         /// Tooltip of an open lock.
@@ -55,19 +57,13 @@ craft::ui::words! {
 pub fn view(ui: &mut Ui, k: &KernBox, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<InfoBoxKerningWords>();
     Section::new(words.title.clone()).show(ui, |ui, _| {
-        let _ = Row::new().show(ui, |ui, _| {
-            for (index, edge) in k.edges.iter().enumerate() {
-                let (kern_label, lock_label) = edge_labels(&words, edge.edge);
-                // The lock sits on the outer side of its kern field.
-                if index == 0 {
-                    lock(ui, &words, lock_label, k, edge.pair.as_ref(), edge.own, sent);
-                    kern(ui, kern_label, k, edge, sent);
-                } else {
-                    kern(ui, kern_label, k, edge, sent);
-                    lock(ui, &words, lock_label, k, edge.pair.as_ref(), edge.own, sent);
-                }
-            }
-        });
+        for edge in &k.edges {
+            let (kern_label, lock_label) = edge_labels(&words, edge.edge);
+            let _ = Row::new().show(ui, |ui, _| {
+                lock(ui, &words, lock_label.clone(), k, edge.pair.as_ref(), edge.own, sent);
+                kern(ui, kern_label.clone(), k, edge, sent);
+            });
+        }
         if let Some(p) = &k.preceding {
             preceding(ui, &words, k, p, sent);
         }
@@ -94,7 +90,9 @@ fn params(k: &KernBox, pair: &KernPair, fields: Value) -> Value {
 
 fn kern(ui: &mut Ui, label: Label, k: &KernBox, edge: &KernEdge, sent: &mut Vec<Msg>) {
     let Some(pair) = &edge.pair else {
-        let _ = widgets::clearable(ui, NumberField::new(label, Bind::given(None)).enabled(false), None);
+        let _ = widgets::labelled(ui, &label.clone(), |ui| {
+            widgets::clearable(ui, NumberField::new(label.clone(), Bind::given(None)).enabled(false), None)
+        });
         return;
     };
     match widgets::clearable_number(ui, label, pair.value) {
@@ -143,8 +141,11 @@ fn preceding(ui: &mut Ui, words: &InfoBoxKerningWords, k: &KernBox, p: &KernPair
         Text::new(p.left.clone()).shade(Shade::Muted).show(ui);
         lock(ui, words, words.preceding_lock.clone(), k, Some(p), PairSide::Left, sent);
         let shown = p.group(PairSide::Left).unwrap_or_default();
-        let out = TextField::new(words.preceding_group.clone(), Bind::given(shown.clone())).select_on_focus().show(ui);
-        if let Some(text) = out.events.committed()
+        let typed = widgets::labelled(ui, &words.group, |ui| {
+            let field = TextField::new(words.preceding_group.clone(), Bind::given(shown.clone())).select_on_focus();
+            field.show(ui).events.committed().cloned()
+        });
+        if let Some(text) = typed.flatten()
             && text.as_str() != shown.as_str()
         {
             sent.push(Msg::run(&k.preceding_command, json!({"glyphs": [p.left], "group": text.trim()})));

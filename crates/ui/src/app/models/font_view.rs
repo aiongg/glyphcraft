@@ -26,6 +26,9 @@ use super::incompatibility::{self, CellCompat};
 use crate::app::font_view::{CellDraft, Column, Sort, ViewMode};
 use crate::canvas::color;
 
+/// Most room a cell keeps above the ascender and below the descender, as shares of the height between them.
+const MAX_ABOVE: f32 = 0.4;
+const MAX_BELOW: f32 = 0.2;
 /// Most points one cell outline keeps; the rest of a larger outline is left out of the cell.
 pub const MAX_CELL_POINTS: usize = 8_192;
 /// Line pieces per quadratic and per cubic segment: enough for a cell of the largest size.
@@ -79,6 +82,9 @@ pub struct FontViewModel {
     /// The vertical extent a cell shows, in font units: the master's ascender and descender.
     pub ascender: f32,
     pub descender: f32,
+    /// How far the glyphs reach above and below the baseline, at least the ascender and descender ([`reach`]).
+    pub top: f32,
+    pub bottom: f32,
     /// Why the query failed; every glyph is listed then.
     pub error: Option<String>,
     /// The font's status definitions, in their order: the Status cell's pop-up.
@@ -136,6 +142,8 @@ pub struct GlyphRow {
     pub long_note: bool,
     /// Grid View: the outline. `None` in List View.
     pub art: Option<Arc<CellArt>>,
+    /// The highest and the lowest point of `art`'s outline, in font units.
+    pub reach: [f32; 2],
     /// The code of the status the glyph is in (its stored one, else the default; `None` for a stored code the font
     /// does not define), and that status's colour: the cell's status bar.
     pub status: Option<i64>,
@@ -191,7 +199,8 @@ pub struct OutlineCache {
     master: String,
     /// What the colour drawings were made with (`canvas::color::stamp`).
     color: u64,
-    entries: HashMap<String, (Vec<Arc<Glyph>>, Arc<CellArt>)>,
+    /// Per glyph, the glyphs its outline was made from, the outline and its highest and lowest point.
+    entries: HashMap<String, (Vec<Arc<Glyph>>, Arc<CellArt>, [f32; 2])>,
     strikes: StrikeCache,
 }
 
@@ -303,7 +312,11 @@ pub fn project(model: &mut Tracked<FontViewModel>, cache: &mut OutlineCache, fil
             ViewMode::Grid => {
                 match strike {
                     Some((_, s)) => row.bitmap = cache.strikes.cell(&font.bitmap_strikes, s, &glyph.name),
-                    None => row.art = Some(art(&font, glyph, &master, &by_name, cache, &mode, &mut src)),
+                    None => {
+                        let (art, reach) = art(&font, glyph, &master, &by_name, cache, &mode, &mut src);
+                        row.art = Some(art);
+                        row.reach = reach;
+                    }
                 }
                 let custom = props.get(glyph).is_some_and(|p| p.has_custom_info);
                 row.marks = CellMarks::of(glyph, &master, custom, out_of_sync.contains(&glyph.name), display_value);
@@ -354,6 +367,7 @@ pub fn project(model: &mut Tracked<FontViewModel>, cache: &mut OutlineCache, fil
     let reveal = state.reveal.as_deref().and_then(|n| index.get(n).copied());
     let anchor = state.anchor.as_deref().and_then(|n| index.get(n).copied());
     let (ascender, descender) = frame(&font, &master);
+    let (top, bottom) = reach(&rows, ascender, descender);
     let value = FontViewModel {
         has_font: true,
         mode: state.mode,
@@ -372,6 +386,8 @@ pub fn project(model: &mut Tracked<FontViewModel>, cache: &mut OutlineCache, fil
         master: Some(master),
         ascender,
         descender,
+        top,
+        bottom,
         error,
         rows,
         statuses,
@@ -596,6 +612,23 @@ fn frame(font: &Font, master: &str) -> (f32, f32) {
     (a as f32, d as f32)
 }
 
+/// How far above and below the baseline the grid's cells make room for: the highest and lowest outlines, such as
+/// capitals with accents, but at most [`MAX_ABOVE`] and [`MAX_BELOW`] past the ascender and descender, so one very tall
+/// glyph does not make every cell's glyph small.
+fn reach(rows: &[GlyphRow], ascender: f32, descender: f32) -> (f32, f32) {
+    let height = (ascender - descender).max(0.0);
+    let (highest, lowest) = (ascender + height * MAX_ABOVE, descender - height * MAX_BELOW);
+    rows.iter().fold((ascender, descender), |(top, bottom), row| {
+        let [high, low] = row.reach;
+        (top.max(high.min(highest)), bottom.min(low.max(lowest)))
+    })
+}
+
+/// The highest and the lowest point of `contours`; 0 for an empty outline.
+fn vertical_reach(contours: &[Vec<[f32; 2]>]) -> [f32; 2] {
+    contours.iter().flatten().filter(|[_, y]| y.is_finite()).fold([0.0_f32; 2], |[top, bottom], [_, y]| [top.max(*y), bottom.min(*y)])
+}
+
 /// The glyph and the glyphs its master layer reaches through components, at most [`MAX_DEPS`] of them.
 fn dependencies(glyph: &Arc<Glyph>, master: &str, by_name: &HashMap<&str, &Arc<Glyph>>) -> Vec<Arc<Glyph>> {
     let mut out = vec![Arc::clone(glyph)];
@@ -619,7 +652,8 @@ fn dependencies(glyph: &Arc<Glyph>, master: &str, by_name: &HashMap<&str, &Arc<G
     out
 }
 
-/// The cell outline of `glyph`: the cached one while none of the glyphs it was made from changed.
+/// The cell outline of `glyph` with its highest and lowest point: the cached one while none of the glyphs it was made
+/// from changed.
 fn art(
     font: &Font,
     glyph: &Arc<Glyph>,
@@ -628,20 +662,21 @@ fn art(
     cache: &mut OutlineCache,
     mode: &color::Mode,
     src: &mut color::Sources<'_>,
-) -> Arc<CellArt> {
+) -> (Arc<CellArt>, [f32; 2]) {
     let deps = dependencies(glyph, master, by_name);
-    if let Some((held, art)) = cache.entries.get(&glyph.name)
+    if let Some((held, art, reach)) = cache.entries.get(&glyph.name)
         && held.len() == deps.len()
         && held.iter().zip(&deps).all(|(a, b)| Arc::ptr_eq(a, b))
     {
-        return Arc::clone(art);
+        return (Arc::clone(art), *reach);
     }
     let width = glyph.layer(master).map_or(0.0, |l| l.width) as f32;
     let contours = font.outline_of(glyph, master).map(|p| flatten(&p)).unwrap_or_default();
+    let reach = vertical_reach(&contours);
     let color = color::cell_color(font, glyph, mode, src);
     let art = Arc::new(CellArt { width: if width.is_finite() { width } else { 0.0 }, contours, color });
-    cache.entries.insert(glyph.name.clone(), (deps, Arc::clone(&art)));
-    art
+    cache.entries.insert(glyph.name.clone(), (deps, Arc::clone(&art), reach));
+    (art, reach)
 }
 
 /// The closed contours of `path` as polygons, at most [`MAX_CELL_POINTS`] points in all.

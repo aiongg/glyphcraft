@@ -139,7 +139,7 @@ const COMMANDS: &[UiCommand] = &[
     UiCommand {
         id: "view.previewWaterfall",
         label: "Preview Waterfall",
-        menu: &["View"],
+        menu: &["View", "Text"],
         shortcut: None,
         params: "{on?: bool (default: toggle), sizes?: [points, 4 to 1000] (at most 32), useOpticalSize?: bool} show the Text Preview as a waterfall: the Edit View tab's text, or Font View's selection while Font View shows, once per size. With useOpticalSize, each line draws in the master whose optical-size axis value lies nearest the line's size",
     },

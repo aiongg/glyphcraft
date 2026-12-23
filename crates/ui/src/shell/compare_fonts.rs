@@ -26,7 +26,7 @@ const COMMANDS: &[UiCommand] = &[
     UiCommand {
         id: "edit.compareFonts",
         label: "Compare Fonts…",
-        menu: &["Edit"],
+        menu: &["Edit", "Compare"],
         shortcut: None,
         params: "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}} show the Compare Fonts panel on two masters of one or two open documents. A side not given keeps the panel's last one (the first time: the active document on the left, the next open document on the right, or the active document's second master when no other document is open); a document given without a master takes its first master. The rows are compareFonts.diff's for the two sides; ui.inspect reports the panel under compareFonts",
     },
@@ -148,8 +148,28 @@ fn resolved(app: &GlyphCraftApp, v: Option<&Value>) -> Option<CompareSide> {
     Some(CompareSide { document: doc.id, master: v.get("master").and_then(Value::as_str).unwrap_or_default().to_string() })
 }
 
-/// Resolves the sides with `compareFonts.diff`, which refuses a side it cannot find; a refused side changes nothing.
+/// Shows the panel on the sides `p` names.
 fn open(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
+    choose_sides(app, p)?;
+    crate::shell::dock::show_window(&mut app.view.workspace, PanelId::CompareFonts, true, app.view.canvas.rect);
+    Ok(())
+}
+
+/// Puts a panel that shows with none of its documents open on the open font, as `edit.compareFonts` does: the panel
+/// can be opened from Window › Panels or with the saved layout as well. Called before each projection.
+pub fn start(app: &mut GlyphCraftApp) {
+    let st = &app.view.compare_fonts;
+    let open = [&st.left, &st.right].into_iter().flatten().any(|side| position(app, side.document).is_some());
+    if open || app.session.documents().is_empty() || !shows(app) {
+        return;
+    }
+    if let Err(e) = choose_sides(app, &json!({})) {
+        log::warn!("Compare Fonts: {e}");
+    }
+}
+
+/// Resolves the sides with `compareFonts.diff`, which refuses a side it cannot find; a refused side changes nothing.
+fn choose_sides(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let (left_default, right_default) = default_sides(app).ok_or("no document is open")?;
     let st = &app.view.compare_fonts;
     let left = still_open(app, st.left.as_ref()).unwrap_or(left_default);
@@ -169,7 +189,6 @@ fn open(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     }
     st.left = Some(left);
     st.right = Some(right);
-    crate::shell::dock::show_window(&mut app.view.workspace, PanelId::CompareFonts, true, app.view.canvas.rect);
     Ok(())
 }
 
@@ -309,6 +328,22 @@ mod tests {
         assert!(app.run_now(shell("edit.compareFonts", json!({"right": {"master": "Nonesuch"}})), false).is_err());
         assert!(app.run_now(shell("compareFonts.setView", json!({"collapsed": ["colour"]})), false).is_err());
         assert_eq!(app.view.compare_fonts, before);
+    }
+
+    /// Window › Panels opens the compare panels on the open fonts, as their own commands do.
+    #[test]
+    fn the_panels_menu_starts_the_compare_panels_on_the_open_fonts() {
+        let mut app = two_documents();
+        for panel in ["compareFonts", "compareInList"] {
+            app.run_now(shell("window.togglePanel", json!({ "panel": panel })), false).unwrap();
+        }
+        let ids: Vec<u64> = app.session.documents().iter().map(|d| d.id).collect();
+        let st = &app.view.compare_fonts;
+        assert_eq!([&st.left, &st.right].map(|s| s.as_ref().unwrap().document).to_vec(), ids);
+        let metric = app.models.compare_fonts.rows.iter().find(|r| r.category == "masterMetrics").expect("the x-heights differ");
+        assert!(metric.right.as_deref().is_some_and(|v| v.starts_with("520") && !v.contains('{')), "a metric reads as text: {metric:?}");
+        assert_eq!(app.view.compare_in_list.docs, ids);
+        assert_eq!(app.models.compare_list.fonts.len(), 2);
     }
 
     #[test]

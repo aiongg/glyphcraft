@@ -589,7 +589,7 @@ notes = "Documented, not yet observed. In text mode Space types a space; Cmd+Spa
 [[command]]
 id = "view.showNodes"
 label = "Show Nodes"
-menu = ["View"]
+menu = ["View", "Nodes"]
 shortcut = ""
 kind = "engine"
 params = "{on?: bool}"
@@ -602,7 +602,7 @@ status = "handbook"
 [[command]]
 id = "view.showNodesInBackground"
 label = "In Background"
-menu = ["View", "Show Nodes"]
+menu = ["View", "Nodes"]
 shortcut = ""
 kind = "engine"
 params = "{on?: bool}"
@@ -616,13 +616,13 @@ notes = "Built in M3.10: the background's nodes and handles drawn like the foreg
 [[command]]
 id = "view.showExtraNodes"
 label = "Extra Nodes"
-menu = ["View", "Show Nodes"]
+menu = ["View", "Nodes"]
 shortcut = ""
 kind = "engine"
 params = "{on?: bool}"
 area = "drawing"
 milestone = "M3"
-summary = "Toggles the display of Extra Nodes, the third node category the Show Nodes submenu controls. This section does not define them; see the path-editing part of the chapter."
+summary = "Toggles the display of Extra Nodes, the third node category the Nodes submenu controls. This section does not define them; see the path-editing part of the chapter."
 ref = "Edit View › Glyph Display › View Options"
 status = "handbook"
 notes = "Documented, not yet observed: Extra Nodes are the points where overlapping paths cross. The canvas marks every crossing of the edited side's paths, with one another or with themselves, away from their nodes, as a small ring while the toggle is on (`crates/ui/src/canvas/paint/nodes.rs`). The crossings come from `crossing_points` in `crates/tools/src/extra_nodes.rs`, once per revision of the edited layer, at most 4,096 of them, and none for a layer with more than 20,000 segments or one whose comparison runs out of its work budget; the ring's size scales with `appearance.handleSize`."
@@ -649,7 +649,7 @@ status = "handbook"
 [[command]]
 id = "view.showMetricsNames"
 label = "Show Metrics Names"
-menu = ["View"]
+menu = ["View", "Show More"]
 shortcut = ""
 kind = "engine"
 params = "{on?: bool}"
@@ -741,7 +741,7 @@ observe = [
 [[command]]
 id = "view.showMeasurementLine"
 label = "Show Measurement Line"
-menu = ["View"]
+menu = ["View", "Measure"]
 shortcut = ""
 kind = "engine"
 params = "{on?: bool}"
@@ -1423,7 +1423,7 @@ guesses = [
 [[command]]
 id = "edit.addPlaceholder"
 label = "Add Placeholder"
-menu = ["Edit"]
+menu = ["Edit", "Sample Text"]
 shortcut = "Cmd+Alt+Shift+P"
 kind = "engine"
 params = "{tab?: id, at?: index}"
@@ -1642,7 +1642,7 @@ observe = [
 [[command]]
 id = "edit.selectSampleText"
 label = "Select Sample Text…"
-menu = ["Edit"]
+menu = ["Edit", "Sample Text"]
 shortcut = "Cmd+Alt+F"
 kind = "ui"
 params = "{index?: integer, text?: string}"
@@ -1659,7 +1659,7 @@ guesses = [
 [[command]]
 id = "edit.selectNextSampleString"
 label = "Select Next Sample String"
-menu = ["Edit", "Other"]
+menu = ["Edit", "Sample Text"]
 shortcut = ""
 kind = "ui"
 params = "{}"
@@ -1677,7 +1677,7 @@ guesses = [
 [[command]]
 id = "edit.selectPreviousSampleString"
 label = "Select Previous Sample String"
-menu = ["Edit", "Other"]
+menu = ["Edit", "Sample Text"]
 shortcut = ""
 kind = "ui"
 params = "{}"
@@ -2327,7 +2327,7 @@ status = "handbook"
 [[command]]
 id = "glyph.addImage"
 label = "Add Image…"
-menu = ["Glyph"]
+menu = ["Glyph", "Images"]
 shortcut = ""
 kind = "engine"
 params = "{files: [path], glyphs?: [names], layer?: id, side?: \"foreground\" | \"background\"}"

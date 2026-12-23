@@ -70,7 +70,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "component.copyTransformation",
             "Copy Component Transformation",
-            ["Edit"],
+            ["Edit", "Copy and Paste"],
             None,
             "{glyph: name, layer?: id (default the first master's layer), component: index, to: [{glyph?: name (default `glyph`), layer?: id (default the source layer's id), components: [indices]}]} copies the source component's transform (position, scale, rotation, slant) onto every listed component, in one undo step. An automatically aligned target keeps its position on the aligned axes; a locked glyph an entry names in its `glyph` is left as it is and listed under skipped; a locked component, or an entry without `glyph` when `glyph` itself is locked, refuses the whole command → {glyph, layer, component, targets: [{glyph, layer, components: [index], positionKept: [index]}], skipped: [{glyph, reason}]}",
             has_doc,

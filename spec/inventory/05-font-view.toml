@@ -4199,7 +4199,7 @@ observe = [
 [[command]]
 id = "path.convertToQuadratic"
 label = "Convert to Quadratic"
-menu = ["Path", "Other"]
+menu = ["Path", "Convert"]
 shortcut = ""
 kind = "engine"
 params = "{glyph: name, layer?: id, side?} | {glyphs: [names], layer?: id | layers?: [ids]} | {glyphs | glyph, allMasters: true}, tolerance?: units (default 0.001 em), mixed?: bool (keep a cubic that one quadratic cannot replace) → {glyphs, skipped, segments: count}"

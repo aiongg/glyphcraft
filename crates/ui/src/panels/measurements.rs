@@ -25,6 +25,8 @@ craft::ui::words! {
         stem: "glyphcraftMeasurements.stem" = "Stem";
         /// After a metric's name: its overshoot field.
         zone: "glyphcraftMeasurements.zone" = "zone";
+        /// Beside a metric's overshoot field.
+        overshoot: "glyphcraftMeasurements.overshoot" = "Overshoot";
         recalculate: "glyphcraftMeasurements.recalculate" = "Recalculate";
         recalculate_tip: "glyphcraftMeasurements.recalculateTip" = "Measure these values again from the master's outlines";
     }
@@ -39,9 +41,13 @@ pub fn show(ui: &mut Ui, mut props: Props<'_>) {
     super::widgets::scrolling(ui, |ui| view(&mut props, ui));
 }
 
-/// A number field over `value` that gives the number committed.
-fn number(ui: &mut Ui, label: impl Into<Label>, value: Option<f64>) -> Option<f64> {
-    NumberField::new(label, Bind::given(value)).show(ui).edit.events.committed().copied().flatten()
+/// A number field named `label` over `value`, with `shown` beside it, that gives the number committed.
+fn number(ui: &mut Ui, shown: impl Into<Label>, label: impl Into<Label>, value: Option<f64>) -> Option<f64> {
+    let label = label.into();
+    super::widgets::labelled(ui, &shown.into(), |ui| {
+        NumberField::new(label.clone(), Bind::given(value)).show(ui).edit.events.committed().copied().flatten()
+    })
+    .flatten()
 }
 
 fn view(props: &mut Props<'_>, ui: &mut Ui) {
@@ -54,12 +60,13 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
     let sent = &mut *props.sent;
     for m in &model.metrics {
         let name = if m.label.is_empty() { words.metric.as_str().to_string() } else { m.label.clone() };
-        let _ = Row::new().show(ui, |ui, _| {
-            if let Some(n) = number(ui, name.clone(), m.position) {
+        // A long metric name leaves no room for both fields on one line.
+        let _ = Row::new().fill_width().wrap(true).show(ui, |ui, _| {
+            if let Some(n) = number(ui, name.clone(), name.clone(), m.position) {
                 sent.push(Msg::run("font.master.setMetric", json!({ "masters": [master], "metric": m.index, "position": n })));
             }
             if m.has_zone
-                && let Some(n) = number(ui, format!("{name} {}", words.zone.as_str()), m.zone)
+                && let Some(n) = number(ui, words.overshoot.clone(), format!("{name} {}", words.zone.as_str()), m.zone)
             {
                 sent.push(Msg::run("font.master.setMetric", json!({ "masters": [master], "metric": m.index, "zone": n })));
             }
@@ -68,7 +75,8 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
     for s in &model.stems {
         let name = if s.name.is_empty() { words.stem.as_str() } else { s.name.as_str() };
         let mark = if s.horizontal { "↕" } else { "↔" };
-        if let Some(n) = number(ui, format!("{mark} {name}"), s.value) {
+        let name = format!("{mark} {name}");
+        if let Some(n) = number(ui, name.clone(), name, s.value) {
             sent.push(Msg::run("font.master.setStem", json!({ "masters": [master], "stem": s.index, "value": n })));
         }
     }

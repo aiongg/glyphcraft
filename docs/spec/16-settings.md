@@ -104,7 +104,8 @@ default and leaves the other Appearance settings as they are.
 | name, email | `user.crashReportName`, `user.crashReportEmail` | contact details attached to crash reports |
 
 GlyphCraft stores Disable Localization, Send Crash Reports and the two contact fields without
-effect: there are no translations and no crash-report service. The line under each checkbox says so.
+effect: there are no translations and no crash-report service. The window has no control for the crash-report
+settings; a line says that reports are saved on this computer and nothing is sent.
 
 Use Versions works as follows. Each save of a document that has a file first keeps what the file
 held, as a native-format copy in a `Versions` folder beside the recovery folder (`file.listVersions`

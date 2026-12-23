@@ -2,9 +2,10 @@
 //!
 //! The Palette (`window.palette`) is every panel docked at the window's end edge. Hiding it closes them and keeps
 //! their list; showing it opens that list again where each one was, or the panels the default layout docks there.
-//! Window › Panels lists every dock panel but the document area as a check row that runs `window.togglePanel`,
-//! checked while the panel is open; the rows are rebuilt when a panel opens or closes ([`refresh_menu`]). craft's
-//! `WindowMenuRows` draws such rows into a menu body of its own, which the data-driven menu bar has no place for.
+//! Window › Panels lists the dock panels but the document area and those with a row of their own in the Window menu
+//! ([`OWN_ROWS`]), each as a check row that runs `window.togglePanel`, checked while the panel is open; the rows are
+//! rebuilt when a panel opens or closes ([`refresh_menu`]). craft's `WindowMenuRows` draws such rows into a menu body
+//! of its own, which the data-driven menu bar has no place for.
 //!
 //! A Palette section is a dock panel. `palette.toggleSection` collapses the group that holds it to its tab strip, or
 //! expands it again, as the group's own minimize button does; the panels tabbed with it collapse with it. A
@@ -53,6 +54,23 @@ const COMMANDS: &[UiCommand] = &[
         shortcut: None,
         params: "{section: panel id (`dimensions`, `fitCurve`, `layers`, `transformations`, `infoBox`, `modules` for the plug-ins' sections, …), expanded?: bool (omitted: toggle)} collapse an open Palette section to its title row, with the panels tabbed with it, or expand it again",
     },
+];
+
+/// The panels a command with a row in the Window menu shows. Window › Panels leaves them out.
+const OWN_ROWS: &[(PanelId, &str)] = &[
+    (PanelId::Preview, "window.previewPanel"),
+    (PanelId::TextPreview, "window.textPreview"),
+    (PanelId::GlyphInfo, "window.glyphInfo"),
+    (PanelId::KerningWindow, "window.kerning"),
+    (PanelId::KerningPairsPreview, "window.kerningPairsPreview"),
+    (PanelId::KerningGroupsEditor, "dialog.kerningGroupsEditor"),
+    (PanelId::SpaceCenter, "window.spaceCenter"),
+    (PanelId::FontAudit, "audit.showPanel"),
+    (PanelId::ShapeOrder, "window.shapeOrder"),
+    (PanelId::CompareInList, "font.compareInTable"),
+    (PanelId::BitmapEditor, "window.bitmapEditor"),
+    (PanelId::TableViewer, "tableViewer.show"),
+    (PanelId::CommandConsole, "window.macroPanel"),
 ];
 
 /// The submenu that lists the dock panels.
@@ -170,13 +188,14 @@ pub fn refresh_menu(app: &mut GlyphCraftApp) {
     app.catalog.set_panel_rows(h.finish(), || panel_rows(&open));
 }
 
-/// One check row per dock panel but the document area, in [`PanelId::ALL`] order; `open` answers for each panel.
+/// One check row per dock panel but the document area and [`OWN_ROWS`], in [`PanelId::ALL`] order; `open` answers for
+/// each panel.
 fn panel_rows(open: &[bool]) -> Vec<Row> {
     let words = PanelWords::english();
     PanelId::ALL
         .iter()
         .zip(open)
-        .filter(|(panel, _)| **panel != PanelId::Document)
+        .filter(|(panel, _)| **panel != PanelId::Document && !OWN_ROWS.iter().any(|(own, _)| own == *panel))
         .map(|(panel, on)| {
             let command = CommandRef::with_params("window.togglePanel", json!({ "panel": panel.id() }));
             Row::new(PANELS_MENU, command, panel.title(&words).as_str()).kind(ItemKind::Check(*on))
@@ -209,6 +228,19 @@ mod tests {
             },
             _ => None,
         })
+    }
+
+    /// A panel is listed in one place: under Panels, or by its own command in the Window menu.
+    #[test]
+    fn a_panel_with_its_own_window_row_is_not_under_panels() {
+        let t = TestApp::new();
+        for (panel, command) in super::OWN_ROWS {
+            assert_eq!(checked(&t, panel.id()), None, "{command}");
+            assert!(crate::shell::commands::find(command).is_some_and(|(_, c)| c.menu == ["Window"]), "{command} has a row in Window");
+        }
+        for panel in PanelId::ALL.iter().filter(|p| **p != PanelId::Document && !super::OWN_ROWS.iter().any(|(own, _)| own == *p)) {
+            assert!(checked(&t, panel.id()).is_some(), "{} is under Panels", panel.id());
+        }
     }
 
     fn state(t: &TestApp, panel: PanelId) -> PanelState {

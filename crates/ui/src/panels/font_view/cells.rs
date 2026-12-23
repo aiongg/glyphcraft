@@ -18,6 +18,8 @@ const MAX_BANDS: usize = 256;
 const MIN_BAND: f32 = 0.01;
 /// The share of the cell the font's ascender-to-descender height takes.
 const FILL_SHARE: f32 = 0.8;
+/// The share of the cell everything the glyphs reach takes, accents above the ascender included.
+const REACH_SHARE: f32 = 0.94;
 /// The status bar's height: this share of the cell, at least [`STATUS_MIN`] points.
 const STATUS_SHARE: f32 = 0.06;
 const STATUS_MIN: f32 = 2.0;
@@ -44,30 +46,50 @@ impl Edge {
     }
 }
 
-/// Where the outline lies in `rect`: the scale from font units to points and the screen position of the origin.
-fn placement(art: &CellArt, ascender: f32, descender: f32, rect: Rect) -> Option<(f32, Pos2)> {
-    place(art.width, ascender, descender, rect)
+/// The vertical extent a cell shows, in font units: the font's ascender and descender, and how far the glyphs reach
+/// past them. Every cell of a grid is drawn in one frame, so the glyphs have one size and one baseline.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CellFrame {
+    ascender: f32,
+    descender: f32,
+    top: f32,
+    bottom: f32,
 }
 
-/// The scale and the glyph origin on screen of a glyph `width` wide in `rect`.
-fn place(width: f32, ascender: f32, descender: f32, rect: Rect) -> Option<(f32, Pos2)> {
+impl CellFrame {
+    pub fn new(ascender: f32, descender: f32) -> CellFrame {
+        CellFrame { ascender, descender, top: ascender, bottom: descender }
+    }
+
+    /// The frame with room for an outline from `bottom` to `top`.
+    pub fn with_reach(self, [top, bottom]: [f32; 2]) -> CellFrame {
+        CellFrame { top: self.top.max(top), bottom: self.bottom.min(bottom), ..self }
+    }
+}
+
+/// The scale from font units to points and the glyph origin on screen of a glyph `width` wide in `rect`: the
+/// ascender-to-descender height centred, moved and made smaller as far as the frame's reach needs.
+fn place(width: f32, frame: CellFrame, rect: Rect) -> Option<(f32, Pos2)> {
+    let CellFrame { ascender, descender, top, bottom } = frame;
     let height = ascender - descender;
     if !(height.is_finite() && height > 0.0) {
         return None;
     }
-    let mut scale = rect.height() * FILL_SHARE / height;
+    let mut scale = (rect.height() * FILL_SHARE / height).min(rect.height() * REACH_SHARE / (top - bottom));
     if width > 0.0 && width * scale > rect.width() * FILL_SHARE {
         scale = rect.width() * FILL_SHARE / width;
     }
     let left = rect.center().x - width.max(0.0) * scale / 2.0;
+    let margin = rect.height() * (1.0 - REACH_SHARE) / 2.0;
     let baseline = rect.center().y + (ascender + descender) / 2.0 * scale;
+    let baseline = baseline.max(rect.top() + margin + top * scale).min(rect.bottom() - margin + bottom * scale);
     (scale.is_finite() && scale > 0.0).then_some((scale, pos2(left, baseline)))
 }
 
 /// Draws the glyph's placed image in `rect`, behind the glyph, placed as the glyph `width` wide is, clipped to the
 /// cell.
-pub fn paint_image(cx: &ContentPainterCx<'_>, rect: Rect, image: &PlacedImage, width: f32, ascender: f32, descender: f32) {
-    let Some((scale, origin)) = place(width, ascender, descender, rect) else { return };
+pub fn paint_image(cx: &ContentPainterCx<'_>, rect: Rect, image: &PlacedImage, width: f32, frame: CellFrame) {
+    let Some((scale, origin)) = place(width, frame, rect) else { return };
     let (s, x, y) = (f64::from(scale), f64::from(origin.x), f64::from(origin.y));
     let to_screen = glyphcraft_geom::Affine::new([s, 0.0, 0.0, -s, x, y]);
     let tokens = ImageTokens::standard();
@@ -75,9 +97,14 @@ pub fn paint_image(cx: &ContentPainterCx<'_>, rect: Rect, image: &PlacedImage, w
     crate::canvas::images::draw(&cx.painter.with_clip_rect(rect), image, to_screen, &tokens);
 }
 
-/// Fills `art` in `rect` with the painter's ink, or draws the glyph in colour when it has a colour drawing.
+/// [`paint_in`] a frame from `descender` to `ascender`.
 pub fn paint(cx: &ContentPainterCx<'_>, rect: Rect, art: &CellArt, ascender: f32, descender: f32) {
-    let Some((scale, origin)) = placement(art, ascender, descender, rect) else { return };
+    paint_in(cx, rect, art, CellFrame::new(ascender, descender));
+}
+
+/// Fills `art` in `rect` with the painter's ink, or draws the glyph in colour when it has a colour drawing.
+pub fn paint_in(cx: &ContentPainterCx<'_>, rect: Rect, art: &CellArt, frame: CellFrame) {
+    let Some((scale, origin)) = place(art.width, frame, rect) else { return };
     if let Some(color) = &art.color {
         let (s, x, y) = (f64::from(scale), f64::from(origin.x), f64::from(origin.y));
         let to_screen = glyphcraft_geom::Affine::new([s, 0.0, 0.0, -s, x, y]);
@@ -235,13 +262,28 @@ fn quad(mesh: &mut Mesh, corners: [Pos2; 4], color: egui::Color32) {
 mod tests {
     use egui::{Color32, Rect, pos2};
 
-    use super::{Edge, fill};
+    use super::{CellFrame, Edge, fill, place};
 
     fn square(x0: f32, y0: f32, x1: f32, y1: f32, winding: i32) -> [Edge; 2] {
         // The two vertical sides; the horizontal ones add nothing to a band fill.
         let (down, up) =
             (Edge { top: pos2(x1, y0), bottom: pos2(x1, y1), winding }, Edge { top: pos2(x0, y0), bottom: pos2(x0, y1), winding: -winding });
         [down, up]
+    }
+
+    /// Accents above the ascender stay inside the cell, and a glyph without one keeps the same size and baseline.
+    #[test]
+    fn a_cell_has_room_for_accents_above_the_ascender() {
+        let rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(64.0, 64.0));
+        let plain = CellFrame::new(810.0, -190.0);
+        let (scale, origin) = place(400.0, plain, rect).expect("placed");
+        assert!(origin.y - 1100.0 * scale < 0.0, "the fixture's accent is cut off without room for it");
+        let grid = plain.with_reach([1100.0, -260.0]);
+        let (scale, origin) = place(400.0, grid, rect).expect("placed");
+        assert!(origin.y - 1100.0 * scale > 0.0 && origin.y + 260.0 * scale < 64.0, "{scale} {origin:?}");
+        assert_eq!(place(400.0, grid.with_reach([700.0, 0.0]), rect), Some((scale, origin)), "a capital without an accent");
+        let (scale, origin) = place(400.0, grid.with_reach([3000.0, 0.0]), rect).expect("placed");
+        assert!(origin.y - 3000.0 * scale > 0.0, "a glyph taller than the grid's frame is made smaller");
     }
 
     /// A counter running the other way stays empty: the band across the middle of an O has two spans.

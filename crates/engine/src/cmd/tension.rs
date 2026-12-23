@@ -34,7 +34,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "path.setCurveTension",
             "Set Curve Tension",
-            ["Path"],
+            ["Path", "Curves"],
             None,
             "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]]} or {glyphs: [names], layer?: id | layers?: [ids]}, tension?: percent, relative?: bool = false. Sets both handles of each curve segment to `tension` percent of the distance from its node to the point where the two handle lines meet (1 to 100; default the master's curveTension parameter, else 55). With relative, `tension` is a signed step added to each handle's own tension, the result held to 1..100. A segment counts when one of its handles is in `points`, both its end nodes are, or it is in `segments`; with no list, every curve segment of the layer. A segment whose handle lines do not meet ahead of both nodes is left as it is and listed in `unchanged` → {glyphs, skipped, segments: count, unchanged: [{glyph, layer, segment: [shape, node], reason}], selection?}",
             has_doc,
@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "path.harmonizeNodes",
             "Harmonize Nodes",
-            ["Path"],
+            ["Path", "Curves"],
             None,
             "{glyph: name, layer?: id, side?, points?: [[shape, node]]} or {glyphs: [names], layer?: id | layers?: [ids]}. Moves each smooth node in `points` (every smooth node of the layer when there is no list) along the line between its two handles, which stay put, to where the curvature on both sides is equal. A node is harmonized only between two curve segments; one with a straight side at the node is left as it is and listed → {glyphs, skipped, nodes: count, unchanged: [{glyph, layer, node: [shape, node], reason}], selection?}",
             has_doc,
@@ -54,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "path.harmonizeHandles",
             "Harmonize Handles",
-            ["Path", "Handles"],
+            ["Path", "Curves"],
             None,
             "{glyph: name, layer?: id, side?, points?: [[shape, node]]} or {glyphs: [names], layer?: id | layers?: [ids]}, order?: \"g2\" | \"g3\" = \"g2\". Keeps each smooth node in `points` (every smooth node of the layer when there is no list) where it is and divides the length of its two handles, their sum unchanged, so the curvature on both sides is equal. Order g3 also changes the lengths of the two neighbouring handles, along their own directions, so the rate of curvature change is equal too → {glyphs, skipped, nodes: count, unchanged: [{glyph, layer, node: [shape, node], reason}], selection?}",
             has_doc,
@@ -64,7 +64,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             query "path.selectTunniLines",
             "Edit Tunni Lines",
-            ["Path"],
+            ["Path", "Curves"],
             None,
             "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]]} the Tunni lines of the curve segments that `points` or `segments` name (as for path.setCurveTension), or of every curve segment of the layer: each segment with its Tunni point (where the handle lines meet; null when they do not meet ahead of both nodes) and the tension of both handles in percent (null likewise) → {segments: [{segment: [shape, node], tunni: [x, y] | null, tension: [first, second] | null}], selection: {glyph, layer, side?, segments}}",
             has_doc,

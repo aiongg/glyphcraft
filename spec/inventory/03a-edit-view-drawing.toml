@@ -291,7 +291,7 @@ notes = "Built in M3.2. In `crates/ui` a click on a tab title runs it, and Cmd+A
 [[command]]
 id = "view.showNextTab"
 label = "Show Next Tab"
-menu = ["View", "Navigation"]
+menu = ["View"]
 shortcut = "Ctrl+Tab"
 kind = "engine"
 params = "{}"
@@ -308,7 +308,7 @@ guesses = [
 [[command]]
 id = "view.showPreviousTab"
 label = "Show Previous Tab"
-menu = ["View", "Navigation"]
+menu = ["View"]
 shortcut = "Ctrl+Shift+Tab"
 kind = "engine"
 params = "{}"
@@ -836,7 +836,7 @@ status = "handbook"
 [[command]]
 id = "view.showNodesInForeground"
 label = "In Foreground"
-menu = ["View", "Show Nodes"]
+menu = ["View", "Nodes"]
 shortcut = "Cmd+Shift+N"
 kind = "engine"
 params = "{on?: bool}"

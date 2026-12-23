@@ -26,7 +26,57 @@ fn clip(s: String) -> String {
     out
 }
 
-/// Whole numbers without decimals; other values as JSON.
+/// Deepest nesting of a value the panels read, and most entries of one list; the rest shows as an ellipsis.
+const MAX_VALUE_DEPTH: usize = 4;
+const MAX_VALUE_ENTRIES: usize = 40;
+
+/// A stored key in words: `weightClass` reads "weight class".
+fn key_words(key: &str) -> String {
+    let mut out = String::with_capacity(key.len());
+    let mut lower = false;
+    for c in key.chars() {
+        if c == '_' {
+            out.push(' ');
+        } else if lower && c.is_uppercase() {
+            out.push(' ');
+            out.extend(c.to_lowercase());
+        } else {
+            out.push(c);
+        }
+        lower = c.is_lowercase() || c.is_ascii_digit();
+    }
+    out
+}
+
+/// A list or a record as text: its values with commas between them, a record's with their names. A metric reads as its
+/// height, then its overshoot when it has one.
+fn value_text(v: &Value, depth: usize) -> String {
+    let joined = |parts: Vec<String>, all: usize| {
+        let more = if all > MAX_VALUE_ENTRIES { ", …" } else { "" };
+        format!("{}{more}", parts.join(", "))
+    };
+    match v {
+        Value::Array(_) | Value::Object(_) if depth >= MAX_VALUE_DEPTH => "…".into(),
+        Value::Object(o) if o.len() == 2 && o.contains_key("pos") && o.contains_key("over") => {
+            let part = |k: &str| o.get(k).map(number_text).unwrap_or_default();
+            let (height, overshoot) = (part("pos"), part("over"));
+            if overshoot == "0" { height } else { format!("{height}, overshoot {overshoot}") }
+        }
+        Value::Object(o) => {
+            let entries = o.iter().filter(|(_, v)| !v.is_null()).take(MAX_VALUE_ENTRIES);
+            joined(entries.map(|(k, v)| format!("{} {}", key_words(k), value_text(v, depth.saturating_add(1)))).collect(), o.len())
+        }
+        Value::Array(list) => {
+            let entries = list.iter().take(MAX_VALUE_ENTRIES);
+            joined(entries.map(|v| value_text(v, depth.saturating_add(1))).collect(), list.len())
+        }
+        Value::Bool(on) => (if *on { "yes" } else { "no" }).into(),
+        Value::Null => "none".into(),
+        Value::Number(_) | Value::String(_) => number_text(v),
+    }
+}
+
+/// Whole numbers without decimals; other values as text.
 fn number_text(v: &Value) -> String {
     match v {
         Value::Number(n) => match n.as_f64() {
@@ -35,7 +85,7 @@ fn number_text(v: &Value) -> String {
             None => n.to_string(),
         },
         Value::String(s) => s.clone(),
-        other => other.to_string(),
+        other => value_text(other, 0),
     }
 }
 
@@ -277,10 +327,10 @@ fn cell(v: &Value) -> FamilyCell {
     let text = match v {
         Value::Null => return FamilyCell { empty: true, ..FamilyCell::default() },
         Value::String(s) => s.clone(),
-        Value::Array(items) => items.iter().map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string)).collect::<Vec<_>>().join(", "),
+        Value::Array(items) => items.iter().map(number_text).collect::<Vec<_>>().join(", "),
         // A glyph cell: its advance width.
         Value::Object(o) => format!("width {}", o.get("width").map(number_text).unwrap_or_default()),
-        other => other.to_string(),
+        other => number_text(other),
     };
     FamilyCell { text: clip(text), ..FamilyCell::default() }
 }

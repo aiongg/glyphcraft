@@ -1,4 +1,4 @@
-//! Metric lines, alignment zones and their names, behind the outlines (View › Show Metrics, Show Metrics Names).
+//! Metric lines, alignment zones and their names, behind the outlines (View › Show Metrics, View › Show More › Show Metrics Names).
 //! A metric whose glyph scope leaves out the edited glyph is not drawn (`fontInfo.metrics.scopeHidesLine`); the
 //! projection drops it.
 

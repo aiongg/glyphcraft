@@ -785,7 +785,7 @@ milestone = "M14"
 summary = "Section with import behaviour, interface language, file-saving and crash-report preferences."
 ref = "Settings › User Settings"
 status = "handbook"
-notes = "GlyphCraft (M14.1, settings_window/user.rs): the five checkboxes and the Name and Email fields in this order, each writing its user.* setting with settings.set. A field writes its text when it loses focus (Return, a click elsewhere) or the window closes; a refused value leaves the setting as it was. A dim line under each control says what it does in GlyphCraft. Every checkbox is off by default. settings.schema marks the preferences stored without effect."
+notes = "GlyphCraft (M14.1, settings_window/user.rs): the first four checkboxes in this order, each writing its user.* setting with settings.set. Send Crash Reports and its two fields have no control, since GlyphCraft sends no reports; a line says that reports are saved on this computer (`app.crashReports`). A dim line under each control says what it does in GlyphCraft. Every checkbox is off by default. settings.schema marks the preferences stored without effect."
 guesses = [
   "Every checkbox is off by default; the handbook gives no defaults.",
 ]
@@ -863,7 +863,7 @@ milestone = "M14"
 summary = "When on, diagnostic data is sent to the developers after a crash."
 ref = "Settings › User Settings"
 status = "handbook"
-notes = "GlyphCraft (M14.1): a live setting (settings.set, default off) with its checkbox. GlyphCraft sends no crash reports (that needs a hosted service), so the setting is stored without effect."
+notes = "GlyphCraft (M14.1): a live setting (settings.set, default off) without a control in the window. GlyphCraft sends no crash reports (that needs a hosted service), so the setting is stored without effect."
 guesses = [
   "Send Crash Reports and its two contact fields are stored and do nothing, because GlyphCraft has no crash-report service.",
 ]
@@ -879,7 +879,7 @@ milestone = "M14"
 summary = "Name attached to crash reports so the developers can reply. Exact field label not confirmed."
 ref = "Settings › User Settings"
 status = "handbook"
-notes = "GlyphCraft (M14.1): a live text setting (settings.set, at most 4,096 bytes, default empty) with its field. Stored without effect, as user.sendCrashReports."
+notes = "GlyphCraft (M14.1): a live text setting (settings.set, at most 4,096 bytes, default empty) without a control in the window. Stored without effect, as user.sendCrashReports."
 
 [[setting]]
 id = "user.crashReportEmail"
@@ -892,7 +892,7 @@ milestone = "M14"
 summary = "Email address attached to crash reports so the developers can reply. Exact field label not confirmed."
 ref = "Settings › User Settings"
 status = "handbook"
-notes = "GlyphCraft (M14.1): a live text setting (settings.set, at most 4,096 bytes, default empty) with its field labelled Email. The address is not checked. Stored without effect, as user.sendCrashReports."
+notes = "GlyphCraft (M14.1): a live text setting (settings.set, at most 4,096 bytes, default empty) without a control in the window. The address is not checked. Stored without effect, as user.sendCrashReports."
 
 [[behavior]]
 id = "user.localizationNeedsRestart"

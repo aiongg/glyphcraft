@@ -1412,7 +1412,7 @@ own = true
 [[command]]
 id = "view.showGroupMembers"
 label = "Show Group Members"
-menu = ["View"]
+menu = ["View", "Show More"]
 shortcut = ""
 kind = "engine"
 params = '{on?: bool}'
