@@ -495,9 +495,12 @@ pub(crate) fn private_dict(font: &Resolved, settings: Option<&HintSettings>, war
     p
 }
 
+/// A parameter that holds a UFO's list of family blues, its values and those of the zones.
+type FamilyList<'a> = (&'a str, Option<&'a Vec<f64>>, &'a Vec<f64>);
+
 /// Warns when a UFO's own list of family blues keeps Family Alignment Zones that say something else
-/// from the export. `lists` are the parameter with the list, its values and those of the zones.
-fn family_zones_check(lists: &[(&str, Option<&Vec<f64>>, &Vec<f64>)], warnings: &mut Vec<String>) {
+/// from the export.
+fn family_zones_check(lists: &[FamilyList], warnings: &mut Vec<String>) {
     let whole = |v: &[f64]| v.iter().map(|x| ot_round(*x)).collect::<Vec<_>>();
     let wins = |list: &[f64], zones: &[f64]| !zones.is_empty() && whole(list) != whole(zones);
     let names: Vec<String> =

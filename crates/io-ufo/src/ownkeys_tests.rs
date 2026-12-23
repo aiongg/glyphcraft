@@ -665,7 +665,8 @@ fn blues_of(files: &Files) -> (Vec<f64>, Vec<f64>) {
 fn a_master_has_the_files_zones_whatever_another_tool_did_to_its_metrics() {
     let z = |pos: f64, size: f64| AlignmentZone { pos, size };
     // The cap height's overshoot at 700, the other zones, and a named cap height.
-    let starts: [(f64, Vec<AlignmentZone>, Option<(f64, f64)>); 7] = [
+    type Start = (f64, Vec<AlignmentZone>, Option<(f64, f64)>);
+    let starts: [Start; 7] = [
         (16.0, vec![z(700.0, 10.0)], None),
         (10.0, vec![z(700.0, 16.0)], None),
         (16.0, vec![z(700.0, 16.0)], None),
