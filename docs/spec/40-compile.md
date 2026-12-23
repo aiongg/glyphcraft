@@ -60,7 +60,8 @@ Input: the source model plus export options. Output: a list of errors and warnin
   masters is extrapolated and named in the export report (§ 4a). Kerning interpolates as
   fontmake's instancer does (`compile.kernGroupReconciliation`); outlines are not rounded before
   the compile, as fontmake leaves them by default. Layout values written in feature code are not
-  interpolated (`compile.instanceLayoutInterpolation`).
+  interpolated (`compile.instanceLayoutInterpolation`). The export steps (PreFilter, Scale to UPM,
+  Filter, § 1.12) run on the interpolated font.
 - `public.fontInfo` (`compile.publicFontInfo`): a static instance takes the designspace's under
   the names the instance states, then its own over everything; a variable font takes the
   designspace's, then its `<variable-font>`'s. They replace a variable font's default values only:
@@ -430,6 +431,7 @@ writing fonts; `font.compilePlan` describes the same choices without building.
 |---|---|---|
 | Which fonts | The exportable static instances; the first master when the font has no static instance. Named instances are built whether they export or not. `font.compile` can add each master | `export.staticUsesInstancesOrDefault` |
 | Instances between masters | Built from the font interpolated at the instance. Incompatible layers stop the export, naming the glyph (`strict: false` skips the instance); one that cannot be interpolated for another reason is skipped with a reason in the result. An export that builds nothing fails | `export.instancesBetweenMasters` |
+| Steps before the compile | PreFilter, Scale to UPM and Filter, in that order, on a copy of the font: on the layers of the master an instance sits at, or on the font interpolated at the instance | `Filter`, `PreFilter`, `Scale to UPM` |
 | File name | The instance's `fileName` parameter as written, else, for a master of a designspace, the name of its UFO without the extension, as fontmake names it (`FontInfo-Thin.ufo` gives `FontInfo-Thin.ttf`; a sparse layer source has no UFO of its own), else the PostScript name (name ID 6, as the compiler derives it, with the text tokens of the names expanded for the instance), plus `.ttf`, `.otf`, `.woff` or `.woff2`; characters a file name cannot hold are dropped. A font with no family name takes the family `Unnamed font` for the file name when its source is a .glyphs file or package, as fontmake does (`Unnamedfont-Bold.ttf`), and the source file's name without its extension when it is any other (`Draft.ufo` gives `Draft-Bold.ttf`, where fontc writes `-Bold.ttf`); the `name` table keeps the empty family | `export.fileNaming`, `compile.outputNaming` |
 | Formats an instance sets | *Save as TrueType* gives the instance TrueType outlines and *Webfont Formats* its containers (`TTF` a plain file; EOT skipped with a warning), whatever the request says; a variable font setting's *Webfont Formats* counts too. The fonts of a collection keep its format; a one-file destination the parameters contradict skips the instance with a reason | `Save as TrueType`, `Webfont Formats` |
 | Web containers | With *Remove post names for webfonts* or *Webfont Only* the font is compiled once for the plain file and once for the WOFF and WOFF2 files | `Remove post names for webfonts`, `Webfont Only` |
