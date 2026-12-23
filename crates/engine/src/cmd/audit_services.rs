@@ -22,7 +22,7 @@ use glyphcraft_audit::services::{
 };
 use glyphcraft_audit::{AuditServices, CompatibilityReport, SourceMap, Unavailable};
 use glyphcraft_compile::var::VariableOptions;
-use glyphcraft_compile::{Flavour, Options};
+use glyphcraft_compile::{DataRef, Flavour, Options};
 use glyphcraft_components::{AnchorCache, align, default_anchors, propagate};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, Target};
@@ -375,12 +375,20 @@ impl EngineServices {
 
     /// Compiles each exporting static instance of `font` (the default master when it has none),
     /// at most [`MAX_SOURCE_INSTANCES`], in each of `flavours`, and with TrueType also the variable
-    /// font when the source has several masters. Returns what compiled, one flavour after the
-    /// other, and one note per thing that did not.
+    /// font when the source has several masters: that of its first variable font setting, or the
+    /// default one. Each is built as the export builds it, filters and Scale to UPM included.
+    /// Returns what compiled, one flavour after the other, and one note per thing that did not.
     pub fn compile_all(&self, font: &Font, flavours: &[Flavour]) -> (Vec<CompiledInstance>, Vec<String>) {
-        let options = Options::default();
         let mut out = Vec::new();
         let mut notes = Vec::new();
+        let data = match self.glyph_data() {
+            Ok(data) => data,
+            Err(e) => {
+                notes.push(format!("the source could not be compiled, so the binary checks skip it: {}", e.reason));
+                return (out, notes);
+            }
+        };
+        let options = Options { glyph_data: DataRef(Some(Arc::clone(&data))), ..Options::default() };
         let mut targets: Vec<(String, Target)> = font
             .instances
             .iter()
@@ -407,7 +415,8 @@ impl EngineServices {
                     Target::Instance(n) => font.instances.get(*n).map(|i| &i.params),
                     Target::Master(_) => None,
                 };
-                match glyphcraft_compile::compile(font, target, flavour, &options) {
+                let job = super::compile::Job { label: name.clone(), source: "audit", target: target.clone() };
+                match crate::export_steps::compile_exported(font, &job, flavour, &options, &data) {
                     Ok(c) => out.push(CompiledInstance {
                         name: name.clone(),
                         format,
@@ -421,7 +430,7 @@ impl EngineServices {
             if flavour != Flavour::TrueType || font.masters.len() < 2 {
                 continue;
             }
-            match glyphcraft_compile::var::compile_variable(font, None, &options, &VariableOptions::default()) {
+            match compile_variable_exported(font, &options, &data) {
                 Ok(v) => out.push(CompiledInstance {
                     name: v.file_stem.clone(),
                     format: TRUETYPE_FORMAT,
@@ -434,6 +443,19 @@ impl EngineServices {
         }
         (out, notes)
     }
+}
+
+/// The TrueType variable font the export writes for `font`'s first variable font setting, or its
+/// default one.
+fn compile_variable_exported(font: &Font, options: &Options, data: &Arc<GlyphData>) -> Result<glyphcraft_compile::var::VariableFont> {
+    // The filter strings of the command-backed filters need the command tables.
+    crate::cmd::install()?;
+    let own = glyphcraft_compile::var::with_subspace_settings(font)?;
+    let font = own.as_ref().unwrap_or(font);
+    let setting = glyphcraft_compile::var::variable_targets(font).first().copied().flatten();
+    let ctx = crate::export_steps::StepContext { data };
+    let prepared = crate::export_steps::prepare_variable(font, setting, &[], &ctx, &mut Vec::new())?;
+    Ok(glyphcraft_compile::var::compile_variable(&prepared, setting, options, &VariableOptions::default())?)
 }
 
 /// Compiled fields and the source field or custom parameter that produces each

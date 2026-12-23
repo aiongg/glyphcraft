@@ -64,7 +64,8 @@
 //!
 //! File › Export, `font.compile`, the CLI, the control channel and the oracle harness all build
 //! through `cmd::compile::build`, which calls [`linked`] once and [`job_fonts`] for every job;
-//! `font.compilePlan` calls the same two.
+//! `font.compilePlan` calls the same two. What shows or checks an exported font without writing one
+//! compiles it with [`compile_exported`].
 //!
 //! Rows: `Filter`, `PreFilter`, the `filter.customParameter.*` rows (`.autohinting`: M10.31),
 //! `export.instanceExportFolder` (M7.10); `Import Font`, `Import Master` (M7.12); `Scale to UPM`
@@ -78,7 +79,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_compile::export_params::DISABLE_AUTOMATIC;
-use glyphcraft_compile::{CompileError, Flavour, Options};
+use glyphcraft_compile::{CompileError, Compiled, Flavour, Options};
 use glyphcraft_geom::{Affine, Point};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Num, Number, Value as PValue};
@@ -185,6 +186,29 @@ pub(crate) fn job_fonts<'f>(
         }
         None => JobFonts { source: Cow::Borrowed(font), drawn: Cow::Borrowed(&**prepared) },
     }))
+}
+
+/// The font the export writes for `job` in `flavour`, made in memory from the document `font`: for
+/// what shows or checks an exported font without writing one (the audit's binary checks, a
+/// document's proof, Text Preview). The document's linked sources are taken as they were last
+/// read, and an external autohinter is not run. A filter module a Filter string names is looked
+/// for in the [`ModuleScope`] in force.
+pub(crate) fn compile_exported(font: &Font, job: &Job, flavour: Flavour, options: &Options, data: &Arc<GlyphData>) -> Result<Compiled> {
+    // The filter strings of the command-backed filters need the command tables.
+    crate::cmd::install()?;
+    font.check()?;
+    let mut warnings = Vec::new();
+    let plain = glyphcraft_model::alternates::in_plain_form(font);
+    let filtered = glyphcraft_compile::source_filters::apply(plain.as_ref().unwrap_or(font), &mut warnings)?;
+    let font: &Font = &filtered;
+    let prepared = glyphcraft_compile::prepare_source(font, &mut warnings);
+    let JobFonts { source, drawn } = job_fonts(font, &prepared, job, options, &StepContext { data }, &mut warnings)??;
+    let resolved = glyphcraft_compile::drawing::resolve(&drawn, &job.target)?;
+    let options = glyphcraft_compile::with_instance_feature_axes(options, font, &job.target);
+    let mut compiled = glyphcraft_compile::compile_resolved_from(&source, resolved, flavour, &options)?;
+    warnings.append(&mut compiled.warnings);
+    compiled.warnings = warnings;
+    Ok(compiled)
 }
 
 /// A font the steps changed.

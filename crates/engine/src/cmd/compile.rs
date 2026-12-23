@@ -796,7 +796,9 @@ fn build_with(
 ) -> Result<()> {
     font.check()?;
     let linked = crate::export_steps::linked(font, path, &mut report.warnings)?;
-    let filtered = glyphcraft_compile::source_filters::apply(&linked, &mut report.warnings)?;
+    // A `[]` layer takes the place of its master layer, for the anchors as for the drawing.
+    let plain = glyphcraft_model::alternates::in_plain_form(&linked);
+    let filtered = glyphcraft_compile::source_filters::apply(plain.as_ref().unwrap_or(&linked), &mut report.warnings)?;
     let font: &Font = &filtered;
     let ctx = crate::export_steps::StepContext { data: &data };
     let mut options = Options { glyph_data: DataRef(Some(data.clone())), ..req.options.clone() };
@@ -2169,7 +2171,8 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
     let font = shaped.as_ref().unwrap_or(font);
     font.check()?;
     let linked = crate::export_steps::linked(font, doc.path.as_deref(), &mut warnings)?;
-    let filtered = glyphcraft_compile::source_filters::apply(&linked, &mut warnings)?;
+    let plain = glyphcraft_model::alternates::in_plain_form(&linked);
+    let filtered = glyphcraft_compile::source_filters::apply(plain.as_ref().unwrap_or(&linked), &mut warnings)?;
     let font: &Font = &filtered;
     let ctx = crate::export_steps::StepContext { data: &data };
     // Tells the fonts the build would skip for where their Export Folder leads. The fonts of a

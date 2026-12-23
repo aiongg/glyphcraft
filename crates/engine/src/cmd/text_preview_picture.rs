@@ -1,7 +1,8 @@
 //! `textPreview.render`: a paragraph of Text Preview as a picture (rows `textPreview.render`,
 //! `color.preview.textPreview`). The text is laid out as `textPreview.layout` lays it out ([`paragraph`]) and each
-//! glyph is drawn from a compiled font: the document's master or static instance built with its colour tables and
-//! export switches ([`crate::preview_font`]), or the font file given.
+//! glyph is drawn from a compiled font: the document's master or static instance built as the export builds it
+//! ([`crate::preview_font`]), or the font file given. The advances and the kerning are the document's, also where a
+//! filter changes them.
 //!
 //! A location has no compiled font, and a document may not compile: those are drawn from the model's outlines without
 //! colour, with a warning. A glyph the compiled font lacks, such as one that does not export, is drawn from its outline
@@ -56,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Render Text Preview",
             [],
             None,
-            "{text: string (at most 1,000,000 characters), master?: id or name | instance?: name or index | location?: {axis tag: value} | font?: path of a compiled font file (one of them; default: the first master), face?: index (with `font`: a member of a collection, default 0), size?: points (4 to 1000, default 36), pixelsPerPoint?: number (0.25 to 8, default 1), lineLength?: number (default: 600 points at `size`), lineUnit?: \"units\" | \"em\" (thousandths of an em) | \"points\" (at `size`) (default \"units\"), direction?: \"default\" | \"ltr\" | \"rtl\" (default: the first letter's), orientation?: \"horizontal\" | \"vertical\", runs?: [{start, end, direction: \"ltr\" | \"rtl\"}] (character ranges with their own direction), features?: [tag, or -tag to switch a default off], format?: \"png\" | \"svg\" (default \"png\"), color?: bool (default true; false draws every glyph as its outline), palette?: index (with `color`: a palette of the compiled font, default 0), firstLine?: number (default 0), lineCount?: number (default: as many as fit)} the text as a picture, black on white, laid out as `textPreview.layout` lays it out and drawn from the compiled font: the master or the static instance built with its colour tables and export switches, an instance between masters from its own interpolated outlines, or the font file. A location, and a document that does not compile, are drawn from the document's outlines without colour, with a warning. A character the font lacks leaves its room empty. `nextLine` is the line after the last one drawn → {format, width, height (pixels), scale: pixels per font unit, origin: [x, y] (the pixel at the layout's (0, 0)), direction, master, instance, file?: {path, face, family, style} (with `font`), compiled: bool (drawn from a compiled font), shaped, lineTotal, firstLine, nextLine, glyphs: number drawn, colorGlyphs: number of them drawn in colour, warnings, png?: base64, svg?: string}",
+            "{text: string (at most 1,000,000 characters), master?: id or name | instance?: name or index | location?: {axis tag: value} | font?: path of a compiled font file (one of them; default: the first master), face?: index (with `font`: a member of a collection, default 0), size?: points (4 to 1000, default 36), pixelsPerPoint?: number (0.25 to 8, default 1), lineLength?: number (default: 600 points at `size`), lineUnit?: \"units\" | \"em\" (thousandths of an em) | \"points\" (at `size`) (default \"units\"), direction?: \"default\" | \"ltr\" | \"rtl\" (default: the first letter's), orientation?: \"horizontal\" | \"vertical\", runs?: [{start, end, direction: \"ltr\" | \"rtl\"}] (character ranges with their own direction), features?: [tag, or -tag to switch a default off], format?: \"png\" | \"svg\" (default \"png\"), color?: bool (default true; false draws every glyph as its outline), palette?: index (with `color`: a palette of the compiled font, default 0), firstLine?: number (default 0), lineCount?: number (default: as many as fit)} the text as a picture, black on white, laid out as `textPreview.layout` lays it out and drawn from the compiled font: the master or the static instance built as the export builds it, with its colour tables, export switches, filters and Scale to UPM, an instance between masters from its own interpolated outlines, or the font file. A location, and a document that does not compile, are drawn from the document's outlines without colour, with a warning. A character the font lacks leaves its room empty. `nextLine` is the line after the last one drawn → {format, width, height (pixels), scale: pixels per font unit, origin: [x, y] (the pixel at the layout's (0, 0)), direction, master, instance, file?: {path, face, family, style} (with `font`), compiled: bool (drawn from a compiled font), shaped, lineTotal, firstLine, nextLine, glyphs: number drawn, colorGlyphs: number of them drawn in colour, warnings, png?: base64, svg?: string}",
             always,
             render
         )
@@ -191,6 +192,8 @@ fn render(s: &mut Session, v: &Value) -> Result<Value> {
         }
     };
     let compiled = renderer.is_some();
+    // The text is laid out in the document's units; Scale to UPM gives the compiled font others.
+    let to_layout = made.as_ref().ok().and_then(|font| font.units_per_em()).map_or(1.0, |upm| para.units_per_em / upm);
 
     let frame = frame(&para, scale);
     let (width, height) = ((frame.right - frame.left) * scale + 2.0 * PADDING, (frame.top - frame.bottom) * scale + 2.0 * PADDING);
@@ -198,8 +201,12 @@ fn render(s: &mut Session, v: &Value) -> Result<Value> {
     let origin = Point::new(PADDING - frame.left * scale, PADDING + frame.top * scale);
     let to_pixels = Affine::translate(origin.to_vec2()) * Affine::scale_non_uniform(scale, -scale);
 
-    let options =
-        ColorOptions { scale: if svg { scale * SVG_IMAGE_SCALE } else { scale }, palette: u16::try_from(para.palette).unwrap_or(0), text_color: INK };
+    let drawn_scale = scale * to_layout;
+    let options = ColorOptions {
+        scale: if svg { drawn_scale * SVG_IMAGE_SCALE } else { drawn_scale },
+        palette: u16::try_from(para.palette).unwrap_or(0),
+        text_color: INK,
+    };
     let mut budget = FrameBudget::new(MAX_COLOR_WORK);
     let corners = OpenCorners::of(&para.at.view);
     let cache = s.corner_cache.clone();
@@ -258,7 +265,7 @@ fn render(s: &mut Session, v: &Value) -> Result<Value> {
             }
         }
         let outline = outlines.entry(name).or_insert_with(|| match (gid, renderer.as_ref()) {
-            (Some(gid), Some(renderer)) => renderer.outline(gid),
+            (Some(gid), Some(renderer)) => Affine::scale(to_layout) * renderer.outline(gid),
             _ => para
                 .at
                 .view

@@ -1,7 +1,8 @@
 //! The compiled font a preview draws from (row `color.preview.textPreview`): a master, or any static instance, built
-//! with its colour tables and export switches (`Export COLR Table`, `Color Palette for CPAL`…), so a picture shows what
-//! the exported font holds and not the editor's own drawing. An instance between masters is compiled as itself, from
-//! its interpolated outlines.
+//! as the export builds it (`crate::export_steps::compile_exported`), with its colour tables, export switches
+//! (`Export COLR Table`, `Color Palette for CPAL`…), filters and Scale to UPM, so a picture shows what the exported font
+//! holds and not the editor's own drawing. An instance between masters is compiled as itself, from its interpolated
+//! outlines. Its units per em may differ from the document's ([`DrawnFont::units_per_em`]).
 //!
 //! The font has no layout tables, since the text is shaped through the preview font of `preview_shapers`, and keeps
 //! overlapping contours, which fill the same. The last [`MAX_KEPT`] fonts are kept by document revision
@@ -12,9 +13,12 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use glyphcraft_color::{AssetError, AssetStore};
-use glyphcraft_compile::{AssetsRef, CompileError, Flavour, Options};
+use glyphcraft_compile::{AssetsRef, Flavour, Options};
 use glyphcraft_model::{Font, Target};
+use skrifa::raw::{FontRef, TableProvider};
 
+use crate::cmd::compile::Job;
+use crate::extensions::{ModuleScope, ModuleStamp};
 use crate::preview_shapers::{PreviewPlace, build_options};
 use crate::{EngineError, Result, Session};
 
@@ -30,10 +34,18 @@ pub struct DrawnFont {
     pub glyph_order: Vec<String>,
 }
 
+impl DrawnFont {
+    /// The units per em its outlines are in; `None` for a font without a usable `head` table.
+    pub fn units_per_em(&self) -> Option<f64> {
+        let upm = FontRef::new(&self.bytes).ok()?.head().ok()?.units_per_em();
+        (upm > 0).then_some(f64::from(upm))
+    }
+}
+
 type Made = std::result::Result<Arc<DrawnFont>, String>;
 
-/// A document, its revision and the place.
-type Key = (u64, u64, PreviewPlace);
+/// A document, its revision, the place and the filter modules a build could run.
+type Key = (u64, u64, PreviewPlace, ModuleStamp);
 
 /// The version of each file a build asked for ([`AssetStore::version`]), by path.
 type Versions = BTreeMap<String, Option<u64>>;
@@ -104,8 +116,17 @@ pub fn options(s: &Session) -> Result<Options> {
 }
 
 /// Builds the font of `target`.
-pub fn build(font: &Font, target: &Target, options: &Options) -> std::result::Result<DrawnFont, CompileError> {
-    let compiled = glyphcraft_compile::compile(font, target, Flavour::TrueType, options)?;
+pub fn build(font: &Font, target: &Target, options: &Options) -> Result<DrawnFont> {
+    let data = match &options.glyph_data.0 {
+        Some(data) => Arc::clone(data),
+        None => crate::glyph_data::builtin()?,
+    };
+    let label = match target {
+        Target::Master(id) => font.master(id).map(|m| m.name.clone()).unwrap_or_default(),
+        Target::Instance(i) => font.instances.get(*i).map(|inst| inst.name.clone()).unwrap_or_default(),
+    };
+    let job = Job { label, source: "preview", target: target.clone() };
+    let compiled = crate::export_steps::compile_exported(font, &job, Flavour::TrueType, options, &data)?;
     Ok(DrawnFont { bytes: Arc::from(compiled.bytes), glyph_order: compiled.glyph_order })
 }
 
@@ -113,7 +134,7 @@ pub fn build(font: &Font, target: &Target, options: &Options) -> std::result::Re
 /// files it draws from.
 pub fn drawn_font(s: &mut Session, place: &PreviewPlace) -> Result<Made> {
     let doc = s.doc()?;
-    let key: Key = (doc.id, doc.revision, place.clone());
+    let key: Key = (doc.id, doc.revision, place.clone(), ModuleScope::stamp());
     let font = Arc::clone(&doc.font);
     let store = s.assets();
     let kept = &mut s.slot_mut::<Kept>().0;
@@ -132,7 +153,7 @@ pub fn drawn_font(s: &mut Session, place: &PreviewPlace) -> Result<Made> {
         Ok(target) => match build(&font, &target, &options) {
             Ok(built) => Ok(Arc::new(built)),
             // A cancelled build says nothing about the font.
-            Err(CompileError::Cancelled) => return Err(EngineError::Cancelled),
+            Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
             Err(e) => Err(e.to_string()),
         },
     };

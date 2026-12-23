@@ -1253,7 +1253,7 @@ fn compile_sources(t: &mut Target, run: &Run, ex: &mut Examined) {
     }
     let sources: Vec<Arc<Font>> = t.srcs.iter().filter(|s| s.source).map(|s| s.model.clone()).collect();
     for font in sources {
-        let (instances, notes) = EngineServices::default().compile_all(&font, &flavours);
+        let (instances, notes) = EngineServices::with_glyph_data(run.data.clone()).compile_all(&font, &flavours);
         t.notes.extend(notes);
         for flavour in &flavours {
             let (reads, reason) = match flavour {
