@@ -225,6 +225,39 @@ fn zones_and_stems_set_since_replace_the_lists_kept_from_a_ufo() {
     assert_eq!(lists(false, &[(500.0, 13.0)], 14.0, [52.0, 91.0]), file, "the user's own parameters");
 }
 
+/// A UFO's family blues are ordinary parameters and win over Family Alignment Zones; the export says
+/// so when that changes what is written.
+#[test]
+fn family_alignment_zones_that_a_ufos_family_blues_replace_are_named() {
+    let (top, bottom) = ([700.0, 712.0], [-212.0, -200.0]);
+    let run = |lists: &[(&str, &[f64])], zones: &str| {
+        let mut f = ufo();
+        let mut params: Vec<_> = lists.iter().map(|(name, v)| glyphcraft_model::Param::new(name, numbers(v))).collect();
+        if !zones.is_empty() {
+            params.push(glyphcraft_model::Param::new("Family Alignment Zones", glyphcraft_model::plist::openstep::parse_value(zones).unwrap()));
+        }
+        Arc::make_mut(&mut f.info).params.0.extend(params);
+        let mut warnings = Vec::new();
+        let written = crate::cff::private_dict_entries(&f, &f.default_target().unwrap(), &mut warnings).unwrap();
+        let list = |k: &str| written.iter().find(|(n, _)| *n == k).unwrap().1.clone();
+        let said: Vec<String> = warnings.into_iter().filter(|w| w.contains("Family Alignment Zones")).collect();
+        (list("FamilyBlues"), list("FamilyOtherBlues"), said)
+    };
+    let zones = "({pos = 700; size = 15;}, {pos = -200; size = -15;})";
+    let both: [(&str, &[f64]); 2] = [("postscriptFamilyBlues", &top), ("postscriptFamilyOtherBlues", &bottom)];
+    let (blues, other, said) = run(&both, zones);
+    assert_eq!((blues, other, said.len()), (top.to_vec(), bottom.to_vec(), 1), "{said:?}");
+    assert!(said[0].contains("`postscriptFamilyBlues` and `postscriptFamilyOtherBlues`"), "{said:?}");
+    // Each list by itself: the zones are written where the font has no list.
+    let (blues, other, said) = run(&both[..1], zones);
+    assert_eq!((blues, other, said.len()), (top.to_vec(), vec![-215.0, -200.0], 1), "{said:?}");
+    assert!(!said[0].contains("postscriptFamilyOtherBlues"), "{said:?}");
+    // Nothing is lost: no zones, no lists, or zones that say what the lists say.
+    for (lists, zones) in [(&both[..], ""), (&[][..], zones), (&both[..], "({pos = 700; size = 12;}, {pos = -200; size = -12;})")] {
+        assert_eq!(run(lists, zones).2, Vec::<String>::new(), "{zones}");
+    }
+}
+
 /// Where glyph `gid`'s charstring moves and draws to. [`drawn`] gives whole units, as `FreeType`
 /// does.
 fn stated_points(out: &Compiled, gid: GlyphId) -> Vec<(f64, f64)> {
