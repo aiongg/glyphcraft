@@ -754,7 +754,7 @@ ref = "fontmake USAGE.md (--interpolate-binary-layout)"
 status = "docs"
 notes = "Variable half (M9.9): the generated kerning and mark positions vary in the variable font's GPOS, their deltas in the GDEF variation store (docs/spec/40-compile.md § 1.7). Kerning takes the rules of every master; a master's value of a rule is what its own pairs and groups give it, else 0, as fontc does; a master with no kerning at all has no value there, as both reference compilers read it. Mark positions vary per anchor over the sources of its glyph, intermediate layers included (P12.compile.2). An instance between masters compiles the default source's feature file, as fontmake's instancer keeps it. Measured against fontc and fontmake variable fonts (`oracle --corpus --variable`)."
 guesses = [
-  "Once the glyphs' kerning groups no longer are those of the default source's groups.plist (edited since the designspace was read), every UFO master reads the glyphs' groups, as the UFOs are then written.",
+  "A glyph whose kerning group was edited since the designspace was read has the new group in every UFO master; for the other glyphs each UFO master keeps the groups of its own groups.plist, as the UFOs are then written.",
   "An anchor missing in one master varies over the layers that have it, with a warning, instead of failing the export; an anchor the default master lacks is left out of the font, with a warning. An export from the reference app of such a font would settle it.",
   "A named instance that lies on a UFO master compiles that master's own feature file, so it agrees with the variable font there; fontmake's instancer would give it the default source's.",
 ]
@@ -1702,7 +1702,7 @@ milestone = "M9"
 summary = "When masters group glyphs differently for kerning, output classes are the common refinement of all masters' groupings: glyphs that share a kerned group in every master stay together and the rest split into smaller classes. A glyph-to-class pair is treated as per-glyph exceptions and emitted glyph by glyph. Pairs that are zero in every master are dropped."
 ref = "fontc fontbe/src/features/kern.rs (build_variable_kern_adjustments, refine_divergent_groups)"
 status = "docs"
-notes = "A UFO master has its own groups where its groups.plist differs from the default source's and the glyphs still hold the default source's groups (`interp/src/kern_groups.rs`); its static build reads them too. Vertical kerning reads the glyphs' groups."
+notes = "A UFO master has its own groups where its groups.plist differs from the default source's, except for glyphs whose group was edited since (`interp/src/kern_groups.rs`); its static build reads them too. Vertical kerning reads the glyphs' groups."
 guesses = [
   "A static instance interpolates kerning as fontmake's instancer does (fontMath), right-to-left and vertical pairs by the groups their sides face: a pair one master lacks takes the value that master's groups give it (the pair, the second side's group, the first side's group, both groups, else zero: the compiled kern lookup's order, where fontMath tries the first side's group before the second); a master read from its own UFO uses that file's groups; a pair that comes out zero is dropped unless one side is a glyph in a group; values are rounded half up. The common refinement of the groups is for variable fonts (M9.9); settle by comparing an instance of a source whose masters group glyphs differently with fontmake.",
 ]

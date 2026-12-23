@@ -1581,8 +1581,8 @@ pub(crate) fn own_files_replaced(font: &Font) -> Vec<String> {
 /// Sets a font lib dictionary that maps glyph names to one glyph field (`public.postscriptNames`,
 /// `public.openTypeCategories`). `field` gives the model's value; `read_field` the same as the UFO a
 /// glyph's value was read from states it, which tells whether it was edited ([`Scopes`]). The kept
-/// dictionary stays while no value of a glyph the UFO speaks for ([`Scope`]) changes. Otherwise it
-/// is made again: its entries for other names, and the glyphs', sorted by name.
+/// dictionary stays while no value of a glyph the UFO speaks for ([`Scope`]) changes and it names no
+/// glyph that was deleted. Otherwise it is made again: its entries for other names, and the glyphs', sorted by name.
 fn patch_glyph_map(
     lib: &mut Dict,
     key: &str,
@@ -1598,7 +1598,8 @@ fn patch_glyph_map(
         // Whether the UFO's own value stands.
         let stays =
             |g: &Glyph| field(g) == own(g) || read.get(scopes.base(g)).is_some_and(|read| read.get(g.name.as_str()).copied() == read_field(g));
-        if scopes.held().all(stays) {
+        let deleted = |k: &str| scopes.own.font.glyph(k).is_none() && !scopes.own.foreign(k);
+        if scopes.held().all(stays) && !mine.keys().any(|k| deleted(k)) {
             return;
         }
         let others = kept.into_iter().flat_map(|d| &d.entries).filter(|(k, _)| scopes.own.foreign(k.as_str())).cloned();
@@ -1957,7 +1958,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     {
         patch(&mut lib, crate::colorkeys::GRADIENTS, Some(v));
     }
-    // The kept list stays while it names the same glyphs, in whatever order. A master with a list of
+    // The kept list stays while it names the same glyphs, in whatever order, and no deleted one. A master with a list of
     // its own (often none) keeps what it says of the glyphs whose export was not edited ([`Scopes`]).
     // A glyph whose file in this UFO says `…Glyphs.Export` (glyphsLib's per-glyph key) says it there,
     // not here.
@@ -1976,7 +1977,8 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
             _ => lists(master, &skip_names, g),
         }
     };
-    if scopes.held().any(|g| skipped(g) != skip_names.contains(g.name.as_str())) {
+    let deleted = |n: &String| font.glyph(n).is_none() && !scopes.own.foreign(n);
+    if scopes.held().any(|g| skipped(g) != skip_names.contains(g.name.as_str())) || kept_skip.iter().any(deleted) {
         let mut skip: Vec<&str> = scopes.held().filter(|g| skipped(g)).map(|g| g.name.as_str()).collect();
         skip.extend(kept_skip.iter().map(String::as_str).filter(|n| scopes.own.foreign(n)));
         let skip_value = (!skip.is_empty()).then(|| Value::Array(Array { items: skip.iter().map(|s| str_value(s)).collect(), ..Default::default() }));

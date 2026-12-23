@@ -1375,6 +1375,12 @@ milestone = "M1"
 summary = "Saving a multi-master document to designspace writes font-wide data once per UFO as each UFO requires it (glyph order, features, groups, names, units per em) and keeps it identical across masters unless the files differed when read. Differences found on load (per-master groups, feature text or glyph sets) are preserved as per-master overrides rather than merged away."
 ref = "fontc fontir src/ir.rs (KerningInstance: groups are per source); UFO 3 specification (one UFO is one master)"
 status = "inferred"
+notes = "The groups, `public.glyphOrder`, `public.skipExportGlyphs`, `public.postscriptNames` and `public.openTypeCategories` of a designspace's other sources stay their own through edits (`crates/io-ufo/src/ufo.rs`, `crates/model/src/ufo_kept.rs`): a renamed glyph or kerning group is renamed in every source, a copy joins the kerning groups its original has in each, a deleted glyph leaves the kerning groups, the export list and the name maps, and members or groups only one source has stay in it. The save reports a source's own feature code replaced by edited code, and an own glyph order replaced by a new order."
+guesses = [
+  "An edited value (a glyph's kerning group, export setting, production name or class; a member put into or taken out of another group) goes to every source, also to one whose own value differed; the values nobody edited stay each source's own.",
+  "A source with a glyph order of its own keeps it when glyphs are renamed, added or deleted; it gets the font's order once the glyphs are put in another order.",
+  "A source without a groups.plist gets the font's groups once a group was edited.",
+]
 
 [[behavior]]
 id = "roundtrip.designspaceVerbatim"
