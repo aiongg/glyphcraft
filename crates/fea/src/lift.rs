@@ -27,6 +27,7 @@
 //! | a quoted tag after `feature`, `script`, `language`, `languagesystem` or a block's closing brace | the bare tag, with a warning (`fea.tagQuoted`) |
 //! | `pos a 80 0 -160 0;` | `pos a <80 0 -160 0>;`, with a warning (`fea.legacy.bareValueRecord`) |
 //! | `nameid 1` to `nameid 6` in `table name` | written as spaces, with a warning (`fea.table.name.reserved`) |
+//! | `FontRevision N;` a request's [`RevisionRule`] changes (`fea.table.head.fontRevision`) | `FontRevision` with the number the rule gives |
 //! | `fsType N;`, or `FSType` with an octal or hexadecimal number (`fea.table.os2.fsType`) | `FSType` with the decimal number |
 //! | `pos x base a <anchor 250 450> mark @TOP' y;`, `pos x cursive a' <anchor 0 0> <anchor 500 0> y;` (H2.ot.3) | a named lookup holding the attachment rule without its context goes in before the enclosing block, and the rule becomes `pos x a @TOP' lookup inline_attachment_1 y;` |
 //!
@@ -54,6 +55,7 @@ use write_fonts_052::tables::layout::DeviceOrVariationIndex;
 use crate::alias::Rewrites;
 use crate::dialect::{System, Systems};
 use crate::resolve::{Loaded, byte_order_mark, skip_comment, skip_string};
+use crate::revision::RevisionRule;
 use crate::splice::{SpliceMap, Spliced};
 use crate::variations::Info;
 use crate::{AnonymousBlock, Compiled, Diagnostic, GlyphId16, GlyphOrder, Limits, Location, Metric, MetricsValues, Os2Values, Severity, Tag};
@@ -78,7 +80,7 @@ const MAX_ANCHOR_NAMES: usize = 65_536;
 const MAX_VMTX_VALUES: usize = 2 * crate::MAX_GLYPHS;
 
 /// Text one of these does not appear in holds none of the statements.
-const MARKERS: [&str; 19] = [
+const MARKERS: [&str; 20] = [
     "except",
     "anon",
     "rsub",
@@ -98,6 +100,7 @@ const MARKERS: [&str; 19] = [
     "ignore",
     "\u{feff}",
     "Type",
+    "FontRevision",
 ];
 /// Most members one glyph range is expanded to.
 const MAX_RANGE_MEMBERS: usize = 65_536;
@@ -170,13 +173,14 @@ pub(crate) struct Coordinate {
     pub(crate) nudge: i8,
 }
 
-/// What the variable values outside table blocks are read with.
+/// What the variable values outside table blocks and the `FontRevision` statements are read with.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Scope<'a> {
     /// The design's axes; `None` for a font without axes, whose variable values fea-rs refuses.
     pub(crate) info: Option<&'a Info<'a>>,
     /// For a static font: its normalised location, at which each value is taken.
     pub(crate) at: Option<&'a Location>,
+    pub(crate) revision: RevisionRule,
 }
 
 /// Where a variable value of a table block goes.
@@ -534,6 +538,7 @@ fn lift_spliced(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits,
 
     let mut lifter = Lifter::new(files, order, limits, locations);
     lifter.places = include_places(root, files);
+    lifter.revision = scope.revision;
     if marked {
         for (path, text) in files.iter().filter(|(_, text)| text.contains("anchorDef")) {
             lifter.definitions(path, text, Lifter::anchor_def);
@@ -848,6 +853,7 @@ pub(crate) enum Table {
     Base,
     Name,
     Vmtx,
+    Head,
     Other,
 }
 
@@ -860,6 +866,7 @@ struct Edit {
 struct Lifter<'a> {
     files: &'a Loaded,
     order: &'a GlyphOrder,
+    revision: RevisionRule,
     texts: BTreeMap<String, Arc<str>>,
     /// Numbers low enough to be placeholders that the code itself uses, once looked for, and
     /// the next one to try.
@@ -926,6 +933,7 @@ impl<'a> Lifter<'a> {
         Self {
             files,
             order,
+            revision: RevisionRule::default(),
             texts: BTreeMap::new(),
             placeholders: None,
             locations,
@@ -1096,6 +1104,7 @@ impl Lifter<'_> {
                             "BASE" => Table::Base,
                             "name" => Table::Name,
                             "vmtx" => Table::Vmtx,
+                            "head" => Table::Head,
                             _ => Table::Other,
                         }),
                         _ => table,
@@ -1312,6 +1321,7 @@ impl Lifter<'_> {
                 self.remove(file, span);
             }
             ("FSType" | "fsType", Some(Table::Os2)) => self.fs_type(file, keyword, rest, span),
+            ("FontRevision", Some(Table::Head)) => self.font_revision(file, rest),
             ("LigatureCaretByDev", Some(Table::Gdef)) => self.device_carets(file, *first, rest, span),
             ("VertOriginY", Some(Table::Vmtx)) => self.vmtx(file, VmtxField::Origin, keyword, rest, span),
             ("VertAdvanceY", Some(Table::Vmtx)) => self.vmtx(file, VmtxField::Advance, keyword, rest, span),
@@ -1885,6 +1895,18 @@ impl Lifter<'_> {
             return self.error(file.path, span, format!("`{number}` is not a decimal, octal (leading 0) or hexadecimal (leading 0x) number"));
         };
         file.edits.push(Edit { range: span.start..value.end, with: format!("FSType {parsed}") });
+    }
+
+    /// `FontRevision N.NNN;` as [`RevisionRule`] has it.
+    fn font_revision(&mut self, file: &mut File<'_>, rest: &[Tok]) {
+        let [value] = rest else { return };
+        let (written, warnings) = self.revision.rewrite(word(file.text, *value));
+        for message in warnings {
+            self.warn(file.path, value.start..value.end, message);
+        }
+        if let Some(with) = written {
+            file.edits.push(Edit { range: value.start..value.end, with });
+        }
     }
 
     fn remove(&mut self, file: &mut File<'_>, span: Range<usize>) {

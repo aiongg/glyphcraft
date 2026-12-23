@@ -1464,6 +1464,31 @@ fn fea_table_head_font_revision() {
 }
 
 #[test]
+fn a_font_revision_above_the_highest_is_capped_in_every_file_when_asked() {
+    let head = "table head { FontRevision 40000.250; } head;";
+    let included = |root: &str, part: &str| {
+        let mut files = files(root);
+        files.insert("part.fea", part).unwrap();
+        files
+    };
+    for (files, file) in [
+        (files(head), "features.fea"),
+        (included("include(part.fea);", head), "part.fea"),
+        (included("table head { include(part.fea); } head;", "FontRevision 40000.250;"), "part.fea"),
+    ] {
+        assert!(run_files(&files).is_err_and(|d| d.iter().any(|d| d.message.contains("16bit"))), "{file}");
+        let order = order();
+        let request = CompileRequest { revision: RevisionRule { cap: true, bump: None }, ..CompileRequest::new(&files, &order) };
+        let c = compile(&request).unwrap_or_else(|d| panic!("{file}: {d:#?}"));
+        assert_eq!(c.head.font_revision, Some(32767.25), "{file}");
+        let warning = c.warnings.iter().find(|d| d.message.contains("is above 32767")).expect("a warning");
+        // At the number, in the file that has it.
+        let text = files.get(file).unwrap();
+        assert_eq!((warning.file.as_str(), text.get(warning.span.clone())), (file, Some("40000.250")));
+    }
+}
+
+#[test]
 fn fea_table_hhea() {
     let c = ok("table hhea { CaretOffset -10; Ascender 900; Descender -200; LineGap 50; } hhea;");
     assert_eq!(

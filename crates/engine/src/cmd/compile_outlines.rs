@@ -31,10 +31,10 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
-use glyphcraft_compile::makeotf::MAX_REVISION;
 use glyphcraft_compile::{DataRef, Options};
 use glyphcraft_components::propagate::PROPAGATE_ANCHORS_PARAM;
 use glyphcraft_container::sfnt;
+use glyphcraft_fea::VersionBump;
 use glyphcraft_hinting::settings::TTF_AUTOHINT_OPTIONS;
 use glyphcraft_model::glyphdata::{GlyphData, xml};
 use glyphcraft_model::param_names::catalogue_name;
@@ -94,15 +94,6 @@ enum Notdef {
     Replace,
 }
 
-/// How `bumpVersion` changes the version.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Bump {
-    /// Raise it by this many thousandths.
-    By(u32),
-    /// Set it to major, minor (thousandths).
-    To(u16, u16),
-}
-
 /// The raw tables taken from one built font: its job, its format and the tables by tag.
 pub(super) type RawTables = (super::compile::Job, glyphcraft_compile::Flavour, TableBytes);
 
@@ -118,7 +109,7 @@ pub(super) struct OutputRequest {
     production_names: Option<bool>,
     /// `postFormat`: 2 or 3.
     post_format: Option<u8>,
-    bump: Option<Bump>,
+    bump: Option<VersionBump>,
     exclude: Vec<Tag>,
     /// Tables written as raw files beside each font.
     tables: Vec<Tag>,
@@ -325,13 +316,9 @@ impl OutputRequest {
             }
         }
         if let Some(bump) = self.bump {
-            // A project compile takes its version from the feature code's FontRevision.
-            let in_code = super::compile_project::requested(p) && bump_font_revision(&mut out, bump, warnings);
-            if !in_code {
-                let (major, minor) = bumped(font.version_major, font.version_minor, bump);
-                out.version_major = major;
-                out.version_minor = minor;
-            }
+            // A project compile takes the version from the feature code's FontRevision when there is
+            // one, and the layout stage bumps that (`Finish::version_bump`).
+            (out.version_major, out.version_minor) = bump.apply(font.version_major, font.version_minor);
         }
         Ok(Some(out))
     }
@@ -492,13 +479,13 @@ fn read_cff(p: &Params, options: &mut Options) -> Result<()> {
 
 /// `bumpVersion`: true (by 0.005), a whole number of thousandths (a number or its text), or the
 /// version itself as `X.YYY`.
-fn bump(p: &Params) -> Result<Option<Bump>> {
+pub(super) fn bump(p: &Params) -> Result<Option<VersionBump>> {
     const MESSAGE: &str = "`bumpVersion` is true, a whole number of thousandths from 1 to 65535, or a version written X.YYY";
     match p.get("bumpVersion") {
         None | Some(Value::Null | Value::Bool(false)) => Ok(None),
-        Some(Value::Bool(true)) => Ok(Some(Bump::By(DEFAULT_BUMP))),
+        Some(Value::Bool(true)) => Ok(Some(VersionBump::By(DEFAULT_BUMP))),
         Some(Value::Number(n)) => match n.as_u64().and_then(|n| u16::try_from(n).ok()).filter(|n| *n > 0) {
-            Some(n) => Ok(Some(Bump::By(u32::from(n)))),
+            Some(n) => Ok(Some(VersionBump::By(u32::from(n)))),
             None => Err(p.bad(MESSAGE)),
         },
         Some(Value::String(s)) => parse_bump(s).ok_or_else(|| p.bad(format!("{MESSAGE}, got \"{s}\""))).map(Some),
@@ -507,13 +494,13 @@ fn bump(p: &Params) -> Result<Option<Bump>> {
 }
 
 /// A `bumpVersion` text: `true`, `N` thousandths or `X.YYY`.
-fn parse_bump(s: &str) -> Option<Bump> {
+fn parse_bump(s: &str) -> Option<VersionBump> {
     let s = s.trim();
     if s == "true" {
-        return Some(Bump::By(DEFAULT_BUMP));
+        return Some(VersionBump::By(DEFAULT_BUMP));
     }
     match s.split_once('.') {
-        None => s.parse::<u16>().ok().filter(|n| *n > 0).map(|n| Bump::By(u32::from(n))),
+        None => s.parse::<u16>().ok().filter(|n| *n > 0).map(|n| VersionBump::By(u32::from(n))),
         Some((major, minor)) => {
             if minor.is_empty() || minor.len() > 3 || !minor.bytes().all(|b| b.is_ascii_digit()) {
                 return None;
@@ -521,62 +508,7 @@ fn parse_bump(s: &str) -> Option<Bump> {
             let major = major.parse::<u16>().ok()?;
             // `1.5` is 1.500: the digits are thousandths, padded on the right.
             let padded = format!("{minor:0<3}");
-            Some(Bump::To(major, padded.parse::<u16>().ok()?))
-        }
-    }
-}
-
-/// The version `major.minor` (minor in thousandths) after `bump`; the minor part carries into
-/// the major one past 999, and the major one stops at its largest value.
-fn bumped(major: u16, minor: u16, bump: Bump) -> (u16, u16) {
-    match bump {
-        Bump::To(major, minor) => (major, minor),
-        Bump::By(step) => {
-            let total = u32::from(major).saturating_mul(1000).saturating_add(u32::from(minor)).saturating_add(step);
-            match u16::try_from(total / 1000) {
-                Ok(major) => (major, u16::try_from(total % 1000).unwrap_or(0)),
-                Err(_) => (u16::MAX, 999),
-            }
-        }
-    }
-}
-
-/// Changes each `FontRevision` statement of the feature code by `bump`, as the reference's `-rev`
-/// option does; `false` when the code has none. A version past [`MAX_REVISION`] is not written,
-/// with a warning.
-fn bump_font_revision(font: &mut Font, bump: Bump, warnings: &mut Vec<String>) -> bool {
-    let stated = |s: &glyphcraft_model::Snippet| !s.disabled && font_revision(&s.code, 0).is_some();
-    if !font.features.prefixes.iter().chain(&font.features.features).any(stated) {
-        return false;
-    }
-    let features = Arc::make_mut(&mut font.features);
-    for snippet in features.prefixes.iter_mut().chain(&mut features.features).filter(|s| !s.disabled) {
-        let mut from = 0;
-        while let Some((range, major, minor)) = font_revision(&snippet.code, from) {
-            let (major, minor) = bumped(major, minor, bump);
-            if major > MAX_REVISION || (major == MAX_REVISION && minor > 0) {
-                warnings.push(format!("the version {major}.{minor:03} is above {MAX_REVISION}.000, the highest a font holds: it was left as it is"));
-                return true;
-            }
-            let text = format!("{major}.{minor:03}");
-            from = range.start + text.len();
-            snippet.code.replace_range(range, &text);
-        }
-    }
-    true
-}
-
-/// The first `FontRevision` number of `code` at or after byte `from` that is not in a comment and
-/// not above what [`u16`] holds: where it stands, its major part and its decimals in thousandths.
-fn font_revision(code: &str, from: usize) -> Option<(std::ops::Range<usize>, u16, u16)> {
-    let mut at = from;
-    loop {
-        let (major, minor) = glyphcraft_compile::makeotf::font_revision(code, at)?;
-        at = minor.end;
-        let decimals = code.get(minor.clone())?;
-        let thousandths = decimals.get(..3).map_or_else(|| format!("{decimals:0<3}"), str::to_string);
-        if let (Ok(whole), Ok(thousandths)) = (code.get(major.clone())?.parse(), thousandths.parse()) {
-            return Some((major.start..minor.end, whole, thousandths));
+            Some(VersionBump::To(major, padded.parse::<u16>().ok()?))
         }
     }
 }
@@ -684,25 +616,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_font_revision_is_found_outside_comments() {
-        let code = "# FontRevision 9.000;\ntable head {\n\tFontRevision  1.02;\n} head;";
-        let (range, major, minor) = font_revision(code, 0).unwrap();
-        assert_eq!((code.get(range.clone()), major, minor), (Some("1.02"), 1, 20));
-        assert_eq!(font_revision(code, range.end), None);
-        for none in ["", "FontRevision", "FontRevision ;", "FontRevision 1;", "FontRevision1.0;", "FontRevision 1.2.3;", "FontRevision é"] {
-            assert_eq!(font_revision(none, 0), None, "{none}");
-        }
-    }
-
-    #[test]
-    fn a_bumped_version_carries_into_the_major_part() {
-        assert_eq!(bumped(1, 0, Bump::By(5)), (1, 5));
-        assert_eq!(bumped(1, 998, Bump::By(5)), (2, 3));
-        assert_eq!(bumped(u16::MAX, 999, Bump::By(5)), (u16::MAX, 999));
-        assert_eq!(parse_bump("2.5"), Some(Bump::To(2, 500)));
-        assert_eq!(parse_bump("2.050"), Some(Bump::To(2, 50)));
-        assert_eq!(parse_bump("12"), Some(Bump::By(12)));
-        assert_eq!(parse_bump("true"), Some(Bump::By(5)));
+    fn a_bump_is_read_from_its_text() {
+        assert_eq!(parse_bump("2.5"), Some(VersionBump::To(2, 500)));
+        assert_eq!(parse_bump("2.050"), Some(VersionBump::To(2, 50)));
+        assert_eq!(parse_bump("12"), Some(VersionBump::By(12)));
+        assert_eq!(parse_bump("true"), Some(VersionBump::By(5)));
         for bad in ["", "0", "1.2345", "x.1", "1.", "-3"] {
             assert_eq!(parse_bump(bad), None, "{bad}");
         }

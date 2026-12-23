@@ -111,7 +111,8 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
     let instance = req.instance.filter(|_| is_static && info.is_some());
     let at = info.as_ref().zip(instance).map(|(info, instance)| info.normalize_design(instance.design));
     let fixed = is_static.then(|| info.as_ref().zip(at.as_ref()).map(|(info, at)| info.coordinates(at)).unwrap_or_default());
-    let mut lifted = crate::lift::lift(&root, &files, req.glyph_order, &limits, Scope { info: info.as_ref(), at: at.as_ref() })?;
+    let mut lifted =
+        crate::lift::lift(&root, &files, req.glyph_order, &limits, Scope { info: info.as_ref(), at: at.as_ref(), revision: req.revision })?;
     let varied = req.generated.into_iter().flat_map(|g| g.feature_variations.iter().map(|v| v.tag));
     let (settled, dialect) = crate::dialect::settle(&root, &lifted.files, req.glyph_order, &limits, varied)
         .map_err(|found| found.into_iter().map(|d| lifted.place(d)).collect::<Vec<_>>())?;

@@ -1087,10 +1087,11 @@ makeotf in these points:
   position and the CFF table gets the centre, half the thickness lower.
 - A CID-keyed source, and one whose feature code has a `table vmtx` block, gets `vhea`, `vmtx`
   and `VORG`. A source without a `.notdef` gets an empty one.
-- `bumpVersion` changes the `FontRevision` of the feature code, as `-rev` does.
+- `bumpVersion` changes the `FontRevision` of the feature code, as `-rev` does, in the files the
+  code includes too; makeotf changes only one in the feature file itself.
 - A `FontRevision` above 32767 is written with 32767 as its whole part, the decimals kept, with a
-  warning (makeotf 5.0.1 writes 32767.25 for 40000.250). In a file the feature code includes it is
-  an error, as it is in an ordinary compile.
+  warning (makeotf 5.0.1 writes 32767.25 for 40000.250), in the files the code includes too. In an
+  ordinary compile it is an error.
 - `GDEF` holds the glyph classes makeotf makes (marks, mark-to-base bases, ligatures, ligature
   components) when the code has a mark class or a lookup flag other than right-to-left and no
   `GlyphClassDef` (H7.cmpl.1).
