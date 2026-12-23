@@ -167,6 +167,30 @@ fn the_user_data_of_nodes_components_and_anchors_keeps_its_types() {
     }
 }
 
+/// A node whose text another program laid out in its own way keeps that text, types in its user data or not.
+#[test]
+fn a_node_with_types_in_its_user_data_keeps_the_layout_of_the_file() {
+    for (version, ours, theirs) in [(2, " LINE {", " LINE  {"), (3, "name = foo;", "name = \"foo\";"), (4, "name = foo;", "name = \"foo\";")] {
+        let mut font = Font::new("Layout");
+        font.source.glyphs_version = Some(version);
+        let mut user = Dict::new();
+        user.insert("a.date", xmlplist::parse_fragment("<date>2026-10-08T12:00:00Z</date>").unwrap());
+        user.insert("b.on", Value::Bool(true));
+        let mut nodes = vec![Node::new(0.0, 0.0, NodeKind::Line), Node::new(100.0, 0.0, NodeKind::Line), Node::new(50.0, 80.0, NodeKind::Line)];
+        nodes[1].info.name = Some("foo".into());
+        nodes[1].info.user_data = UserData(user.clone());
+        font.glyph_mut("A").unwrap().layers[0].shapes =
+            vec![Shape::Path(Path { closed: true, nodes, info: Default::default(), extra: Extra::new() })];
+        let written = write(&font).unwrap();
+        assert_eq!(written.matches(ours).count(), 1, "{version}: {written}");
+        let file = written.replace(ours, theirs);
+        let back = read_reporting(&file).unwrap().0;
+        let Shape::Path(p) = &back.glyph("A").unwrap().layers[0].shapes[0] else { panic!() };
+        assert_eq!(p.nodes[1].info.user_data.0, user, "{version}");
+        assert_eq!(write(&back).unwrap(), file, "{version}");
+    }
+}
+
 #[test]
 fn a_record_past_the_size_cap_is_left_out_and_reported() {
     let mut big = Font::new("Big");

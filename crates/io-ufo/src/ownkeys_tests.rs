@@ -726,6 +726,27 @@ fn a_master_has_the_files_zones_whatever_another_tool_did_to_its_metrics() {
     }
 }
 
+/// The file holds seven of the eight zones; lists out of order are kept as written, and the eighth zone
+/// does not stay to replace them.
+#[test]
+fn lists_another_tool_wrote_out_of_order_take_the_place_of_zones_beyond_the_formats_limit_too() {
+    let mut font = Font::new("Many");
+    {
+        let m = &mut Arc::make_mut(&mut font.masters)[0];
+        m.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+        m.zones = (1..=8).map(|i| AlignmentZone { pos: 100.0 * f64::from(i) + 5.0, size: 10.0 }).collect();
+    }
+    let files = ufo::write(&font).unwrap();
+    assert_eq!(blues_of(&files).0.len(), 14);
+    let blues = [500.0, 512.0, -12.0, 0.0];
+    let mut back = ufo::read(&with_blues(&files, Some(700.0), &blues, &[])).unwrap();
+    let m = &back.masters[0];
+    assert!(back.alignment_zones(m).is_empty());
+    assert!(m.params.0.iter().any(|p| p.name == "postscriptBlueValues" && p.is_as_written() && !p.disabled), "{:?}", m.params);
+    Arc::make_mut(&mut back.info).settings.grid_length = Some(5.0);
+    assert_eq!(blues_of(&ufo::write(&back).unwrap()), (blues.to_vec(), Vec::new()));
+}
+
 #[test]
 fn a_metric_another_tool_moved_moves_with_its_overshoot_and_in_the_layers_of_the_ufo() {
     let mut font = two_masters();
