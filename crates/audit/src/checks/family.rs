@@ -902,10 +902,10 @@ pub(crate) fn panose_family_type(ctx: &FamilyCtx<'_>, params: &Params<'_>, sink:
 pub(crate) fn underline_consistency(ctx: &FamilyCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let faces = faces(ctx, sink);
     for (name, group) in typographic(faces) {
-        let Some((first, rest)) = group.split_first() else { continue };
-        let Some((pos, thick)) = first.underline else { continue };
-        for face in rest {
-            let Some((p, t)) = face.underline else { continue };
+        // The first font with a `post` table is the one the others are compared with.
+        let mut stated = group.iter().filter_map(|face| Some((face, face.underline?)));
+        let Some((first, (pos, thick))) = stated.next() else { continue };
+        for (face, (p, t)) in stated {
             for (code, field, what, value, base) in [
                 ("position-differs", "underlinePosition", "underline position", p, pos),
                 ("thickness-differs", "underlineThickness", "underline thickness", t, thick),
@@ -1965,6 +1965,7 @@ mod tests {
         upm: u16,
         revision: i32,
         underline: (i16, i16),
+        no_post: bool,
         /// Typo ascender, descender, line gap; win ascent, descent; hhea ascender, descender, line gap.
         vm: [i16; 8],
         glyphs: Vec<(String, u16, Option<u32>)>,
@@ -1994,6 +1995,7 @@ mod tests {
             upm: 1000,
             revision: 0x0001_0000,
             underline: (-100, 50),
+            no_post: false,
             vm: [800, -200, 0, 950, 250, 800, -200, 0],
             glyphs: vec![g(".notdef", 500, None), g("a", 500, Some('a')), g("b", 520, Some('b')), g("one.tnum", 600, None), g("two.tnum", 600, None)],
             mac_names: false,
@@ -2314,6 +2316,9 @@ mod tests {
             (*b"hmtx", hmtx),
             (*b"cmap", cmap(s)),
         ];
+        if s.no_post {
+            tables.retain(|(tag, _)| tag != b"post");
+        }
         if let Some(axes) = &s.fvar {
             tables.push((*b"fvar", fvar(axes)));
         }
@@ -2500,6 +2505,24 @@ mod tests {
         }
         let missing: Vec<&str> = family_checks().filter(|c| !covered.contains(c)).collect();
         assert!(missing.is_empty(), "no case for {missing:?}");
+    }
+
+    /// The first font that has a `post` table is the one the others are compared with.
+    #[test]
+    fn underlines_are_compared_past_a_font_without_a_post_table() {
+        let mut specs = clean();
+        specs[0].no_post = true;
+        specs[1].underline = (-90, 50);
+        specs[2].underline = (-90, 50);
+        specs[3].underline = (-90, 80);
+        let r = run(&specs, "check.family.underlineConsistency", &Config::default());
+        let found: Vec<(&str, &[String])> = r.findings.iter().map(|f| (f.code, f.location.fonts.as_slice())).collect();
+        assert_eq!(found, [("thickness-differs", ["f1".to_string(), "f3".to_string()].as_slice())], "{:#?}", r.findings);
+        // One font with the table has nothing to be compared with.
+        for s in specs.iter_mut().take(3) {
+            s.no_post = true;
+        }
+        assert!(run(&specs, "check.family.underlineConsistency", &Config::default()).findings.is_empty());
     }
 
     /// Gives the first two fonts a Macintosh ID 18 of the same 29 characters followed by `one` and `two`.

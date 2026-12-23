@@ -34,7 +34,7 @@ use glyphcraft_hinting::settings::{DEFAULT_BLUE_FUZZ, DEFAULT_BLUE_SCALE, FAMILY
 use glyphcraft_hinting::validate::{Severity, validate_hint_settings};
 use glyphcraft_hinting::{HintSettings, MAX_PS_BLUE_PAIRS, MAX_PS_OTHER_BLUE_PAIRS, MAX_PS_STEMS_WRITTEN};
 use glyphcraft_model::plist::{Num, Value};
-use glyphcraft_model::{AlignmentZone, Font, Param, Resolved, ResolvedGlyph, blue_values, is_ufo_family, replaces_as_written};
+use glyphcraft_model::{AlignmentZone, Font, Param, Resolved, ResolvedGlyph, blue_values, hint_list, is_ufo_family, replaces_as_written};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::info::{Info, boolean, float, param, text};
@@ -443,19 +443,35 @@ fn rounded(v: &[f64]) -> Vec<Number> {
     v.iter().map(|x| Number::Int(ot_round(*x) as i64)).collect()
 }
 
+/// The list of the parameter `key`, one of [`glyphcraft_model::HINT_LISTS`], which comes before the
+/// zones or stems. A UFO's lists that its reader could not turn into zones or stems are such
+/// parameters, kept as written until the master has zones or stems of its own or the user gives the
+/// list a value. A value that cannot be exported ([`hint_list`]) is left out with a warning.
+fn stated_list(font: &Resolved, key: &str, warnings: &mut Vec<String>) -> Option<Vec<f64>> {
+    let replaced = |p: &Param| replaces_as_written(p, &font.zones, &font.stems_h, &font.stems_v);
+    let p = font.params.0.iter().find(|p| !p.disabled && p.name == key && !replaced(p))?;
+    let list = hint_list(key, &p.value);
+    if list.is_none() {
+        let (what, own) = if key.ends_with("Blues") || key.ends_with("BlueValues") {
+            ("a list of pairs of numbers", "alignment zones")
+        } else {
+            ("a list of numbers", "stems")
+        };
+        let warning = format!("the parameter `{key}` was not used, because it is not {what}; the font's {own} are written");
+        // The autohinter asks for the same dict again.
+        if !warnings.contains(&warning) {
+            warnings.push(warning);
+        }
+    }
+    list
+}
+
 pub(crate) fn private_dict(font: &Resolved, settings: Option<&HintSettings>, warnings: &mut Vec<String>) -> PrivateDict {
     let params = &font.params;
     let ufo = is_ufo_family(font.format);
-    // A UFO's lists that its reader could not turn into zones or stems are parameters, kept as
-    // written until the master has zones or stems of its own or the user gives the list a value.
-    let stated = |key: &str| {
-        let replaced = |p: &Param| replaces_as_written(p, &font.zones, &font.stems_h, &font.stems_v);
-        let p = params.0.iter().find(|p| !p.disabled && p.name == key && !replaced(p))?;
-        numbers(&p.value)
-    };
     let (zone_blues, zone_other) = blue_values(&font.zones);
-    let blues = stated("postscriptBlueValues").unwrap_or(zone_blues);
-    let other = stated("postscriptOtherBlues").unwrap_or(zone_other);
+    let blues = stated_list(font, "postscriptBlueValues", warnings).unwrap_or(zone_blues);
+    let other = stated_list(font, "postscriptOtherBlues", warnings).unwrap_or(zone_other);
     let family_zones: Vec<AlignmentZone> =
         settings.map(|s| s.family_zones.iter().map(|z| AlignmentZone { pos: z.position, size: z.size }).collect()).unwrap_or_default();
     let (zone_family, zone_family_other) = blue_values(&family_zones);
@@ -482,8 +498,8 @@ pub(crate) fn private_dict(font: &Resolved, settings: Option<&HintSettings>, war
         p.family_other_blues = rounded(&first_pairs("FamilyOtherBlues", family_other, MAX_PS_OTHER_BLUE_PAIRS, warnings));
         blue_scale_check(&p, warnings);
     }
-    let stems_h = stated("postscriptStemSnapH").unwrap_or_else(|| font.stems_h.clone());
-    let stems_v = stated("postscriptStemSnapV").unwrap_or_else(|| font.stems_v.clone());
+    let stems_h = stated_list(font, "postscriptStemSnapH", warnings).unwrap_or_else(|| font.stems_h.clone());
+    let stems_v = stated_list(font, "postscriptStemSnapV", warnings).unwrap_or_else(|| font.stems_v.clone());
     if !stems_h.is_empty() && !stems_v.is_empty() {
         let round = |v: &[f64]| -> Vec<i64> { v.iter().map(|x| ot_round(*x) as i64).collect() };
         let (h, v) = (round(&first_stems("horizontal", stems_h, warnings)), round(&first_stems("vertical", stems_v, warnings)));
