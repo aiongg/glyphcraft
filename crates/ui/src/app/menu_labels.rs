@@ -22,7 +22,6 @@ const OWN_DIALOGS: &[&str] = &[
     "dialog.verticalKerning",
     "edit.find",
     "edit.selectSampleText",
-    "file.export",
     "file.listVersions",
     "file.newFromGlyphSets",
     "file.print",

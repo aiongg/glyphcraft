@@ -42,7 +42,8 @@ fn the_bar_has_groups_and_no_submenu_of_one_row() {
                 Node::Item(item) => labels.push(&item.label),
                 Node::Submenu { label, children, .. } => {
                     labels.push(label);
-                    if children.len() < 2 {
+                    // Without recent files its one row says so.
+                    if children.len() < 2 && label != "Open Recent" {
                         wrong.push(format!("{title} › {label} has one row"));
                     }
                     check(&format!("{title} › {label}"), children, wrong);

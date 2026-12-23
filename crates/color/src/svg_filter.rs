@@ -597,7 +597,7 @@ fn matrix(kind: &usvg::filter::ColorMatrixKind) -> Result<[f64; 20], Unsupported
         M::Matrix(values) => {
             let mut out = [0.0; 20];
             if values.len() != out.len() {
-                return Err(Unsupported("an SVG colour matrix does not have 20 values".into()));
+                return Err(Unsupported("an SVG color matrix does not have 20 values".into()));
             }
             for (o, v) in out.iter_mut().zip(values) {
                 *o = finite(*v)?;

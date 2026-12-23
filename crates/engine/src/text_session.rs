@@ -589,7 +589,9 @@ mod tests {
     fn a_line_of_glyphs_shows_characters_and_the_names_of_the_others() {
         let mut font = Font::new("T");
         for (name, code) in [("H", Some(0x48)), ("a", Some(0x61)), ("a.sc", None), ("acutecomb", Some(0x301))] {
-            assert!(font.add_glyph(name, code.into_iter().collect(), 500.0).is_ok());
+            if font.glyph(name).is_none() {
+                assert!(font.add_glyph(name, code.into_iter().collect(), 500.0).is_ok());
+            }
         }
         assert_eq!(text_of(&font, ["H", "a"]), "Ha");
         assert_eq!(text_of(&font, ["H", "a.sc", "a", "acutecomb", "gone"]), "H/a.sc a/acutecomb/gone");

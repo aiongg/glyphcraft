@@ -559,7 +559,7 @@ fn full_colour_layers_that_open_as_several_are_reported() {
             line.rsplit_once('(')?.1.strip_suffix(')')?.parse::<usize>().ok()
         };
         assert_eq!(number(SPLIT_LOSS).unwrap_or(0), split, "{what}: {losses:?}");
-        assert_eq!(number("the colours of full-colour layers in the colour layer list").unwrap_or(0), added, "{what}: {losses:?}");
+        assert_eq!(number("the colors of full-color layers in the color layer list").unwrap_or(0), added, "{what}: {losses:?}");
 
         // The report is what happens: more layers only where it says so, more colours only where it says so.
         let files = crate::ufo::write(&font).unwrap();

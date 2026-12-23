@@ -212,7 +212,7 @@ fn zone_on_the_grid(s: &mut Session) {
 }
 
 fn imported_hinting(s: &mut Session) {
-    execute(s, "font.customParameters.add", json!({"scope": "font", "name": "prep Table Assembly", "value": "PUSHB[ ] 1"}));
+    execute(s, "font.customParameters.add", json!({"scope": "master", "targets": 0, "name": "prep Table Assembly", "value": "PUSHB[ ] 1"}));
 }
 
 fn cid_keyed(s: &mut Session) {

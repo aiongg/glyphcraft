@@ -405,7 +405,7 @@ fn colours_outside_the_palettes_are_added_to_them() {
     let grey = painted("a.color1", Transform::default(), ShapeAttrs::default());
     font.glyph_mut("a").unwrap().layers.extend([full(&m, 0, orange), full(&m, 1, grey)]);
     let losses = crate::ufo::info_losses(&font);
-    assert!(losses.iter().any(|l| l.starts_with("the colours of full-colour layers in the colour layer list") && l.ends_with("(2)")), "{losses:?}");
+    assert!(losses.iter().any(|l| l.starts_with("the colors of full-color layers in the color layer list") && l.ends_with("(2)")), "{losses:?}");
 
     let back = crate::ufo::read(&crate::ufo::write(&font).unwrap()).unwrap();
     let fills: Vec<Option<Color>> = other_layers(&back, "a")

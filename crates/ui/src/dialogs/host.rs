@@ -17,6 +17,7 @@ use craft::ui::menu::Menu;
 use craft::ui::notices::Notice;
 use craft::ui::patterns::form_dialogs::{DialogFields, FormDialog, Param, ParamRows};
 use craft::ui::runtime::env::{Env, Label};
+use craft::ui::runtime::focus::Initial;
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::tabs::{Tab, TabKind, TabStrip};
 use egui::Ui;
@@ -214,6 +215,10 @@ pub fn view(ui: &mut Ui, v: &FormView, rows: &mut DialogFields) -> Shown {
     let actions: Vec<Entry<String>> = v.actions.iter().map(|(id, label)| Entry::new(id.clone(), Label::from(label.clone()))).collect();
     let title = Label::from(v.title.clone());
     let mut dialog = FormDialog::new(title.clone(), Bind::bound(&mut *rows)).accept_stays_open(true).alt_resets(false).ok_enabled(v.can_confirm);
+    if v.fields.iter().any(|f| f.blocks_ok) {
+        // Nothing in the body and no OK takes the keyboard, and craft's Escape needs something in the dialog that has it.
+        dialog = dialog.initial_focus(Initial::First);
+    }
     if v.needs_file {
         dialog = dialog.ok_reason(words.choose_file.clone());
     }

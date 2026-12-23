@@ -632,8 +632,10 @@ pub fn show(ui: &mut Ui, app: &mut GlyphCraftApp) {
 
 #[cfg(test)]
 mod tests {
+    use craft::ui::runtime::commands::CommandRef;
     use serde_json::{Value, json};
 
+    use crate::app::Msg;
     use crate::testing::TestApp;
 
     /// Return in a field beside the canvas stores the value and frees the keyboard, so the next letter picks a tool;
@@ -641,14 +643,18 @@ mod tests {
     #[test]
     fn return_in_a_panel_field_gives_the_keyboard_to_the_canvas() {
         let mut t = TestApp::new();
+        t.app.sent.push(Msg::Shell(CommandRef::with_params("view.newTab", json!({"glyphs": ["A"]}))));
         t.frames(3);
         let focused = |t: &mut TestApp| {
-            let all = t.ok("ui.elements", json!({"role": "textInput", "limit": 2000}));
-            all["elements"].as_array().unwrap().iter().any(|e| e["focused"] == true)
+            let all = t.ok("ui.elements", json!({"limit": 2000}));
+            let field = |e: &Value| ["textInput", "spinButton"].iter().any(|role| e["role"] == *role);
+            all["elements"].as_array().unwrap().iter().any(|e| e["focused"] == true && field(e))
         };
         let type_width = |t: &mut TestApp, width: &str, end: &str| {
-            let all = t.ok("ui.elements", json!({"prefix": "width", "role": "textInput"}));
-            let field: Value = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Width").cloned().unwrap();
+            let all = t.ok("ui.elements", json!({"prefix": "width"}));
+            // The sidebar, on the other side of the canvas, has a Width field too.
+            let beside = |e: &&Value| e["label"] == "Width" && e["rect"][0].as_f64().unwrap() > 900.0;
+            let field: Value = all["elements"].as_array().unwrap().iter().find(beside).cloned().unwrap_or_else(|| panic!("{all}"));
             t.ok("ui.click", json!({"element": field["id"]}));
             t.frames(6);
             assert!(focused(t));

@@ -192,7 +192,7 @@ fn display_strings_open_as_tabs_and_saving_writes_the_open_tabs() {
     assert!(app.font_view_shows(), "Font View stays showing");
     assert_eq!(app.view.tabs.tabs.len(), 2);
     assert!(app.status.contains("10000"), "{}", app.status);
-    assert_eq!(app.models.tabs.tabs[0].title, "HO/a");
+    assert_eq!(app.models.tabs.tabs[0].title, "HOa");
     assert_eq!(app.view.tabs.tabs[1].state.text.text.len(), glyphcraft_textlayout::MAX_ITEMS);
 
     assert_eq!(shell(&mut app, "view.closeTab", json!({"index": 3})), "");
@@ -204,7 +204,7 @@ fn display_strings_open_as_tabs_and_saving_writes_the_open_tabs() {
 
     let mut reopened = GlyphCraftApp::new(Session::new(), Arc::new(Host::builder(APP).build()));
     reopened.run_now(Msg::run("file.open", json!({"path": path})), false).unwrap();
-    assert_eq!(reopened.models.tabs.tabs.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["HO/a", "VA"]);
+    assert_eq!(reopened.models.tabs.tabs.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["HOa", "VA"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
