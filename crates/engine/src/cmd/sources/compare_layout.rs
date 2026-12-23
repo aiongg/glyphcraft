@@ -47,7 +47,7 @@ pub(super) fn compare(a: Input<'_>, b: Input<'_>, substitutions: bool, positioni
 }
 
 /// [`compare`] at no more than `most` masters, with `work` for the layout of each font. Where either
-/// runs out after the first master, the masters left are named in a warning.
+/// runs out after the first master, a warning says how many of the masters were compared.
 fn compare_within(a: Input<'_>, b: Input<'_>, substitutions: bool, positioning: bool, most: usize, work: LayoutWork) -> Result<Report> {
     let mut masters = matched_masters(a.font, b.font)?;
     let matched = masters.len();

@@ -1049,7 +1049,7 @@ guesses = [
   "Without a value the new row holds the kind's empty value (off, 0, empty text, empty list); the new rows of the reference app settle it.",
   "A parameter whose appendix entry names its scopes is refused in other scopes; one whose entry names none is allowed in all three.",
   "A name the catalogue does not know is added as given, its value checked only against the size limits, and listed with the unknown mark; whether the reference app's picker accepts a typed free name settles it.",
-  "A name property (designers, versionString and the others the format keeps as properties) added here is written to the General fields, refused on masters and refused where the field is already set; adding one from the reference app's picker settles where it goes.",
+  "A name property (designers, versionString and the others the format keeps as properties) added here is written to the General fields, refused where the field is already set and on a master that is not offered it (font.info.listFields); adding one from the reference app's picker settles where it goes.",
   "A value naming a missing master warns and keeps the value; typing an unknown master name in the reference app settles it.",
 ]
 observe = [
