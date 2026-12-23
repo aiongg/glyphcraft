@@ -67,8 +67,8 @@ pub fn specs() -> Vec<CommandSpec> {
         ).files(const { &[FileParam::read("base"), FileParam::read("other"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
         cmd!(
             query "document.compareWithFile",
-            "Compare Document with File",
-            [],
+            "Compare and Merge Version…",
+            ["File", "Import"],
             None,
             "{path: path, parts?: [\"glyphs\"|\"info\"|\"masters\"|\"instances\"|\"axes\"|\"kerning\"|\"features\"], glyphs?: [item], tolerance?: number} compare the active document with a source file as source.diff compares two files, with the document as A and the file as B (parts, glyphs and tolerance as there). The document is compared as it is now, saved or not. Changes nothing → {same: bool, changes: [{id, part, kind, glyph?, master?, field?, a?, b?}], summary: {part: count}}",
             has_doc,
