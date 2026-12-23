@@ -56,9 +56,17 @@ impl Param {
         }
     }
 
-    /// Marks one of [`HINT_LISTS`], in a parameter of a master, as the user's, so that a UFO gets it and
-    /// not what the master's zones or stems say. Every way to give a master a parameter calls this. Any
-    /// other parameter needs no mark, and stays as it is; so do the font's and an instance's.
+    /// Whether every export and save uses this parameter, one of [`HINT_LISTS`], in place of what zones or
+    /// stems say: it is on, and not the value a UFO's reader kept as written, which gives way to zones and
+    /// stems set later ([`crate::replaces_as_written`]). So one of a `.glyphs` file, or of the font
+    /// itself, which have no mark, counts as the user's.
+    pub fn states_hint_list(&self) -> bool {
+        !self.disabled && HINT_LISTS.contains(&self.name.as_str()) && (!self.is_as_written() || self.is_set_by_user())
+    }
+
+    /// Marks one of [`HINT_LISTS`], in a parameter of a master, as the user's: a copied parameter may
+    /// have the mark of a value kept as written ([`Param::states_hint_list`]). Every way to give a master
+    /// a parameter calls this. Any other parameter stays as it is; so do the font's and an instance's.
     pub fn mark_hint_list(&mut self) {
         if HINT_LISTS.contains(&self.name.as_str()) {
             self.mark_as_the_users();
@@ -98,7 +106,7 @@ pub fn hint_list(name: &str, v: &Value) -> Option<Vec<f64>> {
 /// The [`Param::extra`] key (UFO family) of a value of a UFO's `fontinfo.plist` that its reader
 /// could not turn into the model's own form and kept under its UFO name: 1 for the value the file
 /// had, 2 for one the user set in its place. One of [`HINT_LISTS`] that the user gave a master has 2
-/// too, wherever the font came from.
+/// too, wherever the font came from; one without the key means the same.
 pub const AS_WRITTEN: &str = "raw";
 
 const SET_BY_USER: i32 = 2;

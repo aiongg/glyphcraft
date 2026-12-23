@@ -1643,7 +1643,7 @@ fn hint_list_of(font: &Font, m: &Master, name: &str) -> (Vec<f64>, bool) {
     (if own.iter().all(|v| *v == 0.0) { Vec::new() } else { own }, false)
 }
 
-/// Where the user set one of [`HINT_LISTS`] on the origin master or a weighted one, `params` (the
+/// Where the origin master or a weighted one has one of [`HINT_LISTS`] as a parameter, `params` (the
 /// origin's, in the instance) gets that list interpolated over what each weighted master exports,
 /// number by number, as fontMath does (mathInfo.py, MIT License). Where no weighted master states the
 /// list, the instance's zones or stems apply. Where the lists differ in length, the origin's stays,
@@ -1663,8 +1663,8 @@ fn interpolate_hint_lists<'a>(
         // The widths of vertical stems are measured horizontally.
         let weights = if name == "postscriptStemSnapV" { &weights.x } else { &weights.y };
         let used: Vec<(&Master, f64)> = weights.iter().filter(|(_, w)| *w != 0.0).filter_map(|(id, w)| Some((get(id)?, *w))).collect();
-        let users = |m: &Master| m.params.0.iter().any(|p| !p.disabled && p.name == name && p.is_set_by_user());
-        if used.is_empty() || !(users(origin) || used.iter().any(|(m, _)| users(m))) {
+        let has = |m: &Master| m.params.0.iter().any(|p| !p.disabled && p.name == name);
+        if used.is_empty() || !(has(origin) || used.iter().any(|(m, _)| has(m))) {
             continue;
         }
         let lists: Vec<(Vec<f64>, bool)> = used.iter().map(|(m, _)| hint_list_of(font, m, name)).collect();

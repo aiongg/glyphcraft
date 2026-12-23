@@ -37,7 +37,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use glyphcraft_model::ufo_instance::{CODE_PAGE_BITS, NAMES, RENAMED};
-use glyphcraft_model::{DEFAULT_LANGUAGE, Family, Localized, Param, Params, Properties, Property, PropertyValue, replaces_as_written};
+use glyphcraft_model::{DEFAULT_LANGUAGE, Family, HINT_LISTS, Localized, Param, Params, Properties, Property, PropertyValue, replaces_as_written};
 use glyphcraft_plist::{Array, Dict, Num, Number, Value};
 
 use crate::design::{self, Design};
@@ -784,15 +784,11 @@ pub(crate) fn effective(font: &Info, master: &Info) -> Info {
         }
     }
     // A name the master has replaces every font parameter of that name (or of the same UFO key,
-    // for a raw one).
-    let taken: Vec<&str> = master.params.0.iter().map(|p| if is_raw(p) { p.name.as_str() } else { ufo_key_of(&p.name) }).collect();
-    let mut params: Vec<Param> = font
-        .params
-        .0
-        .iter()
-        .filter(|p| !master.params.0.iter().any(|m| m.name == p.name) && !taken.contains(&ufo_key_of(&p.name)))
-        .cloned()
-        .collect();
+    // for a raw one). A blue value or stem list that is off leaves the font's in use, as in an export.
+    let own: Vec<&Param> = master.params.0.iter().filter(|p| !(p.disabled && HINT_LISTS.contains(&p.name.as_str()))).collect();
+    let taken: Vec<&str> = own.iter().map(|p| if is_raw(p) { p.name.as_str() } else { ufo_key_of(&p.name) }).collect();
+    let mut params: Vec<Param> =
+        font.params.0.iter().filter(|p| !own.iter().any(|m| m.name == p.name) && !taken.contains(&ufo_key_of(&p.name))).cloned().collect();
     params.extend(master.params.0.iter().cloned());
     let date = if master.params.0.iter().any(|p| p.name == CREATED) { None } else { font.date.clone() };
     Info { properties, params: Params(params), date, design: master.design.clone() }
@@ -838,27 +834,38 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
     let mut raw_keys: Vec<String> = Vec::new();
     // Raw values first: they stand for exactly what the file had. One that is switched off (the
     // format does not allow it) gives way to what the model holds for its key, and a design list to
-    // the master's zones or stems ([`replaces_as_written`]). A value the user set in place of the
-    // file's is written as any other parameter's is: one that is switched off, or that the format
-    // does not allow, is left out.
+    // the master's zones or stems ([`replaces_as_written`]). The user's value, set in place of the
+    // file's or a list of blue values or stems without the mark, is written as any other parameter's is:
+    // one that the format does not allow is left out. So is every one the user switched off: the reader
+    // switches off only what the format does not allow.
     let mut unusable: Vec<&Param> = Vec::new();
-    for p in info.params.0.iter().filter(|p| is_raw(p)) {
+    let mut listed: Vec<&str> = Vec::new();
+    for p in info.params.0.iter().filter(|p| is_raw(p) || HINT_LISTS.contains(&p.name.as_str())) {
         let (key, what) = (p.name.as_str(), format!("parameter `{}`", p.name));
-        let of_design = design::KEYS.contains(&key);
+        let users = !is_raw(p) || p.is_set_by_user();
         if replaces_as_written(p, &info.design.zones, &info.design.stems_h, &info.design.stems_v) {
             lost.push(format!("`{key}` as the file had it, which the values set since replace"));
             continue;
         }
-        if p.disabled && p.is_set_by_user() {
+        if p.disabled && (users || crate::valid::font_info(key, &p.value, 3)) {
             lost.push(format!("{what} (switched off)"));
             continue;
         }
-        if p.disabled && !of_design {
+        // Guidelines go together with the guides added since, below.
+        if p.disabled && key != design::GUIDELINES {
             raw_keys.push(p.name.clone());
             unusable.push(p);
             continue;
         }
-        let value = if p.is_set_by_user() {
+        if HINT_LISTS.contains(&key) {
+            // The first one counts, usable or not, as in an export.
+            if listed.contains(&key) {
+                lost.push(format!("{what} (repeated)"));
+                continue;
+            }
+            listed.push(key);
+        }
+        let value = if users {
             let kind = kind_of(key).unwrap_or(Kind::Any);
             let typed = coerce(kind, &p.value);
             let whole = typed.as_ref().and_then(|v| whole_numbers(kind, v));
@@ -922,7 +929,7 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
     let (mut selection, mut selection_rest): (Vec<i64>, Option<Vec<i64>>) = (Vec::new(), None);
     let mut selection_set = false;
     let (mut code_pages, mut code_page_rest): (Option<Vec<i64>>, Vec<i64>) = (None, Vec::new());
-    for p in info.params.0.iter().filter(|p| !is_raw(p)) {
+    for p in info.params.0.iter().filter(|p| !is_raw(p) && !HINT_LISTS.contains(&p.name.as_str())) {
         let what = format!("parameter `{}`", p.name);
         if p.disabled {
             lost.push(format!("{what} (switched off)"));
@@ -993,7 +1000,8 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
                         continue;
                     }
                 };
-                // The master's design values are written from its fields alone.
+                // The guidelines are written from the master's guides alone; its blue values and stems are
+                // written above.
                 if ELSEWHERE.contains(&ufo) || design::KEYS.contains(&ufo) {
                     lost.push(what);
                     continue;

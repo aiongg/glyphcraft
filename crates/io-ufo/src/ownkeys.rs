@@ -43,7 +43,7 @@ use codec::{
     same_defs, same_list, set_instance_field, set_setting, settings_fields, string, take_theirs, text, values_for, zones_of, zones_value,
 };
 pub(crate) use layers::full_color_runs;
-use zones::{BLUE_LISTS, STEM_LISTS, sets_list};
+use zones::{BLUE_LISTS, STEM_LISTS, give_to_masters, sets_list};
 
 // The font's, in the default source.
 const SETTINGS: &str = "com.glyphcraft.settings";
@@ -1142,7 +1142,7 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
     let (stems, base_stems) = (ours.stems.clone(), base.stems.clone());
     // Where the user set a list of stems, the files have it in place of the master's widths: an edit
     // then gives every master the file's lists.
-    let stem_lists_edited = libs(ours, doc).into_iter().any(|i| ours.masters.get(i).is_some_and(|m| sets_list(m, &STEM_LISTS)))
+    let stem_lists_edited = libs(ours, doc).into_iter().any(|i| ours.masters.get(i).is_some_and(|m| sets_list(ours, m, &STEM_LISTS)))
         && libs(ours, doc).into_iter().any(|i| match (back_master(base, i, doc), file.masters.get(i)) {
             (Some(b), Some(f)) => {
                 b.stem_values != f.stem_values
@@ -1153,6 +1153,8 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
     let same_stems = same_defs(&base_stems, &file.stems) && !stem_lists_edited;
     if !same_stems {
         any = true;
+        let sources = libs(ours, doc);
+        give_to_masters(ours, &sources, &STEM_LISTS);
         ours.stems = file.stems.clone();
         for (m, f) in Arc::make_mut(&mut ours.masters).iter_mut().zip(file.masters.iter()) {
             m.stem_values = f.stem_values.clone();
@@ -1173,6 +1175,10 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
             .filter(|(_, whole)| *whole)
             .flat_map(|(names, _)| names)
             .collect();
+        if zones.replaces_lists {
+            let sources = libs(ours, doc);
+            give_to_masters(ours, &sources, &BLUE_LISTS);
+        }
         let properties = changed_names(&b.properties.0, &f.properties.0, &[]);
         let metrics: Vec<(MetricDef, MetricValue)> = file
             .metrics

@@ -338,9 +338,7 @@ impl Font {
             // fontmake's instancer takes the default source's information and interpolates its
             // numbers; at a master, the numbers are that master's. So are the lists of blue values and
             // stem widths, which the instancer interpolates too.
-            let own = |p: &&crate::Param| {
-                matches!(p.value, glyphcraft_plist::Value::Number(_)) || (p.is_set_by_user() && crate::HINT_LISTS.contains(&p.name.as_str()))
-            };
+            let own = |p: &&crate::Param| matches!(p.value, glyphcraft_plist::Value::Number(_)) || crate::HINT_LISTS.contains(&p.name.as_str());
             let numbers = Params(master.params.0.iter().filter(own).cloned().collect());
             overlay(&mut properties, &mut params, &Properties::default(), &numbers);
         } else {
