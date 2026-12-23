@@ -566,6 +566,62 @@ fn detect_composites_takes_the_mark_whose_anchor_attaches_where_the_glyph_has_it
     assert_eq!(parts(&s, "alphawithdot"), vec![part("alpha", 0.0, 0.0), part("marktwo", 300.0, 0.0)]);
 }
 
+/// A mark whose attaching anchor meets the base's anchor only in another place than the glyph has
+/// it gives way to a copy without anchors: `dotaccentcomb` attaches above, so the dot below is
+/// `dotbelow` by its name (`adotbelow`), and `barsub` where neither name helps (`alphaline`).
+/// The glyph's own recipe still wins over both: `Aacute` keeps `acutecomb`, moved by hand, rather
+/// than the spacing `acute`.
+#[test]
+fn detect_composites_passes_over_a_mark_that_attaches_elsewhere() {
+    let letter = |mark: Shape| vec![poly(&A_OUTER, 0.0, 0.0), poly(&A_COUNTER, 0.0, 0.0), mark];
+    let mut s = only(vec![
+        ("a", vec![poly(&A_OUTER, 0.0, 0.0), poly(&A_COUNTER, 0.0, 0.0)]),
+        ("dotaccentcomb", vec![poly(&DOT, 0.0, 800.0)]),
+        ("dotbelow", vec![poly(&DOT, 0.0, 0.0)]),
+        ("adotbelow", letter(poly(&DOT, 300.0, 0.0))),
+        ("adotaccent", letter(poly(&DOT, 300.0, 900.0))),
+    ]);
+    s.edit("anchors", |f| {
+        f.glyph_mut("a").unwrap().layers[0].anchors.push(Anchor::new("top", 300.0, 700.0));
+        f.glyph_mut("dotaccentcomb").unwrap().layers[0].anchors.push(Anchor::new("_top", 0.0, 600.0));
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "font.detectComposites", json!({"glyphs": ["adotbelow", "adotaccent"]}));
+    assert_eq!(parts(&s, "adotbelow"), vec![part("a", 0.0, 0.0), part("dotbelow", 300.0, 0.0)]);
+    assert_eq!(parts(&s, "adotaccent"), vec![part("a", 0.0, 0.0), part("dotaccentcomb", 300.0, 100.0)]);
+
+    let mut s = only(vec![
+        ("alpha", vec![poly(&A_OUTER, 0.0, 0.0), poly(&A_COUNTER, 0.0, 0.0)]),
+        ("barcomb", vec![poly(&DOT, 0.0, 800.0)]),
+        ("barsub", vec![poly(&DOT, 0.0, 0.0)]),
+        ("alphaline", letter(poly(&DOT, 300.0, 0.0))),
+    ]);
+    s.edit("anchors", |f| {
+        f.glyph_mut("alpha").unwrap().layers[0].anchors.push(Anchor::new("top", 300.0, 700.0));
+        f.glyph_mut("barcomb").unwrap().layers[0].anchors.push(Anchor::new("_top", 0.0, 600.0));
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "font.detectComposites", json!({"glyphs": ["alphaline"]}));
+    assert_eq!(parts(&s, "alphaline"), vec![part("alpha", 0.0, 0.0), part("barsub", 300.0, 0.0)]);
+
+    let mut s = only(vec![
+        ("A", vec![poly(&A_OUTER, 0.0, 0.0), poly(&A_COUNTER, 0.0, 0.0)]),
+        ("acute", vec![poly(&ACUTE, 0.0, 0.0)]),
+        ("acutecomb", vec![poly(&ACUTE, 0.0, 0.0)]),
+        ("Aacute", letter(poly(&ACUTE, 300.0, 200.0))),
+    ]);
+    s.edit("anchors", |f| {
+        f.glyph_mut("A").unwrap().layers[0].anchors.push(Anchor::new("top", 260.0, 700.0));
+        f.glyph_mut("acutecomb").unwrap().layers[0].anchors.push(Anchor::new("_top", 0.0, 500.0));
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "font.detectComposites", json!({"glyphs": ["Aacute"]}));
+    assert_eq!(parts(&s, "Aacute"), vec![part("A", 0.0, 0.0), part("acutecomb", 300.0, 200.0)]);
+}
+
 fn read_tree(dir: &std::path::Path, root: &std::path::Path, out: &mut glyphcraft_io_glyphs::Files) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
@@ -579,9 +635,9 @@ fn read_tree(dir: &std::path::Path, root: &std::path::Path, out: &mut glyphcraft
 
 /// `docs/plans/M13.md` § 5: Inter Roman's Regular exported as OTF (which flattens every
 /// composite) and opened again; Detect Composites at tolerance 0.5 and 1 rebuilds the source's
-/// composites made only of unscaled, unrotated components, with the same base glyphs. A third
-/// run gives the flattened glyphs the source's anchors first, as a source file whose composites
-/// were decomposed keeps them; the OTF itself carries none.
+/// composites made only of unscaled, unrotated components, with the same base glyphs. The OTF opens
+/// with the anchors its mark attachment gives. A third run gives the flattened glyphs the source's
+/// anchors first, as a source file whose composites were decomposed keeps them.
 /// `cargo test --release -p glyphcraft-engine --test engine detect:: -- --ignored --nocapture`.
 #[test]
 #[ignore = "corpus measure"]
