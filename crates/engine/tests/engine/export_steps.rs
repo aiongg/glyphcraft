@@ -900,3 +900,245 @@ fn a_filter_shifts_every_source_of_a_composite_by_its_bases_origin() {
         }
     }
 }
+
+/// Two masters, Thin (100, the origin) and Black (700), and these static instances: name, weight and parameters. In
+/// Thin and Black, `H` is a rectangle from x 30 to 330 and from 90 to 690, with advances 600 and 900; `B` is a composite
+/// of it placed at x 12 and 42; `S` is a smart component halfway between bars 90 and 330 wide, and 180 and 600. The pair
+/// H H is kerned by -30 and -90.
+fn between_masters(instances: Vec<(&str, f64, Vec<(&str, PValue)>)>) -> Session {
+    use glyphcraft_engine::model::{
+        Axis, Extra, Font, Glyph, GlyphInfo, GlyphInfoBox, GlyphTable, Layer, Master, PartProperty, SmartPole, SmartValue,
+    };
+    let layer = |master: &str, width: f64, shape: Shape| {
+        let mut l = Layer::new(master, width);
+        l.id = master.into();
+        l.shapes = vec![shape];
+        l
+    };
+    let bar = |x0: f64, x1: f64| Shape::Path(Contour::rect(x0, 0.0, x1, 700.0));
+    let glyph = |name: &str, c: Option<char>, layers: Vec<Layer>| {
+        let mut g = Glyph::new(name);
+        g.unicodes = c.map(u32::from).into_iter().collect();
+        g.layers = layers;
+        g
+    };
+    let placed = |x: f64| {
+        let mut c = Component::new("H", x, 0.0);
+        c.info = ComponentInfoBox::new(ComponentInfo { alignment: Alignment::Disabled, ..Default::default() });
+        Shape::Component(c)
+    };
+    let smart = || {
+        let mut c = Component::new("_part.bar", 0.0, 0.0);
+        let smart_values = vec![SmartValue { property: "Width".into(), value: 50.0 }];
+        c.info = ComponentInfoBox::new(ComponentInfo { smart_values, alignment: Alignment::Disabled, ..Default::default() });
+        Shape::Component(c)
+    };
+    let pole = |master: &str, id: &str, top: bool, x1: f64| {
+        let mut l = layer(master, 600.0, bar(0.0, x1));
+        l.id = id.into();
+        l.info.attrs.smart_poles = vec![SmartPole { property: "Width".into(), top }];
+        l
+    };
+    let mut part = glyph(
+        "_part.bar",
+        None,
+        vec![
+            pole("thin", "thin", false, 90.0),
+            pole("thin", "thinWide", true, 330.0),
+            pole("black", "black", false, 180.0),
+            pole("black", "blackWide", true, 600.0),
+        ],
+    );
+    let width = PartProperty { name: "Width".into(), bottom_value: 0.0, top_value: 100.0, bottom_name: None, top_name: None, extra: Extra::new() };
+    part.info = GlyphInfoBox::new(GlyphInfo { parts: vec![width], ..Default::default() });
+
+    let mut f = Font::new("Between");
+    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    let template = f.masters[0].clone();
+    f.masters = Arc::new(vec![
+        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: vec![700.0], ..template },
+    ]);
+    f.glyphs = GlyphTable::from_glyphs(vec![
+        Arc::new(glyph("H", Some('H'), vec![layer("thin", 600.0, bar(30.0, 330.0)), layer("black", 900.0, bar(90.0, 690.0))])),
+        Arc::new(glyph("B", Some('B'), vec![layer("thin", 600.0, placed(12.0)), layer("black", 900.0, placed(42.0))])),
+        Arc::new(glyph("S", Some('S'), vec![layer("thin", 600.0, smart()), layer("black", 900.0, smart())])),
+        Arc::new(part),
+    ]);
+    let kerning = Arc::make_mut(&mut f.kerning);
+    kerning.ltr.set("thin", "H", "H", -30.0);
+    kerning.ltr.set("black", "H", "H", -90.0);
+    let instance = |(name, at, params): (&str, f64, Vec<(&str, PValue)>)| {
+        let params = Params(params.into_iter().map(|(k, v)| Param::new(k, v)).collect());
+        Instance { name: name.into(), location: vec![at], params, exports: true, ..Instance::default() }
+    };
+    f.instances = Arc::new(instances.into_iter().map(instance).collect());
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    s
+}
+
+/// The TrueType font `caller` builds for the only instance of `s`.
+fn built_by(s: &mut Session, caller: &str) -> Vec<u8> {
+    static BUILDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = temp(&format!("built-{}", BUILDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let out = dir.join("out");
+    let bytes = match caller {
+        "file.exportStatic" => export(s, json!({"timestamp": 0})).0.remove(0).1,
+        "font.compile" => {
+            let r = run(s, caller, json!({"formats": ["ttf"], "instances": true, "destination": out, "timestamp": 0}));
+            std::fs::read(r["fonts"][0]["files"][0]["path"].as_str().unwrap()).unwrap()
+        }
+        "project.export" => {
+            let source = dir.join("Between.glyphcraft");
+            run(s, "file.saveAs", json!({"path": source}));
+            let mut p = Session::new();
+            run(&mut p, "file.newProject", json!({"font": source}));
+            run(&mut p, "project.setExportDestination", json!({"folder": out}));
+            run(&mut p, "project.save", json!({"path": dir.join("p.glyphcraftproject")}));
+            run(&mut p, caller, json!({"timestamp": 0}));
+            let file = names(&out).into_iter().find(|n| n.ends_with(".ttf")).unwrap();
+            std::fs::read(out.join(file)).unwrap()
+        }
+        other => panic!("{other}"),
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    bytes
+}
+
+fn has_font_program(bytes: &[u8]) -> bool {
+    skrifa::FontRef::new(bytes).unwrap().table_data(skrifa::Tag::new(b"fpgm")).is_some()
+}
+
+/// What a font of [`between_masters`] shows: units per em, H's left, right and advance, B's left and whether it is a
+/// composite, S's left and right, and whether it is hinted.
+#[derive(Debug, PartialEq)]
+struct Shown {
+    upm: u16,
+    h: [f32; 3],
+    b: (f32, bool),
+    s: [f32; 2],
+    hinted: bool,
+}
+
+fn shown(bytes: &[u8]) -> Shown {
+    let (h, b, s) = (probe(bytes, 'H'), probe(bytes, 'B'), probe(bytes, 'S'));
+    Shown {
+        upm: units_per_em(bytes),
+        h: [h.x_min, h.x_max, advance_at(bytes, 0.0)],
+        b: (b.x_min, is_composite(bytes, 'B')),
+        s: [s.x_min, s.x_max],
+        hinted: has_font_program(bytes),
+    }
+}
+
+/// `Filter`, `PreFilter`, `Scale to UPM`, `filter.customParameter.autohinting`: on the font, the origin master or the
+/// instance, each runs on an instance between the masters and on one beyond them, once, in every export, and
+/// `font.customParameters.effective` says that it applies.
+#[test]
+fn the_steps_run_on_an_instance_away_from_the_masters() {
+    let moved = || text("Transformations;OffsetX:30");
+    let plain = |at: f64| {
+        if at == 300.0 {
+            Shown { upm: 1000, h: [50.0, 450.0, 700.0], b: (72.0, true), s: [0.0, 270.0], hinted: false }
+        } else {
+            Shown { upm: 1000, h: [120.0, 870.0, 1050.0], b: (177.0, true), s: [0.0, 480.0], hinted: false }
+        }
+    };
+    let shifted =
+        |p: Shown, composite: bool| Shown { h: [p.h[0] + 30.0, p.h[1] + 30.0, p.h[2]], b: (p.b.0 + 30.0, composite), s: p.s.map(|x| x + 30.0), ..p };
+    let doubled = |p: Shown| Shown { upm: 2000, h: p.h.map(|x| x * 2.0), b: (p.b.0 * 2.0, true), s: p.s.map(|x| x * 2.0), ..p };
+    for at in [300.0, 1000.0] {
+        assert_eq!(shown(&built_by(&mut between_masters(vec![("Away", at, vec![])]), "file.exportStatic")), plain(at), "at {at}, no step");
+        for (name, value, wanted) in [
+            ("Filter", moved(), shifted(plain(at), false)),
+            ("PreFilter", moved(), shifted(plain(at), true)),
+            ("Scale to UPM", text("2000"), doubled(plain(at))),
+            ("Filter", text("Autohinting"), Shown { hinted: true, ..plain(at) }),
+        ] {
+            for level in ["font", "master", "instance"] {
+                let own = if level == "instance" { vec![(name, value.clone())] } else { vec![] };
+                let mut s = between_masters(vec![("Away", at, own)]);
+                if level != "instance" {
+                    add_param(&mut s, level == "master", name, value.clone());
+                }
+                let place = format!("{name} {value:?} on the {level}, at {at}");
+                for caller in ["file.exportStatic", "font.compile", "project.export"] {
+                    assert_eq!(shown(&built_by(&mut s, caller)), wanted, "{place}, {caller}");
+                }
+                let effective = run(&mut s, "font.customParameters.effective", json!({"scope": "instance", "target": "Away"}));
+                let entries: Vec<&Value> = effective["parameters"].as_array().unwrap().iter().filter(|p| p["name"] == name).collect();
+                assert!(entries.len() == 1 && entries[0]["effect"] == "applies", "{place}: {effective}");
+            }
+        }
+    }
+}
+
+/// An instance that is drawn from an alternate layer, or that Local Interpolation takes away from its master, gets its
+/// filters on the drawing it exports, not on the master's.
+#[test]
+fn a_filter_runs_on_the_drawing_an_instance_at_a_master_takes() {
+    use glyphcraft_engine::model::AxisRule;
+    let filter = |name: &'static str| (name, text("Transformations;OffsetX:30"));
+    for (name, composite) in [("Filter", false), ("PreFilter", true)] {
+        let mut s = between_masters(vec![("Black", 700.0, vec![filter(name)])]);
+        s.edit("alternate", |font| {
+            let mut h = font.glyph_mut("H")?;
+            for (i, (id, x0, x1)) in [("thinAlternate", 0.0, 300.0), ("blackAlternate", 10.0, 700.0)].into_iter().enumerate() {
+                let mut l = h.layers[i].clone();
+                l.id = id.into();
+                l.shapes = vec![Shape::Path(Contour::rect(x0, 0.0, x1, 700.0))];
+                l.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+                h.layers.push(l);
+            }
+            Ok(())
+        })
+        .unwrap();
+        let bytes = built_by(&mut s, "file.exportStatic");
+        assert_eq!((probe(&bytes, 'H').x_min, probe(&bytes, 'H').x_max), (40.0, 730.0), "{name}");
+        assert_eq!((probe(&bytes, 'B').x_min, is_composite(&bytes, 'B')), (82.0, composite), "{name}");
+
+        let local = ("Local Interpolation", text("700; include: H"));
+        let bytes = built_by(&mut between_masters(vec![("Thin", 100.0, vec![local, filter(name)])]), "file.exportStatic");
+        assert_eq!((probe(&bytes, 'H').x_min, probe(&bytes, 'H').x_max), (120.0, 720.0), "{name}, Local Interpolation");
+    }
+}
+
+/// An instance away from the masters is, without a step, the font the compiler interpolates, byte for byte. Running a
+/// step that changes no glyph gives the same font, and Scale to UPM gives the font a source scaled by hand gives, its
+/// kerning included.
+#[test]
+fn an_instance_away_from_the_masters_without_a_step_is_the_compilers_font() {
+    use glyphcraft_engine::compile::{DataRef, Flavour, Options, compile};
+    use glyphcraft_engine::model::Target;
+    let one = |params: Vec<(&'static str, PValue)>| between_masters(vec![("Away", 300.0, params)]);
+    let exported = |s: &mut Session| export(s, json!({"timestamp": 0, "versionStamp": false})).0.remove(0).1;
+
+    let mut s = one(vec![]);
+    let plain = exported(&mut s);
+    let options = Options { glyph_data: DataRef(Some(s.glyph_data().unwrap())), ..Options::default() };
+    let compiled = compile(s.font().unwrap(), &Target::Instance(0), Flavour::TrueType, &options).unwrap();
+    assert!(plain == compiled.bytes, "no step, no change");
+    let idle = exported(&mut one(vec![("PreFilter", text("Transformations;OffsetX:30;include:none"))]));
+    assert!(plain == idle, "a step on no glyph");
+
+    let scaled = exported(&mut one(vec![("Scale to UPM", text("2000"))]));
+    let mut by_hand = one(vec![]);
+    run(&mut by_hand, "font.info.scaleToUnitsPerEm", json!({"unitsPerEm": 2000}));
+    assert!(skrifa::FontRef::new(&scaled).unwrap().gpos().is_ok(), "the pair is kerned");
+    assert!(scaled == exported(&mut by_hand), "the same font as from the scaled source");
+}
+
+/// A Scale to UPM that is no size is reported once for an instance between the masters, by the plan too.
+#[test]
+fn a_bad_scale_between_the_masters_is_reported() {
+    let mut s = between_masters(vec![("Away", 300.0, vec![("Scale to UPM", text("7"))])]);
+    for (command, params) in [
+        ("file.exportStatic", json!({"timestamp": 0})),
+        ("font.compile", json!({"formats": ["ttf"], "instances": true, "timestamp": 0})),
+        ("font.compilePlan", json!({"formats": ["ttf"], "instances": true})),
+    ] {
+        let out = run(&mut s, command, params);
+        assert_eq!(warned(&out, "Scale to UPM parameter was not used"), 1, "{command}: {out}");
+    }
+}

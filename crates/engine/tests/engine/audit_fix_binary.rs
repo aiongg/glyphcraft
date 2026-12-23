@@ -195,6 +195,69 @@ fn tables_recalculate_recomputes_the_named_fields_only() {
     assert!(s.execute("tables.recalculate", &json!({"font": ttf, "fields": ["OS/2.usWeightClass"]})).is_err(), "a static font has no wght axis");
 }
 
+/// The boxes stored in `glyf`, by glyph id.
+fn boxes(font: &SfntFont) -> Vec<Option<[i16; 4]>> {
+    use skrifa::raw::TableProvider;
+    let bytes = glyphcraft_tables::write(font, &WriteOptions { order: TableOrder::Keep }).unwrap();
+    let f = skrifa::FontRef::new(&bytes).unwrap();
+    let (loca, glyf) = (f.loca(None).unwrap(), f.glyf().unwrap());
+    (0..u32::from(f.maxp().unwrap().num_glyphs()))
+        .map(|g| loca.get_glyf(skrifa::GlyphId::new(g), &glyf).unwrap().map(|g| [g.x_min(), g.y_min(), g.x_max(), g.y_max()]))
+        .collect()
+}
+
+/// `glyf.bounds` gives a composite the box of its points in one run, also when the stored xMin of
+/// its base, of a base's base or of the composite itself is wrong, or when its side bearing is not
+/// its xMin: drawing it would move it by that difference.
+#[test]
+fn tables_recalculate_boxes_composites_where_their_points_lie() {
+    use glyphcraft_engine::model::{Alignment, Component, ComponentInfo, ComponentInfoBox, Shape};
+    let dir = scratch("recalc-composites");
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "O", "nodes": rect(200.0, 710.0, 300.0, 800.0)}));
+    // C draws A and O, D draws C moved, E draws C where it is.
+    s.edit("composites", |font| {
+        for (glyph, parts) in [("C", vec![("A", 0.0), ("O", 25.0)]), ("D", vec![("C", 35.0)]), ("E", vec![("C", 0.0), ("O", 400.0)])] {
+            for (base, x) in parts {
+                let mut c = Component::new(base, x, 0.0);
+                c.info = ComponentInfoBox::new(ComponentInfo { alignment: Alignment::Disabled, ..Default::default() });
+                font.glyph_mut(glyph)?.layers[0].shapes.push(Shape::Component(c));
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let ttf = dir.join("Font.ttf");
+    run(&mut s, "file.exportStatic", json!({"destination": ttf, "timestamp": 0, "removeOverlap": false}));
+    let original = read(&ttf);
+    let right = boxes(&original);
+    let bytes = std::fs::read(&ttf).unwrap();
+    let gid = |c: char| skrifa::MetadataProvider::charmap(&skrifa::FontRef::new(&bytes).unwrap()).map(c).unwrap().to_u32() as u16;
+    assert_eq!(right[usize::from(gid('C'))], Some([60, 0, 560, 800]));
+    assert_eq!(right[usize::from(gid('D'))], Some([95, 0, 595, 800]));
+    assert_eq!(right[usize::from(gid('E'))], Some([60, 0, 700, 800]));
+
+    for (wrong, side_bearing) in [(vec!['A'], None), (vec!['C'], None), (vec!['A', 'C', 'E'], None), (vec!['D'], Some('D')), (vec!['A'], Some('E'))] {
+        let bad: Vec<(u16, [i16; 4])> = wrong.iter().map(|c| (gid(*c), [-500, 0, 550, 800])).collect();
+        let mut font = set_glyph_bounds(&original, &bad).unwrap();
+        if let Some(c) = side_bearing {
+            // hmtx: one advance and side bearing for each glyph up to hhea.numberOfHMetrics, side bearings after.
+            let hhea = original.get(*b"hhea").unwrap();
+            let long = usize::from(u16::from_be_bytes([hhea[34], hhea[35]]));
+            let g = usize::from(gid(c));
+            let at = if g < long { g * 4 + 2 } else { long * 4 + (g - long) * 2 };
+            let mut hmtx = original.get(*b"hmtx").unwrap().to_vec();
+            hmtx[at..at + 2].copy_from_slice(&7i16.to_be_bytes());
+            font.insert(*b"hmtx", hmtx);
+        }
+        save(&ttf, &font);
+        let r = run(&mut s, "tables.recalculate", json!({"font": ttf, "fields": ["glyf.bounds"], "inPlace": true}));
+        assert_eq!(boxes(&read(&ttf)), right, "{wrong:?}, side bearing of {side_bearing:?}");
+        assert_eq!(r["changed"].as_array().unwrap().len(), wrong.len(), "only the wrong boxes change: {r}");
+    }
+}
+
 #[test]
 fn tables_recalculate_recomputes_maxp_counts_and_vhea_extents() {
     let dir = scratch("recalc-maxp-vhea");
