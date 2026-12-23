@@ -721,11 +721,12 @@ Scope
   **Decided (guess on `font.customParameters.add`):** a parameter whose entry names no scope is
   allowed in all three tabs; the catalogue (M7.2) records the stated scopes. § 8 check 13.
 - `TTFStems`: recorded as master because the entry speaks of "the main master"; can it also sit on
-  the font like `TTFZones`? **Open for M10.**
+  the font like `TTFZones`? **Answered:** on a master only (catalogue scope).
 - `Local Interpolation`, `Post Table Type`, `compatibleFullNames`: the wording mentions "the
   instance" in passing without saying the parameter belongs there; left unscoped. **Answered for
   compatibleFullNames:** a property allowed on the font and on instances, like the other name
-  properties. The others stay open for M9 and M2.
+  properties. `Local Interpolation` and `Post Table Type` have no scope in the catalogue, so all three
+  tabs allow them.
 
 Value types the appendix does not give
 - The plural name keys (`familyNames`, `styleNames`, `copyrights`, `designers`, `manufacturers`,
@@ -740,19 +741,22 @@ Value types the appendix does not give
 - `Axis Mappings`, `gasp Table`, `Virtual Master`, `Import Font`, `Import Master`,
   `Fit Curve Panel Settings`, `variablePostscriptFontName`: no type stated; kinds are inferred.
   **Answered for Import Font and Import Master:** text, a path (guesses on the rows); Fit Curve
-  Panel Settings was settled by M3. The others stay open for M9 and M10.
+  Panel Settings was settled by M3. The catalogue (`crates/fontinfo/src/catalog_data.rs`) gives each
+  of the others a kind.
 - `Color Palettes`, `Hangul Composition Groups`, `Family Alignment Zones`, `Axis Location`,
   `TTFStems`, `TTFZones`, `panose`, `fsType`, `unicodeRanges`, `codePageRanges`: typed "list" with
   no element format. **Answered for panose, fsType, unicodeRanges, codePageRanges** by M2's
-  reader (numbers, bit numbers, code page numbers or `bit N`). The others stay open for their
-  milestones.
+  reader (numbers, bit numbers, code page numbers or `bit N`), and by their readers for `Color Palettes`,
+  `Axis Location`, `TTFStems`, `TTFZones` and `Family Alignment Zones`. `Hangul Composition Groups`
+  stays open: nothing reads it.
 - `Master Color`, `Master Stroke Color`, `Master Background Color` and their Dark variants: typed
   "string"; the colour notation is not given. **Decided:** `R,G,B` or `R,G,B,A` from 0
   to 255, a list of numbers, or `#RRGGBB(AA)`.
 - `Default Layer Width` is typed integer but accepts `script: value`; `Point To Unit Ratio` is typed
   float but described as an integer; `SBIX to SVG` is typed integer but described as a switch.
   **Answered for Point To Unit Ratio:** any finite number above 0 is accepted (catalogue kind
-  number). Default Layer Width was settled by M5; SBIX to SVG stays open for M11.
+  number). Default Layer Width was settled by M5. `SBIX to SVG` is the `iColor` pixel size whose bitmaps also go
+  into the SVG table (15 color fonts); a number that is no `iColor` size converts nothing.
 - `Design Grid`: said to take three values while the syntax shows a script and two numbers; unit
   and relation to `CJK Grid` unclear. **Settled by M3** (`cmd/guide.rs`).
 
@@ -764,8 +768,10 @@ Apparent duplicates and conflicting descriptions
   an older name of the first (guess on the row).
 - `Variable Font Style Name` and `variableStyleName` carry the description of
   `Variable Font Family Name` (they say "family name"). Presumably style names; how do they relate
-  to `Variable SubfamilyName` and `variableStyleNames`, and which name IDs does each set? **Open
-  for M9.**
+  to `Variable SubfamilyName` and `variableStyleNames`, and which name IDs does each set? **Answered
+  (guesses on the rows, M9.6):** they are style names. On a variable font setting or the font they give
+  the variable font's default style, on a static instance its `fvar` name; `variableStyleNames` is a
+  localised property of a static instance, whose default-language text is its `fvar` subfamily name.
 - `styleNames` and `styleMapStyleNames` are both said to be name ID 2. Which wins, and does
   `styleNames` actually feed ID 17? **Decided (M7 plan § 7, question 2):** styleNames replaces
   the style name, so it reaches ID 2 for style-linked fonts and ID 17 otherwise;
@@ -777,9 +783,12 @@ Apparent duplicates and conflicting descriptions
   suppress it, the other as inserting it. Precedence when both are present? **Decided:** no
   `morx` table is built; either one that is on gives a warning, and a `morx` prefix is left out of the feature code.
 - `Export SVG Table` is said to be exported by default, yet `Color Layers to SVG` and
-  `SBIX to SVG` exist to request SVG output. What exactly triggers an SVG table? **Open for M11.**
+  `SBIX to SVG` exist to request SVG output. What exactly triggers an SVG table? **Answered (M11):**
+  unless `Export SVG Table` is off, a glyph gets a document from its svg layer, else from its colour
+  layers with `Color Layers to SVG` on, else from an `iColor` bitmap with `SBIX to SVG`.
 - `Decompose Components` and `Decompose Components in Variable Font`: does the first also apply to
-  variable exports? **Open for M6 and M9.**
+  variable exports? **Answered:** yes, `Decompose Components` applies to every TrueType build. The second
+  parameter is read by variable builds only.
 
 Behaviour left unclear
 - `Autohint`: PostScript, TrueType, or whichever applies to the output format? **Guess** on the row: whichever applies,
@@ -836,11 +845,14 @@ Behaviour left unclear
   `FamilyOtherBlues`.
 - `Get Hints From Master`: value is a master name or id? **Decided:** either.
 - `Disable Masters`, `Variable Font Origin`, `Link Metrics With Master`: masters referenced by name;
-  behaviour with duplicate names. **Open for M9; Link Metrics With Master settled by M5.**
+  behaviour with duplicate names. **Answered:** a `Disable Masters` entry disables every master of that
+  name (or the one with that id); `Variable Font Origin` takes the id, else the first master of that
+  name. `Link Metrics With Master` was settled by M5.
 - `Keep UI-Font Bounding Box`: stated as Oriya only; confirm. The generated `cjct` never stacks
   conjuncts, so the parameter changes nothing (guess on the row).
 - `ROS`: whether glyph naming or CID assignment requirements apply for the non-Identity
-  collections. **Open for M12**, where the row moved.
+  collections. **Answered (M12.41b):** they need the user's CMap files to encode their glyphs;
+  GlyphCraft ships none.
 - `Export Mac Name Table Entries` and `Compatible name Table`: interaction. **Decided:** Compatible
   name Table writes Macintosh records even when Export Mac Name Table Entries is absent; with the
   latter off, it writes none (guess on Compatible name Table).

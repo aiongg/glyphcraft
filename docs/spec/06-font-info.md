@@ -467,8 +467,9 @@ Behaviour to observe in the reference:
 - Creation Date: display format and time-zone handling. **Guess** (`font.info.updateDate`): UTC,
   stored in the file format's form. Check 12.
 - Axes: default name/tag of a new axis, the predefined name list, whether axes can be reordered,
-  what removing an axis does to stored coordinates, tag validation (length, duplicates). **Open
-  for M9.**
+  what removing an axis does to stored coordinates, tag validation (length, duplicates). **Answered
+  (M9):** guesses on `font.axes.add`, `font.axes.remove` and `font.axes.reorder`; the tag rules warn
+  (`axes.tagRules`); `font.axes.listPredefined` gives the name list.
 - Custom parameters: whether duplicates are allowed in one scope, whether rows can be reordered,
   and the disabled state that the file format records (`disabled`) but this chapter does not show.
   **Answered in part:** the disabled state is the row's checkbox (appendix,
@@ -480,8 +481,8 @@ Behaviour to observe in the reference:
 - Add Master: default name, icon and axis coordinates of the new master. **Guess**
   (`font.master.add`). Check 19.
 - Add Other Font: handling of glyphs missing in either font, of differing axes, UPM and metrics.
-  The Interpolation chapter calls the entry "Add Other Master"; confirm the label. **Open for
-  M9**, which owns `font.master.addFromOtherFont`.
+  The Interpolation chapter calls the entry "Add Other Master"; confirm the label. **Answered (M9):** the label is
+  Add Other Font; the rest is guesses on `font.master.addFromOtherFont`.
 - Removing a master: what happens to instances and to intermediate layers tied to it; refusal on
   the last master. **Answered in part:** the last master is refused (file format); the rest is a
   guess on `font.master.remove`. Check 21.
@@ -503,19 +504,23 @@ Behaviour to observe in the reference:
 - Features: renaming and reordering sidebar entries, whether order affects compiled lookup order,
   the disabled state recorded by the file format, the snippet list, whether editing an automatic
   entry is blocked, shortcuts for Update and Compile, whether Compile runs automatically on export.
-  **Open for M8.**
+  **Answered (M8):** entries can be renamed and reordered; export assembles classes,
+  then prefixes, then features, and leaves disabled ones out; an automatic entry refuses edits;
+  snippets are the built-in ones and the user's files.
 - Keyboard Increments: the chapter gives Shift = 10 and Cmd = 100, while the format documentation
   describes the largest step as Shift and Cmd together; confirm the modifiers and whether the base
-  step of 1 is editable. **Open for M3's row** (`fontInfo.keyboardIncrements`); M7 shows the two
-  fields the chapter names.
+  step of 1 is editable. **Answered (M3):** arrows step by the
+  base increment, by the second with Shift and by the third with Cmd. Font Info edits the two larger
+  ones; the base step comes from the source.
 - Use Custom Naming: the source key is the inverse-sounding `disablesNiceNames`; confirm the
   polarity. **Answered (M4):** on means `disablesNiceNames` true.
 - File Format Version: the chapter says new files are created in version 3 format even in
-  Glyphs 4; confirm, and list which features force version 4. **Open for M1's row**; the menu
-  offers the versions M1 writes.
+  Glyphs 4; confirm, and list which features force version 4. **Answered in part:** a new
+  file is version 3, and 2, 3 and 4 can be chosen; what a version cannot hold is in the loss report.
+  Which features force version 4 in the reference is unconfirmed.
 - Font Type: the format lists two more values (`layerFont`, `iconSet`) that this chapter does not
-  mention. **Open for M9's row**; the menu offers Default and Variable and keeps other stored
-  values.
+  mention. **Answered (M9):** Default and Variable use the same
+  interpolation model (guess on `fontInfo.fontType`); the menu keeps other stored values.
 - Notes: the chapter text places the tab "in Font View"; taken here to mean the Notes tab of Font
   Info. Confirm whether Markdown is rendered anywhere or only highlighted. **Answered
   (handbook):** highlighted only; the stored text is raw.
