@@ -473,7 +473,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
             let row = pick(&p, params, name, &at)?;
             let param = params.0.get_mut(row).ok_or_else(|| p.bad(format!("{at} has no `{name}` parameter")))?;
             if let Some(v) = &value {
-                param.value = v.clone();
+                param.set_value(v.clone());
             }
             if let Some(on) = enabled {
                 param.disabled = !on;

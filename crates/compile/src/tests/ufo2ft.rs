@@ -355,3 +355,35 @@ fn a_name_outside_the_basic_plane_is_written_in_full() {
     let encodings: Vec<u16> = table.name_record().iter().filter(|r| r.name_id() == StringId::DESIGNER).map(|r| r.encoding_id()).collect();
     assert_eq!(encodings, [10]);
 }
+
+/// A list kept from a UFO that the user gave a value is the one exported, whatever zones and stems the
+/// master has; the other list of blue values is still the zones'.
+#[test]
+fn a_kept_list_the_user_set_comes_before_the_masters_zones_and_stems() {
+    let names = ["postscriptBlueValues", "postscriptOtherBlues", "postscriptStemSnapH", "postscriptStemSnapV"];
+    let keys = ["BlueValues", "OtherBlues", "StemSnapH", "StemSnapV"];
+    let of_file = [[-11.0, 0.0], [-222.0, -205.0], [33.0, 44.0], [77.0, 88.0]];
+    let of_user = [[480.0, 495.0], [-260.0, -245.0], [35.0, 46.0], [79.0, 92.0]];
+    let of_master = [vec![500.0, 513.0], vec![-309.0, -300.0], vec![52.0], vec![91.0]];
+    for set in 0..names.len() {
+        let mut f = ufo();
+        f.stems = Arc::new([true, false].map(|horizontal| glyphcraft_model::StemDef { horizontal, ..Default::default() }).to_vec());
+        let m = &mut Arc::make_mut(&mut f.masters)[0];
+        m.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+        m.zones = [(500.0, 13.0), (-300.0, -9.0)].map(|(pos, size)| glyphcraft_model::AlignmentZone { pos, size }).to_vec();
+        m.stem_values = vec![52.0, 91.0];
+        for (i, name) in names.iter().enumerate() {
+            let mut p = glyphcraft_model::Param::new(*name, numbers(&of_file[i]));
+            p.extra.push(Family::Ufo, glyphcraft_model::AS_WRITTEN, Value::Number(Number::int(1)));
+            if i == set {
+                p.set_value(numbers(&of_user[i]));
+            }
+            m.params.0.push(p);
+        }
+        let written = crate::cff::private_dict_entries(&f, &f.default_target().unwrap(), &mut Vec::new()).unwrap();
+        for (i, key) in keys.iter().enumerate() {
+            let want = if i == set { of_user[i].to_vec() } else { of_master[i].clone() };
+            assert_eq!(written.iter().find(|(n, _)| n == key).unwrap().1, want, "{key} with {} set", names[set]);
+        }
+    }
+}

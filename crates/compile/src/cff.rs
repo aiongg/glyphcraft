@@ -34,7 +34,7 @@ use glyphcraft_hinting::settings::{DEFAULT_BLUE_FUZZ, DEFAULT_BLUE_SCALE, FAMILY
 use glyphcraft_hinting::validate::{Severity, validate_hint_settings};
 use glyphcraft_hinting::{HintSettings, MAX_PS_BLUE_PAIRS, MAX_PS_OTHER_BLUE_PAIRS, MAX_PS_STEMS_WRITTEN};
 use glyphcraft_model::plist::{Num, Value};
-use glyphcraft_model::{AlignmentZone, Font, Resolved, ResolvedGlyph, blue_values, is_ufo_family, replaces_as_written};
+use glyphcraft_model::{AlignmentZone, Font, Param, Resolved, ResolvedGlyph, blue_values, is_ufo_family, replaces_as_written};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::info::{Info, boolean, float, param, text};
@@ -447,10 +447,10 @@ pub(crate) fn private_dict(font: &Resolved, settings: Option<&HintSettings>, war
     let params = &font.params;
     let ufo = is_ufo_family(font.format);
     // A UFO's lists that its reader could not turn into zones or stems are parameters, kept as
-    // written until the master has zones or stems of its own.
+    // written until the master has zones or stems of its own or the user gives the list a value.
     let stated = |key: &str| {
-        let replaced = replaces_as_written(key, &font.zones, &font.stems_h, &font.stems_v);
-        let p = params.0.iter().find(|p| !p.disabled && p.name == key && !(replaced && p.is_as_written()))?;
+        let replaced = |p: &Param| replaces_as_written(p, &font.zones, &font.stems_h, &font.stems_v);
+        let p = params.0.iter().find(|p| !p.disabled && p.name == key && !replaced(p))?;
         numbers(&p.value)
     };
     let (zone_blues, zone_other) = blue_values(&font.zones);
