@@ -70,7 +70,7 @@ fn number_list(v: &[f64]) -> Value {
 }
 
 /// The values of `list` a key that holds `most` gets: the first ones, which a compile uses too.
-fn first(list: &[f64], most: usize) -> &[f64] {
+pub(crate) fn first(list: &[f64], most: usize) -> &[f64] {
     list.get(..most).unwrap_or(list)
 }
 
