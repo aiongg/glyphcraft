@@ -490,10 +490,9 @@ _Updated: 2026-12-23: plan36 rounds 1 to 17 landed. Gate: fmt, spec, parity, lay
   - M14.5: `canvas/scroll_bars.rs` shows the framework's `CanvasScrollbars` inside the canvas body over the glyph's
     box joined with `text::text_rect`, overscroll on; a moved view posts `view.scrollTo`, and the tool pass is
     skipped while the pointer is on a bar. `panels/widgets.rs::parse_number` reads arithmetic through the
-    framework's `quantity::Reader` after its own caps (`MAX_EXPRESSION_BYTES` 256, `MAX_EXPRESSION_DEPTH` 32);
-    `dialogs/fields.rs` number fields use it. Panel number fields are the framework's `NumberField`, whose reader
-    already evaluates expressions without these caps: about 100,000 pasted `(` overflow the stack there, and craft gives
-    no hook before its read (Known limits; ignored test `craft_number_fields_survive_a_paste_of_deep_parentheses`). Tests: `widgets.rs` unit test, `scroll_bars.rs` unit test,
+    framework's `quantity::Reader` after its own cap (`MAX_EXPRESSION_BYTES` 256); `dialogs/fields.rs` number fields use
+    it. Panel number fields are the framework's `NumberField` over the same reader, which bounds the nesting (test
+    `craft_number_fields_survive_a_paste_of_deep_parentheses`). Tests: `widgets.rs` unit test, `scroll_bars.rs` unit test,
     `a_dialog_number_field_takes_arithmetic` in `control/tests.rs`. No frame test of the bars.
   - M14.4b: `("view.closeTab", "view.reopenLastClosedTab")` in `ALTERNATES`; shell rows carry alternates
     (`catalog.rs`), `alternate_label` reads shell labels. `path.expandOutlineForAllMasters` gets context
@@ -730,7 +729,7 @@ _Updated: 2026-12-23: plan36 rounds 1 to 17 landed. Gate: fmt, spec, parity, lay
   the window builds with no changes and opens; a font opens). Windows was not compiled. Still to check on the Mac:
   the quit prompt with unsaved work, the Open chooser and drop, X.pdf3's pasteboard PDF.
 - **The window.** `apps/glyphcraft` on `crates/ui`, built on the Craft suite's craft framework (pinned at
-  `a5f2a11`, craft-libs main; egui 0.37 from the suite's fork). Its parts have headless tests only, and none has been tried in the
+  `8f2543c6`, craft-libs main; egui 0.37 from the suite's fork). Its parts have headless tests only, and none has been tried in the
   running window. Conventions for writing it are in `docs/ui.md`. UI.49 (on `w-UI.49`, not yet built) removes
   `crates/ui-egui`, its desktop app and the vendored egui-winit 0.36, and points `cargo xtask parity` at the
   window's shell commands.
@@ -1510,14 +1509,11 @@ atomic failure; WebAssembly plug-ins and no Python; no compiled fonts in the rep
 
 ## Known weak spots
 
-- **Form dialogs over floating windows: fixed, not yet seen on a desktop.** A floating panel (Font Info, the
-  Bitmap Glyph Editor, …) is a palette OS window, always on top while the app is active; a form dialog is a modal
-  layer of the main window, so a palette over the window's centre hid it (decision 0009, Craft bugs). While a modal
-  is open, `craft_ext::ui::runtime::windows::keep_modal_on_top` lowers the other windows to the normal level and
-  focuses the main window, then restores them (X.fix96a). `testing::native::tests` runs the app with floating
-  panels in OS windows over a stand-in window system and shows the levels, the focus, and the floating window
-  blocked under the dialog (X.fix97a). Not yet seen on a desktop with a window manager: Xvfb has none, so levels
-  and focus do not restack there and a floating window can still cover the dialog.
+- **Form dialogs over floating windows: not yet seen on a desktop.** A floating panel (Font Info, the Bitmap Glyph
+  Editor, …) is a palette OS window, always on top while the app is active; a form dialog is a modal layer of the main
+  window. While a modal is open, craft lowers the palettes to the normal level and raises the main window above them.
+  `testing::native::tests` shows the levels, the raise and the blocked floating window over a stand-in window system.
+  Xvfb has no window manager, so levels do not restack there.
 
 - **Seen in the X.fix98 smoke.**
   - About GlyphCraft showed NOTICE's hard line breaks as list rows, so sentences broke mid-row. Fixed, not yet built
@@ -1535,9 +1531,8 @@ atomic failure; WebAssembly plug-ins and no Python; no compiled fonts in the rep
     answers `{typed: false}` outside text mode. Fixed (X.fix99e): the row says what the code does.
 - **Macro editor and Tab.** Craft's text part that inserts Tab keeps only Tab from the focus service and loses its
   arrows (decision 0009), so the macro editor does not insert Tab; Tab leaves the field.
-- **`ui.screenshot` misses floating windows.** It captures the main window only. A capture of a floating
-  window's viewport is never answered: the craft fork's eframe paints immediate viewports without their screenshot
-  requests (decision 0009, Craft bugs). Compositing the floating windows into the image waits for that fix.
+- **`ui.screenshot` misses floating windows.** It captures the main window only. craft answers a capture of a floating
+  window's viewport; compositing those into the image is not built.
 
 - **The inventory is unreviewed line by line.** It passed mechanical checks and one sample audit
   (209 handbook rows re-read by a second reader: 1 wrong, 14 imprecise, all corrected; patterns in
@@ -1583,8 +1578,8 @@ An adversarial review of the skeleton reported 31 findings. Most were fixed in t
 (coordinate and point-count bounds before the glyph writer, glyph-name sanitising for `post`,
 style linking, bounded reads on every channel, protocol id checks, the indexing lints, a
 virtualised Font View). The first two rows below were left on purpose; the reviews of the M9 to
-M12 first waves left the next two for the packages named. None of those can lose data. The last row is a
-craft bug with no hook on our side (`docs/decisions/0009`): it aborts the app.
+M12 first waves left the next two for the packages named. None of them can
+lose data.
 
 | Limit | Where | Fix it in |
 |---|---|---|
@@ -1592,7 +1587,6 @@ craft bug with no hook on our side (`docs/decisions/0009`): it aborts the app.
 | The vendor-names scanner does not see through `concat!` or string escapes | `xtask/src/brands.rs` | when it matters |
 | No font-wide work budget for rasterising in the file checks, for drawing every glyph in the static-instancing check, or for the CFF glyph reading each hinting check repeats | `crates/audit` | a check package |
 | An embedded image or SVG file is not checked to be the format its table expects | `crates/engine` (assets) | M11.8, M11.10 |
-| A paste of about 100,000 `(` into a panel number field overflows the stack: craft's expression reader has no depth limit and its number field no draft limit | craft `NumberField` | craft-libs |
 
 ## Waiting on the owner
 

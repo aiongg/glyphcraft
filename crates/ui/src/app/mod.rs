@@ -307,8 +307,7 @@ pub struct GlyphCraftApp {
     pub folder_poll: Option<startup::FolderPoll>,
     /// Where the browser build keeps the modules and macros it installs ([`web_store`]); the desktop app has none.
     pub web_extensions: web_store::WebExtensions,
-    /// The graphics adapter the window draws with, for About GlyphCraft; `None` while the framework does not report it
-    /// (and in tests).
+    /// The graphics adapter the window draws with, for About GlyphCraft; `None` in the browser and in tests.
     pub graphics: Option<crate::dialogs::about::Graphics>,
     /// The copies of unsaved work (`recovery`); without a host nothing is copied (tests, the browser).
     pub(crate) recovery: recovery::Recovery,

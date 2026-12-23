@@ -2,9 +2,9 @@
 //! of GlyphCraft and of everything it ships, in a scrolling list.
 //!
 //! The licences are `NOTICE` a paragraph to a row, each row wrapping at the dialog's width, then a row for each row of
-//! the table in `ASSETS.md` (path, author, licence), both read in at compile time. The graphics line names wgpu, the only renderer the window is built with, and the
-//! adapter and backend when the app was told them ([`GlyphCraftApp::graphics`]); the framework does not hand them to the
-//! app yet, so without them it says they are not reported. The web build says it draws in the browser.
+//! the table in `ASSETS.md` (path, author, licence), both read in at compile time. The graphics line names wgpu, the only
+//! renderer the window is built with, and the adapter and backend the desktop runner reports
+//! ([`GlyphCraftApp::graphics`]). The web build says it draws in the browser.
 
 use craft::ui::contract::{Bind, Show as _, ShowContainer as _};
 use craft::ui::dialog::{Dialog, DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
