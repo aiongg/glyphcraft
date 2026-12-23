@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use crate::font::El;
 use crate::page::{Anchor, Document, GlyphStyle, Item, LINE_WIDTH, OUTLINED_FILL, POINT_RADIUS, Page};
-use crate::text::{base64, escape, factor, num, push};
+use crate::text::{DECIMALS, base64, escape, factor, num, num_to, push};
 
 /// The font family name the embedded font gets inside the page.
 const FACE_NAME: &str = "Proof Face";
@@ -17,6 +17,11 @@ const LABEL_FONTS: &str = "Helvetica, Arial, sans-serif";
 
 /// Writes every page of `doc`.
 pub(crate) fn write(doc: &Document) -> Vec<Vec<u8>> {
+    write_rounded(doc, DECIMALS)
+}
+
+/// [`write`] with at most `decimals` decimals in the path data; positions on the page keep theirs.
+pub(crate) fn write_rounded(doc: &Document, decimals: u8) -> Vec<Vec<u8>> {
     let font_face = doc.embedded.as_ref().map(|e| {
         format!(
             "@font-face{{font-family:\"{FACE_NAME}\";src:url(data:{};base64,{}) format(\"{}\");}}",
@@ -45,20 +50,20 @@ pub(crate) fn write(doc: &Document) -> Vec<Vec<u8>> {
         .unwrap_or_default();
     let variation = format!("{variation}{features}");
     let language = doc.embedded.as_ref().and_then(|e| e.language.as_deref()).map(|l| format!(" xml:lang=\"{}\"", escape(l))).unwrap_or_default();
-    let total = doc.pages.len();
     doc.pages
         .iter()
         .enumerate()
         .map(|(i, page)| {
             let has_sample = page.items.iter().any(|it| matches!(it, Item::Sample { .. }));
             let face = if has_sample { font_face.as_deref() } else { None };
-            page_svg(doc, page, i + 1, total, face, &variation, &language).into_bytes()
+            page_svg(doc, page, i + 1, decimals, face, &variation, &language).into_bytes()
         })
         .collect()
 }
 
-fn page_svg(doc: &Document, page: &Page, number: usize, total: usize, font_face: Option<&str>, variation: &str, language: &str) -> String {
+fn page_svg(doc: &Document, page: &Page, number: usize, decimals: u8, font_face: Option<&str>, variation: &str, language: &str) -> String {
     let (w, h) = (num(page.width), num(page.height));
+    let total = doc.pages.len();
     let mut out = String::new();
     push(&mut out, format_args!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"));
     push(
@@ -85,7 +90,7 @@ fn page_svg(doc: &Document, page: &Page, number: usize, total: usize, font_face:
         }
         for index in used {
             if let Some(g) = doc.glyphs.get(index) {
-                push(&mut out, format_args!("<path id=\"g{index}\" d=\"{}\"/>\n", path_data(&g.outline.els)));
+                push(&mut out, format_args!("<path id=\"g{index}\" d=\"{}\"/>\n", path_data(&g.outline.els, decimals)));
             }
         }
         out.push_str("</defs>\n");
@@ -224,9 +229,9 @@ fn item_svg(doc: &Document, item: &Item, out: &mut String) {
     }
 }
 
-/// SVG path data of an outline, in font units.
-pub(crate) fn path_data(els: &[El]) -> String {
-    let n = |v: f32| num(f64::from(v));
+/// SVG path data of an outline, in font units with at most `decimals` decimals.
+fn path_data(els: &[El], decimals: u8) -> String {
+    let n = |v: f32| num_to(f64::from(v), decimals);
     let mut d = String::new();
     for el in els {
         match *el {

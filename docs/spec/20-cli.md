@@ -1403,8 +1403,9 @@ The removed glyphs leave every master and layer. Then:
   class, or uses a class that became empty, is removed.
 
 fontmake's `--subset` runs pyftsubset on the compiled font, so it also keeps the glyphs that feature rules
-reach. The source subset compiles to the same glyph set as the compiled font subset with
-`--no-layout-closure`. Options that only change compiled tables have no effect on a source;
+reach. A glyph that a variation sequence of a kept character selects stays when the selector is among the code
+points kept, or with `--retain-all-variation-sequences`; the sequences of removed glyphs go. The source
+subset compiles to the same glyph set as the compiled font subset with `--no-layout-closure`. Options that only change compiled tables have no effect on a source;
 `--retain-gids`, `--recommended-glyphs`, `--flavor`, `--fd` and `--exclude-fd` are refused. A designspace
 subset needs another folder or `--in-place`, because its UFOs keep their file names.
 
@@ -1423,7 +1424,7 @@ Engine command: `font.subset`.
 | pyftsubset | `--flavor` | --flavor woff\|woff2\|none |  |
 | pyftsubset | `--with-zopfli` | --with-zopfli (refused with --flavor woff: no zopfli compressor) |  |
 | pyftsubset | `--retain-gids` | --retain-gids |  |
-| pyftsubset | `--retain-all-variation-sequences` | --retain-all-variation-sequences (not built) | a variation sequence stays only when its selector is among the code points kept (fontTools 4.69) |
+| pyftsubset | `--retain-all-variation-sequences` | same | off by default: a variation sequence stays only when its selector is among the code points kept (fontTools 4.69) |
 | pyftsubset | `--notdef-glyph / --no-notdef-glyph` | same |  |
 | pyftsubset | `--notdef-outline / --no-notdef-outline` | same |  |
 | pyftsubset | `--recommended-glyphs / --no-recommended-glyphs` | same |  |
@@ -2668,6 +2669,7 @@ copy N of the `digi` layout. The frequently used settings have the dedicated opt
 | `--units N` | boxes, hints, digi, synopsis, vorg | print numbers in N units per em; drawings keep their size |
 | `--fit-bbox L,B,R,T` | outline, palette+outline | each page shows this font-unit rectangle |
 | `--scale SX[,SY]` | every layout but waterfall and hints | stretch glyphs and advances (0.05 to 20) |
+| `--precision N` | SVG, every layout but waterfall | at most N decimal places in the path data (0 to 6, default 3); positions on the page keep three |
 | `--margins T,R,B,L` | PDF and SVG | page margins in points, default 36 |
 | `--point-labels LIST` | PDF and SVG | parts of a point label: index, type, position |
 | `--baseline BASE` | boxes, hints, digi | em-box bottom from the ideographic baseline of the `BASE` table |
@@ -2740,7 +2742,7 @@ Engine command: `font.proof`.
 | pens.svgPathPen | `--glyphs` | --glyphs |  |
 | pens.svgPathPen | `-y` | --face |  |
 | pens.svgPathPen | `--variations` | --location |  |
-| pens.svgPathPen | `--precision` | --precision (not built) | decimal places of the path data (fontTools 4.69) |
+| pens.svgPathPen | `--precision` | --precision | decimal places of the path data, 0 to 6; 3 by default, 2 in fontTools 4.69 |
 
 ### `features`
 
