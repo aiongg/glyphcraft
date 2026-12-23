@@ -2,7 +2,7 @@
 
 The short note the next session reads first. Keep it current; sessions end without warning.
 
-_Updated: 2026-12-23: plan36 rounds 1 to 14 landed. Gate: fmt, spec, parity, layers, brands, assets, wasm and doctests pass; tests: 8,989 of 8,995 passed in the full run (60 skipped), and the six that failed passed after fixes, in a rerun of the areas those fixes touch (1,675 of 1,675). Clippy is clean. Generated docs are current._
+_Updated: 2026-12-23: plan36 rounds 1 to 17 landed. Gate: fmt, spec, parity, layers, brands, assets, wasm and doctests pass; tests: 9,055 of 9,061 passed in the full run (60 skipped), and the six that failed, all mistakes in the tests, passed after fixes, in a rerun of their areas (84 of 84). Clippy is clean; it has not seen the fixes of those six tests. Generated docs are current._
 
 ## State of the tree
 
@@ -24,10 +24,16 @@ _Updated: 2026-12-23: plan36 rounds 1 to 14 landed. Gate: fmt, spec, parity, lay
     several fills comes back from a UFO or designspace; audits of a source also run the checks of CFF fonts; rules repeated
     for several languages and named lookups under conditions apply in the order of the text. Six tests failed on the first
     run; one was a real fault: commands on source files refused a native file saved from an opened compiled font.
+  - Rounds 16 and 17 (the fixes for the rest of the open points, their reviews, and two lanes): blue and stem lists the
+    user set reach every CFF export, UFO and `.glyphs` save, and are interpolated in instances; Filter, PreFilter and Scale
+    to UPM run on instances between the masters; `font.compareGlyphs` compares contextual rules and the layout at every
+    master; the TrueType autohinter places zones and stems as ttfautohint does; Detect Composites passes over a mark that
+    attaches elsewhere.
   - The gate's random path test (`crates/pathops`) has a limit of 20 seconds a case, against hangs; the ignored
     `random_paths_never_panic_and_finish_within_a_second`, run alone, checks one second a case.
-  - Open points are in `.thoughts/plan36/fix-queue.txt`. One from the last review: a full-colour layer that is not a master
-    layer comes back from a UFO as one layer per fill, and the save does not say so.
+  - Open points are in `.thoughts/plan36/fix-queue.txt`. Two of them: a full-colour layer that is not a master layer comes
+    back from a UFO as one layer per fill (the save says so), and a proof of a variable font between its masters draws
+    coordinates in whole units.
   - Next: the doc packages and a regrade of ROADMAP's parity table.
   - Batch 1a (30 branches: H4.io.1 … H7.open.3): one compile error, two clippy groups, a TOML row three lanes edited, and 20
     tests the lanes had not run (fixtures and expectations) fixed; H5.test.7's planAvar test ignored with a fix-queue line.
