@@ -32,7 +32,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1844 rows to check: 3653 guesses and 1249 observe steps.**
+**1845 rows to check: 3658 guesses and 1250 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
@@ -49,7 +49,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 | Built milestones (M0 to M6) | Files: open, import, export | 73 |
 | Built milestones (M0 to M6) | Settings and the window | 20 |
 | Built milestones (M0 to M6) | Elsewhere | 8 |
-| **Later milestones (after M6)** | all | **1181** |
+| **Later milestones (after M6)** | all | **1182** |
 | Later milestones (after M6) | Edit View: drawing, guides, layers and the Palette | 103 |
 | Later milestones (after M6) | Edit View: text mode and preview | 33 |
 | Later milestones (after M6) | Components and anchors | 51 |
@@ -59,7 +59,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 | Later milestones (after M6) | Font View | 26 |
 | Later milestones (after M6) | Font Info and features | 377 |
 | Later milestones (after M6) | Interpolation | 116 |
-| Later milestones (after M6) | Hinting | 126 |
+| Later milestones (after M6) | Hinting | 127 |
 | Later milestones (after M6) | Colour fonts | 88 |
 | Later milestones (after M6) | Files: open, import, export | 85 |
 | Later milestones (after M6) | Settings and the window | 41 |
@@ -2601,7 +2601,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `audit.toggleMarkers` (M3, inferred, live): Show Audit Markers
   - Guess: Markers are on when the app starts; the default is ours.
 
-## Later milestones (after M6) (1181)
+## Later milestones (after M6) (1182)
 
 ### Edit View: drawing, guides, layers and the Palette (103)
 
@@ -3266,7 +3266,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Only glyphs whose layer has closed paths and no components serve as bases; running it in the reference app on a font whose base glyphs are themselves composites would settle it.
   - Guess: A path that holds a corner, cap or segment component or a brush draws more than its nodes, so it is not replaced, and a glyph with such a path is no base; running it on glyphs with corner components in the reference app would settle it.
   - Guess: Bases are tried from the most nodes down, and a base must come before the target in an order of nodes, then combining marks (a name whose part before the first suffix ends in 'comb' or 'cmb', unless the glyph database calls it an enclosing mark), then fewer suffixes, then glyph order (no cycles), so of two glyphs with the same outline the combining mark, or the name without a suffix, is the base of the other, and largeCircle is the base of enclosingcirclecomb; comparing the reference app's choice between identical outlines (acute and acutecomb, colon and colon.tf, largeCircle and enclosingcirclecomb) would settle it.
-  - Guess: Of bases with the same outline that match the same paths, in order: one that is not a look-alike of a basic Latin letter among them, that is, not a glyph that detection found to be a copy of that letter or found the letter to be a copy of (A rather than Alpha in Alphatonos, though Alpha is in the recipe and the name, whichever of A and Alpha comes first in the font); one with an attaching anchor (_bottom) that meets the anchor of that name (bottom) of a component already placed in the glyph, within the tolerance or one unit, then one with attaching anchors at all, then one without (uni1FBE, which has _bottom, rather than ypogegrammeni in Inter's iota-subscript letters); one whose code point is in the target's canonical decomposition or that the glyph database's recipe for the target names; the one whose name without suffixes and 'comb' or 'cmb' spells the longest part of the target's name, reading 'sub' as 'below' (circumflexsubcomb in dcircumflexbelow); one whose suffix gives it the target's case (.uc, .case and .tonos upper, .lc lower, .sc, .c2sc and .smcp small capitals; uni1FFE.tonos rather than dasia in uni1F09), then one of no other case (the case from a suffix, else the glyph database); fewer suffixes the target lacks (one rather than one.tf in one.circled); a combining mark; the shortest shift (two.numr rather than two.dnom in a fraction). Running the reference app on flattened fonts with such pairs would settle each step.
+  - Guess: Of bases with the same outline that match the same paths, in order: one that is not a look-alike of a basic Latin letter among them, that is, not a glyph that detection found to be a copy of that letter or found the letter to be a copy of (A rather than Alpha in Alphatonos, though Alpha is in the recipe and the name, whichever of A and Alpha comes first in the font); one with an attaching anchor (_bottom) that meets the anchor of that name (bottom) of a component already placed in the glyph, within the tolerance or one unit, then one with attaching anchors whose names no component placed so far has, then the others (uni1FBE, which has _bottom, rather than ypogegrammeni in Inter's iota-subscript letters); one whose code point is in the target's canonical decomposition or that the glyph database's recipe for the target names; the one whose name without suffixes and 'comb' or 'cmb' spells the longest part of the target's name, reading 'sub' as 'below' (circumflexsubcomb in dcircumflexbelow); one that is not a mark whose attaching anchors' names the placed components have only in other places (macronsub, without anchors, rather than macroncomb, which attaches above, in Blinebelow; the recipe and the name come first, since a designer may have moved the right mark by hand); one whose suffix gives it the target's case (.uc, .case and .tonos upper, .lc lower, .sc, .c2sc and .smcp small capitals; uni1FFE.tonos rather than dasia in uni1F09), then one of no other case (the case from a suffix, else the glyph database); fewer suffixes the target lacks (one rather than one.tf in one.circled); a combining mark; the shortest shift (two.numr rather than two.dnom in a fraction). Running the reference app on flattened fonts with such pairs would settle each step.
   - Guess: A glyph that detection itself finds made of two or more glyphs (a copy of such a glyph counts too) is not used as a base for part of a larger glyph, unless it is a combining mark or a mark by the glyph database (stacked marks such as circumflexacutecomb and psilivaria are often built from other marks), or it holds a mark, or is a copy of a glyph that holds one, and the glyph database gives it no canonical decomposition (i, carondot.lc, and icyr drawn as a copy of i); it still serves a glyph whose whole outline it is. Running the reference app on a flattened font with Abreve and Abrevedotbelow, and i and tworoman, would settle it.
   - Guess: An attachment that overlap removal merged into its base's outline (an ogonek, a cedilla, a bar across a stem) is found when no whole base matches those contours: the base is one the glyph database's recipe names or a letter whose name starts the glyph's name (L in Lslash, Ge-cy in Gestroke-cy), placed where at least half of its on-curve nodes keep their places; the attachment is any glyph ranked before the target that shares an edge (an on-curve node to the next, with its off-curve nodes) with the parts of the target the base does not explain, the glyph most such edges agree on first, then by the order of bases with the same outline. The pair is used when the two filled together draw the contours they reach: every target node and segment middle lies on the union's outline and every uncovered node of either part on a target node, within the tolerance plus one unit at the joins, and the areas agree. Translations only, at most four such groups per layer. Running the reference app on a flattened Aogonek, Ccedilla and Lslash would settle whether it finds these at all.
   - Guess: Without `layer` or `layers` every master layer is searched, each on its own, and a glyph whose masters got different components is warned about; the reference app's behaviour on a multi-master font would settle it.
@@ -3798,8 +3798,9 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A value goes to every selected target and adds the row where one lacks it, while the check box, the minus button and removing or renaming a language act only on the targets that hold the row, as the window's row does; the reference app with three masters of which one lacks a parameter settles it.
   - Guess: Setting one language of a localized parameter that lacks it appends that language to the list.
 - [ ] `font.info.listFields` (M7, inferred, live): List Available Fields
-  - Guess: The Font tab offers familyNames, designers, designerURL, manufacturers, manufacturerURL, copyrights, versionString, vendorID, uniqueID, licenses, licenseURL, trademarks, descriptions, sampleTexts, postscriptFontName, postscriptFullNames, compatibleFullNames, WWSFamilyName, WWSSubfamilyName and variationsPostScriptNamePrefix; the Exports tab the same plus styleNames, styleMapFamilyNames, styleMapStyleNames, preferredFamilyNames, preferredSubfamilyNames and variableStyleNames; the Masters tab offers none and keeps master properties as read. The pickers of the reference app settle the three lists.
+  - Guess: The Font tab offers familyNames, designers, designerURL, manufacturers, manufacturerURL, copyrights, versionString, vendorID, uniqueID, licenses, licenseURL, trademarks, descriptions, sampleTexts, postscriptFontName, postscriptFullNames, compatibleFullNames, WWSFamilyName, WWSSubfamilyName and variationsPostScriptNamePrefix; the Exports tab the same plus styleNames, styleMapFamilyNames, styleMapStyleNames, preferredFamilyNames, preferredSubfamilyNames and variableStyleNames; a master takes the Font tab's fields. The pickers of the reference app settle the three lists.
   - Observe: In font A (m7-one), click the plus button beside General on the Font tab: write down the fields offered, in their order.
+  - Observe: On the Masters tab, look for a plus button beside General: note whether it is there and which fields it offers.
 - [ ] `font.info.addField` (M7, handbook, live): Add Field
   - Guess: Adding a field that is already present on a target is refused with a message pointing to Set Localized Value; the reference app settles it.
   - Guess: A new localizable field gets one entry in the default language (dflt) holding the given value, or else the built-in value it overrides (familyNames takes the Family Name, styleNames the Style Name), else empty text; adding the field in the reference app settles it.
@@ -3850,7 +3851,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Without a value the new row holds the kind's empty value (off, 0, empty text, empty list); the new rows of the reference app settle it.
   - Guess: A parameter whose appendix entry names its scopes is refused in other scopes; one whose entry names none is allowed in all three.
   - Guess: A name the catalogue does not know is added as given, its value checked only against the size limits, and listed with the unknown mark; whether the reference app's picker accepts a typed free name settles it.
-  - Guess: A name property (designers, versionString and the others the format keeps as properties) added here is written to the General fields, refused on masters and refused where the field is already set; adding one from the reference app's picker settles where it goes.
+  - Guess: A name property (designers, versionString and the others the format keeps as properties) added here is written to the General fields, refused where the field is already set and on a master that is not offered it (font.info.listFields); adding one from the reference app's picker settles where it goes.
   - Guess: A value naming a missing master warns and keeps the value; typing an unknown master name in the reference app settles it.
   - Observe: In font A (m7-one), add typoAscender twice, then add a yes-or-no parameter and a list parameter: note whether the duplicate is allowed or refused and the empty value each new row gets.
   - Observe: In font A (m7-one), add vendorID `ABCDE` and panose with nine numbers: note whether each is refused, kept, or kept with a warning, and where the message shows.
@@ -3988,7 +3989,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `fontInfo.masters` (panel, M7, handbook): Masters
   - Guess: Masters made with Add Master, Duplicate Selected, Add Other Font or Instance as Master become the selection, and dragged masters stay selected at their new place; the list's selection in the reference app after each action settles it.
   - Guess: The minus button is disabled while every master is selected, because a font keeps at least one master; whether the reference app disables it or refuses with a message settles it.
-  - Guess: The General section has the name and icon only, without a plus button, because masters take no added General fields; the masters tab of the reference app settles it.
+  - Guess: The General section has the name and icon only, without a plus button, and the fields a master takes (font.info.listFields) are added by command; the masters tab of the reference app settles it.
 - [ ] `fontInfo.masterIconPicker` (panel, M7, handbook): Master Icon
   - Guess: A click on a built-in icon applies it to the selected masters and closes the picker; the glyph field applies on Use Glyph or Enter; how the reference app's popover closes settles it.
   - Guess: The 25 built-in icons are five weights (Light, Regular, Medium, SemiBold, Bold) by five widths (Condensed, SemiCondensed, normal, SemiExtended, Extended), named `Weight` or `Weight_Width` as the corpus files spell them; the names the reference app writes for each icon of its picker settle the set.
@@ -4056,6 +4057,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Before decomposing, each composite takes the anchors its components pass on, so mark attachment is kept; reading the mark feature of a filtered export from the reference app settles it.
   - Guess: The filter runs on every glyph of the instance with its components decomposed first, so a TrueType export of an instance with a Filter has no composites; a Transformations Filter on an instance with a composite in the reference app settles it.
   - Guess: A Filter on a master applies to every static export of that master; on the font it applies to every static export, which fontmake ignores but no source forbids; the reference app's picker settles where it may be added.
+  - Guess: An instance away from the masters runs the strings of the font, of the origin master and of the instance, on its interpolated outlines; those of the other masters do not run. One at a master runs that master's, interpolated or not. A Filter on one master of two and an instance between them in the reference app settles it.
   - Guess: A variable font does not run the Filter and PreFilter parameters of the font and its masters; one warning says so; a font-wide Filter exported as a variable font settles it.
   - Observe: In font C (m7-export), put Filter `Transformations;Slant:10` on an instance and export a TTF; read the exported TTF with ttx: note whether Aacute stays a composite.
 - [ ] `Import Font` (parameter, M7, handbook): References another source file; glyphs it has that the host lacks appear…
@@ -4083,6 +4085,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `postscriptFontName` (parameter, M7, handbook): Sets name ID 6
   - Guess: A name over 63 bytes is refused (the OpenType limit) while the handbook only recommends under 30 characters; a 40-character name in the reference app settles whether it warns.
 - [ ] `PreFilter` (parameter, M7, handbook): Same value syntax as Filter, applied before decomposition
+  - Guess: For an instance away from the masters the outlines are interpolated first; components stay in place, but corner, cap, segment and smart components, components pinned to a master and brushes are drawn already, since they are drawn in the masters; a PreFilter on such an instance with a corner component in the reference app settles it.
   - Guess: On a variable font setting PreFilter runs, before the setting's Scale to UPM and Filter, though the handbook limits it to static fonts; the reference app settles it.
   - Observe: In font C (m7-export), put PreFilter `RemoveOverlap` on a variable font setting and export the variable font: note whether it is refused, ignored or applied.
 - [ ] `Prevent Name ID` (parameter, M7, handbook): The value is a name ID that must not be written
@@ -4105,6 +4108,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: In font C (m7-export), export with Rename Glyphs `g.single=g`, then with `a=nonexistent`; read the exported TTF with ttx: note the swap's effect on composites and export flags, and what happens to the missing name.
 - [ ] `Scale to UPM` (parameter, M7, handbook): Integer target UPM; everything in the font is scaled to it at…
   - Guess: The instance's value wins over the master's and the font's; a value that is not a whole number from 16 to 16384 is skipped with a warning, and a scaling that cannot be done refuses the export; a Scale to UPM on a master and another on its instance in the reference app settle the first part.
+  - Guess: An instance away from the masters takes the origin master's value where the instance has none, interpolated and rounded when it is a number on every master; one that only another master has does not count; masters with different sizes and an instance between them in the reference app settle it.
   - Guess: A variable font takes the value of its variable font setting, else the font's; one on a master is reported as not used, since the font has one size; a Scale to UPM on a master of a variable export in the reference app settles it.
   - Observe: In font C (m7-export), export with Scale to UPM 2048; read the exported TTF with ttx: note the head, outline, hmtx, kerning, OS/2 and post values and how they were rounded.
 - [ ] `styleMapStyleNames` (parameter, M7, handbook): Described only as the localised font subfamily name, name ID 2
@@ -4804,7 +4808,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A master's export (a font without instances, or masters exported as fonts) has no Autohint parameter to turn on, so the string is reported as not used there; a reference export of a font without instances that carries the string would settle it.
   - Observe: T5: give one of two instances a Filter parameter `Autohinting`, export both as CFF with Autohint unticked, and note which font has hints; repeat with the instance's Autohint parameter set off.
 - [ ] `autohint.tt.option.hintingRange` (behavior, M10, handbook): The hint set range (ttfautohint hinting-range-min and hinting-range-max, defaults 8 and 50…
-  - Guess: The built-in autohinter places the origin of a stem that lies in no zone, at a size outside the hinting range, by rounding the position at the nearest end of the range (the position scaled to that size, rounded to a whole pixel half away from zero) and scaling the result back; ttfautohint's exact placement of free edges outside the range is not settled, and a run of the program on a glyph with a stem in no zone at 60 PPM or more would settle it.
+  - Guess: Outside the hinting range the built-in autohinter works out the place of a stem in no zone (autohint.tt.run) at the nearest end of the range and scales it to the size; ttfautohint's placement of free edges outside the range is not settled, and a run of the program on a glyph with a stem in no zone at 60 PPM or more would settle it.
 - [ ] `autohint.tt.option.increaseXHeight` (behavior, M10, handbook): The x-height increase limit (ttfautohint increase-x-height, default 14) makes the x-height round…
   - Guess: Under the built-in autohinter the zones round to the nearest row after the x-height scaling, as ttfautohint's output does, not by TTFZoneRoundingThreshold; zone and stem deltas still apply on top. The reference app autohinting a font with that parameter would settle it.
   - Guess: The built-in autohinter scales the family zones it uses up to TTFFamilyZonesThreshold like the zones they replace, and keeps them when it adds zones measured on other scripts' letters, which are their own family zones; ttfautohint has no family zones.
@@ -4815,7 +4819,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: TTFMinimumDistance does not apply to the stems of an autohinted build.
 - [ ] `autohint.tt.option.scripts` (behavior, M10, handbook): The default script (ttfautohint default-script, default latn) is used when handling OpenType…
   - Guess: The default script is the script of unencoded glyphs whose name says none (ttfautohint uses it for the glyphs OpenType features without a script reach).
-  - Guess: Combining marks have no script of their own here and are hinted without zones.
+  - Guess: The Kelvin, ångström and ohm signs, fullwidth Latin letters and letters of a script added to Unicode later have the zones of their script, where ttfautohint 1.8.4 hints them as glyphs of no script. An unencoded glyph is a mark when the glyph data says so for its name, or when the glyph its name is a form of is one.
   - Guess: Superscripts and subscripts are the characters of their Unicode forms and the glyphs whose names end in sups, superior, numr, subs, inferior, sinf or dnom; each kind has one group of zones measured on them as caseless letters, scaled by rounding only. ttfautohint reaches them through the sups and subs features and its own scale for them.
   - Guess: Scripts beyond the first 25 take their scaling from the pattern of the observed ones (lower case or headline: scaled), except Vai, which was observed; no run of ttfautohint covered them.
   - Guess: A letter only a feature reaches is found by its name: the suffix chain up to a glyph with a character gives its script and case; the glyphs of the small-capital suffixes are no letters of the script. ttfautohint follows the features.
@@ -5384,7 +5388,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `dialog.interpolateFonts` (panel, M13, docs): Interpolate Fonts
   - Guess: The dialog opens at 50 percent with the first two open fonts of one master; the reference asks for the second font as a file.
 
-### Hinting (126)
+### Hinting (127)
 
 - [ ] `hinting.ps.standardStems.privateDictMapping` (behavior, M10, docs): At export the first horizontal stem becomes StdHW and the first vertical…
   - Guess: More than twelve stems in one direction: the export writes the first twelve in list order and warns, and hint.ps.validateFontHints reports it; an export from the reference app with thirteen stems would settle it.
@@ -5539,6 +5543,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: otfautohint: hint an unhinted OTF built by fontmake, hint the same file with glyphcraft-cli autohint, and compare the hstem, vstem and hintmask lists of every glyph.
   - Observe: otfautohint --force-overlap: hint an OTF built with overlaps kept (fontmake --keep-overlaps), hint it with glyphcraft-cli autohint --force-overlap, and compare the stems of the glyphs whose contours overlap.
   - Observe: otfautohint: hint an unhinted variable CFF2 font built by fontmake, hint the same file with glyphcraft-cli autohint, and compare the hstem, vstem and hintmask lists of every glyph at each master location.
+- [ ] `autohint.ps.listFdDicts` (M10, docs, live): List Hint Dictionaries
+  - Guess: allInstances leaves out the instances that do not export.
 - [ ] `autohint.ps.referenceFont` (M10, docs, live): Autohint PostScript Against a Reference Font
   - Guess: Outputs follow the CLI's rule, INPUT.autohinted.EXT (the reference too) unless -o, -b, --output-dir or --in-place, where otfautohint writes over each input.
   - Guess: A glyph with hints in any font is left as it is in every font unless -a, so the fonts stay compatible; otfautohint decides per font whether a glyph's outline changed since its stored hints.
@@ -5671,6 +5677,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `hinting.tt.export.compileError` (behavior, M10, handbook): When a glyph's instructions cannot be compiled the reference reports 'There was…
   - Guess: A glyph whose instructions fail to compile is exported unhinted and the export goes on, with a warning naming the glyph; a reference export of a glyph with a broken instruction would show whether it stops instead.
 - [ ] `autohint.tt.run` (M10, inferred, live): Autohint TrueType
+  - Guess: Whether an edge outside a zone is close enough to take its row is measured from the flat edge of the zone and scaled by the x-height of the Latin zones in every script; a flat extreme outside a zone that belongs to no stem stays where it is, where ttfautohint moves it onto the row too.
   - Guess: Above 3/4 pixel of overshoot a GlyphCraft autohinted build keeps flat extremes on the zone's row and puts round ones the rounded overshoot past it, where ttfautohint leaves both to its free edges, whose flat tops are then off the row by up to half a pixel.
   - Guess: The built-in TrueType autohinter is GlyphCraft's own (decided in M10 § 7, question 2): Snap and Stem instructions from the PostScript autohinter's zone and stem analysis, compiled with the manual-instruction compiler; ttfautohint runs instead when the TTFAutohint binary path parameter names one; the reference app's built-in autohinter is ttfautohint.
   - Observe: T3: export a TTF with Autohint on from a font whose glyphs carry TrueType instructions; render a hinted glyph at 12 PPM and note whether the manual instructions or the autohinter's result shows.
