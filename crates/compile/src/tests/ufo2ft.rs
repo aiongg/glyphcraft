@@ -232,7 +232,7 @@ fn family_alignment_zones_that_a_ufos_family_blues_replace_are_named() {
     let (top, bottom) = ([700.0, 712.0], [-212.0, -200.0]);
     let run = |lists: &[(&str, &[f64])], zones: &str| {
         let mut f = ufo();
-        let mut params: Vec<_> = lists.iter().map(|(name, v)| glyphcraft_model::Param::new(name, numbers(v))).collect();
+        let mut params: Vec<_> = lists.iter().map(|(name, v)| glyphcraft_model::Param::new(*name, numbers(v))).collect();
         if !zones.is_empty() {
             params.push(glyphcraft_model::Param::new("Family Alignment Zones", glyphcraft_model::plist::openstep::parse_value(zones).unwrap()));
         }

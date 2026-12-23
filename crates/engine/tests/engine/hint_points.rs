@@ -74,8 +74,8 @@ fn exported(s: &Session, glyph: &str) -> Vec<(i16, i16, bool)> {
 fn the_numbers_of_a_glyph_with_its_own_program_are_those_the_export_writes() {
     let mut s = Session::with_document();
     s.edit("setup", |font| {
-        let square = || vec![Shape::Path(Path::rect(0.0, 0.0, 200.0, 200.0)), Shape::Path(Path::rect(100.0, 100.0, 300.0, 300.0))];
-        font.glyph_mut("I")?.layer_mut("m01").unwrap().shapes = square();
+        font.glyph_mut("I")?.layer_mut("m01").unwrap().shapes =
+            vec![Shape::Path(Path::rect(0.0, 0.0, 200.0, 200.0)), Shape::Path(Path::rect(100.0, 100.0, 300.0, 300.0))];
         // An open path, which no program can number.
         let mut open = Path::rect(0.0, 0.0, 200.0, 200.0);
         open.closed = false;
