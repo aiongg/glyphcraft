@@ -1161,6 +1161,11 @@ fn ufo_date_to_model(s: &str) -> Option<String> {
     format_stamp(parse_stamp(s, '/')?, '-').map(|t| format!("{t} +0000"))
 }
 
+/// Whether `p` is a master's own date ([`split`]), and the one the font's date `date` gives a file.
+pub(crate) fn repeats_date(p: &Param, date: &str) -> bool {
+    p.name == CREATED && is_raw(p) && p.value.as_str().is_some_and(|v| model_date_to_ufo(date).as_deref() == Some(v))
+}
+
 /// Whether `s` is a date as `openTypeHeadCreated` holds one.
 pub(crate) fn is_ufo_date(s: &str) -> bool {
     parse_stamp(s, '/').is_some()

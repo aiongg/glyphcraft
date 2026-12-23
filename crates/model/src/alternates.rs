@@ -64,40 +64,53 @@ pub fn normal_layer<'a>(glyph: &'a Glyph, master: &str) -> Option<&'a Layer> {
 ///
 /// The two layers of a pair trade places and ids; each keeps its own name.
 pub fn in_plain_form(font: &Font) -> Option<Font> {
-    if !font.glyphs.iter().any(|g| g.layers.iter().any(is_blank_alternate)) {
+    with_glyphs(font, |g| g.layers.iter().any(is_blank_alternate), true)
+}
+
+/// [`in_plain_form`] for the pairs alone: any other `[]` layer stays as it is. `None` when the font
+/// has no pair.
+pub fn with_pairs_turned(font: &Font) -> Option<Font> {
+    with_glyphs(font, |g| pairs(g).next().is_some(), false)
+}
+
+/// The master layers of `g` that have a [`partner`], and it.
+pub fn pairs(g: &Glyph) -> impl Iterator<Item = (&Layer, &Layer)> {
+    g.layers.iter().filter(|l| l.is_master_layer()).filter_map(move |l| Some((l, partner(g, &l.id)?)))
+}
+
+/// `font` with the glyphs `changes` picks in plain form; `others`: also their `[]` layers without a
+/// pair. `None` when it picks none.
+fn with_glyphs(font: &Font, changes: impl Fn(&Glyph) -> bool, others: bool) -> Option<Font> {
+    if !font.glyphs.iter().any(|g| changes(g)) {
         return None;
     }
-    let glyphs = font
-        .glyphs
-        .iter()
-        .map(|g| {
-            if !g.layers.iter().any(is_blank_alternate) {
-                return Arc::clone(g);
-            }
-            let masters: Vec<String> = g.layers.iter().filter(|l| l.is_master_layer()).map(|l| l.id.clone()).collect();
-            let pairs: Vec<(String, String)> =
-                masters.into_iter().filter_map(|m| partner(g, &m).map(|l| l.id.clone()).map(|blank| (m, blank))).collect();
-            let mut out = Glyph::clone(g);
-            for layer in out.layers.iter_mut().filter(|l| is_blank_alternate(l)) {
-                layer.info.attrs.axis_rules.clear();
-            }
-            for (master, blank) in pairs {
-                let place = |id: &str| out.layers.iter().position(|l| l.id == id && l.master == master);
-                let (Some(ranged), Some(normal)) = (place(&master), place(&blank)) else { continue };
-                if let Some(l) = out.layers.get_mut(ranged) {
-                    l.id.clone_from(&blank);
-                }
-                if let Some(l) = out.layers.get_mut(normal) {
-                    l.id = master;
-                }
-                out.layers.swap(ranged, normal);
-            }
-            Arc::new(out)
-        })
-        .collect();
+    let glyphs = font.glyphs.as_arcs().iter().map(|g| if changes(g) { Arc::new(turned(g, others)) } else { Arc::clone(g) }).collect();
     let mut out = font.clone();
     out.glyphs = GlyphTable::from_glyphs(glyphs);
     Some(out)
+}
+
+/// `g` with the layers of each pair in each other's place; `others`: also without the axis rules of
+/// its other `[]` layers.
+fn turned(g: &Glyph, others: bool) -> Glyph {
+    let pairs: Vec<(String, String)> = pairs(g).map(|(master, blank)| (master.id.clone(), blank.id.clone())).collect();
+    let mut out = g.clone();
+    let paired = |l: &Layer| pairs.iter().any(|(master, blank)| *blank == l.id && *master == l.master);
+    for layer in out.layers.iter_mut().filter(|l| is_blank_alternate(l) && (others || paired(l))) {
+        layer.info.attrs.axis_rules.clear();
+    }
+    for (master, blank) in pairs {
+        let place = |id: &str| out.layers.iter().position(|l| l.id == id && l.master == master);
+        let (Some(ranged), Some(normal)) = (place(&master), place(&blank)) else { continue };
+        if let Some(l) = out.layers.get_mut(ranged) {
+            l.id = blank;
+        }
+        if let Some(l) = out.layers.get_mut(normal) {
+            l.id = master;
+        }
+        out.layers.swap(ranged, normal);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -120,6 +133,25 @@ mod tests {
             })
             .collect();
         g
+    }
+
+    /// Of the `[]` layers, the pairs' alone are touched when only the pairs are turned.
+    #[test]
+    fn a_blank_layer_without_a_pair_stays_when_the_pairs_are_turned() {
+        let min: &[(Option<f64>, Option<f64>)] = &[(Some(100.0), None)];
+        let blank: &[(Option<f64>, Option<f64>)] = &[(None, None)];
+        let mut font = Font::new("Alternates");
+        let turned = |font: &Font| -> Option<Vec<(String, f64, bool, bool)>> {
+            let out = with_pairs_turned(font)?;
+            let row = |l: &Layer| (l.id.clone(), l.width, l.info.attrs.axis_rules.is_empty(), has_range(l));
+            Some(out.glyph("A").unwrap().layers.iter().map(row).collect())
+        };
+        let rows = [("M1", "M1", min), ("B1", "M1", blank), ("M2", "M2", &[][..]), ("B2", "M2", blank)];
+        font.glyphs = GlyphTable::from_glyphs(vec![Arc::new(glyph(&rows))]);
+        let want = [("M1", 200.0, true, false), ("B1", 100.0, false, true), ("M2", 300.0, true, false), ("B2", 400.0, false, false)];
+        assert_eq!(turned(&font).unwrap(), want.map(|(id, width, plain, range)| (id.to_string(), width, plain, range)));
+        font.glyphs = GlyphTable::from_glyphs(vec![Arc::new(glyph(&rows[2..]))]);
+        assert_eq!(turned(&font), None);
     }
 
     fn plain(g: Glyph) -> Vec<(String, String, f64, usize)> {

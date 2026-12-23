@@ -44,10 +44,12 @@
 //! in UFO layers, as long as each still holds one component of a glyph of the font, unmoved for a
 //! palette layer.
 //!
-//! What a paint of the list cannot say of a gradient (the ellipse and the turn of a radial one, the
-//! knob radius of a sweep) is in the master's lib key [`GRADIENTS`]: base glyph → a list of
-//! `{index, geometry}`, the place of the paint in the glyph's entry and the gradient's geometry as
-//! JSON. Reading takes it for the gradient of that paint while the writer still gives the paint
+//! A gradient whose paint reads back as another one is also in the master's lib key [`GRADIENTS`]:
+//! the ellipse and the turn of a radial one, one that runs to the farthest corner of its box, the
+//! knob radius of a sweep, stops out of order or outside 0..1. It has base glyph → a list of
+//! `{index, geometry, offsets?}`: the place of the paint in the glyph's entry, the gradient's
+//! geometry as JSON and, where the stops differ, their offsets in the model's order. The colours
+//! are the paint's. Reading takes it for the gradient of that paint while the writer still gives the paint
 //! the file has, so another tool's edit of the list wins; what no longer fits is dropped with a
 //! warning. The list itself paints the ellipse as a circle for other tools.
 //!
@@ -368,18 +370,46 @@ fn paint_losses(c: &Component, added: &mut usize, other: &mut usize) {
     *other += usize::from(*c.info != info);
 }
 
-/// Whether the list's paint of the gradient geometry `kind`, of component `c` in `master`, reads
-/// back as another one: a radial paint's circles are circles, where a radial gradient of the model
-/// is as wide and high as its shape's box, and a sweep has no knob.
-fn beyond_list(font: &Font, master: &str, c: &Component, kind: &GradientKind) -> bool {
-    match *kind {
-        GradientKind::Radial { start_radius, end_radius, angle, circle, .. } => {
-            let sized = start_radius != 0.0 || end_radius != 0.0;
-            angle != 0.0 || (sized && !circle && bounds(font, master, &c.glyph, &c.transform.affine().as_coeffs()).is_some_and(|b| !square(b)))
-        }
-        GradientKind::Conic { control_radius, .. } => control_radius != 0.0,
-        GradientKind::Linear { .. } => false,
+/// The gradient of component `c` in `master` as the reader makes it from the list's paint of it;
+/// `None` when `c` has none or the reader does not take the paint.
+fn read_back(font: &Font, master: &str, c: &Component) -> Option<Gradient> {
+    c.info.attrs.gradient.as_ref()?;
+    let m = c.transform.affine().as_coeffs();
+    let paint = component_fill(font, master, c, &m, 0, &mut Vec::new())?;
+    read_fill(font, master, &c.glyph, &m, &paint)?.0.gradient
+}
+
+/// Whether `a` and `b` are one geometry, numbers equal to nine significant digits.
+fn same_geometry(a: GradientKind, b: GradientKind) -> bool {
+    let circle = |k: &GradientKind| matches!(k, GradientKind::Radial { circle: true, .. });
+    let numbers = |kind: GradientKind| Gradient { kind, stops: Vec::new(), extend: Extend::Pad }.numbers().collect::<Vec<f64>>();
+    std::mem::discriminant(&a) == std::mem::discriminant(&b)
+        && circle(&a) == circle(&b)
+        && numbers(a).iter().zip(numbers(b)).all(|(a, b)| near(*a, b))
+}
+
+/// The stops at `offsets`, in that order, in the colours of `read`: the stops the reader makes of
+/// the paint the writer gives such stops. `None` when they are not as many.
+fn stops_at(read: &[ColorStop], extend: Extend, offsets: &[f64]) -> Option<Vec<ColorStop>> {
+    let clamped = |i: &usize| offsets.get(*i).map_or(0.0, |o| o.clamp(0.0, 1.0));
+    let mut order: Vec<usize> = (0..offsets.len()).collect();
+    order.sort_by(|a, b| clamped(a).total_cmp(&clamped(b)));
+    // The paint's line, without the stops the writer added at its ends.
+    let mut line = read.to_vec();
+    add_range_stops(&mut line, extend);
+    let repeats = extend != Extend::Pad;
+    if repeats && order.first().is_some_and(|i| clamped(i) > 0.0) && !line.is_empty() {
+        line.remove(0);
     }
+    if repeats && order.last().is_some_and(|i| clamped(i) < 1.0) {
+        line.pop();
+    }
+    if line.len() != order.len() {
+        return None;
+    }
+    let mut placed: Vec<(usize, Color)> = order.into_iter().zip(line.iter().map(|s| s.color)).collect();
+    placed.sort_by_key(|(i, _)| *i);
+    Some(offsets.iter().zip(placed).map(|(offset, (_, color))| ColorStop { offset: *offset, color }).collect())
 }
 
 /// The [`GRADIENTS`] entry of glyph `g` in `master`; `None` when the list says all its gradients.
@@ -388,9 +418,17 @@ fn glyph_gradients(font: &Font, g: &Glyph, master: &str) -> Option<Value> {
     let entries: Vec<Value> = items
         .filter_map(|(index, item)| {
             let Item::Paint(c) = item else { return None };
-            let kind = c.info.attrs.gradient.as_ref().map(|g| g.kind).filter(|kind| beyond_list(font, master, c, kind))?;
-            let geometry = serde_json::to_string(&kind).ok()?;
-            Some(dict(vec![("geometry", string(&geometry)), ("index", int(i64::try_from(index).ok()?))]))
+            let (own, back) = (c.info.attrs.gradient.as_ref()?, read_back(font, master, c)?);
+            let same_stops = own.stops.len() == back.stops.len() && own.stops.iter().zip(&back.stops).all(|(a, b)| near(a.offset, b.offset));
+            if same_stops && same_geometry(own.kind, back.kind) {
+                return None;
+            }
+            let geometry = serde_json::to_string(&own.kind).ok()?;
+            let mut entry = vec![("geometry", string(&geometry)), ("index", int(i64::try_from(index).ok()?))];
+            if !same_stops {
+                entry.push(("offsets", array(own.stops.iter().map(|s| number(s.offset)).collect())));
+            }
+            Some(dict(entry))
         })
         .collect();
     (!entries.is_empty()).then(|| array(entries))
@@ -481,15 +519,23 @@ fn restore_gradients(font: &mut Font, master: &str, base: &str, entry: &Value) -
                 Num::Float(_) => return None,
             };
             let text = e.get("geometry")?.as_str().filter(|t| t.len() <= MAX_GEOMETRY)?;
-            Some((index, serde_json::from_str::<GradientKind>(text).ok()?))
+            let offsets = match e.get("offsets") {
+                Some(v) => {
+                    let items = &v.as_array().filter(|a| a.items.len() <= MAX_GRADIENT_STOPS)?.items;
+                    Some(items.iter().map(|v| v.as_num().map(Num::as_f64).filter(|o| o.is_finite())).collect::<Option<Vec<f64>>>()?)
+                }
+                None => None,
+            };
+            Some((index, (serde_json::from_str::<GradientKind>(text).ok()?, offsets)))
         })
-        .collect::<Option<HashMap<usize, GradientKind>>>()?;
+        .collect::<Option<HashMap<usize, (GradientKind, Option<Vec<f64>>)>>>()?;
     let Some(g) = font.glyph(base) else { return Some(false) };
     let items = g.layers.iter().filter(|l| l.master == master).filter_map(|l| listed(font, l).map(|item| (l, item))).enumerate();
     let mut made: HashMap<String, Component> = items
         .filter_map(|(index, (l, item))| {
             let Item::Paint(c) = item else { return None };
-            Some((l.id.clone(), with_geometry(font, master, c, *kinds.get(&index)?)?))
+            let (kind, offsets) = kinds.get(&index)?;
+            Some((l.id.clone(), with_geometry(font, master, c, *kind, offsets.as_deref())?))
         })
         .collect();
     let all = made.len() == kinds.len();
@@ -505,11 +551,15 @@ fn restore_gradients(font: &mut Font, master: &str, base: &str, entry: &Value) -
     Some(all)
 }
 
-/// `c` with its gradient of the geometry `kind`, when the writer gives it the paint it gives `c`.
-fn with_geometry(font: &Font, master: &str, c: &Component, kind: GradientKind) -> Option<Component> {
+/// `c` with its gradient of the geometry `kind` and its stops at `offsets`, when the writer gives it
+/// the paint it gives `c`.
+fn with_geometry(font: &Font, master: &str, c: &Component, kind: GradientKind, offsets: Option<&[f64]>) -> Option<Component> {
     let mut new = c.clone();
     let g = new.info.attrs.gradient.as_mut()?;
     g.kind = kind;
+    if let Some(offsets) = offsets {
+        g.stops = stops_at(&g.stops, g.extend, offsets)?;
+    }
     if !g.numbers().all(|v| v.is_finite() && v.abs() <= MAX_COORDINATE) {
         return None;
     }
@@ -724,9 +774,7 @@ fn leaf(font: &Font, master: &str, c: &Component, base: usize, added: &mut Vec<[
     let mut paint = if colr_glyph(font, master, c) {
         dict(vec![("Format", int(format::COLR_GLYPH)), ("Glyph", string(&c.glyph))])
     } else {
-        let fill = fill_value(font, master, c, &m, base, added)?;
-        let fill = with_range(fill, c.extra.get(Family::Ufo, PAINT_RANGE));
-        let fill = with_var(fill, c.extra.get(Family::Ufo, PAINT_VAR));
+        let fill = component_fill(font, master, c, &m, base, added)?;
         dict(vec![("Format", int(format::GLYPH)), ("Glyph", string(&c.glyph)), ("Paint", fill)])
     };
     let recorded = c.extra.get(Family::Ufo, PAINT_TRANSFORM).and_then(Value::as_array).map(|a| a.items.clone());
@@ -902,6 +950,13 @@ fn wrappers_transform(wrappers: &[Value]) -> Option<[f64; 6]> {
 
 /// The fill of component `c`, moved by `m`: its gradient, else its fill colour, else the default
 /// grey.
+fn component_fill(font: &Font, master: &str, c: &Component, m: &[f64; 6], base: usize, added: &mut Vec<[f64; 4]>) -> Option<Value> {
+    let fill = fill_value(font, master, c, m, base, added)?;
+    let fill = with_range(fill, c.extra.get(Family::Ufo, PAINT_RANGE));
+    Some(with_var(fill, c.extra.get(Family::Ufo, PAINT_VAR)))
+}
+
+/// The fill paint of `c` without what the file's own paint said beside it.
 fn fill_value(font: &Font, master: &str, c: &Component, m: &[f64; 6], base: usize, added: &mut Vec<[f64; 4]>) -> Option<Value> {
     let a = &c.info.attrs;
     match (&a.gradient, a.fill_color) {
