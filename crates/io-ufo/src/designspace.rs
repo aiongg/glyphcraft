@@ -677,6 +677,7 @@ pub fn info_losses(font: &Font) -> Vec<String> {
         .is_some_and(|id| glyphcraft_model::axes::origin(font).is_some_and(|m| m.id == id) && names_origin(font, id));
     let carried = ownkeys::carried(font, ufo::FilesFrom::Designspace);
     let mut out: Vec<String> = ufo::font_losses(font, ufo::FilesFrom::Designspace, carried);
+    out.extend(ufo::own_files_replaced(font));
     let alternates = rules::alternate_losses(font);
     let pairs: usize = font.glyphs.iter().map(|g| glyphcraft_model::alternates::pairs(g).count()).sum();
     let lines = [

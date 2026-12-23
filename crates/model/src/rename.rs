@@ -4,10 +4,10 @@
 //! [`rename_glyphs`] renames several glyphs at once and rewrites every reference the model holds
 //! by name: components (in layers and their backgrounds), metrics keys (of the glyph and of its
 //! layers), corner, cap, segment and brush components, kerning pairs, UFO groups, the `glyphOrder`
-//! parameter of the font and its instances, the links of global power guides, `MATH` variants and
-//! the CID map. Text the model does not parse into glyph names (feature code, kerning contexts,
-//! other custom parameters, other hints, display strings) is left alone; the report lists where an
-//! old name still occurs there.
+//! parameter of the font and its instances, the links of global power guides, `MATH` variants, the
+//! CID map and the lists each master keeps of its UFO ([`crate::ufo_kept`]). Text the model does not
+//! parse into glyph names (feature code, kerning contexts, other custom parameters, other hints,
+//! display strings) is left alone; the report lists where an old name still occurs there.
 //!
 //! Every rename happens in one pass with one name map, so chains and swaps (`a` → `b` while
 //! `b` → `c`) work. [`crate::place_by_sort_key`] moves renamed glyphs to the place the default sort key
@@ -23,10 +23,8 @@ use crate::attach::used_glyph;
 use crate::cid::CID_MAP_KEY;
 use crate::fc_keys::AUDIT;
 use crate::fc_keys::POWER_LINE_LINKS;
-use crate::ufo_classes::{LIB, OPENTYPE_CATEGORIES, kept_map};
 use crate::{
-    Family, Font, GLYPH_ORDER_PARAM, Glyph, GlyphTable, Hint, KernTable, Master, MetricsKeys, ModelError, Params, Shape, UserData, check_name,
-    guide_data, side_group,
+    Font, GLYPH_ORDER_PARAM, Glyph, GlyphTable, Hint, KernTable, MetricsKeys, ModelError, Params, Shape, UserData, check_name, guide_data, side_group,
 };
 
 /// The user data of a glyph or layer that holds its `MATH` size variants and assemblies: glyph names
@@ -62,29 +60,6 @@ pub struct RenameReport {
 /// Old name → new name.
 type Names<'a> = HashMap<&'a str, &'a str>;
 
-/// Renames glyphs in the class maps the masters keep of their UFOs, where a glyph whose class the
-/// rules give too states it ([`crate::ufo_classes::stated`]).
-fn rename_kept_classes(font: &mut Font, map: &Names) {
-    let names_one = |m: &Master| kept_map(&m.extra).is_some_and(|d| d.entries.iter().any(|(k, _)| map.contains_key(k.as_str())));
-    if !font.masters.iter().any(names_one) {
-        return;
-    }
-    let new: HashSet<&str> = map.values().copied().collect();
-    for m in Arc::make_mut(&mut font.masters).iter_mut() {
-        let Some(Value::Dict(lib)) = m.extra.get(Family::Ufo, LIB) else { continue };
-        let mut lib = lib.clone();
-        if let Some(Value::Dict(classes)) = lib.get_mut(OPENTYPE_CATEGORIES) {
-            classes.entries.retain(|(k, _)| map.contains_key(k.as_str()) || !new.contains(k.as_str()));
-            for (k, _) in &mut classes.entries {
-                if let Some(to) = map.get(k.as_str()) {
-                    *k = Str::new(*to);
-                }
-            }
-            m.extra.insert(Family::Ufo, LIB, Value::Dict(lib));
-        }
-    }
-}
-
 /// Renames glyphs (`(old, new)` pairs) and every reference to them the model holds by name.
 /// Pairs whose names are equal are ignored. Fails, changing nothing, when an old name is not a
 /// glyph or is given twice, a new name is not usable ([`crate::Font::check`]'s name rule), or a
@@ -115,7 +90,7 @@ pub fn rename_glyphs(font: &mut Font, renames: &[(String, String)]) -> Result<Re
         }
     }
 
-    rename_kept_classes(font, &map);
+    crate::ufo_kept::rename_glyphs(font, &map);
     let mut report =
         RenameReport { renamed: pairs.iter().map(|(a, b)| Renamed { from: a.to_string(), to: b.to_string() }).collect(), ..RenameReport::default() };
     let mut glyphs = Vec::with_capacity(font.glyphs.len());

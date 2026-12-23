@@ -1,7 +1,9 @@
 //! Kerning maintenance from the Kerning window's actions menu: Clean Up, Compress, and renaming a
 //! kerning group. The logic is `glyphcraft_spacing::kerning::maintain`.
 
-use glyphcraft_spacing::kerning::{self, CompressReport, Direction, KeptWhy, MaintainError, NamedPair, Obsolete, Pair, Position, RenameScope, Side};
+use glyphcraft_spacing::kerning::{
+    self, CompressReport, Direction, GroupSide, KeptWhy, MaintainError, NamedPair, Obsolete, Pair, Position, RenameScope, Side,
+};
 use serde_json::{Value, json};
 
 use super::shared::{direction, master};
@@ -180,8 +182,17 @@ fn rename_group(s: &mut Session, v: &Value) -> Result<Value> {
         }
         other => return Err(p.bad(format!("`scope` must be \"pair\" or \"font\", got \"{other}\""))),
     };
-    let report =
-        s.edit("Rename Kerning Group", |font| kerning::rename_group(font, direction, position, from, to, &scope).map_err(|e| maintain_error(&p, e)))?;
+    let report = s.edit("Rename Kerning Group", |font| {
+        if matches!(scope, RenameScope::Font) {
+            let (from, to) = (from.strip_prefix('@').unwrap_or(from), to.strip_prefix('@').unwrap_or(to));
+            match kerning::facing(direction, position) {
+                GroupSide::Right => glyphcraft_io_ufo::ufo::rename_kept_group(font, true, from, to),
+                GroupSide::Left => glyphcraft_io_ufo::ufo::rename_kept_group(font, false, from, to),
+                GroupSide::Top | GroupSide::Bottom => {}
+            }
+        }
+        kerning::rename_group(font, direction, position, from, to, &scope).map_err(|e| maintain_error(&p, e))
+    })?;
     let pairs: Vec<Value> = report.pairs.iter().map(named_json).collect();
     Ok(json!({
         "side": if position == Position::First { "left" } else { "right" },
