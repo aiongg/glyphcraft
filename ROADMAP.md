@@ -2029,7 +2029,7 @@ on, so the engine track, where oracles prove correctness, goes first.
   - Safety: a command is kept only when it wrote files; audit fixes, macros and feature checks stop when cancelled; work limits
     for open corners, interpolation curves, missing glif files and settings; the Print dialog works off the window's thread
     (X.fix128 to X.fix135); the fixes of the reviews (X.fix140 to X.fix184).
-- **Built, the window for early users (UI.1 to UI.10, on craft-libs 8f2543c):**
+- **Built, the window with its commands within reach (UI.1 to UI.14, on craft-libs 8f2543c):**
   - Every dialog closes with Escape, its × and its cancel button, and a test opens and leaves each one.
   - Menu items that only answered with an error have a dialog: exports, imports, versions, constructions, stored
     selections, macros and action sets, hinting tools, stem width, node and contour tools, comparing and merging a version.
@@ -2038,6 +2038,9 @@ on, so the engine track, where oracles prove correctness, goes first.
   - Controls for commands that had none: Font Info's Clean Up and More menus and axis value names, components and anchors in
     the Info panel, smart glyphs, colour layers with gradients, bitmap strikes, guides, hints, Font View and feature files.
   - Return in a field beside the canvas gives the keyboard back to the canvas.
+  - Glyphs are drawn with soft edges in Font View, Edit View text, Space Center and the previews.
+  - The window keeps earlier versions and crash reports. Tab titles show text, tooltips show on hover, and the menu items
+    that ask something first end in an ellipsis.
   - A script photographs every menu, panel, window and dialog, and another does one job from drawing to export.
 - **Built, plan36 (headless depth; nothing seen in the running app yet):**
   - H.auto.2: the engine session keeps an event log (commands, documents opened, saved and closed, hosts' errors) in a

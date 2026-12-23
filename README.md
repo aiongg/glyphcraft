@@ -34,10 +34,8 @@ What to expect:
 - There are no installers and no update check yet: build it from source. It has run on Linux and
   macOS; Windows is untested. The library crates build for WebAssembly, but there is no web app yet.
 
-Known problems that can lose work:
+A known problem that can lose work:
 
-- Renaming a glyph that is in a kerning group can overwrite the groups of the other masters in a UFO
-  or designspace project whose masters have different groups.
 - Pasting an extremely long run of opening brackets into a number field of a panel crashes the app.
 
 Known gaps in the window:
