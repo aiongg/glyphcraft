@@ -70,7 +70,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Detect Composites",
             ["Font"],
             None,
-            "{glyphs?: [names] (default: every glyph), layer?: id or layers?: [ids] (default: every master layer), tolerance?: number (font units, 0 to 10, default 0.5), flips?: bool (default false: translation only)} in each layer, replace every group of closed, unlocked paths that repeats the whole outline of another glyph's layer with the same id (closed paths, no components, no corner components or other attachments) by a component of that glyph; paths that hold attachments stay. Bases are tried from the largest down; a base must have fewer nodes than the glyph, or as many and be a combining mark (`…comb` or `…cmb`) where the glyph is not, or have fewer suffixes, or come earlier in the font. An enclosing mark (`enclosingcirclecomb`) does not count as a combining mark. A glyph that holds two or more other glyphs' outlines itself is a base only for a glyph whose whole outline it is, unless it is a mark, or a letter with marks that the glyph database does not decompose (`i`). Of bases with the same outline, in order: one that is not a copy of a basic Latin letter among them, nor the original of such a copy (`A` rather than `Alpha`, in either font order); one whose attaching anchor (`_bottom`) meets the anchor of that name of a component already placed, then one with attaching anchors; one whose code point is in the glyph's canonical decomposition, or that the glyph database's recipe names; the one whose name spells more of the glyph's name (`sub` read as `below`); one whose suffix gives it the glyph's case (`.uc`, `.case` and `.tonos` upper, `.lc` lower, `.sc`, `.c2sc` and `.smcp` small capitals), and not one of another case; one with fewer suffixes the glyph lacks; a combining mark; the one drawn closest to where the glyph has it. With `flips`, mirrored and half-turned copies are found too. Paths no whole base matches are searched for a base and an attachment that overlap removal merged into one outline (an ogonek, a cedilla, a bar across a stem): the base is one the glyph database's recipe names or a letter whose name starts the glyph's name (`L` in `Lslash`), placed where most of its nodes kept their places; the attachment is any earlier-ranked glyph that, filled with the base, draws those paths within the tolerance (one more unit at the joins); translations only. A component's offset is rounded to the font's grid when the match still holds. New components keep automatic alignment where aligning leaves them and the width in place (within the tolerance); it is turned off on the others. Locked glyphs are skipped and listed; master layers that end up with different components are named in `warnings`. Past the work limit the run stops, keeps what it found and says so in `stopped` → {glyphs: [names], components: number, skipped: [{glyph, layer?, reason}], warnings: [string], stopped: string | null}",
+            "{glyphs?: [names] (default: every glyph), layer?: id or layers?: [ids] (default: every master layer), tolerance?: number (font units, 0 to 10, default 0.5), flips?: bool (default false: translation only)} in each layer, replace every group of closed, unlocked paths that repeats the whole outline of another glyph's layer with the same id (closed paths, no components, no corner components or other attachments) by a component of that glyph; paths that hold attachments stay. Bases are tried from the largest down; a base must have fewer nodes than the glyph, or as many and be a combining mark (`…comb` or `…cmb`) where the glyph is not, or have fewer suffixes, or come earlier in the font. An enclosing mark (`enclosingcirclecomb`) does not count as a combining mark. A glyph that holds two or more other glyphs' outlines itself is a base only for a glyph whose whole outline it is, unless it is a mark, or a letter with marks that the glyph database does not decompose (`i`). Of bases with the same outline, in order: one that is not a copy of a basic Latin letter among them, nor the original of such a copy (`A` rather than `Alpha`, in either font order); one whose attaching anchor (`_bottom`) meets the anchor of that name of a component already placed, then one with attaching anchors whose names no component placed so far has; one whose code point is in the glyph's canonical decomposition, or that the glyph database's recipe names; the one whose name spells more of the glyph's name (`sub` read as `below`); one that is not a mark whose attaching anchors' names those components have only in other places; one whose suffix gives it the glyph's case (`.uc`, `.case` and `.tonos` upper, `.lc` lower, `.sc`, `.c2sc` and `.smcp` small capitals), and not one of another case; one with fewer suffixes the glyph lacks; a combining mark; the one drawn closest to where the glyph has it. With `flips`, mirrored and half-turned copies are found too. Paths no whole base matches are searched for a base and an attachment that overlap removal merged into one outline (an ogonek, a cedilla, a bar across a stem): the base is one the glyph database's recipe names or a letter whose name starts the glyph's name (`L` in `Lslash`), placed where most of its nodes kept their places; the attachment is any earlier-ranked glyph that, filled with the base, draws those paths within the tolerance (one more unit at the joins); translations only. A component's offset is rounded to the font's grid when the match still holds. New components keep automatic alignment where aligning leaves them and the width in place (within the tolerance); it is turned off on the others. Locked glyphs are skipped and listed; master layers that end up with different components are named in `warnings`. Past the work limit the run stops, keeps what it found and says so in `stopped` → {glyphs: [names], components: number, skipped: [{glyph, layer?, reason}], warnings: [string], stopped: string | null}",
             has_doc,
             detect_composites
         )
@@ -764,15 +764,27 @@ impl Recipe {
 }
 
 /// See [`preference`].
-type Pref = (bool, u8, bool, Reverse<usize>, u8, usize, bool, f64, Rank);
+type Pref = (bool, u8, bool, Reverse<usize>, bool, u8, usize, bool, f64, Rank);
 
-/// How the anchors of `base`, placed at `at`, fit the components already `placed` in the glyph:
-/// 0 when one of its attaching anchors (`_top`) meets the anchor of that name (`top`) of a placed
-/// component within the tolerance (at least one unit), 1 when it has attaching anchors that meet
-/// none, 2 when it has none. Fonts build composites from the marks that attach.
-fn anchor_fit(bases: &Bases, base: &Base, at: Vec2, placed: &[(Vec<usize>, Component)], tol: f64) -> u8 {
+/// How the anchors of a base fit the components already placed in the glyph.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AnchorFit {
+    /// An attaching anchor (`_top`) meets the anchor of that name (`top`) of a placed component.
+    Meets,
+    /// It has attaching anchors, and no placed component has an anchor of their names.
+    Unmatched,
+    /// It has no attaching anchor.
+    Without,
+    /// Placed components have anchors of its attaching anchors' names, all of them elsewhere: a
+    /// mark that attaches above (`dotaccentcomb`) where the glyph has one below (`Adotbelow`).
+    Elsewhere,
+}
+
+/// The [`AnchorFit`] of `base` placed at `at` among the components `placed` in the glyph; anchors
+/// meet within the tolerance (at least one unit). Fonts build composites from the marks that attach.
+fn anchor_fit(bases: &Bases, base: &Base, at: Vec2, placed: &[(Vec<usize>, Component)], tol: f64) -> AnchorFit {
     let limit = tol.max(1.0) + EPSILON;
-    let mut attaches = false;
+    let (mut attaches, mut elsewhere) = (false, false);
     for a in &base.layer.anchors {
         let Some(want) = a.name.strip_prefix('_') else { continue };
         attaches = true;
@@ -780,25 +792,34 @@ fn anchor_fit(bases: &Bases, base: &Base, at: Vec2, placed: &[(Vec<usize>, Compo
         for (_, c) in placed {
             let Some(other) = bases.by_name.get(c.glyph.as_str()).and_then(|&i| bases.list.get(i)) else { continue };
             let [.., e, f] = c.affine().as_coeffs();
-            if other.layer.anchors.iter().any(|b| b.name == want && (Point::new(e + b.x, f + b.y) - mark).hypot() <= limit) {
-                return 0;
+            for b in other.layer.anchors.iter().filter(|b| b.name == want) {
+                if (Point::new(e + b.x, f + b.y) - mark).hypot() <= limit {
+                    return AnchorFit::Meets;
+                }
+                elsewhere = true;
             }
         }
     }
-    if attaches { 1 } else { 2 }
+    match (attaches, elsewhere) {
+        (false, _) => AnchorFit::Without,
+        (true, false) => AnchorFit::Unmatched,
+        (true, true) => AnchorFit::Elsewhere,
+    }
 }
 
 /// How well a base that matched at offset `at` fits the glyph, among bases with the same
 /// outline; smaller is better. In order: not `latin_copy` ([`Bases::latin_copies`]: fonts build
 /// `Alphatonos` from `A`, not from `Alpha`, though the recipe and the name point at `Alpha`); the
-/// [`anchor_fit`] (`anchors`), so a mark whose anchor attaches where the glyph has it wins over a
-/// copy without anchors; part of the glyph database's recipe for the glyph ([`Recipe`]); the longer part of the glyph's name it spells
-/// ([`named_len`]); of the glyph's case by a suffix, then of no other case, then of another (a
+/// [`anchor_fit`] (`anchors`), so a mark whose anchor attaches where the glyph has it wins, then
+/// one whose attaching anchors no placed component answers; part of the glyph database's recipe
+/// for the glyph ([`Recipe`]); the longer part of the glyph's name it spells ([`named_len`]); not
+/// a mark that attaches [`AnchorFit::Elsewhere`] (below the recipe and the name, since a designer
+/// may have moved the right mark by hand); of the glyph's case by a suffix, then of no other case, then of another (a
 /// `.lc` mark in a lowercase glyph rather than a `.uc` one, `uni1FFE.tonos` in a capital rather
 /// than `dasia`); fewer suffixes the glyph lacks (`one` rather than `one.tf` in `one.circled`;
 /// `suffixes` are the glyph's); a combining mark; the shorter shift (the copy drawn where the
 /// glyph uses it, such as `two.numr` in a fraction); [`Rank`].
-fn preference(base: &Base, latin_copy: bool, anchors: u8, target: &str, suffixes: &HashSet<&str>, recipe: &Recipe, at: Vec2) -> Pref {
+fn preference(base: &Base, latin_copy: bool, anchors: AnchorFit, target: &str, suffixes: &HashSet<&str>, recipe: &Recipe, at: Vec2) -> Pref {
     // Only a suffix makes a base preferred for its case: by the glyph database alone, `macroncomb`
     // is lowercase and would beat `macronsubcomb` in `blinebelow`.
     let case_fit = match (base.case, recipe.case) {
@@ -807,7 +828,14 @@ fn preference(base: &Base, latin_copy: bool, anchors: u8, target: &str, suffixes
         _ => 1,
     };
     let extra: usize = base.suffixes.iter().filter(|(s, _)| !suffixes.contains(s)).map(|(_, n)| n).sum();
-    (latin_copy, anchors, !recipe.holds(base), Reverse(named_len(base.name, target)), case_fit, extra, !base.comb, at.hypot().round(), base.rank)
+    let attached = match anchors {
+        AnchorFit::Meets => 0,
+        AnchorFit::Unmatched => 1,
+        AnchorFit::Without | AnchorFit::Elsewhere => 2,
+    };
+    let elsewhere = anchors == AnchorFit::Elsewhere;
+    let named = Reverse(named_len(base.name, target));
+    (latin_copy, attached, !recipe.holds(base), named, elsewhere, case_fit, extra, !base.comb, at.hypot().round(), base.rank)
 }
 
 fn pref_cmp(a: &Pref, b: &Pref) -> std::cmp::Ordering {
@@ -818,8 +846,9 @@ fn pref_cmp(a: &Pref, b: &Pref) -> std::cmp::Ordering {
         .then(a.4.cmp(&b.4))
         .then(a.5.cmp(&b.5))
         .then(a.6.cmp(&b.6))
-        .then(a.7.total_cmp(&b.7))
-        .then(a.8.cmp(&b.8))
+        .then(a.7.cmp(&b.7))
+        .then(a.8.total_cmp(&b.8))
+        .then(a.9.cmp(&b.9))
 }
 
 fn better(a: &Pref, b: &Pref) -> bool {
