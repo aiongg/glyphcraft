@@ -25,7 +25,7 @@ pub fn view(ui: &mut Ui, label: &Label, preview: &InstancePreview) {
     let baseline = f64::from(rect.top()) + preview.top * scale;
     let affine = Affine::new([scale, 0.0, 0.0, -scale, f64::from(rect.left()), baseline]);
     let ink = Color32::from(Srgba::from(Env::of(ui).tokens.color.text.normal));
-    if let Some(mesh) = nonzero(&flatten(&preview.outline, affine), rect.intersect(ui.clip_rect()), ink) {
+    if let Some(mesh) = nonzero(&flatten(&preview.outline, affine), rect.intersect(ui.clip_rect()), ink, ui.pixels_per_point()) {
         ui.painter().add(Shape::mesh(mesh));
     }
 }

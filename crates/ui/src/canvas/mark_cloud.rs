@@ -3,22 +3,27 @@
 //!
 //! Which marks attach comes from [`glyphcraft_engine::components::marks`]; a glyph's anchors are its effective ones, so a
 //! composite shows the cloud at the anchors it gets from its components. The marks of one list and anchor are one shape
-//! placed at each glyph's anchor: a fill of their union, worked out once, and on the edited glyph their outlines.
+//! placed at each glyph's anchor: a fill of their union, one texture per zoom step for all the glyphs, and on the
+//! edited glyph their outlines.
 //! [`refresh`] keeps the shapes while a drag runs, and only places them again.
 
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use craft::behavior::kurbo::Affine;
-use egui::{Color32, Mesh, Pos2, Rect, Shape, Stroke};
+use craft::ui::primitives::TextureCache;
+use egui::{Color32, ColorImage, Pos2, Rect, Shape, Stroke, TextureOptions};
 use glyphcraft_engine::components::marks::{attaching_marks, listed_marks};
 use glyphcraft_engine::components::propagate::effective_anchors_with;
 use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Font, LayerSide};
-use glyphcraft_geom::BezPath;
+use glyphcraft_geom::{BezPath, Shape as _};
+use glyphcraft_render::{Style, render_path};
 
+use super::color::paint::{texture_scale, textured_quad};
 use super::layers::PaintCx;
-use super::paint::{fill, flatten, outline_shapes, screen};
+use super::paint::{outline_shapes, screen};
 use super::text::{shows_text, text_mode};
 use super::tools::{Target, target};
 use crate::app::GlyphCraftApp;
@@ -29,16 +34,14 @@ const MAX_ITEMS: usize = 500;
 const MAX_ANCHORS: usize = 16;
 /// Most path elements one cloud holds; marks that would exceed it are left out.
 const MAX_ELEMENTS: usize = 50_000;
-/// Font units per em the fill is worked out at, whatever the font's own.
-const FILL_UNITS: f64 = 1_000.0;
 
 /// The marks of one list that attach at one anchor, around the anchor at (0, 0).
 #[derive(Debug)]
 pub struct MarkShape {
     pub outline: BezPath,
-    /// The fill of their union, in font units.
-    fill: Option<Mesh>,
-    bounds: Rect,
+    bounds: glyphcraft_geom::Rect,
+    /// Tells the outline's textures from those of other shapes.
+    key: u64,
 }
 
 /// The cloud of one anchor on one glyph.
@@ -184,18 +187,25 @@ fn shape(font: &Font, data: &GlyphData, listed: Option<&[String]>, anchor: &str,
     if outline.elements().is_empty() {
         return None;
     }
-    let scale = FILL_UNITS / f64::from(font.units_per_em.max(1));
-    let contours: Vec<Vec<Pos2>> = flatten(&outline, Affine::scale(scale)).into_iter().filter(|c| c.first() == c.last()).collect();
-    let mut fill = fill::nonzero(&contours, Rect::EVERYTHING, Color32::WHITE);
-    let back = (1.0 / scale) as f32;
-    let mut bounds = Rect::NOTHING;
-    if let Some(mesh) = &mut fill {
-        for v in &mut mesh.vertices {
-            v.pos = Pos2::new(v.pos.x * back, v.pos.y * back);
-            bounds.extend_with(v.pos);
+    let mut hasher = DefaultHasher::new();
+    format!("{outline:?}").hash(&mut hasher);
+    Some(Arc::new(MarkShape { bounds: outline.bounding_box(), key: hasher.finish(), outline }))
+}
+
+/// The fill of `shape` in `colour`, on the quad `corners` (its bounds on screen, top left first).
+fn fill(cx: &PaintCx<'_>, shape: &MarkShape, corners: [Pos2; 4], colour: Color32) -> Option<Shape> {
+    let b = shape.bounds;
+    let (scale, width, height) = texture_scale(cx.camera.scale() * f64::from(cx.painter.pixels_per_point()), b)?;
+    let image = || {
+        let to_pixels = Affine::new([scale, 0.0, 0.0, -scale, -b.x0 * scale, b.y1 * scale]);
+        let style = Style { ink: [u8::MAX; 4], background: [0; 4], anti_alias: true };
+        match render_path(&shape.outline, to_pixels, width, height, &style) {
+            Ok(image) => ColorImage::from_rgba_premultiplied([width as usize, height as usize], &image.pixels),
+            Err(_) => ColorImage::filled([1, 1], Color32::TRANSPARENT),
         }
-    }
-    Some(Arc::new(MarkShape { outline, fill, bounds }))
+    };
+    let texture = TextureCache::texture_with(cx.painter.ctx(), ("glyphcraftMarkCloud", shape.key, scale.to_bits()), TextureOptions::LINEAR, image);
+    Some(textured_quad(texture, corners, colour))
 }
 
 pub fn paint(cx: &PaintCx<'_>) {
@@ -219,21 +229,16 @@ pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
             },
         };
         let [x, y] = [origin[0] + part.at[0], origin[1] + part.at[1]];
-        let place = |p: Pos2| screen(cx, [x + f64::from(p.x), y + f64::from(p.y)]);
         let b = part.shape.bounds;
-        let corners = [b.left_top(), b.right_top(), b.left_bottom(), b.right_bottom()].into_iter().filter_map(place);
-        let shown = corners.fold(Rect::NOTHING, |r, p| r.union(Rect::from_min_max(p, p)));
-        if !shown.intersects(cx.rect) {
+        let place = |px: f64, py: f64| screen(cx, [x + px, y + py]);
+        let (Some(p0), Some(p1), Some(p2), Some(p3)) = (place(b.x0, b.y1), place(b.x1, b.y1), place(b.x1, b.y0), place(b.x0, b.y0)) else {
+            continue;
+        };
+        let corners = [p0, p1, p2, p3];
+        if !Rect::from_points(&corners).intersects(cx.rect) {
             continue;
         }
-        if let Some(fill) = &part.shape.fill {
-            let mut mesh = fill.clone();
-            for v in &mut mesh.vertices {
-                v.pos = place(v.pos).unwrap_or(cx.rect.min);
-                v.color = colour;
-            }
-            out.push(Shape::mesh(mesh));
-        }
+        out.extend(fill(cx, &part.shape, corners, colour));
         if part.item.is_none() {
             let stroke = Stroke::new(t.outline_width, t.outline.gamma_multiply(t.mark_cloud_outline_opacity));
             out.extend(outline_shapes(cx, &(Affine::translate((x, y)) * &part.shape.outline), stroke));

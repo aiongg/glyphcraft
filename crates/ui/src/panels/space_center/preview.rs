@@ -2,7 +2,7 @@
 //!
 //! Each line, or each size of a waterfall's one line, is a row. Multi-line text wraps at the panel's width after
 //! the last space that fits, else before the glyph that overflows. Outlines are flattened by the canvas's paint
-//! helper and filled by the nonzero rule in horizontal bands, so counters stay open. Upside down, the whole preview
+//! helper and filled by the nonzero rule, so counters stay open. Upside down, the whole preview
 //! turns half a circle about its middle.
 //!
 //! With Images on, a glyph's placed image (its transform, crop and opacity) is drawn before the glyph, so the glyph
@@ -347,7 +347,7 @@ fn paint(
             let contours = flatten(&art.outline, affine);
             if display.fill
                 && !colored
-                && let Some(mesh) = nonzero(&contours, clip, ink)
+                && let Some(mesh) = nonzero(&contours, clip, ink, painter.pixels_per_point())
             {
                 ink_shapes.push(Shape::mesh(mesh));
             }
@@ -389,19 +389,20 @@ fn paint(
             let band = band_rect(bottom, up).intersect(clip);
             let clipped = painter.with_clip_rect(band);
             clipped.rect_filled(band, 0.0, ink);
-            clipped.extend(ink_shapes.into_iter().map(|shape| recolour(shape, ground)));
+            clipped.extend(ink_shapes.into_iter().map(|shape| recolour(shape, ink, ground)));
         }
         top += height;
     }
     frame
 }
 
-/// `shape` painted in `colour`: a mesh's vertices or a line's stroke.
-fn recolour(shape: Shape, colour: Color32) -> Shape {
+/// `shape`, painted in `ink`, in `colour`: a mesh's vertices, each as opaque as its share of the ink, or a line's
+/// stroke.
+fn recolour(shape: Shape, ink: Color32, colour: Color32) -> Shape {
     match shape {
         Shape::Mesh(mut mesh) => {
             for v in &mut std::sync::Arc::make_mut(&mut mesh).vertices {
-                v.color = colour;
+                v.color = colour.gamma_multiply((f32::from(v.color.a()) / f32::from(ink.a().max(1))).min(1.0));
             }
             Shape::Mesh(mesh)
         }
@@ -419,6 +420,17 @@ mod tests {
 
     fn glyph(offset: f64, advance: f64, breaks_after: bool) -> PlacedGlyph {
         PlacedGlyph { glyph: Some("a".into()), offset, advance, column: None, breaks_after, beam: None }
+    }
+
+    /// The cut-off band's inverse colours keep the soft edges: a vertex at half the ink is at half the other colour.
+    #[test]
+    fn recolouring_keeps_the_soft_edges() {
+        let mut mesh = egui::Mesh::default();
+        mesh.colored_vertex(pos2(0.0, 0.0), Color32::BLACK);
+        mesh.colored_vertex(pos2(1.0, 0.0), Color32::BLACK.gamma_multiply(0.5));
+        let Shape::Mesh(mesh) = recolour(Shape::mesh(mesh), Color32::BLACK, Color32::WHITE) else { panic!("a mesh") };
+        let colours: Vec<Color32> = mesh.vertices.iter().map(|v| v.color).collect();
+        assert_eq!(colours, [Color32::WHITE, Color32::WHITE.gamma_multiply(128.0 / 255.0)]);
     }
 
     /// A line wraps after its last space that fits; a word longer than the row breaks before the glyph that
