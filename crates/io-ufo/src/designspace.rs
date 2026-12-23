@@ -1268,7 +1268,7 @@ fn hand_over_ufo(font: &mut Font, at: usize, gone: &BTreeSet<String>) -> Option<
             continue;
         }
         let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
-        let (unicodes, note, color) = (g.unicodes.clone(), g.info.note.clone(), g.info.color.clone());
+        let (unicodes, note, color) = (g.unicodes.clone(), g.info.note.clone(), g.info.color);
         let taken: HashSet<String> = g.layers.iter().map(|l| l.id.clone()).collect();
         for l in &mut g.layers {
             if l.master == to_id && l.is_master_layer() {
