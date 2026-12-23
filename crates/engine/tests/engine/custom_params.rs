@@ -84,7 +84,13 @@ fn name_properties_scopes_aliases_and_unknown_names() {
     assert_eq!(s.font().unwrap().info.properties.value("designers"), Some("Ann"));
     assert!(font_params(&mut s).is_empty());
     assert!(refused(&mut s, "font.customParameters.add", json!({"scope": "font", "name": "designer", "value": "Bo"})).contains("already"));
-    assert!(refused(&mut s, "font.customParameters.add", json!({"scope": "master", "name": "designers", "value": "Bo"})).contains("masters"));
+    assert!(refused(&mut s, "font.customParameters.add", json!({"scope": "master", "name": "styleNames", "value": "Bo"})).contains("masters"));
+    // A master takes the General fields it is offered.
+    run(&mut s, "font.customParameters.add", json!({"scope": "master", "name": "designers", "value": "Bo"}));
+    run(&mut s, "font.customParameters.set", json!({"scope": "master", "name": "vendorID", "value": "FCFT", "addMissing": true}));
+    let master = &s.font().unwrap().masters[0];
+    assert_eq!((master.properties.value("designers"), master.properties.value("vendorID")), (Some("Bo"), Some("FCFT")));
+    assert!(master.params.is_empty());
     run(&mut s, "font.customParameters.set", json!({"scope": "font", "name": "designers", "value": {"dflt": "Ann", "DEU": "Anna"}}));
     run(&mut s, "font.customParameters.remove", json!({"scope": "font", "name": "designers"}));
     assert!(s.font().unwrap().info.properties.get("designers").is_none());

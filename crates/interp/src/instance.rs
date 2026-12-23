@@ -1621,8 +1621,10 @@ fn interpolate_family_zones<'a>(
 }
 
 /// The list `name` of [`HINT_LISTS`] as an export of master `m` reads it, and whether a parameter
-/// states it: the master's or else the font's, or what the master's alignment zones or stems say.
+/// states it: the master's or else the font's, or what the master's alignment zones or stems say. A
+/// layer source has those of its UFO ([`Font::hint_list_master`]).
 fn hint_list_of(font: &Font, m: &Master, name: &str) -> (Vec<f64>, bool) {
+    let m = font.hint_list_master(m, name);
     let (zones, stems_h, stems_v) = (font.alignment_zones(m), font.stem_widths(m, true), font.stem_widths(m, false));
     let of = |params: &Params| -> Vec<Param> { params.0.iter().filter(|p| !p.disabled && p.name == name).cloned().collect() };
     let mut rows = of(&m.params);
@@ -1663,7 +1665,7 @@ fn interpolate_hint_lists<'a>(
         // The widths of vertical stems are measured horizontally.
         let weights = if name == "postscriptStemSnapV" { &weights.x } else { &weights.y };
         let used: Vec<(&Master, f64)> = weights.iter().filter(|(_, w)| *w != 0.0).filter_map(|(id, w)| Some((get(id)?, *w))).collect();
-        let has = |m: &Master| m.params.0.iter().any(|p| !p.disabled && p.name == name);
+        let has = |m: &Master| font.hint_list_master(m, name).params.0.iter().any(|p| !p.disabled && p.name == name);
         if used.is_empty() || !(has(origin) || used.iter().any(|(m, _)| has(m))) {
             continue;
         }
@@ -2870,6 +2872,22 @@ mod tests {
             m.params.0.push(p);
         }
         for (i, want) in [[480, 496], [500, 518], [520, 540]].into_iter().enumerate() {
+            let (out, notes) = instance_font_with_notes(&font, i, &InterpOptions::default()).unwrap();
+            assert_eq!(out.masters[0].params.get(name), Some(&list(want)), "#{i}");
+            assert!(notes.is_empty(), "{notes:?}");
+        }
+        // A layer of the thin source's UFO at 500 has the list of that UFO.
+        let masters = Arc::make_mut(&mut font.masters);
+        let mut medium = Master { params: Params::default(), ..masters[0].clone() };
+        (medium.id, medium.name, medium.location) = ("medium".into(), "Medium".into(), vec![500.0]);
+        for m in [&mut masters[0], &mut medium] {
+            m.extra.insert(glyphcraft_model::Family::Designspace, "filename", Value::String("Thin.ufo".into()));
+        }
+        medium.extra.insert(glyphcraft_model::Family::Designspace, "layer", Value::String("medium".into()));
+        masters.push(medium);
+        let layer = Layer { id: "medium".into(), master: "medium".into(), ..font.glyph("n").unwrap().layers[0].clone() };
+        font.glyph_mut("n").unwrap().layers.push(layer);
+        for (i, want) in [[480, 496], [480, 496], [520, 540]].into_iter().enumerate() {
             let (out, notes) = instance_font_with_notes(&font, i, &InterpOptions::default()).unwrap();
             assert_eq!(out.masters[0].params.get(name), Some(&list(want)), "#{i}");
             assert!(notes.is_empty(), "{notes:?}");
