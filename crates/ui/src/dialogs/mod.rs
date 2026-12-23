@@ -37,6 +37,7 @@ pub mod glyph_picker;
 mod glyph_set;
 mod guide_properties;
 pub mod guide_scope;
+mod hint_tools;
 mod host;
 pub mod import;
 pub mod interp;
@@ -68,6 +69,7 @@ pub mod smart_settings;
 pub mod spec;
 pub mod start_window;
 pub mod status_definitions;
+mod stem_width;
 pub mod strike_properties;
 pub mod tt;
 pub mod unsaved;
@@ -144,6 +146,8 @@ pub const SPECS: &[&[DialogSpec]] = &[
     rename_by_namelist::SPECS,
     status_definitions::SPECS,
     layers::SPECS,
+    hint_tools::SPECS,
+    stem_width::SPECS,
 ];
 
 /// Runs every dialog module for this pass.

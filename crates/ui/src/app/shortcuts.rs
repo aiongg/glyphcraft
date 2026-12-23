@@ -343,6 +343,45 @@ mod tests {
         assert_eq!(script.label, "org.test.script");
     }
 
+    /// With nothing focused, an arrow with modifiers is the canvas's: in edit mode it moves the selected node and leaves
+    /// the sidebearings alone, in text mode it kerns the pair at the cursor.
+    #[test]
+    fn arrows_with_modifiers_reach_the_canvas_with_nothing_focused() {
+        use craft::ui::runtime::commands::CommandRef;
+        use glyphcraft_engine::model::Shape;
+
+        let mut session = glyphcraft_engine::Session::with_document();
+        for glyph in ["A", "V"] {
+            session.execute("glyph.newGlyph", &json!({"name": glyph})).ok();
+        }
+        session.execute("path.addRectangle", &json!({"glyph": "A", "x": 100, "y": 100, "width": 200, "height": 200})).unwrap();
+        let mut t = TestApp::with(session);
+        t.app.sent.push(crate::app::Msg::View(crate::app::ViewMsg::SelectGlyph("A".into())));
+        t.frames(2);
+        t.app.fire(CommandRef::with_params("selection.set", json!({"points": [[0, 2]]})));
+        t.frames(2);
+        let read = |t: &TestApp| {
+            let layer = &t.app.session.font().unwrap().glyph("A").unwrap().layers[0];
+            let Shape::Path(path) = &layer.shapes[0] else { panic!("the rectangle") };
+            (layer.width, path.nodes[0].point().x, path.nodes[2].point().x)
+        };
+        let (width, still, moved) = read(&t);
+        press(&mut t, Key::ArrowRight, Modifiers::COMMAND);
+        t.frame();
+        assert_eq!(read(&t), (width, still, moved + 100.0), "{}", t.app.status);
+        assert!(!crate::app::catalog::shortcut_works("spacing.increaseRightSidebearing", false, "select"));
+
+        t.app.fire(CommandRef::with_params("editView.setText", json!({"glyphs": ["A", "V"]})));
+        t.app.fire(CommandRef::with_params("editView.toggleTextMode", json!({"mode": "text"})));
+        t.app.fire(CommandRef::with_params("editView.setCursor", json!({"index": 1})));
+        t.frames(2);
+        let before = t.app.session.active().unwrap().revision;
+        // Control and Alt: the command key off the Mac.
+        press(&mut t, Key::ArrowLeft, if cfg!(target_os = "macos") { Modifiers::CTRL } else { Modifiers::COMMAND } | Modifiers::ALT);
+        t.frame();
+        assert_ne!(t.app.session.active().unwrap().revision, before, "{}", t.app.status);
+    }
+
     #[test]
     fn a_corrupt_stored_shortcut_is_dropped_with_a_notice() {
         let mut t = TestApp::new();

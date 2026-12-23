@@ -4836,7 +4836,7 @@ notes = "Moved from M12 to M13 with the two network checks (docs/plans/M12.md §
 [[command]]
 id = "path.eraseOpenCorners"
 label = "Erase Open Corners"
-menu = []
+menu = ["Path"]
 shortcut = ""
 kind = "engine"
 params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]]} → {erased: count, skipped: [[shape, node]], selection}"
@@ -4846,7 +4846,7 @@ summary = "Trims each open corner (two segments that cross just before they meet
 ref = "Our design; docs/spec/21-qa.md § 5 (fix eraseOpenCorners)"
 status = "inferred"
 own = true
-notes = "The audit fix eraseOpenCorners runs it; added by the M12 spec pass because no other chapter has the command."
+notes = "The audit fix eraseOpenCorners runs it; added by the M12 spec pass because no other chapter has the command. Path › Erase Open Corners acts on the selected corner nodes, else on every open corner of the layer."
 guesses = ["A corner counts only when the crossing lies in the later half of the first segment and the earlier half of the second, so the part dropped is the smaller one; watching the reference's Erase Open Corners on a corner with a long loop would settle it.", "The new corner node and the handles of the split curves are rounded to the font's grid; checking the coordinates the reference writes after erasing a corner on a curve would settle it."]
 
 [[command]]

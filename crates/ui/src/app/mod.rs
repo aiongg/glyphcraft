@@ -868,6 +868,15 @@ impl ShellApp for GlyphCraftApp {
             if by_key && !catalog::shortcut_works(&command.id, self.font_view_shows(), self.view.tool) {
                 continue;
             }
+            // A spacing or kerning key pressed while a button has the keyboard acts on the text as it does on the canvas.
+            if by_key && let Some(id) = crate::canvas::text::input::side_shortcut(&command.id) {
+                if fired.phase != FirePhase::Release
+                    && let Err(error) = crate::canvas::text::input::shortcut(self, id)
+                {
+                    self.status = error;
+                }
+                continue;
+            }
             // A held tool key fires again on release; the tool stays.
             if fired.phase != FirePhase::Release && !clipboard::to_focused_list(self, &command, by_key) {
                 self.fire(command);

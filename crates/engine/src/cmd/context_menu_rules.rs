@@ -25,7 +25,8 @@ pub const GUIDE_PROPERTIES: &str = guide_drag::PROPERTIES_DIALOG;
 
 /// Commands that take selection targets but act on the whole layer when given none (their params docs say so), so
 /// they stay enabled without a selection.
-const WHOLE_LAYER_WITHOUT_TARGETS: &[&str] = &["edit.copy", "edit.cut", "path.expandOutline", "path.expandOutlineForAllMasters"];
+const WHOLE_LAYER_WITHOUT_TARGETS: &[&str] =
+    &["edit.copy", "edit.cut", "path.expandOutline", "path.expandOutlineForAllMasters", "path.eraseOpenCorners"];
 
 /// The target lists a selection can fill, their parameter keys, and what to select for them.
 const OBJECT_TARGETS: &[(TargetKind, &str, &str)] = &[
@@ -113,6 +114,7 @@ pub fn visible(scene: &Scene, selection: &Selection, id: &str) -> bool {
         "guide.unlock" => guides_locked,
         _ if id.starts_with("guide.") && guides_locked && id != "guide.add" && id != "guide.addGlobal" => false,
         "guide.lock" => !guides_locked,
+        "guide.sliceContours" => guides.len() == 1,
         "guide.makeGlobal" => guides.is_empty() || guides.iter().any(|(r, _)| r.scope == GuideScope::Local),
         "guide.makeLocal" => guides.iter().any(|(r, _)| r.scope == GuideScope::Global),
         GUIDE_PROPERTIES => matches!(guides.as_slice(), [(r, g)] if guide_drag::editable(scene, *r, g)),

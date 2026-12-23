@@ -30,9 +30,11 @@ pub mod tools;
 
 use craft::behavior::CanvasView;
 use craft::behavior::kurbo::Size;
+use craft::keymap::Mods;
 use craft::ui::canvas::{Canvas, CanvasTool, NavigationOptions, NoTool, ToolHost, canvas_space, tool_pass};
 use craft::ui::contract::{Bind, ShowContainer as _, Tracked};
 use craft::ui::runtime::env::Env;
+use craft::ui::runtime::focus::NudgeMods;
 use craft_ext::ui::runtime::access::{listening, report};
 use egui::Ui;
 
@@ -143,6 +145,18 @@ pub struct CanvasProps<'a> {
     pub hinting: hinting::HintPaint<'a>,
 }
 
+/// The arrows with every combination of modifiers are the tool's, also while nothing in the window has the keyboard: the
+/// tools read Cmd, Ctrl and Alt with an arrow as steps, and text mode as the spacing and kerning shortcuts.
+const ARROWS: NudgeMods = {
+    let mut set = NudgeMods::NONE;
+    let mut at = 0u8;
+    while at < 16 {
+        set = set.with(Mods { cmd: at & 1 != 0, ctrl: at & 2 != 0, alt: at & 4 != 0, shift: at & 8 != 0 });
+        at += 1;
+    }
+    set
+};
+
 /// Shows the canvas; what the active tool's gestures posted goes to `sent`.
 pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<ChromeWords>();
@@ -158,7 +172,7 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) {
     // The view scrolls freely: the document is the edited glyph alone, and the text around it reaches past it.
     let mut navigation = NavigationOptions::default();
     navigation.overscroll = true;
-    let mut canvas = Canvas::new(words.document.clone()).view(Bind::bound(&mut *props.view)).navigation(navigation);
+    let mut canvas = Canvas::new(words.document.clone()).view(Bind::bound(&mut *props.view)).navigation(navigation).body_nudges(ARROWS);
     if let Some(size) = document {
         canvas = canvas.document(size);
     }

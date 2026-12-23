@@ -831,7 +831,7 @@ origin = "fontlab"
 [[command]]
 id = "autometer.setStemWidth"
 label = "Set Stem Width"
-menu = []
+menu = ["Path"]
 shortcut = ""
 kind = "engine"
 params = "{glyph: name, layer?: id, side?: foreground|background, stem: index, width? | by? | snap?: true, minWidth?, maxWidth?} → {was, width, moved}"
@@ -845,6 +845,19 @@ guesses = [
 ]
 origin = "fontlab"
 notes = "The command behind autometer.editStemNumerically. `width` in the result is the width after the moved nodes are rounded to the grid."
+
+[[panel]]
+id = "dialog.stemWidth"
+label = "Set Stem Width"
+location = "dialog"
+controls = ["Stem pop-up: direction, width and place of each stem that can change", "Change By field", "Use the Master's Stem Value checkbox"]
+area = "guides-metrics"
+milestone = "M13"
+summary = "Dialog of Path › Set Stem Width: picks one of the layer's measured stems and changes its width, with a live preview."
+ref = "Our design; docs/ui.md"
+status = "inferred"
+own = true
+notes = "Lists the `editable` stems of `autometer.measure` with its default width range, as they were when the dialog opened, and previews `autometer.setStemWidth` with `by` or `snap`. A layer without such a stem says so in the status line."
 
 [[command]]
 id = "font.recalculateMeasurements"
@@ -2594,7 +2607,7 @@ notes = "Moved from M10 to M13 by the M10 planning pass: it comes from a seconda
 [[command]]
 id = "hint.tt.setProgramText"
 label = "Set TrueType Hint Program"
-menu = []
+menu = ["Glyph", "TrueType Hinting"]
 shortcut = ""
 kind = "engine"
 params = "{glyph: name, master?: id (default the main master), program: string}"
@@ -2611,6 +2624,19 @@ guesses = [
   "A Delta keys its cells by the stored column key, the form a round trip must keep; a name of a master or instance is accepted when reading.",
 ]
 observe = ["T3: in the reference app's Code panel, list a glyph with a Snap, a Stem and a Delta and note how each line spells its points, zone and stem references and delta sizes."]
+
+[[panel]]
+id = "dialog.trueTypeProgram"
+label = "TrueType Instructions as Text"
+location = "dialog"
+controls = ["text field with one instruction per line", "Apply button"]
+area = "hinting-tt"
+milestone = "M13"
+summary = "Dialog of Glyph › TrueType Hinting › Set TrueType Hint Program: edits the shown glyph's instructions as text."
+ref = "Our design; docs/ui.md"
+status = "inferred"
+own = true
+notes = "Opens with `hint.tt.getProgramText` of the shown glyph, in the shown master when it is a hint master, else in the main master. A text that does not parse keeps the dialog open with the line that is wrong."
 
 [[command]]
 id = "hint.tt.getProgramText"
@@ -5382,7 +5408,7 @@ summary = "Sets per-guide display and snapping properties: an individual colour,
 ref = "RoboFont reference › Guidelines (popover fields: Color, Magnetic, Show Measurements)"
 status = "docs"
 origin = "robofont"
-notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft writes the colour to the guide's own colour (the one `guide.setProperties` sets), `showMeasurements` to its measurement switch, and the magnetism, a snapping distance in screen points, to its `.glyphs` user data (`com.glyphcraft.guideMagnetic`). A dragged point snaps to a guide with magnetism within that distance instead of the snap distance, nearer or farther, for every snap line the guide offers (`glyphcraft_tools::snap_guides`)."
+notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft writes the colour to the guide's own colour (the one `guide.setProperties` sets), `showMeasurements` to its measurement switch, and the magnetism, a snapping distance in screen points, to its `.glyphs` user data (`com.glyphcraft.guideMagnetic`). A dragged point snaps to a guide with magnetism within that distance instead of the snap distance, nearer or farther, for every snap line the guide offers (`glyphcraft_tools::snap_guides`). In the window the colour and the measurements are set in Guide Properties, and the magnetism in the guide part of the Info box."
 guesses = [
   "Magnetism is a distance in screen points from 0 to 100, 0 meaning not magnetic, as the manual's number field suggests.",
   "A guide without magnetism still snaps with the ordinary snap distance; magnetism replaces that distance for its guide, also when it is smaller.",
@@ -5394,6 +5420,7 @@ id = "guide.sliceContours"
 label = "Slice Along Guide"
 menu = []
 shortcut = ""
+context = ["canvas.guide"]
 kind = "engine"
 params = "{glyph, layer?, side?, guide: guideRef, addPointsOnly?: bool, glyph: name}"
 area = "path-ops"
@@ -5402,7 +5429,7 @@ summary = "Cuts the glyph's contours along a guide exactly as a knife stroke alo
 ref = "RoboFont reference › Guidelines (contextual menu); Slice Tool"
 status = "docs"
 origin = "robofont"
-notes = "Documented in the RoboFont reference; not yet observed. Without addPointsOnly the command runs path.cutWithLine along the guide's line, extended past every path."
+notes = "Documented in the RoboFont reference; not yet observed. Without addPointsOnly the command runs path.cutWithLine along the guide's line, extended past every path. The guide's context menu offers it for one selected guide that is not locked."
 
 [[command]]
 id = "view.showOutlineErrors"

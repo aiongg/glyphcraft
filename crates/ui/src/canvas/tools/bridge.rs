@@ -16,9 +16,11 @@ use crate::app::Msg;
 use crate::canvas::ActiveTool;
 use crate::canvas::camera::Camera;
 
+const ALT_SHIFT: Mods = Mods { shift: true, ..Mods::ALT };
+
 /// The chords the tools take from the app's shortcuts beside the plain deletes: the tool letters (Shift steps through
 /// a shared letter), `G` (a guide along the measurement ruler), Space and Cmd+Space (the Hand and the Zoom tool while
-/// held), Tab and Shift+Tab (select the next or previous object), Shift+Delete and Alt+Delete.
+/// held), Tab and Shift+Tab (select the next or previous object), and Delete with Shift, Alt or both.
 const KEYS: &[Chord] = &[
     Chord::new(Mods::NONE, CKey::V),
     Chord::new(Mods::SHIFT, CKey::V),
@@ -48,6 +50,8 @@ const KEYS: &[Chord] = &[
     Chord::new(Mods::SHIFT, CKey::Backspace),
     Chord::new(Mods::ALT, CKey::Delete),
     Chord::new(Mods::ALT, CKey::Backspace),
+    Chord::new(ALT_SHIFT, CKey::Delete),
+    Chord::new(ALT_SHIFT, CKey::Backspace),
 ];
 
 /// The chords the TrueType Instructor takes: every plain letter (its instruction keys, and no letter switches tools

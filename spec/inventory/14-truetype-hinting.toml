@@ -115,8 +115,8 @@ status = "handbook"
 
 [[command]]
 id = "autohint.tt.run"
-label = "Autohint TrueType"
-menu = []
+label = "Autohint Whole Font"
+menu = ["Glyph", "TrueType Hinting"]
 shortcut = ""
 kind = "engine"
 params = "{glyphs?: [names], excludeGlyphs?: [names], instance?: name, options?: string, controlInstructions?: string, hintAll?: bool}"
@@ -128,6 +128,19 @@ status = "inferred"
 guesses = ["Whether an edge outside a zone is close enough to take its row is measured from the flat edge of the zone and scaled by the x-height of the Latin zones in every script; a flat extreme outside a zone that belongs to no stem stays where it is, where ttfautohint moves it onto the row too.", "Above 3/4 pixel of overshoot a GlyphCraft autohinted build keeps flat extremes on the zone's row and puts round ones the rounded overshoot past it, where ttfautohint leaves both to its free edges, whose flat tops are then off the row by up to half a pixel.", "The built-in TrueType autohinter is GlyphCraft's own (decided in M10 § 7, question 2): Snap and Stem instructions from the PostScript autohinter's zone and stem analysis, compiled with the manual-instruction compiler; ttfautohint runs instead when the TTFAutohint binary path parameter names one; the reference app's built-in autohinter is ttfautohint."]
 notes = "Facts from the ttfautohint manual and black-box runs (M10 planning pass): it accepts TrueType outlines only; it replaces cvt, fpgm and prep, always writes gasp with one record (65535: all four bits), removes hdmx, LTSH and VDMX and puts a dummy DSIG; on Oswald Italic it instructed 339 of 555 glyphs and none of the composites; on a static Inter (2,937 glyphs) it takes 0.09 s; rehinting a dehinted font with a later 1.8.4 build gave identical bytecode sizes, so it can serve as a byte-level oracle. fontmake runs it only for TrueType output, with -a or when an instance carries TTFAutohint options. M10.52b: overshoots show from half a pixel in an autohinted build unless TTFOvershootSuppressionBelowPPM is set. The rule is fitted to ttfautohint 1.8.4.16's rows on synthetic fonts (overshoots of 10 to 60 units at 2,000 per em, 8 to 200 PPM): the zone's overshoot at the size, scaled by the x-height factor, shows as nothing under 1/2 pixel, as 1/2 pixel from 1/2 and as 1 pixel from 3/4; above that ttfautohint switches the zone off and rounds the edges one by one, which puts the round extreme a whole number of pixels past the row. A round extreme past half of the zone's size takes the overshoot, all of them alike; nearer ones, and flat extremes, stay on the row. H.tt.3: a stem in no zone goes where ttfautohint 1.8.4.16 puts free bars on synthetic fonts (30 to 200 units per 1,000 em, 9 to 50 PPM; 98 to 99 of 100 places), after the x-height scaling: up to 1 pixel wide it is centred between two rows, under 3/2 pixels its centre lies 13/32 above a row, and a wider one has an edge on a row. The stem moves as far as the lowest edge on a zone was moved, or the lowest free stem when no edge is on one. An edge outside a zone takes its row while it is at most 1/40 em and under half a pixel from it. A locked glyph is skipped and listed in `skipped`."
 observe = ["T3: export a TTF with Autohint on from a font whose glyphs carry TrueType instructions; render a hinted glyph at 12 PPM and note whether the manual instructions or the autohinter's result shows."]
+
+[[panel]]
+id = "dialog.autohintTrueType"
+label = "Autohint Whole Font"
+location = "dialog"
+controls = ["Replace Existing Instructions checkbox", "Autohint button"]
+area = "hinting-tt"
+milestone = "M10"
+summary = "Dialog of Glyph › TrueType Hinting › Autohint Whole Font: adds instructions to every exporting glyph."
+ref = "Our design; docs/ui.md"
+status = "inferred"
+own = true
+notes = "Runs `autohint.tt.run` with `hintAll`, which the dialog opens with off, so that instructions set by hand stay; the command's own default is on."
 
 [[command]]
 id = "autohint.tt.runFont"
@@ -746,7 +759,7 @@ observe = [
 [[command]]
 id = "hint.tt.removeImportedHinting"
 label = "Remove Imported TrueType Hinting"
-menu = []
+menu = ["Glyph", "TrueType Hinting"]
 shortcut = ""
 kind = "engine"
 params = "{glyphPrograms?: bool, controlValueProgram?: bool, gasp?: bool}"
@@ -761,6 +774,19 @@ guesses = [
   "The gasp Table parameter stays unless gasp is true, since an unhinted font may still want its rendering ranges; whether the owner wants it removed by default would settle it.",
   "Locked glyphs with an imported program are skipped and listed only with `controlValueProgram: false`; else the command refuses, since a program that stays needs the font's control values, prep and fpgm. No source describes this; a request for the other choice would settle it.",
 ]
+
+[[panel]]
+id = "dialog.removeImportedHinting"
+label = "Remove Imported TrueType Hinting"
+location = "dialog"
+controls = ["Glyph Programs checkbox", "Font Programs and Control Values checkbox", "Smoothing Ranges checkbox", "Remove button"]
+area = "hinting-tt"
+milestone = "M10"
+summary = "Dialog of Glyph › TrueType Hinting › Remove Imported TrueType Hinting: chooses which parts of the hinting an opened font brought are removed."
+ref = "Our design; docs/ui.md"
+status = "inferred"
+own = true
+notes = "The checkboxes are `glyphPrograms`, `controlValueProgram` and `gasp`. In a font without imported hinting it does not open and the status line says so."
 
 # ---------------------------------------------------------------------------------------------
 # gasp

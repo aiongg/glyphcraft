@@ -3,6 +3,7 @@
 //! (`glyphcraft_tools::guide_drag::properties`).
 
 use craft::ui::contract::PlainData;
+use glyphcraft_engine::model::guide_data;
 use glyphcraft_tools::guide_drag;
 use glyphcraft_tools::selection::GuideScope;
 use serde_json::{Map, Value};
@@ -30,6 +31,8 @@ pub struct GuideBox {
     pub relative_to: String,
     pub measurement: bool,
     pub name: String,
+    /// The distance in screen points within which dragged points snap to the guide; 0 for none.
+    pub magnetism: f64,
     /// The global guide's stored filter, empty for none.
     pub filter: String,
     /// The guide may not change: it is locked, or it is local to a locked glyph.
@@ -64,6 +67,7 @@ pub fn guide_box(cx: &ProjectCx<'_>, tools: &Tools) -> Option<GuideBox> {
         relative_to: text("relativeTo"),
         measurement: flag("measurement"),
         name: text("name"),
+        magnetism: guide_data::magnetism(g).unwrap_or(0.0),
         filter: g.filter.clone().unwrap_or_default(),
         locked: !guide_drag::editable(&scene, r, g),
     })

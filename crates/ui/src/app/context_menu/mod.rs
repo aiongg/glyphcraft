@@ -165,8 +165,9 @@ const OBJECT_ITEMS: &[(&str, &[&str])] = &[
 ];
 
 /// Commands whose registry entries list a context but that the menus leave out: the attachment anchor is chosen from
-/// the anchor menu of the component Info box.
-const HIDDEN: &[&str] = &["component.setAnchor"];
+/// the anchor menu of the component Info box, and a guide's colour and magnetism are set in Guide Properties and the
+/// Info box.
+const HIDDEN: &[&str] = &["component.setAnchor", "guide.setAppearance"];
 
 /// Items that open a dialog for their choice instead of running at once.
 pub const ASKS: &[&str] = &["glyph.componentFromSelection"];
@@ -251,6 +252,7 @@ const ORDER: &[&str] = &[
     "guide.unlock",
     "guide.remove",
     "guide.toggleMeasurement",
+    "guide.sliceContours",
     "hint.ps.addHorizontalHint",
     "hint.ps.addVerticalHint",
     "hint.ps.makeGhostHint",
