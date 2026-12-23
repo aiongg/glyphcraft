@@ -112,6 +112,17 @@ fn variation_subs(v: &VariableFont, wght: f32) -> Vec<(String, String, String)> 
     out
 }
 
+/// A plan of records that convert, each with its substitutions and the lookup it adds.
+pub(crate) fn plan_of(records: &[((u16, u16), u16)]) -> Alternates {
+    let record = |(pair, lookup): &((u16, u16), u16)| Record {
+        region: Vec::new(),
+        tags: BTreeSet::new(),
+        pairs: vec![*pair],
+        lookups: BTreeSet::from([*lookup]),
+    };
+    Alternates { records: records.iter().map(record).collect(), kept_lookups: BTreeSet::new(), total: records.len() }
+}
+
 fn alternate_layers<'a>(font: &'a Font, name: &str) -> Vec<&'a Layer> {
     font.glyph(name).unwrap().layers.iter().filter(|l| !l.info.attrs.axis_rules.is_empty()).collect()
 }

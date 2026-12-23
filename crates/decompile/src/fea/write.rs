@@ -8,12 +8,14 @@
 //! chunks of lines into text and names the glyph sets that repeat.
 //!
 //! Input is untrusted: every record, glyph and rule read is charged to [`MAX_LAYOUT_WORK`],
-//! the text is capped by the caller ([`super::MAX_TEXT`] on open), and lookup nesting is
-//! followed at most [`super::MAX_NESTING`] deep.
+//! what the lines hold until they are written to [`MAX_LAYOUT_MEMORY`], the text is capped by the
+//! caller ([`super::MAX_TEXT`] on open) and counted before any of it is written, and lookup
+//! nesting is followed at most [`super::MAX_NESTING`] deep.
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
+use std::sync::Arc;
 
 use skrifa::raw::tables::base::{Base, MinMax};
 use skrifa::raw::tables::gdef::{CaretValue, Gdef};
@@ -33,6 +35,23 @@ use crate::peaks::DeltaWork;
 /// Most units of work (records, glyphs, rules) spent reading one font's layout tables.
 pub const MAX_LAYOUT_WORK: usize = 50_000_000;
 
+/// Most bytes the lines read from one font may hold, by estimate. A few kilobytes of tables can give
+/// millions of rules, as subtables may share one place in the font. A kerning pair takes about 280
+/// bytes, so this holds nearly twice the 2,000,000 pairs the kerning reader takes.
+pub const MAX_LAYOUT_MEMORY: usize = 1 << 30;
+
+/// The bytes a short piece of text takes besides its characters.
+const ALLOCATION: usize = 32;
+
+/// One step of indentation.
+const INDENT: &str = "    ";
+
+/// The bytes a rule takes at least.
+const STATEMENT: usize = 192;
+
+/// The length of the name [`Writer::glyph_text`] gives a glyph id the font does not have.
+const UNNAMED_LEN: usize = 10;
+
 /// A table or feature tag as bytes.
 pub type T4 = [u8; 4];
 
@@ -51,6 +70,8 @@ pub enum FeaError {
     Invalid(String),
     /// Reading needs more than [`MAX_LAYOUT_WORK`] units of work.
     TooMuchWork,
+    /// The rules read would hold more than [`MAX_LAYOUT_MEMORY`] bytes.
+    TooMuchMemory,
     /// The text would be longer than this many bytes.
     TooLong(usize),
 }
@@ -60,6 +81,7 @@ impl fmt::Display for FeaError {
         match self {
             FeaError::Invalid(m) => f.write_str(m),
             FeaError::TooMuchWork => write!(f, "the layout tables need more than {MAX_LAYOUT_WORK} units of work to read"),
+            FeaError::TooMuchMemory => write!(f, "the rules of the layout tables need more than {} MB of memory", MAX_LAYOUT_MEMORY >> 20),
             FeaError::TooLong(n) => write!(f, "the feature code would be larger than {n} bytes"),
         }
     }
@@ -88,16 +110,37 @@ fn sanitize(s: &str) -> String {
 /// The work left for one run; every record, glyph and rule read is charged before it is used.
 struct Budget {
     left: usize,
+    /// The bytes left for what the lines hold.
+    room: usize,
     /// A charge was refused: what was read is not all there is.
     exceeded: bool,
+    /// There was no room for a line; every charge after it is refused.
+    full: bool,
 }
 
 impl Budget {
     fn new() -> Self {
-        Self { left: MAX_LAYOUT_WORK, exceeded: false }
+        Self { left: MAX_LAYOUT_WORK, room: MAX_LAYOUT_MEMORY, exceeded: false, full: false }
+    }
+
+    /// Takes `bytes` of the room for lines.
+    fn hold(&mut self, bytes: usize) -> R<()> {
+        match self.room.checked_sub(bytes) {
+            Some(room) if !self.full => {
+                self.room = room;
+                Ok(())
+            }
+            _ => {
+                self.full = true;
+                Err(FeaError::TooMuchMemory)
+            }
+        }
     }
 
     fn charge(&mut self, units: usize) -> R<()> {
+        if self.full {
+            return Err(FeaError::TooMuchMemory);
+        }
         match self.left.checked_sub(units) {
             Some(left) => {
                 self.left = left;
@@ -223,6 +266,14 @@ impl Line {
         matches!(self.pieces.as_slice(), [Piece::Text(t)] if t == "subtable;")
     }
 
+    /// About how many bytes the line holds.
+    fn bytes(&self) -> usize {
+        let texts = self.pieces.iter().map(|p| if let Piece::Text(t) = p { t.len().saturating_add(ALLOCATION) } else { 0 });
+        let refs = self.refs.len().saturating_mul(size_of::<u16>());
+        let pieces = self.pieces.len().saturating_mul(size_of::<Piece>());
+        texts.fold(size_of::<Self>().saturating_add(pieces).saturating_add(refs), usize::saturating_add)
+    }
+
     /// A rule, not a comment or a subtable break.
     fn is_rule(&self) -> bool {
         !self.is_subtable_break() && !matches!(self.pieces.first(), Some(Piece::Text(t)) if t.starts_with('#'))
@@ -334,6 +385,15 @@ struct CtxRule {
     records: Vec<(u16, u16)>,
 }
 
+impl CtxRule {
+    /// About how many bytes the rule holds.
+    fn bytes(&self) -> usize {
+        let set = |s: &Vec<u16>| size_of::<Vec<u16>>().saturating_add(ALLOCATION).saturating_add(s.len().saturating_mul(size_of::<u16>()));
+        let sets = self.back.iter().chain(&self.input).chain(&self.look).map(set);
+        sets.fold(size_of::<Self>().saturating_add(self.records.len().saturating_mul(size_of::<(u16, u16)>())), usize::saturating_add)
+    }
+}
+
 /// What [`Writer::render`] gives.
 pub struct Rendered {
     /// Named glyph classes: name without `@`, members separated by spaces.
@@ -367,14 +427,27 @@ impl ReadOptions<'static> {
     pub const ALL: ReadOptions<'static> = ReadOptions { tables: &LAYOUT_TABLES, exclude: &[], only: &[], set_names: false };
 }
 
+/// The work left for reading a font's layout tables, when it is read more than once.
+pub(crate) struct Work {
+    /// Units of [`MAX_LAYOUT_WORK`].
+    pub units: usize,
+    pub deltas: DeltaWork,
+}
+
+impl Default for Work {
+    fn default() -> Self {
+        Work { units: MAX_LAYOUT_WORK, deltas: DeltaWork::default() }
+    }
+}
+
 /// Reads layout tables into lines and renders them; see the module notes.
 pub struct Writer<'a> {
     raw: &'a [String],
     names: Vec<String>,
     budget: Budget,
     count: usize,
-    sets: Vec<Vec<u16>>,
-    set_ids: HashMap<Vec<u16>, usize>,
+    sets: Vec<Arc<[u16]>>,
+    set_ids: HashMap<Arc<[u16]>, usize>,
     unsupported: Notes,
     gdef: Option<Gdef<'a>>,
     /// The glyphs of each mark attachment class of `GDEF`, read when a lookup flag first names one.
@@ -431,6 +504,17 @@ impl<'a> Writer<'a> {
         }
     }
 
+    /// Reads with the work `work` instead of a full budget.
+    pub(crate) fn set_work(&mut self, work: Work) {
+        self.budget.left = work.units;
+        self.deltas = work.deltas;
+    }
+
+    /// The work reading left.
+    pub(crate) fn take_work(&mut self) -> Work {
+        Work { units: std::mem::take(&mut self.budget.left), deltas: std::mem::take(&mut self.deltas) }
+    }
+
     /// Names the masters of a variable font, so variation indices are written as variable values
     /// (`(100 wght=1n:140)`). `locations` holds each non-default master as `(axis tag, normalized
     /// coordinate)` pairs in `fvar` order; the axes a master leaves at the default are written out
@@ -476,7 +560,7 @@ impl<'a> Writer<'a> {
                         }
                     }
                     Piece::Set(id, _) => {
-                        for g in self.sets.get(*id).into_iter().flatten() {
+                        for g in self.sets.get(*id).into_iter().flat_map(|s| s.iter()) {
                             if among.contains(g) {
                                 out.insert(*g);
                             }
@@ -491,8 +575,22 @@ impl<'a> Writer<'a> {
 
     /// Records a construct without feature syntax and returns its comment line.
     pub fn note(&mut self, what: &str) -> Line {
+        // Kept in the list and once more to find it again. A refusal shows at the next charge.
+        let _ = self.budget.hold(what.len().saturating_add(ALLOCATION).saturating_mul(2));
         self.unsupported.push(what.to_string());
         Line::text(0, format!("# not written: {what}"))
+    }
+
+    /// `line`, once there is room for what it holds.
+    fn held(&mut self, line: Line) -> R<Line> {
+        self.budget.hold(line.bytes())?;
+        Ok(line)
+    }
+
+    /// `rule`, once there is room for what it holds.
+    fn held_rule(&mut self, rule: CtxRule) -> R<CtxRule> {
+        self.budget.hold(rule.bytes())?;
+        Ok(rule)
     }
 
     pub fn lookup_name(&self, table: T4, li: u16) -> String {
@@ -554,12 +652,14 @@ impl<'a> Writer<'a> {
                                 fea_tag(tag),
                                 fea_tag(table)
                             ));
-                            out.head.push(line);
+                            out.head.push(self.held(line)?);
                             continue;
                         };
                         if slot.is_none() {
                             *slot = Some(format!("{}_{}_{}_{li}", sanitize_tag(tag), sanitize_tag(*script), sanitize_tag(*language)));
                         }
+                        // A statement of the feature calls it in each language system.
+                        self.budget.hold(STATEMENT)?;
                         roots.push(li);
                         entry.1.push((table, li));
                     }
@@ -616,17 +716,24 @@ impl<'a> Writer<'a> {
             out.base = self.base_block(&base)?;
         }
         // Lookup flags and variable values are read on past the limit.
-        if self.budget.exceeded { Err(FeaError::TooMuchWork) } else { Ok(out) }
+        if self.budget.full {
+            Err(FeaError::TooMuchMemory)
+        } else if self.budget.exceeded {
+            Err(FeaError::TooMuchWork)
+        } else {
+            Ok(out)
+        }
     }
 
     fn set(&mut self, mut glyphs: Vec<u16>) -> usize {
         glyphs.sort_unstable();
         glyphs.dedup();
-        if let Some(id) = self.set_ids.get(&glyphs) {
+        if let Some(id) = self.set_ids.get(glyphs.as_slice()) {
             return *id;
         }
         let id = self.sets.len();
-        self.sets.push(glyphs.clone());
+        let glyphs: Arc<[u16]> = glyphs.into();
+        self.sets.push(Arc::clone(&glyphs));
         self.set_ids.insert(glyphs, id);
         id
     }
@@ -786,7 +893,7 @@ impl<'a> Writer<'a> {
     fn next_subtable(&mut self, out: &mut LookupOut, i: usize) -> R<()> {
         self.budget.charge(1)?;
         if i > 0 {
-            out.body.push(Line::text(1, "subtable;".into()));
+            out.body.push(self.held(Line::text(1, "subtable;".into()))?);
         }
         Ok(())
     }
@@ -809,16 +916,14 @@ impl<'a> Writer<'a> {
                         }
                     };
                     for (from, to) in pairs {
-                        out.body.push(Line::new(
-                            1,
-                            vec![
-                                Piece::Text("sub ".into()),
-                                Piece::Glyph(from),
-                                Piece::Text(" by ".into()),
-                                Piece::Glyph(to),
-                                Piece::Text(";".into()),
-                            ],
-                        ));
+                        let pieces = vec![
+                            Piece::Text("sub ".into()),
+                            Piece::Glyph(from),
+                            Piece::Text(" by ".into()),
+                            Piece::Glyph(to),
+                            Piece::Text(";".into()),
+                        ];
+                        out.body.push(self.held(Line::new(1, pieces))?);
                     }
                 }
             }
@@ -840,7 +945,7 @@ impl<'a> Writer<'a> {
                             pieces.push(Piece::Glyph(id.get().to_u16()));
                         }
                         pieces.push(Piece::Text(";".into()));
-                        out.body.push(Line::new(1, pieces));
+                        out.body.push(self.held(Line::new(1, pieces))?);
                     }
                 }
             }
@@ -865,7 +970,7 @@ impl<'a> Writer<'a> {
                             pieces.push(Piece::Glyph(id.get().to_u16()));
                         }
                         pieces.push(Piece::Text("];".into()));
-                        out.body.push(Line::new(1, pieces));
+                        out.body.push(self.held(Line::new(1, pieces))?);
                     }
                 }
             }
@@ -892,7 +997,7 @@ impl<'a> Writer<'a> {
                                 pieces.push(Piece::Glyph(c.get().to_u16()));
                             }
                             pieces.extend([Piece::Text(" by ".into()), Piece::Glyph(lig.ligature_glyph().to_u16()), Piece::Text(";".into())]);
-                            out.body.push(Line::new(1, pieces));
+                            out.body.push(self.held(Line::new(1, pieces))?);
                         }
                     }
                 }
@@ -958,7 +1063,7 @@ impl<'a> Writer<'a> {
                         pieces.push(Piece::Glyph(*s));
                     }
                     pieces.push(Piece::Text("];".into()));
-                    out.body.push(Line::new(1, pieces));
+                    out.body.push(self.held(Line::new(1, pieces))?);
                 }
             }
             SubstitutionSubtables::EmptyExtension => {
@@ -984,14 +1089,15 @@ impl<'a> Writer<'a> {
                             }
                             let v = self.value(&f.value_record(), true);
                             let set = self.set_piece(cov, false);
-                            out.body.push(Line::new(1, vec![Piece::Text("pos ".into()), set, Piece::Text(format!(" {v};"))]));
+                            out.body.push(self.held(Line::new(1, vec![Piece::Text("pos ".into()), set, Piece::Text(format!(" {v};"))]))?);
                         }
                         SinglePos::Format2(f) => {
                             let cov = self.coverage(f.coverage(), &what)?;
                             for (g, vr) in cov.into_iter().zip(f.value_records().iter()) {
                                 let vr = vr.map_err(|e| read_err(&what, e))?;
                                 let v = self.value(&vr, true);
-                                out.body.push(Line::new(1, vec![Piece::Text("pos ".into()), Piece::Glyph(g), Piece::Text(format!(" {v};"))]));
+                                let pieces = vec![Piece::Text("pos ".into()), Piece::Glyph(g), Piece::Text(format!(" {v};"))];
+                                out.body.push(self.held(Line::new(1, pieces))?);
                             }
                         }
                     }
@@ -1015,7 +1121,7 @@ impl<'a> Writer<'a> {
                                         rec.value_record1(),
                                         rec.value_record2(),
                                     );
-                                    out.body.push(line);
+                                    out.body.push(self.held(line)?);
                                 }
                             }
                         }
@@ -1045,7 +1151,7 @@ impl<'a> Writer<'a> {
                                     let a = *first_set.get_or_insert_with(|| self.set(first.clone()));
                                     let b = *seconds.entry(c2).or_insert_with(|| self.set(cd2.glyphs(c2)));
                                     let line = self.pair_line(Piece::Set(a, true), Piece::Set(b, true), rec2.value_record1(), rec2.value_record2());
-                                    out.body.push(line);
+                                    out.body.push(self.held(line)?);
                                 }
                                 // A covered first glyph stops later subtables even with a zero value.
                                 if first_set.is_none()
@@ -1061,7 +1167,7 @@ impl<'a> Writer<'a> {
                                         Piece::Set(b, true),
                                         Piece::Text(" 0;".into()),
                                     ];
-                                    out.body.push(Line::new(1, pieces));
+                                    out.body.push(self.held(Line::new(1, pieces))?);
                                 }
                             }
                         }
@@ -1142,10 +1248,9 @@ impl<'a> Writer<'a> {
                         if comps.is_empty() {
                             continue;
                         }
-                        out.body.push(Line::new(
-                            1,
-                            vec![Piece::Text("pos ligature ".into()), Piece::Glyph(g), Piece::Text(format!(" {};", comps.join(" ligComponent ")))],
-                        ));
+                        let pieces =
+                            vec![Piece::Text("pos ligature ".into()), Piece::Glyph(g), Piece::Text(format!(" {};", comps.join(" ligComponent ")))];
+                        out.body.push(self.held(Line::new(1, pieces))?);
                     }
                 }
             }
@@ -1263,6 +1368,7 @@ impl<'a> Writer<'a> {
             out.push_str(&format!(" {}:{}", location.join(","), i64::from(base) + delta as i64));
         }
         out.push(')');
+        self.budget.hold(out.len()).ok()?;
         Some(if varies { out } else { base.to_string() })
     }
 
@@ -1285,12 +1391,18 @@ impl<'a> Writer<'a> {
                 }
                 let deltas: Vec<String> =
                     (start..=dev.end_size()).zip(dev.iter()).filter(|(_, d)| *d != 0).map(|(size, d)| format!("{size} {d}")).collect();
-                if deltas.is_empty() { "<device NULL>".into() } else { format!("<device {}>", deltas.join(", ")) }
+                let text = if deltas.is_empty() { "<device NULL>".into() } else { format!("<device {}>", deltas.join(", ")) };
+                if self.budget.hold(text.len()).is_err() { "<device NULL>".into() } else { text }
             }
         }
     }
 
+    /// An anchor as feature code. Each may become a statement of its own, so there has to be room
+    /// for one; a refusal shows at the next charge.
     fn anchor(&mut self, a: Option<Result<AnchorTable, ReadError>>) -> String {
+        if a.is_some() && self.budget.hold(STATEMENT).is_err() {
+            return "<anchor NULL>".into();
+        }
         match a {
             None => "<anchor NULL>".into(),
             Some(Err(e)) => {
@@ -1419,7 +1531,7 @@ impl<'a> Writer<'a> {
                         input.extend(rule.input_sequence().iter().map(|x| vec![x.get().to_u16()]));
                         self.budget.charge(input.len())?;
                         let records = self.records(rule.seq_lookup_records())?;
-                        rules.push(CtxRule { back: Vec::new(), input, look: Vec::new(), records });
+                        rules.push(self.held_rule(CtxRule { back: Vec::new(), input, look: Vec::new(), records })?);
                     }
                 }
             }
@@ -1440,7 +1552,7 @@ impl<'a> Writer<'a> {
                             input.push(cd.glyphs(k.get()));
                         }
                         let records = self.records(rule.seq_lookup_records())?;
-                        rules.push(CtxRule { back: Vec::new(), input, look: Vec::new(), records });
+                        rules.push(self.held_rule(CtxRule { back: Vec::new(), input, look: Vec::new(), records })?);
                     }
                 }
             }
@@ -1450,7 +1562,7 @@ impl<'a> Writer<'a> {
                     input.push(self.coverage(c, what)?);
                 }
                 let records = self.records(f.seq_lookup_records())?;
-                rules.push(CtxRule { back: Vec::new(), input, look: Vec::new(), records });
+                rules.push(self.held_rule(CtxRule { back: Vec::new(), input, look: Vec::new(), records })?);
             }
         }
         Ok(rules)
@@ -1473,7 +1585,7 @@ impl<'a> Writer<'a> {
                         let look = singles(rule.lookahead_sequence());
                         self.budget.charge(back.len() + input.len() + look.len())?;
                         let records = self.records(rule.seq_lookup_records())?;
-                        rules.push(CtxRule { back, input, look, records });
+                        rules.push(self.held_rule(CtxRule { back, input, look, records })?);
                     }
                 }
             }
@@ -1497,7 +1609,7 @@ impl<'a> Writer<'a> {
                         input.extend(rule.input_sequence().iter().map(|k| icd.glyphs(k.get())));
                         let look = rule.lookahead_sequence().iter().map(|k| lcd.glyphs(k.get())).collect();
                         let records = self.records(rule.seq_lookup_records())?;
-                        rules.push(CtxRule { back, input, look, records });
+                        rules.push(self.held_rule(CtxRule { back, input, look, records })?);
                     }
                 }
             }
@@ -1516,7 +1628,7 @@ impl<'a> Writer<'a> {
                     look.push(self.coverage(c, what)?);
                 }
                 let records = self.records(f.seq_lookup_records())?;
-                rules.push(CtxRule { back, input, look, records });
+                rules.push(self.held_rule(CtxRule { back, input, look, records })?);
             }
         }
         Ok(rules)
@@ -1534,7 +1646,7 @@ impl<'a> Writer<'a> {
                 if usize::from(*pos) >= rule.input.len() || usize::from(*li) >= count {
                     let mut line = self.note(&format!("a rule of lookup {} calls lookup {li} at position {pos}, which does not exist", out.name));
                     line.indent = 1;
-                    out.body.push(line);
+                    out.body.push(self.held(line)?);
                     continue;
                 }
                 calls.entry(*pos).or_default().push(*li);
@@ -1565,7 +1677,7 @@ impl<'a> Writer<'a> {
                 line.pieces.push(piece);
             }
             line.pieces.push(Piece::Text(";".into()));
-            out.body.push(line);
+            out.body.push(self.held(line)?);
         }
         Ok(())
     }
@@ -1601,7 +1713,8 @@ impl<'a> Writer<'a> {
                     continue;
                 }
                 let nums: Vec<String> = ids.iter().map(|i| i.get().to_string()).collect();
-                lines.push(Line::new(1, vec![Piece::Text("Attach ".into()), Piece::Glyph(glyph), Piece::Text(format!(" {};", nums.join(" ")))]));
+                let pieces = vec![Piece::Text("Attach ".into()), Piece::Glyph(glyph), Piece::Text(format!(" {};", nums.join(" ")))];
+                lines.push(self.held(Line::new(1, pieces))?);
             }
         }
         if let Some(list) = g.lig_caret_list() {
@@ -1638,16 +1751,13 @@ impl<'a> Writer<'a> {
                     }
                 }
                 if !by_pos.is_empty() {
-                    lines.push(Line::new(
-                        1,
-                        vec![Piece::Text("LigatureCaretByPos ".into()), Piece::Glyph(glyph), Piece::Text(format!(" {};", by_pos.join(" ")))],
-                    ));
+                    let pieces = vec![Piece::Text("LigatureCaretByPos ".into()), Piece::Glyph(glyph), Piece::Text(format!(" {};", by_pos.join(" ")))];
+                    lines.push(self.held(Line::new(1, pieces))?);
                 }
                 if !by_index.is_empty() {
-                    lines.push(Line::new(
-                        1,
-                        vec![Piece::Text("LigatureCaretByIndex ".into()), Piece::Glyph(glyph), Piece::Text(format!(" {};", by_index.join(" ")))],
-                    ));
+                    let pieces =
+                        vec![Piece::Text("LigatureCaretByIndex ".into()), Piece::Glyph(glyph), Piece::Text(format!(" {};", by_index.join(" ")))];
+                    lines.push(self.held(Line::new(1, pieces))?);
                 }
             }
         }
@@ -1688,7 +1798,10 @@ impl<'a> Writer<'a> {
                             coords.push(c.map(|c| c.coordinate()).unwrap_or(0).to_string());
                         }
                         coords.resize(tags.len(), "0".into());
-                        records.push(format!("{} {} {}", fea_tag(script), fea_tag(default), coords.join(" ")));
+                        let record = format!("{} {} {}", fea_tag(script), fea_tag(default), coords.join(" "));
+                        // Once here and once in the statement.
+                        self.budget.hold(record.len().saturating_add(ALLOCATION).saturating_mul(2))?;
+                        records.push(record);
                     }
                     _ => self.unsupported.push(format!("BASE script '{}' without baseline values", fea_tag(script))),
                 }
@@ -1749,6 +1862,8 @@ impl<'a> Writer<'a> {
     // ── rendering ────────────────────────────────────────────────────────────────────────────
 
     fn glyph_text(&mut self, g: u16) -> String {
+        #[cfg(test)]
+        tests::NAMES_WRITTEN.with(|n| n.set(n.get() + 1));
         match self.names.get(usize::from(g)) {
             Some(n) => n.clone(),
             None => {
@@ -1756,6 +1871,43 @@ impl<'a> Writer<'a> {
                 format!("glyph{g:05}")
             }
         }
+    }
+
+    /// How many bytes [`Writer::render`] writes for `chunks` and the classes `class_names`, by set.
+    /// `uses` says how often each set is used.
+    fn text_len(&self, chunks: &[Vec<Line>], uses: &[usize], class_names: &HashMap<usize, String>) -> usize {
+        fn sum(lens: impl Iterator<Item = usize>) -> usize {
+            lens.fold(0, usize::saturating_add)
+        }
+        // The names of each set with a space between two.
+        let members: Vec<usize> = self
+            .sets
+            .iter()
+            .zip(uses)
+            .map(|(glyphs, uses)| {
+                if *uses == 0 {
+                    return 0;
+                }
+                let names = glyphs.iter().map(|g| self.names.get(usize::from(*g)).map_or(UNNAMED_LEN, String::len));
+                sum(names.map(|n| n.saturating_add(1))).saturating_sub(1)
+            })
+            .collect();
+        let set_len = |id: &usize| members.get(*id).copied().unwrap_or(0);
+        let piece_len = |piece: &Piece| match piece {
+            Piece::Text(s) => s.len(),
+            Piece::Glyph(g) => self.names.get(usize::from(*g)).map_or(UNNAMED_LEN, String::len),
+            Piece::Set(id, class) => match class_names.get(id) {
+                Some(name) => name.len().saturating_add(1),
+                None if !*class && self.sets.get(*id).is_some_and(|s| s.len() == 1) => set_len(id),
+                None => set_len(id).saturating_add(2),
+            },
+        };
+        let lines = chunks.iter().flatten().map(|line| {
+            let indent = INDENT.len().saturating_mul(line.indent.min(MAX_NESTING));
+            sum(line.pieces.iter().map(piece_len)).saturating_add(indent).saturating_add(1)
+        });
+        let classes = class_names.iter().map(|(id, name)| set_len(id).saturating_add(name.len()));
+        sum(lines.chain(classes))
     }
 
     /// Turns each chunk of lines into text. With `named`, glyph sets of two or more glyphs used
@@ -1783,11 +1935,14 @@ impl<'a> Writer<'a> {
                 class_names.insert(id, name);
             }
         }
-        let mut size = 0usize;
+        // Counted before any of it is written: one rule may name millions of glyphs.
+        if self.text_len(chunks, &uses, &class_names) > max_text {
+            return Err(FeaError::TooLong(max_text));
+        }
         let mut used_glyphs: BTreeSet<u16> = BTreeSet::new();
         let push_line = |w: &mut Self, line: &Line, text: &mut String, used: &mut BTreeSet<u16>| {
             for _ in 0..line.indent.min(MAX_NESTING) {
-                text.push_str("    ");
+                text.push_str(INDENT);
             }
             for piece in &line.pieces {
                 match piece {
@@ -1824,7 +1979,6 @@ impl<'a> Writer<'a> {
             }
             text.push('\n');
         };
-        let too_large = || FeaError::TooLong(max_text);
         let mut sorted: Vec<(&usize, &String)> = class_names.iter().collect();
         sorted.sort_by_key(|(id, _)| **id);
         let mut classes = Vec::new();
@@ -1833,22 +1987,13 @@ impl<'a> Writer<'a> {
             used_glyphs.extend(glyphs.iter().copied());
             let members: Vec<String> = glyphs.iter().map(|g| self.glyph_text(*g)).collect();
             let members = members.join(" ");
-            size = size.saturating_add(members.len()).saturating_add(name.len());
-            if size > max_text {
-                return Err(too_large());
-            }
             classes.push((name.clone(), members));
         }
         let mut texts = Vec::with_capacity(chunks.len());
         for chunk in chunks {
             let mut text = String::new();
             for line in chunk {
-                let before = text.len();
                 push_line(&mut self, line, &mut text, &mut used_glyphs);
-                size = size.saturating_add(text.len().saturating_sub(before));
-                if size > max_text {
-                    return Err(too_large());
-                }
             }
             texts.push(text);
         }
@@ -2085,8 +2230,118 @@ fn is_zero(vr: &ValueRecord) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+pub(super) mod tests {
     use super::*;
+    use std::cell::Cell;
+
+    thread_local! {
+        /// How many glyph names the writers of this thread wrote.
+        pub(super) static NAMES_WRITTEN: Cell<usize> = const { Cell::new(0) };
+    }
+
+    fn words(list: &[u16]) -> Vec<u8> {
+        list.iter().flat_map(|w| w.to_be_bytes()).collect()
+    }
+
+    /// A font of nothing but a `GSUB` without features, whose lookups are `lookups`: the type, how
+    /// many subtables it has, and the one subtable all of them are.
+    pub(in crate::fea) fn gsub(lookups: &[(u16, u16, Vec<u16>)]) -> Vec<u8> {
+        let mut list = vec![1, 0, 10, 12, 14, 0, 0];
+        let count = lookups.len() as u16;
+        list.push(count);
+        let mut at = 2 + 2 * count;
+        for (_, subtables, body) in lookups {
+            list.push(at);
+            at += 6 + 2 * subtables + 2 * body.len() as u16;
+        }
+        for (kind, subtables, body) in lookups {
+            list.extend([*kind, 0, *subtables]);
+            list.extend((0..*subtables).map(|_| 6 + 2 * subtables));
+            list.extend(body);
+        }
+        let mut b = write_fonts::FontBuilder::new();
+        b.add_raw(write_fonts::types::Tag::new(b"GSUB"), words(&list));
+        b.build()
+    }
+
+    fn names(count: usize) -> Vec<String> {
+        (0..count).map(|i| format!("g{i}")).collect()
+    }
+
+    /// The text of one rule is counted before it is written: 1,000 places that hold any of 2,000 glyphs.
+    #[test]
+    fn a_rule_too_long_for_the_text_is_refused_before_it_is_written() {
+        let names = names(2_000);
+        let line = |w: &mut Writer, places: usize| {
+            let set = w.set((0..2_000).collect());
+            Line::new(1, (0..places).map(|_| Piece::Set(set, true)).collect())
+        };
+        let mut w = Writer::new(&names);
+        let chunk = vec![line(&mut w, 1_000)];
+        let before = NAMES_WRITTEN.get();
+        assert!(matches!(w.render(&[chunk], false, 1_000_000), Err(FeaError::TooLong(1_000_000))));
+        assert_eq!(NAMES_WRITTEN.get(), before);
+    }
+
+    /// The length counted is that of the text, with and without named classes.
+    #[test]
+    fn the_text_fits_when_the_limit_is_its_length() {
+        let names = names(20);
+        let made = |named: bool, max: usize| {
+            let mut w = Writer::new(&names);
+            let (many, other, one) = (w.set(vec![1, 2, 13]), w.set(vec![4, 15]), w.set(vec![7]));
+            // Glyph 30 is past the font's glyphs.
+            let past = w.set(vec![3, 30]);
+            let pieces = vec![
+                Piece::Text("sub ".into()),
+                Piece::Set(many, false),
+                Piece::Set(many, true),
+                Piece::Set(other, false),
+                Piece::Set(one, false),
+                Piece::Set(one, true),
+                Piece::Set(past, true),
+                Piece::Glyph(11),
+                Piece::Glyph(31),
+            ];
+            w.render(&[vec![Line::new(2, pieces)], vec![Line::text(0, "é".into()), Line::text(0, String::new())]], named, max)
+        };
+        for named in [false, true] {
+            let r = made(named, usize::MAX).unwrap();
+            assert_eq!(r.classes.len(), usize::from(named));
+            let len =
+                r.texts.iter().map(String::len).sum::<usize>() + r.classes.iter().map(|(name, members)| name.len() + members.len()).sum::<usize>();
+            assert_eq!(made(named, len).unwrap().texts, r.texts);
+            assert!(matches!(made(named, len - 1), Err(FeaError::TooLong(_))), "{named}");
+        }
+    }
+
+    /// Subtables that share one place in the font give their rules again each time: reading stops
+    /// where there is no room for more, long before the work runs out.
+    #[test]
+    fn rules_from_shared_subtables_stop_where_there_is_no_room() {
+        let all = [2, 1, 0, 0xFFFE, 0]; // a coverage of one range
+        let single = [vec![1, 6, 1], all.to_vec()].concat(); // each glyph by the next
+        // A rule of one place that holds any glyph and calls lookup 9, which is not there.
+        let calls = [vec![3, 1, 1, 12, 0, 9], all.to_vec()].concat();
+        let names = names(10);
+        for (what, kind, subtables, body) in [("single", 1, 700, single), ("calls", 5, 700, calls), ("empty", 1, 9_000, vec![1, 6, 1, 1, 0])] {
+            let bytes = gsub(&[(kind, subtables, body)]);
+            let font = FontRef::new(&bytes).unwrap();
+            let read = |room: usize| {
+                let mut w = Writer::new(&names);
+                w.budget.room = room;
+                let failed = w.read(&font, &ReadOptions::ALL).err();
+                (failed, MAX_LAYOUT_WORK - w.budget.left)
+            };
+            let (failed, units) = read(1_000_000);
+            assert!(matches!(failed, Some(FeaError::TooMuchMemory)), "{what}: {failed:?}");
+            assert!(units < 1_000_000, "{what}: {units}");
+        }
+        // One subtable has room.
+        let bytes = gsub(&[(1, 1, vec![1, 6, 1, 1, 1, 5])]);
+        assert_eq!(Writer::new(&names).read(&FontRef::new(&bytes).unwrap(), &ReadOptions::ALL).unwrap().lookups[0].body.len(), 1);
+    }
 
     #[test]
     fn taken_names_get_the_next_free_number() {
