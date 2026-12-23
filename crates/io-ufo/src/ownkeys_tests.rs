@@ -1097,3 +1097,38 @@ fn the_entry_of_a_ufo_layer_that_is_a_source_stays_without_a_warning() {
         assert_eq!(l.info.user_data.get(layers::LAYER).map(keys), Some(keys(&plist(entry))), "{entry}: the entry stays");
     }
 }
+
+/// The numbers of shapes in the fills of a master layer come from a file. The colour layer list is
+/// read before the entries are, so here a sound list only goes.
+#[test]
+fn only_whole_numbers_above_0_count_the_shapes_of_a_fill() {
+    let many = format!("({})", vec!["1"; 1025].join(", "));
+    for (runs, master, sound) in [
+        ("(2, 1)", true, true),
+        ("(2, 1)", false, false),
+        ("(0)", true, false),
+        ("(2, -1)", true, false),
+        ("(1.5)", true, false),
+        ("(x)", true, false),
+        ("()", true, false),
+        ("(1000000000000000000)", true, false),
+        ("3", true, false),
+        (many.as_str(), true, false),
+    ] {
+        let mut font = two_masters();
+        let mut a = font.glyph_mut("A").unwrap();
+        let mut l = a.layers[0].clone();
+        if !master {
+            l.id = "other".into();
+        }
+        l.info.user_data.0.insert(layers::LAYER, plist(&format!("{{fullColorRuns = {runs};}}")));
+        a.layers = vec![l];
+        drop(a);
+        let mut bad = Vec::new();
+        layers::unstow(&mut font, &mut bad);
+        let what = format!("{} on a master layer: {master}", runs.get(..20).unwrap_or(runs));
+        let want: Vec<String> = if sound { Vec::new() } else { vec!["`com.glyphcraft.layer` › `fullColorRuns` of glyph `A`".into()] };
+        assert_eq!(bad, want, "{what}");
+        assert_eq!(font.glyph("A").unwrap().layers[0].info.user_data.get(layers::LAYER).is_none(), sound, "{what}");
+    }
+}

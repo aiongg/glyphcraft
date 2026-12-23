@@ -162,18 +162,26 @@ fn leading_runs(font: &Font, g: &Glyph, place: usize, l: &Layer) -> Option<Vec<R
     (first && paints_master(l)).then(|| runs(l, &|name| has_full_color(font, name, &l.master))).flatten()
 }
 
+/// A master layer whose runs are to be stated, with its places in the font.
+struct Candidate<'a> {
+    at: (usize, usize),
+    glyph: &'a Glyph,
+    layer: &'a Layer,
+    runs: Vec<Run>,
+}
+
 /// The number of shapes in each run of the master layers that the reader paints from several paints
 /// of the list, or from that of another colour glyph, by the places of the glyph and the layer in
 /// `font` (its colour layers settled, [`crate::colorsettle::settle`]). A master layer with one fill
 /// is painted in place and needs no such record; one whose paints would not read back as its runs
 /// is left out. Call it without an open [`Scope`], which would keep the boxes of a copy.
 pub(crate) fn master_runs(font: &Font) -> HashMap<(usize, usize), Vec<usize>> {
-    let mut found: BTreeMap<&str, Vec<(usize, usize, &Glyph, &Layer, Vec<Run>)>> = BTreeMap::new();
+    let mut found: BTreeMap<&str, Vec<Candidate<'_>>> = BTreeMap::new();
     for (gi, g) in font.glyphs.iter().enumerate() {
         let g: &Glyph = g;
         for (li, l) in g.layers.iter().enumerate() {
             if let Some(runs) = leading_runs(font, g, li, l).filter(|r| !matches!(r.as_slice(), [Run::Fill(..)])) {
-                found.entry(l.master.as_str()).or_default().push((gi, li, g, l, runs));
+                found.entry(l.master.as_str()).or_default().push(Candidate { at: (gi, li), glyph: g, layer: l, runs });
             }
         }
     }
@@ -185,9 +193,9 @@ pub(crate) fn master_runs(font: &Font) -> HashMap<(usize, usize), Vec<usize>> {
     for (master, layers) in found {
         // As the writer does, each master's layers share a scope of their own.
         let _boxes = Scope::enter();
-        for (gi, li, g, l, runs) in layers {
-            if as_read(&written, &g.name, master).is_some_and(|paints| paint_runs(&paints, g, l, &runs)) {
-                out.insert((gi, li), runs.iter().map(Run::len).collect());
+        for c in layers {
+            if as_read(&written, &c.glyph.name, master).is_some_and(|paints| paint_runs(&paints, c.glyph, c.layer, &c.runs)) {
+                out.insert(c.at, c.runs.iter().map(Run::len).collect());
             }
         }
     }
