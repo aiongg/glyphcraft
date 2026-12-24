@@ -203,7 +203,11 @@ lists of phrases are in Pairs & Phrases, under Window › More.
 - *Pairs* (`list.rs`): a search, which pairs and their order, and each pair with a field for its value and a check. The
   check is a mark one sets and takes away; a pair one leaves for another gets it too. A value typed or dragged at one of
   several chosen pairs goes to all of them.
-- *Groups* (`groups_tab.rs`): the groups of a side. G brings it in front while Kerning is on.
+- *Groups* (`group/`): the glyphs without a group and the groups of a side of the glyphs, found by any member, and under
+  them the glyphs of the chosen one. G brings it in front while Kerning is on. The large view (`group/large.rs`) lies over
+  the canvas and has the same glyphs in a grid, with those of other groups whose side looks the same; the list beside it is
+  the panel's. While it is open it has the keys (`Edit::large_groups`). Glyphs are dragged from both onto a row of the
+  list, with their accented forms unless Alt is held. What becomes of their kerning is in `groups.rs` (`moved`).
 - *Collisions* (`sheet.rs`) draws the pairs that get the kerning of the held pair, the closest first and those that touch in
   red. Two letters whose groups are kerned well can still collide when one has an accent; this is where one sees it. A
   press holds the pair with Kerning on, and Properties makes an exception of it. A brings the tab in front. Of large groups
