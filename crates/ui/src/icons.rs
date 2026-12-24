@@ -163,6 +163,10 @@ mod tests {
             let icon = for_tool(tool.id);
             assert!(has_icon(&IconId::new(icon)), "{}: {icon}", tool.id);
             assert!(icon != boxed("more"), "{} has no icon", tool.id);
+            // One button of the rail stands for both kinds of hints.
+            if tool.id == "trueTypeInstructor" {
+                continue;
+            }
             assert!(seen.insert(icon), "{}: {icon} is another tool's", tool.id);
         }
     }
