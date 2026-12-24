@@ -160,12 +160,13 @@ pub struct Text<'a> {
     icon: Option<Icon>,
     off: bool,
     bad: bool,
+    focus: bool,
 }
 
 impl<'a> Text<'a> {
     /// A field called `name` that holds `text`; `None` while the things selected differ.
     pub fn new(name: &'a str, text: Option<&'a str>) -> Text<'a> {
-        Text { name, key: "", text, placeholder: "", choices: &[], icon: None, off: false, bad: false }
+        Text { name, key: "", text, placeholder: "", choices: &[], icon: None, off: false, bad: false, focus: false }
     }
 
     #[must_use]
@@ -197,6 +198,12 @@ impl<'a> Text<'a> {
     #[must_use]
     pub fn bad(self, bad: bool) -> Self {
         Text { bad, ..self }
+    }
+
+    /// It takes the keyboard. Ask for it until it has it.
+    #[must_use]
+    pub fn focus(self, focus: bool) -> Self {
+        Text { focus, ..self }
     }
 
     /// Shows it in `rect`. Gives the text once it is entered or picked, when it is another one.
@@ -232,7 +239,7 @@ impl<'a> Text<'a> {
         // craft's field with its own frame out of sight, as in `Number`.
         let clip = inner.shrink(1.0);
         let out = room(ui, clip, id.with("clip"), Layout::default(), |ui| {
-            typed(ui, clip.expand(2.0), id.with("typed"), self.name, self.text.unwrap_or_default(), dash, false)
+            typed(ui, clip.expand(2.0), id.with("typed"), self.name, self.text.unwrap_or_default(), dash, self.focus)
         });
         if out.has_focus != held {
             ui.data_mut(|d| d.insert_temp(id, out.has_focus));
