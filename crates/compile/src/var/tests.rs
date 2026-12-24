@@ -700,7 +700,8 @@ fn feature_code_names_start_above_the_axis_and_instance_names() {
 
 /// An axis may reach past its masters, below, above and on both sides, and a stated range holds where no master moves:
 /// the advances are those fontc's and fontmake 3.12.1's fonts have there, on `AxisMappingsBeyondMasters.glyphs` and on
-/// designspaces of ours. Below the origin nothing changes; past the last master the letter goes back to the origin's.
+/// designspaces of ours. Below the origin nothing changes; past the last master the letter goes back to the origin's,
+/// which the export says.
 #[test]
 fn an_axis_that_reaches_past_its_masters_is_built() {
     use glyphcraft_model::AxisRange;
@@ -733,6 +734,8 @@ fn an_axis_that_reaches_past_its_masters_is_built() {
             let got = at(&v, "a", &[("wght", *wght)]).1;
             assert!((got - advance).abs() <= 1.0, "{what} at {wght}: {got}, not {advance}");
         }
+        let told = v.compiled.warnings.iter().any(|w| w.contains("the last master on the Weight axis stands at 700, but the axis goes on to 900"));
+        assert_eq!(told, max > 700.0, "{what}: {:?}", v.compiled.warnings);
     }
 
     // A second axis: no master moves on it, then one that moves on both axes at once.

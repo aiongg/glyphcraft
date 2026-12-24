@@ -154,6 +154,7 @@ fn compile_masters_at(font: &Font, at: &[f64], flavour: Flavour, options: &Optio
     let mut notes: Vec<String> = Vec::new();
     let designspace = designspace(font, at)?;
     notes.extend(designspace.warnings().iter().cloned().chain(designspace.origin_gap()));
+    notes.extend(designspace.past_masters(font).into_iter().map(|(_, warning)| warning));
     let origin = designspace.origin().cloned().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
     // As in the variable compile: an inactive master layer is drawn as its glyph interpolates
     // there, also where another glyph uses it as a component.

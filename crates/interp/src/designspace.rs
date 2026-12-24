@@ -46,6 +46,7 @@ use glyphcraft_model::axes::{self, Mapping};
 use glyphcraft_model::{AxisRange, Font, Master};
 
 use crate::params::{self, ORIGIN, ORIGIN_BY_NAME};
+use crate::problems::number;
 use crate::{InterpError, MAX_AXES, MAX_COORDINATE, MAX_INSTANCES, MAX_MAPPING_POINTS, MAX_SOURCES};
 
 /// Two coordinates closer than this (relative to their size) are the same.
@@ -483,6 +484,58 @@ impl Designspace {
             "nothing changes on the {axis} axis alone {label} the origin `{}`: every master there differs from it on another axis too; add a master that differs on {axis} alone, or choose another origin",
             origin.name
         ))
+    }
+
+    /// Where an axis goes on past its last master, as `(font axis, warning)`: from that master on
+    /// the drawing goes back, and at the end of the axis it is the one at the origin's value again,
+    /// as in fontc's and fontmake's fonts. `font` is the font the designspace was built from. A side
+    /// of the origin without a master changes nothing and is left out, and so is a map that is flat
+    /// from the last master on. Virtual masters draw nothing, so none counts as the last.
+    pub fn past_masters(&self, font: &Font) -> Vec<(usize, String)> {
+        let Some(origin) = self.origin() else { return Vec::new() };
+        let mut out = Vec::new();
+        for (k, a) in self.axes.iter().enumerate() {
+            let Some(&from) = origin.location.0.get(k) else { continue };
+            let sides = [(-1.0, a.internal.minimum, a.external.minimum), (1.0, a.internal.maximum, a.external.maximum)];
+            for (side, internal_end, end) in sides {
+                let direction = side * a.sign();
+                let farther = |x: f64, y: f64| if direction * (y - x) > 0.0 { y } else { x };
+                let last = self.masters.iter().filter_map(|m| m.location.0.get(k).copied()).fold(from, farther);
+                if same(last, from) || same(last, internal_end) || direction * (internal_end - last) <= 0.0 {
+                    continue;
+                }
+                // Where several external values give the master's, the drawing goes back from the outermost.
+                let outer = |x: f64, y: f64| if side * (y - x) > 0.0 { y } else { x };
+                let stands = a.map.pairs().iter().filter(|(_, d)| same(*d, last)).map(|(u, _)| *u).fold(a.map.to_user(last), outer);
+                if side * (end - stands) <= 0.0 || same(end, stands) {
+                    continue;
+                }
+                let (stands, end) = (number(stands), number(end));
+                let message = format!(
+                    "the last master on the {axis} axis stands at {stands}, but the axis goes on to {end}: past {stands}, letters without a layer there gradually go back, and at {end} they look as they do at {start}, where the origin `{name}` stands; end the axis at {stands} {place}, or add a master at {end}",
+                    axis = a.name,
+                    start = number(a.external.default),
+                    name = origin.name,
+                    place = self.range_place(font, a.font_axis),
+                );
+                out.push((a.font_axis, message));
+            }
+        }
+        out
+    }
+
+    /// Where the person changes the range of font axis `i` where it reaches past the masters.
+    fn range_place(&self, font: &Font, i: usize) -> &'static str {
+        let Some(axis) = font.axes.get(i) else { return "in the font's Axis Mappings" };
+        let own = self.setting.and_then(|s| font.instances.get(s)).and_then(|s| s.params.get(params::AXIS_MAPPINGS));
+        if self.narrowed.contains(&i) || axis.range.is_some() {
+            return "in the designspace file, which states its range";
+        }
+        match own.and_then(glyphcraft_model::plist::Value::as_dict) {
+            Some(maps) if maps.get(&axis.tag).is_some() => "in the Axis Mappings of the variable font setting",
+            None if axes::mapping_parameter(font, &axis.tag).is_some_and(|p| !p.is_empty()) => "in the font's Axis Mappings",
+            _ => "by moving the Virtual Master that reaches past it",
+        }
     }
 
     /// The first axis, and the side of `o` on it ("below", "above"), where masters or virtual
@@ -955,6 +1008,71 @@ pub(crate) mod tests {
             assert_eq!(ds.origin_gap(), None, "{what}");
             assert_eq!(range(&ds.axes()[0])[1], external, "{what}");
         }
+    }
+
+    /// Past the last master the letters go back to the origin's: said for the side it happens on, from the value it
+    /// begins at, with the place that sets the range.
+    #[test]
+    fn an_axis_that_goes_on_past_its_last_master_is_told() {
+        type Points = &'static [(f64, f64)];
+        type Told = Option<(f64, f64, f64, &'static str)>;
+        type Stated = Option<(f64, f64, f64)>;
+        const FONT: &str = "the font's Axis Mappings";
+        const FILE: &str = "the designspace file";
+        const MAP: Points = &[(300.0, 30.0), (400.0, 80.0), (700.0, 200.0), (900.0, 250.0)];
+        const FLAT: Points = &[(400.0, 80.0), (700.0, 200.0), (900.0, 200.0)];
+        const FLAT_FIRST: Points = &[(400.0, 80.0), (700.0, 200.0), (800.0, 200.0), (900.0, 250.0)];
+        // The masters' values with the origin first, the map, the stated range; the last master, the end, the origin.
+        let cases: [(&str, &[f64], Points, Stated, Told); 9] = [
+            ("a map to both sides", &[80.0, 200.0], MAP, None, Some((700.0, 900.0, 400.0, FONT))),
+            ("the same from the bold end", &[200.0, 80.0], MAP, None, Some((400.0, 300.0, 700.0, FONT))),
+            ("a map below the origin", &[80.0, 200.0], &MAP[..3], None, None),
+            ("a map that is flat past the master", &[80.0, 200.0], FLAT, None, None),
+            ("a map that is flat at first", &[80.0, 200.0], FLAT_FIRST, None, Some((800.0, 900.0, 400.0, FONT))),
+            ("a stated range", &[400.0, 700.0], &[], Some((300.0, 400.0, 900.0)), Some((700.0, 900.0, 400.0, FILE))),
+            ("a stated range that ends at the masters", &[400.0, 700.0], &[], Some((400.0, 400.0, 700.0)), None),
+            ("a stated range where nothing moves", &[400.0, 400.0], &[], Some((300.0, 400.0, 900.0)), None),
+            ("the masters alone", &[400.0, 700.0], &[], None, None),
+        ];
+        let check = |what: &str, found: &[(usize, String)], told: Told| {
+            assert_eq!(found.len(), usize::from(told.is_some()), "{what}: {found:?}");
+            let (Some((axis, message)), Some((last, end, origin, place))) = (found.first(), told) else { return };
+            assert_eq!(*axis, 0, "{what}");
+            for part in [format!("stands at {last}, but the axis goes on to {end}:"), format!("they look as they do at {origin},"), place.to_string()]
+            {
+                assert!(message.contains(&part), "{what}: no `{part}` in {message}");
+            }
+        };
+        for (what, masters, map, stated, told) in cases {
+            let mut f = font(&[("Weight", "wght")], &[("Origin", &masters[..1]), ("Other", &masters[1..])]);
+            if !map.is_empty() {
+                // As a file states it: the commands refuse a flat map.
+                let mut points = Dict::new();
+                for (user, design) in map {
+                    points.insert(user.to_string().as_str(), Value::Number(glyphcraft_model::plist::Number::int(*design as i64)));
+                }
+                let mut maps = Dict::new();
+                maps.insert("wght", Value::Dict(points));
+                Arc::make_mut(&mut f.info).params.set(params::AXIS_MAPPINGS, Value::Dict(maps));
+            }
+            Arc::make_mut(&mut f.axes)[0].range = stated.map(|(minimum, default, maximum)| AxisRange { minimum, default, maximum });
+            check(what, &Designspace::new(&f).unwrap().past_masters(&f), told);
+        }
+
+        // A virtual master draws nothing: the letters go back towards it.
+        let mut f = font(&[("Weight", "wght")], &[("Regular", &[400.0]), ("Bold", &[700.0])]);
+        edit_params(&mut f, |p| params::set_virtual_masters(p, &[VirtualMasterEntry { coordinates: vec![("Weight".into(), 900.0)] }]).unwrap());
+        check("a virtual master", &Designspace::new(&f).unwrap().past_masters(&f), Some((700.0, 900.0, 400.0, "the Virtual Master")));
+
+        // The mapping of a variable font setting stands in for the font's.
+        let mut f = font(&[("Weight", "wght")], &[("Regular", &[80.0]), ("Bold", &[200.0])]);
+        edit_params(&mut f, |p| params::set_axis_mappings(p, "wght", &MAP[1..3]).unwrap());
+        let mut s = Instance { name: "VF".into(), kind: Some("variable".into()), ..Default::default() };
+        s.params = params::set_axis_mappings(&s.params, "wght", MAP).unwrap();
+        f.instances = Arc::new(vec![s]);
+        check("the font", &Designspace::new(&f).unwrap().past_masters(&f), None);
+        let own = Some((700.0, 900.0, 400.0, "the Axis Mappings of the variable font setting"));
+        check("the setting", &Designspace::for_setting(&f, 0).unwrap().past_masters(&f), own);
     }
 
     #[test]
