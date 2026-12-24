@@ -186,12 +186,12 @@ fn trailing(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         if kit::icon_button(ui, Icon::Panes, words.panes.as_str(), "\\", None, true).clicked() {
             places.show_panes(None);
         }
-        search_button(ui, places, &words, wide);
+        search_button(ui, places, app, &words, wide);
         ui.add_space(gap::S);
     });
 }
 
-fn search_button(ui: &mut Ui, places: &mut Places, words: &FrameWords, wide: f32) {
+fn search_button(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, words: &FrameWords, wide: f32) {
     let look = Look::of(ui);
     let crowded = wide <= size::NARROW && places.shown().count() > CROWDED;
     let named = !crowded;
@@ -221,6 +221,7 @@ fn search_button(ui: &mut Ui, places: &mut Places, words: &FrameWords, wide: f32
         ui.painter().galley(Align2::CENTER_CENTER.anchor_size(cap.center(), key.size()).min, key, look.quiet);
     }
     if button.clicked() {
+        places.menus_open(app);
         places.search.begin();
     }
 }

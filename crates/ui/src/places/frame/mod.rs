@@ -471,7 +471,8 @@ impl Places {
         }
     }
 
-    /// The menus are opening: what they say must be true of the font and the letter as they are.
+    /// The menus are opening, or Search, which lists their rows: what they say must be true of the font and the letter as
+    /// they are.
     pub fn menus_open(&mut self, app: &mut GlyphCraftApp) {
         self.settle(app);
         self.point(app);
@@ -834,6 +835,7 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
 fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press: Press) {
     let bare = press.mods == Modifiers::NONE;
     if press.mods.command && press.key == Key::K && !press.mods.shift && !press.mods.alt {
+        places.menus_open(app);
         places.search.begin();
         return;
     }
@@ -955,6 +957,16 @@ pub fn outside_command(app: &mut GlyphCraftApp) {
     places.point(app);
     places.old_models_due = true;
     app.places = Some(places);
+}
+
+/// The menu rows are read without a menu that opens (`ui.menu.list`): brings them up to date with the letter and the
+/// panes that show. A change under way goes on.
+pub fn menus_read(app: &mut GlyphCraftApp) {
+    let Some(mut places) = app.places.take() else { return };
+    places.point(app);
+    places.old_models_due = true;
+    app.places = Some(places);
+    app.drain();
 }
 
 /// What the old window shows: whether Font View is in front, the glyph and the master.
