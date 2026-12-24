@@ -10,6 +10,7 @@ use craft::behavior::kurbo::Shape as _;
 use craft::ui::runtime::env::Env;
 use egui::{Align2, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_model::plist::Value as Plist;
 use glyphcraft_model::{Font, Master, Metrics, metric};
 use serde_json::{Value, json};
@@ -140,7 +141,7 @@ impl Reach {
             }
             let (mut up, mut down) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
             for master in font.masters.iter() {
-                let outline = font.outline_of(glyph, &master.id).unwrap_or_default();
+                let outline = shown_outline(font, glyph, &master.id).unwrap_or_default();
                 if outline.elements().is_empty() {
                     continue;
                 }

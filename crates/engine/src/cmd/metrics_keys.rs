@@ -25,6 +25,7 @@ use glyphcraft_spacing::{
 };
 use serde_json::{Value, json};
 
+use super::hold_parts::hold_parts;
 use super::*;
 use crate::EngineError;
 use crate::params::{Params, TargetKind};
@@ -78,7 +79,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Update Metrics Key",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), field: \"left\" | \"right\" | \"width\" | \"top\" | \"bottom\" | \"vertWidth\" | \"vertOrigin\"} set that metric of the layer to the value of the metrics key that applies to it (the layer's own key, else the glyph's). Refused when the field has no key, the key cannot be evaluated, the layer is empty (for a sidebearing), the glyph is locked, or the layer's master takes its metrics from another master. A metric already in sync is left as it is → {glyph, layer, field, value, previous, changed: bool}",
+            "{glyph: name, layer?: id (default: the first master's layer), field: \"left\" | \"right\" | \"width\" | \"top\" | \"bottom\" | \"vertWidth\" | \"vertOrigin\", keepComposites?: bool (default false)} set that metric of the layer to the value of the metrics key that applies to it (the layer's own key, else the glyph's). With `keepComposites`, components placed by hand that show the glyph are moved back by as much, so that the glyphs holding them keep their drawing. Refused when the field has no key, the key cannot be evaluated, the layer is empty (for a sidebearing), the glyph is locked, or the layer's master takes its metrics from another master. A metric already in sync is left as it is → {glyph, layer, field, value, previous, changed: bool}",
             has_doc,
             update_metrics_key
         )
@@ -298,8 +299,9 @@ fn apply(layer: &mut Layer, change: &Change, both: BothGuides) -> std::result::R
     Ok(())
 }
 
-/// Sets one metric to its key's value. `Ok(None)`: no key applies, or the metric is in sync.
-fn update_slot(font: &mut Font, slot: &Slot) -> std::result::Result<Option<(f64, f64)>, String> {
+/// Sets one metric to its key's value; with `keep`, glyphs that hold a shape of this one keep their drawing
+/// ([`hold_parts`]). `Ok(None)`: no key applies, or the metric is in sync.
+fn update_slot(font: &mut Font, slot: &Slot, keep: bool) -> std::result::Result<Option<(f64, f64)>, String> {
     let value = match glyphcraft_spacing::evaluate_with(font, Some(&KeyInterp::default()), &slot.glyph, &slot.layer, slot.field) {
         Ok(Some(v)) => v,
         Ok(None) => return Ok(None),
@@ -320,6 +322,16 @@ fn update_slot(font: &mut Font, slot: &Slot) -> std::result::Result<Option<(f64,
     let mut g = font.glyph_mut(&slot.glyph).map_err(|e| e.to_string())?;
     let layer = g.layers.iter_mut().find(|l| l.id == slot.layer).ok_or_else(|| format!("glyph `{}` has no layer `{}`", slot.glyph, slot.layer))?;
     apply(layer, &change, both)?;
+    drop(g);
+    let moved = match change {
+        Change::Left(dx) => dx,
+        Change::InWidth { field: Field::Left, delta } => delta,
+        Change::InWidth { field: Field::Right, delta } => -delta,
+        _ => 0.0,
+    };
+    if keep {
+        hold_parts(font, &slot.glyph, &slot.layer, moved)?;
+    }
     Ok(Some((actual, value)))
 }
 
@@ -341,8 +353,9 @@ fn update_metrics_key(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let slot = Slot { glyph: g.name.clone(), layer: l.id.clone(), field };
     let current = glyph_metric(font, g, l, field).ok().flatten();
+    let keep = p.bool_or("keepComposites", false)?;
     let done = s.edit("Update Metrics Key", |font| {
-        update_slot(font, &slot).map_err(|m| EngineError::BadParams { command: "spacing.updateMetricsKey".into(), message: m })
+        update_slot(font, &slot, keep).map_err(|m| EngineError::BadParams { command: "spacing.updateMetricsKey".into(), message: m })
     })?;
     let (previous, value) = match done {
         Some(pair) => pair,
@@ -435,7 +448,7 @@ fn run_update(s: &mut Session, p: &Params, label: &str, which: Layers) -> Result
                 aligned = font.clone();
             }
             for slot in batch {
-                match update_slot(font, slot) {
+                match update_slot(font, slot, false) {
                     Ok(None) => {}
                     Ok(Some((from, to))) => {
                         updated.push(json!({"glyph": slot.glyph, "layer": slot.layer, "field": slot.field.name(), "from": from, "to": to}));

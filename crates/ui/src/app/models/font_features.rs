@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use craft::ui::contract::PlainData;
+use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::features::registry;
 use glyphcraft_engine::model::{Features, Font, Snippet};
 use serde_json::{Value, json};
@@ -497,7 +498,7 @@ fn preview(cx: &mut ProjectCx<'_>, e: &EntryPane, master: Option<&str>, before: 
 fn art_of(font: &Font, glyph: &str, master: &str) -> Option<CellArt> {
     let g = font.glyph(glyph)?;
     let width = g.layer(master).map_or(0.0, |l| l.width) as f32;
-    let contours = font.outline_of(g, master).map(|p| flatten(&p)).unwrap_or_default();
+    let contours = shown_outline(font, g, master).map(|p| flatten(&p)).unwrap_or_default();
     Some(CellArt { width: if width.is_finite() { width } else { 0.0 }, contours, color: None })
 }
 

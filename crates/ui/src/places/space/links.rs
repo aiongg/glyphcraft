@@ -139,7 +139,11 @@ fn tidy(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
 }
 
-fn step(command: &str, params: Value) -> Value {
+/// A step that may move an outline. Letters that hold its shape beside outlines of their own keep their drawing.
+fn step(command: &str, mut params: Value) -> Value {
+    if let Some(params) = params.as_object_mut() {
+        params.insert("keepComposites".into(), true.into());
+    }
     json!({ "command": command, "params": params })
 }
 

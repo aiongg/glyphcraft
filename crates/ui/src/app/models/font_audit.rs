@@ -2,19 +2,21 @@
 //! what the buttons may do. Projected only while the panel shows.
 
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use craft::ui::contract::{PlainData, Tracked};
 use serde_json::Value;
 
 use super::ProjectCx;
 use crate::shell::dock::PanelId;
-use crate::shell::font_audit::run::{self, Filter, Item};
+use crate::shell::font_audit::run::{self, Filter, Item, Run};
 
 /// Most characters of a result's data the detail area shows.
 const MAX_DATA_CHARS: usize = 2_000;
 
 /// One listed result.
-#[derive(PlainData, Clone, Debug, Default, PartialEq)]
+#[derive(PlainData, Clone, Debug, Default, PartialEq, Eq)]
 pub struct AuditRow {
     pub id: String,
     /// "info", "warn" or "fail".
@@ -29,7 +31,7 @@ pub struct AuditRow {
 }
 
 /// One group of the list.
-#[derive(PlainData, Clone, Debug, Default, PartialEq)]
+#[derive(PlainData, Clone, Debug, Default, PartialEq, Eq)]
 pub struct AuditGroup {
     pub key: String,
     /// "check", "glyph" or "severity".
@@ -38,6 +40,113 @@ pub struct AuditGroup {
     pub name: String,
     pub open: bool,
     pub rows: Vec<AuditRow>,
+}
+
+/// An entry of the list: the heading of a group, or one of its results.
+#[derive(PlainData, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub group: usize,
+    pub row: Option<usize>,
+}
+
+/// The listed results in the order they show. Thousands are usual, so the list is made once for each run, filter and set
+/// of open groups ([`Kept`]) and finds an entry by its key without a search.
+#[derive(PlainData, Clone, Debug, Default, PartialEq, Eq)]
+pub struct AuditList {
+    pub groups: Vec<AuditGroup>,
+    pub entries: Vec<Entry>,
+    /// The key of each entry: `g:<group key>` or `r:<result id>`.
+    pub keys: Vec<String>,
+    /// Where each key stands in `keys`.
+    pub index: HashMap<String, usize>,
+    /// The listed results Fix All Safe takes.
+    pub safe: Vec<String>,
+    /// Another number for every list made.
+    pub number: u64,
+}
+
+impl AuditList {
+    pub fn new(groups: Vec<AuditGroup>, safe: Vec<String>) -> AuditList {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let (mut entries, mut keys) = (Vec::new(), Vec::new());
+        for (group, g) in groups.iter().enumerate() {
+            entries.push(Entry { group, row: None });
+            keys.push(format!("g:{}", g.key));
+            if g.open {
+                entries.extend((0..g.rows.len()).map(|row| Entry { group, row: Some(row) }));
+                keys.extend(g.rows.iter().map(|r| format!("r:{}", r.id)));
+            }
+        }
+        let index = keys.iter().enumerate().map(|(at, key)| (key.clone(), at)).collect();
+        AuditList { groups, entries, keys, index, safe, number: NEXT.fetch_add(1, Ordering::Relaxed) }
+    }
+
+    pub fn group(&self, entry: Entry) -> Option<&AuditGroup> {
+        self.groups.get(entry.group)
+    }
+
+    pub fn row(&self, entry: Entry) -> Option<&AuditRow> {
+        self.group(entry)?.rows.get(entry.row?)
+    }
+}
+
+/// What a list was made from.
+struct Of {
+    run: Arc<Run>,
+    filter: Filter,
+    /// The glyph Current Glyph Only keeps.
+    glyph: Option<String>,
+    collapsed: Vec<String>,
+    masters: HashMap<String, String>,
+}
+
+/// The last list, for as long as nothing it was made from changes.
+#[derive(Default)]
+pub struct Kept(Option<(Of, Arc<AuditList>)>);
+
+impl Kept {
+    fn list(&mut self, of: Of) -> Arc<AuditList> {
+        if let Some((was, list)) = &self.0
+            && Arc::ptr_eq(&was.run, &of.run)
+            && was.filter == of.filter
+            && was.glyph == of.glyph
+            && was.collapsed == of.collapsed
+            && was.masters == of.masters
+        {
+            return Arc::clone(list);
+        }
+        let run = &of.run;
+        let listing = run::listing(run, &of.filter, of.glyph.as_deref());
+        let row = |item: &Item| AuditRow {
+            id: item.id.clone(),
+            severity: item.severity.name().into(),
+            place: item.place(),
+            master: item.master.as_ref().map(|id| of.masters.get(id).cloned().unwrap_or_else(|| id.clone())).unwrap_or_default(),
+            message: item.message.clone(),
+            ignored: item.ignored,
+            stale: item.stale,
+        };
+        let groups = listing
+            .groups
+            .iter()
+            .map(|g| AuditGroup {
+                key: g.key.clone(),
+                by: of.filter.group_by.clone(),
+                name: g.name.clone(),
+                open: !of.collapsed.contains(&g.key),
+                rows: g.items.iter().filter_map(|&i| run.items.get(i)).map(row).collect(),
+            })
+            .collect();
+        let safe = listing
+            .order()
+            .filter_map(|i| run.items.get(i))
+            .filter(|i| i.fixable && i.safe && !i.ignored && !i.stale)
+            .map(|i| i.id.clone())
+            .collect();
+        let list = Arc::new(AuditList::new(groups, safe));
+        self.0 = Some((of, Arc::clone(&list)));
+        list
+    }
 }
 
 /// A profile the pop-up lists; a built-in one has no label (the view names it).
@@ -112,8 +221,7 @@ pub struct FontAuditModel {
     pub partial_steps: Option<Steps>,
     pub warnings: Vec<String>,
     pub filter: Filter,
-    pub groups: Vec<AuditGroup>,
-    pub listed: usize,
+    pub list: Arc<AuditList>,
     pub selected: Vec<String>,
     pub current: Option<String>,
     pub detail: Option<AuditDetail>,
@@ -121,8 +229,6 @@ pub struct FontAuditModel {
     pub blocked: String,
     /// The selected results Fix and Preview Fix take.
     pub fixable: Vec<String>,
-    /// The listed results Fix All Safe takes.
-    pub safe: Vec<String>,
     /// The selected results Ignore takes, and the selected ignored ones Stop Ignoring takes.
     pub to_ignore: Vec<String>,
     pub ignored: Vec<String>,
@@ -161,7 +267,7 @@ fn location(item: &Item, masters: &HashMap<String, String>) -> Vec<LocationPart>
     parts
 }
 
-pub fn project(model: &mut Tracked<FontAuditModel>, cx: &mut ProjectCx<'_>) {
+pub fn project(model: &mut Tracked<FontAuditModel>, kept: &mut Kept, cx: &mut ProjectCx<'_>) {
     if !cx.view.panel_shows(PanelId::FontAudit) {
         return;
     }
@@ -188,28 +294,13 @@ pub fn project(model: &mut Tracked<FontAuditModel>, cx: &mut ProjectCx<'_>) {
         let revision = active.map(|d| d.revision);
         let masters: HashMap<String, String> =
             active.map(|d| d.font.masters.iter().map(|m| (m.id.clone(), m.name.clone())).collect()).unwrap_or_default();
-        let listing = run::listing(run, &st.filter, glyph.as_deref());
-        let row = |item: &Item| AuditRow {
-            id: item.id.clone(),
-            severity: item.severity.name().into(),
-            place: item.place(),
-            master: item.master.as_ref().map(|id| masters.get(id).cloned().unwrap_or_else(|| id.clone())).unwrap_or_default(),
-            message: item.message.clone(),
-            ignored: item.ignored,
-            stale: item.stale,
-        };
-        m.groups = listing
-            .groups
-            .iter()
-            .map(|g| AuditGroup {
-                key: g.key.clone(),
-                by: st.filter.group_by.clone(),
-                name: g.name.clone(),
-                open: !st.collapsed.contains(&g.key),
-                rows: g.items.iter().filter_map(|&i| run.items.get(i)).map(row).collect(),
-            })
-            .collect();
-        m.listed = listing.len();
+        m.list = kept.list(Of {
+            run: Arc::clone(run),
+            filter: st.filter.clone(),
+            glyph: glyph.filter(|_| st.filter.current_glyph_only),
+            collapsed: st.collapsed.clone(),
+            masters: masters.clone(),
+        });
         m.has_run = true;
         m.no_results = run.items.is_empty();
         m.counts = Counts {
@@ -246,12 +337,6 @@ pub fn project(model: &mut Tracked<FontAuditModel>, cx: &mut ProjectCx<'_>) {
         m.fixable = selected.iter().filter(|i| i.fixable && !i.ignored && !i.stale).map(|i| i.id.clone()).collect();
         m.to_ignore = selected.iter().filter(|i| !i.ignored).map(|i| i.id.clone()).collect();
         m.ignored = selected.iter().filter(|i| i.ignored).map(|i| i.id.clone()).collect();
-        m.safe = listing
-            .order()
-            .filter_map(|i| run.items.get(i))
-            .filter(|i| i.fixable && i.safe && !i.ignored && !i.stale)
-            .map(|i| i.id.clone())
-            .collect();
         let preview = st.preview.as_ref().filter(|p| p.run_id == run.run_id && !p.ids.is_empty());
         m.preview = preview.is_some();
         m.detail = st.current.as_deref().and_then(|c| run.item(c)).map(|item| {

@@ -24,6 +24,7 @@ pub mod font_menu;
 pub mod other_words;
 pub mod pane_switches;
 pub mod panels;
+pub mod said;
 pub mod scales;
 pub mod search;
 pub mod slot;
@@ -78,6 +79,7 @@ craft::ui::words! {
         width_second: "glyphcraftFrame.widthSecond" = "Room of the second place";
         place: "glyphcraftFrame.place" = "Place";
         close: "glyphcraftFrame.close" = "Close this place";
+        dismiss: "glyphcraftFrame.dismiss" = "Close this message";
         linked: "glyphcraftFrame.linked" = "Shows the same letter and weight";
         paper: "glyphcraftFrame.paper" = "Paper";
         /// In the menu at the sign of a drawing that does not blend.
@@ -90,17 +92,8 @@ craft::ui::words! {
     }
 }
 
-/// How long something said stays, in seconds.
-const SAID: f64 = 3.2;
 /// The height of the line over the bottom, and of the notice about the file.
 const NOTICE: f32 = 36.0;
-
-/// Something the window says over its bottom line.
-struct Said {
-    words: String,
-    /// When it goes; an error stays until one presses it or does something else that speaks.
-    until: Option<f64>,
-}
 
 /// One slot of the window: the place that shows, and the ones that showed before, each with its own state.
 pub struct Slot {
@@ -228,7 +221,9 @@ pub struct Places {
     /// The menu under the font's name shows.
     pub font_menu: bool,
     /// What the line over the bottom says.
-    said: Option<Said>,
+    said: Option<said::Said>,
+    /// Where the row of weights stands that ends lowest in this pass.
+    pub(in crate::places) weights_row: Option<Rect>,
     /// The status text last shown, to notice a new one.
     status_seen: String,
     /// The change that is open, by the slot that began it.
@@ -279,6 +274,7 @@ impl Places {
             dock: Dock::default(),
             font_menu: false,
             said: None,
+            weights_row: None,
             status_seen: String::new(),
             change: None,
             answers: Vec::new(),
@@ -474,7 +470,7 @@ impl Places {
 
     /// Says something for a moment.
     pub fn say(&mut self, now: f64, words: String) {
-        self.said = Some(Said { words, until: Some(now + SAID) });
+        self.said = Some(said::Said::passing(words, now));
     }
 
     /// Commits the change a place has open, before something else touches the font.
@@ -495,20 +491,20 @@ impl Places {
         }
     }
 
-    /// Shows what the app says: a notice for a moment, a failure until it is pressed or something newer is said.
+    /// Shows what the app says: a notice, or why something failed ([`said`]).
     fn listen(&mut self, app: &mut GlyphCraftApp) {
-        let stays = std::mem::take(&mut app.status_failed);
-        if app.status == self.status_seen && !stays {
+        let failed = std::mem::take(&mut app.status_failed);
+        if app.status == self.status_seen && !failed {
             return;
         }
         self.status_seen.clone_from(&app.status);
         // What came with opening the font stands above the places, with a button for the rest of it.
-        if !stays && crate::app::open_report::first_warning(app).is_some_and(|w| app.status.starts_with(w)) {
+        if !failed && crate::app::open_report::first_warning(app).is_some_and(|w| app.status.starts_with(w)) {
             return;
         }
         let words = crate::app::plain_text::status(&app.status).into_owned();
         let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
-        self.said = (!words.is_empty()).then(|| Said { words, until: (!stays).then_some(now + SAID) });
+        self.said = (!words.is_empty()).then(|| said::Said::status(&app.status, words, failed, now));
     }
 
     /// Hands the replies that came to the places that asked for them.
@@ -806,6 +802,7 @@ fn body(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let whole = ui.max_rect();
     ui.painter().rect_filled(whole, 0.0, look.pane);
     let (mut rest, line) = split_bottom(whole, size::keys());
+    places.weights_row = None;
     if let Some(notice) = crate::app::open_report::notice(app) {
         let (row, below) = split_top(rest, NOTICE);
         rest = below;
@@ -823,7 +820,7 @@ fn body(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     window_keys(ui, places, app);
     timing::time("keys", || key_line(ui, line, places, app));
     search::show(ui, places, app);
-    said(ui, whole, places, app);
+    said::show(ui, whole, places, app);
 }
 
 /// The room of the two places.
@@ -902,9 +899,21 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     if typing && kit::typing_ended(&ctx) {
         let _ = focus::request(&ctx, FocusTarget::Id(places.active().id.with("canvas")));
     }
+    let canvas = places.active().id.with("canvas");
+    // A button that has the keyboard, as the opener of a menu that was closed: Enter and Space press it.
+    let on_canvas = focus::document_focused(&ctx) || crate::canvas::text::text_mode(&app.view);
+    let focused = ctx.memory(|m| m.focused()).filter(|_| !typing && !on_canvas);
+    let button = focused.and_then(|id| ctx.read_response(id)).filter(|response| response.sense.senses_click());
+    let mut signs = Vec::new();
     for event in keys::unclaimed_events(&ctx).into_iter().chain(floating) {
+        if let egui::Event::Text(text) = &event {
+            signs.extend(text.chars());
+        }
         let egui::Event::Key { key, pressed: true, repeat, modifiers, .. } = event else { continue };
         if typing && EDITING.contains(&key) {
+            continue;
+        }
+        if matches!(key, Key::Enter | Key::Space) && button.as_ref().is_some_and(egui::Response::clicked) {
             continue;
         }
         let press = Press { key, mods: modifiers, repeat };
@@ -917,6 +926,16 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         let taken = !(leaves && places.back().is_some()) && places.with(app, second, |made, cx| made.key(ui, press, cx)).unwrap_or(false);
         if !taken {
             window_key(places, app, second, press);
+        } else if button.is_some() {
+            // The person goes on in the place, and so does the keyboard.
+            let _ = focus::request(&ctx, FocusTarget::Id(canvas));
+        }
+    }
+    // Some keyboards have signs on keys egui does not know, the ß of a German one among them.
+    let named = |event: &egui::Event| matches!(event, egui::Event::Key { pressed: true, .. });
+    if !typing && !ui.input(|i| i.events.iter().any(named)) {
+        for sign in signs {
+            let _ = places.with(app, second, |made, cx| made.sign(sign, cx));
         }
     }
 }
@@ -1000,36 +1019,6 @@ fn key_line(ui: &mut Ui, line: Rect, places: &mut Places, app: &mut GlyphCraftAp
             }
         }
     });
-}
-
-fn said(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftApp) {
-    let now = ui.ctx().input(|i| i.time);
-    let Some(Said { words, until }) = &places.said else { return };
-    let look = Look::of(ui);
-    let area = egui::Area::new(Id::unique("places.said")).order(egui::Order::Tooltip).fixed_pos(whole.min);
-    let pressed = area.show(ui.ctx(), |ui| {
-        let room = (whole.width() - 2.0 * gap::XL).min(720.0);
-        let galley = ui.painter().layout(words.clone(), font(size::TEXT), look.paper, room - 32.0);
-        let foot = whole.bottom() - size::keys() - gap::XL;
-        let wide = galley.size() + vec2(32.0, 16.0);
-        let rect = Rect::from_min_size(pos2(whole.center().x - wide.x / 2.0, foot - wide.y), wide);
-        ui.painter().rect_filled(rect, look.radius_menu, look.text);
-        ui.painter().galley(rect.center() - galley.size() / 2.0, galley, look.paper);
-        // Only what stays can be pressed; a passing word lets presses through.
-        until.is_none() && kit::press(ui, rect, ui.scope_id().with("said"), words, true).clicked()
-    });
-    match until {
-        Some(until) if now < *until => ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((until - now).max(0.02))),
-        None if !pressed.inner => {}
-        _ => {
-            // The same words said again are news again.
-            if app.status == places.status_seen {
-                app.status.clear();
-            }
-            places.status_seen.clone_from(&app.status);
-            places.said = None;
-        }
-    }
 }
 
 /// The app committed the change a place had open, or it could not begin.

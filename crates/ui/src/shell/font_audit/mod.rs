@@ -379,6 +379,13 @@ fn set_visible(app: &mut GlyphCraftApp, visible: bool) {
     crate::shell::dock::show_window(&mut app.view.workspace, PanelId::FontAudit, visible, app.view.canvas.rect);
 }
 
+/// Brings the panel to the front for a run somebody asked for. One that a place lends room shows there already.
+fn bring_up(app: &mut GlyphCraftApp) {
+    if !app.view.panel_in_front(PanelId::FontAudit) {
+        set_visible(app, true);
+    }
+}
+
 /// Reads the profiles the pop-up lists: the built-in ones, the document's and the user's, and the effective
 /// default.
 pub fn refresh_profiles(app: &mut GlyphCraftApp) {
@@ -505,15 +512,17 @@ fn panel_run(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), Stri
         });
         st.profile = profile;
         st.target = target;
-        set_visible(app, true);
+        bring_up(app);
         return Ok(());
     }
     let report = app.session.execute("audit.run", &params).map_err(|e| e.to_string())?;
     list_report(app, report, doc, target, params, profile);
+    bring_up(app);
     Ok(())
 }
 
-/// Lists `report`, a result document of the panel's `target`, as the panel's run.
+/// Lists `report`, a result document of the panel's `target`, as the panel's run. It opens no panel: the last step of a
+/// run can come after its panel was closed.
 fn list_report(app: &mut GlyphCraftApp, report: Value, doc: u64, target: String, params: Value, profile: Option<String>) {
     let revision = app.session.documents().iter().find(|d| d.id == doc).map_or(0, |d| d.revision);
     let checks = check_catalogue(app);
@@ -529,7 +538,6 @@ fn list_report(app: &mut GlyphCraftApp, report: Value, doc: u64, target: String,
     // Ids are numbered afresh by every run.
     st.selected.clear();
     st.current = None;
-    set_visible(app, true);
     refresh_profiles(app);
 }
 
@@ -547,6 +555,7 @@ pub fn after_run(app: &mut GlyphCraftApp, command: &str, request: &Value, result
             let target = if params.contains_key("glyphs") { "selectedGlyphs" } else { "font" };
             let profile = app.view.font_audit.profile.clone();
             list_report(app, report.clone(), doc, target.into(), Value::Object(params), profile);
+            bring_up(app);
         }
         "audit.profile.setDefault" => refresh_profiles(app),
         _ => return,

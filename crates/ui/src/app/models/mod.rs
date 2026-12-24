@@ -157,6 +157,7 @@ pub struct Models {
     /// The Attributes panel (`panels::attributes`); projected outside the stamp, since it reads the canvas's selection.
     pub color: color::AttributesModels,
     pub font_audit: Tracked<font_audit::FontAuditModel>,
+    font_audit_list: font_audit::Kept,
     /// The Features menu.
     pub features: Tracked<text::FeaturesModel>,
     pub project: project::ProjectModels,
@@ -247,7 +248,7 @@ impl Models {
         time("table_viewer", || table_viewer::project(&mut self.table_viewer, cx));
         time("compare.family", || compare::project_family(&mut self.compare_family, cx));
         time("compare_list", || compare_list::project(&mut self.compare_list, cx));
-        time("font_audit", || font_audit::project(&mut self.font_audit, cx));
+        time("font_audit", || font_audit::project(&mut self.font_audit, &mut self.font_audit_list, cx));
         time("compatibility", || compatibility::project(&mut self.compatibility, cx));
         time("text.features", || text::project_features(&mut self.features, &self.text, cx));
         time("previews", || self.project_previews(cx));

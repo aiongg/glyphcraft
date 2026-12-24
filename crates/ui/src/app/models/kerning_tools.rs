@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use craft::ui::contract::{PlainData, Tracked};
+use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::model::{Font, metric};
 use glyphcraft_engine::prelude::*;
 use glyphcraft_spacing::kerning::pairs::stored_pairs;
@@ -230,7 +231,7 @@ fn side_glyphs(font: &Font, text: &str, position: Position) -> Vec<String> {
 fn art_of(font: &Font, glyph: &str, master: &str) -> Option<Arc<CellArt>> {
     let g = font.glyph(glyph)?;
     let width = g.layer(master).map_or(0.0, |l| l.width) as f32;
-    let contours = font.outline_of(g, master).map(|p| flatten(&p)).unwrap_or_default();
+    let contours = shown_outline(font, g, master).map(|p| flatten(&p)).unwrap_or_default();
     Some(Arc::new(CellArt { width: if width.is_finite() { width } else { 0.0 }, contours, color: None }))
 }
 

@@ -145,6 +145,11 @@ pub(super) fn edges(tool: &Space, painter: &Painter, look: &Look, canvas: &Canva
 const HIGH: f32 = 24.0;
 const FREE: f32 = 26.0;
 
+/// The width of a number of the held letter, in the wider of its two faces.
+fn wide(ui: &Ui, text: &str) -> f32 {
+    lay(ui.painter(), text, bold(size::ON_PAPER), Color32::BLACK).size().x
+}
+
 /// The numbers of the held letter under its sides and its width over it, each one a field once it is pressed. Where the
 /// letter itself reaches into their room they stand outside of the line. Under them: the sign at a side that no longer
 /// follows, and the rooms at the line that measures.
@@ -167,7 +172,14 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
     let shown = cx.view.doc.show(&one.name);
     let middle = (left + right) / 2.0;
     // Narrow letters have no room for both numbers inside.
-    let (at_left, at_right) = if right - left > 90.0 { (left, right) } else { (middle - 45.0, middle + 45.0) };
+    let need = |side: Side| {
+        let joined = Space::joined(&one, cx, side);
+        let text = if joined { words.joined.as_str().to_string() } else { Space::reads(cx, &links, &one, side) };
+        let has = Space::has(&links, &one, side).filter(|_| !joined).map_or(0.0, |has| gap::S + wide(ui, &has));
+        wide(ui, &text) + has + 14.0
+    };
+    let both = (need(Side::Left) + need(Side::Right) + gap::S).max(90.0);
+    let (at_left, at_right) = if right - left > both { (left, right) } else { (middle - both / 2.0, middle + both / 2.0) };
     let sides_at = if ink_foot > bottom - FREE { bottom + 2.0 } else { bottom - FREE };
     let width_at = if ink_top < top + FREE { top - FREE } else { top + 2.0 };
     let mut foot = bottom.max(sides_at + HIGH) + 2.0;
@@ -215,7 +227,14 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
             _ => look.ink,
         };
         let galley = lay(ui.painter(), &text, face, colour);
-        let wide = galley.size().x + 14.0;
+        // Beside the letter it follows stands the room it has.
+        let has = match what {
+            Typing::Side(side) if !Space::joined(&one, cx, side) => Space::has(&links, &one, side),
+            _ => None,
+        };
+        let has = has.map(|has| lay(ui.painter(), &has, font(size::ON_PAPER), if on { look.on_hold } else { look.quiet }));
+        let more = has.as_ref().map_or(0.0, |has| gap::S + has.size().x);
+        let wide = galley.size().x + more + 14.0;
         let at = match what {
             Typing::Side(Side::Left) => pos2(at_left, sides_at),
             Typing::Side(Side::Right) => pos2(at_right - wide, sides_at),
@@ -254,7 +273,11 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
         } else if response.hovered() {
             ui.painter().rect_stroke(rect, look.radius_chip, look.control_edge(true), egui::StrokeKind::Inside);
         }
-        ui.painter().galley(rect.center() - galley.size() / 2.0, galley, look.ink);
+        let start = |high: f32, along: f32| pos2(rect.left() + 7.0 + along, rect.center().y - high / 2.0);
+        if let Some(has) = has {
+            ui.painter().galley(start(has.size().y, galley.size().x + gap::S), has, look.quiet);
+        }
+        ui.painter().galley(start(galley.size().y, 0.0), galley, look.ink);
         if what == Typing::Width && tool.drag.is_some_and(|drag| drag.every) {
             kit::mark(ui, pos2(rect.right() + gap::XS, rect.center().y), Icon::Weights, words.every_weight.as_str(), look.hold);
         }

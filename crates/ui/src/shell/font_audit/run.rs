@@ -247,6 +247,8 @@ pub struct Run {
     pub profile: String,
     pub summary: Map<String, Value>,
     pub items: Vec<Item>,
+    /// Where each result stands in `items`, by its id.
+    index: HashMap<String, usize>,
     pub checks: HashMap<String, CheckInfo>,
     /// `(font id, path)` of each font the run examined.
     pub fonts: Vec<(String, Option<String>)>,
@@ -260,10 +262,14 @@ pub struct Run {
 
 impl Run {
     pub fn read(mut report: Value, doc: (u64, u64), target: String, params: Value, kept: bool, checks: HashMap<String, CheckInfo>) -> Run {
-        let items = match report.get_mut("results").map(Value::take) {
+        let items: Vec<Item> = match report.get_mut("results").map(Value::take) {
             Some(Value::Array(list)) => list.into_iter().take(MAX_ITEMS).filter_map(Item::from_result).collect(),
             _ => Vec::new(),
         };
+        let mut index = HashMap::with_capacity(items.len());
+        for (at, item) in items.iter().enumerate() {
+            index.entry(item.id.clone()).or_insert(at);
+        }
         let fonts = report
             .pointer("/target/fonts")
             .and_then(Value::as_array)
@@ -289,6 +295,7 @@ impl Run {
             profile: report.get("profile").and_then(Value::as_str).unwrap_or_default().to_string(),
             summary: report.get("summary").and_then(Value::as_object).cloned().unwrap_or_default(),
             items,
+            index,
             checks,
             fonts,
             warnings,
@@ -308,7 +315,7 @@ impl Run {
     }
 
     pub fn item(&self, id: &str) -> Option<&Item> {
-        self.items.iter().find(|i| i.id == id)
+        self.items.get(*self.index.get(id)?)
     }
 
     fn group_of(&self, item: &Item) -> &str {
