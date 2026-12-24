@@ -53,6 +53,7 @@ const DONE_BY: &[(PanelId, &str)] = &[
     (PanelId::Selections, "Properties: its section"),
     (PanelId::ShapeOrder, "Layers: the shapes of the letter"),
     (PanelId::ReferenceFont, "Layers: what stands behind"),
+    (PanelId::Measurements, "Styles: the page Heights"),
 ];
 
 /// Whoever replaces a panel says where its work went, or shows it as it was under More.
@@ -121,7 +122,6 @@ fn panels_without_a_successor_open_under_more() {
         ("preview", "edit.instances"),
         ("hintingWaterfall", "edit.hinting"),
         ("glyphSources", "edit.sources"),
-        ("measurements", "edit.measurements"),
         ("dimensions", "edit.dimensions"),
         ("selectionInfo", "edit.names"),
     ] {
@@ -178,6 +178,8 @@ fn an_old_panel_opens_as_the_one_that_took_its_place() {
     toggle(&mut t, "textPreview");
     assert_eq!(state(&t, PanelId::Own("edit.preview")), PanelState::Front);
     assert!(t.app.view.panel_shows(PanelId::TextPreview), "its view model follows the font");
+    toggle(&mut t, "measurements");
+    assert_eq!(state(&t, PanelId::Own("edit.styles")), PanelState::Front);
 }
 
 /// An arrangement of another version: a panel this one does not know is left out, the others stay.

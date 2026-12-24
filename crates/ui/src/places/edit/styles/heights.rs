@@ -9,6 +9,7 @@
 //! | a stem's name, its width | `font.stems.set`, `font.master.setStem` |
 //! | the menu on a stem's sign | `font.stems.set`, `font.master.setStem`, the dialog for its letters, `font.stems.remove` |
 //! | the plus, the stems of the held letter | `font.stems.add`, `font.master.setStem` |
+//! | Recalculate | `font.recalculateMeasurements` |
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -66,6 +67,8 @@ craft::ui::words! {
         new_stem: "glyphcraftHeights.newStem" = "New stem";
         zones: "glyphcraftHeights.zones" = "Other zones";
         zone: "glyphcraftHeights.zone" = "Zone";
+        /// Measures the heights, overshoots and stems again in the letters.
+        recalculate: "glyphcraftHeights.recalculate" = "Recalculate";
         no_number: "glyphcraftHeights.noNumber" = "Not a number";
         /// The undo step that writes the stem of each drawing.
         take_stems: "glyphcraftHeights.takeStems" = "Measured Stems";
@@ -387,6 +390,14 @@ impl Heights {
                         let text = format!("{}  {}{}", number(zone.pos), if zone.size > 0.0 { "+" } else { "" }, number(zone.size));
                         quiet(ui, row, cx.slot.with(("heights zone", m, i)), words.zone.as_str(), &text);
                     }
+                }
+            });
+        }
+        if !of.calculated() {
+            ui.add_space(gap::S);
+            inset(ui, gap::S, |ui| {
+                if kit::row(ui, None, words.recalculate.as_str(), "", false).clicked() {
+                    cx.run("font.recalculateMeasurements", json!({ "masters": of.drawn }));
                 }
             });
         }

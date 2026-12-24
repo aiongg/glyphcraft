@@ -307,7 +307,7 @@ fn ends_on(font: &Font, index: usize) -> Option<(f64, f64)> {
 
 /// A calculated style with a point of its own in the numbers of the axis its line runs along takes the point along, so
 /// that it keeps its number.
-fn move_to(font: &Font, family: &Family, style: &Style, (index, tag): (usize, &str), v: f64, label: &str) -> CommandRef {
+pub fn move_to(font: &Font, family: &Family, style: &Style, (index, tag): (usize, &str), v: f64, label: &str) -> CommandRef {
     let from = family.value(style);
     let numbered = family.along == Some(index)
         && axes::mapping_parameter(font, tag).is_some_and(|points| points.iter().any(|(_, at)| (at - from).abs() < APART));

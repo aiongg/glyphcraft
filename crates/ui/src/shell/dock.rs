@@ -331,8 +331,6 @@ craft::ui::words! {
         edit_layer_kinds_for: "glyphcraftPanel.editLayerKindsFor" = "Intermediate, alternate and color layers";
         edit_sources: "glyphcraftPanel.editSources" = "Glyph Sources";
         edit_sources_for: "glyphcraftPanel.editSourcesFor" = "Where on the axes a letter is drawn";
-        edit_measurements: "glyphcraftPanel.editMeasurements" = "Measurements";
-        edit_measurements_for: "glyphcraftPanel.editMeasurementsFor" = "Heights and stems of a weight";
         edit_dimensions: "glyphcraftPanel.editDimensions" = "Dimensions";
         edit_dimensions_for: "glyphcraftPanel.editDimensionsFor" = "Notes of stems and widths";
     }

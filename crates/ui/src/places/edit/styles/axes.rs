@@ -345,7 +345,9 @@ impl Drag {
                 let alone = one.instance.filter(|_| one.weight.drawn.is_none() && self.alone(side.axis, from, to));
                 if let Some(index) = alone {
                     steps.push(json!({ "command": "font.instance.set", "params": { "instances": [{ "index": index }], "axes": { tag: to } } }));
-                } else if let Some(Value::Array(more)) = family::move_to(&self.font, &line, one, tag, to, &self.label).params.get("steps") {
+                } else if let Some(Value::Array(more)) =
+                    family::move_to(&self.font, &line, one, (side.axis, tag), to, &self.label).params.get("steps")
+                {
                     steps.extend(more.iter().cloned());
                 }
             }
