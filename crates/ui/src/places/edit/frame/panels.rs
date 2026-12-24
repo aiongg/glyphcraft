@@ -86,7 +86,7 @@ pub const PANELS: &[PanelDef] = &[
     PanelDef { id: "edit.transform", name: |w| &w.edit_transform, purpose: |w| &w.edit_transform_for, icon: "rotate-clockwise", stands: Stands::Right, with: None, replaces: &[], body: Body::Old(&[PanelId::Transformations, PanelId::FitCurve]) },
     PanelDef { id: "edit.text", name: |w| &w.edit_text, purpose: |w| &w.edit_text_for, icon: "tool-type", stands: Stands::Right, with: None, replaces: &[], body: Body::Old(&[PanelId::PairsAndPhrases]) },
     PanelDef { id: "edit.features", name: |w| &w.edit_features, purpose: |w| &w.edit_features_for, icon: "ligature", stands: Stands::Right, with: None, replaces: &[], body: Body::Opens("features") },
-    PanelDef { id: "edit.styles", name: |w| &w.edit_styles, purpose: |w| &w.edit_styles_for, icon: "weights", stands: Stands::Right, with: None, replaces: &[], body: Body::Opens("weights") },
+    PanelDef { id: "edit.styles", name: |w| &w.edit_styles, purpose: |w| &w.edit_styles_for, icon: "weights", stands: Stands::Right, with: None, replaces: &[], body: Body::Own(bodies::styles) },
     PanelDef { id: "edit.usedIn", name: |w| &w.edit_used_in, purpose: |w| &w.edit_used_in_for, icon: "part", stands: Stands::Right, with: None, replaces: &[], body: Body::Old(&[PanelId::RelatedGlyphs]) },
     PanelDef { id: "edit.preview", name: |w| &w.edit_preview, purpose: |w| &w.edit_preview_for, icon: "eye", stands: Stands::Over(680.0, 320.0), with: None, replaces: &[], body: Body::Old(&[PanelId::TextPreview]) },
     PanelDef { id: "edit.checks", name: |w| &w.edit_checks, purpose: |w| &w.edit_checks_for, icon: "warning", stands: Stands::Over(820.0, 520.0), with: None, replaces: &[], body: Body::Old(&[PanelId::FontAudit]) },

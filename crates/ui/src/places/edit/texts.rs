@@ -63,11 +63,20 @@ impl At {
         At { name: weight.name.clone(), location: weight.location.clone() }
     }
 
-    /// Its place in the row.
+    /// Its place in the row. Where the row stands at another width or slant, texts go along: the weight as heavy, then one
+    /// of the name, then the one nearest in weight.
     pub fn find(&self, row: &[Weight]) -> Option<usize> {
+        let fits = |w: &Weight| !w.location.is_empty() && w.location.len() == self.location.len();
         let near = |w: &Weight| w.location.iter().zip(&self.location).all(|(a, b)| (a - b).abs() < 1e-6);
-        let there = |w: &Weight| !w.location.is_empty() && w.location.len() == self.location.len() && near(w);
-        row.iter().position(there).or_else(|| row.iter().position(|w| w.name == self.name))
+        // The row runs along the one axis its weights differ on.
+        let apart = |i: usize| row.first().is_some_and(|first| row.iter().any(|w| w.location.get(i) != first.location.get(i)));
+        let along = row.first().filter(|w| fits(w)).and_then(|_| (0..self.location.len()).find(|i| apart(*i)));
+        let far = |w: &Weight| along.and_then(|i| Some((w.location.get(i)? - self.location.get(i)?).abs())).unwrap_or(f64::INFINITY);
+        let there = row.iter().position(|w| fits(w) && near(w));
+        let as_heavy = || row.iter().position(|w| far(w) < 1e-6);
+        let named = || row.iter().position(|w| w.name == self.name);
+        let nearest = || row.iter().enumerate().min_by(|a, b| far(a.1).total_cmp(&far(b.1))).map(|(i, _)| i).filter(|_| along.is_some());
+        there.or_else(as_heavy).or_else(named).or_else(nearest)
     }
 
     fn write(&self) -> Value {
