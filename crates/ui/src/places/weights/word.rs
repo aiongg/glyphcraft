@@ -48,23 +48,19 @@ pub(super) fn between(cx: &PlaceCx<'_>, weight: &Weight, names: &[Arc<str>]) -> 
 }
 
 impl Weights {
-    /// The letters of the word. The held letter is one of them: one chosen in the list stands in for the last one held.
+    /// The letters of the word as it is typed, or the held letter when the font has none of them. `at` follows the held
+    /// letter when the word has it.
     pub(super) fn word(&mut self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
         let held = Arc::clone(&cx.focus.glyph);
-        let mut names = cx.view.doc.letters(&self.shown_word(cx));
+        let names = cx.view.doc.letters(&self.shown_word(cx));
         if names.is_empty() {
             return vec![held];
         }
         self.at = self.at.min(names.len() - 1);
-        if names.get(self.at) != Some(&held) {
-            match names.iter().position(|n| *n == held) {
-                Some(at) => self.at = at,
-                None => {
-                    if let Some(slot) = names.get_mut(self.at) {
-                        *slot = held;
-                    }
-                }
-            }
+        if names.get(self.at) != Some(&held)
+            && let Some(at) = names.iter().position(|n| *n == held)
+        {
+            self.at = at;
         }
         names
     }
@@ -130,7 +126,8 @@ impl Weights {
             let painter = if self.pan.moved() { ui.painter().with_clip_rect(ui.clip_rect().intersect(room(rect))) } else { ui.painter().clone() };
             let ink = if row.drawn || on { look.ink } else { look.between };
             stage.draw(&painter, cx.ink, &row.line, |_| ink);
-            if on && let Some(p) = row.line.letters.get(self.at) {
+            // A held letter that is not in the word leaves it unmarked.
+            if on && let Some(p) = row.line.letters.get(self.at).filter(|p| p.name == cx.focus.glyph) {
                 let foot = (rect.bottom() - 6.0).round();
                 painter.hline(stage.x(p.x)..=stage.x(p.end()), foot, Stroke::new(2.0, look.hold));
             }
@@ -160,6 +157,8 @@ impl Weights {
     /// The letter `by` places on in the word.
     pub(super) fn step_in_word(&mut self, cx: &mut PlaceCx<'_>, by: isize) {
         let names = self.word(cx);
+        // From a letter that is not in the word one comes back to where one was in it.
+        let by = if names.get(self.at) == Some(&cx.focus.glyph) { by } else { 0 };
         let at = self.at.saturating_add_signed(by).min(names.len().saturating_sub(1));
         if let Some(name) = names.get(at) {
             self.finish(cx);
