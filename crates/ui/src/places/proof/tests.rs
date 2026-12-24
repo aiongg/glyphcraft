@@ -117,3 +117,30 @@ fn the_page_scrolls_with_two_fingers_and_page_down_and_a_pinch_sets_its_size() {
     let down = found(&mut t, "ooo");
     assert!(down.is_none_or(|r| r.min.y < first.min.y - 300.0), "{first:?} {down:?}");
 }
+
+/// A letter with color layers has its colors on the page, until the page is set in black.
+#[test]
+fn a_letter_in_color_shows_its_colors_and_the_page_can_be_black() {
+    let mut t = started();
+    go(&mut t, json!({"place": "proof"}));
+    write(&mut t, "noh");
+    assert!(found(&mut t, "Black").is_none(), "a font without color has nothing to choose");
+    for master in masters(&t.app.session) {
+        let params = json!({"glyph": "n", "layer": master, "index": 0, "add": true});
+        t.ok("engine.execute", json!({"command": "layer.convertToColorPalette", "params": params}));
+    }
+    t.ok("engine.execute", json!({"command": "colorPalette.addColor", "params": {"colors": ["#00AA55FF"]}}));
+    t.frames(4);
+    let pictures = |t: &mut TestApp| {
+        t.frames.record_paint();
+        t.frame();
+        let mut paint = t.frames.take_paint().unwrap();
+        // Nobody draws this frame; egui wants to be told that its textures are not needed.
+        paint.textures_delta.clear();
+        paint.shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Mesh(m) if m.texture_id != egui::TextureId::default())).count()
+    };
+    let colored = pictures(&mut t);
+    press(&mut t, "Black");
+    let black = pictures(&mut t);
+    assert_eq!(colored, black + 1, "the letter n is a picture in its colors");
+}

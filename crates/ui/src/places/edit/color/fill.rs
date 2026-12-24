@@ -118,6 +118,11 @@ fn width_of(attrs: &ShapeAttrs) -> f64 {
     number(&attrs.stroke_width).max(0.0)
 }
 
+/// Whether `shape` of the layer is a path.
+pub(super) fn has_path(layer: &Layer, shape: usize) -> bool {
+    attrs_of(layer, shape).is_some()
+}
+
 fn attrs_of(layer: &Layer, shape: usize) -> Option<&ShapeAttrs> {
     match layer.shapes.get(shape) {
         Some(Shape::Path(path)) => Some(&path.info.attrs),

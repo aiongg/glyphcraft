@@ -1301,6 +1301,9 @@ impl Place for Edit {
             self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
         }
         self.tool(|tool, canvas| tool.open(at, canvas, cx));
+        if let Some(lead) = at.get("color").and_then(Value::as_str).and_then(color::Lead::of) {
+            self.canvas.layers.color.lead_to(lead);
+        }
         if let Some(page) = at.get("styles").and_then(Value::as_str).and_then(styles::Page::of) {
             self.styles.open(page, cx);
         }

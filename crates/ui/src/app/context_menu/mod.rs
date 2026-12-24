@@ -71,6 +71,8 @@ use crate::app::models::hint_canvas::{BadgeKind, Choice, TtMark};
 use crate::app::{GlyphCraftApp, Msg, targets};
 use crate::canvas::hinting::SelectedInstructions;
 use crate::canvas::tools::{self, apply};
+use crate::places::commands::COLOR_SHAPE;
+use crate::places::frame::Places;
 
 pub const CANVAS: &str = "canvas";
 pub const NODE: &str = "canvas.node";
@@ -148,6 +150,7 @@ const EDIT_ANCHOR_NAME: &str = "anchor.editName";
 /// Shell commands that context menus show, with their rows' `context` (engine commands carry theirs in
 /// `CommandSpec::context`). One the app does not have yet is left out.
 const UI_CONTEXT: &[(&str, &[&str])] = &[
+    (COLOR_SHAPE, &[NODE, SEGMENT, PATH]),
     ("path.focusOnSelectedPath", &[NODE, PATH]),
     ("path.clearFocusOnPaths", &[CANVAS]),
     ("glyph.showGlyphsUsingAsComponent", &[CANVAS]),
@@ -239,6 +242,7 @@ const ORDER: &[&str] = &[
     "path.reverseContours",
     "path.insertNode",
     "path.insertNodeInAllMasters",
+    COLOR_SHAPE,
     "path.focusOnSelectedPath",
     "path.clearFocusOnPaths",
     "path.lockPath",
@@ -721,6 +725,8 @@ pub fn sections(app: &GlyphCraftApp, kinds: &[&'static str]) -> Vec<Section> {
     let text_mode = crate::canvas::text::text_mode(&app.view);
     let visible = |id: &str| match &scene {
         _ if text_mode && !glyph_item(id) => false,
+        // Only Edit, in the window with places, has the panels it leads to.
+        _ if id == COLOR_SHAPE && !app.places.as_ref().is_some_and(Places::docks) => false,
         _ if on_guide && matches!(id, "guide.add" | "guide.addGlobal") => false,
         _ if HIDDEN.contains(&id) => false,
         _ if IMAGE_ITEMS.contains(&id) => image_item_visible(app, id),
@@ -938,6 +944,7 @@ fn ui_enabled(app: &GlyphCraftApp, id: &str) -> Result<(), String> {
     let selection = &app.tools.selection;
     match id {
         "path.focusOnSelectedPath" if selection.points.is_empty() => Err("select a point of the paths to focus on first".into()),
+        COLOR_SHAPE if app.view.edit_background => Err("go back from the sketch to the drawing first".into()),
         "path.clearFocusOnPaths" if app.tools.focus.is_none() => Err("no path has the focus".into()),
         GUIDE_PROPERTIES if selection.guides.len() != 1 => Err("select one guide first".into()),
         EDIT_ANCHOR_NAME if selection.anchors.len() != 1 => Err("select one anchor first".into()),

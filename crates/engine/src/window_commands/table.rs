@@ -1509,7 +1509,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Go to Place",
         &[],
         None,
-        "{place: start | glyphs | draw | space | kern | marks | features | weights | change | compare | proof | release, glyph?: name, side?: left | right, weight?: index in the row of weights, layer?: id of a drawing (draw), pair?: [name, name] (kern), spot?: name of an anchor (marks), page?: combinations | one | missing | marks (marks), letters | drawing | lines | names | credits | files (release), letters | text | kerning | more (compare), folder?: where Release writes, ready?: own | smallCaps | smallFigures | ending | size | weight | width | slant | oneWidth | sides | corners (change), names?: [name] or text?: the letters (change), with?: saved | id of a version, or path?: a font file (compare), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        "{place: start | glyphs | draw | space | kern | marks | features | weights | change | compare | proof | release, glyph?: name, side?: left | right, weight?: index in the row of weights, layer?: id of a drawing (draw), pair?: [name, name] (kern), spot?: name of an anchor (marks), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), page?: combinations | one | missing | marks (marks), letters | drawing | lines | names | credits | files (release), letters | text | kerning | more (compare), folder?: where Release writes, ready?: own | smallCaps | smallFigures | ending | size | weight | width | slant | oneWidth | sides | corners (change), names?: [name] or text?: the letters (change), with?: saved | id of a version, or path?: a font file (compare), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     ),
     window(
         "places.arrange",
@@ -1540,6 +1540,13 @@ pub(super) const ROWS: &[WindowSpec] = &[
         &["View"],
         None,
         "{} put the panes, the folded sections, the places in the bar and the panels back to how they start, and stay in the place that shows; refused while the window with panels shows",
+    ),
+    window(
+        "places.colorShape",
+        "Color Shape",
+        &[],
+        None,
+        "{} go to the color of the shapes selected in Edit: on the black drawing to the letter's full-color layer, which is added in every weight when the letter has no color layer, else to its uppermost one, with the same shapes selected and their colors open; refused while Edit does not show",
     ),
     window(
         "editView.getFeatures",

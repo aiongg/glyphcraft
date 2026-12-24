@@ -3,7 +3,7 @@
 use craft::ui::contract::{Entry, Trigger};
 use craft::ui::menu::Menu;
 use craft::ui::runtime::env::Env;
-use egui::{Rect, Ui, pos2, vec2};
+use egui::{Align, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::color::layers::ColorLayerKind;
 use serde_json::json;
 
@@ -42,18 +42,24 @@ impl Layers {
         }
     }
 
-    /// The section of color layers, while the letter has some or the font has palettes.
+    /// The section of color layers, while the letter has some, the font has palettes or somebody looked for it.
     pub(super) fn colors(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let look = Look::of(ui);
         let words = Env::of(ui).words::<ColorWords>();
         let Some(here) = self.color.here(cx, look) else { return };
         let layers = here.layers();
-        if layers.is_empty() && here.scheme.palettes.is_empty() {
+        if layers.is_empty() && here.scheme.palettes.is_empty() && !self.color.listed() {
             return;
+        }
+        if self.color.comes() {
+            ui.scroll_to_cursor(Some(Align::Min));
         }
         let count = (!layers.is_empty()).then_some(layers.len());
         cx.section(ui, "layers.colors", words.colors.as_str(), count, false, |ui, cx| {
             self.color.palettes(ui, &here, &words, cx);
+            if layers.is_empty() && wide(ui, Icon::Plus, words.color_letter.as_str()) {
+                self.color.add(&here, New::Palette, &words, cx);
+            }
             let em = cx.view.em();
             let mut list = Vec::with_capacity(layers.len());
             // Painted first at the bottom, as layers are listed everywhere.

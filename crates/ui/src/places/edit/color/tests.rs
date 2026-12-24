@@ -284,3 +284,37 @@ fn a_letter_between_two_drawings_has_its_colors_and_one_without_colors_none() {
     let second = find(&mut t, &font);
     assert!(second.0.is_some() && second.0 != first.0, "a new color is seen there too");
 }
+
+/// The right click of a shape has it, also in a letter without any color: one step, and the colors are open.
+#[test]
+fn a_right_click_on_a_shape_colors_it_in_every_weight() {
+    let mut t = at("n");
+    let done = steps(&t);
+    // The left side of the rectangle.
+    let menu = t.ok("ui.contextMenu.list", json!({"x": 50, "y": 250}));
+    let items = menu["sections"].as_array().unwrap().iter().flat_map(|s| s["items"].as_array().unwrap());
+    assert!(items.filter(|i| i["enabled"] == true).any(|i| i["label"] == "Color Shape"), "{menu}");
+    t.ok("ui.contextMenu.invoke", json!({"command": "places.colorShape"}));
+    t.frames(6);
+    assert_eq!(steps(&t), done + 1);
+    let on = layers(&t, "n").map(|l| l.iter().map(|(l, k)| (l.id.clone(), *k)).collect::<Vec<_>>());
+    assert!(on.iter().all(|l| l.iter().map(|(_, k)| *k).eq([ColorLayerKind::FullColor])), "{on:?}");
+    assert_eq!(drawn_on(&t, "n"), Some(on[0][0].0.clone()));
+    crate::places::testing::enter(&mut t, "Hex color", "00aa55");
+    let green = |a: &ShapeAttrs| a.fill_color.as_ref().and_then(|c| crate::canvas::color::swatch::of_shape(c, |_| None)).map(|c| c.hex());
+    assert_eq!(attrs(&t, "n").map(|a| green(&a)), [Some("#00AA55FF".to_string()), Some("#00AA55FF".to_string())]);
+}
+
+#[test]
+fn properties_leads_from_the_black_fill_to_the_color_layer_the_letter_has() {
+    let mut t = at("n");
+    choose(&mut t, "New layer", "Add color layer");
+    choose(&mut t, "Drawing on", "Black drawing");
+    chord(&mut t, "a");
+    t.frames(2);
+    let done = steps(&t);
+    press(&mut t, "Color shape");
+    t.frames(4);
+    assert_eq!((steps(&t), drawn_on(&t, "n")), (done, Some(layers(&t, "n")[0][0].0.id.clone())), "no second layer");
+    assert!(!t.app.tools.selection.is_empty(), "the shape stays selected");
+}

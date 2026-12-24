@@ -6,9 +6,11 @@
 //! | [`texts`] | the texts of the pages, for the scripts of the font |
 //! | [`page`] | the paper: paragraphs, their sizes, the lines, the letter one presses |
 //! | [`set`] | a text set in the font with its features, at any weight |
+//! | [`colors`] | the letters in their colors |
 //! | [`effects`] | what a feature changes, shown in a few letters |
 //! | [`pane`] | the right pane: the pages, the text, the features |
 
+pub mod colors;
 pub mod effects;
 pub mod page;
 pub mod pane;
@@ -24,6 +26,7 @@ use craft::ui::runtime::env::Env;
 use egui::{Align2, Key, Response, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
+use self::colors::Colors;
 use self::effects::Effects;
 use self::page::{Block, Mark, Sheet};
 use self::set::Shapers;
@@ -42,6 +45,8 @@ craft::ui::words! {
         paper: "glyphcraftProof.paper" = "Letters and paper exchanged";
         one: "glyphcraftProof.one" = "One weight";
         all: "glyphcraftProof.all" = "Every weight";
+        black: "glyphcraftProof.black" = "Black";
+        color: "glyphcraftProof.color" = "Color";
         /// Before the names of the places a press on a letter leads to.
         opens: "glyphcraftProof.opens" = "A click opens";
         size: "glyphcraftProof.size" = "Size of the text";
@@ -179,6 +184,7 @@ pub struct Proof {
     zoom: f32,
     /// The letters have the paper's colour and the paper the letters'.
     turned: bool,
+    colors: Colors,
     every: bool,
     to: To,
     /// The features switched on or off; the others are as applications have them.
@@ -205,6 +211,7 @@ impl Default for Proof {
             first: None,
             zoom: 1.0,
             turned: false,
+            colors: Colors::default(),
             every: false,
             to: To::default(),
             features: BTreeMap::new(),
@@ -311,6 +318,12 @@ impl Place for Proof {
                 self.mark = None;
             }
         }
+        let some = self.colors.some(&cx.view.doc.font);
+        // Black beside Color takes as much as this.
+        let room = if some { room - 130.0 } else { room };
+        if some && let Some(black) = kit::segments(ui, self.colors.black, &[(false, words.color.as_str(), ""), (true, words.black.as_str(), "")]) {
+            self.colors.black = black;
+        }
         if self.page == Page::Letters && room > 620.0 + PICKER && self.words.picker(ui, cx) {
             self.mark = None;
         }
@@ -396,6 +409,7 @@ impl Place for Proof {
             "size": self.zoom,
             "turned": self.turned,
             "every": self.every,
+            "black": self.colors.black,
             "opens": self.to.id(),
             "words": self.words.choice(),
             "features": self.features,
@@ -416,6 +430,7 @@ impl Place for Proof {
         }
         self.turned = flag("turned").unwrap_or(self.turned);
         self.every = flag("every").unwrap_or(self.every);
+        self.colors.black = flag("black").unwrap_or(self.colors.black);
         match state.get("opens").and_then(Value::as_str) {
             Some(id) if id == To::Draw.id() => self.to = To::Draw,
             Some(id) if id == To::Space.id() => self.to = To::Space,
