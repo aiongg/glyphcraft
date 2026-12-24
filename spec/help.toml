@@ -365,7 +365,7 @@
 "font.instance.syncStyleLinking" = "Sets the Bold, Italic and linked-style settings of static instances according to their style names."
 "font.info.syncFamilyValues" = "Makes vertical metrics and underline values the same across all the fonts that this source exports."
 "font.info.cleanNames" = "Tidies the names in the font by removing stray spaces, line breaks and empty entries."
-"font.instance.cleanUp" = "Removes duplicate static instances and sorts the rest by weight, then by the other axes."
+"font.instance.cleanUp" = "Removes duplicate static instances and puts those that differ in weight alone in order of weight."
 "font.info.sortZones" = "Puts the two values of each alignment zone in order, lower value first."
 "font.info.clearGeneratedFields" = "Removes stored font details that are generated at export anyway, such as the version string and unique ID, and the obsolete year."
 "audit.clearCache" = "Discards saved audit results, so that the next audit checks everything again."

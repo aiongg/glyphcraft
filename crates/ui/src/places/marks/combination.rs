@@ -72,8 +72,10 @@ impl Marks {
             let codes: Vec<String> = signs.iter().filter_map(|s| s.code).map(|c| format!("U+{c:04X}")).collect();
             note(ui, &codes.join(" + "));
         });
+        let dots = self.keeps_dot(ui, cx, &known, (&line, &shape), words);
         match shape.state {
             State::Sits => {}
+            State::Loose if dots => {}
             State::Loose => self.no_place(ui, cx, &known, shape.loose(&known), words),
             State::Lacks => self.not_there(ui, cx, &known, &signs, words),
             State::Unwritten => inset(ui, gap::L, |ui| fact(ui, Icon::Warning, words.unwritten.as_str(), "")),
@@ -150,7 +152,7 @@ impl Marks {
     }
 
     /// A letter by its character, a mark by its name.
-    fn name(&self, known: &Known, glyph: &str, cx: &PlaceCx<'_>) -> String {
+    pub(super) fn name(&self, known: &Known, glyph: &str, cx: &PlaceCx<'_>) -> String {
         if known.stands_on(glyph) { table::title(known, glyph) } else { cx.view.doc.show(glyph) }
     }
 

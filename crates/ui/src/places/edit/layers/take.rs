@@ -28,7 +28,7 @@ impl Points {
 
 /// The font as the file has it, while a drawing of `glyph` differs there.
 pub fn saved(cx: &mut PlaceCx<'_>, glyph: &Glyph) -> Option<Arc<Font>> {
-    let saved = cx.old_window().session.active().map(|d| Arc::clone(&d.saved))?;
+    let saved = cx.saved_font()?;
     (!changed(&saved, glyph).is_empty()).then_some(saved)
 }
 

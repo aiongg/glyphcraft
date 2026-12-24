@@ -119,6 +119,7 @@ craft::ui::words! {
         /// Letters with a side that no longer agrees with what it follows, and the button for them.
         stale: "glyphcraftGlyphs.stale" = "Out of step";
         set_right: "glyphcraftGlyphs.setRight" = "Set {count} right";
+        set_right_tip: "glyphcraftGlyphs.setRightTip" = "Every side goes back to what it follows. A letter can get wider or narrower with it.";
         tags: "glyphcraftGlyphs.tags" = "Tags";
         rules_of: "glyphcraftGlyphs.rulesOf" = "Rules of {name}";
         languages: "glyphcraftGlyphs.languages" = "Languages";
@@ -1072,7 +1073,9 @@ impl Place for Glyphs {
                 act = mine::choice(ui, now).map(Act::Keep).or(act);
             }
             for (does, text) in &acts {
-                if kit::button(ui, text, false, true).clicked() {
+                let button = kit::button(ui, text, false, true);
+                let button = if *does == Act::SetRight { button.on_hover_text(words.set_right_tip.as_str()) } else { button };
+                if button.clicked() {
                     act = Some(*does);
                 }
             }

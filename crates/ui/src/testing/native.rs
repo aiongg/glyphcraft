@@ -50,6 +50,8 @@ pub struct Window {
 #[derive(Default)]
 struct System {
     windows: Vec<Window>,
+    /// The events the main window's next pass gets.
+    main: Vec<Event>,
     /// The commands every pass sent to a window since the last [`NativeApp::take_commands`].
     commands: Vec<(ViewportId, ViewportCommand)>,
     /// The window other than the main one that has the keyboard focus; `None`: the main window has it.
@@ -57,6 +59,8 @@ struct System {
     time: f64,
     /// Windows move and take sizes as they are told ([`NativeApp::on_a_screen`]).
     moves: bool,
+    /// The keyboard goes only where [`NativeApp::focus`] sends it, and to no window by a command.
+    slow: bool,
 }
 
 thread_local! {
@@ -96,7 +100,7 @@ fn keep_commands(output: &egui::FullOutput) {
     SYSTEM.with(|system| {
         let mut system = system.borrow_mut();
         for (id, viewport) in &output.viewport_output {
-            if viewport.commands.iter().any(|command| matches!(command, ViewportCommand::Focus)) {
+            if !system.slow && viewport.commands.iter().any(|command| matches!(command, ViewportCommand::Focus)) {
                 system.focused = (*id != ViewportId::ROOT).then_some(*id);
             }
             if viewport.commands.iter().any(|command| matches!(command, ViewportCommand::Close))
@@ -192,7 +196,7 @@ impl Default for NativeApp {
 impl NativeApp {
     /// The app over a new font with one Edit View tab showing, after its first frames.
     pub fn new() -> NativeApp {
-        NativeApp::with(install_spec(), false)
+        NativeApp::with(install_spec(), false, false)
     }
 
     /// As [`Self::new`], on a screen the main window fills, whose size the app is told. Windows go where commands send them.
@@ -202,12 +206,21 @@ impl NativeApp {
             let size = [MAIN.width() as u32, MAIN.height() as u32];
             Some(vec![Monitor::new(MonitorKey::new("screen", size), [0, 0], size, 1.0)])
         }));
-        NativeApp::with(spec, true)
+        NativeApp::with(spec, true, false)
     }
 
-    fn with(spec: InstallSpec, moves: bool) -> NativeApp {
-        SYSTEM.with(|system| *system.borrow_mut() = System { moves, ..System::default() });
+    /// As [`Self::places`], with the gate that keeps typed keys for the field they are meant for before the input of every
+    /// window, as in the desktop app. A new window has no keyboard until [`Self::focus`] gives it.
+    pub fn gated() -> NativeApp {
+        NativeApp::with(install_spec(), false, true).with_places()
+    }
+
+    fn with(spec: InstallSpec, moves: bool, gate: bool) -> NativeApp {
+        SYSTEM.with(|system| *system.borrow_mut() = System { moves, slow: gate, ..System::default() });
         let ctx = Frames::uninstalled().ctx;
+        if gate {
+            ctx.add_plugin(craft_ext::ui::runtime::keys::gate::KeyGate::default());
+        }
         ctx.add_plugin(craft_ext::ui::runtime::hints::WindowHints::default());
         // Where windows were left is kept for the run, as the desktop app keeps it in a file.
         let places = Arc::new(Mutex::new(Store::in_memory()));
@@ -223,7 +236,11 @@ impl NativeApp {
 
     /// As [`Self::new`], in the window with places.
     pub fn places() -> NativeApp {
-        let mut native = NativeApp::new();
+        NativeApp::new().with_places()
+    }
+
+    fn with_places(self) -> NativeApp {
+        let mut native = self;
         native.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
         native.frames(3);
         native
@@ -238,16 +255,17 @@ impl NativeApp {
         input.root.sizes = crate::places::theme::sizes(false);
         input.root.tooltips = true;
         set_input(&ctx, input);
-        let (time, focused) = SYSTEM.with(|system| {
+        let (time, focused, events) = SYSTEM.with(|system| {
             let mut system = system.borrow_mut();
             system.time += FRAME_SECONDS;
             system.windows.iter_mut().for_each(|window| window.ran = false);
-            (system.time, system.focused.is_none())
+            (system.time, system.focused.is_none(), std::mem::take(&mut system.main))
         });
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, MAIN.size())),
             time: Some(time),
             focused,
+            events,
             viewports: viewports(),
             ..egui::RawInput::default()
         };
@@ -333,10 +351,13 @@ impl NativeApp {
         SYSTEM.with(|system| read(system.borrow().windows.iter().find(|window| window.id == id).expect("the window is open")))
     }
 
-    /// Gives `events`, in the window's own points, to the next pass of the OS window `id`, and runs that frame.
+    /// Gives `events`, in the window's own points, to the next pass of the window `id`, and runs that frame.
     pub fn window_frame(&mut self, id: ViewportId, events: Vec<Event>) {
         SYSTEM.with(|system| {
-            if let Some(window) = system.borrow_mut().windows.iter_mut().find(|window| window.id == id) {
+            let mut system = system.borrow_mut();
+            if id == ViewportId::ROOT {
+                system.main.extend(events);
+            } else if let Some(window) = system.windows.iter_mut().find(|window| window.id == id) {
                 window.events.extend(events);
             }
         });
