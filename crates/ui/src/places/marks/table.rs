@@ -424,7 +424,7 @@ impl Marks {
                 cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*held }));
             }
             ui.add_space(gap::S);
-            if kit::button(ui, words.where_sits.as_str(), true, true).clicked() {
+            if known.typed_after(&held) && kit::button(ui, words.where_sits.as_str(), true, true).clicked() {
                 sits = true;
             }
         });
@@ -462,12 +462,14 @@ impl Marks {
         }
     }
 
-    /// The marks that can sit on this one: a press makes one drawing of both.
+    /// The marks that can sit on this one, or for an accent that stands alone the accents like it: a press makes one
+    /// drawing of both.
     fn stacks(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, known: &Known, rows: &Rows, held: &Arc<str>, words: &MarksWords) {
         let Some(weight) = cx.view.weight().cloned() else { return };
         let spots = known.spots(&weight, held);
         let named = |other: &str| format!("{held}_{other}");
-        let fits = rows.rows.iter().map(|r| &r.mark).filter(|m| *m != held && known.font.glyph(&named(m)).is_none());
+        let alike = |m: &str| known.typed_after(m) == known.typed_after(held);
+        let fits = rows.rows.iter().map(|r| &r.mark).filter(|m| *m != held && alike(m) && known.font.glyph(&named(m)).is_none());
         let on_it = fits.filter(|m| {
             let own = known.spots(&weight, m);
             spots.iter().any(|s| partner(&own, &s.name).is_some())

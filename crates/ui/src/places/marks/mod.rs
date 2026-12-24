@@ -342,17 +342,23 @@ impl Marks {
     }
 
     /// Opens a combination that shows the anchor `spot` of the held glyph: the letter with the first mark that sits
-    /// there, or for the anchor of a mark a letter it sits on. `false` when there is none.
+    /// there, or for the anchor of a mark a letter it sits on. An accent that stands alone is shown among the marks.
+    /// `false` when there is nothing to show.
     fn open_spot(&mut self, spot: &str, cx: &mut PlaceCx<'_>) -> bool {
         let Some(known) = self.known(cx) else { return false };
         let Some(weight) = cx.view.weight().cloned() else { return false };
         let held = Arc::clone(&cx.focus.glyph);
         if let Some(on) = spot.strip_prefix('_') {
+            if known.marks.contains(&held) && !known.typed_after(&held) {
+                self.show(Mode::Table, cx);
+                return true;
+            }
             let Some(letter) = known.carrier(&held, on) else { return false };
             self.open_these(&[letter, held], Side::Mark, cx);
             return true;
         }
-        let Some(mark) = known.sitting(&weight, &held, spot).first().map(|p| Arc::clone(&p.name)) else { return false };
+        let sitting = known.sitting(&weight, &held, spot);
+        let Some(mark) = known.shown_with(sitting.iter().map(|p| &p.name)).cloned() else { return false };
         // A mark that carries another one stands on a letter itself.
         let below = known.stands_on(&held).then(|| known.places(&held)).and_then(|own| {
             let mut own: Vec<&str> = own.iter().filter_map(|n| n.strip_prefix('_')).collect();
