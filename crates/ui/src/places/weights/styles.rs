@@ -362,7 +362,7 @@ impl Weights {
         });
         if let Some(command) = todo {
             self.finish(cx);
-            cx.edit(command);
+            family::edit(cx, command, words);
         }
         if let Some(text) = said {
             cx.say(text);

@@ -28,6 +28,7 @@ use crate::places::kit::text::lay_line;
 use crate::places::kit::{self, lay, number, say};
 use crate::places::shared::doc::Doc;
 use crate::places::tokens::{Look, font, gap, size};
+use crate::places::weights::WeightsWords;
 use crate::places::weights::axis::APART;
 use crate::places::weights::family::{self, Family, Style};
 use crate::places::{PlaceCx, inset};
@@ -737,7 +738,7 @@ impl Axes {
                 match family::take_axis_out(doc, axis, words.take_out.as_str()) {
                     Some(command) => {
                         self.row = None;
-                        cx.edit(command);
+                        family::edit(cx, command, &Env::of(ui).words::<WeightsWords>());
                     }
                     None => cx.say(words.stays.as_str()),
                 }

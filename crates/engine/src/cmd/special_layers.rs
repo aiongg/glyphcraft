@@ -12,7 +12,7 @@
 use std::collections::HashSet;
 
 use glyphcraft_hinting::Renumbered;
-use glyphcraft_interp::instance::interpolate_layer;
+use glyphcraft_interp::instance::{interpolate_layer, source_weights};
 use glyphcraft_interp::labels::{layer_title, special_label};
 use glyphcraft_interp::sources::set_inactive;
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location, ModelKind, RangeSet, Source};
@@ -627,6 +627,51 @@ fn interp_options(font: &Font) -> InterpOptions {
     InterpOptions { model, ..InterpOptions::default() }
 }
 
+/// Where layer `layer` of `glyph` interpolates, and the sources it is interpolated from: the others of the glyph. A
+/// backup layer has a place only when one is given for it (`placed`).
+fn others_of(
+    designspace: &Designspace,
+    glyph: &Glyph,
+    layer: &Layer,
+    sources: GlyphSources,
+    placed: bool,
+) -> std::result::Result<(Location, GlyphSources), String> {
+    let id = layer.id.as_str();
+    let without = |list: &[Source]| -> Vec<Source> { list.iter().filter(|s| s.layer_id != id).cloned().collect() };
+    let only = |main: Vec<Source>| GlyphSources { glyph: glyph.name.clone(), main, ..GlyphSources::default() };
+    let in_set = sources.alternates.iter().find_map(|set| set.sources.iter().find(|s| s.layer_id == id).map(|s| (set, s)));
+    if let Some(src) = sources.main.iter().find(|s| s.layer_id == id) {
+        Ok((src.location.clone(), only(without(&sources.main))))
+    } else if let Some((set, src)) = in_set {
+        Ok((src.location.clone(), only(without(&set.sources))))
+    } else if let Some(location) = sources.inactive.iter().find(|s| s.layer_id == id).map(|s| s.location.clone()) {
+        Ok((location, sources))
+    } else {
+        if !placed {
+            return Err("a backup layer has no location of its own: give `location`".into());
+        }
+        let master = designspace.master(&layer.master).ok_or_else(|| format!("the layer's master `{}` does not interpolate", layer.master))?;
+        Ok((master.location.clone(), sources))
+    }
+}
+
+/// The least part of a source that counts in a blend.
+const LEAST_PART: f64 = 1e-6;
+
+/// The one layer that `layers.reInterpolate` would copy into layer `id` of `glyph`: the glyph's other layers do not
+/// reach its place, as with the Bold of a font that has a Regular beside it and nothing else. `None` when it is blended
+/// from several, or cannot be interpolated.
+pub fn copied_from(font: &Font, glyph: &Glyph, id: &str) -> Option<String> {
+    let designspace = Designspace::new(font).ok()?;
+    let layer = glyph.layers.iter().find(|l| l.id == id)?;
+    let sources = GlyphSources::of(font, &designspace, &glyph.name).ok()?;
+    let (location, others) = others_of(&designspace, glyph, layer, sources, false).ok()?;
+    let weights = source_weights(font, &others, &location, &interp_options(font)).ok()?;
+    let mut parts = weights.into_iter().filter(|(_, part)| part.abs() > LEAST_PART);
+    let (one, _) = parts.next()?;
+    parts.next().is_none().then_some(one)
+}
+
 /// Layer `id` of `glyph` with its drawing replaced by the interpolation of the glyph's other
 /// sources at its location; the reason when it cannot be.
 fn reinterpolated(
@@ -643,23 +688,7 @@ fn reinterpolated(
         return Err("color layers and smart-glyph layers are not interpolated".into());
     }
     let sources = GlyphSources::of(font, designspace, &glyph.name).map_err(|e| e.to_string())?;
-    let without = |list: &[Source]| -> Vec<Source> { list.iter().filter(|s| s.layer_id != id).cloned().collect() };
-    let only = |main: Vec<Source>| GlyphSources { glyph: glyph.name.clone(), main, ..GlyphSources::default() };
-    let in_set = sources.alternates.iter().find_map(|set| set.sources.iter().find(|s| s.layer_id == id).map(|s| (set, s)));
-    let (base, others) = if let Some(src) = sources.main.iter().find(|s| s.layer_id == id) {
-        (src.location.clone(), only(without(&sources.main)))
-    } else if let Some((set, src)) = in_set {
-        (src.location.clone(), only(without(&set.sources)))
-    } else if let Some(src) = sources.inactive.iter().find(|s| s.layer_id == id) {
-        (src.location.clone(), sources.clone())
-    } else {
-        if given.is_empty() {
-            return Err("a backup layer has no location of its own: give `location`".into());
-        }
-        let master = designspace.master(&layer.master).ok_or_else(|| format!("the layer's master `{}` does not interpolate", layer.master))?;
-        (master.location.clone(), sources.clone())
-    };
-    let mut location: Location = base;
+    let (mut location, others) = others_of(designspace, glyph, layer, sources, !given.is_empty())?;
     for &(i, v) in given {
         if let Some(slot) = location.0.get_mut(i) {
             *slot = v;
