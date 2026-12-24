@@ -69,7 +69,7 @@ fn near(a: &[f64], b: &[f64]) -> bool {
 }
 
 /// The point a transformation is about stands where it did in each weight, for a part that is alone, beside another and
-/// held by a mark place, with or without the switch for every weight.
+/// held by an anchor, with or without the switch for every weight.
 #[test]
 fn a_part_is_transformed_about_the_chosen_point_of_its_own_box_in_each_weight() {
     let about = |point: &str| json!({"mode": "box", "boxPoint": point});
