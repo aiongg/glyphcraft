@@ -1481,6 +1481,13 @@ pub(super) fn source_options(path: Option<&std::path::Path>) -> Options {
     options
 }
 
+/// [`source_options`] of an open document, with the included files changed in it and not written yet.
+pub(super) fn document_options(doc: &crate::DocState) -> Options {
+    let mut options = source_options(doc.path.as_deref());
+    options.include_texts = doc.changed_includes().clone();
+    options
+}
+
 /// What a request selects besides its static jobs and their [`Request`].
 pub(super) struct Selection {
     pub formats: super::compile_select::Formats,
