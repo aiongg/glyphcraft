@@ -158,7 +158,7 @@ impl Default for Draw {
             clean: false,
             types: false,
             canvas: None,
-            stems: true,
+            stems: false,
             behind: Behind::default(),
             entry: None,
             tabbed: None,

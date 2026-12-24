@@ -36,6 +36,7 @@ use crate::canvas::{hinting, hoi};
 use crate::places::PlaceCx;
 use crate::places::edit::bar::{self, act, grid, icon, icons, label, line, number, option, set, shown, take};
 use crate::places::kit::Icon;
+use crate::places::shared::axis_names;
 use crate::places::kit::panel::{Button, Choice, IconButton, List, Number, Segment, Slider, follow};
 use crate::places::shared::turned;
 
@@ -508,7 +509,7 @@ fn interpolate(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     label(ui, words.axis.as_str());
     let doc = std::rc::Rc::clone(&cx.view.doc);
     let now = hoi::axis(&doc.font, &cx.old_window().view).map(str::to_string);
-    let axes: Vec<Choice<String>> = doc.font.axes.iter().map(|axis| Choice::new(axis.tag.clone(), axis.name.clone())).collect();
+    let axes: Vec<Choice<String>> = doc.font.axes.iter().map(|axis| Choice::new(axis.tag.clone(), axis_names::called(ui, &axis.tag, &axis.name))).collect();
     let rect = bar::room(ui, LONG);
     if let Some(tag) = List::new(words.axis.as_str(), now.as_ref(), &axes).off(axes.is_empty()).show(ui, rect) {
         cx.run("hoi.selectAxis", json!({ "axis": tag }));

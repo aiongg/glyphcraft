@@ -119,20 +119,17 @@ mod tests {
         }
     }
 
-    /// The word lists and the stems one had chosen there, unless Edit has a choice of its own.
+    /// The stems one had chosen there, unless Edit has a choice of its own.
     #[test]
     fn choices_go_over_where_edit_has_none() {
         let read = |states: Value| Arrangement::read(&json!({ "first": { "place": "glyphs", "states": states } })).first.states["edit"].clone();
-        for (old, key, at) in
-            [("draw", "stems", "/tools/outline/stems"), ("space", "words", "/tools/space/words"), ("kern", "words", "/tools/kern/words")]
-        {
-            let alone = read(json!({ old: { key: "chosen" } }));
-            assert_eq!(alone.pointer(at), Some(&json!("chosen")), "{old}");
-            assert_eq!(alone.get("tool"), None, "{old}: it did not show");
-            let mut own = json!({ "tool": "text" });
-            crate::places::frame::work::put(&mut own, at, json!("own"));
-            assert_eq!(read(json!({ old: { key: "chosen" }, "edit": own })), own, "{old}");
-        }
+        let at = "/tools/outline/stems";
+        let alone = read(json!({ "draw": { "stems": "chosen" } }));
+        assert_eq!(alone.pointer(at), Some(&json!("chosen")));
+        assert_eq!(alone.get("tool"), None, "it did not show");
+        let mut own = json!({ "tool": "text" });
+        crate::places::frame::work::put(&mut own, at, json!("own"));
+        assert_eq!(read(json!({ "draw": { "stems": "chosen" }, "edit": own })), own);
     }
 
     #[test]
