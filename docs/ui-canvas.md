@@ -21,7 +21,7 @@ it replaces them. The code is `crates/ui/src/places/edit/`; the contract of a pl
 - **Height lines** are all the font has for every letter, on every line of a text that shows them. Names stand at the left
   from 70 points on, on the first line and the held one.
 - **A text has a head** over its first line: size and drawing (`Regular, 16 pt`: the weight, and the place on every other axis), in the accent for the text one works in. The strip's has its
-  name, Keep and Close. A name of a height that would meet a head or another name is left out.
+  name, Keep and Close. On a view that is zoomed in, the head stands as near to the first line as without a zoom. A name of a height that would meet a head or another name is left out.
 - **The first look** (`Canvas::settle_in`). A font without texts shows a word of its own script, as large as the paper takes
   it, and a save leaves no trace of it until somebody writes (`Stack::made`). Texts somebody made keep their size. Either
   stands in the middle of the paper, or begins at its edge when it is larger. A font one comes back to stands as it was left.
@@ -29,6 +29,7 @@ it replaces them. The code is `crates/ui/src/places/edit/`; the contract of a pl
 - **What one has in hand stays where it is on the screen** when the look of a text changes: its size, line spacing, weight,
   features or language. That is the caret while one types, else the held letter; where neither shows, the middle of what
   shows of the text. Change a look with `Canvas::look`, which sees to it.
+- **A letter opened from another place** is wholly in sight. The zoom stays, unless the letter is larger than the paper.
 - **Ctrl 0** shows the held letter, then its whole line, then all texts where there are more lines. The line with the keys
   names the next one.
 - **A letter without a picture** never leaves a silent gap. One that is not drawn yet has the sign of the window's font,
