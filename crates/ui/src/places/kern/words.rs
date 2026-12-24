@@ -5,7 +5,7 @@ use std::sync::Arc;
 use super::values::Pair;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::Kind;
-use crate::places::space::words::plain;
+use crate::places::shared::everyday::plain;
 
 /// Words for pairs the everyday ones of Space lack; our own.
 const MORE: &str = "avenue away table texture tomorrow travel tuesday type value vary venice voice volume vowel voyage \

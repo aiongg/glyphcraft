@@ -17,7 +17,7 @@ use crate::places::shared::line::{Line, Side, Stage};
 use crate::places::shared::order::Kind;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, bold, font, gap, size};
-use crate::places::{PlaceCx, space};
+use crate::places::PlaceCx;
 
 /// How near the gap the pointer takes it, in points.
 const REACH: f32 = 14.0;
@@ -283,7 +283,7 @@ impl Kern {
         if paper.bottom() - y > 54.0 {
             let doc = &cx.view.doc;
             let first = list.iter().skip(usize::from(word.is_some())).map(|w| w.letters.clone());
-            let rest = space::words::plain(doc).into_iter().map(|w| doc.letters(w));
+            let rest = crate::places::shared::everyday::plain(doc).into_iter().map(|w| doc.letters(w));
             reading(ui, cx, first.chain(rest), y + (paper.bottom() - y) * 0.68);
         }
     }

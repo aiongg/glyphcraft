@@ -89,7 +89,7 @@ struct Said {
 pub struct Slot {
     pub id: Id,
     pub place: &'static str,
-    made: BTreeMap<&'static str, Box<dyn Place>>,
+    pub(in crate::places) made: BTreeMap<&'static str, Box<dyn Place>>,
     /// The letter and weight of a slot that is not linked to the first one.
     pub focus: Focus,
 }

@@ -5,7 +5,7 @@ use std::rc::Rc;
 use super::Page;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::Kind;
-use crate::places::space::words;
+use crate::places::shared::everyday as words;
 
 /// Most characters a page takes.
 pub const MAX_TEXT: usize = 20_000;
