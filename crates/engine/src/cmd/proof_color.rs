@@ -62,11 +62,6 @@ impl Letters {
         Letters { font, revision, place, assets, names: None, files: ColorFiles::default(), blends: InterpCache::new() }
     }
 
-    /// The colors of the letter `name`; `None` for a black one.
-    pub(super) fn of(&mut self, name: &str, pixels_per_unit: f64) -> Option<ColorDrawing> {
-        if self.has(name) { self.drawing(name, pixels_per_unit) } else { None }
-    }
-
     /// The document's name of the glyph `name`.
     fn own(&self, name: &str) -> Option<String> {
         self.names.as_ref().map_or_else(|| Some(name.to_string()), |names| names.get(name).cloned())
