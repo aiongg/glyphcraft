@@ -6,6 +6,7 @@
 //! |---|---|
 //! | `Matches` | the command takes `matchLayers` and finds the other weights itself |
 //! | `Repeats` | a `command.batch` of the same command on each of those weights |
+//! | `Adds` | a `command.batch` that adds what the command added to each of those weights (`matchAdded`) |
 //! | `Itself` | it goes to every weight in any case |
 //! | `Alone` | it changes the edited weight only, and its control says so ([`says_alone`]) |
 //!
@@ -15,10 +16,10 @@
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
-use glyphcraft_engine::cmd::all_layers::{LayerMatch, layer_match};
+use glyphcraft_engine::cmd::all_layers::{LayerMatch, Takers, layer_match, takers};
 use glyphcraft_engine::find_command;
 use glyphcraft_engine::interp::labels::layer_title;
-use glyphcraft_engine::model::LayerSide;
+use glyphcraft_engine::model::{Font, LayerSide};
 use glyphcraft_engine::selection_targets::takes_param;
 use serde_json::{Map, Value, json};
 
@@ -42,6 +43,7 @@ craft::ui::words! {
 pub enum Follows {
     Matches,
     Repeats,
+    Adds,
     Itself,
     Alone,
 }
@@ -111,22 +113,21 @@ const NOT_REPEATED: &[&str] = &["filter.glyphAsImage", "filter.repeatLastFilter"
 /// The commands that reach every weight without being asked.
 const ITSELF: &[&str] = &["component.setBaseGlyph", "glyph.addComponent", "glyph.componentFromSelection", "glyph.createComposite"];
 
+/// The commands that add shapes to a letter. What they add is the same in each weight, whatever else is drawn there.
+const ADDS: &[&str] =
+    &["edit.paste", "file.importOutlines", "glyph.autotraceImage", "path.addEllipse", "path.addPath", "path.addRectangle", "pixel.setPixels"];
+
 /// What belongs to one weight: the thickness of its lines, what is measured or drawn in it, and, by the areas of commands
 /// for a layer, what lies beside its drawing.
 const ALONE: &[&str] = &[
     "autometer.setStemWidth",
-    "edit.paste",
     "edit.pasteSpecial",
     "glyph.addImage",
-    "glyph.autotraceImage",
     "glyph.replaceWithInstance",
-    "path.addEllipse",
-    "path.addRectangle",
     "path.insertNodeAt",
     "path.interpolateWithBackground",
     "path.setNodeWidths",
     "path.setStroke",
-    "pixel.setPixels",
 ];
 const ALONE_AREAS: &[&str] = &["annotation.", "guide.", "hint.", "hoi.", "image.", "spacing."];
 
@@ -139,6 +140,8 @@ pub fn follows(id: &str) -> Option<Follows> {
         Some(Follows::Itself)
     } else if REPEATED.contains(&id) || (id.starts_with("filter.") && !NOT_REPEATED.contains(&id)) {
         Some(Follows::Repeats)
+    } else if ADDS.contains(&id) {
+        Some(Follows::Adds)
     } else if ALONE.contains(&id) || (takes_param(spec, "layer") && ALONE_AREAS.iter().any(|area| id.starts_with(area))) {
         Some(Follows::Alone)
     } else {
@@ -175,6 +178,9 @@ impl Everywhere {
 /// others step by step; one that names several layers has chosen its weights. While a change is shown before it is kept, the
 /// weights are compared as they were before it.
 pub fn everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywhere> {
+    if let Some(every) = adding(app, command) {
+        return Some(every);
+    }
     // A point that is added changes no outline, and a weight without it would no longer blend.
     let added = app.places.is_some() && command.id == "path.insertNode";
     if !(on(app) || added) {
@@ -214,6 +220,87 @@ pub fn everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywher
     Some(Everywhere { command: batch(label, &all), left_out })
 }
 
+/// `command` for every weight when it adds shapes to a letter, or when it is a batch of steps on one layer of which one
+/// does: the engine adds what it added to each weight that matched before. `None` for any other command, or while the switch
+/// is off.
+pub fn adding(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywhere> {
+    if !on(app) {
+        return None;
+    }
+    let font = app.session.interaction_start().or_else(|| app.session.font().ok())?;
+    let alone = [json!({ "command": command.id, "params": command.params })];
+    let steps: &[Value] = if command.id != BATCH {
+        &alone
+    } else if command.params.get("matchAdded").is_none() {
+        command.params.get("steps")?.as_array()?
+    } else {
+        return None;
+    };
+    let mut glyphs: Vec<String> = Vec::new();
+    let mut layer: Option<&str> = None;
+    for step in steps {
+        let (Some(id), Some(params)) = (step.get("command").and_then(Value::as_str), step.get("params").and_then(Value::as_object)) else { continue };
+        if let Some(on) = params.get("layer").and_then(Value::as_str) {
+            if layer.is_some_and(|layer| layer != on) {
+                return None;
+            }
+            layer = Some(on);
+        }
+        for name in added_to(font, id, params) {
+            if !glyphs.contains(&name) {
+                glyphs.push(name);
+            }
+        }
+    }
+    let layer = layer.filter(|_| !glyphs.is_empty())?;
+    let (mut any, mut left_out) = (false, Vec::new());
+    for glyph in glyphs.iter().filter_map(|name| font.glyph(name)) {
+        let Takers { layers, left_out: left } = takers(font, glyph, layer);
+        any |= !layers.is_empty();
+        for (_, name, why) in left {
+            let line = format!("{name} ({why})");
+            if !left_out.contains(&line) {
+                left_out.push(line);
+            }
+        }
+    }
+    if !any {
+        return (!left_out.is_empty()).then(|| Everywhere { command: command.clone(), left_out });
+    }
+    let own = || command.params.get("label").and_then(Value::as_str);
+    let label = if command.id == BATCH { own().unwrap_or_default() } else { find_command(&command.id)?.label };
+    let params = json!({ "label": label, "steps": steps, "matchAdded": { "glyphs": glyphs, "layer": layer } });
+    Some(Everywhere { command: CommandRef::with_params(BATCH, params), left_out })
+}
+
+/// The letters to whose drawing the command `id` adds shapes.
+fn added_to(font: &Font, id: &str, params: &Map<String, Value>) -> Vec<String> {
+    let text = |key: &str| params.get(key).and_then(Value::as_str);
+    let list = |key: &str| params.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    let sketch = text("side") == Some("background");
+    // What replaces a drawing is no addition, unless there is nothing yet.
+    let empty = || {
+        let layer = text("glyph").and_then(|name| font.glyph(name)).and_then(|g| g.layers.iter().find(|l| Some(l.id.as_str()) == text("layer")));
+        layer.is_none_or(|layer| layer.shapes.is_empty())
+    };
+    let adds = match id {
+        "path.addSelectionToBackground" => sketch,
+        "path.selectionToBackground" => sketch && empty(),
+        "path.swapWithBackground" => empty(),
+        _ => ADDS.contains(&id) && !sketch,
+    };
+    if !adds {
+        return Vec::new();
+    }
+    let mut names: Vec<String> = text("glyph").into_iter().chain(list("glyphs")).map(str::to_string).collect();
+    if names.is_empty() {
+        // A file goes to the letter it is named after.
+        let stem = |file: &str| Some(std::path::Path::new(file).file_stem()?.to_str()?.to_string());
+        names.extend(list("files").filter_map(stem));
+    }
+    names
+}
+
 fn batch(label: &str, steps: &[(String, Map<String, Value>)]) -> CommandRef {
     let steps: Vec<Value> = steps.iter().map(|(id, params)| json!({ "command": id, "params": params })).collect();
     CommandRef::with_params(BATCH, json!({ "label": label, "steps": steps }))
@@ -248,7 +335,8 @@ fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: 
             }));
             Some(steps)
         }
-        Follows::Itself | Follows::Alone => None,
+        // A step that adds takes its whole batch along ([`adding`]).
+        Follows::Adds | Follows::Itself | Follows::Alone => None,
     }
 }
 

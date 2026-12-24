@@ -94,6 +94,8 @@ pub struct Tools {
     /// The selection when the running interaction began: put back when it is cancelled. `Some` while an interaction
     /// a tool began runs.
     before: Option<Selection>,
+    /// Which weights do not get the change that is shown before it is kept, for the status line.
+    left_out: Option<String>,
     /// The document revision the selection was last checked against.
     checked: Option<(u64, u64)>,
     /// The modifiers the toolbox last saw.
@@ -128,6 +130,7 @@ impl Default for Tools {
             focus: None,
             target: None,
             before: None,
+            left_out: None,
             checked: None,
             mods: Modifiers::NONE,
             image: false,
