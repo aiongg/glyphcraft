@@ -106,6 +106,13 @@ impl Texts {
         self.all(font).get(key).and_then(Value::as_str).map(|t| t.chars().take(most).collect())
     }
 
+    /// Every text this font keeps, with its key.
+    pub fn list(&mut self, font: &Font) -> Vec<(String, String)> {
+        let most = self.most;
+        let text = |value: &Value| value.as_str().map(|text| text.chars().take(most).collect::<String>());
+        self.all(font).iter().filter_map(|(key, value)| Some((key.clone(), text(value)?))).collect()
+    }
+
     pub fn shelf(&mut self, font: &Font, key: &str) -> Shelf {
         if self.get(font, key).is_some() { Shelf::Font } else { Shelf::Computer }
     }
