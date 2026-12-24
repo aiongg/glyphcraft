@@ -113,8 +113,8 @@ fn a_name_typed_in_the_window_is_one_step() {
     assert!(shows(&t));
 }
 
-/// Tab goes on to the next field, where nothing is typed yet: Undo takes the name back, and Redo brings it again. What is
-/// typed and not entered comes first.
+/// Whatever has the keyboard in the window, Undo takes back what was entered there and Redo brings it again: after Tab the
+/// list of languages, further on a field, where a letter that is typed and not entered goes first.
 #[test]
 fn undo_in_the_window_is_the_fonts_after_tab() {
     let mut t = open(json!({"page": "names"}));
@@ -126,6 +126,18 @@ fn undo_in_the_window_is_the_fonts_after_tab() {
     key(&mut t, "Tab", json!({}));
     t.frames(4);
     assert_eq!(family(&t), "Harbor");
+    assert_eq!(control(&mut t, "comboBox", "Language")["focused"], true);
+    chord(&mut t, "z");
+    t.frames(4);
+    assert_eq!(family(&t), name);
+    key(&mut t, "z", json!({"cmd": true, "shift": true}));
+    t.frames(4);
+    assert_eq!((family(&t).as_str(), shows(&t)), ("Harbor", true));
+
+    for _ in 0..2 {
+        key(&mut t, "Tab", json!({}));
+    }
+    assert!(has_keyboard(&mut t, "Name of Medium"));
     t.ok("ui.text", json!({"text": "x"}));
     t.frames(2);
     chord(&mut t, "z");
@@ -133,10 +145,7 @@ fn undo_in_the_window_is_the_fonts_after_tab() {
     assert_eq!(family(&t), "Harbor", "the letter goes first");
     chord(&mut t, "z");
     t.frames(4);
-    assert_eq!(family(&t), name);
-    key(&mut t, "z", json!({"cmd": true, "shift": true}));
-    t.frames(4);
-    assert_eq!((family(&t).as_str(), shows(&t)), ("Harbor", true));
+    assert_eq!((family(&t), shows(&t)), (name, true));
 }
 
 /// What cannot be taken is said at its field, and changes nothing.

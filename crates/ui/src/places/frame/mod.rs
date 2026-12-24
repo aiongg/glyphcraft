@@ -1188,8 +1188,8 @@ fn gives_back(ctx: &egui::Context, places: &Places) {
 /// The keys that nothing took: the place's first, then the window's.
 fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let ctx = ui.ctx().clone();
-    // What came in the windows of floating panels and nothing there took is for the window too, and the key of the search
-    // from every window one works beside.
+    // What came in the windows of floating panels and nothing there took is for the window too, and the keys of the search
+    // and of Undo and Redo from every window one works beside.
     let mut floating = std::mem::take(&mut places.dock.keys);
     floating.extend(crate::dialogs::windows::passed_on(&ctx).into_iter().map(|event| (event, false)));
     if places.search.open || crate::dialogs::windows::modal_open(&ctx) {
@@ -1285,13 +1285,16 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
         return;
     }
     // The menus' own undo is off until there is a step; a change still open, and what a place takes back itself, goes all
-    // the same.
-    let open = app.session.interaction().is_some() || places.undoes();
-    if press.mods.command && press.key == Key::Z && !press.mods.shift && !press.mods.alt && open {
+    // the same. A step of the font comes here when a window beside the font has the keyboard: craft keeps the app's
+    // commands from a button or a list there.
+    let refused = |id: &str, can: fn(&Doc) -> bool| places.doc.as_ref().is_some_and(|doc| can(doc)) && app.catalog.custom().get(id).is_none();
+    let undoes = app.session.interaction().is_some() || places.undoes() || refused("edit.undo", |doc| doc.can_undo);
+    let redoes = places.redoes() || refused("edit.redo", |doc| doc.can_redo);
+    if press.mods.command && press.key == Key::Z && !press.mods.shift && !press.mods.alt && undoes {
         fire(places, app, CommandRef::new("edit.undo"));
         return;
     }
-    if press.mods.command && press.key == Key::Z && press.mods.shift && !press.mods.alt && places.redoes() {
+    if press.mods.command && press.key == Key::Z && press.mods.shift && !press.mods.alt && redoes {
         fire(places, app, CommandRef::new("edit.redo"));
         return;
     }
