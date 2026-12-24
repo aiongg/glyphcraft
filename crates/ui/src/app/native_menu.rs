@@ -22,7 +22,7 @@
 //! AppKit.
 
 use craft::keymap::Chord;
-use craft::menu::{Gate, Item, ItemRole, Layout, LayoutOptions, MenuBar, MenuRole, NativeMenu, Node, mac_layout};
+use craft::menu::{Gate, Item, ItemRole, Layout, LayoutOptions, MenuBar, MenuRole, Node, mac_layout};
 use craft::ui::runtime::commands::{CommandRef, FireSource, chord, fire, holder, keymap_generation};
 use craft::ui::runtime::windows::WindowHost;
 use egui::Context;

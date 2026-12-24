@@ -32,7 +32,11 @@ fn the_window_opens_at_start_and_a_new_font_leads_to_its_letters() {
         let mut t = empty();
         assert_eq!((place(&mut t), fonts(&t)), (json!("start"), 0));
         assert!(!t.app.view.start.open, "no Start Window over it");
-        if way == "N" { key(&mut t, "n", json!({})) } else { click(&mut t, way) }
+        if way == "N" {
+            key(&mut t, "n", json!({}))
+        } else {
+            click(&mut t, way)
+        }
         t.frames(4);
         assert_eq!((place(&mut t), fonts(&t)), (json!("glyphs"), 1), "{way}");
     }
