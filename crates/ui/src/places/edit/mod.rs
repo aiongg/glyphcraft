@@ -208,6 +208,18 @@ struct Fresh {
     eye: Option<Eye>,
 }
 
+/// The view the texts were given when they were opened. It is given anew for another size of the paper, until the person
+/// changes something about it ([`Canvas::fit_again`]).
+#[derive(Clone, Copy)]
+struct Fitted {
+    /// As in [`Fresh`].
+    size: Option<f32>,
+    eye: Eye,
+    /// The width of the paper and the size of the window. The height of the paper alone also changes with what a tool or a
+    /// letter shows under it, which moves nothing.
+    room: (f32, Vec2),
+}
+
 /// A letter another place showed in a word ([`Place::leads`], [`PlaceCx::open_in_edit`]).
 struct Lead {
     glyph: Arc<str>,
@@ -290,6 +302,7 @@ pub struct Canvas {
     /// The view and the held letter from before the strip came.
     before: Option<(Eye, Option<Spot>)>,
     fresh: Option<Fresh>,
+    fitted: Option<Fitted>,
     still: Option<Still>,
     /// Another place opened a letter, which is to be wholly in sight ([`Canvas::bring_whole`]).
     opened: bool,
@@ -652,7 +665,8 @@ impl Canvas {
     /// Gives texts that were just opened a view of them, and words nobody asked for the size that suits the paper. That
     /// takes some passes, until the lines are shaped and the panels stand; the first thing the person does ends it.
     /// Returns whether something moved.
-    fn settle_in(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+    fn settle_in(&mut self, window: Vec2, cx: &mut PlaceCx<'_>) -> bool {
+        self.fit_again(window);
         let Some(mut fresh) = self.fresh.take() else { return false };
         let moved = fresh.eye.is_some_and(|eye| (eye.at, eye.zoom) != (self.eye.at, self.eye.zoom));
         if moved || (fresh.size.is_some() && self.stack.made()) {
@@ -683,8 +697,27 @@ impl Canvas {
         fresh.eye = Some(eye);
         if !still || !self.whole {
             self.fresh = Some(fresh);
+        } else {
+            // The strip has a view of its own while it shows.
+            let eye = self.before.map_or(eye, |(eye, _)| eye);
+            self.fitted = Some(Fitted { size: fresh.size, eye, room: (self.desk().width(), window) });
         }
         !still
+    }
+
+    /// Begins to fit the texts anew when the paper has another width or the window another size than they were fitted to.
+    /// The first thing the person does to the view, or to words nobody asked for, ends that. While the strip shows, the
+    /// view is that of the strip, and the texts wait.
+    fn fit_again(&mut self, window: Vec2) {
+        if self.fresh.is_some() || self.stack.strip().is_some() || !self.desk().is_positive() {
+            return;
+        }
+        let Some(fitted) = self.fitted else { return };
+        if (fitted.eye.at, fitted.eye.zoom) != (self.eye.at, self.eye.zoom) || (fitted.size.is_some() && self.stack.made()) {
+            self.fitted = None;
+        } else if fitted.room != (self.desk().width(), window) {
+            self.fresh = Some(Fresh { size: fitted.size, eye: Some(fitted.eye) });
+        }
     }
 
     /// Where the middle of a text's head stands on the screen, while it shows. That of the strip stays under the ruler as
@@ -1209,6 +1242,7 @@ struct Left {
     /// They are somebody's ([`Stack::made`]).
     made: bool,
     eye: Eye,
+    fitted: Option<Fitted>,
     /// The letter one held, with the number of its text among the person's.
     held: Option<(usize, Spot)>,
 }
@@ -1378,7 +1412,7 @@ impl Edit {
                 let place = |spot: Spot| Some((stack.mine().iter().position(|text| text.id == spot.text)?, spot));
                 let held = self.canvas.held.and_then(place).or_else(|| self.canvas.before.and_then(|(_, held)| held).and_then(place));
                 let (kept, known) = (stack.kept(), stack.known.clone());
-                self.left.push(Left { font: before, texts, kept, known, changed, made, eye, held });
+                self.left.push(Left { font: before, texts, kept, known, changed, made, eye, fitted: self.canvas.fitted, held });
             }
         }
         self.font = Some(doc.id);
@@ -1437,6 +1471,7 @@ impl Edit {
         self.choose(self.button, cx);
         if let Some(left) = left {
             self.canvas.eye = Eye { paper: self.canvas.eye.paper, ..left.eye };
+            self.canvas.fitted = left.fitted;
         }
     }
 
@@ -1719,7 +1754,7 @@ impl Place for Edit {
         }
         self.canvas.layers.pass(ui, cx);
         self.canvas.layers.color.pass(ui, cx);
-        if self.canvas.settle_in(cx) {
+        if self.canvas.settle_in(ui.ctx().content_rect().size(), cx) {
             ui.ctx().request_repaint();
         }
         if self.lead.is_none() {
