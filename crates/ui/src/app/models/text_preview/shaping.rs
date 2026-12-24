@@ -110,7 +110,6 @@ pub fn build_options(session: &Session) -> glyphcraft_engine::compile::Options {
         glyph_data: glyphcraft_engine::compile::DataRef(session.glyph_data().ok()),
         feature_dir: feature_dir(path.as_deref()),
         include_check: glyphcraft_engine::file_access::include_check(),
-        include_texts: session.active().map(|d| d.changed_includes().clone()).unwrap_or_default(),
         ..glyphcraft_engine::compile::Options::default()
     }
 }

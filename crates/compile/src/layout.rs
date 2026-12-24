@@ -210,8 +210,6 @@ pub struct LayoutInput<'a> {
     pub include_dir: Option<&'a Path>,
     /// Which included files on disk may be read; `None` reads any.
     pub include_check: Option<&'a glyphcraft_fea::IncludeCheck>,
-    /// Texts that stand for included files on disk.
-    pub include_texts: &'a glyphcraft_fea::IncludeTexts,
     /// The variable font's masters (`resolved` is the origin's): the generated kerning and mark
     /// positions vary with them. `None` for a static font.
     pub variable: Option<&'a VariableLayout<'a>>,
@@ -380,7 +378,6 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     if let Some(check) = input.include_check {
         files = files.with_include_check(check.clone());
     }
-    files = files.with_include_texts(input.include_texts.clone());
 
     // The variable font's axes, masters and number values, for the code's variable syntax.
     let variable_features = match (input.variable, input.font) {
