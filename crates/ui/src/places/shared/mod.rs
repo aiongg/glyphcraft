@@ -1,8 +1,9 @@
 //! What every place shares: the font as a place reads it ([`doc`]), letters at a weight ([`store`]), lines of letters
-//! ([`line`]), their drawing ([`ink`]) and the list of letters ([`letters`]).
+//! ([`line`]), their drawing ([`ink`], in a list [`cell`]) and the list of letters ([`letters`]).
 //!
 //! | Module | Holds |
 //! |---|---|
+//! | [`cell`] | a letter in a cell of a list, pale or by its name while nothing of it is drawn |
 //! | [`doc`] | what is worked out of the font once per change: the weights, the sections of letters, who is made of whom |
 //! | [`heading`] | the letter one holds, its code and its mark, at the top of a pane |
 //! | [`weights`] | the row of weights: which there are, which are drawn, how one blends out of the masters |
@@ -20,6 +21,7 @@
 //! | [`scripts`] | the script of a letter and of a font, and the plain letters of a script |
 //! | [`words`] | real words that hold a letter or a pair, and the choice of the list they come from |
 
+pub mod cell;
 pub mod doc;
 pub mod heading;
 pub mod ink;
