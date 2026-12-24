@@ -678,7 +678,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `transform.slantDown` | M3 | inferred | yes | What lies right of the transformation origin moves down; the handbook does not say which side moves. |
 | `transform.slantUp` | M3 | inferred | yes | What lies right of the transformation origin moves up; the handbook does not say which side moves. |
 | `transform.alignLeft` | M3 | handbook | yes | Aligning a single object or point changes nothing and says so (Palette question 7). |
-| `transform.alignLeft` | M3 | handbook | yes | A path whose nodes are all selected moves as one object; the selected nodes of other paths move one by one, and both go to the box around the whole selection. |
+| `transform.alignLeft` | M3 | handbook | yes | A path whose on-curve nodes are all selected moves as one object, except an open path of two on-curve nodes selected alone, whose ends line up with each other; the selected nodes of other paths move one by one, and both go to the box around the whole selection. |
 | `transform.booleanUnion` | M3 | handbook | yes | Open paths stay as they are, unlike Remove Overlap, and components are not changed (Palette question 8). |
 | `transform.booleanSubtract` | M3 | handbook | yes | The frontmost path is the last closed path in shape order (Palette question 8). |
 | `transform.booleanSubtract` | M3 | handbook | yes | Two or more selected closed paths that reach no unselected closed path are combined with each other, the frontmost with those behind it; selecting two overlapping paths of three in the reference app and pressing the button settles it. |

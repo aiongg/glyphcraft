@@ -556,7 +556,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: What lies right of the transformation origin moves up; the handbook does not say which side moves.
 - [ ] `transform.alignLeft` (M3, handbook, live): Align Left
   - Guess: Aligning a single object or point changes nothing and says so (Palette question 7).
-  - Guess: A path whose nodes are all selected moves as one object; the selected nodes of other paths move one by one, and both go to the box around the whole selection.
+  - Guess: A path whose on-curve nodes are all selected moves as one object, except an open path of two on-curve nodes selected alone, whose ends line up with each other; the selected nodes of other paths move one by one, and both go to the box around the whole selection.
 - [ ] `transform.booleanUnion` (M3, handbook, live): Union
   - Guess: Open paths stay as they are, unlike Remove Overlap, and components are not changed (Palette question 8).
 - [ ] `transform.booleanSubtract` (M3, handbook, live): Subtract
