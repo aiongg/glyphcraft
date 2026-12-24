@@ -163,8 +163,8 @@ fn key(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     {
         return Ok(json!({"queued": steps, "handled": true, "dialog": true}));
     }
-    // The window with places reads its keys itself, from the window; Draw keeps the tools' way below.
-    if app.places.as_ref().is_some_and(crate::places::frame::Places::plays_plain_keys)
+    // The window with places reads its keys itself, from the window.
+    if app.places.is_some()
         && let Some(steps) = to_window(app, name, mods, press, release)
     {
         return Ok(json!({"queued": steps, "handled": true, "places": true}));

@@ -86,6 +86,7 @@ pub mod sample_strings;
 pub(crate) mod scope;
 pub mod settings;
 pub mod settings_appearance;
+pub mod settings_rows;
 pub mod settings_shortcuts;
 pub mod settings_text;
 pub mod shape_order;

@@ -1,0 +1,83 @@
+//! The canvas in the look of the window: its tokens with the colours of [`Look`]. A colour the person chose in the settings
+//! stays.
+
+use egui::Color32;
+use glyphcraft_engine::settings::UserSettings;
+
+use crate::canvas::tokens::{Hollow, Tokens};
+use crate::places::tokens::{Look, size};
+
+/// `from`, the canvas's tokens, with the colours and weights of the window.
+pub fn tokens(from: &Tokens, look: &Look) -> Tokens {
+    let plain = Tokens::from_settings(&UserSettings::new(), look.dark);
+    let own = |now: Color32, plain: Color32, new: Color32| if now == plain { new } else { now };
+    let mut t = from.clone();
+    t.canvas = own(from.canvas, plain.canvas, look.paper);
+    t.outline = own(from.outline, plain.outline, look.ink);
+    t.zone_fill = own(from.zone_fill, plain.zone_fill, look.hair.gamma_multiply(0.5));
+    t.metric_line = look.hair.gamma_multiply(from.guide_opacity);
+    t.metric_name = look.quiet.gamma_multiply(from.guide_opacity);
+    t.label_size = size::CAPTION;
+    t.source_outline = look.pale;
+    t.outline_width = 1.25;
+    t.handle_line = look.dot;
+    t.open_end = look.hold;
+    t.open_end_start = look.hold;
+    t.duplicate_node = look.bad;
+    t.component_aligned = look.ink;
+    t.component_manual = look.ink;
+    t.component_shiftable = look.ink;
+    t.component_placeholder = look.bad;
+    t.component_outline_width = t.outline_width;
+    t.component_selected_width = 2.2;
+    t.component_fill_opacity = 0.0;
+    t.anchor = look.hold;
+    t.handle_radius *= 1.2;
+    t.hollow = Some(Hollow {
+        inside: look.paper,
+        node: look.ink,
+        handle: look.quiet,
+        node_width: 1.4,
+        handle_width: 1.1,
+        glyph: look.ink.gamma_multiply(0.1),
+    });
+
+    t.tools.selection = look.hold;
+    t.tools.marquee_fill = look.hold.gamma_multiply(0.08);
+    t.tools.marquee_stroke = look.hold;
+    t.tools.snap_line = look.hold;
+    t.tools.hover_point = look.hold;
+    t.tools.measure_ruler = look.hold;
+    t.tools.draw_preview = look.hold;
+    t.tools.component_marker = look.hold.gamma_multiply(0.45);
+    t.tools.locked_point = look.bad;
+    t.tools.knife_line = look.bad;
+    t.tools.bounding_box = look.dot;
+    t.tools.transform_origin = look.hold;
+    t.tools.smart_handle = look.quiet;
+    t.tools.badge_fill = look.text;
+    t.tools.badge_text = look.paper;
+
+    t.overlays.guide_local = look.hold.gamma_multiply(0.6);
+    t.overlays.guide_global = look.hold.gamma_multiply(0.6);
+    t.overlays.guide_name_size = size::CAPTION;
+    t.overlays.grid_line = look.hair;
+    t.overlays.cjk_grid = look.pale;
+    t.overlays.measure_on_curve = look.text;
+    t.overlays.measure_off_curve = look.quiet;
+    t.overlays.measure_delta = look.hold;
+    t.overlays.measure_ruler = look.hold;
+    t.overlays.measure_label_size = size::CAPTION;
+    t.overlays.audit_fail = look.bad;
+    t.overlays.audit_warn = look.warn;
+    t.overlays.audit_info = look.hold;
+    t.overlays.ghost = look.pale;
+
+    t.text.selection = look.soft;
+    t.text.cursor = look.hold;
+    t.text.cursor_width = 2.0;
+    t.text.glyph = look.ink;
+    t.text.metrics_label = look.quiet;
+    t.text.metrics_label_size = size::SMALL;
+    t
+}

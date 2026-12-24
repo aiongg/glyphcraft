@@ -173,10 +173,21 @@ pub trait Place {
         let _ = state;
     }
 
+    /// The place itself tells the app which letters and which master a command of the menus acts on; the window then does
+    /// not point it at the letter one holds.
+    fn points_itself(&self) -> bool {
+        self.uses_old_models()
+    }
+
     /// Another arrangement was taken, and `state` is what this place kept until now ([`Place::save`]): take over what
     /// belongs to the work and not to the arrangement.
     fn inherit(&mut self, state: &Value) {
         let _ = state;
+    }
+
+    /// Escape in Draw, Space and Kern comes back here when one went there from here.
+    fn returns(&self) -> bool {
+        false
     }
 
     /// The place shows parts of the old window, which read the app's view models.

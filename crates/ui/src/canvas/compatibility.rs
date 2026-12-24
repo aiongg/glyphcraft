@@ -156,7 +156,7 @@ pub fn paint_reason(cx: &PaintCx<'_>) {
     let (at, pressed) = cx.painter.ctx().input(|i| (i.pointer.hover_pos(), i.pointer.any_down()));
     let Some(at) = at.filter(|at| !pressed && cx.rect.contains(*at)) else { return };
     let Some(bar) = bar_at(&cx.compatibility.bars, &cx.camera, &cx.tokens.compat, at) else { return };
-    let t = ToolTokens::standard();
+    let t = cx.tokens.tools;
     let galley = cx.painter.layout(bar.reason.clone(), FontId::proportional(t.badge_text_size), t.badge_text, cx.tokens.compat.reason_width);
     let pad = vec2(t.badge_padding, t.badge_padding);
     let size = galley.size() + pad * 2.0;

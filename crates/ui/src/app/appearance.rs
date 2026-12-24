@@ -1,22 +1,31 @@
 //! Which appearance each part of the window is drawn in (`appearance.colorsPerSystemAppearance`).
 //!
-//! The window follows the system's light or dark mode through the theme: [`root`] is the one place that choice is
-//! set. Font View and Edit View content follow it too, unless Settings › Appearance › Always use Light Mode keeps them
+//! The window is light, dark or as the system is, as the setting `appearance.mode` says; [`root`] is the one place that
+//! choice is set. Font View and Edit View content follow it too, unless Settings › Appearance › Always use Light Mode keeps them
 //! light under a dark window; then the view is shown in a light [`ThemeScope`] and the canvas takes the light colour
-//! set. The window chrome, panels and sidebars stay in the system's mode.
+//! set. The window chrome, panels and sidebars stay in the window's mode.
 
 use craft::theme::{Mode, ModeChoice};
 use craft::ui::runtime::env::{RootEnv, ThemeScope};
-use glyphcraft_engine::settings::UserSettings;
+use glyphcraft_engine::settings::{APPEARANCE_MODE, UserSettings};
 
 /// Always use Light Mode for Font View.
 pub const FONT_VIEW_LIGHT: &str = "appearance.alwaysLightModeFontView";
 /// Always use Light Mode for Edit View.
 pub const EDIT_VIEW_LIGHT: &str = "appearance.alwaysLightModeEditView";
 
-/// The root the window's theme resolves from: the system's light or dark mode.
-pub fn root() -> RootEnv {
-    RootEnv::new().mode(ModeChoice::System)
+/// Light, dark or the system's mode, as `settings` say.
+pub fn mode(settings: &UserSettings) -> ModeChoice {
+    match settings.get(APPEARANCE_MODE).ok().as_ref().and_then(|v| v.as_str()) {
+        Some("light") => ModeChoice::Light,
+        Some("dark") => ModeChoice::Dark,
+        _ => ModeChoice::System,
+    }
+}
+
+/// The root the window's theme resolves from.
+pub fn root(settings: &UserSettings) -> RootEnv {
+    RootEnv::new().mode(mode(settings))
 }
 
 /// Whether `root` resolves to the dark mode on `ctx`'s pass.

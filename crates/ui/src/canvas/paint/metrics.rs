@@ -22,7 +22,13 @@ pub fn paint(cx: &PaintCx<'_>) {
         cx.painter.line_segment([Pos2::new(rect.left(), at_y), Pos2::new(rect.right(), at_y)], stroke);
         if cx.display.metrics_names {
             let label = Pos2::new(rect.left() + t.label_gap, at_y - t.label_gap / 2.0);
-            cx.painter.text(label, Align2::LEFT_BOTTOM, format!("{name} {at}"), FontId::proportional(t.label_size), t.metric_name);
+            cx.painter.text(
+                label,
+                Align2::LEFT_BOTTOM,
+                if t.hollow.is_some() { name.clone() } else { format!("{name} {at}") },
+                FontId::proportional(t.label_size),
+                t.metric_name,
+            );
         }
     }
     for side in [0.0, glyph.width] {

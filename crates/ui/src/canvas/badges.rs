@@ -6,7 +6,6 @@ use egui::{FontId, Pos2, Rect, Shape, vec2};
 use glyphcraft_tools::Overlay;
 
 use super::layers::PaintCx;
-use super::tools::tokens::ToolTokens;
 
 /// Most characters a badge shows; a longer text is cut.
 const MAX_BADGE_CHARS: usize = 64;
@@ -17,7 +16,7 @@ pub fn paint(cx: &PaintCx<'_>) {
 
 /// The box and the text of each badge the active tool asks for.
 pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
-    let t = ToolTokens::standard();
+    let t = cx.tokens.tools;
     let mut out = Vec::new();
     for overlay in &cx.tools.overlays {
         let Overlay::Badge { at, text } = overlay else { continue };

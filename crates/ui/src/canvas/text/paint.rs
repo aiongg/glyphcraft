@@ -6,7 +6,6 @@ use egui::{Align2, FontId, Pos2, Rect, Shape, Stroke};
 
 use super::super::layers::PaintCx;
 use super::super::paint::{fill_shapes, outline_shapes};
-use super::tokens::TextTokens;
 
 /// The screen rectangle of `[x0, y0, x1, y1]` in the edited glyph's font units.
 fn screen_rect(cx: &PaintCx<'_>, [x0, y0, x1, y1]: [f64; 4]) -> Option<Rect> {
@@ -26,7 +25,7 @@ pub fn behind_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
     if !model.shown {
         return Vec::new();
     }
-    let t = TextTokens::standard();
+    let t = cx.tokens.text;
     let mut out = Vec::new();
     for (band, closes) in &model.kerned {
         if let Some(r) = screen_rect(cx, *band) {
@@ -54,7 +53,7 @@ pub fn glyph_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
     if !model.shown {
         return Vec::new();
     }
-    let t = TextTokens::standard();
+    let t = cx.tokens.text;
     let mut out = Vec::new();
     for member in &model.members {
         out.extend(outline_shapes(cx, member, Stroke::new(t.group_members_width, t.group_members)));
@@ -77,7 +76,7 @@ pub fn cursor(cx: &PaintCx<'_>) {
 pub fn cursor_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
     let model = cx.text;
     let Some([a, b]) = model.cursor.filter(|_| model.shown && model.text_mode) else { return Vec::new() };
-    let t = TextTokens::standard();
+    let t = cx.tokens.text;
     let to = |[x, y]: [f64; 2]| -> Pos2 { cx.camera.to_screen((x, y).into()) };
     let (a, b) = (to(a), to(b));
     if !(a.is_finite() && b.is_finite()) {
@@ -88,7 +87,7 @@ pub fn cursor_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
 
 pub fn measurement(cx: &PaintCx<'_>) {
     cx.painter.extend(measurement_shapes(cx));
-    let t = TextTokens::standard();
+    let t = cx.tokens.text;
     let font = FontId::proportional(t.measurement_label_size);
     for (at, value) in measurement_labels(cx) {
         cx.painter.text(at, Align2::CENTER_BOTTOM, number(value), font.clone(), t.measurement_label);
@@ -109,7 +108,7 @@ fn measured_edges(cx: &PaintCx<'_>, g: &crate::app::models::text::MeasuredGlyph)
 /// the edges of every advance.
 pub fn measurement_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
     let Some(line) = cx.text.measurement.as_ref().filter(|_| cx.text.shown) else { return Vec::new() };
-    let t = TextTokens::standard();
+    let t = cx.tokens.text;
     let (left, right) = (cx.rect.left(), cx.rect.right());
     let mut out = Vec::new();
     for &rule in &line.rules {
@@ -132,7 +131,7 @@ pub fn measurement_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
 /// advance leaves room for them: the bottom centre of each number on screen and the number.
 pub fn measurement_labels(cx: &PaintCx<'_>) -> Vec<(Pos2, f64)> {
     let Some(line) = cx.text.measurement.as_ref().filter(|_| cx.text.shown) else { return Vec::new() };
-    let t = TextTokens::standard();
+    let t = cx.tokens.text;
     let screen = |x: f64, y: f64| cx.camera.to_screen((x, y).into());
     let mut out = Vec::new();
     for g in &line.glyphs {
@@ -153,7 +152,7 @@ pub fn number(value: f64) -> String {
 }
 
 pub fn metrics_labels(cx: &PaintCx<'_>) {
-    let t = TextTokens::standard();
+    let t = cx.tokens.text;
     let font = FontId::proportional(t.metrics_label_size);
     for (at, align, text) in metrics_label_places(cx) {
         cx.painter.text(at, align, text, font.clone(), t.metrics_label);
@@ -170,7 +169,7 @@ pub fn metrics_label_places(cx: &PaintCx<'_>) -> Vec<(Pos2, Align2, String)> {
     if !model.shown || !model.text_mode {
         return Vec::new();
     }
-    let t = TextTokens::standard();
+    let t = cx.tokens.text;
     let (pad, row) = (t.metrics_label_pad, t.metrics_label_size + t.metrics_label_pad);
     // An estimate of a label's width; the painter lays the text out itself.
     let width_of = |s: &str| s.chars().count() as f32 * t.metrics_label_size * 0.6;

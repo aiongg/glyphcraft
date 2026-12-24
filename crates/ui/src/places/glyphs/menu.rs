@@ -1,0 +1,225 @@
+//! The menu of a right click on a letter, and the letters that are like one.
+
+use std::collections::HashSet;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use craft::ui::contract::overlay::Anchor;
+use craft::ui::contract::{Bind, Entry as Choice, Props as _, ShowContainer as _};
+use craft::ui::menu::{Menu, entry_rows};
+use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::Env;
+use egui::{Response, Ui};
+use glyphcraft_model::{Font, Glyph, Shape};
+use serde_json::json;
+
+use super::data::{Set, Shown, width_of};
+use super::{Glyphs, GlyphsWords, fill};
+use crate::places::PlaceCx;
+use crate::places::shared::letters::{LetterWords, mark_of};
+
+/// In what a letter is like another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Like {
+    Family,
+    Part,
+    Shape,
+    Alternates,
+    Width,
+}
+
+impl Like {
+    pub const ALL: [Like; 5] = [Like::Family, Like::Part, Like::Shape, Like::Alternates, Like::Width];
+
+    pub fn words(self, words: &GlyphsWords) -> &str {
+        match self {
+            Like::Family => words.like_family.as_str(),
+            Like::Part => words.like_part.as_str(),
+            Like::Shape => words.like_shape.as_str(),
+            Like::Alternates => words.like_alternates.as_str(),
+            Like::Width => words.like_width.as_str(),
+        }
+    }
+}
+
+/// Latin letters that are drawn with the same stems, bows or diagonals.
+const SHAPES: [&str; 8] = ["nhmru", "oecdbqpg", "vwyxkz", "iljtfr", "HIEFLTNMU", "BDPRJ", "OQCGDS", "AVWYXKMNZ"];
+
+/// The names of the parts of `glyph`, each once.
+pub fn parts_of(glyph: &Glyph) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    for shape in glyph.layers.iter().flat_map(|l| &l.shapes) {
+        if let Shape::Component(c) = shape
+            && !out.contains(&c.glyph.as_str())
+        {
+            out.push(c.glyph.as_str());
+        }
+    }
+    out
+}
+
+/// The letters built from one of `parts`.
+pub fn users_of(font: &Font, parts: &[&str]) -> Vec<Arc<str>> {
+    let uses = |g: &Glyph| g.layers.iter().flat_map(|l| &l.shapes).any(|s| matches!(s, Shape::Component(c) if parts.contains(&c.glyph.as_str())));
+    font.glyphs.iter().filter(|g| uses(g)).map(|g| Arc::from(g.name.as_str())).collect()
+}
+
+/// The letters like `name`, itself first.
+fn like(cx: &PlaceCx<'_>, name: &Arc<str>, how: Like) -> Vec<Arc<str>> {
+    let doc = &cx.view.doc;
+    let font = &doc.font;
+    let entry = doc.order.entry(name);
+    let mut out = vec![Arc::clone(name)];
+    match how {
+        Like::Family => {
+            let base = entry.map_or_else(|| Arc::clone(name), |e| Arc::clone(&e.base));
+            out.extend(doc.order.family.get(&base).into_iter().flatten().cloned());
+            out.insert(0, base);
+        }
+        Like::Part => {
+            let base = entry.map_or("", |e| &*e.base);
+            let parts: Vec<&str> = font.glyph(name).map(|g| parts_of(g)).unwrap_or_default();
+            // An accented letter is asked for its accent: its base is what Family shows.
+            let accents: Vec<&str> = parts.iter().copied().filter(|p| *p != base).collect();
+            let wanted = match (parts.is_empty(), accents.is_empty()) {
+                (true, _) => vec![&**name],
+                (false, true) => parts,
+                (false, false) => accents,
+            };
+            out.extend(users_of(font, &wanted));
+        }
+        Like::Shape => {
+            let c = entry.and_then(|e| e.code).and_then(char::from_u32);
+            let groups = SHAPES.iter().filter(|g| c.is_some_and(|c| g.contains(c)));
+            out.extend(groups.flat_map(|g| g.chars()).filter_map(|c| doc.letter(c)).cloned());
+        }
+        Like::Alternates => {
+            let stem = |n: &str| n.split('.').next().unwrap_or_default().to_string();
+            let own = stem(name);
+            if !own.is_empty() {
+                out.extend(doc.order.entries.iter().filter(|e| stem(&e.name) == own).map(|e| Arc::clone(&e.name)));
+            }
+        }
+        Like::Width => {
+            let master = cx.view.weight().and_then(|w| w.nearest());
+            let own = width_of(font, name, master);
+            let same = doc.order.entries.iter().filter(|e| (width_of(font, &e.name, master) - own).abs() < 0.5);
+            out.extend(same.map(|e| Arc::clone(&e.name)));
+        }
+    }
+    let mut seen = HashSet::new();
+    out.retain(|n| seen.insert(Arc::clone(n)));
+    out
+}
+
+/// What the menu does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Do {
+    Open,
+    Space,
+    Kern,
+    Mark(Option<usize>),
+    Export(bool),
+    Rename,
+    Set,
+    Like(Like),
+    Duplicate,
+    TakeOut,
+    Add,
+}
+
+fn rows(ui: &mut Ui, list: &[Choice<Do>]) -> Option<Do> {
+    entry_rows(ui, list).and_then(|i| list.get(i)).and_then(Choice::value).copied()
+}
+
+impl Glyphs {
+    /// Shows the letters like `name` in the grid, or says that there are none.
+    pub(super) fn show_like(&mut self, name: &Arc<str>, how: Like, ui: &Ui, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
+        let names = like(cx, name, how);
+        let letter = cx.view.doc.show(name);
+        if names.len() < 2 {
+            cx.say(fill(words.like_none.as_str(), "letter", &letter));
+            return;
+        }
+        let title = format!("{}: {}", fill(words.like_title.as_str(), "letter", &letter), how.words(words));
+        self.show_set(Set::Shown(Rc::new(Shown { title, names })), ui);
+    }
+
+    pub(super) fn letter_menu(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
+        let Some(at) = self.menu else { return };
+        let marks = Env::of(ui).words::<LetterWords>();
+        let names = self.real(cx);
+        let font = Arc::clone(&cx.view.doc.font);
+        let glyphs: Vec<&Arc<Glyph>> = names.iter().filter_map(|n| font.glyph(n)).collect();
+        let entry = |what: Do, words: &str| Choice::new(what, words.to_string());
+        let one = names.len() == 1;
+        let mark = glyphs.first().map(|g| mark_of(g.info.color.as_ref()));
+        let mark = mark.filter(|m| glyphs.iter().all(|g| mark_of(g.info.color.as_ref()) == *m));
+        let exports = glyphs.iter().all(|g| g.export);
+        let mut open = true;
+        let shown = Menu::context(words.menu.as_str().to_string(), canvas)
+            .id_salt("glyphs.menu")
+            .anchor(Anchor::Point(at))
+            .open(Bind::bound(&mut open))
+            .show(ui, |ui, _| {
+                if names.is_empty() {
+                    return rows(ui, &[entry(Do::Add, words.add_it.as_str())]);
+                }
+                let mut first = vec![entry(Do::Open, if one { words.open.as_str() } else { words.open_line.as_str() })];
+                if one {
+                    first.push(entry(Do::Space, words.space.as_str()));
+                    first.push(entry(Do::Kern, words.kern.as_str()));
+                }
+                first.push(Choice::separator());
+                let mut picked = rows(ui, &first);
+                let _ = Menu::submenu_row(ui, words.mark.as_str().to_string(), |ui, _| {
+                    let mut list = vec![entry(Do::Mark(None), marks.no_mark.as_str()).checked(mark == Some(None))];
+                    list.extend((0..3).map(|m| entry(Do::Mark(Some(m)), marks.mark(m)).checked(mark == Some(Some(m)))));
+                    picked = picked.or(rows(ui, &list));
+                });
+                let mut middle = vec![entry(Do::Export(!exports), words.in_files.as_str()).checked(exports), Choice::separator()];
+                if one {
+                    middle.push(entry(Do::Rename, words.rename.as_str()));
+                }
+                middle.push(entry(Do::Set, words.make_set.as_str()));
+                picked = picked.or(rows(ui, &middle));
+                if one {
+                    let _ = Menu::submenu_row(ui, words.like.as_str().to_string(), |ui, _| {
+                        let list: Vec<Choice<Do>> = Like::ALL.into_iter().map(|l| entry(Do::Like(l), l.words(words))).collect();
+                        picked = picked.or(rows(ui, &list));
+                    });
+                }
+                let last = [Choice::separator(), entry(Do::Duplicate, words.duplicate.as_str()), entry(Do::TakeOut, words.take_out.as_str())];
+                picked.or(rows(ui, &last))
+            });
+        let picked = shown.inner.flatten();
+        if picked.is_some() || !open || shown.output.closed.is_some() {
+            self.menu = None;
+        }
+        if let Some(what) = picked {
+            self.carry_out(what, ui, cx, words);
+        }
+    }
+
+    fn carry_out(&mut self, what: Do, ui: &Ui, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
+        let names = self.real(cx);
+        let first = names.first().cloned();
+        let glyph = first.as_ref().map(|n| json!({ "glyph": &**n })).unwrap_or_default();
+        match what {
+            Do::Open | Do::Add => self.open_chosen(cx),
+            Do::Space => cx.go(crate::places::space::DEF.id, glyph),
+            Do::Kern => cx.go(crate::places::kern::DEF.id, glyph),
+            Do::Mark(mark) => self.set_mark(mark, cx),
+            Do::Export(on) => self.set_export(on, cx),
+            Do::Rename => self.pane.rename(&names),
+            Do::Set => self.make_set(cx),
+            Do::Like(how) => {
+                if let Some(name) = first {
+                    self.show_like(&name, how, ui, cx, words);
+                }
+            }
+            Do::Duplicate => cx.run("glyph.duplicateGlyph", json!({ "glyphs": super::strings(&names) })),
+            Do::TakeOut => cx.fire(CommandRef::new("glyph.removeGlyph")),
+        }
+    }
+}

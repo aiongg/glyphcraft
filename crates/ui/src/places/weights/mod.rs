@@ -1,21 +1,436 @@
-//! Weights: not built yet (`docs/ui-places.md`, "Build a place").
+//! Weights: a letter, or a word, in every weight of the font. One corrects its sides, width and thickness here, draws
+//! single letters between the drawings, and puts right the ones that do not blend.
+//!
+//! | Module | Holds |
+//! |---|---|
+//! | [`letter`] | the middle as one letter: a column per drawing with its points and numbers |
+//! | [`word`] | the middle as a word: a row per weight |
+//! | [`columns`] | which columns there are, and where each letter comes from |
+//! | [`between`] | any place between the drawings: the slider, and making the place a style |
+//! | [`pane`] | the right pane |
+//! | [`faults`] | the letters that do not blend, with what puts them right |
+//! | [`edit`] | the commands that change a letter in one weight or in every weight |
+//! | [`axis`] | places on the axis of the row of weights |
+//! | [`stem`] | how thick a letter is |
+//! | [`names`] | the usual names of weights |
+
+pub mod axis;
+pub mod between;
+pub mod columns;
+pub mod edit;
+pub mod faults;
+pub mod letter;
+pub mod names;
+pub mod pane;
+pub mod stem;
+pub mod word;
+
+use std::rc::Rc;
+use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::Ui;
+use egui::{Align2, Key, Response, Ui, vec2};
+use glyphcraft_model::Font;
+use serde_json::{Value, json};
 
-use super::PlaceDef;
-use super::later::Later;
+use self::columns::Column;
+use self::faults::Faults;
+use self::stem::Stems;
+use super::kit::{self, Hint, number, press, say};
+use super::shared::letters::Letters;
+use super::shared::line::Side;
+use super::shared::store::View;
+use super::space::links::Links;
+use super::tokens::{Look, bold, gap, size};
+use super::{Place, PlaceCx, PlaceDef, Press};
 
 craft::ui::words! {
     /// The words of Weights.
     pub struct WeightsWords {
         /// The place's name in the bar.
         title: "glyphcraftWeights.title" = "Weights";
+        letter: "glyphcraftWeights.letter" = "One letter";
+        word: "glyphcraftWeights.word" = "A word";
+        text: "glyphcraftWeights.text" = "Word";
+        drawings: "glyphcraftWeights.drawings" = "Drawings";
+        drawings_tip: "glyphcraftWeights.drawingsTip" = "What is drawn, and the weight you hold";
+        every: "glyphcraftWeights.every" = "All weights";
+        every_weight_tip: "glyphcraftWeights.allTip" = "The calculated weights too";
+        between: "glyphcraftWeights.between" = "Any place";
+        between_tip: "glyphcraftWeights.betweenTip" = "A place between the drawings, also between two styles";
+        place: "glyphcraftWeights.place" = "Place between the drawings";
+        place_number: "glyphcraftWeights.placeNumber" = "Weight of this place";
+        make_style: "glyphcraftWeights.makeStyle" = "Make it a style";
+        only: "glyphcraftWeights.only" = "only this letter";
+        calculated: "glyphcraftWeights.calculated" = "calculated";
+        drawn: "glyphcraftWeights.drawn" = "drawn";
+        draw_here: "glyphcraftWeights.drawHere" = "Draw it here";
+        stem: "glyphcraftWeights.stem" = "Stem";
+        left: "glyphcraftWeights.left" = "Left";
+        width: "glyphcraftWeights.width" = "Width";
+        right: "glyphcraftWeights.right" = "Right";
+        no_number: "glyphcraftWeights.noNumber" = "Type a number";
+        no_letters: "glyphcraftWeights.noLetters" = "No letters yet";
+        /// The undo step of a change to one letter.
+        change_of: "glyphcraftWeights.changeOf" = "Weights of {letter}";
+        goes_to: "glyphcraftWeights.goesTo" = "A change goes to";
+        this_weight: "glyphcraftWeights.thisWeight" = "This weight";
+        every_weight: "glyphcraftWeights.everyWeight" = "Every weight";
+        every_tip: "glyphcraftWeights.everyTip" = "Every drawing changes by as much";
+        this_letter: "glyphcraftWeights.thisLetter" = "This letter";
+        draw_only: "glyphcraftWeights.drawOnly" = "Draw only this letter in {weight}";
+        calculate: "glyphcraftWeights.calculate" = "Calculate it again in {weight}";
+        same_width: "glyphcraftWeights.sameWidth" = "Everywhere as wide as in {weight}";
+        same_already: "glyphcraftWeights.sameAlready" = "It has this width in every drawing";
+        thickness: "glyphcraftWeights.thickness" = "Thickness";
+        /// On the button in the options row, with the number of letters.
+        repair_one: "glyphcraftWeights.repairOne" = "1 letter to repair";
+        repair_many: "glyphcraftWeights.repairMany" = "{count} letters to repair";
+        repair_tip: "glyphcraftWeights.repairTip" = "Go to the next letter that does not blend";
+        to_repair: "glyphcraftWeights.toRepair" = "Letters to repair";
+        repair_all: "glyphcraftWeights.repairAll" = "Repair {count} at once";
+        repair_all_tip: "glyphcraftWeights.repairAllTip" = "Those where only the order or the first point is wrong. No outline changes.";
+        repair_all_step: "glyphcraftWeights.repairAllStep" = "Repair Letters";
+        fault: "glyphcraftWeights.fault" = "Does not blend";
+        /// Instead of a weight's name, for a drawing of one letter between the weights.
+        single: "glyphcraftWeights.single" = "The drawing in between";
+        fault_points: "glyphcraftWeights.faultPoints" = "{weight} has other points than {other}.";
+        fault_shapes: "glyphcraftWeights.faultShapes" = "{weight} has {count} shapes, {other} has {others}.";
+        fault_parts: "glyphcraftWeights.faultParts" = "{weight} is not built of the same parts as {other}.";
+        fault_order: "glyphcraftWeights.faultOrder" = "The shapes of {weight} stand in another order than in {other}.";
+        fault_start: "glyphcraftWeights.faultStart" = "An outline of {weight} begins at another point than in {other}.";
+        fault_anchor: "glyphcraftWeights.faultAnchor" = "Not every drawing has the anchor {anchor}.";
+        fault_anchors: "glyphcraftWeights.faultAnchors" = "{weight} has other anchors than {other}.";
+        repair_start: "glyphcraftWeights.repairStart" = "Begin at the same point";
+        repair_order: "glyphcraftWeights.repairOrder" = "Take the same order";
+        repair_again: "glyphcraftWeights.repairAgain" = "Begin again from the other weights";
+        open_draw: "glyphcraftWeights.openDraw" = "Open it in Draw";
+        key_weight: "glyphcraftWeights.keyWeight" = "weight";
+        key_letter: "glyphcraftWeights.keyLetter" = "letter";
+        key_repair: "glyphcraftWeights.keyRepair" = "next to repair";
+        key_all: "glyphcraftWeights.keyAll" = "change every weight";
+        key_draw: "glyphcraftWeights.keyDraw" = "draw";
     }
 }
 
-pub const DEF: PlaceDef = PlaceDef { id: "weights", title, key: None, group: None, shows: |facts| facts.weights, make: || Box::new(Later { title }) };
+pub const DEF: PlaceDef = PlaceDef {
+    id: "weights",
+    title: |ui| Env::of(ui).words::<WeightsWords>().title.as_str().to_string(),
+    key: None,
+    group: None,
+    // A font with one weight can get a second one here.
+    shows: |facts| facts.glyphs > 0,
+    make: || Box::new(Weights::default()),
+};
 
-fn title(ui: &Ui) -> String {
-    Env::of(ui).words::<WeightsWords>().title.as_str().to_string()
+/// What the middle shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    #[default]
+    Letter,
+    Word,
 }
+
+/// Which weights stand beside each other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Show {
+    #[default]
+    Drawings,
+    Every,
+    /// The drawings and a place one pulls along the axis.
+    Between,
+}
+
+/// A number of a column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum What {
+    Stem,
+    Side(Side),
+    Width,
+}
+
+/// The number one types into: the column's key, which number, and `true` until the field has the keyboard.
+#[derive(Clone, Debug)]
+struct Typing {
+    key: String,
+    what: What,
+    fresh: bool,
+}
+
+/// The pointer took a side of a column's letter at `x`, at `scale` points per unit.
+#[derive(Clone, Debug)]
+struct Drag {
+    x: f32,
+    scale: f32,
+    side: Side,
+    column: Column,
+}
+
+/// The change a drag has open: the units moved so far.
+struct Change {
+    delta: f64,
+}
+
+/// The state of one instance of Weights.
+pub struct Weights {
+    pub mode: Mode,
+    pub show: Show,
+    /// A change goes to every drawing.
+    pub all: bool,
+    /// The word, and which of its letters is held.
+    pub text: String,
+    pub at: usize,
+    /// The place between the drawings one looks at, on the design axis.
+    pub place: Option<f64>,
+    /// A place to hold as soon as the row has a weight there.
+    hold_next: Option<f64>,
+    letters: Letters,
+    typing: Option<Typing>,
+    drag: Option<Drag>,
+    change: Option<Change>,
+    links: Option<(Arc<Font>, Rc<Links>)>,
+    faults: Faults,
+    stems: Stems,
+}
+
+impl Default for Weights {
+    fn default() -> Self {
+        Weights {
+            mode: Mode::Letter,
+            show: Show::Drawings,
+            all: false,
+            text: "hamburgefonstiv".into(),
+            at: 0,
+            place: None,
+            hold_next: None,
+            letters: Letters::default(),
+            typing: None,
+            drag: None,
+            change: None,
+            links: None,
+            faults: Faults::default(),
+            stems: Stems::default(),
+        }
+    }
+}
+
+/// `text` with `{name}` filled in.
+fn fill(text: &str, name: &str, value: &str) -> String {
+    text.replace(&format!("{{{name}}}"), value)
+}
+
+impl Weights {
+    /// Makes what is under way an undo step now, so that the next pass reads the font with it.
+    fn finish(&mut self, cx: &mut PlaceCx<'_>) {
+        cx.commit();
+        self.settle();
+    }
+
+    fn links(&mut self, cx: &PlaceCx<'_>) -> Rc<Links> {
+        let font = &cx.view.doc.font;
+        match &self.links {
+            Some((seen, links)) if Arc::ptr_eq(seen, font) => Rc::clone(links),
+            _ => {
+                let links = Rc::new(Links::read(font));
+                self.links = Some((Arc::clone(font), Rc::clone(&links)));
+                links
+            }
+        }
+    }
+
+    /// Holds the next letter that does not blend and shows it large.
+    fn next_fault(&mut self, cx: &mut PlaceCx<'_>) {
+        if let Some(name) = self.faults.next(&cx.view.doc.font, &cx.focus.glyph) {
+            self.finish(cx);
+            self.mode = Mode::Letter;
+            cx.hold(&name);
+        }
+    }
+
+    /// The button that says how many letters do not blend and goes to the next one.
+    fn repair_button(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
+        let count = self.faults.list().len();
+        if count == 0 {
+            return;
+        }
+        let look = Look::of(ui);
+        let text = if count == 1 { words.repair_one.as_str().to_string() } else { fill(words.repair_many.as_str(), "count", &count.to_string()) };
+        let wide = kit::lay(ui.painter(), &text, bold(size::SMALL), look.warn).size().x;
+        let rect = ui.allocate_space(vec2(wide + 2.0 * gap::M, 26.0)).1;
+        let response = press(ui, rect, cx.slot.with("letters to repair"), &text, true);
+        ui.painter().rect_filled(rect, rect.height() / 2.0, look.warn.gamma_multiply(if response.hovered() { 0.28 } else { 0.16 }));
+        say(ui, rect.center(), Align2::CENTER_CENTER, &text, bold(size::SMALL), look.warn);
+        if response.on_hover_text(words.repair_tip.as_str()).clicked() {
+            self.next_fault(cx);
+        }
+    }
+}
+
+impl Place for Weights {
+    fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<WeightsWords>();
+        let modes = [(Mode::Letter, words.letter.as_str(), ""), (Mode::Word, words.word.as_str(), "")];
+        if let Some(mode) = kit::segments(ui, self.mode, &modes) {
+            self.finish(cx);
+            self.mode = mode;
+        }
+        let weights = &cx.view.doc.weights;
+        let drawn = weights.iter().filter(|w| w.drawn.is_some()).count();
+        let axes = !cx.view.doc.font.axes.is_empty();
+        let mut shows: Vec<(Show, &str, &str)> = vec![(Show::Drawings, words.drawings.as_str(), words.drawings_tip.as_str())];
+        if weights.len() > drawn && self.mode == Mode::Letter {
+            shows.push((Show::Every, words.every.as_str(), words.every_weight_tip.as_str()));
+        }
+        if self.mode == Mode::Word {
+            // A word stands in every weight anyway.
+            shows = vec![(Show::Every, words.every.as_str(), "")];
+        }
+        if drawn > 1 && axes {
+            shows.push((Show::Between, words.between.as_str(), words.between_tip.as_str()));
+        }
+        // What this view does not offer reads as its first choice.
+        let now = if shows.iter().any(|(show, ..)| *show == self.show) { self.show } else { shows.first().map_or(Show::Drawings, |s| s.0) };
+        if shows.len() > 1
+            && let Some(show) = kit::segments(ui, now, &shows)
+        {
+            self.finish(cx);
+            self.show = show;
+        }
+        if now == Show::Between {
+            self.place_controls(ui, cx, &words);
+        }
+        self.repair_button(ui, cx, &words);
+        if self.mode == Mode::Word {
+            let width = (ui.available_width() - gap::S).clamp(80.0, 260.0);
+            let rect = ui.allocate_space(vec2(width, size::CONTROL)).1;
+            let mut text = self.text.clone();
+            kit::find(ui, rect, cx.slot.with("weights word"), words.text.as_str(), &mut text, false);
+            self.text = text;
+        }
+    }
+
+    fn left(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let held = Arc::clone(&cx.focus.glyph);
+        if let Some(name) = self.letters.show(ui, &cx.view, cx.ink, &held, None) {
+            self.finish(cx);
+            cx.hold(&name);
+        }
+    }
+
+    fn middle(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
+        self.hold_asked(cx);
+        if self.faults.work(cx) {
+            ui.ctx().request_repaint();
+        }
+        match self.mode {
+            Mode::Letter => self.one_letter(ui, canvas, cx),
+            Mode::Word => self.one_word(ui, canvas, cx),
+        }
+    }
+
+    fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        self.pane(ui, cx);
+    }
+
+    fn weight_note(&self, view: &View, cx: &PlaceCx<'_>) -> String {
+        self.stems.of(&view.get(&cx.focus.glyph), view.em()).map(|v| number(v.round())).unwrap_or_default()
+    }
+
+    fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
+        let words = Env::of(ui).words::<WeightsWords>();
+        let (across, down) = if self.mode == Mode::Word {
+            (words.key_letter.as_str(), words.key_weight.as_str())
+        } else {
+            (words.key_weight.as_str(), words.key_letter.as_str())
+        };
+        let mut keys = vec![Hint::new("← →", across), Hint::new("↑ ↓", down), Hint::new("A", words.key_all.as_str())];
+        if !self.faults.list().is_empty() {
+            keys.push(Hint::new("Tab", words.key_repair.as_str()));
+        }
+        keys.push(Hint::new("D", words.key_draw.as_str()));
+        keys
+    }
+
+    fn key(&mut self, _: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        if press.mods.command || press.mods.ctrl || press.mods.alt {
+            return false;
+        }
+        let by = if matches!(press.key, Key::ArrowRight | Key::ArrowDown) { 1 } else { -1 };
+        let along = matches!(press.key, Key::ArrowLeft | Key::ArrowRight);
+        match press.key {
+            Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown => {
+                if along == (self.mode == Mode::Letter) {
+                    self.finish(cx);
+                    // Past either end it stays where it is.
+                    if let Some(to) = cx.focus.weight.checked_add_signed(by) {
+                        cx.hold_weight(to);
+                    }
+                } else if along {
+                    self.step_in_word(cx, by);
+                } else {
+                    let order = Rc::clone(&cx.view.doc.order);
+                    if let Some(next) = self.letters.next(&order, &cx.focus.glyph, by) {
+                        self.finish(cx);
+                        cx.hold(&next);
+                    }
+                }
+            }
+            Key::A if !press.repeat => {
+                self.finish(cx);
+                self.all = !self.all;
+            }
+            Key::Tab => self.next_fault(cx),
+            Key::Slash => self.letters.focus_find = true,
+            Key::Escape if self.change.is_some() => {
+                cx.cancel();
+                self.settle();
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn open(&mut self, at: &Value, _: &mut PlaceCx<'_>) {
+        match at.get("view").and_then(Value::as_str) {
+            Some("letter") => self.mode = Mode::Letter,
+            Some("word") => self.mode = Mode::Word,
+            _ => {}
+        }
+        self.typing = None;
+    }
+
+    fn settle(&mut self) {
+        self.change = None;
+        self.drag = None;
+    }
+
+    fn save(&self) -> Value {
+        let mode = match self.mode {
+            Mode::Letter => "letter",
+            Mode::Word => "word",
+        };
+        let show = match self.show {
+            Show::Drawings => "drawings",
+            Show::Every => "every",
+            Show::Between => "between",
+        };
+        json!({ "view": mode, "show": show, "text": self.text, "place": self.place })
+    }
+
+    fn restore(&mut self, state: &Value) {
+        let word = |key: &str| state.get(key).and_then(Value::as_str);
+        self.mode = if word("view") == Some("word") { Mode::Word } else { Mode::Letter };
+        self.show = match word("show") {
+            Some("every") => Show::Every,
+            Some("between") => Show::Between,
+            _ => Show::Drawings,
+        };
+        if let Some(text) = word("text") {
+            self.text = text.chars().take(super::shared::doc::MAX_TEXT).collect();
+        }
+        self.place = state.get("place").and_then(Value::as_f64).filter(|v| v.is_finite());
+    }
+}
+
+#[cfg(test)]
+mod tests;

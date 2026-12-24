@@ -8,6 +8,7 @@ use egui::Rect;
 use serde_json::{Value, json};
 
 use super::testing::{go, started};
+use super::{Place, PlaceCx};
 use crate::dialogs::closing_tests::app;
 use crate::shell::dock::{PanelId, PanelWords};
 use crate::testing::TestApp;
@@ -151,11 +152,21 @@ fn every_panel_opens_over_the_window_fills_and_closes() {
     assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
+/// A place whose middle is today's sidebar.
+struct Lender;
+
+impl Place for Lender {
+    fn middle(&mut self, ui: &mut egui::Ui, _: &egui::Response, cx: &mut PlaceCx<'_>) {
+        cx.old_panel(ui, PanelId::Sidebar);
+    }
+}
+
 #[test]
 fn a_panel_a_place_lends_room_fills_there_and_opens_no_window() {
     let mut t = started();
     assert!(!t.app.view.panel_shows(PanelId::Sidebar), "Space lends the sidebar no room");
-    go(&mut t, json!({"place": "glyphs"}));
+    t.app.places.as_mut().unwrap().first.made.insert("features", Box::new(Lender));
+    go(&mut t, json!({"place": "features"}));
     t.frames(SETTLE);
     assert!(t.app.view.panel_shows(PanelId::Sidebar) && some(&t.app.models.sidebar));
     t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "sidebar", "show": true}}));

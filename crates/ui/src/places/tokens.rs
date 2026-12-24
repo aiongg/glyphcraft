@@ -59,6 +59,8 @@ pub struct Look {
     /// Something is wrong, and something to look at.
     pub bad: Color32,
     pub warn: Color32,
+    /// Something is as it should be: a stem as thick as its kin.
+    pub good: Color32,
     /// The dot on what has not been saved.
     pub unsaved: Color32,
     /// The marks a letter can carry: in progress, to be looked at, done.
@@ -101,6 +103,7 @@ pub const LIGHT: Look = Look {
     dot_drawn: rgb(0x3b4046),
     bad: rgb(0xc0271b),
     warn: rgb(0x9a5b00),
+    good: rgb(0x0a7849),
     unsaved: rgb(0xe0a21b),
     marks: [rgb(0xe0a21b), rgb(0xd4483b), rgb(0x2f9e6b)],
     shade: Color32::from_black_alpha(48),
@@ -136,6 +139,7 @@ pub const DARK: Look = Look {
     dot_drawn: rgb(0xb9bfc6),
     bad: rgb(0xff8579),
     warn: rgb(0xe3a94f),
+    good: rgb(0x5cc794),
     unsaved: rgb(0xe0a21b),
     marks: [rgb(0xe0a21b), rgb(0xe5685c), rgb(0x45b883)],
     shade: Color32::from_black_alpha(140),
@@ -239,6 +243,7 @@ mod tests {
                 assert!(contrast(look.quiet, on) > 4.5, "{:?} on {on:?}", look.quiet);
                 assert!(contrast(look.hold, on) > 4.5, "{:?} on {on:?}", look.hold);
                 assert!(contrast(look.warn, on) > 4.5, "{:?} on {on:?}", look.warn);
+                assert!(contrast(look.good, on) > 4.5, "{:?} on {on:?}", look.good);
             }
             assert!(contrast(look.on_hold, look.hold) > 4.5);
             assert!(contrast(look.hold, look.soft) > 4.0);

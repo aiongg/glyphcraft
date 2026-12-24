@@ -113,6 +113,9 @@ pub trait ActiveTool: CanvasTool {
 
     /// The chosen tool's id, before each event the tool posts is handled: some tools take more keys than others.
     fn set_tool(&mut self, _tool: &'static str) {}
+
+    /// Whether the canvas stands in a place, which reads the letters itself ([`CanvasProps::in_place`]).
+    fn set_in_place(&mut self, _on: bool) {}
 }
 
 impl ActiveTool for NoTool {}
@@ -143,6 +146,8 @@ pub struct CanvasProps<'a> {
     pub anchor: &'a mut Option<anchor_editor::AnchorEdit>,
     /// The hint layers' model and state.
     pub hinting: hinting::HintPaint<'a>,
+    /// The canvas stands in a place of the window with places: it has no scroll bars, and the place reads the letters.
+    pub in_place: bool,
 }
 
 /// The arrows with every combination of modifiers are the tool's, also while nothing in the window has the keyboard: the
@@ -157,8 +162,9 @@ const ARROWS: NudgeMods = {
     set
 };
 
-/// Shows the canvas; what the active tool's gestures posted goes to `sent`.
-pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) {
+/// Shows the canvas; what the active tool's gestures posted goes to `sent`. Returns the id that holds the keyboard while
+/// the canvas has it.
+pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) -> egui::Id {
     let words = Env::of(ui).words::<ChromeWords>();
     let paint_words = Env::of(ui).words::<paint::CanvasWords>();
     let overlay_words = Env::of(ui).words::<overlays::OverlayWords>();
@@ -183,8 +189,9 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) {
     let anchor = &mut *props.anchor;
     let compatibility = props.compatibility;
     let tool = &mut *props.tool;
+    tool.set_in_place(props.in_place);
     let mut reply = None;
-    let extent = scroll_bars::extent(document, text::text_rect(text, top, glyph.map_or(0.0, |g| g.descender)), top);
+    let extent = scroll_bars::extent(document, text::text_rect(text, top, glyph.map_or(0.0, |g| g.descender)), top).filter(|_| !props.in_place);
     let mut scrolled = None;
     let mut shown_by = None;
     let shown = canvas.show(ui, |ui, body| {
@@ -252,6 +259,7 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) {
     }
     sent.extend(props.tool.take_sent());
     sent.extend(scrolled);
+    shown.response.id
 }
 
 #[cfg(test)]
