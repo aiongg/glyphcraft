@@ -77,6 +77,8 @@ pub struct Ask {
     pub language: Option<String>,
     /// The script shown while no language is chosen; the one with the most letters without it.
     pub script: Option<String>,
+    /// A person chose the script: it is shown even when no mark goes with it.
+    pub chosen: bool,
     /// Capitals, in a script that has them.
     pub upper: bool,
     /// The mark every letter carries already.
@@ -168,6 +170,37 @@ fn rows(letters: Vec<Sign>, stacked: &HashMap<Sign, BTreeSet<Vec<Sign>>>, first:
     out
 }
 
+/// The marks of a script, and those no script owns where they are at home and find a place on one of `letters`. The ones
+/// that sit nowhere come last.
+fn across(known: &Known, script: Option<&str>, letters: &[&str]) -> Vec<Sign> {
+    let places: HashSet<Arc<str>> = letters.iter().flat_map(|name| known.places(name)).collect();
+    let sits = |name: &str| {
+        let own = known.places(name);
+        places.iter().any(|at| partner_named(&own, at))
+    };
+    let mut own: Vec<(bool, Sign)> = Vec::new();
+    let mut any: Vec<(bool, Sign)> = Vec::new();
+    for entry in known.marks.iter().filter_map(|m| known.order.entry(m)).filter(|e| known.typed_after(&e.name)) {
+        let Some(code) = entry.code else { continue };
+        let sign = Sign { code: Some(code), glyph: Some(Arc::clone(&entry.name)) };
+        let here = sits(&entry.name);
+        if general(code) {
+            if here {
+                any.push((false, sign));
+            }
+        } else if known.script(&entry.name).as_deref() == script {
+            own.push((!here && known.stands_on(&entry.name), sign));
+        }
+    }
+    if own.is_empty() || script.is_some_and(|s| takes_general(&known.data, s)) {
+        own.extend(any);
+    }
+    own.sort();
+    own.dedup();
+    own.truncate(MAX_COLUMNS);
+    own.into_iter().map(|(_, sign)| sign).collect()
+}
+
 /// All letters of a script with all its marks.
 fn whole(known: &Known, doc: &Doc, ask: &Ask) -> Grid {
     let letters: Vec<_> = known.order.entries.iter().filter(|e| e.code.is_some() && e.kind != Kind::Alternate && known.letter(e)).collect();
@@ -176,32 +209,27 @@ fn whole(known: &Known, doc: &Doc, ask: &Ask) -> Grid {
     of.iter().flatten().for_each(|s| *count.entry(s).or_default() += 1);
     let mut scripts: Vec<String> = count.keys().map(|s| (*s).clone()).collect();
     scripts.sort_by(|a, b| count.get(b).cmp(&count.get(a)).then_with(|| a.cmp(b)));
-    let script = ask.script.clone().filter(|s| scripts.contains(s)).or_else(|| scripts.first().cloned());
+    let mut script = ask.script.clone().filter(|s| scripts.contains(s)).or_else(|| scripts.first().cloned());
+    let of_script = |script: &Option<String>| {
+        let names: Vec<&str> = letters.iter().zip(&of).filter(|(_, s)| *s == script).map(|(e, _)| &*e.name).collect();
+        across(known, script.as_deref(), &names)
+    };
+    let mut columns = of_script(&script);
+    if columns.is_empty() && !ask.chosen {
+        // The letters one came with take no marks: the first script that does.
+        for other in &scripts {
+            let theirs = of_script(&Some(other.clone()));
+            if !theirs.is_empty() {
+                (script, columns) = (Some(other.clone()), theirs);
+                break;
+            }
+        }
+    }
     let here = || letters.iter().zip(&of).filter(|(_, s)| **s == script).map(|(e, _)| *e);
 
     let upper = here().any(|e| e.kind.plain() == Kind::Upper);
     let cases = upper && here().any(|e| e.kind.plain() != Kind::Upper);
     let shown: Vec<_> = here().filter(|e| !cases || (e.kind.plain() == Kind::Upper) == ask.upper).collect();
-    let places: HashSet<Arc<str>> = here().flat_map(|e| known.places(&e.name)).collect();
-
-    // The marks of the script, and those no script owns where they are at home and find a place.
-    let marks = || {
-        let typed = known.marks.iter().filter_map(|m| known.order.entry(m)).filter_map(|e| Some((e, e.code?)));
-        typed.filter(|(e, _)| known.typed_after(&e.name))
-    };
-    let mut columns: Vec<Sign> = Vec::new();
-    let sign = |name: &Arc<str>, code: u32| Sign { code: Some(code), glyph: Some(Arc::clone(name)) };
-    columns.extend(marks().filter(|(e, code)| !general(*code) && known.script(&e.name) == script).map(|(e, code)| sign(&e.name, code)));
-    if columns.is_empty() || script.as_deref().is_some_and(|s| takes_general(&known.data, s)) {
-        let sits = |name: &str| {
-            let own = known.places(name);
-            places.iter().any(|at| partner_named(&own, at))
-        };
-        columns.extend(marks().filter(|(e, code)| general(*code) && sits(&e.name)).map(|(e, code)| sign(&e.name, code)));
-    }
-    columns.sort();
-    columns.dedup();
-    columns.truncate(MAX_COLUMNS);
 
     // Letters with two marks and more that have a code of their own give a row with the marks before the last.
     let mut stacked: HashMap<Sign, BTreeSet<Vec<Sign>>> = HashMap::new();

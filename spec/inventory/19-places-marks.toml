@@ -5,7 +5,7 @@
 id = "places.marks.spots"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Places of Marks shows a letter with every place where marks sit on it, all the marks that sit at the held place in pale behind it, and below it the letter with each of these marks. For a mark it shows a letter it sits on, and the letters it sits on below. The names of the places are the anchors of the font, the usual ones in words."
+summary = "Places of Marks shows a letter with every place where marks sit on it, the marks of its script that sit at the held place as pale outlines behind it, and below it the letter with each of these marks. For a mark it shows a letter it sits on, and the letters it sits on below. The names of the places are the anchors of the font, the usual ones in words."
 ref = "docs/ui-places.md"
 status = "inferred"
 
@@ -45,7 +45,7 @@ status = "inferred"
 id = "places.marks.sheet"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Marks opens on a sheet of the letters of a script with the marks the font has for it, each combination as a line of text shows it: joined, in clusters, with the marks where the font puts them. One chooses the script, capitals, the form in a word of letters that join, and a mark every letter carries already. A language narrows the sheet to what it writes; all languages stand in one list, those the font covers first. A mark without a place is a dot; in the sheet of a language the letter stands pale with a ring."
+summary = "Marks opens on a sheet of the letters of a script with the marks the font has for it, each combination as a line of text shows it: joined, in clusters, with the marks where the font puts them. One chooses the script, capitals, the form in a word of letters that join, and a mark every letter carries already. A language narrows the sheet to what it writes; all languages stand in one list, those the font covers first. It opens on the script of the held letter, or on the first one the font has marks for. A mark without a place is a dot, and so is a combination the shaper puts on a dotted circle, which nobody writes; in the sheet of a language the letter stands pale with a ring."
 ref = "docs/ui-places.md"
 status = "inferred"
 guesses = ["A mark that a language lists by itself goes on every letter of it; one that stands only in a listed sequence goes on that letter."]
