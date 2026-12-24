@@ -41,13 +41,13 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     }
 }
 
-/// What is selected: what the tool that is on works on, else a row of Layers, else what is selected in the drawing, else the
-/// glyph.
+/// What is selected: what the tool that is on works on, else a line as a whole, else a row of Layers, else what is selected
+/// in the drawing, else the glyph.
 fn selected(edit: &Edit, cx: &mut PlaceCx<'_>) -> Thing {
     if let Some(thing) = edit.tool_on().and_then(|tool| tool.thing(&edit.canvas)) {
         return thing;
     }
-    let Some((_, letter)) = edit.canvas.held() else { return Thing::Master };
+    let Some((_, letter)) = edit.canvas.held() else { return edit.canvas.whole_line().map_or(Thing::Master, Thing::Line) };
     if let Some(lacks) = letter.missing {
         return Thing::Missing(lacks.to_string().into());
     }
