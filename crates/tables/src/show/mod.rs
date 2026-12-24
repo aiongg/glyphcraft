@@ -124,12 +124,40 @@ pub fn show(font: &SfntFont, options: &ShowOptions) -> Result<Vec<ShownTable>> {
             None
         };
         let (root, decoded) = match built {
-            Some(root) if failure.is_none() => (root, true),
+            Some(mut root) if failure.is_none() => {
+                place(tag, &mut root.children);
+                (root, true)
+            }
             _ => (ShowNode { name, kind: "table", value: Some(format!("{} bytes", data.len())), offset: Some(0), ..ShowNode::default() }, false),
         };
         out.push(ShownTable { tag, length: data.len(), root, truncated: tree.truncated, decoded, error: failure });
     }
     Ok(out)
+}
+
+/// Gives the fields of a table that is one flat record their offsets: they are shown in the order they are stored in, one
+/// right after the other.
+fn place(tag: Tag, fields: &mut [ShowNode]) {
+    if !matches!(&tag, b"head" | b"hhea" | b"maxp" | b"OS/2" | b"post") {
+        return;
+    }
+    let mut at = 0_usize;
+    for field in fields {
+        // Four reserved numbers that are not shown stand before it.
+        if field.name == "metricDataFormat" {
+            at = at.saturating_add(8);
+        }
+        let size = match field.kind {
+            "uint16" | "int16" | "FWORD" | "UFWORD" => 2,
+            "uint32" | "int32" | "Fixed" | "version" | "Version16Dot16" | "Tag" => 4,
+            "LONGDATETIME" => 8,
+            "uint8[10]" => 10,
+            // The names after the header of `post`.
+            _ => return,
+        };
+        field.offset = Some(at);
+        at = at.saturating_add(size);
+    }
 }
 
 /// The node `path` names in `tables`: a tag, then field names separated by periods, each

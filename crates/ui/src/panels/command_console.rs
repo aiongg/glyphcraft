@@ -120,7 +120,7 @@ fn view(props: &mut Props<'_>, log_rows: u16, ui: &mut Ui) {
 }
 
 /// The input line with its completion, and the parameters doc of the command being typed under it.
-pub fn input_line(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, sent: &mut Vec<Msg>) {
+fn input_line(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, sent: &mut Vec<Msg>) {
     let completer = ConsoleCompleter { docs: Arc::clone(&model.docs), glyphs: Arc::clone(&model.glyphs), history: Arc::clone(&model.history) };
     let typed = TextField::new(words.input.clone(), Bind::given(model.input.clone()))
         .placeholder(words.input.clone())

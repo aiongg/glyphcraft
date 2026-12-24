@@ -75,11 +75,11 @@ impl Printer<'_> {
             let weight = &sheet.key.settings.get(piece.setting)?.weight;
             if let Some((title, spot)) = &piece.title {
                 let title = if sheet.key.page == Page::Languages { language(words, title) } else { title.as_str() };
-                self.label((title, (piece.setting, weight)), Spot { y: spot.y + TITLE / 2.0 + LABEL_MIDDLE * NOTE, ..*spot })?;
+                self.label((title, (piece.setting, weight)), Spot { y: spot.y + TITLE / 2.0 + LABEL_MIDDLE * NOTE, ..*spot }, NOTE)?;
             }
             if let (false, Some(spot)) = (piece.note.is_empty(), piece.spots.first()) {
-                let beside = Spot { x: spot.x - NOTE_ROOM, y: spot.y - LABEL_LOW * NOTE, ..*spot };
-                self.label((&piece.note, (piece.setting, weight)), beside)?;
+                let beside = Spot { x: spot.x - NOTE_ROOM, y: spot.y - LABEL_LOW * piece.note_size, ..*spot };
+                self.label((&piece.note, (piece.setting, weight)), beside, piece.note_size)?;
             }
             self.lines(piece, weight)?;
         }
@@ -88,7 +88,7 @@ impl Printer<'_> {
             let [_, high] = sheet.key.paper;
             let foot = high - MARGIN / 2.0 + LABEL_MIDDLE * NOTE;
             let weight = &sheet.key.settings.first()?.weight;
-            self.label((&more, (0, weight)), Spot { page: sheet.pages.saturating_sub(1), x: MARGIN, y: foot })?;
+            self.label((&more, (0, weight)), Spot { page: sheet.pages.saturating_sub(1), x: MARGIN, y: foot }, NOTE)?;
         }
         Some(())
     }
@@ -160,12 +160,13 @@ impl Printer<'_> {
         Some(())
     }
 
-    /// Writes `text` from `spot` on: as a label, or where the font of the labels lacks a letter of it, in the font itself.
-    fn label(&mut self, (text, (setting, weight)): (&str, (usize, &Weight)), spot: Spot) -> Option<()> {
+    /// Writes `text` from `spot` on, `size` points large: as a label, or where the font of the labels lacks a letter of it, in
+    /// the font itself.
+    fn label(&mut self, (text, (setting, weight)): (&str, (usize, &Weight)), spot: Spot, size: f32) -> Option<()> {
         let text: String = text.chars().take(LABEL_MOST).collect();
         self.take(text.chars().count().max(1))?;
         if label_prints(&text) {
-            self.sheets.get_mut(spot.page)?.labels.push(json!({ "text": text, "size": NOTE, "at": at(spot.x, spot.y) }));
+            self.sheets.get_mut(spot.page)?.labels.push(json!({ "text": text, "size": size, "at": at(spot.x, spot.y) }));
             return Some(());
         }
         let doc = &self.view.doc;
@@ -184,7 +185,7 @@ impl Printer<'_> {
         lacks.into_iter().for_each(|c| self.lack(c));
         if !glyphs.is_empty() {
             let style = self.style(setting, weight);
-            let line = json!({ "style": style, "size": NOTE, "at": at(spot.x, spot.y), "glyphs": glyphs, "offsets": offsets });
+            let line = json!({ "style": style, "size": size, "at": at(spot.x, spot.y), "glyphs": glyphs, "offsets": offsets });
             self.sheets.get_mut(spot.page)?.lines.push(line);
         }
         Some(())

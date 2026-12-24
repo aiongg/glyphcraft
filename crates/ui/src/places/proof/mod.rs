@@ -32,7 +32,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Key, Response, Ui};
 use glyphcraft_model::Font;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use self::colors::Colors;
 use self::effects::Effects;
@@ -158,10 +158,9 @@ fn language<'w>(words: &'w ProofWords, id: &str) -> &'w str {
 
 /// How far one zooms out and in from the size at which the paper fits.
 const ZOOM: std::ops::RangeInclusive<f32> = 0.25..=6.0;
-/// The size of the text in points, the line spacing in percent of it, and the columns.
+/// The size of the text in points, and the line spacing in percent of it.
 const POINTS: std::ops::RangeInclusive<f64> = 4.0..=300.0;
 const LEAD: std::ops::RangeInclusive<f64> = 80.0..=300.0;
-const COLUMNS: std::ops::RangeInclusive<usize> = 1..=6;
 /// Most features kept switched.
 const MAX_SWITCHED: usize = 200;
 /// How many passes a wish for the keyboard lasts when its field does not show.
@@ -215,11 +214,12 @@ pub struct Proof {
     words: Words,
     samples: Option<Samples>,
     zoom: f32,
-    /// The size of the text in points, and the line spacing in percent of it.
-    points: f64,
+    /// The size of the text in points and the columns of the pages where one set them; see [`Proof::points`].
+    points: BTreeMap<Page, f64>,
+    columns: BTreeMap<Page, usize>,
+    /// The line spacing in percent of the size.
     lead: f64,
     format: Format,
-    columns: usize,
     paper: Paper,
     /// The value a number had before the drag that is under way.
     from: Option<f64>,
@@ -255,10 +255,10 @@ impl Default for Proof {
             words: Words::default(),
             samples: None,
             zoom: 1.0,
-            points: 12.0,
+            points: BTreeMap::new(),
+            columns: BTreeMap::new(),
             lead: 140.0,
             format: Format::default(),
-            columns: 2,
             paper: Paper::default(),
             from: None,
             colors: Colors::default(),
@@ -278,6 +278,16 @@ impl Default for Proof {
 }
 
 impl Proof {
+    /// The size of the text of the page that shows, in points. Each page has its own.
+    fn points(&self) -> f64 {
+        self.points.get(&self.page).copied().unwrap_or_else(|| self.page.usual_points())
+    }
+
+    /// The columns of the page that shows. Each page has its own.
+    fn columns(&self) -> usize {
+        self.columns.get(&self.page).copied().unwrap_or_else(|| self.page.columns().0)
+    }
+
     /// The text the page reads. One's own is the sample that showed before until one types.
     fn text(&mut self, cx: &PlaceCx<'_>) -> String {
         if self.wording != Wording::Own {
@@ -463,10 +473,10 @@ impl Place for Proof {
             "language": self.language,
             "mine": self.mine,
             "zoom": self.zoom,
-            "points": self.points,
+            "points": self.points.iter().map(|(page, points)| (page.id().to_string(), json!(points))).collect::<Map<_, _>>(),
             "lead": self.lead,
             "format": self.format.id(),
-            "columns": self.columns,
+            "columns": self.columns.iter().map(|(page, columns)| (page.id().to_string(), json!(columns))).collect::<Map<_, _>>(),
             "paper": self.paper.id(),
             "black": self.colors.black,
             "leadsTo": self.to.id(),
@@ -489,9 +499,22 @@ impl Place for Proof {
             self.words.choose(list);
         }
         self.zoom = number("zoom").map_or(self.zoom, |v| (v as f32).clamp(*ZOOM.start(), *ZOOM.end()));
-        self.points = number("points").map_or(self.points, |v| v.clamp(*POINTS.start(), *POINTS.end()));
+        // A number alone is that of the page that shows.
+        let of_page = |name: &str, page: Page| {
+            let value = state.get(name)?;
+            let value = if page == self.page && value.is_number() { Some(value) } else { value.get(page.id()) };
+            value?.as_f64().filter(|v| v.is_finite())
+        };
+        let points = Page::ALL.into_iter().filter_map(|page| Some((page, of_page("points", page)?.clamp(*POINTS.start(), *POINTS.end()))));
+        let points: Vec<(Page, f64)> = points.collect();
+        let columns = Page::ALL.into_iter().filter(|page| page.has_columns()).filter_map(|page| {
+            let (least, most) = page.columns().1.into_inner();
+            Some((page, (of_page("columns", page)? as usize).clamp(least, most)))
+        });
+        let columns: Vec<(Page, usize)> = columns.collect();
+        self.points.extend(points);
+        self.columns.extend(columns);
         self.lead = number("lead").map_or(self.lead, |v| v.clamp(*LEAD.start(), *LEAD.end()));
-        self.columns = number("columns").map_or(self.columns, |v| (v as usize).clamp(*COLUMNS.start(), *COLUMNS.end()));
         self.colors.black = state.get("black").and_then(Value::as_bool).unwrap_or(self.colors.black);
         if let Some(features) = state.get("features").and_then(Value::as_object) {
             let read = features.iter().filter(|(tag, _)| tag.len() == 4 && tag.is_ascii()).filter_map(|(tag, on)| Some((tag.clone(), on.as_bool()?)));
