@@ -3,13 +3,14 @@
 
 use craft::behavior::kurbo::Point;
 use egui::{Rect, pos2, vec2};
+use glyphcraft_engine::Session;
 use glyphcraft_textlayout::Item;
 
 use serde_json::json;
 
 use super::eye::Eye;
-use super::texts::{At, Own, RECORD, Stack, Text};
-use crate::places::testing::{chord, go, kept, key, sides, window};
+use super::texts::{At, Own, RECORD, Stack, Text, followed};
+use crate::places::testing::{chord, font, go, kept, key, sides};
 use crate::testing::TestApp;
 
 fn items(text: &str) -> Vec<Item> {
@@ -62,10 +63,48 @@ fn a_zoom_keeps_the_point_under_the_pointer() {
 
 /// Edit over the test font, at n.
 fn edit() -> TestApp {
-    let mut t = window();
+    edit_of(font())
+}
+
+/// Edit over a font that has the letters of [`font`], at n.
+fn edit_of(session: Session) -> TestApp {
+    let mut t = TestApp::with(session);
+    t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
+    t.frames(2);
     go(&mut t, json!({"place": "edit", "glyph": "n"}));
     t.frames(4);
     t
+}
+
+/// The font of [`font`] with a text it keeps.
+fn with_text(text: &str, size: f32) -> Session {
+    let mut s = font();
+    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": text, "size": size}]}})).unwrap();
+    s
+}
+
+/// Whether the held letter is open for drawing: chosen whole, an arrow moves it by a unit.
+fn draws(t: &mut TestApp) -> bool {
+    let held = held(t);
+    let before = sides(t, &held, 0).0;
+    chord(t, "a");
+    key(t, "ArrowRight", json!({}));
+    let after = sides(t, &held, 0).0;
+    assert!(after == before || after == before + 1.0, "{before} {after}");
+    after != before
+}
+
+fn held(t: &TestApp) -> String {
+    t.app.places.as_ref().unwrap().first.focus.glyph.to_string()
+}
+
+#[test]
+fn a_letter_keeps_its_place_through_a_change_before_it() {
+    let (old, new) = (items("one\ntwo"), items("onetwo"));
+    assert_eq!([0, 2, 4, 6].map(|at| followed(&old, &new, at)), [0, 2, 3, 5]);
+    assert_eq!([0, 3, 5].map(|at| followed(&new, &old, at)), [0, 4, 6]);
+    assert_eq!(followed(&items("hoho"), &items("ho"), 3), 1, "the letter is gone: the one before it");
+    assert_eq!(followed(&items("ho"), &[], 1), 0);
 }
 
 /// The words of the person's texts as a save writes them into the font.
@@ -97,6 +136,64 @@ fn the_held_letter_is_drawn_inside_its_text() {
     chord(&mut t, "a");
     key(&mut t, "ArrowRight", json!({}));
     assert_eq!(sides(&t, "n", 0).0, before.0 + 1.0);
+}
+
+/// Undo moves the letters under the held place of the text: the same letter stays held, and opens.
+#[test]
+fn a_letter_stays_open_after_an_undone_line_break() {
+    let mut t = edit();
+    key(&mut t, "t", json!({}));
+    key(&mut t, "Enter", json!({}));
+    let before = held(&t);
+    chord(&mut t, "z");
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    assert_eq!(held(&t), before);
+    for tool in ["p", "n", "o", "r", "v"] {
+        key(&mut t, tool, json!({}));
+        assert_eq!(held(&t), before, "{tool}");
+    }
+    assert!(draws(&mut t));
+}
+
+/// An empty line has no letter to hold: with a drawing tool the nearest one of the text opens.
+#[test]
+fn a_letter_opens_after_the_caret_stood_on_an_empty_line() {
+    let mut t = edit();
+    key(&mut t, "t", json!({}));
+    key(&mut t, "End", json!({}));
+    key(&mut t, "Enter", json!({}));
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    assert!(draws(&mut t));
+}
+
+/// What can be drawn hangs on the size on the screen, not on the units per em.
+#[test]
+fn a_letter_opens_for_drawing_whatever_the_units_per_em() {
+    for units in [1_000, 2_000, 16_384] {
+        for size in [60.0, 100.0, 1_600.0] {
+            let mut s = with_text("hno", size);
+            s.edit("units", |font| {
+                font.units_per_em = units;
+                Ok(())
+            })
+            .unwrap();
+            assert!(draws(&mut edit_of(s)), "{units} units, {size} points");
+        }
+    }
+}
+
+/// A letter too small to aim at stays filled; a press comes near to it, and it opens.
+#[test]
+fn a_press_on_a_tiny_letter_comes_near_and_opens_it() {
+    let paper = edit().app.view.canvas.rect;
+    let mut t = edit_of(with_text("n", 30.0));
+    assert!(!draws(&mut t));
+    let at = paper.min + vec2(103.0, 72.0);
+    t.ok("ui.click", json!({"x": at.x, "y": at.y}));
+    t.frames(4);
+    assert!(draws(&mut t));
 }
 
 #[test]
