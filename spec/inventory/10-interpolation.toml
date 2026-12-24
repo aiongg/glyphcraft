@@ -1582,7 +1582,7 @@ ref = "Interpolation › Variable Font Options › Variable Font Origin"
 status = "handbook"
 notes = "Documented, not yet observed."
 guesses = [
-  "A variable font is built from any origin. Where masters or virtual masters lie on one side of the origin on an axis and none of them differs from it on that axis alone, the export warns that nothing changes along the axis by itself; fontc and fontmake build such fonts without a word. A side with no master at all is no gap: the axis ends there and changes nothing. Settle by exporting the handbook's three-master example with Black as the origin.",
+  "A variable font is built from any origin. Where masters or virtual masters lie on one side of the origin on an axis and none of them differs from it on that axis alone, the export warns that nothing changes along the axis by itself; fontc and fontmake build such fonts without a word. A side with no master at all is no gap: the axis ends there and changes nothing. Where an axis goes on past its last master, the export says from which value on the letters go back to the origin's. Settle by exporting the handbook's three-master example with Black as the origin.",
 ]
 
 [[behavior]]

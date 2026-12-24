@@ -658,6 +658,7 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     let font: &Font = &font;
     let designspace = variable_designspace(font, setting)?;
     notes.extend(designspace.warnings().iter().cloned().chain(designspace.origin_gap()));
+    notes.extend(designspace.past_masters(font).into_iter().map(|(_, warning)| warning));
     let cross_axis = avar::cross_axis_mappings(font, &designspace, &mut notes);
     // Layers left out of interpolation are no sources of their glyph; where another glyph draws
     // it at that master, its interpolated drawing stands in.
