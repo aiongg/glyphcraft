@@ -251,7 +251,34 @@ fn show(
     })
 }
 
-/// A field in `rect` that changes `text` as one types; `take` as in [`typed`]. Escape empties it, and leaves it when it
+/// [`typed`] for what follows the typing: it changes `text` with every key, and [`Typed::entered`] has the text whenever it
+/// changed. Escape puts back what stood there when the typing began.
+pub fn typed_live(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, placeholder: &str, take: bool) -> Typed {
+    part(ui, room(rect), id, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        let before = text.clone();
+        let mut field = TextField::new(name.to_string(), Bind::bound(&mut *text))
+            .placeholder(placeholder.to_string())
+            .select_on_focus()
+            .limit(LIMIT)
+            .id_salt(id)
+            .sizing(Sizing::FillWidth);
+        if take {
+            field = field.request_focus(FocusRequest::Take);
+            ui.ctx().request_repaint();
+        }
+        let enter = ui.input(|i| i.key_pressed(Key::Enter));
+        let out = field.show(ui);
+        let has_focus = holds(ui, &out.response);
+        let leaves = escape(ui) && !out.escaped;
+        if leaves {
+            let_go(ui, has_focus);
+        }
+        let entered = (before != *text).then(|| text.clone());
+        noted(ui, enter || leaves, Typed { entered, has_focus, left_by_tab: out.left_by_tab, stepped: false, escaped: out.escaped })
+    })
+}
+
+/// A search in `rect` that changes `text` as one types; `take` as in [`typed`]. Escape empties it, and leaves it when it
 /// is empty.
 pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, take: bool) -> Typed {
     part(ui, room(rect), id, egui::Layout::left_to_right(egui::Align::Center), |ui| {

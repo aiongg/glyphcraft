@@ -1751,7 +1751,7 @@ guesses = [
 
 [[command]]
 id = "path.insertNodeInAllMasters"
-label = "Insert Node in All Masters"
+label = "Add Node in All Masters"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -2289,7 +2289,7 @@ guesses = [
 
 [[command]]
 id = "path.insertNode"
-label = "Insert Node"
+label = "Add Node"
 menu = []
 context = ["canvas.segment"]
 shortcut = ""

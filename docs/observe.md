@@ -279,7 +279,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A segment with a selected handle goes alone also when one of its end nodes is selected; that node does not take its other segment with it.
 - [ ] `path.convertSegmentToCurveInAllMasters` (M3, docs, live): Convert Segment to Curve in All Masters
   - Guess: The other layers' curves take the edited layer's curve type.
-- [ ] `path.insertNodeInAllMasters` (M3, docs, live): Insert Node in All Masters
+- [ ] `path.insertNodeInAllMasters` (M3, docs, live): Add Node in All Masters
   - Guess: The node is placed at the same parameter t of each layer's segment, not at the same share of its length.
   - Observe: Add a node in all masters near the middle of a curve whose handles differ between two masters and note where it lands on the other master.
 - [ ] `path.connectNodesInAllMasters` (M3, docs, live): Connect Nodes in All Masters
