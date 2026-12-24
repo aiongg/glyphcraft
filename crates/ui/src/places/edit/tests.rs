@@ -1855,6 +1855,7 @@ fn a_letter_that_is_not_drawn_is_told_of_in_the_text() {
             s.execute("glyph.setUnicodes", &json!({"glyphs": [name], "unicodes": [code]})).unwrap();
         }
         let mut t = edit_of(noted(s, &format!("n{text}h"), 100.0));
+        t.frames.screen(vec2(1440.0, 900.0));
         t.frames(6);
         let paper = Rect::from_min_max(pos2(290.0, 110.0), pos2(1180.0, 740.0));
         let there = crate::places::testing::written(&t, paper);
