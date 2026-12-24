@@ -211,7 +211,12 @@ pub trait Tool {
         let _ = (ui, canvas, cx);
     }
 
-    /// Its part of the row with the rail, from the left.
+    /// Whether the thickness of the strokes shows, for a tool that can show it.
+    fn stems(&mut self) -> Option<&mut bool> {
+        None
+    }
+
+    /// Its part of the options bar, from the left ([`super::bar`]).
     fn options(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let _ = (ui, canvas, cx);
     }

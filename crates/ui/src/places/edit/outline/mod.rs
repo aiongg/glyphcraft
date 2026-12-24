@@ -2,6 +2,7 @@
 //! (`docs/ui-canvas.md` › Drawing). The canvas, its tools and the pane are those of [`Draw`]; this lends them the view of
 //! the text.
 
+mod bars;
 mod keys;
 mod more;
 mod options;
@@ -14,6 +15,7 @@ use craft::ui::runtime::env::{Env, Label};
 use egui::{Align, Key, Layout, Order, PointerButton, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
+use self::bars::Pick;
 use self::options::{Hints, note_tool};
 use super::color::gaps;
 use super::eye::Eye;
@@ -399,23 +401,22 @@ impl Tool for Outline {
     }
 
     fn options(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        match self.button {
-            Some("note") => options::notes(ui, cx),
-            Some("pixel") => options::grid(ui, cx),
-            Some("interpolate") => options::axis(ui, cx),
-            Some("hint") => {
-                if let Some(kind) = options::hints(ui, self.hints, cx) {
-                    self.hints = kind;
-                    self.take("hint", canvas, cx);
-                }
-                return;
+        let Some(button) = self.button else { return };
+        match bars::show(ui, button, self.hints, cx) {
+            Some(Pick::Button(other)) => self.take(other, canvas, cx),
+            Some(Pick::Hints(hints)) => {
+                self.hints = hints;
+                self.take("hint", canvas, cx);
             }
-            _ => {}
+            None => {}
         }
         if self.ready {
             canvas.layers.color.drawn_on(ui, "options", cx);
-            self.draw.peeks(ui, cx);
         }
+    }
+
+    fn stems(&mut self) -> Option<&mut bool> {
+        Some(self.draw.stems_shown())
     }
 
     fn right(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {

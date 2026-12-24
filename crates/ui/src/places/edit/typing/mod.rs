@@ -12,14 +12,27 @@ use glyphcraft_textlayout::Item;
 
 use super::hit::Hit;
 use super::lay::Line;
-use super::texts::{MAX_LINE, Spot, Text, TextId, spell};
+use super::texts::{LEADS, MAX_LINE, SIZES, Spot, Text, TextId, spell};
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
-use super::{Canvas, EditWords};
+use super::{Canvas, EditWords, bar};
+use crate::places::kit::panel::{IconButton, Number, Segment};
 use crate::places::kit::{Hint, Icon};
 use crate::places::properties::Thing;
 use crate::places::shared::doc::Doc;
+use crate::places::shared::turned;
 use crate::places::tokens::Look;
 use crate::places::{PlaceCx, Press};
+
+craft::ui::words! {
+    pub struct TextBarWords {
+        size: "glyphcraftTextBar.size" = "Size";
+        lead: "glyphcraftTextBar.lineSpacing" = "Line spacing";
+        left_to_right: "glyphcraftTextBar.leftToRight" = "Left to right";
+        right_to_left: "glyphcraftTextBar.rightToLeft" = "Right to left";
+        top_to_bottom: "glyphcraftTextBar.topToBottom" = "Top to bottom";
+        add_line: "glyphcraftTextBar.addLine" = "Add Line";
+    }
+}
 
 pub const DEF: ToolDef = ToolDef {
     id: "typing",
@@ -227,6 +240,47 @@ impl Tool for Typing {
         }
         // Choosing the tool moves nothing.
         self.seen = caret_now(canvas);
+    }
+
+    /// Size, line spacing and direction of the line with the caret, and a new line.
+    fn options(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<TextBarWords>();
+        let id = here(canvas);
+        let (size, lead, rtl) = in_use(canvas).map_or((None, None, None), |text| (Some(text.size), Some(text.lead), text.rtl));
+        let share = |v: f32| f64::from(v) * 100.0;
+        let field = Number::new(words.size.as_str(), size.map(f64::from)).icon(Icon::Size).unit("pt").off(id.is_none());
+        let field = field.range(f64::from(*SIZES.start())..=f64::from(*SIZES.end()));
+        let turn = bar::number(ui, field.common(&[24.0, 36.0, 48.0, 72.0, 96.0, 128.0, 200.0]), 96.0);
+        let size_at = cx.slot.with("text bar size");
+        let new_size = turn.and_then(|turn| turned::value(ui, size_at, size.map_or(0.0, f64::from), turn));
+        let field = Number::new(words.lead.as_str(), lead.map(share)).icon(Icon::LineSpacing).unit("%").decimals(0).off(id.is_none());
+        let field = field.range(share(*LEADS.start())..=share(*LEADS.end()));
+        let turn = bar::number(ui, field.common(&[100.0, 120.0, 150.0, 200.0]), 90.0);
+        let lead_at = cx.slot.with("text bar line spacing");
+        let new_lead = turn.and_then(|turn| turned::value(ui, lead_at, lead.map_or(0.0, share), turn));
+        if let (Some(id), Some(size), Some(lead)) = (id, size, lead)
+            && (new_size.is_some() || new_lead.is_some())
+        {
+            let lead = new_lead.map_or(lead, |v| v as f32 / 100.0);
+            canvas.measure(id, new_size.map_or(size, |v| v as f32), lead, cx);
+        }
+        bar::line(ui);
+        // Without a direction of its own a line goes the way its letters do.
+        let now = rtl.or_else(|| canvas.laid.lines.iter().find(|line| Some(line.text) == id).map(|line| line.to_left));
+        let ways = [
+            Segment::icon(Some(false), Icon::LeftToRight, words.left_to_right.as_str()).off(id.is_none()),
+            Segment::icon(Some(true), Icon::RightToLeft, words.right_to_left.as_str()).off(id.is_none()),
+            // Lines of the canvas lie.
+            Segment::icon(None, Icon::TopToBottom, words.top_to_bottom.as_str()).off(true),
+        ];
+        if let (Some(id), Some(Some(to))) = (id, bar::icons(ui, now.map(Some), &ways)) {
+            canvas.adopt(id, cx);
+            canvas.look(id, |text| text.rtl = Some(to));
+        }
+        bar::line(ui);
+        if bar::icon(ui, IconButton::new(Icon::LineAdd, words.add_line.as_str())) && !start(canvas, cx) {
+            cx.say(Env::of(ui).words::<EditWords>().full.as_str());
+        }
     }
 
     fn thing(&self, canvas: &Canvas) -> Option<Thing> {
