@@ -12,7 +12,6 @@ use glyphcraft_model::{Font, axes};
 use serde_json::json;
 
 use super::add::{self, Which};
-use super::axis::APART;
 use super::family::{self, Family, Style};
 use super::word::between;
 use super::{Mode, Weights, WeightsWords, fill};
@@ -20,7 +19,6 @@ use crate::places::kit::icon::Icon;
 use crate::places::kit::{self, number, press_on, say};
 use crate::places::shared::line::{Line, Side, Stage};
 use crate::places::shared::pan;
-use crate::places::shared::scripts;
 use crate::places::space::links::{self, Entered};
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
@@ -65,7 +63,7 @@ fn line(ui: &mut Ui, label: &str) -> Rect {
     rect
 }
 
-pub(super) fn typed_number(text: &str) -> Option<f64> {
+pub fn typed_number(text: &str) -> Option<f64> {
     match links::read(text, Side::Left, |_| None) {
         Some(Entered::Value(v)) if v.is_finite() => Some(v),
         _ => None,
@@ -73,7 +71,7 @@ pub(super) fn typed_number(text: &str) -> Option<f64> {
 }
 
 /// Where a line of styles lies on the axes it does not run along.
-fn beside(font: &Font, family: &Family, style: &Style) -> String {
+pub fn beside(font: &Font, family: &Family, style: &Style) -> String {
     let others = font.axes.iter().enumerate().filter(|(i, _)| Some(*i) != family.along);
     let at = |i: usize| axes::mapping(font, i).to_user(axes::design_value(&style.weight.location, i));
     others.map(|(i, axis)| format!("{} {}", axis.name, number(at(i).round()))).collect::<Vec<_>>().join(", ")
@@ -81,15 +79,7 @@ fn beside(font: &Font, family: &Family, style: &Style) -> String {
 
 impl Weights {
     fn family(&mut self, cx: &PlaceCx<'_>) -> Rc<Family> {
-        let font = &cx.view.doc.font;
-        match &self.family {
-            Some((seen, family)) if Arc::ptr_eq(seen, font) => Rc::clone(family),
-            _ => {
-                let family = Rc::new(Family::read(&cx.view.doc));
-                self.family = Some((Arc::clone(font), Rc::clone(&family)));
-                family
-            }
-        }
+        self.family.of(&cx.view.doc)
     }
 
     /// The place in the list of the style one works on: the chosen one, while no other weight is held since.
@@ -127,12 +117,8 @@ impl Weights {
 
     /// The button that adds a weight, with what one can add.
     pub(super) fn add_button(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
-        let doc = Rc::clone(&cx.view.doc);
-        let kinds = [(Which::Heavier, &words.heavier), (Which::Lighter, &words.lighter), (Which::Between, &words.in_between)];
-        let choices: Vec<Choice<Which>> = kinds
-            .into_iter()
-            .filter_map(|(which, text)| Some(Choice::new(which, fill(text.as_str(), "name", &add::plan(&doc, which, cx.focus.weight)?.name))))
-            .collect();
+        let choices = add::choices(&cx.view.doc, cx.focus.weight, words);
+        let choices: Vec<Choice<Which>> = choices.into_iter().map(|(which, text)| Choice::new(which, text)).collect();
         if choices.is_empty() {
             return;
         }
@@ -144,16 +130,11 @@ impl Weights {
     }
 
     fn add(&mut self, cx: &mut PlaceCx<'_>, which: Which, words: &WeightsWords) {
-        let doc = Rc::clone(&cx.view.doc);
-        let Some(plan) = add::plan(&doc, which, cx.focus.weight) else { return };
-        if add::too_many(&doc, &plan) {
-            cx.say(fill(words.too_many.as_str(), "count", &add::MAX_LETTERS.to_string()));
-            return;
-        }
-        let start = cx.view.at(doc.start);
-        let stem = scripts::plain_letter(&doc).and_then(|name| self.stems.of(&start.get(&name), start.em()));
-        let label = fill(words.add_step.as_str(), "name", &plan.name);
-        let Some(command) = add::command(&doc, &plan, stem, &label) else { return };
+        let (plan, command) = match add::ready(&cx.view, which, cx.focus.weight, &self.stems, words) {
+            Some(Ok(ready)) => ready,
+            Some(Err(why)) => return cx.say(why),
+            None => return,
+        };
         self.finish(cx);
         self.chosen = None;
         self.hold_next = Some(plan.at);
@@ -276,7 +257,6 @@ impl Weights {
         let doc = Rc::clone(&cx.view.doc);
         let mut todo: Option<CommandRef> = None;
         let mut said: Option<String> = None;
-        let starts = doc.is_origin(&style.weight);
         let id = cx.slot.with(("style", style.instance, style.weight.drawn.clone()));
         let label = fill(words.style_step.as_str(), "name", &style.weight.name);
         ui.add_space(gap::M + 2.0);
@@ -293,23 +273,11 @@ impl Weights {
                     (false, words.calculated_choice.as_str(), words.calculated_tip.as_str()),
                     (true, words.drawn_choice.as_str(), words.drawn_tip.as_str()),
                 ];
-                match kit::segments(ui, drawn, &choices).filter(|to| *to != drawn) {
-                    Some(true) => {
-                        let instance = style.instance.map(|i| json!({ "instance": { "index": i } }));
-                        todo = instance.map(|params| CommandRef::with_params("font.instance.toMaster", params));
+                if let Some(to) = kit::segments(ui, drawn, &choices).filter(|to| *to != drawn) {
+                    match family::set_drawn(&doc, &family, style, to, &label) {
+                        Ok(command) => todo = command,
+                        Err(stays) => said = Some(stays.text(words)),
                     }
-                    Some(false) => {
-                        let at = family.value(style);
-                        let inside = family.ends(style).is_some_and(|(low, high)| at > low + APART && at < high - APART);
-                        if starts {
-                            said = Some(words.start_stays.as_str().to_string());
-                        } else if !inside {
-                            said = Some(words.end_stays.as_str().to_string());
-                        } else {
-                            todo = family::calculate(&doc, style, &label);
-                        }
-                    }
-                    None => {}
                 }
             }
             if let Some(index) = style.instance
@@ -323,49 +291,34 @@ impl Weights {
                     None => said = Some(words.number_range.as_str().to_string()),
                 }
             }
-            if let Some(tag) = family.along.and_then(|i| doc.font.axes.get(i)).map(|a| a.tag.as_str())
+            if let Some(axis) = family.along.and_then(|i| Some((i, doc.font.axes.get(i)?.tag.as_str())))
                 && let Some(text) = field(ui, id.with("place"), words.style_place.as_str(), &number(family.value(style)))
             {
-                let ends = family.ends(style).filter(|(low, high)| high - low > APART);
-                match typed_number(&text) {
+                match typed_number(&text).map(|v| family::place(&doc, &family, style, axis, v, &label)) {
+                    Some(Ok(command)) => todo = Some(command),
+                    Some(Err(stays)) => said = Some(stays.text(words)),
                     None => said = Some(words.no_number.as_str().to_string()),
-                    Some(v) if family.taken(style, v) => said = Some(words.place_taken.as_str().to_string()),
-                    // A calculated style lies between the drawings.
-                    Some(v) if style.weight.drawn.is_none() && ends.is_some_and(|(low, high)| v < low || v > high) => {
-                        let (low, high) = ends.unwrap_or_default();
-                        said = Some(fill(&fill(words.place_beyond.as_str(), "low", &number(low)), "high", &number(high)));
-                    }
-                    Some(v) => todo = Some(family::move_to(&doc.font, &family, style, tag, v, &label)),
                 }
             }
             self.stem_controls(ui, cx, &family, style, words);
             ui.add_space(gap::S);
-            if let Some(index) = style.instance.filter(|i| doc.font.instances.get(*i).is_some_and(|own| !own.is_bold)) {
-                let now = family::bold_of(&doc.font, index);
-                let heavier = |s: &&Style| family.in_line(s, style) && s.class > style.class;
+            if let Some(button) = family::bold_button(&doc.font, &family, style) {
                 let mut choices = vec![Choice::new(NOTHING, words.bold_nothing.as_str().to_string())];
-                let mut offered: Vec<usize> = family.styles.iter().filter(heavier).filter_map(|s| s.instance).collect();
-                offered.extend(now.filter(|n| !offered.contains(n)));
-                for i in offered {
-                    if let Some(other) = doc.font.instances.get(i) {
-                        choices.push(Choice::new(i, family::name_of(other).to_string()));
-                    }
-                }
+                choices.extend(button.offers.into_iter().map(|(i, name)| Choice::new(i, name)));
                 let rect = line(ui, words.bold_button.as_str());
                 let at = Rect::from_min_max(pos2(rect.right() - PICK, rect.top()), rect.max);
                 let picked = kit::part(ui, at, "bold button", Layout::left_to_right(Align::Center), |ui| {
-                    kit::pick(ui, words.bold_button.as_str(), &now.unwrap_or(NOTHING), &choices, PICK)
+                    kit::pick(ui, words.bold_button.as_str(), &button.now.unwrap_or(NOTHING), &choices, PICK)
                 });
                 if let Some(to) = picked {
-                    todo = family::set_bold(&doc.font, index, Some(to).filter(|i| *i != NOTHING), &label);
+                    todo = family::set_bold(&doc.font, button.index, Some(to).filter(|i| *i != NOTHING), &label);
                 }
             }
             ui.add_space(gap::S);
             if kit::row(ui, None, &fill(words.take_out.as_str(), "name", &style.weight.name), "", false).clicked() {
-                if starts {
-                    said = Some(words.start_stays.as_str().to_string());
-                } else {
-                    todo = Some(family::take_out(style, &label));
+                match family::take_out(&doc, &family, style, &label) {
+                    Ok(command) => todo = Some(command),
+                    Err(stays) => said = Some(stays.text(words)),
                 }
             }
         });

@@ -49,7 +49,9 @@ use craft::behavior::kurbo::{Affine, Rect as Area};
 use craft::behavior::overlay::Side;
 use craft::ui::runtime::env::Env;
 use egui::layers::ShapeIdx;
-use egui::{Align2, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, vec2};
+use egui::{
+    Align2, CursorIcon, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo, vec2,
+};
 use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
 use glyphcraft_engine::{DocState, font_record};
 use glyphcraft_model::Font;
@@ -612,8 +614,9 @@ impl Canvas {
         other.then_some(glyph)
     }
 
-    /// The tint of the strip, and the height lines with their names where `heights` and the text have them.
-    fn paint_ground(&self, painter: &Painter, look: &Look, heights: bool) {
+    /// The tint of the strip, and the height lines with their names where `heights` and the text have them. Returns where the
+    /// names stand, each with the place of its line and of its height there.
+    fn paint_ground(&self, painter: &Painter, look: &Look, heights: bool) -> Vec<(Rect, usize, usize)> {
         let paper = self.eye.paper;
         let y = |y: f64| self.eye.to_screen((0.0, y).into()).y;
         let strip = self.stack.strip().map(|offer| offer.text.id);
@@ -624,28 +627,26 @@ impl Canvas {
         // Where the middles of names stand: that of a height stays away from the heads and from the names of other lines.
         let heads: Vec<f32> = self.laid.blocks.iter().filter_map(|block| self.head_of(block)).collect();
         let mut names: Vec<f32> = Vec::new();
-        for line in self.laid.lines.get(self.laid.seen(&self.eye)).unwrap_or_default() {
+        let mut named_at = Vec::new();
+        let seen = self.laid.seen(&self.eye);
+        for (l, line) in self.laid.lines.iter().enumerate().skip(seen.start).take(seen.len()) {
             let Some(text) = self.stack.get(line.text).filter(|text| heights && text.heights) else { continue };
             let stage = self.eye.stage(line, 0.0);
             let named = f64::from(text.size) * self.eye.zoom >= NAMES_FROM && (line.row == 0 || held == Some((line.text, line.row)));
-            for height in line.heights.iter() {
+            for (h, height) in line.heights.iter().enumerate() {
                 let at = stage.point(0.0, height.y).y.round() + 0.5;
                 painter.hline(paper.x_range(), at, Stroke::new(1.0, look.hair));
                 let middle = at - 2.0 - size::CAPTION / 2.0;
                 let free = |names: &[f32], apart: f32| names.iter().all(|other| (other - middle).abs() >= apart);
                 if named && free(&names, NAMES_APART) && free(&heads, HEAD_APART) {
-                    say_on(
-                        painter,
-                        Pos2::new(paper.left() + rulers::band() + gap::S, at - 2.0),
-                        Align2::LEFT_BOTTOM,
-                        &height.name,
-                        font(size::CAPTION),
-                        look.quiet,
-                    );
+                    let from = Pos2::new(paper.left() + rulers::band() + gap::S, at - 2.0);
+                    let rect = say_on(painter, from, Align2::LEFT_BOTTOM, &height.name, font(size::CAPTION), look.quiet);
                     names.push(middle);
+                    named_at.push((rect, l, h));
                 }
             }
         }
+        named_at
     }
 
     /// Whether a letter of a text has colors.
@@ -1032,6 +1033,26 @@ impl Edit {
         }
     }
 
+    /// The names of the height lines: a press opens the Styles panel at that height. They take the whole press, a drag too,
+    /// so that the tool gets none of it.
+    fn height_names(&mut self, ui: &Ui, laid: &Laid, names: &[(Rect, usize, usize)], cx: &mut PlaceCx<'_>) {
+        for &(rect, l, h) in names {
+            let Some((line, height)) = laid.lines.get(l).and_then(|line| Some((line, line.heights.get(h)?))) else { continue };
+            let response = ui.interact(rect.expand2(vec2(gap::XS, 0.0)), cx.slot.with(("height name", l, h)), Sense::click_and_drag());
+            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &height.name));
+            if !response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                continue;
+            }
+            // The numbers are to be those of this line.
+            if line.view.weight != cx.focus.weight
+                && let Some(spot) = line.letters.iter().position(Letter::stands).and_then(|at| line.spot(at))
+            {
+                self.canvas.hold(spot, cx);
+            }
+            self.styles.open_height(&height.name, cx);
+        }
+    }
+
     /// The head of the strip: what it shows, Keep and Close.
     fn head(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         let Some(name) = self.canvas.stack.strip().map(|offer| offer.name.clone()) else { return };
@@ -1131,7 +1152,7 @@ impl Place for Edit {
         let open = self.canvas.held_spot().filter(|_| draws);
         let heights = cx.old_window().view.display.metrics;
         let first = painter.add(Shape::Noop);
-        self.canvas.paint_ground(&painter, look, heights);
+        let (laid, names) = (Rc::clone(&self.canvas.laid), self.canvas.paint_ground(&painter, look, heights));
         if let Some(tool) = self.tools.get(self.on).filter(|_| !space) {
             tool.under(&painter, look, &self.canvas);
         }
@@ -1140,6 +1161,8 @@ impl Place for Edit {
         self.canvas.painted = Some((painter.layer_id(), first.0..painter.add(Shape::Noop).0));
         if !space {
             self.tool(|tool, canvas| tool.over(ui, canvas, cx));
+            // Over what a tool that draws lays out, and before the tool is told of the next press.
+            self.height_names(ui, &laid, &names, cx);
         }
         if !draws {
             self.rulers(ui);
@@ -1286,6 +1309,10 @@ impl Place for Edit {
         }
         if tag == features::KEPT {
             self.features.answer(out, &mut self.canvas);
+            return;
+        }
+        if tag == layers::TAG {
+            self.canvas.layers.answer(out, cx);
             return;
         }
         self.tool(|tool, canvas| tool.answer(tag, out, canvas, cx));

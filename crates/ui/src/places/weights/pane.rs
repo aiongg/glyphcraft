@@ -154,9 +154,7 @@ impl Weights {
         if kit::button(ui, words.open_draw.as_str(), true, true).clicked() {
             self.finish(cx);
             let layer = kink.map_or(&fault.layer, |k| &k.between.0);
-            if let Some(row) = doc.weights.iter().position(|w| w.drawn.as_ref() == Some(layer)) {
-                cx.hold_weight(row);
-            }
+            cx.hold_drawing(layer);
             cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*held, "layer": layer }));
         }
     }

@@ -246,3 +246,42 @@ milestone = "M5"
 summary = "Clean up in the menu of Pairs deletes, in every weight, the pairs without use and the pairs whose groups give the same value for every letter they stand for, and shows the number of each first. No letter gets another value."
 ref = "docs/ui-canvas.md"
 status = "inferred"
+
+[[behavior]]
+id = "places.edit.stylesList"
+area = "interpolation"
+milestone = "M5"
+summary = "The page Styles of the panel Styles has a row per style, those of one width and slant under a head and the ones where the font starts from first: a check for whether it becomes a file, a filled dot for a drawing or a hollow one for a calculated style, the name and the weight number. A press holds the style, and the row of weights goes to its width. Below stand the held style's name, whether it is drawn or calculated, its weight number, width class, place on every axis and what its Bold button gives. A right click on a row renames the style, draws or calculates it, or takes it out. Add a style offers a heavier or lighter weight, one in between, a style at the held place and a drawing of another open font. Each change is one undo step."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.stylesHeights"
+area = "guides-metrics"
+milestone = "M5"
+summary = "The page Heights of the Styles panel has a line per height of the font with its position and overshoot, the slant below them, the usual stems and the alignment zones that belong to no height, for the held weight or for every weight of the row. Where the drawings of the row differ the field shows the range, and a number typed there goes to all of them in one undo step. At a calculated weight the numbers are blended and cannot be changed; a press leads to the nearest drawing. The stems of the held letter can be taken as the usual ones, each drawing getting its own. Recalculate measures the heights, overshoots and stems of those drawings again in their letters. A press on the name of a height line on the canvas opens the page with the field of that height ready to type in."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+guesses = ["A measured stem goes to the stem of its direction that has no width yet, else to the nearest one, else to a new one."]
+
+[[behavior]]
+id = "places.edit.stylesAxes"
+area = "interpolation"
+milestone = "M5"
+summary = "The page Axes of the Styles panel has a map of the drawings and calculated styles on one axis or on two, which one chooses in a font with more. A press on a dot holds that place. A drag moves the style, or the drawing with the styles made of it, as one undo step, to whole user numbers and to the places of the other dots; Shift keeps to one axis and Escape puts it back. With the keyboard on the map the arrows go from dot to dot and Alt with an arrow moves the held one. Under it a row per axis has an eye for hidden, the name, the tag and the ends in user numbers; rows are dragged into another order, and the right click takes an axis out. Below are adding an axis and the dialog of its numbers."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+guesses = [
+    "A calculated style stays between the outermost drawings of each axis; a drawing can go a little beyond them.",
+    "Nothing goes to a place where another style or drawing lies.",
+    "A style whose place has a number of its own in the axis mappings takes the number along, with every calculated style at that place, unless a drawing lies there or the drag leads past another place.",
+    "A tag typed here has exactly four characters.",
+]
+
+[[behavior]]
+id = "places.edit.layersAlternate"
+area = "layers"
+milestone = "M5"
+summary = "Layers in Edit adds an alternate from the held weight to the end of the axis, at the lowest weight up to it, with a drawing for every weight, and an in-between drawing at a calculated weight or in the middle to the next drawing. The one shown has From and To for each axis, or its place, in the numbers a user of the font sees; a change goes to the whole alternate as one undo step. A right click or the menu key on a drawing, the sketch or a saved version renames it, copies it to the sketch, a version or another weight, uses it as the drawing, turns a version into an alternate or in-between drawing and back, and deletes it. Versions of one name and drawings of one alternate change together in every weight."
+ref = "docs/ui-canvas.md"
+status = "inferred"
