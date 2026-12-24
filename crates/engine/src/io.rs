@@ -1164,6 +1164,8 @@ pub(crate) fn prepare_save(font: &Font, path: &Path, format: SaveFormat) -> Resu
     let files_from = if format == SaveFormat::Designspace { FilesFrom::Designspace } else { FilesFrom::Single };
     let converted = if format.is_ufo() { ufo_images_as_png(font, files_from) } else { None };
     let font: &Font = converted.as_ref().unwrap_or(font);
+    let stated = if format.is_ufo() { crate::stated_placement::as_stated(font) } else { None };
+    let font: &Font = stated.as_ref().unwrap_or(font);
     let mut losses = loss_report(font, format);
     losses.extend(dropped.unwrap_or_default());
     let ufo = || -> Result<BTreeMap<String, Vec<u8>>> {
