@@ -15,6 +15,7 @@ use super::rules::Smart;
 use super::{Glyphs, GlyphsWords};
 use crate::dialogs::windows;
 use crate::places::PlaceCx;
+use crate::places::kit::panel::Text;
 use crate::places::kit::{self, Typed};
 use crate::places::tokens::{Look, font, part};
 
@@ -43,8 +44,7 @@ pub(super) fn show<R>(ui: &mut Ui, id: &'static str, title: &str, wide: f32, mut
 
 /// A field that changes `text` as one types, for what a dialog shows at once. `take` asks the keyboard into it.
 pub(super) fn live(ui: &mut Ui, rect: Rect, name: &str, text: &mut String, take: bool) -> Typed {
-    let id = ui.scope_id().with(("glyphs.live", name));
-    kit::find(ui, rect, id, name, text, take)
+    Text::new(name, None).take(take).live(ui, rect, text)
 }
 
 /// A box on paper with an edge, for the rows or the glyphs a dialog shows.

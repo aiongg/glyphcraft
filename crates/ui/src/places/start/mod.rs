@@ -223,8 +223,9 @@ impl Start {
         let sample_at = Rect::from_x_y_ranges(inside.right() - fields..=size_at.left() - gap::S, inside.y_range());
 
         let name = words.sample.as_str();
-        if let Some(text) = Text::new(name, Some(self.sample.as_str())).placeholder(name).icon(Icon::Type).show(ui, sample_at) {
-            self.sample = text.chars().take(MAX_TEXT).collect();
+        let typed = Text::new(name, None).placeholder(name).icon(Icon::Type).live(ui, sample_at, &mut self.sample);
+        if typed.entered.is_some() && self.sample.chars().count() > MAX_TEXT {
+            self.sample = self.sample.chars().take(MAX_TEXT).collect();
         }
         let number = Number::new(words.size.as_str(), Some(self.size)).unit("pt").range(SIZES).decimals(0);
         match Slider::new(number).usual(USUAL_SIZE, words.reset.as_str()).show_in(ui, size_at) {
