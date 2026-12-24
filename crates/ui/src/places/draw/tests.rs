@@ -42,14 +42,19 @@ fn press(t: &mut TestApp, name: &str) {
     t.frames(4);
 }
 
-/// Types into the field `name` of the right pane: the list on the left has letters called X and Y.
-fn enter_in_pane(t: &mut TestApp, name: &str, text: &str) {
+/// Clicks into the field `name` of the right pane: the list on the left has letters called X and Y.
+fn click_in_pane(t: &mut TestApp, name: &str) {
     let all = t.ok("ui.elements", json!({"limit": 5000}));
     let left = |e: &Value| e["rect"][0].as_f64().unwrap_or(f64::MIN);
     let named = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name);
     let field = named.max_by(|a, b| left(a).total_cmp(&left(b))).unwrap()["id"].clone();
     t.ok("ui.click", json!({"element": field}));
     t.frames(3);
+}
+
+/// Types into the field `name` of the right pane and enters it.
+fn enter_in_pane(t: &mut TestApp, name: &str, text: &str) {
+    click_in_pane(t, name);
     t.ok("ui.text", json!({"text": text}));
     t.ok("ui.key", json!({"key": "Return"}));
     t.frames(3);
@@ -553,11 +558,28 @@ fn the_paper_moves_and_zooms_by_hand_and_comes_back() {
 #[test]
 fn the_paper_moves_while_a_number_is_typed() {
     let mut t = high("n");
-    let field = element(&mut t, "X");
-    t.ok("ui.click", json!({"element": field}));
-    t.frames(3);
+    click_in_pane(&mut t, "X");
     let corner = on_screen(&t, 50.0, 500.0);
     swipe(&mut t, corner, egui::vec2(20.0, -30.0));
     let now = on_screen(&t, 50.0, 500.0);
     assert!((now - corner - egui::vec2(20.0, -30.0)).length() < 1.0, "{corner:?} {now:?}");
+}
+
+#[test]
+fn enter_in_a_number_gives_the_keyboard_to_the_paper_and_tab_to_the_next_number() {
+    let mut t = high("n");
+    click_in_pane(&mut t, "X");
+    t.ok("ui.text", json!({"text": "90"}));
+    key(&mut t, "Tab", json!({}));
+    t.ok("ui.text", json!({"text": "25"}));
+    key(&mut t, "Return", json!({}));
+    t.frames(2);
+    let low = |points: Vec<(f64, f64)>| points.iter().fold((f64::MAX, f64::MAX), |a, p| (a.0.min(p.0), a.1.min(p.1)));
+    assert_eq!(low(points(&t, "n")), (90.0, 25.0));
+    let before = steps(&t);
+    let corner = on_screen(&t, 90.0, 525.0);
+    drag_with_space(&mut t, corner, corner + egui::vec2(40.0, 30.0));
+    let now = on_screen(&t, 90.0, 525.0);
+    assert!((now - corner - egui::vec2(40.0, 30.0)).length() < 1.0, "{corner:?} {now:?}");
+    assert_eq!(steps(&t), before);
 }
