@@ -120,7 +120,7 @@ pub(super) fn edges(tool: &Space, painter: &Painter, look: &Look, canvas: &Canva
         let y = |y: f64| canvas.eye.to_screen(Point::new(line.left, y)).y;
         let (top, bottom) = (y(line.top) + 2.0, y(line.bottom) - 2.0);
         let weight = line.view.weight();
-        let level = tool.level.on.then(|| stage.point(0.0, tool.level.height(&line.view)).y);
+        let level = canvas.height.on.then(|| stage.point(0.0, canvas.height.of(&line.view)).y);
         if let Some(level) = level {
             painter.hline(across, level, Stroke::new(1.0, look.good));
         }
@@ -151,7 +151,7 @@ pub(super) fn edges(tool: &Space, painter: &Painter, look: &Look, canvas: &Canva
                 }
             }
             if let Some(level) = level
-                && let Some(rooms) = tool.level.rooms(&line.view, letter)
+                && let Some(rooms) = tool.level.rooms(&canvas.height, &line.view, letter)
             {
                 for (edge, ink) in [(from, rooms.first), (to, rooms.last)] {
                     let ink = stage.x(letter.x + ink);
@@ -263,8 +263,8 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
     if off.iter().any(|(_, to)| to.is_some()) {
         foot += HIGH;
     }
-    let rooms = tool.level.on.then(|| tool.level.rooms(&one.view, letter)).flatten();
-    let height = number(tool.level.height(&one.view));
+    let rooms = canvas.height.on.then(|| tool.level.rooms(&canvas.height, &one.view, letter)).flatten();
+    let height = number(canvas.height.of(&one.view));
     let mut whats = vec![Typing::Side(Side::Left), Typing::Side(Side::Right), Typing::Width];
     if rooms.is_some() {
         whats.extend([Typing::Level(Side::Left), Typing::Level(Side::Right)]);

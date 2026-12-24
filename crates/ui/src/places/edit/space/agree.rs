@@ -25,7 +25,7 @@ pub(super) struct Off {
 }
 
 /// The room that the key of a side gives it at `weight`; `None` where it has that room, or no key.
-pub(super) fn asked(font: &Font, weight: &Weight, name: &str, side: Side) -> Option<f64> {
+pub fn asked(font: &Font, weight: &Weight, name: &str, side: Side) -> Option<f64> {
     let glyph = font.glyph(name)?;
     let field = links::field(side);
     let keyed = links::keyed(font, name, side);

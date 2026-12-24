@@ -89,7 +89,7 @@ fn a_letter_built_on_the_held_one_keeps_its_drawing() {
         (stem.unwrap(), part.unwrap())
     };
     let (n, h, (stem, part)) = (sides(&t, "n", 0), sides(&t, "h", 0), drawing(&t));
-    enter(&mut t, "Left side value", &(n.0 + 40.0).to_string());
+    enter(&mut t, "Left side in the options row", &(n.0 + 40.0).to_string());
     assert_eq!(sides(&t, "h", 0), (h.0 + 40.0, h.1 + 40.0));
     assert_eq!(drawing(&t), (stem + 40.0, part), "the n in it went along with n and h, once");
 }
@@ -97,7 +97,7 @@ fn a_letter_built_on_the_held_one_keeps_its_drawing() {
 #[test]
 fn a_typed_number_moves_the_side() {
     let mut t = opened("o");
-    enter(&mut t, "Left side value", "70");
+    enter(&mut t, "Left side in the options row", "70");
     assert_eq!(sides(&t, "o", 0).0, 70.0);
     enter(&mut t, "Width in the options row", "600");
     assert_eq!(sides(&t, "o", 0), (70.0, 600.0));
@@ -205,14 +205,14 @@ fn a_letter_made_of_parts_takes_a_typed_number_and_goes_on_with_its_base() {
     let bold = sides(&t, "nmod", 1);
     assert_eq!(sides(&t, "nmod", 0), (50.0, 480.0));
     let typed = [
-        ("Left side value", "55", (55.0, 485.0)),
-        ("Right side value", "40", (55.0, 495.0)),
+        ("Left side in the options row", "55", (55.0, 485.0)),
+        ("Right side in the options row", "40", (55.0, 495.0)),
         ("Width in the options row", "500", (55.0, 500.0)),
         ("Left side in the options row", "= n + 10", (60.0, 505.0)),
-        ("Left side value", "= n", (50.0, 495.0)),
-        ("Left side value", "=+18", (68.0, 513.0)),
+        ("Left side in the options row", "= n", (50.0, 495.0)),
+        ("Left side in the options row", "=+18", (68.0, 513.0)),
         ("Left side in the options row", "=-12", (38.0, 483.0)),
-        ("Left side value", "60", (60.0, 505.0)),
+        ("Left side in the options row", "60", (60.0, 505.0)),
     ];
     for (after, (field, text, then)) in (steps(&t) + 1..).zip(typed) {
         enter(&mut t, field, text);
@@ -243,7 +243,7 @@ fn a_change_between_the_drawings_names_them() {
         if how == "arrow" {
             key(&mut t, "ArrowLeft", json!({}));
         } else {
-            enter(&mut t, "Left side value", "80");
+            enter(&mut t, "Left side in the options row", "80");
         }
         assert_eq!(said(&mut t), "Changed in Regular, Bold", "{how}");
         run_over(&mut t);
@@ -344,10 +344,9 @@ fn a_drag_with_alt_goes_to_every_weight() {
 #[test]
 fn a_typed_sum_counts_with_the_sides_and_widths_of_letters() {
     let mut t = opened("o");
-    enter(&mut t, "Left side value", "= (n + o) / 2");
+    enter(&mut t, "Left side in the options row", "= (n + o) / 2");
     assert_eq!(sides(&t, "o", 0).0, 45.0);
     assert_eq!(said(&mut t), "Kept as a number: 45");
-    assert!(found(&mut t, "Stop following").is_none());
     let s = font();
     let font = s.font().unwrap();
     let ids = masters(&s);
@@ -371,7 +370,7 @@ fn a_width_and_a_multiple_of_a_side_follow_a_letter_until_a_number_is_typed() {
     assert_eq!((widths(&t, "o"), steps(&t)), (widths(&t, "n"), before + 1), "in every weight");
     assert!(found(&mut t, "Width of o = n").is_some());
     hold(&mut t, "n");
-    enter(&mut t, "Right side value", "45");
+    enter(&mut t, "Right side in the options row", "45");
     assert_eq!(widths(&t, "n")[0], 495.0);
     assert_eq!(widths(&t, "o"), widths(&t, "n"), "it goes along");
     enter(&mut t, "Width in the options row", "=o");
@@ -379,24 +378,24 @@ fn a_width_and_a_multiple_of_a_side_follow_a_letter_until_a_number_is_typed() {
     hold(&mut t, "o");
     enter(&mut t, "Width in the options row", "495");
     hold(&mut t, "n");
-    enter(&mut t, "Right side value", "30");
+    enter(&mut t, "Right side in the options row", "30");
     assert_eq!((widths(&t, "n")[0], widths(&t, "o")[0]), (480.0, 495.0), "the number it had already lets it go");
 
     hold(&mut t, "o");
-    enter(&mut t, "Left side value", "=n*1.2");
+    enter(&mut t, "Left side in the options row", "=n*1.2");
     assert_eq!(sides(&t, "o", 0).0, 60.0);
     hold(&mut t, "n");
-    enter(&mut t, "Left side value", "60");
+    enter(&mut t, "Left side in the options row", "60");
     assert_eq!(sides(&t, "o", 0).0, 72.0);
     hold(&mut t, "o");
-    enter(&mut t, "Left side value", "80");
+    enter(&mut t, "Left side in the options row", "80");
     hold(&mut t, "n");
-    enter(&mut t, "Left side value", "50");
+    enter(&mut t, "Left side in the options row", "50");
     assert_eq!((sides(&t, "n", 0).0, sides(&t, "o", 0).0), (50.0, 80.0));
 
     hold(&mut t, "o");
-    enter(&mut t, "Left side value", "=n*1.2");
-    enter(&mut t, "Left side value", "60");
+    enter(&mut t, "Left side in the options row", "=n*1.2");
+    enter(&mut t, "Left side in the options row", "60");
     let links = links::Links::read(t.app.session.font().unwrap());
     assert!(links.of("o", Side::Left).is_none(), "the number it came to lets it go as well");
 }
@@ -552,25 +551,12 @@ fn the_sign_at_a_letter_that_follows_lets_it_alone_go() {
         t.ok("engine.execute", json!({"command": "spacing.setLeftSidebearing", "params": {"glyphs": ["n", "h"], "layer": master, "value": "=o"}}));
     }
     go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "h"}));
-    assert!(found(&mut t, "Untie all 3").is_some(), "a button of its own");
     press(&mut t, "Untie h");
     go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "o"}));
     let (n, h) = (sides(&t, "n", 0).0, sides(&t, "h", 0).0);
     key(&mut t, "ArrowLeft", json!({}));
     run_over(&mut t);
     assert_eq!((sides(&t, "n", 0).0, sides(&t, "h", 0).0), (n + 1.0, h));
-}
-
-/// A side that follows another shows the link, which lets it go.
-#[test]
-fn a_side_that_follows_is_let_go_at_its_link() {
-    let mut t = opened("h");
-    press(&mut t, "Stop following");
-    let n = sides(&t, "n", 0);
-    key(&mut t, "ArrowLeft", json!({}));
-    run_over(&mut t);
-    assert_eq!(sides(&t, "n", 0), n);
-    assert!(found(&mut t, "Stop following").is_none());
 }
 
 /// The pointer offers to move a side where a drag does, and not at a letter whose sides belong to its part.
@@ -689,7 +675,7 @@ fn up_and_down_move_the_number_in_a_field() {
         t.frames(3);
     };
     let before = steps(&t);
-    into(&mut t, "Left side value");
+    into(&mut t, "Left side in the options row");
     key(&mut t, "ArrowUp", json!({}));
     assert_eq!(sides(&t, "o", 0), (41.0, 491.0));
     key(&mut t, "ArrowUp", json!({"shift": true}));
@@ -705,7 +691,7 @@ fn up_and_down_move_the_number_in_a_field() {
     assert_eq!(sides(&t, "o", 0).1, 501.0, "one more than what was typed");
     let mut t = opened("h");
     let h = sides(&t, "h", 0);
-    into(&mut t, "Left side value");
+    into(&mut t, "Left side in the options row");
     key(&mut t, "ArrowUp", json!({}));
     assert_eq!(sides(&t, "h", 0), h, "a letter to follow is no number");
 }
@@ -823,7 +809,7 @@ fn a_side_moved_while_a_macro_is_recorded_is_the_side_of_the_chosen_letter() {
     let mut t = opened("n");
     t.ok("ui.menu.invoke", json!({"command": "script.recordMacro"}));
     go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "o"}));
-    enter(&mut t, "Left side value", "70");
+    enter(&mut t, "Left side in the options row", "70");
     let recording = t.app.session.extensions().recording.clone().unwrap();
     let steps = recording.steps[0].params["steps"].as_array().unwrap();
     assert!(!steps.is_empty() && steps.iter().all(|step| step["params"]["glyphs"] == json!({"$chosen": "glyphs"})), "{:?}", recording.steps);
