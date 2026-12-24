@@ -19,7 +19,7 @@ use super::parts::{self, Stand};
 use super::work::{Checked, Desk, Running};
 use crate::places::kit::{self, Chip};
 use crate::places::tokens::{Look, bold, font, gap, size};
-use crate::places::{PlaceCx, inset};
+use crate::places::{PlaceCx, Seen, inset};
 
 craft::ui::words! {
     /// The words of the page Files.
@@ -679,7 +679,7 @@ impl Files {
             self.decided = Some((version(cx), leave_out));
             self.write(ui, cx);
         } else if let Some(name) = picked {
-            cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*name }));
+            cx.open_in_edit(Seen::letter(&name));
         }
     }
 
@@ -745,7 +745,7 @@ impl Files {
                 .map(|name| Chip { name: Arc::clone(name), under: cx.view.doc.show(name), loose: true, tip: name.to_string(), ..Chip::default() })
                 .collect();
             if let Some(name) = kit::chips(ui, "release.stops", &cx.view, cx.ink, &chips, 40.0, |_| ()) {
-                cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*name }));
+                cx.open_in_edit(Seen::letter(&name));
             }
             and_more(ui, letters.len(), LETTERS, words);
             ui.add_space(gap::S);

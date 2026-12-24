@@ -143,21 +143,21 @@ impl Page {
 pub enum To {
     #[default]
     Space,
-    Draw,
+    Edit,
 }
 
 impl To {
     fn id(self) -> &'static str {
         match self {
             To::Space => super::space::DEF.id,
-            To::Draw => super::draw::DEF.id,
+            To::Edit => super::edit::DEF.id,
         }
     }
 
     fn title(self, ui: &Ui) -> String {
         match self {
             To::Space => (super::space::DEF.title)(ui),
-            To::Draw => (super::draw::DEF.title)(ui),
+            To::Edit => (super::edit::DEF.title)(ui),
         }
     }
 }
@@ -335,8 +335,8 @@ impl Place for Proof {
             let rect = ui.allocate_space(vec2(label.size().x, size::control())).1;
             ui.painter().galley(Align2::LEFT_CENTER.anchor_size(rect.left_center(), label.size()).min, label, look.quiet);
         }
-        let (space, draw) = (To::Space.title(ui), To::Draw.title(ui));
-        if let Some(to) = kit::segments(ui, self.to, &[(To::Space, space.as_str(), ""), (To::Draw, draw.as_str(), "")]) {
+        let (space, edit) = (To::Space.title(ui), To::Edit.title(ui));
+        if let Some(to) = kit::segments(ui, self.to, &[(To::Space, space.as_str(), ""), (To::Edit, edit.as_str(), "")]) {
             self.to = to;
         }
         let mut print = false;
@@ -433,7 +433,8 @@ impl Place for Proof {
         self.every = flag("every").unwrap_or(self.every);
         self.colors.black = flag("black").unwrap_or(self.colors.black);
         match state.get("opens").and_then(Value::as_str) {
-            Some(id) if id == To::Draw.id() => self.to = To::Draw,
+            // Setups of older versions name Draw.
+            Some(id) if id == To::Edit.id() || id == super::draw::DEF.id => self.to = To::Edit,
             Some(id) if id == To::Space.id() => self.to = To::Space,
             _ => {}
         }

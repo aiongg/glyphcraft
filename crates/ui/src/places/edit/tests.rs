@@ -424,6 +424,27 @@ fn a_letter_no_text_has_is_offered_and_is_not_one_of_the_texts() {
     assert!(saved(&mut t, "keep").contains('H'));
 }
 
+/// The word another place shows comes along, also where a text here has the letter; a text that has the word is used.
+#[test]
+fn a_letter_opened_from_a_word_stands_in_that_word() {
+    let mut t = edit();
+    key(&mut t, "t", json!({}));
+    chord(&mut t, "a");
+    t.ok("ui.text", json!({"text": "nn"}));
+    key(&mut t, "Escape", json!({}));
+    let at = json!({"place": "edit", "glyph": "n", "word": "hon", "item": 2, "weight": 2});
+    go(&mut t, at.clone());
+    t.frames(6);
+    let focus = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.clone();
+    assert_eq!((&*focus(&t).glyph, focus(&t).weight), ("n", 2));
+    press(&mut t, "Keep");
+    assert!(saved(&mut t, "word").contains("hon"));
+    go(&mut t, at);
+    t.frames(6);
+    assert_eq!(&*focus(&t).glyph, "n");
+    assert!(found(&mut t, "Keep").is_none(), "nothing is offered twice");
+}
+
 fn tool(t: &TestApp) -> &'static str {
     t.app.view.tool
 }

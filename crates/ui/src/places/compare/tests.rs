@@ -101,6 +101,25 @@ fn a_changed_letter_goes_back_to_the_saved_one_at_every_weight_as_one_step() {
 }
 
 #[test]
+fn a_changed_letter_opens_in_edit_and_escape_comes_back() {
+    let dir = folder("opened");
+    let mut t = saved(&dir);
+    widen(&mut t, "n", 40.0);
+    compare(&mut t, json!({"glyph": "n"}));
+    wait(&mut t, "Open in Edit");
+    press(&mut t, "Open in Edit");
+    t.frames(3);
+    let now = |t: &TestApp| {
+        let first = &t.app.places.as_ref().unwrap().first;
+        (first.place, first.focus.glyph.to_string())
+    };
+    assert_eq!(now(&t), ("edit", "n".to_string()));
+    key(&mut t, "Escape", json!({}));
+    assert_eq!(now(&t).0, "compare");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_letter_that_is_gone_comes_back_from_another_file_which_stays_as_it_is() {
     let dir = folder("file");
     let mut t = saved(&dir);

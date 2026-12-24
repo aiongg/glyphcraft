@@ -130,12 +130,12 @@ craft::ui::words! {
         fault_kink: "glyphcraftWeights.faultKink" = "A point is smooth in {weight} and in {other}, and turns by {angle}° between them.";
         smooth: "glyphcraftWeights.smooth" = "Smooth it in every drawing";
         smooth_by: "glyphcraftWeights.smoothBy" = "The drawings change by {units} units at most";
-        smooth_not: "glyphcraftWeights.smoothNot" = "No small change makes it smooth. It needs your eye, in Draw.";
+        smooth_not: "glyphcraftWeights.smoothNot" = "No small change makes it smooth. It needs your eye, in Edit.";
         show_kink: "glyphcraftWeights.showKink" = "Show where it is worst";
         repair_start: "glyphcraftWeights.repairStart" = "Begin at the same point";
         repair_order: "glyphcraftWeights.repairOrder" = "Take the same order";
         repair_again: "glyphcraftWeights.repairAgain" = "Begin again from the other weights";
-        open_draw: "glyphcraftWeights.openDraw" = "Open it in Draw";
+        open_draw: "glyphcraftWeights.openDraw" = "Open it in Edit";
         styles: "glyphcraftWeights.styles" = "Styles";
         add_weight: "glyphcraftWeights.addWeight" = "Add a weight";
         heavier: "glyphcraftWeights.heavier" = "Heavier: {name}";
@@ -560,6 +560,11 @@ impl Place for Weights {
                 self.next_fault(cx, &list);
             }
             Key::Slash => self.letters.focus_find = true,
+            Key::D if !press.repeat => {
+                self.finish(cx);
+                let seen = self.as_seen(cx);
+                cx.open_in_edit(seen);
+            }
             Key::Escape if self.change.is_some() => {
                 cx.cancel();
                 self.settle();
@@ -611,6 +616,10 @@ impl Place for Weights {
             Show::Between => "between",
         };
         json!({ "view": mode, "show": show, "text": self.text, "place": self.place })
+    }
+
+    fn returns(&self) -> bool {
+        true
     }
 
     fn restore(&mut self, state: &Value) {

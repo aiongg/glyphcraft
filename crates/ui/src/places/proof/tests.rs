@@ -52,6 +52,31 @@ fn a_press_on_a_letter_opens_it_in_space_and_escape_comes_back_to_the_text() {
     assert_eq!((lines(&mut t, "ooo").len(), lines(&mut t, "hon").len()), (1, 1));
 }
 
+/// The page leads to Edit as well, at the weight one pressed, and stands where it did after Escape.
+#[test]
+fn a_press_on_a_letter_can_open_it_in_edit() {
+    let mut t = started();
+    go(&mut t, json!({"place": "proof", "weight": 2}));
+    let first = &mut t.app.places.as_mut().unwrap().first;
+    first.made.get_mut("proof").unwrap().restore(&json!({"opens": "draw"}));
+    write(&mut t, "ooo\n\nhon");
+    let line = lines(&mut t, "ooo").remove(0);
+    t.ok("ui.click", json!({"element": line}));
+    t.frames(6);
+    assert_eq!((shown(&t), t.app.places.as_ref().unwrap().first.focus.weight), (("edit", "o".to_string()), 2));
+    key(&mut t, "Escape", json!({}));
+    assert_eq!((shown(&t).0, lines(&mut t, "hon").len()), ("proof", 1));
+}
+
+#[test]
+fn a_letter_goes_along_with_the_word_around_it() {
+    use super::page::word_around;
+    let text = "no  and/or, yes";
+    assert_eq!(word_around(text, 8), Some(("and/ or,".to_string(), 4)));
+    assert_eq!((word_around(text, 0), word_around(text, 2), word_around(text, 99)), (Some(("no".to_string(), 0)), None, None));
+    assert_eq!(word_around(&"o".repeat(200), 100).map(|(word, at)| word.chars().nth(at)), Some(Some('o')));
+}
+
 /// Job 161: the page on paper.
 #[test]
 fn print_opens_the_dialog_with_the_page_at_the_held_weight() {

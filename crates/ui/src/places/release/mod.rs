@@ -328,6 +328,10 @@ impl Place for Release {
         json!({ "page": self.page.id(), "files": self.files.save() })
     }
 
+    fn returns(&self) -> bool {
+        true
+    }
+
     fn restore(&mut self, state: &Value) {
         if let Some(page) = state.get("page").and_then(Value::as_str).and_then(Page::of) {
             self.page = page;
