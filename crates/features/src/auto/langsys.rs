@@ -24,14 +24,23 @@
 //! joining and the Indic ones share one order: that of the first glyph that calls for each. A
 //! letter whose name feature code cannot hold counts too, after the others.
 //!
+//! Every other script the generated kerning brings a `GPOS` record for ([`super::kerned`]) gets its
+//! group in the same order when the font also attaches marks or cursive letters, generated or by
+//! hand: `languagesystem latn dflt;` for a Latin font with kerning and combining marks. Without the
+//! line the record holds the kerning alone, and a shaper, which reads one record, attaches nothing in
+//! that script. A script no encoded glyph calls for by itself comes after the others, in tag order.
+//! Without kerning or without attachment there is no such group, as in the reference's stored code.
+//!
 //! The prefix depends on the `locl` code Update writes, so [`super::update`] computes it from its
 //! merged list with [`code_for`]; the generator projects that list from the entries before Update.
+//! It also depends on the substitutions of all the code, which tell the scripts of the kerned glyphs.
 
 use glyphcraft_model::{Features, Snippet};
 
 use super::indic::parse;
 use super::joining::positional_script_tag;
-use super::script_names::own_gpos_tag;
+use super::kerned::KernedScript;
+use super::script_names::{character_script, own_gpos_tag, script_tag};
 use super::{AutoContext, AutoEntry, AutoGlyph, Generator, locl_languages};
 use crate::FeatureError;
 use crate::lower::top_level;
@@ -84,9 +93,15 @@ pub(super) fn declared_by_hand(features: &Features) -> bool {
     features.prefixes.iter().filter(|p| p.name != NAME && !p.disabled).any(|p| top_level(&p.code).languagesystem)
 }
 
-/// The prefix's code for the `locl` entries of `features` and the scripts of `cx`'s glyphs that a
-/// shaper serves only under their own tag.
+/// The prefix's code for the `locl` entries of `features`, the scripts of `cx`'s glyphs that a
+/// shaper serves only under their own tag, and the kerned scripts of a font that attaches glyphs.
 pub(super) fn code_for(features: &Features, cx: &AutoContext) -> String {
+    let code = code_with(features, cx, &[]);
+    let kerned = cx.source.as_ref().map(|source| source.kerned_scripts(features, &code)).unwrap_or_default();
+    if kerned.is_empty() { code } else { code_with(features, cx, &kerned) }
+}
+
+fn code_with(features: &Features, cx: &AutoContext, kerned: &[KernedScript]) -> String {
     let pairs: Vec<(String, String)> = locl_languages(features).into_iter().filter(|(s, l)| is_tag(s) && is_tag(l)).collect();
     let mut code = String::from("languagesystem DFLT dflt;\n");
     for (_, language) in pairs.iter().filter(|(s, _)| s == "DFLT") {
@@ -98,25 +113,31 @@ pub(super) fn code_for(features: &Features, cx: &AutoContext) -> String {
             scripts.push(script);
         }
     }
-    // Each script a shaper serves under its own tag once, in the order of the first glyph that
-    // calls for it: its tag and, for an Indic script, the older one.
-    let mut shaped: Vec<(String, Option<&str>)> = Vec::new();
+    // Each script a shaper serves under its own tag, and each kerned one, once, in the order of the
+    // first glyph that calls for it: its tag and, for a script with two, the older one.
+    let mut shaped: Vec<(String, Option<String>)> = Vec::new();
+    let mut call = |tag: String, older: Option<String>| {
+        if !shaped.iter().any(|(known, _)| *known == tag) {
+            shaped.push((tag, older));
+        }
+    };
     for glyph in cx.glyphs() {
-        let tags = match indic_tags(glyph) {
-            Some((newer, older)) => (newer.to_string(), Some(older)),
-            None => match positional_script_tag(cx, glyph).or_else(|| own_gpos_tag(glyph)) {
-                Some(tag) => (tag, None),
-                None => continue,
-            },
-        };
-        if !shaped.contains(&tags) {
-            shaped.push(tags);
+        if let Some((newer, older)) = indic_tags(glyph) {
+            call(newer.to_string(), Some(older.to_string()));
+        } else if let Some(tag) = positional_script_tag(cx, glyph).or_else(|| own_gpos_tag(glyph)) {
+            call(tag, None);
+        } else if !kerned.is_empty()
+            && let Some(tag) = character_script(glyph).and_then(script_tag)
+            && let Some(script) = kerned.iter().find(|script| script.tag == tag)
+        {
+            call(tag, script.older.clone());
         }
     }
     for tag in &cx.unwritable_gpos_tags {
-        if !shaped.iter().any(|(known, _)| known == tag) {
-            shaped.push((tag.clone(), None));
-        }
+        call(tag.clone(), None);
+    }
+    for script in kerned {
+        call(script.tag.clone(), script.older.clone());
     }
     for (tag, _) in &shaped {
         if !scripts.contains(&tag.as_str()) {
@@ -129,7 +150,7 @@ pub(super) fn code_for(features: &Features, cx: &AutoContext) -> String {
             code.push_str(&format!("languagesystem {script} {language};\n"));
         }
         // The older tag follows its newer one, unless locl gave it a group of its own.
-        if let Some(older) = shaped.iter().find(|(tag, _)| tag == script).and_then(|(_, older)| *older)
+        if let Some(older) = shaped.iter().find(|(tag, _)| tag == script).and_then(|(_, older)| older.as_deref())
             && !scripts.contains(&older)
         {
             code.push_str(&format!("languagesystem {older} dflt;\n"));

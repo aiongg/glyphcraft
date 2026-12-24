@@ -224,7 +224,6 @@ mod tests {
             Icon::SmallFigures,
             Icon::Joined,
             Icon::Broken,
-            Icon::Warning,
             Icon::Anchor,
             Icon::Marks,
             Icon::Language,

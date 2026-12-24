@@ -32,7 +32,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1858 rows to check: 3693 guesses and 1251 observe steps.**
+**1858 rows to check: 3694 guesses and 1252 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
@@ -4385,16 +4385,18 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of every entry it creates: compare each with GlyphCraft's generators and note the order in which the entries are added.
 - [ ] `autoFeature.languageSystems` (behavior, M8, inferred): Generated code is preceded by languagesystem statements for the scripts in the…
   - Guess: Update does not add the prefix, or an automatic feature, where another enabled prefix has `languagesystem` statements or a `feature` block of that tag (a UFO's feature file read as one prefix); it lists them under `notGenerated`.
-  - Guess: Apart from the Indic and joining scripts and Hebrew, only the scripts the locl code names get lines, as in every corpus source (Andika Mini, with Latin glyphs and no locl, has the DFLT line alone); Update on a font with Latin, Cyrillic and Greek glyphs and no locl would settle it.
+  - Guess: Apart from the Indic and joining scripts, Hebrew and the kerned scripts of a font with marks, only the scripts the locl code names get lines, as in every corpus source (Andika Mini, with Latin glyphs and no locl, has the DFLT line alone); Update on a font with Latin, Cyrillic and Greek glyphs and no locl would settle it.
   - Guess: With several scripts, each script's group follows a blank line, in the order locl first names the scripts; Update on a font with .loclBGR and .loclTRK glyphs would settle it.
   - Guess: A language that locl names before any `script` statement gets a `languagesystem DFLT <language>;` line after the DFLT line.
   - Guess: A font with glyphs of one of the nine Indic scripts the Indic generators serve (by the glyph's effective script, else its name's script suffix) gets that script's group after the locl scripts, in the order its first glyph comes: the newer tag with its locl languages, then `languagesystem <older tag> dflt;`; Update on a font with Devanagari and Tamil glyphs and no locl would settle it.
   - Guess: A font with an `.init`, `.medi`, `.med2`, `.fina`, `.fin2` or `.fin3` form of a letter of a joining script other than Arabic (by the letter's code point, else its effective script, else its name's script suffix) gets `languagesystem <tag> dflt;` and the script's locl languages, in one order with the Indic groups: that of the first glyph that calls for each. Arabic gets no line, since shapers join it under DFLT; Update on a font with Syriac and Arabic positional forms and no locl would settle both.
   - Guess: A font with letters of a script whose shaper reads `GPOS` only under the script's own tag (Hebrew alone; by the letter's code point, else its effective script, else its name's script suffix) gets `languagesystem hebr dflt;` and the script's locl languages, in one order with the Indic and joining groups; letters whose names feature code cannot hold count after the others. Update on a font with Hebrew letters and no locl would settle it.
+  - Guess: A font that attaches marks or cursive letters, by anchors or by a feature written by hand, gets the group of every other script the generated kerning brings a `GPOS` record for in any master (`languagesystem latn dflt;`, both tags of a script with two), in one order with the groups above; scripts no encoded glyph belongs to alone come last, in tag order. Without kerning or without attachment there is no line, as in the corpus sources. Update on a font with Latin and Cyrillic kerning, combining marks and no locl would settle it.
   - Observe: In F1 (Latin features) plus a few Greek and Cyrillic letters, press Update in Font Info › Features: copy the Languagesystems prefix and note its script list and order.
   - Observe: In a font with ka-deva, ssa-deva, halant-deva and k_ssa-deva and a few Tamil letters, press Update in Font Info › Features: copy the Languagesystems prefix and note whether dev2, deva, tml2 and taml lines appear and in which order.
   - Observe: In a font with beth-syriac, beth-syriac.init, beh-ar and beh-ar.init, press Update in Font Info › Features: copy the Languagesystems prefix and note whether syrc and arab lines appear.
   - Observe: In a font with alef-hb, bet-hb and patah-hb and no locl feature, press Update in Font Info › Features: copy the Languagesystems prefix and note whether a hebr line appears.
+  - Observe: In a font with A, V, Be-cy, Te-cy and acutecomb, a top anchor in A and Be-cy, a _top anchor in acutecomb, a pair A V and a pair Be-cy Te-cy, and no locl feature, press Update in Font Info › Features: copy the Languagesystems prefix and note whether latn and cyrl lines appear. Delete the pairs, press Update and note it again.
 - [ ] `autoFeature.aalt` (behavior, M8, handbook): aalt (All Alternatives)
   - Guess: Generated as one `feature xxxx;` line per other feature with substitutions, in sidebar order, leaving the grouping to the compiler, as the corpus shows; cv features and features listed after aalt included.
   - Guess: Left out: ccmp and all four ligature features (hlig and rlig by analogy with liga and dlig), and disabled features; Update on a font with hlig and a disabled ss01 would settle it.

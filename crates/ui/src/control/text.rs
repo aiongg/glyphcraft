@@ -1,6 +1,6 @@
 //! `ui.text`: typing as the keyboard does. The open dialog's text field that has the keyboard takes the text first,
 //! then any other text field that has it (queued on its window); else, in text mode, the edit view's text takes it at
-//! the cursor, in place of the selection.
+//! the cursor, in place of the selection. In the window with places the place that has the keys gets it.
 
 use serde_json::{Value, json};
 
@@ -12,7 +12,8 @@ const MAX_CHARS: usize = 4096;
 
 pub const METHODS: &[(&str, Method)] = &[("ui.text", text)];
 
-/// `{text}` → `{field: true}` when a dialog field or a focused text field took it, else `{typed: bool}` (false outside text mode).
+/// `{text}` → `{field: true}` when a dialog field or a focused text field took it, `{place: true}`
+/// when it went to the window with places, else `{typed: bool}` (false outside text mode).
 fn text(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     const M: &str = "ui.text";
     let text = params.get("text").and_then(Value::as_str).ok_or_else(|| format!("{M}: `text` is required"))?;
@@ -35,6 +36,14 @@ fn text(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
         return Ok(json!({"field": true}));
     }
     if !crate::canvas::text::text_mode(&app.view) {
+        // A place that types reads the characters of its window.
+        if app.places.is_some()
+            && let Some(host) = app.control.window.clone()
+        {
+            host.inject_text(egui::ViewportId::ROOT, text);
+            app.control.queued += 1;
+            return Ok(json!({"place": true}));
+        }
         return Ok(json!({"typed": false}));
     }
     app.drain();

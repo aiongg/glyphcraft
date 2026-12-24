@@ -20,7 +20,7 @@ use serde_json::Value;
 
 use super::tokens::ToolTokens;
 use super::{Over, ToolInput, scene};
-use crate::app::{GlyphCraftApp, Msg, Preview};
+use crate::app::{GlyphCraftApp, Msg, Preview, timing};
 use crate::canvas::camera::Camera;
 use crate::shell::view::ZOOM_RANGE;
 
@@ -341,7 +341,7 @@ pub fn preview(app: &mut GlyphCraftApp, step: Preview) -> Result<(), String> {
         }
         Preview::Update(command) => {
             let params = if command.params.is_null() { serde_json::json!({}) } else { command.params.clone() };
-            let value = app.session.preview(&command.id, &params).map_err(|e| format!("{}: {e}", command.id))?;
+            let value = timing::time("preview", || app.session.preview(&command.id, &params)).map_err(|e| format!("{}: {e}", command.id))?;
             adopt(app, &value);
             Ok(())
         }

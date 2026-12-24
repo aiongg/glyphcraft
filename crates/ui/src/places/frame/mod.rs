@@ -49,7 +49,7 @@ use super::shared::scripts::first_letter;
 use super::shared::store::{Store, View};
 use super::tokens::{Look, font, gap, size};
 use super::{Ask, Focus, Parts, Place, PlaceCx, PlaceDef, Press, Question, def};
-use crate::app::{GlyphCraftApp, Msg, Preview};
+use crate::app::{GlyphCraftApp, Msg, Preview, timing};
 
 craft::ui::words! {
     /// The words of the window.
@@ -643,8 +643,8 @@ impl Places {
 /// Shows the window for one frame. The state is taken out of the app for the pass, so places can be lent both.
 pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     let Some(mut places) = app.places.take() else { return };
-    let begun = web_time();
-    places.read(app);
+    let begun = timing::clock();
+    timing::time("read", || places.read(app));
     places.deliver(app);
     places.listen(app);
     places.ink.begin();
@@ -652,7 +652,10 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     app.places = Some(places);
     panels::begin(app);
     AppShell::new(WindowKey::main())
-        .title_bar(|_: &GlyphCraftApp| None, |ui, _, app: &mut GlyphCraftApp| lent(app, |places, app| top::show(ui, places, app)))
+        .title_bar(
+            |_: &GlyphCraftApp| None,
+            |ui, _, app: &mut GlyphCraftApp| timing::time("top", || lent(app, |places, app| top::show(ui, places, app))),
+        )
         .body(|ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut GlyphCraftApp| {
             lent(app, |places, app| body(ui, places, app));
             lent(app, |places, app| panels::show(ui, places, app));
@@ -667,14 +670,14 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     let Some(mut places) = app.places.take() else { return };
     let ctx = ui.ctx().clone();
     // Letters between the masters that came into view are made now, and the pass runs again with them.
-    if places.store.fulfil(&mut app.session) {
+    if timing::time("between", || places.store.fulfil(&mut app.session)) {
         ctx.request_discard("letters of a weight between masters");
         ctx.request_repaint();
     }
     if !app.sent.is_empty() {
         ctx.request_repaint();
     }
-    if let (Some(a), Some(b)) = (begun, web_time()) {
+    if let (Some(a), Some(b)) = (begun, timing::clock()) {
         places.times.push_back(((b - a) * 1000.0) as f32);
         while places.times.len() > TIMES {
             places.times.pop_front();
@@ -698,17 +701,6 @@ pub(crate) fn store_notes(app: &mut GlyphCraftApp) {
         }
     }
     app.places = Some(places);
-}
-
-/// Seconds on a clock that only goes forward; `None` in the browser, where the pass is not timed.
-fn web_time() -> Option<f64> {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-        Some(START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64())
-    }
-    #[cfg(target_arch = "wasm32")]
-    None
 }
 
 /// Lends the window's state beside the app.
@@ -739,7 +731,7 @@ fn body(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     }
     // After the places, so that what they took is gone.
     window_keys(ui, places, app);
-    key_line(ui, line, places, app);
+    timing::time("keys", || key_line(ui, line, places, app));
     search::show(ui, places, app);
     said(ui, whole, places, app);
 }

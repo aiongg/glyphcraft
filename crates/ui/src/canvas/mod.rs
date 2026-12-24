@@ -36,6 +36,7 @@ use craft::ui::canvas::{Canvas, CanvasTool, NavigationOptions, NoTool, ToolHost,
 use craft::ui::contract::{Bind, ShowContainer as _, Tracked};
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::NudgeMods;
+use craft::ui::style::DataColor;
 use craft_ext::ui::runtime::access::{listening, report};
 use egui::Ui;
 
@@ -206,6 +207,10 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) -> eg
     let mut canvas = Canvas::new(words.document.clone()).view(Bind::bound(&mut *props.view)).navigation(navigation).body_nudges(ARROWS);
     if let Some(size) = document {
         canvas = canvas.document(size);
+    }
+    if props.tokens.canvas == egui::Color32::TRANSPARENT {
+        // What the place painted under the letter shows through.
+        canvas = canvas.ground(DataColor::new(egui::Color32::TRANSPARENT));
     }
     let (model, tokens, display, edit_background, tool_view, text, hinting) =
         (props.model, props.tokens, props.display, props.edit_background, props.tools, props.text, props.hinting);

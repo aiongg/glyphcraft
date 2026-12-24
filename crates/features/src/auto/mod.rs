@@ -11,7 +11,8 @@
 //! - A [`Generator`] reads an [`AutoContext`] (the exporting glyphs in order, with their
 //!   categories, scripts and code points, and the existing entries) and returns the entries it
 //!   would write ([`AutoEntry`]), each with code of at most [`MAX_GENERATED_BYTES`]. It never
-//!   reads the font directly, so the same generator serves Update and each export target.
+//!   reads the font directly, so the same generator serves Update and each export target. The
+//!   Languagesystems prefix alone also asks which scripts the font's kerning reaches ([`kerned`]).
 //! - Each generator module has a `generators()` function listing its generators;
 //!   [`generators`] joins them. Package agents fill their own module and leave this file alone.
 //! - [`update`] applies the merge rules: manual entries kept; automatic entries replaced; new
@@ -26,6 +27,7 @@ mod fractions;
 mod indic;
 mod indic_positional;
 mod joining;
+mod kerned;
 mod langsys;
 mod ligatures;
 mod locl;
@@ -186,6 +188,19 @@ pub struct AutoContext {
     /// The script tags `GPOS` needs for the letters left out for their names, each once: kerning
     /// and marks are generated for them all the same, and a language system names no glyph.
     unwritable_gpos_tags: Vec<String>,
+    /// The font, when it has kerning: the kerning decides language systems.
+    source: Option<Arc<kerned::Source>>,
+}
+
+/// The exporting glyphs of `font`, or those of `glyphs` it has, each once.
+fn chosen_glyphs<'a>(font: &'a Font, glyphs: Option<&[String]>) -> Vec<&'a Glyph> {
+    match glyphs {
+        Some(names) => {
+            let mut seen = HashSet::new();
+            names.iter().filter(|n| seen.insert(n.as_str())).filter_map(|n| font.glyphs.get(n)).map(|g| &**g).collect()
+        }
+        None => font.glyphs.iter().filter(|g| g.export).map(|g| &**g).collect(),
+    }
 }
 
 impl AutoContext {
@@ -205,7 +220,7 @@ impl AutoContext {
         glyphs.retain(|g| is_writable(&g.name));
         let unwritable = first.map(|name| (name, given.saturating_sub(glyphs.len())));
         let index = glyphs.iter().enumerate().map(|(i, g)| (g.name.clone(), i)).collect();
-        Ok(Self { glyphs, index, existing, shapes: HashMap::new(), unwritable, unwritable_gpos_tags })
+        Ok(Self { glyphs, index, existing, shapes: HashMap::new(), unwritable, unwritable_gpos_tags, source: None })
     }
 
     /// The context with these production names, widths and anchors; shapes of glyphs it lacks
@@ -224,16 +239,10 @@ impl AutoContext {
     /// A glyph without a subcategory takes one from its case (`upper` gives `Uppercase`), as the
     /// glyph database of the reference's later versions gives letters a case and no subcategory.
     pub fn from_font(font: &Font, data: &GlyphData, glyphs: Option<&[String]>) -> Result<Self, FeatureError> {
-        let chosen: Vec<&Glyph> = match glyphs {
-            Some(names) => {
-                if names.len() > glyphcraft_model::MAX_GLYPHS {
-                    return Err(FeatureError::Limit { what: "glyphs", limit: glyphcraft_model::MAX_GLYPHS });
-                }
-                let mut seen = HashSet::new();
-                names.iter().filter(|n| seen.insert(n.as_str())).filter_map(|n| font.glyphs.get(n)).map(|g| &**g).collect()
-            }
-            None => font.glyphs.iter().filter(|g| g.export).map(|g| &**g).collect(),
-        };
+        if glyphs.is_some_and(|names| names.len() > glyphcraft_model::MAX_GLYPHS) {
+            return Err(FeatureError::Limit { what: "glyphs", limit: glyphcraft_model::MAX_GLYPHS });
+        }
+        let chosen = chosen_glyphs(font, glyphs);
         let master = font.masters.first().map(|m| m.id.as_str());
         let mut out = Vec::with_capacity(chosen.len());
         let mut shapes = Vec::with_capacity(chosen.len());
@@ -267,7 +276,12 @@ impl AutoContext {
                 script: props.script.value,
             });
         }
-        Ok(Self::new(out, font.features.clone())?.with_shapes(shapes))
+        let mut cx = Self::new(out, font.features.clone())?.with_shapes(shapes);
+        if !font.kerning.ltr.is_empty() || !font.kerning.rtl.is_empty() {
+            // The parts of a font are shared, so the clone is a handful of pointers.
+            cx.source = Some(Arc::new(kerned::Source { font: font.clone(), data: data.clone(), glyphs: glyphs.map(<[String]>::to_vec) }));
+        }
+        Ok(cx)
     }
 
     pub fn glyphs(&self) -> &[AutoGlyph] {
@@ -529,9 +543,9 @@ fn regenerate(entries: &Features, cx: &AutoContext, add: bool) -> Result<UpdateR
         }
         None => {}
     }
-    let code = langsys::code_for(&merged, cx);
-    let entry = AutoEntry { kind: EntryKind::Prefix, name: langsys::NAME.into(), code, optional: false };
+    let mut entry = AutoEntry { kind: EntryKind::Prefix, name: langsys::NAME.into(), code: String::new(), optional: false };
     if wanted(&merged, &entry) {
+        entry.code = langsys::code_for(&merged, cx);
         merge_unwritten(&mut merged, entry, &written, &mut report);
     }
 
@@ -568,6 +582,11 @@ pub fn update_entry(entries: &Features, entry: EntryRef, cx: &AutoContext) -> Re
         s.code = code;
     }
     Ok(out)
+}
+
+/// The code Update gives the Languagesystems prefix beside `entries`.
+pub fn language_systems(entries: &Features, cx: &AutoContext) -> String {
+    langsys::code_for(entries, cx)
 }
 
 #[cfg(test)]

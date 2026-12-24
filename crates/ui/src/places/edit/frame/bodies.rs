@@ -13,7 +13,6 @@ use super::EditPanelWords;
 use crate::places::kit;
 use crate::places::tokens::gap;
 use crate::places::{Place, PlaceCx, def, inset};
-use crate::shell::dock::PanelWords;
 
 /// Most steps the history lists in each direction.
 const STEPS: usize = 200;

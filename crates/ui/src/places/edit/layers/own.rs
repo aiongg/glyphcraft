@@ -400,7 +400,7 @@ impl Layers {
                     }
                     Shape::Component(c) => (words.part.as_str().replace("{name}", &cx.view.doc.show(&c.glyph)), String::new()),
                     Shape::Image(_) => (words.image.as_str().to_string(), String::new()),
-                    Shape::Raw(_) => (words.path.as_str().replace("{number}", &(i + 1).to_string()), words.foreign.as_str().to_string()),
+                    Shape::Raw(_) => (words.path.as_str().replace("{number}", &(i + 1).to_string()), String::new()),
                 };
                 Row {
                     key: i.to_string(),

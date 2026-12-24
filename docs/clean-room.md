@@ -113,7 +113,8 @@ table above), and the same limits apply to it as to any documentation:
   A language that neither source has letters for can be an entry of our own in `xtask/languages.toml`.
   Its letters are facts from public descriptions of the spelling (a scholarly paper, a standard, a
   proposal for Unicode; not an encyclopedia alone, and none of the lists above that are not
-  permitted). The entry and `references.md` name the descriptions, and no text or table is copied. An
+  permitted), or come from a person who writes the language, for what those do not have. The entry and
+  `references.md` name the sources, and no text or table is copied. An
   entry gives no number of speakers: that comes from CLDR for the language in this script, or stays
   empty. When a source gets the language, its entry replaces ours.
 - **Fonts.** Compiled fonts are never committed. Test fonts are built in code; real fonts come

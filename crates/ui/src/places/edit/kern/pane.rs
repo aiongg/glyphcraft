@@ -1,23 +1,35 @@
-//! The options row, and the held pair in the panel Properties: its value, how many letters it kerns, and the letters of
-//! both groups.
-
-use std::sync::Arc;
+//! The options row, and the held pair in the panel Properties: both letters with the value between them, under each
+//! letter how many move with it, and the letters of both groups in two columns. The letters stand as on the paper, so of
+//! a pair read from right to left the first one stands at the right.
 
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Ui, pos2, vec2};
+use egui::{Align, Align2, Layout, Pos2, Rect, Sense, Ui, UiBuilder, pos2, vec2};
+use serde_json::Value;
 
 use super::super::Canvas;
-use super::{Kern, KernToolWords, Target, call, fill, show, signed, value};
+use super::reach::with;
+use super::{Kern, KernToolWords, Target, call, fill, locked, signed, value};
 use crate::places::kern::reading::{reads, to_left};
 use crate::places::kern::values::{self, Pair};
-use crate::places::kit::{self, Chip, say};
+use crate::places::kit::{self, Chip, Icon, press, say};
+use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
-use crate::places::tokens::{Look, bold, font, gap, size};
+use crate::places::shared::store::View;
+use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, inset};
+use crate::shell::font_info_tabs::{EntryKey, EntryKind, select_entries};
 
 /// Most letters shown of a group, and their size.
 const SHOWN: usize = 80;
 const LETTER: f32 = 26.0;
+/// The letters of the pair in the panel and in the options row: the room they stand in and their size.
+const LARGE: (f32, f32) = (56.0, 46.0);
+const SMALL: f32 = 24.0;
+/// The field of the value, and a button beside it.
+const FIELD: f32 = 58.0;
+const STEP: f32 = 20.0;
+/// The least room of a letter beside the value; with less the value stands under both.
+const LEAST: f32 = 50.0;
 
 /// Words over as many lines as they take.
 pub(super) fn wrapped(ui: &mut Ui, text: &str, face: egui::FontId, colour: egui::Color32) {
@@ -26,72 +38,242 @@ pub(super) fn wrapped(ui: &mut Ui, text: &str, face: egui::FontId, colour: egui:
     ui.painter().galley(rect.min, galley, colour);
 }
 
+/// The letter `name` in the middle of `room`, `em` points to the em or as much smaller as it takes to fit. One that draws
+/// nothing shows its name.
+fn letter(ui: &Ui, ink: &Ink, view: &View, name: &str, room: Rect, em: f32) {
+    let look = Look::of(ui);
+    let drawn = view.get(name);
+    let Some(bounds) = drawn.bounds.filter(|b| b.x0.is_finite() && b.x1.is_finite() && b.y0.is_finite() && b.y1.is_finite()) else {
+        let galley = kit::text::lay_in(ui.painter(), &call(view, name), font(size::SMALL), look.quiet, room.width());
+        ui.painter().galley(room.center() - galley.size() / 2.0, galley, look.quiet);
+        return;
+    };
+    let (up, down) = (room.height() * 0.78, room.height() * 0.22);
+    let fits = |have: f32, takes: f64| if takes > 0.0 { have / takes as f32 } else { f32::INFINITY };
+    let scale = (em / view.em() as f32).min(fits(room.width(), bounds.x1 - bounds.x0)).min(fits(up, bounds.y1)).min(fits(down, -bounds.y0));
+    let left = room.center().x - (bounds.x0 + bounds.x1) as f32 / 2.0 * scale;
+    ink.letter(ui.painter(), &drawn, pos2(left, room.top() + up), scale, look.ink);
+}
+
+/// A letter of the pair in the options row.
+fn small(ui: &mut Ui, ink: &Ink, t: &Target, side: Side) {
+    let name = values::letter(&t.pair, side);
+    let wide = t.view.get(name).width as f32 * SMALL / t.view.em() as f32;
+    let rect = ui.allocate_space(vec2(wide.clamp(SMALL, 2.0 * SMALL), size::control())).1;
+    letter(ui, ink, &t.view, name, rect, SMALL);
+}
+
+/// Whether `word` stands in feature code as a word of its own.
+fn has(code: &str, word: &str) -> bool {
+    code.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '-'))).any(|w| w == word)
+}
+
+/// The entry of the font's feature code that most likely moves the pair: written by hand, with a rule that moves letters,
+/// and before others one that names a letter of the pair.
+fn moving_entry(view: &View, pair: &Pair) -> Option<EntryKey> {
+    let entries = || {
+        let all = view.doc.font.features.features.iter().enumerate();
+        all.filter(|(_, e)| !e.automatic && !e.disabled && (has(&e.code, "pos") || has(&e.code, "position")))
+    };
+    let named = entries().find(|(_, e)| has(&e.code, &pair.0) || has(&e.code, &pair.1));
+    let (index, entry) = named.or_else(|| entries().next())?;
+    Some(EntryKey { kind: EntryKind::Feature, name: entry.name.clone(), index })
+}
+
+/// What stands beside the value of the pair.
+enum Aside {
+    /// The text has its kerning off.
+    Off,
+    /// Feature code moves the gap too, by so many units.
+    Code(f64),
+}
+
 impl Kern {
-    /// Value, closer, wider and only this letter: what one needs with every panel closed.
+    /// Both letters with their signs, the value and its steps: what one needs with every panel closed.
     pub(super) fn row(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<KernToolWords>();
-        let look = Look::of(ui);
-        let Some(t) = self.target(canvas).filter(|t| reads(&t.view, &t.pair).is_some()) else {
-            let galley = kit::lay(ui.painter(), words.pick_gap.as_str(), font(size::SMALL), look.quiet);
-            let rect = ui.allocate_space(vec2(galley.size().x, 28.0)).1;
-            ui.painter().galley(pos2(rect.left(), rect.center().y - galley.size().y / 2.0), galley, look.quiet);
-            return;
-        };
+        let Some(t) = self.target(canvas) else { return };
+        let high = size::control();
         ui.spacing_mut().item_spacing.x = gap::XS;
-        let name = kit::lay(ui.painter(), &show(&t.view, &t.pair), bold(size::TEXT), look.text);
-        let rect = ui.allocate_space(vec2(name.size().x + gap::S, 28.0)).1;
-        ui.painter().galley(pos2(rect.left(), rect.center().y - name.size().y / 2.0), name, look.text);
-        self.value_and_steps(ui, canvas, cx, &t, "row", &words);
-        for side in sides(&t) {
-            self.only_button(ui, canvas, cx, &t, side, &words);
+        for side in [Side::Left, Side::Right] {
+            if side == Side::Right {
+                let rect = ui.allocate_space(vec2(FIELD + 2.0 * STEP, high)).1;
+                self.value_in(ui, rect, canvas, cx, &t, "row", &words);
+            }
+            // The signs stand between the letters and the value.
+            if side == Side::Left {
+                small(ui, cx.ink, &t, side);
+            }
+            if let Some((_, text)) = self.sign_of(&t, side) {
+                let wide = kit::badge_size(ui, &text).x;
+                let rect = ui.allocate_space(vec2(wide, high)).1;
+                self.badge(ui, rect.center(), canvas, cx, &t, side, "row", &words);
+            }
+            if side == Side::Right {
+                small(ui, cx.ink, &t, side);
+            }
         }
-        let (a, b) = self.counts(&t);
-        if a * b > 1 {
-            let text = fill(&fill(words.count.as_str(), "first", &a.to_string()), "second", &b.to_string());
-            let galley = kit::lay(ui.painter(), &text, font(size::SMALL), look.quiet);
-            let rect = ui.allocate_space(vec2(galley.size().x + gap::S, 28.0)).1;
-            ui.painter().galley(pos2(rect.left() + gap::S, rect.center().y - galley.size().y / 2.0), galley, look.quiet);
+        if let Some(aside) = Self::aside(&t, canvas) {
+            let wide = kit::lay(ui.painter(), &Self::says(&aside, &words), font(size::SMALL), Look::of(ui).text).size().x + 2.0 * gap::S;
+            let rect = ui.allocate_space(vec2(wide, high)).1;
+            Self::aside_in(ui, rect, &aside, &t, cx, "row", &words);
         }
     }
 
-    /// How many letters on each side the held value goes to, the side read first first.
-    fn counts(&self, t: &Target) -> (usize, usize) {
-        let own = self.alone(&t.view, &t.pair);
-        let count = |side: Side| if own.has(side) { 1 } else { values::members(&t.view, &t.pair, side).len() };
-        let [first, second] = sides(t);
-        (count(first), count(second))
+    /// What the sign under a letter says: whether the letter is on its own, and the number. `None` for a letter that has
+    /// nothing to follow.
+    fn sign_of(&mut self, t: &Target, side: Side) -> Option<(bool, String)> {
+        reads(&t.view, &t.pair)?;
+        let reach = self.reach(t);
+        let members = reach.at(side);
+        let own = self.alone(&t.view, &t.pair).has(side);
+        (own || members.shared()).then(|| (own, if own { "1".to_string() } else { members.linked.to_string() }))
     }
 
-    fn value_and_steps(&mut self, ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>, t: &Target, at: &'static str, words: &KernToolWords) {
+    /// The sign under a letter; a press takes the letter out of the group's value or gives it back.
+    #[allow(clippy::too_many_arguments)]
+    fn badge(
+        &mut self,
+        ui: &mut Ui,
+        centre: Pos2,
+        canvas: &Canvas,
+        cx: &mut PlaceCx<'_>,
+        t: &Target,
+        side: Side,
+        at: &'static str,
+        words: &KernToolWords,
+    ) {
+        let Some((own, text)) = self.sign_of(t, side) else { return };
+        let name = fill(if own { words.back.as_str() } else { words.only.as_str() }, "letter", &call(&t.view, values::letter(&t.pair, side)));
+        let id = cx.slot.with(("kern sign", at, side == Side::Left));
+        let key = if side == Side::Left { "Q" } else { "E" };
+        if kit::badge(ui, centre, id, own, &text, &name, key, locked(&t.view).is_none()).clicked() {
+            self.toggle_only(side, canvas, cx, words);
+        }
+    }
+
+    /// The value in `rect` between its two steps, which go the way the second letter does. Where it cannot be changed it is
+    /// a number with the reason.
+    #[allow(clippy::too_many_arguments)]
+    fn value_in(&mut self, ui: &mut Ui, rect: Rect, canvas: &Canvas, cx: &mut PlaceCx<'_>, t: &Target, at: &'static str, words: &KernToolWords) {
+        let look = Look::of(ui);
+        let fixed = |ui: &mut Ui, icon: Option<Icon>, text: &str, name: &str| {
+            let response = ui.interact(rect, cx.slot.with(("kern fixed", at)), Sense::hover());
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{name}: {text}")));
+            match icon {
+                Some(icon) => {
+                    let wide = kit::mark_width(ui, text);
+                    kit::mark(ui, pos2(rect.center().x - wide / 2.0, rect.center().y), icon, text, look.quiet);
+                }
+                None => {
+                    say(ui, rect.center(), Align2::CENTER_CENTER, text, font(size::TEXT), look.quiet);
+                }
+            }
+            response.on_hover_text(name);
+        };
+        if reads(&t.view, &t.pair).is_none() {
+            fixed(ui, None, "–", words.turns.as_str());
+            return;
+        }
         let text = signed(value(&t.view, &t.pair));
-        let rect = ui.allocate_space(vec2(64.0, 28.0)).1;
+        if let Some(from) = locked(&t.view) {
+            fixed(ui, Some(Icon::Lock), &text, &fill(words.locked.as_str(), "weight", &from));
+            return;
+        }
+        let field = Rect::from_center_size(rect.center(), vec2(rect.width() - 2.0 * STEP, size::control()));
         let id = cx.slot.with(("kern value", at, &t.pair));
-        let typed = kit::typed(ui, rect, id, words.value.as_str(), &text, "", false);
-        if let Some(text) = typed.entered {
+        if let Some(text) = kit::typed(ui, field, id, words.value.as_str(), &text, "", false).entered {
             self.enter(&text, canvas, cx, words);
         }
         let step = super::STEPS.first().copied().unwrap_or(5.0);
-        if kit::button(ui, words.closer.as_str(), false, true).clicked() {
-            self.nudge(-step, canvas, cx, words);
-        }
-        if kit::button(ui, words.wider.as_str(), false, true).clicked() {
-            self.nudge(step, canvas, cx, words);
+        let (closer, wider) = ((words.closer.as_str(), -step), (words.wider.as_str(), step));
+        let (left, right) = if to_left(&t.view, &t.pair) { (wider, closer) } else { (closer, wider) };
+        for (sign, x, (name, by)) in [("‹", field.left() - STEP / 2.0, left), ("›", field.right() + STEP / 2.0, right)] {
+            let area = Rect::from_center_size(pos2(x, field.center().y), vec2(STEP, field.height()));
+            let response = press(ui, area, cx.slot.with(("kern step", at, sign)), name, true);
+            if response.hovered() {
+                ui.painter().rect_filled(area, look.radius_chip, look.hover);
+            }
+            kit::controls::focus_ring(ui, &response, area, look);
+            say(ui, area.center(), Align2::CENTER_CENTER, sign, font(20.0), look.icon);
+            if response.on_hover_text(name).clicked() {
+                self.nudge(by, canvas, cx, words);
+            }
         }
     }
 
-    /// "Only this A" of a letter that is in a group, and the way back from it.
-    fn only_button(&mut self, ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>, t: &Target, side: Side, words: &KernToolWords) {
-        if t.view.doc.kerning.as_ref().and_then(|index| values::group(index, &t.pair, side)).is_none() {
+    fn aside(t: &Target, canvas: &Canvas) -> Option<Aside> {
+        let line = canvas.laid.lines.get(t.line)?;
+        if canvas.unkerned(line) {
+            return Some(Aside::Off);
+        }
+        canvas.by_code(line, line.gaps.get(t.gap)?).map(Aside::Code)
+    }
+
+    fn says(aside: &Aside, words: &KernToolWords) -> String {
+        match aside {
+            Aside::Off => words.off.as_str().to_string(),
+            Aside::Code(units) => format!("{{ }} {}", signed(*units)),
+        }
+    }
+
+    /// Says beside the value that kerning is off, or what feature code adds; a press on that opens the rule in Features.
+    fn aside_in(ui: &mut Ui, rect: Rect, aside: &Aside, t: &Target, cx: &mut PlaceCx<'_>, at: &'static str, words: &KernToolWords) {
+        let look = Look::of(ui);
+        let text = Self::says(aside, words);
+        let galley = kit::text::lay_in(ui.painter(), &text, font(size::SMALL), look.warn, rect.width());
+        let area = Rect::from_center_size(rect.center(), galley.size() + vec2(gap::S, gap::XS));
+        let from = area.center() - galley.size() / 2.0;
+        if matches!(aside, Aside::Off) {
+            let response = ui.interact(area, cx.slot.with(("kern off", at)), Sense::hover());
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
+            ui.painter().galley(from, galley, look.warn);
             return;
         }
-        let letter = call(&t.view, values::letter(&t.pair, side));
-        let stored = values::alone(&t.view, &t.pair).has(side);
-        let text = fill(if stored { words.back.as_str() } else { words.only.as_str() }, "letter", &letter);
-        // Chosen and not yet written: the same button takes the choice back.
-        let text = if !stored && self.only.has(side) { format!("{text}  ✓") } else { text };
-        let pressed = ui.push_id(("only", side == Side::Left), |ui| kit::button(ui, &text, false, true).clicked()).inner;
-        if pressed {
-            self.toggle_only(side, canvas, cx, words);
+        let name = words.open_rule.as_str();
+        let response = press(ui, area, cx.slot.with(("kern code", at)), &format!("{name}, {text}"), true);
+        if response.hovered() {
+            ui.painter().rect_filled(area, look.radius_chip, look.hover);
+        }
+        kit::controls::focus_ring(ui, &response, area, look);
+        ui.painter().galley(from, galley, look.warn);
+        if response.on_hover_text(name).clicked() {
+            if let Some(entry) = moving_entry(&t.view, &t.pair) {
+                cx.edit(select_entries(&[entry]));
+            }
+            cx.go(crate::places::features::DEF.id, Value::Null);
+        }
+    }
+
+    /// The pair as it stands on the paper, with its value and its signs.
+    fn head(&mut self, ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>, t: &Target, words: &KernToolWords) {
+        let room = ui.available_width();
+        let middle = FIELD + 2.0 * STEP;
+        let narrow = (room - middle) / 2.0 < LEAST;
+        let wide = if narrow { room / 2.0 } else { (room - middle) / 2.0 };
+        let aside = Self::aside(t, canvas);
+        let signs = [Side::Left, Side::Right].into_iter().any(|side| self.sign_of(t, side).is_some());
+        let foot = gap::XS + size::control();
+        let mut high = LARGE.0;
+        if signs || (aside.is_some() && !narrow) {
+            high += foot;
+        }
+        let under = high;
+        if narrow {
+            high += foot + if aside.is_some() { foot } else { 0.0 };
+        }
+        let all = ui.allocate_space(vec2(room, high)).1;
+        for side in [Side::Left, Side::Right] {
+            let left = if side == Side::Left { all.left() } else { all.right() - wide };
+            let stands = Rect::from_min_size(pos2(left, all.top()), vec2(wide, LARGE.0));
+            letter(ui, cx.ink, &t.view, values::letter(&t.pair, side), stands.shrink2(vec2(gap::XS, 0.0)), LARGE.1);
+            self.badge(ui, pos2(stands.center().x, stands.bottom() + foot / 2.0), canvas, cx, t, side, "pane", words);
+        }
+        let line = |top: f32, high: f32| Rect::from_min_size(pos2(all.center().x - middle.min(room) / 2.0, top), vec2(middle.min(room), high));
+        let value = if narrow { line(all.top() + under, foot) } else { line(all.top(), LARGE.0) };
+        self.value_in(ui, value, canvas, cx, t, "pane", words);
+        if let Some(aside) = aside {
+            Self::aside_in(ui, line(value.bottom(), foot), &aside, t, cx, "pane", words);
         }
     }
 
@@ -101,52 +283,16 @@ impl Kern {
         let mut other: Option<Pair> = None;
         inset(ui, gap::M, |ui| {
             ui.add_space(gap::M);
-            let Some(t) = self.target(canvas) else {
-                wrapped(ui, words.pick_gap.as_str(), font(size::SMALL), look.quiet);
-                return;
-            };
-            if reads(&t.view, &t.pair).is_none() {
-                wrapped(ui, words.turns.as_str(), font(size::SMALL), look.quiet);
-                return;
-            }
-            let weight = t.view.weight().map(|w| w.name.clone()).unwrap_or_default();
-            wrapped(ui, &format!("{} · {weight}", show(&t.view, &t.pair)), bold(size::TITLE), look.text);
-            ui.add_space(gap::S);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(gap::XS, gap::XS);
-                self.value_and_steps(ui, canvas, cx, &t, "pane", &words);
-            });
-            let laid = std::rc::Rc::clone(&canvas.laid);
-            if let Some(line) = laid.lines.get(t.line) {
-                if canvas.unkerned(line) {
+            if let Some(t) = self.target(canvas) {
+                self.head(ui, canvas, cx, &t, &words);
+                if reads(&t.view, &t.pair).is_some() {
                     ui.add_space(gap::S);
-                    wrapped(ui, words.off.as_str(), font(size::SMALL), look.warn);
-                } else if let Some(more) = line.gaps.get(t.gap).and_then(|g| canvas.by_code(line, g)) {
+                    ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), look.rule());
                     ui.add_space(gap::S);
-                    wrapped(ui, &fill(words.by_code.as_str(), "units", &signed(more)), font(size::SMALL), look.warn);
+                    other = self.columns(ui, cx, &t, &words);
                 }
+                ui.add_space(gap::L);
             }
-            let order = sides(&t);
-            let (a, b) = self.counts(&t);
-            let sentence = if a * b == 1 {
-                words.only_pair.as_str().to_string()
-            } else {
-                fill(&fill(words.at_once.as_str(), "first", &a.to_string()), "second", &b.to_string())
-            };
-            ui.add_space(gap::M);
-            wrapped(ui, &sentence, bold(size::TEXT), look.text);
-            ui.add_space(gap::S);
-            for (i, side) in order.into_iter().enumerate() {
-                if i == 1 {
-                    ui.add_space(gap::M);
-                    wrapped(ui, words.with.as_str(), font(size::SMALL), look.quiet);
-                    ui.add_space(gap::XS);
-                }
-                if let Some(picked) = self.group_of_pair(ui, canvas, cx, &t, side, &words) {
-                    other = Some(picked);
-                }
-            }
-            ui.add_space(gap::L);
             if kit::button(ui, words.all_groups.as_str(), true, true).clicked() {
                 self.finish(cx);
                 self.page.open = true;
@@ -158,53 +304,76 @@ impl Kern {
         }
     }
 
-    /// The letters of one group of the pair, those with a value of their own marked with it, with the ways to change it.
-    /// Returns the pair with a letter that was pressed.
-    fn group_of_pair(&mut self, ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>, t: &Target, side: Side, words: &KernToolWords) -> Option<Pair> {
+    /// The letters of both groups, each group under its letter, and under them the change of one. Returns the pair with a
+    /// letter that was pressed.
+    fn columns(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, t: &Target, words: &KernToolWords) -> Option<Pair> {
+        let (top, across) = (ui.cursor().top(), ui.max_rect().x_range());
+        let half = (across.span() / 2.0 - gap::S).max(1.0);
+        let mut foot = top;
+        let mut picked = None;
+        for side in [Side::Left, Side::Right] {
+            let left = if side == Side::Left { across.min } else { across.max - half };
+            let area = Rect::from_min_max(pos2(left, top), pos2(left + half, f32::INFINITY));
+            let mut column =
+                ui.new_child(UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)).id_salt(("kern group", side == Side::Left)));
+            if let Some(name) = self.group(&mut column, cx, t, side, words) {
+                picked = Some((side, name));
+            }
+            foot = foot.max(column.min_rect().bottom());
+        }
+        ui.allocate_space(vec2(ui.available_width(), foot - top));
+        if let Some(side) = self.editing.as_ref().map(|e| e.side) {
+            ui.add_space(gap::S);
+            let pressed = picked.take().filter(|(at, _)| *at == side).map(|(_, name)| name);
+            self.change_group(ui, cx, t, side, pressed, words);
+        }
+        let (side, name) = picked?;
+        (name != *values::letter(&t.pair, side)).then(|| with(&t.pair, side, &name))
+    }
+
+    /// The letters of one group, those with a value of their own marked, and the button that changes the group. Returns the
+    /// letter that was pressed.
+    fn group(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, t: &Target, side: Side, words: &KernToolWords) -> Option<std::sync::Arc<str>> {
         let look = Look::of(ui);
-        let letter = Arc::clone(values::letter(&t.pair, side));
-        let members = values::members(&t.view, &t.pair, side);
-        let pair_with = |name: &Arc<str>| {
-            if side == Side::Left { (Arc::clone(name), Arc::clone(&t.pair.1)) } else { (Arc::clone(&t.pair.0), Arc::clone(name)) }
-        };
-        let chips: Vec<Chip> = members
-            .iter()
-            .take(SHOWN)
-            .map(|name| {
-                let pair = pair_with(name);
-                let own = values::alone(&t.view, &pair).has(side);
-                let under = if own { signed(value(&t.view, &pair)) } else { String::new() };
-                Chip { name: Arc::clone(name), under, held: *name == letter, loose: own, off: own, ..Chip::default() }
+        let own = values::letter(&t.pair, side);
+        let reach = self.reach(t);
+        let all = &reach.at(side).all;
+        // Of a group with more letters than show, those with a value of their own come before the others.
+        let first = |on: bool| all.iter().skip(1).filter(move |(_, broken)| *broken == on);
+        let ordered: Vec<_> =
+            if all.len() > SHOWN { all.iter().take(1).chain(first(true)).chain(first(false)).take(SHOWN).collect() } else { all.iter().collect() };
+        let editing = self.editing.as_ref().filter(|e| e.side == side);
+        let alone = self.alone(&t.view, &t.pair).has(side);
+        let chips: Vec<Chip> = ordered
+            .into_iter()
+            .map(|(name, broken)| {
+                let broken = if name == own { alone } else { *broken };
+                let shown = call(&t.view, name);
+                let tip = match editing {
+                    Some(_) if all.len() > 1 => fill(words.take_out.as_str(), "letters", &shown),
+                    _ if broken => format!("{shown} {}", signed(value(&t.view, &with(&t.pair, side, name)))),
+                    _ => name.to_string(),
+                };
+                let gone = editing.is_some_and(|e| e.leaves(name));
+                Chip { name: std::sync::Arc::clone(name), held: name == own, broken, gone, tip, ..Chip::default() }
             })
             .collect();
-        let more = members.len().saturating_sub(SHOWN);
-        let key = if side == Side::Left { "kern left group" } else { "kern right group" };
-        let picked = kit::chips(ui, key, &t.view, cx.ink, &chips, LETTER, |ui| {
+        let (more, open) = (all.len().saturating_sub(chips.len()), editing.is_some());
+        let mut change = false;
+        let picked = kit::chips(ui, "letters", &t.view, cx.ink, &chips, LETTER, |ui| {
             if more > 0 {
-                let rect = ui.allocate_space(vec2(44.0, LETTER + 2.0)).1;
-                say(ui, pos2(rect.left() + gap::XS, rect.center().y), Align2::LEFT_CENTER, &format!("+{more}"), font(size::CAPTION), look.quiet);
+                let text = format!("… {more}");
+                let wide = kit::lay(ui.painter(), &text, font(size::CAPTION), look.quiet).size().x + gap::S;
+                let rect = ui.allocate_space(vec2(wide, LETTER + 2.0)).1;
+                say(ui, rect.center(), Align2::CENTER_CENTER, &text, font(size::CAPTION), look.quiet);
             }
+            let name = fill(words.change_group.as_str(), "letter", &call(&t.view, own));
+            change = kit::icon_button(ui, Icon::Plus, &name, "", open.then_some(true), true).clicked();
         });
-        ui.add_space(gap::XS);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(gap::XS, gap::XS);
-            self.only_button(ui, canvas, cx, t, side, words);
-        });
-        ui.add_space(gap::XS);
-        let editing = self.editing.as_ref().is_some_and(|e| e.side == side);
-        if editing {
-            self.change_group(ui, cx, t, side, picked, words);
-            return None;
-        }
-        if ui.push_id(("change", key), |ui| kit::button(ui, words.change_group.as_str(), true, true).clicked()).inner {
+        if change {
             self.finish(cx);
-            self.editing = Some(super::members::Editing::new(side));
+            self.editing = if open { None } else { Some(super::members::Editing::new(side)) };
         }
-        picked.filter(|n| *n != letter).map(|n| pair_with(&n))
+        picked
     }
-}
-
-/// The sides of the pair, the letter read first first.
-fn sides(t: &Target) -> [Side; 2] {
-    if to_left(&t.view, &t.pair) { [Side::Right, Side::Left] } else { [Side::Left, Side::Right] }
 }

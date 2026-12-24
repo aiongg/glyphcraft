@@ -4,6 +4,7 @@
 use std::sync::{Arc, OnceLock};
 
 use glyphcraft_engine::components::compose::components_for;
+use glyphcraft_engine::language_list::letter;
 use glyphcraft_model::glyphdata::{Category, GlyphData};
 
 use super::known::Known;
@@ -46,6 +47,15 @@ pub fn apart(data: &GlyphData, code: u32) -> Option<&'static [u32]> {
 /// The character `codes`, a letter and its marks, are written as; `None` when there is none.
 pub fn whole(data: &GlyphData, codes: &[u32]) -> Option<char> {
     table(data).iter().find(|(_, parts)| parts == codes).and_then(|(code, _)| char::from_u32(*code))
+}
+
+/// The combination `codes` as words are written, for a font that `has` those characters: with the character it has a code
+/// for, else with as many marks in the letter as Unicode can put there (`ó` with a dot beside it), in whatever order the
+/// marks come. A font without them writes the letter and each mark.
+pub fn spelled(data: &GlyphData, codes: &[u32], has: impl Fn(char) -> bool) -> String {
+    let typed: String = codes.iter().filter_map(|c| char::from_u32(*c)).collect();
+    let one = whole(data, codes).map(String::from);
+    one.into_iter().chain(letter(&typed)).find(|text| text.chars().all(&has)).unwrap_or(typed)
 }
 
 /// The marks no script owns: any letter may carry them.

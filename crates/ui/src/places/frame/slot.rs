@@ -6,6 +6,7 @@ use egui::{Align, CursorIcon, Id, Layout, Pos2, Rect, Role, Sense, Stroke, Ui, W
 
 use super::{FrameWords, Places, split_bottom, split_top, weights_row};
 use crate::app::GlyphCraftApp;
+use crate::app::timing::time;
 use crate::places::kit::{self, Icon};
 use crate::places::tokens::{Look, gap, size};
 use crate::places::{Parts, def};
@@ -38,7 +39,7 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
             places.with(app, second, |made, cx| {
                 kit::part(ui, inside, (cx.slot, "options"), Layout::left_to_right(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = gap::L;
-                    made.options(ui, cx);
+                    time("options", || made.options(ui, cx));
                 });
             });
         }
@@ -112,7 +113,7 @@ fn panes(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, 
         ui.painter().rect_filled(left_rect, 0.0, look.pane);
         if !clean {
             places.with(app, second, |made, cx| {
-                kit::part(ui, left_rect, (cx.slot, cx.place, "left"), Layout::top_down(Align::Min), |ui| made.left(ui, cx));
+                kit::part(ui, left_rect, (cx.slot, cx.place, "left"), Layout::top_down(Align::Min), |ui| time("left", || made.left(ui, cx)));
             });
         }
         ui.painter().vline(left_rect.right() - 0.5, left_rect.y_range(), look.rule());
@@ -129,7 +130,7 @@ fn panes(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, 
                 kit::part(ui, right_rect, (cx.slot, cx.place, "right"), Layout::top_down(Align::Min), |ui| {
                     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                         ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
-                        made.right(ui, cx);
+                        time("right", || made.right(ui, cx));
                         ui.add_space(gap::L);
                     });
                 });
@@ -158,7 +159,7 @@ pub fn centre(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraft
         ui.painter().rect_filled(row, 0.0, look.pane);
         ui.painter().hline(row.x_range(), row.top() + 0.5, look.rule());
         if !clean {
-            weights_row::show(ui, row, places, app, second);
+            time("weights", || weights_row::show(ui, row, places, app, second));
         }
     }
 
@@ -173,7 +174,7 @@ pub fn centre(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraft
         if canvas.clicked() || canvas.drag_started() || (idle && cx.active) {
             let _ = focus::request(ui.ctx(), FocusTarget::Id(id));
         }
-        kit::part(ui, middle, (cx.slot, cx.place, "middle"), Layout::top_down(Align::Min), |ui| made.middle(ui, &canvas, cx));
+        kit::part(ui, middle, (cx.slot, cx.place, "middle"), Layout::top_down(Align::Min), |ui| time("middle", || made.middle(ui, &canvas, cx)));
     });
 }
 

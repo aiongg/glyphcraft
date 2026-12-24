@@ -11,8 +11,10 @@ use glyphcraft_model::glyphdata::sets;
 use serde_json::{Value, json};
 
 /// What the language data names and no list has: Portuguese `ò`, which no word of today is written with, and the accent
-/// the data gives Dutch for a stressed `ij`.
-const NOT_IN_WORDS: [char; 2] = ['ò', '\u{301}'];
+/// the data gives Dutch for a stressed `ij`. Taiwanese has tones and letters only some speakers use, letters for foreign names, and marks that its words have
+/// within a character.
+const NOT_IN_WORDS: [(&str, &str); 3] =
+    [("pt", "ò"), ("nl", "\u{301}"), ("nan-Latn-pehoeji", "dfqrvwxyzăĕĭŏŭǎěǐǒǔňṳöüȫǖǘǚǜᴺ\u{300}\u{301}\u{306}\u{30C}\u{324}")];
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"))
@@ -40,7 +42,7 @@ fn every_list_holds_the_letters_of_its_language_and_no_others() {
         let used: BTreeSet<char> = list.words.iter().flat_map(|w| w.chars().flat_map(char::to_lowercase)).collect();
         let lower = letters.iter().filter(|c| c.to_lowercase().eq([**c]));
         let missing: String =
-            lower.filter(|c| !used.contains(*c) && !(NOT_IN_WORDS.contains(c) && ["pt", "nl"].contains(&list.id.as_str()))).collect();
+            lower.filter(|c| !used.contains(*c) && !NOT_IN_WORDS.iter().any(|(id, letters)| *id == list.id && letters.contains(**c))).collect();
         assert!(missing.is_empty(), "{}: no word has {missing}", list.name);
     }
 }

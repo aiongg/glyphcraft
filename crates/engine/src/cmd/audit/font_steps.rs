@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use glyphcraft_audit::data::tags;
+use glyphcraft_features::auto::{self, AutoContext};
 use glyphcraft_model::glyphdata::{Category, GlyphData};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, Side, Step, facing};
 
@@ -355,7 +356,8 @@ fn calls_for(
         },
         "addScriptLanguagesystem" => {
             let scripts: BTreeSet<String> = findings.iter().filter_map(|f| f.location.script.as_deref()).map(|t| t.trim_end().to_string()).collect();
-            match fea::add_script_languagesystem(&font.features, &Vec::from_iter(scripts)) {
+            let update = AutoContext::from_font(font, data, None).map(|cx| auto::language_systems(&font.features, &cx)).map_err(|e| e.to_string());
+            match update.and_then(|update| fea::add_script_languagesystem(&font.features, &Vec::from_iter(scripts), &update)) {
                 Ok(built) => calls.extend(built),
                 Err(reason) => report.skip(None, None, None, Some(fix), reason),
             }

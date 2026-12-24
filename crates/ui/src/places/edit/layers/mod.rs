@@ -64,8 +64,6 @@ craft::ui::words! {
         points: "glyphcraftCanvasLayers.points" = "{count} points";
         part: "glyphcraftCanvasLayers.part" = "Part: {name}";
         image: "glyphcraftCanvasLayers.image" = "Image";
-        /// Beside a shape of a kind this program only keeps.
-        foreign: "glyphcraftCanvasLayers.foreign" = "as in file";
         every_weight: "glyphcraftCanvasLayers.everyWeight" = "Every weight";
         behind: "glyphcraftCanvasLayers.behind" = "Behind";
         type_letters: "glyphcraftCanvasLayers.typeLetters" = "Add letters";

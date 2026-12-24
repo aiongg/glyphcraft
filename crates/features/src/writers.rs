@@ -52,6 +52,14 @@ impl KernTags {
     pub fn any(self) -> bool {
         self.kern || self.dist || self.vkrn
     }
+
+    /// Without the features the code writes by hand (`declared`: those without a marker).
+    pub fn without(mut self, declared: &[&str]) -> Self {
+        self.kern &= !declared.contains(&"kern");
+        self.dist &= !declared.contains(&"dist");
+        self.vkrn &= !declared.contains(&"vkrn");
+        self
+    }
 }
 
 /// The kern writer's features under `setting` (the key's value, `None` without the key), and

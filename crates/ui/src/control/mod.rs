@@ -30,6 +30,7 @@ mod screenshot;
 #[cfg(not(target_arch = "wasm32"))]
 mod server;
 mod text;
+mod times;
 mod wait;
 mod window_input;
 
@@ -75,6 +76,7 @@ pub const MODULES: &[&[(&str, Method)]] = &[
     render::METHODS,
     window_input::METHODS,
     text::METHODS,
+    times::METHODS,
 ];
 
 /// Methods only the desktop app's listener answers: `control.cancel` at once, the others once the window has drawn

@@ -2,12 +2,13 @@
 
 use craft::behavior::kurbo::Point;
 use craft::ui::runtime::env::Env;
-use egui::{CursorIcon, Painter, Rect, Stroke, Ui, pos2, vec2};
+use egui::{Align2, CursorIcon, Painter, Rect, Stroke, Ui, pos2, vec2};
 
 use super::super::Canvas;
 use super::sides::{self, Kind};
 use super::{Space, SpaceToolWords, Typing, fill, held, side_of};
 use crate::places::PlaceCx;
+use crate::places::kit::text::say_on;
 use crate::places::kit::{self, lay, number, press};
 use crate::places::shared::line::Side;
 use crate::places::tokens::{Look, bold, font, size};
@@ -15,15 +16,19 @@ use crate::places::tokens::{Look, bold, font, size};
 /// The dashes of a joined side, and the space between them, in points.
 const DASH: (f32, f32) = (4.0, 3.0);
 
+/// Half the least width of the band that shows which side a press would take, in points.
+const GHOST: f32 = 3.0;
+
 pub(super) fn edges(tool: &Space, painter: &Painter, look: &Look, canvas: &Canvas) {
     let held = canvas.held().map(|(_, letter)| letter.name.clone()).filter(|name| !name.is_empty());
     let across = canvas.eye.paper.x_range();
-    for line in canvas.laid.lines.get(canvas.laid.seen(&canvas.eye)).unwrap_or_default() {
+    let seen = canvas.laid.seen(&canvas.eye);
+    for (l, line) in canvas.laid.lines.iter().enumerate().skip(seen.start).take(seen.len()) {
         let stage = canvas.eye.stage(line, 0.0);
         let y = |y: f64| canvas.eye.to_screen(Point::new(line.left, y)).y;
         let (top, bottom) = (y(line.top) + 2.0, y(line.bottom) - 2.0);
         let weight = line.view.weight();
-        for letter in line.letters.iter().filter(|l| l.stands() && l.missing.is_none()) {
+        for (i, letter) in line.letters.iter().enumerate().filter(|(_, l)| l.stands() && l.missing.is_none()) {
             let (from, to) = (stage.x(letter.x), stage.x(letter.x + letter.drawn.width));
             if to < across.min || from > across.max {
                 continue;
@@ -31,18 +36,29 @@ pub(super) fn edges(tool: &Space, painter: &Painter, look: &Look, canvas: &Canva
             let ours = held.as_ref() == Some(&letter.name);
             for (side, edge) in [(Side::Left, from), (Side::Right, to)] {
                 let on = ours && tool.side == side;
+                let ghost = !ours && tool.ghost == Some((l, i, side));
                 if ours {
                     let room = side_of(&letter.drawn, side) as f32 * stage.scale;
                     let inner = if side == Side::Left { edge + room } else { edge - room };
                     let band = Rect::from_x_y_ranges(edge.min(inner)..=edge.max(inner).max(edge.min(inner) + 1.5), top..=bottom);
                     painter.rect_filled(band, 0.0, if on { look.side } else { look.side_rest });
                 }
-                let stroke = match (on, ours) {
+                let joins = weight.is_some_and(|w| sides::joined(&line.view.doc.font, w, &letter.name, letter.to_left, side));
+                if ghost {
+                    let room = side_of(&letter.drawn, side);
+                    let inward = (if side == Side::Left { room } else { -room }) as f32 * stage.scale;
+                    let (low, high) = (edge.min(edge + inward).min(edge - GHOST), edge.max(edge + inward).max(edge + GHOST));
+                    painter.rect_filled(Rect::from_x_y_ranges(low..=high, top..=bottom), 0.0, look.side_rest);
+                    if !joins {
+                        let (x, anchor) = if side == Side::Left { (edge + 4.0, Align2::LEFT_CENTER) } else { (edge - 4.0, Align2::RIGHT_CENTER) };
+                        say_on(painter, pos2(x, bottom - 14.0), anchor, &number(room.round()), font(size::SMALL), look.quiet);
+                    }
+                }
+                let stroke = match (on, ours || ghost) {
                     (true, _) => Stroke::new(2.0, look.hold),
                     (false, true) => Stroke::new(1.0, look.quiet),
                     _ => Stroke::new(1.0, look.hair),
                 };
-                let joins = weight.is_some_and(|w| sides::joined(&line.view.doc.font, w, &letter.name, letter.to_left, side));
                 let ends = [pos2(edge, top), pos2(edge, bottom)];
                 if joins {
                     painter.extend(egui::Shape::dashed_line(&ends, stroke, DASH.0, DASH.1));
