@@ -619,7 +619,7 @@ fn export_strikes(s: &mut Session, v: &Value) -> Result<Value> {
         .collect::<Result<Vec<Option<BitmapStrike>>>>()?;
     let chosen: Vec<&BitmapStrike> = chosen.iter().zip(&flat).map(|(s, f)| f.as_ref().unwrap_or(*s)).collect();
     if matches!(format, Format::Embedded | Format::Otb) {
-        return export_sfnt(font, &p, format, &chosen, path, destination);
+        return export_sfnt((font, s.doc()?.path.as_deref()), &p, format, &chosen, path, destination);
     }
     if p.opt_str("font")?.is_some() {
         return Err(p.bad("`font` goes with format embedded"));
@@ -713,9 +713,9 @@ fn is_pk_path(path: &str) -> bool {
 }
 
 /// The `embedded` and `otb` exports: the chosen strikes as `EBDT` and `EBLC` in a compiled font,
-/// written to `path`.
+/// written to `path`. `of` is the file of `font`.
 fn export_sfnt(
-    font: &Font,
+    (font, of): (&Font, Option<&Path>),
     p: &Params<'_>,
     format: Format,
     chosen: &[&BitmapStrike],
@@ -747,7 +747,7 @@ fn export_sfnt(
             (sfnt, ids)
         }
         None => {
-            let compiled = glyphcraft_compile::compile_ttf(font, &glyphcraft_compile::Options::default())?;
+            let compiled = glyphcraft_compile::compile_ttf(font, &super::compile::source_options(of))?;
             let sfnt = glyphcraft_tables::read(&compiled.bytes, 0)?;
             (sfnt, GlyphIds::from_order(&compiled.glyph_order))
         }
