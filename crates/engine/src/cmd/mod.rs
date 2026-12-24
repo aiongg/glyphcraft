@@ -32,6 +32,7 @@ pub mod bitmap_edit;
 mod bitmap_region;
 pub(crate) mod bitmap_strikes;
 mod bitmap_view;
+mod capital_marks;
 mod cell_marks;
 mod clipboard;
 mod clipboard_route;
@@ -680,6 +681,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     features_rules::specs,
     features_rules_edit::specs,
     features_dots::specs,
+    capital_marks::specs,
     axes::specs,
     shape_order_view::specs,
     menus::specs,

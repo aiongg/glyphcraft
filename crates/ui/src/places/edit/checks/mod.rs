@@ -31,6 +31,7 @@ mod plain;
 pub mod repairs;
 pub mod unattached;
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -115,6 +116,8 @@ pub const FIXED: &str = "checks.fixed";
 const LINES: [&str; 2] = ["check.metrics.hheaMatchesTypo", "check.metrics.winAscentDescent"];
 /// How long a letter stays pale after its repair, at least, in seconds: until the font has changed.
 const PALE: f64 = 0.6;
+/// Most entries of the list of what is ignored that one press makes or takes out.
+const MAX_ENTRIES: usize = 60_000;
 /// Passes a letter that is gone to has to show before its points are selected, and the most one waits for it.
 const SETTLED: u8 = 3;
 const PATIENCE: u8 = 60;
@@ -542,6 +545,17 @@ impl Checks {
         self.waits.push(Wait { check: kind.check.clone(), about: kind.about, name, since: cx.now() });
     }
 
+    /// Runs `command` for each of `entries`, as one undo step.
+    fn each(&self, cx: &mut PlaceCx<'_>, command: &str, mut entries: Vec<Value>, label: impl Fn(&ChecksWords) -> &str) {
+        if entries.len() > 1 {
+            let label = self.words.as_ref().map(|words| label(&**words).to_string()).unwrap_or_default();
+            let steps: Vec<Value> = entries.into_iter().take(MAX_ENTRIES).map(|entry| json!({ "command": command, "params": entry })).collect();
+            cx.run("command.batch", json!({ "label": label, "steps": steps }));
+        } else if let Some(entry) = entries.pop() {
+            cx.run(command, entry);
+        }
+    }
+
     fn act(&mut self, act: Act, cx: &mut PlaceCx<'_>) {
         match act {
             Act::Go(kind, letter) => self.go(&kind, letter, cx),
@@ -575,12 +589,28 @@ impl Checks {
             }
             Act::Ignore(kind, letter) => {
                 let name = letter.and_then(|i| kind.letters.get(i)).map(|letter| Arc::clone(&letter.name));
-                let mut params = json!({ "check": kind.check });
-                if let (Some(name), Some(o)) = (&name, params.as_object_mut()) {
-                    o.insert("glyph".into(), json!(&**name));
-                }
+                // The checks behind a cause find letters with other causes as well: only its own are ignored.
+                let whole = name.is_none() && blending::by_cause(&kind.check);
+                let names: Vec<Option<&Arc<str>>> =
+                    if whole { kind.letters.iter().map(|letter| Some(&letter.name)).collect() } else { vec![name.as_ref()] };
+                let entries = names.into_iter().flat_map(|name| kind.checks().into_iter().map(move |check| entry(check, name.map(|n| &**n))));
+                let entries: Vec<Value> = entries.collect();
                 self.wait(&kind, name, cx);
-                cx.run("audit.ignoreIssue", params);
+                self.each(cx, "audit.ignoreIssue", entries, |words| words.ignore.as_str());
+            }
+            Act::Unignore(kind, letter) if blending::by_cause(&kind.check) => {
+                let name = letter.and_then(|i| kind.letters.get(i)).map(|letter| &*letter.name);
+                let ours = |glyph: &str| name.map_or_else(|| kind.letters.iter().any(|l| *l.name == *glyph), |name| name == glyph);
+                let listed = cx.query("audit.listIgnored", &json!({})).unwrap_or_default();
+                let text = |entry: &Value, key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+                let entries = listed.get("entries").and_then(Value::as_array).into_iter().flatten();
+                let mut all: BTreeSet<(String, String)> = entries.map(|e| (text(e, "check"), text(e, "glyph"))).collect();
+                all.retain(|(check, _)| kind.checks().contains(&check.as_str()));
+                // Without an entry of its own a letter is ignored with all that a check finds.
+                let own = all.iter().any(|(_, glyph)| !glyph.is_empty() && ours(glyph));
+                all.retain(|(_, glyph)| if own { !glyph.is_empty() && ours(glyph) } else { glyph.is_empty() });
+                let entries = all.iter().map(|(check, glyph)| entry(check, Some(glyph.as_str()).filter(|g| !g.is_empty()))).collect();
+                self.each(cx, "audit.unignoreIssue", entries, |words| words.unignore.as_str());
             }
             Act::Unignore(kind, letter) => {
                 let name = letter.and_then(|i| kind.letters.get(i)).map(|letter| Arc::clone(&letter.name));
@@ -806,6 +836,14 @@ fn clear_of(rect: Rect, boxes: &[Rect], room: Rect) -> Rect {
 fn in_grid(title: &str, names: &[Arc<str>], cx: &mut PlaceCx<'_>) {
     let names: Vec<&str> = names.iter().map(|name| &**name).collect();
     cx.go("glyphs", json!({ "show": { "title": title, "names": names } }));
+}
+
+/// What `audit.ignoreIssue` and `audit.unignoreIssue` take: a check, in one glyph or in all.
+fn entry(check: &str, glyph: Option<&str>) -> Value {
+    match glyph {
+        Some(glyph) => json!({ "check": check, "glyph": glyph }),
+        None => json!({ "check": check }),
+    }
 }
 
 /// Whether a macro is being recorded, which takes commands.
