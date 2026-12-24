@@ -351,7 +351,7 @@ fn check_code(p: &Params, code: &str) -> Result<()> {
     Ok(())
 }
 
-fn feature_error(p: &Params, e: FeatureError) -> EngineError {
+pub(super) fn feature_error(p: &Params, e: FeatureError) -> EngineError {
     match e {
         FeatureError::NotYetImplemented(what) => EngineError::Unsupported(what.to_string()),
         other => p.bad(other.to_string()),
@@ -359,7 +359,7 @@ fn feature_error(p: &Params, e: FeatureError) -> EngineError {
 }
 
 /// The generators' view of the active font.
-fn auto_context(s: &Session, p: &Params) -> Result<AutoContext> {
+pub(super) fn auto_context(s: &Session, p: &Params) -> Result<AutoContext> {
     let data = s.glyph_data()?;
     AutoContext::from_font(s.font()?, &data, None).map_err(|e| feature_error(p, e))
 }

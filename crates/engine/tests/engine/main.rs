@@ -153,6 +153,7 @@ mod feature_compile;
 mod feature_entries;
 mod feature_find;
 mod feature_highlight;
+mod features_dots;
 mod features_entries;
 mod features_io;
 mod features_rules;
