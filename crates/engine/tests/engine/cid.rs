@@ -152,13 +152,13 @@ fn cid_edit_subfonts_inserts_removes_shows_and_sets_hinting() {
     assert_eq!((r["subfont"].as_str(), r["index"].as_u64()), (Some("Dingbats"), Some(1)));
     assert_eq!(r["glyphs"], json!([]));
 
-    // Every glyph of the other font but .notdef clashes: renamed, code points dropped.
+    // Every glyph of the other font but .notdef clashes: renamed, code points dropped, of which the space has two.
     let r = run(&mut s, "cid.editSubfonts", json!({"insert": other_path}));
     assert_eq!(r["subfont"], "OtherHan");
     assert_eq!(r["index"], 2);
     assert_eq!(r["renamed"].as_array().unwrap().len(), 53);
     assert_eq!(r["renamed"][1], json!({"from": "A", "to": "A.001"}));
-    assert_eq!(r["droppedCodepoints"], 53);
+    assert_eq!(r["droppedCodepoints"], 54);
     let cid = state(&s);
     assert_eq!(cid.cid_of("space.001"), Some(54), "inserted glyphs follow the highest CID");
     assert_eq!(cid.subfont_of("A.001"), Some(2));
