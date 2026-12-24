@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use super::shared::check_path_text;
 use super::*;
 use crate::params::{Params, TargetKind};
+use crate::stated_placement::Copies;
 
 /// The file kinds an iColor layer references.
 const BITMAP_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "tif", "tiff"];
@@ -166,6 +167,7 @@ fn add_layer(s: &mut Session, p: &Params, kind: ColorLayerKind, finish: impl FnO
             ColorLayerKind::Palette(_) | ColorLayerKind::FullColor => source.clone(),
             ColorLayerKind::IColor(_) | ColorLayerKind::Svg => Layer::new(source.master.clone(), master.width),
         };
+        Copies::new(font, font).place(&glyph, [source], &mut layer);
         layer.id = super::layers::new_layer_id(&format!("{from}/color/{}", g.layers.len()), |id| g.layers.iter().any(|l| l.id == id))
             .ok_or_else(|| p.bad("no free layer id"))?;
         layer.info.name = None;
