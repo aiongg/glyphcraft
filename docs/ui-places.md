@@ -61,7 +61,8 @@ Add to them rather than making a second one.
 
 | Piece | Use |
 |---|---|
-| `tokens.rs` | `Look::of(ui)` for colours (light and dark), `gap`, `size`, `font`, `bold`. No literal colour elsewhere |
+| `tokens.rs` | `Look::of(ui)` for the colours and corners of the theme that shows, `gap`, `size`, `font`, `bold`. No literal colour elsewhere: a test fails on one |
+| `theme.rs`, `looks.rs` | GlyphCraft's own theme, whose values are `LIGHT` and `DARK`; how any other theme becomes a `Look`. A new colour needs a field, its two values and its line in `looks.rs` |
 | `kit/` | buttons, segments, lists, slider, fields, chips, words. The name you give a control is how tests and agents find it |
 | `shared/line.rs` | a line of letters with kerning: draw it, and ask which letter or side a point is on. It does not shape |
 | `shared/letters.rs` | the list of letters on the left |
