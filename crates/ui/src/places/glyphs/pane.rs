@@ -690,7 +690,7 @@ impl Glyphs {
             if !chips.is_empty() {
                 go = kit::chips(ui, "made of", &cx.view, cx.ink, &chips, 34.0, |_| ());
             }
-            let (does, tag) = if wish.made { (words.make.as_str(), "made") } else { (words.draw.as_str(), "draw") };
+            let (does, tag) = if wish.made { (words.make.as_str(), "made") } else { (words.draw.as_str(), "open") };
             if wide(ui, does) {
                 self.add_names(&[Arc::clone(&wish.name)], tag, cx);
             }

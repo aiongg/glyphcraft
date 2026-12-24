@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::data::{Cover, covers_of, drawn_in, suggested};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::letters::mark_of;
-use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, rect, sides, started, steps, written};
+use crate::places::testing::{characters, element, enter, font_of, found, go, keep, kept, key, press, rect, sides, started, steps, written};
 use crate::testing::TestApp;
 
 /// The window in Glyphs, at n. The grid has the letters A to Z, then a to z.
@@ -52,7 +52,19 @@ fn a_typed_letter_is_found_and_enter_opens_it() {
     key(&mut t, "Enter", json!({}));
     t.frames(3);
     let now = first(&mut t);
-    assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("draw"), json!("o")));
+    assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("edit"), json!("o")));
+}
+
+#[test]
+fn several_chosen_letters_open_side_by_side_in_edit() {
+    let mut t = glyphs();
+    key(&mut t, "h", json!({}));
+    key(&mut t, "ArrowRight", json!({"shift": true}));
+    key(&mut t, "Enter", json!({}));
+    t.frames(4);
+    let now = first(&mut t);
+    assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("edit"), json!("h")));
+    assert!(found(&mut t, "h i").is_some(), "the strip has both");
 }
 
 #[test]
@@ -724,7 +736,7 @@ fn a_typed_sign_is_found_and_enter_in_the_search_opens_the_first() {
     }
     enter(&mut t, "Find a letter", "h");
     let now = first(&mut t);
-    assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("draw"), json!("h")));
+    assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("edit"), json!("h")));
 }
 
 #[test]
