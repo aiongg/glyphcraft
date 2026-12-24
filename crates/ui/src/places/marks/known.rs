@@ -342,11 +342,6 @@ impl Known {
         code.is_none_or(|c| matches!(self.data.general_category(c), GeneralCategory::Mn | GeneralCategory::Mc | GeneralCategory::Me))
     }
 
-    /// Where the place `at` of `glyph` is at a weight.
-    pub fn spot(&self, weight: &Weight, glyph: &str, at: &str) -> Option<Spot> {
-        self.spots(weight, glyph).into_iter().find(|s| *s.name == *at)
-    }
-
     /// Why the mark `mark` does not sit on `letter`: the glyph that lacks a place, and which. `None` when both have one.
     pub fn lack(&self, letter: &Arc<str>, mark: &Arc<str>) -> Option<(Arc<str>, Arc<str>)> {
         let mut own: Vec<Arc<str>> = self.places(mark).into_iter().filter(|n| n.len() > 1 && n.starts_with('_')).collect();
@@ -392,23 +387,6 @@ impl Known {
             own += usize::from(places.iter().any(|p| sat.contains(p) && !usual.iter().any(|u| *u == **p)));
         }
         own * 2 > with
-    }
-
-    /// The names of the places a letter could be given: those marks of the font sit at, and the usual ones of the letter.
-    pub fn places_for(&self, glyph: &str) -> Vec<Arc<str>> {
-        let has: HashSet<&str> = self.masters.values().filter_map(|m| m.get(glyph)).flatten().map(|a| a.name.as_str()).collect();
-        let mut out: Vec<Arc<str>> = default_anchor_names(&self.font, &self.data, glyph).iter().map(|n| Arc::from(n.as_str())).collect();
-        let mark = self.order.entry(glyph).is_some_and(|e| e.kind == Kind::Mark);
-        for name in self.masters.values().flat_map(|m| self.marks.iter().filter_map(move |n| m.get(&**n))).flatten() {
-            let name = if mark { Some(name.name.as_str()) } else { name.name.strip_prefix('_') };
-            if let Some(name) = name.filter(|n| !n.is_empty()) {
-                out.push(name.into());
-            }
-        }
-        let mut seen = HashSet::new();
-        out.retain(|n| !has.contains(&**n) && seen.insert(Arc::clone(n)));
-        out.truncate(MAX_SPOTS);
-        out
     }
 
     /// The letters that lack the place `at` in one of their drawings though their kin have it: letters the usual places

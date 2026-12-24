@@ -1,31 +1,31 @@
 //! One combination, as large as one likes: the letter, and the mark one moves in the colour of what is held. A move goes
-//! to the anchor of the letter, to that of the mark, or to this one ready-made letter; the pane says how many letters
-//! change and shows them while the mark moves.
+//! to the anchor of the letter, to that of the mark, or to this one ready-made letter. A badge at the mark has the number
+//! of letters that are linked to it; the pane has the three moves as pictures, and those letters while the mark moves.
 
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use egui::{Align2, Key, Response, Stroke, Ui, pos2, vec2};
+use egui::{Key, Pos2, Rect, Response, Stroke, Ui, pos2, vec2};
 use glyphcraft_model::metric as kinds;
 use serde_json::json;
 
+use super::badge::{Badge, fact};
 use super::edit::{self, Mover, Reach};
 use super::grid::Sign;
-use super::grip::{Axis, Hand, Numbers};
+use super::grip::{Axis, Hand, LINE, Numbers};
 use super::known::{self, Known, Put, Rules, Spot, partner};
-use super::pane::note;
 use super::shaped::{Shape, State};
 use super::sheet::shown;
 use super::stand::{Piece, Point, Side, Stand, changed};
-use super::{Marks, MarksWords, Mode, fill, table};
-use crate::places::kit::{self, Chip, say};
+use super::{Marks, MarksWords, Mode, fill, note, table};
+use crate::places::kit::{self, Chip, Icon, press_on};
 use crate::places::shared::line::{Cluster, Stage};
 use crate::places::shared::pan::{Scene, key};
 use crate::places::shared::store::View;
 use crate::places::shared::weights::Weight;
 use crate::places::space::links::{self, Entered};
-use crate::places::tokens::{Look, bold, font, gap, size};
+use crate::places::tokens::{Look, bold, gap, size};
 use crate::places::{PlaceCx, Press, inset};
 use glyphcraft_engine::cmd::text_preview_lines::LineText;
 
@@ -34,6 +34,9 @@ pub const STEPS: [f64; 3] = [5.0, 20.0, 1.0];
 /// Most letters the pane shows, and their size.
 const SHOWN: usize = 63;
 const LETTER: f32 = 32.0;
+/// The height of a picture of a move with its badge, and the size of its letter at most.
+const MOVE: f32 = 88.0;
+const PICTURE: f32 = 60.0;
 
 /// Under way: shown on the paper, not yet an undo step.
 struct Change {
@@ -107,20 +110,28 @@ impl One {
 }
 
 /// The combination as it stands now.
-struct Opened {
+pub(super) struct Opened {
     known: Rc<Known>,
     weight: Weight,
     shape: Rc<Shape>,
     line: LineText,
     /// Before the change under way, and with it.
-    still: Stand,
+    pub(super) still: Stand,
     now: Stand,
     /// The held mark.
-    held: Option<usize>,
+    pub(super) held: Option<usize>,
+}
+
+/// A move: the glyph it is about, its name, and the step in the Edit menu.
+#[derive(Default)]
+struct Told {
+    glyph: Arc<str>,
+    choice: String,
+    undo: String,
 }
 
 impl Opened {
-    fn piece(&self) -> Option<&Piece> {
+    pub(super) fn piece(&self) -> Option<&Piece> {
         self.still.pieces.get(self.held?)
     }
 }
@@ -138,10 +149,9 @@ fn plain(spot: &str) -> &str {
 
 impl Marks {
     /// Reads the held combination; `None` until it is shaped, or without one.
-    fn opened(&mut self, cx: &mut PlaceCx<'_>) -> Option<Opened> {
+    pub(super) fn opened(&mut self, cx: &mut PlaceCx<'_>) -> Option<Opened> {
         let known = self.known(cx)?;
         let weight = cx.view.weight().cloned()?;
-        self.sheet.single = true;
         self.sheet.aim(&known, cx);
         self.sheet.grid(&known, cx);
         let line = self.sheet.line();
@@ -153,7 +163,10 @@ impl Marks {
         } else {
             still.clone()
         };
-        if let Some(want) = self.one.want.take() {
+        // While the font is being built for it the line stands in for the shaped one, which may have other glyphs.
+        let waits = self.sheet.shapes.waiting().contains(&line);
+        let want = if waits { self.one.want.clone() } else { self.one.want.take() };
+        if let Some(want) = want {
             self.one.mark = still.marks().rev().find(|i| still.pieces.get(*i).is_some_and(|p| p.name == want));
         }
         let held = self.one.mark.filter(|i| still.marks().any(|m| m == *i)).or_else(|| still.marks().next_back());
@@ -197,64 +210,91 @@ impl Marks {
         if open.known.stands_on(glyph) { table::spoken(&open.known, glyph) } else { cx.view.doc.show(glyph) }
     }
 
-    /// What a move by `side` changes, as a choice and as the beginning of a sentence.
-    fn told(open: &Opened, side: Side, cx: &PlaceCx<'_>, words: &MarksWords) -> (String, String) {
-        let Some(piece) = open.piece() else { return Default::default() };
-        let mark = Self::in_words_of(open, &piece.name, cx);
+    /// What a move by `side` goes to.
+    fn told(open: &Opened, side: Side, cx: &PlaceCx<'_>, words: &MarksWords) -> Told {
+        let Some(piece) = open.piece() else { return Told::default() };
         let point = piece.point(side, &|glyph| open.known.spots(&open.weight, glyph));
-        let (choice, said, letter) = match (side, &piece.inside, &point) {
-            (Side::Only, Some(inside), _) => (&words.only, &words.moves_only, Arc::clone(&inside.glyph)),
-            (Side::Mark, ..) => (&words.everywhere, &words.moves_everywhere, Arc::clone(&piece.name)),
+        let (choice, undo, glyph) = match (side, &piece.inside, &point) {
+            (Side::Only, Some(inside), _) => (&words.only, &words.undo_only, Arc::clone(&inside.glyph)),
+            (Side::Mark, ..) => (&words.everywhere, &words.undo_mark, Arc::clone(&piece.name)),
             (_, _, Some(point)) => {
-                let (choice, said) = match plain(&point.spot) {
-                    "top" => (&words.all_above, &words.moves_above),
-                    "bottom" => (&words.all_below, &words.moves_below),
-                    _ => (&words.all_here, &words.moves_here),
+                let choice = match plain(&point.spot) {
+                    "top" => &words.all_above,
+                    "bottom" => &words.all_below,
+                    _ => &words.all_here,
                 };
-                (choice, said, Arc::clone(&point.glyph))
+                (choice, &words.undo_letter, Arc::clone(&point.glyph))
             }
-            _ => return Default::default(),
+            _ => return Told::default(),
         };
-        let letter = Self::in_words_of(open, &letter, cx);
-        let filled = |text: &str| fill(&fill(text, "mark", &mark), "letter", &letter);
-        (filled(choice.as_str()), filled(said.as_str()))
+        let letter = Self::in_words_of(open, &glyph, cx);
+        let filled = |text: &str, mark: &str| fill(&fill(text, "mark", mark), "letter", &letter);
+        let mark = table::spoken(&open.known, &piece.name);
+        Told { choice: filled(choice.as_str(), &table::title(&open.known, &piece.name)), undo: filled(undo.as_str(), &mark), glyph }
     }
 
-    fn count(count: usize, words: &MarksWords) -> String {
-        match count {
-            0 => words.change_none.as_str().to_string(),
-            1 => words.change_one.as_str().to_string(),
-            n => fill(words.change_many.as_str(), "count", &n.to_string()),
+    /// What a press can choose for the held mark: the moves there are, and for one that was placed by hand going back to
+    /// the anchors.
+    fn choices(&self, open: &Opened, cx: &PlaceCx<'_>) -> Vec<Side> {
+        let mut sides = self.sides(open, cx);
+        if open.piece().is_some_and(Piece::by_hand) {
+            sides.insert(0, Side::Letter);
+        }
+        sides
+    }
+
+    /// Chooses what a move goes to. A mark that was placed by hand follows the anchors again unless it stays alone.
+    fn choose(&mut self, open: &Opened, side: Side, cx: &mut PlaceCx<'_>, words: &MarksWords) {
+        self.finish(cx);
+        self.one.numbers.close();
+        self.one.side = side;
+        let by_hand = open.piece().filter(|p| side != Side::Only && p.by_hand());
+        if let Some(inside) = by_hand.and_then(|p| p.inside.as_ref()) {
+            let label = fill(words.undo_follow.as_str(), "letter", &cx.view.doc.show(&inside.glyph));
+            if let Some(command) = edit::follow(&cx.view.doc.font, &inside.glyph, inside.index, &label) {
+                cx.edit(command);
+            }
         }
     }
 
-    /// What a move does, in one sentence.
-    fn sentence(&mut self, open: &Opened, cx: &PlaceCx<'_>, words: &MarksWords) -> String {
-        let spots = |glyph: &str| open.known.spots(&open.weight, glyph);
-        match open.shape.state {
-            State::Loose => match open.shape.loose(&open.known).and_then(|(letter, mark)| open.known.lack(&letter, &mark)) {
-                Some((glyph, spot)) => {
-                    let letter = Self::in_words_of(open, &glyph, cx);
-                    return fill(&fill(words.lacks_place.as_str(), "letter", &letter), "place", &words.place(&spot));
-                }
-                None => return words.mark_loose.as_str().to_string(),
-            },
-            State::Lacks => return words.not_all.as_str().to_string(),
-            State::Unwritten => return words.unwritten_text.as_str().to_string(),
-            State::Sits => {}
-        }
-        let Some(side) = self.side(open, cx) else {
-            let fixed = open.piece().and_then(|p| p.point(Side::Letter, &spots)).is_some();
-            return if fixed { words.not_here.as_str() } else { words.one_drawing.as_str() }.to_string();
-        };
-        let (_, moves) = Self::told(open, side, cx, words);
-        let count = self.changes(open, side).len();
-        fill(&fill(words.says.as_str(), "moves", &moves), "change", &Self::count(count, words))
+    /// How many letters move along by `side`.
+    fn badge(&mut self, open: &Opened, side: Side) -> Option<Badge> {
+        if side == Side::Only { Some(Badge::alone()) } else { Badge::linked(self.changes(open, side).len()) }
     }
 
-    fn label(open: &Opened, side: Side, cx: &PlaceCx<'_>, words: &MarksWords) -> String {
-        let (choice, _) = Self::told(open, side, cx, words);
-        fill(words.move_undo.as_str(), "what", &choice)
+    /// The moves of the held mark as pictures: the letter, the mark, the ready-made letter, each with the number of
+    /// letters that move along. Returns the one that was pressed.
+    pub(super) fn moves(&mut self, ui: &mut Ui, cx: &PlaceCx<'_>, open: &Opened, now: Option<Side>, words: &MarksWords) -> Option<Side> {
+        let look = Look::of(ui);
+        let room = ui.allocate_space(vec2(ui.available_width(), MOVE)).1;
+        let wide = room.width() / 3.0;
+        let mut pressed = None;
+        for (i, side) in self.choices(open, cx).into_iter().enumerate() {
+            let rect = Rect::from_min_size(pos2(room.left() + i as f32 * wide, room.top()), vec2(wide - gap::XS, MOVE - gap::XS));
+            let told = Self::told(open, side, cx, words);
+            let on = now == Some(side);
+            let response = press_on(ui, rect, ui.scope_id().with(("move", i)), &told.choice, true, on);
+            if on || response.hovered() {
+                ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
+            }
+            let line = rect.bottom() - 26.0;
+            let foot = Rect::from_min_max(pos2(rect.left(), line), rect.max);
+            let place = Rect::from_min_max(rect.min, pos2(rect.right(), line)).shrink(6.0);
+            let drawn = cx.view.get(&told.glyph);
+            if let Some(b) = drawn.bounds {
+                let fits = (place.width() / b.width().max(1.0) as f32).min(place.height() / b.height().max(1.0) as f32);
+                let (scale, middle) = (fits.min(PICTURE / cx.view.em() as f32), b.center());
+                let origin = pos2(place.center().x - middle.x as f32 * scale, place.center().y + middle.y as f32 * scale);
+                cx.ink.letter(ui.painter(), &drawn, origin, scale, look.ink);
+            }
+            if let Some(badge) = self.badge(open, side) {
+                badge.paint(ui, foot, on);
+            }
+            if response.on_hover_text(told.choice).clicked() {
+                pressed = Some(side);
+            }
+        }
+        pressed
     }
 
     /// The held mark stands `dx` and `dy` units off where it was when this drag or run of presses began.
@@ -265,13 +305,15 @@ impl Marks {
             let Some(side) = self.side(open, cx) else { return };
             let mover = open.piece().and_then(|p| Mover::of(&open.known, &cx.view.doc.font, &open.weight, self.reach, p, side));
             let Some(mover) = mover else { return };
-            cx.begin(&Self::label(open, side, cx, words));
+            let label = Self::told(open, side, cx, words).undo;
+            cx.begin(&label);
             let line = open.line.clone();
             self.one.change = Some(Change { line, piece, weight: cx.focus.weight, reach: self.reach, side, mover, dx: 0.0, dy: 0.0, how });
         }
         let Some(side) = self.one.change.as_ref().map(|c| c.side) else { return };
-        let label = Self::label(open, side, cx, words);
-        if let Some(change) = &mut self.one.change {
+        let label = Self::told(open, side, cx, words).undo;
+        // A pointer that rests asks for nothing new.
+        if let Some(change) = self.one.change.as_mut().filter(|c| (c.dx, c.dy) != (dx, dy)) {
             (change.dx, change.dy, change.how) = (dx, dy, how);
             cx.preview(change.mover.command(dx, dy, &label));
         }
@@ -303,7 +345,8 @@ impl Marks {
         let Some(side) = self.side(open, cx) else { return };
         let mover = open.piece().and_then(|p| Mover::of(&open.known, &cx.view.doc.font, &open.weight, self.reach, p, side));
         if let Some(mover) = mover.filter(|_| dx.abs() > 1e-6 || dy.abs() > 1e-6) {
-            cx.edit(mover.command(dx, dy, &Self::label(open, side, cx, words)));
+            let label = Self::told(open, side, cx, words).undo;
+            cx.edit(mover.command(dx, dy, &label));
         }
     }
 
@@ -338,7 +381,6 @@ impl Marks {
             self.go_beside(back, any, cx);
         }
         let Some(mut open) = self.opened(cx) else {
-            say(ui, room.center(), Align2::CENTER_CENTER, words.no_combination.as_str(), font(size::TEXT), look.quiet);
             return;
         };
         let master = open.weight.nearest().and_then(|id| cx.view.doc.font.master(id).ok());
@@ -374,7 +416,9 @@ impl Marks {
             if did.ended {
                 self.finish(cx);
             }
-            let twice = did.twice.or_else(|| canvas.double_clicked().then(|| (0..open.now.pieces.len()).find(|i| !boxes.iter().any(|b| b.0 == *i))).flatten());
+            let twice = did
+                .twice
+                .or_else(|| canvas.double_clicked().then(|| (0..open.now.pieces.len()).find(|i| !boxes.iter().any(|b| b.0 == *i))).flatten());
             if let Some(piece) = twice.and_then(|i| open.now.pieces.get(i)) {
                 self.finish(cx);
                 cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*piece.name }));
@@ -397,8 +441,19 @@ impl Marks {
             let colour = if held { look.hold } else { look.ink };
             cx.ink.letter(&clip, &cx.view.get(&piece.name), stage.point(piece.dx, piece.dy), scale, colour);
         }
-        if let Some(put) = self.offered(&open, cx).filter(|_| open.shape.state == State::Loose) {
-            cx.ink.letter(&clip, &cx.view.get(&put.name), stage.point(put.dx, put.dy), scale, look.pale);
+        if open.shape.state == State::Loose
+            && let Some(put) = self.offered(&open, cx)
+        {
+            let mark = cx.view.get(&put.name);
+            cx.ink.letter(&clip, &mark, stage.point(put.dx, put.dy), scale, look.pale);
+            if let Some(b) = mark.bounds.filter(|_| !self.clean) {
+                let at = stage.point(b.x1 + put.dx, b.center().y + put.dy) + vec2(gap::S, 0.0);
+                let give = Badge::missing().button(ui, at, cx.slot.with("marks missing anchor"), words.give_one.as_str(), true).clicked();
+                let lack = open.shape.loose(&open.known).filter(|_| give).and_then(|(letter, mark)| open.known.lack(&letter, &mark));
+                if let Some((glyph, spot)) = lack {
+                    self.give_one(&open.known, glyph, &spot, cx, words);
+                }
+            }
         }
         if self.clean {
             return;
@@ -417,16 +472,30 @@ impl Marks {
             ui.set_clip_rect(whole.intersect(room));
             let values = [(Axis::Height, words.height.as_str(), height), (Axis::Across, words.across.as_str(), across)];
             let entered = self.one.numbers.show(ui, room, cx.slot.with("marks number"), at, right, &values);
+            let below = pos2(Numbers::left(room, right) + 6.0, at.y + values.len() as f32 * LINE);
+            let switched = self.link(ui, below, &open, cx, words);
             ui.set_clip_rect(whole);
             if let Some((axis, text)) = entered {
                 self.enter(&open, axis, &text, cx, words);
+            } else if let Some(side) = switched {
+                self.choose(&open, side, cx, words);
             }
         }
-        let said = self.sentence(&open, cx, words);
-        say(ui, pos2(room.center().x, room.bottom() - gap::XL), Align2::CENTER_CENTER, &said, font(size::TEXT), look.text);
     }
 
-    /// The combination by name, what a move changes, and those letters as they are now.
+    /// The badge under the numbers: how many letters move along. A press takes this one out, or lets it follow again.
+    /// Returns what to choose.
+    fn link(&mut self, ui: &Ui, at: Pos2, open: &Opened, cx: &PlaceCx<'_>, words: &MarksWords) -> Option<Side> {
+        let now = self.side(open, cx)?;
+        let badge = self.badge(open, now)?;
+        let choices = self.choices(open, cx);
+        let other = choices.iter().find(|s| (**s == Side::Only) != (now == Side::Only)).copied();
+        let name = Self::told(open, other.unwrap_or(now), cx, words).choice;
+        let pressed = badge.button(ui, at, cx.slot.with("marks link"), &name, other.is_some()).clicked();
+        other.filter(|_| pressed)
+    }
+
+    /// The combination by name, what a move goes to, and the letters that move along as they are now.
     pub(super) fn one_pane(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &MarksWords) {
         let look = Look::of(ui);
         let Some(open) = self.opened(cx) else { return };
@@ -443,7 +512,7 @@ impl Marks {
             State::Sits => {}
             State::Loose => self.no_place(ui, cx, &known, open.shape.loose(&known), words),
             State::Lacks => self.not_there(ui, cx, &known, &signs, words),
-            State::Unwritten => {}
+            State::Unwritten => inset(ui, gap::L, |ui| fact(ui, Icon::Warning, words.unwritten.as_str(), "")),
         }
         if open.shape.state == State::Sits {
             self.what_moves(ui, cx, &open, words);
@@ -457,7 +526,7 @@ impl Marks {
             let glyph = open.now.pieces.first().map(|p| Arc::clone(&p.name));
             inset(ui, gap::L, |ui| {
                 ui.add_space(gap::S);
-                note(ui, words.one_drawing.as_str());
+                fact(ui, Icon::Joined, words.one_drawing.as_str(), "");
                 if let Some(glyph) = glyph.filter(|_| kit::button(ui, words.draw.as_str(), true, true).clicked()) {
                     cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*glyph }));
                 }
@@ -465,44 +534,26 @@ impl Marks {
             return;
         };
         let now = self.side(open, cx);
-        let sides = self.sides(open, cx);
-        let (mut choose, mut again, mut remove) = (None, false, false);
+        let (mut choose, mut remove) = (None, false);
         cx.section(ui, "marks moves", words.moves.as_str(), None, false, |ui, cx| {
-            for side in &sides {
-                let count = self.changes(open, *side).len();
-                let end = if count == 0 { String::new() } else { fill(words.letters.as_str(), "count", &count.to_string()) };
-                let (choice, _) = Self::told(open, *side, cx, words);
-                if kit::row(ui, None, &choice, &end, now == Some(*side)).clicked() {
-                    choose = Some(*side);
-                }
+            if self.choices(open, cx).is_empty() {
+                fact(ui, Icon::Warning, words.not_here.as_str(), "");
+            } else {
+                choose = self.moves(ui, cx, open, now, words);
             }
-            ui.add_space(gap::S);
-            if piece.inside.is_some() && piece.hold.is_some() && !piece.follows() {
-                note(ui, words.by_hand.as_str());
-                again = kit::button(ui, words.follow_again.as_str(), true, true).clicked();
-            }
-            // The word in fonts, for those who look for it.
+            // The word in fonts, for those who look for it, and where it stands.
             let spots = spots_now(cx, &cx.view, &open.known, &open.weight);
             let point = now.and_then(|side| piece.point(side, &spots));
             let there = point.as_ref().and_then(|p| Some((p, spots(&p.glyph).into_iter().find(|s| s.name == p.spot)?)));
             if let Some((point, spot)) = there {
-                let text = fill(&fill(words.anchor_at.as_str(), "anchor", &point.spot), "letter", &point.glyph);
-                note(ui, &fill(&fill(&text, "across", &kit::number(spot.x)), "height", &kit::number(spot.y)));
+                fact(ui, Icon::Anchor, &point.spot, &format!("{}, {}", kit::number(spot.x), kit::number(spot.y)));
                 if now == Some(Side::Letter) {
                     remove = kit::button(ui, words.remove.as_str(), true, true).clicked();
                 }
             }
         });
         if let Some(side) = choose {
-            self.finish(cx);
-            self.one.side = side;
-            self.one.numbers.close();
-        }
-        if let Some(inside) = piece.inside.as_ref().filter(|_| again) {
-            self.finish(cx);
-            if let Some(command) = edit::follow(&cx.view.doc.font, &inside.glyph, inside.index, words.follow_again.as_str()) {
-                cx.edit(command);
-            }
+            self.choose(open, side, cx, words);
         }
         if remove && let Some(point) = piece.point(Side::Letter, &|glyph| open.known.spots(&open.weight, glyph)) {
             self.finish(cx);
@@ -514,7 +565,8 @@ impl Marks {
         }
         let Some(side) = now else { return };
         let list = self.changes(open, side);
-        if list.is_empty() {
+        // The one letter that stands alone is on the paper.
+        if list.is_empty() || (side == Side::Only && list.len() == 1) {
             return;
         }
         let mut picked = None;
@@ -530,6 +582,28 @@ impl Marks {
             cx.hold(&name);
             self.one.mark = None;
             self.sheet.follow();
+        }
+    }
+
+    /// The way back to the sheet, to the combinations beside this one, and which weights a move goes to.
+    pub(super) fn one_options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &MarksWords) {
+        if kit::button(ui, words.all.as_str(), false, true).clicked() {
+            self.overview(cx);
+        }
+        for (back, name) in [(true, words.previous.as_str()), (false, words.next.as_str())] {
+            if kit::button(ui, name, false, true).clicked() {
+                self.step(back, true, cx);
+            }
+        }
+        if cx.view.doc.weights.len() > 1 {
+            let choices = [
+                (Reach::Weight, words.this_weight.as_str(), words.this_weight_tip.as_str()),
+                (Reach::Every, words.every_weight.as_str(), words.every_weight_tip.as_str()),
+            ];
+            if let Some(reach) = kit::segments(ui, self.reach, &choices) {
+                self.finish(cx);
+                self.reach = reach;
+            }
         }
     }
 
@@ -601,28 +675,30 @@ impl Marks {
     /// Opens the held combination. A letter by itself takes the first mark that sits on it.
     pub(super) fn to_one(&mut self, side: Option<Side>, mark: Option<Arc<str>>, cx: &mut PlaceCx<'_>) {
         self.finish(cx);
-        if self.sheet.held.len() < 2 {
-            self.sheet.first_mark(cx, &self.keeper);
+        let Some(known) = self.known(cx) else { return };
+        self.turn(Mode::One);
+        self.sheet.aim(&known, cx);
+        if self.sheet.bare(&known) {
+            self.sheet.first_mark(&known, cx);
         }
-        self.mode = Mode::One;
-        self.one.side = side.unwrap_or(self.one.side);
-        (self.one.mark, self.one.want) = (None, mark);
-        self.one.numbers.close();
+        self.one.side = side.unwrap_or_default();
+        (self.one.mark, self.one.want, self.one.step) = (None, mark, None);
     }
 
-    /// Opens `letter` with `mark`, whether or not the sheet has a cell for them.
-    pub(super) fn open_pair(&mut self, letter: &Arc<str>, mark: &Arc<str>, side: Side, cx: &mut PlaceCx<'_>) {
+    /// Opens a letter with marks, whether or not the sheet has a cell for them, and holds the last mark.
+    pub(super) fn open_these(&mut self, names: &[Arc<str>], side: Side, cx: &mut PlaceCx<'_>) {
         self.finish(cx);
         let Some(known) = self.known(cx) else { return };
+        let Some(letter) = names.first() else { return };
         cx.hold(letter);
-        self.sheet.hold(&known, letter, mark, cx);
-        self.to_one(Some(side), Some(Arc::clone(mark)), cx);
+        self.sheet.hold(&known, names, cx);
+        self.to_one(Some(side), names.get(1..).and_then(<[Arc<str>]>::last).cloned(), cx);
     }
 
     /// Back to every letter with every mark, at the same cell.
     pub(super) fn overview(&mut self, cx: &mut PlaceCx<'_>) {
         self.finish(cx);
-        self.mode = Mode::Sheet;
+        self.turn(Mode::Sheet);
         self.sheet.come_back();
     }
 
@@ -640,4 +716,3 @@ impl Marks {
 pub fn rests(ui: &Ui, canvas: &Response, one: &One) -> bool {
     ui.ctx().memory(|m| m.focused()).is_none_or(|id| id == canvas.id) && !one.numbers.is_typed()
 }
-

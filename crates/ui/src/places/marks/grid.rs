@@ -5,7 +5,6 @@
 //! cells have one more.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_engine::cmd::text_preview_lines::LineText;
@@ -131,20 +130,23 @@ impl Grid {
         signs
     }
 
-    /// The cell of `signs`, else that of its letter.
-    pub fn find(&self, signs: &[Sign]) -> Option<(usize, usize)> {
-        let row = |signs: &[Sign]| self.rows.iter().position(|r| r.as_slice() == signs);
+    fn row(&self, signs: &[Sign]) -> Option<usize> {
+        self.rows.iter().position(|r| r.as_slice() == signs)
+    }
+
+    /// The cell of `signs`.
+    pub fn exact(&self, signs: &[Sign]) -> Option<(usize, usize)> {
         let whole = || {
             let (last, rest) = signs.split_last()?;
-            Some((row(rest)?, self.columns.iter().position(|c| c == last)? + 1))
+            Some((self.row(rest)?, self.columns.iter().position(|c| c == last)? + 1))
         };
-        whole().or_else(|| Some((row(signs)?, 0))).or_else(|| Some((row(signs.get(..1)?)?, 0)))
+        whole().or_else(|| Some((self.row(signs)?, 0)))
     }
-}
 
-/// How a language is named in what is kept: `latin/de`.
-pub fn key(language: &Language) -> String {
-    format!("{}/{}", language.script, language.id)
+    /// The cell of `signs`, else that of its letter.
+    pub fn find(&self, signs: &[Sign]) -> Option<(usize, usize)> {
+        self.exact(signs).or_else(|| Some((self.row(signs.get(..1)?)?, 0)))
+    }
 }
 
 fn is_mark(data: &GlyphData, code: u32) -> bool {
@@ -330,28 +332,14 @@ fn free(data: &GlyphData, language: &Language) -> BTreeSet<u32> {
     language.free_marks.iter().copied().chain(language.characters.iter().copied().filter(beside)).collect()
 }
 
-/// A language that writes letters with marks.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Listed {
-    pub key: String,
-    pub name: String,
-    /// Its name in the language itself; may be empty.
-    pub own_name: String,
-    /// How many of its characters the font lacks.
-    pub lack: usize,
+/// Those of `all`, by their places there, that write no letter with a mark the sheet could show.
+pub fn without(all: &[Entry], data: &GlyphData) -> HashSet<usize> {
+    let none = |l: &Entry| free(data, l).is_empty() && combinations(data, l).is_empty();
+    all.iter().enumerate().filter(|(_, l)| none(l)).map(|(at, _)| at).collect()
 }
 
-/// Those of `all` that write marks: the ones the font has every character of, then the others, by name.
-pub fn languages(all: &[Entry], data: &GlyphData, doc: &Doc) -> Rc<Vec<Listed>> {
-    let marks = |l: &&Entry| {
-        !l.free_marks.is_empty() || !l.sequences.is_empty() || l.characters.iter().any(|c| apart(data, *c).is_some() || is_mark(data, *c))
-    };
-    let lacks = |c: &&u32| char::from_u32(**c).is_some_and(|c| !c.is_whitespace() && !c.is_control() && doc.letter(c).is_none());
-    let mut list: Vec<Listed> = all
-        .iter()
-        .filter(marks)
-        .map(|l| Listed { key: key(l), name: l.name.clone(), own_name: l.own_name.clone(), lack: l.characters.iter().filter(lacks).count() })
-        .collect();
-    list.sort_by(|a, b| (a.lack > 0).cmp(&(b.lack > 0)).then_with(|| a.name.cmp(&b.name)));
-    Rc::new(list)
+/// How many characters of `language` the font lacks.
+pub fn lacks(language: &Language, doc: &Doc) -> usize {
+    let gone = |c: &&u32| char::from_u32(**c).is_some_and(|c| !c.is_whitespace() && !c.is_control() && doc.letter(c).is_none());
+    language.characters.iter().filter(gone).count()
 }

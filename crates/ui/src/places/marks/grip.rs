@@ -12,7 +12,7 @@ use crate::places::tokens::{Look, bold, font, gap, size};
 const REACH: f32 = 7.0;
 /// The room of the numbers, and the height of one.
 const NUMBERS: f32 = 190.0;
-const LINE: f32 = 26.0;
+pub const LINE: f32 = 26.0;
 const FIELD: f32 = 84.0;
 
 /// What the person did with the pointer in this pass.
@@ -114,11 +114,16 @@ impl Numbers {
         self.typing = None;
     }
 
+    /// Where they begin, for a letter that ends at `right`.
+    pub fn left(room: Rect, right: f32) -> f32 {
+        (right + gap::L).min(room.right() - NUMBERS)
+    }
+
     /// Shows `values`, each with its words, inside `room` from `right` on, the first at the height of `at`, a point of
     /// the mark. Returns what was entered.
     pub fn show(&mut self, ui: &mut Ui, room: Rect, id: Id, at: Pos2, right: f32, values: &[(Axis, &str, f64)]) -> Option<(Axis, String)> {
         let look = Look::of(ui);
-        let from = (right + gap::L).min(room.right() - NUMBERS);
+        let from = Self::left(room, right);
         if from > at.x {
             ui.painter().line_segment([at, pos2(from, at.y)], Stroke::new(1.0, look.pale));
         }

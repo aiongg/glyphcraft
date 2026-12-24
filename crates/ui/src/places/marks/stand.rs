@@ -61,6 +61,11 @@ impl Piece {
         self.hold.is_some() && self.inside.as_ref().is_none_or(|i| i.follows)
     }
 
+    /// It could follow the anchors and was placed by hand.
+    pub fn by_hand(&self) -> bool {
+        self.hold.is_some() && self.inside.as_ref().is_some_and(|i| !i.follows)
+    }
+
     /// The box of what is drawn.
     pub fn bounds(&self, view: &View) -> Option<Rect> {
         view.get(&self.name).bounds.map(|b| b + Vec2::new(self.dx, self.dy))

@@ -14,8 +14,8 @@ use glyphcraft_engine::cmd::text_preview_lines::{LineText, LinesAsk, MAX_LINES};
 use glyphcraft_model::{Features, Font};
 use glyphcraft_textlayout::strings::{Shown, StringLine, is_ignorable};
 
+use super::draw;
 use super::known::{Known, On, Put, Spots};
-use super::paper::draw;
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::Order;
@@ -155,34 +155,6 @@ impl Shape {
             Shown::Glyph(name) => Some(name),
             Shown::Missing(_) => None,
         })
-    }
-
-    /// Each held mark with what holds it, in the order they stand on each other.
-    pub fn holds(&self) -> Vec<Hold> {
-        let name = |p: &Piece| match &p.shown {
-            Shown::Glyph(name) => Some(Arc::clone(name)),
-            Shown::Missing(_) => None,
-        };
-        let held = self.pieces.iter().filter_map(|p| Some((p, p.on.as_ref()?)));
-        let mut out: Vec<(usize, Hold)> = held
-            .filter_map(|(p, on)| {
-                let holder = name(self.pieces.get(on.glyph)?)?;
-                Some((self.depth(on), Hold { mark: name(p)?, by: Arc::clone(&on.by), holder, at: Arc::clone(&on.at) }))
-            })
-            .collect();
-        out.sort_by_key(|(depth, _)| *depth);
-        out.into_iter().map(|(_, hold)| hold).collect()
-    }
-
-    /// How many glyphs lie between this mark and the letter.
-    fn depth(&self, on: &On) -> usize {
-        let mut at = Some(on);
-        let mut depth = 0;
-        while let Some(on) = at.filter(|_| depth < self.pieces.len()) {
-            depth += 1;
-            at = self.pieces.get(on.glyph).and_then(|p| p.on.as_ref());
-        }
-        depth
     }
 
     /// The first mark without a place, and the glyph it was meant for: the nearest one that is no mark.
