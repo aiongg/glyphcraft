@@ -312,6 +312,7 @@ fn choose_glyph(
         if !title.is_empty() {
             panel::over_list(ui, title, "");
         }
+        let enter = ui.input(|i| i.key_pressed(Key::Enter));
         let rect = panel::one(ui);
         *held |= kit::find(ui, rect, id, words.find_glyph.as_str(), text, !*held).has_focus;
         let find = text.trim();
@@ -327,12 +328,17 @@ fn choose_glyph(
         if found.is_empty() {
             panel::empty(ui, words.no_results.as_str());
         }
-        match Strip::new("glyphs to choose", &found).wrap().show(ui, &cx.view, cx.ink) {
+        // Enter takes the glyph called as searched, else the first of those found.
+        let entered = (enter && !find.is_empty()).then(|| found.iter().find(|name| &***name == find).or(found.first())).flatten();
+        let pressed = match Strip::new("glyphs to choose", &found).wrap().show(ui, &cx.view, cx.ink) {
             Some(StripPick::Glyph(name)) => Some(name),
             _ => None,
-        }
+        };
+        (pressed.or_else(|| entered.cloned()), entered.is_some())
     });
-    if picked.is_none() {
+    let (picked, entered) = picked.unzip();
+    // A box that stays open is empty for the next search, and takes the keyboard again.
+    if picked.is_none() || entered == Some(true) {
         *search = (String::new(), false);
     }
     picked.flatten()

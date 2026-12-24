@@ -17,7 +17,7 @@ use super::near::Near;
 use super::panel::{draw_pair, over_foot, room};
 use super::reading::{joined, reads, to_left};
 use super::values::{self, Alone, Pair};
-use super::{Kern, KernToolWords, show, signed};
+use super::{Kern, KernToolWords, fill, show, signed};
 use crate::places::kit::panel::{self, HeadIcon, Section, Segment};
 use crate::places::kit::{self, Icon, press_on, say};
 use crate::places::shared::line::Side;
@@ -244,7 +244,8 @@ impl Kern {
                 panel::over_list(ui, &show(&t.view, &t.pair), &count);
             });
             if shown.is_empty() && whole {
-                Section::bare(ui, "kern.free", |ui| panel::empty(ui, words.no_collisions.as_str()));
+                let free = fill(words.no_collisions.as_str(), "pair", &show(&t.view, &t.pair));
+                Section::bare(ui, "kern.free", |ui| panel::empty(ui, &free));
             } else if let Some(pair) = self.cells(ui, cx, &t.view, &t.pair, &shown, words) {
                 Self::sheet_go(&t.view, &pair, cx);
             }

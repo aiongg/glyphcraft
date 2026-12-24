@@ -67,7 +67,7 @@ fn a_letter_of_the_group_that_collides_is_red_and_counted() {
         press(&mut t, "Touching");
         // Kerned far enough apart nothing touches any more, and the panel follows.
         kern_by(&mut t, "800");
-        let free = t.frames.texts().iter().any(|run| run.text == "No collisions");
+        let free = t.frames.texts().iter().any(|run| run.text.starts_with("No collisions for "));
         assert_eq!((touching(&mut t), free), (Vec::new(), true), "{collides}");
     }
 }

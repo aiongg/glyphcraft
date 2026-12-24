@@ -300,10 +300,11 @@ impl Kern {
         canvas.keep(cx);
         let text = canvas.like(items, cx);
         let depth = super::super::depth(cx);
-        if canvas.stack.add(depth, text, None).is_none() {
+        let Some(id) = canvas.stack.add(depth, text, None) else {
             cx.say(words.no_line.as_str());
             return;
-        }
+        };
+        self.paired = Some((id, pairs.iter().take(SHOWN).cloned().collect()));
         canvas.lay(cx);
         if let Some(block) = canvas.laid.blocks.last() {
             canvas.reveal(Area::new(0.0, canvas.top_of(block), 0.0, block.bottom));

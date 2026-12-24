@@ -151,7 +151,7 @@ craft::ui::words! {
         near: "glyphcraftEditKern.near" = "Near";
         every: "glyphcraftEditKern.every" = "All";
         no_pair: "glyphcraftEditKern.noPair" = "No pair selected";
-        no_collisions: "glyphcraftEditKern.noCollisions" = "No collisions";
+        no_collisions: "glyphcraftEditKern.noCollisions" = "No collisions for {pair}";
         update: "glyphcraftEditKern.update" = "Update";
         /// The pair in Properties.
         previous_pair: "glyphcraftEditKern.previousPair" = "Previous Pair";
@@ -380,6 +380,8 @@ struct Turning {
 /// The Kern tool.
 #[derive(Default)]
 pub struct Kern {
+    /// The line that was last made of pairs one after the other, and those pairs.
+    paired: Option<(TextId, Vec<Pair>)>,
     /// The letters beside the gap that was taken, the left one first.
     pick: Option<(Spot, Spot)>,
     asked: Option<Asked>,
@@ -504,6 +506,13 @@ impl Kern {
         self.finish(cx);
         let laid = Rc::clone(&canvas.laid);
         let mut all: Vec<(usize, usize)> = Vec::new();
+        // In a line of pairs, what stands between one pair and the next, mostly a pair turned round, is stepped over.
+        let joint = |(l, g): (usize, usize)| {
+            let at = laid.lines.get(l).and_then(|line| Some((line.text, pair_of(line, g)?)));
+            self.paired.as_ref().zip(at).is_some_and(|((text, pairs), (of, at))| {
+                *text == of && !pairs.contains(&at) && pairs.iter().any(|p| p.1 == at.0) && pairs.iter().any(|p| p.0 == at.1)
+            })
+        };
         for (l, line) in laid.lines.iter().enumerate() {
             let read = |g: usize| {
                 let gap = line.gaps.get(g)?;
@@ -515,8 +524,13 @@ impl Kern {
             all.extend(gaps.into_iter().map(|g| (l, g)));
         }
         let now = self.target(canvas).and_then(|t| all.iter().position(|at| *at == (t.line, t.gap)));
-        let to = now.map_or(0, |now| now.saturating_add_signed(by).min(all.len().saturating_sub(1)));
-        if let Some((l, g)) = all.get(to).copied() {
+        let stops = |nth: &usize| all.get(*nth).is_some_and(|at| !joint(*at));
+        let to = match now {
+            None => (0..all.len()).find(stops),
+            Some(now) if by < 0 => (0..now).rev().find(stops),
+            Some(now) => (now + 1..all.len()).find(stops),
+        };
+        if let Some((l, g)) = to.or(now).and_then(|to| all.get(to).copied()) {
             self.hold_gap(l, g, canvas, cx);
             if let Some(area) = laid.lines.get(l).and_then(|line| area_of(line, g)) {
                 canvas.reveal(area);

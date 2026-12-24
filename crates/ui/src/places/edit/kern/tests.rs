@@ -586,3 +586,17 @@ fn the_pairs_looked_at_stay_with_the_font() {
     assert_eq!(fresh(&other, &no), State::Changed);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_walk_through_a_line_of_members_steps_over_the_pairs_turned_round() {
+    let mut t = started(font(), "n", "o");
+    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h"], "group": "n"}));
+    press(&mut t, "Add Line with Group Members");
+    // To the last gap of the last line, then one back.
+    for _ in 0..40 {
+        key(&mut t, "ArrowDown", json!({}));
+    }
+    assert_eq!(held(&mut t), "ho");
+    key(&mut t, "ArrowUp", json!({}));
+    assert_eq!(held(&mut t), "no");
+}
