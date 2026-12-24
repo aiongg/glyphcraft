@@ -46,8 +46,7 @@ impl Compare {
         let words = Env::of(ui).words::<CompareWords>();
         let filed = self.kept.as_ref().is_some_and(|k| k.filed);
         let mut before = vec![With::Saved];
-        let versions = self.kept.iter().flat_map(|k| &k.list);
-        before.extend(versions.map(|(v, file)| With::Version { id: v.id.clone(), file: file.clone(), at: v.saved }));
+        before.extend(self.kept.iter().flat_map(|k| &k.list).cloned());
         let keeps = cx.old_window().session.settings().get_bool(VERSIONS).unwrap_or(false);
         let (mut chosen, mut turn, mut choose) = (None, false, false);
         ScrollArea::vertical().id_salt("sources").auto_shrink([false, false]).show(ui, |ui| {

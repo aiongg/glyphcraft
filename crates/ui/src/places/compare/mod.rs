@@ -34,7 +34,6 @@ use craft::host::{PickId, PickRequest, Picked};
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Key, Layout, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_engine::Session;
-use glyphcraft_engine::versions::Version;
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
@@ -290,11 +289,22 @@ struct Job {
     running: Running<Result<Compared, String>>,
 }
 
+/// The versions kept of the active font's file, the newest first; a browser keeps none.
+#[cfg(not(target_arch = "wasm32"))]
+fn kept_versions(session: &Session) -> Vec<With> {
+    session.kept_versions().into_iter().map(|(v, file)| With::Version { id: v.id, file, at: v.saved }).collect()
+}
+#[cfg(target_arch = "wasm32")]
+fn kept_versions(_: &Session) -> Vec<With> {
+    Vec::new()
+}
+
 /// The versions kept of the font's file.
 struct Kept {
     doc: u64,
     saved: Arc<Font>,
-    list: Vec<(Version, PathBuf)>,
+    /// The newest first.
+    list: Vec<With>,
     /// The font has a file.
     filed: bool,
 }
@@ -429,12 +439,12 @@ impl Compare {
             self.text.forget();
         }
         if !self.kept.as_ref().is_some_and(|k| k.doc == doc.id && Arc::ptr_eq(&k.saved, &doc.saved)) {
-            self.kept = Some(Kept { doc: doc.id, saved: Arc::clone(&doc.saved), list: session.kept_versions(), filed: doc.path.is_some() });
+            self.kept = Some(Kept { doc: doc.id, saved: Arc::clone(&doc.saved), list: kept_versions(session), filed: doc.path.is_some() });
         }
         if self.with.is_none() {
             // A font without changes is the one that was saved; the version before it says more.
             let newest = self.kept.as_ref().and_then(|k| k.list.first()).filter(|_| !doc.modified());
-            self.with = Some(newest.map_or(With::Saved, |(v, file)| With::Version { id: v.id.clone(), file: file.clone(), at: v.saved }));
+            self.with = Some(newest.cloned().unwrap_or(With::Saved));
         }
     }
 
@@ -1036,9 +1046,8 @@ impl Place for Compare {
         match text("with") {
             Some("saved") => self.choose(With::Saved),
             Some(id) => {
-                let version = self.kept.as_ref().and_then(|k| k.list.iter().find(|(v, _)| v.id == id));
-                let with = version.map(|(v, file)| With::Version { id: v.id.clone(), file: file.clone(), at: v.saved });
-                if let Some(with) = with {
+                let named = |with: &&With| matches!(with, With::Version { id: kept, .. } if kept == id);
+                if let Some(with) = self.kept.as_ref().and_then(|k| k.list.iter().find(named)).cloned() {
                     self.choose(with);
                 }
             }
