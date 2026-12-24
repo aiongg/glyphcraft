@@ -175,7 +175,7 @@ craft::ui::words! {
         like_none: "glyphcraftGlyphs.likeNone" = "No other glyph is like {letter} in this";
         letters: "glyphcraftGlyphs.letters" = "{count} glyphs";
         open_line: "glyphcraftGlyphs.openLine" = "Open them in one line";
-        change_them: "glyphcraftGlyphs.changeThem" = "Change them…";
+        change_them: "glyphcraftGlyphs.changeThem" = "Batch Edit…";
         make_set: "glyphcraftGlyphs.makeSet" = "Make a set of them…";
         add_it: "glyphcraftGlyphs.addIt" = "Add it to the font";
         absent: "glyphcraftGlyphs.absent" = "Not in the font yet";
