@@ -60,7 +60,7 @@ const INPUT_CANCELLED: &str = "input cancelled: the window dropped the queued in
 type Running = Arc<Mutex<HashMap<String, Arc<Token>>>>;
 
 /// A request on its way to the UI thread.
-struct Incoming {
+pub(super) struct Incoming {
     request: ControlRequest,
     token: Arc<Token>,
     progress: bool,
