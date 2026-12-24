@@ -422,6 +422,8 @@ pub struct Edit {
     font: Option<u64>,
     /// The texts this computer keeps for fonts that have none.
     kept: Value,
+    /// The texts of other open fonts that no save has written yet.
+    left: Vec<(u64, Value)>,
     /// Where the button went down and what was there, until it comes up or the change behind it is an undo step.
     pressed: Option<(Pos2, Option<Hit>)>,
     /// The Text tool was chosen by its key, which may have written that letter too.
@@ -440,6 +442,7 @@ impl Default for Edit {
             words: Words::default(),
             font: None,
             kept: Value::Null,
+            left: Vec::new(),
             pressed: None,
             by_key: false,
         }
@@ -478,13 +481,21 @@ impl Edit {
         if self.font == Some(doc.id) {
             return;
         }
-        if self.font.is_some() {
+        if let Some(before) = self.font {
             self.kept = self.canvas.stack.saved();
+            if let Some(texts) = self.canvas.stack.noted() {
+                self.left.retain(|(id, _)| *id != before);
+                self.left.push((before, texts));
+            }
         }
         self.font = Some(doc.id);
         let own = font_record::get(&doc.font, RECORD).map(|(_, value)| value);
         let mut canvas = Canvas { eye: self.canvas.eye, ..Canvas::default() };
-        canvas.stack.read(own.as_ref().unwrap_or(&self.kept), &doc);
+        let left = self.left.iter().position(|(id, _)| *id == doc.id).map(|at| self.left.remove(at).1);
+        canvas.stack.read(left.as_ref().or(own.as_ref()).unwrap_or(&self.kept), &doc);
+        if left.is_some() {
+            canvas.stack.unsaved();
+        }
         if canvas.stack.mine().is_empty() {
             let word = self.words.first(cx);
             let text = canvas.like(doc.items(&word, MAX_TEXT), cx);

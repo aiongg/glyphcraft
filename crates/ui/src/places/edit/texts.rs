@@ -478,6 +478,11 @@ impl Stack {
         self.changed.then(|| self.saved())
     }
 
+    /// The texts differ from what the font has: the next save writes them.
+    pub fn unsaved(&mut self) {
+        self.changed = true;
+    }
+
     /// Takes texts as [`Stack::saved`] gives them: at the first pass over a font. The value is untrusted.
     pub fn read(&mut self, value: &Value, doc: &Doc) {
         *self = Stack { made: self.made, revision: self.revision + 1, ..Stack::default() };

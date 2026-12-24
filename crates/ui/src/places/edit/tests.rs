@@ -109,3 +109,28 @@ fn choosing_tools_changes_neither_the_texts_nor_the_font() {
     assert_eq!((sides(&t, "n", 0), t.app.session.active().unwrap().history.undo.len()), before);
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], "edit");
 }
+
+#[test]
+fn a_weight_of_the_row_goes_to_the_text_one_works_in() {
+    let mut t = edit();
+    key(&mut t, "t", json!({}));
+    t.ok("ui.text", json!({"text": "o"}));
+    key(&mut t, "Escape", json!({}));
+    key(&mut t, "3", json!({}));
+    t.frames(4);
+    assert!(saved(&mut t, "weight").contains("Bold"));
+}
+
+#[test]
+fn a_letter_no_text_has_is_offered_and_is_not_one_of_the_texts() {
+    let mut t = edit();
+    key(&mut t, "t", json!({}));
+    chord(&mut t, "a");
+    t.ok("ui.text", json!({"text": "nn"}));
+    key(&mut t, "Escape", json!({}));
+    go(&mut t, json!({"place": "edit", "glyph": "H"}));
+    t.frames(4);
+    assert!(!saved(&mut t, "offer").contains('H'), "the strip is no text of the person's");
+    crate::places::testing::press(&mut t, "Keep");
+    assert!(saved(&mut t, "keep").contains('H'));
+}
