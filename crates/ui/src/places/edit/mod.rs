@@ -780,6 +780,11 @@ impl Place for Edit {
         if let Some((_, button)) = at.get("tool").and_then(Value::as_str).and_then(tool::button) {
             self.choose(button.id, cx);
         }
+        // A font that shows here for the first time began with a letter of its text: the one asked for is brought.
+        let asked = at.get("glyph").and_then(Value::as_str).filter(|name| **name != *cx.focus.glyph && cx.view.doc.font.glyph(name).is_some());
+        if let Some(name) = asked.map(Arc::<str>::from) {
+            self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
+        }
         self.tool(|tool, canvas| tool.open(at, canvas, cx));
     }
 
