@@ -66,6 +66,22 @@ fn anchor_scopes(font: Option<&Font>, ufo: bool, master: &str, automatic_disable
     }
 }
 
+/// Which glyphs of one master have the anchors of their components in a font that is built; every other glyph has only its
+/// own.
+pub struct PassedAnchors(Vec<Scope>);
+
+impl PassedAnchors {
+    /// As the source and the font's own parameters say.
+    pub fn of(font: &Font, master: &str) -> PassedAnchors {
+        let disabled = crate::export_params::automatic_disabled(&font.info.params);
+        PassedAnchors(anchor_scopes(Some(font), is_ufo_family(font.source.format), master, disabled))
+    }
+
+    pub fn reach(&self, glyph: &str) -> bool {
+        reaches(&self.0, glyph)
+    }
+}
+
 /// The mark writer's input for `resolved`'s master and, in a `variable` font, the other masters
 /// and the locations of intermediate layers, whose anchors each glyph carries beside the first
 /// master's. `sources` gives the source name of each renamed glyph of `order`.
