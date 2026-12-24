@@ -14,8 +14,18 @@ const MAX_LETTERS: usize = 120;
 const WORDS_EACH: usize = 5;
 /// Most characters of a page made of the font's own characters.
 const OWN: usize = 400;
-/// Most words of a page made of them.
-const WORDS_MOST: usize = 160;
+/// How many words the paragraphs of a page made of them have: the headline, the first lines, the text, the small text.
+const PARTS: [usize; 5] = [2, 10, 60, 50, 40];
+/// With fewer words than this a page has rows of their letters too, and one of fewer characters than this has rows of them.
+const FEW_WORDS: usize = 12;
+const FEW: usize = 40;
+/// How many rows those are, and how long they are in turn.
+const ROWS: usize = 24;
+const LONG: [usize; 6] = [4, 6, 3, 7, 5, 2];
+/// Most orders the words of a page come in before the first one again.
+const ORDERS: usize = 16;
+/// The characters a line made of words has at least, and about the most.
+const LINE: (usize, usize) = (16, 32);
 /// How many of the letters of a page's own text have to be drawn: so many of so many.
 const MOST: (usize, usize) = (5, 6);
 
@@ -101,7 +111,11 @@ pub fn first(doc: &Doc, page: Page, drawn: &Drawn) -> String {
         Page::Sizes => (story().split("\n\n").next().unwrap_or_default().replace('\n', " "), MOST),
         Page::Letters | Page::Own => return String::new(),
     };
-    if shows(drawn, &text, most) { text } else { own(doc, drawn) }
+    match page {
+        _ if shows(drawn, &text, most) => text,
+        Page::Sizes => line(&own(doc, drawn)),
+        _ => own(doc, drawn),
+    }
 }
 
 /// Whether so many of the letters of `text` are drawn.
@@ -112,17 +126,77 @@ fn shows(drawn: &Drawn, text: &str, (part, of): (usize, usize)) -> bool {
     all > 0 && there * of >= all * part
 }
 
-/// A page of what is drawn: words of the letters, else the letters themselves.
+/// A page of what is drawn, as long as one of the others: words of the letters again and again, each time in another order,
+/// and rows of the letters where those make few words. Without letters it has the characters themselves, and rows of them
+/// while they are few.
 fn own(doc: &Doc, drawn: &Drawn) -> String {
-    if !drawn.words.is_empty() {
-        let few = |count: usize| drawn.words.iter().take(count).map(String::as_str).collect::<Vec<_>>().join(" ");
-        return format!("{}\n\n{}", few(2), few(WORDS_MOST));
-    }
     let marks = |k: Kind| matches!(k, Kind::Mark | Kind::Other);
     let codes = doc.order.entries.iter().filter(|e| !marks(e.kind)).filter_map(|e| e.code).filter_map(char::from_u32);
     let all: Vec<char> = codes.filter(|c| drawn.letters.contains(c) && !c.is_whitespace() && !c.is_control()).take(OWN).collect();
-    let head: String = all.iter().take(6).collect();
-    if all.len() <= 6 { head } else { format!("{head}\n\n{}", all.iter().collect::<String>()) }
+    let mut words = drawn.words.clone();
+    let mut page: Vec<String> = Vec::new();
+    let mut parts: &[usize] = &PARTS;
+    if words.is_empty() {
+        page.push(all.iter().take(6).collect());
+        if all.len() > 6 {
+            page.push(all.iter().collect());
+        }
+        if all.len() >= FEW {
+            return page.join("\n\n");
+        }
+        words = rows(&all);
+        parts = parts.get(2..).unwrap_or_default();
+    } else if words.len() < FEW_WORDS {
+        let theirs: Vec<char> = all.into_iter().filter(|c| drawn.words.iter().any(|word| word.contains(*c))).collect();
+        words.extend(rows(&theirs));
+    }
+    let mut places = rounds(words.len());
+    for count in parts {
+        let some: Vec<&str> = places.by_ref().take(*count).filter_map(|at| words.get(at)).map(String::as_str).collect();
+        page.push(some.join(" "));
+    }
+    page.retain(|part| !part.is_empty());
+    page.join("\n\n")
+}
+
+/// The first words of `text` as one line.
+fn line(text: &str) -> String {
+    let mut line = String::new();
+    let mut long = 0;
+    for word in text.split_whitespace() {
+        let more = word.chars().count();
+        if long >= LINE.0 || (long > 0 && long + more > LINE.1) {
+            break;
+        }
+        if long > 0 {
+            line.push(' ');
+        }
+        line.push_str(word);
+        long += more;
+    }
+    line
+}
+
+/// Rows of `letters`, each letter beside itself and beside others.
+fn rows(letters: &[char]) -> Vec<String> {
+    let twice: Vec<char> = letters.iter().flat_map(|c| [*c, *c]).collect();
+    let mut places = rounds(twice.len());
+    let lengths = LONG.iter().cycle().take(if letters.is_empty() { 0 } else { ROWS });
+    lengths.map(|long| places.by_ref().take(*long).filter_map(|at| twice.get(at)).collect()).collect()
+}
+
+/// The numbers below `count` again and again, each round in another order; the first one counts up.
+fn rounds(count: usize) -> impl Iterator<Item = usize> {
+    // A step that has no divisor in common with `count` comes to every number once.
+    let whole = |step: &usize| {
+        let (mut a, mut b) = (count, *step);
+        while b > 0 {
+            (a, b) = (b, a % b);
+        }
+        a == 1
+    };
+    let steps: Vec<usize> = (1..=count).filter(whole).take(ORDERS).collect();
+    steps.into_iter().cycle().enumerate().flat_map(move |(round, step)| (0..count).map(move |i| (i * step + round) % count))
 }
 
 /// Every drawn letter of the alphabet and every figure with words it stands in, those of the main script first: the letter,
@@ -142,4 +216,48 @@ pub fn letters(cx: &PlaceCx<'_>, words: &mut Words) -> Vec<(String, String)> {
             (c.to_string(), if line.is_empty() { c.to_string().repeat(3) } else { line })
         })
         .collect()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+    use crate::places::testing::font_of;
+
+    /// The first text of a page in a font of these characters.
+    fn page(page: Page, letters: &str) -> String {
+        let mut session = font_of(&letters.chars().map(u32::from).collect::<Vec<u32>>(), &[]);
+        let doc = Doc::read(&mut session, None).unwrap();
+        let words = Words::default().to_look_at(session.settings(), &doc, None);
+        first(&doc, page, &words)
+    }
+
+    /// A font at its beginning has a page to read all the same, of what is drawn and nothing else.
+    #[test]
+    fn a_font_with_few_letters_fills_the_page() {
+        for letters in ["H", "HOTEL", "no", "aehnost", "1!", "0123456789", "אבגדה", "กขคง"] {
+            let text = page(Page::Story, letters);
+            assert!(text.chars().count() > 400, "{letters}: {text}");
+            assert!(text.chars().all(|c| c.is_whitespace() || letters.contains(c)), "{letters}: {text}");
+            assert!(letters.chars().all(|c| text.contains(c)), "{letters}: {text}");
+            assert!((3..=6).contains(&text.split("\n\n").count()), "{letters}: {text}");
+            let line = page(Page::Sizes, letters);
+            assert!((14..=48).contains(&line.chars().count()) && !line.contains('\n'), "{letters}: {line}");
+        }
+        assert_eq!(page(Page::Story, ""), "");
+    }
+
+    #[test]
+    fn every_round_has_each_number_once_and_begins_elsewhere() {
+        for count in [1, 2, 5, 12] {
+            let all: Vec<usize> = rounds(count).take(3 * count).collect();
+            for round in all.chunks(count) {
+                assert_eq!(round.iter().copied().collect::<HashSet<_>>(), (0..count).collect(), "{count}");
+            }
+            assert!(count < 5 || all.chunks(count).collect::<HashSet<_>>().len() == 3, "{all:?}");
+        }
+        assert_eq!(rounds(0).next(), None);
+    }
 }

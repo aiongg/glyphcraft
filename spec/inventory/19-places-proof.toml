@@ -1,0 +1,18 @@
+# Source: GlyphCraft's own window design (docs/ui-places.md); the reference has no counterpart in this form.
+# Date:   2026-12-24
+
+[[behavior]]
+id = "places.proof.styles"
+area = "proofing"
+milestone = "M5"
+summary = "Proof shows the headline and one paragraph of a page in every weight below each other, in a font with other widths, slants or sizes in every style, drawn or calculated: the line the font starts from first, the others after it, each under its name. Styles of one name have their width in it. It shows up to 60 and says how many more there are. A press on a letter opens it in Edit in the style that was pressed, and Escape comes back to the same page."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.proof.fewLetters"
+area = "proofing"
+milestone = "M5"
+summary = "In a font whose drawn letters do not make the text of a page, Proof fills the page with words of the drawn letters, and with rows of them where they make few words. A font without letters has rows of its figures and signs. Beside Proof the row of weights shows A and a, or the first capital and the first small letter that are drawn."
+ref = "docs/ui-places.md"
+status = "inferred"
