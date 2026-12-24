@@ -451,6 +451,22 @@ fn divider_above_layers(t: &mut TestApp) -> egui::Rect {
     across.min_by(|a, b| away(a).total_cmp(&away(b))).unwrap_or_else(|| panic!("no divider across the column in {all}"))
 }
 
+/// Properties takes 58 parts of the height and Layers 42, in a window of any height.
+#[test]
+fn properties_begins_higher_than_layers() {
+    for high in [800.0, 900.0, 1400.0] {
+        let mut t = edit();
+        t.frames.screen(vec2(1440.0, high));
+        t.frames(4);
+        let [properties, layers] = ["Properties", "Layers"].map(|name| rect(&mut t, name));
+        let at = divider_above_layers(&mut t).center().y;
+        // The foot of the window stands under the column.
+        let end = high - crate::places::tokens::size::foot();
+        let share = (at - properties.top()) / (end - properties.top());
+        assert!((share - 0.58).abs() < 0.02, "{high}: {share}, {properties:?}, {layers:?}");
+    }
+}
+
 /// The divider takes the drag of a press on its lower edge and the header under it the click. Dropped where the divider
 /// can't follow, the header must not keep that press: no control of craft would show hover any more.
 #[test]

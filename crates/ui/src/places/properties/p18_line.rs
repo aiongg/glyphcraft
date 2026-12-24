@@ -199,7 +199,7 @@ impl Form {
         let now = text.language.as_deref();
         let named = now.and_then(|key| list.place(key)).and_then(|place| list.all.get(place)).map(|one| one.name.as_str());
         let rect = row(ui, words.language.as_str());
-        let opener = Button::new(named.unwrap_or(words.automatic.as_str())).show(ui, rect);
+        let opener = Button::new(named.unwrap_or(words.automatic.as_str())).list(0.0).show(ui, rect);
         let finder = &mut self.finder;
         finder.open = true;
         let rows = |ui: &mut Ui, find: &str| languages(ui, find, finder, &list, now, words.automatic.as_str());

@@ -213,7 +213,7 @@ fn sign(ui: &Ui, rect: Rect, icon: Icon, colour: Color32) {
 }
 
 /// The chevron at the right of the field in `rect`; gives its room.
-fn chevron(ui: &Ui, rect: Rect, colour: Color32) -> Rect {
+pub(super) fn chevron(ui: &Ui, rect: Rect, colour: Color32) -> Rect {
     let at = Rect::from_min_max(pos2(rect.right() - part::CHEVRON_ROOM, rect.top()), rect.max);
     icon::paint(ui.painter(), at, Icon::Down, part::CHEVRON, colour);
     at
