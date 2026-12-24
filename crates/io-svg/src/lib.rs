@@ -29,7 +29,7 @@ mod write;
 
 pub use eps::{EpsError, EpsOutlines, looks_like_eps, read_eps};
 pub use read::{Placement, SvgOutlines, read_svg};
-pub use write::{bez_to_svg, shapes_to_svg};
+pub use write::{bez_to_svg, is_on_baseline, on_baseline, shapes_to_svg};
 
 /// Largest SVG input, in bytes.
 pub const MAX_SVG_BYTES: usize = 8 << 20;
