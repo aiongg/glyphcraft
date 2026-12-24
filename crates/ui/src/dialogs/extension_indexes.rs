@@ -110,11 +110,13 @@ pub fn show(ui: &mut Ui, model: &IndexesModel, new_index: &mut String, sent: &mu
             }
         });
     }
-    let _ = TextField::new(words.new_index.clone(), Bind::bound(new_index)).limit(MAX_NEW_INDEX_CHARS).show(ui);
+    // Enter adds the index; without `submits` it would press the OK of the window around it.
+    let entered = TextField::new(words.new_index.clone(), Bind::bound(new_index)).limit(MAX_NEW_INDEX_CHARS).submits().show(ui).submitted;
     let room = model.sources.len() < MAX_INDEXES;
     let _ = Row::new().show(ui, |ui, _| {
-        let add = Button::new(words.add.clone()).enabled(room && !new_index.trim().is_empty()).id_salt("glyphcraftExtensionIndexes.add");
-        if add.show(ui).clicked() && room {
+        let can_add = room && !new_index.trim().is_empty();
+        let add = Button::new(words.add.clone()).enabled(can_add).id_salt("glyphcraftExtensionIndexes.add");
+        if (add.show(ui).clicked() || entered) && can_add {
             let mut list = model.sources.clone();
             list.extend(parse_sources(new_index));
             list.truncate(MAX_INDEXES);
@@ -147,7 +149,7 @@ mod tests {
     use super::*;
     use crate::shell::extension_manager::IndexRow;
 
-    /// The automatic-updates switch, Remove and Add write the whole list, keeping the credentials the rows do not
+    /// The automatic-updates switch, Remove and Enter in the Add field write the whole list, keeping the credentials the rows do not
     /// show; Show reveals the folder and Reload reads the indexes again. The model stays as it was, so each edit starts
     /// from the same list.
     #[test]
@@ -185,6 +187,7 @@ mod tests {
         fixture.click(&field).type_text("/more/index.json").key(Key::Enter, Modifiers::NONE).settle();
         let add = fixture.by_label("Add").expect("Add");
         fixture.click(&add).settle();
+        assert_eq!(posted.borrow().len(), 3, "Enter added the index and emptied the field, so Add has nothing to add");
         let show_modules = fixture.by_label("Show").expect("Show beside the Modules folder");
         fixture.click(&show_modules).settle();
         let reload = fixture.by_label("Reload").expect("Reload");
