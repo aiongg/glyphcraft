@@ -170,7 +170,9 @@ fn the_first_text_is_a_varied_word_of_the_main_script_or_its_drawn_letters() {
         ("กขคงabc", "กขคง"),
         ("קחסר", "קחסר"),
         ("\u{5F0}\u{5F1}קחסר\u{FB21}", "קחסר"),
-        ("אבגדהולםמש", "שלום"),
+        ("אבגדהולםמש", "הגשם"),
+        // No story is in this script: the one word there is.
+        ("აილრთუქ", "ქართული"),
         ("Tdlob", "bdlo"),
         ("", ""),
     ] {
@@ -267,11 +269,5 @@ fn a_script_without_a_list_has_the_words_of_the_story_in_it() {
     let read = words.to_read_with(s.settings(), &doc, None, "ج");
     let held = look(&mut words, &s, &doc, "ج");
     assert!(read.len() > 40 && held.len() > 2 && held.iter().all(|word| word.contains('ج')) && !made_up(&held, "ج"), "{held:?} {read:?}");
-    assert!(read.iter().chain(&held).all(|word| word.chars().count() > 1 && story.contains(word.as_str())), "{read:?}");
-    assert_eq!(first, "سلام");
-    // Without the letters of that word the story has the first text too.
-    let (s, doc) =
-        only(&story.chars().filter(|c| c.is_alphabetic() && *c != 'س').collect::<std::collections::HashSet<char>>().into_iter().collect::<String>());
-    let first = begins(&mut Words::default(), &s, &doc, None);
-    assert!(first.chars().count() > 3 && story.contains(first.as_str()), "{first}");
+    assert!(read.iter().chain(&held).chain([&first]).all(|word| word.chars().count() > 1 && story.contains(word.as_str())), "{first} {read:?}");
 }

@@ -288,10 +288,9 @@ impl Words {
     }
 
     /// The text that stands where the person has typed none: a word in the main script of the font, whose letters are all
-    /// drawn, with as many different ones as a word of its languages has. A script without lists has its one word, or a
-    /// word of our story in it. Without such a word it is the first drawn letters of the script. While nothing is drawn
-    /// every letter of the font counts. A word stays as long as its letters are drawn, and nothing changes while a change
-    /// is open.
+    /// drawn, with as many different ones as a word of its languages has, or one of our story or the one word of a script without lists.
+    /// Without such a word it is the first drawn letters of the script. While nothing is drawn every letter of the font
+    /// counts. A word stays as long as its letters are drawn, and nothing changes while a change is open.
     pub fn first(&mut self, cx: &PlaceCx<'_>) -> String {
         self.to_begin(cx.app.session.settings(), &cx.view.doc, cx.languages.now(), cx.changing())
     }
@@ -332,7 +331,7 @@ impl Words {
         };
         let find = |places: &[usize]| pick(&mut places.iter().filter_map(|at| read.lists.get(*at)).flat_map(|list| &list.words));
         let own = || word_of(main).filter(|word| word.chars().all(|c| letters.contains(&c))).map(str::to_string);
-        find(&read.automatic).or_else(|| find(&read.others)).or_else(own).or_else(|| pick(&mut told(doc, main).iter()))
+        find(&read.automatic).or_else(|| find(&read.others)).or_else(|| pick(&mut told(doc, main).iter())).or_else(own)
     }
 
     /// What to look at in the font as far as it is drawn. The same one is given until other letters are drawn, or other

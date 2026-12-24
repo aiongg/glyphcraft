@@ -118,7 +118,7 @@ fn asks_for(t: &mut TestApp, command: CommandRef) -> Option<String> {
         Err(error) => Some(error),
         Ok(None) => None,
         Ok(Some(Msg::Run(command))) if files::asks(&t.app.session, &command) => None,
-        Ok(Some(Msg::Run(command))) => t.app.session.execute(&command.id, &command.params).err(),
+        Ok(Some(Msg::Run(command))) => t.app.session.execute(&command.id, &command.params).err().map(|error| error.to_string()),
         Ok(Some(msg)) => t.app.run_now(msg, true).err(),
     };
     t.app.sent.clear();
