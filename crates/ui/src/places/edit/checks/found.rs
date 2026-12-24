@@ -125,6 +125,8 @@ pub struct Kind {
     pub field: Option<String>,
     /// For a fault of the font: what was found, how often, and what can be repaired.
     pub said: Vec<String>,
+    /// The characters it is about, by the checks that name some.
+    pub characters: BTreeSet<u32>,
     pub count: usize,
     pub fixable: usize,
     safe: usize,
@@ -139,6 +141,11 @@ impl Kind {
     /// Something in the files is wrong, or can't be written.
     pub fn fault(&self) -> bool {
         self.grade > Grade::Detail
+    }
+
+    /// Fix all leaves it to a person: every repair of it can change how a text looks.
+    pub fn left_alone(&self) -> bool {
+        self.fault() && self.fixable > 0 && self.safe == 0
     }
 }
 
@@ -349,6 +356,23 @@ fn stands_for(item: &Item) -> usize {
     count.map_or(1, |n| n.min(1e9) as usize)
 }
 
+/// Checks that say the same of a letter as another one does, each with that one.
+const SAID_BEFORE: [(&str, &str); 2] =
+    [("check.variations.openPathInMaster", "check.outlines.openPath"), ("check.variations.nodeTypeMismatch", "check.variations.nodeCount")];
+
+/// Leaves out what [`SAID_BEFORE`] says again of a letter, also when somebody ignores it there.
+fn once(items: Vec<Item>) -> impl Iterator<Item = Item> {
+    let mut named: HashSet<(&'static str, String)> = HashSet::new();
+    for item in &items {
+        let first = SAID_BEFORE.iter().find(|(_, first)| *first == item.check);
+        named.extend(first.zip(item.glyph.clone()).map(|((_, first), glyph)| (*first, glyph)));
+    }
+    items.into_iter().filter(move |item| {
+        let first = SAID_BEFORE.iter().find(|(again, _)| *again == item.check);
+        !first.zip(item.glyph.clone()).is_some_and(|((_, first), glyph)| named.contains(&(*first, glyph)))
+    })
+}
+
 /// The results of a run by the check that made them, the worst first. A letter whose drawings don't match from weight to
 /// weight counts once in its kind, not once for each point. Of the letters `empty`, which have no drawing, only what stops
 /// a file counts: the rest says the same again.
@@ -356,7 +380,8 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, overlaps_
     let mut out: BTreeMap<KindKey, Kind> = BTreeMap::new();
     // Where a letter stands in its kind.
     let mut at: HashMap<(KindKey, Arc<str>, Option<Arc<str>>, bool), usize> = HashMap::new();
-    for item in results.and_then(Value::as_array).into_iter().flatten().filter_map(|raw| Item::from_result(raw.clone())) {
+    let items = results.and_then(Value::as_array).into_iter().flatten().filter_map(|raw| Item::from_result(raw.clone())).collect();
+    for item in once(items) {
         let pair = pair(&item);
         // A fault of the font has an empty name there.
         let glyph = item.glyph.as_deref().filter(|name| !name.is_empty()).map(Arc::<str>::from);
@@ -388,6 +413,7 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, overlaps_
                 letters: Vec::new(),
                 field: None,
                 said: Vec::new(),
+                characters: BTreeSet::new(),
                 count: 0,
                 fixable: 0,
                 safe: 0,
@@ -415,6 +441,11 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, overlaps_
             kind.fixable += usize::from(item.fixable);
             kind.safe += usize::from(item.fixable && item.safe);
             kind.worst = kind.worst.max(item.severity);
+        }
+        if kind.characters.len() < MAX_SAID
+            && let Some(code) = item.raw.pointer("/data/codepoint").and_then(Value::as_f64).filter(|code| (0.0..=1_114_111.0).contains(code))
+        {
+            kind.characters.insert(code as u32);
         }
         if kind.field.is_none() {
             kind.field = item.source_field.clone();
@@ -608,6 +639,17 @@ mod tests {
         assert!(promise_kept(&mut s, &scopes).fewer > 0);
         assert!(!missing(&mut s));
         assert!(all(&mut s, &scopes).iter().all(|kind| kind.check != "check.metrics.whitespaceWidths" || !kind.fault()));
+    }
+
+    /// An open line is one fault, though the check of the weights stumbles over it too, and also when it is ignored.
+    #[test]
+    fn what_two_checks_say_of_a_letter_stands_once() {
+        let result = |check: &str, glyph: &str, ignored: bool| json!({"id": format!("{check} {glyph}"), "check": check, "severity": "fail", "message": "open", "location": {"glyph": glyph}, "ignored": ignored});
+        let (one, again) = ("check.outlines.openPath", "check.variations.openPathInMaster");
+        let results = json!([result(again, "n", false), result(one, "n", true), result(again, "o", false)]);
+        let kinds = kinds(Some(&results), &HashMap::new(), false, &HashSet::new());
+        let of = |check: &str| kinds.iter().find(|kind| kind.check == check).map(|kind| (kind.count, kind.ignored));
+        assert_eq!((of(one), of(again)), (Some((0, 1)), Some((1, 0))));
     }
 
     #[test]

@@ -87,12 +87,15 @@ mod tests {
         form::confirm(&mut app).unwrap();
         assert!(shows(&app), "the Font Audit panel shows");
         assert_eq!(found(&app), 1);
+        let checks = |app: &GlyphCraftApp| app.view.font_audit.run.clone().unwrap().params["checks"].clone();
+        let first = checks(&app);
+        assert!(first.as_array().unwrap().contains(&json!("check.outlines.coincidentPoints")), "{first}");
         assert!(Arc::ptr_eq(&before, &app.session.doc().unwrap().font), "a check changes nothing");
 
         app.fire(CommandRef::new("audit.checkOutlines"));
         form::set(&mut app, "fix", &json!(true)).unwrap();
         form::confirm(&mut app).unwrap();
         assert_eq!(found(&app), 0, "repaired");
-        assert_eq!(app.view.font_audit.run.clone().unwrap().params["checks"].as_array().unwrap().len(), 6);
+        assert_eq!(checks(&app), first);
     }
 }

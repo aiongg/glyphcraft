@@ -281,7 +281,7 @@ impl InterpCache {
         if let Some(line) = self.reasons.get(glyph) {
             return Some(Arc::clone(line));
         }
-        let mut line = c.first_mismatch.iter().take(MAX_REASON_PAIRS).map(|m| m.describe(font)).collect::<Vec<_>>().join("; ");
+        let mut line = c.first_mismatch.iter().take(MAX_REASON_PAIRS).map(ToString::to_string).collect::<Vec<_>>().join("; ");
         let more = c.first_mismatch.len().saturating_sub(MAX_REASON_PAIRS);
         if more > 0 {
             line.push_str(&format!("; and {more} more"));

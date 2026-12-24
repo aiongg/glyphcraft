@@ -55,9 +55,12 @@ fn letters_choose_tools_and_shift_steps_through_a_shared_button() {
 fn primitive_drags_follow_shift_and_alt() {
     let s = Point::new(100.0, 100.0);
     let p = |to: (f64, f64), mods: Modifiers| shape_params(s, Point::new(to.0, to.1), mods).map(serde_json::Value::Object);
-    assert_eq!(p((300.0, 250.0), Modifiers::NONE), Some(json!({"x": 100.0, "y": 100.0, "width": 200.0, "height": 150.0})));
-    assert_eq!(p((300.0, 50.0), Modifiers::SHIFT), Some(json!({"x": 100.0, "y": 100.0, "width": 200.0, "height": -200.0})));
-    assert_eq!(p((150.0, 130.0), Modifiers::ALT), Some(json!({"x": 100.0, "y": 100.0, "width": 100.0, "height": 60.0, "fromCenter": true})));
+    assert_eq!(p((300.0, 250.0), Modifiers::NONE), Some(json!({"x": 100.0, "y": 100.0, "width": 200.0, "height": 150.0, "holes": true})));
+    assert_eq!(p((300.0, 50.0), Modifiers::SHIFT), Some(json!({"x": 100.0, "y": 100.0, "width": 200.0, "height": -200.0, "holes": true})));
+    assert_eq!(
+        p((150.0, 130.0), Modifiers::ALT),
+        Some(json!({"x": 100.0, "y": 100.0, "width": 100.0, "height": 60.0, "fromCenter": true, "holes": true}))
+    );
     assert_eq!(p((300.0, 100.0), Modifiers::NONE), None, "no height, no shape");
     assert_eq!(p((f64::NAN, 100.0), Modifiers::SHIFT), None);
 }

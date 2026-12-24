@@ -2179,13 +2179,13 @@ observe = [
 id = "check.variations.nodeCount"
 severity = "fail"
 scope = "source"
-fixable = false
+fixable = true
 area = "qa"
 milestone = "M12"
 summary = "Matching contours have a different number of nodes in two masters."
 ref = "fontTools varLib.interpolatable node_count"
 status = "docs"
-notes = "Counts nodes, on- and off-curve. The reference counts segments, so a line against a curve at the same place is a node-count result here and a node-type result there."
+notes = "Counts nodes, on- and off-curve. The reference counts segments, so a line against a curve at the same place is a node-count result here and a node-type result there. The fix (matchMasters) is offered when the outlines match once every layer has its shapes and first nodes in the order of its leader, tried on a copy of the font."
 observe = [
   "Incompatible font (two masters; O has two paths in one master and one in the other; n has a different node count): export a variable font; note the message about n, whether it names the glyph, the path or the node, and whether the export stops.",
 ]
@@ -2194,13 +2194,13 @@ observe = [
 id = "check.variations.nodeTypeMismatch"
 severity = "fail"
 scope = "source"
-fixable = false
+fixable = true
 area = "qa"
 milestone = "M12"
 summary = "Matching contours have the same number of nodes but a node differs in kind (line, curve or off-curve) between two masters."
 ref = "fontTools varLib.interpolatable node_incompatibility"
 status = "docs"
-notes = "One result per node whose kind (line, curve, quadratic curve, off-curve) differs; the reference compares segment kinds."
+notes = "One result per node whose kind (line, curve, quadratic curve, off-curve) differs; the reference compares segment kinds. The fix is that of check.variations.nodeCount."
 
 [[check]]
 id = "check.variations.contourOrder"
@@ -2266,13 +2266,13 @@ notes = "The reference defines the test but skips it; ours runs in the strict pr
 id = "check.variations.componentMismatch"
 severity = "fail"
 scope = "source"
-fixable = false
+fixable = true
 area = "qa"
 milestone = "M12"
-summary = "A composite glyph has a different number of components, different base glyphs or a different component order in two masters."
+summary = "A glyph has a different number of components, different base glyphs or a different order of its components, among themselves or among the paths, in two masters."
 ref = "Editor audit convention (incompatible masters); fontbakery interpolation_issues rationale"
 status = "inferred"
-notes = "One result per master pair: different component counts, or different base glyphs in the same order."
+notes = "One result per master pair: different component counts, different base glyphs in the same order, or paths and components that take turns another way. The fix is that of check.variations.nodeCount."
 
 [[check]]
 id = "check.variations.anchorMismatch"
@@ -4718,7 +4718,7 @@ milestone = "M3"
 summary = "Outline fixes run in a fixed order: coincident points, flat curves and collinear lines first, then overlap removal, then tiny-contour removal, then collinear lines once more, because overlap removal can create new collinear nodes and slivers."
 ref = "AFDKO checkoutlinesufo (do_overlap_removal, do_cleanup)"
 status = "docs"
-notes = "The layer steps audit.fix builds run in the order of docs/spec/21-qa.md § 5 › Fix calls (steps 7 to 33): clear empty glyphs, the component steps (flatten, delete repeats, decompose, realign), reverse the paths with a wrong direction, close open paths, delete duplicate contours, erase open corners, Tidy up Paths, Remove Overlap, delete tiny contours, Tidy up Paths again (only after an overlap removal), wrong directions again (only after another step), Add Extremes and inflections, convert the curve type, set smooth, align handles, harmonize, snap handles, snap to metric lines, start points, start points that differ between masters, Round Coordinates, then repeated anchors, default anchors, widths from keys and mark widths. Before each step the layer is checked again (glyph checks on the glyph); results of compiled instances are fixed on every master layer of their source glyph from the selection's findings, since a layer cannot be compiled on its own. fixCompatibility reorders shapes by the order its contour-order result carries, before it reverses paths and moves start nodes."
+notes = "The layer steps audit.fix builds run in the order of docs/spec/21-qa.md § 5 › Fix calls (steps 7 to 33): clear empty glyphs, the component steps (flatten, delete repeats, decompose, realign), reverse the paths with a wrong direction, close open paths, delete duplicate contours, erase open corners, Tidy up Paths, Remove Overlap, delete tiny contours, Tidy up Paths again (only after an overlap removal), wrong directions again (only after another step), Add Extremes and inflections, convert the curve type, set smooth, align handles, harmonize, snap handles, snap to metric lines, start points, Match Masters on every layer of a glyph whose shapes stand in another order, start points that differ between masters, Round Coordinates, then repeated anchors, default anchors, widths from keys and mark widths. Before each step the layer is checked again (glyph checks on the glyph); results of compiled instances are fixed on every master layer of their source glyph from the selection's findings, since a layer cannot be compiled on its own. fixCompatibility reorders shapes by the order its contour-order result carries, before it reverses paths and moves start nodes."
 guesses = ["The findings of binary checks are not computed again between layer steps; their calls (widths, anchors, emptying a glyph) do not depend on point addresses. Comparing with a run that recompiles before each step would settle whether it matters."]
 
 [[behavior]]

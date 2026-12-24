@@ -13,7 +13,7 @@ use serde_json::json;
 
 use super::found::{About, Grade, Kind, Letter, Profiles, Repair};
 use super::plain::PlainWords;
-use super::{Act, Answer, At, Checks, ChecksWords, now, tint};
+use super::{Act, Answer, At, Checks, ChecksWords, blending, now, tint};
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Chip, Icon, lay, press_on, say};
 use crate::places::release::parts::beside;
@@ -351,6 +351,14 @@ impl Checks {
         }
         ui.push_id(("fault", &key), |ui| {
             self.kind(ui, words, row, acts);
+            if row.fixable > 0 && row.kind.left_alone() && self.tried(cx).is_some() {
+                let look = Look::of(ui);
+                let left = size::icon() + gap::S;
+                let wide = ui.available_width();
+                let galley = ui.painter().layout(words.left_alone.as_str().to_string(), font(size::SMALL), look.quiet, wide - left);
+                let rect = ui.allocate_space(vec2(wide, galley.size().y + gap::XS)).1;
+                ui.painter().galley(rect.min + vec2(left, 0.0), galley, look.quiet);
+            }
             if !row.letters.is_empty() {
                 self.letters(ui, cx, words, row, acts);
             }
@@ -374,15 +382,16 @@ impl Checks {
         kit::controls::focus_ring(ui, &response, rect, look);
         let mut right = rect.right() - gap::XS;
         if row.fixable > 0 {
-            let text = words.fix.as_str();
-            let wide = lay(ui.painter(), text, bold(size::SMALL), look.hold).size().x + 2.0 * gap::S;
+            let text =
+                if blending::UNMATCHED.contains(&kind.check.as_str()) { blending::name(ui, row.fixable) } else { words.fix.as_str().to_string() };
+            let wide = lay(ui.painter(), &text, bold(size::SMALL), look.hold).size().x + 2.0 * gap::S;
             let at = Rect::from_min_max(pos2(right - wide, rect.top() + 2.0), pos2(right, rect.bottom() - 2.0));
             let fix = kit::press(ui, at, ui.scope_id().with("fix"), &format!("{text}, {label}"), ready);
             if ready && fix.hovered() {
                 ui.painter().rect_filled(at, look.radius, look.soft);
             }
             kit::controls::focus_ring(ui, &fix, at, look);
-            say(ui, at.center(), Align2::CENTER_CENTER, text, bold(size::SMALL), if ready { look.hold } else { look.pale });
+            say(ui, at.center(), Align2::CENTER_CENTER, &text, bold(size::SMALL), if ready { look.hold } else { look.pale });
             if fix.clicked() {
                 acts.push(self.fix(row));
             }
@@ -415,7 +424,7 @@ impl Checks {
         let picked = Menu::context(label.to_string(), &response).pick(ui, &choices).picked;
         self.picked(picked, row, None, acts);
         // The engine's words, with the names of tables, come after what one sees and does.
-        let mut tip = self.plain.as_ref().and_then(|plain| plain.of(&kind.check)).map(|[_, what]| format!("{what}\n")).unwrap_or_default();
+        let mut tip = self.plain.as_ref().and_then(|plain| plain.of(kind)).map(|[_, what]| format!("{what}\n")).unwrap_or_default();
         tip.push_str(&kind.description);
         for said in &kind.said {
             tip.push('\n');

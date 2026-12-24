@@ -304,7 +304,7 @@ pub fn reveal(t: &mut TestApp, id: &Value) {
     }
 }
 
-/// Turns the wheel in the panel with the tab `panel` until the first element whose name starts with `name` shows whole.
+/// Turns the wheel in the middle of the panel `panel` until the first element whose name starts with `name` shows whole.
 pub fn scroll_to(t: &mut TestApp, name: &str, panel: &str) {
     for _ in 0..40 {
         let all = t.ok("ui.elements", json!({"limit": 2000}));
@@ -312,8 +312,11 @@ pub fn scroll_to(t: &mut TestApp, name: &str, panel: &str) {
         if shown.unwrap_or_else(|| panic!("no `{name}` in {all}"))["visible"] == true {
             return;
         }
-        let (at, tab) = (rect(t, name), rect(t, panel));
-        let inside = pos2(at.center().x, tab.bottom() + 60.0);
+        // The tab has the panel's name too.
+        let body = all["elements"].as_array().unwrap().iter().find(|e| e["role"] == "tabPanel" && e["label"] == panel);
+        let side = |i: usize| body.unwrap_or_else(|| panic!("no panel `{panel}` in {all}"))["rect"][i].as_f64().unwrap() as f32;
+        let at = rect(t, name);
+        let inside = pos2(at.center().x, (side(1) + side(3)) / 2.0);
         wheel(t, inside, if at.top() > inside.y { -3.0 } else { 3.0 }, Modifiers::NONE);
     }
     panic!("`{name}` does not come into view");

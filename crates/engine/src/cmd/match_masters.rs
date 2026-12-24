@@ -25,17 +25,25 @@
 //! order, node for node) is left alone; `strong` matches it all the same, which fixes start
 //! nodes and orders that interpolate but do not correspond.
 //!
+//! [`matchable`] says for which glyphs that settles everything: the check of master compatibility offers its fix for
+//! those alone, and `interpolation.checkCompatibility` names them.
+//!
 //! Relocate Start Points gives each closed path the start node nearest the bottom-left corner of
 //! the layer's outline (the box of its paths).
 
+use std::collections::BTreeSet;
+
+use glyphcraft_audit::Leaders;
 use glyphcraft_geom::Shape as _;
+use glyphcraft_interp::compat::{MasterPairs, check_outlines};
+use glyphcraft_interp::{Designspace, GlyphSources};
 use glyphcraft_model::{Component, Font, Glyph, Layer, NodeKind, Path, Shape};
 use serde_json::Value;
 
 use super::common::{Outcome, in_range, scope};
 use super::*;
 use crate::EngineError;
-use crate::params::{Params, TargetKind as K};
+use crate::params::{MAX_TARGETS, Params, TargetKind as K};
 
 /// Most paths of one layer that Match Masters pairs up; the pairs grow with the square.
 const MAX_MATCH_PATHS: usize = 1_000;
@@ -57,7 +65,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Match Masters",
             ["Glyph"],
             None,
-            "{glyphs: [names] | glyph: name, reference?: id (a master or layer id; default the first master), masters?: [id] (default every master), strong?: bool = false}. Makes every master, intermediate and alternate layer of the glyphs (of the given masters) follow the reference layer: pairs paths of the same structure by centroid and area, turns each to the reference path's direction, moves its start node to line up with the reference's nodes, pairs components by base glyph and puts the shapes in the reference's order. Nodes are never added or removed; a layer it cannot match is named in `skipped` and left as it was. Without strong a layer already compatible with the reference is left alone. A locked glyph is skipped (an error with one `glyph`) → {glyphs: [changed names], skipped: [{glyph, layer?, reason}]}",
+            "{glyphs: [names] | glyph: name, reference?: id (a master or layer id; default the first master), masters?: [id] (default every master), layers?: [layer id] (default every layer), strong?: bool = false}. Makes every master, intermediate and alternate layer of the glyphs (of the given masters, among the given layers) follow the reference layer: pairs paths of the same structure by centroid and area, turns each to the reference path's direction, moves its start node to line up with the reference's nodes, pairs components by base glyph and puts the shapes in the reference's order. Nodes are never added or removed; a layer it cannot match is named in `skipped` and left as it was. Without strong a layer already compatible with the reference is left alone. A locked glyph is skipped (an error with one `glyph`) → {glyphs: [changed names], skipped: [{glyph, layer?, reason}]}",
             has_doc,
             match_masters
         )
@@ -77,9 +85,9 @@ pub fn specs() -> Vec<CommandSpec> {
 
 // ── Parameters ──────────────────────────────────────────────────────────────────────────────────
 
-/// The glyphs to work on, and whether one `glyph` was given.
-fn glyph_scope(p: &Params, font: &Font) -> Result<(Vec<String>, bool)> {
-    if let Some(key) = ["layer", "layers", "side"].iter().find(|k| p.get(k).is_some()) {
+/// The glyphs to work on, and whether one `glyph` was given. `refused`: the keys of a layer the command does not take.
+fn glyph_scope(p: &Params, font: &Font, refused: &[&str]) -> Result<(Vec<String>, bool)> {
+    if let Some(key) = refused.iter().find(|k| p.get(k).is_some()) {
         return Err(p.bad(format!("takes no `{key}`: it acts on every master, intermediate and alternate layer (narrow it with `masters`)")));
     }
     let scope = scope(p, font)?;
@@ -109,6 +117,15 @@ fn master_filter(p: &Params, font: &Font) -> Result<Option<Vec<String>>> {
     Ok(Some(out))
 }
 
+/// The `layers` list; `None` for every layer.
+fn layer_filter(p: &Params) -> Result<Option<Vec<String>>> {
+    let Some(ids) = p.opt_strings("layers")? else { return Ok(None) };
+    if ids.is_empty() || ids.len() > MAX_TARGETS {
+        return Err(p.bad(format!("`layers` holds {} ids; it takes 1 to {MAX_TARGETS}", ids.len())));
+    }
+    Ok(Some(ids.into_iter().map(str::to_string).collect()))
+}
+
 /// A master layer, or an intermediate or alternate layer, of one of `masters` (any master
 /// when `None`).
 fn takes_part(l: &Layer, masters: Option<&[String]>) -> bool {
@@ -136,15 +153,18 @@ fn each_glyph(font: &mut Font, glyphs: &[String], single: bool, mut f: impl FnMu
         if changes.is_empty() {
             continue;
         }
-        let mut g = font.glyph_mut(name)?;
-        for (id, shapes) in changes {
-            if let Some(layer) = g.layers.iter_mut().find(|l| l.id == id) {
-                layer.shapes = shapes;
-            }
-        }
+        put(&mut font.glyph_mut(name)?, changes);
         out.glyphs.push(name.clone());
     }
     Ok(out)
+}
+
+fn put(glyph: &mut Glyph, changes: Changes) {
+    for (id, shapes) in changes {
+        if let Some(layer) = glyph.layers.iter_mut().find(|l| l.id == id) {
+            layer.shapes = shapes;
+        }
+    }
 }
 
 // ── Match Masters ───────────────────────────────────────────────────────────────────────────────
@@ -152,8 +172,10 @@ fn each_glyph(font: &mut Font, glyphs: &[String], single: bool, mut f: impl FnMu
 fn match_masters(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("glyph.matchMasters", v)?;
     let font = s.font()?;
-    let (glyphs, single) = glyph_scope(&p, font)?;
+    let (glyphs, single) = glyph_scope(&p, font, &["layer", "side"])?;
     let masters = master_filter(&p, font)?;
+    let layers = layer_filter(&p)?;
+    let named = |l: &&Layer| layers.as_ref().is_none_or(|ids| ids.contains(&l.id));
     let reference = match p.opt_str("reference")? {
         Some(id) => id.to_string(),
         None => font.default_master()?.id.clone(),
@@ -176,7 +198,7 @@ fn match_masters(s: &mut Session, v: &Value) -> Result<Value> {
             // A discrete axis's other values have outlines of their own.
             let there = |id: &str| font_places.iter().find(|(m, _)| m == id).map_or(&[][..], |(_, l)| l.as_slice());
             let matched = |l: &&Layer| glyphcraft_interp::regions::same_sub_space(&axes_of, there(&base.master), there(&l.master));
-            for layer in g.layers.iter().filter(|l| l.id != base.id && takes_part(l, masters.as_deref())).filter(matched) {
+            for layer in g.layers.iter().filter(|l| l.id != base.id && takes_part(l, masters.as_deref())).filter(named).filter(matched) {
                 if !strong && compatible(base, layer) {
                     continue;
                 }
@@ -190,6 +212,37 @@ fn match_masters(s: &mut Session, v: &Value) -> Result<Value> {
         })
     })?;
     Ok(out.to_json())
+}
+
+/// The glyphs of `names` whose outlines don't match from master to master and do once `glyph.matchMasters` puts every
+/// layer in the order of its leader ([`Leaders`]). Found on a copy of the font.
+pub(super) fn matchable<'n>(font: &Font, names: impl IntoIterator<Item = &'n str>) -> BTreeSet<String> {
+    let mut names = names.into_iter().peekable();
+    if names.peek().is_none() {
+        return BTreeSet::new();
+    }
+    let (Some(leaders), Ok(space)) = (Leaders::new(font), Designspace::new(font)) else { return BTreeSet::new() };
+    let mut trial = font.clone();
+    let mut tried = Vec::new();
+    for glyph in names.filter_map(|name| font.glyph(name)).filter(|g| !g.info.locked) {
+        if crate::work::cancelled() {
+            return BTreeSet::new();
+        }
+        let apart = leaders.of(glyph).into_iter().filter(|(layer, lead)| !compatible(lead, layer));
+        let matched: Op<Vec<Option<(String, Vec<Shape>)>>> =
+            apart.map(|(layer, lead)| match_layer(lead, layer).map(|new| new.map(|shapes| (layer.id.clone(), shapes)))).collect();
+        let changes: Changes = matched.unwrap_or_default().into_iter().flatten().collect();
+        if changes.is_empty() {
+            continue;
+        }
+        let Ok(mut there) = trial.glyph_mut(&glyph.name) else { continue };
+        put(&mut there, changes);
+        tried.push(glyph.name.as_str());
+    }
+    // All of the masters, also where no style between them is exported yet.
+    let scope = MasterPairs { masters: font.masters.iter().map(|m| m.id.clone()).collect(), indicators: true };
+    let blends = |name: &&str| GlyphSources::of(&trial, &space, name).is_ok_and(|sources| check_outlines(&trial, &sources, &scope).ok);
+    tried.into_iter().filter(blends).map(str::to_string).collect()
 }
 
 /// The paths, components and unread shapes of a layer, in order (images left out).
@@ -498,7 +551,7 @@ fn match_components(rc: &[Component], tc: &[Component]) -> Op<Vec<Component>> {
 fn relocate_start_points(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("glyph.relocateStartPoints", v)?;
     let font = s.font()?;
-    let (glyphs, single) = glyph_scope(&p, font)?;
+    let (glyphs, single) = glyph_scope(&p, font, &["layer", "layers", "side"])?;
     let masters = master_filter(&p, font)?;
     let out = s.edit("Relocate Start Points", |font| {
         each_glyph(font, &glyphs, single, |name, g, out| {

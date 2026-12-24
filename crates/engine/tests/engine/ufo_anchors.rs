@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_compile::{Options, compile_ttf};
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Anchor, Font};
+use glyphcraft_model::{Anchor, Component, Font, Shape};
 use glyphcraft_shaping::{Direction, ShapeRequest, ShapingFont, Tag, shape};
 use serde_json::{Value, json};
 
@@ -127,6 +127,54 @@ fn every_ufo_that_is_written_passes_the_anchors_on() {
     let path = dir.join("Family.designspace");
     run(&mut s, "file.saveAs", json!({ "path": path }));
     assert_eq!(lists(&opened(&path)), [true, true]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A save moves nothing in the open document, whatever the format needs of the font: a letter of parts stays where it is
+/// although alignment would place it otherwise, also when the command that saves edited another letter before.
+#[test]
+fn a_save_moves_no_letter_of_parts() {
+    let dir = temp("in-place");
+    let by_hand = (777.0, vec![(12.0, 0.0), (33.0, -40.0)]);
+    let place = |s: &mut Session| {
+        s.edit("placed by hand", |font| {
+            let mut g = font.glyph_mut("edotbelow")?;
+            for l in g.layers.iter_mut() {
+                l.width = 777.0;
+                l.shapes = vec![Shape::Component(Component::new("e", 12.0, 0.0)), Shape::Component(Component::new("dotbelowcomb", 33.0, -40.0))];
+            }
+            Ok(())
+        })
+        .unwrap();
+    };
+    let places = |s: &Session| {
+        let l = &s.font().unwrap().glyph("edotbelow").unwrap().layers[0];
+        let at = |shape: &Shape| match shape {
+            Shape::Component(c) => (c.affine().as_coeffs()[4], c.affine().as_coeffs()[5]),
+            other => panic!("not a component: {other:?}"),
+        };
+        (l.width, l.shapes.iter().map(at).collect::<Vec<_>>())
+    };
+    // Into a UFO the filter is added, out of it it goes: both change every master.
+    let mut s = dotted();
+    place(&mut s);
+    for file in ["Placed.ufo", "Placed.glyphs", "Placed.designspace", "Placed.glyphcraft"] {
+        run(&mut s, "file.saveAs", json!({ "path": dir.join(file) }));
+        assert_eq!(places(&s), by_hand, "{file}");
+        assert!(!s.doc().unwrap().modified(), "{file}: the document is as its file");
+    }
+
+    let mut s = dotted();
+    place(&mut s);
+    let steps = json!([
+        {"command": "spacing.setWidth", "params": {"glyphs": ["A"], "value": 611}},
+        {"command": "file.saveAs", "params": {"path": dir.join("Batch.ufo")}},
+    ]);
+    run(&mut s, "command.batch", json!({ "steps": steps }));
+    assert_eq!((places(&s), lists(&s)), (by_hand, vec![true]), "an edit and a save in one command");
+    // An edit of its base still moves it.
+    run(&mut s, "spacing.setWidth", json!({"glyphs": ["e"], "value": 640}));
+    assert_eq!(places(&s).0, 640.0);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

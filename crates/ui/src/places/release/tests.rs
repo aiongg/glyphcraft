@@ -87,6 +87,67 @@ fn unmatched() -> TestApp {
     t
 }
 
+/// The window with a font whose o has a triangle beside its box, which Bold has first.
+fn turned() -> TestApp {
+    use glyphcraft_model::{Node, NodeKind, Path, Shape};
+    let mut t = started();
+    let corners = [(0.0, -200.0), (90.0, -200.0), (40.0, -120.0)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
+    t.app
+        .session
+        .edit("a triangle", |font| {
+            let mut o = font.glyph_mut("o")?;
+            for (i, layer) in o.layers.iter_mut().enumerate() {
+                let at = if i == 0 { layer.shapes.len() } else { 0 };
+                layer.shapes.insert(at, Shape::Path(Path::new(true, corners.to_vec())));
+            }
+            Ok(())
+        })
+        .unwrap();
+    t
+}
+
+/// The same button with the same number in Checks and in Files. It is one step in the history.
+#[test]
+fn letters_in_another_order_are_repaired_by_one_button_in_checks_and_files() {
+    let dir = folder("turned");
+    let mut t = turned();
+    let drawn = t.app.session.font().unwrap().glyph("o").unwrap().layers.clone();
+    go(&mut t, json!({"place": "release", "page": "checks"}));
+    wait(&mut t, "Fix 1, Not the same points in every weight");
+    go(&mut t, json!({"place": "release", "page": "files", "folder": dir}));
+    wait(&mut t, "Files: To settle first: 1");
+    assert!(!there(&mut t, "o: "), "nobody has to draw it");
+    let before = steps(&t);
+    click(&mut t, "Fix 1");
+    wait(&mut t, "Write 3 files");
+    assert_eq!(steps(&t), before + 1);
+    let o = t.app.session.font().unwrap().glyph("o").unwrap().clone();
+    assert_eq!(o.layers.len(), drawn.len(), "no copy is kept");
+    assert_eq!(o.layers[0], drawn[0]);
+    let turned: Vec<_> = drawn[1].shapes.iter().rev().cloned().collect();
+    assert_eq!(o.layers[1].shapes, turned);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The space is there, the no-break space is not.
+#[test]
+fn the_space_that_is_missing_is_named() {
+    let mut t = started();
+    t.app
+        .session
+        .edit("no such space", |font| {
+            let names: Vec<String> = font.glyphs.iter().filter(|g| g.unicodes.contains(&0xA0)).map(|g| g.name.clone()).collect();
+            for name in names {
+                font.glyph_mut(&name)?.unicodes.clear();
+            }
+            Ok(())
+        })
+        .unwrap();
+    go(&mut t, json!({"place": "release", "page": "checks"}));
+    wait(&mut t, "No no-break space");
+    assert!(!there(&mut t, "No space"));
+}
+
 /// The number is of the font as it is now, files and all; what stopped when one left begins again.
 #[test]
 fn the_row_of_checks_has_a_number_once_everything_was_looked_at() {
@@ -138,7 +199,7 @@ fn letters_that_do_not_match_are_named_with_what_is_wrong_and_lead_to_the_repair
     go(&mut t, json!({"place": "release", "page": "files", "folder": dir}));
     wait(&mut t, "Files: To settle first: 1");
     let why = "o: Bold has other points than Regular";
-    assert!(there(&mut t, why) && !there(&mut t, "Match their points"), "no order makes them match");
+    assert!(there(&mut t, why) && !there(&mut t, "Fix"), "no order makes them match");
     // The letter leads to its drawing.
     click(&mut t, "o");
     let shown = t.ok("ui.inspect", json!({}))["places"]["first"].clone();

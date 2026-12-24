@@ -3,7 +3,7 @@
 //! has a default that answers [`Unavailable`], and a check whose service is unavailable records
 //! itself as skipped with the reason.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use glyphcraft_geom::Point;
 use glyphcraft_model::{Font, Glyph, Layer};
@@ -201,6 +201,9 @@ pub struct CompatibilityReport {
     pub truncated: usize,
     /// Per glyph, whether every master is compatible; glyphs left out had no issue.
     pub compatible: BTreeMap<String, bool>,
+    /// The glyphs whose outlines match once `glyph.matchMasters` puts every layer in the order of its leader
+    /// ([`crate::Leaders`]). Empty where the services can't tell.
+    pub matchable: BTreeSet<String>,
 }
 
 /// An external program a check may hand a compiled font to. Each runs only when it is installed
