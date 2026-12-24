@@ -36,9 +36,9 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::table::Table;
 use craft::ui::text::TextField;
-use egui::{Rect, Ui};
+use egui::{Rect, Ui, pos2};
 use glyphcraft_engine::cmd::stroke::shown_outline;
-use glyphcraft_engine::model::{Font, attach};
+use glyphcraft_engine::model::{Font, attach, metric};
 use serde_json::{Map, Value, json};
 
 use super::windows;
@@ -49,9 +49,7 @@ use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::tools::scene;
 use crate::canvas::tools::targets::{selected_extra_nodes, selected_segments};
 use crate::panels::font_view::cells;
-use crate::places::kit::text::lay;
 use crate::places::shared::cell;
-use crate::places::tokens;
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::masters::{current_master_id, shown_layer};
 use crate::shell::params::{flag, quoted, string};
@@ -538,8 +536,9 @@ struct Intent {
 enum Picture {
     /// Its drawing at the weight one holds: the width and the closed contours, in font units.
     Drawn(f32, Arc<Vec<Vec<[f32; 2]>>>),
-    /// It is not drawn: the sign the window's own font has for it, pale.
-    Sign(String),
+    /// It is not drawn: the sign the window's own font has for it, pale, and how high the font's letters of its kind are,
+    /// in font units.
+    Sign(String, f32),
     /// Neither: its name alone stands for it.
     #[default]
     Nothing,
@@ -554,7 +553,11 @@ impl Picture {
             return Picture::Drawn(width, Arc::new(font_view::flatten(&outline)));
         }
         let doc = app.places.as_ref().and_then(|places| places.doc.as_ref());
-        doc.and_then(|doc| cell::sign(doc, name)).map_or(Picture::Nothing, Picture::Sign)
+        let Some(sign) = doc.and_then(|doc| cell::sign(doc, name)) else { return Picture::Nothing };
+        let (kind, or) = if cell::is_small(&sign) { (metric::X_HEIGHT, 0.5) } else { (metric::CAP_HEIGHT, 0.7) };
+        let or = or * f64::from(font.units_per_em.max(1));
+        let high = Some(font.master(master).map_or(or, |m| font.metric_pos(m, kind, or))).filter(|high| *high > 0.0);
+        Picture::Sign(sign, high.unwrap_or(or) as f32)
     }
 
     fn paint(self, cx: &ContentPainterCx<'_>, rect: Rect, (ascender, descender): (f32, f32)) {
@@ -563,10 +566,10 @@ impl Picture {
                 let art = CellArt { width, contours: contours.to_vec(), color: None };
                 cells::paint(cx, rect, &art, ascender, descender);
             }
-            Picture::Sign(sign) => {
-                let pale = cx.ink().gamma_multiply(PALE);
-                let galley = lay(&cx.painter, &sign, tokens::font(rect.height() * cell::SIGN), pale);
-                cx.painter.galley(rect.center() - galley.size() / 2.0, galley, pale);
+            Picture::Sign(sign, high) => {
+                let Some((scale, origin)) = cells::stand(0.0, ascender, descender, rect) else { return };
+                let (foot, size) = (pos2(rect.center().x, origin.y), cell::size_of_high(&sign, high * scale));
+                cell::put_sign(&cx.painter, &sign, foot, size, rect.width(), cx.ink().gamma_multiply(PALE));
             }
             Picture::Nothing => {}
         }
@@ -822,7 +825,8 @@ mod tests {
         let picture = |name: &str| Picture::of(&t.app, font, master, name);
         let width = font.glyph("n").and_then(|g| g.layer(master)).map(|l| l.width as f32);
         assert!(matches!(picture("n"), Picture::Drawn(w, contours) if Some(w) == width && contours.len() == 1));
-        assert_eq!((picture("e"), picture("empty.part")), (Picture::Sign("e".into()), Picture::Nothing));
+        assert!(matches!(picture("e"), Picture::Sign(sign, high) if sign == "e" && high > 0.0));
+        assert_eq!(picture("empty.part"), Picture::Nothing);
     }
 
     /// The picker searches as the query changes and a pick posts the purpose's command with the highlighted glyph.

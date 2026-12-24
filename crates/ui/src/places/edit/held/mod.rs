@@ -11,7 +11,8 @@
 //! | [`mark`] | the name and the place of a mark place |
 //!
 //! What a thing *is* goes to every weight, because weights whose drawings differ in it no longer blend. *Numbers* are those
-//! of the held weight. Corner or smooth does not hinder blending: it goes to every weight while points move there too.
+//! of the held weight, unless the switch for every weight is on (`shell::every_weight`): then the other weights change with
+//! it, or a line says that they do not. Corner or smooth does not hinder blending: it goes to every weight while points move there too.
 
 mod attach;
 mod corner;
@@ -38,7 +39,7 @@ use crate::app::GlyphCraftApp;
 use crate::app::models::palette::InfoBoxModel;
 use crate::panels::{info_box_guide, info_box_hoi, info_box_image, info_box_ps_hint, info_box_tt};
 use crate::places::PlaceCx;
-use crate::places::draw::pane::{back_to_paper, value};
+use crate::places::draw::pane::{back_to_paper, one_weight, value};
 use crate::places::draw::{Draw, DrawWords};
 use crate::places::kit::controls::focus_ring;
 use crate::places::kit::{self, Icon, icon, number, press_on, say};
@@ -452,6 +453,9 @@ fn old(ui: &mut Ui, cx: &mut PlaceCx<'_>, here: &Here<'_>) {
         return;
     }
     cx.section(ui, "heldMore", here.words.more.as_str(), None, false, |ui, cx| {
+        if info.image.is_some() || info.ps_hint.is_some() {
+            one_weight(ui, cx, "image.setTransform", |w| &w.alone);
+        }
         airy(ui);
         let GlyphCraftApp { sent, .. } = cx.old_window();
         if let Some(b) = &info.tt {

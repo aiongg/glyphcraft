@@ -120,7 +120,8 @@ impl Lines {
                             cx.ink.letter(&painter, &cx.view.get(name), origin, scale, if held { look.hold } else { look.ink });
                         } else {
                             let across = origin.x..=origin.x + glyph.advance as f32 * scale;
-                            cell::pale(&painter, look, &cx.view, name, Rect::from_x_y_ranges(across, row.y_range()));
+                            let at = cell::Cell { room: Rect::from_x_y_ranges(across, row.y_range()), base: origin.y, scale };
+                            cell::letter(&painter, look, &cx.view, cx.ink, name, at, look.ink);
                         }
                     }
                     Shown::Missing(c) => {

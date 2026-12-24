@@ -7,9 +7,10 @@ use egui::{Event, Key, Modifiers, PointerButton};
 use serde_json::{Value, json};
 
 use super::data::{Cover, covers_of, drawn_in, suggested};
+use super::pane::KindOf;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::letters::mark_of;
-use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, rect, sides, started, steps, written};
+use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, rect, said, sides, started, steps, written};
 use crate::testing::TestApp;
 
 /// The window in Glyphs, at n. The grid has the letters A to Z, then a to z.
@@ -217,6 +218,45 @@ fn name_code_and_width_are_typed_over_where_they_stand() {
     enter(&mut t, "Name n", "o.alt");
     assert!(has(&t, "o.alt") && !has(&t, "n"));
     assert_eq!(first(&mut t)["glyph"], json!("o.alt"), "the renamed letter stays the one shown");
+}
+
+/// Another name for the usual one the letter has is taken, one for another letter becomes its usual name with a word about
+/// it, and what cannot be is refused with the reason.
+#[test]
+fn a_typed_name_is_taken_or_the_window_says_why_not() {
+    for (from, typed, now, says) in [
+        ("n", "uni006E", "uni006E", None),
+        ("n", "uni0416", "Zhe-cy", Some("Named Zhe-cy, the usual name of uni0416")),
+        ("n", "uni006F", "n", Some("already a glyph `o`, the usual name of `uni006F`")),
+        ("n", " ", "n", Some("A letter needs a name")),
+    ] {
+        let mut t = glyphs();
+        enter(&mut t, &format!("Name {from}"), typed);
+        assert!(has(&t, now), "{typed}");
+        let words = said(&mut t);
+        match says {
+            None => assert_eq!(words, Value::Null, "{typed}"),
+            Some(says) => assert!(words.as_str().is_some_and(|w| w.contains(says)), "{typed}: {words}"),
+        }
+    }
+}
+
+/// A letter the font lacks is not added in silence: the grid says what Enter does, and Undo stands beside what was done.
+#[test]
+fn enter_says_that_it_adds_a_letter_before_and_after() {
+    let mut t = glyphs();
+    assert!(!reads(&t, "add to the font"));
+    t.frame_with(typed_sign('2'));
+    t.frames(3);
+    assert!(reads(&t, "2 is not in the font. Enter adds it.") && reads(&t, "add to the font"));
+    let before = steps(&t);
+    key(&mut t, "Enter", json!({}));
+    t.frames(3);
+    assert_eq!((has(&t, "two"), first(&mut t)["place"].clone(), said(&mut t)), (true, json!("edit"), json!("two was added to the font")));
+    // The one of the top bar stands further to the right.
+    let undo = called(&mut t, "Undo").remove(0);
+    click(&mut t, &undo);
+    assert_eq!((has(&t, "two"), steps(&t), said(&mut t)), (false, before, Value::Null));
 }
 
 #[test]
@@ -533,6 +573,141 @@ fn a_word_for_signs_finds_their_set_on_the_page_that_adds_letters() {
     assert!(('0'..='9').all(|c| t.app.session.font().unwrap().glyphs.iter().any(|g| g.unicodes == [u32::from(c)])));
 }
 
+/// Types `text` on the page that adds letters.
+fn wanted(t: &mut TestApp, text: &str) {
+    press(t, "Add letters…");
+    t.ok("ui.text", json!({ "text": text }));
+    t.frames(4);
+}
+
+/// The names of the letters that were not there `before`.
+fn new_since(t: &TestApp, before: &std::collections::BTreeMap<String, bool>) -> Vec<String> {
+    letters(t).into_keys().filter(|name| !before.contains_key(name)).collect()
+}
+
+/// The code of the features that lead to joined forms.
+fn joining_code(t: &TestApp) -> String {
+    let features = &t.app.session.font().unwrap().features.features;
+    features.iter().filter(|f| ["init", "medi", "fina"].contains(&f.name.as_str())).map(|f| f.code.as_str()).collect()
+}
+
+/// The font has nothing of these scripts, so all of it is to be drawn; what does not join comes alone.
+#[test]
+fn a_new_letter_brings_the_forms_its_joining_type_asks_for() {
+    for (typed, forms) in [
+        ("پ", vec!["fina", "init", "medi"]),
+        ("ر", vec!["fina"]),
+        ("ء", vec![]),
+        ("ܒ", vec!["fina", "init", "medi"]),
+        ("ߊ", vec!["fina", "init", "medi"]),
+        ("ᠠ", vec!["fina", "init", "medi"]),
+        ("ж", vec![]),
+    ] {
+        let mut t = glyphs();
+        let (before, count) = (letters(&t), steps(&t));
+        wanted(&mut t, typed);
+        assert!(reads(&t, "To be drawn"), "{typed}");
+        press(&mut t, &format!("Add {}", forms.len() + 1));
+        let new = new_since(&t, &before);
+        let base = new.first().unwrap().clone();
+        let all: Vec<String> = std::iter::once(base.clone()).chain(forms.iter().map(|f| format!("{base}.{f}"))).collect();
+        assert_eq!((&new, steps(&t)), (&all, count + 1), "{typed}");
+        let code = joining_code(&t);
+        assert!(all.iter().skip(1).all(|form| code.contains(&format!("sub {base} by {form};"))), "{typed}: rules lead there: {code}");
+        t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+        t.frames(3);
+        assert_eq!((letters(&t), joining_code(&t)), (before, String::new()), "{typed}");
+    }
+}
+
+/// A font with beh without its dots in every form, and the dots: peh is made of them. The names are the font's own kind, and
+/// features written by hand get the rules.
+#[test]
+fn a_new_letter_and_its_forms_are_built_from_the_fonts_own_parts() {
+    let parts = |t: &TestApp, name: &str| {
+        let font = t.app.session.font().unwrap();
+        let shapes = &font.glyph(name).unwrap_or_else(|| panic!("no {name}")).layers[0].shapes;
+        let part = |shape: &glyphcraft_model::Shape| match shape {
+            glyphcraft_model::Shape::Component(c) => Some(c.glyph.to_string()),
+            _ => None,
+        };
+        shapes.iter().filter_map(part).collect::<Vec<String>>()
+    };
+    for (names, dots, by_hand, called) in [
+        (["behDotless-ar", "behDotless-ar.init", "behDotless-ar.medi", "behDotless-ar.fina"], "threedotsdownbelow-ar", false, "peh-ar"),
+        (["uni066E", "uni066E.init", "uni066E.medi", "uni066E.fina"], "threedotsdownbelowar", true, "uni067E"),
+    ] {
+        let mut s = font_of(&[0x21], &[]);
+        let text = format!("{} {dots}", names.join(" "));
+        s.execute("glyph.addGlyphs", &json!({"text": text, "keepNames": true})).unwrap();
+        if by_hand {
+            for form in ["init", "medi", "fina"] {
+                let code = format!("sub uni066E by uni066E.{form};");
+                s.execute("font.features.addFeature", &json!({"tag": form, "code": code})).unwrap();
+            }
+        }
+        let mut t = glyphs();
+        t.app.session = s;
+        t.frames(4);
+        let before = letters(&t);
+        wanted(&mut t, "پ");
+        assert!(reads(&t, "Can be made from parts") && !reads(&t, "To be drawn"), "{called}");
+        press(&mut t, "Add 4");
+        assert_eq!(new_since(&t, &before), [called.to_string(), format!("{called}.fina"), format!("{called}.init"), format!("{called}.medi")]);
+        assert_eq!(t.app.session.font().unwrap().glyph(called).unwrap().unicodes, [0x67E]);
+        for (form, base) in ["", ".init", ".medi", ".fina"].into_iter().zip(names) {
+            assert_eq!(parts(&t, &format!("{called}{form}")), [base, dots], "{called}{form}");
+        }
+        let code = joining_code(&t);
+        assert!(["init", "medi", "fina"].iter().all(|f| code.contains(&format!("{called}.{f}"))), "{code}");
+        assert!(!by_hand || code.contains("sub uni066E by uni066E.init;"), "the rules of the person stay: {code}");
+    }
+}
+
+/// The rule names the letter and its parts, and the forms are those of the parts.
+#[test]
+fn a_letter_the_fonts_rules_put_together_comes_alone_under_the_name_of_the_rule() {
+    let mut s = font_of(&[0x628, 0x66E], &[]);
+    s.execute("glyph.newGlyph", &json!({"name": "dots"})).unwrap();
+    s.execute("font.features.addFeature", &json!({"tag": "ccmp", "code": "sub uni067E by uni066E dots;"})).unwrap();
+    let mut t = glyphs();
+    t.app.session = s;
+    t.frames(4);
+    let before = letters(&t);
+    wanted(&mut t, "پ");
+    assert!(reads(&t, "From parts, joined by a rule of the font"));
+    press(&mut t, "Add 1");
+    assert_eq!(new_since(&t, &before), ["uni067E"]);
+    let font = t.app.session.font().unwrap();
+    let made = font.glyph("uni067E").unwrap();
+    assert_eq!((made.unicodes.as_slice(), made.layers[0].shapes.len()), ([0x67E].as_slice(), 2));
+    assert_eq!(joining_code(&t), "", "no rule for forms that are not there");
+}
+
+/// Left out, a letter takes its forms with it.
+#[test]
+fn a_letter_that_is_left_out_leaves_its_forms_out() {
+    let mut t = glyphs();
+    wanted(&mut t, "پ ж");
+    press(&mut t, "peh-ar");
+    assert_eq!(adds(&mut t), Some((0, 1)));
+}
+
+#[test]
+fn ranges_and_the_set_of_capitals_add_whole_alphabets() {
+    let mut t = glyphs();
+    t.app.session = font_of(&[0x21], &[]);
+    t.frames(4);
+    wanted(&mut t, "A-Z 0-9");
+    press(&mut t, "Add 36");
+    let there = |t: &TestApp, c: char| t.app.session.font().unwrap().glyphs.iter().any(|g| g.unicodes == [u32::from(c)]);
+    assert!(('A'..='Z').chain('0'..='9').all(|c| there(&t, c)) && !there(&t, '-'));
+    wanted(&mut t, "lowercase");
+    press(&mut t, "Small letters");
+    press(&mut t, "Add 26");
+    assert!(('a'..='z').all(|c| there(&t, c)));
+}
+
 /// Only the letter called fi becomes a standard ligature, so it comes first; the joined name takes a press.
 #[test]
 fn a_joined_name_of_a_standard_ligature_proposes_the_letter_first() {
@@ -700,7 +875,9 @@ fn rules_narrow_the_letters_and_are_kept_as_a_set_that_fills_itself() {
     press(&mut t, "Keep as a set");
     name_the_set(&mut t, "Without a code");
     key(&mut t, "Escape", json!({}));
-    assert_eq!(called(&mut t, "n").len(), 1, "without the rules all letters show");
+    // n.alt stays in view, far down.
+    key(&mut t, "Home", json!({}));
+    assert_eq!(called(&mut t, "A").len(), 1, "without the rules all letters show");
     make(&mut t, "o.alt");
     press(&mut t, "Without a code");
     assert_eq!((called(&mut t, "o.alt").len(), called(&mut t, "n").len()), (1, 0), "a new letter is in the set by itself");
@@ -919,6 +1096,18 @@ fn what_is_built_with_a_letter_is_found_under_a_title_of_its_own() {
     let (n, b, d) = (place("n"), place("b"), place("d"));
     assert!(n < b && b == d, "{n} {b} {d}");
     assert!(called(&mut t, "o").is_empty());
+}
+
+/// Every kind one can choose is read back as itself, a space of a new font as a space.
+#[test]
+fn a_kind_is_kept_as_what_it_is_read_from() {
+    for kind in KindOf::ALL.into_iter().filter(|kind| *kind != KindOf::ByName) {
+        let (category, case) = kind.kept();
+        assert_eq!(KindOf::read(category.as_str(), case.as_str()), kind);
+    }
+    let mut t = glyphs();
+    let info = t.ok("engine.execute", json!({"command": "glyph.getInfo", "params": {"glyphs": ["space"]}}));
+    assert_eq!(KindOf::read(info["glyphs"][0]["properties"]["category"]["value"].as_str(), None), KindOf::Space, "{info}");
 }
 
 /// The space of a new font stands among the letters, and the width between words is set there.

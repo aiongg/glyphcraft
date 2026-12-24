@@ -563,7 +563,7 @@ fn search_puts_first_what_a_word_means() {
         let names = answers(&mut t, typed);
         // The first answer is the chosen one.
         let all = t.ok("ui.elements", json!({"limit": 2000}));
-        let chosen = all["elements"].as_array().unwrap().iter().rfind(|e| e["role"] == "button" && e["selected"] == true).map(|e| e["label"].clone());
+        let chosen = all["elements"].as_array().unwrap().iter().rfind(|e| e["role"] == "button" && e["toggled"] == true).map(|e| e["label"].clone());
         assert!(chosen.is_some_and(|n| n.as_str().is_some_and(|n| n.starts_with(name))), "{typed}: {names:?}");
         key(&mut t, "Escape", json!({}));
         t.frames(3);

@@ -382,6 +382,8 @@ pub enum Ask {
     Stand(Vec<f64>),
     /// Say something for a moment.
     Say(String),
+    /// The same of a step that was just made, with a button that takes it back.
+    SayUndo(String),
     /// Run a command the way a menu does.
     Fire(CommandRef),
     Fold {
@@ -572,6 +574,11 @@ impl PlaceCx<'_> {
     /// Says something at the bottom of the window for a moment.
     pub fn say(&mut self, words: impl Into<String>) {
         self.asks.push(Ask::Say(words.into()));
+    }
+
+    /// [`PlaceCx::say`] of the undo step that was just made, with a button that takes it back.
+    pub fn say_undo(&mut self, words: impl Into<String>) {
+        self.asks.push(Ask::SayUndo(words.into()));
     }
 
     /// Holds the letter `name`, if the font has it.

@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use super::Method;
 use super::engine::command_ref;
 use crate::app::GlyphCraftApp;
-use crate::app::menu_alternates::alternate_label;
 
 pub const METHODS: &[(&str, Method)] = &[("ui.menu.list", list), ("ui.menu.invoke", invoke)];
 
@@ -54,8 +53,8 @@ fn flatten(app: &GlyphCraftApp, nodes: &[Node], path: &mut Vec<String>, out: &mu
                 }
                 out.push(entry);
                 if let Some(alt) = alternate {
-                    let label = alternate_label(&alt.id).unwrap_or(alt.id.as_str());
-                    let mut held = menu_entry(app, alt, label, path, item.enabled, item.tooltip.as_deref());
+                    let label = app.catalog.alternate_label(&alt.id).unwrap_or_else(|| alt.id.clone());
+                    let mut held = menu_entry(app, alt, &label, path, item.enabled, item.tooltip.as_deref());
                     super::set(&mut held, "alternateOf", json!(id));
                     out.push(held);
                 }

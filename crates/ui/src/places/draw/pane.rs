@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use craft::behavior::kurbo::Shape as _;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, Label};
 use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Align, Align2, Layout, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
@@ -31,6 +31,7 @@ use crate::places::shared::{cell, heading};
 use crate::places::space::links::{self, Entered};
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, inset};
+use crate::shell::every_weight::{self, EveryWeightWords};
 use crate::shell::masters;
 
 /// Most letters, parts, versions, anchors and related letters shown.
@@ -157,6 +158,17 @@ fn align(ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     }
 }
 
+/// Says that the command `id`, which the controls under this line run, changes one weight, while the switch asks for every
+/// one.
+pub fn one_weight(ui: &mut Ui, cx: &mut PlaceCx<'_>, id: &str, words: impl Fn(&EveryWeightWords) -> &Label) {
+    if !every_weight::says_alone(cx.old_window(), id) {
+        return;
+    }
+    let row = ui.allocate_space(vec2(ui.available_width(), size::line(18.0))).1;
+    let said = Env::of(ui).words::<EveryWeightWords>();
+    kit::lay_line(ui, row.left_center(), words(&said).as_str(), font(size::SMALL), Look::of(ui).quiet, row.width());
+}
+
 /// A field with its name before it. Returns the number that was entered.
 fn field(ui: &mut Ui, cx: &mut PlaceCx<'_>, rect: Rect, name: &str, now: Option<f64>, words: &DrawWords) -> Option<f64> {
     let look = Look::of(ui);
@@ -214,7 +226,9 @@ fn tile(ui: &mut Ui, cx: &PlaceCx<'_>, at: usize, drawn: &Drawn, name: &str, on:
     if on || response.hovered() {
         ui.painter().rect_filled(rect, size::RADIUS_CHIP, if on { look.soft } else { look.hover });
     }
-    cx.ink.letter(ui.painter(), drawn, pos2(rect.center().x - wide / 2.0, rect.top() + LETTER * 0.72), scale, look.ink);
+    let room = Rect::from_min_size(rect.min, vec2(rect.width(), LETTER)).shrink(2.0);
+    let (at, scale) = cell::stand(drawn, cell::Cell { room, base: rect.top() + LETTER * 0.72, scale }, 4.0);
+    cx.ink.letter(ui.painter(), drawn, at, scale, look.ink);
     let below = Align2::CENTER_BOTTOM.anchor_size(pos2(rect.center().x, rect.bottom() - 3.0), under.size());
     ui.painter().galley(below.min, under, look.quiet);
     response
@@ -429,6 +443,7 @@ impl Draw {
     /// The one selected guide: where it is, its angle, its name, whether it measures the letter, and whose it is.
     pub fn guide(ui: &mut Ui, cx: &mut PlaceCx<'_>, guide: &GuideBox, words: &DrawWords) {
         cx.section(ui, "guide", words.guide.as_str(), None, false, |ui, cx| {
+            one_weight(ui, cx, "guide.setProperties", |w| &w.alone);
             if guide.locked {
                 for (name, now) in [("X", guide.x), ("Y", guide.y), (words.guide_angle.as_str(), guide.angle)] {
                     fact(ui, name, &number(now));
@@ -505,6 +520,7 @@ impl Draw {
         let mut act: Option<CommandRef> = None;
         cx.section(ui, "lines", words.lines.as_str(), None, false, |ui, cx| {
             if stroke.stroked {
+                one_weight(ui, cx, "path.setStroke", |w| &w.numbers_alone);
                 let row = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
                 say(ui, row.left_center(), Align2::LEFT_CENTER, words.thickness.as_str(), font(size::TEXT), Look::of(ui).text);
                 let room = Rect::from_min_max(pos2(row.right() - 104.0, row.top()), row.max);

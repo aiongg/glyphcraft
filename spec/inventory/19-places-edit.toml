@@ -10,6 +10,22 @@ ref = "docs/ui-canvas.md"
 status = "inferred"
 
 [[behavior]]
+id = "places.edit.view"
+area = "ui-chrome"
+milestone = "M5"
+summary = "When a text gets another size, line spacing, weight, features or language, the caret one types at or the held letter stays where it is on the screen; without either, the middle of what shows of the text does. Ctrl 0 shows the held letter, then its whole line, then all texts, and the line with the keys names the next one."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.signs"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A letter that is not drawn has a pale sign on the baseline, as high as the x-height of the font for small letters and its cap height for all others, at every zoom; the lists show it the same way. A letter whose drawings do not blend has a warning sign in its place at the weights between them."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
 id = "places.edit.strip"
 area = "ui-chrome"
 milestone = "M5"

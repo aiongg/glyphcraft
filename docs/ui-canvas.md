@@ -26,6 +26,13 @@ it replaces them. The code is `crates/ui/src/places/edit/`; the contract of a pl
   it, and a save leaves no trace of it until somebody writes (`Stack::made`). Texts somebody made keep their size. Either
   stands in the middle of the paper, or begins at its edge when it is larger. A font one comes back to stands as it was left.
 - **A tool changes neither text nor view** when it is chosen.
+- **What one has in hand stays where it is on the screen** when the look of a text changes: its size, line spacing, weight,
+  features or language. That is the caret while one types, else the held letter; where neither shows, the middle of what
+  shows of the text. Change a look with `Canvas::look`, which sees to it.
+- **Ctrl 0** shows the held letter, then its whole line, then all texts where there are more lines. The line with the keys
+  names the next one.
+- **A letter without a picture** never leaves a silent gap. One that is not drawn yet has the sign of the window's font,
+  pale, on the baseline and as high as the font's own heights say; one whose drawings do not blend has a warning sign.
 
 ### Colors
 

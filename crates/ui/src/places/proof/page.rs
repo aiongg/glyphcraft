@@ -456,7 +456,7 @@ impl Proof {
         }
         let Some((mark, setting, name)) = under else { return };
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        if canvas.clicked() {
+        if canvas.clicked_by(egui::PointerButton::Primary) {
             let features = sheet.key.features.iter().map(|(tag, on)| if *on { tag.clone() } else { format!("-{tag}") }).collect();
             let style = sheet.key.settings.get(setting).map(|setting| &setting.weight);
             let row = style.and_then(|style| styles::in_row(&cx.view.doc, style));

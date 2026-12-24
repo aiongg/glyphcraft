@@ -330,7 +330,7 @@ fn production_names(font: &Font, data: &GlyphData) -> HashSet<String> {
         Some(stated) => Some(stated.to_string()),
         None => known.then(|| data.production_name(&g.name, &g.unicodes)),
     };
-    font.glyphs.iter().filter(|g| g.export).filter_map(of).collect()
+    font.glyphs.iter().filter(|g| g.export).filter_map(|g| of(g)).collect()
 }
 
 /// The entries of the source's feature code, with their kind, form and place in their group.
