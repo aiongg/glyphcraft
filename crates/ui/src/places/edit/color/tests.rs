@@ -236,7 +236,7 @@ fn a_new_color_has_a_place_in_every_palette() {
 
 #[test]
 fn a_shape_of_a_full_color_layer_gets_a_gradient_in_every_weight_and_a_color_back() {
-    let mut t = at("n");
+    let mut t = at_tall("n");
     add(&mut t, "Add Full-Color Layer");
     assert!(layers(&t, "n").iter().all(|l| l.iter().map(|(_, k)| *k).eq([ColorLayerKind::FullColor])));
     chord(&mut t, "a");
@@ -367,7 +367,7 @@ fn a_picture_gets_its_size_in_every_weight() {
 
 #[test]
 fn a_dragged_stop_changes_the_letter_before_it_is_let_go_and_is_one_step() {
-    let mut t = at("n");
+    let mut t = at_tall("n");
     add(&mut t, "Add Full-Color Layer");
     chord(&mut t, "a");
     t.frames(2);
@@ -452,7 +452,7 @@ fn properties_leads_from_the_black_fill_to_the_color_layer_the_letter_has() {
 /// Typing a whole color code does not close the window: Enter does.
 #[test]
 fn the_colors_of_a_stop_stay_open_until_enter() {
-    let mut t = at("n");
+    let mut t = at_tall("n");
     add(&mut t, "Add Full-Color Layer");
     chord(&mut t, "a");
     t.frames(2);
