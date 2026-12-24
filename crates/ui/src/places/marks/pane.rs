@@ -7,17 +7,16 @@ use std::sync::Arc;
 use craft::ui::contract::{Entry as Choice, Trigger};
 use craft::ui::menu::Menu;
 use egui::{Align, Align2, Layout, Rect, Ui, pos2, vec2};
-use serde_json::json;
 
 use super::known::{Known, Spot};
 use super::paper::draw;
 use super::ready::Unbuilt;
 use super::{Axis, Marks, MarksWords, edit, fill};
+use crate::places::PlaceCx;
 use crate::places::kit::{self, Chip, number, press, say};
 use crate::places::shared::heading;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, gap, size};
-use crate::places::{PlaceCx, inset};
 
 /// Most letters a section shows.
 const SHOWN: usize = 42;
