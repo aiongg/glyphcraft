@@ -43,6 +43,7 @@ use self::numbers::{Edited, Typing};
 use self::word::{Around, Word};
 use super::kit::{self, Hint};
 use super::shared::letters::Letters;
+use super::shared::pan::{self, Move};
 use super::shared::store::View;
 use super::shared::weights::Weight;
 use super::tokens::{Look, font, size};
@@ -429,6 +430,7 @@ impl Place for Draw {
         if self.types {
             return vec![Hint::new(words.key_type.as_str(), words.key_type_does.as_str()), Hint::new("Esc", words.key_draw.as_str())];
         }
+        let hand = Hint::new(Env::of(ui).words::<pan::PanWords>().drag.as_str(), words.hand.as_str());
         vec![
             Hint::new("\u{2190} \u{2192} \u{2191} \u{2193}", words.key_nudge.as_str()),
             Hint::new("Shift", "\u{d7}10"),
@@ -436,6 +438,7 @@ impl Place for Draw {
             Hint::new("M B W U", words.key_behind.as_str()),
             Hint::new(words.key_more_keys.as_str(), words.key_more.as_str()),
             Hint::new("Space", words.key_clean.as_str()),
+            hand,
             Hint::new("S", words.key_space.as_str()),
             Hint::new("K", words.key_kern.as_str()),
         ]
@@ -480,6 +483,15 @@ impl Place for Draw {
             cx.hold_weight(weight);
         }
         self.at_layer = Some((held, layer.to_string()));
+    }
+
+    /// The usual view is the letter in the middle, as large as the paper has room for; the canvas zooms by itself.
+    fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> bool {
+        if what == Move::Back {
+            self.fitted = None;
+            self.centre = WAIT;
+        }
+        what == Move::Back
     }
 
     fn settle(&mut self) {

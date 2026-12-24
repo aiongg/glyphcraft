@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use crate::dialogs::print::Style;
-use crate::places::testing::{chord, element, go, keep, kept, key, masters, press, started, steps};
+use crate::places::testing::{chord, element, found, go, keep, kept, key, masters, pinch, press, rect, started, steps, swipe};
 use crate::testing::TestApp;
 
 /// The place that shows, and its letter.
@@ -90,4 +90,30 @@ fn a_page_is_kept_in_the_font_until_it_is_as_at_first() {
     t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
     t.frames(3);
     assert_eq!(lines(&mut t, "ooo").len(), 1);
+}
+
+#[test]
+fn the_page_scrolls_with_two_fingers_and_page_down_and_a_pinch_sets_its_size() {
+    let mut t = started();
+    go(&mut t, json!({"place": "proof"}));
+    write(&mut t, &format!("ooo\n\n{}", "hon\n\n".repeat(80)));
+    let paper = rect(&mut t, "Paper");
+    t.frame_with(vec![egui::Event::PointerMoved(paper.center())]);
+    let first = rect(&mut t, "ooo");
+    swipe(&mut t, paper.center(), egui::vec2(0.0, -40.0));
+    let now = rect(&mut t, "ooo");
+    assert!((now.min.y - first.min.y + 40.0).abs() < 1.0, "{first:?} {now:?}");
+    swipe(&mut t, paper.center(), egui::vec2(0.0, 40.0));
+    pinch(&mut t, paper.center(), 1.25);
+    let large = rect(&mut t, "ooo");
+    assert!((large.height() / first.height() - 1.25).abs() < 0.02, "{first:?} {large:?}");
+    chord(&mut t, "0");
+    assert!((rect(&mut t, "ooo").height() - first.height()).abs() < 0.5);
+    // Outside the text field the key is the page's. A click beside the lines leaves the field and opens no letter.
+    t.ok("ui.click", json!({"x": paper.left() + 12.0, "y": paper.center().y}));
+    t.frames(3);
+    key(&mut t, "PageDown", json!({}));
+    t.frames(30);
+    let down = found(&mut t, "ooo");
+    assert!(down.is_none_or(|r| r.min.y < first.min.y - 300.0), "{first:?} {down:?}");
 }

@@ -82,6 +82,7 @@ Add to them rather than making a second one.
 | `shared/line.rs` | a line of letters with kerning, given as they stand from left to right: draw it, and ask which letter or side a point is on. It does not shape |
 | `shared/order.rs` | the letters by kind; `Order::reads` says which of two letters side by side is read first and which direction kerns them |
 | `shared/letters.rs` | the list of letters on the left |
+| `shared/pan.rs` | moving and zooming the letters by hand: call `Pan::read` before you lay them out, `Pan::place` with where they usually stand, and leave the letters alone while `Pan::busy`. `pages` gives a list Page Up and Page Down |
 | `shared/mine.rs` | what a person made, in this font or on this computer: `choice` for the control, `Texts` for the texts of a place |
 | `shared/scripts.rs` | the script of a letter by its Unicode property, the main script of a font, and the straight and round letter another one is judged by in its script (`beside` for a glyph, `plain_beside` for text), and the one its stems are measured by (`straight`). No script or language is a special case: ask here instead of naming one |
 | `cx.languages` (`shared/languages.rs`) | the languages the person chose for the font, by their keys; `None` until then |

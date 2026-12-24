@@ -48,6 +48,7 @@ use shared::doc::Facts;
 use shared::ink::Ink;
 use shared::languages::Chosen;
 use shared::line::Cluster;
+use shared::pan::Move;
 use shared::store::View;
 
 /// The places, in the order of the bar.
@@ -167,6 +168,12 @@ pub trait Place {
 
     /// Everything around the letters goes away while this is true.
     fn clean(&self) -> bool {
+        false
+    }
+
+    /// Zoom In, Zoom Out and the other view commands of the menu. `true` when the place took it.
+    fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (what, cx);
         false
     }
 

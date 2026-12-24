@@ -29,6 +29,7 @@ use self::page::{Block, Mark, Sheet};
 use self::set::Shapers;
 use super::kit::{self, Hint, Icon, icon};
 use super::shared::mine::Texts;
+use super::shared::pan::{self, Move};
 use super::shared::words::{PICKER, Words};
 use super::tokens::{Look, font, gap, size};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
@@ -338,6 +339,9 @@ impl Place for Proof {
 
     fn middle(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
         self.wish = self.wish.saturating_sub(1);
+        if let Some(by) = pan::pinch(ui, canvas.rect) {
+            self.zoom = (self.zoom * by).clamp(*ZOOM.start(), *ZOOM.end());
+        }
         self.paper(ui, canvas, cx);
     }
 
@@ -372,6 +376,11 @@ impl Place for Proof {
             Key::ArrowDown => self.next_page(1),
             _ => return false,
         }
+        true
+    }
+
+    fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> bool {
+        self.zoom = what.factor().map_or(1.0, |by| (self.zoom * by).clamp(*ZOOM.start(), *ZOOM.end()));
         true
     }
 

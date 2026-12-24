@@ -11,6 +11,7 @@ use super::{Change, ChangeWords, How, fill};
 use crate::places::PlaceCx;
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Icon, icon, press_on, say};
+use crate::places::shared::pan;
 use crate::places::tokens::{Look, bold, font, gap, size};
 
 /// The room above and below a letter, in parts of its size, and under it for its name.
@@ -82,6 +83,7 @@ impl Change {
         let mut on: Vec<Pair> = Vec::new();
         kit::part(ui, room, "change.letters", egui::Layout::top_down(egui::Align::Min), |ui| {
             egui::ScrollArea::vertical().id_salt("change").auto_shrink([false, false]).show_viewport(ui, |ui, seen| {
+                pan::pages(ui, cx);
                 let origin = ui.max_rect().min + vec2(gap::M, gap::S);
                 ui.set_height(shown.len().div_ceil(columns) as f32 * cell.y + 2.0 * gap::S);
                 if let Some(y) = target

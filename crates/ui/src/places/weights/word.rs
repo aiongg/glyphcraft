@@ -99,10 +99,23 @@ impl Weights {
         let em = cx.view.em() as f32;
         let widest = rows.iter().map(|r| r.line.width).fold(1.0, f64::max) as f32;
         let scale = ((inside.width() - NAMES - 2.0 * gap::XL).max(40.0) / widest).min(tall * 0.72 / em);
-        let pointer = canvas.interact_pointer_pos().filter(|_| canvas.clicked() || canvas.double_clicked());
+        let zooms = self.read_view(ui, canvas, cx, 1.0 / scale.max(f32::EPSILON));
+        // The words stand beside the names, each in the room of its row, and move and zoom alike.
+        let room = |rect: Rect| Rect::from_min_max(pos2((rect.left() + NAMES).min(rect.right()), rect.top()), rect.max);
+        let row_at = |i: usize| Rect::from_min_size(pos2(inside.left(), inside.top() + i as f32 * tall), vec2(inside.width(), tall));
+        let usual = |rect: Rect| Stage { origin: pos2(rect.left() + NAMES, rect.center().y + em * 0.26 * scale), scale };
+        {
+            let (one, stage) = (room(row_at(0)), usual(row_at(0)));
+            let all = Rect::from_two_pos(stage.point(0.0, f64::from(em) * 0.5), stage.point(f64::from(widest), 0.0));
+            let under = |p: egui::Pos2| (0..fit).map(row_at).find(|r| r.contains(p)).map(|r| room(r).center());
+            let from_middle = -one.center().to_vec2();
+            self.pan.place_cells(zooms, one.translate(from_middle), all.translate(from_middle), under);
+        }
+        let clicked = (canvas.clicked() || canvas.double_clicked()) && !self.pan.busy();
+        let pointer = canvas.interact_pointer_pos().filter(|_| clicked);
         let mut picked: Option<(Option<usize>, Option<usize>)> = None;
         for (i, row) in rows.iter().skip(first).take(fit).enumerate() {
-            let rect = Rect::from_min_size(pos2(inside.left(), inside.top() + i as f32 * tall), vec2(inside.width(), tall));
+            let rect = row_at(i);
             let on = row.at == Some(cx.focus.weight);
             if on {
                 ui.painter().rect_filled(rect, 0.0, look.soft.gamma_multiply(0.45));
@@ -113,18 +126,20 @@ impl Weights {
             kit::text::lay_line(ui, pos2(left, y - 8.0), &row.weight.name, face, if on { look.hold } else { look.text }, NAMES - gap::XL - gap::S);
             let note = if row.drawn { words.drawn.as_str() } else { words.calculated.as_str() };
             kit::text::lay_line(ui, pos2(left, y + 9.0), note, font(size::SMALL), look.quiet, NAMES - gap::XL - gap::S);
-            let stage = Stage { origin: pos2(rect.left() + NAMES, y + em * 0.26 * scale), scale };
+            let stage = self.pan.in_cell(usual(rect), room(rect).center(), zooms.1);
+            let painter = if self.pan.moved() { ui.painter().with_clip_rect(ui.clip_rect().intersect(room(rect))) } else { ui.painter().clone() };
             let ink = if row.drawn || on { look.ink } else { look.between };
-            stage.draw(ui.painter(), cx.ink, &row.line, |_| ink);
+            stage.draw(&painter, cx.ink, &row.line, |_| ink);
             if on && let Some(p) = row.line.letters.get(self.at) {
                 let foot = (rect.bottom() - 6.0).round();
-                ui.painter().hline(stage.x(p.x)..=stage.x(p.end()), foot, Stroke::new(2.0, look.hold));
+                painter.hline(stage.x(p.x)..=stage.x(p.end()), foot, Stroke::new(2.0, look.hold));
             }
             if let Some(p) = pointer.filter(|p| rect.contains(*p)) {
-                picked = Some((row.at, stage.hit(&row.line, p.x).map(|(i, _)| i)));
+                let hit = stage.hit(&row.line, p.x).filter(|_| !self.pan.moved() || room(rect).contains(p));
+                picked = Some((row.at, hit.map(|(i, _)| i)));
             }
         }
-        if canvas.hovered() {
+        if canvas.hovered() && !self.pan.busy() {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         }
         let Some((weight, letter)) = picked else { return };

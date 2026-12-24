@@ -6,7 +6,7 @@ use glyphcraft_model::Shape;
 use serde_json::{Value, json};
 
 use crate::canvas::camera::Camera;
-use crate::places::testing::{element, enter, go, key, masters, said, sides, started, steps};
+use crate::places::testing::{chord, drag_with_space, element, enter, go, key, masters, pinch, said, sides, started, steps, swipe, wheel};
 use crate::testing::TestApp;
 
 /// The window in Draw at `glyph`, once the letter stands where it stays.
@@ -448,4 +448,48 @@ fn letters_type_as_soon_as_the_text_tool_is_chosen() {
     let items = text(&mut t)["items"].clone();
     assert_eq!(items.as_array().unwrap().len(), 4, "{items}");
     assert!(items.as_array().unwrap().contains(&json!("h")), "{items}");
+}
+
+#[test]
+fn the_paper_moves_and_zooms_by_hand_and_comes_back() {
+    let mut t = at("n");
+    let before = steps(&t);
+    let corner = on_screen(&t, 50.0, 500.0);
+    let near = |a: egui::Pos2, b: egui::Pos2| (a - b).length() < 1.0;
+
+    // Space works before any click on the paper, and a drag from a point moves no point.
+    drag_with_space(&mut t, corner, corner + egui::vec2(40.0, 30.0));
+    let now = on_screen(&t, 50.0, 500.0);
+    assert!(near(now, corner + egui::vec2(40.0, 30.0)), "{corner:?} {now:?}");
+    swipe(&mut t, corner, egui::vec2(20.0, -30.0));
+    let now = on_screen(&t, 50.0, 500.0);
+    assert!(near(now, corner + egui::vec2(60.0, 0.0)), "{corner:?} {now:?}");
+    click(&mut t, now);
+    assert_eq!(t.app.tools.selection.points.len(), 1, "a click takes the point where it is now");
+    let zoom = t.app.view.canvas.zoom;
+    pinch(&mut t, now, 1.5);
+    assert!(near(on_screen(&t, 50.0, 500.0), now), "the point under the pointer stays");
+    assert!((t.app.view.canvas.zoom / zoom - 1.5).abs() < 0.01);
+    wheel(&mut t, now, 1.0, egui::Modifiers::SHIFT);
+    let aside = on_screen(&t, 50.0, 500.0);
+    assert!(aside.x > now.x + 5.0 && (aside.y - now.y).abs() < 1.0, "Shift with the wheel goes sideways: {now:?} {aside:?}");
+
+    chord(&mut t, "0");
+    t.frames(4);
+    let back = on_screen(&t, 50.0, 500.0);
+    assert!(near(back, corner), "{corner:?} {back:?}");
+    assert_eq!(steps(&t), before);
+}
+
+/// A number that has the keyboard leaves the wheel over the paper to the paper.
+#[test]
+fn the_paper_moves_while_a_number_is_typed() {
+    let mut t = high("n");
+    let field = element(&mut t, "X");
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(3);
+    let corner = on_screen(&t, 50.0, 500.0);
+    swipe(&mut t, corner, egui::vec2(20.0, -30.0));
+    let now = on_screen(&t, 50.0, 500.0);
+    assert!((now - corner - egui::vec2(20.0, -30.0)).length() < 1.0, "{corner:?} {now:?}");
 }
