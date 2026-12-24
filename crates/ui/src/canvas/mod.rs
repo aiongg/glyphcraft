@@ -281,7 +281,7 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) -> eg
             }
         }
         if let Some(edit) = anchor.as_mut() {
-            let at = model.glyph.as_ref().and_then(|g| g.layer.anchors.iter().find(|a| a.name == edit.anchor));
+            let at = model.glyph.as_ref().and_then(|g| g.layer.anchors.iter().rfind(|a| a.name == edit.anchor));
             let at = at.map(|a| camera.to_screen(glyphcraft_geom::Point::new(a.x, a.y))).filter(|p| p.x.is_finite() && p.y.is_finite());
             if let Some(at) = at {
                 anchor_editor::show(ui, anchor_editor::EditorProps { edit, at });

@@ -126,7 +126,7 @@ pub(crate) fn copy_side(layer: &mut Layer, from: LayerSide, pick: Option<&Pick>,
     }
     dst.shapes.extend(shapes);
     for a in anchors {
-        match dst.anchors.iter_mut().find(|e| e.name == a.name) {
+        match dst.anchors.iter_mut().rfind(|e| e.name == a.name) {
             Some(existing) => *existing = a,
             None => dst.anchors.push(a),
         }
