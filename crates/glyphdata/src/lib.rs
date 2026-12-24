@@ -31,6 +31,7 @@ pub mod items;
 mod names;
 mod order;
 mod record;
+pub mod regions;
 mod search;
 pub mod sets;
 mod tables;
