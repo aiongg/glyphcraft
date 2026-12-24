@@ -86,6 +86,7 @@ impl Marks {
             State::Sits => {}
             State::Loose => self.no_place(ui, cx, &known, shape.loose(&known), words),
             State::Lacks => self.not_there(ui, cx, &known, &signs, words),
+            State::Unwritten => inset(ui, gap::L, |ui| note(ui, words.unwritten_text.as_str())),
         }
         self.held_by(ui, cx, &known, words);
         self.as_one(ui, cx, &known, &signs, &shape, words);

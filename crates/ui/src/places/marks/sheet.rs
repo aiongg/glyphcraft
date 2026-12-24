@@ -178,6 +178,10 @@ impl Sheet {
         if entry.kind == Kind::Mark {
             let letter = self.held.first().cloned();
             self.held = letter.into_iter().chain([Sign::typed(doc, code)]).collect();
+            if let Some(script) = known.bound(&entry.name).filter(|_| self.ask.language.is_none()) {
+                self.ask.script = Some(script.clone());
+                self.ask.chosen = false;
+            }
         } else if known.letter(entry) || apart(&known.data, code).is_some() {
             let mark = self.held.get(1..).and_then(<[Sign]>::last).cloned();
             self.held = match apart(&known.data, code) {
@@ -187,6 +191,7 @@ impl Sheet {
             self.ask.upper = entry.kind.plain() == Kind::Upper;
             if self.ask.language.is_none() {
                 self.ask.script = known.script(&entry.name).or(self.ask.script.take());
+                self.ask.chosen = false;
             }
         }
         // The grid finds the cell again.
@@ -265,13 +270,14 @@ impl Sheet {
     }
 
     pub fn save(&self) -> Value {
-        json!({ "language": self.ask.language, "script": self.ask.script, "upper": self.ask.upper, "size": self.size, "looked": self.looked.write() })
+        json!({ "language": self.ask.language, "script": self.ask.script.as_ref().filter(|_| self.ask.chosen), "upper": self.ask.upper, "size": self.size, "looked": self.looked.write() })
     }
 
     pub fn restore(&mut self, state: &Value) {
         let short = |key: &str| state.get(key).and_then(Value::as_str).filter(|s| s.len() <= 64).map(str::to_string);
         self.ask.language = short("language");
         self.ask.script = short("script");
+        self.ask.chosen = self.ask.script.is_some();
         self.ask.upper = state.get("upper").and_then(Value::as_bool) == Some(true);
         if let Some(size) = state.get("size").and_then(Value::as_f64).filter(|s| s.is_finite()) {
             self.size = (size as f32).clamp(*SIZES.start(), *SIZES.end());
@@ -298,6 +304,7 @@ impl Marks {
             let choices: Vec<Choice<String>> = grid.scripts.iter().map(|s| Choice::new(s.clone(), known.data.script_display_name(s))).collect();
             if let Some(script) = kit::pick(ui, words.script.as_str(), &now, &choices, PICK) {
                 self.sheet.ask.script = Some(script);
+                self.sheet.ask.chosen = true;
                 self.sheet.ask.first = None;
             }
         }
@@ -418,6 +425,8 @@ impl Marks {
         if grid.rows.is_empty() || grid.columns.is_empty() {
             let (head, more) = if self.sheet.ask.language.is_some() {
                 (words.no_marks_written.as_str(), "")
+            } else if !known.marks.is_empty() {
+                (words.no_script_marks.as_str(), "")
             } else {
                 (words.no_font_marks.as_str(), words.no_font_marks_text.as_str())
             };
@@ -565,6 +574,7 @@ impl Marks {
             State::Sits => {}
             State::Loose => name = format!("{name}, {}", words.no_place.as_str()),
             State::Lacks => name = format!("{name}, {}", words.not_there.as_str()),
+            State::Unwritten => name = format!("{name}, {}", words.unwritten.as_str()),
         }
         let response = press_on(ui, rect, ui.scope_id().with(("combination", at)), &name, true, on);
         if on {
@@ -578,6 +588,10 @@ impl Marks {
         let start = pos2(rect.center().x - laid.width as f32 * scale / 2.0, base);
         match shape.state {
             State::Sits => laid.draw(ui, cx, start, scale, look.ink, look.pale),
+            // A dot for a mark without a place, and in every sheet for what nobody writes.
+            State::Unwritten => {
+                ui.painter().circle_filled(rect.center(), 1.5, look.pale);
+            }
             State::Loose if grid.used.is_none() => {
                 ui.painter().circle_filled(rect.center(), 1.5, look.pale);
             }
@@ -632,7 +646,7 @@ impl Marks {
         let line = self.sheet.line();
         if !back
             && !self.sheet.shapes.waiting().contains(&line)
-            && let Some(shape) = self.sheet.shapes.get(&line).filter(|s| s.state == State::Sits)
+            && let Some(shape) = self.sheet.shapes.get(&line).filter(|s| matches!(s.state, State::Sits | State::Unwritten))
         {
             let sum = self.sheet.sum(&line, &shape, known, cx);
             self.sheet.looked.mark(&title, &line, sum);
@@ -649,7 +663,8 @@ impl Marks {
             let signs = grid.signs(at);
             if grid.used.is_none() {
                 let names: Option<Vec<Arc<str>>> = signs.iter().map(|s| s.glyph.clone()).collect();
-                if names.is_none_or(|n| known.compose(weight, &n).is_none()) {
+                let unwritten = self.sheet.shapes.get(&text(&signs, self.sheet.joint)).is_some_and(|s| s.state == State::Unwritten);
+                if unwritten || names.is_none_or(|n| known.compose(weight, &n).is_none()) {
                     return false;
                 }
             }

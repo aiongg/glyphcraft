@@ -74,6 +74,10 @@ craft::ui::words! {
         lacking: "glyphcraftMarks.lacking" = "{count} missing";
         looked: "glyphcraftMarks.looked" = "{seen} of {count} looked at";
         no_marks_written: "glyphcraftMarks.noMarksWritten" = "The list of this language names no marks the sheet can show";
+        no_script_marks: "glyphcraftMarks.noScriptMarks" = "No mark of the font goes with these letters";
+        /// The font takes the letter and the mark apart: nobody writes them together.
+        unwritten: "glyphcraftMarks.unwritten" = "not written so";
+        unwritten_text: "glyphcraftMarks.unwrittenText" = "This letter does not take the mark: text shows it on a dotted circle.";
         no_place: "glyphcraftMarks.noPlace" = "no place";
         not_there: "glyphcraftMarks.notThere" = "not in the font";
         unshaped: "glyphcraftMarks.unshaped" = "Shown without the font's features: {reason}";
@@ -252,6 +256,14 @@ enum How {
     Presses { at: f64 },
 }
 
+/// The letters of a script without a place, and the state of the font they were looked up in.
+struct Lack {
+    known: Rc<Known>,
+    spot: Arc<str>,
+    script: Option<String>,
+    list: Rc<Vec<Arc<str>>>,
+}
+
 /// The state of one instance of Marks.
 pub struct Marks {
     pub mode: Mode,
@@ -270,7 +282,7 @@ pub struct Marks {
     /// The number on the paper that is being typed; `true` until the field has the keyboard.
     typing: Option<bool>,
     /// The letters without the held place, and what they were looked up for.
-    lack: Option<(Rc<Known>, Arc<str>, Rc<Vec<Arc<str>>>)>,
+    lack: Option<Lack>,
     unbuilt: Option<(Rc<Known>, Rc<Vec<Unbuilt>>)>,
     /// So many letters were built: to be said in the next pass.
     built: Option<usize>,
@@ -419,15 +431,17 @@ impl Marks {
     }
 
     /// The letters without the place `spot`; worked out once per change of the font.
-    fn lacking(&mut self, known: &Rc<Known>, spot: &Arc<str>) -> Rc<Vec<Arc<str>>> {
-        if let Some((seen, name, list)) = &self.lack
-            && Rc::ptr_eq(seen, known)
-            && name == spot
+    fn lacking(&mut self, known: &Rc<Known>, spot: &Arc<str>, glyph: &str) -> Rc<Vec<Arc<str>>> {
+        let script = known.script(glyph);
+        if let Some(lack) = &self.lack
+            && Rc::ptr_eq(&lack.known, known)
+            && lack.spot == *spot
+            && lack.script == script
         {
-            return Rc::clone(list);
+            return Rc::clone(&lack.list);
         }
-        let list = Rc::new(known.lacking(spot));
-        self.lack = Some((Rc::clone(known), Arc::clone(spot), Rc::clone(&list)));
+        let list = Rc::new(known.lacking(spot, script.as_ref()));
+        self.lack = Some(Lack { known: Rc::clone(known), spot: Arc::clone(spot), script, list: Rc::clone(&list) });
         list
     }
 

@@ -82,8 +82,14 @@ impl Marks {
             self.only = None;
         }
         if let Some(at) = &now {
+            // Many marks on one spot are told apart by their outlines.
             for put in sitting.iter().filter(|_| self.only.is_none()) {
-                cx.ink.letter(&clip, &cx.view.get(&put.name), stage.point(at.x + put.dx, at.y + put.dy), scale, look.pale);
+                let (mark, point) = (cx.view.get(&put.name), stage.point(at.x + put.dx, at.y + put.dy));
+                if sitting.len() == 1 {
+                    cx.ink.letter(&clip, &mark, point, scale, look.pale);
+                } else {
+                    cx.ink.outline(&clip, &mark, point, scale, Stroke::new(1.0, look.pale));
+                }
             }
             if let Some(on) = at.name.strip_prefix('_')
                 && let Some(carrier) = known.carrier(&held, on)
@@ -240,7 +246,7 @@ impl Marks {
         // What a cell shows, and the glyph a press is about.
         let mut cells: Vec<(Arc<str>, Vec<Put>)> = Vec::new();
         if let Some(on) = at.name.strip_prefix('_') {
-            let script = known.script(&held);
+            let script = known.bound(&held).cloned();
             let entries = known.order.entries.iter().filter(|e| (e.kind == Kind::Mark || known.letter(e)) && e.name != held);
             let same = entries.filter(|e| script.is_none() || known.script(&e.name) == script).take(CARRIERS);
             for e in same {
