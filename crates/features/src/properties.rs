@@ -100,6 +100,16 @@ fn unicode_bidi_type(cp: u32) -> Option<Bidi> {
     }
 }
 
+/// Whether `cp` is a strong right-to-left character.
+pub fn is_right_to_left(cp: u32) -> bool {
+    unicode_bidi_type(cp) == Some(Bidi::RightToLeft)
+}
+
+/// Whether the script of an OpenType script tag is written right to left.
+pub fn is_right_to_left_script(tag: [u8; 4]) -> bool {
+    ot_tag_to_script(Tag::new(&tag)).is_some_and(|script| ScriptDirection::for_script(&script) == ScriptDirection::RightToLeft)
+}
+
 /// The glyphs of each property value (ufo2ft's `classify`). `char_map` maps code points to
 /// glyphs. With `gsub`, a value also gets the glyphs its glyphs reach through the substitutions
 /// that the glyphs without any value do not reach on their own; a closure that cannot be read
