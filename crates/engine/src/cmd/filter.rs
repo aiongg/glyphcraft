@@ -124,8 +124,9 @@ fn run_filter(s: &mut Session, v: &Value, f: &'static dyn Filter) -> Result<Valu
     let args = Args::new(f.params(), given).map_err(|e| p.bad(e))?;
     let font = s.font()?;
     let scope = scope(&p, font)?;
+    let only = chosen_paths(&p, f, &scope, font)?;
     for key in ["side", "shapes", "anchors", "guides", "annotations"] {
-        if p.get(key).is_some() {
+        if p.get(key).is_some() && !(key == "shapes" && only.is_some()) {
             return Err(p.bad(format!("`{key}` is not taken: a filter changes the paths of whole layers")));
         }
     }
@@ -161,7 +162,7 @@ fn run_filter(s: &mut Session, v: &Value, f: &'static dyn Filter) -> Result<Valu
                 metrics,
                 ..Context::default()
             };
-            filter_layer(&p, layer, f, &args, cx, selected.as_ref())
+            filter_layer(&p, layer, f, &args, cx, (selected.as_ref(), only.as_ref()))
         })
     })?;
     let mut v = out.to_json();
@@ -171,6 +172,22 @@ fn run_filter(s: &mut Session, v: &Value, f: &'static dyn Filter) -> Result<Valu
         o.insert("string".into(), json!(FilterString::write(f, &args, &[], &[])));
     }
     Ok(v)
+}
+
+/// The filters that also change some paths of a layer alone, named in `shapes`.
+const TAKES_PATHS: [&str; 1] = ["filter.offsetCurve"];
+
+/// The paths that `shapes` names, for a filter that takes them; `None` without the list.
+fn chosen_paths(p: &Params, f: &dyn Filter, scope: &Scope, font: &Font) -> Result<Option<HashSet<usize>>> {
+    if p.get("shapes").is_none() || !TAKES_PATHS.contains(&f.id()) {
+        return Ok(None);
+    }
+    if !scope.single || p.get("layers").is_some() {
+        return Err(p.bad("`shapes` names paths in one layer: give `glyph` and at most one `layer`"));
+    }
+    let t = Targets::parse(p)?;
+    t.resolve(font)?;
+    Ok(Some(t.shapes.iter().copied().collect()))
 }
 
 /// A JSON parameter as a filter argument.
@@ -235,9 +252,16 @@ fn master_data(font: &Font) -> HashMap<String, MasterData> {
 const BACK_UP_FIRST: [&str; 1] = ["filter.hatchOutline"];
 
 /// Runs `f` on the paths of `layer`, locked ones included. `selected`: the node selection of a single-layer
-/// run.
-fn filter_layer(p: &Params, layer: &mut Layer, f: &dyn Filter, args: &Args, cx: Context, selected: Option<&Targets>) -> Result<Option<String>> {
-    let (contours, slots, sources) = layer_contours(layer);
+/// run. `only`: the paths it changes, instead of all.
+fn filter_layer(
+    p: &Params,
+    layer: &mut Layer,
+    f: &dyn Filter,
+    args: &Args,
+    cx: Context,
+    (selected, only): (Option<&Targets>, Option<&HashSet<usize>>),
+) -> Result<Option<String>> {
+    let (contours, slots, sources) = layer_contours(layer, only);
     if contours.is_empty() {
         return Ok(None);
     }
@@ -260,10 +284,10 @@ fn filter_layer(p: &Params, layer: &mut Layer, f: &dyn Filter, args: &Args, cx: 
 }
 
 /// The paths of `layer` as contours, the shape index of each, and the (shape, node)
-/// address of every node; a node's tag is its index in that list.
-fn layer_contours(layer: &Layer) -> (Vec<Contour>, Vec<usize>, Vec<(usize, usize)>) {
+/// address of every node; a node's tag is its index in that list. `only` names the paths to take, instead of all.
+fn layer_contours(layer: &Layer, only: Option<&HashSet<usize>>) -> (Vec<Contour>, Vec<usize>, Vec<(usize, usize)>) {
     let (mut contours, mut slots, mut sources) = (Vec::new(), Vec::new(), Vec::new());
-    for (si, shape) in layer.shapes.iter().enumerate() {
+    for (si, shape) in layer.shapes.iter().enumerate().filter(|(si, _)| only.is_none_or(|only| only.contains(si))) {
         let Shape::Path(path) = shape else { continue };
         let nodes = path
             .nodes
