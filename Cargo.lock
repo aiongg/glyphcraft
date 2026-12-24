@@ -3505,6 +3505,7 @@ name = "glyphcraft-format"
 version = "0.0.1"
 dependencies = [
  "craft-atomic",
+ "glyphcraft-geom",
  "glyphcraft-model",
  "miniz_oxide 0.8.9",
  "serde",
@@ -3636,6 +3637,7 @@ dependencies = [
 name = "glyphcraft-io-ufo"
 version = "0.0.1"
 dependencies = [
+ "glyphcraft-geom",
  "glyphcraft-hinting",
  "glyphcraft-model",
  "glyphcraft-plist",

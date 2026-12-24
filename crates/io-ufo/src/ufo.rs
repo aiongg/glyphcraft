@@ -46,6 +46,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_geom::parallel::{Failure, map};
 use glyphcraft_model::fc_keys::CONTOUR_NAME;
 use glyphcraft_model::{
     Anchor, Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Group, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning,
@@ -476,6 +477,15 @@ pub(crate) fn kept_default_layer(m: &Master) -> String {
         .unwrap_or_else(|| "public.default".to_string())
 }
 
+/// A GLIF file of a layer: the glyph `contents.plist` lists it for, its name in the layer's folder, its text, and what
+/// messages call it.
+struct GlifJob<'a> {
+    name: &'a str,
+    file: &'a str,
+    text: &'a str,
+    at: String,
+}
+
 /// Reads the UFO in `files` as the master `master_id`.
 pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
     read_master_as(files, master_id, None)
@@ -705,14 +715,16 @@ pub(crate) fn read_master_as(files: &Files, master_id: &str, named: Option<Named
         let (mut doubled, mut absent, mut empty, mut commented) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let mut problems: BTreeMap<glif::Problem, Vec<String>> = BTreeMap::new();
         let mut skipped = Dict::new();
-        for (name, entry) in &contents.entries {
+        let mut jobs: Vec<GlifJob<'_>> = Vec::with_capacity(contents.entries.len());
+        // Lists the files to read; an error counts once the files before it have been read.
+        let listing = contents.entries.iter().try_for_each(|(name, entry)| -> Result<()> {
             let name = name.as_str();
             let file = last.get(name).copied().unwrap_or(entry);
             if entry.as_str().is_some() && entry.as_str() != file.as_str() {
                 doubled.push(format!("{name} ({})", entry.as_str().unwrap_or_default()));
             }
             if !seen.insert(name) {
-                continue;
+                return Ok(());
             }
             let file = file.as_str().ok_or_else(|| bad(&contents_shown, format!("`{name}` has no file name")))?;
             if !is_plain_file(file) {
@@ -729,12 +741,23 @@ pub(crate) fn read_master_as(files: &Files, master_id: &str, named: Option<Named
                         .ok_or_else(|| bad(&contents_shown, format!("more than {MAX_SKIPPED} glyph files are missing or empty")))?;
                     // The name is new here; looking for it would make reading quadratic.
                     skipped.entries.push((name.into(), str_value(file)));
-                    continue;
+                    return Ok(());
                 }
             };
-            consumed.insert(path.clone());
-            let id = if is_default { master_id.to_string() } else { layer_id(master_id, layer_name) };
-            let g = glif::read(glif_text, &shown(&path), &id, master_id)?;
+            jobs.push(GlifJob { name, file, text: glif_text, at: shown(&path) });
+            consumed.insert(path);
+            Ok(())
+        });
+        let id = if is_default { master_id.to_string() } else { layer_id(master_id, layer_name) };
+        let read = map(&jobs, || (), |(), _, job| glif::read(job.text, &job.at, &id, master_id)).map_err(|failure| match failure {
+            Failure::Failed(e) => e,
+            Failure::Cancelled => bad(&contents_shown, "reading was stopped"),
+            Failure::Panicked { index, message } => {
+                bad(jobs.get(index).map_or(&contents_shown, |job| &job.at), format!("the reader failed on it: {message}"))
+            }
+        })?;
+        listing?;
+        for (GlifJob { name, file, .. }, g) in jobs.into_iter().zip(read) {
             if g.comments {
                 commented.push(name.to_string());
             }

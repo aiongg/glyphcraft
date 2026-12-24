@@ -222,6 +222,9 @@ fn lost_lines(lost: impl IntoIterator<Item = String>) -> Vec<String> {
 /// Reads the font's JSON, with the keys this build does not know folded into it, and a line for each
 /// kind of key that has no place.
 pub fn parse(json: &str) -> Result<(Font, Vec<String>), serde_json::Error> {
+    if let Some(font) = crate::glyph_parts::read(json) {
+        return Ok((font, Vec::new()));
+    }
     let mut d = serde_json::Deserializer::from_str(json);
     let (font, skipped) = read(&mut d)?;
     d.end()?;
@@ -305,6 +308,13 @@ pub fn to_value(font: &Font) -> Result<Value, serde_json::Error> {
         }
     }
     serde_json::to_value(font)
+}
+
+/// `item` (the font, or one glyph of it) as JSON when it holds no folded key; `None` when [`to_value`]
+/// has to put one back.
+pub fn to_value_as_is<T: Serialize>(item: &T) -> Result<Option<Value>, serde_json::Error> {
+    let mut v = serde_json::to_value(item)?;
+    Ok((!lift(&mut v, true)).then_some(v))
 }
 
 /// The path and value of a folded key; `None` for any other entry.
