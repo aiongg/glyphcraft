@@ -364,26 +364,29 @@ fn duplicate_glyph(s: &mut Session, v: &Value) -> Result<Value> {
 /// Puts a copy of each glyph of `made`, an original and the free name of its copy, right after the original in the
 /// glyph order, with everything but the code points. Each original is named once.
 pub(super) fn insert_copies(s: &mut Session, label: &str, made: &[(String, String)]) -> Result<()> {
-    s.edit(label, |font| {
-        if font.glyphs.len().saturating_add(made.len()) > MAX_GLYPHS {
-            return Err(ModelError::TooManyGlyphs.into());
+    s.edit(label, |font| put_copies(font, made))
+}
+
+/// [`insert_copies`] as a part of an edit.
+pub(super) fn put_copies(font: &mut Font, made: &[(String, String)]) -> Result<()> {
+    if font.glyphs.len().saturating_add(made.len()) > MAX_GLYPHS {
+        return Err(ModelError::TooManyGlyphs.into());
+    }
+    let names: HashMap<&str, &str> = made.iter().map(|(glyph, copy)| (glyph.as_str(), copy.as_str())).collect();
+    let mut out = Vec::with_capacity(font.glyphs.len().saturating_add(made.len()));
+    for g in font.glyphs.as_arcs() {
+        out.push(Arc::clone(g));
+        if let Some(name) = names.get(g.name.as_str()) {
+            let mut copy = Glyph::clone(g);
+            copy.name = (*name).to_string();
+            copy.unicodes.clear();
+            copy.file_name = None;
+            out.push(Arc::new(copy));
         }
-        let names: HashMap<&str, &str> = made.iter().map(|(glyph, copy)| (glyph.as_str(), copy.as_str())).collect();
-        let mut out = Vec::with_capacity(font.glyphs.len().saturating_add(made.len()));
-        for g in font.glyphs.as_arcs() {
-            out.push(Arc::clone(g));
-            if let Some(name) = names.get(g.name.as_str()) {
-                let mut copy = Glyph::clone(g);
-                copy.name = (*name).to_string();
-                copy.unicodes.clear();
-                copy.file_name = None;
-                out.push(Arc::new(copy));
-            }
-        }
-        font.glyphs = GlyphTable::from_glyphs(out);
-        glyphcraft_model::ufo_kept::copy_glyphs(font, made);
-        Ok(())
-    })
+    }
+    font.glyphs = GlyphTable::from_glyphs(out);
+    glyphcraft_model::ufo_kept::copy_glyphs(font, made);
+    Ok(())
 }
 
 // ── Add to Font (Glyph Info window) ─────────────────────────────────────────────────────────────
