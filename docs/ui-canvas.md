@@ -59,6 +59,9 @@ it replaces them. The code is `crates/ui/src/places/edit/`; the contract of a pl
 
 ### Texts are noted, not made
 
+Words a font is shown with are nobody's (`Text::given`) until one writes in them, and a save leaves them out beside a text
+somebody wrote.
+
 Typing, a size or a weight chosen to look at something must not mark a font as changed, nor stand between two undo steps
 of a drawing. So the texts are a note of the font (`edit.texts`, `font.record.note`): they travel with it from its next
 save. `Place::save` keeps them on this computer too, for fonts that have none.
@@ -239,8 +242,10 @@ the held letter alone, and paints every other letter itself.
   letter, set `view.canvas` to `Eye::lend`, show `canvas::show` with its metrics off, then `Eye::take_back`. So there is
   one view, at any size of text, and today's tools, snapping and panels work as they are.
 - `Tool::draws` says that the held letter is left out of the painted ones.
-- At a weight nobody drew, drawing moves the text to the nearest drawing and says so, as Draw does. Space and Kern work
-  there.
+- At a weight between two drawings the letters stay filled under the drawing tools too. A press or a drag on the held
+  letter offers a drawing of it there (`Outline::offer_drawing`, `Layers::draw_between`). Space and Kern work there.
+- The hand of today's canvas (Space, Cmd+Space) sends its move after the pass; the next one takes it over before anything
+  is painted (`Outline::take_view`).
 - `ViewState::tool` is never `text` in Edit. When a menu sets it, Edit takes its own Text tool and puts Select back.
 - **Two canvases side by side:** texts, view, held letter and tools are already one per slot. Only drawing is not: the slot
   with the keys draws, the other shows its letter filled. To draw in both, `ViewState`'s camera, letter, master, tool and

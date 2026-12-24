@@ -95,7 +95,7 @@ pub(super) fn on_curve_order(path: &Path, segs: &[Segment]) -> Vec<usize> {
 }
 
 /// The path drawn the other way round. A closed path keeps its start node.
-pub(super) fn reversed(path: &Path) -> Result<Path, String> {
+pub(in crate::cmd) fn reversed(path: &Path) -> Result<Path, String> {
     if path.is_implied_spline() {
         let mut out = path.clone();
         if let Some(rest) = out.nodes.get_mut(1..) {
