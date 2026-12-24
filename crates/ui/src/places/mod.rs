@@ -50,6 +50,7 @@ use serde_json::{Value, json};
 
 use crate::app::{GlyphCraftApp, Msg, Preview};
 use crate::shell::line_work::LinesNow;
+use edit::checks::repairs::{Pressed, Repairs};
 use kit::Hint;
 use shared::doc::Facts;
 use shared::ink::Ink;
@@ -389,6 +390,7 @@ pub struct PlaceCx<'a> {
     folded: &'a dyn Fn(&str) -> bool,
     /// The change that is open, by the slot that began it.
     change: &'a mut Option<Id>,
+    repairs: &'a mut Repairs,
     /// The open change ended without the place saying so.
     ended: bool,
     app: &'a mut GlyphCraftApp,
@@ -412,6 +414,18 @@ impl PlaceCx<'_> {
         self.end();
         let command = CommandRef::with_params(id, params);
         self.app.sent.push(Msg::Ask(Question { slot: self.slot, place: self.place, tag, command }));
+    }
+
+    /// Has faults repaired on a copy of the font beside the window. The frame puts the result in as one undo step, wherever
+    /// one is then, unless the font changed meanwhile.
+    pub fn repair(&mut self, pressed: Pressed) {
+        self.end();
+        self.repairs.press(self.app, pressed);
+    }
+
+    /// The repairs that are under way.
+    pub fn repairs(&self) -> &Repairs {
+        self.repairs
     }
 
     /// What an engine query says now. Commands that change something are refused: they go through [`PlaceCx::run`].

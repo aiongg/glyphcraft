@@ -49,6 +49,7 @@ use glyphcraft_model::axes;
 use serde_json::{Value, json};
 
 use self::arrange::{Arrangement, Beside, Setups, SlotSetup, Visits};
+use super::edit::checks::repairs::Repairs;
 use super::edit::frame::{self as edit_frame, Dock};
 use super::info;
 use super::kit::{self, Hint};
@@ -235,6 +236,8 @@ pub struct Places {
     status_seen: String,
     /// The change that is open, by the slot that began it.
     change: Option<Id>,
+    /// The repairs one pressed for in Checks.
+    pub(in crate::places) repairs: Repairs,
     /// Replies on their way to the places that asked.
     pub(crate) answers: Vec<(Question, Result<Value, String>)>,
     /// The view models of the old window are read by something that shows, or a command from outside the places ran.
@@ -284,6 +287,7 @@ impl Places {
             weights_row: None,
             status_seen: String::new(),
             change: None,
+            repairs: Repairs::default(),
             answers: Vec::new(),
             old_models_due: true,
             slots_made: 2,
@@ -603,6 +607,7 @@ impl Places {
                 asks: &mut asks,
                 folded: &folded,
                 change: &mut change,
+                repairs: &mut self.repairs,
                 ended: false,
                 app: &mut *app,
             };
@@ -750,10 +755,14 @@ impl Places {
 pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     let Some(mut places) = app.places.take() else { return };
     let begun = timing::clock();
+    let repaired = timing::time("repairs", || places.repairs.poll(app, ui));
     timing::time("read", || places.read(app));
     timing::time("renew", || places.store.renew(&mut app.session));
     places.deliver(app);
     places.listen(app);
+    if let Some(words) = repaired {
+        places.say(ui.input(|i| i.time), words);
+    }
     places.ink.begin();
     edit_frame::begin(&mut places, app);
     app.places = Some(places);
