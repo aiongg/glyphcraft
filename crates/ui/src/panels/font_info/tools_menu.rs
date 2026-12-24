@@ -5,8 +5,6 @@
 //! Add Release Fields adds the empty General fields a font should fill in before release ([`RELEASE_FIELDS`]) that the
 //! font does not have, as one undo step.
 
-use craft::behavior::IconId;
-use craft::ui::buttons::IconButton;
 use craft::ui::contract::{Entry, Props as _, Show as _, Trigger};
 use craft::ui::menu::Menu;
 use craft::ui::runtime::env::{Env, Label};
@@ -18,6 +16,7 @@ use super::masters_tab::open_dialog;
 use crate::app::Msg;
 use crate::app::models::font_info::RowModel;
 use crate::dialogs::font_info_tools as tools;
+use crate::icons;
 
 craft::ui::words! {
     /// The words of the menus.
@@ -62,7 +61,7 @@ fn item(id: &'static str, label: &Label, why_not: Option<&Label>) -> Entry<&'sta
 
 /// The menu button named `label`; the item picked.
 fn menu(ui: &mut Ui, salt: &'static str, label: &Label, items: &[Entry<&'static str>]) -> Option<&'static str> {
-    let button = IconButton::new(IconId::new("more")).label(label.clone()).tooltip(label.clone()).id_salt((salt, "button")).show(ui);
+    let button = icons::button("more").label(label.clone()).tooltip(label.clone()).id_salt((salt, "button")).show(ui);
     Menu::new(label.clone()).id_salt((salt, "menu")).opened_by(&button.response, Trigger::Click).pick(ui, items).picked
 }
 

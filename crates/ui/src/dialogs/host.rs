@@ -7,9 +7,8 @@
 
 use std::borrow::Cow;
 
-use craft::behavior::{DisplayOrder, IconId, ItemSource, SelectionChange};
+use craft::behavior::{DisplayOrder, ItemSource, SelectionChange};
 use craft::theme::variant::Tone;
-use craft::ui::buttons::IconButton;
 use craft::ui::contract::{Bind, CollectionEvent, Entry, Props as _, Show as _, ShowCollection as _, Trigger};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::display::Text;
@@ -26,6 +25,7 @@ use serde_json::{Map, Value};
 use super::fields::Field;
 use super::form::{self, OpenDialog};
 use crate::app::GlyphCraftApp;
+use crate::icons;
 
 craft::ui::words! {
     /// The words of the spec dialogs beside the common OK and Cancel.
@@ -235,7 +235,7 @@ pub fn view(ui: &mut Ui, v: &FormView, rows: &mut DialogFields) -> Shown {
         let label = words.actions.clone();
         let action = &mut action;
         dialog = dialog.footer_extra(move |ui| {
-            let more = IconButton::new(IconId::new("more")).label(label.clone()).show(ui);
+            let more = icons::button("more").label(label.clone()).show(ui);
             if let Some(id) = Menu::new(label.clone()).opened_by(&more, Trigger::Click).pick(ui, &actions).picked {
                 *action = Some(id);
             }

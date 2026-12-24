@@ -12,9 +12,8 @@
 
 use std::collections::BTreeSet;
 
-use craft::behavior::IconId;
 use craft::theme::variant::Tone;
-use craft::ui::buttons::{Button, IconButton};
+use craft::ui::buttons::Button;
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
@@ -32,6 +31,7 @@ use serde_json::{Map, Value, json};
 use super::os2_bits::stored_value;
 use crate::app::models::font_info::plain_text;
 use crate::app::{GlyphCraftApp, Msg};
+use crate::icons;
 use crate::panels::font_info::param_value::refusal;
 use crate::shell::font_info::{InfoDialog, Target};
 
@@ -262,7 +262,7 @@ fn record_row(ui: &mut Ui, kind: RecordKind, record: &mut Record, at: usize, wor
             }
         }
         if kind != RecordKind::NameEntry {
-            let minus = IconButton::new(IconId::new("minus")).label(words.remove.clone()).tooltip(words.remove.clone());
+            let minus = icons::button("minus").label(words.remove.clone()).tooltip(words.remove.clone());
             removed = minus.id_salt(("minus", at)).show(ui).clicked();
         }
     });
