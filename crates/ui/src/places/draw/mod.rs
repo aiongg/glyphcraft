@@ -334,7 +334,9 @@ impl Draw {
         if self.stems {
             self.stems(ui, cx, &edited, &camera, free);
         }
-        self.numbers(ui, room, cx, &edited, &camera, free && !edited.beside);
+        if cx.old_window().view.display.info {
+            self.numbers(ui, room, cx, &edited, &camera, free && !edited.beside);
+        }
         Some(edited)
     }
 }
@@ -632,11 +634,13 @@ impl Place for Draw {
 /// Escape on the canvas that no tool took: it closes the panel in front, puts the tool down, lets go of what is selected,
 /// and then goes to all letters.
 pub fn escape(app: &mut GlyphCraftApp) -> Result<(), String> {
-    let mut second = false;
+    let (mut second, mut hints) = (false, false);
     if let Some(mut places) = app.places.take() {
         let press = Press { key: Key::Escape, mods: Modifiers::NONE, repeat: false };
         let closed = super::frame::panels::key(&mut places, app, press);
         second = places.on_second && places.second.is_some();
+        let slot = places.active();
+        hints = slot.place == super::edit::DEF.id && slot.made.get(slot.place).is_some_and(|made| made.held_tool() == "hint");
         app.places = Some(places);
         if closed {
             return Ok(());
@@ -645,6 +649,11 @@ pub fn escape(app: &mut GlyphCraftApp) -> Result<(), String> {
     if !bar::selects(app.view.tool) {
         let tool = bar::select_tool(app.view.display.match_when_editing);
         return app.apply_msg(Msg::View(ViewMsg::SelectTool(tool)));
+    }
+    // Under the PostScript hints of Edit the canvas selects: that tool is put down like the others.
+    if hints {
+        let go = json!({ "place": super::edit::DEF.id, "second": second, "tool": "select" });
+        return app.apply_msg(Msg::Shell(CommandRef::with_params("places.go", go)));
     }
     if !app.tools.selection.is_empty() {
         app.tools.selection = Selection::new();

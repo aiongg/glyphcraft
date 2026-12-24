@@ -8,6 +8,7 @@
 //! | [`hit`] | what a point is on |
 //! | [`tool`] | what a tool is, and the list of them |
 //! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
+//! | [`shows`] | the eye: what shows on the canvas |
 //! | [`frame`] | the dock around the canvas: the rail and the panels |
 //! | [`outline`], [`typing`], [`space`], [`kern`], [`hand`] | the tools |
 //!
@@ -24,6 +25,7 @@ pub mod lay;
 pub mod layers;
 pub mod outline;
 mod pane;
+pub mod shows;
 pub mod space;
 pub mod texts;
 pub mod tool;
@@ -558,8 +560,8 @@ impl Canvas {
         other.then_some(glyph)
     }
 
-    /// The tint of the strip, and the height lines with their names.
-    fn paint_ground(&self, painter: &Painter, look: &Look) {
+    /// The tint of the strip, and the height lines with their names where `heights` and the text have them.
+    fn paint_ground(&self, painter: &Painter, look: &Look, heights: bool) {
         let paper = self.eye.paper;
         let y = |y: f64| self.eye.to_screen((0.0, y).into()).y;
         let strip = self.stack.strip().map(|offer| offer.text.id);
@@ -571,7 +573,7 @@ impl Canvas {
         let heads: Vec<f32> = self.laid.blocks.iter().filter_map(|block| self.head_of(block)).collect();
         let mut names: Vec<f32> = Vec::new();
         for line in self.laid.lines.get(self.laid.seen(&self.eye)).unwrap_or_default() {
-            let Some(text) = self.stack.get(line.text).filter(|text| text.heights) else { continue };
+            let Some(text) = self.stack.get(line.text).filter(|text| heights && text.heights) else { continue };
             let stage = self.eye.stage(line, 0.0);
             let named = f64::from(text.size) * self.eye.zoom >= NAMES_FROM && (line.row == 0 || held == Some((line.text, line.row)));
             for height in line.heights.iter() {
@@ -699,6 +701,8 @@ pub struct Edit {
     button: &'static str,
     /// The tools the buttons of the rail show: of each that stands for several, the one that was on last.
     faces: Vec<&'static str>,
+    /// The switches of the eye stand open.
+    shows: bool,
     letters: Letters,
     words: Words,
     /// The font the texts are of.
@@ -721,6 +725,7 @@ impl Default for Edit {
             on: 0,
             button,
             faces: Vec::new(),
+            shows: false,
             letters: Letters::default(),
             words: Words::default(),
             font: None,
@@ -990,6 +995,8 @@ impl Place for Edit {
             ui.add_space(gap::L);
         }
         pane::size_of(ui, &mut self.canvas);
+        ui.add_space(gap::S);
+        shows::eye(ui, &mut self.shows, cx);
         ui.add_space(gap::L);
         self.tool(|tool, canvas| tool.options(ui, canvas, cx));
     }
@@ -1038,7 +1045,8 @@ impl Place for Edit {
         let ink = cx.ink;
         let painter = ui.painter().clone();
         let open = self.canvas.held_spot().filter(|_| draws);
-        self.canvas.paint_ground(&painter, look);
+        let heights = cx.old_window().view.display.metrics;
+        self.canvas.paint_ground(&painter, look, heights);
         if let Some(tool) = self.tools.get(self.on).filter(|_| !space) {
             tool.under(&painter, look, &self.canvas);
         }

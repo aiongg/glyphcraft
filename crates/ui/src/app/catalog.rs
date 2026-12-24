@@ -28,6 +28,7 @@ use glyphcraft_engine::shortcuts::{Custom, Platform, built_in};
 use serde_json::Value;
 
 use super::shortcuts::ModuleKey;
+use crate::places::edit::shows::{IDLE_ROWS, ShowWords, menu_name};
 use crate::shell::commands::{self as shell_commands, UiCommand};
 
 /// The menus of the menu bar, in order. A row whose path starts elsewhere is not shown.
@@ -479,7 +480,11 @@ impl MenuStates<'_> {
     /// Whether the window that shows has a row for `id`.
     fn has_row(&self, id: &str) -> bool {
         use crate::places::commands::{PANELS_ROW, ROWS};
-        if self.places { id != PANELS_ROW && !crate::places::edit::frame::REPLACED_ROWS.contains(&id) } else { !ROWS.contains(&id) }
+        if self.places {
+            id != PANELS_ROW && !crate::places::edit::frame::REPLACED_ROWS.contains(&id) && !IDLE_ROWS.contains(&id)
+        } else {
+            !ROWS.contains(&id)
+        }
     }
 
     /// Why the selection greys out the row of `id`, if it does.
@@ -494,9 +499,12 @@ impl MenuStates<'_> {
 /// `command_specs()`; a row the selection greys out carries why as its tooltip.
 fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, lists: &[Row], recent: &[Row], panels: &[Row], extra: &[Row]) -> MenuBar {
     let mut listed: Vec<(&'static str, &'static [&'static str], Row)> = Vec::new();
-    for (at, spec) in glyphcraft_engine::cmd::command_specs().iter().enumerate().filter(|(_, spec)| has_engine_row(spec)) {
-        let mut row =
-            states.checked(Row::new(spec.menu, CommandRef::new(spec.id), super::menu_labels::label(spec.id, spec.label, states.dialogs)), spec.id);
+    let names = ShowWords::english();
+    let specs = glyphcraft_engine::cmd::command_specs().iter().enumerate();
+    for (at, spec) in specs.filter(|(_, spec)| has_engine_row(spec) && states.has_row(spec.id)) {
+        let label = super::menu_labels::label(spec.id, spec.label, states.dialogs);
+        let label = menu_name(&names, spec.id).filter(|_| states.places).map_or(label, std::borrow::Cow::Owned);
+        let mut row = states.checked(Row::new(spec.menu, CommandRef::new(spec.id), label), spec.id);
         row.enabled = enabled(at);
         if row.enabled
             && let Some(why) = states.greyed(spec.id)
