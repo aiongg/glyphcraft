@@ -224,8 +224,10 @@ pub fn remap_after_edit(old: &Font, mut new: Font, mode: RemapMode, skip: &Renum
 /// The glyph of `old` that `new`, at index `i` of the edited font, was before the edit that renamed
 /// what `done` says; `None` for a glyph the edit added or left as it was.
 pub(crate) fn changed_from<'a>(old: &'a Font, i: usize, new: &Arc<Glyph>, done: &Renumbered) -> Option<&'a Arc<Glyph>> {
-    // Most edits rename nothing and leave the glyph where it was: skip the lookup by name.
+    // Most edits rename nothing and leave the glyph where it was: skip the lookup by name, and do not
+    // even look into the glyphs both fonts share.
     let prev = match old.glyphs.as_arcs().get(i) {
+        Some(b) if done.before.is_empty() && Arc::ptr_eq(b, new) => return None,
         Some(b) if b.name == new.name && done.before.is_empty() => b,
         _ => done.glyph_before(old, &new.name)?,
     };
