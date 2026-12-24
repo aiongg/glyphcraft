@@ -197,6 +197,10 @@ impl Tool for SpiroTool {
         self.held.is_some()
     }
 
+    fn open(&self) -> bool {
+        !self.points.is_empty()
+    }
+
     fn overlays(&self) -> Vec<Overlay> {
         let mut out = match &self.curve {
             Some(curve) => preview_lines(curve),

@@ -32,6 +32,9 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **A letter opened from another place** is wholly in sight. The zoom stays, unless the letter is larger than the paper.
 - **Ctrl 0** shows the held letter, then its whole line, then all texts where there are more lines. The line with the keys
   names the next one.
+- **The line with the keys** has the held keys of the tool that is on, as its code reads them (`outline/keys.rs` for the
+  drawing tools). Escape stands there with what it does next: it ends a path that was begun or takes a measured line away
+  (`Toolbox::open`), and only then puts the tool down.
 - **A letter without a picture** never leaves a silent gap. One that is not drawn yet has the sign of the window's font,
   pale, on the baseline and as high as the font's own heights say; one whose drawings do not blend has a warning sign.
 

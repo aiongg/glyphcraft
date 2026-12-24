@@ -147,6 +147,12 @@ pub trait Tool: Send {
     /// A gesture is in progress.
     fn busy(&self) -> bool;
 
+    /// Between gestures something of the tool stands on the canvas that Escape ends, and the tool stays on: a path that
+    /// was begun, a measured line, what is picked.
+    fn open(&self) -> bool {
+        false
+    }
+
     /// What the canvas draws for the tool now.
     fn overlays(&self) -> Vec<Overlay> {
         Vec::new()
