@@ -232,6 +232,8 @@ impl Properties {
     /// again, and a corner whose kind is being tried stays the thing that shows although its node is no more.
     pub fn tend(&mut self, ui: &Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>) -> Option<Thing> {
         self.p05_smooth.tend(ui, cx);
+        self.p07_handle.tend(ui, cx);
+        self.p21_every_master.tend(ui, cx);
         self.p04_corner.tend(ui, canvas, cx).then_some(Thing::Corner)
     }
 
