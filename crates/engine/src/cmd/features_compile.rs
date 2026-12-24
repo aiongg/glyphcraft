@@ -35,6 +35,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use glyphcraft_compile::CompileError;
+use glyphcraft_compile::live::{Included, feature_code};
 use glyphcraft_compile::preview::{self, PreviewBuild, PreviewFont, PreviewKind};
 use glyphcraft_fea::{CompileRequest, Diagnostic, GlyphOrder, LayoutTable, MAX_DIAGNOSTICS, MAX_GLYPHS, Severity};
 use glyphcraft_features::edit::{self, Bodies, CompletionKind, CompletionNames, Definitions, Fix, MAX_FIXES};
@@ -350,8 +351,8 @@ fn include_names(text: &str) -> impl Iterator<Item = &str> {
 /// and next to the file that names it, and may climb out of `dir`; an absolute path, and a file
 /// the files' [`glyphcraft_fea::IncludeCheck`] refuses, are skipped, as the compiler refuses them.
 /// Returns `false` when there were more files or bytes than [`MAX_KEYED_INCLUDES`] and
-/// [`MAX_KEYED_INCLUDE_BYTES`] allow, so the compile is not reused.
-fn hash_included_files(files: &glyphcraft_fea::VirtualFiles, dir: &std::path::Path, hasher: &mut DefaultHasher) -> bool {
+/// [`MAX_KEYED_INCLUDE_BYTES`] allow, so the compile is not reused. `texts` gets what stands in the files.
+fn hash_included_files(files: &glyphcraft_fea::VirtualFiles, dir: &std::path::Path, hasher: &mut DefaultHasher, texts: &mut Vec<Arc<str>>) -> bool {
     use std::io::Read;
     let Ok(root) = dir.canonicalize() else {
         // No folder, nothing to include: the compile fails the same way each time.
@@ -406,12 +407,28 @@ fn hash_included_files(files: &glyphcraft_fea::VirtualFiles, dir: &std::path::Pa
                     return false;
                 }
                 if let Some(included) = readable.then(|| String::from_utf8(bytes).ok()).flatten() {
-                    pending.push((parent(&real), Arc::from(included)));
+                    let included: Arc<str> = Arc::from(included);
+                    texts.push(Arc::clone(&included));
+                    pending.push((parent(&real), included));
                 }
             }
         }
     }
     true
+}
+
+/// The files the feature code of `font` includes from `dir`, read now, for a build that is kept while they stay as they
+/// are; `None` when there are more of them than [`hash_included_files`] follows.
+pub(crate) fn included(font: &Font, dir: Option<&std::path::Path>) -> Option<Included> {
+    let code: Vec<&str> = feature_code(font).filter(|code| include_names(code).next().is_some()).collect();
+    // Without a folder the compiler refuses the code, whatever is on disk.
+    let Some(dir) = dir.filter(|_| !code.is_empty()) else { return Some(Included::default()) };
+    let mut files = glyphcraft_fea::VirtualFiles::new("features.fea", &code.join("\n")).ok()?;
+    if let Some(check) = crate::file_access::include_check() {
+        files = files.with_include_check(check);
+    }
+    let (mut hasher, mut texts) = (DefaultHasher::new(), Vec::new());
+    hash_included_files(&files, dir, &mut hasher, &mut texts).then(|| Included { key: hasher.finish(), code: texts })
 }
 
 // ── Compile ─────────────────────────────────────────────────────────────────────────────────────
@@ -509,7 +526,7 @@ pub(crate) fn prepare(
     if let Some(at) = StaticLocation::of_target(values) {
         at.hash(&mut hasher);
     }
-    let keyed = include_dir.is_none_or(|dir| hash_included_files(&files, dir, &mut hasher));
+    let keyed = include_dir.is_none_or(|dir| hash_included_files(&files, dir, &mut hasher, &mut Vec::new()));
     // Zero marks a state that compiled nothing.
     let hash = hasher.finish().max(1);
     // The entries are virtual files the assembly includes; only other files count.
