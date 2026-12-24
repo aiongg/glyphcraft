@@ -46,7 +46,8 @@ pub(super) struct Entry {
     /// As commands spell it, the side read first as `left`.
     left: String,
     right: String,
-    /// The drawings a change goes to, with what applies there and whether that is this pair.
+    /// The drawings a change goes to, with the value the pair has there and whether the font keeps the pair there. Where it
+    /// does not, a pair of whole groups has 0 and an exception the value that applies in its place.
     values: Vec<(String, f64, bool)>,
 }
 
@@ -92,10 +93,11 @@ impl Entry {
     }
 }
 
-/// A partner while its pairs are gathered: the pairs by their spelling, and whether each is that of the whole group.
+/// A partner while its pairs are gathered: the pairs by their sides, the one read first first, and whether each is that of
+/// the whole group.
 struct Gathered {
     pair: Pair,
-    entries: HashMap<(String, String), (Entry, bool)>,
+    entries: HashMap<(Stored, Stored), (Entry, bool)>,
 }
 
 /// The glyph a group goes by.
@@ -144,8 +146,8 @@ pub(super) fn read(view: &View, side: Side, group: &Group) -> Vec<Partner> {
                 let whole = this.is_group() && (other.is_group() || of.is_none());
                 let key = (direction, of.map_or_else(|| other.command(), |of| format!("@{of}")));
                 let gathered = found.entry(key).or_insert_with(|| Gathered { pair: paper(&other_lead, lead), entries: HashMap::new() });
-                let (left, right) = (a.command(), b.command());
-                let (entry, _) = gathered.entries.entry((left.clone(), right.clone())).or_insert_with(|| {
+                let (entry, _) = gathered.entries.entry((a.clone(), b.clone())).or_insert_with(|| {
+                    let (left, right) = (a.command(), b.command());
                     let values = masters.iter().map(|master| (master.to_string(), 0.0, false)).collect();
                     (Entry { pair: paper(&shown, &member), value: 0.0, direction, left, right, values }, whole)
                 });
@@ -160,11 +162,10 @@ pub(super) fn read(view: &View, side: Side, group: &Group) -> Vec<Partner> {
     let mut out: Vec<Partner> = Vec::with_capacity(found.len());
     for (key, Gathered { pair, entries }) in found {
         let (mut whole, mut exceptions) = (None, Vec::new());
-        for (mut entry, is_whole) in entries.into_values() {
-            let (first, second) = if entry.direction == Direction::Rtl { (&entry.pair.1, &entry.pair.0) } else { (&entry.pair.0, &entry.pair.1) };
+        for ((first, second), (mut entry, is_whole)) in entries {
             for (master, value, stored) in &mut entry.values {
                 if !*stored {
-                    *value = index.lookup(entry.direction, master, first, second).ok().flatten().map_or(0.0, |applied| applied.value);
+                    *value = index.table(entry.direction, master).ok().and_then(|table| table.value(&first, &second)).unwrap_or(0.0);
                 }
                 if Some(master.as_str()) == nearest {
                     entry.value = *value;
@@ -389,4 +390,82 @@ impl Rows<'_> {
 pub(super) fn others_of(view: &View, side: GroupSide, group: &str, lead: &str) -> Vec<String> {
     let Some(index) = &view.doc.kerning else { return Vec::new() };
     index.members(side, group).filter(|name| *name != lead).take(NAMED).map(str::to_string).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::panic)]
+
+    use super::*;
+    use crate::places::shared::doc::Doc;
+    use crate::places::testing;
+
+    /// Medium lies halfway between two drawings, and a pair that only Light keeps is changed there. In Bold the change
+    /// starts from what the pair itself has: the group from 0 or its own value, whatever its glyphs have alone, and an
+    /// exception from what applied to its glyphs before.
+    #[test]
+    fn between_two_drawings_a_change_starts_from_the_value_the_pair_itself_has() {
+        const LIGHT: f64 = -40.0;
+        const BY: f64 = -10.0;
+        // The changed pair, what Bold has, and what the pair starts from there.
+        type Pairs = &'static [(&'static str, &'static str, f64)];
+        let cases: [((&str, &str), Pairs, f64); 11] = [
+            (("@n", "@o"), &[], 0.0),
+            (("@n", "@o"), &[("n", "o", -90.0)], 0.0),
+            (("@n", "@o"), &[("n", "@o", -70.0)], 0.0),
+            (("@n", "@o"), &[("@n", "o", -60.0)], 0.0),
+            (("@n", "@o"), &[("@n", "@o", 0.0), ("n", "o", -90.0)], 0.0),
+            (("@n", "@o"), &[("@n", "@o", -25.0), ("n", "@o", -70.0), ("n", "o", -90.0)], -25.0),
+            // An exception of one side is that of the whole group at the other.
+            (("n", "@o"), &[("n", "o", -90.0), ("@n", "o", -60.0)], 0.0),
+            (("n", "@o"), &[("n", "o", -90.0), ("@n", "@o", -25.0)], -25.0),
+            (("@n", "o"), &[("n", "o", -90.0), ("@n", "@o", -25.0)], -25.0),
+            (("n", "o"), &[("n", "@o", -70.0), ("@n", "o", -60.0), ("@n", "@o", -25.0)], -70.0),
+            (("n", "o"), &[("@n", "o", -60.0), ("@n", "@o", -25.0)], -60.0),
+        ];
+        for direction in [Direction::Ltr, Direction::Rtl] {
+            for ((left, right), bold, from) in cases {
+                let what = format!("{left} {right} {} beside {bold:?}", direction.name());
+                let mut s = testing::font();
+                let masters = testing::masters(&s);
+                let [light, heavy] = masters.as_slice() else { panic!("two drawings") };
+                for command in ["kerning.setRightGroup", "kerning.setLeftGroup"] {
+                    s.execute(command, &json!({ "glyphs": ["n", "h"], "group": "n" })).unwrap();
+                    s.execute(command, &json!({ "glyphs": ["o", "H"], "group": "o" })).unwrap();
+                }
+                let pairs = bold.iter().map(|pair| (heavy, *pair)).chain([(light, (left, right, LIGHT))]);
+                for (master, (left, right, value)) in pairs {
+                    let params = json!({ "left": left, "right": right, "value": value, "master": master, "direction": direction.name() });
+                    s.execute("kerning.setPair", &params).unwrap();
+                }
+
+                let doc = Doc::read(&mut s, None).unwrap();
+                let weight = doc.weights.iter().position(|w| w.drawn.is_none()).unwrap();
+                let view = View { doc, weight, store: Rc::default() };
+                assert_eq!(view.weight().unwrap().sources().count(), 2, "{what}");
+                let group = Group { name: "n".into(), members: vec!["n".into(), "h".into()] };
+                // The group is read first, so it faces the gap with its left side where one reads to the left.
+                let side = if direction == Direction::Rtl { Side::Left } else { Side::Right };
+                let partners = read(&view, side, &group);
+                let mut entries = partners.iter().flat_map(|partner| partner.whole.iter().chain(&partner.exceptions));
+                let entry = entries.find(|entry| (entry.left.as_str(), entry.right.as_str()) == (left, right)).unwrap();
+                let shown = if view.weight().unwrap().nearest() == Some(light.as_str()) { LIGHT } else { from };
+                assert_eq!(entry.value, shown, "{what}: the number");
+
+                let command = entry.set(entry.value + BY, "Kern");
+                s.execute(&command.id, &command.params).unwrap();
+                let index = KernIndex::new(s.font().unwrap());
+                let has = |master: &str, left: &str, right: &str| {
+                    let table = index.table(direction, master).unwrap();
+                    let mut pairs = table.pairs();
+                    let spelled = |stored: &str| Stored::from_stored(stored).command();
+                    pairs.find(|(a, b, _)| spelled(a) == left && spelled(b) == right).map(|(_, _, value)| value)
+                };
+                assert_eq!((has(light, left, right), has(heavy, left, right)), (Some(LIGHT + BY), Some(from + BY)), "{what}");
+                for (a, b, value) in bold.iter().filter(|(a, b, _)| (*a, *b) != (left, right)) {
+                    assert_eq!(has(heavy, a, b), Some(*value), "{what}: {a} {b} stays");
+                }
+            }
+        }
+    }
 }

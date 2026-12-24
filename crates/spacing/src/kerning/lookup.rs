@@ -302,6 +302,26 @@ impl<'a> Table<'a> {
         self.entry(a?, b?, step)
     }
 
+    /// The value the pair of the sides `first` and `second` has, stored or not: its own, else that of the first pair in
+    /// lookup order with the group of a glyph in place of the glyph. `None` when the font has none of them, so the value
+    /// is 0. For two glyphs that is what [`Table::lookup`] finds. A group side never takes the exception of a member, so a
+    /// change of a whole group that starts from this value does not take the group to where one of its glyphs is.
+    pub fn value(&self, first: &Side, second: &Side) -> Option<f64> {
+        let keys = |side: &Side, position: Position| -> [Option<u32>; 2] {
+            match side {
+                Side::Glyph(name) => {
+                    let id = self.index.glyph_ids.get(name).copied();
+                    let group = id.and_then(|id| self.index.group_at(id as usize, facing(self.direction, position)));
+                    [id, group.map(|g| g | GROUP_BIT)]
+                }
+                Side::Group(name) => [self.index.group_ids.get(name).map(|id| id | GROUP_BIT), None],
+            }
+        };
+        let pairs = self.pairs?;
+        let ([f, fg], [s, sg]) = (keys(first, Position::First), keys(second, Position::Second));
+        [(f, s), (f, sg), (fg, s), (fg, sg)].into_iter().find_map(|(a, b)| pairs.get(&pair_key(a?, b?)).map(|e| e.value))
+    }
+
     /// Every stored pair of this table that can apply, in its stored spelling, with its value:
     /// one per pair of sides (the first in stored order when two spellings name the same sides),
     /// in no particular order. The compiler's kern writer reads them.
