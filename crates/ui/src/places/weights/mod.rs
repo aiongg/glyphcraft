@@ -43,6 +43,7 @@ use egui::{Align2, Key, Response, Ui, vec2};
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
+use self::add::Sides;
 use self::again::Again;
 use self::columns::Column;
 use self::family::Kept;
@@ -80,6 +81,8 @@ craft::ui::words! {
         only: "glyphcraftWeights.only" = "only this letter";
         calculated: "glyphcraftWeights.calculated" = "calculated";
         drawn: "glyphcraftWeights.drawn" = "drawn";
+        /// Of a drawing no style is made of, in a font with styles.
+        drawn_only: "glyphcraftWeights.drawnOnly" = "drawn, becomes no file";
         draw_here: "glyphcraftWeights.drawHere" = "Draw it here";
         stem: "glyphcraftWeights.stem" = "Stem";
         left: "glyphcraftWeights.left" = "Left";
@@ -147,6 +150,13 @@ craft::ui::words! {
         add_weight: "glyphcraftWeights.addWeight" = "Add a weight";
         heavier: "glyphcraftWeights.heavier" = "Heavier: {name}";
         lighter: "glyphcraftWeights.lighter" = "Lighter: {name}";
+        /// Behind either of them, in a menu.
+        with_sides: "glyphcraftWeights.withSides" = "{weight}, with the same side spaces";
+        /// The two ways a second drawing can begin.
+        sides_give: "glyphcraftWeights.sidesGive" = "Keep the widths";
+        sides_give_tip: "glyphcraftWeights.sidesGiveTip" = "Strokes take room from the side spaces. A letter with several stems still changes its width a little.";
+        sides_stay: "glyphcraftWeights.sidesStay" = "Keep the side spaces";
+        sides_stay_tip: "glyphcraftWeights.sidesStayTip" = "Letters get as much wider or narrower as their strokes change";
         in_between: "glyphcraftWeights.inBetween" = "In between: {name}";
         /// The undo step of a weight that is added.
         add_step: "glyphcraftWeights.addStep" = "Add {name}";
@@ -294,6 +304,8 @@ pub struct Weights {
     links: Option<(Arc<Font>, Rc<Links>)>,
     family: Kept,
     chosen: Option<Chosen>,
+    /// What becomes of the side spaces in a second drawing.
+    sides: Sides,
     /// Places for styles that wait to be taken.
     proposal: Option<Proposal>,
     /// The list of styles scrolls to the chosen one.
@@ -329,6 +341,7 @@ impl Default for Weights {
             links: None,
             family: Kept::default(),
             chosen: None,
+            sides: Sides::Give,
             proposal: None,
             follow: false,
             faults: Faults::default(),
@@ -464,6 +477,8 @@ impl Place for Weights {
         }
         if now == Show::Between {
             self.place_controls(ui, cx, &words);
+        } else {
+            self.style_here(ui, cx, &words);
         }
         if self.shows_styles() || single {
             self.add_button(ui, cx, &words);

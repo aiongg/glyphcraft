@@ -167,6 +167,11 @@ impl Doc {
         weights::beside(&self.font, self.along, location)
     }
 
+    /// Where the row of weights stands on the other axes.
+    pub fn stands(&self) -> &Beside {
+        &self.beside
+    }
+
     /// Whether the row of weights stands at the same place on the other axes as in `other`.
     pub fn stands_as(&self, other: &Doc) -> bool {
         self.beside == other.beside

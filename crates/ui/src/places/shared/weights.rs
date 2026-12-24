@@ -78,7 +78,7 @@ impl Scale {
 pub struct Row {
     /// Lightest first.
     pub weights: Vec<Weight>,
-    /// What the row calls each of them: without what is the same for the whole row.
+    /// What the row calls each of them: `Bold` for `Narrow Bold` while the row stands at the narrow ones.
     pub names: Vec<String>,
     /// The place in `weights` of the one the font starts from, or of the one as heavy.
     pub start: usize,
@@ -204,7 +204,8 @@ pub fn of(font: &Font, designspace: Option<&Designspace>, beside: &Beside) -> Ro
     for master in font.masters.iter().filter(|m| here(&m.location)) {
         add(font.master_name(master), axes::design_value(&master.location, axis), Some(master.id.clone()));
     }
-    // What the weights are called where the font starts from: short, and the same along the scales.
+    // What the weights are called where the font starts from. Along the scales a weight whose own name says as much is
+    // called that, for short.
     let mut usual: Vec<(f64, &str)> = Vec::new();
     if scales.iter().any(Scale::away) {
         let instances = font.instances.iter().filter(|i| i.kind.is_none()).map(|i| (&i.location, i.name.as_str()));
@@ -245,11 +246,18 @@ pub fn of(font: &Font, designspace: Option<&Designspace>, beside: &Beside) -> Ro
     let start = list.iter().position(|w| w.drawn.as_deref() == Some(origin.id.as_str()));
     let start = start.or_else(|| nearest_along(&list, origin_at.get(axis).copied()?, axis)).unwrap_or(0);
     let called = |w: &Weight| {
-        let usual = usual.iter().find(|(v, name)| !name.is_empty() && (at(w) - v).abs() < APART);
+        let usual = usual.iter().find(|(v, name)| (at(w) - v).abs() < APART && says(&w.name, name));
         usual.map_or_else(|| w.name.clone(), |(_, name)| (*name).to_string())
     };
     let names = list.iter().map(called).collect();
     Row { weights: list, names, start, along: Some(axis), scales }
+}
+
+/// Whether `name` has the words of `short` in it, one after the other: `Narrow Bold` says `Bold`, `Condensed` does not say
+/// `Regular`.
+fn says(name: &str, short: &str) -> bool {
+    let (name, short): (Vec<&str>, Vec<&str>) = (name.split_whitespace().collect(), short.split_whitespace().collect());
+    !short.is_empty() && name.windows(short.len()).any(|words| words == short.as_slice())
 }
 
 /// Spreads weights without an axis evenly.

@@ -3,10 +3,10 @@
 use std::rc::Rc;
 
 use egui::{Rect, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
-use serde_json::json;
 
-use super::axis::{self, APART, Axis};
-use super::{Show, Weights, WeightsWords, names};
+use super::axis::{APART, Axis};
+use super::edit::batch;
+use super::{Show, Weights, WeightsWords, add, fill, names};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, number};
 use crate::places::shared::line::Side;
@@ -66,10 +66,11 @@ impl Weights {
         if kit::button(ui, words.make_style.as_str(), false, free).clicked() {
             let class = axis.shown(now).round().clamp(1.0, 1000.0);
             let name = names::suggest(&doc.font, class);
-            let location = axis::location(&doc, &axis.weight(now));
+            let mut steps = add::of_drawings(&doc.font);
+            steps.push(add::style(&doc.font, &name, add::places(&doc.font, &axis.weight(now).location), class));
             self.finish(cx);
             self.hold_next = Some(now);
-            cx.run("font.instance.add", json!({ "styleName": name, "axes": location, "weightClass": class }));
+            cx.edit(batch(&fill(words.add_step.as_str(), "name", &name), steps));
         }
     }
 
