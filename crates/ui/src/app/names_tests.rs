@@ -30,8 +30,9 @@ fn whole_words_are_replaced_once_and_the_dots_stay() {
     assert_eq!(words("Glyphwise Reanchor"), "Glyphwise Reanchor");
     assert_eq!(label("dialog.auditKerningExceptions", "Audit Kerning Exceptions…"), "Check Kerning Exceptions…");
     assert_eq!(step("Set Font Info"), "Font Info");
-    assert_eq!(step("Edit Base Glyph"), "Edit Base Glyph", "not Base Letter");
+    assert_eq!(step("Edit Base Glyph"), "Edit Base Glyph");
     assert_eq!(plain("Set Anchors for All Masters").as_deref(), Some("Set Mark Places for All Masters"));
+    assert_eq!(plain("Whole glyph").as_deref(), Some("Whole letter"));
     assert_eq!(plain("Reanchor"), None);
 }
 
@@ -56,13 +57,9 @@ fn the_bar_and_search_say_the_same() {
             continue;
         }
         for (way, name) in rows {
-            // `Glyphs` is the name of a place, too.
             let left = |text: &str| {
-                let mut spaced = format!(" {} ", text.replace(|c: char| !c.is_alphanumeric(), " "));
-                for (kept, _) in WORDS.iter().filter(|(theirs, ours)| theirs == ours) {
-                    spaced = spaced.replace(&format!(" {kept} "), " ");
-                }
-                WORDS.iter().any(|(theirs, _)| *theirs != "Glyphs" && spaced.contains(&format!(" {theirs} ")))
+                let spaced = format!(" {} ", text.replace(|c: char| !c.is_alphanumeric(), " "));
+                WORDS.iter().any(|(theirs, _)| spaced.contains(&format!(" {theirs} ")))
             };
             assert!(!left(name) && !left(way), "{command}: {way} {name}");
         }

@@ -69,7 +69,7 @@ craft::ui::words! {
         since_start: "glyphcraftCompare.sinceStart" = "Since it began";
         against: template "glyphcraftCompare.against" = "Compared with {name}";
         same: "glyphcraftCompare.same" = "Nothing differs";
-        letters_differ: template "glyphcraftCompare.lettersDiffer" = "Letters: {n}";
+        letters_differ: template "glyphcraftCompare.lettersDiffer" = "Glyphs: {n}";
         pairs_differ: template "glyphcraftCompare.pairsDiffer" = "Pairs: {n}";
         more_differ: template "glyphcraftCompare.moreDiffer" = "Names and rules: {n}";
         scaled: template "glyphcraftCompare.scaled" = "It has {n} units per em and is shown at the size of this font.";
@@ -80,7 +80,7 @@ craft::ui::words! {
         failed: "glyphcraftCompare.failed" = "The other font cannot be read";
         again: "glyphcraftCompare.again" = "Compare again";
         // The pages.
-        letters: "glyphcraftCompare.letters" = "Letters";
+        letters: "glyphcraftCompare.letters" = "Glyphs";
         text: "glyphcraftCompare.text" = "In a text";
         kerning: "glyphcraftCompare.kerning" = "Kerning";
         more: "glyphcraftCompare.more" = "Names and rules";
@@ -91,7 +91,7 @@ craft::ui::words! {
         now: "glyphcraftCompare.now" = "Now";
         theirs: "glyphcraftCompare.theirs" = "Other font";
         ours: "glyphcraftCompare.ours" = "This font";
-        size: "glyphcraftCompare.size" = "Size of the letters";
+        size: "glyphcraftCompare.size" = "Size of the glyphs";
         no_weight: template "glyphcraftCompare.noWeight" = "The other font has no weight that goes with {weight}.";
         // The groups of letters.
         drawn: "glyphcraftCompare.drawn" = "Drawn differently";
@@ -104,7 +104,7 @@ craft::ui::words! {
         parts: "glyphcraftCompare.parts" = "A component differs";
         anchors: "glyphcraftCompare.anchors" = "Only the anchors";
         codes: "glyphcraftCompare.codes" = "Only the name or the characters";
-        all_same: "glyphcraftCompare.allSame" = "Every letter is the same";
+        all_same: "glyphcraftCompare.allSame" = "Every glyph is the same";
         back_many: template "glyphcraftCompare.backMany" = "Go back to all {n}";
         take_many: template "glyphcraftCompare.takeMany" = "Take all {n}";
         // One letter.
@@ -120,9 +120,9 @@ craft::ui::words! {
         go_back: "glyphcraftCompare.goBack" = "Go back to this";
         take_shape: "glyphcraftCompare.takeShape" = "Take this one";
         bring_back: "glyphcraftCompare.bringBack" = "Bring it back";
-        take_letter: "glyphcraftCompare.takeLetter" = "Take this letter";
+        take_letter: "glyphcraftCompare.takeLetter" = "Take this glyph";
         only: template "glyphcraftCompare.only" = "Only at {weight}";
-        locked: "glyphcraftCompare.locked" = "This letter is locked and stays as it is.";
+        locked: "glyphcraftCompare.locked" = "This glyph is locked and stays as it is.";
         along: "glyphcraftCompare.along" = "Comes along";
         along_note: "glyphcraftCompare.alongNote" = "Its components differ too.";
         follow: "glyphcraftCompare.follow" = "Changes with it";
@@ -132,19 +132,19 @@ craft::ui::words! {
         right: "glyphcraftCompare.right" = "Right";
         thick: "glyphcraftCompare.thick" = "Stem";
         in_edit: "glyphcraftCompare.inEdit" = "Open in Edit";
-        none_held: "glyphcraftCompare.noneHeld" = "Press a letter to see more of it.";
+        none_held: "glyphcraftCompare.noneHeld" = "Press a glyph to see more of it.";
         // Pairs.
         same_pairs: "glyphcraftCompare.samePairs" = "Every pair is the same";
         listed: template "glyphcraftCompare.listed" = "The {n} largest differences are listed.";
-        lacking: template "glyphcraftCompare.lacking" = "Pairs of letters this font lacks: {n}";
+        lacking: template "glyphcraftCompare.lacking" = "Pairs of glyphs this font lacks: {n}";
         group_of: template "glyphcraftCompare.groupOf" = "{letter} and {n} more";
         empty_group: template "glyphcraftCompare.emptyGroup" = "Group {name}, empty now";
-        regroup: template "glyphcraftCompare.regroup" = "These letters get their group back: {letters}";
+        regroup: template "glyphcraftCompare.regroup" = "These glyphs get their group back: {letters}";
         in_kern: "glyphcraftCompare.inKern" = "Open in Kern";
         no_value: "glyphcraftCompare.noValue" = "none";
         // The text.
         type_here: "glyphcraftCompare.typeHere" = "Type a text";
-        no_words: "glyphcraftCompare.noWords" = "No words with these letters. Type a text above.";
+        no_words: "glyphcraftCompare.noWords" = "No words with these glyphs. Type a text above.";
         // Names and rules.
         names: "glyphcraftCompare.names" = "Names";
         heights: "glyphcraftCompare.heights" = "Heights";

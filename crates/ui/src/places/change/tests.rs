@@ -53,7 +53,7 @@ fn several_letters_change_at_every_weight_as_one_step_and_not_before_the_button(
     let (n, bold, h, before) = (width(&t, "n", 0), width(&t, "n", 1), width(&t, "H", 0), steps(&t));
     t.frames(10);
     assert_eq!((width(&t, "n", 0), steps(&t)), (n, before), "seeing it changes nothing");
-    press(&mut t, "Change 2 letters");
+    press(&mut t, "Change 2 glyphs");
     assert_eq!((width(&t, "n", 0), width(&t, "n", 1), width(&t, "H", 0)), (n + 20.0, bold + 20.0, h));
     assert_eq!(steps(&t), before + 1);
     chord(&mut t, "z");
@@ -69,7 +69,7 @@ fn a_letter_that_is_left_out_stays_and_a_typed_number_counts() {
     key(&mut t, "ArrowRight", json!({}));
     key(&mut t, "ArrowRight", json!({}));
     key(&mut t, "x", json!({}));
-    press(&mut t, "Change 1 letter");
+    press(&mut t, "Change 1 glyph");
     assert_eq!((width(&t, "n", 0), width(&t, "o", 0)), (n + 40.0, o));
 }
 
@@ -78,20 +78,20 @@ fn copies_get_the_ending_and_the_originals_stay() {
     let mut t = change("ending");
     let (n, before) = (width(&t, "n", 0), steps(&t));
     enter(&mut t, "Name ending", "ss01");
-    press(&mut t, "Make 2 letters");
+    press(&mut t, "Make 2 glyphs");
     let font = t.app.session.font().unwrap();
     assert!(font.glyph("n.ss01").is_some() && font.glyph("o.ss01").is_some());
     assert_eq!((width(&t, "n", 0), steps(&t)), (n, before + 1));
     // What is there is never drawn over.
     go(&mut t, json!({"place": "change", "ready": "ending", "names": ["n", "h"]}));
-    assert!(there(&mut t, "Make 1 letter"));
+    assert!(there(&mut t, "Make 1 glyph"));
 }
 
 #[test]
 fn raised_and_lowered_letters_are_made_at_every_weight() {
     let mut t = started();
     go(&mut t, json!({"place": "change", "ready": "smallFigures", "names": ["n"]}));
-    press(&mut t, "Make 2 letters");
+    press(&mut t, "Make 2 glyphs");
     let font = t.app.session.font().unwrap();
     for name in ["n.sups", "n.subs"] {
         let glyph = font.glyph(name).unwrap();

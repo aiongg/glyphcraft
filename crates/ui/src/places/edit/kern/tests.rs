@@ -253,7 +253,7 @@ fn a_letter_added_from_the_pane_takes_the_groups_kerning() {
     run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n"], "group": "n"}));
     run(&mut t, "kerning.setPair", json!({"left": "@n", "right": "o", "value": -30}));
     press(&mut t, "n: change group");
-    enter(&mut t, "Add letters", "h");
+    enter(&mut t, "Add glyphs", "h");
     assert_eq!(kern(&t, "h", "o", 0), None, "nothing before the button");
     press(&mut t, "Add h");
     assert_eq!(kern(&t, "h", "o", 0), Some(-30.0));

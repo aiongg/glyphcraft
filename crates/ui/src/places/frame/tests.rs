@@ -63,7 +63,7 @@ fn the_bar_has_the_same_places_for_every_font() {
     for keep in [&["zero", "one", "two", "three"][..], &[]] {
         t.app
             .session
-            .edit("fewer letters", |font| {
+            .edit("fewer glyphs", |font| {
                 font.glyphs.retain(|g| keep.contains(&&*g.name));
                 Ok(())
             })
@@ -198,7 +198,7 @@ fn close_leaves_the_page_to_add_letters_before_the_font() {
     t.frames(3);
     let shows = |t: &mut TestApp| {
         let all = t.ok("ui.elements", json!({"limit": 2000}));
-        all["elements"].as_array().unwrap().iter().any(|e| e["label"] == "A set, a language, or the letters")
+        all["elements"].as_array().unwrap().iter().any(|e| e["label"] == "A set, a language, or the glyphs")
     };
     assert!(shows(&mut t));
     assert_eq!(close(&mut t), fonts);
@@ -559,7 +559,7 @@ fn search_puts_first_what_a_word_means() {
         ("space center", "Space"),
         ("sidebearing", "Space"),
         ("x-height", "Heights"),
-        ("brace layer", "One letter"),
+        ("brace layer", "One glyph"),
         ("master", "Weights"),
         ("alternate", "Make an Alternate"),
         ("svg", "Outlines"),
@@ -568,6 +568,8 @@ fn search_puts_first_what_a_word_means() {
         ("add part", "Add Component"),
         ("mark places", "Marks"),
         ("accent place", "Marks"),
+        ("letters", "Glyphs"),
+        ("merge overlaps", "Remove Overlap"),
         ("new backup layer", "Layers"),
         ("keep version", "Layers"),
     ] {
@@ -780,7 +782,7 @@ fn backspace_and_the_arrows_in_a_field_leave_the_letters_alone() {
     let mut t = started();
     go(&mut t, json!({"place": "glyphs", "glyph": "o"}));
     let before = steps(&t);
-    let id = element(&mut t, "Find a letter");
+    let id = element(&mut t, "Find a glyph");
     t.ok("ui.click", json!({"element": id}));
     t.frames(3);
     t.ok("ui.text", json!({"text": "o"}));
@@ -898,6 +900,6 @@ fn search_leads_from_color_to_the_color_layers() {
     t.frames(30);
     assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
     let before = steps(&t);
-    press(&mut t, "Color this letter");
+    press(&mut t, "Color this glyph");
     assert_eq!(steps(&t), before + 1);
 }

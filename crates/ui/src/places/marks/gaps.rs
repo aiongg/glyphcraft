@@ -329,7 +329,10 @@ impl Marks {
             Some(Pressed::Give(i)) => {
                 let Some(gap) = gaps.get(i) else { return };
                 self.finish(cx);
-                let label = fill(&fill(words.gave.as_str(), "place", &words.place(&gap.spot)), "count", &gap.letters.len().to_string());
+                let label = match gap.letters.len() {
+                    1 => fill(words.gave_one.as_str(), "place", &words.place(&gap.spot)),
+                    n => fill(&fill(words.gave.as_str(), "place", &words.place(&gap.spot)), "count", &n.to_string()),
+                };
                 if let Some(command) = edit::give(&known, &gap.names(), &gap.spot, &label) {
                     cx.edit(command);
                 }

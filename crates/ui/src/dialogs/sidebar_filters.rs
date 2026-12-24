@@ -78,6 +78,11 @@ fn name_field(name: &str) -> Field {
     Field { default: json!(name), ..Field::text("name", "Name", NAME_CHARS, NAME_DOC) }
 }
 
+/// The name offered for rules that are kept as a set.
+pub fn new_set_name(s: &Session) -> String {
+    unique_filter_name(s, "New Set")
+}
+
 // ── Smart filters ──
 
 fn smart_fields(name: &str, rules: Value) -> Vec<Field> {

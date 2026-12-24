@@ -65,7 +65,7 @@ type Row = (&'static str, Value, fn(&mut TestApp), &'static str, Option<&'static
 fn what_is_typed_into_a_field_at_once_is_the_fields() {
     let none: fn(&mut TestApp) = |_| {};
     let rows: [Row; 7] = [
-        ("search in a list", json!({"place": "glyphs"}), none, "Find a letter", Some("ev")),
+        ("search in a list", json!({"place": "glyphs"}), none, "Find a glyph", Some("ev")),
         ("letters to show", json!({"place": "kern", "pair": ["n", "o"]}), none, "Type a pair or more", None),
         ("number", json!({"place": "space", "glyph": "n"}), none, "Left side 50", Some("ev")),
         ("cell of a table", json!({"place": "weights", "glyph": "n"}), none, "Width Bold", Some("ev")),
@@ -100,7 +100,7 @@ fn what_is_typed_into_a_field_at_once_is_the_fields() {
 #[test]
 fn escape_lets_go_of_a_field_with_nothing_to_put_back() {
     let rows: [(&str, Value, &str, usize); 7] = [
-        ("search of Glyphs", json!({"place": "glyphs"}), "Find a letter", 1),
+        ("search of Glyphs", json!({"place": "glyphs"}), "Find a glyph", 1),
         ("search in a list", json!({"place": "kern", "pair": ["n", "o"]}), "Type a pair or more", 2),
         ("number", json!({"place": "space", "glyph": "n"}), "Left side 50", 2),
         ("number with steps", json!({"place": "draw", "glyph": "n"}), "Left side", 2),

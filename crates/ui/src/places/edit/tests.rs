@@ -675,14 +675,14 @@ fn zooming_by_key_goes_to_the_held_letter() {
     // The o ends the line, which takes the width of the paper.
     let (line, _, right) = zoom(&mut t, "view.zoomToActiveLayer");
     assert!(line < size && right > 0.88 && right < 0.97, "{line}, to {right}");
-    assert!(says(&t, "whole letter"));
+    assert!(says(&t, "whole glyph"));
     assert!((zoom(&mut t, "view.zoomToActiveLayer").0 - size).abs() < 0.01, "one line has no third view");
     assert_eq!(held(&t), "o");
 
     // Several lines have a view of all of them, after that of the line.
     let mut t = edit_of(with_text("hnhnhn\nno\noh", 60.0));
     let mut sizes = Vec::new();
-    for next in ["whole line", "all texts", "whole letter"] {
+    for next in ["whole line", "all texts", "whole glyph"] {
         sizes.push(zoom(&mut t, "view.zoomToActiveLayer").0);
         assert!(says(&t, next), "{next}");
     }
@@ -1231,7 +1231,7 @@ fn truetype_instructions_go_to_the_selected_points() {
     let size = ["−", "+"].map(|name| rect(&mut t, name));
     assert!(size[0].center().y == size[1].center().y && size[1].bottom() < intent.center().y, "{size:?} {intent:?}");
     assert!(intent.right() <= 1280.0, "inside the panel: {intent:?}");
-    assert!(found(&mut t, "Whole letter").is_some(), "the held letter keeps its sections");
+    assert!(found(&mut t, "Whole glyph").is_some(), "the held letter keeps its sections");
     t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0)]);
     t.frames(2);
     press(&mut t, "Snap");

@@ -48,11 +48,11 @@ use crate::places::tokens::{Look, font, gap, size};
 craft::ui::words! {
     /// The words of what is held.
     pub struct HeldWords {
-        corner: "glyphcraftHeld.corner" = "Corner point";
-        smooth: "glyphcraftHeld.smooth" = "Smooth point";
+        corner: "glyphcraftHeld.corner" = "Corner node";
+        smooth: "glyphcraftHeld.smooth" = "Smooth node";
         to_line: "glyphcraftHeld.toLine" = "Straight line";
         to_curve: "glyphcraftHeld.toCurve" = "Curve";
-        start: "glyphcraftHeld.start" = "Start point";
+        start: "glyphcraftHeld.start" = "Start node";
         join_ends: "glyphcraftHeld.joinEnds" = "Join ends";
         open: "glyphcraftHeld.open" = "Open here";
         handles: "glyphcraftHeld.handles" = "{count} handles";
@@ -107,8 +107,8 @@ craft::ui::words! {
         cut_along: "glyphcraftHeld.cutAlong" = "Level with";
         automatic: "glyphcraftHeld.automatic" = "Automatic";
         filled: "glyphcraftHeld.filled" = "Filled";
-        left_width: "glyphcraftHeld.leftWidth" = "Left of point";
-        right_width: "glyphcraftHeld.rightWidth" = "Right of point";
+        left_width: "glyphcraftHeld.leftWidth" = "Left of node";
+        right_width: "glyphcraftHeld.rightWidth" = "Right of node";
         even_width: "glyphcraftHeld.evenWidth" = "Same as line";
         /// A component.
         for_you: "glyphcraftHeld.forYou" = "Placed for you. Press to move it by hand.";

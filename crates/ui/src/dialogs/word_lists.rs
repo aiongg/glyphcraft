@@ -42,7 +42,7 @@ const MAX_TEXT: usize = MAX_WORDS * (MAX_WORD_CHARS + 1);
 craft::ui::words! {
     /// The words of the Word Lists section.
     pub struct WordListsWords {
-        note: "glyphcraftWordLists.note" = "Space, Kern and Proof show the letter you hold in these words. What you change here holds for every font on this computer.";
+        note: "glyphcraftWordLists.note" = "Space, Kern and Proof show the glyph you hold in these words. What you change here holds for every font on this computer.";
         lists: "glyphcraftWordLists.lists" = "Languages and lists";
         one: "glyphcraftWordLists.one" = "1 word";
         count: "glyphcraftWordLists.count" = "{count} words";

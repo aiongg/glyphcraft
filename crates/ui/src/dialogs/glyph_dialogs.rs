@@ -103,7 +103,7 @@ fn status_params(values: &Map<String, Value>) -> Map<String, Value> {
 
 fn small_cap_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<Vec<Field>, String> {
     let height = super::path::metric_of(session, metric::X_HEIGHT);
-    let mut fields: Vec<Field> = scope_field(targets, "Every Letter").into_iter().collect();
+    let mut fields: Vec<Field> = scope_field(targets, "Every Glyph").into_iter().collect();
     fields.extend([
         Field::choice(
             "kind",

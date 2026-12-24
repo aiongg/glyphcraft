@@ -117,8 +117,8 @@ mod tests {
     /// reads or writes. `*` at the end of an id matches any rest.
     const NOT_PATHS: &[(&str, &[&str], &str)] = &[
         ("settings.listLanguages", &["font"], "whether to tell what the open font has of each language"),
-        ("font.features.addRule", &["input"], "the letters a rule replaces"),
-        ("font.features.setRule", &["input"], "the letters a rule replaces"),
+        ("font.features.addRule", &["input"], "the glyphs a rule replaces"),
+        ("font.features.setRule", &["input"], "the glyphs a rule replaces"),
         ("path.nameContour", &["path"], "an outline path's index"),
         ("hint.tt.renderPreview", &["output"], "'outline' or 'bitmap'"),
         ("tables.show", &["path"], "a record path inside a table"),

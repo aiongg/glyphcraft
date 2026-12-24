@@ -72,25 +72,25 @@ craft::ui::words! {
         grid: "glyphcraftGlyphs.grid" = "Grid";
         grid_tip: "glyphcraftGlyphs.gridTip" = "In columns";
         lines: "glyphcraftGlyphs.lines" = "Lines";
-        lines_tip: "glyphcraftGlyphs.linesTip" = "Each letter with its own width";
+        lines_tip: "glyphcraftGlyphs.linesTip" = "Each glyph with its own width";
         table: "glyphcraftGlyphs.table" = "Table";
-        table_tip: "glyphcraftGlyphs.tableTip" = "A row for each letter";
+        table_tip: "glyphcraftGlyphs.tableTip" = "A row for each glyph";
         order: "glyphcraftGlyphs.order" = "Order";
         alphabet: "glyphcraftGlyphs.alphabet" = "Alphabet";
         by_width: "glyphcraftGlyphs.byWidth" = "By width";
         accents: "glyphcraftGlyphs.accents" = "Accented letters";
         apart: "glyphcraftGlyphs.apart" = "Accented letters apart";
         beside: "glyphcraftGlyphs.beside" = "Accented letters beside";
-        under: "glyphcraftGlyphs.under" = "Under the letters";
+        under: "glyphcraftGlyphs.under" = "Under the glyphs";
         names: "glyphcraftGlyphs.names" = "Show names";
         sides: "glyphcraftGlyphs.sides" = "Show sides";
         widths: "glyphcraftGlyphs.widths" = "Show widths";
         codes: "glyphcraftGlyphs.codes" = "Show codes";
-        only_letters: "glyphcraftGlyphs.onlyLetters" = "Only letters";
+        only_letters: "glyphcraftGlyphs.onlyLetters" = "Only glyphs";
         /// The menu of the options row in a narrow window.
         more: "glyphcraftGlyphs.more" = "Order, and what shows";
-        add: "glyphcraftGlyphs.add" = "Add letters…";
-        size: "glyphcraftGlyphs.size" = "Size of the letters";
+        add: "glyphcraftGlyphs.add" = "Add glyphs…";
+        size: "glyphcraftGlyphs.size" = "Size of the glyphs";
         make_all: "glyphcraftGlyphs.makeAll" = "Make {count} from components";
         /// The letters that are built from components, and those that come in empty.
         add_all: "glyphcraftGlyphs.addAll" = "Add {built} + {empty}";
@@ -98,8 +98,8 @@ craft::ui::words! {
         remove_set: "glyphcraftGlyphs.removeSet" = "Remove this set";
         unfollow: "glyphcraftGlyphs.unfollow" = "Don't follow";
         // The page that adds letters.
-        add_field: "glyphcraftGlyphs.addField" = "A set, a language, or the letters";
-        add_hint: "glyphcraftGlyphs.addHint" = "Choose a set or a language, or type letters, names or ranges such as A-Z or U+1E00-1EFF.";
+        add_field: "glyphcraftGlyphs.addField" = "A set, a language, or the glyphs";
+        add_hint: "glyphcraftGlyphs.addHint" = "Choose a set or a language, or type characters, names or ranges such as A-Z or U+1E00-1EFF.";
         add_count: "glyphcraftGlyphs.addCount" = "Add {count}";
         all_there: "glyphcraftGlyphs.allThere" = "The font has them all.";
         /// The same for letters that were typed.
@@ -119,7 +119,7 @@ craft::ui::words! {
         /// Letters with a side that no longer agrees with what it follows, and the button for them.
         stale: "glyphcraftGlyphs.stale" = "Out of step";
         set_right: "glyphcraftGlyphs.setRight" = "Set {count} right";
-        set_right_tip: "glyphcraftGlyphs.setRightTip" = "Every side goes back to what it follows. A letter can get wider or narrower with it.";
+        set_right_tip: "glyphcraftGlyphs.setRightTip" = "Every side goes back to what it follows. A glyph can get wider or narrower with it.";
         tags: "glyphcraftGlyphs.tags" = "Tags";
         rules_of: "glyphcraftGlyphs.rulesOf" = "Rules of {name}";
         languages: "glyphcraftGlyphs.languages" = "Languages";
@@ -130,9 +130,9 @@ craft::ui::words! {
         name: "glyphcraftGlyphs.name" = "Name";
         code: "glyphcraftGlyphs.code" = "Code";
         no_code: "glyphcraftGlyphs.noCode" = "no code";
-        bad_code: "glyphcraftGlyphs.badCode" = "A code is written 00C4 or U+00C4, or as the letter itself";
+        bad_code: "glyphcraftGlyphs.badCode" = "A code is written 00C4 or U+00C4, or as the character itself";
         code_taken: "glyphcraftGlyphs.codeTaken" = "{letter} had this code and has none now";
-        no_name: "glyphcraftGlyphs.noName" = "A letter needs a name";
+        no_name: "glyphcraftGlyphs.noName" = "A glyph needs a name";
         /// The font took the usual name of a letter for another one that was typed.
         usual_name: "glyphcraftGlyphs.usualName" = "Named {name}, the usual name of {typed}";
         left: "glyphcraftGlyphs.left" = "Left";
@@ -142,13 +142,13 @@ craft::ui::words! {
         right_group: "glyphcraftGlyphs.rightGroup" = "Right group";
         top_group: "glyphcraftGlyphs.topGroup" = "Top group";
         bottom_group: "glyphcraftGlyphs.bottomGroup" = "Bottom group";
-        bad_number: "glyphcraftGlyphs.badNumber" = "A number, or = and a letter of this font";
+        bad_number: "glyphcraftGlyphs.badNumber" = "A number, or = and a glyph of this font";
         space_of: "glyphcraftGlyphs.spaceOf" = "Space of {letter}";
         about: "glyphcraftGlyphs.about" = "About";
         kind: "glyphcraftGlyphs.kind" = "Kind";
         capital: "glyphcraftGlyphs.capital" = "Capital";
         small: "glyphcraftGlyphs.small" = "Lowercase";
-        letter: "glyphcraftGlyphs.letter" = "Letter";
+        letter: "glyphcraftGlyphs.letter" = "Glyph";
         figure: "glyphcraftGlyphs.figure" = "Figure";
         punctuation: "glyphcraftGlyphs.punctuation" = "Punctuation";
         symbol: "glyphcraftGlyphs.symbol" = "Symbol";
@@ -168,15 +168,15 @@ craft::ui::words! {
         used_in: "glyphcraftGlyphs.usedIn" = "Used in";
         in_grid: "glyphcraftGlyphs.inGrid" = "Show these in the grid";
         used_title: "glyphcraftGlyphs.usedTitle" = "Built from {letter}";
-        like: "glyphcraftGlyphs.like" = "Show letters like it";
+        like: "glyphcraftGlyphs.like" = "Show glyphs like it";
         like_family: "glyphcraftGlyphs.likeFamily" = "With and without accents";
         like_part: "glyphcraftGlyphs.likePart" = "With the same component";
         like_shape: "glyphcraftGlyphs.likeShape" = "With a side of the same shape";
         like_alternates: "glyphcraftGlyphs.likeAlternates" = "Its alternates";
         like_width: "glyphcraftGlyphs.likeWidth" = "With the same width";
         like_title: "glyphcraftGlyphs.likeTitle" = "Like {letter}";
-        like_none: "glyphcraftGlyphs.likeNone" = "No other letter is like {letter} in this";
-        letters: "glyphcraftGlyphs.letters" = "{count} letters";
+        like_none: "glyphcraftGlyphs.likeNone" = "No other glyph is like {letter} in this";
+        letters: "glyphcraftGlyphs.letters" = "{count} glyphs";
         open_line: "glyphcraftGlyphs.openLine" = "Open them in one line";
         change_them: "glyphcraftGlyphs.changeThem" = "Change them…";
         make_set: "glyphcraftGlyphs.makeSet" = "Make a set of them…";
@@ -185,9 +185,9 @@ craft::ui::words! {
         absent: "glyphcraftGlyphs.absent" = "Not in the font yet";
         /// Under the letters, while the chosen ones are not in the font.
         enter_adds: "glyphcraftGlyphs.enterAdds" = "{letter} is not in the font. Enter adds it.";
-        enter_adds_all: "glyphcraftGlyphs.enterAddsAll" = "{count} letters are not in the font. Enter adds them.";
+        enter_adds_all: "glyphcraftGlyphs.enterAddsAll" = "{count} glyphs are not in the font. Enter adds them.";
         was_added: "glyphcraftGlyphs.wasAdded" = "{letter} was added to the font";
-        were_added: "glyphcraftGlyphs.wereAdded" = "{count} letters were added to the font";
+        were_added: "glyphcraftGlyphs.wereAdded" = "{count} glyphs were added to the font";
         make: "glyphcraftGlyphs.make" = "Make it from these";
         draw: "glyphcraftGlyphs.draw" = "Draw it";
         add_empty: "glyphcraftGlyphs.addEmpty" = "Add {count} empty ones to draw";
@@ -196,7 +196,7 @@ craft::ui::words! {
         columns: "glyphcraftGlyphs.columns" = "Columns";
         sort_by: "glyphcraftGlyphs.sortBy" = "Sort by";
         // The menu of a right click.
-        menu: "glyphcraftGlyphs.menu" = "Letter menu";
+        menu: "glyphcraftGlyphs.menu" = "Glyph menu";
         open: "glyphcraftGlyphs.open" = "Open in Edit";
         space: "glyphcraftGlyphs.space" = "Space it";
         kern: "glyphcraftGlyphs.kern" = "Kern it";
@@ -217,14 +217,14 @@ craft::ui::words! {
         as_list: "glyphcraftGlyphs.asList" = "Python list";
         as_codes: "glyphcraftGlyphs.asCodes" = "Codes";
         // The keys.
-        key_jump: "glyphcraftGlyphs.keyJump" = "jump to a letter";
+        key_jump: "glyphcraftGlyphs.keyJump" = "jump to a glyph";
         key_find: "glyphcraftGlyphs.keyFind" = "find";
         key_move: "glyphcraftGlyphs.keyMove" = "move";
         key_open: "glyphcraftGlyphs.keyOpen" = "open";
         key_make: "glyphcraftGlyphs.keyMake" = "add to the font";
         key_write: "glyphcraftGlyphs.keyWrite" = "write in the cell";
         key_several: "glyphcraftGlyphs.keySeveral" = "choose several";
-        key_add: "glyphcraftGlyphs.keyAdd" = "add letters";
+        key_add: "glyphcraftGlyphs.keyAdd" = "add glyphs";
         key_rename: "glyphcraftGlyphs.keyRename" = "rename";
     }
 }

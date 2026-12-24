@@ -22,14 +22,14 @@ use crate::places::tokens::{Look, bold, font, gap, size};
 craft::ui::words! {
     /// The words of the list of letters.
     pub struct LetterWords {
-        find: "glyphcraftLetters.find" = "Find a letter";
-        sets: "glyphcraftLetters.sets" = "Which letters";
-        all: "glyphcraftLetters.all" = "All letters";
+        find: "glyphcraftLetters.find" = "Find a glyph";
+        sets: "glyphcraftLetters.sets" = "Which glyphs";
+        all: "glyphcraftLetters.all" = "All glyphs";
         found: "glyphcraftLetters.found" = "Found";
         built: "glyphcraftLetters.built" = "Built with {letter}";
         beside: "glyphcraftLetters.beside" = "On the same base glyph";
         nothing: "glyphcraftLetters.nothing" = "Nothing found";
-        empty: "glyphcraftLetters.empty" = "No letters";
+        empty: "glyphcraftLetters.empty" = "No glyphs";
         upper: "glyphcraftLetters.upper" = "Capitals";
         lower: "glyphcraftLetters.lower" = "Lowercase";
         letter: "glyphcraftLetters.letter" = "Letters";

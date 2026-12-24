@@ -149,7 +149,7 @@ craft::ui::words! {
         /// What Escape does with the held letter.
         let_go: "glyphcraftEdit.letGo" = "let go";
         /// What Ctrl 0 shows next: the held letter, the line it is in, or all texts of the canvas.
-        whole_letter: "glyphcraftEdit.wholeLetter" = "whole letter";
+        whole_letter: "glyphcraftEdit.wholeLetter" = "whole glyph";
         whole_line: "glyphcraftEdit.wholeLine" = "whole line";
         all_texts: "glyphcraftEdit.allTexts" = "all texts";
     }

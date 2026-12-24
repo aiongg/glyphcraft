@@ -104,14 +104,14 @@ fn a_path_that_begins_elsewhere_is_a_letter_to_look_at_and_can_be_repaired() {
     t.app.session.execute("path.makeNodeFirst", &json!({"glyph": "o", "layer": bold, "point": [0, 2]})).unwrap();
     let before = steps(&t);
     go(&mut t, json!({"place": "weights", "glyph": "n"}));
-    assert!(!shows(&mut t, "1 letter to repair"));
-    click(&mut t, "1 letter to look at");
+    assert!(!shows(&mut t, "1 glyph to repair"));
+    click(&mut t, "1 glyph to look at");
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["glyph"], json!("o"));
     assert!(shows(&mut t, "Place between the drawings") && !shows(&mut t, "Show it in between"), "it is shown there already");
-    click(&mut t, "Begin at the same point");
+    click(&mut t, "Begin at the same node");
     assert_eq!(t.app.session.font().unwrap().glyph("o").unwrap().layers, good.layers);
     assert_eq!(steps(&t), before + 1);
-    assert!(!shows(&mut t, "1 letter to look at"));
+    assert!(!shows(&mut t, "1 glyph to look at"));
 }
 
 /// Bold has the triangle beside the box first, in o and in h. The box of n is another matter: Bold has a shape more.
@@ -137,7 +137,7 @@ fn letters_in_another_order_are_repaired_by_one_button_or_one_by_one() {
     let drawn = |t: &TestApp, name: &str| t.app.session.font().unwrap().glyph(name).unwrap().layers.clone();
     let was = drawn(&t, "o");
     go(&mut t, json!({"place": "weights", "glyph": "o"}));
-    assert!(shows(&mut t, "3 letters to repair") && shows(&mut t, "Fix 2"), "n has to be drawn");
+    assert!(shows(&mut t, "3 glyphs to repair") && shows(&mut t, "Fix 2"), "n has to be drawn");
     click(&mut t, "Take the same order");
     assert_eq!(steps(&t), before + 1);
     let now = drawn(&t, "o");
@@ -146,7 +146,7 @@ fn letters_in_another_order_are_repaired_by_one_button_or_one_by_one() {
     click(&mut t, "Fix 1");
     t.frames(20);
     assert_eq!(steps(&t), before + 2);
-    assert!(shows(&mut t, "1 letter to repair") && !shows(&mut t, "Fix "));
+    assert!(shows(&mut t, "1 glyph to repair") && !shows(&mut t, "Fix "));
 }
 
 /// The letters to repair are those Checks counts, and what it keeps as a detail is only looked at.
@@ -478,14 +478,14 @@ fn a_point_that_breaks_between_the_drawings_is_found_and_smoothed() {
         .unwrap();
     let before = steps(&t);
     go(&mut t, json!({"place": "weights", "glyph": "n"}));
-    assert!(!shows(&mut t, "1 letter to repair"));
-    click(&mut t, "1 letter to look at");
+    assert!(!shows(&mut t, "1 glyph to repair"));
+    click(&mut t, "1 glyph to look at");
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["glyph"], json!("o"));
     assert!(!shows(&mut t, "Show where it is worst"), "it is shown there already");
     assert!(!shows(&mut t, "Fix 1"), "somebody has to look at it");
     click(&mut t, "Smooth it in every drawing");
     assert_eq!(steps(&t), before + 1);
-    assert!(!shows(&mut t, "1 letter to look at"));
+    assert!(!shows(&mut t, "1 glyph to look at"));
 }
 
 #[test]

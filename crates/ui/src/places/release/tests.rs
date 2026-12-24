@@ -249,7 +249,7 @@ fn letters_in_another_order_are_repaired_by_one_button_in_checks_and_files() {
     let mut t = turned();
     let drawn = t.app.session.font().unwrap().glyph("o").unwrap().layers.clone();
     go(&mut t, json!({"place": "release", "page": "checks"}));
-    wait(&mut t, "Fix 1, Not the same points in every weight");
+    wait(&mut t, "Fix 1, Not the same nodes in every weight");
     go(&mut t, json!({"place": "release", "page": "files", "folder": dir}));
     wait(&mut t, "Files: To settle first: 1");
     assert!(!there(&mut t, "o: "), "nobody has to draw it");
@@ -307,7 +307,7 @@ fn checks_and_files_lead_to_each_other() {
     wait(&mut t, "Files not checked");
     assert!(!there(&mut t, "No faults"));
     click(&mut t, "Files not checked");
-    wait(&mut t, "o: Bold has other points than Regular");
+    wait(&mut t, "o: Bold has other nodes than Regular");
     click(&mut t, "All checks");
     wait(&mut t, "Files not checked");
 }
@@ -334,7 +334,7 @@ fn letters_that_do_not_match_are_named_with_what_is_wrong_and_lead_to_the_repair
     let mut t = unmatched();
     go(&mut t, json!({"place": "release", "page": "files", "folder": dir}));
     wait(&mut t, "Files: To settle first: 1");
-    let why = "o: Bold has other points than Regular";
+    let why = "o: Bold has other nodes than Regular";
     assert!(there(&mut t, why) && !there(&mut t, "Fix"), "no order makes them match");
     // The letter leads to its drawing.
     click(&mut t, "o");
@@ -424,10 +424,10 @@ fn letters_that_windows_cuts_off_get_room() {
     let mut t = started();
     t.app.session.execute("path.addRectangle", &json!({"glyph": "H", "x": 80, "y": 0, "width": 100, "height": 1900})).unwrap();
     go(&mut t, json!({"place": "release", "page": "lines"}));
-    wait(&mut t, "Line spacing: Letters cut off: 1");
-    click(&mut t, "Make room for every letter");
+    wait(&mut t, "Line spacing: Glyphs cut off: 1");
+    click(&mut t, "Make room for every glyph");
     wait(&mut t, "Line spacing: ");
-    assert!(!there(&mut t, "Make room for every letter"));
+    assert!(!there(&mut t, "Make room for every glyph"));
     let font = t.app.session.font().unwrap();
     assert!(font.masters.iter().all(|m| format!("{:?}", m.params.get("winAscent")).contains("1900")));
 }
@@ -437,7 +437,7 @@ fn letters_without_a_drawing_are_named() {
     let mut t = started();
     t.app.session.execute("glyph.addGlyphs", &json!({"text": "p"})).unwrap();
     go(&mut t, json!({"place": "release", "page": "letters"}));
-    wait(&mut t, "Letters: Still empty: ");
+    wait(&mut t, "Glyphs: Still empty: ");
 }
 
 /// The languages that are nearly there and those the font writes each have a row for the others.
@@ -496,7 +496,7 @@ fn empty_letters_are_asked_about_and_can_be_left_out() {
     wait(&mut t, "Write 3 files");
     let before = steps(&t);
     click(&mut t, "Write 3 files");
-    assert!(t.frames.texts().iter().any(|run| run.text.starts_with("Empty letters: ")));
+    assert!(t.frames.texts().iter().any(|run| run.text.starts_with("Empty glyphs: ")));
     assert!(files(&dir).is_empty(), "nothing is written before the answer");
     click(&mut t, "Leave them out");
     wait(&mut t, "Files: Files written: 3");

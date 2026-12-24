@@ -606,7 +606,7 @@ fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
         h - o
     };
     let (near, typed) = (apart(&mut t), text(&mut t));
-    press(&mut t, "Letters between");
+    press(&mut t, "Glyphs between");
     press(&mut t, "n\u{b7}n");
     // The o is 490 units wide and the h 470: 480 from middle to middle, and one n of 480 more.
     let far = apart(&mut t);
@@ -618,7 +618,7 @@ fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
     assert_eq!(held(&t), "o");
     assert_eq!(text(&mut t), typed);
     key(&mut t, "ArrowUp", json!({}));
-    press(&mut t, "Letters between");
+    press(&mut t, "Glyphs between");
     press(&mut t, "None");
     assert!((apart(&mut t) - near).abs() < 1.0);
 }
@@ -627,7 +627,7 @@ fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
 #[test]
 fn a_small_number_is_typed_into_at_a_click() {
     let mut t = at_the_h_of_oho(300);
-    press(&mut t, "Numbers under letters");
+    press(&mut t, "Numbers under glyphs");
     key(&mut t, "ArrowUp", json!({}));
     let large = rect(&mut t, "Left of o");
     // The small number begins where the large one does, near the foot of the line.

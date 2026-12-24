@@ -26,7 +26,7 @@ pub const NAMES: &[(&str, &str)] = &[
 ];
 
 /// The words of the labels and ours, whole words only. A longer one stands before those it holds. The text is gone
-/// through once: what a line gives is not looked up again. A line with the same words twice keeps them whole.
+/// through once: what a line gives is not looked up again.
 pub const WORDS: &[(&str, &str)] = &[
     ("Font View", "Glyphs"),
     ("Font Audit", "Checks"),
@@ -34,23 +34,38 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Audit Report", "Check Report"),
     ("Audit", "Checks"),
     ("Backup Layer", "Version"),
-    ("Base Glyph", "Base Glyph"),
-    ("Component Glyph", "Component Glyph"),
-    ("Glyphs", "Letters"),
-    ("Glyph", "Letter"),
 ];
 
-/// Plain words for the terms of a label: Search finds a command by them too.
-const PLAIN: &[(&str, &str)] = &[("Components", "Parts"), ("Component", "Part"), ("Anchors", "Mark Places"), ("Anchor", "Mark Place")];
+/// Plain words for the terms of a name: Search finds a thing by them too.
+const PLAIN: &[(&str, &str)] = &[
+    ("Components", "Parts"),
+    ("components", "parts"),
+    ("Component", "Part"),
+    ("component", "part"),
+    ("Anchors", "Mark Places"),
+    ("anchors", "mark places"),
+    ("Anchor", "Mark Place"),
+    ("anchor", "mark place"),
+    ("Glyphs", "Letters"),
+    ("glyphs", "letters"),
+    ("Glyph", "Letter"),
+    ("glyph", "letter"),
+    ("Nodes", "Points"),
+    ("nodes", "points"),
+    ("Node", "Point"),
+    ("node", "point"),
+    ("Background", "Sketch"),
+    ("background", "sketch"),
+];
 
 /// `text` in the words of [`WORDS`].
 pub fn words(text: &str) -> Cow<'_, str> {
     replaced(text, WORDS)
 }
 
-/// `label` in plain words, where it has a term of [`PLAIN`].
-pub fn plain(label: &str) -> Option<String> {
-    match replaced(label, PLAIN) {
+/// `name` in plain words, where it has a term of [`PLAIN`].
+pub fn plain(name: &str) -> Option<String> {
+    match replaced(name, PLAIN) {
         Cow::Owned(plain) => Some(plain),
         Cow::Borrowed(_) => None,
     }

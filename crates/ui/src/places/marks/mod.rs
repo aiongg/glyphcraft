@@ -64,7 +64,7 @@ craft::ui::words! {
         /// The place's name in the bar.
         title: "glyphcraftMarks.title" = "Marks";
         sheet: "glyphcraftMarks.sheet" = "Combinations";
-        sheet_tip: "glyphcraftMarks.sheetTip" = "Every letter with every mark";
+        sheet_tip: "glyphcraftMarks.sheetTip" = "Every glyph with every mark";
         script: "glyphcraftMarks.script" = "Script";
         lowercase: "glyphcraftMarks.lowercase" = "Lowercase";
         uppercase: "glyphcraftMarks.uppercase" = "Capitals";
@@ -108,7 +108,7 @@ craft::ui::words! {
         key_language: "glyphcraftMarks.keyLanguage" = "find a language";
         key_back: "glyphcraftMarks.keyBack" = "all combinations";
         missing: "glyphcraftMarks.missing" = "Missing";
-        missing_tip: "glyphcraftMarks.missingTip" = "Missing anchors and letters";
+        missing_tip: "glyphcraftMarks.missingTip" = "Missing anchors and glyphs";
         nothing_missing: "glyphcraftMarks.nothingMissing" = "Nothing missing";
         /// The way back from one combination to the sheet of all.
         all: "glyphcraftMarks.all" = "All combinations";
@@ -116,25 +116,25 @@ craft::ui::words! {
         next: "glyphcraftMarks.next" = "Next";
         /// What a move of the mark goes to: the names of three pictures. `{mark}` is a name such as Acute accent.
         only: "glyphcraftMarks.only" = "Only {letter}";
-        everywhere: "glyphcraftMarks.everywhere" = "{mark} on every letter";
+        everywhere: "glyphcraftMarks.everywhere" = "{mark} on every glyph";
         all_above: "glyphcraftMarks.allAbove" = "All marks above {letter}";
         all_below: "glyphcraftMarks.allBelow" = "All marks below {letter}";
         all_here: "glyphcraftMarks.allHere" = "These marks on {letter}";
         /// The three moves in the Edit menu, and going back to the anchors.
         undo_letter: "glyphcraftMarks.undoLetter" = "Move the Marks on {letter}";
-        undo_mark: "glyphcraftMarks.undoMark" = "Move the {mark} on Every Letter";
+        undo_mark: "glyphcraftMarks.undoMark" = "Move the {mark} on Every Glyph";
         undo_follow: "glyphcraftMarks.undoFollow" = "Link {letter} to the Anchors";
         undo_only: "glyphcraftMarks.undoOnly" = "Move the {mark} in {letter}";
         not_here: "glyphcraftMarks.notHere" = "No anchor here";
         one_drawing: "glyphcraftMarks.oneDrawing" = "One drawing";
         moves: "glyphcraftMarks.moves" = "Moves";
-        these_change: "glyphcraftMarks.theseChange" = "Linked letters";
+        these_change: "glyphcraftMarks.theseChange" = "Linked glyphs";
         key_what: "glyphcraftMarks.keyWhat" = "what moves";
         key_other: "glyphcraftMarks.keyOther" = "next mark";
         key_open: "glyphcraftMarks.keyOpen" = "move the mark";
         table: "glyphcraftMarks.table" = "The marks";
         table_tip: "glyphcraftMarks.tableTip" = "Each mark with its forms";
-        size: "glyphcraftMarks.size" = "Size of the letter";
+        size: "glyphcraftMarks.size" = "Size of the glyph";
         this_weight: "glyphcraftMarks.thisWeight" = "This weight";
         this_weight_tip: "glyphcraftMarks.thisWeightTip" = "Move in this weight";
         every_weight: "glyphcraftMarks.everyWeight" = "Every weight";
@@ -164,13 +164,14 @@ craft::ui::words! {
         /// `{place}` is a place such as Above.
         lack: "glyphcraftMarks.lack" = "No anchor: {place}";
         give: "glyphcraftMarks.give" = "Add to all {count}";
-        gave: "glyphcraftMarks.gave" = "Anchor on {count} letters: {place}";
+        gave: "glyphcraftMarks.gave" = "Anchor on {count} glyphs: {place}";
+        gave_one: "glyphcraftMarks.gaveOne" = "Anchor on 1 glyph: {place}";
         /// `{count}` more marks or letters than there is room for.
         and_more: "glyphcraftMarks.andMore" = "+{count}";
         no_font_marks: "glyphcraftMarks.noFontMarks" = "No marks";
         no_font_places: "glyphcraftMarks.noFontPlaces" = "No anchors";
         /// Shown in a font none of whose marks sits on a letter, above the button for the next step.
-        what_accents_are: "glyphcraftMarks.whatAccentsAre" = "An accented letter is a letter and a mark.";
+        what_accents_are: "glyphcraftMarks.whatAccentsAre" = "An accented letter is a base glyph and a mark.";
         draw_first: "glyphcraftMarks.drawFirst" = "Draw an acute accent";
         /// `{mark}` is a name such as Acute accent.
         draw_one: "glyphcraftMarks.drawOne" = "Draw: {mark}";
@@ -184,13 +185,13 @@ craft::ui::words! {
         stacked: "glyphcraftMarks.stacked" = "Stacked";
         draw: "glyphcraftMarks.draw" = "Draw it";
         where_sits: "glyphcraftMarks.whereSits" = "Where it sits";
-        used: "glyphcraftMarks.used" = "Linked letters";
+        used: "glyphcraftMarks.used" = "Linked glyphs";
         not_drawn: "glyphcraftMarks.notDrawn" = "Not drawn";
         start_from: "glyphcraftMarks.startFrom" = "Copy the normal one";
         stack: "glyphcraftMarks.stack" = "Stack it with";
         key_move: "glyphcraftMarks.keyMove" = "move the mark";
         key_every: "glyphcraftMarks.keyEvery" = "every weight";
-        key_clean: "glyphcraftMarks.keyClean" = "only letters";
+        key_clean: "glyphcraftMarks.keyClean" = "only glyphs";
         key_walk: "glyphcraftMarks.keyWalk" = "walk";
         key_draw: "glyphcraftMarks.keyDraw" = "draw it";
     }

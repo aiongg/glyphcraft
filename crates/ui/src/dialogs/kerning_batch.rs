@@ -94,7 +94,9 @@ craft::ui::words! {
         new_value: "glyphcraftKerningBatch.new" = "New";
         class_value: "glyphcraftKerningBatch.classValue" = "Class Value";
         pairs_change: "glyphcraftKerningBatch.pairsChange" = "pairs change";
+        pair_changes: "glyphcraftKerningBatch.pairChanges" = "pair changes";
         pairs_go: "glyphcraftKerningBatch.pairsGo" = "pairs are removed";
+        pair_goes: "glyphcraftKerningBatch.pairGoes" = "pair is removed";
         skipped: "glyphcraftKerningBatch.skipped" = "skipped";
         listed: "glyphcraftKerningBatch.listed" = "listed";
         done: "glyphcraftKerningBatch.done" = "Applied.";
@@ -592,8 +594,14 @@ impl BatchDialog {
 
     fn summary(&self, words: &KerningBatchWords) -> String {
         let Some(r) = self.current() else { return self.note.clone() };
-        let what = if self.kind == Batch::Remove { &words.pairs_go } else { &words.pairs_change };
-        let mut line = format!("{} {}", r.count.saturating_sub(r.unticked.len()), what.as_str());
+        let count = r.count.saturating_sub(r.unticked.len());
+        let what = match (self.kind == Batch::Remove, count == 1) {
+            (true, true) => &words.pair_goes,
+            (true, false) => &words.pairs_go,
+            (false, true) => &words.pair_changes,
+            (false, false) => &words.pairs_change,
+        };
+        let mut line = format!("{count} {}", what.as_str());
         if r.skipped > 0 {
             line.push_str(&format!(" · {} {}", r.skipped, words.skipped.as_str()));
         }

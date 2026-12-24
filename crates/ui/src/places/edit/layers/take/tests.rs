@@ -42,13 +42,13 @@ fn takes_back(t: &mut TestApp, version: &str) {
     assert_ne!(now, was);
     let before = steps(t);
     press(t, version);
-    assert!(found(t, "Use for 1 point").is_none(), "no point is chosen");
+    assert!(found(t, "Use for 1 node").is_none(), "no point is chosen");
     hold(t, &[0]);
-    press(t, "Use for 1 point");
+    press(t, "Use for 1 node");
     assert_eq!((drawn(t, 0), steps(t)), (mixed(&now, &was, &[0]), before + 1));
     hold(t, &[0, 1]);
-    assert!(found(t, "Use for 2 points").is_some());
-    press(t, "Use for the letter");
+    assert!(found(t, "Use for 2 nodes").is_some());
+    press(t, "Use for the glyph");
     assert_eq!((drawn(t, 0), drawn(t, 1), steps(t)), (was, bold, before + 2));
 }
 

@@ -11,7 +11,7 @@ use crate::testing::TestApp;
 
 /// The field of the line, and those of a rule.
 const TEXT: &str = "Type a text to try a feature on";
-const FROM: &str = "Any of these letters";
+const FROM: &str = "Any of these glyphs";
 const TO: &str = "Become";
 
 /// Code by hand with what an edit must leave alone: comments, odd spaces, a class, a lookup with a flag, a language.
@@ -114,7 +114,7 @@ fn code_one_writes_shows_what_it_changes_in_the_line() {
     t.frames(3);
     assert_eq!(t.app.session.font().unwrap().features.features[0].code, "sub n by o;");
     assert!(comes(&mut t, "Without Stylistic Set 1"));
-    assert!(comes(&mut t, "With Stylistic Set 1: one letter changes"));
+    assert!(comes(&mut t, "With Stylistic Set 1: one glyph changes"));
 }
 
 /// The first press in the code puts the caret where it is, not after the last line.
@@ -143,7 +143,7 @@ fn a_rule_is_made_by_typing_letters_seen_at_work_and_kept_as_one_step() {
     press(&mut t, "Make a rule");
     set(&mut t, FROM, "n");
     set(&mut t, TO, "o");
-    assert!(comes(&mut t, "With Stylistic Set 1: one letter changes"), "the line shows the rule before it is kept");
+    assert!(comes(&mut t, "With Stylistic Set 1: one glyph changes"), "the line shows the rule before it is kept");
     assert_eq!((code(&t), steps(&t)), (String::new(), before));
     press(&mut t, "Keep the rule");
     assert!(code(&t).contains("sub n by o;"), "{}", code(&t));
@@ -160,7 +160,7 @@ fn every_letter_with_a_form_of_an_ending_gets_it_at_once() {
     run(&mut t, "font.features.addFeature", json!({"tag": "swsh", "code": ""}));
     go(&mut t, json!({"place": "features"}));
     press(&mut t, "Make a rule");
-    press(&mut t, "Every letter with a form ending in");
+    press(&mut t, "Every glyph with a form ending in");
     press(&mut t, ".swsh");
     press(&mut t, "Keep the rule");
     assert!(code(&t).contains("sub [n o] by [n.swsh o.swsh];"), "{}", code(&t));
@@ -286,8 +286,8 @@ fn letters_that_join_are_typed_plainly_and_get_their_forms() {
     // The preview font is there when the line knows what the feature changes.
     assert!(comes(&mut t, "With Required Ligatures: nothing changes"));
     press(&mut t, "Make a rule");
-    press(&mut t, "Several letters become one");
-    set(&mut t, "Letters", "با");
+    press(&mut t, "Several glyphs become one");
+    set(&mut t, "Glyphs", "با");
     press(&mut t, "Become: beh_alef-ar");
     press(&mut t, "Keep the rule");
     assert!(code(&t).contains("sub beh-ar.init alef-ar.fina by beh_alef-ar;"), "{}", code(&t));
@@ -325,7 +325,7 @@ fn features_of_included_files_are_listed_as_such_and_not_offered_again() {
     assert_eq!(count(&mut t, "Included files"), 1, "the shared code without a name has one to read");
     set(&mut t, TEXT, "noh");
     press(&mut t, "Small Capitals smcp, from a file");
-    assert!(comes(&mut t, "With Small Capitals: one letter changes"));
+    assert!(comes(&mut t, "With Small Capitals: one glyph changes"));
     press(&mut t, "Show that code");
     element(&mut t, "Feature Code");
     let _ = std::fs::remove_dir_all(&folder);
@@ -445,7 +445,7 @@ fn a_feature_typed_by_its_tag_is_the_one_that_is_added() {
 fn a_ligature_is_made_by_typing_its_letters_and_its_name() {
     let mut t = ligatures();
     press(&mut t, "Make a rule");
-    press(&mut t, "Several letters become one");
+    press(&mut t, "Several glyphs become one");
     t.ok("ui.text", json!({"text": "fi"}));
     t.frames(3);
     set(&mut t, TO, "f_i");
