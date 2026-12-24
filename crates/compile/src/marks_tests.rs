@@ -146,6 +146,18 @@ fn mark_bases(out: &Compiled) -> Vec<String> {
     bases
 }
 
+#[test]
+fn of_two_anchors_of_one_name_the_last_counts_and_a_warning_names_glyph_and_master() {
+    let mut f = font();
+    f.source.format = glyphcraft_model::SourceFormat::Ufo;
+    f.glyph_mut("A").unwrap().layers[0].anchors.push(Anchor::new("top", 310.0, 700.0));
+    let out = compile_ttf(&f, &Options::default()).unwrap();
+    assert_eq!(base_anchor_xs(&out), [("A".to_string(), 310)]);
+    let master = f.masters[0].name.clone();
+    let said: Vec<_> = out.warnings.iter().filter(|w| w.contains(&format!("`top` of `A` in {master}"))).collect();
+    assert_eq!(said.len(), 1, "{:?}", out.warnings);
+}
+
 /// A UFO source passes anchors on from components only when its ufo2ft filter list asks for it,
 /// and then only for the glyphs the entry reaches, as both reference compilers do.
 #[test]

@@ -46,10 +46,11 @@ Input: the source model plus export options. Output: a list of errors and warnin
   (`compile.nonExportGlyphs`).
 - Check master compatibility for variable output: same component sequence and same path structure
   in every master (`compile.interpolationCompatibility`). Contours are compared, blended and written
-  from their first on-curve point, whatever the point list begins with. **Difference from fontmake:**
-  its own check (3.12.1) compares the lists as they stand and refuses Newsreader, where some masters
-  list the last segment's off-curve points first; with `--no-check-compatibility` it builds the font,
-  each contour from its first on-curve point.
+  from their first on-curve point, whatever the point list begins with. fontmake's check
+  (3.12.2) turns closed contours the same way; older releases compare the lists as they stand and
+  refuse a font such as Newsreader, where some masters list the last segment's off-curve points first.
+- An anchor that stands twice in one drawing: the last counts, with a warning that names glyph and
+  master. **Difference from fontmake:** it refuses a variable font whose masters differ in that.
 - Refuse more than 65535 glyphs (`compile.glyphCountLimit`), a codepoint mapped to two glyphs
   (`compile.cmapConflict`), and report advisory items: name lengths (`compile.nameLengthAdvice`),
   weight classes below 250 (`compile.os2WeightAdvice`).
