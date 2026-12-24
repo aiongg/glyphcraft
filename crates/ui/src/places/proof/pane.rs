@@ -4,27 +4,24 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::runtime::env::Env;
-use craft::ui::runtime::focus::{self, FocusRequest};
-use craft::ui::text::TextField;
-use craft_ext::ui::text::ClickCaret;
 use egui::{Align, Align2, Color32, Layout, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 
 use super::effects::{self, Sample};
-use super::{COLUMNS, Format, LEAD, OWN, POINTS, Page, Paper, Proof, ProofWords, To, Wording, language, page, styles, texts};
+use super::{COLUMNS, Format, LEAD, OWN, POINTS, Page, Paper, Proof, ProofWords, To, Wording, language, styles, texts};
 use crate::places::PlaceCx;
-use crate::places::kit::panel::{self, Button, Choice, List, MenuRow, Number, Row, Section, Segment, Turn};
+use crate::places::kit::panel::{self, Button, Choice, List, MenuRow, Number, Row, Section, Segment, Text, Turn};
 use crate::places::kit::{self, Icon, say};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::mine::Shelf;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, font, part, size};
 
-/// The rows of the field of the text, at first and at most.
+/// The lines of the field of the text.
 const LINES: usize = 5;
-const MOST_LINES: usize = 16;
+/// Most characters of the first words that name one of My texts.
+const BEGINS: usize = 40;
 /// The size of the letters of a feature's example, and the room it has.
 const LETTERS: f32 = 18.0;
 const EXAMPLE: f32 = 72.0;
@@ -225,57 +222,71 @@ impl Proof {
         }
     }
 
+    /// Which of My texts shows, when there are several.
+    fn mine_list(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ProofWords) {
+        let font_now = Arc::clone(&cx.view.doc.font);
+        let all = self.all_mine(&font_now);
+        if all.len() < 2 {
+            return;
+        }
+        let now = self.mine(&font_now);
+        let of = |(key, text): &(&'static str, String)| {
+            let begins = texts::beginning(text, BEGINS);
+            Choice::new(*key, if begins.is_empty() { words.new_text.as_str().to_string() } else { begins })
+        };
+        let choices: Vec<Choice<&'static str>> = all.iter().map(of).collect();
+        let rect = panel::row(ui, words.own.as_str());
+        if let Some(key) = List::new(words.own.as_str(), Some(&now), &choices).show(ui, rect) {
+            self.kept.rest(cx);
+            self.mine = Some(key);
+            self.mark = None;
+        }
+    }
+
     /// One's own text, where it is kept, and the way back to the sample it began as.
     fn text_field(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ProofWords) {
+        self.mine_list(ui, cx, words);
+        let font_now = Arc::clone(&cx.view.doc.font);
+        let key = self.mine(&font_now);
         let before = self.text(cx);
         let mut text = before.clone();
-        let id = page::field(cx.slot);
-        let mut click = ClickCaret::begin(ui.ctx(), id, &before);
-        let mut field = TextField::new(words.text_field.as_str().to_string(), Bind::bound(&mut text))
-            .lines(LINES)
-            .max_lines(MOST_LINES)
-            .limit(texts::MAX_TEXT)
-            .escape_keeps()
-            .id_salt(id)
-            .sizing(Sizing::FillWidth);
-        if let Some(at) = click.caret() {
-            field = field.caret(Bind::bound(at));
-        }
-        if self.wish > 0 {
-            field = field.request_focus(FocusRequest::Take);
-            ui.ctx().request_repaint();
-        }
-        let out = field.show(ui);
-        click.end(ui, &out.response);
-        if out.response.has_focus() || focus::has(ui.ctx(), out.response.id) {
+        let take = self.wish > 0;
+        // Each text has a field of its own: what one takes back in one is not put into another.
+        let typed = ui.push_id(key, |ui| {
+            let rect = panel::long(ui, LINES);
+            Text::new(words.text_field.as_str(), None).lines(LINES).limit(texts::MAX_TEXT).take(take).live(ui, rect, &mut text)
+        });
+        if typed.inner.has_focus {
             self.wish = 0;
         } else if text == before {
             self.kept.rest(cx);
         }
-        let font_now = Arc::clone(&cx.view.doc.font);
         if text != before {
-            let in_font = self.kept.shelf(&font_now, OWN) == Shelf::Font;
+            // An emptied text stays the one that shows.
+            self.mine = Some(key);
+            let in_font = self.kept.shelf(&font_now, key) == Shelf::Font;
             // The same text on this computer goes along.
-            if !in_font || self.own.get(OWN) == Some(&before) {
-                self.own.insert(OWN.to_string(), text.clone());
+            if !in_font || self.own.get(key) == Some(&before) {
+                self.own.insert(key.to_string(), text.clone());
             }
             if in_font {
-                self.kept.typed(cx, OWN, &text, words.text.as_str());
+                self.kept.typed(cx, key, &text, words.text.as_str());
             }
             self.mark = None;
         }
-        let mine = self.own.contains_key(OWN);
-        if !mine && self.kept.shelf(&font_now, OWN) == Shelf::Computer {
+        let mine = self.own.contains_key(key);
+        if !mine && self.kept.shelf(&font_now, key) == Shelf::Computer {
             return;
         }
-        if let Some(own) = self.kept.choice(ui, cx, OWN, &text, mine) {
-            self.own.insert(OWN.to_string(), own);
+        if let Some(own) = self.kept.choice(ui, cx, key, &text, mine) {
+            self.own.insert(key.to_string(), own);
         }
         if panel::buttons(ui, &[Button::new(words.reset.as_str())]).is_some() {
-            self.own.remove(OWN);
-            if self.kept.shelf(&font_now, OWN) == Shelf::Font {
-                self.kept.keep(cx, OWN, None, words.reset.as_str());
+            self.own.remove(key);
+            if self.kept.shelf(&font_now, key) == Shelf::Font {
+                self.kept.keep(cx, key, None, words.reset.as_str());
             }
+            self.mine = Some(OWN);
             self.mark = None;
         }
     }

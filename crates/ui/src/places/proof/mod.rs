@@ -31,6 +31,7 @@ use std::rc::Rc;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Key, Response, Ui};
+use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use self::colors::Colors;
@@ -68,6 +69,8 @@ craft::ui::words! {
         capitals: "glyphcraftProof.capitals" = "Capitals and figures";
         letters: "glyphcraftProof.letters" = "Glyphs in words";
         own: "glyphcraftProof.own" = "My texts";
+        /// Among My texts: one that is not written yet.
+        new_text: "glyphcraftProof.newText" = "New Text";
         file: "glyphcraftProof.file" = "From File…";
         language: "glyphcraftProof.language" = "Language";
         /// Before the word lists, in the place of the language while the text is Glyphs in words.
@@ -163,7 +166,8 @@ const COLUMNS: std::ops::RangeInclusive<usize> = 1..=6;
 const MAX_SWITCHED: usize = 200;
 /// How many passes a wish for the keyboard lasts when its field does not show.
 const WISH: u8 = 6;
-/// The name one's own text is kept under, and those of all texts of the place that a computer may keep.
+/// The name one's own text is kept under, and those of all texts a computer or a font may keep. The others were typed on
+/// pages that had a text each; they show under My texts too, where they are kept.
 const OWN: &str = "own";
 const KEPT: [&str; 5] = [OWN, "story", "languages", "capitals", "sizes"];
 
@@ -202,6 +206,8 @@ pub struct Proof {
     before: Wording,
     /// The language of the sample text; `None` for the usual one of the font's main script.
     language: Option<&'static str>,
+    /// Which of My texts shows, by its name in [`KEPT`]; `None` until one chose.
+    mine: Option<&'static str>,
     /// The texts one typed on this computer, and the ones the font keeps.
     own: BTreeMap<String, String>,
     kept: Texts,
@@ -243,6 +249,7 @@ impl Default for Proof {
             wording: Wording::default(),
             before: Wording::default(),
             language: None,
+            mine: None,
             own: BTreeMap::new(),
             kept: Texts::new("proof.texts", texts::MAX_TEXT),
             words: Words::default(),
@@ -276,13 +283,42 @@ impl Proof {
         if self.wording != Wording::Own {
             return self.sample(cx, self.wording);
         }
-        if let Some(kept) = self.kept.get(&cx.view.doc.font, OWN) {
-            return kept;
-        }
-        match self.own.get(OWN) {
-            Some(own) => own.clone(),
+        let key = self.mine(&cx.view.doc.font);
+        match self.typed(&cx.view.doc.font, key) {
+            Some(typed) => typed,
             None => self.sample(cx, self.before),
         }
+    }
+
+    /// The text kept as `key`: the font's before the computer's.
+    fn typed(&mut self, font: &Font, key: &str) -> Option<String> {
+        self.kept.get(font, key).or_else(|| self.own.get(key).cloned())
+    }
+
+    /// Which of My texts shows: the one that was chosen while it is there, else the first one with words in it.
+    fn mine(&mut self, font: &Font) -> &'static str {
+        if let Some(key) = self.mine
+            && (key == OWN || self.typed(font, key).is_some())
+        {
+            return key;
+        }
+        let written = |key: &&'static str| self.typed(font, key).is_some_and(|text| !text.trim().is_empty());
+        KEPT.into_iter().find(written).unwrap_or(OWN)
+    }
+
+    /// My texts with their names, each once: [`OWN`], also before it is written, the one that shows, and all others with words
+    /// in them.
+    fn all_mine(&mut self, font: &Font) -> Vec<(&'static str, String)> {
+        let now = self.mine(font);
+        let mut all: Vec<(&'static str, String)> = Vec::new();
+        for key in KEPT {
+            let text = self.typed(font, key).unwrap_or_default();
+            let new = !text.trim().is_empty() && all.iter().all(|(_, other)| *other != text);
+            if new || key == OWN || key == now {
+                all.push((key, text));
+            }
+        }
+        all
     }
 
     /// The sample texts, for what is drawn of the font now.
@@ -425,6 +461,7 @@ impl Place for Proof {
             "page": self.page.id(),
             "text": self.wording.id(),
             "language": self.language,
+            "mine": self.mine,
             "zoom": self.zoom,
             "points": self.points,
             "lead": self.lead,
@@ -447,6 +484,7 @@ impl Place for Proof {
         self.paper = Paper::ALL.into_iter().find(|paper| named("paper", paper.id())).unwrap_or(self.paper);
         self.to = To::ALL.into_iter().find(|to| named("leadsTo", to.id())).unwrap_or(self.to);
         self.language = texts::TONGUES.iter().map(|tongue| tongue.id).find(|id| named("language", id)).or(self.language);
+        self.mine = KEPT.into_iter().find(|key| named("mine", key)).or(self.mine);
         if let Some(list) = state.get("words").and_then(Value::as_str) {
             self.words.choose(list);
         }

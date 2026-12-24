@@ -4,7 +4,9 @@
 use serde_json::json;
 
 use crate::dialogs::print::{PageLayout, Paper, Style};
-use crate::places::testing::{chord, element, found, go, keep, kept, key, masters, pinch, press, rect, started, steps, swipe, typed_at_the_start};
+use crate::places::testing::{
+    choose, chord, element, found, go, keep, kept, key, masters, pinch, press, rect, started, steps, swipe, typed_at_the_start,
+};
 use crate::testing::TestApp;
 
 /// The place that shows, and its letter.
@@ -381,6 +383,72 @@ fn a_text_is_kept_in_the_font_until_it_is_reset() {
     t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
     t.frames(3);
     assert_eq!(lines(&mut t, "ooo").len(), 1);
+}
+
+/// The rows of the list `name`, which it closes again.
+fn rows(t: &mut TestApp, name: &str) -> Vec<String> {
+    let names = |t: &mut TestApp| -> Vec<String> {
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let all = all["elements"].as_array().unwrap().iter().filter(|e| e["role"].as_str().is_some_and(|r| r.starts_with("menuItem")));
+        all.map(|e| e["label"].as_str().unwrap_or_default().to_string()).collect()
+    };
+    let before = names(t);
+    press(t, name);
+    let shown = names(t).into_iter().filter(|name| !before.contains(name)).collect();
+    key(t, "Escape", json!({}));
+    t.frames(4);
+    shown
+}
+
+/// Texts of the pages that once had one each stand under My texts, each once, beside the one that was there. They stay
+/// apart, and what a computer keeps is the same after any number of starts.
+#[test]
+fn texts_of_former_pages_stand_under_my_texts() {
+    let mut t = started();
+    go(&mut t, json!({"place": "proof"}));
+    let work = |t: &TestApp| t.app.places.as_ref().unwrap().first.made["proof"].work().remove(0).1;
+    let take = |t: &mut TestApp, work: &serde_json::Value| {
+        t.app.places.as_mut().unwrap().first.made.get_mut("proof").unwrap().take_work("proof.texts", work);
+        t.frames(4);
+    };
+    let mut kept = json!({"own": "noh", "story": "hon", "languages": "hon", "capitals": "ooo", "sizes": " "});
+    for _ in 0..2 {
+        take(&mut t, &kept);
+        restore(&mut t, json!({"text": "own"}));
+        assert_eq!(rows(&mut t, "My texts"), ["noh", "hon", "ooo"]);
+        kept = work(&t);
+    }
+    assert_eq!(kept, json!({"own": "noh", "story": "hon", "languages": "hon", "capitals": "ooo", "sizes": " "}));
+    assert_eq!(lines(&mut t, "noh").len(), 1);
+    choose(&mut t, "My texts", "ooo");
+    assert_eq!((lines(&mut t, "noh").len(), lines(&mut t, "ooo").len()), (0, 1));
+    // An emptied text still is the one that is typed in.
+    for (text, now) in [("", ""), ("non", "non")] {
+        write(&mut t, text);
+        kept["capitals"] = json!(now);
+        assert_eq!(work(&t), kept);
+    }
+    press(&mut t, "Reset Text");
+    kept.as_object_mut().unwrap().remove("capitals");
+    assert_eq!((work(&t), lines(&mut t, "noh").len()), (kept, 1));
+}
+
+/// Without a text of one's own the first one of a former page shows, also one the font keeps, and is typed over where it is.
+#[test]
+fn a_text_of_a_former_page_in_the_font_shows_and_changes_there() {
+    let mut t = started();
+    let set = json!({"name": "proof.texts", "value": {"sizes": "ooo"}});
+    t.ok("engine.execute", json!({"command": "font.record.set", "params": set}));
+    go(&mut t, json!({"place": "proof"}));
+    let before = steps(&t);
+    restore(&mut t, json!({"text": "own"}));
+    assert_eq!((lines(&mut t, "ooo").len(), steps(&t)), (1, before), "to show it changes nothing");
+    write(&mut t, "hon");
+    assert_eq!(kept(&t, "proof.texts"), json!({"sizes": "hon"}));
+    choose(&mut t, "My texts", "New Text");
+    write(&mut t, "noh");
+    let own = t.app.places.as_ref().unwrap().first.made["proof"].work().remove(0).1;
+    assert_eq!((kept(&t, "proof.texts"), own), (json!({"sizes": "hon"}), json!({"own": "noh"})));
 }
 
 #[test]

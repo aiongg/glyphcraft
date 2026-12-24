@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Color32, Id, Painter, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align2, Color32, Painter, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_engine::cmd::proof::MAX_PLACED_SHEETS;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_textlayout::WidthCache;
@@ -663,11 +663,6 @@ fn draw(
             say_on(painter, at, Align2::CENTER_CENTER, &c.to_string(), font((em * 0.8).clamp(4.0, STAND_IN)), pale);
         }
     }
-}
-
-/// The id of the field one's own text is typed in.
-pub fn field(slot: Id) -> Id {
-    slot.with("proof text")
 }
 
 #[cfg(test)]
