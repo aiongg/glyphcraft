@@ -646,6 +646,7 @@ impl GlyphCraftApp {
                     clipboard::after_run(self, &command.id, &reply);
                     crate::shell::font_info_tabs::after_run(self, &command.id, &reply);
                 }
+                crate::dialogs::word_lists::after_run(self, &command.id, &reply);
                 crate::shell::project::after_run(self, &command.id, &reply);
                 crate::shell::extension_downloads::after_run(self, &command.id, &params, &reply);
                 web_store::after_run(self, &command.id, &params, &reply);

@@ -1,0 +1,233 @@
+//! Settings › Word Lists: the words Space, Kern and Proof show a letter in. The lists stand above, each language with
+//! its words' number; below are the words of the list one picks. Every edit is a command of the engine
+//! (`settings.*WordList*`) and holds at once, for every font on this computer.
+//!
+//! | Control | Does |
+//! |---|---|
+//! | a row | shows that list |
+//! | Add List | adds a list of one's own and shows it |
+//! | Remove List | deletes a list of one's own; a built-in one stays in the list and is no longer offered |
+//! | Bring Back | gives a built-in list its own words back, and offers it again |
+//! | Name | the name of a list of one's own |
+//! | Words | the words, parted by spaces, line breaks or commas |
+
+use std::borrow::Cow;
+
+use craft::behavior::{Selection, SelectionChange, keyed};
+use craft::ui::buttons::Button;
+use craft::ui::contract::{Bind, CollectionEvent, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _};
+use craft::ui::display::{Shade, Text};
+use craft::ui::layout_components::Row;
+use craft::ui::list::{List, ListRow};
+use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::Env;
+use craft::ui::style::TypeRole;
+use craft::ui::text::TextField;
+use egui::Ui;
+use glyphcraft_engine::word_lists::{MAX_NAME_CHARS, MAX_WORD_CHARS, MAX_WORDS, WordList, all};
+use serde_json::{Value, json};
+
+use crate::app::{GlyphCraftApp, Msg};
+
+/// The section's id in `app.settings {section}`.
+pub const SECTION: &str = "wordLists";
+/// Rows of the list of lists that show at once.
+const LIST_ROWS: usize = 8;
+/// Lines of the field with the words.
+const LINES: usize = 8;
+/// Most characters the field with the words takes.
+const MAX_TEXT: usize = MAX_WORDS * (MAX_WORD_CHARS + 1);
+
+craft::ui::words! {
+    /// The words of the Word Lists section.
+    pub struct WordListsWords {
+        note: "glyphcraftWordLists.note" = "Space, Kern and Proof show the letter you hold in these words. What you change here holds for every font on this computer.";
+        lists: "glyphcraftWordLists.lists" = "Languages and lists";
+        one: "glyphcraftWordLists.one" = "1 word";
+        count: "glyphcraftWordLists.count" = "{count} words";
+        changed: "glyphcraftWordLists.changed" = "{count}, changed";
+        removed: "glyphcraftWordLists.removed" = "removed";
+        add: "glyphcraftWordLists.add" = "Add List";
+        remove: "glyphcraftWordLists.remove" = "Remove List";
+        restore: "glyphcraftWordLists.restore" = "Bring Back";
+        restore_tip: "glyphcraftWordLists.restoreTip" = "The list as it came with GlyphCraft";
+        name: "glyphcraftWordLists.name" = "Name";
+        words: "glyphcraftWordLists.words" = "Words, with spaces between them";
+        gone: "glyphcraftWordLists.gone" = "This list is not offered. Bring Back offers it again.";
+    }
+}
+
+/// What the section shows, copied from the app each pass.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WordListsModel {
+    pub lists: Vec<WordList>,
+    /// The place in `lists` of the one whose words show.
+    pub shown: usize,
+}
+
+impl WordListsModel {
+    /// The lists, read only while the section shows.
+    pub fn of(app: &GlyphCraftApp, section: &str) -> WordListsModel {
+        if section != SECTION {
+            return WordListsModel::default();
+        }
+        let lists = all(app.session.settings());
+        let shown = lists.iter().position(|l| l.id == app.view.settings.word_list).unwrap_or(0);
+        WordListsModel { lists, shown }
+    }
+}
+
+/// How a list is called: the language in English and in its own name, or the name the person gave it.
+pub fn title(list: &WordList) -> String {
+    if list.own_name.is_empty() || list.own_name == list.name { list.name.clone() } else { format!("{} – {}", list.name, list.own_name) }
+}
+
+/// What stands at the end of a list's row.
+fn state(list: &WordList, words: &WordListsWords) -> String {
+    if list.removed {
+        return words.removed.as_str().to_string();
+    }
+    let count = match list.words.len() {
+        1 => words.one.as_str().to_string(),
+        n => words.count.as_str().replace("{count}", &n.to_string()),
+    };
+    if list.changed { words.changed.as_str().replace("{count}", &count) } else { count }
+}
+
+/// The words of typed text: what stands between spaces, line breaks, commas and semicolons, within the limits.
+pub fn read(text: &str) -> Vec<&str> {
+    let parts = text.split(|c: char| c.is_whitespace() || c.is_control() || c == ',' || c == ';');
+    parts.filter(|w| !w.is_empty() && w.chars().count() <= MAX_WORD_CHARS).take(MAX_WORDS).collect()
+}
+
+fn show_list(id: &str) -> Msg {
+    Msg::Shell(CommandRef::with_params("app.settings", json!({ "section": SECTION, "list": id })))
+}
+
+pub fn section(ui: &mut Ui, model: &WordListsModel, sent: &mut Vec<Msg>) {
+    let words = Env::of(ui).words::<WordListsWords>();
+    Text::new(words.note.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
+    let lists = &model.lists;
+    let positions: Vec<usize> = (0..lists.len()).collect();
+    let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(lists.get(*at).map_or_else(String::new, title)));
+    let mut picked = Selection::single(model.shown);
+    let mut rows = List::<usize>::new(words.lists.clone()).max_rows(LIST_ROWS).select(SelectMode::Single).selection(Bind::bound(&mut picked));
+    // The shown list comes into view when another one shows; after that one scrolls as one likes.
+    let seen = ui.scope_id().with("shown word list");
+    if ui.ctx().data(|data| data.get_temp::<usize>(seen)) != Some(model.shown) {
+        ui.ctx().data_mut(|data| data.insert_temp(seen, model.shown));
+        rows = rows.reveal(model.shown);
+    }
+    let out = rows.show_items(ui, &source, &mut |at, _| {
+        let Some(list) = lists.get(*at) else { return ListRow::new("") };
+        ListRow::new(title(list)).trailing(state(list, &words))
+    });
+    for event in &out.events {
+        if let CollectionEvent::Selection { change: SelectionChange::Set(keys), .. } = event
+            && let Some(at) = keys.last()
+            && *at != model.shown
+            && let Some(list) = lists.get(*at)
+        {
+            sent.push(show_list(&list.id));
+        }
+    }
+    let Some(list) = lists.get(model.shown) else { return };
+    let _ = Row::new().show(ui, |ui, _| {
+        if Button::new(words.add.clone()).show(ui).clicked() {
+            sent.push(Msg::run("settings.addWordList", json!({})));
+        }
+        if Button::new(words.remove.clone()).enabled(!list.removed).show(ui).clicked() && !list.removed {
+            sent.push(Msg::run("settings.removeWordList", json!({ "list": list.id })));
+        }
+        let differs = list.changed || list.removed;
+        if Button::new(words.restore.clone()).tooltip(words.restore_tip.clone()).enabled(differs).show(ui).clicked() && differs {
+            sent.push(Msg::run("settings.resetWordLists", json!({ "list": list.id })));
+        }
+    });
+    if list.removed {
+        Text::new(words.gone.clone()).shade(Shade::Muted).show(ui);
+        return;
+    }
+    if !list.built_in {
+        let name =
+            TextField::new(words.name.clone(), Bind::given(list.name.clone())).limit(MAX_NAME_CHARS).id_salt(("word list name", list.id.as_str()));
+        if let Some(name) = name.show(ui).events.committed()
+            && !name.trim().is_empty()
+        {
+            sent.push(Msg::run("settings.setWordList", json!({ "list": list.id, "name": name.trim() })));
+        }
+    }
+    let field = TextField::new(words.words.clone(), Bind::given(list.words.join(" "))).lines(LINES).limit(MAX_TEXT);
+    if let Some(typed) = field.id_salt(("word list words", list.id.as_str())).show(ui).events.committed() {
+        let typed = read(typed);
+        if typed != list.words {
+            sent.push(Msg::run("settings.setWordList", json!({ "list": list.id, "words": typed })));
+        }
+    }
+}
+
+/// The section goes on with the list a command names. New words change nothing about what shows: they are often given by
+/// the click that goes to another list.
+pub fn after_run(app: &mut GlyphCraftApp, id: &str, reply: &Value) {
+    if ["settings.addWordList", "settings.removeWordList", "settings.resetWordLists"].contains(&id)
+        && let Some(list) = reply.get("list").and_then(Value::as_str)
+    {
+        app.view.settings.word_list = list.to_string();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::sync::Arc;
+
+    use craft::host::Host;
+    use craft::ui::testing::Fixture;
+    use egui::{Key, Modifiers};
+    use glyphcraft_engine::Session;
+    use serde_json::json;
+
+    use super::{SECTION, WordListsModel, read, section, show_list};
+    use crate::app::{APP, GlyphCraftApp, Msg};
+
+    #[test]
+    fn typed_text_becomes_words() {
+        assert_eq!(read("Zug, Öl;\n  Tür\t\u{7} "), ["Zug", "Öl", "Tür"]);
+        assert!(read(&"a".repeat(65)).is_empty());
+    }
+
+    /// The section shows the list a command names; words typed there and the buttons change that list.
+    #[test]
+    fn the_shown_list_is_edited_and_brought_back() {
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        app.run_now(show_list("de"), false).unwrap();
+        assert!(app.run_now(show_list("xx"), false).is_err());
+        let model = WordListsModel::of(&app, SECTION);
+        assert_eq!(model.lists.get(model.shown).map(|l| l.name.as_str()), Some("German"));
+
+        let posted = Rc::new(RefCell::new(Vec::<Msg>::new()));
+        let seen = Rc::clone(&posted);
+        let mut fixture = Fixture::new(move |ui| {
+            let mut sent = Vec::new();
+            section(ui, &model, &mut sent);
+            seen.borrow_mut().extend(sent);
+        });
+        fixture.settle();
+        let field = fixture.by_label("Words, with spaces between them").expect("the field with the words");
+        fixture.click(&field).key(Key::A, Modifiers::COMMAND).type_text("Zug Tür");
+        // Clicking Add List takes the focus from the field, which gives its words first.
+        let add = fixture.by_label("Add List").expect("Add List");
+        fixture.click(&add).settle();
+        let edit = Msg::run("settings.setWordList", json!({"list": "de", "words": ["Zug", "Tür"]}));
+        assert_eq!(*posted.borrow(), vec![edit.clone(), Msg::run("settings.addWordList", json!({}))]);
+
+        app.run_now(show_list("pl"), false).unwrap();
+        app.run_now(edit, false).unwrap();
+        assert_eq!(app.view.settings.word_list, "pl", "the words given on the way to another list do not lead back");
+        app.run_now(Msg::run("settings.addWordList", json!({})), false).unwrap();
+        let model = WordListsModel::of(&app, SECTION);
+        assert!(model.lists.iter().any(|l| l.id == "de" && l.changed && l.words == ["Zug", "Tür"]));
+        assert_eq!(model.lists.get(model.shown).map(|l| l.name.as_str()), Some("New List"), "the added list shows");
+    }
+}

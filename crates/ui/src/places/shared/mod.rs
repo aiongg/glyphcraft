@@ -10,6 +10,7 @@
 //! | [`line`] | a line of letters with kerning: where each stands, what a point hits |
 //! | [`ink`] | filling letters, kept as meshes |
 //! | [`letters`] | the list of letters of the left pane, which draws only what is in view |
+//! | [`words`] | real words that hold a letter or a pair, and the choice of the list they come from |
 
 pub mod doc;
 pub mod ink;
@@ -18,3 +19,4 @@ pub mod line;
 pub mod order;
 pub mod store;
 pub mod weights;
+pub mod words;

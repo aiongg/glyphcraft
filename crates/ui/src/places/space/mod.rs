@@ -7,13 +7,11 @@
 //! | [`pane`] | the right pane: both sides with their number, the letters that share them, the ones that follow |
 //! | [`links`] | which side follows which, and the commands that change a side with its followers |
 //! | [`alike`] | letters whose side looks the same and does not follow yet |
-//! | [`words`] | words to look at a letter in |
 
 pub mod alike;
 pub mod links;
 pub mod pane;
 pub mod paper;
-pub mod words;
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -29,6 +27,8 @@ use super::kit::{self, Hint, number};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
 use super::shared::store::View;
+use super::shared::words::{PICKER, Words};
+use super::tokens::gap;
 use super::{Place, PlaceCx, PlaceDef, Press};
 
 craft::ui::words! {
@@ -141,8 +141,8 @@ pub struct Space {
     ask: Option<Side>,
     links: Option<(Arc<Font>, Rc<Links>)>,
     alike: Alike,
-    /// The words shown below, for a character and an order of letters.
-    words: Option<(char, usize, Rc<Vec<String>>)>,
+    /// The list the words below come from.
+    words: Words,
 }
 
 /// The letters that look alike, kept while nothing but a drag happens.
@@ -165,7 +165,7 @@ impl Default for Space {
             letters: Letters::default(),
             change: None,
             drag: None,
-            words: None,
+            words: Words::default(),
             typing: None,
             adding: None,
             ask: None,
@@ -385,7 +385,7 @@ impl Place for Space {
             self.typing = None;
         }
         if self.text == Text::Own {
-            let width = (ui.available_width() - 200.0).clamp(80.0, 320.0);
+            let width = (ui.available_width() - 200.0 - PICKER).clamp(80.0, 320.0);
             let rect = egui::Rect::from_center_size(ui.max_rect().center(), egui::vec2(0.0, 28.0));
             let rect = egui::Rect::from_min_size(egui::pos2(ui.cursor().left(), rect.top()), egui::vec2(width, 28.0));
             let mut own = self.own.clone();
@@ -398,6 +398,11 @@ impl Place for Space {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let track = if ui.available_width() < 260.0 { 72.0 } else { 120.0 };
             kit::size_slider(ui, words.size.as_str(), &mut self.size, SIZES, track);
+            ui.add_space(gap::M);
+            // Beside another place there may be no room for it.
+            if ui.available_width() >= PICKER {
+                self.words.picker(ui, cx);
+            }
         });
     }
 
@@ -522,7 +527,7 @@ impl Place for Space {
             Text::Own => "own",
             Text::Margin => "margin",
         };
-        json!({ "text": text, "own": self.own, "size": self.size })
+        json!({ "text": text, "own": self.own, "size": self.size, "words": self.words.choice() })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -533,6 +538,9 @@ impl Place for Space {
         };
         if let Some(own) = state.get("own").and_then(Value::as_str) {
             self.own = own.chars().take(super::shared::doc::MAX_TEXT).collect();
+        }
+        if let Some(list) = state.get("words").and_then(Value::as_str) {
+            self.words.choose(list);
         }
         if let Some(size) = state.get("size").and_then(Value::as_f64).filter(|s| s.is_finite()) {
             self.size = (size as f32).clamp(*SIZES.start(), *SIZES.end());

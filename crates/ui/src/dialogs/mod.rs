@@ -98,6 +98,7 @@ mod stem_width;
 pub mod strike_properties;
 pub mod tt;
 pub mod unsaved;
+pub mod word_lists;
 
 use craft::ui::dialog::DialogHost;
 use serde_json::Value;

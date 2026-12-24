@@ -13,7 +13,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Setting",
             [],
             None,
-            "{id?: string} one setting's value by id (its default while it is not set), or every setting without an id. Besides the preferences, the ids fontView.filters, fontView.visibleScripts, file.recentDocuments, start.chooserPicks, sampleStrings.groups, audit.userProfiles, com.glyphcraft.exportProfiles, sharing.trustedDevices, view.shownReporters, export.keptSettings and shortcuts.custom hold data their own commands write (null while empty) → {id, value} | {settings: {id: value}}",
+            "{id?: string} one setting's value by id (its default while it is not set), or every setting without an id. Besides the preferences, the ids fontView.filters, fontView.visibleScripts, file.recentDocuments, start.chooserPicks, sampleStrings.groups, words.lists, audit.userProfiles, com.glyphcraft.exportProfiles, sharing.trustedDevices, view.shownReporters, export.keptSettings and shortcuts.custom hold data their own commands write (null while empty) → {id, value} | {settings: {id: value}}",
             always,
             get
         ),
@@ -140,6 +140,7 @@ fn writers(r: crate::settings::Reserved) -> &'static [&'static str] {
         Reserved::SampleStrings => {
             &["settings.addSampleStringGroup", "settings.removeSampleStringGroup", "settings.setSampleStrings", "settings.resetSampleStrings"]
         }
+        Reserved::WordLists => &["settings.addWordList", "settings.setWordList", "settings.removeWordList", "settings.resetWordLists"],
         Reserved::AuditProfiles => &["audit.profile.save", "audit.profile.delete", "audit.profile.setDefault"],
         Reserved::ExportProfiles => &["file.saveExportProfile", "file.removeExportProfile"],
         Reserved::TrustedDevices => &["sharing.answerDevice", "settings.resetTrustedDevices"],

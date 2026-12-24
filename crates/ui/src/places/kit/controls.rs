@@ -121,10 +121,11 @@ pub fn nav_button(ui: &mut Ui, words: &str, id: &str, on: bool, band: bool, side
     response
 }
 
-/// Words with an arrow that open a list of choices. Returns the choice picked.
+/// Words with an arrow that open a list of choices. An entry can have other words while the list is closed
+/// (`Entry::closed_label`). Returns the choice picked.
 pub fn pick<T: craft::behavior::Value>(ui: &mut Ui, name: &str, now: &T, choices: &[craft::ui::contract::Entry<T>], width: f32) -> Option<T> {
     let look = Look::of(ui);
-    let words = choices.iter().find(|e| e.value() == Some(now)).map(|e| e.label().as_str().to_string()).unwrap_or_default();
+    let words = choices.iter().find(|e| e.value() == Some(now)).map(|e| e.face_label().as_str().to_string()).unwrap_or_default();
     let rect = room(ui, width, size::CONTROL);
     let response = ui.interact(rect, ui.scope_id().with(("pick", name)), Sense::click());
     response.widget_info(|| {

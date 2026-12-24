@@ -6,6 +6,7 @@
 //! | Appearance | the switches, the handle size, the light and dark colour wells and Standard (`super::settings_appearance`) |
 //! | User Settings | the `user.*` switches (`settings.set`) and where crash reports go; GlyphCraft sends none, so `user.sendCrashReports` and its contact fields have no control |
 //! | Sample Strings | the groups, plus and minus, the shown group's strings one per line, Default (`settings.*SampleString*`) |
+//! | Word Lists | the lists of words by language and the shown one's words (`super::word_lists`) |
 //! | Sharing | Enable External Preview (`settings.set`), the page's address, the devices waiting with Accept and Refuse (`sharing.answerDevice`), Reset while a device is trusted (`settings.resetTrustedDevices`) |
 //! | Extensions | the Extension Manager's Indexes tab (`super::extension_indexes`) and Open Extension Manager… (`window.pluginManager`) |
 //!
@@ -30,6 +31,7 @@ use serde_json::{Value, json};
 
 use super::extension_indexes;
 use super::settings_appearance::{self, AppearanceModel};
+use super::word_lists::{self, WordListsModel};
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::extension_manager::{self, IndexesModel};
 use crate::shell::settings::{self as settings_state, Group, SECTIONS};
@@ -106,6 +108,7 @@ pub struct SettingsModel {
     pub groups: Vec<Group>,
     /// The group the Sample Strings section shows.
     pub group: usize,
+    pub word_lists: WordListsModel,
     pub sharing: SharingModel,
     /// The Extensions section: the Extension Manager's Indexes tab.
     pub indexes: IndexesModel,
@@ -125,6 +128,7 @@ impl SettingsModel {
             switches: USER_SWITCHES.iter().map(|(id, _)| ((*id).to_string(), bool_of(id))).collect(),
             groups: settings_state::groups(&app.session),
             group: app.view.settings.group,
+            word_lists: WordListsModel::of(app, settings_state::current(&app.view.settings)),
             sharing: SharingModel {
                 enabled: sharing::enabled(settings),
                 address: state.address.clone(),
@@ -159,6 +163,7 @@ pub fn body(ui: &mut Ui, model: &SettingsModel, new_index: &mut String, sent: &m
     Stack::new().show(ui, |ui, _| match model.section.as_str() {
         "appearance" => settings_appearance::section(ui, &model.appearance, sent),
         "sampleStrings" => sample_strings(ui, model, sent, &words),
+        word_lists::SECTION => word_lists::section(ui, &model.word_lists, sent),
         "sharing" => sharing_section(ui, &model.sharing, sent, &words),
         "shortcuts" => super::settings_shortcuts::section(ui, model.shortcuts, sent),
         "addons" => {

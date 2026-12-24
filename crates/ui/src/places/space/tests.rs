@@ -93,3 +93,22 @@ fn a_command_during_a_drag_keeps_what_was_dragged_and_the_drag_ends() {
     t.frames(2);
     assert_eq!((sides(&t, "n", 0).0, steps(&t)), (dragged, 2));
 }
+
+#[test]
+fn the_choice_of_the_words_opens_the_lists_and_is_kept() {
+    let mut t = started();
+    let picker = element(&mut t, "Words");
+    t.ok("ui.click", json!({"element": picker}));
+    t.frames(3);
+    let edit = element(&mut t, "Edit Lists");
+    t.ok("ui.click", json!({"element": edit}));
+    t.frames(3);
+    assert!(t.app.view.settings.open);
+    assert_eq!(t.app.view.settings.section, "wordLists");
+
+    let mut space = super::Space::default();
+    crate::places::Place::restore(&mut space, &json!({"words": "pl"}));
+    assert_eq!(crate::places::Place::save(&space)["words"], "pl");
+    crate::places::Place::restore(&mut space, &json!({"words": 7}));
+    assert_eq!(crate::places::Place::save(&space)["words"], "pl", "what cannot be read is left alone");
+}

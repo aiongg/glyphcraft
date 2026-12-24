@@ -1,0 +1,97 @@
+# Source: GlyphCraft's own design (docs/ui-places.md); the reference has no counterpart.
+# Date:   2026-12-24
+
+[[panel]]
+id = "settings.wordLists"
+label = "Word Lists"
+location = "window"
+controls = [
+  "list of the languages and of the user's own lists",
+  "Add List, Remove List and Bring Back buttons",
+  "name field of a list of the user's own",
+  "multi-line text field with the words of the shown list",
+]
+area = "ui-chrome"
+milestone = "M5"
+summary = "Section of the Settings window with the words letters are looked at in: one list per language, and lists of the user's own."
+ref = "docs/ui-places.md"
+status = "inferred"
+notes = "`dialogs/word_lists.rs`. The built-in lists are files (`crates/engine-core/data/words`); the settings keep what the user changed, for every font on the computer."
+
+[[setting]]
+id = "words.lists"
+label = "Word Lists"
+kind = "string"
+section = "Word Lists"
+values = ""
+area = "ui-chrome"
+milestone = "M5"
+summary = "What the user changed of the word lists: other words for built-in lists, built-in lists taken away, and lists of the user's own. Stored as structured data ({words, removed, own}); the schema's kind list has no such type, hence string."
+ref = "docs/ui-places.md"
+status = "inferred"
+notes = "A reserved settings id: only the word list commands write it (`crates/engine-core/src/word_lists.rs`). A built-in list that comes with a later version shows beside what is kept here."
+
+[[command]]
+id = "settings.listWordLists"
+label = "List Word Lists"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Lists the word lists with their words: the built-in ones, also those taken away, and the user's own."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[command]]
+id = "settings.addWordList"
+label = "Add Word List"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{name?: string, words?: [string]}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Adds a word list of the user's own."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[command]]
+id = "settings.setWordList"
+label = "Change Word List"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{list: id, words?: [string], name?: string}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Replaces the words of a list, or the name of one of the user's own. The words of a built-in list can be brought back."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[command]]
+id = "settings.removeWordList"
+label = "Remove Word List"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{list: id}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Deletes a list of the user's own, or stops offering a built-in one until it is brought back."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[command]]
+id = "settings.resetWordLists"
+label = "Restore Built-in Word Lists"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{list?: id}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Brings back a built-in list with its own words, or all of them. The user's own lists stay."
+ref = "docs/ui-places.md"
+status = "inferred"
