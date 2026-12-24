@@ -1010,8 +1010,9 @@ pub(crate) mod tests {
     fn an_axis_may_reach_past_its_masters() {
         type Points = &'static [(f64, f64)];
         type Ends = (f64, f64, f64);
+        type Case = (&'static str, &'static [f64], Points, Option<Ends>, Ends);
         const MAP: Points = &[(300.0, 30.0), (400.0, 80.0), (700.0, 200.0), (900.0, 250.0)];
-        let cases: [(&str, &[f64], Points, Option<Ends>, Ends); 8] = [
+        let cases: [Case; 8] = [
             ("a map to both sides", &[80.0, 200.0], MAP, None, (300.0, 400.0, 900.0)),
             ("a map below", &[80.0, 200.0], &MAP[..3], None, (300.0, 400.0, 700.0)),
             ("a map above", &[80.0, 200.0], &MAP[1..], None, (400.0, 400.0, 900.0)),
