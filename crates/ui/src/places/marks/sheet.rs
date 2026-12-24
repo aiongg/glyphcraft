@@ -552,7 +552,7 @@ impl Marks {
         ui.painter().hline(whole.left() + gap::M..=whole.right(), body.top() - 0.5, look.rule());
         if let Some(why) = self.sheet.shapes.message.as_ref().filter(|_| foot > 0.0) {
             let at = pos2(whole.left() + gap::L, whole.bottom() - foot / 2.0);
-            let said = fill(words.unshaped.as_str(), "reason", why);
+            let said = if self.sheet.shapes.plain { fill(words.unshaped.as_str(), "reason", why) } else { why.clone() };
             kit::text::lay_line(ui, at, &said, font(size::SMALL), look.warn, whole.width() - 2.0 * gap::L);
         }
         if let Some(at) = go {

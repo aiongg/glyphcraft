@@ -119,6 +119,34 @@ pub fn partner<'s>(mark: &'s [Spot], at: &str) -> Option<&'s Spot> {
     named(at).or_else(|| at.rsplit_once('_').filter(|(plain, _)| !plain.is_empty()).and_then(|(plain, _)| named(plain)))
 }
 
+/// The places of a glyph at one weight, in one state of the font.
+pub type Spots<'a> = &'a dyn Fn(&str) -> Vec<Spot>;
+
+/// `names`, a letter and its marks in the order they are written, each mark where it sits: on the mark before it if that
+/// has the place, else on the letter. `None` when one of them has nowhere to sit.
+pub fn compose_by(names: &[Arc<str>], spots: Spots<'_>) -> Option<Vec<Put>> {
+    let (first, marks) = names.split_first()?;
+    // The places that are free, each with the glyph of `out` that has it.
+    let mut free: Vec<(usize, Spot)> = spots(first).into_iter().map(|s| (0, s)).collect();
+    let mut out = vec![Put::new(first, 0.0, 0.0)];
+    for mark in marks {
+        let own = spots(mark);
+        let (holder, at, by) = free.iter().find_map(|(i, spot)| partner(&own, &spot.name).map(|by| (*i, spot.clone(), by.clone())))?;
+        let (dx, dy) = (at.x - by.x, at.y - by.y);
+        let me = out.len();
+        // What sits next at this place sits on this mark.
+        for next in own.iter().filter(|s| !s.name.starts_with('_')) {
+            let moved = Spot { x: next.x + dx, y: next.y + dy, ..next.clone() };
+            match free.iter_mut().find(|(_, s)| s.name == next.name) {
+                Some(spot) => *spot = (me, moved),
+                None => free.push((me, moved)),
+            }
+        }
+        out.push(Put { on: Some(On { glyph: holder, at: at.name, by: by.name }), ..Put::new(mark, dx, dy) });
+    }
+    Some(out)
+}
+
 /// [`partner`] by the names alone: whether a mark with the places `own` sits at `at`.
 pub fn partner_named(own: &HashSet<Arc<str>>, at: &str) -> bool {
     let has = |name: &str| own.iter().any(|n| n.strip_prefix('_') == Some(name));
@@ -229,29 +257,19 @@ impl Known {
             .collect()
     }
 
-    /// `names`, a letter and its marks in the order they are written, each mark where it sits: on the mark before it if
-    /// that has the place, else on the letter. `None` when one of them has nowhere to sit.
+    /// [`compose_by`] with the places as they are known.
     pub fn compose(&self, weight: &Weight, names: &[Arc<str>]) -> Option<Vec<Put>> {
-        let (first, marks) = names.split_first()?;
-        // The places that are free, each with the glyph of `out` that has it.
-        let mut free: Vec<(usize, Spot)> = self.spots(weight, first).into_iter().map(|s| (0, s)).collect();
-        let mut out = vec![Put::new(first, 0.0, 0.0)];
-        for mark in marks {
-            let own = self.spots(weight, mark);
-            let (holder, at, by) = free.iter().find_map(|(i, spot)| partner(&own, &spot.name).map(|by| (*i, spot.clone(), by.clone())))?;
-            let (dx, dy) = (at.x - by.x, at.y - by.y);
-            let me = out.len();
-            // What sits next at this place sits on this mark.
-            for next in own.iter().filter(|s| !s.name.starts_with('_')) {
-                let moved = Spot { x: next.x + dx, y: next.y + dy, ..next.clone() };
-                match free.iter_mut().find(|(_, s)| s.name == next.name) {
-                    Some(spot) => *spot = (me, moved),
-                    None => free.push((me, moved)),
-                }
-            }
-            out.push(Put { on: Some(On { glyph: holder, at: at.name, by: by.name }), ..Put::new(mark, dx, dy) });
-        }
-        Some(out)
+        compose_by(names, &|glyph| self.spots(weight, glyph))
+    }
+
+    /// The glyphs a glyph is put together from; `None` when it has an outline of its own.
+    pub fn parts(&self, glyph: &str) -> Option<Vec<Arc<str>>> {
+        let layer = self.font.glyph(glyph)?.layers.first()?;
+        let part = |shape: &Shape| match shape {
+            Shape::Component(c) => Some(Arc::from(c.glyph.as_str())),
+            _ => None,
+        };
+        layer.shapes.iter().map(part).collect::<Option<Vec<_>>>().filter(|p| p.len() > 1)
     }
 
     /// Every glyph that has `name` as a part, also inside another part.
