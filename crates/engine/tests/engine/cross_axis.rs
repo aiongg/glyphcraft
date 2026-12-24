@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::cross_axis::{CrossAxisMapping, CrossAxisMappings, avar_mappings, mappings};
-use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Layer, Path, Shape};
+use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Kerning, Layer, Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -209,6 +209,33 @@ fn font_interpolate_fonts_at_50_and_150_percent() {
     assert_eq!(s.font().unwrap().glyph("A").unwrap().layers[0].width, 750.0);
     run(&mut s, "font.interpolateFonts", json!({"a": a, "b": b, "amount": 0}));
     assert_eq!(s.font().unwrap().glyph("A").unwrap().layers[0].width, 600.0);
+}
+
+/// A and B share their right side in both fonts. Where only one font has an exception, the other counts with the value of
+/// the group there; a pair of the group that only one font has does not take the exception of a member in the other.
+#[test]
+fn font_interpolate_fonts_blends_an_exception_with_the_group_and_a_group_with_its_own_value() {
+    let font = |family: &str, group: f64, others: &[(&str, &str, f64)]| {
+        let mut f = simple_font(family, 1.0, 800.0, 0.0);
+        for name in ["A", "B"] {
+            f.glyph_mut(name).unwrap().kern_groups.right = Some("A".into());
+        }
+        let mut kerning = Kerning::default();
+        for (first, second, value) in [("@MMK_L_A", "T", group)].iter().chain(others) {
+            kerning.ltr.set("m01", first, second, *value);
+        }
+        f.kerning = Arc::new(kerning);
+        f
+    };
+    let narrow = font("Narrow", -20.0, &[("A", "T", -60.0), ("@MMK_L_A", "V", -40.0)]);
+    let wide = font("Wide", -100.0, &[("A", "V", -80.0)]);
+    let (mut s, a, b) = two_fonts(narrow, wide);
+    for (amount, expected) in [(0, [-20.0, -60.0, -40.0, -40.0]), (50, [-60.0, -80.0, -20.0, -60.0]), (100, [-100.0, -100.0, 0.0, -80.0])] {
+        run(&mut s, "font.interpolateFonts", json!({"a": a, "b": b, "amount": amount}));
+        let kerning = &s.font().unwrap().kerning.ltr;
+        let pairs = [("@MMK_L_A", "T"), ("A", "T"), ("@MMK_L_A", "V"), ("A", "V")];
+        assert_eq!(pairs.map(|(first, second)| kerning.get("m01", first, second)), expected.map(Some), "{amount}");
+    }
 }
 
 #[test]

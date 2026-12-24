@@ -24,6 +24,8 @@ use glyphcraft_model::plist::{Array, Dict, Num, Number, Str, Value as PValue};
 use glyphcraft_model::{
     Anchor, Component, Font, Glyph, GlyphTable, Kerning, Layer, MAX_COORDINATE, Master, NodeKind, Path, Shape, Transform, fc_keys,
 };
+use glyphcraft_spacing::kerning::pairs::stored_pairs;
+use glyphcraft_spacing::kerning::{Direction, KernIndex, Side};
 use glyphcraft_tables::sfnt::parse_tag;
 use serde_json::{Map, Value, json};
 
@@ -442,7 +444,7 @@ pub fn interpolate_fonts(a: &Font, b: &Font, t: f64) -> std::result::Result<Font
     let mut out = a.clone();
     out.glyphs = GlyphTable::from_glyphs(glyphs);
     out.masters = Arc::new(vec![interpolate_master(a, ma, b, mb, t)?]);
-    out.kerning = Arc::new(interpolate_kerning(&a.kerning, &ma.id, &b.kerning, &mb.id, t)?);
+    out.kerning = Arc::new(interpolate_kerning(a, &ma.id, b, &mb.id, t)?);
     Ok(out)
 }
 
@@ -601,35 +603,41 @@ fn interpolate_master(a: &Font, ma: &Master, b: &Font, mb: &Master, t: f64) -> s
     Ok(out)
 }
 
-/// Each kerning direction of the two masters interpolated into one table for `ma`; a pair only
-/// one font has counts as 0 in the other. Contextual kerning is `a`'s.
-fn interpolate_kerning(a: &Kerning, ma: &str, b: &Kerning, mb: &str, t: f64) -> std::result::Result<Kerning, String> {
+/// Each kerning direction of the two masters interpolated into one table for `ma`. A pair only one font has counts in the
+/// other with the value it has there without being stored ([`glyphcraft_spacing::kerning::Table::value`]): an exception with
+/// that of its groups, a pair of groups with 0. Contextual kerning is `a`'s.
+fn interpolate_kerning(a: &Font, ma: &str, b: &Font, mb: &str, t: f64) -> std::result::Result<Kerning, String> {
     let mut blend = Blend { t, bad: None };
-    let mut out = a.clone();
-    for (slot, ta, tb) in [(&mut out.ltr, &a.ltr, &b.ltr), (&mut out.rtl, &a.rtl, &b.rtl), (&mut out.vertical, &a.vertical, &b.vertical)] {
-        let pairs = |table: &glyphcraft_model::KernTable, master: &str| -> Vec<(String, String, f64)> {
-            table
-                .0
-                .iter()
-                .filter(|m| m.master == master)
-                .flat_map(|m| m.firsts.iter())
-                .flat_map(|f| f.seconds.iter().map(move |(second, v)| (f.first.clone(), second.clone(), *v)))
-                .collect()
-        };
-        let (pa, pb) = (pairs(ta, ma), pairs(tb, mb));
-        let in_b: HashMap<(&str, &str), f64> = pb.iter().map(|(f, s, v)| ((f.as_str(), s.as_str()), *v)).collect();
-        let in_a: HashSet<(&str, &str)> = pa.iter().map(|(f, s, _)| (f.as_str(), s.as_str())).collect();
-        let mut firsts: Vec<glyphcraft_model::KernFirst> = Vec::with_capacity(pa.len() + pb.len());
-        for (f, s, v) in &pa {
-            let w = in_b.get(&(f.as_str(), s.as_str())).copied().unwrap_or(0.0);
-            firsts.push(glyphcraft_model::KernFirst { first: f.clone(), seconds: vec![(s.clone(), blend.at(*v, w))] });
+    let mut out = Kerning::clone(&a.kerning);
+    let (index_a, index_b) = (KernIndex::new(a), KernIndex::new(b));
+    for direction in Direction::ALL {
+        let (pa, pb) = (stored_pairs(a, direction, ma), stored_pairs(b, direction, mb));
+        let table_a = index_a.table(direction, ma).map_err(|e| e.to_string())?;
+        let table_b = index_b.table(direction, mb).map_err(|e| e.to_string())?;
+        // By their sides: the fonts may spell a group in two ways. Of two spellings in one font the first counts.
+        let mut in_b: HashMap<(Side, Side), f64> = HashMap::with_capacity(pb.len());
+        for pair in &pb {
+            in_b.entry((pair.left(), pair.right())).or_insert(pair.value);
         }
-        for (f, s, w) in &pb {
-            if !in_a.contains(&(f.as_str(), s.as_str())) {
-                firsts.push(glyphcraft_model::KernFirst { first: f.clone(), seconds: vec![(s.clone(), blend.at(0.0, *w))] });
+        let mut in_a: HashSet<(Side, Side)> = HashSet::with_capacity(pa.len());
+        let mut firsts: Vec<glyphcraft_model::KernFirst> = Vec::with_capacity(pa.len().saturating_add(pb.len()));
+        let mut push = |first: &str, second: &str, value: f64| {
+            firsts.push(glyphcraft_model::KernFirst { first: first.to_string(), seconds: vec![(second.to_string(), value)] });
+        };
+        for pair in &pa {
+            let sides = (pair.left(), pair.right());
+            let there = in_b.get(&sides).copied().or_else(|| table_b.value(&sides.0, &sides.1)).unwrap_or(0.0);
+            push(pair.first, pair.second, blend.at(pair.value, there));
+            in_a.insert(sides);
+        }
+        for pair in &pb {
+            let sides = (pair.left(), pair.right());
+            if !in_a.contains(&sides) {
+                let there = table_a.value(&sides.0, &sides.1).unwrap_or(0.0);
+                push(pair.first, pair.second, blend.at(there, pair.value));
             }
         }
-        *slot = if firsts.is_empty() {
+        *direction.table_mut(&mut out) = if firsts.is_empty() {
             glyphcraft_model::KernTable::default()
         } else {
             glyphcraft_model::KernTable::new(vec![glyphcraft_model::MasterKerning { master: ma.to_string(), firsts }])
