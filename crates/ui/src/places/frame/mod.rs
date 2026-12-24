@@ -910,6 +910,11 @@ pub(super) fn point(app: &mut GlyphCraftApp, glyph: &str, master: Option<&str>) 
 pub(super) fn fire(places: &mut Places, app: &mut GlyphCraftApp, command: CommandRef) {
     // The state is lent out for the pass, so `outside_command` does not see it.
     places.settle(app);
+    if super::commands::compares(&command) {
+        let second = places.on_second && places.second.is_some();
+        places.go(app, second, super::compare::DEF.id, &Value::Null);
+        return;
+    }
     places.point(app);
     places.old_models_due = true;
     app.fire(command);
