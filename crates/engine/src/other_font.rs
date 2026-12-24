@@ -654,6 +654,14 @@ pub fn regrouped(now: &Font, then: &Font, side: GroupSide, group: &str, here: im
     members(then, side, group).into_iter().map(here).filter(free).collect()
 }
 
+/// The letters among `sides` that `font` lacks: a pair gets no value without them.
+pub fn lacking<'s>(font: &Font, sides: [&'s Side; 2]) -> impl Iterator<Item = &'s str> {
+    sides.into_iter().filter_map(move |side| match side {
+        Side::Glyph(name) if font.glyph(name).is_none() => Some(name.as_str()),
+        _ => None,
+    })
+}
+
 /// Whether the font spells its kerning groups as a UFO does.
 fn spelled_as_ufo(font: &Font) -> bool {
     let mut pairs = Direction::ALL.into_iter().flat_map(|d| &d.table(&font.kerning).0).flat_map(|m| &m.firsts);
@@ -722,8 +730,8 @@ impl<'f> Matched<'f> {
     }
 
     /// What it takes for `pairs`, each named once, to have the values they have there, at the drawing `only` or wherever
-    /// they differ. A pair neither font has is refused, and one to store for a letter that is neither in the font nor
-    /// among `added`.
+    /// they differ. A pair neither font has is refused, and a value for a letter that is neither in the font nor among
+    /// `added` ([`lacking`]).
     pub(crate) fn pairs(&self, pairs: &[KernPair], only: Option<&str>, added: &[String]) -> std::result::Result<PairWrites, String> {
         let mut out = PairWrites::default();
         if pairs.is_empty() {
@@ -734,7 +742,7 @@ impl<'f> Matched<'f> {
         let mut grouped: HashSet<(GroupSide, &str)> = HashSet::new();
         for (i, pair) in pairs.iter().enumerate() {
             let named = || format!("{} pair {} {}", pair.direction.name(), pair.first.command(), pair.second.command());
-            let (mut any, mut there, mut differs) = (false, false, false);
+            let (mut any, mut there, mut differs, mut stores) = (false, false, false, false);
             for (m, (here, _)) in self.masters.iter().enumerate().filter(|(_, (here, _))| only.is_none_or(|o| o == here)) {
                 let Some(held) = stored.remove(&(i, m)) else { continue };
                 any = true;
@@ -745,6 +753,7 @@ impl<'f> Matched<'f> {
                     continue;
                 }
                 differs = true;
+                stores |= held.then.is_some();
                 let (first, second) = match held.now {
                     Some((first, second, _)) => (first.to_string(), second.to_string()),
                     None => {
@@ -757,23 +766,19 @@ impl<'f> Matched<'f> {
             if !any {
                 return Err(format!("neither font has the {}", named()));
             }
+            if stores && let Some(name) = lacking(self.now, [&pair.first, &pair.second]).find(|n| !added.iter().any(|a| a == n)) {
+                return Err(format!("the font has no glyph `{name}` for the {}: take the glyph too", named()));
+            }
             if there {
                 for (side, position) in [(&pair.first, Position::First), (&pair.second, Position::Second)] {
-                    match side {
-                        Side::Glyph(name) if differs && self.now.glyph(name).is_none() && !added.contains(name) => {
-                            return Err(format!("the font has no glyph `{name}` for the {}: take the glyph too", named()));
-                        }
-                        Side::Glyph(_) => {}
-                        Side::Group(group) => {
-                            let side = facing(pair.direction, position);
-                            if !grouped.insert((side, group.as_str())) {
-                                continue;
-                            }
-                            let back = regrouped(self.now, self.then, side, group, |n| self.name_here(n).to_string());
-                            differs |= !back.is_empty();
-                            out.groups.extend(back.into_iter().map(|name| (name, side, group.clone())));
-                        }
+                    let Side::Group(group) = side else { continue };
+                    let side = facing(pair.direction, position);
+                    if !grouped.insert((side, group.as_str())) {
+                        continue;
                     }
+                    let back = regrouped(self.now, self.then, side, group, |n| self.name_here(n).to_string());
+                    differs |= !back.is_empty();
+                    out.groups.extend(back.into_iter().map(|name| (name, side, group.clone())));
                 }
             }
             out.changed += usize::from(differs);

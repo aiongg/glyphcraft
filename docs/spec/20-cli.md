@@ -2074,7 +2074,8 @@ saved. One undo step, all or nothing. What it does beyond copying:
   where they are.
 - Masters go together by place and name, then by place, then by name; `master` takes one of them.
 - A pair gets the value it has there, or is removed where it has none. A group of the pair that no
-  glyph has here goes back to the glyphs that have it there.
+  glyph has here goes back to the glyphs that have it there. A value for a glyph the document lacks
+  is refused unless `glyphs` brings that glyph.
 - A locked glyph is skipped and listed.
 
 Compare in the window runs this command.
