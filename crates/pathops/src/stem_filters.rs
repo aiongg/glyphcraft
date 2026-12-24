@@ -903,7 +903,7 @@ mod tests {
     }
 
     fn joined(contours: &[Contour]) -> Vec<Contour> {
-        stems::join(contours, &mut usize::MAX.clone()).unwrap_or_else(|| contours.to_vec())
+        stems::join(contours, &mut { usize::MAX }).unwrap_or_else(|| contours.to_vec())
     }
 
     /// The area in which two drawings differ is as good as nothing.

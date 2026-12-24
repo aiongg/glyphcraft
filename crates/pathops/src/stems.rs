@@ -21,17 +21,20 @@
 //!   thicker. A point where a curve continues a straight edge belongs to that edge's stem.
 //!
 //! Contours that overlap or touch are joined first ([`joined`]), so a letter made of overlapping shapes has the stems of
-//! the same letter in one piece: a side of a stem is not lost where another shape lies over its middle.
+//! the same letter in one piece: a side of a stem is not lost where another shape lies over its middle. Only contours whose
+//! boxes touch are joined with each other, at most [`MAX_JOINED`] points at once.
 //!
 //! Ink is the nonzero fill of the closed contours. Open contours have no inside, so they take no
 //! part. The work is bounded: at most [`MAX_EDGES`] edges are paired (the longest), and the ink
 //! tests stop after [`MAX_WORK`] segment visits, returning the stems found so far. A caller that
 //! runs many detections (a filter over many glyphs) also passes its own budget, which every
-//! detection draws from.
+//! detection and every join draws from.
 
 use std::collections::{HashMap, HashSet};
 
-use glyphcraft_geom::{BezPath, CubicBez, Line, ParamCurve, ParamCurveExtrema, ParamCurveNearest, PathEl, PathSeg, Point, QuadBez, Shape, Vec2};
+use glyphcraft_geom::{
+    BezPath, CubicBez, Line, ParamCurve, ParamCurveExtrema, ParamCurveNearest, PathEl, PathSeg, Point, QuadBez, Rect, Shape, Vec2,
+};
 use kurbo::ParamCurveDeriv;
 
 use crate::{Contour, OpenPaths, OverlapOptions, contours_from_bez, remove_overlap};
@@ -783,6 +786,36 @@ mod tests {
 
     fn widths(stems: &[Stem], direction: StemDirection, round: bool) -> Vec<f64> {
         stems.iter().filter(|s| s.direction == direction && s.round == round).map(|s| (s.width * 100.0).round() / 100.0).collect()
+    }
+
+    /// Joining is paid for before it is made, group by group, and shapes that lie apart are never joined with each other.
+    #[test]
+    fn joining_stops_at_its_budget_and_leaves_what_does_not_touch() {
+        let bar = |x: f64, y: f64, w: f64, h: f64| {
+            let mut p = BezPath::new();
+            polygon(&mut p, &[(x, y), (x + w, y), (x + w, y + h), (x, y + h)]);
+            contours_from_bez(&p)
+        };
+        let cross = |x: f64| [bar(x, 40.0, 100.0, 20.0), bar(x + 40.0, 0.0, 20.0, 100.0)].concat();
+        let two = [cross(0.0), cross(500.0), bar(1_000.0, 0.0, 50.0, 50.0)].concat();
+        let one_join = join_cost(8);
+        // (the budget, the contours of the result, what is left)
+        for (budget, count, left) in [(2 * one_join + join_cost(4) + 7, Some(3), 7), (2 * one_join, None, 0), (one_join - 1, None, 0)] {
+            let mut work = budget;
+            let found = join(&two, &mut work).map(|c| c.len());
+            assert_eq!((found, work), (count, left), "{budget}");
+        }
+        // A mesh with more points than are joined at once stays as it is, and costs nothing.
+        let at = |i: i32| f64::from(i) * 20.0;
+        let mesh: Vec<Contour> = (0..80).flat_map(|i| [bar(0.0, at(i), 1_600.0, 10.0), bar(at(i), 0.0, 10.0, 1_600.0)].concat()).collect();
+        let mut work = 5;
+        assert!(join(&mesh, &mut work).is_none());
+        assert_eq!(work, 5);
+        // Squares that lie apart are each looked at alone.
+        let apart: Vec<Contour> = (0..80).flat_map(|i| bar(at(i), 0.0, 10.0, 10.0)).collect();
+        let mut work = 80 * join_cost(4);
+        assert!(join(&apart, &mut work).is_none());
+        assert_eq!(work, 0);
     }
 
     #[test]
