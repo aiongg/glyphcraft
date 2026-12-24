@@ -444,6 +444,16 @@ impl DocState {
         !Arc::ptr_eq(&self.font, &self.saved)
     }
 
+    /// The name a new file of the document is offered under: the font's for one never saved, once it has a name, else the
+    /// title. Without the characters a file name cannot have everywhere.
+    pub fn file_name(&self) -> String {
+        let family = self.font.family_name.trim();
+        let named = self.path.is_none() && !family.is_empty() && !family.starts_with("Untitled");
+        let name = if named { family } else { self.title.as_str() };
+        let safe: String = name.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '-' } else { c }).collect();
+        safe.trim_start_matches('.').to_string()
+    }
+
     /// Where the tab strip and the tabs' texts are kept: a change of either makes a new one ([`DocState::set_ext`]).
     fn kept_views(&self) -> (Option<*const edit_tabs::DocTabs>, Option<*const text_session::TextSessions>) {
         (self.ext().map(std::ptr::from_ref), self.ext().map(std::ptr::from_ref))

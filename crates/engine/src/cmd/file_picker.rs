@@ -198,7 +198,7 @@ fn save_as(s: &Session, title: &str) -> Option<Picker> {
     let doc = s.active()?;
     let extension = save_extension(doc.file_format()).unwrap_or(NATIVE_EXTENSION);
     let picker =
-        Picker::new("save", "document", title).filter("Font source", &SAVE_EXTENSIONS).named(format!("{}.{extension}", doc.title), extension);
+        Picker::new("save", "document", title).filter("Font source", &SAVE_EXTENSIONS).named(format!("{}.{extension}", doc.file_name()), extension);
     Some(picker)
 }
 
@@ -230,12 +230,12 @@ fn picker_request(s: &mut Session, raw: &Value) -> Result<Value> {
             let man = s.extensions().registry.get(id)?.plugin.manifest();
             let first = man.extensions.first()?;
             let all: Vec<&str> = man.extensions.iter().map(String::as_str).collect();
-            one(Picker::new("save", "export", "Export").filter("Module format", &all).named(format!("{}.{first}", doc.title), first))
+            one(Picker::new("save", "export", "Export").filter("Module format", &all).named(format!("{}.{first}", doc.file_name()), first))
         }),
         "file.save" if s.active().is_some_and(needs_save_path) => save_as(s, "Save").and_then(one),
         "file.importOutlines" => Some((Picker::new("openMany", "import", "Import Outlines").filter("SVG or EPS", &["svg", "eps"]), "all")),
         "file.print" if params.get("saveAs").and_then(Value::as_bool) == Some(true) => {
-            let title = s.active().map_or("Proof", |doc| doc.title.as_str());
+            let title = s.active().map_or_else(|| "Proof".to_string(), |doc| doc.file_name());
             one(Picker::new("save", "print", "Save as PDF").filter("PDF", &["pdf"]).named(format!("{title}.pdf"), "pdf"))
         }
         "project.save" => {

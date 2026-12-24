@@ -33,6 +33,9 @@ const OWN_DIALOGS: &[&str] = &[
 /// What Settings is called on Windows and Linux.
 const PREFERENCES: &str = "Preferences…";
 
+/// What File › Export… is called: the menu Export beside it holds what is not the font itself.
+const EXPORT_FONT: &str = "Export Font…";
+
 /// Rows whose dialog says something and asks nothing, by the custom of every platform.
 const SHOWS_ONLY: &[&str] = &["app.about"];
 
@@ -51,6 +54,9 @@ pub fn asks(id: &str, dialogs: &[&str]) -> bool {
 pub fn label<'a>(id: &str, text: &'a str, dialogs: &[&str]) -> Cow<'a, str> {
     if id == "app.settings" && !cfg!(target_os = "macos") {
         return Cow::Borrowed(PREFERENCES);
+    }
+    if id == "file.export" {
+        return Cow::Borrowed(EXPORT_FONT);
     }
     let plain = text.trim_end_matches('…');
     if !asks(id, dialogs) {

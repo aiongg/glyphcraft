@@ -82,7 +82,7 @@ fn a_page_is_kept_in_the_font_until_it_is_as_at_first() {
     let before = steps(&t);
     write(&mut t, "noh\n\nhon");
     assert_eq!((kept(&t, "proof.texts"), steps(&t)), (json!(null), before));
-    keep(&mut t, "In this font");
+    keep(&mut t, "Kept in this font");
     write(&mut t, "ooo");
     assert_eq!((kept(&t, "proof.texts"), steps(&t)), (json!({"story": "ooo"}), before + 2));
     press(&mut t, "As it was at first");

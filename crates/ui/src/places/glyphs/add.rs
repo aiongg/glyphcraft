@@ -149,13 +149,14 @@ impl Glyphs {
         let wanted = adding.wanted();
         ui.painter().hline(foot.x_range(), foot.top() + 0.5, look.rule());
         let (mut close, mut add, mut set) = (false, enter && typed.has_focus, false);
+        let make = if adding.names.is_empty() { words.new_set.as_str() } else { words.make_set.as_str() };
         let inside = foot.shrink2(vec2(gap::L, 0.0));
         kit::part(ui, inside, "foot", egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = gap::S;
             let label = add_label(words, wanted.built.len(), wanted.empty());
             add |= kit::button(ui, &label, false, !wanted.wishes.is_empty()).clicked();
             close = kit::button(ui, words.close.as_str(), false, true).clicked();
-            set = kit::button(ui, if adding.names.is_empty() { words.new_set.as_str() } else { words.make_set.as_str() }, false, true).clicked();
+            set = kit::button(ui, make, false, true).clicked();
             if let Some(Pick::Language(key)) = &adding.picked {
                 let on = self.known.followed().contains(key);
                 let words = if on { words.unfollow.as_str() } else { words.follow.as_str() };
@@ -170,7 +171,7 @@ impl Glyphs {
                 Some(Pick::Language(key)) => every.iter().find(|c| c.key == *key).map(|c| c.name.as_str()),
                 _ => None,
             };
-            self.make_set_of(&adding.names, name, cx);
+            self.make_set_of(&adding.names, name, make, cx);
             close = true;
         } else if add && !wanted.wishes.is_empty() {
             match &adding.picked {

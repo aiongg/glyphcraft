@@ -540,7 +540,7 @@ impl Glyphs {
             if self.sets_in == Shelf::Font {
                 params["folder"] = json!(FONT_FILTERS);
             }
-            cx.run("dialog.open", json!({ "command": "fontView.addSmartFilter", "params": params }));
+            cx.run("dialog.open", json!({ "command": "fontView.addSmartFilter", "params": params, "title": words.keep.as_str() }));
         } else if save && let Some((path, kept)) = &mut self.rules.own {
             *kept = tree.clone();
             let params = json!({ "filter": path_value(path), "rules": tree.to_json() });

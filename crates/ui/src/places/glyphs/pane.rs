@@ -656,7 +656,7 @@ impl Glyphs {
                 self.change(cx);
             }
             if wide(ui, words.make_set.as_str()) {
-                self.make_set(cx);
+                self.make_set(words.make_set.as_str(), cx);
             }
             if let Some(to) = mine::choice(ui, self.sets_in) {
                 self.sets_in = to;

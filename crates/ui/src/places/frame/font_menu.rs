@@ -37,6 +37,10 @@ pub fn show(ui: &mut Ui, name: &str, opener: &Response, open: &mut bool, app: &G
     if opener.clicked() {
         *open = !*open;
     }
+    // Escape leaves the menu from any depth, not one submenu after the other.
+    if *open && !craft::ui::runtime::keys::escape_places(ui.ctx()).is_empty() {
+        *open = false;
+    }
     let _ = Menu::new(name.to_string()).open(Bind::bound(open)).opened_by(opener, Trigger::Click).show(ui, |ui, _| {
         let nodes = if app.native_menu.is_some() {
             open_fonts(app)
