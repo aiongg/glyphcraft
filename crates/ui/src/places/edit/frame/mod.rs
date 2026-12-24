@@ -23,13 +23,14 @@ use craft::behavior::dock::{Action, PanelPlace, PanelState, Permissions, Workspa
 use craft::menu::{ItemKind, Row};
 use craft::ui::contract::{Bind, BodyCx, Pad, PlainData, Revision, SizeLimits, Tracked};
 use craft::ui::docking::{
-    DockConfig, DockHeights, DockPanels, GroupAt, GroupDrag, HeaderPlace, HidePanels, PanelDrag, PanelKey, PanelSpec, PanelSpecs, request_actions,
+    DockConfig, DockGripMarks, DockHeights, DockPanels, GroupAt, GroupDrag, HeaderPlace, HidePanels, PanelDrag, PanelKey, PanelSpec, PanelSpecs,
+    request_actions,
 };
 use craft::ui::patterns::dock::DockArea;
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::drag;
-use craft::ui::runtime::env::{Env, WordSet as _};
+use craft::ui::runtime::env::{Env, Overrides, WordSet as _, with_env};
 use craft::ui::runtime::windows::WindowHost;
 use craft_ext::ui::runtime::pointer::end_lost_press;
 use egui::{Align, Event, Layout, Rect, Ui, UiBuilder, pos2, vec2};
@@ -86,9 +87,9 @@ fn floats(def: &PanelDef) -> egui::Vec2 {
     }
 }
 
-/// What is written with a kept arrangement. One without it is from before the column of icons, and gives way to
-/// [`panels::default_workspace`].
-const VERSION: u64 = 2;
+/// What is written with a kept arrangement. One of another version gives way to [`panels::default_workspace`]: before 2
+/// there was no column of icons, before 3 an icon opened several panels.
+const VERSION: u64 = 3;
 
 /// The state of Edit's dock that is no arrangement of panels, and the arrangement while it is not in use.
 pub struct Dock {
@@ -596,7 +597,11 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
         if let Some(panel) = raise {
             area = area.raise(panel);
         }
-        area.show(ui)
+        // Every icon is a group with a grip over it: the grips drag, but a mark at each would be more than the icons.
+        let bare = |scope: &mut Overrides| {
+            scope.values.set(DockGripMarks::Hidden);
+        };
+        with_env(ui, bare, |ui| area.show(ui))
     });
     let dock = &mut places.dock;
     dock.specs = Some(specs);

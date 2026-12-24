@@ -203,8 +203,8 @@ for one pair, and the exceptions. It is closed at first; A shows and hides it wh
 measures some thousand pairs more (`Found::go_on`), and the count of touching ones grows until all are measured.
 
 **The workspace one begins with:** the rail and Glyphs at the left, with Kerning behind it; Properties over Layers at the
-right; the axes under the canvas. Between the canvas and Properties stands a column of icons: Transform and Text; Preview;
-Palettes, Checks, History and Batch Edit. An icon opens its panel over the canvas (`Stands::Dock`). Compare, Scripts,
+right; the axes under the canvas. Between the canvas and Properties stands a column of icons: Transform, Text, Preview,
+Palettes, Checks, History and Batch Edit. An icon opens its one panel over the canvas (`Stands::Dock`). Compare, Scripts,
 Bitmaps and Tables stand in the Window menu, the older panels there under More. Kern brings Kerning to the front, and the
 next tool puts Glyphs back. Whoever goes back to Glyphs while Kern is on keeps them there, until they press Kerning
 themselves.

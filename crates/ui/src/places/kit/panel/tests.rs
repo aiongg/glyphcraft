@@ -128,3 +128,20 @@ fn the_icon_of_a_layer_shows_under_the_pointer_and_does_not_press_the_row() {
     fixture.click(&users).settle();
     assert_eq!(*given.borrow(), [LayerTurn::Icon("users")]);
 }
+
+#[test]
+fn a_row_keeps_the_margins_in_a_section_and_outside_of_one() {
+    let (fixture, _) = shown(|ui| {
+        let room = Rect::from_min_size(ui.max_rect().min, vec2(232.0, 200.0));
+        let mut pane = ui.new_child(UiBuilder::new().max_rect(room));
+        pane.set_clip_rect(room);
+        over_list(&mut pane, "Above", "");
+        Row::new("free", "Outside").show(&mut pane);
+        Section::bare(&mut pane, "tests.rows", |ui| Row::new("held", "Inside").show(ui));
+        None::<()>
+    });
+    let left = |text: &str| fixture.texts().iter().find(|painted| painted.text == text).unwrap().rect.left();
+    let from = left("Inside");
+    assert!((left("Outside") - from).abs() < 0.5 && (left("Above") - from).abs() < 0.5, "{from}");
+    assert!(from >= part::SIDE, "{from}");
+}
