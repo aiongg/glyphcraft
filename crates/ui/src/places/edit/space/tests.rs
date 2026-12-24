@@ -358,8 +358,8 @@ fn the_line_measures_the_room_at_its_height() {
     assert!(found(&mut t, "At 50, left of o 25").is_some());
     let done = steps(&t);
     let number = rect(&mut t, "Left of o");
-    let places = (1..100u8).map(|i| pos2(number.center().x, number.top() - 3.0 * f32::from(i)));
-    let line = places.into_iter().find(|at| hover(&mut t, *at) == CursorIcon::ResizeVertical).unwrap();
+    let mut places = (1..100u8).map(|i| pos2(number.center().x, number.top() - 3.0 * f32::from(i)));
+    let line = places.find(|at| hover(&mut t, *at) == CursorIcon::ResizeVertical).unwrap();
     drag(&mut t, PointerButton::Primary, line, pos2(line.x, line.y - 30.0));
     assert!(found(&mut t, "At 50, left of o").is_none(), "the line went up");
     assert_eq!((steps(&t), sides(&t, "o", 0)), (done, (25.0, 495.0)));
