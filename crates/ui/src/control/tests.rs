@@ -189,6 +189,34 @@ fn control_requests_honour_the_automation_roots() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// The window's own commands that keep a path for later refuse one outside the automation roots at once.
+#[test]
+fn paths_kept_for_later_stay_inside_the_automation_roots() {
+    let base = std::env::temp_dir().join(format!("glyphcraft-ui-control-later-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    for d in ["root", "outside"] {
+        std::fs::create_dir_all(base.join(d)).unwrap();
+    }
+    let mut t = crate::places::testing::started();
+    let outside = base.join("outside");
+    t.app.control.roots = glyphcraft_engine::file_access::AutomationRoots::new(Some(&base.join("root")), Some(&base.join("root"))).unwrap();
+    for (command, params, root) in [
+        ("places.go", json!({"place": "release", "page": "files", "folder": outside, "write": true}), "write root"),
+        ("places.go", json!({"place": "compare", "path": outside.join("a.ttf")}), "read root"),
+        ("tableViewer.openFont", json!({"path": outside.join("a.ttf")}), "read root"),
+        ("tableViewer.compareWithFile", json!({"path": outside.join("a.ttf")}), "read root"),
+        ("tableViewer.show", json!({"font": outside.join("a.ttf")}), "read root"),
+        ("textPreview.showExportedFonts", json!({"source": "folder", "folder": outside}), "read root"),
+        ("view.setReferenceFont", json!({"path": outside.join("a.ttf")}), "read root"),
+    ] {
+        let error = t.error("engine.execute", json!({"command": command, "params": params}));
+        assert!(error.contains(&format!("outside the {root}")), "{command}: {error}");
+    }
+    assert_eq!(t.app.places.as_ref().unwrap().first.place, "space", "a refused request shows nothing");
+    t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "release", "page": "files", "folder": base.join("root")}}));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// `ui.set` shows and hides panels with their command; a bad key changes nothing.
 #[test]
 fn ui_set_turns_panels_on_and_off() {

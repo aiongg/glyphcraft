@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_engine::cmd::stroke::shown_outline;
-use glyphcraft_engine::other_font::{BLACK, Matched, What, parts, same_black};
+use glyphcraft_engine::other_font::{BLACK, Matched, What, lacking, parts, same_black};
 use glyphcraft_model::{Axis, Font, Glyph, Instance, KernTable, Snippet, axes};
 use glyphcraft_spacing::kerning::{Direction, Position, Side};
 
@@ -100,6 +100,8 @@ pub struct Pair {
     pub first: String,
     pub second: String,
     pub values: Vec<Values>,
+    /// It has a value there, and the font lacks one of its letters: it cannot be taken without that letter.
+    pub lacks: bool,
 }
 
 impl Pair {
@@ -275,10 +277,14 @@ fn kerning(now: &Font, then: &Font, masters: &[(String, String)], renamed: &Hash
             }
         }
     }
-    let mut pairs: Vec<Pair> = off.into_iter().map(|((dir, first, second), values)| Pair { dir, first, second, values }).collect();
+    let mut pairs: Vec<Pair> = off.into_iter().map(|((dir, first, second), values)| Pair { dir, first, second, values, lacks: false }).collect();
     let count = pairs.len();
     pairs.sort_by(|a, b| b.off().total_cmp(&a.off()));
     pairs.truncate(MAX_PAIRS);
+    for pair in &mut pairs {
+        let sides = [Side::from_stored(&pair.first), Side::from_stored(&pair.second)];
+        pair.lacks = pair.values.iter().any(|v| v.then.is_some()) && lacking(now, sides.each_ref()).next().is_some();
+    }
     (pairs, count)
 }
 

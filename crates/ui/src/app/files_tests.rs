@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use super::{ANYWHERE, PICKED};
 use crate::app::about::About;
 use crate::app::{APP, GlyphCraftApp, Msg};
+use crate::places::testing::started;
 
 /// The app over the fonts Other and Asked, Asked in front, with their ids in that order. File windows stay open until
 /// they are answered.
@@ -170,6 +171,32 @@ fn two_open_windows_each_keep_their_font() {
         let paths: Vec<_> = app.session.documents().iter().map(|d| d.path.clone().unwrap()).collect();
         assert_eq!(paths, [other, asked]);
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A save waits for the window to say so. Its font shows from then on, so what is pressed meanwhile is for the font one
+/// sees.
+#[test]
+fn the_font_of_a_save_that_waits_is_in_front() {
+    let dir = temp("waits");
+    let to = dir.join("Asked.glyphcraft");
+    let mut t = started();
+    let files = Arc::new(ScriptedFiles::held());
+    t.app.host = Arc::new(Host::builder(APP).files(files.clone()).build());
+    let asked = active(&t.app);
+    t.app.sent.push(Msg::run("file.saveAs", json!({})));
+    t.frames(2);
+    assert_eq!(files.open(), 1, "{}", t.app.status);
+    run(&mut t.app, "file.new", json!({}));
+    t.frames(3);
+    assert_ne!(active(&t.app), asked);
+    files.answer(Picked::Saved { path: to.clone(), file_type: None }).unwrap();
+    t.frame();
+    assert!(t.app.held.waits() && !to.exists(), "the save waits: {}", t.app.status);
+    assert_eq!(active(&t.app), asked);
+    t.frames(10);
+    assert!(!t.app.held.waits() && to.exists(), "{}", t.app.status);
+    assert_eq!(active(&t.app), asked);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

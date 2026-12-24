@@ -91,7 +91,7 @@ impl LayoutFile {
         let path = self.path.as_ref()?;
         let failure = write(path, &layout).err();
         let again = std::mem::replace(&mut self.failed, failure.is_some());
-        failure.filter(|_| !again).map(|why| format!("cannot save the window's layout in {}: {why}", path.display()))
+        failure.filter(|_| !again).map(|why| format!("The window's layout is not kept: {why}"))
     }
 }
 

@@ -536,7 +536,7 @@ fn base(state: &TextPreviewState, styles: Vec<String>, matches: usize) -> TextPr
 /// own tables, without the document's kerning or colour drawings.
 fn project_exported(models: &mut TextPreviewModels, state: &TextPreviewState, host: &Host) {
     let cache = &mut models.cache;
-    cache.wake = cache.exported.step(&state.source, &state.last_export, cache.now, host);
+    cache.wake = cache.exported.step(&state.source, &state.reach, &state.last_export, cache.now, host);
     let shown = cache.exported.shown(state.exported_font.as_deref()).cloned();
     let rows: Vec<ExportedRow> = cache
         .exported

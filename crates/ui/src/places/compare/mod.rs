@@ -32,6 +32,7 @@ use craft::host::PickRequest;
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Key, Layout, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_engine::Session;
+use glyphcraft_engine::file_access::{self, AutomationRoots};
 use glyphcraft_engine::other_font::{Matched, Plan};
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::Side;
@@ -135,6 +136,7 @@ craft::ui::words! {
         // Pairs.
         same_pairs: "glyphcraftCompare.samePairs" = "Every pair is the same";
         listed: template "glyphcraftCompare.listed" = "The {n} largest differences are listed.";
+        lacking: template "glyphcraftCompare.lacking" = "Pairs of letters this font lacks: {n}";
         group_of: template "glyphcraftCompare.groupOf" = "{letter} and {n} more";
         empty_group: template "glyphcraftCompare.emptyGroup" = "Group {name}, empty now";
         regroup: template "glyphcraftCompare.regroup" = "These letters get their group back: {letters}";
@@ -179,7 +181,7 @@ const SIZES: std::ops::RangeInclusive<f32> = 32.0..=240.0;
 /// How long the font stands still before it is compared again, in seconds.
 const PAUSE: f64 = 0.4;
 /// Most files remembered, and the longest path of one.
-const FILES: usize = 6;
+pub(in crate::places) const FILES: usize = 6;
 const PATH: usize = 4_096;
 /// Whether files can be opened by their path and versions are kept.
 const DISK: bool = cfg!(not(target_arch = "wasm32"));
@@ -333,6 +335,8 @@ pub struct Compare {
     doc: Option<u64>,
     /// What the font is compared with; `None` until one chose or the page was first shown.
     with: Option<With>,
+    /// The automation roots of the request that chose it.
+    roots: Option<Arc<AutomationRoots>>,
     turn: u32,
     /// The files compared with lately, the last one first.
     files: Vec<PathBuf>,
@@ -373,6 +377,7 @@ impl Default for Compare {
         Compare {
             doc: None,
             with: None,
+            roots: None,
             turn: 0,
             files: Vec::new(),
             kept: None,
@@ -466,6 +471,7 @@ impl Compare {
             self.turn = self.turn.wrapping_add(1);
         }
         self.with = Some(with);
+        self.roots = file_access::current();
         self.wishes.clear();
     }
 
@@ -514,7 +520,8 @@ impl Compare {
         self.hurry = false;
         let (font, saved, with) = (Arc::clone(&now.font), Arc::clone(&now.saved), now.with.clone());
         let job = move |_: &mut Session, desk: &Desk| other::work(&font, &with, &saved, read, desk);
-        self.job = Running::start(cx, "compare fonts", job).map(|running| Job { of: now, running });
+        let running = file_access::confine(self.roots.as_ref(), || Running::start(cx, "compare fonts", job));
+        self.job = running.map(|running| Job { of: now, running });
     }
 
     fn land(&mut self, of: Question, compared: Compared, cx: &PlaceCx<'_>) {
@@ -627,7 +634,7 @@ impl Compare {
             return Some(Rc::clone(plan));
         }
         let there = answer.found.letters.get(i)?.there.clone();
-        let plan = Rc::new(Matched::of(&cx.view.doc.font, &answer.other.read.font).plan(there.as_deref(), true));
+        let plan = Rc::new(Matched::of(&cx.view.doc.font, &answer.other.read.font).plan(there.as_deref(), true, None, answer.of.with.kin()));
         self.planned = Some((answer.serial, i, Rc::clone(&plan)));
         Some(plan)
     }

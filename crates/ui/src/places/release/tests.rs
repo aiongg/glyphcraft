@@ -6,10 +6,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use craft::host::{Host, Picked, ScriptedFiles};
+use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::file_access::AutomationRoots;
 use serde_json::json;
 
-use crate::app::APP;
-use crate::places::testing::{element, enter, go, key, started, steps};
+use crate::app::{APP, Msg};
+use crate::places::testing::{drag, element, enter, go, key, rect, started, steps};
 use crate::testing::TestApp;
 
 fn page(name: &str) -> TestApp {
@@ -101,6 +103,33 @@ fn a_folder_is_for_the_font_whose_button_was_pressed() {
     wait(&mut t, "Files: Files written: 3");
     assert_eq!(files(&dir), ["Harbor-Medium.ttf", "Harbor-Medium.woff2", "HarborVF.ttf"]);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A request that presses the button writes only inside the automation roots, though the person chose the folder and the
+/// export runs on a thread of its own. The person's own press is not confined.
+#[test]
+fn a_pressed_button_writes_inside_the_automation_roots() {
+    let (dir, root) = (folder("beyond"), folder("root"));
+    let mut t = page("names");
+    enter(&mut t, "Family name", "Harbor");
+    let there = CommandRef::with_params("places.go", json!({"place": "release", "page": "files", "folder": dir}));
+    t.app.run_now(Msg::Shell(there), false).unwrap();
+    t.frames(3);
+    t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
+    wait(&mut t, "Write 3 files");
+    click(&mut t, "Write 3 files");
+    click(&mut t, "Write anyway");
+    wait(&mut t, "Nothing was written");
+    assert_eq!(files(&dir), [""; 0]);
+    for button in ["Write 3 files", "Write anyway"] {
+        let at = rect(&mut t, button).center();
+        drag(&mut t, egui::PointerButton::Primary, at, at);
+    }
+    wait(&mut t, "Files: Files written: 3");
+    assert_eq!(files(&dir).len(), 3);
+    for dir in [dir, root] {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// The window with a font whose o does not blend: Bold's lacks a corner that Light's has.
