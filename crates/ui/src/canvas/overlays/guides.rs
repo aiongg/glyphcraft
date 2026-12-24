@@ -133,6 +133,21 @@ impl Ruler {
             angle: opt_f(v, "angle"),
         }
     }
+
+    /// This one with the ends of the line too, so that the stretches before the first crossing and after the last are
+    /// measured: the sidebearings of a line over the whole width, which runs to the right.
+    pub fn with_ends(mut self, from: [f64; 2], to: [f64; 2]) -> Ruler {
+        let count = self.crossings.len();
+        let by_x = |a: &(usize, &[f64; 2]), b: &(usize, &[f64; 2])| a.1[0].total_cmp(&b.1[0]);
+        let first = self.crossings.iter().enumerate().min_by(by_x).map_or((count + 1, to[0]), |(i, at)| (i, at[0]));
+        let last = self.crossings.iter().enumerate().max_by(by_x).map(|(i, at)| (i, at[0]));
+        self.gaps.push((count, first.0, first.1 - from[0]));
+        if let Some((i, x)) = last {
+            self.gaps.push((i, count + 1, to[0] - x));
+        }
+        self.crossings.extend([from, to]);
+        self
+    }
 }
 
 /// A point of `measure.coordinates`.
