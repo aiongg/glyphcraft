@@ -20,7 +20,7 @@ use super::near::Near;
 use super::pane::wrapped;
 use super::reading::{joined, reads, to_left};
 use super::values::{self, Alone, Pair};
-use super::{Kern, KernToolWords, call, fill, show, signed};
+use super::{Kern, KernToolWords, call, fill, show, signed, tell_between};
 use crate::places::kit::{self, Icon, press_on, say};
 use crate::places::shared::cell;
 use crate::places::shared::line::{Line, Side, Stage};
@@ -39,8 +39,6 @@ const BASE: f32 = 46.0;
 const LETTERS: f32 = 46.0;
 /// The height of the row over the pairs.
 const HEAD: f32 = 28.0;
-/// How long a pair may take to stand on the canvas after it was asked for, in seconds.
-const COMING: f64 = 0.5;
 
 /// What the panel keeps.
 #[derive(Default)]
@@ -50,8 +48,6 @@ pub struct Sheet {
     next: Option<Found>,
     /// Where the menu of a right click stands, and its pair.
     menu: Option<(Pos2, Pair)>,
-    /// The side of a pair that is to kern alone once the canvas holds it, and since when it is asked for.
-    only: Option<(Pair, Side, f64)>,
 }
 
 /// The pairs of two groups at one weight.
@@ -196,11 +192,6 @@ impl Sheet {
         }
     }
 
-    /// Another tool is on.
-    pub(super) fn leave(&mut self) {
-        self.only = None;
-    }
-
     fn whole(&self) -> bool {
         self.next.is_none() && self.found.as_ref().is_none_or(Found::whole)
     }
@@ -227,7 +218,7 @@ impl Kern {
             });
             return;
         };
-        let (alone, changes) = (self.alone(&t.view, &t.pair), self.changing());
+        let (alone, changes) = (values::alone(&t.view, &t.pair), self.changing());
         self.sheet.follow(&self.near, &t.view, &t.pair, alone, changes);
         if !self.sheet.whole() && !changes {
             ui.ctx().request_repaint();
@@ -378,7 +369,12 @@ impl Kern {
                 }
             }
             Act::Only(side) => {
-                self.sheet.only = Some((pair.clone(), side, cx.now()));
+                self.finish(cx);
+                let label = fill(words.only.as_str(), "letter", &call(view, values::letter(pair, side)));
+                if let Some(command) = values::open(view, pair, side, &label) {
+                    tell_between(view, cx, words);
+                    cx.edit(command);
+                }
                 Self::sheet_go(view, pair, cx);
             }
             Act::Copy => self.copy_rows(rows, cx, words),
@@ -389,16 +385,6 @@ impl Kern {
                 self.list.chosen.only(pair);
                 self.ask_for(if act == Act::Auto { "dialog.autoKern" } else { "dialog.kernToDistance" }, true, rows, cx);
             }
-        }
-    }
-
-    /// Has the letter one chose in the menu kern alone once its pair is held.
-    pub(super) fn sheet_only(&mut self, canvas: &Canvas, cx: &PlaceCx<'_>) {
-        let Some((pair, side, since)) = self.sheet.only.take() else { return };
-        if self.target(canvas).is_some_and(|t| t.pair == pair) {
-            self.only.set(side, true);
-        } else if cx.now() - since < COMING {
-            self.sheet.only = Some((pair, side, since));
         }
     }
 }

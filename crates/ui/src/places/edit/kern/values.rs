@@ -47,10 +47,6 @@ impl Alone {
             self.right = on;
         }
     }
-
-    pub fn or(self, other: Alone) -> Alone {
-        Alone { left: self.left || other.left, right: self.right || other.right }
-    }
 }
 
 /// The letter of a pair on one side.
@@ -131,9 +127,14 @@ impl Held {
     }
 }
 
-/// Where a change of the pair goes at the held weight, with `only` the sides that kern alone from now on. The change
-/// states values, so it is read once, before the first of them is shown.
-pub fn hold(view: &View, pair: &Pair, only: Alone) -> Vec<Held> {
+/// Where a change of the pair goes at the held weight. The change states values, so it is read once, before the first of
+/// them is shown.
+pub fn hold(view: &View, pair: &Pair) -> Vec<Held> {
+    opened(view, pair, Alone::default())
+}
+
+/// The same with the sides `only` kerned alone.
+fn opened(view: &View, pair: &Pair, only: Alone) -> Vec<Held> {
     let (Some(index), Some(weight), Some(reads)) = (&view.doc.kerning, view.weight(), reads(view, pair)) else { return Vec::new() };
     let direction = reads.direction;
     let (first, second) = turn(direction, (only.left, only.right));
@@ -195,7 +196,7 @@ pub fn clear(held: &[Held], label: &str) -> Option<CommandRef> {
 /// Where a change of several pairs goes at the held weight. Two pairs that share their value give one place.
 pub fn hold_all(view: &View, pairs: &[Pair]) -> Vec<Held> {
     let mut seen = HashSet::new();
-    let all = pairs.iter().flat_map(|pair| hold(view, pair, Alone::default()));
+    let all = pairs.iter().flat_map(|pair| hold(view, pair));
     all.filter(|h| seen.insert((h.master.clone(), h.direction, h.left.clone(), h.right.clone()))).collect()
 }
 
@@ -255,6 +256,19 @@ pub fn stored_for(view: &View, pairs: &[Pair], masters: &[String]) -> Vec<(Strin
 pub fn own_masters(view: &View) -> Vec<String> {
     let font = &view.doc.font;
     font.masters.iter().filter(|m| metrics_source(font, &m.id).is_none_or(|s| s.id == m.id)).map(|m| m.id.clone()).collect()
+}
+
+/// The letter on `side` kerns alone in this pair from now on, in the drawings of the held weight. It begins with the value it
+/// has, also with 0.
+pub fn open(view: &View, pair: &Pair, side: Side, label: &str) -> Option<CommandRef> {
+    let mut only = Alone::default();
+    only.set(side, true);
+    let own = |h: &Held| {
+        let params = json!({ "left": h.left, "right": h.right, "value": h.value, "master": h.master, "direction": h.direction.name() });
+        step("kerning.setPair", params)
+    };
+    let steps: Vec<Value> = opened(view, pair, only).iter().map(own).collect();
+    (!steps.is_empty()).then(|| batch(label, steps))
 }
 
 /// The letter goes back to its group, in every drawing where it has a value of its own in this pair.

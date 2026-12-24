@@ -143,7 +143,7 @@ impl Kern {
         reads(&t.view, &t.pair)?;
         let reach = self.reach(t);
         let members = reach.at(side);
-        let own = self.alone(&t.view, &t.pair).has(side);
+        let own = values::alone(&t.view, &t.pair).has(side);
         (own || members.shared()).then(|| (own, if own { "1".to_string() } else { members.linked.to_string() }))
     }
 
@@ -376,7 +376,7 @@ impl Kern {
         let first = |on: bool| all.iter().skip(1).filter(move |(_, broken)| *broken == on);
         let ordered: Vec<_> =
             if all.len() > most { all.iter().take(1).chain(first(true)).chain(first(false)).take(most).collect() } else { all.iter().collect() };
-        let alone = self.alone(&t.view, &t.pair).has(side);
+        let alone = values::alone(&t.view, &t.pair).has(side);
         let chips: Vec<Chip> = ordered
             .into_iter()
             .map(|(name, broken)| {
