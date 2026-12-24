@@ -119,7 +119,7 @@ A folder in `edit/` with a `DEF`, a line in `TOOLS` (`tool.rs`), its button in `
 - **Paint** with `under` (between the height lines and the letters), `behind` (letters behind those of the texts, over what
   `under` painted) and `over` (numbers, handles, fields; ids from `cx.slot`). Only lines of `laid.seen(&eye)`. With Space
   held none of them is called.
-- **Panels.** `options`; `right`, the content of Properties while the tool is on; `left` of Kern, the panel Pairs; `keys`,
+- **Panels.** `options`; `right`, the content of Properties while the tool is on; `left` of Kern, the panel Kerning; `keys`,
   and what the row of weights says.
 - **Letters between those of the texts**, which are no part of them, come from `canvas.surround` (Space: the letters one
   compares with). Such a letter has no items (`Letter::is_around`) and no `Spot`. To find a letter of the text by its name
@@ -132,20 +132,24 @@ A folder in `edit/` with a `DEF`, a line in `TOOLS` (`tool.rs`), its button in `
 
 Around the canvas of the first slot stands craft's dock (`edit/frame/`): the rail with the tools at the left, panels
 that dock left or right, float as windows of the system, join as tabs and collapse to icons. The options row stands
-above the canvas and the row of weights under it. An Edit beside another place has its two panes instead.
+above the canvas and the row of axes under it. An Edit beside another place has its two panes instead.
 
-**To add, rename or remove a panel**, change its entry in `PANELS` (`frame/panels.rs`) and its title in `PanelWords`
+Each panel has a file in `edit/panels/` with its entry (`DEF`), what it keeps from pass to pass (`State`) and what it shows.
+The head of `edit/panels/mod.rs` says how to fill one.
+
+**To add, rename or remove a panel**, change its file, the list `PANELS` (`frame/panels.rs`) and its title in `PanelWords`
 (`shell/dock.rs`). An entry says:
 
 | | |
 |---|---|
 | `id` | its name in commands and in what is kept, `edit.…`; never reuse one for another panel |
 | `name`, `purpose` | the title, and the one thing the panel is for |
-| `icon` | what it shows as in a collapsed column |
+| `icon` | what it shows as in a column of icons |
 | `stands` | where it opens the first time |
 | `with` | the tool that brings it in front of the panels it shares tabs with |
 | `body` | a function of Edit's own, panels of the window with panels, or a button that opens a place |
 | `replaces` | the panels of that window whose place it takes: a command that opens one of them opens this one |
+| `menu` | the rows behind the three dots at its tab, over Close Panel, and what a press on one does |
 
 Nothing a panel of that window could do is lost. One whose replacement lacks a part of it is also the content of an entry
 of its own in Window › More; the entry goes once the new panel does all of it.
@@ -181,13 +185,16 @@ Pairs & Phrases, under Window › More.
 
 **Kerning Preview** (`edit/kern/sheet.rs`) draws every pair that gets the kerning of the held pair, the closest first and
 those that touch in red, with the number of both over them. Two letters whose groups are kerned well can still collide
-when one has an accent; this is where one sees it. A press holds the pair with Kern on; a right click has what Pairs offers
+when one has an accent; this is where one sees it. A press holds the pair with Kern on; a right click has what Kerning offers
 for one pair, and the exceptions. It is closed at first; A shows and hides it while Kern is on. Of large groups each pass
 measures some thousand pairs more (`Found::go_on`), and the count of touching ones grows until all are measured.
 
-**The workspace one begins with:** the rail and Letters at the left, with Pairs behind it; Properties over Layers at the
-right; the weights under the canvas. Kern brings Pairs to the front, and the next tool puts Letters back. Whoever goes
-back to Letters while Kern is on keeps them there, until they press Pairs themselves. Marks opens its place.
+**The workspace one begins with:** the rail and Glyphs at the left, with Kerning behind it; Properties over Layers at the
+right; the axes under the canvas. Between the canvas and Properties stands a column of icons: Transform and Text; Preview;
+Palettes, Checks, History and Batch Edit. An icon opens its panel over the canvas (`Stands::Dock`). Compare, Scripts,
+Bitmaps and Tables stand in the Window menu, the older panels there under More. Kern brings Kerning to the front, and the
+next tool puts Glyphs back. Whoever goes back to Glyphs while Kern is on keeps them there, until they press Kerning
+themselves.
 Styles (`edit/styles/`) has three pages, Styles, Heights and Axes; `places.go {place: edit, styles: heights}` opens
 one.
 
@@ -206,7 +213,8 @@ replace, written font files, one line at many sizes, vertical text.
 places that show and their panes, but nothing of the work: the canvas, its texts and their undo go over into the next
 arrangement as they are (`Place::stays`), and what this computer keeps of the work stands beside all arrangements
 (`frame/work.rs`): own texts, marks, what stands behind, the letters beside in Space. The arrangement comes back after a restart. A kept panel this version does not
-have is left out, and one the kept arrangement does not know takes its first place.
+have is left out, and one the kept arrangement does not know takes its first place. An arrangement has a version; one
+without it gives way to the workspace one begins with (`frame/mod.rs`, `VERSION`).
 
 **One mechanism.** `ViewState::workspace` is the arrangement in use, for this dock and for the window with panels;
 `Dock::waits` holds the other one while Edit shows. Every command that opens a panel works in both.
@@ -229,7 +237,7 @@ dock has no bottom edge, so the row of weights is a part of the frame, which one
 In this order:
 
 1. Cmd or Ctrl with Z: the texts, if it is their turn.
-2. A panel of a tool that has the keyboard (`Tool::panel_key`), whatever tool is on: the rows of Pairs. A key it has no
+2. A panel of a tool that has the keyboard (`Tool::panel_key`), whatever tool is on: the rows of Kerning. A key it has no
    use for goes on, and but for the weights gives the keyboard back.
 3. The tools of the rail, V P N O R T S K H, in every tool that does not type. No tool takes these for something else.
 4. The tool (`Tool::key`). The other keys of the rail (`Button::late`: L, X, E and those with Shift) come after it, but
@@ -324,6 +332,8 @@ beside outlines of its own then keeps its drawing.
 | Layers | `edit/layers/` |
 | Checks | `edit/checks/` |
 | The dock, its list of panels, the rail | `edit/frame/` |
+| Each panel | its file in `edit/panels/` |
+| Properties | `places/properties/`; what is selected in Edit, `edit/panels/properties.rs` |
 | Text | `edit/words/` |
 
 A tool that needs something of the core adds a method in a commit of its own and changes no signature.

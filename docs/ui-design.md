@@ -7,7 +7,8 @@ place is built is in [`ui-places.md`](ui-places.md).
 
 - **The window is our own design**: places in one frame, each for one kind of work on the font
   ([`ui-places.md`](ui-places.md)). What a thing is called and what it does follow the primary reference, so its users
-  find their words again; where it stands does not.
+  find their words again. Where it stands follows the pattern people know: from the sibling Crafting Apps first, then
+  from font editors ([Where a thing stands](#where-a-thing-stands)).
 - **It is quiet.** The letters are the darkest thing in the window. Surfaces are flat and close to each other in tone,
   one accent marks what you hold, and lines separate parts, not controls. Light and dark come from the same tokens.
 - **It is built on the craft framework** the sibling Crafting Apps share: its fields, menus, dialogs, focus and
@@ -20,6 +21,23 @@ licensed, generated in code where possible (`ASSETS.md`).
 
 [`ui-places.md`](ui-places.md) has the frame, its sizes and the contract of a place. While places are being built, the
 window with panels ([`ui.md`](ui.md)) is what opens by default; it keeps every function and gets no new layout.
+
+## Where a thing stands
+
+- **Properties** has the values of the one thing that is selected. Another kind of thing selected, another form; with
+  nothing selected, the values of the master in use. The test: a value that makes no sense once nothing is selected
+  belongs here.
+- **A panel of its own** is a list that stays whatever is selected (Layers, Glyphs, Kerning, Checks, History), or a set of
+  actions for any selection (Transform, Align, Pathfinder). A row selected in a list shows its values in Properties.
+- **The options row** says how the tool in hand works.
+- **One thing, one place.** Properties may show a short form that leads to the place. Align and Pathfinder also stand in
+  Properties while several things are selected, as in the sibling apps.
+- **A glyph has one form of Properties**, the same wherever a glyph is selected.
+- **Layers belongs to a glyph.** With no glyph selected it is empty and its buttons are off.
+- **Names, credits and line spacing** stand in Font Info only.
+- **In a panel** the bottom row has at the left what adds, and at its right end the trash can. Three dots at the tab are
+  the menu of the panel and mean nothing else. The icons of a section stand at the right of its head, and an empty
+  section shows its head alone.
 
 ## Rules
 
