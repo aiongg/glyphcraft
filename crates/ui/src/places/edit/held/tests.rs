@@ -499,8 +499,8 @@ fn handles_are_not_counted_as_points() {
     let count = layer(&t, 0).path(1).unwrap().nodes.len();
     assert_eq!(count, 12);
     hold(&mut t, (0..count).map(|n| Item::Point(1, n)));
-    assert!(found(&mut t, "4 points").is_some());
-    assert!(found(&mut t, "12 points").is_none());
+    assert!(found(&mut t, "4 nodes").is_some());
+    assert!(found(&mut t, "12 nodes").is_none());
 }
 
 /// One point has the sections that three have, no box of the window with panels.

@@ -63,23 +63,23 @@ craft::ui::words! {
         hand: "glyphcraftDraw.hand" = "Move the view";
         every: "glyphcraftDraw.every" = "Change every weight";
         key_nudge: "glyphcraftDraw.keyNudge" = "nudge";
-        key_next: "glyphcraftDraw.keyNext" = "next point";
+        key_next: "glyphcraftDraw.keyNext" = "next node";
         key_more_keys: "glyphcraftDraw.keyMoreKeys" = "Right-click";
         key_more: "glyphcraftDraw.keyMore" = "more";
-        key_clean: "glyphcraftDraw.keyClean" = "only letters";
+        key_clean: "glyphcraftDraw.keyClean" = "only glyphs";
         key_space: "glyphcraftDraw.keySpace" = "space";
         key_kern: "glyphcraftDraw.keyKern" = "kern";
         key_type: "glyphcraftDraw.keyType" = "Type";
-        key_type_does: "glyphcraftDraw.keyTypeDoes" = "letters around it";
-        key_draw: "glyphcraftDraw.keyDraw" = "draw this letter";
+        key_type_does: "glyphcraftDraw.keyTypeDoes" = "glyphs around it";
+        key_draw: "glyphcraftDraw.keyDraw" = "draw this glyph";
         key_behind: "glyphcraftDraw.keyBehind" = "show behind it";
         stems: "glyphcraftDraw.stems" = "Stem thickness";
-        behind: "glyphcraftDraw.behind" = "Related letter behind";
+        behind: "glyphcraftDraw.behind" = "Related glyph behind";
         weights: "glyphcraftDraw.weights" = "Other weights behind";
-        was_saved: "glyphcraftDraw.wasSaved" = "Saved letter behind";
+        was_saved: "glyphcraftDraw.wasSaved" = "Saved glyph behind";
         same_as_saved: "glyphcraftDraw.sameAsSaved" = "Same as saved";
-        no_related: "glyphcraftDraw.noRelated" = "No related letter";
-        under: "glyphcraftDraw.under" = "Picture under the letter";
+        no_related: "glyphcraftDraw.noRelated" = "No related glyph";
+        under: "glyphcraftDraw.under" = "Picture under the glyph";
         left: "glyphcraftDraw.left" = "Left side";
         right: "glyphcraftDraw.right" = "Right side";
         width: "glyphcraftDraw.width" = "Width";
@@ -87,9 +87,9 @@ craft::ui::words! {
         last_stem: "glyphcraftDraw.lastStem" = "Last stem";
         /// `{width}` is the thickness the other letters have.
         make: "glyphcraftDraw.make" = "make {width}";
-        no_stem: "glyphcraftDraw.noStem" = "No points on both sides";
+        no_stem: "glyphcraftDraw.noStem" = "No nodes on both sides";
         no_number: "glyphcraftDraw.noNumber" = "Not a number";
-        no_size: "glyphcraftDraw.noSize" = "A size is more than 0. Only points take 0: it brings them to one line.";
+        no_size: "glyphcraftDraw.noSize" = "A size is more than 0. Only nodes take 0: it brings them to one line.";
         loops: "glyphcraftDraw.loops" = "It follows this one already";
         /// A letter made of components has the room of its first one, `{base}`.
         aligned: "glyphcraftDraw.aligned" = "Space comes from {base}";
@@ -99,9 +99,9 @@ craft::ui::words! {
         guide_angle: "glyphcraftDraw.guideAngle" = "Angle";
         guide_name: "glyphcraftDraw.guideName" = "Name";
         guide_measures: "glyphcraftDraw.guideMeasures" = "Measure along it";
-        guide_here: "glyphcraftDraw.guideHere" = "This letter";
-        guide_every: "glyphcraftDraw.guideEvery" = "Every letter";
-        guide_every_tip: "glyphcraftDraw.guideEveryTip" = "Guide in every letter";
+        guide_here: "glyphcraftDraw.guideHere" = "This glyph";
+        guide_every: "glyphcraftDraw.guideEvery" = "Every glyph";
+        guide_every_tip: "glyphcraftDraw.guideEveryTip" = "Guide in every glyph";
         guide_locked: "glyphcraftDraw.guideLocked" = "This guide is locked";
         /// At the pointer, when a drag does not move a component: `{name}` is an anchor.
         held_by: "glyphcraftDraw.heldBy" = "Held by {name}.";
@@ -110,9 +110,9 @@ craft::ui::words! {
         beside: "glyphcraftDraw.beside" = "{name}";
         between: "glyphcraftDraw.between" = "In-between";
         back_to: "glyphcraftDraw.backTo" = "Back to {weight}";
-        whole: "glyphcraftDraw.whole" = "Whole letter";
-        one_point: "glyphcraftDraw.onePoint" = "One point";
-        points: "glyphcraftDraw.points" = "{count} points";
+        whole: "glyphcraftDraw.whole" = "Whole glyph";
+        one_point: "glyphcraftDraw.onePoint" = "One node";
+        points: "glyphcraftDraw.points" = "{count} nodes";
         part: "glyphcraftDraw.part" = "Component {name}";
         part_tip: "glyphcraftDraw.partTip" = "Glyph used inside another glyph; it follows changes of the original";
         anchor: "glyphcraftDraw.anchor" = "Anchor: {name}";
@@ -144,16 +144,16 @@ craft::ui::words! {
         now_draw: "glyphcraftDraw.nowDraw" = "Now draw {names}: it shows here at once";
         open_part: "glyphcraftDraw.openPart" = "Draw {name}";
         other_part: "glyphcraftDraw.otherPart" = "Change base glyph\u{2026}";
-        dissolve: "glyphcraftDraw.dissolve" = "Turn into points";
+        dissolve: "glyphcraftDraw.dissolve" = "Turn into nodes";
         anchors: "glyphcraftDraw.anchors" = "Anchors";
         usual_anchors: "glyphcraftDraw.usualAnchors" = "Add usual anchors";
         changes_with: "glyphcraftDraw.changesWith" = "Changes with it";
         clean_up: "glyphcraftDraw.cleanUp" = "Clean up";
-        doubled: "glyphcraftDraw.doubled" = "Doubled points";
+        doubled: "glyphcraftDraw.doubled" = "Doubled nodes";
         slanted: "glyphcraftDraw.slanted" = "Almost straight lines";
         tidy: "glyphcraftDraw.tidy" = "Tidy outline";
-        extremes: "glyphcraftDraw.extremes" = "Points at extremes";
-        merge: "glyphcraftDraw.merge" = "Merge overlaps";
+        extremes: "glyphcraftDraw.extremes" = "Add Extremes";
+        merge: "glyphcraftDraw.merge" = "Remove Overlap";
         combine: "glyphcraftDraw.combine" = "Combine shapes";
     }
 }
