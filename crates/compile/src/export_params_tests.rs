@@ -692,3 +692,28 @@ fn a_ufo_source_and_the_long_spelling_keep_their_advances() {
         assert_ne!(built.post().unwrap().is_fixed_pitch(), 0, "{name}");
     }
 }
+
+#[test]
+fn a_code_font_is_marked_as_one_without_a_parameter() {
+    let mut f = font();
+    for name in ["space", "A", "a", "acutecomb", "Aacute", "B.alt"] {
+        f.glyph_mut(name).unwrap().layers[0].width = 600.0;
+    }
+    f.glyph_mut("acutecomb").unwrap().layers[0].width = 0.0;
+    f.glyph_mut("space").unwrap().layers[0].width = 1200.0;
+    f.glyph_mut("A").unwrap().unicodes.push(u32::from('i'));
+    f.glyph_mut("a").unwrap().unicodes.push(u32::from('m'));
+    let marks = |f: &Font| {
+        let out = compile(f);
+        let built = FontRef::new(&out.bytes).unwrap();
+        (built.post().unwrap().is_fixed_pitch(), built.os2().unwrap().panose_10()[3])
+    };
+    assert_eq!(marks(&f), (1, 9));
+
+    f.glyph_mut("Aacute").unwrap().layers[0].width = 700.0;
+    assert_eq!(marks(&f), (0, 0));
+
+    f.glyph_mut("Aacute").unwrap().layers[0].width = 600.0;
+    set(&mut f, "isFixedPitch", Value::Bool(false));
+    assert_eq!(marks(&f).0, 0, "what the source says wins");
+}
