@@ -1,5 +1,6 @@
 //! The panes of Compare: what the font is compared with at the left, the letter that is held at the right.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
@@ -134,7 +135,7 @@ impl Compare {
             if letter.here && *shown != *letter.name {
                 say(ui, pos2(name.right() + gap::S, rect.center().y), Align2::LEFT_CENTER, &shown, font(size::TEXT), look.quiet);
             }
-            let locked = plan.as_ref().is_some_and(|p| p.locked > 0);
+            let locked = plan.as_ref().is_some_and(|p| !p.locked.is_empty());
             if locked {
                 note(ui, words.locked.as_str());
             } else if letter.there.is_some() {
@@ -187,7 +188,8 @@ impl Compare {
                     note(ui, words.along_note.as_str());
                     ui.add_space(gap::XS);
                     // Letters the font lacks have no picture here: they are named.
-                    let of = || plan.along.iter().filter_map(|i| answer.found.letters.get(*i));
+                    let along: HashSet<&str> = plan.along.iter().map(String::as_str).collect();
+                    let of = || answer.found.letters.iter().filter(|l| l.there.as_deref().is_some_and(|there| along.contains(there)));
                     let list = chips(of().filter(|l| l.here).map(|l| Arc::clone(&l.name)));
                     picked = kit::chips(ui, "along", &view, cx.ink, &list, CHIP, |_| {});
                     let gone: Vec<&str> = of().filter(|l| !l.here).take(CHIPS).map(|l| &*l.name).collect();
@@ -198,7 +200,7 @@ impl Compare {
             }
             if !plan.follow.is_empty() {
                 cx.section(ui, "follow", words.follow.as_str(), Some(plan.follow.len()), false, |ui, cx| {
-                    let list = chips(plan.follow.iter().cloned());
+                    let list = chips(plan.follow.iter().map(|n| Arc::from(n.as_str())));
                     let more = plan.follow.len().saturating_sub(CHIPS);
                     let one = kit::chips(ui, "follow", &view, cx.ink, &list, CHIP, |ui| {
                         if more > 0 {

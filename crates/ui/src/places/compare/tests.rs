@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use craft::host::{Host, Picked, ScriptedFiles};
+use glyphcraft_model::{Component, Glyph, Layer, Shape};
 use serde_json::{Value, json};
 
 use crate::app::APP;
@@ -99,6 +100,36 @@ fn a_changed_letter_goes_back_to_the_saved_one_at_every_weight_as_one_step() {
     until(&mut t, |t| (width(t, "o", 0), width(t, "o", 1)) != o);
     let now = (width(&t, "o", 0), width(&t, "o", 1));
     assert!(now == (o.0 - 25.0, o.1) || now == (o.0, o.1 - 25.0), "{now:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Compare changes the font with a command, so what is built from a letter follows it back.
+#[test]
+fn a_letter_that_goes_back_takes_the_letters_built_from_it_along() {
+    let dir = folder("built");
+    let mut t = started();
+    t.app
+        .session
+        .edit("a letter of parts", |font| {
+            let widths: Vec<(String, f64)> = font.glyph("o").unwrap().layers.iter().map(|l| (l.id.clone(), l.width)).collect();
+            let mut glyph = Glyph::new("oo");
+            let part = || Shape::Component(Component::new("o", 0.0, 0.0));
+            glyph.layers = widths.iter().map(|(id, width)| Layer { shapes: vec![part()], ..Layer::new(id.as_str(), *width) }).collect();
+            font.glyphs.push(glyph);
+            Ok(())
+        })
+        .unwrap();
+    t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": dir.join("Mine.glyphcraft")}}));
+    t.frames(2);
+    let was = (width(&t, "o", 0), width(&t, "oo", 0));
+    t.app.session.execute("spacing.setWidth", &json!({"glyphs": ["o"], "value": was.0 + 200.0})).unwrap();
+    assert_eq!((width(&t, "o", 0), width(&t, "oo", 0)), (was.0 + 200.0, was.1 + 200.0));
+    let before = steps(&t);
+    compare(&mut t, json!({"glyph": "o"}));
+    wait(&mut t, "Go back to this");
+    key(&mut t, "t", json!({}));
+    until(&mut t, |t| width(t, "o", 0) == was.0);
+    assert_eq!((width(&t, "oo", 0), steps(&t)), (was.1, before + 1));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

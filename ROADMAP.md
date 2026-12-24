@@ -2051,6 +2051,7 @@ on, so the engine track, where oracles prove correctness, goes first.
     1,000-event ring; MCP `list_events` reads it headless.
   - H.cli.2: `document.compareWithFile` diffs the open document against a source file in `source.diff`'s shape;
     `document.mergeFromFile` applies chosen changes as one undo step, all or nothing.
+    `document.takeFrom` takes letters and kerning pairs by name from a file, a kept version or the saved document; Compare runs it.
   - H.draw.1: edit target, scene, selection targets and selection upkeep move out of the window into the L5 crate
     `glyphcraft-editing`; the window calls it.
   - H.col.1: SVG glyph artwork draws colour layers (fills, gradients, shadow and inner-shadow filters, pattern images);
