@@ -355,7 +355,7 @@ fn drawings(font: &Font, space: &Designspace, glyph: &Glyph) -> Option<Drawings>
             }
         }
     }
-    let tags = space.axes().iter().map(|a| a.tag.clone()).collect();
+    let tags = space.axes().iter().map(|a| font.axes.get(a.font_axis).map_or(&a.tag, |own| &own.tag).clone()).collect();
     Some(Drawings { layers: sources.into_iter().map(|s| s.layer_id).collect(), at, tags, pairs, contours })
 }
 
