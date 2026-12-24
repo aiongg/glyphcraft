@@ -149,12 +149,16 @@ fn notes(side: Side, ui: &mut Ui, one: &Held, kind: &Kind, cx: &PlaceCx<'_>, wor
                     let base = Chip { name: Arc::clone(&name), tip: cx.view.doc.show(base), ..Chip::default() };
                     picked = kit::chip(ui, &one.view, cx.ink, &base, LETTER).clicked().then_some(name);
                 }
+                // What the side has beyond the room of that letter.
+                let more = one.view.weight().and_then(|w| links::offset(&cx.view.doc.font, w, &one.name, side)).unwrap_or(0.0).round();
+                if more != 0.0 {
+                    text_in(ui, &format!("{}{}", if more > 0.0 { "+" } else { "" }, number(more)), look.quiet);
+                }
             });
         }
         // A change between two drawings moves both.
-        if let Some(weight) = one.view.weight().filter(|w| w.drawn.is_none() && kind.moves(side)) {
-            let font = &cx.view.doc.font;
-            let names: Vec<&str> = weight.sources().filter_map(|id| font.master(id).ok().map(|m| m.name.as_str())).collect();
+        let names = one.view.weight().filter(|_| kind.takes(side)).map(|w| w.between(&cx.view.doc.font)).unwrap_or_default();
+        if !names.is_empty() {
             kit::sign(ui, Icon::Bolder, &names.join(", "), words.calculated.as_str(), look.quiet);
         }
     });

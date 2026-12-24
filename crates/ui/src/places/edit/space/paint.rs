@@ -7,7 +7,7 @@ use egui::{Align2, Color32, CursorIcon, Galley, Painter, Rangef, Rect, Stroke, U
 
 use super::super::Canvas;
 use super::super::lay::Gap;
-use super::sides::{self, Kind};
+use super::sides;
 use super::{Space, SpaceToolWords, Typing, fill, held, pane, side_of};
 use crate::places::PlaceCx;
 use crate::places::kit::text::say_on;
@@ -332,8 +332,8 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
             continue;
         }
         let can = match what {
-            Typing::Side(side) | Typing::Level(side) => kind.moves(side),
-            Typing::Width => matches!(kind, Kind::Free | Kind::Empty),
+            Typing::Side(side) | Typing::Level(side) => kind.takes(side),
+            Typing::Width => kind.has_width(),
         };
         let response = press(ui, rect, cx.slot.with(("edit space number", &name)), &format!("{name} {text}"), can).on_hover_cursor(CursorIcon::Text);
         if on {
@@ -363,5 +363,9 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
     }
     if let Some((from, forward)) = tabbed {
         tool.next_number(from, forward, canvas, cx);
+        if tool.typing.is_none() {
+            // After the last number the keys are the canvas's again.
+            kit::end_typing(ui.ctx());
+        }
     }
 }
