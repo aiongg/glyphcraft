@@ -69,9 +69,12 @@ impl Editing {
     }
 }
 
+/// What a [`Plan`] was worked out for: the font, a number, two lists of letters and a switch.
+type PlanOf = (Arc<Font>, usize, Vec<Arc<str>>, Vec<Arc<str>>, bool);
+
 /// What the picked letters do, worked out once for them and the font.
 struct Plan {
-    of: (Arc<Font>, usize, Vec<Arc<str>>, Vec<Arc<str>>, bool),
+    of: PlanOf,
     command: Option<CommandRef>,
     /// How many letters the group has before and after.
     size: (usize, usize),
@@ -316,7 +319,7 @@ impl Kern {
         let forms = editing.forms.as_ref().map(|(_, forms)| forms.as_slice()).unwrap_or_default();
         let single =
             doc.order.entries.iter().filter(|e| e.base == e.name && !matches!(e.kind, Kind::Mark | Kind::Blank | Kind::Other) && e.name != *letter);
-        let single = single.map(|e| &e.name).filter(|name| ungrouped(*name) && !forms.contains(*name));
+        let single = single.map(|e| &e.name).filter(|name| ungrouped(name) && !forms.contains(*name));
         let loose: Vec<Chip> = forms
             .iter()
             .chain(single)

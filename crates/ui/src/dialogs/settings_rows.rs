@@ -196,7 +196,7 @@ fn choice(value: &str, words: &RowWords) -> Label {
 /// `list` with `kind` in it or not, in the order of [`LINES`].
 fn with_line(list: &str, kind: &str, on: bool) -> String {
     let has = |k: &str| list.split(',').any(|part| part.trim().eq_ignore_ascii_case(k));
-    let kept: Vec<&str> = LINES.iter().map(|(k, _)| *k).filter(|k| if *k == kind { on } else { has(*k) }).collect();
+    let kept: Vec<&str> = LINES.iter().map(|(k, _)| *k).filter(|k| if *k == kind { on } else { has(k) }).collect();
     kept.join(", ")
 }
 

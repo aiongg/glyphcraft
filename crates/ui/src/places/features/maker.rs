@@ -438,7 +438,7 @@ impl Rules {
         self.want = command.as_ref().ok().map(|(name, params)| Want {
             doc: (doc.id, doc.revision),
             weight: cx.focus.weight,
-            command: *name,
+            command: name,
             params: params.clone(),
         });
         let mut refused = None;
@@ -520,7 +520,7 @@ impl Rules {
             (!tag.is_empty(), usual.is_none(), usual)
         };
         let named = list.iter().take(MOST).map(|l| (place(l), language::name(words, l, list), l.clone()));
-        let mut named: Vec<((bool, bool, Option<usize>), String, language::Language)> = named.collect();
+        let mut named: Vec<_> = named.collect();
         named.sort();
         let mut choices = vec![Choice::new(None, words.everywhere.as_str().to_string())];
         choices.extend(named.into_iter().map(|(_, name, language)| Choice::new(Some(language), name)));

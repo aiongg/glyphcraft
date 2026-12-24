@@ -239,12 +239,12 @@ fn a_letter_that_is_not_in_the_word_leaves_it_as_it_is() {
     let mut t = weights(0);
     click(&mut t, "A word");
     go(&mut t, json!({"place": "weights", "glyph": "H", "weight": 0}));
-    let mut held = |arrow: &str| {
+    let held = |arrow: &str| {
         key(&mut t, arrow, json!({}));
         t.ok("ui.inspect", json!({}))["places"]["first"]["glyph"].clone()
     };
     // The word is h, n and o. One was at n, and H took no place in it.
-    assert_eq!(["ArrowRight", "ArrowRight", "ArrowLeft", "ArrowLeft"].map(|arrow| held(arrow)), [json!("n"), json!("o"), json!("n"), json!("h")]);
+    assert_eq!(["ArrowRight", "ArrowRight", "ArrowLeft", "ArrowLeft"].map(held), [json!("n"), json!("o"), json!("n"), json!("h")]);
 }
 
 /// The window in the list of styles, at a weight of the row.

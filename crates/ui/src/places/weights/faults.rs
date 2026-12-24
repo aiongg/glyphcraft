@@ -177,11 +177,14 @@ impl Fault {
     }
 }
 
+/// A letter as it was looked at, and what is wrong with it.
+type Seen = (Arc<Glyph>, Option<Rc<Fault>>);
+
 /// The font's letters as far as they were looked at.
 #[derive(Default)]
 pub struct Faults {
     font: Option<Arc<Font>>,
-    known: HashMap<Arc<str>, (Arc<Glyph>, Option<Rc<Fault>>)>,
+    known: HashMap<Arc<str>, Seen>,
     waiting: VecDeque<Arc<str>>,
     rule: Option<Rule>,
     bad: Rc<Vec<Arc<str>>>,

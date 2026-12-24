@@ -501,7 +501,7 @@ impl Marks {
             self.finish(cx);
             cx.hold(&name);
             self.sheet.follow();
-            self.to_one(Some(Side::Mark), Some(held), cx);
+            self.turn_to_one(Some(Side::Mark), Some(held), cx);
             return;
         }
         if form == Form::Normal {

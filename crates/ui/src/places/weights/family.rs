@@ -40,9 +40,12 @@ pub struct Family {
     pub along: Option<usize>,
 }
 
+/// The font and the row of weights a family was read from, and the family.
+type Reading = (Arc<Font>, Rc<Vec<Weight>>, Rc<Family>);
+
 /// The styles of the font as it is now, read again when the font changes or the row of weights goes elsewhere.
 #[derive(Default)]
-pub struct Kept(Option<(Arc<Font>, Rc<Vec<Weight>>, Rc<Family>)>);
+pub struct Kept(Option<Reading>);
 
 impl Kept {
     pub fn of(&mut self, doc: &Doc) -> Rc<Family> {

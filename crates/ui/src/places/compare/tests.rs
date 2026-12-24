@@ -126,7 +126,13 @@ fn a_letter_that_is_gone_comes_back_from_another_file_which_stays_as_it_is() {
     let file = dir.join("Other.glyphcraft");
     std::fs::copy(dir.join("Mine.glyphcraft"), &file).unwrap();
     let kept = std::fs::read(&file).unwrap();
-    t.app.session.edit("one less", |font| Ok(drop(font.glyphs.remove("H")))).unwrap();
+    t.app
+        .session
+        .edit("one less", |font| {
+            font.glyphs.remove("H");
+            Ok(())
+        })
+        .unwrap();
     compare(&mut t, json!({"path": file}));
     wait(&mut t, "Take this letter");
     press(&mut t, "Take this letter");
@@ -213,7 +219,13 @@ fn every_page_shows_with_and_without_differences_and_while_the_font_changes() {
     t.frames(6);
     // The held letter goes while it is compared.
     compare(&mut t, json!({"page": "letters", "glyph": "n"}));
-    t.app.session.edit("one less", |font| Ok(drop(font.glyphs.remove("n")))).unwrap();
+    t.app
+        .session
+        .edit("one less", |font| {
+            font.glyphs.remove("n");
+            Ok(())
+        })
+        .unwrap();
     t.frames(4);
     wait(&mut t, "Bring it back");
     let _ = std::fs::remove_dir_all(&dir);

@@ -254,7 +254,7 @@ impl Work {
     fn join(&mut self, join: &Join, differs: Option<f64>) {
         let mut letters = join.letters.iter().map(|l| &**l).peekable();
         let head: &str = match &join.to {
-            Some(to) => &**to,
+            Some(to) => to,
             None => {
                 let Some(first) = letters.next() else { return };
                 self.detach(first, true);

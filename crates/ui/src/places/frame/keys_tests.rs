@@ -57,11 +57,14 @@ fn color(t: &mut TestApp) {
     press(t, "Layer color");
 }
 
+/// The kind of field, the window, how to open it, the field, and what it holds.
+type Row = (&'static str, Value, fn(&mut TestApp), &'static str, Option<&'static str>);
+
 /// Every kind of field: a press on it, letters that are keys of tools, Delete and an arrow, all in one frame.
 #[test]
 fn what_is_typed_into_a_field_at_once_is_the_fields() {
     let none: fn(&mut TestApp) = |_| {};
-    let rows: [(&str, Value, fn(&mut TestApp), &str, Option<&str>); 7] = [
+    let rows: [Row; 7] = [
         ("search in a list", json!({"place": "glyphs"}), none, "Find a letter", Some("ev")),
         ("letters to show", json!({"place": "kern", "pair": ["n", "o"]}), none, "Type a pair or more", None),
         ("number", json!({"place": "space", "glyph": "n"}), none, "Left side 50", Some("ev")),

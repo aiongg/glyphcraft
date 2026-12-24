@@ -1176,7 +1176,7 @@ mod tests {
         };
         let listed = ("Languagesystems".to_string(), "languagesystem DFLT dflt;\n\nlanguagesystem latn dflt;\n".to_string());
         let mine = |code: &str| ("Mine".to_string(), code.to_string());
-        assert_eq!(font(None), [listed.clone()]);
+        assert_eq!(font(None), std::slice::from_ref(&listed));
         assert_eq!(font(Some("@x = [A];")), [listed, mine("@x = [A];")]);
         // Hand-written language systems stay as they are, those of an included file too.
         for own in ["languagesystem DFLT dflt;", "include(systems.fea);"] {

@@ -169,7 +169,7 @@ pub fn rows(sets: &[ReadySet], find: &str, open: bool, scripts: &HashSet<String>
     if !query.is_empty() {
         return sets.iter().enumerate().filter(|(_, s)| s.finds(query)).map(|(at, _)| SetRow::Set(at)).collect();
     }
-    let (top, mut rest): (Vec<(usize, &ReadySet)>, Vec<(usize, &ReadySet)>) = sets.iter().enumerate().partition(|(at, set)| usual(*at, set));
+    let (top, mut rest): (Vec<_>, Vec<_>) = sets.iter().enumerate().partition(|(at, set)| usual(*at, set));
     let mut out: Vec<SetRow> = top.iter().map(|(at, _)| SetRow::Set(*at)).collect();
     if rest.is_empty() {
         return out;

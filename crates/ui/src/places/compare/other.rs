@@ -83,7 +83,7 @@ pub fn work(now: &Font, with: &With, saved: &Arc<Font>, read: Option<Read>, desk
         (None, With::Version { file: path, .. } | With::File(path)) => load(with, path, now.units_per_em)?,
     };
     let goes = |done: usize, total: usize| {
-        if done % REPORT == 0 {
+        if done.is_multiple_of(REPORT) {
             desk.begin(done, total);
         }
         !desk.stopped()
@@ -143,10 +143,13 @@ pub struct Over {
     pub off: f64,
 }
 
+/// Two letters laid over each other; `None` where there is nothing to lay.
+type Laid = Option<Rc<Over>>;
+
 /// The letters laid over each other so far.
 #[derive(Default)]
 pub struct Overs {
-    kept: RefCell<HashMap<(u64, u64), Option<Rc<Over>>>>,
+    kept: RefCell<HashMap<(u64, u64), Laid>>,
     made: Cell<usize>,
     /// Some letter waits for the next pass.
     waits: Cell<bool>,

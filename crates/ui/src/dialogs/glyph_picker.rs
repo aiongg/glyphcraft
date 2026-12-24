@@ -638,7 +638,7 @@ impl StackDialog for GlyphPicker {
             Purpose::AddSegment | Purpose::SegmentGlyph => words.segment.clone(),
             Purpose::AddBrush | Purpose::BrushGlyph => words.brush.clone(),
         };
-        let title = self.shown.title.clone().map_or_else(|| Label::from(own), Label::from);
+        let title = self.shown.title.clone().map_or(own, Label::from);
         let GlyphPicker { shown, intent, open, pictures, .. } = self;
         let positions: Vec<usize> = (0..shown.results.len()).collect();
         let lead = shown.selected.as_ref().and_then(|s| shown.results.iter().position(|r| &r.name == s));

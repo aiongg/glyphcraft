@@ -93,8 +93,8 @@ impl Weights {
             self.this_letter(ui, cx, &words);
         }
         self.thickness(ui, cx, &words);
-        self.to_repair(ui, cx, &words);
-        self.to_look(ui, cx, &words);
+        self.repair_section(ui, cx, &words);
+        self.look_section(ui, cx, &words);
     }
 
     /// The letter, its code and its mark.
@@ -339,7 +339,7 @@ impl Weights {
     }
 
     /// The letters whose drawings do not blend.
-    fn to_repair(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
+    fn repair_section(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
         let bad = self.faults.list();
         if bad.is_empty() {
             return;
@@ -364,7 +364,7 @@ impl Weights {
     }
 
     /// The letters that blend and may still turn between the drawings.
-    fn to_look(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
+    fn look_section(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
         let look = self.faults.to_look();
         if look.is_empty() {
             return;

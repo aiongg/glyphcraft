@@ -62,7 +62,7 @@ fn window(t: &mut TestApp, panel: PanelId) -> Option<(Rect, Vec<Value>)> {
         let [x0, y0, x1, y1]: [f32; 4] = serde_json::from_value(e["rect"].clone()).ok()?;
         Some(Rect::from_min_max(egui::pos2(x0, y0), egui::pos2(x1, y1)))
     };
-    let at = found.iter().find(|e| e["role"] == "dialog" && e["label"] == title.as_str()).and_then(&rect)?;
+    let at = found.iter().find(|e| e["role"] == "dialog" && e["label"] == title.as_str()).and_then(rect)?;
     let inside = found.into_iter().filter(|e| e["role"] != "dialog" && rect(e).is_some_and(|r| at.contains(r.center()))).collect();
     Some((at, inside))
 }

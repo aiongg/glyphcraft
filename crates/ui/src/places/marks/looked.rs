@@ -81,7 +81,7 @@ impl Looked {
 
     fn make(&self) -> Value {
         let mut all: Vec<(&Key, &(u32, u64))> = self.at.iter().collect();
-        all.sort_by(|a, b| b.1.1.cmp(&a.1.1));
+        all.sort_by_key(|a| std::cmp::Reverse(a.1.1));
         let mut size = 0;
         let room = |((title, text), _): &(&Key, &(u32, u64))| {
             // Quotes, commas and the number; a character takes at most twice its bytes.

@@ -128,7 +128,7 @@ impl Make {
         let want = command.as_ref().ok().map(|(name, params)| Want {
             doc: (doc.id, doc.revision),
             weight: cx.focus.weight,
-            command: *name,
+            command: name,
             params: params.clone(),
         });
         let state = self.state(ui, &command.err(), want.as_ref(), cx, words, &rules);

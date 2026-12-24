@@ -119,7 +119,7 @@ fn every_script_has_its_own_words_and_plain_letters() {
         assert_eq!(found, plain);
         assert!(made_up(&found, letters), "{letters}");
     }
-    let text = words.to_read(s.settings(), &doc, None);
+    let text = words.text_of(s.settings(), &doc, None);
     let greek = text.iter().take(20).filter(|w| w.chars().any(|c| GREEK.contains(c))).count();
     // A word two languages share stands once, which shifts the turns a little.
     assert!((8..=12).contains(&greek), "the scripts take turns: {text:?}");
@@ -130,12 +130,12 @@ fn the_languages_chosen_for_the_font_give_the_words() {
     let (s, doc) = only(&format!("{GREEK}{RUSSIAN}"));
     let mut words = Words::default();
     let chosen = ["greek/el".to_string(), "thai/th".to_string()];
-    let text = words.to_read(s.settings(), &doc, Some(&chosen));
+    let text = words.text_of(s.settings(), &doc, Some(&chosen));
     assert!(!text.is_empty() && text.iter().all(|w| languages_of(w).contains(&"el")), "{text:?}");
     let found = words.look(s.settings(), &doc, Some(&chosen), "ж");
     assert!(!found.is_empty() && !made_up(&found, "ж"), "a letter they lack stands in words of the others: {found:?}");
     let without = ["thai/th".to_string()];
-    let text = words.to_read(s.settings(), &doc, Some(&without));
+    let text = words.text_of(s.settings(), &doc, Some(&without));
     assert!(text.iter().any(|w| languages_of(w).contains(&"ru")), "a language without a list leaves the choice to the font");
 }
 
@@ -151,7 +151,7 @@ fn capitals_follow_the_language() {
 
 /// The first text of a font, over the languages chosen for it.
 fn begins(words: &mut Words, s: &Session, doc: &Doc, languages: Option<&[String]>) -> String {
-    words.to_begin(s.settings(), doc, languages, false)
+    words.first_of(s.settings(), doc, languages, false)
 }
 
 #[test]
@@ -240,7 +240,7 @@ fn the_first_word_stays_while_its_letters_are_drawn() {
     let gone = text.chars().next().unwrap();
     draw(&mut s, names(&gone.to_string()), false);
     let doc = Doc::read(&mut s, Some(&doc)).unwrap();
-    assert_eq!(words.to_begin(s.settings(), &doc, None, true), text, "nothing changes under an open change");
+    assert_eq!(words.first_of(s.settings(), &doc, None, true), text, "nothing changes under an open change");
     let next = begins(&mut words, &s, &doc, None);
     assert!(next != text && !next.contains(gone), "{text}, then {next}");
 }
@@ -249,7 +249,7 @@ fn the_first_word_stays_while_its_letters_are_drawn() {
 fn words_to_read_beside_a_letter_are_in_its_script_or_rows_of_its_letters() {
     let (s, doc) = only(&format!("{GREEK}{RUSSIAN}ابتثجحخ"));
     let mut words = Words::default();
-    let mut read = |letters: &str| words.to_read_with(s.settings(), &doc, None, letters);
+    let mut read = |letters: &str| words.text_beside(s.settings(), &doc, None, letters);
     for (letter, own) in [("ω", GREEK), ("Ж", RUSSIAN), ("ج", "ابتثجحخ")] {
         let text = read(letter);
         assert!(text.len() > 5 && text.iter().all(|w| w.chars().all(|c| own.contains(c))), "{letter}: {text:?}");
@@ -266,7 +266,7 @@ fn a_script_without_a_list_has_the_words_of_the_story_in_it() {
     let (s, doc) = only(&letters.into_iter().collect::<String>());
     let mut words = Words::default();
     let first = begins(&mut words, &s, &doc, None);
-    let read = words.to_read_with(s.settings(), &doc, None, "ج");
+    let read = words.text_beside(s.settings(), &doc, None, "ج");
     let held = look(&mut words, &s, &doc, "ج");
     assert!(read.len() > 40 && held.len() > 2 && held.iter().all(|word| word.contains('ج')) && !made_up(&held, "ج"), "{held:?} {read:?}");
     assert!(read.iter().chain(&held).chain([&first]).all(|word| word.chars().count() > 1 && story.contains(word.as_str())), "{first} {read:?}");

@@ -228,7 +228,7 @@ pub fn hold<'a>(line: &mut StringLine, anchors: &dyn Fn(&str) -> &'a [AnchorAt])
 /// The marks of `line` that nothing holds although a glyph near them has an anchor for them: that glyph and the mark.
 /// [`hold`] ran before.
 pub fn unheld<'a>(line: &'a StringLine, anchors: &dyn Fn(&str) -> &'a [AnchorAt]) -> Vec<(&'a Arc<str>, &'a Arc<str>)> {
-    let own: Vec<Option<(&StringGlyph, &Arc<str>, &[AnchorAt])>> = line
+    let own: Vec<_> = line
         .glyphs
         .iter()
         .map(|g| match &g.shown {

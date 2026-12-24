@@ -50,8 +50,8 @@ fn the_arrows_go_to_the_canvas_after_a_pick_in_a_menu() {
     let mut t = started(font(), "n", "o");
     press(&mut t, "Order");
     let all = t.ok("ui.elements", json!({"limit": 1000}));
-    let rows = all["elements"].as_array().unwrap().iter().filter(|e| e["role"].as_str().is_some_and(|r| r.starts_with("menuItem")));
-    let row = rows.last().unwrap_or_else(|| panic!("no menu in {all}"))["id"].clone();
+    let mut rows = all["elements"].as_array().unwrap().iter().filter(|e| e["role"].as_str().is_some_and(|r| r.starts_with("menuItem")));
+    let row = rows.next_back().unwrap_or_else(|| panic!("no menu in {all}"))["id"].clone();
     t.ok("ui.click", json!({"element": row}));
     t.frames(4);
     key(&mut t, "ArrowLeft", json!({}));

@@ -205,19 +205,18 @@ fn a_letter_made_of_parts_takes_a_typed_number_and_goes_on_with_its_base() {
     go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "nmod"}));
     let bold = sides(&t, "nmod", 1);
     assert_eq!(sides(&t, "nmod", 0), (50.0, 480.0));
-    let mut before = steps(&t);
-    for (field, text, then) in [
+    let typed = [
         ("Left side value", "55", (55.0, 485.0)),
         ("Right side value", "40", (55.0, 495.0)),
         ("Width in the options row", "500", (55.0, 500.0)),
         ("Left side in the options row", "= n + 10", (60.0, 505.0)),
         ("Left side value", "= n", (50.0, 495.0)),
         ("Left side value", "60", (60.0, 505.0)),
-    ] {
+    ];
+    for (after, (field, text, then)) in (steps(&t) + 1..).zip(typed) {
         enter(&mut t, field, text);
         assert_eq!(sides(&t, "nmod", 0), then, "{field}: {text}");
-        assert_eq!(steps(&t), before + 1, "{field}: {text}");
-        before += 1;
+        assert_eq!(steps(&t), after, "{field}: {text}");
     }
     assert_eq!(sides(&t, "nmod", 1), bold);
     let light = masters(&t.app.session)[0].clone();

@@ -22,7 +22,7 @@ use crate::places::kit::{self, Icon};
 use crate::places::shared::letters::LetterWords;
 use crate::places::shared::mine::Shelf;
 use crate::places::tokens::{Look, bold, gap, size};
-use crate::places::{PlaceCx, inset};
+use crate::places::{PlaceCx, inset, put};
 
 craft::ui::words! {
     /// The words of the rules.
@@ -540,7 +540,7 @@ impl Glyphs {
             // The dialog asks for the name.
             let mut params = json!({ "rules": tree.to_json() });
             if self.sets_in == Shelf::Font {
-                params["folder"] = json!(FONT_FILTERS);
+                put(&mut params, "folder", json!(FONT_FILTERS));
             }
             cx.run("dialog.open", json!({ "command": "fontView.addSmartFilter", "params": params, "title": words.keep.as_str() }));
         } else if save && let Some((path, kept)) = &mut self.rules.own {

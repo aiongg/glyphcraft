@@ -1,6 +1,6 @@
 //! Changes another program makes to an open document's files (`file.reviewExternalChanges`,
 //! `io.watchSourceOnDisk`).
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

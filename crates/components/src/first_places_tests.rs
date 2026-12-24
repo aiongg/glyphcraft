@@ -11,13 +11,15 @@ use crate::metrics::realign;
 const MASTER: &str = "m01";
 
 type Box4 = (f64, f64, f64, f64);
+/// A glyph by its name, its box and its anchors.
+type Boxed<'a> = (&'a str, Option<Box4>, &'a [(&'a str, f64, f64)]);
 
 fn data() -> GlyphData {
     GlyphData::new().unwrap()
 }
 
 /// The starter font (x-height 500, cap height 700) with each glyph drawn as a box, 600 wide, and its anchors.
-fn font(glyphs: &[(&str, Option<Box4>, &[(&str, f64, f64)])]) -> Font {
+fn font(glyphs: &[Boxed<'_>]) -> Font {
     let mut font = Font::new("First");
     for (name, at, anchors) in glyphs {
         if font.glyph(name).is_none() {

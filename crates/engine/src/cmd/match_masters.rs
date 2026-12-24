@@ -230,7 +230,7 @@ pub(super) fn matchable<'n>(font: &Font, names: impl IntoIterator<Item = &'n str
             return BTreeSet::new();
         }
         let apart = leaders.of(glyph).into_iter().filter(|(layer, lead)| !compatible(lead, layer));
-        let matched: Op<Vec<Option<(String, Vec<Shape>)>>> =
+        let matched: Op<Vec<_>> =
             apart.map(|(layer, lead)| match_layer(lead, layer).map(|new| new.map(|shapes| (layer.id.clone(), shapes)))).collect();
         let changes: Changes = matched.unwrap_or_default().into_iter().flatten().collect();
         if changes.is_empty() {

@@ -34,7 +34,7 @@ use crate::places::kit::{self, Icon, press_on, say};
 use crate::places::shared::cell;
 use crate::places::shared::line::{Line, Stage};
 use crate::places::tokens::{Look, bold, font, gap, size};
-use crate::places::{PlaceCx, inset};
+use crate::places::{PlaceCx, inset, put};
 
 /// The height of a row, and the size of its letters.
 const ROW: f32 = 38.0;
@@ -52,13 +52,16 @@ const FIELD: f32 = 64.0;
 /// What a list in an order of the panel's own was made from.
 type MadeFrom = (Rc<Vec<Pair>>, Arc<Font>, usize);
 
+/// A count of looked-at rows and what it was made for: the list, a number of its state, the font and the count.
+type Counted = (Rc<Vec<Pair>>, u64, Arc<Font>, usize);
+
 /// What the panel holds beside [`crate::places::kern::pairs::Pairs`].
 #[derive(Default)]
 pub struct List {
     by_value: bool,
     ordered: Option<(MadeFrom, Rc<Vec<Pair>>)>,
     /// How many of a list are looked at, and what that was counted for.
-    counted: Option<(Rc<Vec<Pair>>, u64, Arc<Font>, usize)>,
+    counted: Option<Counted>,
     /// The pair held on the canvas when the list last showed. When it changes, its row is chosen and comes into view.
     pub(super) held: Option<Pair>,
     /// The pair of a pressed row on its way to the canvas, and since when.
@@ -493,7 +496,7 @@ impl Kern {
                 let side = |pair: &Value, key: &str| pair.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
                 pairs.extend(stored.iter().map(|(.., pair)| (side(pair, "left"), side(pair, "right"))));
             }
-            params["pairs"] = json!(pairs);
+            put(&mut params, "pairs", json!(pairs));
         }
         cx.fire(CommandRef::with_params(dialog, params));
     }

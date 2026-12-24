@@ -549,18 +549,18 @@ impl PlaceCx<'_> {
                 self.say(error);
                 return;
             }
-            at["glyphs"] = json!(names);
+            put(&mut at, "glyphs", json!(names));
         }
         if let Some((word, item)) = seen.word {
-            at["word"] = json!(word);
-            at["item"] = json!(item);
-            at["features"] = json!(seen.features);
+            put(&mut at, "word", json!(word));
+            put(&mut at, "item", json!(item));
+            put(&mut at, "features", json!(seen.features));
         }
         if let Some(layer) = seen.layer {
-            at["layer"] = json!(layer);
+            put(&mut at, "layer", json!(layer));
         }
         if let Some(place) = seen.place {
-            at[STAND] = json!(place);
+            put(&mut at, STAND, json!(place));
         }
         self.go(if draws { draw::DEF.id } else { edit::DEF.id }, at);
     }
@@ -679,6 +679,13 @@ impl PlaceCx<'_> {
 /// Nothing is selected or under way on the canvas.
 fn at_rest(app: &GlyphCraftApp) -> bool {
     app.session.interaction().is_none() && app.tools.selection.is_empty() && !crate::canvas::text::text_mode(&app.view)
+}
+
+/// Sets `key` of a JSON object; does nothing to a value of another kind.
+pub(crate) fn put(object: &mut Value, key: &str, value: impl Into<Value>) {
+    if let Some(object) = object.as_object_mut() {
+        object.insert(key.into(), value.into());
+    }
 }
 
 /// Lays `add` out between two margins of `side` points, over the width that is left.

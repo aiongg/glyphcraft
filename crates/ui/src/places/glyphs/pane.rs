@@ -61,6 +61,12 @@ struct About {
     users: Vec<Arc<str>>,
 }
 
+/// What letters have in common, with the font and the letters it was read from.
+type CommonFor = (Arc<Font>, Vec<Arc<str>>, Rc<Common>);
+
+/// The room of letters, with the font, the letters and the weight it was read at.
+type RoomFor = (Arc<Font>, Vec<Arc<str>>, usize, [Option<f64>; 3]);
+
 /// The state of the pane.
 #[derive(Default)]
 pub struct Pane {
@@ -70,9 +76,9 @@ pub struct Pane {
     typing: Option<(Id, Vec<Arc<str>>)>,
     about: Option<(Arc<Font>, Arc<str>, Rc<About>)>,
     /// What the chosen letters have in common.
-    common: Option<(Arc<Font>, Vec<Arc<str>>, Rc<Common>)>,
+    common: Option<CommonFor>,
     /// Their room at a drawn weight, which no later pass changes.
-    room: Option<(Arc<Font>, Vec<Arc<str>>, usize, [Option<f64>; 3])>,
+    room: Option<RoomFor>,
 }
 
 impl Pane {

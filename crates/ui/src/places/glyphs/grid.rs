@@ -292,6 +292,7 @@ impl Grid {
         self.rows.last().map_or(0.0, |r| r.y + r.height)
     }
 
+    #[allow(clippy::len_without_is_empty)]
     pub fn len(&self) -> usize {
         self.cells.len()
     }
@@ -361,6 +362,7 @@ impl Grid {
     }
 
     /// Draws the letters in what is left of `ui`, and says what was done on them.
+    #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
         ui: &mut Ui,

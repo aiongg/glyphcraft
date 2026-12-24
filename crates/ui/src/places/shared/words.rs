@@ -240,10 +240,10 @@ impl Words {
     /// Words to read, in an order that mixes them: of the chosen list, or of the languages of Automatic while none is
     /// chosen or the font sets no word of it. Those take turns, and so do their scripts.
     pub fn text(&mut self, cx: &PlaceCx<'_>) -> Rc<Vec<String>> {
-        self.to_read(cx.app.session.settings(), &cx.view.doc, cx.languages.now())
+        self.text_of(cx.app.session.settings(), &cx.view.doc, cx.languages.now())
     }
 
-    fn to_read(&mut self, settings: &UserSettings, doc: &Doc, languages: Option<&[String]>) -> Rc<Vec<String>> {
+    fn text_of(&mut self, settings: &UserSettings, doc: &Doc, languages: Option<&[String]>) -> Rc<Vec<String>> {
         self.refresh(settings, doc, languages);
         if let Some(text) = &self.text {
             return Rc::clone(text);
@@ -262,14 +262,14 @@ impl Words {
     /// words of our story in it and, where those are few, rows of its letters, which say more about a letter than words of
     /// another script. Signs have the words of all scripts.
     pub fn text_with(&mut self, cx: &PlaceCx<'_>, letters: &str) -> Rc<Vec<String>> {
-        self.to_read_with(cx.app.session.settings(), &cx.view.doc, cx.languages.now(), letters)
+        self.text_beside(cx.app.session.settings(), &cx.view.doc, cx.languages.now(), letters)
     }
 
-    fn to_read_with(&mut self, settings: &UserSettings, doc: &Doc, languages: Option<&[String]>, letters: &str) -> Rc<Vec<String>> {
+    fn text_beside(&mut self, settings: &UserSettings, doc: &Doc, languages: Option<&[String]>, letters: &str) -> Rc<Vec<String>> {
         self.refresh(settings, doc, languages);
         let script = letters.chars().find_map(script_of);
         let (Some(script), Some(read), false) = (script, &self.read, self.chosen().is_some_and(|list| !list.words.is_empty())) else {
-            return self.to_read(settings, doc, languages);
+            return self.text_of(settings, doc, languages);
         };
         if let Some(text) = self.of_script.get(script) {
             return Rc::clone(text);
@@ -296,10 +296,10 @@ impl Words {
     /// Without such a word it is the first drawn letters of the script. While nothing is drawn every letter of the font
     /// counts. A word stays as long as its letters are drawn, and nothing changes while a change is open.
     pub fn first(&mut self, cx: &PlaceCx<'_>) -> String {
-        self.to_begin(cx.app.session.settings(), &cx.view.doc, cx.languages.now(), cx.changing())
+        self.first_of(cx.app.session.settings(), &cx.view.doc, cx.languages.now(), cx.changing())
     }
 
-    fn to_begin(&mut self, settings: &UserSettings, doc: &Doc, languages: Option<&[String]>, changing: bool) -> String {
+    fn first_of(&mut self, settings: &UserSettings, doc: &Doc, languages: Option<&[String]>, changing: bool) -> String {
         if let Some(first) = self.first.as_mut().filter(|f| f.document == doc.id && f.languages.as_deref() == languages) {
             let drawn = |c: char| doc.letter(c).and_then(|name| doc.font.glyph(name)).is_some_and(|g| is_drawn(g));
             if changing || Arc::ptr_eq(&first.font, &doc.font) {
@@ -344,6 +344,7 @@ impl Words {
         self.to_look_at(cx.app.session.settings(), &cx.view.doc, cx.languages.now())
     }
 
+    #[allow(clippy::wrong_self_convention)]
     pub(in crate::places) fn to_look_at(&mut self, settings: &UserSettings, doc: &Doc, languages: Option<&[String]>) -> Rc<Drawn> {
         self.refresh(settings, doc, languages);
         if let Some((font, drawn)) = &self.drawn

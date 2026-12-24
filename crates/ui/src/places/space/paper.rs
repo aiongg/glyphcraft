@@ -226,6 +226,7 @@ impl Space {
     }
 
     /// The pointer on the letters: it takes a side near it, holds the letter under it, and opens Draw on two presses.
+    #[allow(clippy::too_many_arguments)]
     fn grab(&mut self, ui: &Ui, canvas: &Response, cx: &mut PlaceCx<'_>, line: &Line, stage: &Stage, set: &Set, foot: f32) {
         let words = Env::of(ui).words::<SpaceWords>();
         let near = |p: egui::Pos2| (p.y < foot + 34.0).then(|| stage.edge(line, p.x, REACH, |i| set.own.contains(&i))).flatten();

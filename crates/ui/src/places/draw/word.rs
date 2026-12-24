@@ -88,7 +88,7 @@ impl Word {
     }
 
     /// The words come from another list.
-    pub fn from_list(&mut self) {
+    pub fn list_changed(&mut self) {
         self.typed = None;
         self.picked = None;
         self.fresh = true;

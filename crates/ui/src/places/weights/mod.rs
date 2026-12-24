@@ -276,6 +276,9 @@ struct Change {
     delta: f64,
 }
 
+/// The font and the letter it was made for, the layer, and how the drawing begins again.
+type Begun = (Arc<Font>, Arc<str>, String, Rc<Again>);
+
 /// The state of one instance of Weights.
 pub struct Weights {
     pub mode: Mode,
@@ -310,7 +313,7 @@ pub struct Weights {
     faults: Faults,
     stems: Stems,
     /// How the drawing that doesn't blend begins again, for one state of the font, and its layer.
-    again: Option<(Arc<Font>, Arc<str>, String, Rc<Again>)>,
+    again: Option<Begun>,
     /// The letter whose drawing is to begin again as a copy, while that is asked.
     asked: Option<Arc<str>>,
     /// The plain letters shown beside the held one.

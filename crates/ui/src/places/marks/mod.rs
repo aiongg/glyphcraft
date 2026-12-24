@@ -527,7 +527,7 @@ impl Place for Marks {
         match text("page") {
             Some("marks") => self.show(Mode::Table, cx),
             Some("missing") => self.show(Mode::Gaps, cx),
-            Some("one") => self.to_one(None, None, cx),
+            Some("one") => self.turn_to_one(None, None, cx),
             Some("combinations") => self.show(Mode::Sheet, cx),
             _ => {
                 let held = Arc::clone(&cx.focus.glyph);

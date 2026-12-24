@@ -99,6 +99,9 @@ pub struct Lead {
     pub item: usize,
 }
 
+/// The languages looked through, and the places of those that write no marks.
+type Unmarked = (Arc<Vec<Entry>>, Arc<HashSet<usize>>);
+
 /// The state of the sheet.
 pub struct Sheet {
     pub ask: Ask,
@@ -108,7 +111,7 @@ pub struct Sheet {
     find: String,
     finder: Finder,
     /// The languages that write no marks, by their places in the list they were looked up in.
-    without: Option<(Arc<Vec<Entry>>, Arc<HashSet<usize>>)>,
+    without: Option<Unmarked>,
     /// One combination is open: it stays the held one though the sheet has no cell for it.
     pub single: bool,
     made: Option<Made>,
@@ -719,7 +722,7 @@ impl Marks {
             self.finish(cx);
             self.sheet.go(&grid, at, cx);
             if open {
-                self.to_one(None, None, cx);
+                self.turn_to_one(None, None, cx);
             }
         }
     }
@@ -793,7 +796,7 @@ impl Marks {
             Key::ArrowRight => (row, (column + 1).min(last.1)),
             Key::Tab => self.next(&known, &grid, press.mods.shift, press.mods.shift, cx),
             Key::Enter => {
-                self.to_one(None, None, cx);
+                self.turn_to_one(None, None, cx);
                 return true;
             }
             Key::Slash => {

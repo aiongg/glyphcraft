@@ -79,8 +79,11 @@ impl Hints {
     }
 }
 
+/// One tool for notes: its id, its icon and its name.
+type NoteTool = (&'static str, Icon, fn(&ChoiceWords) -> &str);
+
 /// The tools of today's canvas that make notes.
-const NOTES: [(&str, Icon, fn(&ChoiceWords) -> &str); 6] = [
+const NOTES: [NoteTool; 6] = [
     ("annotationSelect", Icon::NoteSelect, |w| w.choose.as_str()),
     ("annotationText", Icon::Note, |w| w.text.as_str()),
     ("annotationArrow", Icon::NoteArrow, |w| w.arrow.as_str()),

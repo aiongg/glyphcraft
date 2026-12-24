@@ -217,7 +217,7 @@ impl Sheet {
         let mut top = TOP;
         for (i, setting) in key.settings.iter().enumerate() {
             let cache = WidthCache::new();
-            let mut title = Some(setting.weight.name.clone()).filter(|_| key.named);
+            let mut title = key.named.then(|| setting.weight.name.clone());
             let mut kept = before.get_mut(i).map(std::mem::take).unwrap_or_default().into_iter();
             for block in key.blocks.iter() {
                 let size = block.size * key.zoom;

@@ -101,8 +101,11 @@ fn places() -> Vec<Place> {
     vec![Place::Master("thin".into()), Place::Master("black".into()), Place::Instance(0), Place::Location(vec![250.0]), Place::Location(vec![777.0])]
 }
 
-/// (glyph or missing character, item, x, y, advance) of every glyph of every line.
-fn places_of(lines: &[StringLine]) -> Vec<Vec<(String, usize, f64, f64, f64)>> {
+/// (glyph or missing character, item, x, y, advance) of one glyph.
+type Placed = (String, usize, f64, f64, f64);
+
+/// Where every glyph of every line stands.
+fn places_of(lines: &[StringLine]) -> Vec<Vec<Placed>> {
     lines.iter().map(|l| l.glyphs.iter().map(|g| (name_of(&g.shown), g.item, g.x, g.y, g.advance)).collect()).collect()
 }
 
@@ -368,6 +371,9 @@ fn a_font_without_layout_tables_is_followed() {
     assert_eq!(builds(&s), 2);
 }
 
+/// A change to the font that makes the marks hold.
+type Cure<'a> = &'a dyn Fn(&mut Font);
+
 /// Generated marks go to the language systems of the feature code, and a shaper reads `GPOS` for Hebrew text only under
 /// `hebr`: without that record the marks are loose. The line shows that and says why, and says nothing once the code
 /// lists the script or a pair is kerned.
@@ -383,7 +389,7 @@ fn hebrew_marks_without_a_record_of_the_script_say_why_they_are_loose() {
             Arc::make_mut(&mut f.kerning).rtl.set(master, "bet-hb", "bet-hb", -20.0);
         }
     };
-    let cures: [(&str, &dyn Fn(&mut Font)); 2] = [("listed", &list), ("kerned", &kern_bet)];
+    let cures: [(&str, Cure<'_>); 2] = [("listed", &list), ("kerned", &kern_bet)];
     for (what, cure) in cures {
         let mut f = font();
         f.kerning = Arc::default();

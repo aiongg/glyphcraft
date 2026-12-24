@@ -305,7 +305,7 @@ impl Rules {
             }
             Some(Act::Shared) => {
                 if let Some(chosen) = &self.chosen {
-                    cx.edit(select_entries(&[chosen.rule.entry.clone()]));
+                    cx.edit(select_entries(std::slice::from_ref(&chosen.rule.entry)));
                 }
             }
             Some(Act::Hold(name)) => cx.hold(&name),

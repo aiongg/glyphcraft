@@ -697,10 +697,8 @@ impl Checks {
     pub fn sign(&mut self, ui: &Ui, corner: Pos2, room: Rect, cx: &mut PlaceCx<'_>) {
         let glyph = Arc::clone(&cx.focus.glyph);
         let listed = self.shown.is_some_and(|shown| is_recent(ui.ctx(), shown));
-        if !listed && !cx.changing() && cx.view.doc.font.glyph(&glyph).is_some() {
-            if !self.whole.fresh(&now(cx)) {
-                self.look_at_held(ui.ctx(), cx);
-            }
+        if !listed && !cx.changing() && cx.view.doc.font.glyph(&glyph).is_some() && !self.whole.fresh(&now(cx)) {
+            self.look_at_held(ui.ctx(), cx);
         }
         let Some((count, worst)) = self.of_letter(&glyph, listed, cx).filter(|(count, _)| *count > 0) else { return };
         let words = Env::of(ui).words::<ChecksWords>();

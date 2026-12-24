@@ -152,7 +152,7 @@ impl Thing {
             return Some(4);
         }
         // What it does is looked through for whole questions, not for the two letters one began with.
-        let long = |w: &String| w.chars().count() > 2 || w.chars().any(|c| !c.is_ascii());
+        let long = |w: &String| w.chars().count() > 2 || !w.is_ascii();
         if typed.words.iter().any(long) && all(&|w| starts(&self.words, w) || starts(&self.also, w) || starts(&self.about, w)) {
             return Some(6);
         }

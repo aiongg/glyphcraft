@@ -172,7 +172,7 @@ impl Marks {
             }
         });
         if let Some((side, mark)) = go {
-            self.to_one(Some(side), Some(mark), cx);
+            self.turn_to_one(Some(side), Some(mark), cx);
         }
     }
 

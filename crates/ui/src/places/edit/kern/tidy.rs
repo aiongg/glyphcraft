@@ -46,9 +46,12 @@ impl Take {
     }
 }
 
+/// What a [`Plan`] was worked out for: the two fonts, the two drawings and the chosen pairs.
+type PlanOf = (Arc<Font>, Arc<Font>, String, String, Option<Rc<Vec<Pair>>>);
+
 /// What taking kerning does, worked out once for the fonts, the drawings and the pairs.
 struct Plan {
-    of: (Arc<Font>, Arc<Font>, String, String, Option<Rc<Vec<Pair>>>),
+    of: PlanOf,
     steps: Vec<Value>,
     /// How many pairs get another value here.
     changes: usize,

@@ -379,12 +379,15 @@ enum Typing {
     Level(Side),
 }
 
+/// The letters that look alike, by a letter and one of its sides.
+type BySide = HashMap<(Arc<str>, Side), Rc<Vec<Arc<str>>>>;
+
 /// The letters whose side looks like the held one, kept while nothing but a drag happens.
 #[derive(Default)]
 struct Alike {
     revision: u64,
     weight: usize,
-    kept: HashMap<(Arc<str>, Side), Rc<Vec<Arc<str>>>>,
+    kept: BySide,
 }
 
 /// The Space tool of one canvas.

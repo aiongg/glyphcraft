@@ -115,7 +115,7 @@ fn differing(a: &[Span], b: &[Span]) -> Vec<Span> {
     let mut ends: Vec<f64> = a.iter().chain(b).flatten().copied().collect();
     ends.sort_by(f64::total_cmp);
     // Each end switches between "the same in both" and "only in one".
-    ends.chunks_exact(2).filter_map(|pair| Some([*pair.first()?, *pair.get(1)?])).filter(|[from, to]| to > from).collect()
+    ends.as_chunks::<2>().0.iter().copied().filter(|[from, to]| to > from).collect()
 }
 
 #[cfg(test)]

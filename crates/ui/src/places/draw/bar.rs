@@ -229,7 +229,7 @@ impl Draw {
                 self.choose_word(ui, cx, &words);
                 if ui.available_width() > PICKER + AROUND && self.word.lists.picker(ui, cx) {
                     self.typing = None;
-                    self.word.from_list();
+                    self.word.list_changed();
                 }
             }
             let choices =

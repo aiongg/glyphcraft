@@ -153,12 +153,15 @@ pub struct Space {
     words: Words,
 }
 
+/// The letters that look like one letter on one side.
+type Likes = Rc<Vec<Arc<str>>>;
+
 /// The letters that look alike, kept while nothing but a drag happens.
 #[derive(Default)]
 struct Alike {
     revision: u64,
     weight: usize,
-    kept: HashMap<(Arc<str>, Side), Rc<Vec<Arc<str>>>>,
+    kept: HashMap<(Arc<str>, Side), Likes>,
 }
 
 impl Default for Space {

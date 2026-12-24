@@ -193,6 +193,9 @@ pub struct Known {
     otherwise: HashMap<Arc<str>, Arc<str>>,
 }
 
+/// Of one kind and script: how many letters have a place, and which lack it.
+type Group = (usize, Vec<Arc<str>>);
+
 impl Known {
     pub fn read(doc: &Doc, data: Arc<GlyphData>) -> Known {
         let font = Arc::clone(&doc.font);
@@ -566,7 +569,7 @@ impl Known {
             return out;
         }
         // By kind and script: how many have it, and which lack it.
-        let mut groups: HashMap<(Kind, Option<String>), (usize, Vec<Arc<str>>)> = HashMap::new();
+        let mut groups: HashMap<(Kind, Option<String>), Group> = HashMap::new();
         for e in self.order.entries.iter().filter(|e| self.letter(e)) {
             let own = self.script(&e.name);
             if script.is_some() && own.as_ref() != script {

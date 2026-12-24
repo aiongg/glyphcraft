@@ -323,7 +323,7 @@ pub fn menu_rows(places: &Places) -> Vec<Row> {
             _ => (&["Window"], None),
         };
         let toggle = || CommandRef::with_params("window.togglePanel", json!({ "panel": def.id }));
-        let command = command.map_or_else(toggle, |id| CommandRef::new(id));
+        let command = command.map_or_else(toggle, CommandRef::new);
         let mut row = Row::new(path, command, (def.name)(&words).as_str()).kind(ItemKind::Check(places.dock.is_open(def.panel())));
         row.tooltip = Some((def.purpose)(&words).as_str().to_string());
         row

@@ -190,7 +190,7 @@ impl Listing {
             // `de` is German before it is Indonesian and Swedish.
             let begins = |l: &Entry| folded(&l.id) == query || folded(&l.name).starts_with(query) || folded(&l.own_name).starts_with(query);
             found.sort_by_cached_key(|at| !self.all.get(*at).is_some_and(begins));
-            let more = Some(Row::LeftOut(gone.len())).filter(|_| !gone.is_empty());
+            let more = (!gone.is_empty()).then_some(Row::LeftOut(gone.len()));
             return found.into_iter().map(Row::Language).chain(more).collect();
         }
         let (top, rest) = self.order.split_at(self.top.min(self.order.len()));
@@ -202,7 +202,7 @@ impl Listing {
         if top.is_empty() {
             return rest.into_iter().map(Row::Language).collect();
         }
-        let more = Some(Row::More(rest.len())).filter(|_| !rest.is_empty());
+        let more = (!rest.is_empty()).then_some(Row::More(rest.len()));
         let rest = if open { rest } else { Vec::new() };
         top.into_iter().map(Row::Language).chain(more).chain(rest.into_iter().map(Row::Language)).collect()
     }

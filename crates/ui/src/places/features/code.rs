@@ -245,7 +245,7 @@ fn misnamed(doc: &Doc, entry: &EntryPane) -> Vec<(&'static str, String)> {
     let single = |(joined, sign): &(&'static str, char)| {
         let single = joined.replace('_', "");
         let taken = doc.font.glyph(&single).is_some() || doc.letter(*sign).is_some_and(|name| **name != **joined);
-        (doc.font.glyph(joined).is_some() && !taken && !used(*joined)).then_some((*joined, single))
+        (doc.font.glyph(joined).is_some() && !taken && !used(joined)).then_some((*joined, single))
     };
     STANDARD.iter().filter_map(single).collect()
 }

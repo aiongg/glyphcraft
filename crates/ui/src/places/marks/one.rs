@@ -691,7 +691,7 @@ impl Marks {
     }
 
     /// Opens the held combination. A letter by itself takes the first mark that sits on it.
-    pub(super) fn to_one(&mut self, side: Option<Side>, mark: Option<Arc<str>>, cx: &mut PlaceCx<'_>) {
+    pub(super) fn turn_to_one(&mut self, side: Option<Side>, mark: Option<Arc<str>>, cx: &mut PlaceCx<'_>) {
         self.finish(cx);
         let Some(known) = self.known(cx) else { return };
         self.turn(Mode::One);
@@ -710,7 +710,7 @@ impl Marks {
         let Some(letter) = names.first() else { return };
         cx.hold(letter);
         self.sheet.hold(&known, names, cx);
-        self.to_one(Some(side), names.get(1..).and_then(<[Arc<str>]>::last).cloned(), cx);
+        self.turn_to_one(Some(side), names.get(1..).and_then(<[Arc<str>]>::last).cloned(), cx);
     }
 
     /// Back to every letter with every mark, at the same cell.

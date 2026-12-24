@@ -51,7 +51,7 @@ use super::shared::language_list::Finder;
 use super::shared::letters::LetterWords;
 use super::shared::mine::{self, Shelf};
 use super::tokens::{Look, bold, font, gap, size};
-use super::{Place, PlaceCx, PlaceDef, Press, Seen};
+use super::{Place, PlaceCx, PlaceDef, Press, Seen, put};
 use crate::app::GlyphCraftApp;
 use crate::app::sidebar::path_value;
 
@@ -486,7 +486,7 @@ impl Glyphs {
     fn says_adds(&mut self, typing: bool, cx: &mut PlaceCx<'_>, words: &GlyphsWords) -> Option<String> {
         let line = |wish: &Wish| {
             let sign = wish.sign();
-            fill(words.enter_adds.as_str(), "letter", if sign.is_empty() { &*wish.name } else { &sign })
+            fill(words.enter_adds.as_str(), "letter", if sign.is_empty() { &wish.name } else { &sign })
         };
         if self.in_find {
             return self.sought_lacks().map(|wish| line(&wish));
@@ -563,10 +563,10 @@ impl Glyphs {
     fn make_set_of(&self, names: &[Arc<str>], name: Option<&str>, button: &str, cx: &mut PlaceCx<'_>) {
         let mut params = json!({ "glyphs": strings(names).join(" ") });
         if self.sets_in == Shelf::Font {
-            params["folder"] = json!(FONT_FILTERS);
+            put(&mut params, "folder", json!(FONT_FILTERS));
         }
         if let Some(name) = name {
-            params["name"] = json!(name);
+            put(&mut params, "name", json!(name));
         }
         cx.run("dialog.open", json!({ "command": "fontView.addListFilter", "params": params, "title": button }));
     }

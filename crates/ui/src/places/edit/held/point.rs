@@ -200,9 +200,7 @@ impl Held {
             draw.anchor.as_str().replace("{name}", anchor)
         } else if let Some(base) = here.info.component.as_ref().and_then(|c| c.base.as_ref()) {
             draw.part.as_str().replace("{name}", &cx.view.doc.show(base))
-        } else if matches!(s.kind, SelectionKind::Node | SelectionKind::Handle) {
-            draw.one_point.as_str().to_string()
-        } else if points.on.len() == 1 {
+        } else if matches!(s.kind, SelectionKind::Node | SelectionKind::Handle) || points.on.len() == 1 {
             draw.one_point.as_str().to_string()
         } else if !points.on.is_empty() {
             // Handles belong to their points and are not counted with them.

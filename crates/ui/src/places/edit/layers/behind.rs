@@ -97,6 +97,11 @@ pub struct Thing {
     line: Option<Stroke>,
 }
 
+/// A picture by its font, letter and layer, and whether it is gone.
+type AskedPicture = (Arc<Font>, Arc<str>, String, bool);
+/// The letters that look like a letter, after the font and that letter.
+type AlikeFor = (Arc<Font>, Arc<str>, Vec<Arc<str>>);
+
 #[derive(Default)]
 pub struct Behind {
     entries: Vec<Entry>,
@@ -106,9 +111,9 @@ pub struct Behind {
     kept: Vec<Kept>,
     /// Font files read; `None` for one that cannot be.
     files: Vec<(Arc<str>, Option<Arc<Font>>)>,
-    similar: Option<(Arc<Font>, Arc<str>, Vec<Arc<str>>)>,
+    similar: Option<AlikeFor>,
     /// Whether the picture last asked about is gone, by letter and layer: the drawings of a weight share one layer id.
-    picture: Option<(Arc<Font>, Arc<str>, String, bool)>,
+    picture: Option<AskedPicture>,
 }
 
 fn color(tint: u8, look: &Look) -> Color32 {

@@ -300,7 +300,7 @@ impl Order {
             .into_iter()
             .map(|(kind, late, i, e)| ((!(letters_first && kind == Kind::Letter), kind, code_of(&e), late, alphabet(&e, late), i), e))
             .collect();
-        keyed.sort_by(|a, b| a.0.cmp(&b.0));
+        keyed.sort_by_key(|(key, _)| *key);
         let entries: Vec<Entry> = keyed.into_iter().map(|(_, e)| e).collect();
         let mut order = Order { at: entries.iter().enumerate().map(|(i, e)| (Arc::clone(&e.name), i)).collect(), ..Order::default() };
         for (i, e) in entries.iter().enumerate() {

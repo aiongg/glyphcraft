@@ -51,7 +51,6 @@ fn switched_on(on: &ViewSwitches, beam: f64) -> AidSet {
             anchors: shown.anchors,
         },
         beam: on.metrics_beam.then_some(beam),
-        ..AidSet::default()
     }
 }
 
