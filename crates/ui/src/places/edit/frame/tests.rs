@@ -329,6 +329,29 @@ fn close_in_a_floating_panel_closes_the_panel() {
     assert_eq!(t.app.session.documents().len(), 1);
 }
 
+/// The search called from a floating panel over the middle of the window gets the keyboard, and nothing lies over it.
+#[test]
+fn the_search_opens_in_front_of_a_floating_panel() {
+    let mut t = NativeApp::places();
+    t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit"}}));
+    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.preview"}}));
+    t.frames(4);
+    let windows = t.windows();
+    assert_eq!(windows.len(), 1);
+    t.take_commands();
+    let mac = cfg!(target_os = "macos");
+    let command = egui::Modifiers { alt: false, ctrl: !mac, shift: false, mac_cmd: mac, command: true };
+    t.press(windows[0], egui::Key::K, command);
+    assert!(t.app.places.as_ref().unwrap().search.open);
+    let called =
+        |(id, command): &(egui::ViewportId, egui::ViewportCommand)| *id == egui::ViewportId::ROOT && matches!(command, egui::ViewportCommand::Focus);
+    assert!(t.take_commands().iter().any(called), "the main window asks for the keyboard");
+    assert!(t.windows().is_empty());
+    t.app.places.as_mut().unwrap().search.open = false;
+    t.frames(4);
+    assert_eq!(t.windows().len(), 1, "the panel is back");
+}
+
 /// The hint of what the pointer rests on at `at`.
 fn hint(t: &mut TestApp, at: egui::Pos2) -> Option<String> {
     hover(t, at);
