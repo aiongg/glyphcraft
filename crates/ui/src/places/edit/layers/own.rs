@@ -404,7 +404,7 @@ impl Layers {
                 let (name, note) = match shape {
                     Shape::Path(path) => {
                         let name = words.path.as_str().replace("{number}", &(i + 1).to_string());
-                        (name, words.points.as_str().replace("{count}", &path.nodes.len().to_string()))
+                        (name, words.points.as_str().replace("{count}", &path.nodes.iter().filter(|n| n.on_curve()).count().to_string()))
                     }
                     Shape::Component(c) => (words.part.as_str().replace("{name}", &cx.view.doc.show(&c.glyph)), String::new()),
                     Shape::Image(_) => (words.image.as_str().to_string(), String::new()),
