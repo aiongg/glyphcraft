@@ -36,7 +36,7 @@ pub const MAX_LIST_ROWS: usize = 65_536;
 pub const MAX_TEXT_LINES: usize = 32;
 /// Digits after the decimal mark a number field shows.
 const NUMBER_DECIMALS: u32 = 2;
-/// Rows a list to select from shows at once; it scrolls past them.
+/// Rows a list shows at once; it scrolls past them.
 const LIST_ROWS: u16 = 12;
 
 /// Checks a value for a [`Kind::Custom`] field: the value as the field stores it, or why it does not fit.
@@ -537,7 +537,12 @@ fn custom_row(ui: &mut Ui, fields: &mut DialogFields, cx: &mut CustomContext, fi
             return Text::new(Label::from(current.to_string())).show(ui);
         }
         Kind::Order { labels } => return order_rows(ui, fields, field, labels, &current),
-        Kind::List { rows, .. } => return Text::new(Label::from(rows.join("\n"))).show(ui),
+        Kind::List { rows, .. } => {
+            // It scrolls by itself, so that what stands over it stays in view.
+            let high = f32::from(LIST_ROWS) * ui.text_style_height(&egui::TextStyle::Body) * 1.25;
+            let scroll = egui::ScrollArea::vertical().id_salt(("glyphcraftDialogRows", field.key.as_str())).max_height(high);
+            return scroll.show(ui, |ui| Text::new(Label::from(rows.join("\n"))).show(ui)).inner;
+        }
         _ => return Text::new(Label::Empty).show(ui),
     };
     let ticked: Vec<String> = current.as_array().map(|l| l.iter().filter_map(|w| w.as_str().map(str::to_string)).collect()).unwrap_or_default();

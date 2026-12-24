@@ -107,16 +107,19 @@ impl FormView {
         }
     }
 
-    /// The rows: a heading before each run of fields under one, the question of the third button as text in place of
-    /// the field it answers.
+    /// What the buttons answer: the label of the field of the third button. It is a sentence of any length, so it stands
+    /// under the message, where it wraps, and not in a row.
+    fn question(&self) -> Option<&str> {
+        let key = self.third_key.as_ref()?;
+        self.fields.iter().find(|field| field.key == *key).map(|field| field.label.as_str()).filter(|label| !label.is_empty())
+    }
+
+    /// The rows: a heading before each run of fields under one, without the field the buttons answer ([`Self::question`]).
     fn params(&self) -> Vec<Param> {
         let mut params = Vec::with_capacity(self.fields.len() + 1);
         let mut group: Option<&str> = None;
         for field in &self.fields {
             if Some(&field.key) == self.third_key.as_ref() {
-                if !field.label.is_empty() {
-                    params.push(Param::read_only_text(format!("{}.question", field.key), Label::Empty, Label::from(field.label.clone())));
-                }
                 continue;
             }
             if field.group.as_deref() != group {
@@ -270,6 +273,9 @@ pub fn view(ui: &mut Ui, v: &FormView, rows: &mut DialogFields) -> Shown {
         }
         if !v.message.is_empty() {
             let _ = Text::new(Label::from(v.message.clone())).show(ui);
+        }
+        if let Some(question) = v.question() {
+            let _ = Text::new(Label::from(question.to_string())).show(ui);
         }
         if v.alone {
             let said = Env::of(ui).words::<EveryWeightWords>();
