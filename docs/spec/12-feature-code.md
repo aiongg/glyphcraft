@@ -453,8 +453,23 @@ Hebrew needs its tag for `GPOS`: a shaper ignores the whole table for Hebrew tex
 `hebr` record, so a font with Hebrew letters gets the `hebr` group, with its `locl` languages, in the
 same order as the groups above. A letter whose name feature code cannot hold counts too, after the
 others, since the generated kerning and marks need no name. The scripts are a table taken from
-harfrust's shapers (`crates/features/src/auto/script_names.rs`). Code written by hand is left as it
-is; `check.layout.scriptWithoutLanguageSystem` reports a font that loses marks or kerning by it.
+harfrust's shapers (`crates/features/src/auto/script_names.rs`).
+
+A kerned script needs its tag when the font attaches glyphs: the generated kerning makes a `GPOS`
+record for each script it kerns, the generated marks go only to the scripts the code lists, and a
+shaper reads the one record of the text's script (`docs/spec/40-compile.md`). So a font with marks
+or cursive attachment, from anchors or from a `mark`, `mkmk`, `abvm`, `blwm` or `curs` feature
+written by hand, gets the group of every script its kerning makes a record for, in the same order as
+the groups above: `latn` for a Latin font with pairs and combining marks. A script with two tags has
+both lines. The kern writer itself says which scripts these are (`crates/features/src/auto/kerned.rs`):
+it runs on the kerning of every master with the `GSUB` of the merged code, which tells the script of
+a glyph without a code point (`beh-ar.init`, `a.sc`); when that code does not compile, there are no
+such groups. A script no encoded glyph belongs to alone comes last, in tag order. Without kerning, or
+without attachment, the prefix stays as in the reference's stored output. This is a guess in the row.
+
+Code written by hand is left as it is; `check.layout.scriptWithoutLanguageSystem` reports a font that
+loses marks or kerning by it. Release in the window with places writes its files from a copy of the
+font, to which it gives the automatic prefix when the code lists no language systems.
 
 Update's merge rules: manual entries stay as they are; an automatic entry takes its regenerated
 code, or is removed when its glyphs are gone; a missing entry is added in the reference's feature

@@ -31,7 +31,7 @@ static OWN_GPOS_TAG: [NamedScript; 1] = [named(b"Hebr", "hebrew", "hb")];
 
 /// The script of the first code point that belongs to one script only: the script a shaper sees
 /// in the text. The tatweel and other shared characters say nothing.
-fn character_script(glyph: &AutoGlyph) -> Option<ScriptCode> {
+pub(super) fn character_script(glyph: &AutoGlyph) -> Option<ScriptCode> {
     glyph.codepoints.iter().find_map(|&cp| {
         let mut scripts = unicode_script_extensions(cp);
         match (scripts.next(), scripts.next()) {

@@ -11,6 +11,7 @@ pub mod code_pages;
 pub mod contours;
 pub mod glyphs;
 pub(crate) mod joining;
+pub mod scripts;
 pub mod tags;
 pub mod unicode_ranges;
 pub mod vendors;
