@@ -14,10 +14,10 @@
 //! proposes, all masters together and the sources' own groups replaced, with those groups: the
 //! adjusted Rand index over the glyphs that have a group on that side (1 the same grouping, 0 what
 //! chance gives; a glyph left alone counts as a group of its own). Target: at least 0.6 on each
-//! side of each font, with a difference of 10 units at 1,000 units per em.
+//! side of each font, with the command's defaults.
 //!
-//! Both measures print a sweep of the clipping depth (`depthShare`); only the defaults have
-//! targets.
+//! Both measures print a sweep of the clipping depth (`depthShare`), the second one with a difference
+//! of 10 units at 1,000 units per em; only the defaults have targets.
 //!
 //! `cargo test --release -p glyphcraft-engine --test engine corpus_autokern:: -- --ignored --nocapture`.
 //! `GLYPHCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
@@ -59,8 +59,8 @@ fn correlation(pairs: &[(f64, f64)]) -> f64 {
 }
 
 /// The clipping depths the sweeps try, as shares of the x-height.
-const DEPTH_SHARES: [f64; 6] = [0.10, 0.15, 0.20, 0.25, 0.30, 0.50];
-/// The largest difference Build Kerning Groups allows, at 1,000 units per em.
+const DEPTH_SHARES: [f64; 7] = [0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50];
+/// The largest difference the sweep of Build Kerning Groups allows, at 1,000 units per em.
 const MAX_DIFFERENCE: f64 = 10.0;
 
 fn median(mut v: Vec<f64>) -> f64 {
@@ -120,8 +120,9 @@ fn measure_groups(path: &Path) -> Vec<String> {
     let name = path.file_name().unwrap().to_string_lossy().to_string();
     let max_difference = MAX_DIFFERENCE * f64::from(font.units_per_em) / 1000.0;
     for share in std::iter::once(None).chain(DEPTH_SHARES.map(Some)) {
-        let mut p = json!({"maxDifference": max_difference, "replaceExisting": true});
+        let mut p = json!({"replaceExisting": true});
         if let Some(share) = share {
+            p["maxDifference"] = json!(max_difference);
             p["depthShare"] = json!(share);
         }
         let t = Instant::now();
