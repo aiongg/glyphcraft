@@ -58,7 +58,7 @@ use super::shared::pan::Move;
 use super::shared::scripts::first_letter;
 use super::shared::store::{Store, View};
 use super::shared::weights::{self, nearest_along};
-use super::tokens::{Look, font, gap, size};
+use super::tokens::{Look, gap, size};
 use super::{Ask, Focus, Parts, Place, PlaceCx, PlaceDef, Press, Question, def};
 use crate::app::{GlyphCraftApp, Msg, Preview, timing};
 
