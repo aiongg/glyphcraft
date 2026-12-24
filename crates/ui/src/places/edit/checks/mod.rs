@@ -1,5 +1,4 @@
-//! The panel Checks (card C1): what is wrong in the font, the held glyph or the files, and the sign at the held letter while
-//! one draws.
+//! The panel Checks (card C1): what is wrong in the font, the held glyph or the files.
 //!
 //! | Module | Holds |
 //! |---|---|
@@ -11,11 +10,10 @@
 //!
 //! The checks run on a copy of the font on a thread of their own (`release::work`), again when the font stood still for
 //! a moment, and examine only the drawings that changed ([`glyphcraft_engine::AuditMemory`]). The whole font is looked at
-//! while the list shows; the sign asks for the held letter alone. Those that need the finished files compile them, so
-//! they run when one asks.
+//! while the list shows. Those that need the finished files compile them, so they run when one asks.
 //!
-//! In a large font ([`found::large`]) nothing but the held letter is looked at before somebody presses Check Again, and
-//! again after each change of the font; Fix All is not tried there.
+//! In a large font ([`found::large`]) nothing but the held letter, while the list is about it, is looked at before somebody
+//! presses Check Again, and again after each change of the font; Fix All is not tried there.
 //!
 //! What Fix All does is tried on such a copy first ([`found::try_all`]), so it is off where nothing can be repaired. The press takes the font from there, and the repair of one kind is
 //! made on a copy too: nothing is checked or compiled in the window. A look or a trial ends as soon as the font is another
@@ -37,9 +35,8 @@ use std::sync::Arc;
 
 use craft::host::PickRequest;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
 use craft_ext::ui::runtime::shown::is_recent;
-use egui::{Context, Pos2, Rect, StrokeKind, Ui, pos2, vec2};
+use egui::Context;
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
@@ -50,9 +47,8 @@ use self::repairs::{Pressed, nothing_done};
 use crate::app::Msg;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::MenuRow;
-use crate::places::kit::{self, Icon};
 use crate::places::release::work::{Checked, Desk};
-use crate::places::tokens::{Look, gap};
+use crate::places::tokens::Look;
 use crate::shell::font_audit::reveal::font_info_tab;
 use crate::shell::font_audit::run::Severity;
 use crate::shell::font_info_tabs::show_code;
@@ -98,8 +94,6 @@ craft::ui::words! {
         more_faults: "glyphcraftChecks.moreFaults" = "Not fixed: that would make more faults than it repairs. Press the glyph to draw it.";
         other_shape: "glyphcraftChecks.otherShape" = "Not fixed: the glyph would look different. Press the glyph to draw it.";
         no_blend: "glyphcraftChecks.noBlend" = "Not fixed: the weights would no longer match. Press the glyph to draw it.";
-        /// The sign at the held letter.
-        faults: "glyphcraftChecks.faults" = "Faults";
     }
 }
 
@@ -146,16 +140,6 @@ struct Wanted {
     points: Vec<[usize; 2]>,
     passes: u8,
     there: u8,
-}
-
-/// The sum the sign shows, and what it is of: the font and, once they were checked, its files, or the letter alone.
-struct Counted {
-    font: At,
-    files: Option<At>,
-    whole: bool,
-    glyph: Arc<str>,
-    count: usize,
-    worst: Severity,
 }
 
 /// How the checks of the font and its files stand.
@@ -205,7 +189,7 @@ enum Act {
 #[derive(Default)]
 pub struct Checks {
     whole: Checked<At, Answer>,
-    /// The held letter, while the list does not show.
+    /// The held letter of a large font, while the list is about it alone.
     held: Checked<(u64, u64, Arc<str>), Answer>,
     files: Checked<At, Answer>,
     /// What Fix All does with what is known of the font and its files, or with one letter.
@@ -227,7 +211,6 @@ pub struct Checks {
     selected: Option<KindKey>,
     waits: Vec<Wait>,
     wanted: Option<Wanted>,
-    counted: Option<Counted>,
     /// The pass the list showed in last.
     shown: Option<u64>,
     /// The words of the window, for what is said when a repair changed nothing.
@@ -522,7 +505,6 @@ impl Checks {
             shows: self.shows,
             here: self.here().then(|| Arc::clone(&cx.focus.glyph)),
             ignored: self.ignored,
-            details: true,
         };
         if let Some((of, list)) = &self.list
             && *of == key
@@ -756,80 +738,6 @@ impl Checks {
             cx.say(why);
         }
     }
-
-    /// How many faults the letter `glyph` has, and the worst, by the numbers of the list. Before the font was checked as a
-    /// whole, those one repairs in the letter. Details don't count.
-    fn of_letter(&mut self, glyph: &Arc<str>, listed: bool, cx: &PlaceCx<'_>) -> Option<(usize, Severity)> {
-        let id = cx.view.doc.id;
-        let listed = listed && !self.alone_here(cx);
-        let whole = known(&self.whole, id).filter(|_| listed || self.whole.fresh(&now(cx)));
-        let held = || self.held.known().filter(|((doc, _, name), _)| *doc == id && name == glyph);
-        let (font, found) = match whole {
-            Some((at, found)) => (*at, found),
-            None => held().and_then(|((doc, revision, _), found)| Some(((*doc, *revision), found.as_ref().ok()?)))?,
-        };
-        let whole = whole.is_some();
-        let files = known(&self.files, id).filter(|_| whole);
-        let at_files = files.map(|(at, _)| *at);
-        if let Some(c) = self.counted.as_ref().filter(|c| c.font == font && c.files == at_files && c.whole == whole && c.glyph == *glyph) {
-            return Some((c.count, c.worst));
-        }
-        let key = ListKey { whole: Some(font), files: at_files, shows: Shows::Glyph, here: Some(Arc::clone(glyph)), ignored: false, details: false };
-        let list = List::of(found.kinds.iter().chain(files.iter().flat_map(|(_, files)| &files.kinds)), &key);
-        let count = list.rows.iter().map(|row| row.count).sum();
-        let letters = list.rows.iter().flat_map(|row| row.letters.iter().filter_map(|i| row.kind.letters.get(*i)));
-        let worst = letters.map(|letter| letter.worst).max().unwrap_or(Severity::Info);
-        self.counted = Some(Counted { font, files: at_files, whole, glyph: Arc::clone(glyph), count, worst });
-        Some((count, worst))
-    }
-
-    /// The sign at the held letter: how many faults it has. It stands at `corner`, as far as `room` shows it, and off the
-    /// `boxes` of parts to draw. A press opens the list at this letter.
-    pub fn sign(&mut self, ui: &Ui, corner: Pos2, (room, boxes): (Rect, &[Rect]), cx: &mut PlaceCx<'_>) {
-        let glyph = Arc::clone(&cx.focus.glyph);
-        let listed = self.shown.is_some_and(|shown| is_recent(ui.ctx(), shown));
-        if !listed && !cx.changing() && cx.view.doc.font.glyph(&glyph).is_some() && !self.whole.fresh(&now(cx)) {
-            self.look_at_held(ui.ctx(), cx);
-        }
-        let Some((count, worst)) = self.of_letter(&glyph, listed, cx).filter(|(count, _)| *count > 0) else { return };
-        let words = Env::of(ui).words::<ChecksWords>();
-        let look = Look::of(ui);
-        let text = count.to_string();
-        let size = kit::badge_size(ui, &text);
-        let inner = room.shrink2(size / 2.0 + vec2(gap::S, gap::S));
-        if !inner.is_positive() {
-            return;
-        }
-        let rect = Rect::from_center_size(inner.clamp(pos2(corner.x - size.x / 2.0, corner.y - size.y / 2.0)), size);
-        // The numbers under the letter stand at the same corner.
-        let above = |rect: Rect| kit::text::above(ui.ctx(), cx.slot, rect);
-        let rect = above(clear_of(above(rect), boxes, room));
-        let response = kit::press(ui, rect, cx.slot.with("checks.sign"), &format!("{}: {text}", words.faults.as_str()), true);
-        ui.painter().rect(rect, look.radius, look.paper, look.control_edge(response.hovered()), StrokeKind::Inside);
-        kit::controls::focus_ring(ui, &response, rect, look);
-        kit::mark(ui, pos2(rect.left() + gap::XS + 2.0, rect.center().y), Icon::Warning, &text, tint(look, worst));
-        if response.on_hover_text(words.faults.as_str()).clicked() {
-            self.shows = Shows::Glyph;
-            cx.run("audit.showPanel", json!({ "visible": true }));
-        }
-    }
-}
-
-/// `rect` moved to the right until it covers none of `boxes`, or to the left where `room` ends before that. Where neither
-/// side has a place it stays.
-fn clear_of(rect: Rect, boxes: &[Rect], room: Rect) -> Rect {
-    let covered = |rect: Rect| boxes.iter().copied().find(|over| over.intersects(rect));
-    let moved = |right: bool| {
-        let mut rect = rect;
-        for _ in 0..boxes.len() {
-            let Some(over) = covered(rect) else { break };
-            let by = if right { over.right() + gap::XS - rect.left() } else { over.left() - gap::XS - rect.right() };
-            rect = rect.translate(vec2(by, 0.0));
-        }
-        let within = if right { rect.right() <= room.right() - gap::S } else { rect.left() >= room.left() + gap::S };
-        (within && covered(rect).is_none()).then_some(rect)
-    };
-    if covered(rect).is_none() { rect } else { moved(true).or_else(|| moved(false)).unwrap_or(rect) }
 }
 
 /// Shows `names` in Glyphs, under `title`.

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-/// What a result means for the files; only [`Grade::Detail`] is left out of the sign, the number of faults and Fix All.
+/// What a result means for the files; only [`Grade::Detail`] is left out of the number of faults and Fix All.
 pub use glyphcraft_engine::audit_grade::{AuditGrade as Grade, Writing};
 use glyphcraft_engine::{AUDIT_NOT_COMPILED, AuditMemory, Session};
 use glyphcraft_model::{Features, Font};
