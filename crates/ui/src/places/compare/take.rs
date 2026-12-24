@@ -26,17 +26,20 @@ pub struct Plan {
     pub locked: usize,
 }
 
-/// The place of each letter in the list, by its name there and by its name here.
+/// The place of each letter in the list, by its name there.
 pub struct Places<'f> {
     there: HashMap<&'f str, usize>,
-    here: HashMap<&'f str, usize>,
 }
 
 impl<'f> Places<'f> {
     pub fn of(found: &'f Found) -> Places<'f> {
         let there = found.letters.iter().enumerate().filter_map(|(i, l)| Some((l.there.as_deref()?, i))).collect();
-        let here = found.letters.iter().enumerate().filter(|(_, l)| l.here).map(|(i, l)| (&*l.name, i)).collect();
-        Places { there, here }
+        Places { there }
+    }
+
+    /// The place of the letter the other font calls `name`.
+    pub fn there(&self, name: &str) -> Option<usize> {
+        self.there.get(name).copied()
     }
 }
 

@@ -172,10 +172,15 @@ fn lay(then: &Drawn, now: &Drawn) -> Option<Over> {
 }
 
 impl Overs {
-    /// A new pass begins. Returns whether the last one left something out.
-    pub fn begin(&self) -> bool {
+    /// A new pass begins.
+    pub fn begin(&self) {
         self.made.set(0);
-        self.waits.replace(false)
+        self.waits.set(false);
+    }
+
+    /// Whether this pass left something out, which the next one makes.
+    pub fn waiting(&self) -> bool {
+        self.waits.get()
     }
 
     /// `then` and `now` over each other. `None` when their shapes cannot be, or not in this pass; `at_once` waits for

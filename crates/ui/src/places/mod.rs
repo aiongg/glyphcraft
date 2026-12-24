@@ -16,6 +16,7 @@
 
 pub mod change;
 pub mod commands;
+pub mod compare;
 pub mod draw;
 pub mod features;
 pub mod frame;
@@ -50,8 +51,20 @@ use shared::line::Cluster;
 use shared::store::View;
 
 /// The places, in the order of the bar.
-pub const PLACES: &[PlaceDef] =
-    &[start::DEF, glyphs::DEF, draw::DEF, space::DEF, kern::DEF, marks::DEF, features::DEF, weights::DEF, change::DEF, proof::DEF, release::DEF];
+pub const PLACES: &[PlaceDef] = &[
+    start::DEF,
+    glyphs::DEF,
+    draw::DEF,
+    space::DEF,
+    kern::DEF,
+    marks::DEF,
+    features::DEF,
+    weights::DEF,
+    change::DEF,
+    compare::DEF,
+    proof::DEF,
+    release::DEF,
+];
 
 /// What the window knows of a place before it is made.
 pub struct PlaceDef {
