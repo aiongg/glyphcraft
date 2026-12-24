@@ -296,12 +296,14 @@ fn rulers(t: &TestApp) -> [egui::Pos2; 2] {
 fn words(t: &mut TestApp) -> Vec<(String, egui::Pos2, egui::Rect)> {
     t.frames.record_paint();
     t.frame();
-    let shapes = t.frames.take_paint().unwrap().shapes;
+    let mut paint = t.frames.take_paint().unwrap();
+    // Nobody draws these frames; egui wants to be told that their textures are not needed.
+    paint.textures_delta.clear();
     let word = |s: &egui::epaint::ClippedShape| match &s.shape {
         egui::Shape::Text(text) => Some((text.galley.job.text.clone(), text.pos, s.clip_rect)),
         _ => None,
     };
-    shapes.iter().filter_map(word).collect()
+    paint.shapes.iter().filter_map(word).collect()
 }
 
 #[test]
@@ -441,6 +443,30 @@ fn a_pulled_guide_is_selected_and_can_be_given_to_every_letter() {
     press(&mut t, "This letter");
     key(&mut t, "Delete", json!({}));
     assert_eq!((guides(&t).len(), t.app.session.font().unwrap().masters[0].guides.len()), (0, 0));
+}
+
+#[test]
+fn a_chosen_guide_has_fields_of_its_own() {
+    let mut t = high("n");
+    let ([top, _], to) = (rulers(&t), on_screen(&t, 240.0, 333.0));
+    drag(&mut t, top, to);
+    let edge = f64::from(t.app.view.canvas.rect.right());
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let in_pane = |name: &str| {
+        all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name && e["rect"][0].as_f64().is_some_and(|x| x >= edge)).count()
+    };
+    // The old inspector's fields are not there, and a guide that lies has no X.
+    assert_eq!((in_pane("Guide Y"), in_pane("X"), in_pane("Y")), (0, 0, 1));
+    let before = steps(&t);
+    enter_in_pane(&mut t, "Y", "250");
+    enter_in_pane(&mut t, "Angle", "90");
+    assert_eq!((guides(&t), steps(&t)), (vec![(240.0, 250.0, 90.0)], before + 2));
+    enter_in_pane(&mut t, "X", "300");
+    enter_in_pane(&mut t, "Name", "stem");
+    press(&mut t, "Measure along it");
+    let font = t.app.session.font().unwrap();
+    let guide = &font.glyph("n").unwrap().layer(&font.masters[0].id).unwrap().info.guides[0];
+    assert_eq!((guide.x, guide.name.as_deref(), guide.show_measurement), (300.0, Some("stem"), true));
 }
 
 #[test]
