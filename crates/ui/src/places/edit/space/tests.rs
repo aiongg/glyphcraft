@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use egui::{PointerButton, pos2};
+use egui::{CursorIcon, PointerButton, pos2};
 use glyphcraft_model::Anchor;
 use serde_json::{Value, json};
 
@@ -180,17 +180,54 @@ fn a_change_goes_to_the_weight_of_the_line() {
     assert_eq!((sides(&t, "o", 0), sides(&t, "o", 1).0), (light, bold.0 + 1.0));
 }
 
-/// The other capital and the n have the same left side as the o; the switch links them and lets them go.
+/// The n has nearly the same left side as the o; the sign links them and lets them go.
 #[test]
-fn the_switch_links_the_letters_with_the_same_side_and_lets_them_go() {
+fn the_sign_links_the_letters_with_the_same_side_and_lets_them_go() {
     let mut t = opened("o");
-    press(&mut t, "Change them together");
+    press(&mut t, "Space together");
     assert_eq!(sides(&t, "n", 0).0, 40.0, "a small difference goes");
     key(&mut t, "ArrowLeft", json!({}));
     run_over(&mut t);
     assert_eq!((sides(&t, "o", 0).0, sides(&t, "n", 0).0, sides(&t, "h", 0).0), (41.0, 41.0, 41.0));
-    press(&mut t, "Change them together");
+    press(&mut t, "Space alone");
     key(&mut t, "ArrowLeft", json!({}));
     run_over(&mut t);
     assert_eq!((sides(&t, "o", 0).0, sides(&t, "n", 0).0), (42.0, 41.0));
+}
+
+/// A side that follows another shows the link, which lets it go.
+#[test]
+fn a_side_that_follows_is_let_go_at_its_link() {
+    let mut t = opened("h");
+    press(&mut t, "Stop following");
+    let n = sides(&t, "n", 0);
+    key(&mut t, "ArrowLeft", json!({}));
+    run_over(&mut t);
+    assert_eq!(sides(&t, "n", 0), n);
+    assert!(found(&mut t, "Stop following").is_none());
+}
+
+/// The pointer offers to move a side where a drag does, and not at a letter whose sides belong to its part.
+#[test]
+fn the_pointer_shows_which_side_moves() {
+    let mut t = opened("n");
+    let at = rect(&mut t, "Left of n").center();
+    pinch(&mut t, at, 4.0);
+    let number = rect(&mut t, "Left of n");
+    let edge = pos2(number.left(), number.top() - 40.0);
+    assert_eq!(hover(&mut t, edge), CursorIcon::ResizeHorizontal);
+    assert_eq!(hover(&mut t, pos2(edge.x + 60.0, edge.y)), CursorIcon::Default, "inside the letter");
+    let mut s = font_of(&[0x61], &[]);
+    s.execute("glyph.newGlyph", &json!({"name": "a.alt"})).unwrap();
+    s.execute("glyph.addComponent", &json!({"glyph": "a.alt", "component": "uni0061"})).unwrap();
+    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
+    t.app.session = s;
+    t.frames(2);
+    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "a.alt"}));
+    let at = rect(&mut t, "Left of a.alt").center();
+    pinch(&mut t, at, 4.0);
+    let number = rect(&mut t, "Left of a.alt");
+    let edge = pos2(number.left(), number.top() - 40.0);
+    assert_eq!(hover(&mut t, pos2(edge.x + 4.0, edge.y)), CursorIcon::Default, "its space comes from a");
+    assert_eq!(hover(&mut t, pos2(edge.x - 4.0, edge.y)), CursorIcon::ResizeHorizontal, "the letter before it");
 }

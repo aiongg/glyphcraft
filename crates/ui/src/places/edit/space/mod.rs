@@ -57,34 +57,39 @@ craft::ui::words! {
         width_of: "glyphcraftEditSpace.widthOf" = "Width of {letter}";
         value: "glyphcraftEditSpace.value" = "{side} value";
         joined: "glyphcraftEditSpace.joined" = "joined";
-        joined_note: "glyphcraftEditSpace.joinedNote" = "A joined side meets the next letter. Hold Alt to drag it.";
-        together: "glyphcraftEditSpace.together" = "Change them together";
-        same_left: "glyphcraftEditSpace.sameLeft" = "Same left side as {letter}";
-        same_right: "glyphcraftEditSpace.sameRight" = "Same right side as {letter}";
-        follow_head: "glyphcraftEditSpace.followHead" = "Follow this one";
-        follows_left: "glyphcraftEditSpace.followsLeft" = "Left side follows {letter}";
-        follows_right: "glyphcraftEditSpace.followsRight" = "Right side follows {letter}";
+        /// Over a side that meets the next letter.
+        joined_tip: "glyphcraftEditSpace.joinedTip" = "Alt drags it";
+        /// What a press on the sign with the number of letters does.
+        together: "glyphcraftEditSpace.together" = "Space together";
+        alone: "glyphcraftEditSpace.alone" = "Space alone";
+        same_left: "glyphcraftEditSpace.sameLeft" = "Same left side";
+        same_right: "glyphcraftEditSpace.sameRight" = "Same right side";
+        followers: "glyphcraftEditSpace.followers" = "Followers";
         stop: "glyphcraftEditSpace.stop" = "Stop following";
-        add: "glyphcraftEditSpace.add" = "Letters that follow";
+        add: "glyphcraftEditSpace.add" = "Add letters";
         compare: "glyphcraftEditSpace.compare" = "Compare between";
         compare_first: "glyphcraftEditSpace.compareFirst" = "First letter to compare with";
         compare_second: "glyphcraftEditSpace.compareSecond" = "Second letter to compare with";
         show_line: "glyphcraftEditSpace.showLine" = "Show the line";
         words: "glyphcraftEditSpace.words" = "Words";
         words_with: "glyphcraftEditSpace.wordsWith" = "Words with {letter}";
-        nothing: "glyphcraftEditSpace.nothing" = "Click a letter to space it.";
-        mark: "glyphcraftEditSpace.mark" = "A mark without a width is not spaced: it sits on letters.";
-        aligned: "glyphcraftEditSpace.aligned" = "{letter} takes its space from {base}.";
-        empty: "glyphcraftEditSpace.empty" = "Nothing is drawn: only the width can change.";
-        missing: "glyphcraftEditSpace.missing" = "The font has no such letter.";
-        mono: "glyphcraftEditSpace.mono" = "Every letter has one width. A side moves the drawing inside it.";
-        calculated: "glyphcraftEditSpace.calculated" = "This weight is calculated. A change moves {weights} by as much.";
+        /// Signs over the sides, for letters that have none of their own to move, and their tooltips.
+        mark: "glyphcraftEditSpace.mark" = "Mark";
+        mark_tip: "glyphcraftEditSpace.markTip" = "Marks have no sides";
+        aligned: "glyphcraftEditSpace.aligned" = "Space comes from {base}";
+        empty: "glyphcraftEditSpace.empty" = "Width only";
+        empty_tip: "glyphcraftEditSpace.emptyTip" = "Nothing is drawn";
+        missing: "glyphcraftEditSpace.missing" = "Not in font";
+        mono: "glyphcraftEditSpace.mono" = "One width";
+        mono_tip: "glyphcraftEditSpace.monoTip" = "Sides move the drawing";
+        /// Beside the names of the weights a change at a weight between them goes to.
+        calculated: "glyphcraftEditSpace.calculated" = "Weights that change";
         space_of: "glyphcraftEditSpace.spaceOf" = "Space of {letter}";
         followed: "glyphcraftEditSpace.followed" = "Follow {letter}";
         released: "glyphcraftEditSpace.released" = "{letter} on its own";
-        unknown: "glyphcraftEditSpace.unknown" = "No such letter in this font";
-        loops: "glyphcraftEditSpace.loops" = "That letter follows this one already";
-        cannot: "glyphcraftEditSpace.cannot" = "This side cannot be changed here";
+        unknown: "glyphcraftEditSpace.unknown" = "No such letter";
+        loops: "glyphcraftEditSpace.loops" = "It follows this one already";
+        cannot: "glyphcraftEditSpace.cannot" = "This side is locked";
         key_move: "glyphcraftEditSpace.keyMove" = "move this side";
         key_other: "glyphcraftEditSpace.keyOther" = "other side";
         key_next: "glyphcraftEditSpace.keyNext" = "next letter";
@@ -135,6 +140,30 @@ fn held(canvas: &Canvas) -> Option<Held> {
     })
 }
 
+/// The line, the letter and the side that a press at `pointer` takes: a side within reach, else that of the half it is on.
+fn side_under(pointer: &Pointer, canvas: &Canvas) -> Option<(usize, usize, Side)> {
+    let hit = pointer.hit.as_ref()?;
+    let (letter, side) = hit.side.or_else(|| hit.letter.map(|i| (i, hit.half)))?;
+    canvas.laid.lines.get(hit.line)?.letters.get(letter)?;
+    Some((hit.line, letter, side))
+}
+
+/// Whether the pointer has a side in reach, which a drag moves.
+fn on_side(pointer: &Pointer) -> bool {
+    pointer.hit.as_ref().is_some_and(|hit| hit.side.is_some())
+}
+
+/// Whether the side can be moved there. One that joins the next letter counts with `joined`.
+fn moves(canvas: &Canvas, (line, letter, side): (usize, usize, Side), joined: bool) -> bool {
+    let Some(line) = canvas.laid.lines.get(line) else { return false };
+    let Some((letter, weight)) = line.letters.get(letter).zip(line.view.weight()) else { return false };
+    let font = &line.view.doc.font;
+    // A font of one width moves its sides as others do.
+    letter.missing.is_none()
+        && sides::kind(font, weight, &letter.name, letter.stands(), false).moves(side)
+        && (joined || !sides::joined(font, weight, &letter.name, letter.to_left, side))
+}
+
 /// A change under way: shown on the canvas, not yet an undo step.
 struct Change {
     name: Arc<str>,
@@ -175,6 +204,8 @@ struct Space {
     side: Side,
     change: Option<Change>,
     drag: Option<Drag>,
+    /// The line, the letter and the side a press would take: set by the pointer in each pass it rests on the canvas.
+    ghost: Option<(usize, usize, Side)>,
     /// The number on the canvas that is being typed; `true` until the field has the keyboard.
     typing: Option<(Typing, bool)>,
     links: Option<(Arc<Font>, Rc<Links>)>,
@@ -190,6 +221,7 @@ impl Default for Space {
             side: Side::Left,
             change: None,
             drag: None,
+            ghost: None,
             typing: None,
             links: None,
             mono: None,
@@ -424,7 +456,7 @@ impl Space {
         (kin, free)
     }
 
-    /// The switch "Change them together": on, the letters with the same side follow one; off, each is on its own.
+    /// The sign of the letters with the same side: on, the letters with the same side follow one; off, each is on its own.
     fn together(&mut self, on: bool, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
         let Some(held) = held(canvas) else { return };
         let (kin, free) = self.same(&held, cx);
@@ -511,6 +543,7 @@ impl Tool for Space {
     }
 
     fn pass(&mut self, ui: &Ui, _: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.ghost = None;
         // A drag that ends outside the window has no drop.
         if self.drag.is_some() && !ui.input(|i| i.pointer.any_down()) {
             self.finish(cx);
@@ -531,14 +564,13 @@ impl Tool for Space {
             Phase::Press => {
                 self.finish(cx);
                 self.typing = None;
-                let Some(hit) = &pointer.hit else { return };
+                let Some((at, letter, side)) = side_under(pointer, canvas) else { return };
                 let laid = Rc::clone(&canvas.laid);
-                let Some(line) = laid.lines.get(hit.line) else { return };
-                let Some((letter, side)) = hit.side.or_else(|| hit.letter.map(|i| (i, hit.half))) else { return };
+                let Some(line) = laid.lines.get(at) else { return };
                 let Some(spot) = line.spot(letter) else { return };
                 self.side = side;
                 canvas.hold(spot, cx);
-                let Some(held) = held(canvas).filter(|_| hit.side.is_some()) else { return };
+                let Some(held) = held(canvas).filter(|_| on_side(pointer)) else { return };
                 // A joined side is moved on purpose only.
                 if self.kind(&held, cx).moves(side) && (pointer.mods.alt || !Self::joined(&held, cx, side)) {
                     self.drag = Some(Drag { side, scale: line.scale * canvas.eye.zoom });
@@ -560,16 +592,13 @@ impl Tool for Space {
                     self.finish(cx);
                 }
             }
-            Phase::Hover => {}
+            Phase::Hover => self.ghost = side_under(pointer, canvas).filter(|at| moves(canvas, *at, true)),
         }
     }
 
-    fn cursor(&self, pointer: &Pointer, _: &Canvas) -> CursorIcon {
-        if self.drag.is_some() || pointer.hit.as_ref().is_some_and(|hit| hit.side.is_some()) {
-            CursorIcon::ResizeHorizontal
-        } else {
-            CursorIcon::Default
-        }
+    fn cursor(&self, pointer: &Pointer, canvas: &Canvas) -> CursorIcon {
+        let over = || side_under(pointer, canvas).is_some_and(|at| moves(canvas, at, pointer.mods.alt));
+        if self.drag.is_some() || (on_side(pointer) && over()) { CursorIcon::ResizeHorizontal } else { CursorIcon::Default }
     }
 
     fn key(&mut self, ui: &Ui, press: Press, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
