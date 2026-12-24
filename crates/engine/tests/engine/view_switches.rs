@@ -179,6 +179,9 @@ fn display_aids_default_to_those_switched_on() {
     assert_eq!(kinds(&mut s, json!({"glyph": "A"})), ["index", "length", "tunni"]);
     assert_eq!(kinds(&mut s, json!({"glyph": "A", "aids": ["tension"]})), ["tension"], "named aids stand alone");
 
+    run(&mut s, "view.showCurvature", json!({}));
+    assert!(kinds(&mut s, json!({"glyph": "A"})).contains(&"comb".to_string()));
+
     let beam = |s: &mut Session| {
         let reply = s.query("layer.displayAids", &json!({"glyph": "A", "aids": ["beam"]})).unwrap();
         reply["aids"][0]["y"].as_f64().unwrap()

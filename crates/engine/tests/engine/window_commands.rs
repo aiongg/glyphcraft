@@ -19,7 +19,6 @@ const NOT_BUILT: &[&str] = &[
     "edit.moreInfo",
     "glyphDataEditor.show",
     "sourceDiff.show",
-    "view.showCurvature",
     "view.showOutlineErrors",
 ];
 

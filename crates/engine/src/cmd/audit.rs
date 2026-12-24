@@ -1608,6 +1608,25 @@ fn kept_run(d: &DocState) -> Option<&KeptRun> {
     d.audit_run()
 }
 
+/// What the layer checks reported in the last run on a document, for a run on a later copy of it: only the glyphs that
+/// changed are examined again (`audit.glyphHashCache`). A window that checks a font on a thread of its own
+/// ([`Session::detached`]) keeps it from one run to the next.
+#[derive(Clone)]
+pub struct AuditMemory(Arc<cache::LayerCache>);
+
+impl AuditMemory {
+    /// That of the last run on the active document.
+    pub fn of(session: &Session) -> Option<AuditMemory> {
+        session.active().and_then(kept_run).and_then(|run| run.cache.clone()).map(AuditMemory)
+    }
+
+    /// Has the first run on the active document use it.
+    pub fn give(self, session: &mut Session) -> Result<()> {
+        session.doc_mut()?.set_ext(self);
+        Ok(())
+    }
+}
+
 /// Has `glyph` changed between the kept font and `now`?
 fn glyph_changed(then: &Font, now: &Font, glyph: &str) -> bool {
     match (then.glyph(glyph), now.glyph(glyph)) {
@@ -1631,7 +1650,7 @@ pub(super) fn run(s: &mut Session, v: &Value) -> Result<Value> {
     let mut run = read_run(&p, s, &font, &mut t.settings)?;
     run.keeps_cache = true;
     if !all {
-        run.cache = kept_run(doc).and_then(|k| k.cache.clone());
+        run.cache = kept_run(doc).and_then(|k| k.cache.clone()).or_else(|| doc.ext::<AuditMemory>().map(|m| Arc::clone(&m.0)));
     }
     let mut ex = examine_target(&mut t, &run, true);
     work::seal()?;
