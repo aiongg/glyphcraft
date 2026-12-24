@@ -1,0 +1,73 @@
+# Source: GlyphCraft's own window design (docs/ui-places.md); the reference has no counterpart.
+# Date:   2026-12-24
+
+[[command]]
+id = "font.record.set"
+label = "Keep in Font"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{name: string, value: any} → {name, changed: bool}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Keeps a JSON value a person made (a set of letters, a text) in the font under a name, as one undo step. The value travels with the font in every source format; the same value again changes nothing."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+notes = "The font's user data under `com.glyphcraft.record`, as `{made: {name: text}, noted: {name: text}}`, each text the value's JSON: a UFO holds it with the font's user data in `lib.plist`, a designspace in the document's `<lib>`, never in its UFOs. Limits: 64 values, 256 KB each, 1 MB together, 16 levels, 50,000 parts. A value of a file that is no JSON or over a limit counts as not there and stays in the file until its name is set or removed."
+
+[[command]]
+id = "font.record.note"
+label = "Note in Font"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{name: string, value: any} → {name, changed: bool}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Keeps a JSON value the program notes by itself, such as which pairs were looked at, in the font under a name. It is no undo step, undo and redo leave it as it is, and an unmodified document stays unmodified; the next save writes it."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "font.record.remove"
+label = "Remove from Font Record"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{name: string} → {name, removed: bool}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Takes a value out of the font's record: one undo step for what a person made, none for a note. The record goes from the file with its last value."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "font.record.get"
+label = "Font Record Value"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{name: string} → {name, kind: \"made\"|\"noted\"|null, value}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The value the font keeps under a name, and whether a person made it or the program noted it."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "font.record.list"
+label = "Font Record"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{} → {values: [{name, kind, bytes, readable: bool}]}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "What the font keeps in its record: name, kind and size of every value, and whether it can be read."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true

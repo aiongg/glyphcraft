@@ -11,6 +11,7 @@
 //! | [`line`] | a line of letters with kerning: where each stands, what a point hits |
 //! | [`ink`] | filling letters, kept as meshes |
 //! | [`letters`] | the list of letters of the left pane, which draws only what is in view |
+//! | [`mine`] | what a person made, in this font or on this computer: reading, changing, and the choice between the two |
 //! | [`words`] | real words that hold a letter or a pair, and the choice of the list they come from |
 
 pub mod doc;
@@ -18,6 +19,7 @@ pub mod heading;
 pub mod ink;
 pub mod letters;
 pub mod line;
+pub mod mine;
 pub mod order;
 pub mod store;
 pub mod weights;

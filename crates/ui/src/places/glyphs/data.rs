@@ -5,15 +5,18 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use glyphcraft_engine::cmd::font_view::{FONT_FILTERS, font_filters};
 use glyphcraft_engine::settings::Reserved;
 use glyphcraft_glyphquery::{Filter, LanguageSet, default_filters};
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, FontInfo};
 use serde_json::{Value, json};
 
 use super::GlyphsWords;
+use crate::app::sidebar::{path_value, unique_name};
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::letters::{LetterWords, mark_of};
+use crate::places::shared::mine::Shelf;
 use crate::places::shared::order::{Kind, Order};
 
 /// Most missing letters one list looks up and shows.
@@ -199,6 +202,11 @@ pub struct OwnSet {
     pub names: Vec<String>,
 }
 
+/// The shelf of the own set at `path`.
+pub fn shelf_of(path: &[String]) -> Shelf {
+    if path.first().is_some_and(|s| s == FONT_FILTERS) { Shelf::Font } else { Shelf::Computer }
+}
+
 fn own_sets(filters: &[Filter], given: &[Filter], path: &[String], depth: usize, out: &mut Vec<OwnSet>) {
     if depth > DEPTH {
         return;
@@ -258,6 +266,12 @@ pub struct Known {
     /// The letters the followed languages lack, each once.
     pub missing: Rc<Vec<Rc<Wish>>>,
     pub own: Rc<Vec<OwnSet>>,
+    /// The sets on this computer that stand back for one of the font with the same name.
+    hidden: Vec<OwnSet>,
+    /// Every name at the top of the filters on this computer.
+    taken: Vec<String>,
+    /// The facts of the font the own sets were read from.
+    info: Option<Arc<FontInfo>>,
     /// Counts what changes the lists without changing the font.
     pub epoch: u64,
 }
@@ -293,15 +307,53 @@ impl Known {
         self.epoch += 1;
     }
 
-    /// Reads the person's own sets again: they are kept in the settings, not in the font.
+    /// Whether the font may keep other sets than the ones read.
+    pub fn own_is_old(&self, cx: &PlaceCx<'_>) -> bool {
+        !self.info.as_ref().is_some_and(|info| Arc::ptr_eq(info, &cx.view.doc.font.info))
+    }
+
+    /// Reads the own sets again, the font's first. The ones on this computer are in the settings, so they change without
+    /// the font.
     pub fn read_own(&mut self, cx: &mut PlaceCx<'_>) {
+        let font = Arc::clone(&cx.view.doc.font);
         let stored = cx.old_window().session.settings().reserved::<Vec<Filter>>(Reserved::Filters).ok().flatten().unwrap_or_default();
-        let mut own = Vec::new();
-        own_sets(&stored, &default_filters(), &["filters".to_string()], 0, &mut own);
+        let (mut own, mut computer) = (Vec::new(), Vec::new());
+        own_sets(&font_filters(&font), &[], &[FONT_FILTERS.to_string()], 0, &mut own);
+        own_sets(&stored, &default_filters(), &["filters".to_string()], 0, &mut computer);
+        let named: HashSet<String> = own.iter().map(|o| o.name.clone()).collect();
+        let (hidden, shown): (Vec<OwnSet>, Vec<OwnSet>) = computer.into_iter().partition(|o| named.contains(&o.name));
+        own.extend(shown);
+        self.hidden = hidden;
+        self.taken = stored.iter().chain(&default_filters()).map(|f| f.name().to_string()).collect();
+        self.info = Some(Arc::clone(&font.info));
         if *self.own != own {
             self.own = Rc::new(own);
             self.epoch += 1;
         }
+    }
+
+    /// The commands that move the own set at `path` to the other shelf, and its path there. Into the font it is copied:
+    /// the computer's stands back, so an undo loses nothing. Out of it, it becomes a set of this computer, unless the
+    /// one that stood back is the same.
+    pub fn moved(&self, path: &[String]) -> Option<(Value, Vec<String>)> {
+        let own = self.own.iter().find(|o| o.path == path)?;
+        let add = |name: &str, more: Value| {
+            let mut params = json!({ "name": name, "glyphs": own.names });
+            if let (Some(params), Value::Object(more)) = (params.as_object_mut(), more) {
+                params.extend(more);
+            }
+            json!({ "command": "fontView.addListFilter", "params": params })
+        };
+        if shelf_of(path) == Shelf::Computer {
+            let steps = json!([add(&own.name, json!({ "folder": FONT_FILTERS }))]);
+            return Some((steps, vec![FONT_FILTERS.to_string(), own.name.clone()]));
+        }
+        let remove = json!({ "command": "fontView.removeFilter", "params": { "filter": path_value(path) } });
+        if let Some(same) = self.hidden.iter().find(|h| h.name == own.name && h.names == own.names) {
+            return Some((json!([remove]), same.path.clone()));
+        }
+        let name = unique_name(&self.taken, &own.name);
+        Some((json!([add(&name, json!({})), remove]), vec!["filters".to_string(), name]))
     }
 
     /// The letter for a code point the font lacks.

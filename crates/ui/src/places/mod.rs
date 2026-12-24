@@ -36,6 +36,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Id, Key, Modifiers, Rect, Ui};
+use glyphcraft_engine::DocState;
 use serde_json::Value;
 
 use crate::app::{GlyphCraftApp, Msg, Preview};
@@ -173,6 +174,14 @@ pub trait Place {
     }
     fn restore(&mut self, state: &Value) {
         let _ = state;
+    }
+
+    /// What the place noted about the font by itself, such as what was looked at here, by its name in the font's record:
+    /// asked for before a save, which writes it (`font.record.note`). It is no undo step. A place that noted nothing
+    /// since the font opened gives nothing, so that a save leaves no trace of the window in the file.
+    fn notes(&mut self, doc: &DocState) -> Vec<(&'static str, Value)> {
+        let _ = doc;
+        Vec::new()
     }
 
     /// The place itself tells the app which letters and which master a command of the menus acts on; the window then does

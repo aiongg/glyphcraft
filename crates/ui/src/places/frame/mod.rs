@@ -604,6 +604,23 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     app.places = Some(places);
 }
 
+/// Gives the active font what the places noted about it, before a save writes it.
+pub(crate) fn store_notes(app: &mut GlyphCraftApp) {
+    let Some(mut places) = app.places.take() else { return };
+    for slot in std::iter::once(&mut places.first).chain(places.second.as_mut()) {
+        for place in slot.made.values_mut() {
+            // Each place reads the font as the one before it left it: two of a kind add to each other's notes.
+            let notes = app.session.active().map(|doc| place.notes(doc)).unwrap_or_default();
+            for (name, value) in notes {
+                if let Err(error) = app.session.execute("font.record.note", &json!({ "name": name, "value": value })) {
+                    log::warn!("cannot keep `{name}` in the font: {error}");
+                }
+            }
+        }
+    }
+    app.places = Some(places);
+}
+
 /// Seconds on a clock that only goes forward; `None` in the browser, where the pass is not timed.
 fn web_time() -> Option<f64> {
     #[cfg(not(target_arch = "wasm32"))]
