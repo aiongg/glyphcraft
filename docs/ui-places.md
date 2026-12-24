@@ -8,8 +8,8 @@ A font opens in the place its file showed last (`arrange::Visits`), the first ti
 letters is drawn. Going from one open font to another leaves the place.
 
 The bar begins with Start, Glyphs, Edit, Marks, Features, Weights, Proof and Export (its id is `release`).
-Compare is reached from Search, the menu of Export and the menu row Compare and Merge Version…. The commands of the menus
-are in the menu bar and in Search (Ctrl K).
+Batch Edit and Compare are panels of Edit; their ids as places, `change` and `compare`, open Edit with the panel
+(`moved.rs`). The commands of the menus are in the menu bar and in Search (Ctrl K).
 
 The menu bar (`frame/menu_bar.rs`) is a row of its own at the very top, over the row of the places, on Windows, Linux and in
 the browser; on the Mac the menus are at the top of the screen (`app/native_menu.rs`) and the window has no such row. F10
@@ -150,6 +150,8 @@ spacing. At the left are a search over every field and the pages; a sign stands 
   - A new part needs a row in `PARTS` (`frame/work.rs`): its name `<place>.<thing>`, where `ui.inspect` shows it in the
     state of the place, its limit in bytes and its rule. The limits of all parts are added up when the app is compiled:
     with the arrangements they must fit into the 1 MB of the settings file.
+  - Settings kept as `change.used`, one for each ready change, are not taken over: Batch Edit keeps one recipe,
+    `edit.batch`.
   - A part that is too large costs only itself. Marks drop the oldest, lists of texts leave out what does not fit, and
     of anything else the last value that fitted stays. The window says so once, except for marks.
   - When both sides of the window have the part, the rule says what is kept: marks and texts are joined, lists of
