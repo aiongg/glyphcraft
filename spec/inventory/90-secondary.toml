@@ -3626,7 +3626,7 @@ summary = "Narrows or widens glyphs by changing counters and sidebearings while 
 ref = "FontForge dialogs › Stylistic Transformations › Condense/Extend"
 status = "docs"
 origin = "fontforge"
-notes = "Implemented from the public dialog description only: vertical stems (straight and round) keep their widths, the spaces between and beside them scale, and the advance width follows. The secondary reference cannot be observed in the trial."
+notes = "Implemented from the public dialog description only: vertical stems (straight and round) keep their widths, the spaces between and beside them scale, and the advance width follows. Stems are read from the joined shape, together with the components that touch the paths, so overlapping shapes keep theirs too. The secondary reference cannot be observed in the trial."
 guesses = [
   "Unlocked anchors and the offsets of unlocked, unaligned components move by the same piecewise map as the outline; an offset moves by the map's effect on it relative to the origin, so a component at the origin stays. A layer of components alone is measured by the outline they draw, and takes the new width unless a component is aligned. The dialog documentation does not mention anchors or components.",
   "The counter add applies only to counters between two stems; the parts of the outline left of the first stem and right of the last (arms, serifs) only scale. The secondary reference on a T would settle it.",
