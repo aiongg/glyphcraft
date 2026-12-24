@@ -320,9 +320,7 @@ fn set_row(ui: &mut Ui, set: &ReadySet, end: &str, on: bool, words: &ReadyWords)
     if on || response.hovered() {
         ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
     }
-    let end = say(ui, pos2(rect.right() - gap::S, rect.center().y), Align2::RIGHT_CENTER, end, font(size::SMALL), look.quiet);
-    let sides = (rect.left() + gap::S, end.left() - gap::S);
-    ready_sets::write(ui, rect, sides, &set.name, &about, if on { look.hold } else { look.text });
+    ready_sets::write(ui, rect, rect.left() + gap::S, (set.name.as_str(), end), &about, if on { look.hold } else { look.text });
     response.clicked()
 }
 

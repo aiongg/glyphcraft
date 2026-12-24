@@ -806,8 +806,8 @@ fn goes_in_name(c: char) -> bool {
 
 /// The button that adds letters says what comes out: so many built from parts, and so many empty.
 fn add_label(words: &GlyphsWords, built: usize, empty: usize) -> String {
-    if built == 0 {
-        return fill(words.add_count.as_str(), "count", &empty.to_string());
+    if built == 0 || empty == 0 {
+        return fill(words.add_count.as_str(), "count", &(built + empty).to_string());
     }
     fill(&fill(words.add_all.as_str(), "built", &built.to_string()), "empty", &empty.to_string())
 }
