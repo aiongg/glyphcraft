@@ -15,7 +15,7 @@ const KEPT: usize = 200;
 const NAME: usize = 200;
 
 /// The choices, by script and case.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Compare {
     chosen: BTreeMap<String, [String; 2]>,
 }

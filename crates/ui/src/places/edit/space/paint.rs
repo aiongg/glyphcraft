@@ -3,7 +3,7 @@
 
 use craft::behavior::kurbo::Point;
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Color32, CursorIcon, Painter, Rangef, Rect, Stroke, Ui, pos2, vec2};
+use egui::{Align2, Color32, CursorIcon, Galley, Painter, Rangef, Rect, Stroke, Ui, pos2, vec2};
 
 use super::super::Canvas;
 use super::sides::{self, Kind};
@@ -17,33 +17,45 @@ use crate::places::tokens::{Look, bold, font, gap, size};
 /// The dashes of a joined side, and the space between them, in points.
 const DASH: (f32, f32) = (4.0, 3.0);
 
-/// The small numbers under a letter: how far from the end of its sides, and how far apart when they have to stand in two
-/// rows.
+/// The small numbers under a letter: how far from the end of its sides, and how far apart the rows are where they do not
+/// fit in one.
 const LOW: f32 = 8.0;
 const ROW: f32 = 11.0;
-/// The least room between two numbers beside each other, and the narrowest letter that has any.
+/// The least room between numbers beside each other, and the narrowest letter that has any.
 const APART: f32 = 5.0;
 const LEAST: f32 = 14.0;
 
 /// Half the least width of the band that shows which side a press would take, in points.
 const GHOST: f32 = 3.0;
 
-/// Two small numbers at the ends of `across`; where they don't fit beside each other the right one stands under the left
-/// one. `foot` is the middle of the lowest row, or with `down` that of the highest.
-fn small(painter: &Painter, colour: Color32, across: Rangef, foot: f32, down: bool, rooms: [f64; 2]) {
+/// Small numbers under a letter: its rooms at the ends of `across`, and with `width` its width between them. Where that does not
+/// fit in one row the width stands over the rooms, and in a narrow letter the left room over the right one. `foot` is the
+/// middle of the lowest row, or with `down` that of the highest.
+fn small(painter: &Painter, colour: Color32, across: Rangef, foot: f32, down: bool, rooms: [f64; 2], width: Option<(f64, Color32)>) {
     if across.span() < LEAST {
         return;
     }
-    let [left, right] = rooms.map(|room| lay(painter, &number(room.round()), font(size::CAPTION), colour));
-    let beside = left.size().x + right.size().x + APART + 4.0 <= across.span();
-    let places = if beside {
-        [(across.min + 2.0, foot), (across.max - 2.0 - right.size().x, foot)]
-    } else {
-        let (first, second) = if down { (foot, foot + ROW) } else { (foot - ROW, foot) };
-        [(across.center() - left.size().x / 2.0, first), (across.center() - right.size().x / 2.0, second)]
+    let put = |value: f64, colour: Color32| lay(painter, &number(value.round()), font(size::CAPTION), colour);
+    let [left, right] = rooms.map(|room| put(room, colour));
+    let width = width.map(|(width, colour)| put(width, colour));
+    let (from, to, middle) = (across.min + 2.0, across.max - 2.0, across.center());
+    let beside = from + left.size().x + APART <= to - right.size().x;
+    let half = width.as_ref().map_or(0.0, |width| width.size().x / 2.0) + APART;
+    let between = beside && middle - half >= from + left.size().x && middle + half <= to - right.size().x;
+    // The rows count from the lowest one up, with `down` from the highest one down.
+    let row = |row: f32| if down { foot + ROW * row } else { foot - ROW * row };
+    let centred = |galley: &Galley| middle - galley.size().x / 2.0;
+    let (first, second): (f32, f32) = match (beside, down) {
+        (true, _) => (0.0, 0.0),
+        (false, true) => (0.0, 1.0),
+        (false, false) => (1.0, 0.0),
     };
-    for (galley, (x, y)) in [left, right].into_iter().zip(places) {
-        painter.galley(pos2(x, y - galley.size().y / 2.0), galley, colour);
+    let lefts = pos2(if beside { from } else { centred(&left) }, row(first));
+    let rights = pos2(if beside { to - right.size().x } else { centred(&right) }, row(second));
+    let over = if between { 0.0 } else { first.max(second) + 1.0 };
+    let middles = width.map(|width| (pos2(centred(&width), row(over)), width));
+    for (at, galley) in [(lefts, left), (rights, right)].into_iter().chain(middles) {
+        painter.galley(pos2(at.x, at.y - galley.size().y / 2.0), galley, colour);
     }
 }
 
@@ -61,7 +73,7 @@ pub(super) fn edges(tool: &Space, painter: &Painter, look: &Look, canvas: &Canva
         if let Some(level) = level {
             painter.hline(across, level, Stroke::new(1.0, look.good));
         }
-        for (i, letter) in line.letters.iter().enumerate().filter(|(_, l)| l.stands() && l.missing.is_none()) {
+        for (i, letter) in line.letters.iter().enumerate().filter(|(_, l)| l.stands() && l.missing.is_none() && !l.is_around()) {
             let (from, to) = (stage.x(letter.x), stage.x(letter.x + letter.drawn.width));
             if to < across.min || from > across.max {
                 continue;
@@ -69,7 +81,13 @@ pub(super) fn edges(tool: &Space, painter: &Painter, look: &Look, canvas: &Canva
             let ours = held.as_ref() == Some(&letter.name);
             // The held letter has large ones, which one can type into.
             if tool.numbers && spot != Some((l, i)) {
-                small(painter, look.quiet, Rangef::new(from, to), bottom - LOW, false, [letter.drawn.left(), letter.drawn.right()]);
+                if letter.drawn.bounds.is_none() {
+                    let at = pos2((from + to) / 2.0, bottom - LOW);
+                    say_on(painter, at, Align2::CENTER_CENTER, &number(letter.drawn.width.round()), font(size::CAPTION), look.text);
+                } else {
+                    let rooms = [letter.drawn.left(), letter.drawn.right()];
+                    small(painter, look.quiet, Rangef::new(from, to), bottom - LOW, false, rooms, Some((letter.drawn.width, look.text)));
+                }
             }
             if let Some(level) = level
                 && let Some(rooms) = tool.level.rooms(&line.view, letter)
@@ -79,7 +97,7 @@ pub(super) fn edges(tool: &Space, painter: &Painter, look: &Look, canvas: &Canva
                     painter.hline(edge.min(ink)..=edge.max(ink), level, Stroke::new(3.0, look.good));
                 }
                 if spot != Some((l, i)) {
-                    small(painter, look.good, Rangef::new(from, to), bottom + LOW, true, [rooms.left, rooms.right]);
+                    small(painter, look.good, Rangef::new(from, to), bottom + LOW, true, [rooms.left, rooms.right], None);
                 }
             }
             for (side, edge) in [(Side::Left, from + 4.0), (Side::Right, to - 4.0)] {
@@ -206,11 +224,12 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
             Typing::Level(Side::Right) => pos2(at_right - wide, foot),
         };
         let rect = Rect::from_min_size(at, vec2(wide, HIGH));
+        kit::text::take_room(ui.ctx(), cx.slot, rect);
         if let Some((typing, fresh)) = tool.typing
             && typing == what
         {
             let field = Rect::from_min_size(rect.min, vec2(rect.width().max(84.0), 26.0));
-            let typed = kit::typed(ui, field, cx.slot.with(("edit space typing", &name)), &name, &text, "", fresh);
+            let typed = kit::typed_number(ui, field, cx.slot.with(("edit space typing", &name)), &name, &text, "", fresh);
             if fresh {
                 tool.typing = Some((what, !typed.has_focus));
             } else if !typed.has_focus {
@@ -219,14 +238,10 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
             if let Some(forward) = typed.left_by_tab {
                 tabbed = Some((what, forward));
             }
-            if let Some(text) = typed.entered {
+            if typed.entered.is_some() && !typed.stepped {
                 tool.typing = None;
-                match what {
-                    Typing::Side(side) => tool.enter(side, &text, canvas, cx, &words),
-                    Typing::Width => tool.enter_width(&text, canvas, cx, &words),
-                    Typing::Level(side) => tool.enter_at_height(side, &text, canvas, cx, &words),
-                }
             }
+            tool.typed_value(what, &typed, canvas, cx, &words);
             continue;
         }
         let can = match what {

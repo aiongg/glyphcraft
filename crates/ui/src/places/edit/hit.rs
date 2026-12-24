@@ -64,9 +64,10 @@ impl Hit {
     }
 }
 
-/// The side nearest to `x` within `reach` units; of two at one place that of the letter `under` the pointer.
+/// The side nearest to `x` within `reach` units; of two at one place that of the letter `under` the pointer. Letters put
+/// around those of the text have none.
 fn side(line: &Line, x: f64, under: Option<usize>, reach: f64) -> Option<(usize, Side)> {
-    let sides = line.letters.iter().enumerate().filter(|(_, l)| l.stands());
+    let sides = line.letters.iter().enumerate().filter(|(_, l)| l.stands() && !l.is_around());
     let sides = sides.flat_map(|(i, l)| [(i, Side::Left, l.x), (i, Side::Right, l.x + l.drawn.width)]);
     let near = sides.map(|(i, side, at)| ((at - x).abs(), Some(i) != under, i, side)).filter(|(d, ..)| *d <= reach);
     near.min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))).map(|(_, _, i, side)| (i, side))

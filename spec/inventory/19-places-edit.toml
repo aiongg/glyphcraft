@@ -334,3 +334,29 @@ milestone = "M5"
 summary = "A pair chosen in a list or typed is held as itself. Where the features of the font put other letters in its place, the offered text shows its letters unshaped. Letters that join stand in the form their neighbours give them."
 ref = "docs/ui-canvas.md"
 status = "inferred"
+
+[[behavior]]
+id = "places.edit.spaceBetween"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A choice in the options row of Space puts letters before and after every letter of the person's texts: the straight one of the two letters one compares with, the round one, or the straight one before and the round one after, each by the script and case of the letter it stands beside. Where two neighbours ask for the same letter it stands once. The letters are shaped and measured with the line, but nothing holds them, they have no numbers, and the text and what is saved of it stay as they were typed. Spaces get none, letters that became one glyph and marks on a letter stay together, and an offered text stays as it was offered. Another tool shows the texts without them."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+guesses = ["Between two letters that ask for the same letter it stands once, not twice."]
+
+[[behavior]]
+id = "places.edit.spaceNumbers"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A switch in the options row of Space writes small numbers under every letter on the canvas: the room at its left and at its right with its width between them, in the weight of the line. In a narrow letter the width stands over the two rooms, and the left room over the right one. A letter in which nothing is drawn has its width alone."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.numberSteps"
+area = "ui-chrome"
+milestone = "M5"
+summary = "In a field for a number Up and Down move it by 1, with Shift by 10 and with Cmd or Ctrl by 100, and apply it at once; the field keeps the keyboard. A number that is typed and not entered yet counts. A percent or degree sign after the number stays. In a field that holds a letter to follow or another text they do nothing. At a side, a width or a pair in Space and Kern a run of presses is one undo step."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = ["Fields outside Space and Kern make an undo step of every press."]

@@ -137,7 +137,7 @@ const MAX_SPOKEN: usize = 200;
 fn of_text(text: Text, cx: &mut PlaceCx<'_>) -> (Laid, bool) {
     let mut stack = Stack::default();
     let _ = stack.offer(Offer { by: "preview", name: String::new(), text, hold: None });
-    lay::lay(&stack, cx)
+    lay::lay(&stack, None, cx)
 }
 
 /// `text` with its lines ended at `breaks`, which go up. A line goes on in the direction it began in.
