@@ -652,11 +652,7 @@ mod tests {
         let mut places = Places::of(window, read);
         assert_eq!((places.first.place, places.second.as_ref().unwrap().place, places.window.first.left.width), ("edit", "edit", 300.0));
         let state = whole("edit", places.first.made["edit"].as_ref());
-        assert_eq!(
-            (&state["tool"], &state["textPanel"]["own"]),
-            (&json!("space"), &json!(["hoho", "noh", "Tomato", "nono"])),
-            "Space was open"
-        );
+        assert_eq!((&state["tool"], &state["textPanel"]["own"]), (&json!("space"), &json!(["hoho", "noh", "Tomato", "nono"])), "Space was open");
         assert_eq!((&state["textPanel"]["inFont"], &state["tools"]["space"]["numbers"]), (&json!(true), &json!(true)));
         assert_eq!((&places.stored_value()["work"], &places.stored_value()["places"]), (work, &json!([{ "file": "/a", "place": "edit" }])));
 
