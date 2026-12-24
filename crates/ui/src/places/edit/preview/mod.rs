@@ -361,9 +361,10 @@ impl Preview {
             };
             let black = self.page.black();
             let drawn = sheet.draw(|line, letter| {
-                let master = line.view.weight()?.drawn.as_deref().filter(|_| !black)?;
+                let weight = line.view.weight().filter(|_| !black)?;
+                let master = weight.drawn.as_deref()?;
                 canvas.layers.color.art().letter(&letter.name, master, assets.as_ref());
-                canvas.layers.color.found(&letter.name, master).cloned()
+                canvas.layers.color.letters(weight)?.art(&letter.name).cloned()
             });
             drawn.unwrap_or_else(|| ColorImage::filled([1, 1], paper))
         };

@@ -57,7 +57,7 @@ impl FeaturesPlace {
         };
         let inside = Rect::from_min_max(pos2(room.left() + SIDE, room.top()), pos2(room.right() - SIDE, room.bottom() - gap::M));
         let head = Rect::from_min_max(inside.min, pos2(inside.right(), inside.top() + HEAD));
-        self.head(ui, model, entry, head, cx, &words, &rule_words);
+        self.entry_head(ui, model, entry, head, cx, &words, &rule_words);
         let mut top = head.bottom();
         if entry.stylistic_set {
             let row = Rect::from_min_max(pos2(inside.left(), top), pos2(inside.right(), top + NAME));
@@ -149,7 +149,7 @@ impl FeaturesPlace {
 
     /// The name of the entry, and what one can do with all of it.
     #[allow(clippy::too_many_arguments)]
-    fn head(
+    fn entry_head(
         &mut self,
         ui: &mut Ui,
         model: &FeaturesModel,

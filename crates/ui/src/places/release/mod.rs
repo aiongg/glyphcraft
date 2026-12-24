@@ -94,7 +94,7 @@ impl Page {
         let env = Env::of(ui);
         let name = match self {
             Page::Letters => env.words::<letters::LettersWords>().title.clone(),
-            Page::Drawing => env.words::<ReleaseWords>().drawing.clone(),
+            Page::Checks => env.words::<ReleaseWords>().checks.clone(),
             Page::Lines => env.words::<lines::LinesWords>().title.clone(),
             Page::Names => env.words::<names::NamesWords>().title.clone(),
             Page::Credits => env.words::<credits::CreditsWords>().title.clone(),

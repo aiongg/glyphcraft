@@ -251,8 +251,8 @@ fn a_letter_between_two_drawings_has_its_colors_and_one_without_colors_none() {
     let mut t = at("n");
     press(&mut t, "Add color layer");
     let font = Arc::clone(&t.app.session.doc().unwrap().font);
-    let (row, _) = weights::of(&font, None);
-    let medium = weights::Weight { location: vec![500.0], drawn: None, ..row[0].clone() };
+    let row = weights::of(&font, None, &weights::Beside::default());
+    let medium = weights::Weight { location: vec![500.0], drawn: None, ..row.weights[0].clone() };
     let names: Vec<Arc<str>> = vec!["n".into(), "h".into()];
     let assets = t.app.session.assets();
     let mut art = Art::default();
