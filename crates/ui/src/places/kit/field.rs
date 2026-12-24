@@ -95,6 +95,18 @@ pub fn menu_left(ctx: &Context) -> bool {
     ctx.data(|d| d.get_temp::<u64>(key)) == Some(pass)
 }
 
+/// How many passes after a pick with the pointer the keyboard still moves: the menu gives it back to its button, and the
+/// window gives it to the paper.
+const MENU_LEAVES: u64 = 3;
+
+/// Whether a field that has the keyboard keeps it. One that asks for it (`take`) as a menu closes has it for a pass and loses
+/// it again: until the menu is gone it goes on asking, as if it did not have it.
+fn keeps(ctx: &Context, has_focus: bool, take: bool) -> bool {
+    let (key, pass) = (left_by_menu(ctx), passes(ctx));
+    let leaves = || ctx.data(|d| d.get_temp::<u64>(key)).is_some_and(|left| pass.saturating_sub(left) < MENU_LEAVES);
+    has_focus && !(take && leaves())
+}
+
 /// How much text a field takes and how it stands in it.
 #[derive(Clone, Copy, Debug)]
 pub struct Shape {
@@ -280,7 +292,8 @@ fn show(
         if leaves {
             let_go(ui, has_focus);
         }
-        let typed = Typed { entered, has_focus, left_by_tab: out.left_by_tab, stepped: false, escaped: out.escaped };
+        let typed =
+            Typed { entered, has_focus: keeps(ui.ctx(), has_focus, take), left_by_tab: out.left_by_tab, stepped: false, escaped: out.escaped };
         (noted(ui, enter || leaves, typed), proposed)
     })
 }
@@ -316,7 +329,11 @@ pub fn typed_live(ui: &mut Ui, rect: Rect, id: Id, (name, placeholder): (&str, &
             let_go(ui, has_focus);
         }
         let entered = (before != *text).then(|| text.clone());
-        noted(ui, enter || leaves, Typed { entered, has_focus, left_by_tab: out.left_by_tab, stepped: false, escaped: out.escaped })
+        noted(
+            ui,
+            enter || leaves,
+            Typed { entered, has_focus: keeps(ui.ctx(), has_focus, take), left_by_tab: out.left_by_tab, stepped: false, escaped: out.escaped },
+        )
     })
 }
 
@@ -348,7 +365,11 @@ pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, take
         if leaves {
             let_go(ui, has_focus);
         }
-        noted(ui, ends, Typed { entered, has_focus, left_by_tab: out.left_by_tab, stepped: false, escaped: out.escaped })
+        noted(
+            ui,
+            ends,
+            Typed { entered, has_focus: keeps(ui.ctx(), has_focus, take), left_by_tab: out.left_by_tab, stepped: false, escaped: out.escaped },
+        )
     })
 }
 
