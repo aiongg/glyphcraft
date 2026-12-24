@@ -117,7 +117,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Pairs…",
             ["Font", "Kerning"],
             None,
-            "{smallerThan?: units, exceptionsWithin?: units (give one or both), glyphs?: [names] (only pairs naming one of them, or a group one of them belongs to on the side facing the pair), masters?: [master ids] (default: every master), direction?: \"ltr\" | \"rtl\" | \"vertical\" (default ltr), apply?: bool (default true; false only lists)} delete stored pairs whose value is smaller in size than smallerThan, and exceptions whose value differs from their class value by at most exceptionsWithin. An exception names a glyph that has a group on the side facing the pair; its class value is what applies once it is gone (0 when nothing does). Every pair is judged on the kerning as it was before the call. Masters that take their kerning from another are skipped → {removed: [{master, left, right, value, rule: \"smallerThan\" | \"exceptionsWithin\", classValue?}], skipped: [{master, reason}], rows?: [{left, right, master, gap, now, new: number|null, classValue}] (with apply false: the pairs that change)}",
+            "{smallerThan?: units, exceptionsWithin?: units (give one or both), glyphs?: [names] (only pairs naming one of them, or a group one of them belongs to on the side facing the pair), pairs?: [[left, right]] (only these stored pairs, each side a glyph name or \"@group\"), masters?: [master ids] (default: every master), direction?: \"ltr\" | \"rtl\" | \"vertical\" (default ltr), apply?: bool (default true; false only lists)} delete stored pairs whose value is smaller in size than smallerThan, and exceptions whose value differs from their class value by at most exceptionsWithin. An exception names a glyph that has a group on the side facing the pair; its class value is what applies once it is gone (0 when nothing does). Every pair is judged on the kerning as it was before the call. Masters that take their kerning from another are skipped → {removed: [{master, left, right, value, rule: \"smallerThan\" | \"exceptionsWithin\", classValue?}], skipped: [{master, reason}], rows?: [{left, right, master, gap, now, new: number|null, classValue}] (with apply false: the pairs that change)}",
             has_doc,
             remove_pairs_by_rule
         ),
@@ -1073,6 +1073,11 @@ fn remove_pairs_by_rule(s: &mut Session, v: &Value) -> Result<Value> {
     if scope.as_ref().is_some_and(Vec::is_empty) {
         return Err(p.bad("`glyphs` is empty"));
     }
+    let only = match p.opt_array("pairs")? {
+        Some(list) if list.is_empty() => return Err(p.bad("`pairs` is empty")),
+        Some(_) => read_pairs(&p, font, &index, direction)?.map(|pairs| pairs.into_iter().collect::<HashSet<(Side, Side)>>()),
+        None => None,
+    };
     // The glyphs in scope, and the groups they belong to on each side facing a pair.
     let scope = scope.map(|names| {
         let groups =
@@ -1104,6 +1109,9 @@ fn remove_pairs_by_rule(s: &mut Session, v: &Value) -> Result<Value> {
         for lp in stored_pairs(font, direction, id) {
             let (first, second) = (lp.left(), lp.right());
             if !(in_scope(&first, Position::First) || in_scope(&second, Position::Second)) {
+                continue;
+            }
+            if only.as_ref().is_some_and(|only| !only.contains(&(first.clone(), second.clone()))) {
                 continue;
             }
             let entry = |rule: &str| json!({"master": id, "left": first.command(), "right": second.command(), "value": lp.value, "rule": rule});

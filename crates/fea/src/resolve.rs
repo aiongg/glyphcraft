@@ -15,7 +15,7 @@
 //! file on disk outside the include folder, which is read when the [`crate::IncludeCheck`]
 //! allows it (every file, without one).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -46,85 +46,20 @@ pub(crate) fn recheck(root: &str, files: &Loaded, limits: &Limits) -> Result<(),
 fn load_as(files: &VirtualFiles, limits: &Limits, view: View) -> Result<(String, Loaded), Vec<Diagnostic>> {
     let root = normalize("", files.root())
         .ok_or_else(|| vec![Diagnostic::request(Severity::Error, format!("the root feature file path `{}` cannot be used", files.root()))])?;
-    let mut loader = Loader::new(files, limits, view, &root);
+    let mut loader = Loader {
+        files,
+        limits,
+        view,
+        loaded: BTreeMap::new(),
+        expanded: HashMap::new(),
+        disk_bytes: 0,
+        stack: Vec::new(),
+        root_dir: parent(&root).to_string(),
+    };
     loader.loaded.insert(root.clone(), Arc::from(files.root_text()));
     let text = Arc::from(files.root_text());
     loader.visit(&root, &text).map_err(|d| vec![d])?;
     Ok((root, Arc::new(loader.loaded)))
-}
-
-/// A file on disk that feature code includes, directly or through another file ([`included_files`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct IncludedFile {
-    /// Its path from the include folder, as diagnostics name it; as written when no file was found.
-    pub name: String,
-    /// Its path with links followed; `None` when it was not read.
-    pub path: Option<PathBuf>,
-    /// What stands in it, or why it was not read.
-    pub text: Result<Arc<str>, String>,
-    /// The file is not UTF-8: `text` has U+FFFD where it could not be read.
-    pub lossy: bool,
-}
-
-/// The files on disk `files` includes, each once: those of a file in the order it names them,
-/// before the ones they include in turn. It goes on past what [`load`] refuses (a file that is
-/// missing, refused or too large, a cycle) within the same limits.
-pub fn included_files(files: &VirtualFiles, limits: &Limits) -> Vec<IncludedFile> {
-    let Some(root) = normalize("", files.root()) else { return Vec::new() };
-    let mut loader = Loader::new(files, limits, View::Written, &root);
-    let depth = limits.include_depth.min(crate::MAX_INCLUDE_DEPTH);
-    let most = limits.include_files.min(crate::MAX_INCLUDE_FILES);
-    let mut out = Vec::new();
-    let mut seen = BTreeSet::from([root.clone()]);
-    // The files to look into with how deep they lie, the next one last.
-    let mut pending: Vec<(String, Arc<str>, usize)> = vec![(root, Arc::from(files.root_text()), 1)];
-    while let Some((from, text, at)) = pending.pop() {
-        if at >= depth {
-            continue;
-        }
-        let mut inside = Vec::new();
-        for (raw, _) in include_statements(&text, View::Written) {
-            if seen.len() >= most || raw.trim().is_empty() || raw.len() > MAX_PATH_BYTES {
-                continue;
-            }
-            let Some(name) = loader.target(&from, raw) else {
-                if seen.insert(raw.to_string()) {
-                    out.push(IncludedFile { name: raw.to_string(), path: None, text: Err(format!("`{raw}` was not found")), lossy: false });
-                }
-                continue;
-            };
-            if !seen.insert(name.clone()) {
-                continue;
-            }
-            if let Some(text) = files.get(&name) {
-                inside.push((name, Arc::from(text), at + 1));
-                continue;
-            }
-            let file = match loader.from_disk(&name) {
-                Err(why) => IncludedFile { name, path: None, text: Err(why), lossy: false },
-                Ok((real, Contents::Text(text))) => IncludedFile { name, path: Some(real), text: Ok(text), lossy: false },
-                Ok((real, Contents::Bytes(bytes))) => {
-                    let text = String::from_utf8_lossy(&bytes);
-                    let lossy = matches!(text, std::borrow::Cow::Owned(_));
-                    IncludedFile { name, path: Some(real), text: Ok(Arc::from(&*text)), lossy }
-                }
-            };
-            if let Ok(text) = &file.text {
-                inside.push((file.name.clone(), Arc::clone(text), at + 1));
-            }
-            out.push(file);
-        }
-        pending.extend(inside.into_iter().rev());
-    }
-    out
-}
-
-/// What stands for an included file.
-enum Contents {
-    /// The text an editor holds for it.
-    Text(Arc<str>),
-    /// The file's own bytes.
-    Bytes(Vec<u8>),
 }
 
 struct Loader<'a> {
@@ -141,27 +76,7 @@ struct Loader<'a> {
     root_dir: String,
 }
 
-impl<'a> Loader<'a> {
-    fn new(files: &'a VirtualFiles, limits: &'a Limits, view: View, root: &str) -> Self {
-        Self {
-            files,
-            limits,
-            view,
-            loaded: BTreeMap::new(),
-            expanded: HashMap::new(),
-            disk_bytes: 0,
-            stack: Vec::new(),
-            root_dir: parent(root).to_string(),
-        }
-    }
-
-    /// The file the statement `include(raw)` in the file `from` names. A candidate the include
-    /// check refuses does not hide a later one it allows; when every candidate is refused, the
-    /// first that exists is taken so that reading it reports the refusal.
-    fn target(&self, from: &str, raw: &str) -> Option<String> {
-        resolve(&self.root_dir, from, raw, |p| self.exists(p, true)).or_else(|| resolve(&self.root_dir, from, raw, |p| self.exists(p, false)))
-    }
-
+impl Loader<'_> {
     /// The expanded size of `path` and how many files deep its includes go.
     fn visit(&mut self, path: &str, text: &Arc<str>) -> Result<(usize, usize), Diagnostic> {
         if let Some(&known) = self.expanded.get(path) {
@@ -172,7 +87,12 @@ impl<'a> Loader<'a> {
         let mut size = text.len();
         let mut height = 1usize;
         for (raw, span) in include_statements(text, self.view) {
-            let Some(target) = self.target(path, raw) else {
+            // A candidate the include check refuses does not hide a later one it allows; when
+            // every candidate is refused, the first that exists is taken so that reading it
+            // reports the refusal.
+            let target = resolve(&self.root_dir, path, raw, |p| self.exists(p, true))
+                .or_else(|| resolve(&self.root_dir, path, raw, |p| self.exists(p, false)));
+            let Some(target) = target else {
                 // fea-rs reports the missing file at the statement.
                 continue;
             };
@@ -219,17 +139,10 @@ impl<'a> Loader<'a> {
         if self.files.get(path).is_some() {
             return true;
         }
-        let Some(file) = self.disk_path(path) else {
+        let Some(file) = self.disk_path(path).filter(|p| p.is_file()) else {
             return false;
         };
-        let check = self.files.include_check().filter(|_| checked);
-        if let Some((real, _)) = self.files.text_for(&file) {
-            return check.is_none_or(|check| check.check(&real).is_ok());
-        }
-        if !file.is_file() {
-            return false;
-        }
-        match check {
+        match self.files.include_check().filter(|_| checked) {
             Some(check) => file.canonicalize().is_ok_and(|real| check.check(&real).is_ok()),
             None => true,
         }
@@ -243,34 +156,18 @@ impl<'a> Loader<'a> {
         if let Some(text) = self.files.get(path) {
             return Ok(Arc::from(text));
         }
-        match self.from_disk(path)?.1 {
-            Contents::Text(text) => Ok(text),
-            Contents::Bytes(bytes) => String::from_utf8(bytes).map(Arc::from).map_err(|_| format!("`{path}` is not UTF-8 text")),
-        }
-    }
-
-    /// What stands for the file on disk that `path` names, and its path with links followed.
-    fn from_disk(&mut self, path: &str) -> Result<(PathBuf, Contents), String> {
         let Some(file) = self.disk_path(path) else {
             return Err(format!("`{path}` was not found"));
         };
-        let (real, changed) = match self.files.text_for(&file) {
-            Some((real, text)) => (real, Some(text)),
-            None => (file.canonicalize().map_err(|e| format!("`{path}` could not be read: {e}"))?, None),
-        };
+        let real = file.canonicalize().map_err(|e| format!("`{path}` could not be read: {e}"))?;
         if let Some(check) = self.files.include_check() {
             check.check(&real).map_err(|e| format!("`{path}` cannot be read: {e}"))?;
-        }
-        let budget = self.limits.text_bytes.saturating_sub(self.files.total_bytes()).saturating_sub(self.disk_bytes);
-        let too_much = format!("the feature code with its includes comes to more than {} bytes", self.limits.text_bytes);
-        if let Some(text) = changed {
-            self.disk_bytes = self.disk_bytes.saturating_add(text.len());
-            return if text.len() > budget { Err(too_much) } else { Ok((real, Contents::Text(text))) };
         }
         // Opening a named pipe would wait for a writer.
         if !std::fs::metadata(&real).is_ok_and(|m| m.is_file()) {
             return Err(format!("`{path}` is not a file"));
         }
+        let budget = self.limits.text_bytes.saturating_sub(self.files.total_bytes()).saturating_sub(self.disk_bytes);
         // The length on record can be wrong (special files report zero, a file can grow), so the
         // read itself stops one byte past the budget, and what was read is what counts.
         let mut bytes = Vec::new();
@@ -280,9 +177,10 @@ impl<'a> Loader<'a> {
             .map_err(|e| format!("`{path}` could not be read: {e}"))?;
         self.disk_bytes = self.disk_bytes.saturating_add(bytes.len());
         if bytes.len() > budget {
-            return Err(too_much);
+            return Err(format!("the feature code with its includes comes to more than {} bytes", self.limits.text_bytes));
         }
-        Ok((real, Contents::Bytes(bytes)))
+        let text = String::from_utf8(bytes).map_err(|_| format!("`{path}` is not UTF-8 text"))?;
+        Ok(Arc::from(text))
     }
 
     fn disk_path(&self, path: &str) -> Option<PathBuf> {

@@ -65,7 +65,11 @@ craft::ui::words! {
         /// Takes only the chosen points from a version.
         use_points: "glyphcraftCanvasLayers.usePoints" = "Use for {count} points";
         use_point: "glyphcraftCanvasLayers.usePoint" = "Use for 1 point";
-        remove_version: "glyphcraftCanvasLayers.removeVersion" = "Delete version";
+        /// Puts a version on the canvas, to look at it or to draw in it, and goes back from there.
+        open_version: "glyphcraftCanvasLayers.openVersion" = "Open version";
+        back_to_drawing: "glyphcraftCanvasLayers.backToDrawing" = "Back to drawing";
+        /// At the end of the row of a version that is on the canvas.
+        opened: "glyphcraftCanvasLayers.opened" = "open";
         between: "glyphcraftCanvasLayers.between" = "In-between: {where}";
         alternate: "glyphcraftCanvasLayers.alternate" = "Alternate: {where}";
         from: "glyphcraftCanvasLayers.from" = "From";
@@ -237,17 +241,22 @@ fn note(ui: &mut Ui, words: &str) {
 
 /// A button on the full width: an icon and up to three words.
 pub(super) fn wide(ui: &mut Ui, icon: Icon, words: &str) -> bool {
+    wide_if(ui, icon, words, true)
+}
+
+/// [`wide`], gray and without a use while not `enabled`.
+pub(super) fn wide_if(ui: &mut Ui, icon: Icon, words: &str, enabled: bool) -> bool {
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
-    let response = kit::press(ui, rect, ui.scope_id().with(("layers do", words)), words, true);
-    if response.hovered() {
+    let response = kit::press(ui, rect, ui.scope_id().with(("layers do", words)), words, enabled);
+    if enabled && response.hovered() {
         ui.painter().rect_filled(rect, look.radius, look.hover);
     }
     kit::controls::focus_ring(ui, &response, rect, look);
-    let icon = kit::mark(ui, pos2(rect.left() + gap::XS, rect.center().y), icon, "", look.icon);
+    let icon = kit::mark(ui, pos2(rect.left() + gap::XS, rect.center().y), icon, "", if enabled { look.icon } else { look.quiet });
     let from = pos2(icon.right() + gap::S, rect.center().y);
-    kit::lay_line(ui, from, words, font(size::TEXT), look.text, rect.right() - from.x);
-    response.clicked()
+    kit::lay_line(ui, from, words, font(size::TEXT), if enabled { look.text } else { look.quiet }, rect.right() - from.x);
+    enabled && response.clicked()
 }
 
 pub(super) fn step(command: &str, params: Value) -> Value {

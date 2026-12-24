@@ -12,6 +12,7 @@ use egui::{Align2, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::ColorLabel;
 
 use super::cell::{self, Cell};
+use super::doc::Doc;
 use super::ink::Ink;
 use super::order::{Kind, Order};
 use super::store::View;
@@ -25,6 +26,8 @@ craft::ui::words! {
         sets: "glyphcraftLetters.sets" = "Which letters";
         all: "glyphcraftLetters.all" = "All letters";
         found: "glyphcraftLetters.found" = "Found";
+        built: "glyphcraftLetters.built" = "Built with {letter}";
+        beside: "glyphcraftLetters.beside" = "On the same base";
         nothing: "glyphcraftLetters.nothing" = "Nothing found";
         empty: "glyphcraftLetters.empty" = "No letters";
         upper: "glyphcraftLetters.upper" = "Capitals";
@@ -60,6 +63,17 @@ impl LetterWords {
             Kind::Mark => self.mark.as_str(),
             Kind::Other => self.other.as_str(),
         }
+    }
+
+    /// What the search for `text` finds, each part under its title. Without anything there is one, empty.
+    pub fn finds(&self, doc: &Doc, text: &str, limit: usize) -> Vec<(String, Vec<usize>)> {
+        let found = doc.order.find(text, limit);
+        let title = if found.letters.is_empty() { &self.nothing } else { &self.found };
+        let of = found.of.and_then(|at| doc.order.entries.get(at)).map(|e| doc.show(&e.name)).unwrap_or_default();
+        let more = [(self.built.as_str().replace("{letter}", &of), found.built), (self.beside.as_str().to_string(), found.beside)];
+        let mut out = vec![(title.as_str().to_string(), found.letters)];
+        out.extend(more.into_iter().filter(|(_, list)| !list.is_empty()));
+        out
     }
 
     pub fn mark(&self, mark: usize) -> &str {
@@ -197,9 +211,7 @@ impl Letters {
     fn shown(&self, view: &View, words: &LetterWords) -> Vec<(String, Vec<usize>)> {
         let order: &Order = &view.doc.order;
         if !self.find.trim().is_empty() {
-            let found = order.search(&self.find, FOUND);
-            let title = if found.is_empty() { &words.nothing } else { &words.found };
-            return vec![(title.as_str().to_string(), found)];
+            return words.finds(&view.doc, &self.find, FOUND);
         }
         match self.set {
             Set::All => order.sections.iter().map(|(k, r)| (words.kind(*k).to_string(), r.clone().collect())).collect(),

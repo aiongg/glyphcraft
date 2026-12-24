@@ -17,7 +17,7 @@ use std::rc::Rc;
 use craft::ui::contract::{Entry, Props as _, Trigger};
 use craft::ui::menu::Menu;
 use craft::ui::runtime::env::Env;
-use egui::{Align, Id, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align, Color32, Id, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_engine::stem_width::{self, Strokes};
 use glyphcraft_model::{Font, Master, MetricDef, MetricValue, StemDef, metric};
 use serde_json::{Map, Value, json};
@@ -70,6 +70,8 @@ craft::ui::words! {
         /// Measures the heights, overshoots and stems again in the letters.
         recalculate: "glyphcraftHeights.recalculate" = "Recalculate";
         no_number: "glyphcraftHeights.noNumber" = "Not a number";
+        /// Under the field of an overshoot nobody means: most likely the height was typed there.
+        over_most: template "glyphcraftHeights.overMost" = "An overshoot is at most {most}";
         /// The undo step that writes the stem of each drawing.
         take_stems: "glyphcraftHeights.takeStems" = "Measured Stems";
     }
@@ -91,6 +93,8 @@ const KINDS: [&str; 9] = [
 const PASSES: u8 = 30;
 /// Most letters whose stems are kept.
 const MAX_KEPT: usize = 2_000;
+/// The most an overshoot takes of the em.
+const MOST_OVER: f64 = 0.1;
 /// The least room for a name beside two fields; with less it stands above them.
 const NAME: f32 = 84.0;
 /// The room of the sign of a stem, and the most a held letter takes.
@@ -107,6 +111,8 @@ pub struct Heights {
     asked: Option<(String, u8)>,
     /// The numbers are those of every weight of the row.
     every: bool,
+    /// The height whose overshoot was refused, by the id of its line.
+    refused: Option<Id>,
     /// The strokes of letters, by [`crate::places::shared::store::Drawn::id`].
     measured: HashMap<u64, Widths>,
 }
@@ -227,7 +233,12 @@ fn quiet(ui: &Ui, rect: Rect, id: Id, name: &str, text: &str) {
 
 /// Quiet words over the width of `rect`, whole in the tooltip.
 fn caption(ui: &Ui, rect: Rect, id: Id, text: &str) {
-    kit::lay_line(ui, rect.left_center(), text, font(size::SMALL), Look::of(ui).quiet, rect.width());
+    say_under(ui, rect, id, text, Look::of(ui).quiet);
+}
+
+/// [`caption`] in `color`.
+fn say_under(ui: &Ui, rect: Rect, id: Id, text: &str, color: Color32) {
+    kit::lay_line(ui, rect.left_center(), text, font(size::SMALL), color, rect.width());
     let response = ui.interact(rect, id, Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
     response.on_hover_text(text);
@@ -481,10 +492,17 @@ impl Heights {
             _ => {}
         }
         let mut focused = false;
+        let most = (cx.view.em() * MOST_OVER).round();
+        let refused = &mut self.refused;
         let mut set = |ui: &mut Ui, cx: &mut PlaceCx<'_>, key: &str, cell: Cell<'_>| {
             let entered = cell.show(ui, cx, words);
             focused |= entered.has_focus;
             if let Some(v) = entered.number {
+                let far = key == "zone" && v.abs() > most;
+                *refused = far.then_some(id);
+                if far {
+                    return;
+                }
                 cx.run("font.master.setMetric", json!({ "masters": of.drawn, "metric": at, key: v }));
             }
         };
@@ -513,6 +531,11 @@ impl Heights {
         }
         if take && focused {
             self.asked = None;
+        }
+        if self.refused == Some(id) {
+            let line = ui.allocate_space(vec2(ui.available_width(), size::line(20.0))).1;
+            let text = words.over_most.fill(&[("most", &number(most))]);
+            say_under(ui, line, id.with("refused"), text.as_str(), Look::of(ui).warn);
         }
         if let Some(filter) = &def.filter {
             let line = ui.allocate_space(vec2(ui.available_width(), size::line(20.0))).1;
