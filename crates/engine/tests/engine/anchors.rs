@@ -66,6 +66,37 @@ fn anchor_add_gives_new_anchor_and_keeps_names_unique() {
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "each add is one undo step");
 }
 
+/// The first accent of a new font, as a person makes it: the letter is built before the dot is drawn, and the dot stands
+/// where it was drawn. Each command is one undo step, the anchors with it; a second letter is built right from the start.
+#[test]
+fn the_first_accent_of_a_font_stands_where_it_was_drawn() {
+    let mut s = Session::with_document();
+    let dot = |s: &Session, glyph: &str| {
+        let b = glyphcraft_engine::model::Shape::clone(&s.font().unwrap().glyph(glyph).unwrap().layer("m01").unwrap().shapes[1]);
+        let glyphcraft_engine::model::Shape::Component(c) = b else { panic!("no component") };
+        let [.., x, y] = c.affine().as_coeffs();
+        (x, y)
+    };
+    run(&mut s, "path.addRectangle", json!({"glyph": "A", "x": 100, "y": 0, "width": 400, "height": 700}));
+    run(&mut s, "path.addRectangle", json!({"glyph": "O", "x": 100, "y": 0, "width": 500, "height": 700}));
+    run(&mut s, "glyph.addGlyphs", json!({"text": "dotaccentcomb \u{226}"}));
+    let built = s.doc().unwrap().font.clone();
+    assert_eq!(names(&built, "A", "m01"), ["top", "bottom", "ogonek"]);
+    run(&mut s, "path.addRectangle", json!({"glyph": "dotaccentcomb", "x": 150, "y": 760, "width": 100, "height": 100}));
+    assert_eq!(anchor(s.font().unwrap(), "dotaccentcomb", "_top"), (200.0, 700.0));
+    assert_eq!(dot(&s, "Adotaccent"), (100.0, 0.0));
+    run(&mut s, "edit.undo", json!({}));
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &built), "the drawing and its anchors are one step");
+    run(&mut s, "edit.redo", json!({}));
+    assert_eq!(dot(&s, "Adotaccent"), (100.0, 0.0));
+
+    let before = s.doc().unwrap().font.clone();
+    run(&mut s, "glyph.addGlyphs", json!({"text": "\u{22E}"}));
+    assert_eq!(dot(&s, "Odotaccent"), (150.0, 0.0));
+    run(&mut s, "edit.undo", json!({}));
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "O got its anchors in the same step");
+}
+
 #[test]
 fn anchor_rename_refuses_a_name_the_layer_has() {
     let mut s = Session::with_document();
