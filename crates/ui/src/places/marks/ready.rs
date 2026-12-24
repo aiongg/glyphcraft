@@ -4,7 +4,6 @@
 use std::sync::{Arc, OnceLock};
 
 use glyphcraft_engine::components::compose::components_for;
-use glyphcraft_engine::language_list::letter;
 use glyphcraft_model::glyphdata::{Category, GlyphData};
 
 use super::known::Known;
@@ -49,15 +48,6 @@ pub fn whole(data: &GlyphData, codes: &[u32]) -> Option<char> {
     table(data).iter().find(|(_, parts)| parts == codes).and_then(|(code, _)| char::from_u32(*code))
 }
 
-/// The combination `codes` as words are written, for a font that `has` those characters: with the character it has a code
-/// for, else with as many marks in the letter as Unicode can put there (`ó` with a dot beside it), in whatever order the
-/// marks come. A font without them writes the letter and each mark.
-pub fn spelled(data: &GlyphData, codes: &[u32], has: impl Fn(char) -> bool) -> String {
-    let typed: String = codes.iter().filter_map(|c| char::from_u32(*c)).collect();
-    let one = whole(data, codes).map(String::from);
-    one.into_iter().chain(letter(&typed)).find(|text| text.chars().all(&has)).unwrap_or(typed)
-}
-
 /// The marks no script owns: any letter may carry them.
 pub fn general(code: u32) -> bool {
     matches!(code, 0x300..=0x36F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F)
@@ -66,18 +56,6 @@ pub fn general(code: u32) -> bool {
 /// The characters of old encodings that show an Arabic mark by itself or on a bar.
 pub fn pictures_marks(code: u32) -> bool {
     matches!(code, 0xFC5E..=0xFC63 | 0xFCF2..=0xFCF4 | 0xFE70..=0xFE7F)
-}
-
-/// The characters of old encodings for the joined forms and ligatures of Arabic letters. One types the letters; a font may
-/// still have its forms under these codes.
-pub fn old_form(code: u32) -> bool {
-    matches!(code, 0xFB50..=0xFDFF | 0xFE80..=0xFEFC)
-}
-
-/// Whether Unicode has letters of `script` with such marks.
-pub fn takes_general(data: &GlyphData, script: &str) -> bool {
-    let of = |parts: &[u32]| parts.first().is_some_and(|c| data.script_for_code_point(*c) == Some(script));
-    table(data).iter().any(|(_, parts)| parts.get(1).is_some_and(|m| general(*m)) && of(parts))
 }
 
 /// The letters the font could have and lacks, in the order of their codes.
@@ -100,4 +78,23 @@ pub fn unbuilt(known: &Known, doc: &Doc, weight: &Weight) -> Vec<Unbuilt> {
         }
     }
     out
+}
+
+/// A mark the font lacks and some of its letters are written with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MissingMark {
+    pub code: u32,
+    pub name: Arc<str>,
+}
+
+/// The marks Unicode puts on the letters the font has, and that it lacks, in the order of their codes.
+pub fn missing_marks(known: &Known, doc: &Doc) -> Vec<MissingMark> {
+    let has = |code: u32| char::from_u32(code).is_some_and(|c| doc.letter(c).is_some());
+    let mut codes = std::collections::BTreeSet::new();
+    for (_, apart) in table(&known.data) {
+        if apart.first().is_some_and(|c| has(*c)) {
+            codes.extend(apart.iter().skip(1).copied().filter(|c| !has(*c)));
+        }
+    }
+    codes.into_iter().map(|code| MissingMark { code, name: known.data.nice_name(code).as_str().into() }).collect()
 }
