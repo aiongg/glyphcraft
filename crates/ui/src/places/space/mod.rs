@@ -27,6 +27,7 @@ use super::kit::{self, Hint, number};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
 use super::shared::mine::{CHOICE, Shelf, Texts};
+use super::shared::pan::{self, Move, Pan, Sizes};
 use super::shared::store::View;
 use super::shared::words::{PICKER, Words};
 use super::tokens::gap;
@@ -87,6 +88,7 @@ const STEPS: [f64; 3] = [1.0, 5.0, 0.5];
 const RUN: f64 = 0.7;
 /// The sizes of the letters, in points per em.
 const SIZES: std::ops::RangeInclusive<f32> = 160.0..=1600.0;
+const SIZE: f32 = 300.0;
 
 /// My text at first, and its key among the texts a font keeps.
 const FIRST: &str = "hamburgefonstiv";
@@ -134,6 +136,7 @@ pub struct Space {
     pub at: usize,
     pub size: f32,
     pub side: Side,
+    pan: Pan,
     clean: bool,
     letters: Letters,
     change: Option<Change>,
@@ -166,8 +169,9 @@ impl Default for Space {
             own: FIRST.into(),
             texts: Texts::new("space.texts", super::shared::doc::MAX_TEXT),
             at: 0,
-            size: 300.0,
+            size: SIZE,
             side: Side::Left,
+            pan: Pan::default(),
             clean: false,
             letters: Letters::default(),
             change: None,
@@ -449,6 +453,8 @@ impl Place for Space {
     fn middle(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
         let here = ui.ctx().memory(|m| m.focused()).is_none_or(|id| id == canvas.id);
         self.clean = here && cx.active && ui.input(|i| i.key_down(Key::Space)) && self.typing.is_none();
+        let sizes = Sizes { range: SIZES, usual: SIZE, actual: cx.view.em() as f32 };
+        self.pan.read(ui, canvas, self.clean, &mut self.size, &sizes);
         self.paper(ui, canvas, cx);
         // A run of presses ends by itself.
         if let Some(Change { how: How::Presses { at }, .. }) = &self.change {
@@ -474,7 +480,7 @@ impl Place for Space {
     fn keys(&self, ui: &Ui, cx: &PlaceCx<'_>) -> Vec<Hint> {
         let words = Env::of(ui).words::<SpaceWords>();
         let step = |by: usize| number(STEPS.get(by).map_or(1.0, |part| units(*part, cx.view.em())));
-        vec![
+        let mut keys = vec![
             Hint::new("← →", words.key_move.as_str()),
             Hint::new("Tab", words.key_other.as_str()),
             Hint::new("↑ ↓", words.key_next.as_str()),
@@ -482,14 +488,18 @@ impl Place for Space {
             Hint::new("Shift", step(1)),
             Hint::new("Alt", step(2)),
             Hint::new("Space", words.key_clean.as_str()),
-            Hint::new("D", words.key_draw.as_str()),
-            Hint::new("K", words.key_kern.as_str()),
-        ]
+        ];
+        keys.extend(pan::hints(ui, self.pan.moved()));
+        keys.extend([Hint::new("D", words.key_draw.as_str()), Hint::new("K", words.key_kern.as_str())]);
+        keys
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         if press.mods.command || press.mods.ctrl {
             return false;
+        }
+        if self.pan.key(press) {
+            return true;
         }
         let words = Env::of(ui).words::<SpaceWords>();
         match press.key {
@@ -546,6 +556,11 @@ impl Place for Space {
 
     fn clean(&self) -> bool {
         self.clean
+    }
+
+    fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> bool {
+        self.pan.ask(what);
+        true
     }
 
     fn settle(&mut self) {

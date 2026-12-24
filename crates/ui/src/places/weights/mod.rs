@@ -50,6 +50,7 @@ use self::styles::{ADDED, Chosen};
 use super::kit::{self, Hint, number, press, say};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
+use super::shared::pan::{self, Move, Pan, Sizes};
 use super::shared::store::View;
 use super::space::links::Links;
 use super::tokens::{Look, bold, gap, size};
@@ -191,6 +192,9 @@ pub const DEF: PlaceDef = PlaceDef {
     make: || Box::new(Weights::default()),
 };
 
+/// How many times the usual size the letters can have.
+const ZOOM: std::ops::RangeInclusive<f32> = 0.25..=20.0;
+
 /// What the middle shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
@@ -244,6 +248,10 @@ struct Change {
 /// The state of one instance of Weights.
 pub struct Weights {
     pub mode: Mode,
+    pan: Pan,
+    /// How many times the usual size the letters have, and the mode that is for.
+    zoom: f32,
+    zoom_of: Mode,
     pub show: Show,
     /// A change goes to every drawing.
     pub all: bool,
@@ -275,6 +283,9 @@ impl Default for Weights {
     fn default() -> Self {
         Weights {
             mode: Mode::Letter,
+            pan: Pan::default(),
+            zoom: 1.0,
+            zoom_of: Mode::Letter,
             show: Show::Drawings,
             all: false,
             text: "hamburgefonstiv".into(),
@@ -303,6 +314,16 @@ fn fill(text: &str, name: &str, value: &str) -> String {
 }
 
 impl Weights {
+    /// Reads what the person does to the view. `actual` is the zoom at which a font unit takes a point. Returns the zoom
+    /// before and after it.
+    fn read_view(&mut self, ui: &Ui, canvas: &Response, cx: &PlaceCx<'_>, actual: f32) -> (f32, f32) {
+        let here = ui.ctx().memory(|m| m.focused()).is_none_or(|id| id == canvas.id);
+        let space = here && cx.active && self.typing.is_none() && ui.input(|i| i.key_down(Key::Space));
+        let was = self.zoom;
+        self.pan.read(ui, canvas, space, &mut self.zoom, &Sizes { range: ZOOM, usual: 1.0, actual });
+        (was, self.zoom)
+    }
+
     /// Makes what is under way an undo step now, so that the next pass reads the font with it.
     fn finish(&mut self, cx: &mut PlaceCx<'_>) {
         cx.commit();
@@ -422,6 +443,11 @@ impl Place for Weights {
         if self.faults.work(cx) {
             ui.ctx().request_repaint();
         }
+        if self.zoom_of != self.mode {
+            self.zoom_of = self.mode;
+            self.zoom = 1.0;
+            self.pan.back();
+        }
         match self.mode {
             Mode::Letter => self.one_letter(ui, canvas, cx),
             Mode::Word => self.one_word(ui, canvas, cx),
@@ -459,6 +485,7 @@ impl Place for Weights {
         if !self.faults.list().is_empty() {
             keys.push(Hint::new("Tab", words.key_repair.as_str()));
         }
+        keys.extend(pan::hints(ui, self.pan.moved()));
         keys.push(Hint::new("D", words.key_draw.as_str()));
         keys
     }
@@ -466,6 +493,9 @@ impl Place for Weights {
     fn key(&mut self, _: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         if press.mods.command || press.mods.ctrl || press.mods.alt {
             return false;
+        }
+        if !self.shows_styles() && self.pan.key(press) {
+            return true;
         }
         let by = if matches!(press.key, Key::ArrowRight | Key::ArrowDown) { 1 } else { -1 };
         let along = matches!(press.key, Key::ArrowLeft | Key::ArrowRight);
@@ -512,6 +542,14 @@ impl Place for Weights {
             _ => {}
         }
         self.typing = None;
+    }
+
+    fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> bool {
+        let letters = !self.shows_styles();
+        if letters {
+            self.pan.ask(what);
+        }
+        letters
     }
 
     fn settle(&mut self) {

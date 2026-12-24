@@ -15,6 +15,7 @@ use crate::places::PlaceCx;
 use crate::places::kit::{self, lay, number, press, press_on, say};
 use crate::places::shared::line::Stage;
 use crate::places::shared::order::Kind;
+use crate::places::shared::pan::{Scene, key};
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, bold, font, gap, size};
 
@@ -66,9 +67,23 @@ impl Marks {
         // Above the letter there is room for what stands on it.
         let middle = (high * 1.25 + low) / 2.0;
         let start = room.center().x - letter.width as f32 * scale / 2.0;
-        let stage = Stage { origin: pos2(start, (room.center().y + middle as f32 * scale).round()), scale };
+        let usual = Stage { origin: pos2(start, (room.center().y + middle as f32 * scale).round()), scale };
+        let scene = Scene {
+            stage: usual,
+            size: self.size,
+            mark: 0.0,
+            text: key(&held),
+            held: key(&held),
+            all: (0.0, letter.width),
+            letter: (0.0, letter.width),
+            high,
+            low,
+        };
+        let stage = self.pan.place(room, &scene);
 
-        self.grab(ui, canvas, cx, &spots, &stage, words);
+        if self.drag.is_some() || !self.pan.busy() {
+            self.grab(ui, canvas, cx, &spots, &stage, words);
+        }
         let now = self.spot.as_ref().and_then(|n| spots.iter().find(|s| s.name == *n)).cloned();
         let clip = ui.painter().with_clip_rect(room.intersect(ui.clip_rect()));
         if !self.clean {
@@ -107,7 +122,11 @@ impl Marks {
         if let Some(at) = &now {
             let point = stage.point(at.x, at.y);
             clip.add(diamond(point, HELD, look.hold, look.paper));
+            // A place out of sight takes its number along.
+            let whole = ui.clip_rect();
+            ui.set_clip_rect(whole.intersect(room));
             self.number(ui, room, cx, &spots, at, point, stage.x(letter.width), words);
+            ui.set_clip_rect(whole);
         } else {
             say(ui, pos2(room.center().x, room.bottom() - gap::XL), Align2::CENTER_CENTER, words.no_places.as_str(), font(size::TEXT), look.quiet);
         }

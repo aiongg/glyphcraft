@@ -1041,7 +1041,8 @@ fn tool_slots() -> Vec<ToolSlot<&'static str>> {
 impl ShellApp for GlyphCraftApp {
     fn frame_input(&mut self) -> FrameInput {
         native_menu::poll(self);
-        let root = self.root.clone().tooltips(self.tooltips.show);
+        // In the window with places the paper moves under the pointer, also while a number in a pane has the keyboard.
+        let root = self.root.clone().tooltips(self.tooltips.show).pointer_scoped_field_wheel(self.places.is_some());
         let mut input = FrameInput::new(root).host(Arc::clone(&self.host)).commands(self.command_input());
         self.follow_theme(&mut input);
         input

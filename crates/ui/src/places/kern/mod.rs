@@ -49,6 +49,7 @@ use self::words::Found;
 use super::kit::{self, Hint, Icon, number};
 use super::shared::line::Side;
 use super::shared::order::{Flow, Order};
+use super::shared::pan::{self, Move, Pan, Sizes};
 use super::shared::scripts::beside;
 use super::shared::store::View;
 use super::shared::words::PICKER;
@@ -168,6 +169,7 @@ const RUN: f64 = 0.7;
 const FIRST: usize = 2_000;
 /// The sizes of the letters, in points per em.
 const SIZES: std::ops::RangeInclusive<f32> = 160.0..=1600.0;
+const SIZE: f32 = 300.0;
 
 /// What the pairs come from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -236,6 +238,7 @@ pub struct Kern {
     /// The letters that share the value stand behind the pair.
     share: bool,
     sheet: bool,
+    pan: Pan,
     clean: bool,
     pairs: Pairs,
     near: Near,
@@ -269,9 +272,10 @@ impl Default for Kern {
             only: Alone::default(),
             own: "Tomorrow AVAILABLE Type".into(),
             at: 0,
-            size: 300.0,
+            size: SIZE,
             share: true,
             sheet: false,
+            pan: Pan::default(),
             clean: false,
             pairs: Pairs::default(),
             near: Near::default(),
@@ -627,6 +631,10 @@ impl Place for Kern {
             self.make_shapes(&proposal, cx, &Env::of(ui).words::<KernWords>());
         }
         self.clean = here && self.mode != Mode::Groups && cx.active && ui.input(|i| i.key_down(Key::Space)) && self.typing.is_none();
+        if self.mode != Mode::Groups && !self.sheet {
+            let sizes = Sizes { range: SIZES, usual: SIZE, actual: cx.view.em() as f32 };
+            self.pan.read(ui, canvas, self.clean, &mut self.size, &sizes);
+        }
         self.paper(ui, canvas, cx);
         // A run of presses ends by itself.
         if let Some(Change { how: How::Presses { at }, .. }) = &self.change {
@@ -673,7 +681,7 @@ impl Place for Kern {
         let next = if self.mode == Mode::Own { &words.key_gap } else { &words.key_next };
         let left = self.pair.as_ref().is_some_and(|p| to_left(&cx.view, p));
         let moves = if left { &words.key_move_left } else { &words.key_move };
-        vec![
+        let mut keys = vec![
             Hint::new("← →", moves.as_str()),
             Hint::new("↑ ↓", next.as_str()),
             Hint::new("Shift", number(shift)),
@@ -682,7 +690,11 @@ impl Place for Kern {
             Hint::new("0", words.key_none.as_str()),
             Hint::new("T", words.key_type.as_str()),
             Hint::new("Space", words.key_clean.as_str()),
-        ]
+        ];
+        if !self.sheet {
+            keys.extend(pan::hints(ui, self.pan.moved()));
+        }
+        keys
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
@@ -691,6 +703,9 @@ impl Place for Kern {
         }
         if self.mode == Mode::Groups {
             return self.group_key(press, cx);
+        }
+        if !self.sheet && self.pan.key(press) {
+            return true;
         }
         let words = Env::of(ui).words::<KernWords>();
         let closed = self.pair.as_ref().is_none_or(|p| reads(&cx.view, p).is_none());
@@ -755,6 +770,14 @@ impl Place for Kern {
 
     fn clean(&self) -> bool {
         self.clean
+    }
+
+    fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> bool {
+        let pair = self.mode != Mode::Groups && !self.sheet;
+        if pair {
+            self.pan.ask(what);
+        }
+        pair
     }
 
     fn settle(&mut self) {
