@@ -506,12 +506,10 @@ impl Kern {
         self.finish(cx);
         let laid = Rc::clone(&canvas.laid);
         let mut all: Vec<(usize, usize)> = Vec::new();
-        // In a line of pairs, what stands between one pair and the next, mostly a pair turned round, is stepped over.
+        // A line made of the pairs of a group stops at those only, not at what stands between one and the next.
         let joint = |(l, g): (usize, usize)| {
             let at = laid.lines.get(l).and_then(|line| Some((line.text, pair_of(line, g)?)));
-            self.paired.as_ref().zip(at).is_some_and(|((text, pairs), (of, at))| {
-                *text == of && !pairs.contains(&at) && pairs.iter().any(|p| p.1 == at.0) && pairs.iter().any(|p| p.0 == at.1)
-            })
+            self.paired.as_ref().zip(at).is_some_and(|((text, pairs), (of, at))| *text == of && !pairs.contains(&at))
         };
         for (l, line) in laid.lines.iter().enumerate() {
             let read = |g: usize| {
