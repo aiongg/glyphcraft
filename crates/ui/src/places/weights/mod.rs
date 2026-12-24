@@ -92,7 +92,7 @@ craft::ui::words! {
         this_letter: "glyphcraftWeights.thisLetter" = "This letter";
         draw_only: "glyphcraftWeights.drawOnly" = "Draw only this letter in {weight}";
         calculate: "glyphcraftWeights.calculate" = "Calculate it again in {weight}";
-        same_width: "glyphcraftWeights.sameWidth" = "Everywhere as wide as in {weight}";
+        same_width: "glyphcraftWeights.sameWidth" = "Same width as in {weight}";
         same_already: "glyphcraftWeights.sameAlready" = "It has this width in every drawing";
         thickness: "glyphcraftWeights.thickness" = "Thickness";
         /// On the button in the options row, with the number of letters.
