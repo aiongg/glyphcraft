@@ -6,7 +6,8 @@
 //!
 //! - `matchLayers` is `true`, or a list of master ids: then a move (`selection.`, `transform.`, Reshape Segment)
 //!   reaches only those of the matching layers, and a command that adds or takes away nodes reaches them all, so that
-//!   the layers stay compatible.
+//!   the layers stay compatible. `"together"` leaves out the alternates of another range than the edited layer's
+//!   (`everyMaster` of `command.batch`, [`crate::cmd::every_master`]).
 //! - A layer takes part when it is a master, intermediate or alternate layer and the edited side of
 //!   it has the edited layer's shapes and node types ([`super::signature`]), in the same order of the
 //!   lists, since the edit names nodes by their index. With `matchLayers`, a
@@ -31,6 +32,52 @@ use crate::{EngineError, Result};
 
 /// How the id of a command that edits every matching layer ends.
 const IN_ALL_MASTERS: &str = "InAllMasters";
+
+/// The value of `matchLayers` that reaches the layers which blend with the edited one, and no alternate of another range.
+pub(in crate::cmd) const TOGETHER: &str = "together";
+
+/// How a layer is built differently from another one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::cmd) enum Differs {
+    Empty,
+    /// The lists of one path begin at different nodes.
+    Start,
+    Shapes,
+}
+
+impl Differs {
+    /// The word a reply says it with.
+    pub fn word(self) -> &'static str {
+        match self {
+            Differs::Empty => "empty",
+            Differs::Start => "start",
+            Differs::Shapes => "shapes",
+        }
+    }
+
+    pub fn reason(self) -> &'static str {
+        match self {
+            Differs::Empty => "it is empty",
+            Differs::Start => "one of the two lists a path from a handle on; Make Node First on that path's start node puts it right",
+            Differs::Shapes => "its shapes or node types differ from the edited layer's",
+        }
+    }
+}
+
+/// How the foreground of `layer` is built differently from that of `edited`; `None` when both are built the same. With
+/// `by_place`, for an edit that names nodes by their place, the lists must begin at the same node as well.
+pub(in crate::cmd) fn differs(layer: &Layer, edited: &Layer, by_place: bool) -> Option<Differs> {
+    let (own, sig) = (signature(layer.parts(LayerSide::Foreground)), signature(edited.parts(LayerSide::Foreground)));
+    if own == sig {
+        None
+    } else if own.is_empty() {
+        Some(Differs::Empty)
+    } else if own.len() == sig.len() && own.iter().zip(&sig).all(|(a, b)| a.same_from_start(b)) {
+        by_place.then_some(Differs::Start)
+    } else {
+        Some(Differs::Shapes)
+    }
+}
 
 /// Whether the command `id` moves what there is, and adds or takes away nothing.
 fn moves(id: &str) -> bool {
@@ -116,7 +163,8 @@ impl Plan {
     pub(in crate::cmd) fn of(font: &Font, p: &Params, t: &Targets) -> Result<Option<Plan>> {
         let all = all_masters(p);
         let listed = p.get("matchLayers").and_then(Value::as_array);
-        if !all && listed.is_none() && !p.bool_or("matchLayers", false)? {
+        let together = p.get("matchLayers").and_then(Value::as_str) == Some(TOGETHER);
+        if !all && !together && listed.is_none() && !p.bool_or("matchLayers", false)? {
             return Ok(None);
         }
         let r = t.resolve(font)?;
@@ -127,7 +175,9 @@ impl Plan {
         let sig = signature(r.parts);
         let only = listed.filter(|_| moves(p.command()));
         let named = |l: &Layer| only.is_none_or(|ids| ids.iter().any(|id| id.as_str() == Some(l.id.as_str())));
-        for layer in r.glyph.layers.iter().filter(|l| l.id != plan.source && l.is_source_layer() && named(l)) {
+        let rules = &r.layer.info.attrs.axis_rules;
+        let set = |l: &Layer| !together || l.info.attrs.axis_rules == *rules;
+        for layer in r.glyph.layers.iter().filter(|l| l.id != plan.source && l.is_source_layer() && named(l) && set(l)) {
             let Some(reason) = difference(layer.parts(t.side), &sig, &t.anchors) else {
                 plan.layers.push(layer.id.clone());
                 continue;
