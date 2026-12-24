@@ -190,6 +190,11 @@ pub trait Place {
         false
     }
 
+    /// A sign was typed on a key that has no name: no [`Place::key`] comes for it.
+    fn sign(&mut self, sign: char, cx: &mut PlaceCx<'_>) {
+        let _ = (sign, cx);
+    }
+
     /// The window opens the place at a thing: a letter, or a value only this place understands (`PlaceCx::open`).
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
         let _ = (at, cx);
