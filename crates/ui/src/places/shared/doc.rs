@@ -149,6 +149,12 @@ impl Doc {
             .collect()
     }
 
+    /// The items of `text`, at most `limit`: characters, `/name` for a glyph without one, and line breaks. A character the
+    /// font lacks stays in as [`Item::Missing`].
+    pub fn items(&self, text: &str, limit: usize) -> Vec<Item> {
+        parse_prefix(&self.map, text, limit).map(|(items, _)| items).unwrap_or_default()
+    }
+
     /// The letter for one character.
     pub fn letter(&self, c: char) -> Option<&Arc<str>> {
         self.map.glyph(c)

@@ -1,0 +1,157 @@
+# One canvas: Edit
+
+Edit is the place where one types, draws, spaces and kerns on the same texts. Draw, Space and Kern stand beside it until
+it replaces them. The code is `crates/ui/src/places/edit/`; the contract of a place is [`ui-places.md`](ui-places.md).
+
+## The model
+
+- **A canvas is a stack of texts** from top to bottom. They never overlap. A text has lines (Return), a size, a line
+  spacing (1 is the font's ascender to descender), a weight, height lines on or off, features and a direction. A line can
+  have a weight and features of its own (`Own`): "every weight", "without and with".
+- **One letter is held** (`Canvas::held`), by what was typed (`Spot`), so it stays the same through edits and layout. It is
+  the letter open for drawing, the one Space moves, and Kern's gap is the one before it as one reads (`Line::gap_of`).
+  `cx.focus` follows: its name, and the weight of its line.
+- **A weight pressed in the row** goes to the text of the held letter. If its line has a weight of its own, the line of the
+  pressed weight is held instead; without such a line, the held line goes there.
+- **The strip** is the one text a pane offers, above the person's. They begin at height 0 of the canvas and the strip ends
+  there, so an offer moves none of them; the view moves to show it and goes back on Close. The next offer replaces it.
+  Keep, or typing into it, makes it the person's first text.
+- **Height lines** are all the font has for every letter, on every line of a text that shows them. Names stand at the left
+  from 70 points on, on the first line and the held one.
+- **A tool changes neither text nor view** when it is chosen.
+
+### Texts are noted, not made
+
+Typing, a size or a weight chosen to look at something must not mark a font as changed, nor stand between two undo steps
+of a drawing. So the texts are a note of the font (`edit.texts`, `font.record.note`): they travel with it from its next
+save. `Place::save` keeps them on this computer too, for fonts that have none.
+
+Words, new, moved, removed and kept texts have undo steps of the canvas; looks have none. `Stack` counts the font's undo
+steps at each of its own, so Undo takes back whatever happened last, in the texts or in the font.
+
+## Coordinates
+
+| | Unit | Zero | y |
+|---|---|---|---|
+| screen | points | corner of the window | down |
+| canvas | points at zoom 1 | left end and top of the first text | down |
+| line | font units | left end, baseline | up |
+| letter | font units | its origin | up |
+
+`Eye::to_canvas` and `to_screen` go between the first two. `Eye::stage(line, x)` gives a `Stage` for a line (`x` 0) or a
+letter (its `x`): font units to the screen and back. Nothing else computes a place. Lines read from left to right begin at
+0; those read from right to left end at 1,000 (`COLUMN`), a fixed place, so that no text moves while one types.
+
+## Write a tool
+
+A folder in `edit/` with a `DEF`, a line in `TOOLS` (`tool.rs`), and `Tool`, whose methods say what they are for. Only
+`pointer` is required.
+
+- **Hit.** `pointer.hit` has everything the point is on: line, letter and half, side, gap, height line, caret place. While
+  the button is down it is what was pressed. `Line::ink_at` finds a mark or a letter by its black. Points of an outline
+  come from the toolbox.
+- **Pointer.** Hover; Press, then Click (or Double), or Drag … Drop. Act on Press only to hold something. Wheel, pinch,
+  Space and the middle button are the view's.
+- **Weight.** Read `line.view`, never `cx.view`, for anything on the canvas: lines differ, and `cx.view` follows the held
+  letter one pass later.
+- **A change** is `cx.begin`, `cx.preview`, `cx.commit`, as in every place. State it from the values before it. Another
+  tool, letter, weight or place, an undo and a save commit it and call `settle`; the canvas then sends nothing more of that
+  drag. A run of arrow presses is one change; end it in `pass`, 0.7 s after the last press.
+- **Paint** with `under` (between the height lines and the letters) and `over` (numbers, handles, fields; ids from
+  `cx.slot`). Only lines of `laid.seen(&eye)`. With Space held neither is called.
+- **Panes.** `options`, `left` (`false`: the list of letters), `right`, `keys`, and what the row of weights says.
+- **Offer** a text with `canvas.offer(Offer { by, name, text, hold }, cx)`; `canvas.like(items, cx)` makes one that looks
+  like the text at hand, `edit::item` an item. `bring` is where a letter from outside the texts comes to.
+
+## Keys
+
+In this order:
+
+1. Cmd or Ctrl with Z: the texts, if it is their turn.
+2. The rail, V P N O R T S K H, in every tool that does not type. No tool takes these for something else.
+3. The tool (`Tool::key`).
+4. Escape goes to Select, `/` to the search of the letters.
+5. The window: 1 to 9 for the weights, `\`, Escape, the keys of places.
+
+A tool that types gets every key without Cmd or Ctrl, and what they write in `typed`. Escape leaves it. Kern types a pair
+with Enter or `/`, since T is Text; Q, E, 0, G, A and X stay Kern's.
+
+## Drawing
+
+Today's canvas reads the app's one `ViewState`: a camera, a letter, a master, a text, a tool, a selection. Edit lends it
+the held letter alone, and paints every other letter itself.
+
+- Each pass: point the old window at the letter and the drawing of its line (`frame::point`), give it a text of that one
+  letter, set `view.canvas` to `Eye::lend`, show `canvas::show` with its metrics off, then `Eye::take_back`. So there is
+  one view, at any size of text, and today's tools, snapping and panels work as they are.
+- `Tool::draws` says that the held letter is left out of the painted ones.
+- At a weight nobody drew, drawing moves the text to the nearest drawing and says so, as Draw does. Space and Kern work
+  there.
+- `ViewState::tool` is never `text` in Edit. When a menu sets it, Edit takes its own Text tool and puts Select back.
+- **Two canvases side by side:** texts, view, held letter and tools are already one per slot. Only drawing is not: the slot
+  with the keys draws, the other shows its letter filled. To draw in both, `ViewState`'s camera, letter, master, tool and
+  the toolbox's selection must become one value per slot.
+
+## What is computed when
+
+| When | What |
+|---|---|
+| the texts, the font or the row of weights changed | `lay`: one ask to the engine for each weight and set of features, every line, letter and gap; 2,000 letters |
+| every pass | lines in view, by a search; their letters from kept meshes; one hit test for the pointer |
+| a letter is held | what a tool's pane says of it, kept by `Arc::ptr_eq` on the font |
+| never in a pass | anything over the 20,000 letters of the font |
+
+`cx.lines` never waits: until a font is built, lines stand unshaped with their kerning. Letters between two drawings come
+one pass later, so such a layout is made twice. Limits: 40 texts, 10,000 letters, 1,000 on a line, 2,000 lines.
+
+## Commands
+
+Tools change the font only with commands that exist: Space `spacing.*` through `space::links::shift`, `follow` and
+`release`; Kern `kerning.setPair`, `removePair`, `removeException` and `autoKern` through `kern::values` and
+`kern::groups`; drawing what the toolbox sends. New shell commands, with their rows in
+`spec/inventory/19-places-edit.toml`: `canvas.tool`, `canvas.newText`, `canvas.setText`, `canvas.moveText`,
+`canvas.removeText`, `canvas.offer`, `canvas.keep`, `canvas.close`. `places.go` takes `edit` with `tool`, `glyph`, `side`
+and `pair`.
+
+## Who owns what
+
+| Part | Files |
+|---|---|
+| Core | `edit/*.rs`, `outline/`, `typing/`, `hand/`, the commands, the wiring in `frame/` and `app/` |
+| Space | `edit/space/` |
+| Kern | `edit/kern/` |
+
+A tool that needs something of the core adds a method in a commit of its own and changes no signature.
+
+The core still has to do: drawing and typing; a page "This text" beside each tool's page of the right pane; names over the
+person's texts; the commands; lines over 1,000 letters (break a pasted one at its last space); a character the font lacked
+when it was typed and has now; `frame/mod.rs` and `canvas/text/input.rs`, which know Draw by its id for Escape and zoom;
+Undo in the menus and the top bar (`commands::fired` asks the place first, and both are on while the texts have a step).
+
+## What becomes of the old files
+
+Nobody moves a file while both windows live: import from where it is. The move comes when the old places go.
+
+| File | Now | Later |
+|---|---|---|
+| `shared/*` except `line.rs`, `pan.rs` | used | stays |
+| `shared/line.rs` | `Stage` and `Side` used | `Line` stays for Proof, Marks and pictures |
+| `shared/pan.rs` | `pinch`, `Move`, hints | stays for Marks and Weights |
+| `space/links.rs`, `alike.rs` | used by Space | to `edit/space/` |
+| `space/pane.rs` | copied into the tool | goes |
+| `space/mod.rs`, `paper.rs` | the drag, the numbers and typing are copied | goes; the margin text becomes an offer |
+| `kern/values.rs`, `groups.rs`, `group_page.rs`, `pairs.rs`, `near.rs`, `seen.rs` | used by Kern | to `edit/kern/` |
+| `kern/reading.rs` | names, joins, common pairs used | its layout goes: the engine lays out |
+| `kern/words.rs` | used for offers | to `edit/kern/` |
+| `kern/mod.rs`, `paper.rs`, `list.rs`, `pane.rs` | copied | goes |
+| `draw/look.rs`, `numbers.rs`, `stems.rs`, `behind.rs`, `rules.rs`, `pane.rs` | used by drawing; made visible to `edit` | to `edit/outline/` |
+| `draw/sight.rs`, `word.rs`, `bar.rs`, `mod.rs` | the peeks of `bar.rs` are copied | goes |
+| `canvas/**` except `text/` | used | stays |
+| `canvas/text/` | not used | stays for the window with panels |
+
+## Test it
+
+- What needs no window (texts, undo, view, layout, hit) is tested on the values: `edit/tests.rs`.
+- A tool is tested as a person uses it (`places/testing.rs`): open Edit with `places.go`, press at
+  `eye.stage(line, x).point(…)`, look at the font. For each: two texts of different size and weight, a line from right to
+  left, joined letters, a mark, a weight nobody drew, a drag that something else ends, one undo.
