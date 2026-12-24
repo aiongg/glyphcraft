@@ -11,10 +11,12 @@
 //! Anchor names are unique on each side of a layer: adding an anchor under a taken name appends
 //! underscores until it is free, and renaming to a taken name is refused. A locked anchor refuses
 //! being placed, aligned or removed. The default anchors come from
-//! `glyphcraft_components::default_anchors`.
+//! `glyphcraft_components::default_anchors`, by the names the font uses (`glyphcraft_components::own_names`).
 
 use std::collections::{BTreeSet, HashSet};
 
+use glyphcraft_components::default_anchors::font_anchors;
+use glyphcraft_components::own_names::OwnNames;
 use glyphcraft_components::{MAX_ANCHOR_NAME_LEN, MAX_LAYER_ANCHORS};
 use glyphcraft_geom::{Affine, Point, Vec2, round_to_grid};
 use glyphcraft_model::{Anchor, Font, Layer, LayerSide, MAX_COORDINATE, Shape, shown_metrics};
@@ -94,7 +96,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Anchors",
             ["Glyph"],
             Some("Cmd+U"),
-            "{glyph?: name, glyphs?: [names] (one of the two), layer?: id (default: the first master's layer), layers?: [ids]} add the default anchors each glyph's layer lacks: those of the custom glyph data, else of the built-in table (letters get top and bottom, marks their underscore anchors, ligatures named after their parts caret_1 … caret_(n-1)). Anchors already on the layer keep their place. Locked glyphs and glyphs without the layer are skipped and listed → {glyphs: [names changed], added: count, skipped: [{glyph, layer?, reason}]}",
+            "{glyph?: name, glyphs?: [names] (one of the two), layer?: id (default: the first master's layer), layers?: [ids]} add the default anchors each glyph's layer lacks: those of the custom glyph data, else of the built-in table (letters get top and bottom, marks their underscore anchors, ligatures named after their parts caret_1 … caret_(n-1)). They go by the font's own names: a layer with an anchor that marks of the same kind attach by gets no second one, and one without gets the name other letters of its case use. Anchors already on the layer keep their place. Locked glyphs and glyphs without the layer are skipped and listed → {glyphs: [names changed], added: count, skipped: [{glyph, layer?, reason}]}",
             has_doc,
             set_anchors
         )
@@ -399,6 +401,8 @@ fn default_anchors(s: &mut Session, p: &Params, label: &str, reset: bool, all_ma
     }
     let scope = super::common::scope(p, font)?;
     let masters: Vec<String> = font.masters.iter().map(|m| m.id.clone()).collect();
+    // As the font is before: with Reset, the letters that are emptied say how it names its places.
+    let own = OwnNames::of(font, &data);
     let (mut added, mut removed) = (0usize, 0usize);
     let out = s.edit(label, |font| {
         let mut out = Outcome::default();
@@ -427,20 +431,18 @@ fn default_anchors(s: &mut Session, p: &Params, label: &str, reset: bool, all_ma
                 present
             };
             let mut changed = false;
-            for id in &layers {
-                if reset {
-                    let mut g = font.glyph_mut(name)?;
-                    // A locked anchor stays where it is; the defaults skip its name.
-                    if let Some(l) = g.layers.iter_mut().find(|l| l.id == *id)
-                        && l.anchors.iter().any(|a| !a.info.locked)
-                    {
-                        let before = l.anchors.len();
-                        l.anchors.retain(|a| a.info.locked);
-                        removed = removed.saturating_add(before.saturating_sub(l.anchors.len()));
-                        changed = true;
-                    }
+            if reset {
+                let mut g = font.glyph_mut(name)?;
+                // A locked anchor stays where it is; the defaults skip its name.
+                for l in g.layers.iter_mut().filter(|l| layers.contains(&l.id) && l.anchors.iter().any(|a| !a.info.locked)) {
+                    let before = l.anchors.len();
+                    l.anchors.retain(|a| a.info.locked);
+                    removed = removed.saturating_add(before.saturating_sub(l.anchors.len()));
+                    changed = true;
                 }
-                let new = glyphcraft_components::default_anchors::default_anchors(font, &data, name, id).map_err(|e| p.bad(e.to_string()))?;
+            }
+            for id in &layers {
+                let new = font_anchors(font, &data, &own, name, id).map_err(|e| p.bad(e.to_string()))?;
                 if new.is_empty() {
                     continue;
                 }

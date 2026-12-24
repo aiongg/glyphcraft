@@ -25,20 +25,22 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **An offered text** (`Canvas::offer`) is what a tool, a panel or another place puts on the canvas: a line like the others,
   under them, so it moves none. The next offer replaces it, until somebody writes in it or changes it at its label.
 - **An empty line** goes when one leaves it, without an undo step, and with Backspace (`Stack::sweep`).
-- **Height lines** are all the font has for every letter, on the line in use when it shows them. Names stand at the left
-  from 70 points on, on its first row and the held one.
+- **Height lines** are all the font has for every letter, on the line in use when it shows them. They have no names there.
 - **A line has a label** over it (`label.rs`). Size, weight, the place on every other axis and line spacing are fields: a drag
   or a click changes them there. At its left the grip moves the line, at its right it is copied and deleted; the lower edge
   of the line in use is dragged for its line spacing, and Add Line stands under the last one. The place on the other axes is
   that of the row at the bottom, so it is the same for all lines; of more than three axes the label has those that stand away
   from where the font starts from. On a view that is zoomed in, the label stands as near to the
-  first row as without a zoom. A name of a height that would meet a label or another name is left out.
+  first row as without a zoom. A press on a
+  field brings its line into use; on another line the arrows of the choices show while the pointer is over it.
 - **The zoom** stands at the lower left in percent, with Fit Glyph beside it (`zoom.rs`): at 100 % a line has the size its label
   says.
 - **The first look** (`Canvas::settle_in`). A font without texts shows a word of its own script, as large as the paper takes
-  it, and a save leaves no trace of it until somebody writes (`Stack::made`). Texts somebody made keep their size. Either
-  stands in the middle of the paper, or begins at its edge when it is larger. Another size of the window or width of the paper fits both
+  it, and a save leaves no trace of it until somebody writes (`Stack::made`). Texts somebody made keep their size. The
+  first line begins at the upper left (`Canvas::home`), one read from right to left at the upper right. Another size of the window or width of the paper fits both
   again (`Canvas::fit_again`), until the person moves or zooms the view. A font one comes back to stands as it was left.
+- **The rulers** and the numbers under the held letter are off until one turns them on (`view.showRulers`, `view.showInfo`).
+  `Canvas::desk` is the paper beside the rulers, all of it while they are off.
 - **A tool changes neither text nor view** when it is chosen.
 - **What one has in hand stays where it is on the screen** when the look of a text changes: its size, line spacing, weight,
   features or language. That is the caret while one types, else the held letter; where neither shows, the middle of what
@@ -201,18 +203,20 @@ for one pair, and the exceptions. It is closed at first; A shows and hides it wh
 measures some thousand pairs more (`Found::go_on`), and the count of touching ones grows until all are measured.
 
 **The workspace one begins with:** the rail and Glyphs at the left, with Kerning behind it; Properties over Layers at the
-right; the axes under the canvas. Between the canvas and Properties stands a column of icons: Transform and Text; Preview;
-Palettes, Checks, History and Batch Edit. An icon opens its panel over the canvas (`Stands::Dock`). Compare, Scripts,
+right; the axes under the canvas. Between the canvas and Properties stands a column of icons: Transform, Text, Preview,
+Palettes, Checks, History and Batch Edit. An icon opens its one panel over the canvas (`Stands::Dock`). Compare, Scripts,
 Bitmaps and Tables stand in the Window menu, the older panels there under More. Kern brings Kerning to the front, and the
 next tool puts Glyphs back. Whoever goes back to Glyphs while Kern is on keeps them there, until they press Kerning
 themselves.
-Styles (`edit/styles/`) has three pages, Styles, Heights and Axes; `places.go {place: edit, styles: heights}` opens
-one.
+Masters, styles and axes have a screen of their own (`weights/`); `places.go {place: weights, view: axes}` opens one of its
+lists.
 
-**Features** (`edit/features/`) acts on the text of the held letter, or on the held line when that has features of its own.
-A tag as a pill switches the feature there, through `Stack::look`: no undo step, nothing in the font. The place Features has a
-switch with a knob, which turns the feature off in the font. A rule that is being made is tried on a copy of the font
-(`features/trial.rs`), and `Stack::show_trial` has one line shaped with that copy until the rule is kept.
+**Batch Edit** (`edit/panels/batch.rs`, the recipe and its run in `places/change/`) carries steps out on many glyphs, or on
+copies of them, as one undo step. Selected glyphs are the ones selected in Glyphs while the held glyph is among them, else the
+held one. The run works on a copy of the font on a thread of its own and lands whether the panel shows or not
+(`Batch::tend`); a font that changed meanwhile has it run again. Glyphs that come out open, closed up or no longer
+compatible are counted in the message, which opens them. A recipe is kept on this computer, and Save Recipe writes it as
+JSON.
 
 **Preview** (`edit/preview/`) shows the text of the held letter, or words of its own, through the same `lay` as the canvas,
 in a `Stack` of its own at one size: another size only scales the page, and a new text, font or line break lays it out
@@ -225,7 +229,7 @@ places that show and their panes, but nothing of the work: the canvas, its texts
 arrangement as they are (`Place::stays`), and what this computer keeps of the work stands beside all arrangements
 (`frame/work.rs`): own texts, marks, what stands behind, the letters beside in Space. The arrangement comes back after a restart. A kept panel this version does not
 have is left out, and one the kept arrangement does not know takes its first place. An arrangement has a version; one
-without it gives way to the workspace one begins with (`frame/mod.rs`, `VERSION`).
+of another version gives way to the workspace one begins with (`frame/mod.rs`, `VERSION`).
 
 **One mechanism.** `ViewState::workspace` is the arrangement in use, for this dock and for the window with panels;
 `Dock::waits` holds the other one while Edit shows. Every command that opens a panel works in both.
@@ -238,7 +242,7 @@ the check). A run works on a copy of the font in a thread of its own (`Checked` 
 `AuditMemory` to the next one, which examines only the glyphs that changed. The run that the engine keeps for commands and
 agents stays as it is, so Fix and Ignore name checks and letters, never result ids. While the list is closed only the held
 letter is checked, for the sign beside it (`Checks::sign`). Checks of the compiled files take long: they run from the
-menu of the list, and in Export, which shows the same list.
+menu of the list, and in Export, which shows the number of errors.
 
 Where the system has no windows for them (a browser, full screen), floating panels stand inside the main window. craft's
 dock has no bottom edge, so the row of weights is a part of the frame, which one can only hide.
