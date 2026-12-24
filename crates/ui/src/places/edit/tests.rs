@@ -312,3 +312,31 @@ fn a_letter_no_text_has_is_offered_and_is_not_one_of_the_texts() {
     crate::places::testing::press(&mut t, "Keep");
     assert!(saved(&mut t, "keep").contains('H'));
 }
+
+/// The canvas that draws the held letter covers the paper: the others are painted on it, once.
+#[test]
+fn the_other_letters_show_while_one_is_drawn() {
+    let mut t = edit_of(with_text("hnh", 200.0));
+    assert!(draws(&mut t));
+    t.frames.record_paint();
+    t.frame();
+    let mut paint = t.frames.take_paint().unwrap();
+    // Nobody draws this frame; egui wants to be told that its textures are not needed.
+    paint.textures_delta.clear();
+    let paper = t.app.view.canvas.rect.shrink(20.0);
+    let covers = |s: &egui::Shape| matches!(s, egui::Shape::Rect(r) if r.fill.is_opaque() && r.rect.contains_rect(paper));
+    let shapes: Vec<_> = paint.shapes.iter().map(|s| &s.shape).collect();
+    let ground = shapes.iter().rposition(|s| covers(s)).unwrap();
+    let origin = {
+        let top = t.app.models.canvas.glyph.as_ref().unwrap().ascender;
+        crate::canvas::camera::Camera::new(t.app.view.canvas, top).to_screen(Point::new(0.0, 0.0))
+    };
+    let letters = |shapes: &[&egui::Shape]| -> Vec<Rect> {
+        let meshes = shapes.iter().filter(|s| matches!(s, egui::Shape::Mesh(_))).map(|s| s.visual_bounding_rect());
+        meshes.filter(|r| paper.contains_rect(*r) && r.height() > 20.0).collect()
+    };
+    let shown = letters(&shapes[ground..]);
+    assert!(shown.iter().any(|r| r.right() < origin.x + 5.0), "the h before it: {shown:?} {origin:?}");
+    assert!(shown.iter().any(|r| r.left() > origin.x + 5.0), "the h after it: {shown:?} {origin:?}");
+    assert!(letters(&shapes[..ground]).is_empty(), "nothing is painted under the canvas");
+}
