@@ -229,7 +229,7 @@ fn is_source_folder(path: &Path) -> bool {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn fonts_in(p: &Params, folder: &Path) -> Result<Vec<PathBuf>> {
-    let entries = std::fs::read_dir(folder).map_err(|e| EngineError::Input(format!("cannot list {}: {e}", folder.display())))?;
+    let entries = crate::file_access::read_dir(folder).map_err(|e| EngineError::Input(format!("cannot list {}: {e}", folder.display())))?;
     let mut fonts = Vec::new();
     for entry in entries {
         let path = entry.map_err(|e| EngineError::Input(format!("cannot list {}: {e}", folder.display())))?.path();
@@ -1049,7 +1049,7 @@ fn componentize(_: &mut Session, v: &Value) -> Result<Value> {
 #[cfg(not(target_arch = "wasm32"))]
 fn source_beside(font: &Path) -> Result<PathBuf> {
     let folder = font.parent().filter(|f| !f.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let entries = std::fs::read_dir(folder).map_err(|e| EngineError::Input(format!("cannot list {}: {e}", folder.display())))?;
+    let entries = crate::file_access::read_dir(folder).map_err(|e| EngineError::Input(format!("cannot list {}: {e}", folder.display())))?;
     let sources = entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ufo")));
     first_by_name(sources, MAX_INPUTS)
         .map_err(|()| EngineError::Input(format!("more than {MAX_INPUTS} .ufo sources beside {}: give `reference`", font.display())))?

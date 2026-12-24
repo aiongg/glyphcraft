@@ -18,6 +18,7 @@
 //! Planned (see ROADMAP.md, M1): an embedded preview, package (directory) form.
 #![forbid(unsafe_code)]
 
+pub mod access;
 mod atomic;
 mod gzip;
 mod layout;

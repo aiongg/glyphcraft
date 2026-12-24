@@ -129,7 +129,7 @@ pub fn read_input_up_to(path: &Path, limit: usize) -> Result<Input> {
     let mut bytes = Vec::new();
     let limit = limit.min(MAX_INPUT) as u64;
     // At most one byte past the limit, whatever the file's size claims to be.
-    std::fs::File::open(path)
+    crate::file_access::open(path)
         .and_then(|f| f.take(limit + 1).read_to_end(&mut bytes))
         .map_err(|e| EngineError::Input(format!("cannot read {}: {e}", path.display())))?;
     let kind = detect(&bytes);
@@ -221,7 +221,7 @@ fn is_plain_folder(path: &Path) -> bool {
 
 /// The file names of the master UFOs the designspace at `path` lists, relative to its folder.
 pub fn designspace_ufos(path: &Path) -> Result<Vec<String>> {
-    let text = std::fs::read_to_string(path).map_err(|e| EngineError::Input(format!("cannot read {}: {e}", path.display())))?;
+    let text = crate::file_access::read_to_string(path).map_err(|e| EngineError::Input(format!("cannot read {}: {e}", path.display())))?;
     glyphcraft_io_ufo::designspace::ufo_paths(&text).map_err(|e| EngineError::Input(format!("{}: {e}", path.display())))
 }
 

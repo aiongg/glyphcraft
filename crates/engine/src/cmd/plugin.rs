@@ -286,9 +286,9 @@ fn install_module(
     registry.set_file(&id, Some(file.clone()), hash).map_err(|e| p.bad(e.to_string()))?;
     registry.set_enabled(&id, on).map_err(|e| p.bad(e.to_string()))?;
     crate::work::seal()?;
-    glyphcraft_format::output::create_dir_all(&dir).map_err(|e| EngineError::Io(format!("{}: {e}", dir.display())))?;
+    extensions::make_own_folder(&dir).map_err(EngineError::Io)?;
     let target = dir.join(&file);
-    extensions::write_file(&target, bytes).map_err(EngineError::Io)?;
+    crate::file_access::unguarded(|| extensions::write_file(&target, bytes)).map_err(EngineError::Io)?;
     let ext = s.extensions_mut();
     // The module the overwritten file held is gone with it.
     if let Some(other) = &other {
@@ -366,8 +366,8 @@ fn install_macro(s: &mut Session, p: &Params, bytes: &[u8], name: Option<&str>, 
         return Err(p.bad(format!("{} exists: pass replace: true to overwrite it", target.display())));
     }
     crate::work::seal()?;
-    glyphcraft_format::output::create_dir_all(&dir).map_err(|e| EngineError::Io(format!("{}: {e}", dir.display())))?;
-    extensions::write_file(&target, bytes).map_err(EngineError::Io)?;
+    extensions::make_own_folder(&dir).map_err(EngineError::Io)?;
+    crate::file_access::unguarded(|| extensions::write_file(&target, bytes)).map_err(EngineError::Io)?;
     let title = m.title.clone();
     s.extensions_mut().put_macro(file.clone(), m);
     let mut out = json!({"kind": "macro", "id": file, "name": title, "file": file, "path": target.display().to_string(), "enabled": true, "replaced": replaced});

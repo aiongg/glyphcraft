@@ -154,7 +154,7 @@ fn load(source: &FontSource, last_export: &[PathBuf], previous: &[Arc<Exported>]
 
 /// The font files of `folder`, by name, at most [`MAX_FONT_FILES`].
 fn list(folder: &Path) -> Result<Vec<PathBuf>, String> {
-    let entries = std::fs::read_dir(folder).map_err(|e| format!("cannot read {}: {e}", folder.display()))?;
+    let entries = file_access::read_dir(folder).map_err(|e| format!("cannot read {}: {e}", folder.display()))?;
     let mut out: Vec<PathBuf> = entries
         .take(MAX_ENTRIES)
         .filter_map(|e| e.ok())
