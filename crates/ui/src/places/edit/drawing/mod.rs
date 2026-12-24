@@ -25,6 +25,7 @@ mod sight;
 mod stays;
 pub(crate) mod stems;
 
+pub(in crate::places) use self::peeks::change_every;
 pub use self::peeks::{select_tool, selects};
 
 use std::cell::RefCell;

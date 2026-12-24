@@ -84,7 +84,7 @@ fn several(cx: &PlaceCx<'_>) -> bool {
 }
 
 /// Changes go to every weight together, or to the one that is held.
-fn change_every(cx: &mut PlaceCx<'_>) {
+pub(in crate::places) fn change_every(cx: &mut PlaceCx<'_>) {
     let view = &cx.old_window().view;
     let (every, tool) = (!view.display.match_when_editing, view.tool);
     cx.run("edit.toggleMatchWhenEditing", json!({ "on": every }));

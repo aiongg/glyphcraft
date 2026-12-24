@@ -314,6 +314,8 @@ type Step = (String, Map<String, Value>);
 fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: &mut Vec<String>) -> Option<Vec<Step>> {
     match follows(id)? {
         Follows::Matches if params.contains_key("matchLayers") => None,
+        // Its weights are chosen, as in a form that lists them.
+        Follows::Repeats if params.get("matchLayers") == Some(&Value::Bool(false)) => None,
         Follows::Matches => {
             let mut params = params.clone();
             params.insert("matchLayers".into(), Value::Bool(true));
