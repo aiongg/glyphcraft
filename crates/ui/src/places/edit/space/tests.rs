@@ -474,7 +474,13 @@ fn a_side_and_a_width_cannot_follow_each_other() {
     assert!(!loops(&[(LEFT, "n", "=o")], "o", None, ("n", Side::Right)));
 
     // A font may come with such links. A side that is let go is no follower any more, so its number can be set.
-    let links = links::Links::read(keyed(&[(LEFT, "n", "=o"), (LEFT, "o", "=n")]).font().unwrap());
+    let mut s = keyed(&[(LEFT, "n", "=o")]);
+    s.edit("a loop", |font| {
+        font.glyph_mut("o")?.info.metrics_keys.left = Some("=n".into());
+        Ok(())
+    })
+    .unwrap();
+    let links = links::Links::read(s.font().unwrap());
     let following = |links: &links::Links| links.following("o", Side::Left).iter().any(|(name, _)| &**name == "n");
     assert!(following(&links) && !following(&links.without("n", Side::Left)));
 }
@@ -487,6 +493,7 @@ fn a_glyph_that_would_follow_itself_is_not_added() {
     t.frames(2);
     go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "o", "side": "right"}));
     let before = steps(&t);
+    scroll_to(&mut t, "Add glyphs", "Properties");
     enter(&mut t, "Add glyphs", "n");
     assert_eq!((said(&mut t), steps(&t)), (json!("It follows this one already"), before));
 }
