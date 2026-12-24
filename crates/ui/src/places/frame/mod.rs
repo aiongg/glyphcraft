@@ -135,6 +135,11 @@ impl Slot {
     /// Shows the place `id`, made anew when it never showed here.
     fn show(&mut self, id: &'static str) {
         if let Some(d) = def(id) {
+            if self.place != d.id
+                && let Some(left) = self.made.get_mut(self.place)
+            {
+                left.hidden();
+            }
             self.place = d.id;
             self.made.entry(d.id).or_insert_with(d.make);
         }

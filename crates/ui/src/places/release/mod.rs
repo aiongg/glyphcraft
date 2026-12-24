@@ -303,6 +303,11 @@ impl Place for Release {
         true
     }
 
+    /// Files that are being written go on.
+    fn hidden(&mut self) {
+        self.checks.stop();
+    }
+
     /// `page` is one of the parts of a release, `folder` where the files go.
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
         self.enter(cx);
