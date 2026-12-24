@@ -456,7 +456,7 @@ impl Glyphs {
 
     /// Adds letters in one step. `tag` says what happens once they are there: `"made"` chooses them, `"open"` opens the
     /// first.
-    fn add_wishes(plan: &Plan, tag: &'static str, cx: &mut PlaceCx<'_>) {
+    pub(in crate::places) fn add_wishes(plan: &Plan, tag: &'static str, cx: &mut PlaceCx<'_>) {
         if !plan.wishes.is_empty() {
             let how = json!({ "text": plan.text(), "onExisting": "keep", "keepNames": plan.keeps_names(), "joins": true });
             cx.ask(tag, "glyph.addGlyphs", how);
@@ -506,10 +506,15 @@ impl Glyphs {
         }
     }
 
+    fn say_added(&self, reply: &Value, cx: &mut PlaceCx<'_>) {
+        if let Some(words) = &self.words {
+            Self::tell_added(words, reply, cx);
+        }
+    }
+
     /// Says which letters came into the font, with a button that takes them out again. When some were left out the notice
     /// of the command stands: it says why.
-    fn say_added(&self, reply: &Value, cx: &mut PlaceCx<'_>) {
-        let Some(words) = &self.words else { return };
+    pub(in crate::places) fn tell_added(words: &GlyphsWords, reply: &Value, cx: &mut PlaceCx<'_>) {
         if reply.get("skipped").and_then(Value::as_array).is_some_and(|skipped| !skipped.is_empty()) {
             return;
         }

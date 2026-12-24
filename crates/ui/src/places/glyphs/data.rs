@@ -752,6 +752,11 @@ impl Known {
         self.forms.ask(cx, doc)
     }
 
+    /// Whether the joined forms the font has are still being looked up.
+    pub fn is_asking(&self) -> bool {
+        self.forms.is_asking()
+    }
+
     /// Looks up which letters are out of step, when the font is another than last time.
     pub fn check_links(&mut self, cx: &mut PlaceCx<'_>) {
         let font = Arc::clone(&cx.view.doc.font);

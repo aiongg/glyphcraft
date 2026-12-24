@@ -7,6 +7,7 @@
 //! | [`eye`] | the view: the one way between the canvas and the screen |
 //! | [`hit`] | what a point is on |
 //! | [`tool`] | what a tool is, and the list of them |
+//! | [`lacks`] | the characters of a text that the font lacks, and the buttons that add them |
 //! | [`undone`] | undo and redo bring what they change into view |
 //! | [`checks`] | what is wrong in the font: the panel, and the sign at the held letter |
 //! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
@@ -30,6 +31,7 @@ pub mod hand;
 pub mod held;
 pub mod hit;
 pub mod kern;
+mod lacks;
 pub mod lay;
 pub mod layers;
 pub mod outline;
@@ -44,6 +46,7 @@ pub mod typing;
 mod undone;
 pub mod words;
 
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -303,6 +306,8 @@ pub struct Canvas {
     pub layers: layers::Layers,
     /// Whether a text has letters with colors, as it was laid out.
     colors: Option<(Rc<Laid>, TextId, bool)>,
+    /// The signs of the characters the font lacks, of the texts as they were laid out ([`cell::sign_of`]).
+    signs: (Option<Rc<Laid>>, HashMap<char, String>),
 }
 
 impl Canvas {
@@ -1082,6 +1087,22 @@ impl Canvas {
         }
     }
 
+    /// Finds the signs of the characters the font lacks.
+    fn find_signs(&mut self, cx: &mut PlaceCx<'_>) {
+        if self.signs.0.as_ref().is_some_and(|laid| Rc::ptr_eq(laid, &self.laid)) {
+            return;
+        }
+        let data = cx.old_window().session.glyph_data().ok();
+        let lacks: HashSet<char> = self.laid.lines.iter().flat_map(|line| &line.letters).filter_map(|letter| letter.missing).collect();
+        let signs = lacks.into_iter().filter_map(|c| Some((c, cell::sign_of(&cx.view.doc, data.as_deref(), c)?))).collect();
+        self.signs = (Some(Rc::clone(&self.laid)), signs);
+    }
+
+    /// The sign of a character the font lacks; `None` for one that shows nothing.
+    fn sign_of(&self, c: char) -> Option<&str> {
+        self.signs.1.get(&c).map(String::as_str)
+    }
+
     /// Takes what was painted so far back out of the pass, for a canvas that covers the paper.
     fn lift(&mut self, ctx: &egui::Context) -> Vec<Shape> {
         let Some((layer, range)) = self.painted.take() else { return Vec::new() };
@@ -1128,9 +1149,11 @@ impl Canvas {
                 match letter.missing {
                     None => ink.letter(painter, &letter.drawn, stage.point(0.0, letter.y), stage.scale, look.ink),
                     Some(c) => {
-                        let (foot, sign) = (stage.point(letter.drawn.width / 2.0, 0.0), c.to_string());
-                        let size = cell::sign_size(&line.view, &sign, stage.scale);
-                        cell::put_sign(painter, &sign, foot, size, f32::INFINITY, look.pale);
+                        let Some(sign) = self.sign_of(c) else { continue };
+                        let foot = stage.point(letter.drawn.width / 2.0, 0.0);
+                        // A number stays within the room of its letter.
+                        let most = if cell::is_number(sign) { letter.drawn.width as f32 * stage.scale } else { f32::INFINITY };
+                        cell::put_sign(painter, sign, foot, cell::sign_size(&line.view, sign, stage.scale), most, look.pale);
                     }
                 }
             }
@@ -1251,6 +1274,7 @@ pub struct Edit {
     /// [`Edit::write`] is over by then. On a slow computer several keys come in one pass.
     late: bool,
     checks: checks::Checks,
+    lacks: lacks::Lacks,
     /// The letter another place sent, until the texts are shaped.
     lead: Option<Lead>,
 }
@@ -1278,6 +1302,7 @@ impl Default for Edit {
             pressed: None,
             late: false,
             checks: checks::Checks::default(),
+            lacks: lacks::Lacks::default(),
             lead: None,
         }
     }
@@ -1715,13 +1740,16 @@ impl Place for Edit {
             tool.behind(&painter, look, ink, &self.canvas);
         }
         time("colors", || self.canvas.find_colors(look, cx));
+        self.canvas.find_signs(cx);
         time("letters", || self.canvas.paint_letters(&painter, look, ink, open));
         self.canvas.painted = Some((painter.layer_id(), first.0..painter.add(Shape::Noop).0));
         if !space {
             self.tool(|tool, canvas| tool.over(ui, canvas, cx));
             // Over what a tool that draws lays out, and before the tool is told of the next press.
             self.height_names(ui, &laid, &names, cx);
+            self.lacks.signs(ui, &self.canvas, cx);
         }
+        self.lacks.pass(ui, cx);
         if !draws {
             self.rulers(ui);
         }
@@ -1737,6 +1765,7 @@ impl Place for Edit {
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        self.lacks.right(ui, &self.canvas, cx);
         self.tool(|tool, canvas| tool.right(ui, canvas, cx));
         pane::this_text(ui, &mut self.canvas, cx);
     }
@@ -1969,6 +1998,10 @@ impl Place for Edit {
         }
         if tag == features::KEPT {
             self.features.answer(out, &mut self.canvas);
+            return;
+        }
+        if tag == lacks::TAG {
+            self.lacks.answer(out, cx);
             return;
         }
         if tag == layers::TAG {

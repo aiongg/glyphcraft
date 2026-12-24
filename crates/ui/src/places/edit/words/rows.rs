@@ -96,6 +96,7 @@ impl Lines {
         let seen: Vec<Seen> = texts.iter().enumerate().skip(first).take(end - first).map(seen).collect();
         self.shape(cx, &seen);
         let scale = LETTERS / cx.view.em() as f32;
+        let data = cx.old_window().session.glyph_data().ok();
         let mut pressed = None;
         for (at, spelled, items) in &seen {
             let row = Rect::from_min_size(pos2(room.left(), room.top() + high * *at as f32), vec2(room.width() - dress.free, high));
@@ -130,9 +131,11 @@ impl Lines {
                             Some(Item::Missing(c)) => *c,
                             _ => *c,
                         };
-                        if !c.is_whitespace() {
+                        // A number has no room here.
+                        let sign = cell::sign_of(&cx.view.doc, data.as_deref(), c);
+                        if let Some(sign) = sign.map(|sign| if cell::is_number(&sign) { cell::RING.to_string() } else { sign }) {
                             let middle = pos2(origin.x + glyph.advance as f32 * scale / 2.0, base);
-                            say_on(&painter, middle, Align2::CENTER_BOTTOM, &c.to_string(), font(LETTERS * 0.8), look.pale);
+                            say_on(&painter, middle, Align2::CENTER_BOTTOM, &sign, font(LETTERS * 0.8), look.pale);
                         }
                     }
                 }
@@ -224,7 +227,11 @@ fn plain(view: &View, items: &[Item]) -> StringLine {
     for (at, item) in order {
         let (shown, advance) = match item {
             Item::Glyph { name, .. } if view.doc.font.glyph(name).is_some() => (Shown::Glyph(Arc::clone(name)), view.get(name).width),
-            Item::Missing(c) => (Shown::Missing(*c), view.em() * MISSING),
+            // The font may have the letter since it was typed.
+            Item::Missing(c) => match view.doc.letter(*c) {
+                Some(name) => (Shown::Glyph(Arc::clone(name)), view.get(name).width),
+                None => (Shown::Missing(*c), view.em() * MISSING),
+            },
             _ => (Shown::Missing(' '), view.em() * MISSING),
         };
         line.glyphs.push(StringGlyph { shown, item: at, x: line.length, y: 0.0, advance, on: None });

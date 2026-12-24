@@ -429,7 +429,7 @@ impl Tool for Outline {
         if matches!(self.button, Some("hint" | "interpolate")) {
             options::values(ui, cx);
         }
-        if canvas.held().is_some() {
+        if canvas.held().is_some_and(|(_, letter)| letter.missing.is_none()) {
             if canvas.layers.color.here(cx, Look::of(ui)).is_some_and(|here| !here.layers().is_empty()) {
                 inset(ui, gap::L, |ui| {
                     ui.add_space(gap::S);

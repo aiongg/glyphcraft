@@ -1,5 +1,5 @@
 //! What the canvas promises its tools, without a window.
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use craft::behavior::kurbo::Point;
 use egui::{Event, Key, Modifiers, Rect, pos2, vec2};
@@ -1773,5 +1773,49 @@ fn the_line_with_the_keys_says_how_far_the_arrows_move() {
     assert_eq!(sides(&t, "n", 0).0, before + 225.0);
     for step in ["25", "250"] {
         assert!(t.frames.texts().iter().any(|run| run.text == step), "{step}");
+    }
+}
+
+/// A character the font lacks has a button under it and one in Properties, and a line that lacks several one for all.
+/// A press adds the letters in one step, with the marks they are built from, and the text shows them; nothing is added
+/// before.
+#[test]
+fn letters_the_font_lacks_are_added_from_the_text() {
+    // On the paper, or in Properties, which begins at 1,100 points.
+    let button = |t: &mut TestApp, name: &str, pane: bool| {
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let here = |e: &&serde_json::Value| e["label"] == name && (e["rect"][0].as_f64().unwrap() > 1100.0) == pane;
+        all["elements"].as_array().unwrap().iter().find(here).map(|e| e["id"].clone())
+    };
+    let ring = "Add \u{25CC}\u{301}";
+    // What is written, whether the font has the accent, what is pressed and whether in Properties, and what comes in.
+    for (text, accent, name, pane, added) in [
+        ("n\u{f3}h", true, "Add \u{f3}", false, &["oacute"][..]),
+        ("n\u{f3}h", true, "Add \u{f3}", true, &["oacute"]),
+        ("n\u{f3}h", false, "Add \u{f3}", false, &["acutecomb", "oacute"]),
+        ("nph", false, "Add p", true, &["p"]),
+        ("no\u{301}h", false, ring, false, &["acutecomb"]),
+        ("npop", false, "Add p", false, &["p"]),
+        ("npqh", false, "Add p", false, &["p"]),
+        ("npqh", false, "Add all 2", false, &["p", "q"]),
+        ("npqh", false, "Add all 2", true, &["p", "q"]),
+    ] {
+        let mut s = font();
+        if accent {
+            s.execute("glyph.addGlyphs", &json!({"text": "acutecomb"})).unwrap();
+        }
+        let mut t = edit_of(noted(s, text, 100.0));
+        t.frames(6);
+        let names = |t: &TestApp| t.app.session.font().unwrap().glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>();
+        let (before, made) = (names(&t), steps(&t));
+        let id = button(&mut t, name, pane).unwrap_or_else(|| panic!("no `{name}` for {text}, in Properties: {pane}"));
+        assert_eq!((names(&t).len(), steps(&t)), (before.len(), made), "{text}: nothing without a press");
+        t.ok("ui.click", json!({"element": id}));
+        t.frames(20);
+        let mut new: Vec<String> = names(&t).into_iter().filter(|name| !before.contains(name)).collect();
+        new.sort();
+        assert_eq!((new, steps(&t)), (added.iter().map(|name| name.to_string()).collect(), made + 1), "{text}, {name}");
+        assert!([false, true].into_iter().all(|pane| button(&mut t, name, pane).is_none()), "{text}: {name} is done");
+        assert_eq!(written(&t), [text], "the text is as it was typed");
     }
 }
