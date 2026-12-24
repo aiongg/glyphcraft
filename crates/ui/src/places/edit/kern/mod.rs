@@ -76,7 +76,7 @@ use crate::places::{PlaceCx, Press};
 pub const DEF: ToolDef = ToolDef {
     id: "kern",
     buttons: &[Button::new("kern", Icon::Kerning, Key::K, |ui| Env::of(ui).words::<EditWords>().kern.as_str().to_string())],
-    make: || Box::new(Kern::default()),
+    make: || Box::new(Kern { numbers: true, ..Kern::default() }),
 };
 
 craft::ui::words! {
@@ -387,6 +387,8 @@ pub struct Kern {
     reach: Option<Rc<reach::Reach>>,
     /// The letters the held pair is kerned with stand pale behind it.
     behind: bool,
+    /// Each kerned gap of the line in use has its value under it.
+    numbers: bool,
     page: groups_page::Page,
     sheet: sheet::Sheet,
     /// Replies to act on in the next pass: the groups the engine found, and how many pairs got a first value.
@@ -926,7 +928,7 @@ impl Tool for Kern {
     }
 
     fn save(&self) -> Value {
-        json!({ "list": self.list.save(), "behind": self.behind, "words": self.words.lists.choice() })
+        json!({ "list": self.list.save(), "behind": self.behind, "numbers": self.numbers, "words": self.words.lists.choice() })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -934,6 +936,7 @@ impl Tool for Kern {
             self.list.restore(list);
         }
         self.behind = state.get("behind").and_then(Value::as_bool).unwrap_or(false);
+        self.numbers = state.get("numbers").and_then(Value::as_bool).unwrap_or(true);
         if let Some(list) = state.get("words").and_then(Value::as_str) {
             self.words.lists.choose(list);
         }

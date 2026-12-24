@@ -427,7 +427,7 @@ impl Default for Space {
             alike: Alike::default(),
             compare: Compare::default(),
             words: Words::default(),
-            numbers: false,
+            numbers: true,
             low: RefCell::default(),
             taken: Vec::new(),
             on_number: [None; 2],
@@ -1171,14 +1171,14 @@ impl Tool for Space {
     }
 
     fn save(&self) -> Value {
-        json!({ "words": self.words.choice(), "numbers": self.numbers, "between": self.between.save(), "level": self.level.save() })
+        json!({ "words": self.words.choice(), "showNumbers": self.numbers, "between": self.between.save(), "level": self.level.save() })
     }
 
     fn restore(&mut self, state: &Value) {
         if let Some(list) = state.get("words").and_then(Value::as_str) {
             self.words.choose(list);
         }
-        self.numbers = state.get("numbers").and_then(Value::as_bool).unwrap_or(false);
+        self.numbers = state.get("showNumbers").and_then(Value::as_bool).unwrap_or(true);
         self.between.restore(state.get("between"));
         self.level.restore(state.get("level"));
     }

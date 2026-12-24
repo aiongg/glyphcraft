@@ -27,6 +27,10 @@ const NARROW: f32 = 190.0;
 /// The widths of the fields in the options bar: for a number, and for a letter to stand between.
 const NUMBER: f32 = 76.0;
 const LETTER_FIELD: f32 = 32.0;
+/// The size of the glyph between two fields, and the room it has: also for one without a width, and for a very wide one.
+const BETWEEN: f32 = 20.0;
+const LEAST: f32 = 8.0;
+const MOST: f32 = 60.0;
 
 /// The options bar: the sides and the width of the held letter, the letters it stands between, and what the canvas shows.
 pub(super) fn options(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
@@ -126,7 +130,7 @@ fn around(tool: &mut Space, ui: &mut Ui, one: Option<&Held>, cx: &mut PlaceCx<'_
             typed = Some((at, text));
         }
         if at == 0 {
-            bar::label(ui, &doc.show(&name));
+            stands(ui, &name, cx);
         }
     }
     let Some((at, text)) = typed else { return };
@@ -142,6 +146,17 @@ fn around(tool: &mut Space, ui: &mut Ui, one: Option<&Held>, cx: &mut PlaceCx<'_
         }
         None => cx.say(words.unknown.as_str()),
     }
+}
+
+/// The glyph `name` as the held weight draws it.
+fn stands(ui: &mut Ui, name: &str, cx: &PlaceCx<'_>) {
+    let drawn = cx.view.get(name);
+    let scale = BETWEEN / cx.view.em() as f32;
+    let wide = (drawn.width as f32 * scale).clamp(LEAST, MOST);
+    let rect = bar::room(ui, wide);
+    // The x-height of most fonts then stands in the middle of the bar.
+    let origin = pos2(rect.center().x - drawn.width as f32 * scale / 2.0, rect.center().y + BETWEEN * 0.3);
+    cx.ink.letter(ui.painter(), &drawn, origin, scale, Look::of(ui).ink);
 }
 
 /// What the sign at a side that no longer follows says.

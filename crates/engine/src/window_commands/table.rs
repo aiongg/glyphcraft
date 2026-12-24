@@ -843,8 +843,8 @@ pub(super) const ROWS: &[WindowSpec] = &[
     ),
     window(
         "settings.editShortcuts",
-        "Edit Shortcuts…",
-        &[],
+        "Keyboard Shortcuts…",
+        &["Help"],
         None,
         "{open?: bool (default true), command?: id} open or close the Keyboard Shortcuts dialog, on a command when one is named. ui.inspect reports it as settings.shortcutsOpen",
     ),

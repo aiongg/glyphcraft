@@ -19,7 +19,7 @@ use crate::places::tokens::{Look, gap};
 
 /// A button of the rail and the tools it stands for.
 pub struct Slot {
-    tools: &'static [&'static str],
+    pub tools: &'static [&'static str],
     /// A line stands before it: after the tools that draw, and before those that only look.
     part: bool,
 }

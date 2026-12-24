@@ -787,8 +787,8 @@ fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
 /// A click on a small number takes its letter and types into that number; so does a double click.
 #[test]
 fn a_small_number_is_typed_into_at_a_click() {
+    // They show from the start.
     let mut t = at_the_h_of_oho(300);
-    press(&mut t, "Show Numbers");
     key(&mut t, "ArrowUp", json!({}));
     let large = rect(&mut t, "Left of o");
     // The small number begins where the large one does, near the foot of the line.
