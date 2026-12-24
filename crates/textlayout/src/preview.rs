@@ -147,7 +147,7 @@ pub fn drawn(
         let Some(p) = placed_of(layout, shaped, i) else { break };
         let more = match (p.glyph.as_ref(), text.items().get(i)) {
             (Some(_), _) => 1 + p.extra.len(),
-            (None, Some(Item::Missing(c))) if !c.is_whitespace() && !c.is_control() => 1,
+            (None, Some(Item::Missing(c))) if !c.is_whitespace() && !c.is_control() && !crate::strings::is_ignorable(*c) => 1,
             _ => 0,
         };
         if more == 0 {

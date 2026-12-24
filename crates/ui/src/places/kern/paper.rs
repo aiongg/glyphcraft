@@ -2,15 +2,15 @@
 
 use std::sync::Arc;
 
-use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, CursorIcon, Layout, Rect, Response, Stroke, Ui, pos2, vec2};
 use glyphcraft_model::metric as kinds;
 use serde_json::json;
 
+use super::reading::{Reading, joined, reads, to_left};
 use super::values::{self, Pair};
 use super::words;
-use super::{Change, How, Kern, KernWords, Mode, fill, right_to_left, show, signed, value};
+use super::{Change, How, Kern, KernWords, Mode, fill, show, signed, value};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, lay, press, press_on, say};
 use crate::places::shared::line::{Line, Side, Stage};
@@ -29,7 +29,7 @@ const CELL: egui::Vec2 = vec2(104.0, 86.0);
 const CELL_LETTERS: f32 = 52.0;
 const SHEET_HEAD: f32 = 50.0;
 
-/// The letters on the paper, and which of them stands before the held gap.
+/// The letters on the paper, and which of them stands at the left of the held gap.
 struct Set {
     line: Line,
     at: usize,
@@ -46,9 +46,7 @@ impl Kern {
             message(ui, words.no_pairs.as_str(), words.no_pairs_text.as_str());
             return;
         };
-        if right_to_left(&cx.view, &pair) {
-            elsewhere(ui, cx, &words);
-        } else if self.sheet && !self.clean {
+        if self.sheet && reads(&cx.view, &pair).is_some() && !self.clean {
             self.every(ui, cx, &pair, &words);
         } else {
             self.gap(ui, canvas, cx, &pair, &words);
@@ -56,12 +54,11 @@ impl Kern {
     }
 
     /// My text, or the pair between control letters: as many of them as fit beside it.
-    fn set(&self, view: &View, pair: &Pair, scale: f32, width: f32) -> Set {
-        if self.mode == Mode::Own {
-            let letters = view.doc.letters(&self.own);
-            if letters.len() > 1 {
-                return Set { line: Line::of(view, &letters), at: self.at.min(letters.len() - 2) };
-            }
+    fn set(&self, view: &View, pair: &Pair, text: Option<&Reading>, scale: f32, width: f32) -> Set {
+        if let Some(text) = text
+            && let Some(at) = text.gaps.get(self.at).or(text.gaps.last())
+        {
+            return Set { line: Line::of(view, &text.letters), at: *at };
         }
         let (before, after) = words::around(&view.doc, pair);
         let there = |n: &&Arc<str>| view.get(n).width > 0.0;
@@ -87,15 +84,20 @@ impl Kern {
         let view = cx.view.clone();
         let em = view.em();
         let scale = self.size / em as f32;
-        let set = self.set(&view, pair, scale, w);
+        let text = (self.mode == Mode::Own).then(|| self.reading(&view));
+        let set = self.set(&view, pair, text.as_deref(), scale, w);
         let line = &set.line;
         let (Some(a), Some(b)) = (line.letters.get(set.at), line.letters.get(set.at + 1)) else { return };
         let kern = b.kern;
-        // The gap stands in the middle; a text of one's own that fits stands there as a whole.
+        let left = to_left(&view, pair);
+        let kerned = reads(&view, pair).is_some();
+        // The gap stands in the middle, and the letter read first stands still; a text of one's own that fits stands
+        // there as a whole.
         let start = if self.mode == Mode::Own && line.width as f32 * scale <= w - 60.0 {
             paper.left() + (w - line.width as f32 * scale) / 2.0
         } else {
-            paper.center().x - a.end() as f32 * scale
+            let still = if left { b.x } else { a.end() };
+            paper.center().x - still as f32 * scale
         };
         let stage = Stage { origin: pos2(start, (paper.top() + h * 0.46).round()), scale };
         let master = view.weight().and_then(|w| w.nearest()).and_then(|id| view.doc.font.master(id).ok());
@@ -105,11 +107,11 @@ impl Kern {
         let (from, to) = (stage.x(a.end()), stage.x(b.x));
 
         let room = Rect::from_x_y_ranges(from.min(to)..=from.max(to), top..=foot);
-        self.grab(ui, canvas, cx, &set, &stage, room);
+        self.grab(ui, canvas, cx, (&set, text.as_deref()), &stage, room);
         let painter = ui.painter().clone();
         if !self.clean {
             painter.hline(paper.x_range(), stage.origin.y + 0.5, Stroke::new(1.0, look.hair));
-            if self.share {
+            if self.share && kerned {
                 self.behind(ui, cx, pair, (from, to), &stage);
             }
             if kern == 0.0 {
@@ -130,8 +132,9 @@ impl Kern {
                 }
             }
             let latin = |n: &str| view.doc.order.entry(n).is_some_and(|e| e.kind.plain() != Kind::Letter);
-            let near = self.near.gap(&a.letter, &b.letter, kern, em);
-            let touch = near.is_some_and(|g| g <= 0.0) && latin(&pair.0) && latin(&pair.1);
+            let near = self.near.gap(&a.letter, &b.letter, kern, em, left);
+            let apart = if left { !joined(&view.doc, pair) } else { latin(&pair.0) && latin(&pair.1) };
+            let touch = near.is_some_and(|g| g <= 0.0) && apart;
             self.label(ui, cx, pair, pos2((from + to) / 2.0, foot + 20.0), touch, words);
         }
         self.words_below(ui, cx, pair, foot + 52.0);
@@ -158,6 +161,11 @@ impl Kern {
     /// The value under the gap: a press on it lets one type.
     fn label(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, pair: &Pair, at: egui::Pos2, touch: bool, words: &KernWords) {
         let look = Look::of(ui);
+        if reads(&cx.view, pair).is_none() {
+            self.typing = None;
+            say(ui, at, Align2::CENTER_CENTER, words.turns.as_str(), font(size::TEXT), look.quiet);
+            return;
+        }
         let shown = value(&cx.view, pair);
         let text = signed(shown);
         let colour = if shown < 0.0 {
@@ -199,10 +207,13 @@ impl Kern {
     }
 
     /// The pointer on the letters: it takes the gap, holds another gap of my text, and opens Draw on two presses.
-    fn grab(&mut self, ui: &Ui, canvas: &Response, cx: &mut PlaceCx<'_>, set: &Set, stage: &Stage, room: Rect) {
+    fn grab(&mut self, ui: &Ui, canvas: &Response, cx: &mut PlaceCx<'_>, (set, text): (&Set, Option<&Reading>), stage: &Stage, room: Rect) {
         let words = Env::of(ui).words::<KernWords>();
+        let held = self.pair.clone();
+        let kerned = held.as_ref().is_some_and(|p| reads(&cx.view, p).is_some());
+        let left = held.as_ref().is_some_and(|p| to_left(&cx.view, p));
         let (middle, half, foot) = (room.center().x, (room.width() / 2.0 + gap::S).max(REACH), room.bottom() + gap::S);
-        let near = |p: egui::Pos2| p.y < foot && (p.x - middle).abs() <= half;
+        let near = |p: egui::Pos2| kerned && p.y < foot && (p.x - middle).abs() <= half;
         let drags = matches!(&self.change, Some(Change { how: How::Drag, .. }));
         if drags || canvas.hover_pos().is_some_and(near) {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
@@ -219,7 +230,9 @@ impl Kern {
             if let Some(p) = canvas.interact_pointer_pos()
                 && canvas.dragged()
             {
-                let delta = f64::from((p.x - x) / scale).round();
+                // The second letter goes with the pointer.
+                let right = f64::from((p.x - x) / scale).round();
+                let delta = if left { -right } else { right };
                 let was = self.change.as_ref().map_or(0.0, |c| c.delta);
                 if delta != was {
                     self.move_by(delta, How::Drag, cx, &words);
@@ -239,10 +252,13 @@ impl Kern {
             if let Some(letter) = set.line.letters.get(i) {
                 cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*letter.name }));
             }
-        } else if canvas.clicked() && self.mode == Mode::Own {
+        } else if canvas.clicked()
+            && let Some(text) = text
+        {
             self.finish(cx);
-            let at = if side == Side::Left { i.saturating_sub(1) } else { i };
-            self.at = at.min(set.line.letters.len().saturating_sub(2));
+            let gap = if side == Side::Left { i.saturating_sub(1) } else { i };
+            let gap = gap.min(set.line.letters.len().saturating_sub(2));
+            self.at = text.gaps.iter().position(|g| *g == gap).unwrap_or(self.at);
         }
     }
 
@@ -271,12 +287,16 @@ impl Kern {
                 ui.painter().hline(stage.x(a.x)..=stage.x(b.end()), y + big * 0.22, Stroke::new(2.0, look.hold));
             }
         }
-        if paper.bottom() - y > 54.0 {
+        if paper.bottom() - y > 54.0 && to_left(&cx.view, pair) {
+            let first = list.iter().skip(usize::from(word.is_some())).filter(|w| w.letters.len() > 2).map(|w| w.letters.clone());
+            let text = self.words.turned_text(cx);
+            reading(ui, cx, first.chain(text), y + (paper.bottom() - y) * 0.68, true);
+        } else if paper.bottom() - y > 54.0 {
             let doc = &cx.view.doc;
             let first = list.iter().skip(usize::from(word.is_some())).map(|w| w.letters.clone());
             let text = self.words.lists.text(cx);
             let rest = text.iter().map(|w| doc.letters(w));
-            reading(ui, cx, first.chain(rest), y + (paper.bottom() - y) * 0.68);
+            reading(ui, cx, first.chain(rest), y + (paper.bottom() - y) * 0.68, false);
         }
     }
 
@@ -312,7 +332,7 @@ impl Kern {
                     }
                     let line = Line::of(&cx.view, &[&kin.pair.0, &kin.pair.1]);
                     let x = rect.center().x - line.width as f32 * scale / 2.0;
-                    let ink = if kin.gap <= 0.0 { look.bad } else { look.ink };
+                    let ink = if kin.touch { look.bad } else { look.ink };
                     Stage { origin: pos2(x, rect.top() + 48.0), scale }.draw(ui.painter(), cx.ink, &line, |_| ink);
                     if kin.own {
                         let foot = pos2(rect.center().x, rect.bottom() - gap::S);
@@ -332,8 +352,8 @@ impl Kern {
     }
 }
 
-/// A line of words to read, in the middle.
-fn reading(ui: &Ui, cx: &PlaceCx<'_>, words: impl Iterator<Item = Vec<Arc<str>>>, y: f32) {
+/// A line of words to read, in the middle; with `left` the first word stands at the right.
+fn reading(ui: &Ui, cx: &PlaceCx<'_>, words: impl Iterator<Item = Vec<Arc<str>>>, y: f32, left: bool) {
     let look = Look::of(ui);
     let paper = ui.max_rect();
     let scale = READING / cx.view.em() as f32;
@@ -350,6 +370,7 @@ fn reading(ui: &Ui, cx: &PlaceCx<'_>, words: impl Iterator<Item = Vec<Arc<str>>>
     }
     let start = paper.left() + (paper.width() - x + space) / 2.0;
     for (line, at) in &fit {
+        let at = if left { x - space - at - line.width as f32 * scale } else { *at };
         Stage { origin: pos2(start + at, y), scale }.draw(ui.painter(), cx.ink, line, |_| look.ink);
     }
 }
@@ -362,16 +383,4 @@ pub(super) fn message(ui: &Ui, title: &str, text: &str) -> egui::Pos2 {
     let below = at + vec2(0.0, 24.0);
     say(ui, below, Align2::CENTER_CENTER, text, font(size::TEXT), look.quiet);
     below
-}
-
-/// Right-to-left letters are kerned in the window with panels: this place says so and goes there.
-fn elsewhere(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &KernWords) {
-    let below = message(ui, words.rtl_title.as_str(), words.rtl_text.as_str());
-    let button = Rect::from_center_size(below + vec2(0.0, 36.0), vec2(140.0, 30.0));
-    let pressed =
-        kit::part(ui, button, "kern elsewhere", Layout::top_down(Align::Center), |ui| kit::button(ui, words.rtl_go.as_str(), true, true).clicked());
-    if pressed {
-        cx.fire(CommandRef::with_params("window.newWindow", json!({ "on": false })));
-        cx.fire(CommandRef::with_params("window.kerning", json!({ "open": true, "direction": "rtl" })));
-    }
 }

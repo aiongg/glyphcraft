@@ -11,7 +11,7 @@ use super::{How, Space, SpaceWords, Text, Typing, side_of};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, lay, number, press, say};
 use crate::places::shared::line::{Line, Side, Stage};
-use crate::places::shared::order::Kind;
+use crate::places::shared::scripts::beside;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, bold, font, size};
 
@@ -28,15 +28,10 @@ struct Set {
     own: Vec<usize>,
 }
 
-/// The letters to judge a letter of this kind by.
+/// The letters to judge `held` by: a straight and a round one of its script.
 fn control(view: &View, held: &Arc<str>) -> Vec<Arc<str>> {
-    let kind = view.doc.order.entry(held).map(|e| e.kind.plain());
-    let by = match kind {
-        Some(Kind::Upper) => ['H', 'O'],
-        Some(Kind::Figure) => ['0', '1'],
-        _ => ['n', 'o'],
-    };
-    let list: Vec<Arc<str>> = by.iter().filter_map(|c| view.doc.letter(*c)).filter(|n| view.get(n).width > 0.0).cloned().collect();
+    let mut list: Vec<Arc<str>> = beside(&view.doc, held).into_iter().flatten().filter(|n| view.get(n).width > 0.0).collect();
+    list.dedup();
     if list.is_empty() { vec![Arc::clone(held)] } else { list }
 }
 
@@ -44,7 +39,8 @@ impl Space {
     fn set(&mut self, cx: &PlaceCx<'_>) -> Set {
         let held = Arc::clone(&cx.focus.glyph);
         if self.text == Text::Own {
-            let mut names = cx.view.doc.letters(&self.own);
+            let own = self.my_text(&cx.view.doc.font);
+            let mut names = cx.view.doc.letters(&own);
             if names.is_empty() {
                 names.push(Arc::clone(&held));
             }

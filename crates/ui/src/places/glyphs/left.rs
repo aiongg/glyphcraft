@@ -11,6 +11,7 @@ use super::{Glyphs, GlyphsWords, fill};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, Icon, icon, press_on, say};
 use crate::places::shared::letters::LetterWords;
+use crate::places::shared::order::{Kind, Order};
 use crate::places::tokens::{Look, bold, font, gap, size};
 
 const ROW: f32 = 27.0;
@@ -90,6 +91,15 @@ fn line(ui: &mut Ui, cx: &PlaceCx<'_>, id: impl std::hash::Hash + std::fmt::Debu
     response
 }
 
+/// Two letters that stand for all of them: the first of the first and of the last kind of plain letters, or the first two
+/// where there is one kind.
+fn sample(order: &Order) -> Vec<Arc<str>> {
+    let mut kinds = order.sections.iter().filter(|(k, _)| matches!(k, Kind::Upper | Kind::Lower | Kind::Letter)).map(|(_, r)| r.start);
+    let first = kinds.next().unwrap_or(0);
+    let second = kinds.next_back().unwrap_or(first + 1);
+    [first, second].iter().filter_map(|i| order.entries.get(*i)).map(|e| Arc::clone(&e.name)).collect()
+}
+
 fn head(ui: &mut Ui, words: &str) {
     ui.add_space(gap::M);
     let rect = ui.allocate_space(vec2(ui.available_width(), ROW)).1;
@@ -134,9 +144,8 @@ impl Glyphs {
                 go = Some(set);
             }
         }
-        let all: Vec<Arc<str>> = ['A', 'a'].iter().filter_map(|c| doc.letter(*c)).cloned().collect();
         let row = Line {
-            before: Before::Letters(all),
+            before: Before::Letters(sample(&doc.order)),
             words: kinds.all.as_str(),
             end: doc.order.entries.len().to_string(),
             on: self.shows(&Set::All),
@@ -225,8 +234,9 @@ impl Glyphs {
                 go = Some(set);
             }
         }
-        let row = Line { before: Before::Plus, words: words.add_one.as_str(), end: String::new(), on: false, part: None };
-        let add = line(ui, cx, "add one", &row).clicked();
+        let more = if covers.is_empty() { &words.choose_languages } else { &words.all_languages };
+        let row = Line { before: Before::Plus, words: more.as_str(), end: String::new(), on: false, part: None };
+        let add = line(ui, cx, "all languages", &row).clicked();
         if let Some(set) = go {
             self.show_set(set, ui);
         } else if add {

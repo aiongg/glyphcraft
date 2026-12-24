@@ -131,7 +131,7 @@ fn a_long_text_answers_under_the_element_limit_and_continues() {
 }
 
 /// A master shapes with its own kerning; the instance halfway shapes with the kerning and widths compiled at the
-/// instance. A location is laid out by code point and says so.
+/// instance, and so does a location there.
 #[test]
 fn an_instance_line_uses_the_instance_kerning() {
     let mut s = session();
@@ -147,8 +147,7 @@ fn an_instance_line_uses_the_instance_kerning() {
     assert!((x_of(line, "V") - x_of(line, "A") - (300.0 - 60.0)).abs() < 0.01, "A is 300 wide and kerned −60 at the instance: {line}");
 
     let at = run(&mut s, "textPreview.layout", json!({"text": "AV", "location": {"wght": 500}}));
-    assert_eq!(at["shaped"], false);
-    assert!(at["message"].as_str().is_some_and(|m| m.contains("location")), "{at}");
+    assert_eq!(at["shaped"], true, "{}", at["message"]);
     let line = &at["lines"][0];
     assert!((x_of(line, "V") - x_of(line, "A") - (300.0 - 60.0)).abs() < 0.01, "kerning interpolated at the location: {line}");
 }

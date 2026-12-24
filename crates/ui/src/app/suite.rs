@@ -5,14 +5,17 @@
 //! places, the panels and the canvas ([`Suite::looks`]) all draw in it.
 //!
 //! craft knows its built-in themes and the ones installed for the family, but no theme an app brings itself. So this
-//! module puts ours at the root when it is the one chosen, and adds it to the list in Settings ([`Suite::view`]). Its id
-//! means nothing to the other apps, so it is only ever written to GlyphCraft's own choice ([`Suite::commit`]).
+//! module puts ours at the root when it is the one chosen, and adds it to the list in Settings ([`Suite::view`]).
+//!
+//! craft's store refuses a theme it has no file of, and the whole change with it. So the id of ours never reaches craft:
+//! [`Suite::commit`] and [`Suite::preview`] take it out of every change, and that ours is chosen is kept in GlyphCraft's
+//! own settings ([`Ours`]).
 
 use std::sync::Arc;
 
 use craft::theme::{
-    AppDefaults, AppId, AppSizes, Appearance, ComponentSet, Contrast, Mode, ModeChoice, Selection, Size, ThemeDef, ThemeId, ThemePair, builtins,
-    resolve_sized,
+    AppDefaults, AppId, AppSizes, Appearance, ComponentSet, Contrast, Mode, ModeChoice, Selection, Size, SuiteChoice, ThemeDef, ThemeId, ThemePair,
+    builtins, resolve_sized,
 };
 use craft::theme_store::{
     AppearanceAction, AppearanceDraft, FileKind, Problem, SelectionChange, Snapshot, StoreError, SuiteClient, SuiteView, Target,
@@ -21,6 +24,8 @@ use craft::ui::runtime::env::RootEnv;
 use craft::ui::runtime::frame::{FrameInput, FrameOutput};
 use craft::ui::shell::SuiteFollow;
 use egui::Context;
+use glyphcraft_engine::settings::{Reserved, SettingsError, UserSettings};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::places::looks;
@@ -40,8 +45,70 @@ struct MadeFrom {
     generation: u64,
 }
 
+/// Where GlyphCraft's own theme is the one chosen: for light, for dark, or both. Nothing chosen at all shows ours too,
+/// unless a theme is chosen for all apps; this is what holds ours over that one.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ours {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    light: Option<Over>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dark: Option<Over>,
+}
+
+/// The theme craft would show in the place of ours, `None` where nobody chose one. When it becomes another one, somebody
+/// chose that theme after ours: for all apps in another app, or in the question after a theme file was dropped.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Over {
+    over: Option<ThemeId>,
+}
+
+impl Ours {
+    /// As `settings` keep it; a value nobody could have written counts as none.
+    pub fn stored(settings: &UserSettings) -> Ours {
+        settings.reserved(Reserved::OwnTheme).ok().flatten().unwrap_or_default()
+    }
+
+    pub fn store(&self, settings: &mut UserSettings) -> Result<(), SettingsError> {
+        if *self == Ours::default() {
+            settings.clear_reserved(Reserved::OwnTheme);
+            return Ok(());
+        }
+        settings.set_reserved(Reserved::OwnTheme, self)
+    }
+
+    fn slots(&self) -> Slots {
+        Slots { light: self.light.is_some(), dark: self.dark.is_some() }
+    }
+}
+
+/// The modes that show our theme by choice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Slots {
+    light: bool,
+    dark: bool,
+}
+
+impl Slots {
+    /// These after `draft`: a theme it picks takes the modes it fills, ours or another, and "Same as All Apps" gives up
+    /// both first.
+    fn after(self, draft: &AppearanceDraft) -> Slots {
+        let before = if draft.same_as_all_apps { Slots::default() } else { self };
+        let slot = |picked: &Option<ThemeId>, before: bool| picked.as_ref().map_or(before, is_ours);
+        Slots { light: slot(&draft.change.theme_light, before.light), dark: slot(&draft.change.theme_dark, before.dark) }
+    }
+}
+
 pub struct Suite {
     follow: SuiteFollow,
+    app: AppId,
+    ours: Ours,
+    /// `ours` came from the settings, and is still to be compared with what craft shows.
+    unchecked: bool,
+    /// What a draft being tried out makes of `ours`.
+    trial: Option<Slots>,
+    /// The context of the last frame, for the repaint a change of ours asks for.
+    ctx: Option<Context>,
     /// The suite's last snapshot, and the same with our theme among the installed ones.
     listed: Option<(Arc<Snapshot>, Arc<Snapshot>)>,
     looks_of: Option<MadeFrom>,
@@ -66,16 +133,58 @@ fn app_id() -> Option<AppId> {
 impl Suite {
     /// A choice kept in memory only: tests, and the app until its window opens.
     pub fn memory() -> Option<Suite> {
-        Some(Suite::over(SuiteFollow::new(SuiteClient::memory(), app_id()?, defaults())))
+        Some(Suite::over(SuiteFollow::new(SuiteClient::memory(), app_id()?, defaults()), app_id()?))
     }
 
     /// The choice in the folder the apps of the family share on this computer, or in the browser's storage.
     pub fn open(ctx: &Context) -> Option<Suite> {
-        Some(Suite::over(SuiteFollow::open(ctx, app_id()?, defaults())))
+        Some(Suite::over(SuiteFollow::open(ctx, app_id()?, defaults()), app_id()?))
     }
 
-    fn over(follow: SuiteFollow) -> Suite {
-        Suite { follow, listed: None, looks_of: None }
+    /// The choice in the folder `dir`, read and written on the caller's thread.
+    #[cfg(test)]
+    pub fn at(dir: &std::path::Path) -> Option<Suite> {
+        use craft::theme_store::{Store, StoreOptions, SuiteDir, SuiteWatch};
+        let watch = SuiteWatch::inline(Store::open(&SuiteDir::at(dir), StoreOptions::new("glyphcraft tests")), || {});
+        Some(Suite::over(SuiteFollow::new(SuiteClient::new(watch), app_id()?, defaults()), app_id()?))
+    }
+
+    fn over(follow: SuiteFollow, app: AppId) -> Suite {
+        Suite { follow, app, ours: Ours::default(), unchecked: false, trial: None, ctx: None, listed: None, looks_of: None }
+    }
+
+    /// Where our theme is chosen, for the settings to keep.
+    pub fn ours(&self) -> &Ours {
+        &self.ours
+    }
+
+    /// Takes what the settings keep.
+    pub fn set_ours(&mut self, ours: Ours) {
+        if self.ours != ours {
+            self.ours = ours;
+            self.unchecked = true;
+        }
+    }
+
+    /// What craft would show without ours, changes on their way included.
+    fn beneath(&self) -> SuiteChoice {
+        self.follow.client().shown_with(&self.app, &AppearanceDraft::default())
+    }
+
+    /// Gives up ours where another theme was chosen after it.
+    fn yield_to_newer(&mut self) {
+        if self.ours == Ours::default() || !self.follow.client().selection_read() {
+            return;
+        }
+        let beneath = self.beneath();
+        self.ours.light.take_if(|ours| ours.over != beneath.theme_light);
+        self.ours.dark.take_if(|ours| ours.over != beneath.theme_dark);
+    }
+
+    fn repaint(&self) {
+        if let Some(ctx) = &self.ctx {
+            ctx.request_repaint();
+        }
     }
 
     /// Takes the theme files dropped on the window, to install them. Call it before the app reads `output`.
@@ -83,12 +192,16 @@ impl Suite {
         self.follow.take_dropped(output);
     }
 
-    /// Puts the chosen theme and how it is drawn into the frame's `input`.
+    /// Puts the chosen theme and how it is drawn into the frame's `input`. [`Self::ours`] may be another afterwards.
     pub fn frame(&mut self, ctx: &Context, input: &mut FrameInput) {
-        self.follow.frame(ctx, input);
+        self.ctx = Some(ctx.clone());
+        let changed = self.follow.frame(ctx, input);
+        if changed || std::mem::take(&mut self.unchecked) {
+            self.yield_to_newer();
+        }
         let mode = input.root.resolved(ctx).mode;
         if let Some(own) = theme::own()
-            && *self.follow.selection().theme.slot(mode) == own.def.id
+            && is_ours(self.selection().theme.slot(mode))
         {
             input.root.set_library_theme(Arc::clone(&own.def));
         }
@@ -134,14 +247,33 @@ impl Suite {
     }
 
     /// The choice that shows, every field filled.
-    pub fn selection(&self) -> &Selection {
-        self.follow.selection()
+    pub fn selection(&self) -> Selection {
+        let mut shown = self.follow.selection().clone();
+        let ours = self.trial.unwrap_or_else(|| self.ours.slots());
+        if let Some(own) = theme::own() {
+            if ours.light {
+                shown.theme.light = own.def.id.clone();
+            }
+            if ours.dark {
+                shown.theme.dark = own.def.id.clone();
+            }
+        }
+        shown
     }
 
     /// The choices and the themes for craft's Appearance group, with our theme listed, and marked where nobody chose one.
     pub fn view(&mut self) -> SuiteView {
         let mut view = self.follow.view();
         let Some(own) = theme::own() else { return view };
+        let ours = self.ours.slots();
+        for choice in [&mut view.own, &mut view.shown] {
+            if ours.light {
+                choice.theme_light = Some(own.def.id.clone());
+            }
+            if ours.dark {
+                choice.theme_dark = Some(own.def.id.clone());
+            }
+        }
         for choice in [&mut view.suite, &mut view.shown] {
             choice.theme_light.get_or_insert_with(|| own.def.id.clone());
             choice.theme_dark.get_or_insert_with(|| own.def.id.clone());
@@ -170,22 +302,29 @@ impl Suite {
 
     /// Shows `draft` over the choice, in this window only and without keeping it; `None` shows the choice again.
     pub fn preview(&mut self, draft: Option<&AppearanceDraft>) {
-        self.follow.preview(draft);
+        let trial = draft.map(|draft| self.ours.slots().after(draft));
+        let rest = draft.cloned().map(without_ours);
+        self.follow.preview(rest.as_ref());
+        if self.trial != trial {
+            self.trial = trial;
+            self.repaint();
+        }
     }
 
-    /// Keeps `draft` where it says: for GlyphCraft, or for all apps. Our own theme picked for all apps is kept for
-    /// GlyphCraft, and the other apps keep the theme they have.
-    pub fn commit(&mut self, mut draft: AppearanceDraft) {
-        let ours = if draft.target == Target::AllApps { take_ours(&mut draft.change) } else { SelectionChange::default() };
-        self.follow.commit(draft);
-        if !ours.is_empty() {
-            self.follow.choose(ours);
-        }
+    /// Keeps `draft` where it says: for GlyphCraft, or for all apps. Our own theme picked for all apps is chosen for
+    /// GlyphCraft, and the other apps keep the theme they have. The caller writes [`Self::ours`] to the settings.
+    pub fn commit(&mut self, draft: AppearanceDraft) {
+        let Slots { light, dark } = self.ours.slots().after(&draft);
+        self.trial = None;
+        self.follow.commit(without_ours(draft));
+        let SuiteChoice { theme_light, theme_dark, .. } = self.beneath();
+        self.ours = Ours { light: light.then_some(Over { over: theme_light }), dark: dark.then_some(Over { over: theme_dark }) };
+        self.repaint();
     }
 
     /// Whether `draft` asks for something only GlyphCraft can show, for all apps.
     pub fn stays_here(draft: &AppearanceDraft) -> bool {
-        draft.target == Target::AllApps && !take_ours(&mut draft.change.clone()).is_empty()
+        draft.target == Target::AllApps && [&draft.change.theme_light, &draft.change.theme_dark].into_iter().flatten().any(is_ours)
     }
 
     /// Runs what the group's list asked for: installs, removes or marks a theme. Ours is no file of the library, so it can
@@ -244,49 +383,17 @@ impl Suite {
     }
 }
 
-/// Takes our theme out of `change`, and returns what it was picked for.
-fn take_ours(change: &mut SelectionChange) -> SelectionChange {
-    let ours = |id: &mut ThemeId| id.as_str() == theme::ID;
-    SelectionChange { theme_light: change.theme_light.take_if(ours), theme_dark: change.theme_dark.take_if(ours), ..SelectionChange::default() }
+fn is_ours(id: &ThemeId) -> bool {
+    id.as_str() == theme::ID
+}
+
+/// `draft` as craft may have it.
+fn without_ours(mut draft: AppearanceDraft) -> AppearanceDraft {
+    draft.change.theme_light.take_if(|id| is_ours(id));
+    draft.change.theme_dark.take_if(|id| is_ours(id));
+    draft
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
-mod tests {
-    use craft::theme_store::Scope;
-
-    use super::*;
-
-    fn pick(suite: &Suite, name: &str, target: Target) -> AppearanceDraft {
-        AppearanceDraft { target, change: SelectionChange::pick_theme(&suite.find(name).unwrap()), ..AppearanceDraft::default() }
-    }
-
-    /// Nobody chose a theme: ours shows, and it is listed and marked. All Apps never hears of it, and keeps the theme it
-    /// has when ours is picked there.
-    #[test]
-    fn our_theme_is_the_default_and_stays_ours() {
-        let mut suite = Suite::memory().unwrap();
-        assert_eq!(suite.selection().theme.light.as_str(), theme::ID);
-        let view = suite.view();
-        assert_eq!(view.shown.theme_dark.as_ref().unwrap().as_str(), theme::ID);
-        assert!(view.snapshot.app_themes().iter().any(|def| def.id.as_str() == theme::ID));
-        assert!(Arc::ptr_eq(&view.snapshot, &suite.view().snapshot), "the list keeps its pictures");
-
-        let all = pick(&suite, "Nord", Target::AllApps);
-        suite.commit(all);
-        suite.follow.sync();
-        assert_eq!(suite.selection().theme.dark.as_str(), "craft.nord");
-        let mut ours = pick(&suite, "GlyphCraft", Target::AllApps);
-        ours.change.mode = Some(ModeChoice::Dark);
-        assert!(Suite::stays_here(&ours));
-        suite.commit(ours);
-        for _ in 0..4 {
-            suite.follow.sync();
-        }
-        assert_eq!(suite.selection().theme.dark.as_str(), theme::ID, "this app shows it");
-        let kept = suite.follow.client().accepted().clone();
-        assert_eq!(kept.suite.theme_dark.as_ref().unwrap().as_str(), "craft.nord", "the others keep theirs");
-        assert_eq!(kept.suite.mode, Some(ModeChoice::Dark));
-        assert_eq!(kept.entry(&Scope::App(app_id().unwrap())).theme_light.unwrap().as_str(), theme::ID);
-    }
-}
+#[path = "suite_tests.rs"]
+mod tests;

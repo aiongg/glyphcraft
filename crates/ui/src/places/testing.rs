@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Axis, Instance, Layer};
+use glyphcraft_model::{Axis, Font, Instance, Layer};
 use serde_json::{Value, json};
 
 use crate::testing::TestApp;
@@ -47,6 +47,30 @@ pub fn font() -> Session {
         s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["h"], "layer": master, "value": "=n"})).unwrap();
     }
     s
+}
+
+/// A font whose letters are the characters `drawn`, each a box, and `empty`, each with nothing in it.
+pub fn font_of(drawn: &[u32], empty: &[u32]) -> Session {
+    let shapes = font().font().unwrap().glyph("n").unwrap().layers[0].shapes.clone();
+    let mut font = Font::new("Test");
+    font.glyphs = Default::default();
+    for (i, code) in drawn.iter().chain(empty).enumerate() {
+        let name = if *code > 0xFFFF { format!("u{code:X}") } else { format!("uni{code:04X}") };
+        font.add_glyph(&name, vec![*code], 500.0).unwrap();
+        if i < drawn.len() {
+            font.glyph_mut(&name).unwrap().layers[0].shapes = shapes.clone();
+        }
+    }
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    s
+}
+
+/// The characters of a language, by its script and id: `thai/th`.
+pub fn characters(key: &str) -> Vec<u32> {
+    let sets = glyphcraft_engine::glyph_data::language_sets().unwrap();
+    let set = sets.iter().find(|l| format!("{}/{}", l.script, l.id) == key).unwrap_or_else(|| panic!("no language {key}"));
+    set.characters.iter().copied().filter(|c| char::from_u32(*c).is_some_and(|c| !c.is_whitespace() && !c.is_control())).collect()
 }
 
 pub fn masters(s: &Session) -> Vec<String> {
@@ -121,4 +145,28 @@ pub fn element(t: &mut TestApp, name: &str) -> String {
     let all = t.ok("ui.elements", json!({"limit": 1000}));
     let found = all["elements"].as_array().unwrap().iter().find(|e| e["label"].as_str().is_some_and(|n| n.starts_with(name)));
     found.unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].as_str().unwrap().to_string()
+}
+
+/// Presses the first control whose name starts with `name`.
+pub fn press(t: &mut TestApp, name: &str) {
+    let id = element(t, name);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+}
+
+/// Picks where a set or a text is kept, in the choice that stands furthest to the left: `In this font` or
+/// `On this computer`.
+pub fn keep(t: &mut TestApp, shelf: &str) {
+    let all = t.ok("ui.elements", json!({"limit": 5000}));
+    let mut choices: Vec<&Value> = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Kept").collect();
+    choices.sort_by(|a, b| a["rect"][0].as_f64().unwrap().total_cmp(&b["rect"][0].as_f64().unwrap()));
+    let id = choices.first().unwrap_or_else(|| panic!("nothing to choose in {all}"))["id"].clone();
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(3);
+    press(t, shelf);
+}
+
+/// What the font keeps under `name` in its record; `null` when nothing.
+pub fn kept(t: &TestApp, name: &str) -> Value {
+    glyphcraft_engine::font_record::get(t.app.session.font().unwrap(), name).map_or(Value::Null, |(_, value)| value)
 }

@@ -12,6 +12,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use harfrust::{FontFuncs, GlyphId, ShapeOptions, ShapePlan, ShaperFont};
 
+use read_fonts::TableProvider as _;
+
 use crate::{MAX_FEATURES, MAX_PLANS, MAX_PRIVATE_USE, MAX_TEXT_BYTES, ShapeError, Tag};
 
 /// Most bytes in a request's language tag. BCP 47 tags in use are far shorter.
@@ -21,6 +23,8 @@ pub const MAX_LOCATION_AXES: usize = 64;
 /// Largest advance, in font units, a live advance function may give; larger values are clamped
 /// so the shaper's sums stay far from `i32` overflow.
 const MAX_LIVE_ADVANCE: i32 = 1 << 20;
+/// The glyph a dropped default-ignorable character stands as while the text is shaped.
+const HIDDEN_GLYPH: GlyphId = GlyphId::new(u32::MAX);
 
 /// A layout font ready for shaping. Share it behind an `Arc`; the plan cache lives inside and is
 /// safe to use from several threads.
@@ -29,7 +33,7 @@ pub struct ShapingFont {
     font: harfrust::Font,
     /// Code point to glyph id, for glyphs reached through private-use code points; sorted by
     /// code point, one entry per code point.
-    private_use: Vec<(u32, u16)>,
+    private_use: Arc<[(u32, u16)]>,
     /// Least recently used first; at most [`MAX_PLANS`].
     plans: Mutex<Vec<(PlanKey, Arc<ShapePlan>)>>,
 }
@@ -63,14 +67,23 @@ impl ShapingFont {
         if private_use.len() > MAX_PRIVATE_USE {
             return Err(ShapeError::TooManyPrivateUse { limit: MAX_PRIVATE_USE });
         }
+        let mut map = private_use.to_vec();
+        map.sort_by_key(|(cp, _)| *cp);
+        map.dedup_by_key(|(cp, _)| *cp);
+        Self::read(bytes, Arc::from(map))
+    }
+
+    /// Another state of this font, with the same glyphs: `bytes` with this font's private-use code points.
+    pub fn with_bytes(&self, bytes: Arc<[u8]>) -> Result<Self, ShapeError> {
+        Self::read(bytes, Arc::clone(&self.private_use))
+    }
+
+    fn read(bytes: Arc<[u8]>, private_use: Arc<[(u32, u16)]>) -> Result<Self, ShapeError> {
         read_fonts::FontRef::new(&bytes).map_err(|e| ShapeError::Font(e.to_string()))?;
         let shared: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(Arc::clone(&bytes));
         let font = harfrust::Font::new(read_fonts::model::Blob::Shared(shared), 0)
             .ok_or_else(|| ShapeError::Font("the data holds no font in a supported format".into()))?;
-        let mut map = private_use.to_vec();
-        map.sort_by_key(|(cp, _)| *cp);
-        map.dedup_by_key(|(cp, _)| *cp);
-        Ok(Self { bytes, font, private_use: map, plans: Mutex::new(Vec::new()) })
+        Ok(Self { bytes, font, private_use, plans: Mutex::new(Vec::new()) })
     }
 
     /// The same font at a location of its design space, axis tag to user-space value. Axes the
@@ -85,7 +98,7 @@ impl ShapingFont {
             .map(|(tag, value)| read_fonts::model::Variation::new(*tag, *value))
             .collect();
         let font = self.font.instance_builder().variations(variations).build();
-        Self { bytes: Arc::clone(&self.bytes), font, private_use: self.private_use.clone(), plans: Mutex::new(Vec::new()) }
+        Self { bytes: Arc::clone(&self.bytes), font, private_use: Arc::clone(&self.private_use), plans: Mutex::new(Vec::new()) }
     }
 
     pub fn bytes(&self) -> &[u8] {
@@ -100,6 +113,14 @@ impl ShapingFont {
     /// The font's units per em.
     pub fn units_per_em(&self) -> u16 {
         self.font.units_per_em()
+    }
+
+    /// The glyph the font's own `cmap` gives each of `text`'s characters.
+    pub fn nominal(&self, text: impl IntoIterator<Item = char>) -> Vec<Option<u16>> {
+        let font = read_fonts::FontRef::new(&self.bytes).ok();
+        let cmap = font.as_ref().and_then(|f| f.cmap().ok());
+        let glyph = |c: char| u16::try_from(cmap.as_ref()?.map_codepoint(c)?.to_u32()).ok().filter(|g| *g != 0);
+        text.into_iter().map(glyph).collect()
     }
 
     /// The glyph a private-use code point stands for.
@@ -234,6 +255,9 @@ pub struct ShapeRequest<'a> {
     /// `VORG` and their defaults in vertical runs; `None` from the function keeps the font's.
     /// `None` here reads the font.
     pub vertical: Option<&'a dyn Fn(u16) -> Option<VerticalMetrics>>,
+    /// Leaves the glyphs of default-ignorable characters (joiners, variation selectors) out of the
+    /// result; `false` gives a blank glyph without an advance for each.
+    pub drop_ignorable: bool,
 }
 
 /// A glyph's vertical metrics, font units.
@@ -249,7 +273,16 @@ pub struct VerticalMetrics {
 impl<'a> ShapeRequest<'a> {
     /// Left-to-right text with the default features and the font's advances.
     pub fn new(text: &'a str) -> Self {
-        Self { text, direction: Direction::LeftToRight, script: None, language: None, features: &[], advances: None, vertical: None }
+        Self {
+            text,
+            direction: Direction::LeftToRight,
+            script: None,
+            language: None,
+            features: &[],
+            advances: None,
+            vertical: None,
+            drop_ignorable: false,
+        }
     }
 }
 
@@ -341,6 +374,10 @@ pub fn shape(font: &ShapingFont, req: &ShapeRequest) -> Result<Vec<ShapedGlyph>,
     buffer.set_direction(direction);
     buffer.set_script(req.script.and_then(harfrust::Script::from_iso15924_tag));
     buffer.set_language(language);
+    if req.drop_ignorable {
+        // Hidden glyphs lose their advance and take this id, which no font has; they go below.
+        buffer.set_invisible_glyph(Some(HIDDEN_GLYPH));
+    }
     // Fills only what is unset: the script, from the first character that has one.
     buffer.guess_segment_properties();
     if buffer.direction() != direction {
@@ -375,6 +412,7 @@ pub fn shape(font: &ShapingFont, req: &ShapeRequest) -> Result<Vec<ShapedGlyph>,
         .glyph_infos()
         .iter()
         .zip(buffer.glyph_positions())
+        .filter(|(info, _)| info.glyph_id != HIDDEN_GLYPH.to_u32())
         .map(|(info, pos)| ShapedGlyph {
             glyph: u16::try_from(info.glyph_id).unwrap_or(0),
             cluster: info.cluster,

@@ -1,0 +1,67 @@
+# Source: GlyphCraft's own window design (docs/ui-places.md); the reference has no counterpart.
+# Date:   2026-12-24
+
+[[behavior]]
+id = "places.marks.spots"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Places of Marks shows a letter with every place where marks sit on it, all the marks that sit at the held place in pale behind it, and below it the letter with each of these marks. For a mark it shows a letter it sits on, and the letters it sits on below. The names of the places are the anchors of the font, the usual ones in words."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.marks.move"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A place moves by dragging, with the arrow keys, or by a typed number, in the held weight or in every weight by as much; one drag or run of presses is one undo step. At a weight between two drawings both change. Letters built from the letter follow. A place that comes from a part of the letter is moved there, or the letter gets one of its own."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.marks.give"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The letters that lack the held place in one of their drawings are listed: those the usual places are meant for, and those of a kind and script of which most have it. One press gives it to all, where the letters of their kind and script have it, else at the usual spot."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.marks.build"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Letters with marks that have a code of their own, that the font lacks and has the letter, the marks and their places for, are shown put together. A press builds one, all with the held letter, or all of the font, in every weight."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.marks.table"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The marks stand in a table with their forms: normal, for capitals, narrow, other forms, stacked. The pane says which letters are built with one, opens it in Draw, starts a missing form from the normal one, and makes one drawing of two marks."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.marks.sheet"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Marks opens on a sheet of the letters of a script with the marks the font has for it, each combination as a line of text shows it: joined, in clusters, with the marks where the font puts them. One chooses the script, capitals, the form in a word of letters that join, and a mark every letter carries already. A language narrows the sheet to what it writes; all languages stand in one list, those the font covers first. A mark without a place is a dot; in the sheet of a language the letter stands pale with a ring."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = ["A mark that a language lists by itself goes on every letter of it; one that stands only in a listed sequence goes on that letter."]
+
+[[behavior]]
+id = "places.marks.combination"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The held combination stands large in the right pane, at every weight in the row, and in words of the word lists. For each mark the pane names the place on the letter and the place on the mark that hold it and opens either; a missing place is given there. A combination that Unicode has as one letter is built from there."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.marks.looked"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Tab says that the held combination looks right and goes to the next one not looked at. Its cell gets a dot, which changes when one of its places moves in a drawing. The list of languages counts what was looked at. This is kept on the computer with the state of the window, not in the font."
+ref = "docs/ui-places.md"
+status = "inferred"

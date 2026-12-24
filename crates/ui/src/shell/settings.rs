@@ -26,7 +26,7 @@ pub const COMMANDS: &[UiCommand] = &[
         label: "Settings…",
         menu: &["Edit"],
         shortcut: Some("Cmd+Comma"),
-        params: "{section?: \"userSettings\" | \"appearance\" | \"editing\" | \"export\" | \"sampleStrings\" | \"wordLists\" | \"sharing\" | \"addons\" | \"shortcuts\", open?: bool, cancel?: bool, group?: number, list?: id} open the Settings window (open: false closes it and keeps the changes; cancel: true closes it and puts the settings back as they were when it opened), on a section or else on the section last shown; a section that is not available is refused. group marks a group of the Sample Strings section, list a list of the Word Lists section. ui.inspect reports the window as settings: {open, section, sections: [{id, label, available, reason?}], group, list, shortcutsOpen}",
+        params: "{section?: \"userSettings\" | \"appearance\" | \"editing\" | \"export\" | \"sampleStrings\" | \"languages\" | \"wordLists\" | \"sharing\" | \"addons\" | \"shortcuts\", open?: bool, cancel?: bool, group?: number, list?: id, language?: id} open the Settings window (open: false closes it and keeps the changes; cancel: true closes it and puts the settings back as they were when it opened), on a section or else on the section last shown; a section that is not available is refused. group marks a group of the Sample Strings section, list a list of the Word Lists section, language a language of the Languages section. ui.inspect reports the window as settings: {open, section, sections: [{id, label, available, reason?}], group, list, language, shortcutsOpen}",
     },
     UiCommand {
         id: "app.appearance",
@@ -55,7 +55,7 @@ pub const USER_SETTINGS: &str = "userSettings";
 
 /// What Cancel puts back beside the preferences: the data the sections edit through commands of their own. Not the
 /// devices trusted to see External Preview: a trust that was taken back stays so.
-const PUT_BACK: &[Reserved] = &[Reserved::SampleStrings, Reserved::WordLists, Reserved::Shortcuts];
+const PUT_BACK: &[Reserved] = &[Reserved::SampleStrings, Reserved::Languages, Reserved::WordLists, Reserved::Shortcuts];
 
 /// The sections the window lists.
 pub fn listed() -> impl Iterator<Item = &'static SectionDef> {
@@ -76,6 +76,8 @@ pub struct SettingsState {
     pub group: usize,
     /// The id of the list the Word Lists section shows; the first one while there is none with it.
     pub word_list: String,
+    /// The id of the language the Languages section shows; the first one while there is none with it.
+    pub language: String,
     /// The External Preview devices already asked about with the notice.
     pub noticed: Vec<String>,
     /// The Keyboard Shortcuts dialog.
@@ -102,7 +104,7 @@ pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
         .collect();
     out.insert(
         "settings".into(),
-        json!({"open": st.open, "section": current(st), "sections": sections, "group": st.group, "list": st.word_list, "shortcutsOpen": st.shortcuts.open}),
+        json!({"open": st.open, "section": current(st), "sections": sections, "group": st.group, "list": st.word_list, "language": st.language, "shortcutsOpen": st.shortcuts.open}),
     );
 }
 
@@ -156,9 +158,18 @@ fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         }
         list => list.map(str::to_string),
     };
+    let language = match params::string(p, "language")? {
+        Some(id) if !app.session.languages().is_ok_and(|all| all.iter().any(|l| l.id == id)) => {
+            return Err(format!("there is no language `{}`", params::quoted(id)));
+        }
+        language => language.map(str::to_string),
+    };
     let st = &mut app.view.settings;
     if let Some(list) = list {
         st.word_list = list;
+    }
+    if let Some(language) = language {
+        st.language = language;
     }
     if let Some(s) = section {
         st.section = s.to_string();
@@ -176,9 +187,14 @@ fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     }
     let Some(opened) = st.opened.take() else { return Ok(()) };
     let draft = std::mem::take(&mut st.draft);
-    if let Some(suite) = &mut app.suite {
-        if cancel || draft == AppearanceDraft::default() { suite.preview(None) } else { suite.commit(draft) }
-    }
+    let kept = if cancel || draft == AppearanceDraft::default() {
+        if let Some(suite) = &mut app.suite {
+            suite.preview(None);
+        }
+        Ok(())
+    } else {
+        keep_theme(app, draft)
+    };
     if cancel {
         return put_back(app.session.settings_mut(), &opened);
     }
@@ -187,7 +203,14 @@ fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     if new_window != opened.get_bool(design) {
         crate::places::commands::switch(app, new_window.unwrap_or(false));
     }
-    Ok(())
+    kept
+}
+
+/// Keeps the theme `draft` picks: in the choice of the family, and in our settings where it is GlyphCraft's own.
+fn keep_theme(app: &mut GlyphCraftApp, draft: AppearanceDraft) -> Result<(), String> {
+    let Some(suite) = &mut app.suite else { return Ok(()) };
+    suite.commit(draft);
+    suite.ours().store(app.session.settings_mut()).map_err(|e| e.to_string())
 }
 
 /// The value at `key`, one of the names the family's choice has for it.
@@ -220,10 +243,9 @@ fn appearance(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     if st.open {
         let change = std::mem::take(&mut st.draft.change).then(change);
         st.draft = AppearanceDraft { target, same_as_all_apps, change };
-    } else {
-        suite.commit(AppearanceDraft { target, same_as_all_apps, change });
+        return Ok(());
     }
-    Ok(())
+    keep_theme(app, AppearanceDraft { target, same_as_all_apps, change })
 }
 
 /// Gives the preferences and the data in [`PUT_BACK`] the values they have in `opened`.

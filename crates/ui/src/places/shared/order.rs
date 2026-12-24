@@ -4,6 +4,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use glyphcraft_model::{Font, Glyph, PropsCache, Shape};
+use glyphcraft_spacing::kerning::Direction;
+use glyphcraft_textlayout::bidi::is_strong_rtl;
 
 /// The kinds of letters, in the order the list shows them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -46,6 +48,38 @@ impl Kind {
     }
 }
 
+/// Which way a letter is read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Flow {
+    /// A sign: it goes with the letters beside it.
+    #[default]
+    Either,
+    /// From left to right: letters of most scripts, and the figures of all.
+    ToRight,
+    /// From right to left: Hebrew, Arabic and the scripts like them.
+    ToLeft,
+}
+
+impl Flow {
+    fn of(c: char) -> Flow {
+        if is_strong_rtl(c) {
+            Flow::ToLeft
+        } else if c.is_alphanumeric() {
+            Flow::ToRight
+        } else {
+            Flow::Either
+        }
+    }
+}
+
+/// Two letters that stand side by side, in the order they are read, and the direction whose kerning applies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reads<'n> {
+    pub direction: Direction,
+    pub first: &'n str,
+    pub second: &'n str,
+}
+
 /// What a list needs to know of a glyph.
 #[derive(Clone, Debug)]
 pub struct Entry {
@@ -55,6 +89,7 @@ pub struct Entry {
     pub base: Arc<str>,
     /// Its first code point.
     pub code: Option<u32>,
+    pub flow: Flow,
 }
 
 /// The font's letters, sorted.
@@ -68,6 +103,32 @@ pub struct Order {
     pub sections: Vec<(Kind, std::ops::Range<usize>)>,
     /// The letters made of each base, in list order.
     pub family: HashMap<Arc<str>, Vec<Arc<str>>>,
+    /// Some letter is read from right to left.
+    pub to_left: bool,
+}
+
+/// Which way `glyph` is read: by its character, by what the font says, or by the letter it is a form or a part of
+/// (`reh-ar.fina`, `lam_alef-ar`).
+fn flow_of(font: &Font, glyph: &Glyph, base: Option<&str>) -> Flow {
+    fn own(glyph: &Glyph) -> Option<Flow> {
+        let private = |c: &char| matches!(u32::from(*c), 0xE000..=0xF8FF | 0xF_0000..=0x10_FFFF);
+        glyph.unicodes.iter().filter_map(|u| char::from_u32(*u)).find(|c| !c.is_control() && !private(c)).map(Flow::of)
+    }
+    if let Some(flow) = own(glyph) {
+        return flow;
+    }
+    match glyph.info.direction.as_deref() {
+        Some("LTR") => return Flow::ToRight,
+        Some("RTL") => return Flow::ToLeft,
+        _ => {}
+    }
+    let named = |name: &str| font.glyph(name).and_then(|g| own(g));
+    let plain = glyph.name.split_once('.').map_or(glyph.name.as_str(), |(plain, _)| plain);
+    let first = || {
+        let (stem, script) = plain.rsplit_once('-')?;
+        named(&format!("{}-{script}", stem.split_once('_')?.0))
+    };
+    named(plain).or_else(first).or_else(|| base.and_then(named)).unwrap_or_default()
 }
 
 /// The glyph `glyph` is made of when it is nothing but parts: the first of them that stands on its own.
@@ -87,6 +148,7 @@ fn kind_of(glyph: &Glyph, props: &PropsCache, accented: bool) -> Option<Kind> {
     }
     let Some(p) = props.get(glyph) else { return Some(Kind::Other) };
     let is = |prop: &glyphcraft_model::Prop, value: &str| prop.value.as_deref() == Some(value);
+    let code = glyph.unicodes.first().copied().and_then(char::from_u32);
     if is(&p.category, "Separator") {
         return None;
     }
@@ -96,16 +158,22 @@ fn kind_of(glyph: &Glyph, props: &PropsCache, accented: bool) -> Option<Kind> {
     if glyph.name.contains('.') {
         return Some(Kind::Alternate);
     }
-    let latin = ["latin", "greek", "cyrillic"].iter().any(|s| is(&p.script, s)) || p.script.value.is_none();
-    Some(match p.category.value.as_deref() {
-        Some("Letter") if is(&p.case, "upper") && latin => {
+    // The glyph data and the font say most of it; a letter newer than the data goes by its character. Phonetic letters
+    // that have no other case are neither large nor small.
+    let alone = p.case.value.is_none() && glyph.info.case.is_none();
+    let by_code = |test: fn(char) -> bool| alone && code.is_some_and(test);
+    let upper = is(&p.case, "upper") || by_code(|c| c.is_uppercase() && !c.to_lowercase().eq([c]));
+    let lower = is(&p.case, "lower") || by_code(|c| c.is_lowercase() && !c.to_uppercase().eq([c]));
+    let letter = p.category.value.is_none() && code.is_some_and(char::is_alphabetic);
+    Some(match p.category.value.as_deref().or(letter.then_some("Letter")) {
+        Some("Letter") if upper => {
             if accented {
                 Kind::UpperAccented
             } else {
                 Kind::Upper
             }
         }
-        Some("Letter") if is(&p.case, "lower") && latin => {
+        Some("Letter") if lower => {
             if accented {
                 Kind::LowerAccented
             } else {
@@ -129,6 +197,7 @@ impl Order {
             && old.info.sub_category == glyph.info.sub_category
             && old.info.case == glyph.info.case
             && old.info.script == glyph.info.script
+            && old.info.direction == glyph.info.direction
             && first_part(old) == first_part(glyph)
     }
 
@@ -140,7 +209,8 @@ impl Order {
             let Some(kind) = kind_of(glyph, props, base.is_some()) else { continue };
             let code = glyph.unicodes.first().copied();
             let plain = code.is_some_and(|c| c < 128);
-            entries.push((kind, !plain, i, Entry { name: glyph.name.as_str().into(), kind, base: base.unwrap_or(&glyph.name).into(), code }));
+            let flow = flow_of(font, glyph, base);
+            entries.push((kind, !plain, i, Entry { name: glyph.name.as_str().into(), kind, base: base.unwrap_or(&glyph.name).into(), code, flow }));
         }
         let place: HashMap<Arc<str>, usize> = entries.iter().map(|(.., i, e)| (Arc::clone(&e.name), *i)).collect();
         let code_of = |e: &Entry| match e.kind {
@@ -160,12 +230,32 @@ impl Order {
                 order.family.entry(Arc::clone(&e.base)).or_default().push(Arc::clone(&e.name));
             }
         }
+        order.to_left = entries.iter().any(|e| e.flow == Flow::ToLeft);
         order.entries = entries;
         order
     }
 
     pub fn entry(&self, name: &str) -> Option<&Entry> {
         self.at.get(name).and_then(|i| self.entries.get(*i))
+    }
+
+    pub fn flow(&self, name: &str) -> Flow {
+        self.entry(name).map_or(Flow::Either, |e| e.flow)
+    }
+
+    /// How two letters that stand side by side are read, `left` being the left one: from right to left when one of them
+    /// is. `None` for a letter read from right to left beside a figure or a letter read the other way: text turns
+    /// around between them, and no font kerns them.
+    pub fn reads<'n>(&self, left: &'n str, right: &'n str) -> Option<Reads<'n>> {
+        let onward = Reads { direction: Direction::Ltr, first: left, second: right };
+        if !self.to_left {
+            return Some(onward);
+        }
+        match (self.flow(left), self.flow(right)) {
+            (Flow::ToLeft, Flow::ToRight) | (Flow::ToRight, Flow::ToLeft) => None,
+            (Flow::ToLeft, _) | (_, Flow::ToLeft) => Some(Reads { direction: Direction::Rtl, first: right, second: left }),
+            _ => Some(onward),
+        }
     }
 
     /// The letters `text` finds, best first: the letter itself, its code point, its name, names that hold the text.
@@ -208,4 +298,28 @@ impl Order {
 /// Plain letters go by their code point; the rest keeps the font's order.
 fn alphabet(e: &Entry, late: bool) -> u32 {
     if late { 0 } else { e.code.unwrap_or(0) }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::Kind;
+    use crate::places::shared::doc::Doc;
+    use crate::places::testing::font_of;
+
+    #[test]
+    fn letters_of_every_script_with_case_are_capitals_or_lowercase() {
+        for (text, kind) in [
+            ("AΩЖԱᲐႠᎠⰀⲀ\u{10400}\u{104B0}\u{1E900}\u{10570}", Kind::Upper),
+            ("aωжաაⴀꭰⰰⲁ\u{10428}\u{104D8}\u{1E922}\u{10597}", Kind::Lower),
+            ("กאاकあ中가ªʰ", Kind::Letter),
+        ] {
+            let codes: Vec<u32> = text.chars().map(u32::from).collect();
+            let doc = Doc::read(&mut font_of(&codes, &[]), None).unwrap();
+            for entry in &doc.order.entries {
+                assert_eq!(entry.kind, kind, "{}", entry.name);
+            }
+            assert_eq!(doc.order.entries.len(), codes.len());
+        }
+    }
 }

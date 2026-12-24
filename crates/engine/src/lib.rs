@@ -40,6 +40,7 @@ pub mod extensions;
 pub mod external_autohint;
 pub mod feature_state;
 pub mod file_access;
+pub mod font_record;
 pub mod glyph_data;
 pub(crate) mod glyph_renames;
 pub mod help;
@@ -47,6 +48,7 @@ mod image_carry;
 pub mod interp_cache;
 pub mod io;
 pub(crate) mod linked;
+pub mod live_lines;
 pub mod log;
 pub mod macros;
 pub mod menu_layout;
@@ -66,6 +68,7 @@ pub mod shortcuts;
 pub mod slots;
 pub mod spacing_state;
 pub(crate) mod stated_placement;
+pub mod stem_width;
 pub mod tabs;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
@@ -89,7 +92,7 @@ pub use glyphcraft_compile as compile;
 pub use glyphcraft_components as components;
 pub use glyphcraft_container as container;
 pub use glyphcraft_engine_core::{
-    Clock, EngineError, Result, check_unlocked, clock, crash, guard, params, params_doc, sample_strings, settings, word_lists, work,
+    Clock, EngineError, Result, check_unlocked, clock, crash, guard, language_list, params, params_doc, sample_strings, settings, word_lists, work,
 };
 pub use glyphcraft_fea as fea;
 pub use glyphcraft_features as features;
@@ -565,6 +568,8 @@ pub struct Session {
     clock: Option<Clock>,
     /// Each open document's effective glyph properties, by document id.
     props: HashMap<u64, Arc<PropsCache>>,
+    /// The list of languages with the user's changes.
+    languages: glyph_data::KnownLanguages,
     /// The language sets named through the glyph data last asked for.
     language_index: Option<Arc<glyphcraft_glyphquery::LanguageIndex>>,
     /// The command areas' session state ([`slots`]).

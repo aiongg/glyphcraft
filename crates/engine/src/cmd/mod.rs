@@ -75,6 +75,8 @@ pub mod features_expand;
 mod features_find;
 mod features_highlight;
 mod features_io;
+mod features_rules;
+mod features_rules_edit;
 pub mod features_targets;
 mod file;
 mod file_picker;
@@ -86,7 +88,7 @@ pub mod fit_curve;
 mod font;
 mod font_fields;
 mod font_info_rows;
-mod font_view;
+pub mod font_view;
 mod font_view_rows;
 pub(crate) mod format_warnings;
 mod glyph;
@@ -129,6 +131,7 @@ mod kerning_groups;
 mod kerning_maintain;
 mod kerning_views;
 mod kerning_window;
+mod language_list;
 mod layer;
 mod layers;
 pub mod layers_menu;
@@ -188,12 +191,15 @@ mod text;
 mod text_preview;
 mod text_preview_find;
 mod text_preview_fonts;
+pub mod text_preview_lines;
 mod text_preview_picture;
 mod text_preview_waterfall;
 mod tokens;
 pub mod transform;
 mod transform_metrics;
 mod vertical_metrics;
+mod weight_kinks;
+mod weight_stems;
 mod widths;
 mod word_lists;
 pub(crate) use widths::color_layers_follow_master;
@@ -274,6 +280,7 @@ mod expressions;
 pub mod external_changes;
 mod file_helpers;
 mod find_outline;
+mod font_record;
 mod format_module;
 mod geometry_helpers;
 mod glyph_artwork;
@@ -613,6 +620,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     edit_view_text::specs,
     sample_strings::specs,
     word_lists::specs,
+    language_list::specs,
     space_center::specs,
     custom_params::specs,
     custom_params_effective::specs,
@@ -645,6 +653,8 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     anchor_context::specs,
     anchor::specs,
     features_io::specs,
+    features_rules::specs,
+    features_rules_edit::specs,
     axes::specs,
     shape_order_view::specs,
     menus::specs,
@@ -663,6 +673,8 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     hoi_describe::specs,
     glyph_sources::specs,
     glyph_sources_query::specs,
+    weight_stems::specs,
+    weight_kinks::specs,
     instance_masters::specs,
     variation_tools::specs,
     compare::specs,
@@ -787,6 +799,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     console::specs,
     dialog::specs,
     stat_labels::specs,
+    font_record::specs,
 ];
 
 /// Installs every command table for this process; later calls do nothing. Sessions call it when

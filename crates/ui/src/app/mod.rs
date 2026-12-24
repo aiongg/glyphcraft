@@ -618,6 +618,7 @@ impl GlyphCraftApp {
                 }
                 if matches!(command.id.as_str(), "file.save" | "file.saveAs") {
                     crate::shell::tabs::upkeep::store_display_strings(self);
+                    crate::places::frame::store_notes(self);
                 }
                 let window_text = crate::canvas::text::commands::before_engine(self, &command.id, &mut params);
                 let before = self.session.active().map(|d| (d.id, Arc::clone(&d.font)));
@@ -665,6 +666,7 @@ impl GlyphCraftApp {
                     clipboard::after_run(self, &command.id, &reply);
                     crate::shell::font_info_tabs::after_run(self, &command.id, &reply);
                 }
+                crate::dialogs::languages::after_run(self, &command.id, &reply);
                 crate::dialogs::word_lists::after_run(self, &command.id, &reply);
                 crate::shell::project::after_run(self, &command.id, &reply);
                 crate::shell::extension_downloads::after_run(self, &command.id, &params, &reply);
@@ -844,7 +846,14 @@ impl GlyphCraftApp {
     /// Puts the chosen theme into `input`, and takes its colours for what the app draws without craft.
     fn follow_theme(&mut self, input: &mut FrameInput) {
         let (Some(suite), Some(ctx)) = (&mut self.suite, &self.window) else { return };
+        let kept = suite::Ours::stored(self.session.settings());
+        suite.set_ours(kept.clone());
         suite.frame(ctx, input);
+        if *suite.ours() != kept
+            && let Err(e) = suite.ours().store(self.session.settings_mut())
+        {
+            log::warn!("the choice of GlyphCraft's own theme was not kept: {e}");
+        }
         self.root = input.root.clone();
         crate::places::tokens::set_text_size(self.root.text_size);
         if let Some(looks) = suite.looks(ctx, &self.root)

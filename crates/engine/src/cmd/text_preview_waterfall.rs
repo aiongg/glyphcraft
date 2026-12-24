@@ -166,7 +166,7 @@ fn waterfall(s: &mut Session, v: &Value) -> Result<Value> {
     let mut seen = HashSet::new();
     let typed = items.iter().filter_map(|i| if let Item::Glyph { name, .. } = i { Some(name.to_string()) } else { None });
     let mut names: Vec<String> = typed.filter(|n| seen.insert(n.clone())).collect();
-    let mut style = at(s, &p, &shown, &names, false)?;
+    let mut style = at(s, &p, &shown, &names, false, None)?;
     let index = if matches!(shown, Place::Master(_)) { Some(s.kern_index()?) } else { None };
     let mut line = lay(&p, &style, &text, direction, index.as_deref())?;
     let interpolated = matches!(shown, Place::Instance(_));
@@ -174,7 +174,7 @@ fn waterfall(s: &mut Session, v: &Value) -> Result<Value> {
         let more = missing_glyphs(&line.drawn, &style.view, &font);
         if !more.is_empty() && names.len().saturating_add(more.len()) <= MAX_VIEW_GLYPHS {
             names.extend(more);
-            style = at(s, &p, &shown, &names, false)?;
+            style = at(s, &p, &shown, &names, false, None)?;
             line = lay(&p, &style, &text, direction, None)?;
         }
     }

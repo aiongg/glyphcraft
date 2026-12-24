@@ -13,7 +13,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Setting",
             [],
             None,
-            "{id?: string} one setting's value by id (its default while it is not set), or every setting without an id. Besides the preferences, the ids fontView.filters, fontView.visibleScripts, file.recentDocuments, start.chooserPicks, sampleStrings.groups, words.lists, audit.userProfiles, com.glyphcraft.exportProfiles, sharing.trustedDevices, view.shownReporters, export.keptSettings and shortcuts.custom hold data their own commands write (null while empty) → {id, value} | {settings: {id: value}}",
+            "{id?: string} one setting's value by id (its default while it is not set), or every setting without an id. Besides the preferences, the ids fontView.filters, fontView.visibleScripts, file.recentDocuments, start.chooserPicks, sampleStrings.groups, words.lists, languages.list, audit.userProfiles, com.glyphcraft.exportProfiles, sharing.trustedDevices, view.shownReporters, export.keptSettings, shortcuts.custom and appearance.ownTheme hold data their own commands write (null while empty) → {id, value} | {settings: {id: value}}",
             always,
             get
         ),
@@ -141,6 +141,7 @@ fn writers(r: crate::settings::Reserved) -> &'static [&'static str] {
             &["settings.addSampleStringGroup", "settings.removeSampleStringGroup", "settings.setSampleStrings", "settings.resetSampleStrings"]
         }
         Reserved::WordLists => &["settings.addWordList", "settings.setWordList", "settings.removeWordList", "settings.resetWordLists"],
+        Reserved::Languages => &["settings.addLanguage", "settings.setLanguage", "settings.removeLanguage", "settings.resetLanguages"],
         Reserved::AuditProfiles => &["audit.profile.save", "audit.profile.delete", "audit.profile.setDefault"],
         Reserved::ExportProfiles => &["file.saveExportProfile", "file.removeExportProfile"],
         Reserved::TrustedDevices => &["sharing.answerDevice", "settings.resetTrustedDevices"],
@@ -148,6 +149,7 @@ fn writers(r: crate::settings::Reserved) -> &'static [&'static str] {
         Reserved::ExportSettings => &["file.exportStatic", "file.exportVariable"],
         Reserved::Shortcuts => &["settings.setShortcut", "settings.removeShortcut", "settings.resetShortcut", "settings.importShortcuts"],
         Reserved::ScriptCommands => &["script.allowCommands"],
+        Reserved::OwnTheme => &["app.appearance", "app.settings"],
     }
 }
 

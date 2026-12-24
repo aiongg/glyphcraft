@@ -1,0 +1,307 @@
+//! Marks, driven the way a person or an agent does.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+use serde_json::{Value, json};
+
+use crate::places::testing::{element, enter, go, key, masters, steps, window};
+use crate::testing::TestApp;
+
+fn run(t: &mut TestApp, command: &str, params: Value) {
+    t.ok("engine.execute", json!({"command": command, "params": params}));
+    t.frames(2);
+}
+
+fn press(t: &mut TestApp, name: &str) {
+    let id = element(t, name);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+}
+
+/// Gives `glyph` the place `name` at the same spot in every drawing.
+fn give(t: &mut TestApp, glyph: &str, name: &str, x: f64, y: f64) {
+    for layer in masters(&t.app.session) {
+        run(t, "anchor.add", json!({"glyph": glyph, "layer": layer, "name": name, "x": x, "y": y}));
+    }
+}
+
+/// Where the glyph's own place stands in a drawing.
+fn at(t: &TestApp, glyph: &str, name: &str, master: usize) -> Option<(f64, f64)> {
+    let font = t.app.session.font().unwrap();
+    let id = font.masters[master].id.clone();
+    font.glyph(glyph)?.layer(&id)?.anchors.iter().find(|a| a.name == name).map(|a| (a.x, a.y))
+}
+
+/// A mark drawn in both weights, with the place it sits by.
+fn mark(t: &mut TestApp, name: &str, by: &str, x: f64, y: f64) {
+    run(t, "glyph.addGlyphs", json!({"text": name}));
+    for layer in masters(&t.app.session) {
+        run(t, "path.addRectangle", json!({"glyph": name, "layer": layer, "x": x - 40.0, "y": y + 40.0, "width": 80, "height": 80}));
+    }
+    give(t, name, by, x, y);
+}
+
+/// The window in Marks at n, which has a place above; the font has an acute.
+fn started() -> TestApp {
+    let mut t = window();
+    mark(&mut t, "acutecomb", "_top", 100.0, 500.0);
+    give(&mut t, "n", "top", 250.0, 500.0);
+    go(&mut t, json!({"place": "marks", "glyph": "n"}));
+    t
+}
+
+#[test]
+fn a_run_of_arrows_moves_the_place_in_this_weight_as_one_step() {
+    let mut t = started();
+    let before = steps(&t);
+    key(&mut t, "ArrowUp", json!({}));
+    key(&mut t, "ArrowUp", json!({"shift": true}));
+    key(&mut t, "ArrowLeft", json!({"alt": true}));
+    key(&mut t, "Tab", json!({}));
+    assert_eq!((at(&t, "n", "top", 0), at(&t, "n", "top", 1)), (Some((249.0, 525.0)), Some((250.0, 500.0))));
+    assert_eq!(steps(&t), before + 1);
+    t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+    assert_eq!(at(&t, "n", "top", 0), Some((250.0, 500.0)));
+}
+
+#[test]
+fn a_typed_height_moves_every_weight_by_as_much() {
+    let mut t = started();
+    let bold = masters(&t.app.session)[1].clone();
+    run(&mut t, "anchor.setPosition", json!({"glyph": "n", "layer": bold, "anchor": "top", "y": 520}));
+    key(&mut t, "E", json!({}));
+    let before = steps(&t);
+    enter(&mut t, "Height 500", "530");
+    assert_eq!((at(&t, "n", "top", 0), at(&t, "n", "top", 1)), (Some((250.0, 530.0)), Some((250.0, 550.0))));
+    assert_eq!(steps(&t), before + 1);
+}
+
+#[test]
+fn the_letters_without_the_place_get_it_in_every_weight() {
+    let mut t = started();
+    let before = steps(&t);
+    press(&mut t, "Give it to all");
+    for master in 0..2 {
+        for letter in ["o", "h", "H"] {
+            assert!(at(&t, letter, "top", master).is_some(), "{letter} in drawing {master}");
+        }
+    }
+    assert_eq!(steps(&t), before + 1);
+    assert_eq!(at(&t, "n", "top", 0), Some((250.0, 500.0)), "the one that had it stays");
+}
+
+#[test]
+fn a_place_is_added_and_taken_out_in_every_weight() {
+    let mut t = started();
+    press(&mut t, "Add a place");
+    press(&mut t, "Below");
+    assert!((0..2).all(|m| at(&t, "n", "bottom", m).is_some()));
+    press(&mut t, "Take it out");
+    assert!((0..2).all(|m| at(&t, "n", "bottom", m).is_none()));
+    assert!(at(&t, "n", "top", 0).is_some());
+}
+
+#[test]
+fn a_letter_the_font_has_the_parts_of_is_built_and_follows_the_place() {
+    let mut t = started();
+    press(&mut t, "\u{144} nacute");
+    let shift = |t: &TestApp| {
+        let font = t.app.session.font().unwrap();
+        let id = font.masters[0].id.clone();
+        let outline = font.outline_of(font.glyph("nacute").unwrap(), &id).unwrap();
+        craft::behavior::kurbo::Shape::bounding_box(&outline).y1
+    };
+    let before = shift(&t);
+    key(&mut t, "ArrowUp", json!({}));
+    key(&mut t, "Q", json!({}));
+    assert_eq!(shift(&t), before + 5.0);
+}
+
+/// The same rule for scripts that place marks above, below and on each other: letters, vowel signs, points and tones.
+#[test]
+fn marks_of_every_script_sit_by_their_anchors_and_on_each_other() {
+    // Greek, Thai (a vowel sign and a tone over it), Hebrew, Arabic, Devanagari, and two accents on one letter.
+    let cases: [(&str, &[(&str, &str)]); 6] = [
+        ("alpha", &[("tonoscomb", "top")]),
+        ("koKai-thai", &[("saraI-thai", "top"), ("maiEk-thai", "top")]),
+        ("bet-hb", &[("dagesh-hb", "center")]),
+        ("beh-ar", &[("fatha-ar", "top"), ("shadda-ar", "bottom")]),
+        ("ka-deva", &[("uMatra-deva", "bottom")]),
+        ("a", &[("circumflexcomb", "top"), ("acutecomb", "top")]),
+    ];
+    for (letter, marks) in cases {
+        let mut t = window();
+        run(&mut t, "glyph.addGlyphs", json!({"text": letter}));
+        run(&mut t, "path.addRectangle", json!({"glyph": letter, "x": 0, "y": 0, "width": 400, "height": 500}));
+        for (name, spot) in marks {
+            if at(&t, letter, spot, 0).is_none() {
+                give(&mut t, letter, spot, 200.0, 600.0);
+            }
+            mark(&mut t, name, &format!("_{spot}"), 50.0, 600.0);
+            give(&mut t, name, spot, 50.0, 700.0);
+        }
+        go(&mut t, json!({"place": "marks", "glyph": letter}));
+        let doc = std::rc::Rc::clone(t.app.places.as_ref().unwrap().doc.as_ref().unwrap());
+        let known = super::known::Known::read(&doc, t.app.session.glyph_data().unwrap());
+        let names: Vec<std::sync::Arc<str>> = std::iter::once(letter).chain(marks.iter().map(|(n, _)| *n)).map(Into::into).collect();
+        let puts = known.compose(&doc.weights[0], &names).unwrap_or_else(|| panic!("{letter} does not hold its marks"));
+        assert_eq!((puts[1].dx, puts[1].dy), (150.0, 0.0), "{letter}");
+        if let Some(second) = puts.get(2) {
+            let stacked = marks[0].1 == marks[1].1;
+            assert_eq!((second.dx, second.dy), (150.0, if stacked { 100.0 } else { 0.0 }), "the second mark on {letter}");
+        }
+    }
+}
+
+#[test]
+fn the_table_holds_each_mark_with_its_forms_and_starts_one_that_is_missing() {
+    let mut t = started();
+    give(&mut t, "H", "top", 300.0, 700.0);
+    go(&mut t, json!({"place": "marks", "glyph": "acutecomb", "page": "marks"}));
+    press(&mut t, "Acute accent For capitals");
+    press(&mut t, "Start from the normal one");
+    assert_eq!(at(&t, "acutecomb.case", "_top", 1), Some((100.0, 500.0)));
+}
+
+#[test]
+fn a_font_without_marks_says_so() {
+    let mut t = window();
+    go(&mut t, json!({"place": "marks", "page": "marks"}));
+    element(&mut t, "Go to Glyphs");
+    go(&mut t, json!({"place": "marks", "page": "places"}));
+    element(&mut t, "Add a place");
+}
+
+/// A letter with an outline and a place at the same spot in every drawing.
+fn letter(t: &mut TestApp, name: &str, spot: &str) {
+    if t.app.session.font().unwrap().glyph(name).is_none_or(|g| g.layers.iter().all(|l| l.shapes.is_empty())) {
+        run(t, "glyph.addGlyphs", json!({"text": name}));
+        for layer in masters(&t.app.session) {
+            run(t, "path.addRectangle", json!({"glyph": name, "layer": layer, "x": 0, "y": 0, "width": 400, "height": 500}));
+        }
+    }
+    if at(t, name, spot, 0).is_none() {
+        give(t, name, spot, 200.0, 600.0);
+    }
+}
+
+/// What the places know of the font now.
+fn known(t: &TestApp) -> (std::rc::Rc<crate::places::shared::doc::Doc>, super::known::Known) {
+    let doc = std::rc::Rc::clone(t.app.places.as_ref().unwrap().doc.as_ref().unwrap());
+    let known = super::known::Known::read(&doc, t.app.session.glyph_data().unwrap());
+    (doc, known)
+}
+
+/// The sheet of a font has its own letters and marks, whatever the script, and a mark that is there already.
+#[test]
+fn the_sheet_has_the_letters_and_marks_of_each_script() {
+    use super::grid::{Ask, Grid};
+    let mut t = window();
+    let scripts = [
+        ("cyrillic", "ie-cy", "brevecomb", "top"),
+        ("greek", "alpha", "tonoscomb", "top"),
+        ("thai", "koKai-thai", "saraI-thai", "top"),
+        ("hebrew", "bet-hb", "dagesh-hb", "center"),
+        ("arabic", "beh-ar", "fatha-ar", "top"),
+        ("devanagari", "ka-deva", "uMatra-deva", "bottom"),
+    ];
+    for (_, name, sign, spot) in scripts {
+        letter(&mut t, name, spot);
+        mark(&mut t, sign, &format!("_{spot}"), 50.0, 600.0);
+    }
+    go(&mut t, json!({"place": "marks", "page": "combinations"}));
+    let (doc, known) = known(&t);
+    for (script, name, sign, _) in scripts {
+        let mut ask = Ask { script: Some(script.into()), ..Ask::default() };
+        let grid = Grid::of(&known, &doc, &ask, None);
+        assert_eq!(grid.script.as_deref(), Some(script));
+        let row = grid.rows.iter().position(|r| r[0].glyph.as_deref() == Some(name)).unwrap_or_else(|| panic!("no {name}"));
+        let column = grid.columns.iter().position(|s| s.glyph.as_deref() == Some(sign)).unwrap_or_else(|| panic!("no {sign} for {script}"));
+        assert!(grid.wants((row, column + 1)));
+        assert_eq!(grid.find(&grid.signs((row, column + 1))), Some((row, column + 1)));
+        ask.first = Some(grid.columns[column].clone());
+        assert!(Grid::of(&known, &doc, &ask, None).rows.iter().all(|r| r.len() == 2), "every letter of {script} carries the first mark");
+    }
+}
+
+/// A language narrows the sheet to what it writes: only its own combinations, and rows for a second mark.
+#[test]
+fn a_language_shows_the_combinations_it_writes() {
+    use super::grid::{Ask, Grid};
+    use glyphcraft_model::glyphdata::sets::Language;
+    let t = window();
+    let (doc, known) = known(&t);
+    let language = |characters: &str, sequences: &[&str], free: &str| Language {
+        id: "x".into(),
+        name: "X".into(),
+        script: "latin".into(),
+        characters: characters.chars().map(u32::from).collect(),
+        sequences: sequences.iter().map(|s| s.to_string()).collect(),
+        free_marks: free.chars().map(u32::from).collect(),
+        ..Language::default()
+    };
+    let shown = |l: &Language| {
+        let grid = Grid::of(&known, &doc, &Ask::default(), Some(l));
+        let mut cells: Vec<String> =
+            grid.used.iter().flatten().map(|(r, c)| grid.signs((*r, c + 1)).iter().filter_map(|s| s.char()).collect()).collect();
+        cells.sort();
+        cells
+    };
+    assert_eq!(shown(&language("no\u{10d}\u{17e}", &[], "")), ["c\u{30c}", "z\u{30c}"], "nothing a language does not write");
+    assert_eq!(shown(&language("a\u{1ea5}", &[], "")), ["a\u{302}\u{301}"], "two marks on one letter");
+    // The mark of a sequence belongs to that letter; one listed by itself goes on every letter.
+    assert_eq!(shown(&language("en\u{1eb9}\u{301}\u{323}", &["\u{1eb9}\u{301}"], "")), ["e\u{323}", "e\u{323}\u{301}"]);
+    assert_eq!(shown(&language("no", &[], "\u{301}")), ["n\u{301}", "o\u{301}"]);
+}
+
+#[test]
+fn a_press_on_a_cell_holds_the_combination_and_leads_to_the_place_that_holds_it() {
+    let mut t = started();
+    go(&mut t, json!({"place": "marks", "page": "combinations"}));
+    press(&mut t, "n\u{301}");
+    press(&mut t, "All marks on n");
+    let before = steps(&t);
+    key(&mut t, "ArrowUp", json!({}));
+    key(&mut t, "Q", json!({}));
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    assert_eq!(at(&t, "n", "top", 0), Some((250.0, 505.0)));
+    assert_eq!(steps(&t), before + 1, "going back keeps the move");
+    element(&mut t, "What holds it");
+}
+
+#[test]
+fn a_cell_without_a_place_gets_one_in_every_weight() {
+    let mut t = started();
+    go(&mut t, json!({"place": "marks", "page": "combinations"}));
+    press(&mut t, "o\u{301}, no place");
+    press(&mut t, "Give it one");
+    assert!((0..2).all(|m| at(&t, "o", "top", m).is_some()));
+    t.frames(4);
+    element(&mut t, "What holds it");
+}
+
+/// A shaped line is laid out again from the places: at another weight, and after a move, the mark is where they meet.
+#[test]
+fn the_combination_stands_right_in_every_weight() {
+    let mut t = started();
+    let bold = masters(&t.app.session)[1].clone();
+    run(&mut t, "anchor.setPosition", json!({"glyph": "n", "layer": bold, "anchor": "top", "x": 300, "y": 520}));
+    go(&mut t, json!({"place": "marks", "page": "combinations"}));
+    press(&mut t, "n\u{301}");
+    let (doc, known) = known(&t);
+    let signs: Vec<super::grid::Sign> = ['n', '\u{301}'].into_iter().map(|c| super::grid::Sign::typed(&doc, u32::from(c))).collect();
+    let line = super::grid::text(&signs, super::grid::Joint::Alone);
+    let mut places = t.app.places.take().unwrap();
+    let laid = places.with(&mut t.app, false, |_, cx| {
+        let mut shapes = super::shaped::Shapes::default();
+        shapes.ask([line.clone()], &known, cx);
+        let shape = shapes.get(&line).unwrap();
+        doc.weights.iter().map(|w| shape.lay(&known, w)).collect::<Vec<_>>()
+    });
+    t.app.places = Some(places);
+    let laid = laid.unwrap();
+    let mark = |i: usize| laid[i].puts.iter().find(|p| &*p.name == "acutecomb").map(|p| (p.dx, p.dy)).unwrap();
+    assert_eq!((mark(0), mark(laid.len() - 1)), ((150.0, 0.0), (200.0, 20.0)));
+    let middle = mark(1);
+    assert!((middle.0 - 175.0).abs() < 0.01 && (middle.1 - 10.0).abs() < 0.01, "between two drawings: {middle:?}");
+}

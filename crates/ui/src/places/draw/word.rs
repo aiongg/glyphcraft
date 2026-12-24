@@ -11,6 +11,7 @@ use crate::canvas::text;
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::Order;
+use crate::places::shared::scripts;
 use crate::places::shared::words::Words;
 
 /// The lists answer with this many made-up words for a letter no word has.
@@ -196,8 +197,8 @@ fn samples(doc: &Doc, held: &Arc<str>, words: &[String]) -> Vec<Sample> {
         out.push(Sample { reads, letters });
     }
     if out.is_empty() {
-        // No word has it: it stands between two plain letters.
-        let beside = ['n', 'H', 'o'].iter().find_map(|c| doc.letter(*c)).cloned();
+        // No word has it: it stands between two plain letters of its script.
+        let [beside, _] = scripts::beside(doc, held);
         let mut letters = vec![Arc::clone(held)];
         if let Some(beside) = beside {
             letters.insert(0, Arc::clone(&beside));

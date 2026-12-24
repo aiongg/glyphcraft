@@ -26,7 +26,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Go to Place",
         menu: &[],
         shortcut: None,
-        params: "{place: start | glyphs | draw | space | kern | features | weights | change | proof | release, glyph?: name, side?: left | right, weight?: index in the row of weights, layer?: id of a drawing (draw), pair?: [name, name] (kern), page?: letters | drawing | lines | names | credits | files (release), folder?: where Release writes, ready?: own | smallCaps | smallFigures | ending | size | weight | width | slant | oneWidth | sides | corners (change), names?: [name] or text?: the letters (change), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        params: "{place: start | glyphs | draw | space | kern | marks | features | weights | change | proof | release, glyph?: name, side?: left | right, weight?: index in the row of weights, layer?: id of a drawing (draw), pair?: [name, name] (kern), spot?: name of an anchor (marks), page?: combinations | places | marks (marks), letters | drawing | lines | names | credits | files (release), folder?: where Release writes, ready?: own | smallCaps | smallFigures | ending | size | weight | width | slant | oneWidth | sides | corners (change), names?: [name] or text?: the letters (change), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     },
     UiCommand {
         id: "places.arrange",

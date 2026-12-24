@@ -18,7 +18,8 @@
 //! A cluster's glyphs all belong to its first item; the other items of the cluster (a ligature's
 //! components after the first, the marks shaped with their base) take no room and draw nothing.
 //! Items the preview font cannot reach (a line break, a missing character, a glyph added since
-//! the font was built) keep the glyph and advance the layout gave them and end a run. A shaping
+//! the font was built) keep the glyph and advance the layout gave them and end a run; a missing joiner
+//! or variation selector goes to the shaper, takes no room and draws nothing. A shaping
 //! error leaves its script run as laid out by code point, and the first message is kept.
 
 use std::sync::Arc;
@@ -30,6 +31,7 @@ use glyphcraft_spacing::kerning::Direction;
 use crate::layout::{Layout, Placed};
 use crate::live::Live;
 use crate::shape::PreviewShaper;
+use crate::strings::is_ignorable;
 use crate::text::{Item, Text};
 
 /// A shaped line: one [`Placed`] per item of the line, in text order, positioned as
@@ -118,6 +120,8 @@ pub fn shape_line_with(
     for i in range.clone() {
         let c = match items.get(i) {
             Some(Item::Glyph { name, typed }) => shaper.char_of(font, name, *typed),
+            // The letters beside a joiner join across it, whether the font has it or not.
+            Some(Item::Missing(c)) if is_ignorable(*c) => Some(*c),
             _ => None,
         };
         let level = level_of(i);
@@ -127,6 +131,7 @@ pub fn shape_line_with(
         }
         if let Some(c) = c {
             run.push(i, c);
+            run.hidden |= matches!(items.get(i), Some(Item::Missing(_)));
         }
     }
     run.shape(shaper, &how, run_level, range.start, &mut cells, &mut error);
@@ -214,6 +219,8 @@ struct Run {
     text: String,
     /// (byte offset in `text`, item index), one per character.
     starts: Vec<(usize, usize)>,
+    /// It holds a joiner or another hidden character the font lacks, which shows no glyph.
+    hidden: bool,
 }
 
 impl Run {
@@ -255,6 +262,7 @@ impl Run {
                 features: how.features,
                 advances: Some(&live_advance),
                 vertical: how.vertical.then_some(&live_vertical as &dyn Fn(u16) -> Option<glyphcraft_shaping::VerticalMetrics>),
+                drop_ignorable: self.hidden,
             };
             let glyphs = match glyphcraft_shaping::shape(shaper.shaping_font(), &request) {
                 Ok(g) => g,
@@ -284,5 +292,6 @@ impl Run {
         }
         self.text.clear();
         self.starts.clear();
+        self.hidden = false;
     }
 }

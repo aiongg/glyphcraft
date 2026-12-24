@@ -236,6 +236,7 @@ pub const SECTIONS: &[SectionDef] = &[
     SectionDef { id: "editing", label: "Editing", unbuilt: None },
     SectionDef { id: "export", label: "Export", unbuilt: None },
     SectionDef { id: "sampleStrings", label: "Sample Strings", unbuilt: None },
+    SectionDef { id: "languages", label: "Languages", unbuilt: None },
     SectionDef { id: "wordLists", label: "Word Lists", unbuilt: None },
     SectionDef { id: "sharing", label: "Sharing", unbuilt: None },
     SectionDef { id: "addons", label: "Extensions", unbuilt: None },
@@ -581,6 +582,8 @@ pub enum Reserved {
     SampleStrings,
     /// What the user changed of the word lists, `{words, removed, own}` ([`crate::word_lists`]).
     WordLists,
+    /// What the user changed of the languages, `{corrected, own}` ([`crate::language_list`]).
+    Languages,
     /// The user's audit profiles and the application's default audit profile,
     /// `{default?, profiles: [profile]}` (`audit.profile.*`).
     AuditProfiles,
@@ -599,16 +602,20 @@ pub enum Reserved {
     Shortcuts,
     /// The commands each script module may run, `[{module, sha256, commands}]` (`script.allowCommands`).
     ScriptCommands,
+    /// Whether the window's own theme is the one chosen for light and for dark, `{light?: {over}, dark?: {over}}`, where
+    /// `over` is the theme of the family it was chosen over, or null (`app.appearance`).
+    OwnTheme,
 }
 
 impl Reserved {
-    pub const ALL: [Reserved; 13] = [
+    pub const ALL: [Reserved; 15] = [
         Reserved::Filters,
         Reserved::VisibleScripts,
         Reserved::RecentDocuments,
         Reserved::ChooserPicks,
         Reserved::SampleStrings,
         Reserved::WordLists,
+        Reserved::Languages,
         Reserved::AuditProfiles,
         Reserved::ExportProfiles,
         Reserved::TrustedDevices,
@@ -616,6 +623,7 @@ impl Reserved {
         Reserved::ExportSettings,
         Reserved::Shortcuts,
         Reserved::ScriptCommands,
+        Reserved::OwnTheme,
     ];
 
     pub fn id(self) -> &'static str {
@@ -626,6 +634,7 @@ impl Reserved {
             Reserved::ChooserPicks => "start.chooserPicks",
             Reserved::SampleStrings => "sampleStrings.groups",
             Reserved::WordLists => "words.lists",
+            Reserved::Languages => "languages.list",
             Reserved::AuditProfiles => "audit.userProfiles",
             Reserved::ExportProfiles => glyphcraft_model::fc_keys::EXPORT_PROFILES,
             Reserved::TrustedDevices => "sharing.trustedDevices",
@@ -633,6 +642,7 @@ impl Reserved {
             Reserved::ExportSettings => "export.keptSettings",
             Reserved::Shortcuts => "shortcuts.custom",
             Reserved::ScriptCommands => "script.allowedCommands",
+            Reserved::OwnTheme => "appearance.ownTheme",
         }
     }
 
@@ -645,6 +655,7 @@ impl Reserved {
             Reserved::ChooserPicks => "the Start Window",
             Reserved::SampleStrings => "the Sample Strings settings",
             Reserved::WordLists => "the Word Lists settings",
+            Reserved::Languages => "the Languages settings",
             Reserved::AuditProfiles => "the audit.profile commands",
             Reserved::ExportProfiles => "file.saveExportProfile and file.removeExportProfile",
             Reserved::TrustedDevices => "sharing.answerDevice and settings.resetTrustedDevices",
@@ -652,6 +663,7 @@ impl Reserved {
             Reserved::ExportSettings => "file.exportStatic and file.exportVariable when they succeed",
             Reserved::Shortcuts => "settings.setShortcut, settings.removeShortcut and settings.resetShortcut",
             Reserved::ScriptCommands => "script.allowCommands",
+            Reserved::OwnTheme => "app.appearance and the theme in Settings",
         }
     }
 

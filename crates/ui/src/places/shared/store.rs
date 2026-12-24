@@ -17,7 +17,6 @@ use craft::behavior::kurbo::{BezPath, Rect, Shape as _};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_model::{Font, Glyph, Shape};
-use glyphcraft_spacing::kerning::Direction;
 
 use super::doc::Doc;
 use super::weights::Weight;
@@ -219,10 +218,12 @@ impl View {
         self.store.get(&self.doc.font, weight, name)
     }
 
-    /// The kerning between two letters that follow each other from left to right.
+    /// The kerning between two letters that stand side by side, `left` being the left one. Letters read from right to
+    /// left have the kerning of that direction.
     pub fn kern(&self, left: &str, right: &str) -> f64 {
         let (Some(index), Some(weight)) = (&self.doc.kerning, self.weight()) else { return 0.0 };
-        let of = |master: &str| index.lookup(Direction::Ltr, master, left, right).ok().flatten().map_or(0.0, |a| a.value);
+        let Some(reads) = self.doc.order.reads(left, right) else { return 0.0 };
+        let of = |master: &str| index.lookup(reads.direction, master, reads.first, reads.second).ok().flatten().map_or(0.0, |a| a.value);
         weight.blend.iter().map(|(master, part)| of(master) * part).sum()
     }
 

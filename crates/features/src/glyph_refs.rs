@@ -245,7 +245,7 @@ fn name(code: &str, t: &Tok, known: &dyn Fn(&str) -> bool, out: &mut Vec<Mention
 }
 
 /// The class member at `toks[i]`; returns how many tokens it took.
-fn member(code: &str, toks: &[Tok], i: usize, known: &dyn Fn(&str) -> bool, out: &mut Vec<Mention>) -> usize {
+pub(crate) fn member(code: &str, toks: &[Tok], i: usize, known: &dyn Fn(&str) -> bool, out: &mut Vec<Mention>) -> usize {
     let Some(t) = toks.get(i).filter(|t| t.kind == Kind::Word) else { return 1 };
     let word = text(code, t);
     if !is_name(word, known) {
@@ -275,7 +275,7 @@ fn member(code: &str, toks: &[Tok], i: usize, known: &dyn Fn(&str) -> bool, out:
 }
 
 /// A range as far as the budget lets it be read.
-enum Expanded {
+pub(crate) enum Expanded {
     Names(Vec<String>),
     /// The two ends make no range.
     NoRange,
@@ -285,7 +285,7 @@ enum Expanded {
 
 /// The names of the range from `first` to `last`. Once the budget is spent nothing more is
 /// expanded.
-fn expand(first: &str, last: &str, budget: &mut usize) -> Expanded {
+pub(crate) fn expand(first: &str, last: &str, budget: &mut usize) -> Expanded {
     if *budget == 0 {
         return Expanded::OverBudget;
     }
@@ -424,7 +424,7 @@ pub struct Renamer<'a> {
 }
 
 /// Whether feature code can write `name` as one word.
-fn writable(name: &str) -> bool {
+pub(crate) fn writable(name: &str) -> bool {
     !name.is_empty() && !name.bytes().any(delimiter) && !name.starts_with(['\\', '-']) && !name.starts_with(|c: char| c.is_ascii_digit())
 }
 

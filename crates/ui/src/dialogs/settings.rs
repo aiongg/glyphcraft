@@ -15,6 +15,7 @@
 //! | General, Editing, Export | the preferences of the engine's table ([`settings_rows`]); General also opens Settings as Text |
 //! | Appearance | the theme ([`super::settings_look`]), the same, then the light and dark colours ([`settings_appearance`]) |
 //! | Sample Strings | the groups, plus and minus, the shown group's strings one per line, Default (`settings.*SampleString*`) |
+//! | Languages | the languages and the letters each needs (`super::languages`) |
 //! | Word Lists | the lists of words by language and the shown one's words (`super::word_lists`) |
 //! | Sharing | Enable External Preview (`settings.set`), the page's address, the devices waiting with Accept and Refuse (`sharing.answerDevice`), Reset while a device is trusted (`settings.resetTrustedDevices`) |
 //! | Extensions | the Extension Manager's Indexes tab (`super::extension_indexes`) and Open Extension Manager… (`window.pluginManager`) |
@@ -46,6 +47,7 @@ use glyphcraft_engine::settings::{SCREEN, SectionDef};
 use serde_json::{Value, json};
 
 use super::extension_indexes;
+use super::languages::{self, LanguagesModel};
 use super::settings_appearance::{self, AppearanceModel};
 use super::settings_look::LookGroup;
 use super::settings_rows::{self, Values, group, note, set};
@@ -95,6 +97,7 @@ const FOUND_BY: &[(&str, &str)] = &[
     ("userSettings", "text crash report"),
     ("appearance", "theme dark light system mode contrast size text motion color colour"),
     ("sampleStrings", "sample text strings groups"),
+    ("languages", "letters alphabet marks script"),
     ("wordLists", "words languages"),
     ("sharing", "external preview device phone address"),
     ("addons", "extension plugin index"),
@@ -135,6 +138,7 @@ pub struct SettingsModel {
     pub groups: Vec<Group>,
     /// The group the Sample Strings section shows.
     pub group: usize,
+    pub languages: LanguagesModel,
     pub word_lists: WordListsModel,
     pub sharing: SharingModel,
     /// The Extensions section: the Extension Manager's Indexes tab.
@@ -154,6 +158,7 @@ impl SettingsModel {
             values: settings_rows::values(settings),
             groups: settings_state::groups(&app.session),
             group: app.view.settings.group,
+            languages: LanguagesModel::of(app, settings_state::current(&app.view.settings)),
             word_lists: WordListsModel::of(app, settings_state::current(&app.view.settings)),
             sharing: SharingModel {
                 enabled: sharing::enabled(settings),
@@ -250,6 +255,7 @@ pub fn section(ui: &mut Ui, model: &SettingsModel, new_index: &mut String, sent:
     match model.section.as_str() {
         "appearance" => settings_appearance::section(ui, &model.appearance, sent),
         "sampleStrings" => sample_strings(ui, model, sent, &words),
+        languages::SECTION => languages::section(ui, &model.languages, sent),
         word_lists::SECTION => word_lists::section(ui, &model.word_lists, sent),
         "sharing" => sharing_section(ui, &model.sharing, sent, &words),
         "shortcuts" => super::settings_shortcuts::section(ui, model.shortcuts, sent),

@@ -12,7 +12,7 @@ label = "Settings…"
 menu = ["Edit"]
 shortcut = "Cmd+Comma"
 kind = "ui"
-params = "{section?: \"userSettings\"|\"appearance\"|\"editing\"|\"export\"|\"sampleStrings\"|\"wordLists\"|\"sharing\"|\"addons\"|\"shortcuts\", open?: bool, cancel?: bool, group?: number, list?: id}"
+params = "{section?: \"userSettings\"|\"appearance\"|\"editing\"|\"export\"|\"sampleStrings\"|\"languages\"|\"wordLists\"|\"sharing\"|\"addons\"|\"shortcuts\", open?: bool, cancel?: bool, group?: number, list?: id, language?: id}"
 area = "ui-chrome"
 milestone = "M14"
 summary = "Opens the settings window, optionally on a given section. In the reference it sits in the application menu."
@@ -36,7 +36,7 @@ milestone = "M5"
 summary = "Chooses the theme and how it is drawn, for GlyphCraft or for every app of the family. Not in the reference, which follows the system."
 ref = "Settings › Appearance"
 status = "inferred"
-notes = "GlyphCraft (UI.24, crates/ui/src/app/suite.rs): the choice is the one of the family's Appearance group, kept with the other apps' in the suite folder. While Settings is open it is tried out there until OK or Cancel. GlyphCraft's own look is the default and is never written for the other apps."
+notes = "GlyphCraft (UI.24, crates/ui/src/app/suite.rs): the choice is the one of the family's Appearance group, kept with the other apps' in the suite folder. While Settings is open it is tried out there until OK or Cancel. GlyphCraft's own look is the default and its id is never written there: that it is chosen is kept in GlyphCraft's settings (appearance.ownTheme), for light and dark apart, until another theme is chosen here or for all apps."
 
 [[command]]
 id = "settings.get"

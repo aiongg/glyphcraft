@@ -24,6 +24,7 @@ pub mod kern;
 pub mod kit;
 pub mod later;
 pub mod looks;
+pub mod marks;
 pub mod proof;
 pub mod release;
 pub mod shared;
@@ -37,17 +38,20 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Id, Key, Modifiers, Rect, Ui};
+use glyphcraft_engine::DocState;
 use serde_json::Value;
 
 use crate::app::{GlyphCraftApp, Msg, Preview};
 use kit::Hint;
 use shared::doc::Facts;
 use shared::ink::Ink;
+use shared::languages::Chosen;
+use shared::line::Cluster;
 use shared::store::View;
 
 /// The places, in the order of the bar.
 pub const PLACES: &[PlaceDef] =
-    &[start::DEF, glyphs::DEF, draw::DEF, space::DEF, kern::DEF, features::DEF, weights::DEF, change::DEF, proof::DEF, release::DEF];
+    &[start::DEF, glyphs::DEF, draw::DEF, space::DEF, kern::DEF, marks::DEF, features::DEF, weights::DEF, change::DEF, proof::DEF, release::DEF];
 
 /// What the window knows of a place before it is made.
 pub struct PlaceDef {
@@ -131,6 +135,12 @@ pub trait Place {
         vec![Arc::clone(&cx.focus.glyph)]
     }
 
+    /// What the row draws at the weight of `view` instead of those letters: glyphs that stand on each other.
+    fn weight_cluster(&self, view: &View, cx: &PlaceCx<'_>) -> Option<Cluster> {
+        let _ = (view, cx);
+        None
+    }
+
     /// Whether what [`Place::weight_note`] says at a weight does not fit the other weights: the row marks it.
     fn weight_off(&self, view: &View, cx: &PlaceCx<'_>) -> bool {
         let _ = (view, cx);
@@ -175,6 +185,14 @@ pub trait Place {
     }
     fn restore(&mut self, state: &Value) {
         let _ = state;
+    }
+
+    /// What the place noted about the font by itself, such as what was looked at here, by its name in the font's record:
+    /// asked for before a save, which writes it (`font.record.note`). It is no undo step. A place that noted nothing
+    /// since the font opened gives nothing, so that a save leaves no trace of the window in the file.
+    fn notes(&mut self, doc: &DocState) -> Vec<(&'static str, Value)> {
+        let _ = doc;
+        Vec::new()
     }
 
     /// The place itself tells the app which letters and which master a command of the menus acts on; the window then does
@@ -247,6 +265,8 @@ pub struct PlaceCx<'a> {
     /// The letter and the weight one holds. Change them with [`PlaceCx::hold`] and [`PlaceCx::hold_weight`].
     pub focus: &'a mut Focus,
     pub ink: &'a Ink,
+    /// The languages the person chose for the font.
+    pub languages: &'a mut Chosen,
     /// Whether no other place has the keyboard's attention.
     pub active: bool,
     asks: &'a mut Vec<Ask>,
@@ -285,6 +305,14 @@ impl PlaceCx<'_> {
             return Err(format!("`{id}` is no query"));
         }
         self.app.session.execute(id, params).map_err(|e| e.to_string())
+    }
+
+    /// Lays out short lines at one place on the axes, shaped as the font is now (`docs/engine-api.md` › Lines of text).
+    pub fn lines(
+        &mut self,
+        ask: &glyphcraft_engine::cmd::text_preview_lines::LinesAsk,
+    ) -> Result<glyphcraft_engine::cmd::text_preview_lines::Lines, String> {
+        glyphcraft_engine::cmd::text_preview_lines::lines(&mut self.app.session, ask).map_err(|e| e.to_string())
     }
 
     /// Fires `command` the way a menu does: it may open its dialog, and it acts on the letter and weight one holds (in
