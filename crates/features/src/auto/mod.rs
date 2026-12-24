@@ -29,6 +29,7 @@ mod joining;
 mod langsys;
 mod ligatures;
 mod locl;
+mod script_names;
 mod suffix;
 
 use std::collections::{HashMap, HashSet};
@@ -182,6 +183,9 @@ pub struct AutoContext {
     shapes: HashMap<String, AutoShape>,
     /// The first glyph left out for its name, and how many there are.
     unwritable: Option<(String, usize)>,
+    /// The script tags `GPOS` needs for the letters left out for their names, each once: kerning
+    /// and marks are generated for them all the same, and a language system names no glyph.
+    unwritable_gpos_tags: Vec<String>,
 }
 
 impl AutoContext {
@@ -192,10 +196,16 @@ impl AutoContext {
         }
         let given = glyphs.len();
         let first = glyphs.iter().find(|g| !is_writable(&g.name)).map(|g| g.name.clone());
+        let mut unwritable_gpos_tags: Vec<String> = Vec::new();
+        for tag in glyphs.iter().filter(|g| !is_writable(&g.name)).filter_map(script_names::own_gpos_tag) {
+            if !unwritable_gpos_tags.contains(&tag) {
+                unwritable_gpos_tags.push(tag);
+            }
+        }
         glyphs.retain(|g| is_writable(&g.name));
         let unwritable = first.map(|name| (name, given.saturating_sub(glyphs.len())));
         let index = glyphs.iter().enumerate().map(|(i, g)| (g.name.clone(), i)).collect();
-        Ok(Self { glyphs, index, existing, shapes: HashMap::new(), unwritable })
+        Ok(Self { glyphs, index, existing, shapes: HashMap::new(), unwritable, unwritable_gpos_tags })
     }
 
     /// The context with these production names, widths and anchors; shapes of glyphs it lacks

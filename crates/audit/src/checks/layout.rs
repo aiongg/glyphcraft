@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use glyphcraft_model::glyphdata::GeneralCategory;
-use read_fonts::tables::gpos::{MarkBasePosFormat1, PositionLookup, PositionSubtables};
+use read_fonts::tables::gpos::{MarkBasePosFormat1, PairPos, PositionLookup, PositionSubtables, SinglePos};
 use read_fonts::tables::gsub::{SingleSubst, SubstitutionLookup, SubstitutionSubtables};
 use read_fonts::tables::layout::{ClassDef, CoverageTable, FeatureList, FeatureParams, ScriptList};
 use read_fonts::types::{GlyphId, Tag};
@@ -289,6 +289,126 @@ pub(crate) fn default_language_systems(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink
             let place = Location { script: Some("latn".into()), language: Some("dflt".into()), ..table_place(layout.tag) };
             sink.push(Hit::new("missing-latn-dflt", message).place(place));
         }
+    }
+}
+
+/// A script whose shaper positions text only under the script's own tag in GPOS.
+struct OwnTagScript {
+    tag: [u8; 4],
+    name: &'static str,
+    /// Its characters, as inclusive ranges.
+    characters: &'static [(u32, u32)],
+}
+
+/// The scripts whose shaper names the GPOS script tag it needs: `gpos_tag` of the `OtShaper` tables
+/// of harfrust 0.14 (`src/ot/shaper/`), as in HarfBuzz. Update writes the language system of the
+/// same scripts (`crates/features/src/auto/script_names.rs`).
+const OWN_GPOS_TAG: &[OwnTagScript] = &[OwnTagScript { tag: *b"hebr", name: "Hebrew", characters: &[(0x0591, 0x05F4), (0xFB1D, 0xFB4F)] }];
+
+/// Does a positioning lookup act on one of `glyphs`: on the first glyph of a pair, a glyph it
+/// moves, or a mark it attaches? Contextual lookups are not read. `None` once `budget` is spent.
+fn positions_any(lookup: &PositionLookup<'_>, glyphs: &BTreeSet<u32>, budget: &mut Budget) -> Option<bool> {
+    if !budget.take_gpos_lookup(lookup) {
+        return None;
+    }
+    let mut covers = |coverage: Option<CoverageTable<'_>>| -> Option<bool> {
+        budget.take(glyphs.len().saturating_add(1)).then(|| coverage.is_some_and(|c| glyphs.iter().any(|g| c.get(GlyphId::new(*g)).is_some())))
+    };
+    macro_rules! any {
+        ($subtables:expr, $coverage:expr) => {{
+            for sub in $subtables.iter() {
+                if covers(sub.ok().and_then($coverage))? {
+                    return Some(true);
+                }
+            }
+        }};
+    }
+    match lookup.subtables() {
+        Ok(PositionSubtables::Single(subs)) => any!(subs, |s| match s {
+            SinglePos::Format1(t) => t.coverage().ok(),
+            SinglePos::Format2(t) => t.coverage().ok(),
+        }),
+        Ok(PositionSubtables::Pair(subs)) => any!(subs, |s| match s {
+            PairPos::Format1(t) => t.coverage().ok(),
+            PairPos::Format2(t) => t.coverage().ok(),
+        }),
+        Ok(PositionSubtables::Cursive(subs)) => any!(subs, |s| s.coverage().ok()),
+        Ok(PositionSubtables::MarkToBase(subs)) => any!(subs, |s| s.mark_coverage().ok()),
+        Ok(PositionSubtables::MarkToLig(subs)) => any!(subs, |s| s.mark_coverage().ok()),
+        Ok(PositionSubtables::MarkToMark(subs)) => any!(subs, |s| s.mark1_coverage().ok()),
+        _ => {}
+    }
+    Some(false)
+}
+
+/// The feature-list indices of the default language system of script `tag`; `None` when GPOS has
+/// no such script.
+fn default_features(scripts: &ScriptList<'_>, tag: &[u8; 4]) -> Option<Vec<u16>> {
+    let record = scripts.script_records().iter().find(|r| r.script_tag() == Tag::new(tag))?;
+    let system = record.script(scripts.offset_data()).ok().and_then(|s| s.default_lang_sys()).and_then(Result::ok);
+    Some(system.map(|l| l.feature_indices().iter().map(|i| i.get()).collect()).unwrap_or_default())
+}
+
+/// `check.layout.scriptWithoutLanguageSystem`: a font with letters of a script of
+/// [`OWN_GPOS_TAG`] positions its glyphs in a feature of the default script that the script's own
+/// default language system lacks, or it has no record for the script at all. The generated marks
+/// go to the language systems the feature code lists and the generated kerning to the scripts of
+/// its glyphs, so code without the script's `languagesystem` statement loses the marks, and code
+/// with hand-written kerning loses that as well.
+pub(crate) fn script_without_language_system(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
+    let Ok(gpos) = ctx.font.gpos() else { return };
+    let (Ok(scripts), Ok(features), Ok(lookups)) = (gpos.script_list(), gpos.feature_list(), gpos.lookup_list()) else { return };
+    let Some(shared) = default_features(&scripts, b"DFLT") else { return };
+    let mapped = cmap_mappings(&ctx.font, true);
+    let mut budget = Budget::new();
+    for script in OWN_GPOS_TAG {
+        let of_script = |cp: u32| script.characters.iter().any(|(first, last)| (*first..=*last).contains(&cp));
+        if !mapped.iter().any(|(cp, _)| of_script(*cp) && glyphs::is_letter(*cp)) {
+            continue;
+        }
+        let own_glyphs: BTreeSet<u32> = mapped.iter().filter(|(cp, _)| of_script(*cp)).map(|(_, g)| *g).collect();
+        let record = |i: &u16| features.feature_records().get(usize::from(*i));
+        let own = default_features(&scripts, &script.tag);
+        let present: BTreeSet<Tag> = own.iter().flatten().filter_map(record).map(|r| r.feature_tag()).collect();
+        let mut lost: BTreeSet<Tag> = BTreeSet::new();
+        for feature in shared.iter().filter_map(record) {
+            let tag = feature.feature_tag();
+            if present.contains(&tag) || lost.contains(&tag) {
+                continue;
+            }
+            let Ok(table) = feature.feature(features.offset_data()) else { continue };
+            for index in table.lookup_list_indices() {
+                let Ok(lookup) = lookups.lookups().get(usize::from(index.get())) else { continue };
+                let Some(acts) = positions_any(&lookup, &own_glyphs, &mut budget) else {
+                    sink.skip(Budget::reason());
+                    return;
+                };
+                if acts {
+                    lost.insert(tag);
+                    break;
+                }
+            }
+        }
+        if lost.is_empty() {
+            continue;
+        }
+        let name = script.name;
+        let tag = quoted(script.tag);
+        let list = listing(&lost.iter().map(|t| quoted(t.to_be_bytes())).collect::<Vec<_>>());
+        let (code, message) = if own.is_none() {
+            (
+                "missing-script",
+                format!(
+                    "{name} text gets no kerning and no attached marks: GPOS has no script {tag}, and programs ignore the whole table for {name} without it. Lost: {list}."
+                ),
+            )
+        } else {
+            (
+                "missing-features",
+                format!("{name} text does without {list}: GPOS has them for script 'DFLT' but not for {tag}, the one programs read for {name}."),
+            )
+        };
+        sink.push(Hit::new(code, message).place(Location { script: Some(tags::tag_text(script.tag)), ..table_place("GPOS") }));
     }
 }
 

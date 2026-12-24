@@ -97,6 +97,21 @@ pub(super) const CHECKS: &[CheckSpec] = &[
         ..BASE
     },
     CheckSpec {
+        id: "check.layout.scriptWithoutLanguageSystem",
+        label: "Script without its language system",
+        description: "The font has Hebrew letters and positions Hebrew glyphs, but GPOS does not list those features for the script 'hebr', so Hebrew text loses its marks or kerning. The feature code lacks 'languagesystem hebr dflt;'.",
+        severity: Warn,
+        fix: Some(FixSpec {
+            id: "addScriptLanguagesystem",
+            command: None,
+            safe: false,
+            description: "Add the script's 'languagesystem' statement to the feature code.",
+        }),
+        codes: &["missing-script", "missing-features"],
+        run: Runner::Binary(l::script_without_language_system),
+        ..BASE
+    },
+    CheckSpec {
         id: "check.layout.gdefMarkClass",
         label: "GDEF mark class",
         description: "The GDEF glyph classes disagree with Unicode: a non-spacing mark outside the mark class, another character inside it, or a mark-class glyph with an advance width.",

@@ -16,8 +16,13 @@
 //!
 //! A joining script other than Arabic gets its group for the same reason, `languagesystem syrc
 //! dflt;` with the script's `locl` languages, when the font has a positional form Update writes a
-//! rule for ([`super::joining`]). These groups and the Indic ones share one order: that of the
-//! first glyph that calls for each.
+//! rule for ([`super::joining`]).
+//!
+//! A font with letters of a script whose shaper positions text only under the script's own tag gets
+//! that script's group too ([`super::script_names::own_gpos_tag`]): `languagesystem hebr dflt;`.
+//! Under `DFLT` alone a shaper skips the whole of `GPOS` for Hebrew text. These groups, the
+//! joining and the Indic ones share one order: that of the first glyph that calls for each. A
+//! letter whose name feature code cannot hold counts too, after the others.
 //!
 //! The prefix depends on the `locl` code Update writes, so [`super::update`] computes it from its
 //! merged list with [`code_for`]; the generator projects that list from the entries before Update.
@@ -26,6 +31,7 @@ use glyphcraft_model::{Features, Snippet};
 
 use super::indic::parse;
 use super::joining::positional_script_tag;
+use super::script_names::own_gpos_tag;
 use super::{AutoContext, AutoEntry, AutoGlyph, Generator, locl_languages};
 use crate::FeatureError;
 use crate::lower::top_level;
@@ -92,19 +98,24 @@ pub(super) fn code_for(features: &Features, cx: &AutoContext) -> String {
             scripts.push(script);
         }
     }
-    // Each Indic or joining script once, in the order of the first glyph that calls for it: its
-    // tag and, for an Indic script, the older one.
+    // Each script a shaper serves under its own tag once, in the order of the first glyph that
+    // calls for it: its tag and, for an Indic script, the older one.
     let mut shaped: Vec<(String, Option<&str>)> = Vec::new();
     for glyph in cx.glyphs() {
         let tags = match indic_tags(glyph) {
             Some((newer, older)) => (newer.to_string(), Some(older)),
-            None => match positional_script_tag(cx, glyph) {
+            None => match positional_script_tag(cx, glyph).or_else(|| own_gpos_tag(glyph)) {
                 Some(tag) => (tag, None),
                 None => continue,
             },
         };
         if !shaped.contains(&tags) {
             shaped.push(tags);
+        }
+    }
+    for tag in &cx.unwritable_gpos_tags {
+        if !shaped.iter().any(|(known, _)| known == tag) {
+            shaped.push((tag.clone(), None));
         }
     }
     for (tag, _) in &shaped {
@@ -250,6 +261,38 @@ mod tests {
             code(&features, &glyphs),
             "languagesystem DFLT dflt;\n\nlanguagesystem syrc dflt;\nlanguagesystem syrc SYR;\n\nlanguagesystem latn dflt;\n\
              languagesystem latn TRK;\n\nlanguagesystem dev2 dflt;\nlanguagesystem deva dflt;\n\nlanguagesystem nko dflt;\n"
+        );
+    }
+
+    #[test]
+    fn hebrew_letters_add_the_tag_their_shaper_asks_of_gpos() {
+        let sorted = |name: &str, category: &str, script: Option<&str>| AutoGlyph { category: Some(category.into()), ..glyph(name, script) };
+        let cp = |name: &str, cp: u32| AutoGlyph { codepoints: vec![cp], ..glyph(name, None) };
+        let hebrew = "languagesystem DFLT dflt;\n\nlanguagesystem hebr dflt;\n";
+        // By code point, by effective script, by name, and under a name no rule can hold.
+        for letter in [cp("uni05D0", 0x05D0), sorted("alef", "Letter", Some("hebrew")), glyph("alef-hb.ss01", None), cp("uni05D0#0", 0x05D0)] {
+            assert_eq!(code(&Features::default(), &[glyph("A", Some("latin")), letter.clone()]), hebrew, "{letter:?}");
+        }
+        // Points and punctuation alone are no text of the script; Arabic is positioned under DFLT.
+        let none = [
+            glyph("A", Some("latin")),
+            sorted("patah-hb", "Mark", Some("hebrew")),
+            sorted("maqaf-hb", "Punctuation", Some("hebrew")),
+            cp("beh-ar", 0x0628),
+        ];
+        assert_eq!(code(&Features::default(), &none), "languagesystem DFLT dflt;\n");
+        // The groups stand in the order of the first glyph that calls for each; locl's come first.
+        let glyphs = [glyph("ka-deva", None), glyph("alef-hb", None), glyph("ka-tamil", None)];
+        assert_eq!(
+            code(&locl("script latn;\nlanguage TRK;"), &glyphs),
+            "languagesystem DFLT dflt;\n\nlanguagesystem latn dflt;\nlanguagesystem latn TRK;\n\n\
+             languagesystem dev2 dflt;\nlanguagesystem deva dflt;\n\nlanguagesystem hebr dflt;\n\n\
+             languagesystem tml2 dflt;\nlanguagesystem taml dflt;\n"
+        );
+        // A group locl gives the script keeps its languages and is not repeated.
+        assert_eq!(
+            code(&locl("script hebr;\nlanguage JII;"), &glyphs[1..2]),
+            "languagesystem DFLT dflt;\n\nlanguagesystem hebr dflt;\nlanguagesystem hebr JII;\n"
         );
     }
 }

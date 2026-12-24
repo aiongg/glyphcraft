@@ -1,6 +1,6 @@
 //! The font-wide stages of `audit.fix` (`docs/spec/21-qa.md` § 5 "Fix calls"): the glyph-data
 //! fixes before the layer steps (steps 1 to 6) and the fixes that read the final outlines after
-//! them (34 to 38). Each step runs its checks again on the whole document, compiling it when they
+//! them (34 to 39). Each step runs its checks again on the whole document, compiling it when they
 //! read compiled fonts, and builds its calls from what they report now. A step is all or
 //! nothing: when one of its calls fails, the document goes back to how it was before the step.
 
@@ -21,8 +21,9 @@ const MAX_PAIR_SPAN: usize = 100_000;
 /// Steps 1 to 6, before the layer steps.
 pub(super) const DATA_STEPS: [&str; 6] =
     ["addMandatoryGlyphs", "removeGlyphs", "removeCodepoints", "updateGlyphInfo", "useProductionNames", "setGdefClasses"];
-/// Steps 34 to 38, after the layer steps.
-pub(super) const LATE_STEPS: [&str; 5] = ["cleanKerning", "renameLanguageTag", "addDefaultLanguagesystem", "reorderFeatures", "autohint"];
+/// Steps 34 to 39, after the layer steps.
+pub(super) const LATE_STEPS: [&str; 6] =
+    ["cleanKerning", "renameLanguageTag", "addDefaultLanguagesystem", "addScriptLanguagesystem", "reorderFeatures", "autohint"];
 
 /// The fixes of the font-wide stages, by fix id, with the checks that asked for each.
 pub(super) type FontSteps = BTreeMap<&'static str, Vec<&'static CheckSpec>>;
@@ -77,7 +78,7 @@ pub(super) fn command(fix: &str) -> Option<&'static str> {
         "useProductionNames" => "glyph.setProductionName",
         "setGdefClasses" => "glyph.setCategory",
         "cleanKerning" => "kerning.cleanUp",
-        "renameLanguageTag" | "addDefaultLanguagesystem" => "font.features.setCode",
+        "renameLanguageTag" | "addDefaultLanguagesystem" | "addScriptLanguagesystem" => "font.features.setCode",
         "reorderFeatures" => "font.features.reorder",
         "autohint" => "hint.ps.autohintGlyph",
         _ => return None,
@@ -352,6 +353,13 @@ fn calls_for(
             Ok(built) => calls.extend(built.into_iter().map(|p| ("font.features.setCode", p))),
             Err(reason) => report.skip(None, None, None, Some(fix), reason),
         },
+        "addScriptLanguagesystem" => {
+            let scripts: BTreeSet<String> = findings.iter().filter_map(|f| f.location.script.as_deref()).map(|t| t.trim_end().to_string()).collect();
+            match fea::add_script_languagesystem(&font.features, &Vec::from_iter(scripts)) {
+                Ok(built) => calls.extend(built),
+                Err(reason) => report.skip(None, None, None, Some(fix), reason),
+            }
+        }
         "reorderFeatures" => match fea::reorder_features(&font.features) {
             Ok(params) => calls.push(("font.features.reorder", params)),
             Err(reason) => report.skip(None, None, None, Some(fix), reason),

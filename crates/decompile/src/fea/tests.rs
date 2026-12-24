@@ -327,7 +327,8 @@ fn layout_the_feature_compiler_refuses_opens_as_code_that_exports() {
     Arc::make_mut(&mut kerned.kerning).ltr.set("m01", "A", "V", -80.0);
     let base = compile_ttf(&kerned, &Options::default()).unwrap().bytes;
     let d = crate::decompile(&with_gsub(&base, vec![single(past), single(g("b")), single(g("c"))]), None).unwrap();
-    assert!(d.font.features.features.iter().chain(&d.font.features.prefixes).all(|s| s.disabled), "{:#?}", d.font.features);
+    let fea = &d.font.features;
+    assert!(fea.features.iter().chain(&fea.prefixes).all(|s| s.disabled != (s.name == LANGUAGESYSTEMS)), "{fea:#?}");
     assert!(d.warnings.iter().any(|w| w.contains("glyph ids the font does not have")), "{:?}", d.warnings);
     assert_eq!(d.font.kerning.ltr.get("m01", "A", "V"), Some(-80.0));
     compile_ttf(&d.font, &Options::default()).unwrap();
@@ -394,7 +395,7 @@ fn a_kern_entry_turned_back_on_kerns_each_pair_once() {
 
     let mut d = crate::decompile(&bytes, None).unwrap();
     let fea = &d.font.features;
-    assert!(fea.features.iter().chain(&fea.prefixes).all(|s| s.disabled), "{fea:#?}");
+    assert!(fea.features.iter().chain(&fea.prefixes).all(|s| s.disabled != (s.name == LANGUAGESYSTEMS)), "{fea:#?}");
     // The kerning read stays, so the kern entry keeps the contextual rule but not the pairs.
     assert_eq!(d.font.kerning.ltr.get("m01", "A", "V"), Some(-80.0));
     let kern = code(&fea.features, "kern");
@@ -410,6 +411,50 @@ fn a_kern_entry_turned_back_on_kerns_each_pair_once() {
     let back = crate::decompile(&again, None).unwrap();
     assert_eq!(back.font.kerning.ltr.get("m01", "A", "V"), Some(-80.0));
     assert!(code(&back.font.features.features, "kern").contains("pos T'"), "{:#?}", back.font.features);
+}
+
+/// A rule on a glyph whose name feature code cannot hold turns the entries off, but the list of
+/// scripts names no glyph: the generated kerning and marks still reach Hebrew text, each once.
+#[test]
+fn the_language_systems_stay_on_when_a_glyph_name_turns_the_other_entries_off() {
+    use glyphcraft_features::evaluate::PairEvaluator;
+    use glyphcraft_model::Anchor;
+
+    let mut f = glyphs();
+    for (name, cp, width) in [("uni05D0.0", 0x05D0, 600.0), ("uni05D1", 0x05D1, 550.0), ("uni05B7", 0x05B7, 0.0)] {
+        f.add_glyph(name, vec![cp], width).unwrap();
+    }
+    f.glyph_mut("uni05D0.0").unwrap().layers[0].anchors.push(Anchor::new("bottom", 310.0, 0.0));
+    f.glyph_mut("uni05B7").unwrap().layers[0].anchors.push(Anchor::new("_bottom", 40.0, 10.0));
+    let kerning = Arc::make_mut(&mut f.kerning);
+    kerning.ltr.set("m01", "A", "V", -80.0);
+    kerning.rtl.set("m01", "uni05D0.0", "uni05D1", -50.0);
+    let features = Arc::make_mut(&mut f.features);
+    features.prefixes.push(entry("systems", "languagesystem DFLT dflt;\nlanguagesystem hebr dflt;"));
+    features.features.push(entry("ss01", "sub uni05D0.0 by uni05D1;"));
+    let mut bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
+    // The compiler writes no such name, so it goes into the finished file.
+    let at = bytes.windows(9).position(|w| w == b"uni05D0.0").unwrap();
+    bytes[at..at + 9].copy_from_slice(b"uni05D0#0");
+
+    let (d, again) = round_trip(&bytes);
+    let fea = &d.font.features;
+    assert!(d.font.glyph("uni05D0#0").is_some() && code(&fea.features, "ss01").contains("uni05D0#0"), "{fea:#?}");
+    assert!(fea.features.iter().chain(&fea.prefixes).all(|s| s.disabled != (s.name == LANGUAGESYSTEMS)), "{fea:#?}");
+    assert!(code(&fea.prefixes, LANGUAGESYSTEMS).contains("languagesystem hebr dflt;"), "{fea:#?}");
+    assert!(d.warnings.iter().any(|w| w.contains("except its list of scripts and languages") && w.contains("uni05D0#0")), "{:?}", d.warnings);
+
+    let font = FontRef::new(&again).unwrap();
+    let gpos = font.gpos().unwrap();
+    let (scripts, list) = (gpos.script_list().unwrap(), gpos.feature_list().unwrap());
+    let hebrew = scripts.script_records().iter().find(|r| r.script_tag() == Tag::new(b"hebr")).unwrap();
+    let system = hebrew.script(scripts.offset_data()).unwrap().default_lang_sys().unwrap().unwrap();
+    let tags: Vec<String> = system.feature_indices().iter().map(|i| list.feature_records()[usize::from(i.get())].feature_tag().to_string()).collect();
+    assert_eq!(tags, ["kern", "mark"]);
+    let gid = |cp: u32| u16::try_from(font.cmap().unwrap().map_codepoint(cp).unwrap().to_u32()).unwrap();
+    let pairs = PairEvaluator::new(&again).unwrap();
+    assert_eq!(pairs.value(Tag::new(b"hebr"), gid(0x05D0), gid(0x05D1)), -50);
+    assert_eq!(pairs.value(Tag::new(b"latn"), gid(0x41), gid(0x56)), -80);
 }
 
 /// Thin (wght 100) and Black (900) with the glyphs the variable feature code below names.

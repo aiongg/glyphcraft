@@ -245,6 +245,12 @@ Built by M8.7 (`crates/compile/src/layout.rs`), for static builds:
   lookups for each declared language; unencoded glyphs the substitutions reach take the scripts
   and directions of the glyphs they come from (the `GSUB` closure). Lookups that skip marks get
   a mark filtering set of the spacing marks when the font has any.
+- The mark writer registers its features for the code's language systems only, as fontc and ufo2ft
+  do. Nothing is added for a script the code does not list. The kern writer still makes a record for
+  each script it kerns, and that record then holds no marks: with `languagesystem DFLT dflt;` alone, a
+  font with Latin pairs has `latn` with `kern` only, and shapers, which read one script's record,
+  attach no marks in Latin text (checked with ufo2ft 3.9.1 and HarfBuzz 14.6). For Hebrew the marks are
+  lost without kerning too (`check.layout.scriptWithoutLanguageSystem`).
 - A generated feature the code declares without the marker is not generated (skip mode); a writer
   in append mode adds its lookups after every hand-written lookup. A hand-written `kern` entry gets
   the marker at its end when assembled.
