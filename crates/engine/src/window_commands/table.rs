@@ -130,7 +130,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Font Info…",
         &["File"],
         Some("Cmd+I"),
-        "{page?: 'names'|'credits'|'lines'|'files'|'font'|'notes'|'more', key?: the field or parameter to go to, scope?: 'font'|'master'|'instance' and target?: index of the weight or style (more), find?: text (more), field?: a field as a check names it, tab?: 'font'|'masters'|'exports'|'features'|'other'|'notes'} show Font Info of the current font, where it was left when nothing is given. The window with places has pages, and shows the panel with tabs for `masters`, `exports` and `features`; the window with panels has the panel, which reads `tab` alone",
+        "{page?: 'font'|'names'|'credits'|'lines'|'files'|'notes'|'more', key?: the field or parameter to go to, scope?: 'font'|'master'|'instance' and target?: index of the master or style (more), find?: text for the search over all fields, field?: a field as a check names it, tab?: 'font'|'masters'|'exports'|'features'|'other'|'notes'} show Font Info of the current font, where it was left when nothing is given. The window with places has pages, and shows the panel with tabs for `masters`, `exports` and `features`; the window with panels has the panel, which reads `tab` alone",
     ),
     window(
         "font.info.selectTab",
