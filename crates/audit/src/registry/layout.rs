@@ -99,7 +99,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.layout.scriptWithoutLanguageSystem",
         label: "Script without its language system",
-        description: "The font has Hebrew letters and positions Hebrew glyphs, but GPOS does not list those features for the script 'hebr', so Hebrew text loses its marks or kerning. The feature code lacks 'languagesystem hebr dflt;'.",
+        description: "GPOS attaches marks or joining letters in its default script but not in the script a text is read by, so marks sit beside the letters there. Hebrew also loses its kerning when GPOS has no script 'hebr'. The feature code lacks a 'languagesystem' statement for the script.",
         severity: Warn,
         fix: Some(FixSpec {
             id: "addScriptLanguagesystem",

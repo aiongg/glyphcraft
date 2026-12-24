@@ -564,6 +564,57 @@ fn audit_fix_last_stage_gives_hebrew_its_language_system() {
     assert_eq!(count(&run(&mut s, "audit.run", select), check), 0);
 }
 
+/// A Latin letter with an anchor for the acute, and `pair` as kerning between two letters.
+fn latin_marks(pair: bool) -> Session {
+    let mut s = Session::with_document();
+    s.edit("latin", |font| {
+        let master = font.masters.first().map(|m| m.id.clone()).unwrap_or_default();
+        font.add_glyph("acutecomb", vec![0x0301], 0.0)?;
+        for (name, anchor) in [("A", Anchor::new("top", 300.0, 700.0)), ("acutecomb", Anchor::new("_top", 40.0, 500.0))] {
+            if let Some(layer) = font.glyph_mut(name)?.layer_mut(&master) {
+                layer.anchors.push(anchor);
+            }
+        }
+        if pair {
+            std::sync::Arc::make_mut(&mut font.kerning).ltr.set(&master, "A", "V", -80.0);
+        }
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+#[test]
+fn audit_fix_last_stage_lists_a_script_whose_kerning_left_its_marks_behind() {
+    let check = "check.layout.scriptWithoutLanguageSystem";
+    // Written by hand: Update leaves it alone, the check finds it and its fix adds the statement.
+    let mut s = latin_marks(true);
+    let own = "languagesystem DFLT dflt;\n";
+    run(&mut s, "font.features.addPrefix", json!({"name": "Mine", "code": own}));
+    run(&mut s, "font.features.update", json!({}));
+    let prefixes = |s: &Session| s.font().unwrap().features.prefixes.iter().map(|p| (p.automatic, p.code.clone())).collect::<Vec<_>>();
+    assert_eq!(prefixes(&s), [(false, own.to_string())]);
+    let found = run(&mut s, "audit.run", json!({"profile": "strict", "checks": [check]}));
+    assert_eq!((&found["results"][0]["code"], count(&found, check)), (&json!("missing-features"), 1), "{found}");
+    fix_one(&mut s, check, None, "font.features.setCode");
+    assert_eq!(prefixes(&s), [(false, format!("{own}languagesystem latn dflt;\n"))]);
+    // No feature code at all.
+    let mut s = latin_marks(true);
+    fix_one(&mut s, check, None, "font.features.addPrefix");
+    assert_eq!(prefixes(&s), [(true, format!("{own}\nlanguagesystem latn dflt;\n"))]);
+    // Kerning rules written for the script, which Update does not read: its prefix becomes hand-written.
+    let mut s = latin_marks(false);
+    run(&mut s, "font.features.addFeature", json!({"tag": "kern", "code": "script latn;\npos A V -80;\n"}));
+    run(&mut s, "font.features.update", json!({}));
+    assert_eq!(prefixes(&s), [(true, own.to_string())]);
+    fix_one(&mut s, check, None, "font.features.setAutomatic");
+    assert_eq!(prefixes(&s), [(false, format!("{own}languagesystem latn dflt;\n"))]);
+    // Without kerning Latin text is read by the default script, marks and all.
+    let mut s = latin_marks(false);
+    let found = run(&mut s, "audit.run", json!({"profile": "strict", "checks": [check]}));
+    assert_eq!(count(&found, check), 0, "{found}");
+}
+
 #[test]
 fn audit_fix_last_stage_moves_small_caps_before_ligatures() {
     let mut s = Session::with_document();
