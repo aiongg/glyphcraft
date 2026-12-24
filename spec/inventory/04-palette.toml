@@ -891,7 +891,7 @@ ref = "Palette › Transformations › Aligning"
 status = "handbook"
 guesses = [
   "Aligning a single object or point changes nothing and says so (Palette question 7).",
-  "A path whose nodes are all selected moves as one object; the selected nodes of other paths move one by one, and both go to the box around the whole selection.",
+  "A path whose on-curve nodes are all selected moves as one object, except an open path of two on-curve nodes selected alone, whose ends line up with each other; the selected nodes of other paths move one by one, and both go to the box around the whole selection.",
 ]
 
 [[command]]
