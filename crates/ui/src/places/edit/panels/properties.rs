@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use egui::Ui;
+use glyphcraft_engine::color::layers::kind;
 use glyphcraft_model::{Layer, LayerSide, NodeKind, Path, Shape};
 use glyphcraft_tools::{Selection, attachment};
 
@@ -105,6 +106,10 @@ fn selected(edit: &Edit, cx: &mut PlaceCx<'_>) -> Thing {
     let side = if app.view.edit_background { LayerSide::Background } else { LayerSide::Foreground };
     let smart = !app.models.palette.smart.components.is_empty();
     let layer = masters::shown_layer(&doc.font, &app.view.layers, glyph);
+    // Nor is the picture under the drawing. The one of a color layer shows with the glyph.
+    if app.tools.image && layer.is_some_and(|layer| kind(layer).is_none()) {
+        return Thing::Picture;
+    }
     // A version, a color layer and the background are changed on their own.
     let every = every && side == LayerSide::Foreground && doc.font.masters.len() > 1 && layer.is_some_and(Layer::is_master_layer);
     layer.and_then(|layer| in_drawing(layer, side, &app.tools.selection, every, smart)).unwrap_or_else(|| Thing::of_glyph(glyph))

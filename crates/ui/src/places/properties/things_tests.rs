@@ -329,3 +329,22 @@ fn a_selection_is_stored_recalled_and_deleted_in_the_menu() {
     let stored = t.app.session.query("edit.getStoredSelections", &json!({"glyph": "n"})).unwrap();
     assert_eq!((stored["selections"].as_array().map(Vec::len), steps(&t)), (Some(0), before + 1));
 }
+
+/// A picture that is selected on the canvas shows its place, which a number changes.
+#[test]
+fn a_picture_selected_on_the_canvas_has_its_form() {
+    use glyphcraft_engine::imagery::{Rgba8, to_png};
+    let file = std::env::temp_dir().join(format!("glyphcraft-properties-{}.png", std::process::id()));
+    std::fs::write(&file, to_png(&Rgba8 { width: 20, height: 10, pixels: vec![0x80; 800] }).unwrap()).unwrap();
+    let mut t = edit("n");
+    let master = masters(&t.app.session)[0].clone();
+    run(&mut t, "glyph.addImage", json!({"files": [file.to_string_lossy()], "glyphs": ["n"], "layer": master}));
+    t.app.view.display.image = true;
+    hold(&mut t, []);
+    t.app.tools.image = true;
+    t.frames(4);
+    enter(&mut t, "Horizontal position", "70");
+    let at = t.app.session.query("image.getInfo", &json!({"glyph": "n", "layer": master})).unwrap()["image"]["x"].clone();
+    let _ = std::fs::remove_file(&file);
+    assert_eq!(at.as_f64(), Some(70.0));
+}
