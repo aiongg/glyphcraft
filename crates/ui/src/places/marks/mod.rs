@@ -175,6 +175,12 @@ craft::ui::words! {
 }
 
 impl MarksWords {
+    /// A mark that sits at the anchor `name`, where its name is not one of the usual ones.
+    pub fn sign<'k>(&self, known: &'k Known, name: &str) -> Option<&'k Arc<str>> {
+        let plain = name.trim_start_matches('_');
+        known.sign(name).filter(|_| self.place(plain) == plain)
+    }
+
     /// What a place is called: the usual names in words, any other as the font has it.
     pub fn place(&self, name: &str) -> String {
         if let Some(on) = name.strip_prefix('_').filter(|n| !n.is_empty()) {
@@ -554,6 +560,10 @@ impl Place for Marks {
 
     fn returns(&self) -> bool {
         true
+    }
+
+    fn leads(&self) -> Value {
+        self.lead()
     }
 
     fn save(&self) -> Value {

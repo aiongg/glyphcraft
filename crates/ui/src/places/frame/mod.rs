@@ -445,6 +445,8 @@ impl Places {
         self.settle(app);
         let slot = if second { self.second.as_mut() } else { Some(&mut self.first) };
         let Some(slot) = slot else { return };
+        let led = if place == super::edit::DEF.id && at.is_null() { slot.made.get(slot.place).map(|p| p.leads()) } else { None };
+        let at = led.as_ref().unwrap_or(at);
         self.languages.renew();
         let from = slot.place;
         if def(place).is_none_or(|d| d.group != super::space::DEF.group) {
