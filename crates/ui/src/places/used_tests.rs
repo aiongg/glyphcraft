@@ -565,13 +565,20 @@ fn typing() -> TestApp {
 /// first key after it moves the caret, takes a letter or writes one.
 #[test]
 fn a_press_in_a_panel_leaves_the_keyboard_with_the_text() {
-    let presses: [(&str, fn(&mut TestApp)); 3] = [
+    let presses: [(&str, fn(&mut TestApp)); 4] = [
         ("a trash can that is off", use_layers),
         ("the empty room of a panel", |t| {
             let trash = rect(t, "Delete Layer").center();
             click(t, trash - vec2(60.0, 40.0), &[]);
         }),
         ("a row of a panel", |t| press(t, "Path 1")),
+        ("the empty room of a panel that came out of its icon", |t| {
+            panel(t, "edit.palettes", true);
+            assert!(popups(t) > 0, "Palettes comes out of its icon");
+            let trash = rect(t, "Delete Color").center();
+            click(t, trash - vec2(60.0, 40.0), &[]);
+            assert!(popups(t) > 0, "Palettes stays open");
+        }),
     ];
     let mut wrong = Vec::new();
     for (what, pressing) in presses {
@@ -593,6 +600,33 @@ fn a_press_in_a_panel_leaves_the_keyboard_with_the_text() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// How many menus, popovers and panels out of their icons are open.
+fn popups(t: &TestApp) -> usize {
+    craft::ui::runtime::overlay::open_popups(t.app.window.as_ref().unwrap()).len()
+}
+
+/// What one types with a question open over the canvas is not for the text behind it, wherever one pressed in the question.
+#[test]
+fn nothing_typed_in_a_dialog_goes_to_the_text_behind_it() {
+    let mut t = typing();
+    run(&mut t, "path.addRectangle", json!({"glyph": "n", "x": 500, "y": 0, "width": 40, "height": 40}));
+    let _ = crate::app::close::fired(&mut t.app, &CommandRef::with_params("file.close", json!({})));
+    t.frames(4);
+    assert!(crate::dialogs::windows::modal_open(t.app.window.as_ref().unwrap()), "a question is open");
+    for at in [pos2(640.0, 400.0), pos2(640.0, 380.0)] {
+        for pressed in [true, false] {
+            t.frame_with(vec![
+                Event::PointerMoved(at),
+                Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE },
+            ]);
+        }
+        t.frames(2);
+        t.frame_with(vec![Event::Text("n".into())]);
+        t.frames(2);
+    }
+    assert_eq!(written(&t)[0]["text"], "nho");
 }
 
 /// The texts of Edit.
@@ -708,6 +742,7 @@ fn delete_is_the_canvas_s_once_the_panel_is_gone() {
 fn delete_on_the_canvas_beside_a_panel_that_came_out_of_its_icon() {
     let mut t = drawing();
     panel(&mut t, "edit.palettes", true);
+    assert!(popups(&t) > 0, "Palettes comes out of its icon");
     hold(&mut t, true);
     key(&mut t, "Delete", json!({}));
     t.frames(2);

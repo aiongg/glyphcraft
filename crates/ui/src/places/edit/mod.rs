@@ -61,7 +61,6 @@ use craft::behavior::overlay::Side;
 use craft::keymap::{Chord, Mods};
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget};
-use craft::ui::runtime::overlay;
 use craft::ui::runtime::windows::WindowHost;
 use egui::layers::ShapeIdx;
 use egui::{Align2, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, pos2, vec2};
@@ -98,6 +97,8 @@ use crate::app::timing::time;
 use crate::canvas::color::swatch;
 use crate::canvas::paint::components;
 use crate::canvas::text::TEXT_TOOL;
+use crate::dialogs::windows::modal_open;
+use crate::places::used;
 
 craft::ui::words! {
     /// The words of Edit.
@@ -1860,16 +1861,17 @@ impl Edit {
     }
 }
 
-/// Whether the pointer went up beside whatever has the keyboard: a press on the empty room or on a row of a panel leaves it
-/// with the tab of the panel, which has no use for what one types. A field and an open menu keep it.
+/// Whether a press on a panel ended that was beside whatever has the keyboard now: one on the empty room or on a row of a panel
+/// leaves it with the tab of the panel, which has no use for what one types. A field, a control that was pressed itself, a
+/// menu and a dialog keep it.
 fn left_by_press(ui: &Ui) -> bool {
     let ctx = ui.ctx();
-    if !ctx.input(|i| i.pointer.any_released()) || WindowHost::of(ctx).typing() || !overlay::open_popups(ctx).is_empty() {
+    let Some(at) = used::ended(ctx) else { return false };
+    if WindowHost::of(ctx).typing() || used::menu_open(ctx) {
         return false;
     }
-    let at = ctx.input(|i| i.pointer.interact_pos());
     let keeps = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)).map(|response| response.rect);
-    at.zip(keeps).is_some_and(|(at, keeps)| !keeps.contains(at))
+    keeps.is_some_and(|keeps| !keeps.contains(at))
 }
 
 /// The keys under which a file that was chosen for a panel comes to [`Edit::take_file`].
@@ -1984,7 +1986,8 @@ impl Place for Edit {
             self.turn_to(button);
         }
         let here = ui.ctx().memory(|m| m.focused()).is_none_or(|id| id == paper.id);
-        if types && cx.active {
+        // What is typed in a dialog is not for the text behind it, wherever the keyboard is.
+        if types && cx.active && !modal_open(ui.ctx()) {
             if here {
                 self.write(ui, cx);
             } else {

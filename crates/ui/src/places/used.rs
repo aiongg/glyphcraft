@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::overlay;
 use craft::ui::runtime::windows::WindowHost;
-use egui::{Context, Event, Id, Key, Order, Rect, Ui};
+use egui::{Context, Event, Id, Key, Order, Pos2, Rect, Ui};
 
 /// The name of the middle of a place, and of everything that belongs to it.
 pub const MIDDLE: &str = "middle";
@@ -37,6 +37,8 @@ pub const RIGHT: &str = "right";
 
 /// By how much the edge of a panel may stand outside of the layer it is shown in.
 const EDGE: f32 = 4.0;
+/// How many passes a press is remembered once the button is up: the keyboard goes where it leads at the end of a pass.
+const AFTER: u8 = 2;
 
 /// The commands with keys of their own that delete on the canvas, whatever was used last.
 pub const DELETES: [&str; 5] =
@@ -139,6 +141,8 @@ struct Used {
     /// What was used last before the button went down that is down now.
     before: Option<Option<Part>>,
     given: Option<Given>,
+    /// Where the button went down on a part beside the middle, and for how many passes it still counts once it is up.
+    began: Option<(Pos2, u8)>,
 }
 
 impl Used {
@@ -200,6 +204,11 @@ pub fn begin(ctx: &Context, now: Begin) -> bool {
         }
         (used.drawn, used.pressed, used.passed) = (None, false, false);
         used.over_before = std::mem::take(&mut used.over);
+        used.began = match used.began {
+            Some(_) if pressed => None,
+            Some((at, passes)) if !down => passes.checked_sub(1).map(|passes| (at, passes)),
+            began => began,
+        };
         if pressed || !down {
             used.before = None;
         }
@@ -224,6 +233,7 @@ pub fn part<R>(ui: &mut Ui, rect: Rect, part: Part, add: impl FnOnce(&mut Ui) ->
     // In a window of its own the part sees presses that the main window does not.
     let anywhere = ui.input(|i| i.pointer.any_pressed());
     let over = ui.layer_id().order != Order::Background;
+    let at = ui.input(|i| i.pointer.interact_pos());
     let around = with(ui.ctx(), |used| {
         if over {
             used.over.push(rect);
@@ -234,6 +244,9 @@ pub fn part<R>(ui: &mut Ui, rect: Rect, part: Part, add: impl FnOnce(&mut Ui) ->
         }
         if anywhere && used.pick.as_ref().is_some_and(|pick| !pick.new) {
             used.pick = None;
+        }
+        if here && beside {
+            used.began = at.map(|at| (at, AFTER));
         }
         if here && !used.passed {
             if !used.pressed {
@@ -302,6 +315,14 @@ pub fn menu_open(ctx: &Context) -> bool {
         let is_panel = |shown: Rect| used.over.iter().chain(&used.over_before).any(|part| shown.contains_rect(part.shrink(EDGE)));
         popups.iter().any(|(_, _, shown)| !is_panel(*shown))
     })
+}
+
+/// Where the press began that has just ended, when that was on a part beside the middle: not on a dialog or a menu. Once.
+pub fn ended(ctx: &Context) -> Option<Pos2> {
+    if ctx.input(|i| i.pointer.any_down()) {
+        return None;
+    }
+    with(ctx, |used| used.began.take()).map(|(at, _)| at)
 }
 
 /// The name of the part beside the middle that was used last.

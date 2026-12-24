@@ -245,6 +245,7 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) -> eg
     let tool = &mut *props.tool;
     tool.set_in_place(props.in_place);
     tool.set_aside(props.aside);
+    // For Escape, which closes a panel that came out of its icon too, before it is the tool's.
     tool.set_covered(!overlay::open_popups(ui.ctx()).is_empty());
     tool.set_cursor(props.tools.cursor);
     tool.set_button_down(ui.input(|i| i.pointer.any_down() || i.pointer.any_released()));
