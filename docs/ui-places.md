@@ -9,10 +9,17 @@ letters is drawn. Going from one open font to another leaves the place.
 
 The first cut has Start, Glyphs, Draw, Space, Kern, Weights, Features, Proof and Release. Change is reached from Search and
 Glyphs, and stands in the bar when one adds it there. Compare is reached from Search, Release and the menu row Compare
-and Merge Version…. The commands of the menus stay
-reachable through the font menu and Search (Ctrl K). The font menu (`frame/font_menu.rs`, F10) holds every menu as a
-submenu. On the Mac, where they are at the top of the screen (`app/native_menu.rs`), it lists the open fonts and projects;
-with one of them open the name is plain words.
+and Merge Version…. The commands of the menus are
+in the menu bar and in Search (Ctrl K).
+
+The menu bar (`frame/menu_bar.rs`) is a row of its own at the very top, over the row of the places, on Windows, Linux and in
+the browser; on the Mac the menus are at the top of the screen (`app/native_menu.rs`) and the window has no such row. F10
+or Alt alone puts the keyboard on File, where ↓ or Enter opens it and ← and → go along the bar; Alt and an underlined
+letter opens that menu. Once a menu closes, the place has the keyboard again. Titles that do not fit are in “…”, and in a
+very narrow window all of them are in one Menu.
+
+The font's name lists the open fonts and projects, to go from one to another (`frame/font_menu.rs`); with one of them open it
+is plain words.
 
 The panes go off and on together with the button in the bar, `\` and Window › Palette, and one by one with View › Left
 Pane and Right Pane, which are greyed out in a place without that pane. View › Reset Window puts the window back to how
@@ -110,7 +117,7 @@ the pages; a mark stands at a page with something open.
   join them.
 - **Escape in a field** is the kit's work: it puts back what is typed, or empties a search, and one that finds nothing to put
   back lets go of the field. The next Escape is the place's.
-- **A panel nobody built into a place** opens in a window of its own from its command (the font menu, Search, `cx.fire`)
+- **A panel nobody built into a place** opens in a window of its own from its command (the menu bar, Search, `cx.fire`)
   and closes by its cross, Escape or Close. While your place lends the same panel room, the command opens no second one.
 - **If the engine lacks something, leave the control out** and note it.
 
