@@ -206,6 +206,14 @@ Palettes, Checks, History and Batch Edit. An icon opens its panel over the canva
 Bitmaps and Tables stand in the Window menu, the older panels there under More. Kern brings Kerning to the front, and the
 next tool puts Glyphs back. Whoever goes back to Glyphs while Kern is on keeps them there, until they press Kerning
 themselves.
+
+**Batch Edit** (`edit/panels/batch.rs`, the recipe and its run in `places/change/`) carries steps out on many glyphs, or on
+copies of them, as one undo step. Selected glyphs are the ones selected in Glyphs while the held glyph is among them, else the
+held one. The run works on a copy of the font on a thread of its own and lands whether the panel shows or not
+(`Batch::tend`); a font that changed meanwhile has it run again. Glyphs that come out open, closed up or no longer
+compatible are counted in the message, which opens them. A recipe is kept on this computer, and Save Recipe writes it as
+JSON.
+
 Styles (`edit/styles/`) has three pages, Styles, Heights and Axes; `places.go {place: edit, styles: heights}` opens
 one.
 
