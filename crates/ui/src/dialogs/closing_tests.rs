@@ -547,11 +547,12 @@ fn escape_the_cross_and_cancel_close_every_spec_dialog() {
     let _ = std::fs::remove_dir_all(scratch());
 }
 
-/// Every dialog opens over the window with places, and is left there in the same ways.
+/// Every dialog opens over the window with places, and is left there in the same ways. In place of the command palette it
+/// has its Search, which is no dialog (`places::frame`'s tests).
 #[test]
 fn every_dialog_opens_and_closes_in_the_window_with_places() {
     let dir = folder("places");
-    check(true, || modules(&dir).into_iter().chain(specs()).collect());
+    check(true, || modules(&dir).into_iter().chain(specs()).filter(|row| row.dialog != "craft: the command palette").collect());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
