@@ -379,7 +379,8 @@ fn find(ui: &Ui, places: &mut Places, app: &GlyphCraftApp, raw: &str) -> Vec<Ans
             let words_of = if shown == *e.name { shown } else { format!("{shown}   {}", e.name) };
             // One character means the letter; longer words more likely something else.
             let r = if raw.chars().count() == 1 || *e.name == *raw { 0 } else { 3 };
-            let code = e.code.map(|code| format!("U+{code:04X}")).unwrap_or_default();
+            let codes: Vec<u32> = e.code.into_iter().chain(e.more.iter().copied()).collect();
+            let code = crate::places::properties::p02_glyph::shown_code(&codes).map(|code| format!("U+{code:04X}")).unwrap_or_default();
             out.push(((r, 0), Answer::new(words_of, &code, Goal::Letter(e.name.clone()))));
         }
     }

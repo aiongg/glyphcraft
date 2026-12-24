@@ -580,9 +580,6 @@ impl Table {
                         small(&inside, cx, &shown, place, look.ink);
                         response.clone().on_hover_text(&shown);
                     } else {
-                        if col == Col::Name {
-                            response.clone().on_hover_text(&shown);
-                        }
                         write_in(ui, cell, &shown, font(size::TEXT), colour, col.number());
                     }
                 }
@@ -647,7 +644,9 @@ fn write_in(ui: &Ui, cell: Rect, words: &str, face: egui::FontId, colour: egui::
     let inner = cell.shrink2(vec2(gap::S, 0.0));
     let galley = kit::text::lay_in(ui.painter(), words, face, colour, inner.width());
     let (anchor, at) = if at_end { (Align2::RIGHT_CENTER, inner.right_center()) } else { (Align2::LEFT_CENTER, inner.left_center()) };
-    ui.painter().galley(anchor.anchor_size(at, galley.size()).min, galley, colour);
+    let text = anchor.anchor_size(at, galley.size());
+    kit::tell_cut(ui, text, &galley, words);
+    ui.painter().galley(text.min, galley, colour);
 }
 
 /// The glyph `name` in the middle of `cell`, at the size of the table.
