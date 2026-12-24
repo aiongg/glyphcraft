@@ -2,5 +2,6 @@
 
 pub mod access;
 pub mod commands;
+pub mod hints;
 pub mod keys;
 pub mod pointer;
