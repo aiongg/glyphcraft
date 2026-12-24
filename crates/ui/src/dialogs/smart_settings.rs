@@ -178,7 +178,7 @@ impl StackDialog for SmartGlyphDialog {
             .buttons(FormButtons::Close)
             .cancel_label(words.close.clone())
             .initial_focus(first_focus(data.exists))
-            .show(ui, |ui, _, _| {
+            .show(ui, |ui, cx, _| {
                 if !data.exists {
                     Text::new(words.missing.clone()).shade(Shade::Muted).show(ui);
                     return true;
@@ -197,6 +197,7 @@ impl StackDialog for SmartGlyphDialog {
                         }
                     }
                 }
+                windows::fits(ui, cx);
                 true
             });
         match (out.accepted, out.closed) {
@@ -287,8 +288,9 @@ impl StackDialog for SmartComponentDialog {
             .buttons(FormButtons::Close)
             .cancel_label(words.close.clone())
             .initial_focus(first_focus(!model.rows.is_empty()))
-            .show(ui, |ui, _, _| {
+            .show(ui, |ui, cx, _| {
                 controls(ui, model, outbox);
+                windows::fits(ui, cx);
                 true
             });
         match (out.accepted, out.closed) {

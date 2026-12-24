@@ -351,6 +351,16 @@ fn requested(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp)) {
     app.session.set_export_outside(outside);
 }
 
+/// Runs `f` as what the person does, also inside a request: outside the automation roots, and exporting where the font
+/// says.
+pub(crate) fn as_person<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
+    let outside = app.session.export_outside();
+    app.session.set_export_outside(true);
+    let out = file_access::exactly(None, || f(app));
+    app.session.set_export_outside(outside);
+    out
+}
+
 /// Sets `key` on a JSON object (and does nothing to anything else).
 fn set(value: &mut Value, key: &str, item: Value) {
     if let Some(map) = value.as_object_mut() {

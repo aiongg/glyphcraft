@@ -44,7 +44,8 @@ const USAGE: &str = "\
       (also as --flag=DIR) and must be an existing folder. A root left out grants none of its
       access; without either, files are not confined. The roots confine the headless server and
       imply --headless; a running app confines itself (glyphcraft --control PORT
-      --automation-read-root DIR ...). --read-only: only commands that read and write no files
+      --automation-read-root DIR ...), and there they do not yet guard against everything a
+      request can click in the window. --read-only: only commands that read and write no files
       run. --allow PATTERN: only commands whose id matches a pattern run; --deny PATTERN:
       commands that match are refused, even when allowed. Patterns are shell-style (* and ?)
       over whole command ids, for example 'glyph.*'. With roots or any of these options,

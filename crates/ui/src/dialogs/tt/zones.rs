@@ -658,7 +658,10 @@ impl StackDialog for DefinitionsDialog {
         let DefinitionsDialog { editor, open, .. } = self;
         let dialog =
             Dialog::new(title).opened(Bind::bound(open)).resizable(true).buttons([FooterButton::new(words.done.clone(), DialogRole::Accept)]);
-        let shown = windows::dialog(ui, "ttDefinitions", dialog).show(ui, |ui, _| view(ui, &list, editor, &mut controls));
+        let shown = windows::dialog(ui, "ttDefinitions", dialog).show(ui, |ui, cx| {
+            view(ui, &list, editor, &mut controls);
+            windows::fits(ui, cx);
+        });
         for control in &controls {
             if let Some((id, params)) = list.command(control) {
                 self.outbox.push(Msg::run(id, params));

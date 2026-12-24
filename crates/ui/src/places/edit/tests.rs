@@ -190,7 +190,8 @@ fn named_all(names: &str) -> Value {
 /// each time they note. Whoever comes first, the font holds the same texts, and asking again adds none.
 #[test]
 fn two_canvases_join_their_texts_in_the_font() {
-    let rows: &[(&str, &str, &[(&str, &str)], &str)] = &[
+    type Row = (&'static str, &'static str, &'static [(&'static str, &'static str)], &'static str);
+    let rows: &[Row] = &[
         ("nothing anywhere", "", &[("", "")], ""),
         ("left alone", "a b", &[("a b", "a b")], "a b"),
         ("new on both", "a", &[("a b", "a c")], "a b c"),
@@ -1795,30 +1796,31 @@ fn the_line_with_the_keys_says_how_far_the_arrows_move() {
 /// before.
 #[test]
 fn letters_the_font_lacks_are_added_from_the_text() {
-    // On the paper, or in Properties, which begins at 1,100 points.
+    // On the paper, or in Properties, which begins right of 1,100 points in a window of 1,440.
     let button = |t: &mut TestApp, name: &str, pane: bool| {
         let all = t.ok("ui.elements", json!({"limit": 2000}));
         let here = |e: &&serde_json::Value| e["label"] == name && (e["rect"][0].as_f64().unwrap() > 1100.0) == pane;
         all["elements"].as_array().unwrap().iter().find(here).map(|e| e["id"].clone())
     };
-    let ring = "Add \u{25CC}\u{301}";
+    // A new font has A to Z and a to z, empty. The window's font has no picture of the accent, which goes by its number.
     // What is written, whether the font has the accent, what is pressed and whether in Properties, and what comes in.
     for (text, accent, name, pane, added) in [
         ("n\u{f3}h", true, "Add \u{f3}", false, &["oacute"][..]),
         ("n\u{f3}h", true, "Add \u{f3}", true, &["oacute"]),
         ("n\u{f3}h", false, "Add \u{f3}", false, &["acutecomb", "oacute"]),
-        ("nph", false, "Add p", true, &["p"]),
-        ("no\u{301}h", false, ring, false, &["acutecomb"]),
-        ("npop", false, "Add p", false, &["p"]),
-        ("npqh", false, "Add p", false, &["p"]),
-        ("npqh", false, "Add all 2", false, &["p", "q"]),
-        ("npqh", false, "Add all 2", true, &["p", "q"]),
+        ("n\u{fe}h", false, "Add \u{fe}", true, &["thorn"]),
+        ("no\u{301}h", false, "Add U+0301", false, &["acutecomb"]),
+        ("n\u{fe}o\u{fe}", false, "Add \u{fe}", false, &["thorn"]),
+        ("n\u{fe}\u{14b}h", false, "Add \u{fe}", false, &["thorn"]),
+        ("n\u{fe}\u{14b}h", false, "Add all 2", false, &["eng", "thorn"]),
+        ("n\u{fe}\u{14b}h", false, "Add all 2", true, &["eng", "thorn"]),
     ] {
         let mut s = font();
         if accent {
             s.execute("glyph.addGlyphs", &json!({"text": "acutecomb"})).unwrap();
         }
         let mut t = edit_of(noted(s, text, 100.0));
+        t.frames.screen(vec2(1440.0, 900.0));
         t.frames(6);
         let names = |t: &TestApp| t.app.session.font().unwrap().glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>();
         let (before, made) = (names(&t), steps(&t));

@@ -65,6 +65,15 @@ pub(super) fn release(app: &mut GlyphCraftApp) {
     }
 }
 
+/// Runs what waits, before what was posted since. It is the person's, also when a request ends the wait.
+pub(super) fn run_waiting(app: &mut GlyphCraftApp) {
+    if app.held.waits() {
+        let later = std::mem::take(&mut app.sent);
+        crate::control::as_person(app, |app| app.drain_with(release));
+        app.sent.extend(later);
+    }
+}
+
 /// Runs a save that waits now: what comes next asks whether work is unsaved.
 pub(super) fn finish(app: &mut GlyphCraftApp) {
     if app.held.waits() {

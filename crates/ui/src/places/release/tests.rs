@@ -32,6 +32,13 @@ fn there(t: &mut TestApp, name: &str) -> bool {
     all["elements"].as_array().unwrap().iter().any(|e| e["label"].as_str().is_some_and(|n| n.starts_with(name)))
 }
 
+/// How many texts for a screen reader have `words` in them.
+fn told(t: &mut TestApp, words: &str) -> usize {
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let has = |e: &&serde_json::Value| e["role"] == "label" && e["value"].as_str().is_some_and(|text| text.contains(words));
+    all["elements"].as_array().unwrap().iter().filter(has).count()
+}
+
 /// Runs frames until an element called `name` is there; the work is done on other threads.
 fn wait(t: &mut TestApp, name: &str) {
     for _ in 0..600 {
@@ -105,6 +112,23 @@ fn a_folder_is_for_the_font_whose_button_was_pressed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A format chosen while the question about empty letters stands starts another check: the answer given before that is
+/// through writes the files afterwards.
+#[test]
+fn an_answer_during_a_check_writes_the_files_after_it() {
+    let dir = folder("during");
+    let mut t = page("names");
+    enter(&mut t, "Family name", "Harbor");
+    go(&mut t, json!({"place": "release", "page": "files", "folder": dir}));
+    wait(&mut t, "Write 3 files");
+    click(&mut t, "Write 3 files");
+    click(&mut t, "For print shops");
+    click(&mut t, "Write anyway");
+    wait(&mut t, "Files: Files written: 4");
+    assert_eq!(files(&dir).len(), 4);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A request that presses the button writes only inside the automation roots, though the person chose the folder and the
 /// export runs on a thread of its own. The person's own press is not confined.
 #[test]
@@ -112,15 +136,17 @@ fn a_pressed_button_writes_inside_the_automation_roots() {
     let (dir, root) = (folder("beyond"), folder("root"));
     let mut t = page("names");
     enter(&mut t, "Family name", "Harbor");
-    let there = CommandRef::with_params("places.go", json!({"place": "release", "page": "files", "folder": dir}));
-    t.app.run_now(Msg::Shell(there), false).unwrap();
+    let to_files = CommandRef::with_params("places.go", json!({"place": "release", "page": "files", "folder": dir}));
+    t.app.run_now(Msg::Shell(to_files), false).unwrap();
     t.frames(3);
     t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
     wait(&mut t, "Write 3 files");
     click(&mut t, "Write 3 files");
     click(&mut t, "Write anyway");
-    wait(&mut t, "Nothing was written");
+    wait(&mut t, "Files: Nothing was written");
     assert_eq!(files(&dir), [""; 0]);
+    // The page says it, and why, once.
+    assert_eq!((told(&mut t, "Nothing was written"), told(&mut t, "outside the write root")), (1, 1));
     for button in ["Write 3 files", "Write anyway"] {
         let at = rect(&mut t, button).center();
         drag(&mut t, egui::PointerButton::Primary, at, at);
@@ -130,6 +156,53 @@ fn a_pressed_button_writes_inside_the_automation_roots() {
     for dir in [dir, root] {
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// The person chose where the files go, and a request moves the pointer in the pass that begins to write them.
+#[test]
+fn files_the_person_asked_for_are_written_while_a_request_is_carried() {
+    let (dir, root) = (folder("person"), folder("person-root"));
+    let mut t = started();
+    t.app
+        .session
+        .edit("only what is drawn", |font| {
+            font.glyphs.retain(|g| g.layers.iter().any(|l| !l.shapes.is_empty()));
+            Ok(())
+        })
+        .unwrap();
+    go(&mut t, json!({"place": "release", "page": "files", "folder": dir}));
+    wait(&mut t, "Write 3 files");
+    let write = CommandRef::with_params("places.go", json!({"place": "release", "page": "files", "folder": dir, "write": true}));
+    t.app.run_now(Msg::Shell(write), false).unwrap();
+    t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
+    t.ok("ui.move", json!({"x": 5, "y": 5}));
+    wait(&mut t, "Files: Files written: 3");
+    assert_eq!(files(&dir).len(), 3);
+    for dir in [dir, root] {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// What the page says of the files is worked out inside the automation roots: a request can read it.
+#[test]
+fn the_plan_reads_inside_the_automation_roots() {
+    let dir = folder("plan");
+    let root = dir.join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(dir.join("outside.fea"), "sub a by b;\n").unwrap();
+    let mut t = started();
+    for (command, params) in [
+        ("file.saveAs", json!({"path": root.join("Mine.glyphcraft")})),
+        ("font.features.addFeature", json!({"tag": "liga", "code": "include(../outside.fea);"})),
+    ] {
+        t.ok("engine.execute", json!({"command": command, "params": params}));
+    }
+    go(&mut t, json!({"place": "release", "page": "files"}));
+    wait(&mut t, "Write 3 files");
+    t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
+    t.ok("engine.execute", json!({"command": "spacing.setWidth", "params": {"glyphs": ["n"], "value": 600}}));
+    wait(&mut t, "Files: To settle first");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The window with a font whose o does not blend: Bold's lacks a corner that Light's has.
