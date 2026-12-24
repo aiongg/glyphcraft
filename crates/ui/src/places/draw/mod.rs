@@ -455,6 +455,9 @@ impl Draw {
         };
         let id = kit::part(ui, room, "canvas", Layout::top_down(egui::Align::Min), |ui| time("canvas", || canvas::show(ui, &mut props, sent)));
         self.canvas = Some(id);
+        if !(self.clean || self.types) {
+            self.tell_arrows(room, cx);
+        }
         if cx.old_window().active_tool.take_escape() {
             self.put_back(cx);
         }

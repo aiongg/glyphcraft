@@ -1,19 +1,21 @@
-//! What a drag cannot move says why, at the pointer: a part that a mark place holds, or that is alone in its letter. A
-//! button there lets go of it in every weight.
+//! What a drag or an arrow cannot move says why, at the pointer or at the part: a part that a mark place holds, or that
+//! is alone in its letter. A button there lets go of it in every weight.
 
 use std::sync::Arc;
 
+use craft::behavior::kurbo::{Point, Shape as _};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Area, Frame, Key, Margin, Order, Pos2, Rect, Ui, vec2};
 use glyphcraft_engine::components::align::{Standing, standing};
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
-use glyphcraft_tools::Item;
+use glyphcraft_tools::{Item, Key as ToolKey};
 use serde_json::{Value, json};
 
 use super::{Draw, DrawWords, bar};
-use crate::app::GlyphCraftApp;
-use crate::canvas::tools::{Over, active_layer};
+use crate::app::{GlyphCraftApp, Msg};
+use crate::canvas::camera::Camera;
+use crate::canvas::tools::{Over, ToolInput, active_layer};
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, kit};
 
@@ -49,7 +51,38 @@ fn keeper(font: &Font, glyph: &Glyph, layer: &Layer, shape: usize) -> Option<Opt
     }
 }
 
+/// Whether `msg` brings the tools an arrow that was pressed.
+fn arrow(msg: &Msg) -> bool {
+    matches!(msg, Msg::Tool(ToolInput::Key(ev)) if ev.pressed && matches!(ev.key, ToolKey::Left | ToolKey::Right | ToolKey::Up | ToolKey::Down))
+}
+
 impl Draw {
+    /// Arrows the canvas read in this pass and that do not move the one part that is held: they go no further, and the
+    /// reason shows at the part.
+    pub(super) fn tell_arrows(&mut self, room: Rect, cx: &mut PlaceCx<'_>) {
+        let letter = Arc::clone(&cx.focus.glyph);
+        let app = cx.old_window();
+        if !app.sent.iter().any(arrow) || app.view.edit_background {
+            return;
+        }
+        let Some(shape) = only(app) else { return };
+        let Ok(font) = app.session.font() else { return };
+        let Some((glyph, layer)) = font.glyph(&letter).zip(active_layer(font, &app.view)) else { return };
+        if glyph.info.locked {
+            return;
+        }
+        let Some(by) = keeper(font, glyph, layer, shape) else { return };
+        let camera = app.models.canvas.glyph.as_ref().map(|g| Camera::new(app.view.canvas, g.ascender));
+        let part = if let Some(Shape::Component(part)) = layer.shapes.get(shape) { font.component_outline(part, &layer.master).ok() } else { None };
+        let corner = part.filter(|p| !p.elements().is_empty()).zip(camera).map(|(outline, camera)| {
+            let bounds = outline.bounding_box();
+            camera.to_screen(Point::new(bounds.x1, bounds.y0))
+        });
+        let at = corner.filter(|p| p.is_finite()).unwrap_or_else(|| room.center());
+        self.stays = Some(Stays { letter, layer: layer.id.clone(), shape, by, at });
+        app.sent.retain(|msg| !arrow(msg));
+    }
+
     /// A drag that began on a part at `at` and does not move it: remembers why.
     pub(super) fn tell_part(&mut self, at: Pos2, cx: &mut PlaceCx<'_>) {
         let letter = Arc::clone(&cx.focus.glyph);

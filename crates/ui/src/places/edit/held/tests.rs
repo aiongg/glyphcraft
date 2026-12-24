@@ -266,6 +266,29 @@ fn a_part_beside_another_is_freed_by_a_drag() {
     assert_eq!(placed(&t, "pair", 1).map(|p| p.1), [true, true]);
 }
 
+/// An arrow does what a drag does: it moves a part beside others in its weight, and says why a held one stays.
+#[test]
+fn a_part_follows_the_arrows_as_it_follows_a_drag() {
+    let mut t = edit();
+    built(&mut t, "pair", &["n", "o"]);
+    let (before, was) = (steps(&t), placed(&t, "pair", 1));
+    hold(&mut t, [Item::Shape(1)]);
+    key(&mut t, "ArrowRight", json!({}));
+    let now = placed(&t, "pair", 1);
+    assert_eq!((now[0], now[1], steps(&t)), (((was[0].0.0 + 1.0, was[0].0.1), true), was[1], before + 1));
+
+    built(&mut t, "alone", &["n"]);
+    let (before, was) = (steps(&t), placed(&t, "alone", 0));
+    hold(&mut t, [Item::Shape(0)]);
+    key(&mut t, "ArrowUp", json!({}));
+    assert_eq!((placed(&t, "alone", 0), steps(&t)), (was, before));
+    assert!(found(&mut t, "Placed for you.").is_some());
+    crate::places::testing::press(&mut t, "Move it freely");
+    key(&mut t, "ArrowUp", json!({}));
+    let now = placed(&t, "alone", 0);
+    assert_eq!((now[0].0, now[1].0), ((was[0].0.0, was[0].0.1 + 1.0), was[1].0));
+}
+
 /// A mark stays where its mark place holds it, and the pointer says so, with a way out.
 #[test]
 fn a_part_held_by_a_mark_place_says_so_when_it_is_dragged() {
