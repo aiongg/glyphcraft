@@ -1,5 +1,5 @@
-//! Features that are no entry of the font: those in files its code includes, and those written in its shared code. The
-//! rules of a file are not read here, so these features are listed and shown at work, and changed where they are written.
+//! Features that are no entry of the font: those in files its code includes, and those written in its shared code. They
+//! are listed and shown at work here, and changed where they are written ([`super::included`] shows the files).
 
 use std::sync::Arc;
 

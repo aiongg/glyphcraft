@@ -93,7 +93,6 @@ impl Layers {
         let font = Arc::clone(&cx.view.doc.font);
         let held = Arc::clone(&cx.focus.glyph);
         let Some(glyph) = font.glyph(&held).cloned() else { return };
-        self.show_new(ui, cx, &glyph);
         let Some((weight, drawn)) = cx.view.weight().map(|w| (w.name.clone(), w.drawn.clone())) else { return };
         let names = |w: &Weight| -> Vec<String> { w.sources().filter_map(|id| font.master(id).ok().map(|m| m.name.clone())).collect() };
         let between = cx.view.weight().map(names).unwrap_or_default().join(", ");

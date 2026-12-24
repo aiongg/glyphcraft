@@ -15,8 +15,43 @@ const TOUCH: f64 = 1.0;
 /// A contour with this many sample points on another's outline shares a stretch of outline with
 /// it and is not inside it: a counter never touches its outer contour along an edge.
 const SHARED_OUTLINE: usize = 2;
+/// Most work [`turned_inside`] takes on: the new contours times the nodes of all.
+const MAX_INSIDE_WORK: usize = 2_000_000;
 /// A closed contour with less area than this, in square units, has no direction.
 const MIN_AREA: f64 = 1e-9;
+
+/// Which of the contours `new` have to be turned round so that one put wholly inside a filled contour is a hole in it,
+/// and one put into a hole is filled again: it then runs against the smallest contour around it, whichever way that one
+/// runs. Only a contour that lies inside one that is not new, and crosses none, is turned. More contours than
+/// [`MAX_NESTING_CONTOURS`], or more nodes than one call works through, turn none.
+pub fn turned_inside(contours: &[Contour], new: &[usize]) -> Result<Vec<usize>, PathOpError> {
+    let total: usize = contours.iter().map(|c| c.nodes.len()).sum();
+    if contours.len() > MAX_NESTING_CONTOURS || total.saturating_mul(new.len()) > MAX_INSIDE_WORK {
+        return Ok(Vec::new());
+    }
+    let rings = contours.iter().map(Ring::from_contour).collect::<Result<Vec<_>, _>>()?;
+    let info: Vec<Option<Nesting>> = rings.iter().map(Nesting::new).collect();
+    let live = |i: usize| info.get(i).and_then(Option::as_ref).filter(|n| n.area.abs() >= MIN_AREA);
+    // From the outside in: a contour goes by the way the one around it runs in the end.
+    let mut inwards: Vec<(usize, &Nesting)> = new.iter().filter_map(|&b| Some((b, live(b)?))).collect();
+    inwards.sort_by(|a, b| b.1.area.abs().total_cmp(&a.1.area.abs()).then(a.0.cmp(&b.0)));
+    inwards.dedup_by_key(|(b, _)| *b);
+    let mut turned: Vec<usize> = Vec::new();
+    for (b, nb) in inwards {
+        let others = || (0..info.len()).filter(|&a| a != b).filter_map(|a| Some((a, live(a)?)));
+        let holders: Vec<(usize, &Nesting)> = others().filter(|(a, na)| na.holds(*a, nb, b)).collect();
+        if holders.iter().all(|(a, _)| new.contains(a)) || others().any(|(_, na)| nb.crosses(na)) {
+            continue;
+        }
+        let around = holders.iter().min_by(|x, y| x.1.area.abs().total_cmp(&y.1.area.abs()));
+        // The way the one around it runs once it is turned itself.
+        let runs = |a: usize, na: &Nesting| (na.area > 0.0) != turned.contains(&a);
+        if around.is_some_and(|(a, na)| runs(*a, na) == (nb.area > 0.0)) {
+            turned.push(b);
+        }
+    }
+    Ok(turned)
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Directed {
@@ -204,6 +239,34 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
     use super::*;
     use crate::fixtures::rect;
+
+    #[test]
+    fn a_new_contour_inside_another_runs_against_it() {
+        let turned = |all: &[Contour], new: &[usize]| turned_inside(all, new).unwrap();
+        let back = |c: Contour| Contour::new(true, c.nodes.into_iter().rev().collect());
+        let big = || rect(0.0, 0.0, 500.0, 500.0);
+        let hole = || back(rect(100.0, 100.0, 400.0, 400.0));
+        let small = || rect(200.0, 200.0, 300.0, 300.0);
+        let none: Vec<usize> = Vec::new();
+        for (what, all, new, out) in [
+            ("a hole", vec![big(), small()], vec![1], vec![1]),
+            ("a hole that is one", vec![big(), back(small())], vec![1], none.clone()),
+            ("a hole in a font that runs the other way", vec![back(big()), back(small())], vec![1], vec![1]),
+            ("filled in a hole", vec![big(), hole(), small()], vec![2], none.clone()),
+            ("filled in a hole, drawn backwards", vec![big(), hole(), back(small())], vec![2], vec![2]),
+            ("beside", vec![big(), rect(600.0, 0.0, 700.0, 100.0)], vec![1], none.clone()),
+            ("across the edge", vec![big(), rect(400.0, 100.0, 700.0, 200.0)], vec![1], none.clone()),
+            ("along the edge", vec![big(), rect(0.0, 100.0, 100.0, 200.0)], vec![1], none.clone()),
+            ("across a hole", vec![big(), hole(), rect(50.0, 200.0, 450.0, 300.0)], vec![2], none.clone()),
+            ("around what was there", vec![small(), big()], vec![1], none.clone()),
+            ("a new letter with its hole, on empty paper", vec![big(), rect(100.0, 100.0, 400.0, 400.0)], vec![0, 1], none.clone()),
+            ("a new letter with its hole, inside", vec![big(), rect(50.0, 50.0, 450.0, 450.0), hole()], vec![1, 2], vec![1, 2]),
+            ("the same one twice, and none", vec![big(), small()], vec![1, 1, 7], vec![1]),
+        ] {
+            assert_eq!(turned(&all, &new), out, "{what}");
+        }
+        assert_eq!(turned(&[], &[0]), none);
+    }
 
     #[test]
     fn a_counter_drawn_the_wrong_way_is_turned_round() {

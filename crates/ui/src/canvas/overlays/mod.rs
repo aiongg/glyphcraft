@@ -202,6 +202,8 @@ pub struct Overlays {
     pub switches: Switches,
     /// The text note being typed on the canvas.
     pub note: Option<super::annotation_editor::NoteEdit>,
+    /// The button went down to end a note, and is not up yet.
+    pub ends_note: bool,
     /// The anchor name being typed on the canvas.
     pub anchor: Option<super::anchor_editor::AnchorEdit>,
     /// The pointer over the canvas in font units, and whether Shift was held.

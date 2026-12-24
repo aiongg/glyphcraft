@@ -4,7 +4,7 @@ use craft::behavior::dock::{DockPlacement, DockSide, PanelState, Target};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::places::testing::{chord, found, go, key, press, started};
+use crate::places::testing::{chord, found, go, key, press, scroll_to, started};
 use crate::testing::TestApp;
 use crate::testing::native::NativeApp;
 
@@ -78,9 +78,6 @@ fn section(t: &mut TestApp, head: &str) -> bool {
 #[test]
 fn properties_has_the_sections_of_what_is_selected() {
     let mut t = edit();
-    // High enough for the whole pane.
-    t.frames.screen(vec2(1440.0, 2400.0));
-    t.frames(4);
     let run = |t: &mut TestApp, id: &str, params: Value| {
         t.ok("engine.execute", json!({"command": id, "params": params}));
         t.frames(4);
@@ -93,6 +90,7 @@ fn properties_has_the_sections_of_what_is_selected() {
     assert!(section(&mut t, "Thickness") && section(&mut t, "Join"));
 
     assert!(!t.app.view.panel_shows(PanelId::Selections));
+    scroll_to(&mut t, "Selections", "Properties");
     press(&mut t, "Selections");
     assert!(t.app.view.panel_shows(PanelId::Selections), "its list is filled while the section is open");
     assert!(!t.app.models.selections.selection.is_empty());

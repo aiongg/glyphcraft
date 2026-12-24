@@ -183,6 +183,11 @@ pub fn input(app: &mut GlyphCraftApp, input: ToolInput) -> Vec<String> {
     {
         return errors;
     }
+    if let ToolInput::Pointer(ev) = &input
+        && crate::canvas::annotation_editor::takes(app, ev.kind)
+    {
+        return Vec::new();
+    }
     let taken = match &input {
         ToolInput::Pointer(ev) => crate::canvas::compatibility::pointer(app, ev),
         ToolInput::Key(ev) => crate::canvas::compatibility::key(app, ev),

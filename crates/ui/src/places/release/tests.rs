@@ -87,6 +87,21 @@ fn unmatched() -> TestApp {
     t
 }
 
+/// The number is of the font as it is now, files and all; what stopped when one left begins again.
+#[test]
+fn the_row_of_checks_has_a_number_once_everything_was_looked_at() {
+    let mut t = unmatched();
+    for place in ["release", "edit", "release"] {
+        go(&mut t, json!({"place": place}));
+    }
+    wait(&mut t, "Checks: Faults: ");
+    t.ok("engine.execute", json!({"command": "spacing.setWidth", "params": {"glyphs": ["n"], "value": 777}}));
+    t.frames(2);
+    assert!(there(&mut t, "Checks: Checking…"));
+    assert!(!there(&mut t, "Checks: Faults: "));
+    wait(&mut t, "Checks: Faults: ");
+}
+
 /// Checks says that not every file could be looked at and leads to Files, which has the repair and the way back.
 #[test]
 fn checks_and_files_lead_to_each_other() {

@@ -144,6 +144,14 @@ pub fn name(font: &Font, reaches: &[Reach], layer: &Layer, words: &PaneWords) ->
     kinds.join(" \u{00B7} ")
 }
 
+/// Whether `layer` is the in-between drawing at `place`, a design value for each axis of the font.
+fn stands_at(font: &Font, layer: &Layer, place: &[f64]) -> bool {
+    let attrs = &layer.info.attrs;
+    let Ok(master) = font.master(&layer.master) else { return false };
+    let own = |axis: usize| attrs.coordinates.get(axis).copied().flatten().unwrap_or_else(|| axes::design_value(&master.location, axis));
+    !attrs.coordinates.is_empty() && attrs.axis_rules.is_empty() && place.iter().enumerate().all(|(axis, v)| (own(axis) - v).abs() < APART)
+}
+
 /// The alternates of the range `rules`, in every weight.
 fn alternates(glyph: &Glyph, rules: &[AxisRule]) -> Vec<String> {
     let fits = |l: &&Layer| !l.is_master_layer() && !l.info.attrs.axis_rules.is_empty() && same_rules(&l.info.attrs.axis_rules, rules);
@@ -289,6 +297,25 @@ impl Layers {
             self.new = Some(New { passes, ..new });
             ui.ctx().request_repaint();
         }
+    }
+
+    /// Gives the held letter a drawing at the calculated weight one holds, and shows it. One that is there is only shown.
+    pub fn draw_between(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
+        self.follow(cx);
+        let doc = std::rc::Rc::clone(&cx.view.doc);
+        let (Some(glyph), Some(weight)) = (doc.font.glyph(&cx.focus.glyph), cx.view.weight().cloned()) else { return };
+        let there = glyph.layers.iter().find(|layer| stands_at(&doc.font, layer, &weight.location));
+        let add = if let Some(layer) = there {
+            Add::Show(vec![layer.id.clone()])
+        } else {
+            let mut params = json!({ "glyph": glyph.name, "location": location(&reaches(&doc.font), &weight.location) });
+            let master = weight.nearest().filter(|master| glyph.layer(master).is_some());
+            if let (Some(master), Some(params)) = (master, params.as_object_mut()) {
+                params.insert("master".into(), json!(master));
+            }
+            Add::Ask("layers.addIntermediate", params)
+        };
+        self.add_drawing(ui, cx, &add);
     }
 
     /// Adds a drawing the `+` of the panel offered, and shows it.

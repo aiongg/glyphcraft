@@ -302,6 +302,21 @@ pub fn reveal(t: &mut TestApp, id: &Value) {
     }
 }
 
+/// Turns the wheel in the panel with the tab `panel` until the first element whose name starts with `name` shows whole.
+pub fn scroll_to(t: &mut TestApp, name: &str, panel: &str) {
+    for _ in 0..40 {
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let shown = all["elements"].as_array().unwrap().iter().find(|e| e["label"].as_str().is_some_and(|n| n.starts_with(name)));
+        if shown.unwrap_or_else(|| panic!("no `{name}` in {all}"))["visible"] == true {
+            return;
+        }
+        let (at, tab) = (rect(t, name), rect(t, panel));
+        let inside = pos2(at.center().x, tab.bottom() + 60.0);
+        wheel(t, inside, if at.top() > inside.y { -3.0 } else { 3.0 }, Modifiers::NONE);
+    }
+    panic!("`{name}` does not come into view");
+}
+
 /// A pinch on a trackpad with the pointer at `at`, which makes things `by` times as large.
 pub fn pinch(t: &mut TestApp, at: Pos2, by: f32) {
     t.frame_with(vec![Event::PointerMoved(at)]);

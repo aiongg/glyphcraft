@@ -370,7 +370,8 @@ impl Draw {
             self.stems(ui, cx, &edited, &camera, free);
         }
         if cx.old_window().view.display.info {
-            self.numbers(ui, room, cx, &edited, &camera, free && !edited.beside);
+            // They are typed in whatever tool is on.
+            self.numbers(ui, room, cx, &edited, &camera, !edited.beside);
         }
         Some(edited)
     }
@@ -455,6 +456,9 @@ impl Draw {
         };
         let id = kit::part(ui, room, "canvas", Layout::top_down(egui::Align::Min), |ui| time("canvas", || canvas::show(ui, &mut props, sent)));
         self.canvas = Some(id);
+        if !(self.clean || self.types) {
+            self.tell_arrows(room, cx);
+        }
         if cx.old_window().active_tool.take_escape() {
             self.put_back(cx);
         }

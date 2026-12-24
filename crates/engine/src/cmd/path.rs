@@ -17,7 +17,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Add Path",
         [],
         None,
-        "{glyph: name, layer?: layer id (default: the first master's layer; a master's layer is added when the glyph has none), side?: \"foreground\" | \"background\", closed?: bool = true, curve?: \"cubic\" | \"quadratic\" (default: as the layer's own curves, else the font's: a layer that draws quadratic gets its `curve` nodes fitted as quadratic splines within one unit; \"cubic\" keeps the nodes as given), nodes: [{x, y, type?: \"line\" | \"curve\" | \"qcurve\" | \"offcurve\" (default line), smooth?: bool}]} append a path, nodes in path direction: two offcurve nodes before each curve node, one or more before a qcurve node; coordinates within ±1,000,000, rounded to the grid, at most 100,000 nodes. A locked glyph refuses it → {glyph, layer, shape: index, nodes: count of the path as stored, selection: {glyph, layer, shapes: [index]}}",
+        "{glyph: name, layer?: layer id (default: the first master's layer; a master's layer is added when the glyph has none), side?: \"foreground\" | \"background\", closed?: bool = true, curve?: \"cubic\" | \"quadratic\" (default: as the layer's own curves, else the font's: a layer that draws quadratic gets its `curve` nodes fitted as quadratic splines within one unit; \"cubic\" keeps the nodes as given), holes?: bool = false (a closed path that lies wholly inside another and crosses none runs against the smallest one around it, so that it is a hole there, or filled inside a hole; it keeps its first node), nodes: [{x, y, type?: \"line\" | \"curve\" | \"qcurve\" | \"offcurve\" (default line), smooth?: bool}]} append a path, nodes in path direction: two offcurve nodes before each curve node, one or more before a qcurve node; coordinates within ±1,000,000, rounded to the grid, at most 100,000 nodes. A locked glyph refuses it → {glyph, layer, shape: index, nodes: count of the path as stored, selection: {glyph, layer, shapes: [index]}}",
         has_doc,
         add_path
     )
@@ -89,6 +89,7 @@ fn add_path(s: &mut Session, p: &Value) -> Result<Value> {
     let path = Path::new(p.bool_or("closed", true)?, nodes);
     path.to_bez().map_err(|why| p.bad(why))?;
     let curve = curve_param(&p)?;
+    let holes = p.bool_or("holes", false)?;
     let font_quadratic = s.font()?.draws_quadratic();
     let mut t = Targets::parse(&p)?;
     if t.has_lists() {
@@ -112,7 +113,11 @@ fn add_path(s: &mut Session, p: &Value) -> Result<Value> {
             let path = follow_curve_type(shapes, font_quadratic, curve, path, step);
             let count = path.nodes.len();
             shapes.push(Shape::Path(path));
-            Ok((shapes.len() - 1, count))
+            let index = shapes.len() - 1;
+            if holes {
+                super::holes::turn(shapes, &[index]);
+            }
+            Ok((index, count))
         })
     })?;
     t.shapes = vec![index];

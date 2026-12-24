@@ -14,12 +14,24 @@ pub struct ImageBox {
     pub y: Option<f64>,
     pub width: Option<f64>,
     pub height: Option<f64>,
+    /// The width and the height keep their proportion when one is set.
+    pub size_locked: bool,
     pub rotation: Option<f64>,
     /// Why the file cannot be drawn.
     pub problem: Option<String>,
 }
 
 impl ImageBox {
+    /// The size to set when `v` is entered for `key`, `"width"` or `"height"`: both sides while the lock is closed.
+    pub fn sized(&self, key: &str, v: f64) -> Value {
+        let (now, other, beside) = if key == "width" { (self.width, "height", self.height) } else { (self.height, "width", self.width) };
+        let follows = now.zip(beside).filter(|(now, _)| self.size_locked && *now > 0.0).map(|(now, beside)| beside * (v / now));
+        match follows.filter(|size| size.is_finite()) {
+            Some(size) => json!({ key: v, other: size }),
+            None => json!({ key: v }),
+        }
+    }
+
     pub fn targets(&self, extra: Value) -> Value {
         let mut m = Map::new();
         m.insert("glyph".into(), json!(self.glyph));
@@ -35,8 +47,8 @@ impl ImageBox {
 }
 
 /// The box of the image `targets` names (`glyph`, `layer`, `side`), from `image.getInfo`; `None` when that layer side
-/// has no image.
-pub fn image_box(session: &mut glyphcraft_engine::Session, targets: &Map<String, Value>) -> Option<ImageBox> {
+/// has no image. `size_locked`: the lock between its width and height is closed.
+pub fn image_box(session: &mut glyphcraft_engine::Session, targets: &Map<String, Value>, size_locked: bool) -> Option<ImageBox> {
     let info = session.query("image.getInfo", &Value::Object(targets.clone())).ok()?;
     let image = info.get("image").filter(|i| i.is_object())?;
     let num = |key: &str| image.get(key).and_then(Value::as_f64).filter(|n| n.is_finite());
@@ -49,6 +61,7 @@ pub fn image_box(session: &mut glyphcraft_engine::Session, targets: &Map<String,
         y: num("y"),
         width: num("width"),
         height: num("height"),
+        size_locked,
         rotation: num("rotation"),
         problem: image.get("problem").and_then(Value::as_str).map(str::to_string),
     })

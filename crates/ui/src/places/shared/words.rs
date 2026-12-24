@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use super::doc::{Doc, MAX_TEXT};
 use super::language_list::key_of;
 use super::order::Order;
-use super::scripts::{is_drawn, main_of, plain_beside, plain_script_of, script_of};
+use super::scripts::{is_drawn, is_joined_or_wide, main_of, plain_beside, plain_script_of, script_of, word_of};
 use crate::places::proof::texts::story_in;
 use crate::places::{PlaceCx, kit};
 
@@ -45,7 +45,7 @@ const DRAWN: usize = 12;
 /// Longest id of a list taken from a saved window.
 const MAX_ID: usize = 64;
 /// The different letters a word needs at least to be the first text, and the most characters it has.
-const VARIED: usize = 5;
+const VARIED: usize = 4;
 const LONGEST: usize = 15;
 /// How many letters are the first text when no word is.
 const LETTERS: usize = 8;
@@ -288,9 +288,10 @@ impl Words {
     }
 
     /// The text that stands where the person has typed none: a word in the main script of the font, whose letters are all
-    /// drawn, with as many different ones as a word of its languages has. Without such a word it is the first drawn
-    /// letters of the script. While nothing is drawn every letter of the font counts. A word stays as long as its letters
-    /// are drawn, and nothing changes while a change is open.
+    /// drawn, with as many different ones as a word of its languages has. A script without lists has its one word, or a
+    /// word of our story in it. Without such a word it is the first drawn letters of the script. While nothing is drawn
+    /// every letter of the font counts. A word stays as long as its letters are drawn, and nothing changes while a change
+    /// is open.
     pub fn first(&mut self, cx: &PlaceCx<'_>) -> String {
         self.to_begin(cx.app.session.settings(), &cx.view.doc, cx.languages.now(), cx.changing())
     }
@@ -330,7 +331,8 @@ impl Words {
             some.min_by_key(|(varied, word)| (std::cmp::Reverse(*varied), word.chars().count(), *word)).map(|(_, word)| word.clone())
         };
         let find = |places: &[usize]| pick(&mut places.iter().filter_map(|at| read.lists.get(*at)).flat_map(|list| &list.words));
-        find(&read.automatic).or_else(|| find(&read.others)).or_else(|| pick(&mut told(doc, main).iter()))
+        let own = || word_of(main).filter(|word| word.chars().all(|c| letters.contains(&c))).map(str::to_string);
+        find(&read.automatic).or_else(|| find(&read.others)).or_else(own).or_else(|| pick(&mut told(doc, main).iter()))
     }
 
     /// What to look at in the font as far as it is drawn. The same one is given until other letters are drawn, or other
@@ -481,6 +483,8 @@ fn first_letters(doc: &Doc) -> String {
     // A stroke begins the name of a glyph in a text.
     let of_main = |c: &char| *c != '/' && !c.is_whitespace() && !c.is_control() && shown.contains(c) && plain_script_of(*c) == main;
     let all: Vec<char> = doc.order.entries.iter().filter_map(|e| e.code.and_then(char::from_u32)).filter(of_main).collect();
+    let alone: Vec<char> = all.iter().copied().filter(|c| !is_joined_or_wide(*c)).collect();
+    let all = if alone.is_empty() { all } else { alone };
     let small: String = all.iter().filter(|c| !c.is_uppercase()).take(LETTERS).collect();
     if small.is_empty() { all.iter().take(LETTERS).collect() } else { small }
 }

@@ -115,7 +115,7 @@ fn add_path(target: &Map<String, Value>, path: &BezPath, closed: bool) -> Option
         return None;
     }
     let list: Vec<Value> = nodes.iter().map(node_value).collect();
-    Some(Invocation::new("path.addPath", params(target, json!({"closed": closed, "nodes": list}))))
+    Some(Invocation::new("path.addPath", params(target, json!({"closed": closed, "holes": closed, "nodes": list}))))
 }
 
 impl Tool for SpiroTool {

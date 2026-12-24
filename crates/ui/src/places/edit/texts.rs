@@ -21,6 +21,7 @@ use glyphcraft_textlayout::{Item, PLACEHOLDER, PreviewShaper, Text as Items};
 use serde_json::{Map, Value, json};
 
 use crate::places::shared::doc::Doc;
+use crate::places::shared::scripts::is_drawn;
 use crate::places::shared::weights::Weight;
 
 /// The name of the texts in the font's record.
@@ -127,6 +128,8 @@ pub struct Text {
     /// The letters stand side by side as they are, not joined or taken apart by the font's features, until somebody
     /// writes in the text.
     pub plain: bool,
+    /// Nobody wrote it: it is a word the font is shown with ([`Stack::words`]).
+    pub given: bool,
 }
 
 impl Text {
@@ -144,6 +147,7 @@ impl Text {
             rtl: None,
             language: None,
             plain: false,
+            given: false,
         };
         let _ = text.replace(0..0, items);
         text
@@ -217,8 +221,13 @@ impl Text {
             .iter()
             .map(|(row, own)| (row.to_string(), json!({ "weight": own.at.as_ref().map(At::write), "features": own.features })))
             .collect();
-        if let Some(out) = out.as_object_mut().filter(|_| !lines.is_empty()) {
-            out.insert("lines".into(), Value::Object(lines));
+        if let Some(out) = out.as_object_mut() {
+            if !lines.is_empty() {
+                out.insert("lines".into(), Value::Object(lines));
+            }
+            if self.given {
+                out.insert("given".into(), json!(true));
+            }
         }
         out
     }
@@ -237,6 +246,7 @@ impl Text {
         text.rtl = value.get("rtl").and_then(Value::as_bool);
         text.language = value.get("language").and_then(Value::as_str).filter(|key| key.len() <= MAX_KEY).map(str::to_string);
         text.plain = value.get("plain").and_then(Value::as_bool).unwrap_or(false);
+        text.given = value.get("given").and_then(Value::as_bool).unwrap_or(false);
         let rows = text.rows().len();
         for (row, own) in value.get("lines").and_then(Value::as_object).into_iter().flatten().take(rows) {
             if let Some(row) = row.parse::<usize>().ok().filter(|row| *row < rows) {
@@ -426,6 +436,7 @@ impl Stack {
             change(&mut new);
             // A full canvas takes no more letters; taking some out always works.
             if new.items.len().saturating_sub(text.items.len()) <= room {
+                new.given = false;
                 *text = Rc::new(new);
             }
         }
@@ -541,7 +552,9 @@ impl Stack {
     fn put(&mut self, texts: Vec<Rc<Text>>) -> Vec<Rc<Text>> {
         let old = std::mem::take(&mut self.mine);
         let dress = |text: Rc<Text>| match old.iter().find(|now| now.id == text.id) {
-            Some(now) if !Rc::ptr_eq(now, &text) => Rc::new(Text { items: text.items.clone(), own: text.own.clone(), ..Text::clone(now) }),
+            Some(now) if !Rc::ptr_eq(now, &text) => {
+                Rc::new(Text { items: text.items.clone(), own: text.own.clone(), given: text.given, ..Text::clone(now) })
+            }
             _ => text,
         };
         self.mine = texts.into_iter().map(dress).collect();
@@ -551,19 +564,32 @@ impl Stack {
         old
     }
 
-    /// The person's texts as the record keeps them.
+    /// The texts with all that [`Stack::read`] takes.
     pub fn saved(&self) -> Value {
         json!({ "texts": self.mine.iter().map(|text| text.saved()).collect::<Vec<_>>() })
     }
 
-    /// [`Stack::saved`] when the person changed something since the texts were read, for [`crate::places::Place::notes`].
+    /// The person's texts as a font or a window keeps them: words nobody wrote are left out beside a text somebody did.
+    pub fn kept(&self) -> Value {
+        let all = self.is_given();
+        let texts = self.mine.iter().filter(|text| all || !text.given).map(|text| text.saved());
+        json!({ "texts": texts.collect::<Vec<_>>() })
+    }
+
+    /// [`Stack::kept`] when the person changed something since the texts were read, for [`crate::places::Place::notes`].
     pub fn noted(&self) -> Option<Value> {
-        self.changed.then(|| self.saved())
+        self.changed.then(|| self.kept())
+    }
+
+    /// Whether nobody wrote any of the texts, however they were made to look.
+    pub fn is_given(&self) -> bool {
+        self.mine.iter().all(|text| text.given)
     }
 
     /// Shows words nobody asked for: they are kept nowhere until the person changes something.
     pub fn words(&mut self, value: &Value, doc: &Doc) {
         self.read(value, doc);
+        self.mine.iter_mut().for_each(|text| Rc::make_mut(text).given = true);
         self.words = true;
     }
 
@@ -572,10 +598,18 @@ impl Stack {
         !self.words || self.changed
     }
 
-    /// Whether the font lacks most of what is written: the texts were made with another one.
-    pub fn foreign(&self) -> bool {
+    /// Whether `doc` lacks most of what is written: the texts were made with another font. Once something is drawn in a
+    /// font, it lacks the letters that are not.
+    pub fn foreign(&self, doc: &Doc) -> bool {
+        let any = doc.font.glyphs.iter().any(|g| is_drawn(g));
+        let drawn = |name: &str| doc.font.glyph(name).is_some_and(|g| is_drawn(g));
+        let lacks = |item: &&Item| match item {
+            Item::Missing(_) => true,
+            Item::Glyph { name, typed } => any && !typed.is_some_and(char::is_whitespace) && !drawn(name),
+            Item::Placeholder | Item::LineBreak => false,
+        };
         let items = || self.mine.iter().flat_map(|text| text.items.items());
-        items().filter(|item| matches!(item, Item::Missing(_))).count() * 2 > items().count()
+        items().filter(lacks).count() * 2 > items().count()
     }
 
     /// Gives the texts of the size `from` the size `to`. It is no change of the person's.

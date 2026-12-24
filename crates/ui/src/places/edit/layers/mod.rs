@@ -177,6 +177,16 @@ impl Layers {
         }
     }
 
+    /// Once at the beginning of a pass of Edit, whether the panel is open or not.
+    pub fn pass(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
+        self.follow(cx);
+        if self.new.is_some()
+            && let Some(glyph) = cx.view.doc.font.glyph(&cx.focus.glyph).cloned()
+        {
+            self.show_new(ui, cx, &glyph);
+        }
+    }
+
     /// The outlines behind the held letter, for [`paint`].
     pub fn behind(&mut self, cx: &mut PlaceCx<'_>, look: &Look) -> Vec<Thing> {
         self.follow(cx);

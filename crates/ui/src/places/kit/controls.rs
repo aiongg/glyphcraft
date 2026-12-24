@@ -162,6 +162,11 @@ pub fn pick<T: craft::behavior::Value>(ui: &mut Ui, name: &str, now: &T, choices
 
 /// The size of the letters on the paper: a small and a large letter with a slider between them.
 pub fn size_slider(ui: &mut Ui, name: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, width: f32) -> bool {
+    size_slider_told(ui, (name, name), value, range, width)
+}
+
+/// As [`size_slider`], with a hint that says more than the name.
+pub fn size_slider_told(ui: &mut Ui, (name, hint): (&str, &str), value: &mut f32, range: std::ops::RangeInclusive<f32>, width: f32) -> bool {
     let look = Look::of(ui);
     let (low, high) = (*range.start(), *range.end());
     let rect = room(ui, width + 34.0, size::control());
@@ -185,7 +190,7 @@ pub fn size_slider(ui: &mut Ui, name: &str, value: &mut f32, range: std::ops::Ra
     let knob = pos2(from + (to - from) * part, track.center().y);
     let edge = if response.hovered() || response.dragged() { look.hold } else { look.quiet };
     ui.painter().circle(knob, 7.0, look.paper, Stroke::new(1.5, edge));
-    let _ = response.on_hover_text(name);
+    let _ = response.on_hover_text(hint);
     changed
 }
 

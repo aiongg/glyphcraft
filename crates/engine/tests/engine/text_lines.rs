@@ -17,7 +17,7 @@ use glyphcraft_engine::model::{
     Anchor, Axis, Component, Family, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape, Snippet, SourceFormat,
 };
 use glyphcraft_engine::preview_shapers::{build_options, shaper_of};
-use glyphcraft_textlayout::strings::{Look, Reach, Shown, StringLine, shape_string};
+use glyphcraft_textlayout::strings::{Look, Reach, Shown, StringGlyph, StringLine, shape_string};
 use serde_json::json;
 
 const MASTERS: [&str; 2] = ["thin", "black"];
@@ -103,11 +103,14 @@ fn places() -> Vec<Place> {
 
 /// (glyph or missing character, item, x, y, advance) of every glyph of every line.
 fn places_of(lines: &[StringLine]) -> Vec<Vec<(String, usize, f64, f64, f64)>> {
-    let name = |shown: &Shown| match shown {
+    lines.iter().map(|l| l.glyphs.iter().map(|g| (name_of(&g.shown), g.item, g.x, g.y, g.advance)).collect()).collect()
+}
+
+fn name_of(shown: &Shown) -> String {
+    match shown {
         Shown::Glyph(name) => name.to_string(),
         Shown::Missing(c) => format!("missing {c:?}"),
-    };
-    lines.iter().map(|l| l.glyphs.iter().map(|g| (name(&g.shown), g.item, g.x, g.y, g.advance)).collect()).collect()
+    }
 }
 
 /// `texts` shaped with a full build of the document's font made for this call.
@@ -403,20 +406,40 @@ fn hebrew_marks_without_a_record_of_the_script_say_why_they_are_loose() {
     }
 }
 
-/// The first pair of a script the code does not list, and a change of it: the marks stay where they are on their
-/// letters, and the gap is narrower by the value.
+/// The first pair of a script the code does not list, and a change of it: every mark stays where it is, on its letter,
+/// on another mark or in the letter the font has for both, and the gap is narrower by the value.
 #[test]
 fn a_first_pair_leaves_the_marks_on_their_letters() {
+    // The place in the line of the glyph a mark stands on, that glyph's anchor, and the way from it to the mark.
+    type On = (usize, String, (f64, f64));
     let mut f = font();
     f.kerning = Arc::default();
     let mut s = Session::new();
     s.add_document(f, None).unwrap();
     let place = Place::Master("thin".into());
-    let word = [LineText::Text("A\u{301}AVa\u{323}\u{301}".into())];
+    let word = [LineText::Text("A\u{301}AVa\u{323}\u{301}O\u{301}\u{301}".into())];
     let line = |s: &mut Session| lines(s, &LinesAsk::new(word.to_vec(), place.clone())).unwrap();
-    let held = |l: &StringLine| l.glyphs.iter().filter_map(|g| g.on.as_ref().map(|on| (g.item, on.offset))).collect::<Vec<_>>();
+    let standing = |l: &StringLine| -> Vec<(String, Option<On>)> {
+        let on = |g: &StringGlyph| g.on.as_ref().map(|on| (on.glyph, on.anchor.clone(), on.offset));
+        l.glyphs.iter().map(|g| (name_of(&g.shown), on(g))).collect()
+    };
+    // A shaper joins the acute to its `a` across the dot below, with and without a pair: the font has `aacute`. It has no
+    // letter for the other marks.
+    let expected: Vec<(String, Option<On>)> = [
+        ("A", None),
+        ("acutecomb", Some((0, "top", (200.0, 200.0)))),
+        ("A", None),
+        ("V", None),
+        ("aacute", None),
+        ("dotbelowcomb", Some((4, "bottom", (150.0, 0.0)))),
+        ("O", None),
+        ("acutecomb", Some((6, "top", (250.0, 200.0)))),
+        ("acutecomb", Some((7, "top", (0.0, 200.0)))),
+    ]
+    .map(|(name, on)| (name.to_string(), on.map(|(glyph, anchor, offset)| (glyph, anchor.to_string(), offset))))
+    .to_vec();
     let before = line(&mut s).lines;
-    assert_eq!(held(&before[0]).len(), 3, "{before:?}");
+    assert_eq!(standing(&before[0]), expected, "without a pair");
     for value in [-20.0, -80.0] {
         s.edit("a pair", |f| {
             kern(f, "A", "V", value);
@@ -424,7 +447,7 @@ fn a_first_pair_leaves_the_marks_on_their_letters() {
         })
         .unwrap();
         let after = line(&mut s);
-        assert_eq!((held(&after.lines[0]), after.message), (held(&before[0]), None), "{value}");
+        assert_eq!((standing(&after.lines[0]), after.message), (expected.clone(), None), "{value}");
         assert_eq!(after.lines[0].length - before[0].length, value);
         assert_eq!(places_of(&after.lines), places_of(&from_a_full_build(&s, &place, &word)), "{value}");
     }
