@@ -88,7 +88,8 @@ impl Doc {
             Some(o) => (Rc::clone(&o.order), Rc::clone(&o.map)),
             None => {
                 let props = session.effective_props().ok()?;
-                (Rc::new(Order::of(&font, &props)), Rc::new(Charmap::new(&font)))
+                let data = session.glyph_data().ok();
+                (Rc::new(Order::of(&font, &props, data.as_deref())), Rc::new(Charmap::new(&font)))
             }
         };
         let same_weights = old.filter(|o| {

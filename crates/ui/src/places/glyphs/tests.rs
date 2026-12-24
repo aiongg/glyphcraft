@@ -2,6 +2,8 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use craft::ui::runtime::commands::CommandRef;
+use craft::ui::testing::input::key_press;
+use egui::{Event, Key, Modifiers, PointerButton};
 use serde_json::{Value, json};
 
 use super::data::{Cover, covers_of, drawn_in, suggested};
@@ -603,4 +605,72 @@ fn a_letter_out_of_step_with_what_it_follows_is_listed_and_set_right() {
     assert_eq!((sides(&t, "h", 0).0, steps(&t)), (10.0, before + 1));
     t.frames(3);
     assert!(called(&mut t, "Set 1 right").is_empty());
+}
+
+/// What the search field says.
+fn sought(t: &mut TestApp) -> String {
+    let field = element(t, "Find a letter");
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let field = all["elements"].as_array().unwrap().iter().find(|e| e["id"] == json!(field)).unwrap().clone();
+    field["value"].as_str().unwrap_or_default().to_string()
+}
+
+/// On a slow screen the press on the field, or the key that asks for it, comes in one pass with what is typed.
+#[test]
+fn a_quick_hand_types_into_the_search_and_not_over_the_grid() {
+    let typed = |key, text: &str| [key_press(key, Modifiers::NONE), Event::Text(text.into())];
+    let mut t = glyphs();
+    let at = rect(&mut t, "Find a letter").center();
+    let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    let mut events = vec![Event::PointerMoved(at), button(true), button(false)];
+    events.extend(typed(Key::H, "h"));
+    t.frame_with(events);
+    t.frames(4);
+    assert_eq!((sought(&mut t), first(&mut t)["glyph"].clone()), ("h".to_string(), json!("n")));
+    // Back over the grid the same press takes the place of the old word.
+    let h = called(&mut t, "h").pop().unwrap();
+    click(&mut t, &h);
+    let mut events = vec![Event::PointerMoved(at), button(true), button(false), key_press(Key::A, Modifiers::COMMAND)];
+    events.extend(typed(Key::O, "o"));
+    t.frame_with(events);
+    t.frame_with(typed(Key::X, "x").to_vec());
+    t.frames(4);
+    assert_eq!((sought(&mut t), first(&mut t)["glyph"].clone()), ("ox".to_string(), json!("h")));
+
+    let mut t = glyphs();
+    let mut events = typed(Key::Slash, "/").to_vec();
+    events.extend(typed(Key::O, "o"));
+    t.frame_with(events);
+    t.frame_with(typed(Key::X, "x").to_vec());
+    t.frames(4);
+    assert_eq!((sought(&mut t), first(&mut t)["glyph"].clone()), ("ox".to_string(), json!("n")));
+}
+
+#[test]
+fn a_typed_sign_is_found_and_enter_in_the_search_opens_the_first() {
+    let mut t = glyphs();
+    t.ok("engine.execute", json!({"command": "glyph.addGlyphs", "params": {"text": "ampersand germandbls less", "onExisting": "keep"}}));
+    t.frames(4);
+    // With its key, with a key that does something else without Shift, and with no key at all.
+    for (key, text, name) in [(Some(Key::Num7), "&", "ampersand"), (Some(Key::Comma), "<", "less"), (None, "ß", "germandbls")] {
+        let mut events: Vec<Event> = key.map(|key| key_press(key, Modifiers::SHIFT)).into_iter().collect();
+        events.push(Event::Text(text.into()));
+        t.frame_with(events);
+        t.frames(3);
+        assert_eq!(first(&mut t)["glyph"], json!(name), "{text}");
+    }
+    enter(&mut t, "Find a letter", "h");
+    let now = first(&mut t);
+    assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("draw"), json!("h")));
+}
+
+#[test]
+fn a_second_group_with_cmd_is_added_to_the_first() {
+    let mut t = glyphs();
+    press(&mut t, "Lowercase");
+    assert_eq!((called(&mut t, "H").len(), called(&mut t, "n").len()), (0, 1));
+    let row = element(&mut t, "Capitals");
+    t.ok("ui.click", json!({"element": row, "mods": ["cmd"]}));
+    t.frames(3);
+    assert_eq!((called(&mut t, "H").len(), called(&mut t, "n").len()), (1, 1));
 }

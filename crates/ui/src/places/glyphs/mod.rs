@@ -745,21 +745,20 @@ fn strings(names: &[Arc<str>]) -> Vec<String> {
     names.iter().map(|n| n.to_string()).collect()
 }
 
-/// The letter a key types: what the system says was typed, else the key's own name.
-fn typed_letter(ui: &Ui, press: Press) -> Option<char> {
-    let text = ui.input(|i| {
-        i.events.iter().rev().find_map(|e| match e {
-            egui::Event::Text(t) => Some(t.clone()),
-            _ => None,
-        })
-    });
-    let name = press.key.symbol_or_name();
-    let text = text.unwrap_or_else(|| if press.mods.shift { name.to_string() } else { name.to_lowercase() });
-    let mut chars = text.chars();
-    match (chars.next(), chars.next()) {
-        (Some(c), None) if c.is_alphabetic() => Some(c),
-        _ => None,
+/// The character a key finds: what the system says was typed, else the letter in the key's own name.
+fn sign_of(press: Press) -> Option<char> {
+    if press.text.is_some() {
+        return press.text.filter(|c| findable(*c));
     }
+    let name = press.key.symbol_or_name();
+    let mut chars = name.chars();
+    let c = chars.next().filter(|c| c.is_alphabetic() && chars.next().is_none())?;
+    if press.mods.shift { Some(c) } else { c.to_lowercase().next() }
+}
+
+/// Whether typing `c` over the grid finds it. The figures are the weights and the backslash the panes.
+fn findable(c: char) -> bool {
+    !(c.is_whitespace() || c.is_control() || c.is_ascii_digit() || c == '\\')
 }
 
 /// The button that adds letters says what comes out: so many built from parts, and so many empty.
@@ -1049,9 +1048,13 @@ impl Place for Glyphs {
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
-        if press.mods.command || press.mods.ctrl || press.mods.alt {
+        // Option and AltGr write signs: what is typed with them counts, unless it is the key's own letter.
+        let sign = press.text.is_some_and(|c| !c.is_ascii_alphanumeric());
+        if press.mods.command || ((press.mods.ctrl || press.mods.alt) && !sign) {
             return false;
         }
+        // Shift makes other signs of the keys that zoom, add and search.
+        let types = |c: char| press.text.is_none_or(|text| text == c);
         if self.adding.is_some() {
             // The page has the keyboard until it closes.
             if press.key == Key::Escape {
@@ -1092,10 +1095,11 @@ impl Place for Glyphs {
                 let names = self.real(cx);
                 self.pane.rename(&names);
             }
-            Key::Plus | Key::Insert => self.adding = Some(add::Adding::default()),
-            Key::Slash => self.focus_find = true,
-            Key::Comma => self.zoom(1.0 / ZOOM),
-            Key::Period => self.zoom(ZOOM),
+            Key::Insert => self.adding = Some(add::Adding::default()),
+            Key::Plus if types('+') => self.adding = Some(add::Adding::default()),
+            Key::Slash if types('/') => self.focus_find = true,
+            Key::Comma if types(',') => self.zoom(1.0 / ZOOM),
+            Key::Period if types('.') => self.zoom(ZOOM),
             Key::Escape if !self.show.find.is_empty() => self.show.find.clear(),
             Key::Escape if self.rules.open => self.close_rules(),
             Key::Escape if !self.show.also.is_empty() => self.show.also.clear(),
@@ -1104,13 +1108,22 @@ impl Place for Glyphs {
                 let lead = Arc::clone(&self.lead);
                 self.choose_one(&lead, cx);
             }
-            _ => match typed_letter(ui, press) {
+            _ => match sign_of(press) {
                 Some(c) => self.jump(c, cx),
                 None => return false,
             },
         }
         ui.ctx().request_repaint();
         true
+    }
+
+    fn typed(&mut self, ui: &Ui, typed: char, cx: &mut PlaceCx<'_>) -> bool {
+        let finds = self.adding.is_none() && findable(typed);
+        if finds {
+            self.jump(typed, cx);
+            ui.ctx().request_repaint();
+        }
+        finds
     }
 
     fn open(&mut self, at: &Value, _: &mut PlaceCx<'_>) {

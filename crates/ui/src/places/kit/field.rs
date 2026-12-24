@@ -3,6 +3,7 @@
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::runtime::focus::{self, FocusRequest};
 use craft::ui::runtime::keys;
+use craft::ui::runtime::windows::WindowHost;
 use craft::ui::text::TextField;
 use egui::{Context, Event, Id, Key, Rect, Response, Ui, vec2};
 
@@ -193,9 +194,117 @@ fn show(
     })
 }
 
+/// Passes a search field that was asked for has until it holds the keyboard.
+const COMES: u64 = 3;
+
+/// What was typed for a search field before it had the keyboard. A press gives it the keyboard at the end of its pass,
+/// so what a quick hand types in the same pass is kept here and put in once the field holds it.
+#[derive(Clone, Default)]
+struct Early {
+    /// The pass the field was shown in last.
+    pass: u64,
+    /// It had the keyboard then.
+    held: bool,
+    /// The pass in which it was asked for, while the keyboard is on its way to it.
+    asked: Option<u64>,
+    /// Cmd+A was pressed.
+    all: bool,
+    /// What takes the place of the selection.
+    text: Option<String>,
+}
+
+impl Early {
+    /// Takes the typing out of `events`, from the place `from` on. Other plain keys go too: they were not meant for the
+    /// letters under the field.
+    fn gather(&mut self, events: &mut Vec<Event>, from: usize) {
+        let mut at = 0;
+        events.retain(|event| {
+            at += 1;
+            if at <= from {
+                return true;
+            }
+            match event {
+                Event::Text(text) => self.text.get_or_insert_default().push_str(text),
+                Event::Key { key: Key::A, pressed: true, modifiers, .. } if modifiers.command => (self.all, self.text) = (true, None),
+                Event::Key { pressed: true, modifiers, .. } if modifiers.command || modifiers.ctrl || modifiers.alt => return true,
+                Event::Key { key: Key::Backspace, pressed: true, .. } => match &mut self.text {
+                    Some(text) => {
+                        text.pop();
+                    }
+                    None if self.all => self.text = Some(String::new()),
+                    None => {}
+                },
+                Event::Key { pressed: true, .. } => {}
+                _ => return true,
+            }
+            false
+        });
+    }
+}
+
+/// Where the events are kept that came after a key that asks for a search field.
+fn after() -> Id {
+    Id::unique("places.field.after")
+}
+
+/// Keeps `events`, which came in one pass after a key that asks for a search field, for that field.
+pub fn typed_after(ctx: &Context, events: Vec<Event>) {
+    if !events.is_empty() {
+        let pass = ctx.cumulative_pass_nr();
+        ctx.data_mut(|d| d.insert_temp(after(), (pass, events)));
+    }
+}
+
+/// What was typed for the field `id` in `rect` before it had the keyboard, once it has it.
+fn early(ui: &Ui, rect: Rect, id: Id, take: bool) -> Option<Early> {
+    let (key, pass) = (id.with("places.field.early"), ui.ctx().cumulative_pass_nr());
+    let last = ui.data(|d| d.get_temp::<Early>(key)).filter(|last| pass.saturating_sub(last.pass) <= COMES).unwrap_or_default();
+    let mut now = Early { pass, held: false, ..last.clone() };
+    let mut ready = None;
+    if last.held {
+        now = Early { pass, ..Early::default() };
+    } else if last.asked.is_some() && WindowHost::of(ui.ctx()).typing() {
+        now = Early { pass, ..Early::default() };
+        ready = Some(last);
+    } else {
+        let layer = ui.layer_id();
+        let on_top = |at| ui.ctx().layer_id_at(at).is_none_or(|top| top == layer);
+        let pressed = ui.input(|i| {
+            i.events.iter().position(
+                |event| matches!(event, Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, .. } if rect.contains(*pos)),
+            )
+        });
+        let pressed = pressed.filter(|_| ui.input(|i| i.pointer.interact_pos()).is_none_or(on_top));
+        if now.asked.is_some_and(|then| pass.saturating_sub(then) > COMES) {
+            now = Early { pass, ..Early::default() };
+        }
+        if take
+            && let Some((then, mut events)) = ui.data_mut(|d| d.remove_temp::<(u64, Vec<Event>)>(after()))
+            && pass.saturating_sub(then) <= COMES
+        {
+            now.gather(&mut events, 0);
+        }
+        // Everything typed is the field's while the keyboard is on its way, and what follows the press before that.
+        let from = if take || now.asked.is_some() { Some(0) } else { pressed.map(|at| at + 1) };
+        if let Some(from) = from {
+            now.asked = now.asked.filter(|_| !take).or(Some(pass));
+            ui.input_mut(|i| now.gather(&mut i.events, from));
+            ui.ctx().request_repaint();
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(key, now));
+    ready
+}
+
+/// Notes whether the field `id` had the keyboard when its pass was over.
+fn note_held(ui: &Ui, id: Id, held: bool) {
+    ui.data_mut(|d| d.get_temp_mut_or_default::<Early>(id.with("places.field.early")).held = held);
+}
+
 /// A field in `rect` that changes `text` as one types; `take` as in [`typed`]. Escape empties it, and leaves it when it
-/// is empty.
+/// is empty. What is typed in the pass of the press on it, or of the key that asks for it, is not lost.
 pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, take: bool) -> Typed {
+    let early = early(ui, room(rect), id, take);
     part(ui, room(rect), id, egui::Layout::left_to_right(egui::Align::Center), |ui| {
         let before = text.clone();
         let mut field = TextField::search(name.to_string(), Bind::bound(&mut *text))
@@ -207,11 +316,19 @@ pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, take
             field = field.request_focus(FocusRequest::Take);
             ui.ctx().request_repaint();
         }
+        if let Some(early) = early {
+            field = field.select_all(early.all);
+            if let Some(over) = &early.text {
+                field = field.replace_selection(over.as_str());
+            }
+        }
         let leaves = before.is_empty() && !keys::escape_places(ui.ctx()).is_empty();
         let ends = leaves || ui.input(|i| i.key_pressed(Key::Enter));
         let out = field.show(ui);
         let entered = (before != *text).then(|| text.clone());
-        noted(ui, ends, Typed { entered, has_focus: holds(ui, &out.response), left_by_tab: out.left_by_tab, stepped: false })
+        let has_focus = holds(ui, &out.response);
+        note_held(ui, id, has_focus && WindowHost::of(ui.ctx()).typing());
+        noted(ui, ends, Typed { entered, has_focus, left_by_tab: out.left_by_tab, stepped: false })
     })
 }
 
