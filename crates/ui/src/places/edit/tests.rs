@@ -960,6 +960,74 @@ fn a_text_is_broken_joined_and_measured_in_steps() {
     assert_eq!(stack.beside(id, -1).map(|text| text.id), Some(empty));
 }
 
+/// Each row of a pasted text is a line of its own, all in one step. What the canvas has no room for stays in the last one.
+#[test]
+fn a_pasted_text_makes_a_line_of_each_row() {
+    let mut t = edit_of(with_text("hn", 60.0));
+    key(&mut t, "t", json!({}));
+    key(&mut t, "Home", json!({}));
+    key(&mut t, "ArrowRight", json!({}));
+    t.frame_with(vec![Event::Paste("o\r\n\r\nno\noo".into())]);
+    t.frames(4);
+    assert_eq!(written(&t), ["ho", "no", "oon"]);
+    t.ok("ui.text", json!({"text": "h"}));
+    t.frames(3);
+    assert_eq!(written(&t), ["ho", "no", "oohn"], "the caret stands behind what was pasted");
+    chord(&mut t, "z");
+    chord(&mut t, "z");
+    assert_eq!(written(&t), ["hn"], "one step");
+
+    let mut stack = Stack::default();
+    let many = vec!["a"; 60].join("\n");
+    let id = stack.add(0, Text::new(items(&many), At::default(), 80.0), None).unwrap();
+    stack.part(id, 0..many.len());
+    let lines = words(&stack);
+    assert_eq!((lines.len(), lines.join("\n")), (super::texts::MAX_TEXTS, many));
+}
+
+/// Types into the number field `name`, of several into the one that stands highest.
+fn type_number(t: &mut TestApp, name: &str, text: &str) {
+    let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": name}));
+    let all = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name);
+    let field = all.min_by(|a, b| a["rect"][1].as_f64().unwrap().total_cmp(&b["rect"][1].as_f64().unwrap())).unwrap()["id"].clone();
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(3);
+    t.ok("ui.text", json!({"text": text}));
+    key(t, "Enter", json!({}));
+    t.frames(4);
+}
+
+/// Another place on an axis, given at one label, is that of every line and shows at every label.
+#[test]
+fn an_axis_changed_at_one_label_changes_at_all() {
+    let mut s = crate::places::testing::two_axes();
+    let texts = json!({"texts": [{"text": "n", "size": 60.0}, {"text": "nn", "size": 60.0}]});
+    s.execute("font.record.note", &json!({"name": RECORD, "value": texts})).unwrap();
+    let mut t = opened(s, json!({"place": "edit", "glyph": "n"}));
+    let numbers = |t: &mut TestApp| {
+        let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Breadth"}));
+        all["elements"].as_array().unwrap().iter().map(|e| e["value"].to_string()).collect::<Vec<_>>()
+    };
+    let before = numbers(&mut t);
+    assert!(before.len() >= 3, "two labels and the strip: {before:?}");
+    type_number(&mut t, "Breadth", "90");
+    let after = numbers(&mut t);
+    assert!(after.len() == before.len() && after.iter().all(|n| *n == after[0] && *n != before[0]), "{before:?} {after:?}");
+}
+
+/// The zoom is typed at the lower left, and Fit Glyph brings the held letter to the size of the paper.
+#[test]
+fn the_zoom_is_typed_and_a_glyph_fitted() {
+    let mut t = edit_of(with_text("no", 60.0));
+    type_number(&mut t, "Zoom", "100");
+    let one = t.app.view.canvas.zoom;
+    type_number(&mut t, "Zoom", "200%");
+    assert!((t.app.view.canvas.zoom / one - 2.0).abs() < 0.01);
+    press(&mut t, "Fit Glyph");
+    let (_, left, right) = stands(&t);
+    assert!(left > 0.0 && right < 1.0 && t.app.view.canvas.zoom > 2.0 * one, "{left} {right}");
+}
+
 /// The size is typed at the label.
 #[test]
 fn the_size_of_a_line_is_typed_at_its_label() {

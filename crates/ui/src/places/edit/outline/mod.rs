@@ -388,7 +388,7 @@ impl Tool for Outline {
             (i.pointer.interact_pos().filter(|_| clicked), i.pointer.button_double_clicked(PointerButton::Primary))
         });
         let at = at.filter(|at| paper.contains(*at) && ui.ctx().layer_id_at(*at).is_none_or(|l| l.order == Order::Background));
-        let Some(at) = at.filter(|at| !self.draw.takes_click(app, *at)) else { return };
+        let Some(at) = at.filter(|at| !canvas.is_covered(*at) && !self.draw.takes_click(app, *at)) else { return };
         if canvas.is_beside(at) {
             canvas.click_beside(at, cx);
         } else if let Some(hit) = Hit::of(&laid, &canvas.eye, at)
