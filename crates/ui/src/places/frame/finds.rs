@@ -364,7 +364,7 @@ fn reason(app: &GlyphCraftApp, id: &str, label: &str, tooltip: Option<&str>) -> 
 /// The command that opens a panel, where one does more than show it.
 fn opener(def: &crate::places::edit::frame::panels::PanelDef) -> Option<&'static str> {
     match def.stands {
-        Stands::More(command) => command,
+        Stands::Window(command) | Stands::More(command) => command,
         _ => None,
     }
 }

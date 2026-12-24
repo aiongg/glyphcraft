@@ -18,16 +18,17 @@ fn spaced(ui: &mut Ui) {
 /// The body of a panel, over the room `ui` has: it scrolls, and what stands in it goes over its whole width. Sections and
 /// [`what`] keep the margins themselves; put anything else into [`Section::bare`].
 pub fn body<R>(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let id = ui.scope_id().with(("panel.body", id));
+    super::super::bare_scroll(ui);
+    let scroll = ScrollArea::vertical().id_salt(("panel.body", &id)).auto_shrink([false, false]);
+    scroll.show(ui, |ui| flow(ui, id, add)).inner
+}
+
+/// [`body`] in a room that scrolls by itself, as the right pane of a place does.
+pub fn flow<R>(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let id = ui.scope_id().with(("panel.flow", id));
     form::of(ui, id, part::WORDS, |ui| {
-        super::super::bare_scroll(ui);
-        let scroll = ScrollArea::vertical().id_salt(id).auto_shrink([false, false]);
-        scroll
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::ZERO;
-                add(ui)
-            })
-            .inner
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        add(ui)
     })
 }
 

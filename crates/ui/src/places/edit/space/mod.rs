@@ -49,6 +49,7 @@ use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, item};
 use crate::canvas::text::input;
 use crate::places::kit::{self, Hint, Icon, number};
+use crate::places::properties::Thing;
 use crate::places::shared::doc::{Doc, MAX_TEXT};
 use crate::places::shared::line::Side;
 use crate::places::shared::store::{Drawn, View};
@@ -963,6 +964,10 @@ impl Tool for Space {
             let name = Arc::clone(&cx.focus.glyph);
             canvas.go(&name, cx);
         }
+    }
+
+    fn thing(&self, canvas: &Canvas) -> Option<Thing> {
+        held(canvas).filter(|held| !held.missing).map(|held| Thing::Side { glyph: held.name, side: self.side })
     }
 
     fn leave(&mut self, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {

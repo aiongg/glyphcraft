@@ -65,6 +65,7 @@ use super::texts::{Offer, Spot, TextId};
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, item};
 use crate::places::kit::{self, Hint, Icon, number};
+use crate::places::properties::Thing;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Flow;
@@ -721,6 +722,10 @@ impl Tool for Kern {
                 self.hold_gap(at, if line.to_left { line.gaps.len() - 1 } else { 0 }, canvas, cx);
             }
         }
+    }
+
+    fn thing(&self, canvas: &Canvas) -> Option<Thing> {
+        self.target(canvas).map(|target| Thing::Pair(target.pair.0, target.pair.1))
     }
 
     fn close_page(&mut self) -> bool {

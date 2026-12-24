@@ -294,6 +294,8 @@ pub mod part {
         SIZES.get().control - super::Sizes::COMPACT.control
     }
 
+    /// The column of icons whose panels open over the canvas.
+    pub const ICONS: f32 = 36.0;
     /// The width of a panel as it opens, and the least one.
     pub const WIDTH: f32 = 256.0;
     pub const LEAST: f32 = 232.0;

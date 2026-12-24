@@ -52,6 +52,7 @@ use self::sheet::Sheet;
 use self::stand::Side;
 use self::table::Table;
 use super::kit::{self, Hint, number};
+use super::properties::{Of, Properties, Thing};
 use super::shared::line::{Cluster, Stage};
 use super::shared::pan::{self, Move, Pan, Sizes};
 use super::shared::store::View;
@@ -261,6 +262,7 @@ pub enum Mode {
 
 /// The state of one instance of Marks.
 pub struct Marks {
+    properties: Properties,
     pub mode: Mode,
     pub reach: Reach,
     pub size: f32,
@@ -279,6 +281,7 @@ pub struct Marks {
 impl Default for Marks {
     fn default() -> Self {
         Marks {
+            properties: Properties::default(),
             mode: Mode::default(),
             reach: Reach::default(),
             size: SIZE,
@@ -466,7 +469,12 @@ impl Place for Marks {
         let words = Env::of(ui).words::<MarksWords>();
         match self.mode {
             Mode::Sheet => self.combination_pane(ui, cx, &words),
-            Mode::One => self.one_pane(ui, cx, &words),
+            Mode::One => {
+                let thing = self.opened(cx).and_then(|open| Some(Thing::Mark(open.mark()?))).unwrap_or(Thing::Master);
+                if !self.properties.show_in_pane(ui, &mut Of::new(&thing), cx) {
+                    self.one_pane(ui, cx, &words);
+                }
+            }
             Mode::Gaps => {}
             Mode::Table => self.table_pane(ui, cx, &words),
         }

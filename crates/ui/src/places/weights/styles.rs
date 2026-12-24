@@ -77,7 +77,7 @@ pub fn beside(font: &Font, family: &Family, style: &Style) -> String {
 }
 
 impl Weights {
-    fn family(&mut self, cx: &PlaceCx<'_>) -> Rc<Family> {
+    pub(super) fn family(&mut self, cx: &PlaceCx<'_>) -> Rc<Family> {
         self.family.of(&cx.view.doc)
     }
 
@@ -98,7 +98,7 @@ impl Weights {
     }
 
     /// The place in the list of the style one works on: the chosen one, while no other weight is held since.
-    fn chosen(&self, cx: &PlaceCx<'_>, family: &Family) -> Option<usize> {
+    pub(super) fn chosen(&self, cx: &PlaceCx<'_>, family: &Family) -> Option<usize> {
         let held = cx.focus.weight;
         let find = |is: &dyn Fn(&Style) -> bool| family.styles.iter().position(is);
         let chosen = self.chosen.as_ref().and_then(|c| {
