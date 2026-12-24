@@ -1498,6 +1498,29 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{path?: path, name?: string} show an encoding's glyphs in slot order as a list filter in the Filters section, and select it. path: an encoding file (lines `name slot`, `0xSlot 0xCodePoint`, or one name or code point per slot), and name the filter's name (default the file's title, else its file name). Without path, name is a built-in encoding: ascii, latin1, windows1252 or macRoman; with neither, the window asks for the file. A code point slot shows the font's glyph for it, or the glyph data's name for it when the font lacks one. A list filter of the same name is replaced",
     ),
     window(
+        "view.leftPane",
+        "Left Pane",
+        &["View"],
+        None,
+        "{on?: bool} show or hide the pane at the left of the place that has the keys (omitted: toggle); refused while the window with panels shows",
+    )
+    .switch("leftPane", true),
+    window(
+        "view.rightPane",
+        "Right Pane",
+        &["View"],
+        None,
+        "{on?: bool} show or hide the pane at the right of the place that has the keys (omitted: toggle); refused while the window with panels shows",
+    )
+    .switch("rightPane", true),
+    window(
+        "view.resetWindow",
+        "Reset Window",
+        &["View"],
+        None,
+        "{} put the panes, the folded sections, the places in the bar and the panels back to how they start, and stay in the place that shows; refused while the window with panels shows",
+    ),
+    window(
         "editView.getFeatures",
         "Get Preview Features",
         &[],

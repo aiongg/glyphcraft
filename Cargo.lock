@@ -1909,6 +1909,7 @@ dependencies = [
  "egui",
  "epaint_default_fonts",
  "flate2",
+ "fontique",
  "inventory",
  "log",
  "scoped-tls",
