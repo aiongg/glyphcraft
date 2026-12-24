@@ -14,6 +14,7 @@ use super::{Axis, How, Marks, MarksWords, fill};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, lay, number, press, press_on, say};
 use crate::places::shared::line::Stage;
+use crate::places::shared::order::Kind;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, bold, font, gap, size};
 
@@ -235,22 +236,22 @@ impl Marks {
     ) {
         let look = Look::of(ui);
         let held = Arc::clone(&cx.focus.glyph);
-        let origin = |name: &Arc<str>| Put { name: Arc::clone(name), dx: 0.0, dy: 0.0 };
+        let origin = |name: &Arc<str>| Put::new(name, 0.0, 0.0);
         // What a cell shows, and the glyph a press is about.
         let mut cells: Vec<(Arc<str>, Vec<Put>)> = Vec::new();
         if let Some(on) = at.name.strip_prefix('_') {
             let script = known.script(&held);
-            let entries = known.order.entries.iter().filter(|e| e.base == e.name && e.name != held);
+            let entries = known.order.entries.iter().filter(|e| (e.kind == Kind::Mark || known.letter(e)) && e.name != held);
             let same = entries.filter(|e| script.is_none() || known.script(&e.name) == script).take(CARRIERS);
             for e in same {
                 if let Some(there) = known.spots(weight, &e.name).iter().find(|s| *s.name == *on) {
-                    let mark = Put { name: Arc::clone(&held), dx: there.x - at.x, dy: there.y - at.y };
+                    let mark = Put::new(&held, there.x - at.x, there.y - at.y);
                     cells.push((Arc::clone(&e.name), vec![origin(&e.name), mark]));
                 }
             }
         } else {
             for put in sitting {
-                let mark = Put { name: Arc::clone(&put.name), dx: at.x + put.dx, dy: at.y + put.dy };
+                let mark = Put::new(&put.name, at.x + put.dx, at.y + put.dy);
                 cells.push((Arc::clone(&put.name), vec![origin(&held), mark]));
             }
         }

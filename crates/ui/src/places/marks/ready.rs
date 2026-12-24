@@ -43,6 +43,22 @@ pub fn apart(data: &GlyphData, code: u32) -> Option<&'static [u32]> {
     table.get(at).map(|(_, parts)| parts.as_slice())
 }
 
+/// The character `codes`, a letter and its marks, are written as; `None` when there is none.
+pub fn whole(data: &GlyphData, codes: &[u32]) -> Option<char> {
+    table(data).iter().find(|(_, parts)| parts == codes).and_then(|(code, _)| char::from_u32(*code))
+}
+
+/// The marks no script owns: any letter may carry them.
+pub fn general(code: u32) -> bool {
+    matches!(code, 0x300..=0x36F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F)
+}
+
+/// Whether Unicode has letters of `script` with such marks.
+pub fn takes_general(data: &GlyphData, script: &str) -> bool {
+    let of = |parts: &[u32]| parts.first().is_some_and(|c| data.script_for_code_point(*c) == Some(script));
+    table(data).iter().any(|(_, parts)| parts.get(1).is_some_and(|m| general(*m)) && of(parts))
+}
+
 /// The letters the font could have and lacks, in the order of their codes.
 pub fn unbuilt(known: &Known, doc: &Doc, weight: &Weight) -> Vec<Unbuilt> {
     let glyph = |code: u32| char::from_u32(code).and_then(|c| doc.letter(c)).cloned();

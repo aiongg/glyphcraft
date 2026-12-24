@@ -8,14 +8,24 @@
 //! | [`edit`] | the commands that move, give and take a place |
 //! | [`ready`] | letters with marks that have a code of their own and that the font could have |
 //! | [`table`] | the marks themselves, each with its forms |
+//! | [`sheet`] | the sheet of every letter with every mark, or of what a language writes |
+//! | [`grid`] | which letters and marks the sheet has |
+//! | [`shaped`] | combinations as a line of text shows them, laid out at any weight |
+//! | [`combination`] | the right pane of the sheet: the held combination and what holds it |
+//! | [`looked`] | the combinations one has looked at |
 //!
 //! Everything shown comes from the font: its letters, its marks and the anchors that join them, whatever the script.
 
+pub mod combination;
 pub mod edit;
+pub mod grid;
 pub mod known;
+pub mod looked;
 pub mod pane;
 pub mod paper;
 pub mod ready;
+pub mod shaped;
+pub mod sheet;
 pub mod table;
 
 use std::rc::Rc;
@@ -28,11 +38,13 @@ use serde_json::{Value, json};
 use self::edit::{Held, Reach};
 use self::known::{Keeper, Known, Spot};
 use self::ready::Unbuilt;
+use self::sheet::Sheet;
 use self::table::Table;
 use super::kit::{self, Hint, number};
 use super::shared::letters::Letters;
-use super::shared::line::Side;
+use super::shared::line::{Cluster, Side};
 use super::shared::order::Kind;
+use super::shared::store::View;
 use super::shared::weights::Weight;
 use super::space::links::{self, Entered};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
@@ -42,6 +54,46 @@ craft::ui::words! {
     pub struct MarksWords {
         /// The place's name in the bar.
         title: "glyphcraftMarks.title" = "Marks";
+        sheet: "glyphcraftMarks.sheet" = "Combinations";
+        sheet_tip: "glyphcraftMarks.sheetTip" = "Every letter with every mark";
+        script: "glyphcraftMarks.script" = "Script";
+        lowercase: "glyphcraftMarks.lowercase" = "Lowercase";
+        uppercase: "glyphcraftMarks.uppercase" = "Capitals";
+        /// How a letter that joins stands in a word.
+        alone: "glyphcraftMarks.alone" = "Alone";
+        start: "glyphcraftMarks.start" = "Start";
+        middle: "glyphcraftMarks.middle" = "Middle";
+        end: "glyphcraftMarks.end" = "End";
+        /// The choice of a mark every letter of the sheet carries already.
+        first_name: "glyphcraftMarks.firstName" = "A mark that is there already";
+        no_first: "glyphcraftMarks.noFirst" = "One mark";
+        first: "glyphcraftMarks.first" = "On top of: {mark}";
+        find_language: "glyphcraftMarks.findLanguage" = "Find a language";
+        this_font: "glyphcraftMarks.thisFont" = "All of this font";
+        /// `{count}` letters a language needs and the font has not.
+        lacking: "glyphcraftMarks.lacking" = "{count} missing";
+        looked: "glyphcraftMarks.looked" = "{seen} of {count} looked at";
+        no_marks_written: "glyphcraftMarks.noMarksWritten" = "The list of this language names no marks the sheet can show";
+        no_place: "glyphcraftMarks.noPlace" = "no place";
+        not_there: "glyphcraftMarks.notThere" = "not in the font";
+        unshaped: "glyphcraftMarks.unshaped" = "Shown without the font's features: {reason}";
+        mark_loose: "glyphcraftMarks.markLoose" = "The mark is not held at its place.";
+        lacks_place: "glyphcraftMarks.lacksPlace" = "{letter} has no place for it: {place}.";
+        give_one: "glyphcraftMarks.giveOne" = "Give it one";
+        font_lacks: "glyphcraftMarks.fontLacks" = "The font lacks {letter}.";
+        held_by: "glyphcraftMarks.heldBy" = "What holds it";
+        held_by_text: "glyphcraftMarks.heldByText" = "Press one to move it there.";
+        all_marks_on: "glyphcraftMarks.allMarksOn" = "All marks on {letter}";
+        on_all_letters: "glyphcraftMarks.onAllLetters" = "{mark} on all letters";
+        one_letter: "glyphcraftMarks.oneLetter" = "Also one letter of the font: {name}";
+        not_one_letter: "glyphcraftMarks.notOneLetter" = "It could be one letter of the font too.";
+        build_one: "glyphcraftMarks.buildOne" = "Build it";
+        in_words: "glyphcraftMarks.inWords" = "In words";
+        key_right: "glyphcraftMarks.keyRight" = "looks right, next";
+        key_letter: "glyphcraftMarks.keyLetter" = "place on the letter";
+        key_mark: "glyphcraftMarks.keyMark" = "place on the mark";
+        key_language: "glyphcraftMarks.keyLanguage" = "find a language";
+        key_back: "glyphcraftMarks.keyBack" = "back to the combinations";
         spots: "glyphcraftMarks.spots" = "Places";
         spots_tip: "glyphcraftMarks.spotsTip" = "Where marks sit on a letter";
         table: "glyphcraftMarks.table" = "The marks";
@@ -171,6 +223,7 @@ const SIZES: std::ops::RangeInclusive<f32> = 160.0..=1200.0;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
     #[default]
+    Sheet,
     Spots,
     Table,
 }
@@ -222,6 +275,9 @@ pub struct Marks {
     /// So many letters were built: to be said in the next pass.
     built: Option<usize>,
     table: Table,
+    sheet: Sheet,
+    /// One came to Places from the sheet: Escape goes back there.
+    back: bool,
 }
 
 impl Default for Marks {
@@ -242,6 +298,8 @@ impl Default for Marks {
             unbuilt: None,
             built: None,
             table: Table::default(),
+            sheet: Sheet::default(),
+            back: false,
         }
     }
 }
@@ -395,7 +453,9 @@ impl Marks {
         self.finish(cx);
         self.mode = mode;
         self.typing = None;
+        self.back = false;
         self.table.follow();
+        self.sheet.follow();
     }
 }
 
@@ -406,14 +466,20 @@ impl Place for Marks {
 
     fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<MarksWords>();
-        let choices = [(Mode::Spots, words.spots.as_str(), words.spots_tip.as_str()), (Mode::Table, words.table.as_str(), words.table_tip.as_str())];
+        let choices = [
+            (Mode::Sheet, words.sheet.as_str(), words.sheet_tip.as_str()),
+            (Mode::Spots, words.spots.as_str(), words.spots_tip.as_str()),
+            (Mode::Table, words.table.as_str(), words.table_tip.as_str()),
+        ];
         if let Some(mode) = kit::segments(ui, self.mode, &choices) {
             self.show(mode, cx);
         }
         if self.mode == Mode::Table {
             return;
         }
-        if cx.view.doc.weights.len() > 1 {
+        if self.mode == Mode::Sheet {
+            self.sheet_options(ui, cx, &words);
+        } else if cx.view.doc.weights.len() > 1 {
             let choices = [
                 (Reach::Weight, words.this_weight.as_str(), words.this_weight_tip.as_str()),
                 (Reach::Every, words.every_weight.as_str(), words.every_weight_tip.as_str()),
@@ -425,11 +491,19 @@ impl Place for Marks {
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let track = if ui.available_width() < 200.0 { 72.0 } else { 120.0 };
-            kit::size_slider(ui, words.size.as_str(), &mut self.size, SIZES, track);
+            match self.mode {
+                Mode::Sheet => kit::size_slider(ui, words.size.as_str(), &mut self.sheet.size, sheet::SIZES, track),
+                _ => kit::size_slider(ui, words.size.as_str(), &mut self.size, SIZES, track),
+            };
         });
     }
 
     fn left(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        if self.mode == Mode::Sheet {
+            let words = Env::of(ui).words::<MarksWords>();
+            self.languages(ui, cx, &words);
+            return;
+        }
         let held = Arc::clone(&cx.focus.glyph);
         if let Some(name) = self.letters.show(ui, &cx.view, cx.ink, &held, None) {
             self.finish(cx);
@@ -445,6 +519,7 @@ impl Place for Marks {
         let here = ui.ctx().memory(|m| m.focused()).is_none_or(|id| id == canvas.id);
         self.clean = here && self.mode == Mode::Spots && cx.active && ui.input(|i| i.key_down(Key::Space)) && self.typing.is_none();
         match self.mode {
+            Mode::Sheet => self.combinations_sheet(ui, cx, &words),
             Mode::Spots => self.paper(ui, canvas, cx, &words),
             Mode::Table => self.marks_table(ui, cx, &words),
         }
@@ -462,15 +537,29 @@ impl Place for Marks {
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<MarksWords>();
         match self.mode {
+            Mode::Sheet => self.combination_pane(ui, cx, &words),
             Mode::Spots => self.pane(ui, cx, &words),
             Mode::Table => self.table_pane(ui, cx, &words),
         }
+    }
+
+    fn weight_cluster(&self, view: &View, cx: &PlaceCx<'_>) -> Option<Cluster> {
+        self.cluster(view, cx)
     }
 
     fn keys(&self, ui: &Ui, cx: &PlaceCx<'_>) -> Vec<Hint> {
         let words = Env::of(ui).words::<MarksWords>();
         if self.mode == Mode::Table {
             return vec![Hint::new("← → ↑ ↓", words.key_walk.as_str()), Hint::new("Enter", words.key_draw.as_str())];
+        }
+        if self.mode == Mode::Sheet {
+            return vec![
+                Hint::new("← → ↑ ↓", words.key_walk.as_str()),
+                Hint::new("Tab", words.key_right.as_str()),
+                Hint::new("Q", words.key_letter.as_str()),
+                Hint::new("W", words.key_mark.as_str()),
+                Hint::new("/", words.key_language.as_str()),
+            ];
         }
         let [_, shift, alt] = STEPS;
         let mut keys = vec![
@@ -488,6 +577,9 @@ impl Place for Marks {
             Hint::new("Space", words.key_clean.as_str()),
             Hint::new("D", words.key_draw_place.as_str()),
         ]);
+        if self.back {
+            keys.insert(0, Hint::new("Esc", words.key_back.as_str()));
+        }
         keys
     }
 
@@ -497,6 +589,9 @@ impl Place for Marks {
         }
         if self.mode == Mode::Table {
             return self.table_key(press, cx);
+        }
+        if self.mode == Mode::Sheet {
+            return self.sheet_key(press, cx);
         }
         let words = Env::of(ui).words::<MarksWords>();
         match press.key {
@@ -541,12 +636,14 @@ impl Place for Marks {
                 self.change = None;
                 cx.cancel();
             }
+            Key::Escape if self.back => self.show(Mode::Sheet, cx),
             _ => return false,
         }
         true
     }
 
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
+        self.back = false;
         if let Some(spot) = at.get("spot").and_then(Value::as_str) {
             self.mode = Mode::Spots;
             self.spot = Some(spot.into());
@@ -554,6 +651,7 @@ impl Place for Marks {
         match at.get("page").and_then(Value::as_str) {
             Some("marks") => self.mode = Mode::Table,
             Some("places") => self.mode = Mode::Spots,
+            Some("combinations") => self.mode = Mode::Sheet,
             _ => {
                 // A letter one comes with is looked at with its places.
                 let mark = cx.view.doc.order.entry(&cx.focus.glyph).is_some_and(|e| e.kind == Kind::Mark);
@@ -564,6 +662,7 @@ impl Place for Marks {
         }
         self.typing = None;
         self.table.follow();
+        self.sheet.follow();
     }
 
     fn clean(&self) -> bool {
@@ -589,17 +688,22 @@ impl Place for Marks {
 
     fn save(&self) -> Value {
         let page = match self.mode {
+            Mode::Sheet => "combinations",
             Mode::Spots => "places",
             Mode::Table => "marks",
         };
-        json!({ "page": page, "size": self.size, "everyWeight": self.reach == Reach::Every })
+        json!({ "page": page, "size": self.size, "everyWeight": self.reach == Reach::Every, "sheet": self.sheet.save() })
     }
 
     fn restore(&mut self, state: &Value) {
         self.mode = match state.get("page").and_then(Value::as_str) {
             Some("marks") => Mode::Table,
-            _ => Mode::Spots,
+            Some("places") => Mode::Spots,
+            _ => Mode::Sheet,
         };
+        if let Some(sheet) = state.get("sheet") {
+            self.sheet.restore(sheet);
+        }
         if state.get("everyWeight").and_then(Value::as_bool) == Some(true) {
             self.reach = Reach::Every;
         }
