@@ -117,7 +117,7 @@ impl Picking {
         self.listing.place(key).and_then(|at| self.listing.all.get(at))
     }
 
-    pub fn name(&self, pick: &Pick) -> &str {
+    pub fn name<'a>(&'a self, pick: &'a Pick) -> &'a str {
         let name = match pick {
             Pick::Set(id) => self.sets.iter().find(|s| s.id == *id).map(|s| s.name.as_str()),
             Pick::Language(key) => self.language(key).map(|l| l.name.as_str()),
