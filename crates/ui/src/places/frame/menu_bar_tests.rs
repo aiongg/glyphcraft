@@ -5,7 +5,7 @@ use craft::menu::Node;
 use craft::ui::menu::bar;
 use craft::ui::testing::input::key_press;
 use egui::{Event, Key, Modifiers, vec2};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::tests::{on_a_mac, row_shows};
 use crate::places::testing::{element, go, rect, started, title};
@@ -131,39 +131,51 @@ fn the_places_stand_under_the_menus_and_alone_on_a_mac() {
     assert!(file(&mut t).is_none());
     let alone = rect(&mut t, "Kern").center().y;
     assert!(under - alone > 20.0, "{under} and {alone}");
+    // egui's cursor starts at minus infinity in a line from the right; the row must not count from there.
+    t.right_to_left = true;
+    t.frames(3);
+    assert!(rect(&mut t, "Kern").is_finite());
 }
 
 /// What does not fit is in "…", in either direction: every menu can be reached at every width.
 #[test]
 fn every_menu_can_be_reached_in_a_narrow_window() {
+    let mut wrong = Vec::new();
     for (width, right_to_left) in [(640.0, false), (1180.0, false), (640.0, true), (1180.0, true)] {
         let mut t = started();
         t.right_to_left = right_to_left;
         t.frames.screen(vec2(width, 760.0));
         t.frames(4);
+        let case = format!("{width} wide, {}", if right_to_left { "right to left" } else { "left to right" });
         let all = menus(&t);
         let (titles, rest) = shown(&mut t);
-        if titles.len() > 1 {
-            let at = |t: &mut TestApp, name: &str| {
-                let id = title(t, name).unwrap();
-                let elements = t.ok("ui.elements", json!({"limit": 1000}));
-                let e: Value = elements["elements"].as_array().unwrap().iter().find(|e| e["id"] == json!(id)).unwrap().clone();
-                (e["rect"][0].as_f64().unwrap(), e["rect"][2].as_f64().unwrap())
-            };
-            let (first, second) = (at(&mut t, &titles[0]), at(&mut t, &titles[1]));
-            assert_eq!(first.0 > second.0, right_to_left, "{width}: {first:?} {second:?}");
-            assert!(titles.iter().all(|name| at(&mut t, name).1 <= f64::from(width)), "{width}");
+        assert_eq!(titles[..], all[..titles.len()], "{case}");
+        let ids: Vec<String> = titles.iter().map(|name| title(&mut t, name).unwrap()).collect();
+        let elements = t.ok("ui.elements", json!({"limit": 1000}));
+        let edges = |id: &String| {
+            let e = elements["elements"].as_array().unwrap().iter().find(|e| e["id"] == id.as_str()).unwrap();
+            (e["rect"][0].as_f64().unwrap(), e["rect"][2].as_f64().unwrap())
+        };
+        let edges: Vec<(f64, f64)> = ids.iter().map(edges).collect();
+        // Half a point is no more than the rounding of a line that is measured from the right.
+        if edges.iter().any(|(left, right)| *left < -0.5 || *right > f64::from(width) + 0.5) {
+            wrong.push(format!("{case}: outside the window: {:?}", titles.iter().zip(&edges).collect::<Vec<_>>()));
         }
-        assert_eq!(titles[..], all[..titles.len()], "{width}, right to left: {right_to_left}");
+        if edges.windows(2).any(|pair| (pair[0].0 > pair[1].0) != right_to_left) {
+            wrong.push(format!("{case}: not in order: {:?}", titles.iter().zip(&edges).collect::<Vec<_>>()));
+        }
         if titles.len() == all.len() {
-            assert!(rest.is_none(), "{width}, right to left: {right_to_left}");
+            assert!(rest.is_none(), "{case}: all fit, and there is one more title");
             continue;
         }
-        click(&mut t, &rest.unwrap());
+        click(&mut t, &rest.unwrap_or_else(|| panic!("{case}: nothing holds the rest of {all:?}")));
         for name in &all[titles.len()..] {
-            assert!(row_shows(&mut t, name), "{width}, right to left: {right_to_left}: no {name}");
+            if !row_shows(&mut t, name) {
+                wrong.push(format!("{case}: no {name}"));
+            }
         }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// A control that runs twice in a pass acts twice at a click. egui tells of it in the window, in a test as in a build for

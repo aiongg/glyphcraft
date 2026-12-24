@@ -29,7 +29,7 @@ status = "inferred"
 id = "places.edit.checksSign"
 area = "qa"
 milestone = "M5"
-summary = "While one draws, a warning sign at the held letter counts its faults and warnings of drawing, spacing and marks, in the colour of the worst. A press opens Checks at this letter."
+summary = "While one draws, a warning sign at the held letter counts its faults and warnings of drawing, spacing and marks, in the colour of the worst. It stands beside the box of a part that is not drawn yet, not on it. A press opens Checks at this letter."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
