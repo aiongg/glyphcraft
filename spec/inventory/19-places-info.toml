@@ -1,0 +1,22 @@
+# Source: GlyphCraft's own design (docs/ui-places.md › Font Info); the fields are those of `06-font-info.toml`.
+# Date:   2026-12-24
+
+[[panel]]
+id = "places.fontInfo"
+label = "Font Info"
+location = "window"
+controls = [
+  "search field over every field and parameter",
+  "list of the pages Names, Credits, Lines, Files, Font, Notes and More, with a mark at a page that has something open",
+  "Names, Credits, Lines: the pages of Release",
+  "Files: a check per style, what menus show of it, the names in its file",
+  "Font: units, scaling, grid, steps of the arrows, naming, placing of parts, file format, font type",
+  "Notes: the note of the font",
+  "More: switch between font, weight and style; one weight or style, or all; the fields and parameters that are set; everything that can be added, with its summary",
+]
+area = "font-info"
+milestone = "M7"
+summary = "Font Info in the window with places: a window beside the work with a list of pages and a search over all fields. `font.info` opens it, at a page or a field."
+ref = "docs/ui-places.md"
+status = "inferred"
+notes = "`crates/ui/src/places/info/`. The panel with tabs (`fontInfo`) stays under Window › More for the order of parameters, copying and pasting rows, As Exported, and the tabs Masters, Exports and Features."

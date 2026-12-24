@@ -65,7 +65,7 @@ pub struct Floating {
     open: Vec<PanelId>,
     /// The one inside the main window that was opened or pressed last, which plain keys and Escape are for; `None` once
     /// something else was pressed. A panel in a window of its own gets its keys from the system.
-    front: Option<PanelId>,
+    pub(in crate::places) front: Option<PanelId>,
     /// A panel shows in one of the two ways, so the view models follow the font.
     pub any: bool,
     /// The layout of the window with panels, while this one shows.

@@ -341,8 +341,8 @@ impl Checks {
                     Repair::Letters if name.is_some() => show_letters(kind, cx),
                     Repair::Letters => cx.go("glyphs", json!({})),
                     _ => {
-                        let tab = font_info_tab(kind.field.as_deref().unwrap_or_default());
-                        cx.fire(CommandRef::with_params("font.info", json!({ "tab": tab })));
+                        let field = kind.field.as_deref().unwrap_or_default();
+                        cx.fire(CommandRef::with_params("font.info", json!({ "tab": font_info_tab(field), "field": field })));
                     }
                 }
             }

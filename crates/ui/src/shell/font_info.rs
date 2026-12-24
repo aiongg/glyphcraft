@@ -2,7 +2,7 @@
 //!
 //! | Command | Does |
 //! |---|---|
-//! | `font.info {tab?}` | shows the Font Info panel, on `tab` or on the tab it showed last |
+//! | `font.info {tab?}` | shows the Font Info panel, on `tab` or on the tab it showed last; in the window with places the window of `places::info`, but for the tabs that has no page for |
 //! | `font.info.selectTab {tab}` | shows one tab, showing the panel when it is hidden |
 //! | `font.info.openDialog {dialog, scope, targets?, name?, index?}` | asks `dialogs` for a picker or a value dialog |
 //! | `font.info.rows.select {scope, rows, mode?}` | selects rows of the shown tab |
@@ -34,7 +34,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Font Info…",
         menu: &["File"],
         shortcut: Some("Cmd+I"),
-        params: "{tab?: 'font'|'masters'|'exports'|'features'|'other'|'notes'} show the Font Info panel of the current font, on `tab` or on the tab it showed last",
+        params: "{page?: 'names'|'credits'|'lines'|'files'|'font'|'notes'|'more', key?: the field or parameter to go to, scope?: 'font'|'master'|'instance' and target?: index of the weight or style (more), find?: text (more), field?: a field as a check names it, tab?: 'font'|'masters'|'exports'|'features'|'other'|'notes'} show Font Info of the current font, where it was left when nothing is given. The window with places has pages, and shows the panel with tabs for `masters`, `exports` and `features`; the window with panels has the panel, which reads `tab` alone",
     },
     UiCommand {
         id: "font.info.selectTab",
@@ -334,6 +334,12 @@ pub fn after_run(app: &mut GlyphCraftApp, id: &str, reply: &Value) {
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     app.session.font().map_err(|e| e.to_string())?;
     let params = &command.params;
+    if command.id == "font.info"
+        && app.places.is_some()
+        && let Some(at) = crate::places::info::asked(params)?
+    {
+        return crate::places::commands::font_info(app, &at);
+    }
     match command.id.as_str() {
         "font.info" | "font.info.selectTab" => {
             let tab = match params.get("tab").and_then(Value::as_str) {

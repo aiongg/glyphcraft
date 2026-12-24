@@ -48,6 +48,7 @@ use serde_json::{Value, json};
 
 use self::arrange::{Arrangement, Beside, Setups, SlotSetup, Visits};
 use super::edit::frame::{self as edit_frame, Dock};
+use super::info;
 use super::kit::{self, Hint};
 use super::shared::doc::Doc;
 use super::shared::ink::Ink;
@@ -160,6 +161,9 @@ impl Slot {
                 self.made.insert(d.id, place);
             }
         }
+        if let Some(info) = before.made.remove(info::ID) {
+            self.made.insert(info::ID, info);
+        }
     }
 
     pub fn def(&self) -> &'static PlaceDef {
@@ -217,6 +221,8 @@ pub struct Places {
     pub search: search::Search,
     /// Today's panels that stand over the window.
     pub panels: panels::Floating,
+    /// The window of Font Info.
+    pub info: info::window::Window,
     /// The panels around the canvas of Edit.
     pub dock: Dock,
     /// The menu under the font's name shows.
@@ -269,6 +275,7 @@ impl Places {
             ink: Ink::default(),
             search: Default::default(),
             panels: Default::default(),
+            info: Default::default(),
             dock: Dock::default(),
             font_menu: false,
             said: None,
@@ -542,7 +549,7 @@ impl Places {
     }
 
     /// [`Places::with`] for a place that need not be the one the slot shows.
-    fn with_place<R>(
+    pub(in crate::places) fn with_place<R>(
         &mut self,
         app: &mut GlyphCraftApp,
         second: bool,
@@ -741,6 +748,7 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
         .body(|ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut GlyphCraftApp| {
             lent(app, |places, app| body(ui, places, app));
             lent(app, |places, app| panels::show(ui, places, app));
+            lent(app, |places, app| info::window::show(ui, places, app));
             crate::shell::command_palette::show(ui, cx, app);
             crate::shell::context_menu::show(ui, cx, app);
             crate::canvas::text::edit::shell_pass(ui, cx, app);
@@ -900,7 +908,7 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
             continue;
         }
         let press = Press { key, mods: modifiers, repeat };
-        if panels::key(places, app, press) {
+        if panels::key(places, app, press) || info::window::key(places, press) {
             continue;
         }
         // Draw keeps every plain key for its tools; with nothing selected or under way Escape has none of their work left.

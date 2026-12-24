@@ -24,7 +24,7 @@ fn all() -> impl Iterator<Item = PanelId> {
 /// The commands a menu or a button opens `panel` with, and what the font needs for it.
 fn opens(panel: PanelId) -> Vec<(&'static str, Value)> {
     match panel {
-        PanelId::FontInfo => vec![("font.info", json!({}))],
+        PanelId::FontInfo => vec![("font.info", json!({"tab": "exports"}))],
         PanelId::KerningWindow => vec![("window.kerning", json!({}))],
         PanelId::SpaceCenter => vec![("window.spaceCenter", json!({}))],
         PanelId::TextPreview => vec![("window.textPreview", json!({}))],

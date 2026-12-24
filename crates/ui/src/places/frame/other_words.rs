@@ -46,6 +46,7 @@ const PANELS: &[(&str, &str)] = &[
     ("edit.modules", "plugins, extensions, filters"),
     ("edit.bitmaps", "strikes, pixel font, bitmap font"),
     ("edit.tables", "ttx, inspect font file, opentype tables, binary"),
+    ("edit.fontInfo", "masters tab, exports tab, features tab, other settings, axes, as exported"),
     ("edit.hinting", "hinting preview, screen preview, rasterizer, ppem"),
     ("edit.dimensions", "stem list, usual measures, notes on widths"),
 ];

@@ -1,13 +1,17 @@
-//! What the pages of Release are made of: a column that scrolls, words over several lines, fields that say what they are
-//! for, the one filled button.
+//! What the pages of Release and Font Info are made of: a column that scrolls, words over several lines, fields with what
+//! was refused of them, the one filled button.
+
+use std::collections::VecDeque;
 
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::text::TextField;
-use egui::{Align2, Color32, FontId, Id, Rect, Response, ScrollArea, Ui, pos2, vec2};
+use egui::{Align, Align2, Color32, FontId, Id, Rect, Response, ScrollArea, Ui, pos2, vec2};
+use serde_json::Value;
 
-use crate::places::inset;
+use crate::app::plain_text;
 use crate::places::kit::{self, Icon, icon, say};
 use crate::places::tokens::{Look, bold, font, gap, size};
+use crate::places::{PlaceCx, inset};
 
 /// The widest a page gets, so that its lines stay readable.
 pub const WIDTH: f32 = 720.0;
@@ -75,31 +79,138 @@ pub fn beside(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
     });
 }
 
+/// The room of a field's name at its left, and the width from which a page has it.
+const NAME: f32 = 150.0;
+const BESIDE_FROM: f32 = 400.0;
+/// How long the field one was led to stays marked, in seconds.
+const LIT: f64 = 1.6;
+
+/// What a page's fields remember: the one to go to, and what was refused. A page runs its commands through
+/// [`Fields::run`], and its place hands the answers with the tag [`FIELD`] to [`Fields::answer`].
+#[derive(Default)]
+pub struct Fields {
+    seek: Option<String>,
+    lit: Option<(String, f64)>,
+    /// The fields whose commands are on their way, in the order they were given.
+    asked: VecDeque<String>,
+    /// The field that was refused last, and why.
+    fault: Option<(String, String)>,
+}
+
+/// What the commands of fields are called ([`crate::places::Place::answer`]).
+pub const FIELD: &str = "field";
+
+impl Fields {
+    /// Runs a command for the field `key`, as one undo step. A refusal shows at the field.
+    pub fn run(&mut self, cx: &mut PlaceCx<'_>, key: &str, command: &str, params: Value) {
+        self.fault = None;
+        self.asked.push_back(key.to_string());
+        cx.ask(FIELD, command, params);
+    }
+
+    /// What was typed into the field `key` cannot be taken, for the reason `why`.
+    pub fn refuse(&mut self, key: &str, why: &str) {
+        self.fault = Some((key.to_string(), why.to_string()));
+    }
+
+    /// The answer to the oldest command under way.
+    pub fn answer(&mut self, out: &Result<Value, String>) {
+        let key = self.asked.pop_front();
+        if let (Some(key), Err(why)) = (key, out) {
+            self.fault = Some((key, plain_text::message(why).to_string()));
+        }
+    }
+
+    /// Scrolls to the field `key` in the next pass that shows it. One for text takes the keyboard.
+    pub fn seek(&mut self, key: &str) {
+        self.seek = Some(key.to_string());
+    }
+
+    /// Whether the way leads to a field that no pass has shown yet.
+    pub fn seeks(&self) -> bool {
+        self.seek.is_some()
+    }
+
+    /// Call it with the place `rect` of the field `key`, before the field is drawn. `true` while the field is to take the
+    /// keyboard: call [`Fields::found`] once it has it, or at once for one that takes none.
+    pub fn reach(&mut self, ui: &Ui, key: &str, rect: Rect) -> bool {
+        let now = ui.input(|i| i.time);
+        let sought = self.seek.as_deref() == Some(key);
+        if sought {
+            ui.scroll_to_rect_animation(rect, Some(Align::Center), egui::style::ScrollAnimation::none());
+            self.lit = Some((key.to_string(), now + LIT));
+            ui.ctx().request_repaint();
+        }
+        if let Some((_, until)) = self.lit.as_ref().filter(|(lit, until)| lit == key && *until > now) {
+            ui.painter().rect_filled(rect.expand(gap::XS), Look::of(ui).radius, Look::of(ui).soft);
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((until - now).max(0.02)));
+        }
+        sought
+    }
+
+    pub fn found(&mut self) {
+        self.seek = None;
+    }
+
+    /// Writes under the field `key` why it was refused.
+    pub fn fault(&self, ui: &mut Ui, key: &str) {
+        if let Some((_, why)) = self.fault.as_ref().filter(|(of, _)| of == key) {
+            ui.add_space(gap::XS);
+            let look = Look::of(ui);
+            lines(ui, why, font(size::SMALL), look.warn);
+        }
+    }
+}
+
 /// What a field shows.
 pub struct Field<'a> {
-    /// What the field is called in its place, for its id.
+    /// What the field is called in its place, for its id and for [`Fields::seek`].
     pub key: &'a str,
     pub title: &'a str,
-    /// What it is for, in plain words.
-    pub about: &'a str,
     pub text: &'a str,
     pub placeholder: &'a str,
 }
 
-/// A field under its name and what it is for. Returns what was entered.
-pub fn field(ui: &mut Ui, slot: Id, field: &Field<'_>) -> Option<String> {
-    named(ui, field.title, field.about);
-    let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
-    kit::typed(ui, rect, slot.with(("release", field.key)), field.title, field.text, field.placeholder, false).entered
+/// The id of the field `key` in the place of `cx`: Release and Font Info can show the same page at once.
+fn id_of(cx: &PlaceCx<'_>, key: &str) -> Id {
+    cx.slot.with((cx.place, "field", key))
+}
+
+/// The room of a control `high` points high with its name `title` at its left, or over it on a narrow page.
+pub fn named(ui: &mut Ui, title: &str, high: f32) -> Rect {
+    let look = Look::of(ui);
+    ui.add_space(gap::S);
+    if ui.available_width() < BESIDE_FROM {
+        lines(ui, title, font(size::TEXT), look.text);
+        ui.add_space(gap::XS);
+        return ui.allocate_space(vec2(ui.available_width(), high)).1;
+    }
+    let rect = ui.allocate_space(vec2(ui.available_width(), high)).1;
+    let line = size::control().min(high) / 2.0;
+    kit::lay_line(ui, pos2(rect.left(), rect.top() + line), title, font(size::TEXT), look.text, NAME - gap::S);
+    Rect::from_min_max(pos2(rect.left() + NAME, rect.top()), rect.max)
+}
+
+/// A field with its name. Returns what was entered.
+pub fn field(ui: &mut Ui, cx: &PlaceCx<'_>, fields: &mut Fields, field: &Field<'_>) -> Option<String> {
+    let rect = named(ui, field.title, size::control());
+    let take = fields.reach(ui, field.key, rect);
+    let typed = kit::typed(ui, rect, id_of(cx, field.key), field.title, field.text, field.placeholder, take);
+    if take && typed.has_focus {
+        fields.found();
+    }
+    fields.fault(ui, field.key);
+    typed.entered
 }
 
 /// [`field`] for a text over several lines, entered by leaving it.
-pub fn long_field(ui: &mut Ui, slot: Id, field: &Field<'_>, rows: usize) -> Option<String> {
-    named(ui, field.title, field.about);
-    let height = rows as f32 * 18.0 + gap::M;
-    let rect = ui.allocate_space(vec2(ui.available_width(), height)).1;
-    let id = slot.with(("release", field.key));
-    kit::part(ui, rect, id, egui::Layout::left_to_right(egui::Align::Min), |ui| {
+pub fn long_field(ui: &mut Ui, cx: &PlaceCx<'_>, fields: &mut Fields, field: &Field<'_>, rows: usize) -> Option<String> {
+    let rect = named(ui, field.title, rows as f32 * 18.0 + gap::M);
+    if fields.reach(ui, field.key, rect) {
+        fields.found();
+    }
+    let id = id_of(cx, field.key);
+    let entered = kit::part(ui, rect, id, egui::Layout::left_to_right(egui::Align::Min), |ui| {
         let out = TextField::new(field.title.to_string(), Bind::given(field.text.to_string()))
             .placeholder(field.placeholder.to_string())
             .limit(LIMIT)
@@ -108,27 +219,43 @@ pub fn long_field(ui: &mut Ui, slot: Id, field: &Field<'_>, rows: usize) -> Opti
             .sizing(Sizing::FillWidth)
             .show(ui);
         out.events.committed().filter(|t| *t != field.text).cloned()
-    })
+    });
+    fields.fault(ui, field.key);
+    entered
 }
 
-fn named(ui: &mut Ui, title: &str, about: &str) {
-    let look = Look::of(ui);
-    ui.add_space(gap::L);
-    lines(ui, title, bold(size::TEXT), look.text);
-    if !about.is_empty() {
-        note(ui, about);
+/// A choice with its name, called `key` as a field is. Returns the one that was picked.
+pub fn choice<T: craft::behavior::Value>(
+    ui: &mut Ui,
+    fields: &mut Fields,
+    (key, title): (&str, &str),
+    now: &T,
+    choices: &[craft::ui::contract::Entry<T>],
+) -> Option<T> {
+    let rect = named(ui, title, size::control());
+    if fields.reach(ui, key, rect) {
+        fields.found();
     }
-    ui.add_space(gap::XS + 2.0);
+    let picked = kit::part(ui, rect, ("choice", key), egui::Layout::left_to_right(Align::Center), |ui| {
+        kit::pick(ui, title, now, choices, rect.width().min(240.0))
+    });
+    fields.fault(ui, key);
+    picked
 }
 
-/// A value the font gets by itself: its name, the value in gray, and where it comes from.
-pub fn computed(ui: &mut Ui, name: &str, value: &str, from: &str) {
+/// A name in a file: what it is called and the name itself, which one presses to set it by hand.
+pub fn computed(ui: &mut Ui, name: &str, value: &str) -> Response {
     let look = Look::of(ui);
-    let rect = ui.allocate_space(vec2(ui.available_width(), 38.0)).1;
-    let x = rect.left() + (rect.width() * 0.34).min(220.0);
-    kit::lay_line(ui, pos2(rect.left(), rect.top() + 10.0), name, font(size::TEXT), look.text, x - rect.left() - gap::S);
-    kit::lay_line(ui, pos2(x, rect.top() + 10.0), value, font(size::TEXT), look.quiet, rect.right() - x);
-    kit::lay_line(ui, pos2(x, rect.top() + 26.0), from, font(size::CAPTION), look.quiet, rect.right() - x);
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::row(28.0))).1;
+    let response = kit::press(ui, rect, ui.scope_id().with(("computed", name)), &format!("{name}: {value}"), true);
+    if response.hovered() {
+        ui.painter().rect_filled(rect, look.radius, look.hover);
+    }
+    kit::controls::focus_ring(ui, &response, rect, look);
+    let x = rect.left() + (rect.width() * 0.34).min(NAME);
+    kit::lay_line(ui, pos2(rect.left(), rect.center().y), name, font(size::SMALL), look.quiet, x - rect.left() - gap::S);
+    kit::lay_line(ui, pos2(x, rect.center().y), value, font(size::TEXT), look.text, rect.right() - x);
+    response
 }
 
 /// How a part of the release stands.
@@ -199,4 +326,23 @@ pub fn line(ui: &mut Ui, words: &str, end: &str) {
     let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
     let end = say(ui, rect.right_center(), Align2::RIGHT_CENTER, end, font(size::SMALL), look.quiet);
     kit::lay_line(ui, rect.left_center(), words, font(size::TEXT), look.text, end.left() - rect.left() - gap::S);
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::Fields;
+
+    /// Commands answer in the order they were given, and a refusal stays with its field.
+    #[test]
+    fn a_refusal_stays_at_its_field() {
+        let mut fields = Fields::default();
+        fields.asked.extend(["date".to_string(), "vendorID".to_string()]);
+        fields.answer(&Err("font.info.set: no date".to_string()));
+        fields.answer(&Ok(json!({})));
+        assert_eq!(fields.fault, Some(("date".to_string(), "no date".to_string())));
+        fields.answer(&Err("nobody asked".to_string()));
+        assert_eq!(fields.fault.map(|(key, _)| key).as_deref(), Some("date"));
+    }
 }

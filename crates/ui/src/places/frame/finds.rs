@@ -191,16 +191,19 @@ pub fn all(ui: &Ui, places: &Places, app: &GlyphCraftApp) -> Vec<Thing> {
         out.push(Thing::new((button.name)(ui), words.tool.as_str(), goal).near("tool").with_key(key).unless(no_font.clone()));
     }
     for entry in info::entries(ui) {
-        out.push(
-            Thing::new(entry.name, format!("{} › {}", words.info.as_str(), entry.page.name(ui)), Goal::Info(entry.at))
-                .called_all(entry.others.iter().map(String::as_str))
-                .near("font info")
-                .does(&entry.about)
-                .unless(no_font.clone()),
-        );
+        let under = format!("{} › {}", words.info.as_str(), entry.page.name(ui));
+        out.push(field_of(&entry, under).unless(no_font.clone()));
     }
     settings(&words, &mut out);
     out
+}
+
+/// A field of Font Info, which stands `under` something.
+pub fn field_of(entry: &info::Entry, under: String) -> Thing {
+    Thing::new(entry.name.clone(), under, Goal::Info(entry.at.clone()))
+        .called_all(entry.others.iter().map(String::as_str))
+        .near("font info")
+        .does(&entry.about)
 }
 
 /// The rows of the menus, then the commands without a row that need nothing told: those with a key or a dialog.

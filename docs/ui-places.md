@@ -25,6 +25,27 @@ other apps call it (`frame/other_words.rs`: add a phrase there when somebody loo
 (`spec/help.toml`, a parameter's summary, a panel's purpose). What can't run now is gray and says why. A new command, panel,
 parameter or setting is found without further work.
 
+## Font Info
+
+`font.info` (Cmd I) opens a window that stays beside the work (`info/window.rs`). At the left are a search over every field and
+the pages; a mark stands at a page with something open.
+
+| Page | Holds |
+|---|---|
+| Names, Credits, Lines | the pages of Release, drawn by the same code (`release::Pages`) |
+| Files | every style with the check that makes it a file (`release::files::exports_check`), and the names in its file |
+| Font | units, grid, steps of the arrows, naming, placing of parts, file format |
+| Notes | the note of the font |
+| More | every other field and parameter of the font, of a weight or a style, or of all of them; under what is set, all that can be added |
+
+- `font.info {key}` goes to a field, `{page, scope, target}` to the details of a weight or style, `{field}` to what a check
+  names. A new parameter or field of the engine appears on More and in both searches by itself. One with a place on a page of
+  its own needs a row in `OWN` (`info/mod.rs`) and `Fields::reach` where it is drawn.
+- A page runs its commands through `release::parts::Fields`, so that a refusal stands at its field.
+- The content is a value of the first slot, like a place that is not in the bar: `cx.ask` and `cx.go` work in it.
+- The panel with tabs opens for `tab: masters`, `exports` and `features`, and from Window › More. It alone has the order of
+  parameters, copying and pasting of rows, and As Exported.
+
 ## Build a place
 
 1. Work in `places/<id>/`. Every place of the first cut has that folder with a quiet page: replace what is in it.

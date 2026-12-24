@@ -49,13 +49,13 @@ label = "Font Info…"
 menu = ["File"]
 shortcut = "Cmd+I"
 kind = "ui"
-params = "{tab?: 'font'|'masters'|'exports'|'features'|'other'|'notes'}"
+params = "{page?: 'names'|'credits'|'lines'|'files'|'font'|'notes'|'more', key?: the field or parameter to go to, scope?: 'font'|'master'|'instance' and target?: index of the weight or style (more), find?: text (more), field?: a field as a check names it, tab?: 'font'|'masters'|'exports'|'features'|'other'|'notes'}"
 area = "font-info"
 milestone = "M7"
 summary = "Opens the Font Info window of the current font, optionally on a given tab. The Info button at the top-left of the main window runs the same command."
 ref = "Font Info"
 status = "handbook"
-notes = "Documented, not yet observed. M7 plan § 4: M7.15."
+notes = "Documented, not yet observed. M7 plan § 4: M7.15. The window with places answers it with the window of `crates/ui/src/places/info/` (docs/ui-places.md › Font Info), which has pages and a search over all fields; `page`, `key`, `scope`, `target`, `find` and `field` are for it. The tabs Masters, Exports and Features open the panel there too."
 
 [[command]]
 id = "font.info.selectTab"
