@@ -108,7 +108,7 @@ const GLYPH_PICKER: &str = "editView.chooseGlyph";
 const HIDDEN: &[&str] = &["component.setAnchor", "guide.setThickness", "guide.addMarkers", "guide.setAppearance"];
 
 /// Items that run on a locked glyph: they change no drawing of it.
-const ON_LOCKED: &[&str] = &["glyph.toggleLocked", "glyph.setExport", "guide.addGlobal"];
+const ON_LOCKED: &[&str] = &["glyph.toggleLocked", "glyph.setExport", "glyph.makeAlternate", "guide.addGlobal"];
 
 /// Parameters that name objects of the edited side.
 const SIDE_OBJECTS: &[&str] = &["points", "segments", "shapes", "extraNodes", "corners", "caps", "segmentComponents", "brushes"];
@@ -172,6 +172,7 @@ const ORDER: &[&str] = &[
     "path.unlockPath",
     "glyph.setExport",
     "glyph.toggleLocked",
+    "glyph.makeAlternate",
     SHOW_IN_FONT_VIEW,
     "path.expandOutline",
     "path.expandOutlineForAllMasters",
