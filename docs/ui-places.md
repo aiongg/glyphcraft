@@ -84,6 +84,7 @@ Add to them rather than making a second one.
 | `shared/letters.rs` | the list of letters on the left |
 | `shared/pan.rs` | moving and zooming the letters by hand: call `Pan::read` before you lay them out, `Pan::place` with where they usually stand, and leave the letters alone while `Pan::busy`. `pages` gives a list Page Up and Page Down |
 | `shared/mine.rs` | what a person made, in this font or on this computer: `choice` for the control, `Texts` for the texts of a place |
+| `shared/rulers.rs` | the rulers at the top and the left of a paper, in font units from the point you call zero. They know of no tool and no letter; `band` is their depth |
 | `shared/scripts.rs` | the script of a letter by its Unicode property, the main script of a font, and the straight and round letter another one is judged by in its script (`beside` for a glyph, `plain_beside` for text), and the one its stems are measured by (`straight`). No script or language is a special case: ask here instead of naming one |
 | `cx.languages` (`shared/languages.rs`) | the languages the person chose for the font, by their keys; `None` until then |
 | `suggested` in `glyphs/data.rs` | the up to eight languages Glyphs shows until the person chooses. **The one place where languages are ranked by their speakers**; see below |
