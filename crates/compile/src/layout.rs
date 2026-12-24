@@ -528,8 +528,20 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
             generated_lookups.axes = variable.layout.axes().to_vec();
         }
     }
+    let live_inputs = |generated: glyphcraft_fea::GeneratedLookups| {
+        kept.map(|(kern_tags, mark_tags, kern_scripts)| {
+            Box::new(LiveInputs {
+                generated,
+                kern_scripts,
+                kern_tags,
+                mark_tags,
+                gdef_classes: first.gdef_classes.clone(),
+                written_as_code: contextual.is_some() || has_optical,
+            })
+        })
+    };
     if assembly.is_none() && generated_lookups.is_empty() && contextual.is_none() {
-        return Ok(LayoutTables::default());
+        return Ok(LayoutTables { inputs: live_inputs(generated_lookups), ..LayoutTables::default() });
     }
     let code = match (&assembly, &contextual) {
         (Some(a), Some(found)) => Some(format!("{}\n{}", a.expanded_text(), found.code)),
@@ -582,15 +594,6 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         }
         debug.to_debg(&|file: &str| file.to_string())
     });
-    let inputs = kept.map(|(kern_tags, mark_tags, kern_scripts)| {
-        Box::new(LiveInputs {
-            generated: generated_lookups,
-            kern_scripts,
-            kern_tags,
-            mark_tags,
-            gdef_classes: first.gdef_classes.clone(),
-            written_as_code: contextual.is_some() || has_optical,
-        })
-    });
+    let inputs = live_inputs(generated_lookups);
     Ok(LayoutTables { compiled, diagnostics, declared, debg, code, inputs })
 }

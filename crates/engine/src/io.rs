@@ -1179,8 +1179,8 @@ pub(crate) fn prepare_save(font: &Font, path: &Path, format: SaveFormat) -> Resu
             let pruned = glyphcraft_io_glyphs::without_stale_layouts(font);
             Body::File(glyphcraft_format::save(pruned.as_ref().unwrap_or(font))?)
         }
-        SaveFormat::Glyphs => Body::File(glyphcraft_io_glyphs::write(font)?.into_bytes()),
-        SaveFormat::GlyphsPackage => Body::Package(glyphcraft_io_glyphs::write_package(font)?),
+        SaveFormat::Glyphs => Body::File(glyphcraft_io_glyphs::write(&crate::stated_placement::without_notes(font.clone()))?.into_bytes()),
+        SaveFormat::GlyphsPackage => Body::Package(glyphcraft_io_glyphs::write_package(&crate::stated_placement::without_notes(font.clone()))?),
         SaveFormat::Ufo => Body::Ufo(ufo()?),
         SaveFormat::Ufoz => Body::Ufoz(glyphcraft_io_ufo::zip::write_ufoz(&ufo()?, &ufoz_root(path))?),
         SaveFormat::Designspace => {
