@@ -813,6 +813,7 @@ source.merge
 document.compareWithFile
 document.mergeFromFile
 font.compareGlyphs
+document.takeFrom
 audit.checkOutlines
 audit.glyphHashes
 audit.checkInterpolation

@@ -138,8 +138,8 @@ fn file_of(folder: &Path, id: &str) -> PathBuf {
     folder.join(format!("{stem}.{EXTENSION}"))
 }
 
-/// The bytes of version `id`. Refuses an id that is not one this module made, a link, and anything but a plain file.
-pub fn read(dir: &Path, id: &str) -> Result<Vec<u8>, String> {
+/// The file of version `id`. Refuses an id that is not one this module made, a link, and anything but a plain file.
+pub fn path_of(dir: &Path, id: &str) -> Result<PathBuf, String> {
     let (key, stem) = id.split_once('/').ok_or("that is not the id of a version")?;
     if !is_key(key) || stem_millis(stem).is_none() {
         return Err("that is not the id of a version".into());
@@ -152,7 +152,12 @@ pub fn read(dir: &Path, id: &str) -> Result<Vec<u8>, String> {
     if meta.len() > glyphcraft_format::MAX_BYTES as u64 {
         return Err("that version is too large".into());
     }
-    std::fs::read(&file).map_err(|e| format!("cannot read the version: {e}"))
+    Ok(file)
+}
+
+/// The bytes of version `id`, refused as [`path_of`] does.
+pub fn read(dir: &Path, id: &str) -> Result<Vec<u8>, String> {
+    std::fs::read(path_of(dir, id)?).map_err(|e| format!("cannot read the version: {e}"))
 }
 
 impl crate::Session {
