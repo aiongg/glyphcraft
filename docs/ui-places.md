@@ -132,7 +132,8 @@ the pages; a mark stands at a page with something open.
 
 - **Made by a person, kept in the font** (a set, a text): an undo step, saved with the font in every source format. Use
   `shared/mine.rs` for texts, the filter commands with a path under `fontFilters` for sets of letters, `font.record.set`
-  for anything else. Offer the choice "Kept in this font / Kept on this computer" where it is made.
+  for anything else. Offer the choice "Kept in this font / Kept on this computer" where it is made, for a set of
+  letters where it shows.
 - **Noted by a place** (looked at): `notes`. No undo step, and it does not mark the font as changed. Give nothing when
   the person did nothing: opening and saving a font must leave no trace of the window in it.
   The window puts the notes of every place into every open font (`frame/notes.rs`) before a command that can write a font
