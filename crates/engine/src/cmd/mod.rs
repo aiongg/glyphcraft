@@ -294,6 +294,7 @@ mod glyph_outlines;
 mod hint_view;
 mod kerning_audit;
 pub mod layer_display;
+pub(crate) mod macro_chosen;
 pub mod math_base;
 pub mod measurements;
 pub(crate) mod metrics_files;
