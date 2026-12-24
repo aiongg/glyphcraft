@@ -186,8 +186,10 @@ the ranking by speakers are the owner's decision; keep them.
   the `/` that asks for it, before it holds the keyboard. Use it for every field of that kind.
 - **A letter opens in Edit** (`Glyphs::open_letters`). Several stand side by side in the strip: `glyphs`, a list of names, in
   what Edit is opened at. Only a Draw that already shows beside Glyphs takes the letters itself.
-- **Search** (`Order::search`) knows the Unicode names (`alef`, `ka`). One character brings its forms, what is made of it and,
-  among letters without case, what stands on the same part.
+- **Search** (`Order::search`) finds the letters a text means: by sign, name, code point and Unicode name (`alef`, `ka`), and
+  the forms of a letter. `Order::find` adds in groups of their own what is built with the best one ("Built with l", over
+  several levels, whichever part comes first) and, among letters without case, what stands on the same part. Lists of
+  letters show the groups (`LetterWords::finds`); Enter and Search (Ctrl K) take only the letters.
 
 ### Sets of letters
 
