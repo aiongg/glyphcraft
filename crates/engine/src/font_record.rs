@@ -312,6 +312,9 @@ impl Session {
         let at = self.position_of(doc).ok_or(EngineError::NoDocument)?;
         self.note_at(at, |data| {
             let bad = |message: String| EngineError::BadParams { command: "font.record.note".into(), message };
+            if value.is_null() {
+                return Err(bad("a note is not null".into()));
+            }
             let changed = put(data, Kind::Noted, name, value).map_err(bad)?;
             Ok((changed, changed))
         })

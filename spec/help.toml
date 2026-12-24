@@ -1029,6 +1029,7 @@
 "font.features.moveRule" = "Moves a rule to another place in its feature. Rules are tried in their order, and the first that fits counts."
 "font.features.removeRules" = "Removes rules from the feature code. The letters they name stay in the font."
 "font.features.setRule" = "Changes one rule of a feature and leaves the code around it as it is."
+"font.features.takeDotsOff" = "Has i, j and similar letters lose their dot before the marks that stand above them. Code written by hand stays as it is."
 "font.instance.setPlaces" = "Moves styles along an axis. Their numbers for other programs stay the same."
 "interpolation.repairKinks" = "Makes curves that bend sharply between two drawings run smoothly, by moving a few points or handles slightly in every drawing."
 "font.instance.duplicate" = "Copies entries of the export list under new names."
