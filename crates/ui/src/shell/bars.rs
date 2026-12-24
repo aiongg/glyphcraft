@@ -1,8 +1,7 @@
 //! The options bar and the status bar.
 
-use craft::behavior::IconId;
 use craft::ui::bars::{Bar, BarKind};
-use craft::ui::buttons::{Button, IconButton};
+use craft::ui::buttons::Button;
 use craft::ui::contract::tooltip::with_chord;
 use craft::ui::contract::{Props as _, Show as _, ShowContainer as _};
 use craft::ui::display::Text;
@@ -12,6 +11,7 @@ use egui::Ui;
 
 use super::ChromeWords;
 use crate::app::catalog::TOOL_PREFIX;
+use crate::icons;
 use crate::panels::edit_bar::{self, EditBar};
 
 /// What the options bar reads: the current tool, whose options it will show, and whether the Palette shows, for the
@@ -48,12 +48,7 @@ fn palette_button(ui: &mut Ui, shows: bool, sent: &mut Vec<crate::app::Msg>) {
         Some(chord) => with_chord(words.palette.as_str(), &chord, os),
         None => words.palette.as_str().to_string(),
     };
-    let out = IconButton::new(IconId::new("panel_right"))
-        .label(words.palette.clone())
-        .tooltip(tip)
-        .selected(shows)
-        .id_salt("glyphcraftShell.palette")
-        .show(ui);
+    let out = icons::button("pane-right").label(words.palette.clone()).tooltip(tip).selected(shows).id_salt("glyphcraftShell.palette").show(ui);
     if out.clicked() {
         sent.push(crate::app::Msg::Shell(toggle));
     }
@@ -88,7 +83,7 @@ pub fn notice(ui: &mut Ui, notice: &crate::app::open_report::DocumentNotice, sen
             if listed && Button::new(labels.show.clone()).id_salt("glyphcraftShell.notice.show").show(ui).clicked() {
                 end.push(report(serde_json::json!({})));
             }
-            let close = IconButton::new(IconId::new("close")).label(labels.close.clone()).id_salt("glyphcraftShell.notice.close");
+            let close = icons::button("close").label(labels.close.clone()).id_salt("glyphcraftShell.notice.close");
             if close.show(ui).clicked() {
                 end.push(report(serde_json::json!({ "dismiss": true })));
             }

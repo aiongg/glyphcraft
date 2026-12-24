@@ -10,10 +10,9 @@
 //! the rows between it and the one selected last. While rows are selected and no field or list has the keyboard, Copy,
 //! Cut, Paste and Cmd+Delete act on them ([`takes_edits`]); a field or list that has it keeps its own.
 
-use craft::behavior::IconId;
 use craft::theme::Srgba;
 use craft::theme::variant::Tone;
-use craft::ui::buttons::{Button, IconButton};
+use craft::ui::buttons::Button;
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, CollectionResponse, Entry, Props as _, Show as _, ShowContainer as _};
 use craft::ui::display::{Shade, Text};
@@ -34,6 +33,7 @@ use super::param_value::{self, Edit};
 use crate::app::Msg;
 use crate::app::models::font_exports::sentence;
 use crate::app::models::font_info::{Editor, FieldWarning, RowDialog, RowMark, RowModel, RowSort};
+use crate::icons;
 use crate::shell::font_info::{COPY_ROWS, CUT_ROWS, DELETE_ROWS, InfoDialog, PASTE_ROWS, RowKey, Target, open_params, select_rows};
 
 /// What the user did to a row.
@@ -60,7 +60,7 @@ pub fn section_with(ui: &mut Ui, salt: &str, title: Label, plus: Label, mut cont
         .id_salt(salt)
         .controls(|ui, _| {
             controls(ui);
-            clicked |= IconButton::new(IconId::new("plus")).label(plus.clone()).tooltip(plus.clone()).id_salt((salt, "plus")).show(ui).clicked();
+            clicked |= icons::button("plus").label(plus.clone()).tooltip(plus.clone()).id_salt((salt, "plus")).show(ui).clicked();
         })
         .show(ui, |ui, _| {
             if let Some(body) = body.take() {
@@ -212,7 +212,7 @@ fn draw(ui: &mut Ui, row: &RowModel, masters: &[(String, String)], languages: &[
                 let held = format!("{}/{total}", row.holders.len());
                 Text::new(held).shade(Shade::Muted).tooltip(words.some_lack.clone()).show(ui);
             }
-            if minus && IconButton::new(IconId::new("minus")).label(words.remove_row.clone()).tooltip(words.remove_row.clone()).show(ui).clicked() {
+            if minus && icons::button("minus").label(words.remove_row.clone()).tooltip(words.remove_row.clone()).show(ui).clicked() {
                 action = Some(RowAction::Remove);
             }
         });

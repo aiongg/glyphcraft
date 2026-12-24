@@ -5,8 +5,6 @@
 //! parameter's name selects its row. The arrows show from two parameters on, and are disabled, with the reason in
 //! their tooltip, unless one row of one target is selected.
 
-use craft::behavior::IconId;
-use craft::ui::buttons::IconButton;
 use craft::ui::contract::{Props as _, Show as _, TooltipSpec};
 use craft::ui::runtime::env::{Env, Label};
 use egui::Ui;
@@ -15,6 +13,7 @@ use serde_json::{Map, Value, json};
 use super::rows;
 use crate::app::Msg;
 use crate::app::models::font_info::{RowMark, RowModel};
+use crate::icons;
 use crate::shell::font_info::{RowKey, Target, select_rows};
 
 craft::ui::words! {
@@ -57,7 +56,7 @@ fn arrows(ui: &mut Ui, params: &[RowModel], target: &Target, sent: &mut Vec<Msg>
     let up = selected.and_then(|at| at.checked_sub(1));
     let down = selected.map(|at| at.saturating_add(1)).filter(|to| *to < params.len());
     let single = !target.below_font() || target.indices.len() == 1;
-    for (icon, label, to) in [("chevron_up", &words.up, up), ("chevron_down", &words.down, down)] {
+    for (icon, label, to) in [("chevron-up", &words.up, up), ("chevron-down", &words.down, down)] {
         let place = selected.zip(to).filter(|_| single);
         let why = if !single {
             &words.one_target
@@ -67,7 +66,7 @@ fn arrows(ui: &mut Ui, params: &[RowModel], target: &Target, sent: &mut Vec<Msg>
             &words.at_end
         };
         let tip = TooltipSpec::new(label.clone()).disabled_text(why.clone());
-        let arrow = IconButton::new(IconId::new(icon)).label(label.clone()).tooltip(tip).enabled(place.is_some()).id_salt(("paramOrder", icon));
+        let arrow = icons::button(icon).label(label.clone()).tooltip(tip).enabled(place.is_some()).id_salt(("paramOrder", icon));
         if arrow.show(ui).clicked()
             && let Some((at, to)) = place
         {

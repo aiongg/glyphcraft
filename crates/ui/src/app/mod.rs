@@ -386,6 +386,7 @@ impl GlyphCraftApp {
     /// export where an Export Folder parameter climbs out of the destination (`Session::set_export_outside`); the
     /// control channel turns that off for its requests.
     pub fn new(mut session: Session, host: Arc<Host>) -> GlyphCraftApp {
+        crate::icons::register();
         session.set_export_outside(true);
         session.set_window_commands(shortcuts::window_commands());
         let root = appearance::root();

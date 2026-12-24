@@ -1,38 +1,176 @@
-//! The icons of the tools on the tool rail, from craft's icon catalog.
+//! The icons of the app: the SVG set of [`set`], registered with craft, named by [`id`] in craft's controls, shown by
+//! [`button`], and painted by [`paint`] where a place lays out its own row.
 //!
-//! The rail shows a tool's icon from its command (`CommandDef::with_icon`); the catalog names it here.
+//! The set is drawn on a grid of 16 units and shows at one unit per point, so its edges land on whole pixels at 1x and
+//! 2x. The tool rail shows icons in a box of 20 points; [`boxed`] is the same drawing with a margin around it.
 
-/// The catalog icon of the tool `id` (`glyphcraft_tools::TOOLS`).
+mod set;
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+use craft::behavior::IconId;
+use craft::ui::buttons::IconButton;
+use craft::ui::contract::Props as _;
+use craft::ui::primitives::{AppIcons, IconSpec, paint_icon, register_app_icons};
+use craft::ui::runtime::env::{Direction, Env};
+use craft::ui::style::{DataColor, GlyphRole};
+use egui::{Color32, Painter, Pos2, Rect, Vec2, pos2};
+
+use set::ICONS;
+
+/// The side in points an icon shows at.
+pub const SIDE: f32 = 16.0;
+
+/// What each name's id starts with, which keeps the set apart from craft's own icons.
+const PREFIX: &str = "gc-";
+const BOXED_PREFIX: &str = "gc-boxed-";
+
+/// The grid every document of the set is drawn on, and the same grid with a margin for a box of 20 points.
+const GRID: &str = "viewBox=\"0 0 16 16\"";
+const BOXED_GRID: &str = "viewBox=\"-2 -2 20 20\"";
+
+static SET: AppIcons = AppIcons::new("glyphcraft", None, ICONS);
+
+/// The ids of a name: the drawing, and the drawing in its box.
+struct Ids {
+    plain: &'static str,
+    boxed: &'static str,
+}
+
+/// The ids by name. The first call registers the set with craft; it is built once and kept for the life of the program.
+fn ids() -> &'static HashMap<&'static str, Ids> {
+    static IDS: OnceLock<HashMap<&'static str, Ids>> = OnceLock::new();
+    IDS.get_or_init(|| {
+        let mut ids = HashMap::with_capacity(ICONS.len());
+        let mut boxes: Vec<(&'static str, &'static [u8])> = Vec::with_capacity(ICONS.len());
+        for &(plain, svg) in ICONS {
+            let (Some(name), Ok(text)) = (plain.strip_prefix(PREFIX), std::str::from_utf8(svg)) else { continue };
+            let boxed: &'static str = Box::leak(format!("{BOXED_PREFIX}{name}").into_boxed_str());
+            let document: &'static [u8] = Box::leak(text.replacen(GRID, BOXED_GRID, 1).into_bytes().into_boxed_slice());
+            boxes.push((boxed, document));
+            ids.insert(name, Ids { plain, boxed });
+        }
+        register_app_icons(&SET);
+        register_app_icons(Box::leak(Box::new(AppIcons::new("glyphcraft-boxed", None, Box::leak(boxes.into_boxed_slice())))));
+        ids
+    })
+}
+
+/// Registers the set with craft, for what names an icon of it without asking here (`craft_ext::ui::menu::danger_icon`).
+pub fn register() {
+    ids();
+}
+
+/// The id of the icon `name`, for craft's controls. A name the set lacks gets an id no icon has, which fails a test.
+pub fn id(name: &str) -> IconId {
+    let known = ids().get(name).map(|ids| ids.plain);
+    #[cfg(test)]
+    assert!(known.is_some(), "no icon {name:?} in assets/icons");
+    known.map_or_else(|| IconId::from(Cow::Owned(format!("{PREFIX}{name}"))), IconId::new)
+}
+
+/// The id of the icon `name` in a box of 20 points.
+fn boxed(name: &'static str) -> &'static str {
+    ids().get(name).map_or(name, |ids| ids.boxed)
+}
+
+/// An icon button that shows the icon `name` at [`SIDE`].
+pub fn button(name: &str) -> IconButton<'static> {
+    IconButton::new(id(name)).glyphs(GlyphRole::Tool)
+}
+
+/// Paints the icon `name` around `centre` in `colour`, `side` points high.
+pub fn paint(painter: &Painter, centre: Pos2, name: &str, side: f32, colour: Color32) {
+    let square = on_pixels(centre, side, painter.ctx().pixels_per_point());
+    let env = Env::of_root(painter.ctx());
+    paint_icon(painter, &env.tokens, Direction::Ltr, square, &IconSpec::svg(id(name)).data_color(DataColor::new(colour)));
+}
+
+/// The square of `side` points around `centre`, moved by less than a pixel so that it covers whole pixels: craft fits a
+/// drawing into the whole pixels of its square, and one that starts between two pixels loses a row and a column.
+fn on_pixels(centre: Pos2, side: f32, pixels: f32) -> Rect {
+    let side = (side * pixels).round().max(1.0) / pixels;
+    let corner = centre - Vec2::splat(side / 2.0);
+    Rect::from_min_size(pos2((corner.x * pixels).round() / pixels, (corner.y * pixels).round() / pixels), Vec2::splat(side))
+}
+
+/// The id of the icon of the tool `id` (`glyphcraft_tools::TOOLS`), which the rail shows from the tool's command
+/// (`CommandDef::with_icon`).
 pub fn for_tool(id: &str) -> &'static str {
-    match id {
-        "select" => "pointer",
-        "lasso" => "lasso",
-        "selectAllLayers" => "layers",
-        "draw" => "pen_tool",
-        "pencil" => "pencil",
-        "pixel" => "grid_small",
-        "rectangle" => "rectangle",
-        "ellipse" => "circle",
-        "text" => "text",
-        "hand" => "hand",
-        "zoom" => "zoom_in",
-        "erase" => "eraser",
-        "knife" => "slice_knife",
-        "rotate" => "rotate_cw",
-        "scale" => "scaling",
-        "measurement" => "ruler",
-        "thickness" => "stroke_align_center",
-        "magnet" => "snap",
-        "rapid" => "spline",
-        "spiro" => "pen_curvature",
-        "trueTypeInstructor" => "pin",
-        "higherOrderInterpolation" => "route_curved",
-        "annotationSelect" => "object_select",
-        "annotationText" => "note",
-        "annotationArrow" => "navigation",
-        "annotationCircle" => "target",
+    boxed(match id {
+        "select" => "tool-selection",
+        "lasso" => "tool-lasso",
+        "selectAllLayers" => "tool-select-weights",
+        "draw" => "tool-pen",
+        "pencil" => "tool-pencil",
+        "pixel" => "tool-pixel",
+        "rectangle" => "tool-rect",
+        "ellipse" => "tool-ellipse",
+        "text" => "tool-type",
+        "hand" => "tool-hand",
+        "zoom" => "tool-zoom",
+        "erase" => "tool-erase",
+        "knife" => "tool-knife",
+        "rotate" => "tool-rotate",
+        "scale" => "tool-scale",
+        "measurement" => "tool-measure",
+        "thickness" => "stems",
+        "magnet" => "tool-magnet",
+        "rapid" => "tool-rapid",
+        "spiro" => "tool-spiro",
+        "trueTypeInstructor" => "tool-hint",
+        "higherOrderInterpolation" => "tool-hoi",
+        "annotationSelect" => "note-select",
+        "annotationText" => "tool-note",
+        "annotationArrow" => "note-arrow",
+        "annotationCircle" => "note-circle",
         "annotationPlus" => "plus",
         "annotationMinus" => "minus",
         _ => "more",
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use craft::ui::primitives::has_icon;
+
+    use super::*;
+
+    /// Craft reads a document at its first use and only logs one it refuses, which then draws nothing.
+    #[test]
+    fn every_icon_can_be_drawn() {
+        assert_eq!(ids().len(), ICONS.len(), "a name twice, or one without the prefix");
+        for (name, ids) in ids() {
+            assert!(has_icon(&IconId::new(ids.plain)), "{name}");
+            assert!(has_icon(&IconId::new(ids.boxed)), "{name} in its box");
+        }
+        for (id, svg) in ICONS {
+            assert!(std::str::from_utf8(svg).is_ok_and(|text| text.contains(GRID)), "{id} is not on the grid of 16");
+        }
+    }
+
+    #[test]
+    fn every_tool_has_an_icon_of_its_own() {
+        let mut seen = std::collections::HashSet::new();
+        for tool in glyphcraft_tools::tool::TOOLS {
+            let icon = for_tool(tool.id);
+            assert!(has_icon(&IconId::new(icon)), "{}: {icon}", tool.id);
+            assert!(icon != boxed("more"), "{} has no icon", tool.id);
+            assert!(seen.insert(icon), "{}: {icon} is another tool's", tool.id);
+        }
+    }
+
+    #[test]
+    fn an_icon_covers_whole_pixels_wherever_it_stands() {
+        let whole = |v: f32| (v - v.round()).abs() < 1e-3;
+        for pixels in [1.0, 1.25, 1.5, 2.0] {
+            for centre in [pos2(20.0, 22.0), pos2(20.5, 22.25), pos2(7.3, 9.9)] {
+                let square = on_pixels(centre, SIDE, pixels);
+                assert!([square.min.x, square.min.y, square.width()].into_iter().all(|v| whole(v * pixels)), "{centre:?} at {pixels}");
+                assert!((square.center() - centre).length() * pixels <= 1.5, "{centre:?} at {pixels}: {square:?}");
+            }
+        }
     }
 }

@@ -162,7 +162,19 @@ impl Ready {
     }
 
     pub fn icon(self) -> Icon {
-        if Ready::NEW.contains(&self) { Icon::Type } else { Icon::Shapes }
+        match self {
+            Ready::Own => Icon::Shapes,
+            Ready::SmallCaps => Icon::SmallCaps,
+            Ready::SmallFigures => Icon::SmallFigures,
+            Ready::Ending => Icon::Copy,
+            Ready::Size => Icon::Size,
+            Ready::Weight => Icon::Bolder,
+            Ready::Width => Icon::Wider,
+            Ready::Slant => Icon::Slant,
+            Ready::OneWidth => Icon::OneWidth,
+            Ready::Sides => Icon::Sides,
+            Ready::Corners => Icon::Corners,
+        }
     }
 
     /// The change as it is first offered; `width` is a width letters of the font have.

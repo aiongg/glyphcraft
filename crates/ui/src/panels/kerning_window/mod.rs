@@ -23,8 +23,8 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 
-use craft::behavior::{ColumnKey, ColumnWidth, DisplayOrder, EditEvent, IconId, ItemSource, Mixed, Selection};
-use craft::ui::buttons::{Button, IconButton};
+use craft::behavior::{ColumnKey, ColumnWidth, DisplayOrder, EditEvent, ItemSource, Mixed, Selection};
+use craft::ui::buttons::Button;
 use craft::ui::choice::{Checkbox, Segmented};
 use craft::ui::contract::{
     Bind, CollectionEvent, ColumnEvent, ColumnSort, ColumnSpec, EditResponse, Entry, Props as _, Show as _, ShowCollection as _, ShowContainer as _,
@@ -50,6 +50,7 @@ use serde_json::{Map, Value, json};
 
 use crate::app::Msg;
 use crate::app::models::kerning_window::{KernRow, KernRows, KerningWindowModel};
+use crate::icons;
 use crate::shell::kerning_window::{Column, MATCHES};
 
 craft::ui::words! {
@@ -581,8 +582,7 @@ pub fn counts_text(words: &KerningWindowWords, model: &KerningWindowModel) -> St
 fn footer(ui: &mut Ui, words: &KerningWindowWords, model: &KerningWindowModel, sent: &mut Vec<Msg>) {
     let current = model.current.and_then(|i| model.rows.get(i));
     let _ = Row::new().fill_width().show(ui, |ui, _| {
-        let minus =
-            IconButton::new(IconId::new("minus")).label(words.delete.clone()).tooltip(words.delete_tip.clone()).enabled(!model.selected.is_empty());
+        let minus = icons::button("minus").label(words.delete.clone()).tooltip(words.delete_tip.clone()).enabled(!model.selected.is_empty());
         if minus.show(ui).clicked() {
             let all_masters = ui.input(|i| i.modifiers.alt);
             delete(model, &model.selected, all_masters, sent);
@@ -607,7 +607,7 @@ fn footer(ui: &mut Ui, words: &KerningWindowWords, model: &KerningWindowModel, s
             }
         }
         Text::new(counts_text(words, model)).shade(Shade::Muted).show(ui);
-        let more = IconButton::new(IconId::new("more")).label(words.actions.clone()).tooltip(words.actions.clone()).show(ui);
+        let more = icons::button("more").label(words.actions.clone()).tooltip(words.actions.clone()).show(ui);
         let items = [
             Entry::new("showAll", words.show_all.clone()).enabled(current.is_some()),
             Entry::new("cleanUp", words.clean_up.clone()).enabled(model.has_doc),

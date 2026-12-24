@@ -22,7 +22,6 @@
 //! edit scale both (`infoBox.setSizeLock`). A master that takes its metrics from another shows that master's values,
 //! read only.
 
-use craft::behavior::IconId;
 use craft::ui::buttons::toggle_button::ToggleButton;
 use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, Tracked};
 use craft::ui::display::{Picture, Shade, Text};
@@ -39,6 +38,7 @@ use serde_json::{Map, Value, json};
 use super::widgets::{self, KeyedNumber};
 use crate::app::Msg;
 use crate::app::models::palette::{GlyphBox, InfoBoxModel, SelectionBox, SelectionKind};
+use crate::icons;
 
 craft::ui::words! {
     /// The words of the Info box.
@@ -338,7 +338,7 @@ fn box_fields(ui: &mut Ui, words: &InfoBoxWords, s: &SelectionBox, sent: &mut Ve
         }
         // A lock icon fits between the two fields; the full name is the tooltip and the accessible name.
         let lock = ToggleButton::new(words.lock.clone(), Bind::given(s.locked))
-            .icon(IconId::new(if s.locked { "lock" } else { "lock_open" }))
+            .icon(icons::id(if s.locked { "lock" } else { "lock-open" }))
             .icon_only()
             .tooltip(words.lock.clone())
             .show(ui);

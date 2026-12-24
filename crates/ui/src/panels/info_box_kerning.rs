@@ -10,7 +10,6 @@
 //!
 //! Every command names its pair, its master and its direction. A kern field without a neighbour is disabled.
 
-use craft::behavior::IconId;
 use craft::ui::buttons::toggle_button::ToggleButton;
 use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
 use craft::ui::display::{Shade, Text};
@@ -24,6 +23,7 @@ use serde_json::{Value, json};
 use super::widgets::{self, NumberEdit};
 use crate::app::Msg;
 use crate::app::models::info_box_kerning::{Edge, KernBox, KernEdge, KernLock, KernPair, PairSide};
+use crate::icons;
 
 craft::ui::words! {
     /// The words of the Info box's kerning part.
@@ -121,7 +121,7 @@ fn lock(ui: &mut Ui, words: &InfoBoxKerningWords, label: Label, k: &KernBox, pai
     let enabled = state != KernLock::Ungrouped;
     let closed = state != KernLock::Open;
     let out = ToggleButton::new(label, Bind::given(closed))
-        .icon(IconId::new(if closed { "lock" } else { "lock_open" }))
+        .icon(icons::id(if closed { "lock" } else { "lock-open" }))
         .icon_only()
         .tooltip(tip)
         .enabled(enabled)

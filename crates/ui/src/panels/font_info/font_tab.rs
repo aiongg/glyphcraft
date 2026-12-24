@@ -18,8 +18,8 @@
 
 use std::borrow::Cow;
 
-use craft::behavior::{GesturePhase, IconId, keyed};
-use craft::ui::buttons::{Button, IconButton};
+use craft::behavior::{GesturePhase, keyed};
+use craft::ui::buttons::Button;
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, CollectionEvent, Props as _, ReorderRule, Show as _, ShowCollection as _, ShowContainer as _};
 use craft::ui::display::{Shade, Text};
@@ -38,6 +38,7 @@ use super::param_value::number_json;
 use super::{font_lists, param_order, rows, tools_menu};
 use crate::app::Msg;
 use crate::app::models::font_info::{AxisModel, FontInfoModel, PredefinedAxis};
+use crate::icons;
 use crate::shell::font_info::{InfoDialog, Target, open_params};
 
 craft::ui::words! {
@@ -134,7 +135,7 @@ pub fn view(ui: &mut Ui, model: &FontInfoModel, sent: &mut Vec<Msg>) {
                     posted.push(set("versionMinor", json!(next as u64)));
                 }
                 for (icon, label, delta) in [("plus", &words.raise_minor, 1), ("minus", &words.lower_minor, -1)] {
-                    if IconButton::new(IconId::new(icon)).label(label.clone()).tooltip(label.clone()).show(ui).clicked() {
+                    if icons::button(icon).label(label.clone()).tooltip(label.clone()).show(ui).clicked() {
                         posted.push(Msg::run("font.info.stepVersion", json!({"delta": delta})));
                     }
                 }
@@ -241,7 +242,7 @@ fn axes(ui: &mut Ui, axes: &[AxisModel], predefined: &[PredefinedAxis], words: &
                 if let Some(on) = hidden.events.committed() {
                     sent.push(set("hidden", json!(on)));
                 }
-                if IconButton::new(IconId::new("minus")).label(words.remove_axis.clone()).tooltip(words.remove_axis.clone()).show(ui).clicked() {
+                if icons::button("minus").label(words.remove_axis.clone()).tooltip(words.remove_axis.clone()).show(ui).clicked() {
                     sent.push(Msg::run("font.axes.remove", json!({"axis": at})));
                 }
             });

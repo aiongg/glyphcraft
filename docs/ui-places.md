@@ -92,6 +92,11 @@ Add to them rather than making a second one.
 ## Who owns what
 
 - Your folder `places/<id>/`, with its tests, and your rows in a file of your own, `spec/inventory/19-places-<id>.toml`.
+- **Icons** are SVG files in `assets/icons/`, on a grid of 16 units with a stroke of 1, listed in
+  `crates/ui/src/icons/set.rs`, each with its row in `ASSETS.md`. A place names one by what it says (`kit::Icon`), a
+  control of craft takes `icons::button("plus")` or `icons::id("lock")`. An icon shows at 16 points in every place:
+  centre lines of straight strokes on .5 and edges of fills on whole units keep it sharp. A sign has one meaning; draw a
+  new one rather than use one that says something else.
 - `places/mod.rs`, `tokens.rs`, `kit/`, `shared/` and `frame/` belong to everybody. A small addition (an icon, a method, a
   control) goes there in a commit of its own, without changing what is there. A change to what is there goes through
   the coordinator.
