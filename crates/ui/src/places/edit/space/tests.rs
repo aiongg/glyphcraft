@@ -211,6 +211,8 @@ fn a_letter_made_of_parts_takes_a_typed_number_and_goes_on_with_its_base() {
         ("Width in the options row", "500", (55.0, 500.0)),
         ("Left side in the options row", "= n + 10", (60.0, 505.0)),
         ("Left side value", "= n", (50.0, 495.0)),
+        ("Left side value", "=+18", (68.0, 513.0)),
+        ("Left side in the options row", "=-12", (38.0, 483.0)),
         ("Left side value", "60", (60.0, 505.0)),
     ];
     for (after, (field, text, then)) in (steps(&t) + 1..).zip(typed) {

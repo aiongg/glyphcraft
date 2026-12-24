@@ -695,6 +695,9 @@ impl Space {
         match links::read(text, side, letter).or_else(sum) {
             None => cx.say(words.unknown.as_str()),
             Some(Entered::Value(value)) => by(value - side_of(&held.drawn, side)),
+            Some(Entered::More(more)) => {
+                by(more - links::offset(&doc.font, &weight, &held.name, side).unwrap_or_else(|| side_of(&held.drawn, side)));
+            }
             // A letter made of parts follows its base already: what is typed is the difference.
             Some(Entered::Follow(to, extra)) if matches!(&kind, Kind::Aligned(base) if **base == *to.0) && to.1 == side => {
                 by(extra - links::offset(&doc.font, &weight, &held.name, side).unwrap_or(0.0));
@@ -717,7 +720,7 @@ impl Space {
         let Some(held) = held(canvas) else { return };
         let doc = Rc::clone(&cx.view.doc);
         let sum = || sides::sum(&doc.font, held.view.weight()?, Field::Width, text, |n| letter_of(&doc, n)).map(Entered::Value);
-        let Some(Entered::Value(value)) = links::read(text, Side::Right, |_| None).or_else(sum) else {
+        let Some(Entered::Value(value) | Entered::More(value)) = links::read(text, Side::Right, |_| None).or_else(sum) else {
             cx.say(words.unknown.as_str());
             return;
         };

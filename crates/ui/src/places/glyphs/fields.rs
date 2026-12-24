@@ -249,7 +249,8 @@ pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'
             cx.edit(links::follow(font, &all, &sides, &to, &label));
             return;
         }
-        None if text.trim().starts_with('=') => {
+        // The engine keeps a difference as it is typed.
+        Some(Entered::More(_)) | None if text.trim().starts_with('=') => {
             let sum: String = text.split_whitespace().collect();
             let masters: Vec<&str> = font.masters.iter().map(|m| m.id.as_str()).collect();
             let mut steps = Vec::new();
@@ -262,7 +263,7 @@ pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'
             followers(font, &all, names, side, &masters, &mut steps);
             steps
         }
-        None => {
+        Some(Entered::More(_)) | None => {
             cx.say(words.bad_number.as_str());
             return;
         }

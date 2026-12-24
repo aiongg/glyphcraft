@@ -207,6 +207,10 @@ fn enter(side: Side, text: &str, now: f64, cx: &mut PlaceCx<'_>, words: &DrawWor
     match links::read(text, side, letter) {
         None => cx.say(words.no_number.as_str()),
         Some(Entered::Value(value)) => move_side(side, value - now, cx, words),
+        Some(Entered::More(more)) => {
+            let beyond = cx.view.weight().and_then(|weight| links::offset(&doc.font, weight, &cx.focus.glyph, side));
+            move_side(side, more - beyond.unwrap_or(now), cx, words);
+        }
         Some(Entered::Follow(to, extra)) => {
             let me = (Arc::clone(&cx.focus.glyph), side);
             if let Some(base) = cx.view.weight().and_then(|weight| links::base(&doc.font, weight, &me.0)) {

@@ -303,15 +303,21 @@ pub fn release(font: &Font, sides: &[Edge], now: impl Fn(&str, &str, Side) -> Op
 #[derive(Clone, Debug, PartialEq)]
 pub enum Entered {
     Value(f64),
+    /// `=+18`: so much beyond the room of its parts for a letter made of parts, the number itself for any other.
+    More(f64),
     Follow(Edge, f64),
 }
 
-/// Reads a number, a sum such as `50+12`, or `= n`, `= n + 10`, `= o right`. `letter` gives the glyph for a character
+/// Reads a number, a sum such as `50+12`, a difference such as `=+18`, or `= n`, `= n + 10`, `= o right`. `letter` gives the glyph for a character
 /// or a name.
 pub fn read(text: &str, side: Side, letter: impl Fn(&str) -> Option<Arc<str>>) -> Option<Entered> {
     let text = text.trim().replace(['\u{2212}', '–'], "-");
     if let Some(v) = sum(&text) {
         return Some(Entered::Value(v));
+    }
+    let signed = text.strip_prefix("==").or_else(|| text.strip_prefix('=')).map(str::trim_start).filter(|t| t.starts_with(['+', '-']));
+    if let Some(more) = signed.and_then(sum) {
+        return Some(Entered::More(more));
     }
     let rest = text.strip_prefix('=').unwrap_or(&text).trim();
     let (rest, mirrored) = rest.strip_prefix('|').map_or((rest, false), |r| (r.trim(), true));
@@ -373,6 +379,8 @@ mod tests {
         assert_eq!(read("= o right"), to("o", Side::Right, 0.0));
         assert_eq!(read("=|o-4"), to("o", Side::Right, -4.0));
         assert_eq!(read("=a-cy"), to("a-cy", Side::Left, 0.0), "a hyphen in a name is no minus");
+        assert_eq!(read("=+18"), Some(Entered::More(18.0)));
+        assert_eq!(read("== \u{2212} 12"), Some(Entered::More(-12.0)));
         assert_eq!(read("= z"), None);
         assert_eq!(read("5++"), None);
     }
