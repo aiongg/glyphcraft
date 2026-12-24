@@ -4,7 +4,7 @@
 //! formats or the folder change. Writing runs `font.compile` once per kind of file; each run writes all its files or
 //! none.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 
 use super::parts::{self, Stand};
 use super::work::{Checked, Desk, Running};
-use crate::places::edit::checks::blending::{self, Repaired};
+use crate::places::edit::checks::blending;
 use crate::places::kit::{self, Chip};
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::weights::faults::{self, What};
@@ -200,9 +200,8 @@ struct Plan {
     /// The runs that can write something.
     steps: Vec<Step>,
     blockers: Vec<Blocker>,
-    /// The letters among them that match once their shapes and first points stand in one order, and their paths run the same
-    /// way.
-    repaired: Repaired,
+    /// The letters among them that match once their shapes and first points stand in one order.
+    matchable: BTreeSet<Arc<str>>,
     /// The styles that are left out while something stops them.
     left_out: Vec<String>,
     /// How many of the files are in the folder already.
@@ -286,20 +285,8 @@ fn plan(session: &mut Session, desk: &Desk, asked: Vec<Step>, folder: Option<Pat
     if !letters.is_empty() {
         let names: Vec<&str> = letters.iter().map(|name| &**name).collect();
         // Without an answer no repair is offered.
-        let reply = desk
-            .run(session, "interpolation.checkCompatibility", &json!({ "glyphs": names, "enforceAll": true, "startPoints": true }))
-            .unwrap_or_default();
-        let open = |name: &String| session.font().is_ok_and(|font| font.glyph(name).is_some_and(|g| !g.info.locked));
-        // Whether the point each path that stops the files should begin at is known.
-        let turned = |name: &String| {
-            let report = list(&reply, "glyphs").find(|r| r.get("glyph").and_then(Value::as_str) == Some(name));
-            let mut stops = report.into_iter().flat_map(|r| list(r, "starts")).filter(|s| s.get("stops") == Some(&json!(true))).peekable();
-            stops.peek().is_some() && stops.all(|s| s.get("node").is_some_and(Value::is_u64))
-        };
-        out.repaired = Repaired {
-            matchable: texts(&reply, "matchable").into_iter().filter(open).map(Arc::from).collect(),
-            opposite: texts(&reply, "opposite").into_iter().filter(|name| open(name) && turned(name)).map(Arc::from).collect(),
-        };
+        let reply = desk.run(session, "interpolation.checkCompatibility", &json!({ "glyphs": names, "enforceAll": true })).unwrap_or_default();
+        out.matchable = texts(&reply, "matchable").into_iter().map(Arc::from).collect();
     }
     for step in asked {
         // Letters that do not match cost the styles between the drawings, and the file of all weights.
@@ -896,9 +883,7 @@ impl Files {
             and_more(ui, letters.len(), LETTERS, words);
             ui.add_space(gap::S);
             let doc = Rc::clone(&cx.view.doc);
-            let repaired = plan.repaired.clone();
-            let left: Vec<Arc<str>> =
-                letters.into_iter().filter(|name| !repaired.matchable.contains(name) && !repaired.opposite.contains(name)).collect();
+            let (repaired, left): (Vec<Arc<str>>, Vec<Arc<str>>) = letters.into_iter().partition(|name| plan.matchable.contains(name));
             let known = self.by_hand.take().filter(|known| Arc::ptr_eq(&known.font, &doc.font) && known.of == left);
             let known = known.unwrap_or_else(|| {
                 let told = by_hand(cx, &left, &Env::of(ui).words::<WeightsWords>());
