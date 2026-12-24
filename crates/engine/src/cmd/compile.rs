@@ -817,25 +817,21 @@ fn build_with(
             report.skipped.push(skip(job, "the destination is one file: give a folder to export every instance"));
             continue;
         }
-        let astray = crate::astray::Found::at(whole, &prepared, &job.target, &options);
-        astray.tell(&mut folds);
+        folds.add_static(whole, &prepared, &job.target, &options);
         // Propagation reads the job's source as stored; the drawing reads it prepared.
-        let fonts = match astray.refusal() {
-            Some(e) => Err(e),
-            None => crate::export_steps::job_fonts(whole, &prepared, job, &options, &ctx, &mut report.warnings)?,
-        };
-        let crate::export_steps::JobFonts { source: job_source, drawn } = match fonts {
-            Ok(fonts) => fonts,
-            Err(e) => {
-                if req.strict && is_incompatible(&e) {
-                    let Some(found) = found.as_deref_mut() else { return Err(e.into()) };
-                    super::export_check::add_incompatible(found, whole, whole, job, &options, e);
+        let crate::export_steps::JobFonts { source: job_source, drawn } =
+            match crate::export_steps::job_fonts(whole, &prepared, job, &options, &ctx, &mut report.warnings)? {
+                Ok(fonts) => fonts,
+                Err(e) => {
+                    if req.strict && is_incompatible(&e) {
+                        let Some(found) = found.as_deref_mut() else { return Err(e.into()) };
+                        super::export_check::add_incompatible(found, whole, whole, job, &options, e);
+                        continue;
+                    }
+                    report.skipped.push(skip_interpolated(job, &e, whole, &options));
                     continue;
                 }
-                report.skipped.push(skip_interpolated(job, &e, whole, &options));
-                continue;
-            }
-        };
+            };
         let font: &Font = &job_source;
         let resolved = glyphcraft_compile::drawing::resolve(&drawn, &job.target)?;
         let job_options = glyphcraft_compile::with_instance_feature_axes(&options, whole, &job.target);
@@ -2088,11 +2084,7 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
                 continue;
             }
         };
-        let astray = crate::astray::Found::variable(&linked, setting);
-        if let Some(e) = astray.variable_refusal() {
-            return Err(super::export_check::refusal(&subjects, Some(e.into())));
-        }
-        astray.tell(&mut folds);
+        folds.add_variable(&linked, setting);
         let ctx = crate::export_steps::StepContext { data: &glyph_data };
         let filtered = crate::export_steps::prepare_variable(&linked, setting, &[], &ctx, &mut warnings)?;
         let extras = web_extras(&linked, &woff_metadata::variable_params(&filtered, setting), &containers, &mut warnings);
@@ -2229,20 +2221,17 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
         work::check()?;
         work::advance(1, &job.label);
         // Propagation reads the job's source as stored; the drawing reads it prepared.
-        let fonts = match crate::astray::Found::at(whole, &prepared, &job.target, &req.options).refusal() {
-            Some(e) => Err(e),
-            None => crate::export_steps::job_fonts(whole, &prepared, job, &req.options, &ctx, &mut warnings)?,
-        };
-        let crate::export_steps::JobFonts { source: job_source, drawn } = match fonts {
-            Ok(fonts) => fonts,
-            Err(e) => {
-                if req.strict && is_incompatible(&e) {
-                    return Err(e.into());
+        let crate::export_steps::JobFonts { source: job_source, drawn } =
+            match crate::export_steps::job_fonts(whole, &prepared, job, &req.options, &ctx, &mut warnings)? {
+                Ok(fonts) => fonts,
+                Err(e) => {
+                    if req.strict && is_incompatible(&e) {
+                        return Err(e.into());
+                    }
+                    skipped.push(skip(job, &format!("it cannot be interpolated: {e}")));
+                    continue;
                 }
-                skipped.push(skip(job, &format!("it cannot be interpolated: {e}")));
-                continue;
-            }
-        };
+            };
         let font: &Font = &job_source;
         let resolved = glyphcraft_compile::drawing::resolve(&drawn, &job.target)?;
         let stem = stem(font, &job.target, &resolved, &req.options, source, req.naming.postscript_names);
