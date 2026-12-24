@@ -51,7 +51,7 @@ impl Form {
             self.adder.refresh(cx);
             let wishes: Vec<Rc<Wish>> = lacks.iter().filter_map(|name| self.adder.named(cx, name)).collect();
             let key = if has.is_empty() { "Enter" } else { "" };
-            self.adder.button(ui, cx, ("Add Glyphs", key), &wishes, of.canvas.is_some());
+            self.adder.button(ui, cx, ("Add Glyphs", key), &wishes, Some("made"));
         }
         if !has.is_empty() {
             let to = self.begun.begin(ui, &has);
@@ -163,6 +163,7 @@ mod tests {
         t.frames(3);
         assert!(t.app.session.font().unwrap().glyph("eng").is_some());
         assert_eq!(steps(&t), before + 1);
-        assert!(title(&t, "2 glyphs"));
+        // What was added is chosen, and one stays in the grid.
+        assert_eq!((t.app.view.font_view.selected.join(" ").as_str(), t.app.places.as_ref().unwrap().first.place), ("eng", "glyphs"));
     }
 }
