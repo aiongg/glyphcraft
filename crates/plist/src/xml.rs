@@ -533,18 +533,31 @@ pub fn parse_start_tag(text: &str) -> Result<Element, Error> {
     Ok(el)
 }
 
-/// Whether two elements have the same name and the same attributes in any order, where values
-/// that both read as numbers count as the same when the numbers are equal (`100` and `100.0`),
-/// and `hex` values when they are the same hexadecimal number (`00e9` and `00E9`).
-pub fn same_attributes(a: &Element, b: &Element) -> bool {
+/// What an attribute's value is, which says when two spellings of it mean the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AttrKind {
+    /// A name, an identifier, a color, a keyword: the same only when spelled the same.
+    Text,
+    /// The same when the numbers are equal (`100` and `100.0`).
+    Number,
+    /// The same when it is the same hexadecimal number (`00e9` and `00E9`).
+    Hex,
+}
+
+/// Whether two elements have the same name and the same attributes in any order, where `kind` says
+/// by an attribute's name what its values are.
+pub fn same_attributes(a: &Element, b: &Element, kind: impl Fn(&str) -> AttrKind) -> bool {
     if a.name != b.name || a.attrs.len() != b.attrs.len() {
         return false;
     }
     a.attrs.iter().all(|x| {
         b.attr(&x.name).is_some_and(|v| {
             v == x.value
-                || matches!((v.trim().parse::<f64>(), x.value.trim().parse::<f64>()), (Ok(p), Ok(q)) if p == q)
-                || x.name == "hex" && matches!((u32::from_str_radix(v, 16), u32::from_str_radix(&x.value, 16)), (Ok(p), Ok(q)) if p == q)
+                || match kind(&x.name) {
+                    AttrKind::Text => false,
+                    AttrKind::Number => matches!((v.trim().parse::<f64>(), x.value.trim().parse::<f64>()), (Ok(p), Ok(q)) if p == q),
+                    AttrKind::Hex => matches!((u32::from_str_radix(v, 16), u32::from_str_radix(&x.value, 16)), (Ok(p), Ok(q)) if p == q),
+                }
         })
     })
 }
@@ -885,12 +898,22 @@ mod tests {
 
     #[test]
     fn start_tags_parse_and_compare_by_meaning() {
+        let kind = |name: &str| match name {
+            "x" | "y" => AttrKind::Number,
+            "hex" => AttrKind::Hex,
+            _ => AttrKind::Text,
+        };
         let a = parse_start_tag("<point y='5' x=\"100.0\" type=\"line\"/>").unwrap();
         let b = Element::new("point").with_attr("x", "100").with_attr("y", "5").with_attr("type", "line");
-        assert!(same_attributes(&a, &b));
-        assert!(!same_attributes(&a, &b.clone().with_attr("x", "101")));
+        assert!(same_attributes(&a, &b, kind));
+        assert!(!same_attributes(&a, &b.clone().with_attr("x", "101"), kind));
+        // The same two spellings, as a number and as a name.
+        for (attr, same) in [("x", true), ("name", false)] {
+            let [one, other] = ["1", "1.0"].map(|v| Element::new("anchor").with_attr(attr, v));
+            assert_eq!(same_attributes(&one, &other, kind), same, "{attr}");
+        }
         let u = parse_start_tag("<unicode hex=\"00e9\">").unwrap();
-        assert!(same_attributes(&u, &Element::new("unicode").with_attr("hex", "00E9")));
+        assert!(same_attributes(&u, &Element::new("unicode").with_attr("hex", "00E9"), kind));
         assert!(parse_start_tag("<a b=>").is_err());
     }
 
