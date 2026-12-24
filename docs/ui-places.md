@@ -14,9 +14,9 @@ in the menu bar and in Search (Ctrl K).
 
 The menu bar (`frame/menu_bar.rs`) is a row of its own at the very top, over the row of the places, on Windows, Linux and in
 the browser; on the Mac the menus are at the top of the screen (`app/native_menu.rs`) and the window has no such row. F10
-or Alt alone puts the keyboard on File, where ↓ or Enter opens it and ← and → go along the bar; Alt and an underlined
-letter opens that menu. Once a menu closes, the place has the keyboard again. Titles that do not fit are in “…”, and in a
-very narrow window all of them are in one Menu.
+puts the keyboard on File, where ↓ or Enter opens it, ← and → go along the bar and an underlined letter opens its menu. Alt
+does nothing there: one holds it while drawing, and the next key is a tool's. Once a menu closes, the place has the
+keyboard again. Titles that do not fit are in “…”, and in a very narrow window all of them are in one Menu.
 
 The font's name lists the open fonts and projects, to go from one to another (`frame/font_menu.rs`); with one of them open it
 is plain words.

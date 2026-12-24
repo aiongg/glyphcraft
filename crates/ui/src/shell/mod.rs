@@ -69,6 +69,7 @@ use craft::ui::shell::{AppShell, ShellDialogsCx as _, Slot, SlotSize, Title, Tit
 use egui::Ui;
 
 use crate::app::GlyphCraftApp;
+use crate::app::menu_drawn::{self, BarKeys};
 
 craft::ui::words! {
     /// The words of the window's own chrome.
@@ -153,7 +154,7 @@ fn title_bar(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut GlyphCraftApp) {
         title,
         |ui, _| {
             if drawn {
-                crate::app::menu_drawn::show(ui, tree, true);
+                menu_drawn::show(ui, tree, BarKeys::All);
             }
         },
         move |ui, _| {
