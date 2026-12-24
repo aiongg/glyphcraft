@@ -390,7 +390,7 @@ impl Tool for Outline {
         let at = at.filter(|at| paper.contains(*at) && ui.ctx().layer_id_at(*at).is_none_or(|l| l.order == Order::Background));
         let Some(at) = at.filter(|at| !self.draw.takes_click(app, *at)) else { return };
         if canvas.is_beside(at) {
-            canvas.deselect(cx);
+            canvas.click_beside(at, cx);
         } else if let Some(hit) = Hit::of(&laid, &canvas.eye, at)
             && let Some(spot) = spot_at(&hit, canvas, twice).filter(|spot| *spot != held)
         {

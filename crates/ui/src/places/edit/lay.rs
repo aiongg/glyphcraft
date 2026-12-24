@@ -27,9 +27,9 @@ use crate::places::shared::order::Flow;
 use crate::places::shared::store::{Drawn, View};
 use crate::shell::line_work::LinesNow;
 
-/// The room over the lines of a text for its name, and under them, on the canvas.
+/// The room over the lines of a text for its label, and between two texts, on the canvas.
 pub const HEAD: f64 = 34.0;
-const FOOT: f64 = 14.0;
+const APART: f64 = 8.0;
 /// Where lines read from right to left end: those read from left to right begin at 0. A fixed place, so that no text
 /// moves while one types in another.
 pub const COLUMN: f64 = 1_000.0;
@@ -331,7 +331,7 @@ pub fn lay(stack: &Stack, around: Option<&Around>, cx: &mut PlaceCx<'_>) -> (Lai
         // An empty line goes the way of the one it was made under.
         if line.letters.is_empty()
             && row.text.rtl.is_none()
-            && let Some(before) = out.lines.last().filter(|before| before.text == row.text.id)
+            && let Some(before) = out.lines.last()
         {
             line.to_left = before.to_left;
         }
@@ -340,10 +340,10 @@ pub fn lay(stack: &Stack, around: Option<&Around>, cx: &mut PlaceCx<'_>) -> (Lai
         out.lines.push(line);
         if let Some(block) = out.blocks.last_mut() {
             block.lines.end = out.lines.len();
-            block.bottom = y + FOOT;
+            block.bottom = y;
         }
         if rows.get(out.lines.len()).is_none_or(|next| next.text.id != row.text.id) {
-            y += FOOT;
+            y += APART;
         }
     }
     (out, whole)
