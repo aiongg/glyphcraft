@@ -12,6 +12,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
+use glyphcraft_audit::{AuditContext, StartPoint, start_points};
 use glyphcraft_fontinfo::target;
 use glyphcraft_interp::compat::{self, Crossing, MismatchKind};
 use glyphcraft_interp::designspace::{Designspace, Location, Placement, Space, UserLocation};
@@ -20,9 +21,10 @@ use glyphcraft_interp::mapping::{self, MappingEdit};
 use glyphcraft_interp::params::{self as iparams, AXIS_MAPPINGS};
 use glyphcraft_interp::{GlyphSources, InterpError, MAX_INSTANCES, Mismatch};
 use glyphcraft_model::plist::{Dict, Value as PValue};
-use glyphcraft_model::{Font, Layer};
+use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use serde_json::{Map, Value, json};
 
+use super::audit_fix_glyph::reversed_index;
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -55,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Check Master Compatibility",
             [],
             None,
-            "{glyphs?: [name], masters?: [id|name|index], includeSpecialLayers?: bool = true, enforceAll?: bool = false} check whether each glyph's layers can interpolate: master layers among themselves, intermediate layers against the masters, alternate layers among themselves. Layers that match as stored are compared again with their corners, caps, segment components and brushes fitted as an export fits them; a difference there is a mismatch of kind `attachment` (`attachment`: corner, cap, segment or brush, `glyph`, the host `shape` and `node`, `difference`). `crossings` lists compatible layers whose shapes correspond better in another order: the first shape out of place in layerA, its counterpart in layerB, and the order of layerB's shapes that fits (as `glyph.setShapeOrder` takes it); they do not make a glyph incompatible, and `crossingsSkipped` says why a glyph with very many shapes and layers was not matched to the end. The masters checked are those some instance or variable font setting needs; `enforceAll` takes every master, `masters` exactly those named. Without `glyphs`, every glyph → {masters: [id], indicators: bool, checked: number, incompatible: [glyph], glyphs: [{glyph, ok, mismatches: [{layerA, layerB, kind, message, …}], warnings: [{layerA, layerB, shape, node, degrees}], crossings: [{layerA, layerB, shapeA, shapeB, order: [index], score}], crossingsSkipped?: string}]}; `glyphs` lists the glyphs with a mismatch, a warning or a crossing",
+            "{glyphs?: [name], masters?: [id|name|index], includeSpecialLayers?: bool = true, enforceAll?: bool = false, startPoints?: bool = false} check whether each glyph's layers can interpolate: master layers among themselves, intermediate layers against the masters, alternate layers among themselves. Layers that match as stored are compared again with their corners, caps, segment components and brushes fitted as an export fits them; a difference there is a mismatch of kind `attachment` (`attachment`: corner, cap, segment or brush, `glyph`, the host `shape` and `node`, `difference`). `crossings` lists compatible layers whose shapes correspond better in another order: the first shape out of place in layerA, its counterpart in layerB, and the order of layerB's shapes that fits (as `glyph.setShapeOrder` takes it); they do not make a glyph incompatible, and `crossingsSkipped` says why a glyph with very many shapes and layers was not matched to the end. With `startPoints`, `starts` lists the paths of layerB that begin at another node than in layerA, or run the other way, as `check.variations.wrongStartPoint` reports them over all master and intermediate layers: `reverse` says to reverse the path first (`path.reverseContours`), and `node` is the one to begin at then (as `path.makeNodeFirst` takes it), null when there is none; they do not make a glyph incompatible either, and `startsSkipped` says why a glyph was not looked at. The masters checked are those some instance or variable font setting needs; `enforceAll` takes every master, `masters` exactly those named. Without `glyphs`, every glyph → {masters: [id], indicators: bool, checked: number, incompatible: [glyph], glyphs: [{glyph, ok, mismatches: [{layerA, layerB, kind, message, …}], warnings: [{layerA, layerB, shape, node, degrees}], crossings: [{layerA, layerB, shapeA, shapeB, order: [index], score}], crossingsSkipped?: string, starts?: [{layerA, layerB, shape, node, reverse}], startsSkipped?: string}]}; `glyphs` lists the glyphs with a mismatch, a warning, a crossing or a start",
             has_doc,
             check_compatibility
         ),
@@ -463,11 +465,25 @@ fn crossing_json(c: &Crossing) -> Value {
     json!({"layerA": c.layer_a, "layerB": c.layer_b, "shapeA": c.shape_a, "shapeB": c.shape_b, "order": c.order, "score": c.score})
 }
 
+fn start_json(glyph: &Glyph, start: &StartPoint) -> Value {
+    let path = || match glyph.layers.iter().find(|l| l.id == start.layer_b)?.shapes.get(start.shape)? {
+        Shape::Path(path) => Some(path),
+        _ => None,
+    };
+    let node = match start.node {
+        Some(node) if start.reverse => path().and_then(|p| reversed_index(p, node)),
+        node => node,
+    };
+    json!({"layerA": start.layer_a, "layerB": start.layer_b, "shape": start.shape, "node": node, "reverse": start.reverse})
+}
+
 fn check_compatibility(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("interpolation.checkCompatibility", p)?;
     let font = s.font()?;
     let include_special = p.bool_or("includeSpecialLayers", true)?;
     let enforce_all = p.bool_or("enforceAll", false)?;
+    // The start points need none of the facts an audit surveys the outlines for.
+    let audit = p.bool_or("startPoints", false)?.then(|| AuditContext::with_facts(font, None, None, true));
     let ds = designspace_for(&p, font, None)?;
     let mut scope = compat::scope(font, &ds);
     if let Some(raw) = p.get("masters") {
@@ -518,10 +534,21 @@ fn check_compatibility(s: &mut Session, p: &Value) -> Result<Value> {
         if !ok {
             incompatible.push(name.clone());
         }
-        if !ok || !mismatches.is_empty() || !warnings.is_empty() || !crossings.is_empty() || skipped.is_some() {
+        let starts: std::result::Result<Vec<Value>, String> = match audit.as_ref().zip(font.glyph(name)) {
+            Some((audit, glyph)) => start_points(audit, glyph).map(|found| found.iter().map(|s| start_json(glyph, s)).collect()),
+            None => Ok(Vec::new()),
+        };
+        let begins = !matches!(&starts, Ok(found) if found.is_empty());
+        if !ok || !mismatches.is_empty() || !warnings.is_empty() || !crossings.is_empty() || skipped.is_some() || begins {
             let mut report = json!({"glyph": name, "ok": ok, "mismatches": mismatches, "warnings": warnings, "crossings": crossings});
             if let (Some(why), Some(o)) = (skipped, report.as_object_mut()) {
                 o.insert("crossingsSkipped".into(), json!(why));
+            }
+            if let (true, Some(o)) = (audit.is_some(), report.as_object_mut()) {
+                match starts {
+                    Ok(found) => o.insert("starts".into(), Value::Array(found)),
+                    Err(why) => o.insert("startsSkipped".into(), json!(why)),
+                };
             }
             reports.push(report);
         }
