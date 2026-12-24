@@ -1,52 +1,58 @@
-//! Rules that narrow the letters: rows under the field at the top of the left pane, each a property, a comparison and a
-//! value. They narrow whatever set shows. The same rows make and change a set of one's own that fills itself.
+//! New Smart Set: a dialog in which one says by rules which glyphs a set of one's own has. A rule is a property, a
+//! comparison and a value. The set fills itself: it has every glyph for which its rules hold.
 //!
 //! The rules are the engine's ([`RuleTree`]), so a set that a font brings along opens here too, groups within groups
-//! included. Two rows have no property of the engine and are kept as a rule in its rule language: whether a letter is
-//! empty, and since when it changed.
+//! included. Three rows have no property of the engine and are kept as a rule in its rule language: whether a glyph is
+//! empty, since when it changed, and its width.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
-use craft::ui::contract::{Entry as Choice, Trigger};
-use craft::ui::menu::Menu;
 use craft::ui::runtime::env::Env;
-use egui::{Rect, Ui, vec2};
+use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_engine::cmd::font_view::FONT_FILTERS;
 use glyphcraft_glyphquery::{GroupKind, MAX_GROUP_DEPTH, MAX_RULES, Property, Rule, RuleNode, RuleOp, RuleTree, RuleValue};
-use serde_json::json;
+use glyphcraft_model::Font;
+use serde_json::{Value, json};
 
-use super::data::Set;
-use super::{Glyphs, GlyphsWords};
+use super::data::{self, OwnSet, Set};
+use super::{Glyphs, GlyphsWords, dialog, fill};
 use crate::app::sidebar::path_value;
 use crate::dialogs::sidebar_filters::new_set_name;
+use crate::places::kit::panel::{self, Button, Choice, DialogPress, IconButton, List, Segment, Text};
 use crate::places::kit::{self, Icon};
 use crate::places::shared::letters::LetterWords;
-use crate::places::shared::mine::Shelf;
-use crate::places::tokens::{Look, bold, gap, size};
-use crate::places::{PlaceCx, inset, put};
+use crate::places::shared::mine::{self, Shelf};
+use crate::places::tokens::part;
+use crate::places::{PlaceCx, put};
 
 craft::ui::words! {
     /// The words of the rules.
     pub struct RuleWords {
-        filter: "glyphcraftRules.filter" = "Filter";
-        add: "glyphcraftRules.add" = "Add a rule";
-        group: "glyphcraftRules.group" = "Group of rules";
-        remove: "glyphcraftRules.remove" = "Remove";
-        close: "glyphcraftRules.close" = "Close the filter";
-        keep: "glyphcraftRules.keep" = "Keep as a set…";
-        save: "glyphcraftRules.save" = "Save the set";
-        unread: "glyphcraftRules.unread" = "This rule can't be read";
-        // How many of the rules hold.
+        title: "glyphcraftRules.title" = "New Smart Set";
+        change: "glyphcraftRules.change" = "Change Smart Set";
+        set_name: "glyphcraftRules.setName" = "Name";
         matching: "glyphcraftRules.match" = "Match";
-        all: "glyphcraftRules.all" = "All of them";
-        any: "glyphcraftRules.any" = "Any of them";
-        none: "glyphcraftRules.none" = "None of them";
+        all: "glyphcraftRules.all" = "All rules";
+        any_rule: "glyphcraftRules.any" = "Any rule";
+        no_rule: "glyphcraftRules.none" = "No rule";
+        add: "glyphcraftRules.add" = "Add Rule";
+        delete: "glyphcraftRules.remove" = "Delete Rule";
+        group: "glyphcraftRules.group" = "Group of rules";
+        save_in: "glyphcraftRules.saveIn" = "Save in";
+        font: "glyphcraftRules.font" = "Font";
+        computer: "glyphcraftRules.computer" = "Computer";
+        cancel: "glyphcraftRules.cancel" = "Cancel";
+        add_set: "glyphcraftRules.addSet" = "Add Set";
+        save: "glyphcraftRules.save" = "Save";
+        unread: "glyphcraftRules.unread" = "Invalid rule";
         // The parts of a rule.
         property: "glyphcraftRules.property" = "Property";
         comparison: "glyphcraftRules.comparison" = "Comparison";
         value: "glyphcraftRules.value" = "Value";
         yes: "glyphcraftRules.yes" = "Yes";
         no: "glyphcraftRules.no" = "No";
+        any: "glyphcraftRules.anyValue" = "Any";
+        nothing: "glyphcraftRules.noValue" = "None";
         is: "glyphcraftRules.is" = "is";
         is_not: "glyphcraftRules.isNot" = "is not";
         contains: "glyphcraftRules.contains" = "contains";
@@ -54,19 +60,24 @@ craft::ui::words! {
         begins: "glyphcraftRules.begins" = "begins with";
         ends: "glyphcraftRules.ends" = "ends with";
         matches: "glyphcraftRules.matches" = "matches";
+        less: "glyphcraftRules.less" = "is less than";
+        at_most: "glyphcraftRules.atMost" = "is at most";
+        greater: "glyphcraftRules.greater" = "is greater than";
+        at_least: "glyphcraftRules.atLeast" = "is at least";
         // What a rule looks at.
         empty: "glyphcraftRules.empty" = "Empty";
         since: "glyphcraftRules.since" = "Changed since";
-        name: "glyphcraftRules.name" = "Name";
-        paths: "glyphcraftRules.paths" = "Number of outlines";
-        parts: "glyphcraftRules.parts" = "Number of components";
+        width: "glyphcraftRules.width" = "Width";
+        name: "glyphcraftRules.name" = "Glyph name";
+        paths: "glyphcraftRules.paths" = "Path count";
+        parts: "glyphcraftRules.parts" = "Component count";
         tag: "glyphcraftRules.tag" = "Tag";
         script: "glyphcraftRules.script" = "Script";
-        kind: "glyphcraftRules.kind" = "Kind";
+        kind: "glyphcraftRules.kind" = "Category";
         case: "glyphcraftRules.case" = "Case";
-        in_files: "glyphcraftRules.inFiles" = "In the files";
-        code: "glyphcraftRules.code" = "Has a code";
-        composed: "glyphcraftRules.composed" = "Has components";
+        in_files: "glyphcraftRules.inFiles" = "Export";
+        code: "glyphcraftRules.code" = "Unicode";
+        composed: "glyphcraftRules.composed" = "Components";
         hints: "glyphcraftRules.hints" = "Hints";
         ps_hints: "glyphcraftRules.psHints" = "PostScript hints";
         tt_hints: "glyphcraftRules.ttHints" = "TrueType hints";
@@ -74,37 +85,60 @@ craft::ui::words! {
         anchors: "glyphcraftRules.anchors" = "Anchors";
         with_part: "glyphcraftRules.withPart" = "Component";
         own_data: "glyphcraftRules.ownData" = "Own glyph data";
-        notes: "glyphcraftRules.notes" = "Notes on the drawing";
-        aligned: "glyphcraftRules.aligned" = "Components aligned";
-        follows: "glyphcraftRules.follows" = "A side follows";
+        notes: "glyphcraftRules.notes" = "Annotations";
+        aligned: "glyphcraftRules.aligned" = "Aligned components";
+        follows: "glyphcraftRules.follows" = "Linked sidebearings";
         stale: "glyphcraftRules.stale" = "Out of step";
-        lost: "glyphcraftRules.lost" = "Follows nothing";
-        picture: "glyphcraftRules.picture" = "Picture behind";
+        lost: "glyphcraftRules.lost" = "Broken links";
+        picture: "glyphcraftRules.picture" = "Background image";
         grouped: "glyphcraftRules.grouped" = "Kerning group";
-        blends: "glyphcraftRules.blends" = "Blends";
-        special: "glyphcraftRules.special" = "Extra layers";
-        mark: "glyphcraftRules.mark" = "Mark";
-        layer_mark: "glyphcraftRules.layerMark" = "Mark of the weight";
-        custom: "glyphcraftRules.custom" = "Rule in code";
-        upper: "glyphcraftRules.upper" = "Capital";
+        blends: "glyphcraftRules.blends" = "Compatible masters";
+        special: "glyphcraftRules.special" = "Special layers";
+        mark: "glyphcraftRules.mark" = "Label";
+        layer_mark: "glyphcraftRules.layerMark" = "Master label";
+        custom: "glyphcraftRules.custom" = "Expression";
+        // The categories and the cases.
+        letter: "glyphcraftRules.letter" = "Letter";
+        upper: "glyphcraftRules.upper" = "Uppercase";
         lower: "glyphcraftRules.lower" = "Lowercase";
-        small_caps: "glyphcraftRules.smallCaps" = "Small capital";
+        small_caps: "glyphcraftRules.smallCaps" = "Small caps";
         minor: "glyphcraftRules.minor" = "Minor";
-        other: "glyphcraftRules.other" = "Other";
-        no_case: "glyphcraftRules.noCase" = "None";
+        figure: "glyphcraftRules.figure" = "Figure";
+        punctuation: "glyphcraftRules.punctuation" = "Punctuation";
+        symbol: "glyphcraftRules.symbol" = "Symbol";
+        accent: "glyphcraftRules.accent" = "Mark";
         space: "glyphcraftRules.space" = "Space";
+        other: "glyphcraftRules.other" = "Other";
     }
 }
 
-/// A letter still to be drawn, and since when one changed, in the engine's rule language. A space is meant to be empty.
+/// A glyph still to be drawn, since when one changed, and its width, in the engine's rule language. A space is meant to be
+/// empty.
 const EMPTY: &str = "countOfPaths == 0 AND countOfComponents == 0 AND NOT isBlank";
 /// The same with the spaces: some kept sets have it.
 const EMPTY_OR_SPACE: &str = "countOfPaths == 0 AND countOfComponents == 0";
 const SINCE: &str = "lastChange >= \"";
-/// The day a new rule begins with when no letter of the font has one.
+const WIDTH: &str = "layer.width ";
+/// The day a new rule begins with when no glyph of the font has one.
 const LONG_AGO: &str = "2000-01-01";
-/// The height of a control.
-const CONTROL: f32 = 28.0;
+/// The width of the dialog, of the property of a rule and of its comparison; the value has the rest.
+const WIDE: f32 = 440.0;
+const PROPERTY: f32 = 120.0;
+const COMPARISON: f32 = 124.0;
+/// How far the rules of a group stand in.
+const INWARD: f32 = part::L;
+/// What the list of properties begins with; the others follow.
+const FIRST: [About; 9] = [
+    About::Is(Property::HasUnicode),
+    About::Is(Property::Category),
+    About::Is(Property::ColorLabel),
+    About::Is(Property::HasKerningGroups),
+    About::Width,
+    About::Is(Property::Tags),
+    About::Is(Property::ContainsComponent),
+    About::Empty,
+    About::Since,
+];
 
 /// What a rule looks at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,36 +146,63 @@ enum About {
     Is(Property),
     Empty,
     Since,
+    Width,
 }
 
-/// What the button for a new rule offers first.
+/// What the row of a rule can be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum New {
-    Rule(About, bool),
+enum What {
+    Rule(About),
     Group,
 }
 
-/// The rules one stands before.
-#[derive(Default)]
-pub struct Rules {
-    pub open: bool,
-    tree: Option<RuleTree>,
-    /// The set of one's own they belong to, and how they stand there.
-    own: Option<(Vec<String>, RuleTree)>,
+/// How many glyphs the rules find in a font.
+struct Found {
+    font: Arc<Font>,
+    tree: RuleTree,
+    count: usize,
 }
 
-fn rule(about: About, on: bool, day: &str) -> Rule {
-    let code = |text: String| Rule { property: Property::Custom, op: if on { RuleOp::Is } else { RuleOp::IsNot }, value: RuleValue::Text(text) };
+/// The state of the dialog.
+pub struct Smart {
+    /// The set that is changed, and where it is kept; `None` for a new one.
+    own: Option<(Vec<String>, Shelf)>,
+    name: String,
+    tree: RuleTree,
+    shelf: Shelf,
+    found: Option<Found>,
+    /// Why the engine did not take the set.
+    refused: Option<String>,
+    /// The engine was asked and has not answered.
+    waits: bool,
+}
+
+impl Smart {
+    pub(super) fn refused(&mut self, why: &str) {
+        (self.refused, self.waits) = (Some(why.to_string()), false);
+    }
+}
+
+fn custom(text: String) -> Rule {
+    Rule { property: Property::Custom, op: RuleOp::Is, value: RuleValue::Text(text) }
+}
+
+fn width(op: RuleOp, units: f64) -> Rule {
+    custom(format!("{WIDTH}{} {units}", op.as_str()))
+}
+
+fn rule(about: About, day: &str) -> Rule {
     match about {
-        About::Empty => code(EMPTY.to_string()),
-        About::Since => code(format!("{SINCE}{day}\"")),
+        About::Empty => custom(EMPTY.to_string()),
+        About::Since => custom(format!("{SINCE}{day}\"")),
+        About::Width => width(RuleOp::Gt, 0.0),
         About::Is(property) => {
             let op = property.ops().first().copied().unwrap_or(RuleOp::Is);
             let value = match property.value_kind() {
-                "bool" => RuleValue::Bool(on),
+                "bool" => RuleValue::Bool(true),
                 "number" => RuleValue::Number(0.0),
                 "color" => RuleValue::NotSet,
-                "category" => RuleValue::Text("Letter".to_string()),
+                "category" => RuleValue::Text("Letter/Uppercase".to_string()),
                 "case" => RuleValue::Text("upper".to_string()),
                 _ => RuleValue::Text(String::new()),
             };
@@ -152,15 +213,23 @@ fn rule(about: About, on: bool, day: &str) -> Rule {
     }
 }
 
-/// The day in a rule about since when a letter changed.
+/// The day in a rule about since when a glyph changed.
 fn day_in(text: &str) -> Option<&str> {
     text.strip_prefix(SINCE)?.strip_suffix('"').filter(|day| !day.contains('"'))
+}
+
+/// The comparison and the number in a rule about the width.
+fn width_in(text: &str) -> Option<(RuleOp, f64)> {
+    let (op, units) = text.strip_prefix(WIDTH)?.split_once(' ')?;
+    let op = Property::CountOfPaths.ops().iter().copied().find(|one| one.as_str() == op)?;
+    Some((op, units.parse::<f64>().ok().filter(|n| n.is_finite())?))
 }
 
 fn about(rule: &Rule) -> About {
     match (&rule.value, rule.property) {
         (RuleValue::Text(text), Property::Custom) if text == EMPTY || text == EMPTY_OR_SPACE => About::Empty,
         (RuleValue::Text(text), Property::Custom) if rule.op == RuleOp::Is && day_in(text).is_some() => About::Since,
+        (RuleValue::Text(text), Property::Custom) if rule.op == RuleOp::Is && width_in(text).is_some() => About::Width,
         (_, property) => About::Is(property),
     }
 }
@@ -173,11 +242,17 @@ fn count(tree: &RuleTree) -> usize {
     tree.rules.iter().map(below).sum()
 }
 
+/// Whether a property that holds or not is something a glyph has, and not something it is.
+fn is_had(property: Property) -> bool {
+    !matches!(property, Property::ExportGlyph | Property::IsAutoAligned | Property::MetricsKeysOutOfSync | Property::MasterCompatible)
+}
+
 impl RuleWords {
     fn about(&self, about: About) -> &str {
         let property = match about {
             About::Empty => return self.empty.as_str(),
             About::Since => return self.since.as_str(),
+            About::Width => return self.width.as_str(),
             About::Is(property) => property,
         };
         match property {
@@ -215,30 +290,25 @@ impl RuleWords {
 
     fn op(&self, op: RuleOp) -> &str {
         match op {
-            RuleOp::Is => self.is.as_str(),
-            RuleOp::IsNot => self.is_not.as_str(),
+            RuleOp::Is | RuleOp::Eq => self.is.as_str(),
+            RuleOp::IsNot | RuleOp::Ne => self.is_not.as_str(),
             RuleOp::Contains => self.contains.as_str(),
             RuleOp::DoesNotContain => self.lacks.as_str(),
             RuleOp::BeginsWith => self.begins.as_str(),
             RuleOp::EndsWith => self.ends.as_str(),
             RuleOp::Matches => self.matches.as_str(),
-            RuleOp::Eq | RuleOp::Ne | RuleOp::Lt | RuleOp::Le | RuleOp::Gt | RuleOp::Ge => op.label(),
-        }
-    }
-
-    fn matching(&self, kind: GroupKind) -> &str {
-        match kind {
-            GroupKind::All => self.all.as_str(),
-            GroupKind::Any => self.any.as_str(),
-            GroupKind::None => self.none.as_str(),
+            RuleOp::Lt => self.less.as_str(),
+            RuleOp::Le => self.at_most.as_str(),
+            RuleOp::Gt => self.greater.as_str(),
+            RuleOp::Ge => self.at_least.as_str(),
         }
     }
 }
 
-/// The marks by the color each is kept as: orange, red and dark green, as `glyph.setColorLabel` numbers them.
+/// The labels by the color each is kept as: orange, red and dark green, as `glyph.setColorLabel` numbers them.
 const COLORS: [(u8, usize); 3] = [(1, 0), (0, 1), (5, 2)];
 
-/// The color a rule about marks looks for.
+/// The color a rule about labels looks for.
 fn mark_in(rule: &Rule) -> Option<u8> {
     if let RuleValue::Number(n) = rule.value { Some(n as u8) } else { None }
 }
@@ -246,180 +316,172 @@ fn mark_in(rule: &Rule) -> Option<u8> {
 /// What the rows are drawn with.
 struct Page<'a> {
     words: &'a RuleWords,
-    glyphs: &'a GlyphsWords,
     kinds: &'a LetterWords,
     /// The day a rule about changes begins with.
     day: &'a str,
-    slot: egui::Id,
     /// The tree takes more rules.
     room: bool,
 }
 
-/// A row of the pane with room for `parts` controls beside each other.
-fn columns(ui: &mut Ui, parts: usize) -> Vec<Rect> {
-    let rect = ui.allocate_space(vec2(ui.available_width(), size::row(CONTROL))).1;
-    let count = parts.max(1) as f32;
-    let wide = ((rect.width() - (count - 1.0) * gap::XS) / count).max(1.0);
-    (0..parts).map(|i| Rect::from_min_size(rect.min + vec2(i as f32 * (wide + gap::XS), 0.0), vec2(wide, rect.height()))).collect()
-}
-
-fn pick_in<T: Clone + PartialEq + Send + Sync + 'static>(ui: &mut Ui, rect: Rect, name: &str, now: &T, choices: &[Choice<T>]) -> Option<T> {
-    let layout = egui::Layout::left_to_right(egui::Align::Center);
-    kit::part(ui, rect, name, layout, |ui| kit::pick(ui, name, now, choices, rect.width())).filter(|picked| picked != now)
+/// The rooms of a rule: its property, its comparison, its value, and the trash can.
+fn columns(ui: &mut Ui) -> [Rect; 4] {
+    let rect = panel::one(ui);
+    let trash = Rect::from_center_size(pos2(rect.right() - part::slot() / 2.0, rect.center().y), vec2(part::slot(), part::slot()));
+    let right = trash.left() - part::S;
+    // The rules of a group within groups have less room.
+    let half = ((right - rect.left() - 2.0 * part::S) / 3.0).max(1.0);
+    let property = Rect::from_min_size(rect.min, vec2(PROPERTY.min(half), rect.height()));
+    let comparison = Rect::from_min_size(pos2(property.right() + part::S, rect.top()), vec2(COMPARISON.min(half), rect.height()));
+    let value = Rect::from_min_max(pos2(comparison.right() + part::S, rect.top()), pos2(right, rect.bottom()));
+    [property, comparison, value, trash]
 }
 
 impl Page<'_> {
-    /// The button that adds a rule, with what one asks for most at the top.
-    fn add(&self, ui: &mut Ui, depth: usize) -> Option<New> {
-        let entry = |about: About, on: bool| {
-            let words = match (about, on) {
-                (About::Is(property), false) => format!("{}: {}", self.words.about(About::Is(property)), self.words.no.as_str()),
-                (about, _) => self.words.about(about).to_string(),
-            };
-            Choice::new(New::Rule(about, on), words)
-        };
-        let is = About::Is;
-        let mut choices = vec![
-            entry(About::Empty, true),
-            entry(is(Property::HasUnicode), false),
-            entry(is(Property::HasKerningGroups), false),
-            entry(is(Property::HasComponents), true),
-            entry(About::Since, true),
-            entry(is(Property::MasterCompatible), false),
-            Choice::separator(),
-        ];
-        let first = [Property::HasUnicode, Property::HasKerningGroups, Property::HasComponents, Property::MasterCompatible];
-        choices.extend(Property::ALL.iter().filter(|p| !first.contains(p)).map(|p| entry(is(*p), true)));
-        if depth + 1 < MAX_GROUP_DEPTH {
-            choices.push(Choice::separator());
-            choices.push(Choice::new(New::Group, self.words.group.as_str().to_string()));
+    /// Which rules of a group must hold.
+    fn matching(&self, ui: &mut Ui, rect: Rect, tree: &mut RuleTree) {
+        let mut kinds = vec![Segment::words(GroupKind::All, self.words.all.as_str()), Segment::words(GroupKind::Any, self.words.any_rule.as_str())];
+        // A set from elsewhere may have it.
+        if tree.kind == GroupKind::None {
+            kinds.push(Segment::words(GroupKind::None, self.words.no_rule.as_str()));
         }
-        let button = kit::button(ui, self.words.add.as_str(), true, self.room);
-        kit::picked(Menu::new(self.words.add.as_str().to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked, ui)
+        if let Some(kind) = panel::segments(ui, rect, Some(tree.kind), &kinds) {
+            tree.kind = kind;
+        }
     }
 
-    /// The rows of a group. The depth is capped by whoever read the tree, and by [`Page::add`].
+    /// The rows of a group and the button that adds one. The depth is capped by whoever read the tree, and by
+    /// [`Page::what`].
     fn group(&self, ui: &mut Ui, tree: &mut RuleTree, depth: usize) {
-        if tree.rules.len() > 1 || tree.kind != GroupKind::All {
-            for rect in columns(ui, 1) {
-                let all = [GroupKind::All, GroupKind::Any, GroupKind::None];
-                let choices: Vec<Choice<GroupKind>> = all.into_iter().map(|k| Choice::new(k, self.words.matching(k).to_string())).collect();
-                if let Some(kind) = pick_in(ui, rect, self.words.matching.as_str(), &tree.kind, &choices) {
-                    tree.kind = kind;
-                }
-            }
-        }
         let mut gone = None;
         for (i, node) in tree.rules.iter_mut().enumerate() {
-            let stays = ui.push_id(("rule", depth, i), |ui| match node {
-                RuleNode::Rule(rule) => self.rule(ui, rule),
-                RuleNode::Group(group) => {
-                    let stays = self.title(ui, self.words.group.as_str());
-                    if depth + 1 < MAX_GROUP_DEPTH {
-                        ui.indent(("group", depth, i), |ui| self.group(ui, group, depth + 1));
-                    }
-                    stays
-                }
-            });
-            if !stays.inner {
+            if !ui.push_id(("rule", depth, i), |ui| self.row(ui, node, depth)).inner {
                 gone = Some(i);
             }
         }
         if let Some(i) = gone {
             tree.rules.remove(i);
         }
-        ui.add_space(gap::XS);
-        match self.add(ui, depth) {
-            Some(New::Rule(about, on)) => tree.rules.push(RuleNode::Rule(rule(about, on, self.day))),
-            Some(New::Group) => {
-                let first = RuleNode::Rule(rule(About::Empty, true, self.day));
-                tree.rules.push(RuleNode::Group(RuleTree { kind: GroupKind::Any, rules: vec![first] }));
-            }
-            None => {}
+        let button = Button::new(self.words.add.as_str()).icon(Icon::Plus).off(!self.room);
+        let row = panel::one(ui);
+        let rect = Rect::from_min_size(row.min, vec2(button.width(ui).min(row.width()), row.height()));
+        if ui.push_id(("add", depth), |ui| button.show(ui, rect).clicked()).inner {
+            tree.rules.push(RuleNode::Rule(rule(About::Is(Property::HasUnicode), self.day)));
         }
     }
 
-    /// The button at the end of a row; `false` once it was pressed. Gives the room before it too.
-    fn close(&self, ui: &mut Ui) -> (Rect, bool) {
-        let rect = ui.allocate_space(vec2(ui.available_width(), size::row(CONTROL))).1;
-        let side = size::icon_button();
-        let button = Rect::from_min_max(egui::pos2(rect.right() - side, rect.top()), rect.max);
-        let layout = egui::Layout::left_to_right(egui::Align::Center);
-        let pressed =
-            kit::part(ui, button, "remove", layout, |ui| kit::icon_button(ui, Icon::Close, self.words.remove.as_str(), "", None, true).clicked());
-        (Rect::from_min_max(rect.min, egui::pos2(button.left(), rect.bottom())), !pressed)
-    }
-
-    fn title(&self, ui: &mut Ui, words: &str) -> bool {
-        let (rect, stays) = self.close(ui);
-        kit::lay_line(ui, rect.left_center() + vec2(gap::S, 0.0), words, bold(size::TEXT), Look::of(ui).text, rect.width() - gap::S);
+    /// The row of a rule, or that of a group with its rules below it. `false` when it is to go.
+    fn row(&self, ui: &mut Ui, node: &mut RuleNode, depth: usize) -> bool {
+        let [property, comparison, value, trash] = columns(ui);
+        let now = match node {
+            RuleNode::Rule(rule) => What::Rule(about(rule)),
+            RuleNode::Group(_) => What::Group,
+        };
+        let stays = !IconButton::new(Icon::Trash, self.words.delete.as_str()).quiet().show(ui, trash).clicked();
+        match self.what(ui, property, now, depth) {
+            Some(What::Rule(about)) => *node = RuleNode::Rule(rule(about, self.day)),
+            Some(What::Group) => {
+                // The rule becomes the first one of the group.
+                let first = node.clone();
+                *node = RuleNode::Group(RuleTree { kind: GroupKind::Any, rules: vec![first] });
+            }
+            None => match node {
+                RuleNode::Rule(rule) => self.rule(ui, (comparison, value), rule),
+                RuleNode::Group(group) => {
+                    self.matching(ui, comparison.union(value), group);
+                    if depth + 1 < MAX_GROUP_DEPTH {
+                        let mut room = ui.available_rect_before_wrap();
+                        room.min.x += INWARD;
+                        ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| self.group(ui, group, depth + 1));
+                    }
+                }
+            },
+        }
         stays
     }
 
-    /// A rule: what it looks at, and under it the comparison and the value. `false` when it is to go.
-    fn rule(&self, ui: &mut Ui, now: &mut Rule) -> bool {
-        let (rect, stays) = self.close(ui);
-        let what = about(now);
-        let every = [About::Empty, About::Since].into_iter().chain(Property::ALL.iter().map(|p| About::Is(*p)));
-        let choices: Vec<Choice<About>> = every.map(|a| Choice::new(a, self.words.about(a).to_string())).collect();
-        if let Some(to) = pick_in(ui, rect, self.words.property.as_str(), &what, &choices) {
-            *now = rule(to, true, self.day);
-            return stays;
+    /// The list of what a rule can look at.
+    fn what(&self, ui: &mut Ui, rect: Rect, now: What, depth: usize) -> Option<What> {
+        let others = Property::ALL.iter().map(|p| About::Is(*p)).filter(|about| !FIRST.contains(about));
+        let every = FIRST.into_iter().chain(others);
+        let mut choices: Vec<Choice<What>> = every.map(|about| Choice::new(What::Rule(about), self.words.about(about))).collect();
+        if now == What::Group || depth + 2 < MAX_GROUP_DEPTH {
+            choices.push(Choice::new(What::Group, self.words.group.as_str()).off(!self.room));
         }
-        match what {
+        List::new(self.words.property.as_str(), Some(&now), &choices).show(ui, rect)
+    }
+
+    fn ops(&self, ui: &mut Ui, rect: Rect, now: RuleOp, all: &[RuleOp]) -> Option<RuleOp> {
+        let choices: Vec<Choice<RuleOp>> = all.iter().map(|op| Choice::new(*op, self.words.op(*op))).collect();
+        List::new(self.words.comparison.as_str(), Some(&now), &choices).show(ui, rect)
+    }
+
+    /// The list of the two values of something that holds or not. What a glyph `has` is any or none, what it is yes or no.
+    fn holds(&self, ui: &mut Ui, rect: Rect, now: bool, has: bool) -> Option<bool> {
+        let (yes, no) = if has { (&self.words.any, &self.words.nothing) } else { (&self.words.yes, &self.words.no) };
+        let choices = [Choice::new(true, yes.as_str()), Choice::new(false, no.as_str())];
+        List::new(self.words.value.as_str(), Some(&now), &choices).show(ui, rect)
+    }
+
+    fn typed(&self, ui: &mut Ui, rect: Rect, text: &str, bad: bool) -> Option<String> {
+        Text::new(self.words.value.as_str(), Some(text)).bad(bad).show(ui, rect)
+    }
+
+    /// The comparison and the value of a rule.
+    fn rule(&self, ui: &mut Ui, (comparison, value): (Rect, Rect), now: &mut Rule) {
+        let bad = now.compile().is_err();
+        match about(now) {
             About::Empty => {
-                if let Some(yes) = self.yes_no(ui, now.op != RuleOp::IsNot) {
-                    *now = rule(About::Empty, yes, self.day);
+                let _ = self.ops(ui, comparison, RuleOp::Is, &[RuleOp::Is]);
+                if let Some(yes) = self.holds(ui, value, now.op != RuleOp::IsNot, false) {
+                    now.op = if yes { RuleOp::Is } else { RuleOp::IsNot };
                 }
             }
             About::Since => {
-                let day = match &now.value {
-                    RuleValue::Text(text) => day_in(text).unwrap_or_default().to_string(),
-                    _ => String::new(),
-                };
-                for rect in columns(ui, 1) {
-                    if let Some(day) = self.typed(ui, rect, &day, LONG_AGO) {
-                        *now = rule(About::Since, true, day.trim().trim_matches('"'));
-                    }
+                let _ = self.ops(ui, comparison, RuleOp::Is, &[RuleOp::Is]);
+                let day = if let RuleValue::Text(text) = &now.value { day_in(text).unwrap_or_default().to_string() } else { String::new() };
+                if let Some(day) = self.typed(ui, value, &day, bad) {
+                    *now = rule(About::Since, day.trim().trim_matches('"'));
                 }
             }
-            About::Is(property) if property.value_kind() == "bool" => {
-                let holds = matches!(now.value, RuleValue::Bool(true)) == (now.op != RuleOp::IsNot);
-                if let Some(yes) = self.yes_no(ui, holds) {
-                    now.op = RuleOp::Is;
+            About::Width => {
+                let kept = if let RuleValue::Text(text) = &now.value { width_in(text) } else { None };
+                let (op, units) = kept.unwrap_or((RuleOp::Gt, 0.0));
+                if let Some(op) = self.ops(ui, comparison, op, Property::CountOfPaths.ops()) {
+                    *now = width(op, units);
+                }
+                if let Some(units) = self.typed(ui, value, &kit::number(units), bad).and_then(|text| number_in(&text)) {
+                    *now = width(op, units);
+                }
+            }
+            About::Is(property) => {
+                if let Some(op) = self.ops(ui, comparison, now.op, property.ops()) {
+                    now.op = op;
+                }
+                self.value(ui, value, now, property, bad);
+            }
+        }
+    }
+
+    fn value(&self, ui: &mut Ui, rect: Rect, now: &mut Rule, property: Property, bad: bool) {
+        let words = self.words;
+        // A value kept by its text, with the words for each; one that is not among them stays as it is.
+        let of_text: Vec<(&str, &str)> = match property.value_kind() {
+            "bool" => {
+                if let Some(yes) = self.holds(ui, rect, matches!(now.value, RuleValue::Bool(true)), is_had(property)) {
                     now.value = RuleValue::Bool(yes);
                 }
+                return;
             }
-            About::Is(property) => self.compared(ui, now, property),
-        }
-        ui.add_space(gap::XS);
-        stays
-    }
-
-    fn yes_no(&self, ui: &mut Ui, now: bool) -> Option<bool> {
-        let choices = [Choice::new(true, self.words.yes.as_str().to_string()), Choice::new(false, self.words.no.as_str().to_string())];
-        columns(ui, 1).into_iter().find_map(|rect| pick_in(ui, rect, self.words.value.as_str(), &now, &choices))
-    }
-
-    fn typed(&self, ui: &mut Ui, rect: Rect, text: &str, hint: &str) -> Option<String> {
-        let id = self.slot.with(ui.scope_id()).with("rule value");
-        kit::typed(ui, rect, id, self.words.value.as_str(), text, hint, false).entered
-    }
-
-    /// The comparison and the value of a rule, beside each other where the words of both have room, else in two rows.
-    fn compared(&self, ui: &mut Ui, now: &mut Rule, property: Property) {
-        // A value kept by its text, with the words for each; one that is not among them stays as it is.
-        let words = self.words;
-        let of_text: Vec<(&str, &str)> = match property.value_kind() {
+            "color" => return self.mark(ui, rect, now),
             "category" => vec![
-                ("Letter", self.glyphs.letter.as_str()),
-                ("Letter/Uppercase", self.glyphs.capital.as_str()),
-                ("Letter/Lowercase", self.glyphs.small.as_str()),
+                ("Letter", words.letter.as_str()),
+                ("Letter/Uppercase", words.upper.as_str()),
+                ("Letter/Lowercase", words.lower.as_str()),
                 ("Letter/Smallcaps", words.small_caps.as_str()),
-                ("Number", self.glyphs.figure.as_str()),
-                ("Punctuation", self.glyphs.punctuation.as_str()),
-                ("Symbol", self.glyphs.symbol.as_str()),
-                ("Mark", self.glyphs.accent.as_str()),
+                ("Number", words.figure.as_str()),
+                ("Punctuation", words.punctuation.as_str()),
+                ("Symbol", words.symbol.as_str()),
+                ("Mark", words.accent.as_str()),
                 ("Separator", words.space.as_str()),
                 ("Other", words.other.as_str()),
             ],
@@ -429,147 +491,179 @@ impl Page<'_> {
                 ("smallCaps", words.small_caps.as_str()),
                 ("minor", words.minor.as_str()),
                 ("other", words.other.as_str()),
-                ("noCase", words.no_case.as_str()),
+                ("noCase", words.nothing.as_str()),
             ],
-            _ => Vec::new(),
-        };
-        let marks = property.value_kind() == "color";
-        let picked = match &now.value {
-            _ if marks => self.mark_words(mark_in(now)),
-            RuleValue::Text(text) => of_text.iter().find(|(value, _)| value == text).map(|(_, words)| (*words).to_string()).unwrap_or_default(),
-            _ => String::new(),
-        };
-        let half = (ui.available_width() - gap::XS) / 2.0;
-        let whole = [words.op(now.op), &picked].iter().all(|words| kit::pick_width(ui, words) <= half);
-        let rooms = if whole { columns(ui, 2) } else { [columns(ui, 1), columns(ui, 1)].concat() };
-        let [compare, value] = rooms.as_slice() else { return };
-        let ops: Vec<Choice<RuleOp>> = property.ops().iter().map(|op| Choice::new(*op, words.op(*op).to_string())).collect();
-        if let Some(op) = pick_in(ui, *compare, words.comparison.as_str(), &now.op, &ops) {
-            now.op = op;
-        }
-        if marks {
-            self.mark(ui, *value, now);
-            return;
-        }
-        if of_text.is_empty() {
-            let shown = match &now.value {
-                RuleValue::Text(text) => text.clone(),
-                RuleValue::Number(n) => kit::number(*n),
-                RuleValue::Bool(_) | RuleValue::NotSet => String::new(),
-            };
-            if let Some(text) = self.typed(ui, *value, &shown, "") {
-                now.value = if property.value_kind() == "number" {
-                    let number = text.trim().parse::<f64>().ok().filter(|n| n.is_finite());
-                    number.map_or_else(|| now.value.clone(), RuleValue::Number)
-                } else {
-                    RuleValue::Text(text)
+            _ => {
+                let shown = match &now.value {
+                    RuleValue::Text(text) => text.clone(),
+                    RuleValue::Number(n) => kit::number(*n),
+                    RuleValue::Bool(_) | RuleValue::NotSet => String::new(),
                 };
+                if let Some(text) = self.typed(ui, rect, &shown, bad) {
+                    if property.value_kind() != "number" {
+                        now.value = RuleValue::Text(text);
+                    } else if let Some(number) = number_in(&text) {
+                        now.value = RuleValue::Number(number);
+                    }
+                }
+                return;
             }
-            return;
-        }
+        };
         let text = if let RuleValue::Text(text) = &now.value { text.clone() } else { String::new() };
-        let mut choices: Vec<Choice<String>> = of_text.iter().map(|(value, words)| Choice::new((*value).to_string(), (*words).to_string())).collect();
+        let mut choices: Vec<Choice<String>> = of_text.iter().map(|(value, words)| Choice::new((*value).to_string(), *words)).collect();
         if !of_text.iter().any(|(value, _)| *value == text) {
             choices.push(Choice::new(text.clone(), text.clone()));
         }
-        if let Some(picked) = pick_in(ui, *value, words.value.as_str(), &text, &choices) {
+        if let Some(picked) = List::new(words.value.as_str(), Some(&text), &choices).show(ui, rect) {
             now.value = RuleValue::Text(picked);
         }
     }
 
-    /// What a mark kept as `color` is called; another color of the font by its number.
-    fn mark_words(&self, color: Option<u8>) -> String {
-        let Some(color) = color else { return self.kinds.no_mark.as_str().to_string() };
-        COLORS.iter().find(|(known, _)| *known == color).map_or_else(|| color.to_string(), |(_, mark)| self.kinds.mark(*mark).to_string())
-    }
-
-    /// The marks by the color each is kept as; another color of the font stays among them by its number.
+    /// The labels by the color each is kept as; another color of the font stays among them by its number.
     fn mark(&self, ui: &mut Ui, rect: Rect, now: &mut Rule) {
         let color = mark_in(now);
         let other = color.filter(|c| COLORS.iter().all(|(known, _)| known != c));
         let all = std::iter::once(None).chain(COLORS.iter().map(|(color, _)| Some(*color))).chain(other.map(Some));
-        let choices: Vec<Choice<Option<u8>>> = all.map(|color| Choice::new(color, self.mark_words(color))).collect();
-        if let Some(picked) = pick_in(ui, rect, self.words.value.as_str(), &color, &choices) {
+        let called = |color: Option<u8>| {
+            let Some(color) = color else { return self.words.nothing.as_str().to_string() };
+            let known = COLORS.iter().find(|(known, _)| *known == color);
+            known.map_or_else(|| color.to_string(), |(_, mark)| self.kinds.mark(*mark).to_string())
+        };
+        let choices: Vec<Choice<Option<u8>>> = all.map(|color| Choice::new(color, called(color))).collect();
+        if let Some(picked) = List::new(self.words.value.as_str(), Some(&color), &choices).show(ui, rect) {
             now.value = picked.map_or(RuleValue::NotSet, |c| RuleValue::Number(f64::from(c)));
         }
     }
 }
 
+fn number_in(text: &str) -> Option<f64> {
+    text.trim().replace(',', ".").replace('\u{2212}', "-").parse::<f64>().ok().filter(|n| n.is_finite())
+}
+
 impl Glyphs {
-    /// The button at the end of the field opens the rules, and closes them again.
-    pub(super) fn turn_rules(&mut self, ui: &Ui) {
-        if self.rules.open {
-            self.close_rules();
-        } else {
-            let tree = RuleTree { kind: GroupKind::All, rules: Vec::new() };
-            self.rules = Rules { open: true, tree: Some(tree), own: None };
-        }
-        ui.ctx().request_repaint();
+    /// Opens New Smart Set with one rule.
+    pub(super) fn open_smart(&mut self, cx: &mut PlaceCx<'_>) {
+        let first = RuleNode::Rule(rule(About::Is(Property::Category), LONG_AGO));
+        let smart = Smart {
+            own: None,
+            name: new_set_name(&cx.old_window().session),
+            tree: RuleTree { kind: GroupKind::All, rules: vec![first] },
+            shelf: self.sets_in,
+            found: None,
+            refused: None,
+            waits: false,
+        };
+        self.open = Some(dialog::Open::Smart(Box::new(smart)));
     }
 
-    pub(super) fn close_rules(&mut self) {
-        self.rules = Rules::default();
-        self.show.rules = None;
+    /// Opens the rules of the own set at `path`.
+    pub(super) fn open_rules(&mut self, path: &[String]) {
+        let Some(own) = self.known.own.iter().find(|o| o.path == path) else { return };
+        let Some(tree) = own.rules.clone() else { return };
+        let shelf = data::shelf_of(path);
+        let smart = Smart { own: Some((path.to_vec(), shelf)), name: own.name.clone(), tree, shelf, found: None, refused: None, waits: false };
+        self.open = Some(dialog::Open::Smart(Box::new(smart)));
     }
 
-    /// Opens the rules of the own set at `path`: all letters show, narrowed by them.
-    pub(super) fn open_rules(&mut self, path: &[String], ui: &Ui) {
-        let Some(tree) = self.known.own.iter().find(|o| o.path == path).and_then(|o| o.rules.clone()) else { return };
-        self.show_set(Set::All, ui);
-        self.show.rules = Some(Rc::new(tree.clone()));
-        self.rules = Rules { open: true, tree: Some(tree.clone()), own: Some((path.to_vec(), tree)) };
-    }
-
-    /// The rows of rules, under the field of the left pane.
-    pub(super) fn rule_rows(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, glyphs: &GlyphsWords, kinds: &LetterWords) {
-        let Some(mut tree) = self.rules.tree.clone() else { return };
+    pub(super) fn smart_dialog(&mut self, ui: &mut Ui, mut smart: Box<Smart>, cx: &mut PlaceCx<'_>, glyphs: &GlyphsWords) -> Option<Box<Smart>> {
         let words = Env::of(ui).words::<RuleWords>();
+        let kinds = Env::of(ui).words::<LetterWords>();
+        let font = Arc::clone(&cx.view.doc.font);
+        let read = smart.tree.compile().is_ok();
+        if read && !smart.found.as_ref().is_some_and(|f| Arc::ptr_eq(&f.font, &font) && f.tree == smart.tree) {
+            let count = data::found_by(cx, &smart.tree).map_or(0, |names| names.len());
+            smart.found = Some(Found { font, tree: smart.tree.clone(), count });
+        }
+        let line = match &smart.found {
+            Some(found) if read => fill(glyphs.letters.as_str(), "count", &found.count.to_string()),
+            _ => String::new(),
+        };
         let day = self.known.facts.day.clone().unwrap_or_else(|| LONG_AGO.to_string());
-        let room = count(&tree) < MAX_RULES;
-        let page = Page { words: &words, glyphs, kinds, day: &day, slot: cx.slot, room };
-        let before = tree.clone();
-        let (mut keep, mut save, mut close) = (false, false, false);
-        inset(ui, gap::M, |ui| {
-            let title = self.rules.own.as_ref().and_then(|(path, _)| path.last()).map_or(words.filter.as_str(), String::as_str);
-            close = !page.title(ui, title);
-            page.group(ui, &mut tree, 0);
-            if let Some(why) = self.known.unread.clone().filter(|_| self.show.rules.is_some()) {
-                let look = Look::of(ui);
-                kit::sign(ui, Icon::Warning, words.unread.as_str(), words.filter.as_str(), look.warn).on_hover_text(why);
-            }
-            if tree.rules.is_empty() {
-                return;
-            }
-            ui.add_space(gap::XS);
-            match &self.rules.own {
-                Some((_, kept)) => save = kit::button(ui, words.save.as_str(), true, *kept != tree).clicked(),
-                None => keep = kit::button(ui, words.keep.as_str(), true, true).clicked(),
-            }
+        let page = Page { words: &words, kinds: &kinds, day: &day, room: count(&smart.tree) < MAX_RULES };
+        let now = &*smart;
+        let (title, main) = if now.own.is_some() { (&words.change, &words.save) } else { (&words.title, &words.add_set) };
+        let off = !read || now.waits || now.tree.rules.is_empty() || now.name.trim().is_empty();
+        let (done, closed) = dialog::show(ui, "glyphs.smartSet", title.as_str(), WIDE, |ui| {
+            let (mut name, mut tree, mut shelf) = (None, now.tree.clone(), None);
+            panel::dialog(ui, "smart set", |ui| {
+                let field = panel::row(ui, words.set_name.as_str());
+                name = Text::new(words.set_name.as_str(), Some(&now.name)).bad(now.name.trim().is_empty()).show(ui, field);
+                let field = panel::row(ui, words.matching.as_str());
+                ui.push_id("match", |ui| page.matching(ui, field, &mut tree));
+                ui.add_space(part::XS);
+                page.group(ui, &mut tree, 0);
+                ui.add_space(part::XS);
+                let field = panel::row(ui, words.save_in.as_str());
+                let shelves = [Segment::words(Shelf::Font, words.font.as_str()), Segment::words(Shelf::Computer, words.computer.as_str())];
+                shelf = panel::segments(ui, field, Some(now.shelf), &shelves);
+                if let Some(why) = now.refused.as_deref().or((!read).then_some(words.unread.as_str())) {
+                    dialog::refusal(ui, why);
+                }
+            });
+            let top = ui.cursor().top();
+            let press = panel::dialog_foot(ui, None, Button::new(words.cancel.as_str()), Button::new(main.as_str()).off(off));
+            dialog::beside_buttons(ui, top, &line);
+            (name, tree, shelf, press)
         });
-        if tree != before {
-            self.show.rules = (!tree.rules.is_empty()).then(|| Rc::new(tree.clone()));
-            self.adding = None;
-            self.rules.tree = Some(tree.clone());
-            ui.ctx().request_repaint();
-        }
-        if close {
-            self.close_rules();
-            ui.ctx().request_repaint();
-        } else if keep {
-            // The dialog asks for the name.
-            let mut params = json!({ "name": new_set_name(&cx.old_window().session), "rules": tree.to_json() });
-            if self.sets_in == Shelf::Font {
-                put(&mut params, "folder", json!(FONT_FILTERS));
+        let mut press = None;
+        if let Some((name, tree, shelf, pressed)) = done {
+            press = pressed;
+            if name.is_some() || shelf.is_some() || tree != smart.tree {
+                smart.refused = None;
+                ui.ctx().request_repaint();
             }
-            cx.run("dialog.open", json!({ "command": "fontView.addSmartFilter", "params": params, "title": words.keep.as_str() }));
-        } else if save && let Some((path, kept)) = &mut self.rules.own {
-            *kept = tree.clone();
-            let params = json!({ "filter": path_value(path), "rules": tree.to_json() });
-            // The reply has the sets read again.
-            cx.ask("own", "fontView.editFilter", params);
+            if let Some(name) = name {
+                smart.name = name;
+            }
+            smart.shelf = shelf.unwrap_or(smart.shelf);
+            smart.tree = tree;
         }
-        let rect = ui.allocate_space(vec2(ui.available_width(), gap::S)).1;
-        ui.painter().hline(rect.x_range(), rect.center().y, Look::of(ui).rule());
+        if closed || press == Some(DialogPress::Cancel) {
+            return None;
+        }
+        if press == Some(DialogPress::Main) && !off {
+            return self.keep_smart(smart, ui, cx);
+        }
+        Some(smart)
+    }
+
+    /// Makes the set, or changes it. The dialog waits for the answer; `None` where it need not.
+    fn keep_smart(&mut self, mut smart: Box<Smart>, ui: &Ui, cx: &mut PlaceCx<'_>) -> Option<Box<Smart>> {
+        let name = smart.name.trim().to_string();
+        match &smart.own {
+            None => {
+                let mut params = json!({ "name": name, "rules": smart.tree.to_json() });
+                if smart.shelf == Shelf::Font {
+                    put(&mut params, "folder", json!(FONT_FILTERS));
+                }
+                self.sets_in = smart.shelf;
+                cx.ask("dialog", "fontView.addSmartFilter", params);
+            }
+            Some((path, shelf)) if *shelf == smart.shelf => {
+                let params = json!({ "filter": path_value(path), "name": name, "rules": smart.tree.to_json() });
+                cx.ask("dialog", "fontView.editFilter", params);
+            }
+            Some((path, _)) => {
+                let own = OwnSet { name, path: path.clone(), names: Vec::new(), rules: Some(smart.tree.clone()) };
+                let (steps, there) = self.known.moved_set(&own);
+                self.moving = Some(there);
+                cx.ask("moved", "command.batch", json!({ "label": mine::label(ui, smart.shelf), "steps": steps }));
+                return None;
+            }
+        }
+        smart.waits = true;
+        Some(smart)
+    }
+
+    /// The set was made or changed: it shows.
+    pub(super) fn smart_made(&mut self, reply: &Value, cx: &mut PlaceCx<'_>) {
+        self.known.read_own(cx);
+        let path: Vec<String> =
+            reply.get("filter").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+        if self.known.own.iter().any(|own| own.path == path) {
+            self.show_every();
+            self.show.set = Set::Own(path);
+        }
     }
 }
 
@@ -577,17 +671,16 @@ impl Glyphs {
 mod tests {
     use super::*;
 
-    /// Every rule a press adds can be read by the engine and shows as what was picked, also after it was kept.
+    /// Every rule one picks can be read by the engine and shows as what was picked, also after it was kept.
     #[test]
     fn a_new_rule_is_read_and_keeps_what_it_looks_at() {
-        let every = [About::Empty, About::Since].into_iter().chain(Property::ALL.iter().map(|p| About::Is(*p)));
+        let every = [About::Empty, About::Since, About::Width].into_iter().chain(Property::ALL.iter().map(|p| About::Is(*p)));
         for what in every.filter(|a| *a != About::Is(Property::Custom)) {
-            for on in [true, false].into_iter().filter(|on| *on || what != About::Since) {
-                let tree = RuleTree { kind: GroupKind::All, rules: vec![RuleNode::Rule(rule(what, on, "2026-12-24"))] };
-                let again = RuleTree::from_json(&tree.to_json()).unwrap();
-                let Some(RuleNode::Rule(read)) = again.rules.first() else { panic!("{what:?} {on}") };
-                assert_eq!(about(read), what, "{what:?} {on}");
-            }
+            let tree = RuleTree { kind: GroupKind::All, rules: vec![RuleNode::Rule(rule(what, "2026-12-24"))] };
+            assert!(tree.compile().is_ok(), "{what:?}");
+            let again = RuleTree::from_json(&tree.to_json()).unwrap();
+            let Some(RuleNode::Rule(read)) = again.rules.first() else { panic!("{what:?}") };
+            assert_eq!(about(read), what, "{what:?}");
         }
     }
 
@@ -600,11 +693,11 @@ mod tests {
             let reply = s.execute("fontView.queryGlyphs", &json!({ "rules": tree.to_json() })).unwrap();
             reply["glyphs"].as_array().unwrap().iter().map(|n| n.as_str().unwrap().to_string()).collect()
         };
-        assert_eq!(ask(rule(About::Empty, true, "")), ["uni0061", "uni0600", "uniE000"]);
-        assert_eq!(ask(rule(About::Empty, false, "")), ["uni006E", "uni0020", "uni200D", "uni2800"]);
+        assert_eq!(ask(rule(About::Empty, "")), ["uni0061", "uni0600", "uniE000"]);
+        assert_eq!(ask(Rule { op: RuleOp::IsNot, ..rule(About::Empty, "") }), ["uni006E", "uni0020", "uni200D", "uni2800"]);
         let checks = crate::places::release::letters::empty(&s);
         assert_eq!(checks.iter().map(|n| &**n).collect::<Vec<_>>(), ["uni0061", "uni0600"]);
-        let kept = Rule { value: RuleValue::Text(EMPTY_OR_SPACE.to_string()), ..rule(About::Empty, true, "") };
+        let kept = Rule { value: RuleValue::Text(EMPTY_OR_SPACE.to_string()), ..rule(About::Empty, "") };
         assert_eq!(about(&kept), About::Empty);
     }
 }

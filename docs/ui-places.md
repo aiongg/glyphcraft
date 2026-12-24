@@ -217,8 +217,12 @@ the ranking by speakers are the owner's decision; keep them.
   letters there are change, not when a value does: a row must not leave from under the cell one types in.
 - **What is typed in a cell** belongs to the letters it was begun for (`Writing::names`). The press that ends the typing may
   already choose another letter.
-- **Rules** (`glyphs/rules.rs`) are the engine's `RuleTree`. They narrow whatever set shows (`Showing::rules`). Empty and
-  Changed since have no property of the engine and are kept as rules in its rule language. Empty means still to be drawn:
+- **The dialogs** (`glyphs/dialog.rs`): Add Glyphs, New Smart Set and Rename Glyphs. One is open at a time (`Glyphs::open`).
+  Its body may run twice in a pass, so it gives back what was pressed and changes nothing itself. A set or new names wait
+  for the engine's answer: the dialog closes with it, or says why not. `{"add": true}`, `"languages"` or `"sets"` opens Add
+  Glyphs from another place.
+- **Rules** (`glyphs/rules.rs`) are the engine's `RuleTree` and make a set of one's own that fills itself. Empty, Changed
+  since and Width have no property of the engine and are kept as rules in its rule language. Empty means still to be drawn:
   it leaves out what is meant to be blank (`isBlank` there, `glyphdata::is_blank` for a character), as Checks and Release do.
 - **Sets together** (`Showing::also`): sets of one group of the left pane add up, groups narrow each other (`Set::group`).
 - **What looks at every letter** (sets that fill themselves, letters out of step) waits while a button of the pointer is down.
@@ -274,11 +278,11 @@ the ranking by speakers are the owner's decision; keep them.
   without dots and its dots, by a list of our own, because Unicode has no decomposition for them; what lacks a part is to be
   drawn. The features `init`, `medi`, `fina` lead to the new forms in the same undo step (`joins` of `glyph.addGlyphs`).
 - **A letter the font's rules put together** (`ccmp` replaces it by a letter without dots and the dots) comes alone, under the
-  name and with the parts of the rule, and the page says so: forms of its own would never be reached.
+  name and with the parts of the rule: forms of its own would never be reached.
 - **Ranges** are two code points or two letters or figures of one kind: `U+1E00-1EFF`, `A-Z`, `а-я`, `0-9`, `A-Za-z`.
 - **Adding** is one `glyph.addGlyphs`: `Plan` in `glyphs/data.rs` puts parts before what is built from them and counts both
-  kinds for the button.
-- **`f_i` and `f_l`** typed on the page that adds letters propose `fi` and `fl` first, built from the same letters: only under
+  kinds for the dialog.
+- **`f_i` and `f_l`** typed in Add Glyphs propose `fi` and `fl` first, built from the same letters: only under
   those names the generated `liga` takes them. The joined name stands beside, left out until one presses it.
 - **In Start** a language also brings its marks, figures, punctuation and the space (`ready_letters::of_language`), so its
   number is larger there than in Glyphs, which counts letters.

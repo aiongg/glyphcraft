@@ -214,8 +214,6 @@ pub struct Showing {
     pub set: Set,
     /// More sets that show with it.
     pub also: Vec<Set>,
-    /// Rules that narrow what shows.
-    pub rules: Option<Rc<RuleTree>>,
     pub find: String,
     /// The accented letters stand beside the letter they are made of.
     pub beside: bool,
@@ -491,9 +489,9 @@ fn asks_blend(tree: &RuleTree) -> bool {
     })
 }
 
-/// The letters `rules` find, layer rules read at `master`; why not when a rule can't be read as it stands.
-fn found_by(cx: &mut PlaceCx<'_>, rules: &RuleTree, master: Option<&str>) -> Result<Vec<String>, String> {
-    let asked = json!({ "rules": rules.to_json(), "master": master, "knownCompatibility": !asks_blend(rules) });
+/// The letters `rules` find; why not when a rule can't be read as it stands.
+pub(super) fn found_by(cx: &mut PlaceCx<'_>, rules: &RuleTree) -> Result<Vec<String>, String> {
+    let asked = json!({ "rules": rules.to_json(), "knownCompatibility": !asks_blend(rules) });
     let found = cx.query("fontView.queryGlyphs", &asked)?;
     Ok(found.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect())
 }
@@ -649,8 +647,6 @@ pub struct Known {
     pub stale: Rc<HashSet<Arc<str>>>,
     /// The font they were looked up in.
     linked: Option<Arc<Font>>,
-    /// Why the rules that narrow the grid can't be read, while they can't.
-    pub unread: Option<String>,
     /// What the rules of the own sets found, and in which font.
     filled: Vec<(RuleTree, Vec<String>)>,
     filled_in: Option<Arc<Font>>,
@@ -856,7 +852,7 @@ impl Known {
                 set.names.clone_from(names);
                 continue;
             }
-            set.names = found_by(cx, rules, None).unwrap_or_default();
+            set.names = found_by(cx, rules).unwrap_or_default();
             self.filled.push((rules.clone(), set.names.clone()));
         }
     }
@@ -887,7 +883,12 @@ impl Known {
     /// the computer's stands back, so an undo loses nothing. Out of it, it becomes a set of this computer, unless the
     /// one that stood back is the same.
     pub fn moved(&self, path: &[String]) -> Option<(Value, Vec<String>)> {
-        let own = self.own.iter().find(|o| o.path == path)?;
+        self.own.iter().find(|o| o.path == path).map(|own| self.moved_set(own))
+    }
+
+    /// [`Known::moved`] for the set at the path of `own` with the name and the rules `own` has.
+    pub(super) fn moved_set(&self, own: &OwnSet) -> (Value, Vec<String>) {
+        let path = own.path.as_slice();
         let add = |name: &str, more: Value| {
             let (command, mut params) = match &own.rules {
                 Some(rules) => ("fontView.addSmartFilter", json!({ "name": name, "rules": rules.to_json() })),
@@ -900,14 +901,14 @@ impl Known {
         };
         if shelf_of(path) == Shelf::Computer {
             let steps = json!([add(&own.name, json!({ "folder": FONT_FILTERS }))]);
-            return Some((steps, vec![FONT_FILTERS.to_string(), own.name.clone()]));
+            return (steps, vec![FONT_FILTERS.to_string(), own.name.clone()]);
         }
         let remove = json!({ "command": "fontView.removeFilter", "params": { "filter": path_value(path) } });
         if let Some(same) = self.hidden.iter().find(|h| h.name == own.name && h.rules == own.rules && (own.rules.is_some() || h.names == own.names)) {
-            return Some((json!([remove]), same.path.clone()));
+            return (json!([remove]), same.path.clone());
         }
         let name = unique_name(&self.taken, &own.name);
-        Some((json!([add(&name, json!({})), remove]), vec!["filters".to_string(), name]))
+        (json!([add(&name, json!({})), remove]), vec!["filters".to_string(), name])
     }
 
     /// What the glyph data and the font say about the letter `name`.
@@ -1044,22 +1045,12 @@ impl Known {
         }
     }
 
-    /// The letters of `show`, in sections. `master` is the drawing whose widths sort them.
-    pub fn sections(&mut self, cx: &mut PlaceCx<'_>, show: &Showing, master: Option<&str>, words: &GlyphsWords, kinds: &LetterWords) -> Vec<Section> {
+    /// The letters of `show`, in sections.
+    pub fn sections(&mut self, cx: &mut PlaceCx<'_>, show: &Showing, words: &GlyphsWords, kinds: &LetterWords) -> Vec<Section> {
         let doc = Rc::clone(&cx.view.doc);
         let mut out = self.listed(cx, &doc, show, words, kinds);
         if show.find.trim().is_empty() && !show.also.is_empty() {
             out = self.together(cx, &doc, show, out, words, kinds);
-        }
-        self.unread = None;
-        if let Some(rules) = &show.rules {
-            match found_by(cx, rules, master) {
-                Ok(found) => {
-                    let found: HashSet<Arc<str>> = found.into_iter().map(Arc::from).collect();
-                    out = narrowed(out, &found, kinds);
-                }
-                Err(why) => self.unread = Some(why),
-            }
         }
         // What a search finds stands with the best first.
         if show.find.trim().is_empty() {
@@ -1218,14 +1209,6 @@ fn cleaned(sections: Vec<Section>, kinds: &LetterWords) -> Vec<Section> {
         out.push(Section::new(kinds.nothing.as_str(), Vec::new()));
     }
     out
-}
-
-/// Only the letters in `found`; those the font lacks have nothing a rule could look at.
-fn narrowed(mut sections: Vec<Section>, found: &HashSet<Arc<str>>, kinds: &LetterWords) -> Vec<Section> {
-    for section in &mut sections {
-        section.items.retain(|i| matches!(i, Item::Has(name) if found.contains(name)));
-    }
-    cleaned(sections, kinds)
 }
 
 /// The letters the font lacks in a group of their own: before those it has where one language or set shows, else after
