@@ -58,6 +58,7 @@ pub mod menu_tables;
 mod module_input;
 /// The thread limit of the compiler's per-glyph stages.
 pub use glyphcraft_compile::parallel;
+pub mod other_font;
 pub mod preview_font;
 pub mod preview_shapers;
 pub mod project;

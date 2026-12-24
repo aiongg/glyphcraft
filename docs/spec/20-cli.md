@@ -2062,6 +2062,21 @@ Engine commands: `source.diff` (the glyph part is `font.compareGlyphs`) and `sou
 A (BASE): the merge changes the document as one undo step and writes nothing. The window over
 them (`window.sourceDiff`) is M13.
 
+`document.takeFrom` takes glyphs and kerning pairs by name instead of by change: from a file (a
+compiled font too), from a version `file.listVersions` names, or from the document as it was last
+saved. One undo step, all or nothing. What it does beyond copying:
+
+- A glyph's parts that differ or are missing come along (`parts`: false leaves them), and the
+  glyphs built from a taken one follow it, as after any command.
+- Components that do not stand where automatic alignment would put them in the other font stay
+  where they are.
+- Masters go together by place and name, then by place, then by name; `master` takes one of them.
+- A pair gets the value it has there, or is removed where it has none. A group of the pair that no
+  glyph has here goes back to the glyphs that have it there.
+- A locked glyph is skipped and listed.
+
+Compare in the window runs this command.
+
 ### `outlines`
 
 Group of whole-font outline repairs and conversions that work on sources and on binary fonts alike: merge overlapping contours, set contour direction, add extreme points, round coordinates, convert between cubic and quadratic curves, and turn repeated shapes into components or components back into contours. Finding problems without changing anything is 'check outlines'.

@@ -249,6 +249,7 @@ mod subset_source;
 mod table_tree;
 mod tables_file;
 mod tables_import;
+mod take_from;
 mod transform_file;
 mod variation_sequences;
 pub mod variation_tools;
@@ -741,6 +742,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     proof::specs,
     proof_print::specs,
     sources::specs,
+    take_from::specs,
     audit_services::specs,
     audit_profiles::specs,
     audit_reports::specs,
