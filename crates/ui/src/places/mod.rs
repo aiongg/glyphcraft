@@ -386,6 +386,8 @@ pub enum Ask {
     Say(String),
     /// The same of a step that was just made, with a button that takes it back.
     SayUndo(String),
+    /// Say it with a button that opens these letters in Edit.
+    SayOpen(String, Vec<String>),
     /// Run a command the way a menu does.
     Fire(CommandRef),
     Fold {
@@ -580,6 +582,11 @@ impl PlaceCx<'_> {
         self.asks.push(Ask::Say(words.into()));
     }
 
+    /// [`PlaceCx::say`] with a button that opens `letters` in Edit.
+    pub fn say_open(&mut self, words: impl Into<String>, letters: Vec<String>) {
+        self.asks.push(Ask::SayOpen(words.into(), letters));
+    }
+
     /// [`PlaceCx::say`] of the undo step that was just made, with a button that takes it back.
     pub fn say_undo(&mut self, words: impl Into<String>) {
         self.asks.push(Ask::SayUndo(words.into()));
@@ -588,6 +595,12 @@ impl PlaceCx<'_> {
     /// The font as its file has it; `None` for one that was never saved: what it began as is no saved state.
     pub fn saved_font(&self) -> Option<Arc<glyphcraft_model::Font>> {
         self.app.session.active().filter(|doc| doc.path.is_some()).map(|doc| Arc::clone(&doc.saved))
+    }
+
+    /// Whether [`PlaceCx::saved_font`] is what was opened and no save: a compiled font or another file that is only read,
+    /// until Save As gives it a file of its own.
+    pub fn is_as_opened(&self) -> bool {
+        self.app.session.active().is_some_and(|doc| doc.view_only())
     }
 
     /// Holds the letter `name`, if the font has it.

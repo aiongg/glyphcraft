@@ -8,7 +8,7 @@ use craft::ui::contract::{PlainData, Tracked};
 pub use glyphcraft_engine::cmd::layer_display::{Placeholder, State, extra_nodes, out_of_scope, state, vertical_span};
 use glyphcraft_engine::cmd::layer_display::{display, resolved};
 use glyphcraft_engine::cmd::stroke::shown_outline;
-use glyphcraft_engine::model::glyphdata::GlyphData;
+use glyphcraft_engine::model::glyphdata::{Category, GlyphData, is_blank};
 use glyphcraft_engine::model::{Font, Glyph, Layer, LayerSide, Master};
 use glyphcraft_geom::BezPath;
 
@@ -82,6 +82,26 @@ pub struct ComponentMark {
     pub outline: BezPath,
     /// A placeholder's box corners in the edited glyph's units: bottom left, bottom right, top right, top left.
     pub placeholder: Option<[[f64; 2]; 4]>,
+    /// What stands in the box of a base glyph that has a character and is not drawn yet.
+    pub sign: Option<PartSign>,
+}
+
+/// The character of a part that is not drawn yet.
+#[derive(PlainData, Clone, Debug, PartialEq)]
+pub struct PartSign {
+    pub text: String,
+    /// It stands on another letter.
+    pub mark: bool,
+    /// The em, in font units.
+    pub em: f64,
+}
+
+/// The sign of the empty glyph `base`; `None` for one without a character that shows.
+fn part_sign(font: &Font, data: Option<&GlyphData>, base: &str) -> Option<PartSign> {
+    let codes = &font.glyph(base)?.unicodes;
+    let code = codes.first().copied().filter(|code| !is_blank(*code))?;
+    let category = data.and_then(|data| data.lookup(base, codes).category).map(|c| c.value);
+    Some(PartSign { text: char::from_u32(code)?.to_string(), mark: category == Some(Category::Mark), em: f64::from(font.units_per_em) })
 }
 
 pub fn project(model: &mut Tracked<CanvasModel>, files: &mut crate::canvas::color::ColorFiles, cx: &mut ProjectCx<'_>) {
@@ -125,7 +145,10 @@ pub fn edited_glyph(font: &Font, data: Option<&GlyphData>, glyph: &Glyph, full: 
     let components = d
         .components
         .into_iter()
-        .map(|c| ComponentMark { shape: c.shape, base: c.base, state: c.state, outline: c.outline, placeholder: c.placeholder })
+        .map(|c| {
+            let sign = (c.state == State::Placeholder(Placeholder::Empty)).then(|| part_sign(font, data, &c.base)).flatten();
+            ComponentMark { shape: c.shape, base: c.base, state: c.state, outline: c.outline, placeholder: c.placeholder, sign }
+        })
         .collect();
     let background = layer.info.background.as_ref().map(|bg| {
         let shown = Layer { shapes: bg.shapes.clone(), ..Layer::new(layer.master.clone(), layer.width) };

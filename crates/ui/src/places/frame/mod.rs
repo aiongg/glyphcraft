@@ -74,6 +74,8 @@ craft::ui::words! {
         places: "glyphcraftFrame.places" = "Places in this bar";
         save: "glyphcraftFrame.save" = "Save";
         undo: "glyphcraftFrame.undo" = "Undo";
+        /// On a message that tells of letters to draw: goes to them in Edit.
+        open: "glyphcraftFrame.open" = "Open";
         redo: "glyphcraftFrame.redo" = "Redo";
         panes: "glyphcraftFrame.panes" = "Panes on or off";
         search: "glyphcraftFrame.search" = "Search";
@@ -686,6 +688,10 @@ impl Places {
                 Ask::SayUndo(words) => {
                     let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
                     self.said = Some(said::Said::undoable(words, said::step_of(app), now));
+                }
+                Ask::SayOpen(words, letters) => {
+                    let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
+                    self.said = Some(said::Said::opening(words, letters, now));
                 }
                 Ask::Fire(command) => fire(self, app, command),
                 Ask::Fold { section, folded } => self.window.fold(place, section, folded),

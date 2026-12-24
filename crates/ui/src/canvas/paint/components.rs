@@ -6,7 +6,8 @@
 //! | component aligned horizontally only | the same in `component_shiftable` |
 //! | component placed by hand | the same in `component_manual` |
 //! | selected component or placeholder | its outline wider, in the tools' `selection` (`components.clickSelects`) |
-//! | empty base layer, missing base glyph, circular reference | a crossed box with a label, `component_placeholder` (`components.placeholder*`) |
+//! | empty base glyph that has a character | a box with the character in it, `component_to_draw` |
+//! | any other empty base layer, missing base glyph, circular reference | a crossed box with a label, `component_placeholder` (`components.placeholder*`) |
 //! | corner or cap component | a wide, faint band along the outline fitting it put in, `attachment_band` (`corner.highlightAndSelection`); a cap's band leaves out the stem's two sides |
 //! | selected corner component | the band in `attachment_band_selected` |
 //!
@@ -17,11 +18,12 @@
 //! The projection resolves outlines per engine revision, so composites follow a base glyph while it is being
 //! edited (`components.liveUpdateFromBaseGlyph`).
 
-use egui::{Align2, Color32, FontId, Shape, Stroke};
+use egui::{Align2, Color32, FontId, Rect, Shape, Stroke};
 
 use super::super::layers::PaintCx;
 use super::{fill_shapes, outline_shapes, screen};
-use crate::app::models::canvas::{ComponentMark, Placeholder, State};
+use crate::app::models::canvas::{ComponentMark, PartSign, Placeholder, State};
+use crate::places::shared::cell;
 
 /// Most outline elements the light fills of one glyph's components cover; components past it show their outline alone.
 /// Filling takes time in proportion to it, every frame.
@@ -31,7 +33,12 @@ pub fn paint(cx: &PaintCx<'_>) {
     cx.painter.extend(shapes(cx));
     let t = cx.tokens;
     for (mark, selected) in marks(cx) {
-        let (State::Placeholder(kind), Some([.., top_left])) = (mark.state, mark.placeholder) else { continue };
+        let (State::Placeholder(kind), Some(corners)) = (mark.state, mark.placeholder) else { continue };
+        if let Some(sign) = &mark.sign {
+            paint_sign(cx, sign, corners);
+            continue;
+        }
+        let [.., top_left] = corners;
         let Some(at) = screen(cx, top_left) else { continue };
         let why = match kind {
             Placeholder::Empty => &cx.words.empty,
@@ -40,6 +47,19 @@ pub fn paint(cx: &PaintCx<'_>) {
         };
         let label = format!("{}: {}", mark.base, why.as_str());
         cx.painter.text(at, Align2::LEFT_BOTTOM, label, FontId::proportional(t.label_size), stroke(cx, mark, selected).color);
+    }
+}
+
+/// Writes the character of a part that is not drawn yet in its box: a letter on the lower edge, which is its baseline, a
+/// mark in the middle.
+fn paint_sign(cx: &PaintCx<'_>, sign: &PartSign, corners: [[f64; 2]; 4]) {
+    let Some(points) = corners.iter().map(|p| screen(cx, *p)).collect::<Option<Vec<_>>>() else { return };
+    let room = Rect::from_points(&points);
+    let (size, colour) = ((sign.em * cx.camera.scale()) as f32, cx.tokens.component_to_draw);
+    if sign.mark {
+        cell::put_mark(cx.painter, &sign.text, room, size, colour);
+    } else {
+        cell::put_sign(cx.painter, &sign.text, room.center_bottom(), size, room.width(), colour);
     }
 }
 
@@ -70,7 +90,8 @@ fn stroke(cx: &PaintCx<'_>, mark: &ComponentMark, selected: bool) -> Stroke {
     if selected {
         Stroke::new(cx.tokens.component_selected_width, cx.tokens.tools.selection)
     } else {
-        Stroke::new(cx.tokens.component_outline_width, state_color(cx, mark.state))
+        let color = if mark.sign.is_some() { cx.tokens.component_to_draw } else { state_color(cx, mark.state) };
+        Stroke::new(cx.tokens.component_outline_width, color)
     }
 }
 
@@ -94,6 +115,9 @@ pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
                 let Some(points) = corners.iter().map(|p| screen(cx, *p)).collect::<Option<Vec<_>>>() else { continue };
                 let [a, b, c, d] = [0, 1, 2, 3].map(|i| points.get(i).copied().unwrap_or_default());
                 out.push(Shape::closed_line(points, stroke));
+                if mark.sign.is_some() {
+                    continue;
+                }
                 out.push(Shape::line_segment([a, c], stroke));
                 out.push(Shape::line_segment([b, d], stroke));
             }

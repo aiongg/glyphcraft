@@ -125,6 +125,25 @@ pub fn put_sign(painter: &Painter, sign: &str, foot: Pos2, size: f32, most: f32,
     }
 }
 
+/// Writes a mark without its letter, `size` points per em or as much smaller as it takes to fit, with the middle of its
+/// ink in the middle of `room`. Nothing shows for one the window's font does not have.
+pub fn put_mark(painter: &Painter, mark: &str, room: Rect, size: f32, colour: Color32) {
+    if !(room.is_finite() && room.is_positive() && size.is_finite() && size >= 1.0) {
+        return;
+    }
+    let (galley, by) = laid(painter, mark, size, colour);
+    let ink = galley.mesh_bounds;
+    if !(ink.is_finite() && ink.is_positive()) {
+        return;
+    }
+    let fits = (room.width() / (ink.width() * by)).min(room.height() / (ink.height() * by)).min(1.0);
+    let by = by * fits;
+    let at = room.center() - ink.center().to_vec2() * by;
+    let mut shape = TextShape::new(Pos2::ZERO, galley, colour);
+    shape.transform(TSTransform::new(at.to_vec2(), by));
+    painter.add(shape);
+}
+
 /// Writes `sign` on the baseline of its cell, no wider than the cell.
 pub fn stand_sign(painter: &Painter, view: &View, sign: &str, cell: Cell, colour: Color32) {
     let foot = pos2(cell.room.center().x, cell.base);

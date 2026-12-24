@@ -462,7 +462,7 @@ impl Layers {
                 let what = match &entry.from {
                     Source::Here => words.same.as_str().to_string(),
                     Source::Weights => words.other_weights.as_str().to_string(),
-                    Source::Saved => words.saved.as_str().to_string(),
+                    Source::Saved => super::take::saved_name(cx, words).to_string(),
                     Source::Open(id) => fonts.iter().find(|f| f.0 == *id).map_or_else(|| words.closed.as_str().to_string(), |f| f.1.clone()),
                     Source::File(path) => path.rsplit(['/', '\\']).next().unwrap_or_default().to_string(),
                 };
@@ -601,7 +601,7 @@ impl Layers {
             let was = saved.glyph(&held);
             was.is_some() && !matches!((was, cx.view.doc.font.glyph(&held)), (Some(a), Some(b)) if Arc::ptr_eq(a, b))
         });
-        if changed && wide(ui, Icon::Opened, words.saved.as_str()) {
+        if changed && wide(ui, Icon::Opened, super::take::saved_name(cx, words)) {
             self.behind.add(Source::Saved, None, Edge::Left);
         }
         let others: Vec<(u64, String)> = {
