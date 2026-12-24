@@ -109,13 +109,14 @@ pub enum KindOf {
     Punctuation,
     Symbol,
     Mark,
+    Space,
     Other,
     /// What the glyph data says.
     ByName,
 }
 
 impl KindOf {
-    pub const ALL: [KindOf; 9] = [
+    pub const ALL: [KindOf; 10] = [
         KindOf::Capital,
         KindOf::Small,
         KindOf::Letter,
@@ -123,6 +124,7 @@ impl KindOf {
         KindOf::Punctuation,
         KindOf::Symbol,
         KindOf::Mark,
+        KindOf::Space,
         KindOf::Other,
         KindOf::ByName,
     ];
@@ -136,6 +138,7 @@ impl KindOf {
             (Some("Punctuation"), _) => KindOf::Punctuation,
             (Some("Symbol"), _) => KindOf::Symbol,
             (Some("Mark"), _) => KindOf::Mark,
+            (Some("Separator" | "Space"), _) => KindOf::Space,
             _ => KindOf::Other,
         }
     }
@@ -150,6 +153,7 @@ impl KindOf {
             KindOf::Punctuation => ("Punctuation", None),
             KindOf::Symbol => ("Symbol", None),
             KindOf::Mark => ("Mark", None),
+            KindOf::Space => ("Separator", None),
             KindOf::Other => ("Other", None),
             KindOf::ByName => return (Value::Null, Value::Null),
         };
@@ -165,6 +169,7 @@ impl KindOf {
             KindOf::Punctuation => words.punctuation.as_str(),
             KindOf::Symbol => words.symbol.as_str(),
             KindOf::Mark => words.accent.as_str(),
+            KindOf::Space => words.blank.as_str(),
             KindOf::Other => words.other.as_str(),
             KindOf::ByName => words.by_code.as_str(),
         }

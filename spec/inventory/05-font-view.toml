@@ -340,13 +340,13 @@ label = "Remove Glyph"
 menu = ["Glyph"]
 shortcut = "Cmd+Delete"
 kind = "engine"
-params = "{glyphs: [names], components?: \"remove\" | \"decompose\", metricsKeys?: \"dissolve\" | \"keep\", confirm?: bool} → {removed, usedAsComponent, usedAsAttachment, metricsKeys, needs}"
+params = "{glyphs: [names], components?: \"remove\" | \"decompose\", metricsKeys?: \"dissolve\" | \"keep\", confirm?: bool} → {removed, usedAsComponent, usedAsAttachment, metricsKeys, usedInCode?, needs}"
 area = "font-view"
 milestone = "M4"
 summary = "Deletes the selected glyphs after a confirmation dialog (Remove / Cancel). Applies to glyphs selected in Font View, to the glyph being edited in Edit View and to a Text-tool selection; the minus button at the bottom left of Font View does the same. Follow-up choices cover glyphs used as components and metrics keys that point at a deleted glyph."
 ref = "Font View › Deleting Glyphs"
 status = "handbook"
-notes = "Corner, cap, segment and brush glyphs count as used too: `usedAsAttachment` lists their users and `components` answers for them (removeGlyph.usedAsComponent). The answers are parameters: without a needed `components` or `metricsKeys` answer the command refuses and names it; `confirm: false` changes nothing and returns what the dialog asks about (removeGlyph.confirm). Kerning pairs that name a removed glyph stay, as obsolete pairs until Clean Up removes them (kerning.obsoletePairs). Group membership leaves with the glyph. Documented, not yet observed. Release notes: deleting glyphs also clears width keys that name them (version 3, build 3091, updates.glyphsapp.com/Glyphs3.4-3434.html); GlyphCraft covers every metric field."
+notes = "Corner, cap, segment and brush glyphs count as used too: `usedAsAttachment` lists their users and `components` answers for them (removeGlyph.usedAsComponent). The answers are parameters: without a needed `components` or `metricsKeys` answer the command refuses and names it; `confirm: false` changes nothing and returns what the dialog asks about (removeGlyph.confirm), with the prefixes, classes and features written by hand that name a removed glyph (`usedInCode`); their code stays as it is. Kerning pairs that name a removed glyph stay, as obsolete pairs until Clean Up removes them (kerning.obsoletePairs). Group membership leaves with the glyph. Documented, not yet observed. Release notes: deleting glyphs also clears width keys that name them (version 3, build 3091, updates.glyphsapp.com/Glyphs3.4-3434.html); GlyphCraft covers every metric field."
 guesses = [
   "Decompose replaces each component of a removed glyph with that glyph's shapes from the matching layer; components inside it that point at glyphs that stay remain components. Settled by observation.",
   "A metrics key points at a glyph when its formula starts with that glyph's name (=H, =|H, =O-4); the longest leading name that is a glyph wins, since names may contain hyphens. Settled by observation.",
@@ -1806,7 +1806,7 @@ milestone = "M4"
 summary = "Confirmation shown before glyphs are deleted. When other glyphs reference them, Remove also deletes those components, corners, caps, segment components and brushes, while Decompose first turns them into outlines."
 ref = "Font View › Deleting Glyphs"
 status = "handbook"
-notes = "Cmd+Delete and Glyph › Remove Glyph open it on the selected glyphs. It asks glyph.removeGlyph with `confirm: false` for the answers the command needs. With `components` needed, a line names the glyphs that use a removed glyph, the default button Decompose (Return) runs the command with `components: \"decompose\"` and Remove with `components: \"remove\"`; with nothing to ask, Remove is the default. With `metricsKeys` needed, a pop-up menu asks the question of dialog.removeGlyphMetricsKeys. Each button runs the command once; Cancel changes nothing. Documented, not yet observed."
+notes = "Cmd+Delete and Glyph › Remove Glyph open it on the selected glyphs. It asks glyph.removeGlyph with `confirm: false` for the answers the command needs. With `components` needed, a line names the glyphs that use a removed glyph, the default button Decompose (Return) runs the command with `components: \"decompose\"` and Remove with `components: \"remove\"`; with nothing to ask, Remove is the default. With `metricsKeys` needed, a pop-up menu asks the question of dialog.removeGlyphMetricsKeys. The rules written by hand that name a removed glyph are listed with their lines. Each button runs the command once; Cancel changes nothing. Documented, not yet observed."
 guesses = [
   "Decompose is the default button because it keeps other glyphs' outlines; observing the reference dialog would settle it.",
   "With components to answer, the buttons sit Cancel, Remove, Decompose from left to right. Settled by observation.",

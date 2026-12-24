@@ -7,6 +7,7 @@ use egui::{Event, Key, Modifiers, PointerButton};
 use serde_json::{Value, json};
 
 use super::data::{Cover, covers_of, drawn_in, suggested};
+use super::pane::KindOf;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::letters::mark_of;
 use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, rect, said, sides, started, steps, written};
@@ -739,7 +740,9 @@ fn rules_narrow_the_letters_and_are_kept_as_a_set_that_fills_itself() {
     press(&mut t, "Keep as a set");
     name_the_set(&mut t, "Without a code");
     key(&mut t, "Escape", json!({}));
-    assert_eq!(called(&mut t, "n").len(), 1, "without the rules all letters show");
+    // n.alt stays in view, far down.
+    key(&mut t, "Home", json!({}));
+    assert_eq!(called(&mut t, "A").len(), 1, "without the rules all letters show");
     make(&mut t, "o.alt");
     press(&mut t, "Without a code");
     assert_eq!((called(&mut t, "o.alt").len(), called(&mut t, "n").len()), (1, 0), "a new letter is in the set by itself");
@@ -958,6 +961,18 @@ fn what_is_built_with_a_letter_is_found_under_a_title_of_its_own() {
     let (n, b, d) = (place("n"), place("b"), place("d"));
     assert!(n < b && b == d, "{n} {b} {d}");
     assert!(called(&mut t, "o").is_empty());
+}
+
+/// Every kind one can choose is read back as itself, a space of a new font as a space.
+#[test]
+fn a_kind_is_kept_as_what_it_is_read_from() {
+    for kind in KindOf::ALL.into_iter().filter(|kind| *kind != KindOf::ByName) {
+        let (category, case) = kind.kept();
+        assert_eq!(KindOf::read(category.as_str(), case.as_str()), kind);
+    }
+    let mut t = glyphs();
+    let info = t.ok("engine.execute", json!({"command": "glyph.getInfo", "params": {"glyphs": ["space"]}}));
+    assert_eq!(KindOf::read(info["glyphs"][0]["properties"]["category"]["value"].as_str(), None), KindOf::Space, "{info}");
 }
 
 /// The space of a new font stands among the letters, and the width between words is set there.

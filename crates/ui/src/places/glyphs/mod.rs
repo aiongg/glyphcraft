@@ -36,7 +36,7 @@ use craft::ui::contract::{Entry as Choice, Trigger};
 use craft::ui::menu::Menu;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Align, Key, Layout, Pos2, Response, Ui, pos2};
+use egui::{Align, Key, Layout, PointerButton, Pos2, Response, Ui, pos2};
 use glyphcraft_engine::cmd::font_view::FONT_FILTERS;
 use serde_json::{Value, json};
 
@@ -147,6 +147,7 @@ craft::ui::words! {
         punctuation: "glyphcraftGlyphs.punctuation" = "Punctuation";
         symbol: "glyphcraftGlyphs.symbol" = "Symbol";
         accent: "glyphcraftGlyphs.accent" = "Mark";
+        blank: "glyphcraftGlyphs.blank" = "Space";
         other: "glyphcraftGlyphs.other" = "Other";
         by_code: "glyphcraftGlyphs.byCode" = "As its name says";
         script: "glyphcraftGlyphs.script" = "Script";
@@ -1124,7 +1125,8 @@ impl Place for Glyphs {
             kit::lay_line(ui, at, line, bold(ADDS_TEXT), Look::of(ui).text, whole.width() - 2.0 * grid::SIDE);
         }
         self.act(hits, cx, &words);
-        if canvas.clicked() {
+        // With the pointer: Enter and Space on the paper that has the keyboard count as a click too.
+        if canvas.clicked_by(PointerButton::Primary) {
             let lead = Arc::clone(&self.lead);
             self.choose_one(&lead, cx);
         }

@@ -253,7 +253,7 @@ impl Kern {
             if let Some(letter) = set.line.letters.get(i) {
                 cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*letter.name }));
             }
-        } else if canvas.clicked()
+        } else if canvas.clicked_by(egui::PointerButton::Primary)
             && let Some(text) = text
         {
             self.finish(cx);
