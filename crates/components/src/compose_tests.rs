@@ -387,6 +387,16 @@ fn marks_get_their_attaching_and_stacking_anchors() {
     // Drawn above the capitals, and off the middle of its advance.
     draw(&mut font, "dotaccentcomb", 600.0, Some((100.0, 760.0, 200.0, 860.0)), &[]);
     assert_eq!(anchor_map(&font, "dotaccentcomb"), expect(&[("_top", 150.0, 700.0), ("top", 150.0, 860.0)]));
+    // Drawn under the line of its kind: over the small letters, on the baseline, and across it.
+    for (name, bottom, top, over) in [
+        ("acutecomb.case", 550.0, 650.0, 500.0),
+        ("acutecomb.case", 0.0, 100.0, 0.0),
+        ("acutecomb", 60.0, 500.0, 0.0),
+        ("acutecomb", -40.0, 60.0, -40.0),
+    ] {
+        draw(&mut font, name, 0.0, Some((-50.0, bottom, 50.0, top)), &[]);
+        assert_eq!(anchor_map(&font, name), expect(&[("_top", 0.0, over), ("top", 0.0, top)]), "{name} {bottom}");
+    }
     draw(&mut font, "dotaboverightcomb", 0.0, Some((-50.0, 550.0, 50.0, 650.0)), &[]);
     assert_eq!(anchor_map(&font, "dotaboverightcomb"), expect(&[("_topright", -50.0, 500.0)]));
 }
