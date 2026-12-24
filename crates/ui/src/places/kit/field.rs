@@ -42,10 +42,15 @@ fn ended() -> Id {
 /// `typed`, noted when a key that ends the typing was pressed in its field.
 fn noted(ui: &Ui, ends: bool, typed: Typed) -> Typed {
     if ends && typed.has_focus {
-        let pass = ui.ctx().cumulative_pass_nr();
-        ui.ctx().data_mut(|d| d.insert_temp(ended(), pass));
+        end_typing(ui.ctx());
     }
     typed
+}
+
+/// Notes that Enter ended the typing in this pass, for a field of craft's own that [`typed`] did not show.
+pub fn end_typing(ctx: &Context) {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| d.insert_temp(ended(), pass));
 }
 
 /// Whether typing ended in this pass by Enter in a field of one line, or by Escape in an empty search field. The field
