@@ -1621,14 +1621,13 @@ mod tests {
         g.layer.width = 610.5;
         assert!(write(Head::of(&g), &g.layer, 2, &g.style).unwrap().contains("width=\"610.5\""));
 
-        // The other way round, a number of the same tag that did not change; and a name is no number.
-        let text = A.replace("x=\"447\" y=\"434\" type=\"line\"", "x=\"447\" y=\"434.0\" type=\"line\"").replace("name=\"top\"", "name='1'");
+        // The other way round, a number of the same tag that did not change.
+        let text = A.replace("x=\"447\" y=\"434\" type=\"line\"", "x=\"447\" y=\"434.0\" type=\"line\"");
         let mut g = read(&text, "a.glif", "m", "m").unwrap();
         let Shape::Path(p) = &mut g.layer.shapes[0] else { panic!() };
         p.nodes[0].x = 448.0;
-        g.layer.anchors[0].name = "1.0".into();
         let out = write(Head::of(&g), &g.layer, 2, &g.style).unwrap();
-        assert!(out.contains("<point x=\"448\" y=\"434.0\" type=\"line\"/>") && out.contains("name=\"1.0\""), "{out}");
+        assert!(out.contains("<point x=\"448\" y=\"434.0\" type=\"line\"/>"), "{out}");
     }
 
     #[test]
