@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::file_access::{AutomationRoots, confine};
-use glyphcraft_engine::model::{Color, Component, Glyph, Layer, PaletteEntry, Path, Shape, Snippet};
+use glyphcraft_engine::model::{Axis, Color, Component, Glyph, Layer, PaletteEntry, Path, Shape, Snippet};
 use glyphcraft_engine::settings::Reserved;
 use serde_json::{Value, json};
 
@@ -77,6 +77,39 @@ fn a_save_that_leaves_data_out_is_asked_about_once() {
     assert!(e.contains("file.saveAs"), "{e}");
     assert!(s.execute("file.questions", &json!({"command": "file.save", "params": [1]})).is_err());
     assert!(s.execute("file.questions", &json!({"command": "file.save", "params": {"document": 999_999}})).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// What no answer can change is no question: a family doesn't fit one UFO, and the command says so.
+#[test]
+fn a_family_into_one_ufo_is_refused_and_asks_nothing() {
+    let dir = glyphcraft_testkit::temp_dir("questions-family");
+    let mut s = palette_font();
+    s.edit("a second weight", |f| {
+        Arc::make_mut(&mut f.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        let mut bold = f.default_master()?.clone();
+        bold.id = "m02".into();
+        bold.name = "Bold".into();
+        bold.location = vec![900.0];
+        let masters = Arc::make_mut(&mut f.masters);
+        masters[0].location = vec![100.0];
+        masters.push(bold);
+        Ok(())
+    })
+    .unwrap();
+    let ufo = json!({"path": dir.join("Family.ufo")});
+    for params in [ufo.clone(), json!({"path": dir.join("Family.ufoz")}), json!({"path": dir.join("Family"), "format": "ufo"})] {
+        assert!(ask(&mut s, "file.saveAs", params.clone()).is_empty(), "{params}");
+        let e = s.execute("file.saveAs", &params).unwrap_err().to_string();
+        assert!(e.contains("this font has 2") && e.contains("designspace"), "{e}");
+    }
+    let mut strict = ufo;
+    strict["strict"] = json!(true);
+    let e = s.execute("file.saveAs", &strict).unwrap_err().to_string();
+    assert!(e.contains("designspace"), "this is said before what would be left out: {e}");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    // An export writes a UFO for each master, and asks as before.
+    assert_eq!(ask(&mut s, "file.exportUfo", json!({"destination": dir.join("out")}))[0]["kind"], "losses");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

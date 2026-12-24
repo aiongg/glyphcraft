@@ -2248,7 +2248,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `file.save` (M1, handbook, live): Save
   - Guess: The save chooser offers one filter with every source extension, and the chosen extension picks the format (no extension: the native format); the reference's format pop-up in its save sheet is documented but its layout is not observed.
 - [ ] `file.saveAs` (M1, handbook, live): Save As…
-  - Guess: Save As offers one filter with every source extension and no format or version pop-up, so the extension picks the format; the reference's save sheet picks the format from a pop-up, which observing it would let us match.
+  - Guess: Save As offers a file type for each source format, the document's own first, and gives the name the ending of the chosen one; an ending of another format typed by hand wins. It has no version pop-up; observing the reference's save sheet would let us match it.
   - Guess: Converting between .glyphs versions writes keys this app does not read unchanged into the new version, rewrites hints between version 2's brace strings and the lists of versions 3 and 4, and leaves out (and reports) shapes kept in a syntax the new version does not share.
   - Guess: A UFO 2 is written with the default layer alone; the reference may keep other layers some other way.
   - Guess: Replacing an existing .designspace in the save chooser also replaces the UFOs that file names, but not other UFOs beside it, which stop the save; what the reference does with a master file already in the folder is not observed.
