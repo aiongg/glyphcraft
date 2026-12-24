@@ -5,20 +5,18 @@
 //! On a layer it would change, the components are aligned horizontally only where that keeps the
 //! layer as drawn (an accent at a height of its own still follows the width of its letter), and
 //! not at all elsewhere. A UFO has said nothing of that, so the layer notes what was worked out
-//! ([`PLACED`]) and a save leaves it out ([`as_stated`]) while the components and the width are the
-//! file's, or while reading the new file would work out the same. The user setting that switches
+//! ([`PLACED`]) and a save leaves it out ([`as_stated`]) where reading the new file would work out
+//! the same. The user setting that switches
 //! alignment off for imported files is left out too ([`SWITCHED_OFF`]).
 
 use std::sync::Arc;
 
-use glyphcraft_compile::extras::glyph_set_checksum;
 use glyphcraft_components::align::align_layer_cached;
 use glyphcraft_components::{AnchorCache, ComponentsError};
 use glyphcraft_model::plist::{Array, Str, Value};
 use glyphcraft_model::{Alignment, Family, Font, Glyph, Layer, Shape, SourceFormat, is_ufo_family};
 
-/// In a layer's UFO records: a checksum of the layer as opened ([`placement`]), then the indices of
-/// the shapes whose alignment opening worked out.
+/// In a layer's UFO records: the indices of the shapes whose alignment opening worked out.
 const PLACED: &str = "placedByFile";
 
 /// In the font's UFO records: its Disable Automatic Alignment option comes from the user setting.
@@ -31,17 +29,19 @@ const ROUNDING: f64 = 0.5;
 const SAME_SCALE: f64 = 1e-3;
 
 /// `font`, just read from a UFO, a designspace or a compiled font, with alignment limited or
-/// turned off on the layers it would change. With `off` (the user setting Disable Automatic Alignment for Imported
-/// Files) the font's own option is switched on too, unless the file states it. Other formats state
-/// their alignment, and a font whose own option is on has none. Also returns how many glyphs have
-/// such a layer.
+/// turned off on the layers it would change. With `off` (the user setting Disable Automatic
+/// Alignment for Imported Files) the font's own option is switched on too, unless GlyphCraft wrote
+/// into the file that it is off. The layers are worked out with the option on as well, so that they
+/// keep their places when the user switches it off. Other formats state their alignment. Also
+/// returns how many glyphs have such a layer.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) fn keep(off: bool, mut font: Font) -> (Font, usize) {
     let ufo = is_ufo_family(font.source.format);
-    let stated = font.info.settings.disables_automatic_alignment;
-    if !(ufo || font.source.format == SourceFormat::Binary) || stated == Some(true) {
+    if !(ufo || font.source.format == SourceFormat::Binary) {
         return (font, 0);
     }
+    let stated = font.info.settings.disables_automatic_alignment;
+    set_option(&mut font, None);
     let mut cache = AnchorCache::new();
     let mut found: Vec<(usize, Vec<(usize, Alignment)>)> = Vec::new();
     for (i, g) in font.glyphs.as_arcs().iter().enumerate() {
@@ -63,15 +63,19 @@ pub(crate) fn keep(off: bool, mut font: Font) -> (Font, usize) {
             }
         }
     }
-    // After the layers: with the option on, nothing is aligned that they could be compared with.
-    // They keep their places when the user switches it off.
-    if off && stated.is_none() {
-        Arc::make_mut(&mut font.info).settings.disables_automatic_alignment = Some(true);
-        if ufo {
-            Arc::make_mut(&mut font.extra).insert(Family::Ufo, SWITCHED_OFF, Value::Bool(true));
-        }
+    let by_setting = off && stated.is_none();
+    set_option(&mut font, if by_setting { Some(true) } else { stated });
+    if by_setting && ufo {
+        Arc::make_mut(&mut font.extra).insert(Family::Ufo, SWITCHED_OFF, Value::Bool(true));
     }
     (font, count)
+}
+
+/// Sets the font's Disable Automatic Alignment option.
+fn set_option(font: &mut Font, to: Option<bool>) {
+    if font.info.settings.disables_automatic_alignment != to {
+        Arc::make_mut(&mut font.info).settings.disables_automatic_alignment = to;
+    }
 }
 
 /// The alignment that keeps `layer` as drawn, for its components that follow the usual rules;
@@ -130,31 +134,16 @@ fn limit(layer: &mut Layer, alignment: Alignment) -> Vec<usize> {
 }
 
 fn note(layer: &mut Layer, shapes: &[usize]) {
-    let texts = std::iter::once(placement(layer)).chain(shapes.iter().map(usize::to_string));
-    let items = texts.map(|t| Value::String(Str::new(t))).collect();
+    let items = shapes.iter().map(|i| Value::String(Str::new(i.to_string()))).collect();
     layer.extra.insert(Family::Ufo, PLACED, Value::Array(Array { items, ..Array::default() }));
 }
 
-/// A checksum of the layer's width and of where its components are and how they are aligned. Their
-/// glyphs are not in it: a renamed base moves nothing.
-fn placement(layer: &Layer) -> String {
-    let mut parts = vec![format!("{:?}", layer.width)];
-    for (i, s) in layer.shapes.iter().enumerate() {
-        if let Shape::Component(c) = s {
-            parts.push(format!("{i} {:?} {:?}", c.affine().as_coeffs(), c.info.alignment));
-        }
-    }
-    glyph_set_checksum(&parts)
-}
-
-/// `layer` as its UFO states it: with the usual rules for the shapes whose alignment opening
-/// worked out, when that is still what the file says or what reading it again would give.
+/// `layer` with the usual rules for the shapes whose alignment opening worked out, when reading
+/// that from a file works out the alignment they have. `font` has its alignment option off.
 fn stated(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache) -> Option<Layer> {
     let note = layer.extra.get(Family::Ufo, PLACED).and_then(Value::as_array)?;
-    let mut texts = note.items.iter().filter_map(Value::as_str);
-    let as_opened = texts.next()? == placement(layer);
     let mut out = layer.clone();
-    for i in texts.filter_map(|t| t.parse::<usize>().ok()) {
+    for i in note.items.iter().filter_map(|t| t.as_str()?.parse::<usize>().ok()) {
         if let Some(Shape::Component(c)) = out.shapes.get_mut(i)
             && c.info.alignment != Alignment::Default
         {
@@ -162,24 +151,20 @@ fn stated(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache) ->
             c.info.tidy();
         }
     }
-    if !as_opened {
-        let mut again = out.clone();
-        limit(&mut again, worked_out(font, glyph, &out, cache)?);
-        if again.shapes != layer.shapes {
-            return None;
-        }
+    let mut again = out.clone();
+    if let Some(alignment) = worked_out(font, glyph, &out, cache) {
+        limit(&mut again, alignment);
     }
-    Some(out)
+    (again.shapes == layer.shapes).then_some(out)
 }
 
 /// `font` as its UFO states it: without the alignment that opening worked out. `None` when there
 /// is nothing of the kind.
 pub(crate) fn as_stated(font: &Font) -> Option<Font> {
     let switched = font.info.settings.disables_automatic_alignment == Some(true) && font.extra.get(Family::Ufo, SWITCHED_OFF).is_some();
+    let option = if switched { None } else { font.info.settings.disables_automatic_alignment };
     let mut out = font.clone();
-    if switched {
-        Arc::make_mut(&mut out.info).settings.disables_automatic_alignment = None;
-    }
+    set_option(&mut out, None);
     let mut cache = AnchorCache::new();
     let mut found: Vec<(usize, usize, Layer)> = Vec::new();
     for (i, g) in out.glyphs.as_arcs().iter().enumerate() {
@@ -188,6 +173,7 @@ pub(crate) fn as_stated(font: &Font) -> Option<Font> {
     if !switched && found.is_empty() {
         return None;
     }
+    set_option(&mut out, option);
     for (i, k, layer) in found {
         if let Some(mut g) = out.glyphs.get_mut_at(i)
             && let Some(slot) = g.layers.get_mut(k)
@@ -211,10 +197,15 @@ pub(crate) fn alignment_chosen(layer: &mut Layer) {
 }
 
 /// `font` as it compares with another reading of its file: as its UFO states it ([`as_stated`]),
-/// without the notes, which hold only for the placement they were made of.
+/// without the notes.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) fn comparable(font: &Font) -> Font {
-    let mut out = as_stated(font).unwrap_or_else(|| font.clone());
+    without_notes(as_stated(font).unwrap_or_else(|| font.clone()))
+}
+
+/// `font` without the notes, for a format that states every component's alignment.
+pub(crate) fn without_notes(font: Font) -> Font {
+    let mut out = font;
     option_chosen(&mut out);
     let noted = |g: &Glyph| g.layers.iter().any(|l| l.extra.get(Family::Ufo, PLACED).is_some());
     let glyphs: Vec<usize> = out.glyphs.as_arcs().iter().enumerate().filter(|(_, g)| noted(g)).map(|(i, _)| i).collect();

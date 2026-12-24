@@ -374,7 +374,8 @@ mod tests {
         let made = HashMap::from([(1, subtables(&[("", pairs(3, -99))]).unwrap())]);
         let new = Gpos::new(&gpos.with(&HashSet::from([1]), &made).unwrap()).unwrap();
         let again = Gpos::new(&new.with(&HashSet::from([1]), &HashMap::new()).unwrap()).unwrap();
-        let bytes_of = |g: &Gpos, i: usize| g.lookups[i].subtables.iter().map(|s| g.bytes[*s..*s + 20].to_vec()).collect::<Vec<_>>();
+        // The 24 bytes of a subtable with one pair: its head, the coverage, and the pair with its value.
+        let bytes_of = |g: &Gpos, i: usize| g.lookups[i].subtables.iter().map(|s| g.bytes[*s..*s + 24].to_vec()).collect::<Vec<_>>();
         for i in [0, 2] {
             assert_eq!(bytes_of(&new, i), bytes_of(&gpos, i));
             assert_eq!(bytes_of(&again, i), bytes_of(&gpos, i));

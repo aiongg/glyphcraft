@@ -357,10 +357,7 @@ fn read_source(
     let held_folder = !held && glyphcraft_format::output::held_dir(path);
     if held_folder || (!held && std::fs::metadata(path).map_err(|e| read_err("open", path, e))?.is_dir()) {
         if is_file(&path.join("metainfo.plist")) {
-            let files = read_folder(path)?;
-            let (mut font, mut warnings) = glyphcraft_io_ufo::ufo::read_reporting(&files)?;
-            ufo_strikes::take(&mut font, &mut warnings);
-            return Ok((font, warnings));
+            return ufo_font(&read_folder(path)?);
         }
         if is_file(&path.join("fontinfo.plist")) {
             let files = read_folder(path)?;
@@ -374,11 +371,7 @@ fn read_source(
     }
     let bytes = read_file(path)?;
     if glyphcraft_io_ufo::zip::is_zip(&bytes) {
-        let files = glyphcraft_io_ufo::zip::read_ufoz(&bytes)?;
-        let (mut font, mut warnings) = glyphcraft_io_ufo::ufo::read_reporting(&files)?;
-        ufo_strikes::take(&mut font, &mut warnings);
-        font.source.format = SourceFormat::Ufoz;
-        return Ok((font, warnings));
+        return ufoz_font(&bytes);
     }
     if bitmap_font::is_gzipped_bitmap_font(path, &bytes) {
         return bitmap_font::open(path, &bytes);
@@ -441,6 +434,28 @@ fn read_source(
         return open_native(&bytes, newer.take());
     }
     Ok(glyphcraft_io_glyphs::read_reporting(text)?)
+}
+
+/// The font of a UFO's files, with the reading's warnings.
+fn ufo_font(files: &UfoFiles) -> Result<(Font, Vec<String>)> {
+    let (mut font, mut warnings) = glyphcraft_io_ufo::ufo::read_reporting(files)?;
+    ufo_strikes::take(&mut font, &mut warnings);
+    Ok((font, warnings))
+}
+
+/// The font of a UFOZ's bytes, with the reading's warnings.
+fn ufoz_font(bytes: &[u8]) -> Result<(Font, Vec<String>)> {
+    let (mut font, warnings) = ufo_font(&glyphcraft_io_ufo::zip::read_ufoz(bytes)?)?;
+    font.source.format = SourceFormat::Ufoz;
+    Ok((font, warnings))
+}
+
+/// The font of a designspace document and its UFOs' files, by the UFO's path as the document spells it, with the
+/// reading's warnings.
+fn designspace_font(text: &str, ufos: &BTreeMap<String, UfoFiles>) -> Result<(Font, Vec<String>)> {
+    let (mut font, mut warnings) = glyphcraft_io_ufo::designspace::read_reporting(text, ufos)?;
+    ufo_strikes::take(&mut font, &mut warnings);
+    Ok((font, warnings))
 }
 
 /// Turns the contours of a decompiled font with TrueType outlines into the direction every source
@@ -546,9 +561,7 @@ fn open_designspace(path: &Path, text: &str) -> Result<(Font, Vec<String>)> {
         }
         ufos.insert(rel, files);
     }
-    let (mut font, mut warnings) = glyphcraft_io_ufo::designspace::read_reporting(text, &ufos)?;
-    ufo_strikes::take(&mut font, &mut warnings);
-    Ok((font, warnings))
+    designspace_font(text, &ufos)
 }
 
 /// Most files [`check_references`] passes to its callback for one source.
@@ -948,6 +961,39 @@ pub struct Saved {
     pub files_written: usize,
     pub files_removed: usize,
     pub losses: Vec<Value>,
+    /// What stays in the folders it wrote to.
+    pub(crate) left: LeftFiles,
+}
+
+/// The files a save found in the folders it wrote to and neither wrote nor removed: by UFO (`""` for a single UFO or a
+/// package), then by path in it.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct LeftFiles(BTreeMap<String, UfoFiles>);
+
+impl LeftFiles {
+    fn of(files: UfoFiles) -> Self {
+        LeftFiles([(String::new(), files)].into())
+    }
+
+    /// Whether `bytes` are the file `path` of `ufo`.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) fn holds(&self, ufo: &str, path: &str, bytes: &[u8]) -> bool {
+        self.0.get(ufo).and_then(|files| files.get(path)).is_some_and(|held| held == bytes)
+    }
+
+    /// Keeps the files `keep` answers yes to: it gets the UFO, the path in it and the contents.
+    pub(crate) fn retain(&mut self, keep: impl Fn(&str, &str, &[u8]) -> bool) {
+        for (ufo, files) in &mut self.0 {
+            files.retain(|path, bytes| keep(ufo, path, bytes));
+        }
+    }
+
+    /// Puts those of `ufo` beside the files a save writes there.
+    fn put_beside(&self, ufo: &str, written: &mut UfoFiles) {
+        for (path, bytes) in self.0.get(ufo).into_iter().flatten() {
+            written.entry(path.clone()).or_insert_with(|| bytes.clone());
+        }
+    }
 }
 
 /// `font` as [`ufo_images_as_png`] would give it, without decoding: each image file whose
@@ -1179,8 +1225,8 @@ pub(crate) fn prepare_save(font: &Font, path: &Path, format: SaveFormat) -> Resu
             let pruned = glyphcraft_io_glyphs::without_stale_layouts(font);
             Body::File(glyphcraft_format::save(pruned.as_ref().unwrap_or(font))?)
         }
-        SaveFormat::Glyphs => Body::File(glyphcraft_io_glyphs::write(font)?.into_bytes()),
-        SaveFormat::GlyphsPackage => Body::Package(glyphcraft_io_glyphs::write_package(font)?),
+        SaveFormat::Glyphs => Body::File(glyphcraft_io_glyphs::write(&crate::stated_placement::without_notes(font.clone()))?.into_bytes()),
+        SaveFormat::GlyphsPackage => Body::Package(glyphcraft_io_glyphs::write_package(&crate::stated_placement::without_notes(font.clone()))?),
         SaveFormat::Ufo => Body::Ufo(ufo()?),
         SaveFormat::Ufoz => Body::Ufoz(glyphcraft_io_ufo::zip::write_ufoz(&ufo()?, &ufoz_root(path))?),
         SaveFormat::Designspace => {
@@ -1255,32 +1301,36 @@ impl PreparedSave {
         match self.body {
             Body::File(bytes) => {
                 glyphcraft_format::write_atomic(path, &bytes)?;
-                Ok(Saved { bytes: bytes.len(), files_written: 1, files_removed: 0, losses })
+                Ok(Saved { bytes: bytes.len(), files_written: 1, files_removed: 0, losses, left: LeftFiles::default() })
             }
             Body::Ufoz(bytes) => {
                 if path.is_dir() {
                     return Err(EngineError::Io(format!("cannot write a UFOZ to {}: it is a folder", path.display())));
                 }
                 glyphcraft_format::write_atomic(path, &bytes)?;
-                Ok(Saved { bytes: bytes.len(), files_written: 1, files_removed: 0, losses })
+                Ok(Saved { bytes: bytes.len(), files_written: 1, files_removed: 0, losses, left: LeftFiles::default() })
             }
             Body::Package(files) => {
-                let (written, removed) = write_package(path, &files)?;
-                Ok(Saved { bytes: files.values().map(Vec::len).sum(), files_written: written, files_removed: removed, losses })
+                let (written, removed, left) = write_package(path, &files)?;
+                let bytes = files.values().map(Vec::len).sum();
+                Ok(Saved { bytes, files_written: written, files_removed: removed, losses, left: LeftFiles::of(left) })
             }
             Body::Ufo(files) => {
-                let (written, removed) = write_ufo(path, &files)?;
-                Ok(Saved { bytes: files.values().map(Vec::len).sum(), files_written: written, files_removed: removed, losses })
+                let (written, removed, left) = write_ufo(path, &files)?;
+                let bytes = files.values().map(Vec::len).sum();
+                Ok(Saved { bytes, files_written: written, files_removed: removed, losses, left: LeftFiles::of(left) })
             }
             Body::Designspace(document, ufos) => {
                 let dir = path.parent().unwrap_or(Path::new("."));
                 let (mut written, mut removed, mut bytes) = (0, 0, document.len());
+                let mut left = LeftFiles::default();
                 let mut places = Places::default();
                 for (rel, files) in &ufos {
                     let ufo = safe_join_relative(dir, rel)?;
                     // Only once the first of two is there does every file system show that they are one.
                     places.check(&ufo, files)?;
-                    let (w, r) = write_ufo(&ufo, files)?;
+                    let (w, r, stays) = write_ufo(&ufo, files)?;
+                    left.0.insert(rel.clone(), stays);
                     places.note(&ufo, Some(files));
                     written += w;
                     removed += r;
@@ -1292,9 +1342,40 @@ impl PreparedSave {
                     glyphcraft_format::write_atomic(path, document.as_bytes())?;
                     written += 1;
                 }
-                Ok(Saved { bytes, files_written: written, files_removed: removed, losses })
+                Ok(Saved { bytes, files_written: written, files_removed: removed, losses, left })
             }
         }
+    }
+
+    /// The font these files give when they are read, with the files `left` beside them, as [`open_source`] reads them
+    /// once they are written; and whether they are a native file.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) fn read_back(self, left: &LeftFiles) -> Result<(Font, bool)> {
+        let ((font, _), native) = match self.body {
+            Body::File(bytes) => {
+                let text = std::str::from_utf8(&bytes).ok().filter(|_| !glyphcraft_format::is_compressed(&bytes));
+                match text.filter(|text| !is_native(text)) {
+                    Some(text) => (glyphcraft_io_glyphs::read_reporting(text)?, false),
+                    None => (open_native(&bytes, None)?, true),
+                }
+            }
+            Body::Ufoz(bytes) => (ufoz_font(&bytes)?, false),
+            Body::Package(mut files) => {
+                left.put_beside("", &mut files);
+                (glyphcraft_io_glyphs::read_package_reporting(&files)?, false)
+            }
+            Body::Ufo(mut files) => {
+                left.put_beside("", &mut files);
+                (ufo_font(&files)?, false)
+            }
+            Body::Designspace(document, mut ufos) => {
+                for (ufo, files) in &mut ufos {
+                    left.put_beside(ufo, files);
+                }
+                (designspace_font(&document, &ufos)?, false)
+            }
+        };
+        Ok((font, native))
     }
 }
 
@@ -1346,15 +1427,15 @@ fn named_ufos(path: &Path) -> Vec<PathBuf> {
 }
 
 /// Writes a `.glyphspackage`'s files into `path`: only files whose bytes differ; then removes the
-/// glyph files the document no longer has. Returns how many it wrote and removed.
-fn write_package(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usize, usize)> {
+/// glyph files the document no longer has. Returns how many it wrote and removed, and the other files that are there.
+fn write_package(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usize, usize, UfoFiles)> {
     if glyphcraft_format::output::held_file(path) || (path.exists() && !path.is_dir()) {
         return Err(EngineError::Io(format!("cannot write a package to {}: it is a file", path.display())));
     }
     write_allowed(path)?;
     glyphcraft_format::output::check_clobber(path)?;
     glyphcraft_format::output::create_dir_all(path).map_err(|e| io_err("create", path, e))?;
-    let on_disk = folder_files(path)?;
+    let mut on_disk = folder_files(path)?;
     let mut written = 0;
     for (rel, bytes) in files {
         if on_disk.get(rel) == Some(bytes) {
@@ -1368,7 +1449,8 @@ fn write_package(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usiz
         written += 1;
     }
     let mut removed = 0;
-    for rel in on_disk.keys().filter(|r| r.starts_with("glyphs/") && r.ends_with(".glyph") && !files.contains_key(*r)) {
+    let stale = |rel: &str| rel.starts_with("glyphs/") && rel.ends_with(".glyph");
+    for rel in on_disk.keys().filter(|r| stale(r) && !files.contains_key(*r)) {
         let target = safe_join(path, rel)?;
         glyphcraft_format::output::remove_file(&target).map_err(|e| io_err("remove", &target, e))?;
         if !glyphcraft_format::output::dry_run() {
@@ -1376,7 +1458,8 @@ fn write_package(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usiz
         }
         removed += 1;
     }
-    Ok((written, removed))
+    on_disk.retain(|rel, _| !stale(rel) && !files.contains_key(rel));
+    Ok((written, removed, on_disk))
 }
 
 /// The folder a UFOZ written to `path` holds its UFO in: the file's name with `.ufo`, as UFO
@@ -1508,7 +1591,7 @@ pub fn export_ufos(font: &Font, masters: &[String], destination: &Path, images: 
     }
     let mut files = Vec::with_capacity(ufos.len());
     for (path, id, ufo) in ufos {
-        let (written, _) = write_ufo(&path, &ufo)?;
+        let (written, ..) = write_ufo(&path, &ufo)?;
         files.push((path, id, written));
     }
     Ok(Exported { files, losses })
@@ -1601,8 +1684,9 @@ impl Created {
 /// Writes a UFO's files into `path`: only files whose bytes differ, the index files
 /// (`contents.plist`, `layercontents.plist`, `metainfo.plist`) last; then removes glyph files,
 /// layer index files and standard files the document no longer has. Refuses to write into a
-/// folder that is neither empty nor a UFO. A new UFO that cannot be written whole is taken back.
-fn write_ufo(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usize, usize)> {
+/// folder that is neither empty nor a UFO. A new UFO that cannot be written whole is taken back. Returns how many files
+/// it wrote and removed, and the other files that are there.
+fn write_ufo(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usize, usize, UfoFiles)> {
     check_ufo_target(path)?;
     // Without its metainfo.plist the folder would be refused by the next save. A UFO that was there keeps the new
     // files: its index files may name them already.
@@ -1615,9 +1699,9 @@ fn write_ufo(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usize, u
     written
 }
 
-fn write_ufo_files(path: &Path, files: &BTreeMap<String, Vec<u8>>, created: &mut Created) -> Result<(usize, usize)> {
+fn write_ufo_files(path: &Path, files: &BTreeMap<String, Vec<u8>>, created: &mut Created) -> Result<(usize, usize, UfoFiles)> {
     created.folder(path)?;
-    let on_disk = folder_files(path)?;
+    let mut on_disk = folder_files(path)?;
     let is_index = |rel: &str| rel.ends_with("/contents.plist") || rel == "layercontents.plist" || rel == "metainfo.plist";
     let mut written = 0;
     for index_pass in [false, true] {
@@ -1657,7 +1741,8 @@ fn write_ufo_files(path: &Path, files: &BTreeMap<String, Vec<u8>>, created: &mut
             glyphcraft_format::output::remove_dir(parent).map_err(|e| io_err("remove", parent, e))?;
         }
     }
-    Ok((written, removed))
+    on_disk.retain(|rel, _| !stale(rel) && !files.contains_key(rel));
+    Ok((written, removed, on_disk))
 }
 
 /// A designspace's `filename` relative to its folder. `./` is allowed, and `..`, as designspace
@@ -1799,7 +1884,8 @@ mod tests {
         assert!(base.join("empty.ufo").is_dir(), "a folder the write did not make stays");
         assert_eq!(std::fs::read(base.join("beside.txt")).unwrap(), b"mine");
         for name in ["new/deeper/one.ufo", "empty.ufo"] {
-            assert_eq!(write_ufo(&base.join(name), &whole).unwrap(), (4, 0), "{name}: the next try works");
+            let (written, removed, left) = write_ufo(&base.join(name), &whole).unwrap();
+            assert_eq!((written, removed, left.len()), (4, 0, 0), "{name}: the next try works");
         }
 
         assert!(write_ufo(&base.join("old.ufo"), &broken).is_err());

@@ -168,6 +168,21 @@ impl crate::Session {
         self.versions_dir.as_deref()
     }
 
+    /// The earlier versions of the active document's file, newest first, each with the file it is kept in: a window
+    /// reads one on a thread of its own. Empty for a document without a file.
+    pub fn kept_versions(&self) -> Vec<(Version, PathBuf)> {
+        let path = self.active().and_then(|d| d.path.as_deref());
+        let Some((dir, path)) = self.versions_dir_any().zip(path) else { return Vec::new() };
+        let folder = dir.join(document_key(path));
+        list(dir, path)
+            .into_iter()
+            .map(|v| {
+                let file = file_of(&folder, &v.id);
+                (v, file)
+            })
+            .collect()
+    }
+
     /// The folder versions are kept in, when the user setting `user.useVersions` is on and there is one.
     pub(crate) fn versions_folder(&self) -> Option<&Path> {
         self.versions_dir.as_deref().filter(|_| self.settings().get_bool("user.useVersions").unwrap_or(false))

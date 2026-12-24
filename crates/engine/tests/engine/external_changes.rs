@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::external_changes::changed_on_disk;
+use glyphcraft_engine::model::Layer;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -158,6 +159,142 @@ fn a_file_only_touched_lists_nothing_and_saves_without_asking() {
     assert!(changed_on_disk(&s).is_empty(), "the review refreshed the stamp");
     run(&mut s, "file.save", json!({}));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The starting font with `masters` masters (`m01`, `m02`), in a document of its own.
+fn untitled(masters: usize) -> Session {
+    let mut font = Session::with_document().font().unwrap().clone();
+    if masters == 2 {
+        let mut second = font.masters.first().unwrap().clone();
+        second.id = "m02".into();
+        second.name = "Heavy".into();
+        std::sync::Arc::make_mut(&mut font.masters).push(second);
+        for name in font.glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>() {
+            font.glyph_mut(&name).unwrap().layers.push(Layer::new("m02", 700.0));
+        }
+    }
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    s
+}
+
+fn empty_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-external-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// Nothing on disk is another program's, and a save asks nothing.
+fn assert_all_ours(s: &mut Session, what: &str) {
+    assert!(changed_on_disk(s).is_empty(), "{what}");
+    let modified = s.doc().unwrap().modified();
+    let r = run(s, "file.reviewExternalChanges", json!({}));
+    assert_eq!((&r["glyphs"], &r["parts"]), (&json!([]), &json!([])), "{what}: {r}");
+    assert_eq!((&r["changed"], &r["saveNeedsForce"]), (&json!(false), &json!(false)), "{what}: {r}");
+    assert_eq!(s.doc().unwrap().modified(), modified, "{what}: a review leaves the document as saved as it was");
+}
+
+/// The formats a document is saved in, with the number of masters each is tried with.
+const FILES: [(&str, usize); 6] =
+    [("Test.glyphcraft", 2), ("Test.glyphs", 2), ("Test.glyphspackage", 2), ("Test.ufo", 1), ("Test.ufoz", 1), ("Test.designspace", 2)];
+
+#[test]
+fn what_a_save_here_wrote_is_not_another_programs_change() {
+    for (file, masters) in FILES {
+        for save in ["save", "saveAs", "saveAs over another font", "layer"] {
+            if save == "layer" && !(file.contains(".ufo") || file.ends_with(".designspace")) {
+                continue;
+            }
+            let what = format!("{file}, {save}");
+            let dir = empty_dir("ours");
+            let first = dir.join(file);
+            run(&mut untitled(masters), "file.saveAs", json!({ "path": first }));
+            let mut s = Session::new();
+            run(&mut s, "file.open", json!({ "path": first }));
+            run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 777 }));
+            let last = if masters == 2 { "m02" } else { "m01" };
+            run(&mut s, "spacing.setWidth", json!({ "glyphs": ["B"], "layer": last, "value": 555 }));
+            let path = if save.starts_with("saveAs") { dir.join("copies").join(file) } else { first.clone() };
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            match save {
+                "save" => run(&mut s, "file.save", json!({})),
+                "layer" => run(&mut s, "file.save", json!({ "layer": "drafts" })),
+                "saveAs" => run(&mut s, "file.saveAs", json!({ "path": path })),
+                _ => {
+                    run(&mut untitled(masters), "file.saveAs", json!({ "path": path }));
+                    if file.ends_with(".ufo") {
+                        std::fs::create_dir_all(path.join("data")).unwrap();
+                        std::fs::write(path.join("data/org.example.note"), "of the font that was there").unwrap();
+                    }
+                    run(&mut s, "file.saveAs", json!({ "path": path, "force": "path" }))
+                }
+            };
+            assert_eq!(s.doc().unwrap().modified(), save == "layer", "{what}");
+            assert_all_ours(&mut s, &what);
+            assert_all_ours(&mut s, &format!("{what}, again"));
+
+            // Another program changes a glyph this save wrote too, and one it did not.
+            other_program(
+                &path,
+                &[
+                    ("spacing.setWidth", json!({ "glyphs": ["A"], "value": 1234 })),
+                    ("spacing.setWidth", json!({ "glyphs": ["C"], "layer": last, "value": 1235 })),
+                ],
+            );
+            assert_eq!(changed_on_disk(&s).len(), 1, "{what}");
+            let r = run(&mut s, "file.reviewExternalChanges", json!({}));
+            assert_eq!((listed(&r), &r["saveNeedsForce"]), (vec!["A", "C"], &json!(true)), "{what}: {r}");
+            for (glyph, layer) in [("A", "m01"), ("C", last)] {
+                let e = entry(&r, glyph);
+                let layers: Vec<&str> = e["layers"].as_array().unwrap().iter().map(|l| l["layer"].as_str().unwrap()).collect();
+                assert_eq!((layers, &e["attributes"]), (vec![layer], &json!(false)), "{what}: {e}");
+                // Only a save of another layer leaves the document's own edit of A unsaved.
+                assert_eq!(e["conflict"], json!(save == "layer" && glyph == "A"), "{what}: {e}");
+            }
+            assert!(s.execute("file.save", &json!({})).is_err(), "{what}: a save asks before it writes over them");
+
+            run(&mut s, "file.reviewExternalChanges", json!({ "accept": "all" }));
+            assert_eq!(width(&s, "A"), 1234.0, "{what}");
+            // The other program's work is in the file already; an edit of B may still wait for a save.
+            assert_eq!(s.doc().unwrap().modified(), save == "layer", "{what}");
+            assert_all_ours(&mut s, &format!("{what}, after taking the changes"));
+            run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 888 }));
+            run(&mut s, "file.save", json!({}));
+            assert_all_ours(&mut s, &format!("{what}, after the next save"));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
+/// A forced save writes over what another program changed in the document's files. A file it added stays there, and a
+/// review still lists it.
+#[test]
+fn a_file_another_program_added_before_a_forced_save_is_still_listed() {
+    for (file, masters) in [("Test.ufo", 1), ("Test.designspace", 2)] {
+        let dir = empty_dir("added");
+        let path = dir.join(file);
+        run(&mut untitled(masters), "file.saveAs", json!({ "path": path }));
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({ "path": path }));
+        other_program(&path, &[("spacing.setWidth", json!({ "glyphs": ["B"], "value": 1234 }))]);
+        let ufo = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "ufo")).unwrap();
+        std::fs::create_dir_all(ufo.join("data")).unwrap();
+        std::fs::write(ufo.join("data/org.example.note"), "added").unwrap();
+
+        let b = width(&s, "B");
+        run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 777 }));
+        assert!(s.execute("file.save", &json!({})).is_err(), "{file}");
+        run(&mut s, "file.save", json!({ "force": true }));
+        let r = run(&mut s, "file.reviewExternalChanges", json!({}));
+        assert_eq!((&r["glyphs"], &r["parts"]), (&json!([]), &json!([{ "part": "other", "conflict": false }])), "{file}: {r}");
+
+        run(&mut s, "file.reviewExternalChanges", json!({ "accept": "all" }));
+        assert!(s.font().unwrap().files.0.keys().any(|k| k.ends_with("data/org.example.note")), "{file}");
+        assert_eq!((width(&s, "A"), width(&s, "B")), (777.0, b), "{file}");
+        assert_all_ours(&mut s, file);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[test]

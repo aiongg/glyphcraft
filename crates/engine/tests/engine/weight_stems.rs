@@ -101,9 +101,13 @@ fn even_steps_are_proposed_by_units_and_by_ratio() {
 #[test]
 fn a_moved_style_keeps_its_number() {
     let mut s = session();
-    for (external, internal) in [(100, 100), (400, 300), (500, 500), (900, 900)] {
-        run(&mut s, "axisMappings.addPoint", json!({"axis": "wght", "external": external, "internal": internal}));
-    }
+    s.edit("a map", |font| {
+        let points = [(100.0, 100.0), (400.0, 300.0), (500.0, 500.0), (900.0, 900.0)];
+        let params = glyphcraft_interp::params::set_axis_mappings(&font.info.params, "wght", &points).unwrap();
+        Arc::make_mut(&mut font.info).params = params;
+        Ok(())
+    })
+    .unwrap();
     let out = run(&mut s, "font.instance.setPlaces", json!({"axis": "wght", "moves": [{"from": 300, "to": 250}]}));
     assert_eq!(out["mapping"], json!(true));
     let shown = run(&mut s, "axisMappings.convertCoordinate", json!({"axis": "wght", "value": 250, "from": "internal"}));

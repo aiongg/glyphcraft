@@ -11,12 +11,15 @@ repo = "https://github.com/unicode-org/cldr"
 # common/main/<locale>.xml give the languages, with those of exemplars/main/<locale>.xml, CLDR's
 # collection for languages it has no other data of. common/main/en.xml gives their English names,
 # the copy of IANA's language subtag registry (CC0-1.0, https://www.iana.org/help/licensing-terms)
-# the names CLDR lacks, and a locale's own file its own name.
+# the names CLDR lacks, and a locale's own file its own name. The territories of
+# common/supplemental/supplementalData.xml, with the share of people who use each language there,
+# give how many use a language.
 release = "release-48-2"
 commit = "11299982335beb974c1c63c45265184e759c0f41"
 licence = "Unicode-3.0 (LICENSE at this commit)"
 paths = [
     "/common/main/*.xml",
+    "/common/supplemental/supplementalData.xml",
     "/exemplars/main/*.xml",
     "/tools/cldr-code/src/main/resources/org/unicode/cldr/util/data/language-subtag-registry",
     "/LICENSE",
