@@ -700,7 +700,7 @@ fn divider(ui: &mut Ui, rest: Rect, second: Rect, places: &mut Places) {
     };
     let _ = edge;
     let (grip, cursor) = if across {
-        (Rect::from_x_y_ranges(second.left() - 4.0..=second.left() + 5.0, second.y_range()), egui::CursorIcon::ResizeColumn)
+        (Rect::from_x_y_ranges(second.left() - 5.0..=second.left() + 3.0, second.y_range()), egui::CursorIcon::ResizeColumn)
     } else {
         (Rect::from_x_y_ranges(second.x_range(), second.top() - 4.0..=second.top() + 5.0), egui::CursorIcon::ResizeRow)
     };
