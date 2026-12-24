@@ -11,7 +11,7 @@ use super::{Change, ChangeWords, How, fill};
 use crate::places::PlaceCx;
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Icon, icon, press_on, say};
-use crate::places::shared::pan;
+use crate::places::shared::{cell, pan};
 use crate::places::tokens::{Look, bold, font, gap, size};
 
 /// The room above and below a letter, in parts of its size, and under it for its name.
@@ -153,7 +153,14 @@ impl Change {
         let from = |x: f32, width: f64| -> Pos2 { pos2(x - width as f32 * scale / 2.0, base) };
         // After a change of the letters themselves nothing is known of the ones before.
         let before = !out && (new.is_some() || (self.done.is_some() && pair.from != pair.to));
+        // The letter that stands here while nothing new is worked out. One that is not drawn has nothing to compare.
+        let shown = if self.done.is_some() { &pair.to } else { &pair.from };
+        let empty = letter.bounds.is_none() && !cell::stands(&cx.view, shown);
         match self.how {
+            _ if empty => {
+                let room = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - NAME)).shrink(2.0);
+                cell::pale(&painter, look, &cx.view, shown, room);
+            }
             How::Beside if before => {
                 let half = rect.width() / 4.0;
                 cx.ink.letter(&painter, &old, from(rect.center().x - half, old.width), scale, look.between);

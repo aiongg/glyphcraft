@@ -16,6 +16,7 @@ use super::{Act, At, Checks, ChecksWords, known, now, tint};
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Chip, Icon, lay, press_on, say};
 use crate::places::release::parts::beside;
+use crate::places::shared::cell::{self, Cell};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, bold, font, gap, size};
@@ -447,25 +448,28 @@ fn pair(ui: &mut Ui, view: &View, ink: &Ink, [first, second]: [&Arc<str>; 2], sa
     let colour = if gone { look.pale } else { look.ink };
     let name = format!("{first} {second}: {said}");
     let id = ui.scope_id().with(("pair", first, second));
-    let drawn = [first, second].map(|name| view.doc.font.glyph(name).is_some().then(|| view.get(name)));
-    let [Some(left), Some(right)] = drawn else {
+    if [first, second].iter().any(|name| view.doc.font.glyph(name).is_none()) {
         let galley = lay(ui.painter(), &format!("{first} {second}"), font(size::SMALL), colour);
         let rect = ui.allocate_space(vec2(galley.size().x + 10.0, LETTER + 2.0)).1;
         let response = press_on(ui, rect, id, &name, true, false);
         ui.painter().rect_filled(rect, look.radius_chip, if response.hovered() { look.hover } else { look.pane });
         ui.painter().galley(Align2::CENTER_CENTER.anchor_size(rect.center(), galley.size()).min, galley, colour);
         return response.on_hover_text(name);
-    };
-    let scale = LETTER / (view.em() as f32 * 1.14);
-    let wide = (left.width + right.width) as f32 * scale;
-    let rect = ui.allocate_space(vec2(wide + 10.0, LETTER + 2.0)).1;
+    }
+    let large = LETTER / 1.14;
+    let scale = large / view.em() as f32;
+    let wide = [first, second].map(|name| cell::width(ui.painter(), look, view, name, large, scale));
+    let rect = ui.allocate_space(vec2(wide.iter().sum::<f32>() + 10.0, LETTER + 2.0)).1;
     let response = press_on(ui, rect, id, &name, true, false);
     if response.hovered() {
         ui.painter().rect_filled(rect, look.radius_chip, look.hover);
     }
     kit::controls::focus_ring(ui, &response, rect, look);
-    let base = pos2(rect.left() + 5.0, rect.top() + LETTER * 0.72);
-    ink.letter(ui.painter(), &left, base, scale, colour);
-    ink.letter(ui.painter(), &right, pos2(base.x + left.width as f32 * scale, base.y), scale, colour);
+    let mut x = rect.left() + 5.0;
+    for (name, wide) in [first, second].into_iter().zip(wide) {
+        let room = Rect::from_min_size(pos2(x, rect.top()), vec2(wide, rect.height()));
+        cell::letter(ui.painter(), look, view, ink, name, Cell { room, base: rect.top() + LETTER * 0.72, scale }, colour);
+        x += wide;
+    }
     response.on_hover_text(name)
 }

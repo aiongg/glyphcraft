@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::data::{Cover, covers_of, drawn_in, suggested};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::letters::mark_of;
-use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, rect, sides, started, steps};
+use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, rect, sides, started, steps, written};
 use crate::testing::TestApp;
 
 /// The window in Glyphs, at n. The grid has the letters A to Z, then a to z.
@@ -736,4 +736,15 @@ fn a_second_group_with_cmd_is_added_to_the_first() {
     t.ok("ui.click", json!({"element": row, "mods": ["cmd"]}));
     t.frames(3);
     assert_eq!((called(&mut t, "H").len(), called(&mut t, "n").len()), (1, 1));
+}
+
+#[test]
+fn a_font_with_nothing_drawn_shows_pale_letters_beside_its_sets() {
+    let mut t = started();
+    t.app.session = font_of(&[], &[0x41, 0x61]);
+    go(&mut t, json!({"place": "glyphs"}));
+    t.frames(4);
+    let row = rect(&mut t, "All letters");
+    let words = written(&t, row);
+    assert!(["A", "a"].iter().all(|letter| words.iter().any(|w| w == letter)), "{words:?}");
 }
