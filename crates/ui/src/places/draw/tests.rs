@@ -1,11 +1,15 @@
 //! Draw, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use std::rc::Rc;
+
 use craft::behavior::kurbo::Point;
 use glyphcraft_model::Shape;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
+use crate::app::Msg;
 use crate::canvas::camera::Camera;
+use crate::places::shared::store::View;
 use crate::places::testing::{chord, drag_with_space, element, enter, go, key, masters, pinch, said, sides, started, steps, swipe, wheel};
 use crate::testing::TestApp;
 
@@ -378,6 +382,32 @@ fn a_letter_at_the_edge_covers_no_name_of_a_height() {
         assert_eq!(shapes[name..].iter().filter(letter).count(), 0, "no letter is painted over it");
     }
     assert!(covered > 0, "a letter was behind the name");
+}
+
+#[test]
+fn a_change_shows_between_the_drawings_without_laying_out_the_window_twice() {
+    let mut t = at("n");
+    let passes = |t: &TestApp| {
+        let mut state = Map::new();
+        crate::places::frame::inspect(&t.app, &mut state);
+        state["places"]["passes"]["count"].as_u64().unwrap()
+    };
+    let medium = |t: &TestApp| {
+        let places = t.app.places.as_ref().unwrap();
+        let weight = places.doc.as_ref().unwrap().weights.iter().find(|w| w.drawn.is_none()).unwrap().clone();
+        let view = View { doc: Rc::clone(places.doc.as_ref().unwrap()), weight: 0, store: Rc::clone(&places.store) };
+        view.letter_at(&weight, "n").width
+    };
+    let (before, was) = (medium(&t), passes(&t));
+    let layers = masters(&t.app.session);
+    for (i, layer) in layers.iter().enumerate() {
+        let width = t.app.session.font().unwrap().glyph("n").unwrap().layer(layer).unwrap().width;
+        t.app.sent.push(Msg::run("spacing.setWidth", json!({"glyphs": ["n"], "layer": layer, "value": width + 40.0})));
+        t.frame();
+        let shown = medium(&t);
+        assert!((shown - before - 20.0 * (i + 1) as f64).abs() < 1.0, "{layer}: {before} became {shown}");
+    }
+    assert_eq!(passes(&t) - was, layers.len() as u64, "one pass for each frame");
 }
 
 #[test]
