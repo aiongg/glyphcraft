@@ -246,11 +246,11 @@ fn a_guide_is_moved_turned_named_and_shown_in_all_glyphs() {
     enter(&mut t, "Vertical position", "426");
     tap(&mut t, "Rotate 90°");
     type_in(&mut t, "Name", "textInput", "middle");
-    let guide = layer(&t, "n", 0).guides[0].clone();
+    let guide = layer(&t, "n", 0).info.guides[0].clone();
     assert_eq!((guide.y, guide.angle.rem_euclid(180.0), guide.name.as_deref()), (426.0, 90.0, Some("middle")));
     assert_eq!(steps(&t), before + 3);
     tap(&mut t, "All glyphs");
-    assert_eq!((layer(&t, "n", 0).guides.len(), t.app.session.font().unwrap().masters[0].guides.len()), (0, 1));
+    assert_eq!((layer(&t, "n", 0).info.guides.len(), t.app.session.font().unwrap().masters[0].guides.len()), (0, 1));
     hold(&mut t, [Item::Guide(GuideRef { scope: GuideScope::Global, index: 0 })]);
     tap(&mut t, "Delete Guide");
     assert!(t.app.session.font().unwrap().masters[0].guides.is_empty());
