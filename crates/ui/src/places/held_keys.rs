@@ -8,9 +8,11 @@ use craft::ui::runtime::env::{Env, Label};
 use egui::Ui;
 
 use super::edit::frame::rail::SLOTS;
+use super::edit::panels::compare;
 use super::edit::tool::{Button, button};
 use super::kit::controls::shortcut;
-use super::{compare, edit, features, glyphs, proof, release, start, weights};
+use super::{edit, features, glyphs, proof, release, start, weights};
+use crate::shell::dock::PanelWords;
 
 craft::ui::words! {
     /// What the keys do.
@@ -109,9 +111,8 @@ craft::ui::words! {
         write_files: "glyphcraftScreenKeys.writeFiles" = "Export the files";
         next_difference: "glyphcraftScreenKeys.nextDifference" = "Next difference";
         only_other: "glyphcraftScreenKeys.onlyOther" = "Only the other font";
-        over_beside: "glyphcraftScreenKeys.overBeside" = "Over or beside";
-        take: "glyphcraftScreenKeys.take" = "Take";
-        draw_or_kern: "glyphcraftScreenKeys.drawOrKern" = "Draw or kern";
+        take: "glyphcraftScreenKeys.take" = "Use the other version";
+        open_difference: "glyphcraftScreenKeys.openDifference" = "Open what differs";
     }
 }
 
@@ -214,14 +215,8 @@ const SCREENS: &[Screen] = &[
     Screen { name: proof::DEF.title, keys: &[("T", |w| &w.type_text), ("\u{2191} \u{2193}", |w| &w.next_page)] },
     Screen { name: release::DEF.title, keys: &[("Enter", |w| &w.write_files)] },
     Screen {
-        name: compare::DEF.title,
-        keys: &[
-            ("\u{2190} \u{2192} \u{2191} \u{2193}", |w| &w.next_difference),
-            ("Space", |w| &w.only_other),
-            ("Tab", |w| &w.over_beside),
-            ("T", |w| &w.take),
-            ("Enter", |w| &w.draw_or_kern),
-        ],
+        name: |ui| (compare::DEF.name)(&Env::of(ui).words::<PanelWords>()).as_str().to_string(),
+        keys: &[("\u{2191} \u{2193}", |w| &w.next_difference), ("Space", |w| &w.only_other), ("T", |w| &w.take), ("Enter", |w| &w.open_difference)],
     },
 ];
 

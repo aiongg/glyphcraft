@@ -22,7 +22,7 @@ use crate::panels::anchor_context;
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{HeadIcon, Kind, Number, Section, Strip, StripPick, Text, Turn, follow, linked, pair, row, switch, what};
-use crate::places::shared::store::Doc;
+use crate::places::shared::doc::Doc;
 
 /// The form shows. Until then the place shows what it did before.
 pub const READY: bool = true;
@@ -91,7 +91,7 @@ impl Form {
         let words: &AnchorWords = &words;
         let names: Vec<String> = hand.selection.anchors.iter().cloned().collect();
         let Some(layer) = hand.layer() else { return };
-        let locked = names.iter().filter_map(|name| layer.parts(hand.side).anchor(name)).any(|anchor| anchor.info.locked);
+        let locked = names.iter().filter_map(|name| layer.parts(hand.side).anchor(name)).any(|(_, anchor)| anchor.info.locked);
         let alone = if let [one] = names.as_slice() { Some(one.as_str()) } else { None };
 
         let (title, count) = if alone.is_some() { (&words.anchor, String::new()) } else { (&words.anchors, names.len().to_string()) };

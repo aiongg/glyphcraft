@@ -54,7 +54,7 @@ fn rows(edit: &Edit, ui: &Ui) -> Vec<MenuRow> {
 }
 
 fn picked(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
-    let Edit { panels, canvas, .. } = edit;
+    let Edit { panels, canvas, tools, .. } = edit;
     if panels.properties.stored.picked(id, cx) {
         return;
     }
