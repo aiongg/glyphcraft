@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use glyphcraft_engine::cmd::special_layers::{Begins, begins_from};
 use glyphcraft_engine::interp::instance::interpolate_layer;
 use glyphcraft_engine::interp::{AlternateSet, Designspace, GlyphSources, InterpOptions, Location, RangeSet};
 use glyphcraft_engine::model::corner::{CornerHint, corner_hint};
@@ -291,17 +292,67 @@ fn layers_re_interpolate_equals_the_interpolation_at_the_layer_location() {
 /// A second drawing has only the first to begin again from; a third goes on as the two before it do.
 #[test]
 fn a_drawing_the_others_do_not_reach_would_be_a_copy() {
-    use glyphcraft_engine::cmd::special_layers::copied_from;
-    let copied = |s: &Session, id: &str| copied_from(s.font().unwrap(), s.font().unwrap().glyph("e").unwrap(), id);
     let drawing = |id: &str, right: f64| layer(id, id, vec![rect(0.0, right)]);
     let two = session(&[("regular", 400.0), ("bold", 700.0)], vec![drawing("regular", 80.0), drawing("bold", 140.0)]);
-    assert_eq!(copied(&two, "bold").as_deref(), Some("regular"));
+    assert_eq!(begins(&two, "bold"), Begins::Copy("regular".into()));
 
     let places = [("light", 300.0), ("regular", 400.0), ("bold", 700.0)];
     let mut three = session(&places, vec![drawing("light", 60.0), drawing("regular", 80.0), drawing("bold", 999.0)]);
-    assert_eq!([copied(&three, "regular"), copied(&three, "bold")], [None, None]);
+    assert_eq!([begins(&three, "regular"), begins(&three, "bold")], [Begins::Blend, Begins::Blend]);
     run(&mut three, "layers.reInterpolate", json!({"glyph": "e", "layer": "bold"}));
     assert_eq!(right_edge(&e_layer(&three, "bold")), 140.0);
+}
+
+fn begins(s: &Session, id: &str) -> Begins {
+    begins_from(s.font().unwrap(), s.font().unwrap().glyph("e").unwrap(), id)
+}
+
+const PLACES: [(&str, f64); 3] = [("light", 300.0), ("regular", 400.0), ("bold", 700.0)];
+
+/// `e` in Light, Regular and Bold, the font starting from Light: as many boxes as wide as given in each.
+fn in_three(widths: [&[f64]; 3]) -> Session {
+    let of = |((id, _), widths): (&(&str, f64), &[f64])| layer(id, id, widths.iter().map(|w| rect(0.0, *w)).collect());
+    session(&PLACES, PLACES.iter().zip(widths).map(of).collect())
+}
+
+/// Whichever weight has the only drawing, the one the font starts from or another, every other weight gets a copy of it.
+#[test]
+fn the_only_drawing_of_a_glyph_is_copied_to_every_weight() {
+    for drawn in 0..3 {
+        for target in (0..3).filter(|target| *target != drawn) {
+            let mut widths: [&[f64]; 3] = [&[], &[], &[]];
+            widths[drawn] = &[80.0];
+            let (mut s, from, to) = (in_three(widths), PLACES[drawn].0, PLACES[target].0);
+            assert_eq!(begins(&s, to), Begins::Copy(from.into()), "{from} to {to}");
+            run(&mut s, "layers.reInterpolate", json!({"glyph": "e", "layer": to}));
+            for (i, (id, _)) in PLACES.iter().enumerate() {
+                assert_eq!(e_layer(&s, id).shapes.len(), usize::from(i == drawn || i == target), "{from} to {to}: {id}");
+            }
+            assert_eq!(e_layer(&s, to).shapes, e_layer(&s, from).shapes, "{from} to {to}");
+        }
+    }
+}
+
+/// Weights with nothing drawn have no say, and the font may start from the drawing that begins again.
+#[test]
+fn a_drawing_begins_again_from_those_that_are_drawn() {
+    let cases: [([&[f64]; 3], &str, f64); 4] = [
+        ([&[], &[80.0], &[140.0]], "light", 60.0),
+        ([&[999.0], &[80.0], &[140.0]], "light", 60.0),
+        ([&[60.0], &[], &[140.0]], "regular", 80.0),
+        ([&[60.0], &[80.0], &[]], "bold", 140.0),
+    ];
+    for (widths, to, width) in cases {
+        let mut s = in_three(widths);
+        assert_eq!(begins(&s, to), Begins::Blend, "{widths:?}");
+        run(&mut s, "layers.reInterpolate", json!({"glyph": "e", "layer": to}));
+        assert!((right_edge(&e_layer(&s, to)) - width).abs() < 1e-6, "{widths:?}");
+    }
+    assert_eq!(begins(&in_three([&[], &[80.0], &[]]), "regular"), Begins::Nothing);
+    assert_eq!(begins(&in_three([&[], &[], &[]]), "bold"), Begins::Nothing);
+    let mut apart = in_three([&[60.0], &[], &[140.0, 20.0]]);
+    assert_eq!(begins(&apart, "regular"), Begins::Not);
+    refused(&mut apart, "layers.reInterpolate", json!({"glyph": "e", "layer": "regular"}));
 }
 
 #[test]
