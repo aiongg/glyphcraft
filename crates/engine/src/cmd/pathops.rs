@@ -1,6 +1,6 @@
 //! Path operations (M3.6): Remove Overlap and the boolean operations, Correct Path Direction,
 //! Add and Force Extremes, Tidy up Paths, Open Corner and Reconnect Nodes, Cut with Line (the
-//! Knife tool's command), conversion between cubic and quadratic curves, and Round Coordinates
+//! Knife tool's command), Erase (the Eraser's), conversion between cubic and quadratic curves, and Round Coordinates
 //! (`docs/spec/03a-edit-view-drawing.md` §§ 8 and 12–15, `docs/spec/11-filters.md`,
 //! `docs/spec/05-font-view.md` › Batch-Processing).
 //!
@@ -214,6 +214,16 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyph: name, layer?: id, side?, from: [x, y], to: [x, y], shapes?: [index] (default every path)} cuts the paths the line crosses: closed paths are closed again along the line (pieces of overlapping paths join one another, each on its side of the line; a stretch where the line ends inside a shape is not cut); open paths are split. New points on the grid → {selection: {glyph, layer, points}} (the nodes made on the line)",
             has_doc,
             cut_with_line
+        )
+        .targets(&[K::Layer, K::Shapes]),
+        cmd!(
+            "path.erase",
+            "Erase",
+            [],
+            None,
+            "{glyph: name, layer?: id, side?, way: [[x, y]] (the positions of the eraser, 1 to 20,000), size: 1 to 1000 units across, square?: bool = false (a circle), tolerance?: units = 1 (how closely the way is followed), shapes?: [index] (default every path), matchLayers?: bool = false (the same area in every matching master, intermediate and alternate layer)}. Takes the area an eraser covers on its way out of the paths. A closed path stays closed, a piece cut off becomes a path of its own, and a path wholly covered goes; an open path is cut where the eraser passes and loses that part. New points on the grid. Locked paths and components stay. Nothing covered: nothing changes → {changed: bool, selection: {glyph, layer, shapes} (with `shapes`, what is left of them), matched?, skipped?}",
+            has_doc,
+            erase
         )
         .targets(&[K::Layer, K::Shapes]),
         cmd!(
@@ -1233,6 +1243,88 @@ pub(super) fn cut_with_line_as(s: &mut Session, v: &Value, command: &'static str
         picked
     });
     Ok(with_matched(json!({ "selection": selection_json(&p, &t, &layer, picked) }), plan))
+}
+
+/// Takes what the eraser covers out of one layer's paths; the paths left of those it may change, or `None` when it covers
+/// nothing.
+fn erase_in(
+    shapes: &mut Vec<Shape>,
+    chosen: Option<&BTreeSet<usize>>,
+    way: Vec<Point>,
+    tip: po::EraserTip,
+    by: (f64, f64),
+) -> Op<Option<Vec<usize>>> {
+    let free = |i: usize| matches!(shapes.get(i), Some(Shape::Path(path)) if !path.info.locked);
+    let mut input = Input::new(shapes, |i| free(i) && chosen.is_none_or(|c| c.contains(&i)));
+    if input.contours.is_empty() {
+        return Ok(None);
+    }
+    let contours = std::mem::take(&mut input.contours);
+    let (tolerance, step) = by;
+    let erased = run_with_time_limit(TIME_LIMIT, move || po::erase(&contours, &po::eraser_area(&way, tip, tolerance)?, step))
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    if !erased.changed {
+        return Ok(None);
+    }
+    let done = Done { contours: erased.contours.into_iter().map(|(from, c)| (Some(from), c)).collect(), selection: Vec::new() };
+    let paths = to_paths(&input, &done)?;
+    let mut left = place(shapes, &input, paths);
+    left.sort_unstable();
+    Ok(Some(left))
+}
+
+fn erase(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("path.erase", v)?;
+    let t = one_glyph(&p)?;
+    takes_only(&p, &t, &["shapes"])?;
+    let bad = || p.bad(format!("`way` must hold 1 to {} positions [x, y], finite numbers within ±{MAX_COORDINATE}", po::MAX_ERASER_WAY));
+    let list = p.array("way")?;
+    if list.is_empty() || list.len() > po::MAX_ERASER_WAY {
+        return Err(bad());
+    }
+    let way: Vec<Point> = list
+        .iter()
+        .map(|at| match at.as_array().map(Vec::as_slice) {
+            Some([x, y]) => x.as_f64().zip(y.as_f64()).filter(|(x, y)| in_range(*x) && in_range(*y)).map(|(x, y)| Point::new(x, y)),
+            _ => None,
+        })
+        .collect::<Option<_>>()
+        .ok_or_else(bad)?;
+    let tip = po::EraserTip { size: p.f64("size")?, square: p.bool_or("square", false)? };
+    if !po::ERASER_SIZES.contains(&tip.size) {
+        return Err(p.bad(format!("`size` must be {} to {}", po::ERASER_SIZES.start(), po::ERASER_SIZES.end())));
+    }
+    let tolerance = p.opt_f64("tolerance")?.unwrap_or(1.0);
+    if !(tolerance > 0.0 && tolerance <= MAX_TOLERANCE) {
+        return Err(p.bad(format!("`tolerance` must be more than 0 and at most {MAX_TOLERANCE}")));
+    }
+    let font = s.font()?;
+    let step = grid(font);
+    let layer = t.layer_id(font)?;
+    let plan = Plan::of(font, &p, &t)?;
+    let left = s.edit("Erase", |font| {
+        let on = |font: &mut Font, t: &Targets| {
+            t.edit_layer(font, |l| {
+                if t.side == LayerSide::Background && l.info.background.is_none() {
+                    return Ok(None);
+                }
+                let shapes = l.parts_mut(t.side).shapes;
+                let chosen = chosen_paths(Some(t), shapes).map_err(|m| p.bad(m))?;
+                erase_in(shapes, chosen.as_ref(), way.clone(), tip, (tolerance, step)).map_err(|m| p.bad(m))
+            })
+        };
+        let left = on(font, &t)?;
+        if let Some(plan) = &plan {
+            plan.apply_targets(font, &p, &t, |font, at| on(font, at).map(|_| ()))?;
+        }
+        Ok(left)
+    })?;
+    // What was selected stays selected; the indices of the other shapes may have moved.
+    let changed = left.is_some();
+    let shapes = if t.shapes.is_empty() { Vec::new() } else { left.unwrap_or_else(|| t.shapes.clone()) };
+    let selection = selection_json(&p, &t, &layer, Some(Picked { points: Vec::new(), shapes }));
+    Ok(with_matched(json!({ "changed": changed, "selection": selection }), plan))
 }
 
 // ── Cubic and quadratic ─────────────────────────────────────────────────────────────────────────

@@ -395,6 +395,44 @@ fn a_cut_across_two_overlapping_rectangles_joins_them_along_the_line() {
 }
 
 #[test]
+fn the_eraser_takes_away_what_it_covers() {
+    let mut s = Session::with_document();
+    add(&mut s, "A", rect(0.0, 0.0, 90.0, 700.0));
+    add(&mut s, "A", rect(200.0, 0.0, 290.0, 700.0));
+    let across = |more: Value| {
+        let mut p = json!({"glyph": "A", "way": [[-60, 350], [350, 350]], "size": 100});
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        p
+    };
+    // Only the selected stem, whose two parts are selected afterwards.
+    let r = run(&mut s, "path.erase", across(json!({"shapes": [0]})));
+    assert_eq!((&r["changed"], &r["selection"]["shapes"]), (&json!(true), &json!([0, 1])));
+    let ps = paths(&s, "A", None);
+    assert_eq!(ps.iter().map(area).collect::<Vec<_>>(), [27_000.0, 27_000.0, 63_000.0]);
+    assert!(ps.iter().all(|p| p.closed && p.nodes.len() == 4));
+
+    // Where nothing is covered the font stays as it is, without an undo step.
+    run(&mut s, "path.erase", across(json!({})));
+    assert_eq!(paths(&s, "A", None).len(), 4);
+    let revision = s.doc().unwrap().revision;
+    let r = run(&mut s, "path.erase", across(json!({"square": true})));
+    assert_eq!((&r["changed"], s.doc().unwrap().revision), (&json!(false), revision));
+}
+
+#[test]
+fn the_eraser_shortens_a_line_and_leaves_its_stroke() {
+    let mut s = Session::with_document();
+    let line = json!([{"x": 0, "y": 0}, {"x": 300, "y": 0}]);
+    run(&mut s, "path.addPath", json!({"glyph": "A", "closed": false, "nodes": line}));
+    run(&mut s, "path.setStroke", json!({"glyph": "A", "shapes": [0], "width": 60}));
+    let before = paths(&s, "A", None);
+    run(&mut s, "path.erase", json!({"glyph": "A", "way": [[150, 0]], "size": 50}));
+    let ps = paths(&s, "A", None);
+    assert_eq!(ps.iter().map(xy).collect::<Vec<_>>(), [[(0.0, 0.0), (125.0, 0.0)], [(175.0, 0.0), (300.0, 0.0)]]);
+    assert!(ps.iter().all(|p| !p.closed && p.info == before[0].info), "{ps:?}");
+}
+
+#[test]
 fn remove_overlap_leaves_no_point_where_a_descender_joins_its_stem() {
     let mut s = Session::with_document();
     add(&mut s, "A", rect(0.0, 0.0, 100.0, 500.0));
@@ -562,6 +600,10 @@ fn bad_parameters_change_nothing() {
         ("path.cutWithLine", json!({"glyph": "A", "from": [10, 10], "to": [10, 10]})),
         ("path.cutWithLine", json!({"glyph": "A", "from": [10, "x"], "to": [10, 10]})),
         ("path.cutWithLine", json!({"glyphs": ["A"], "from": [0, -10], "to": [0, 110]})),
+        ("path.erase", json!({"glyph": "A", "way": [], "size": 40})),
+        ("path.erase", json!({"glyph": "A", "way": [[0, 0], [1]], "size": 40})),
+        ("path.erase", json!({"glyph": "A", "way": [[0, 0]], "size": 0})),
+        ("path.erase", json!({"glyph": "A", "way": [[0, 0]], "size": 40, "tolerance": 0})),
         ("path.reconnectNodes", json!({"glyph": "A", "points": [[0, 1]]})),
         ("path.openCorner", json!({"glyph": "A"})),
         ("path.openCorner", json!({"glyph": "A", "points": [[0, 1]], "overlap": -5})),

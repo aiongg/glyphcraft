@@ -292,6 +292,7 @@ path.tidyUpPathsForAllMasters
 path.openCorner
 path.reconnectNodes
 path.cutWithLine
+path.erase
 path.convertToCubic
 path.convertToQuadratic
 path.roundCoordinates
