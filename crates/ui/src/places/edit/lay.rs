@@ -21,6 +21,7 @@ use super::eye::Eye;
 use super::item;
 use super::texts::{MAX_LINE, Spot, Stack, Text, TextId};
 use crate::places::PlaceCx;
+use crate::places::proof::lacking;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::Flow;
 use crate::places::shared::store::{Drawn, View};
@@ -507,14 +508,25 @@ fn plain(row: &Row<'_>, view: &View) -> StringLine {
             Some(Item::Missing(c)) => *c,
             _ => '\u{FFFD}',
         };
-        let (shown, advance) =
-            name.map_or((Shown::Missing(missing), view.em() * MISSING), |name| (Shown::Glyph(Arc::from(name)), view.get(name).width));
+        let (shown, advance) = name.map_or((Shown::Missing(missing), view.em() * MISSING), |name| (Shown::Glyph(Arc::from(name)), room(view, name)));
         let x = line.length + before.zip(name).map_or(0.0, |(a, b)| view.kern(a, b));
         line.glyphs.push(StringGlyph { shown, item: i, x, y: 0.0, advance, on: None });
         line.length = x + advance;
         before = name;
     }
     line
+}
+
+/// How wide a letter is on a line that is not shaped. One without a picture at the weight of the line, for which nothing
+/// says how wide it is, has the room of its drawings in the parts the weight has of them, and at least that of its sign.
+fn room(view: &View, name: &str) -> f64 {
+    let drawn = view.get(name);
+    if drawn.lacks.is_none() || drawn.width > 0.0 {
+        return drawn.width;
+    }
+    let blend = view.weight().map(|weight| weight.blend.as_slice()).unwrap_or_default();
+    let width: f64 = blend.iter().filter_map(|(id, part)| Some(view.doc.font.glyph(name)?.layer(id)?.width * part)).sum();
+    f64::from(lacking::width(if width.is_finite() { width as f32 } else { 0.0 }, view.em() as f32))
 }
 
 /// A letter without a picture at the weight of its line has no width of its own: it takes the room the line gives it, so

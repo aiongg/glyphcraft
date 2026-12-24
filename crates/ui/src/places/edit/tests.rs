@@ -603,8 +603,36 @@ fn a_letter_that_does_not_blend_has_a_sign_in_the_line() {
             // The sign is 0.6 em high: no letter of the font is.
             let paper = t.app.view.canvas.rect;
             let high = |r: &&Rect| paper.contains(r.center()) && (r.height() - 120.0).abs() < 1.5 && r.width() > 30.0;
-            assert_eq!(t.frames.shape_bounds().iter().filter(high).count(), signs, "{tool} at {weight}");
+            let found: Vec<f32> = t.frames.shape_bounds().iter().filter(high).map(|r| r.width()).collect();
+            assert_eq!(found.len(), signs, "{tool} at {weight}");
+            // The o is 490 and 550 wide in the two drawings, and its sign leaves 50 free on each side.
+            assert!(found.iter().all(|wide| (wide - 84.0).abs() < 1.5), "{tool} at {weight}: {found:?}");
         }
+    }
+}
+
+/// At a weight between two drawings every letter of a text is there from the beginning, also those no list has shown yet,
+/// in a line that is shaped and in one that is not.
+#[test]
+fn every_letter_of_a_text_shows_at_a_weight_between_the_drawings() {
+    // The letters are 510, 520 and 500 wide at Medium.
+    for blends in [true, false] {
+        let mut s = with_text("noh", 200.0);
+        if !blends {
+            s.edit("a point less", |font| {
+                if let Some(Shape::Path(path)) = font.glyph_mut("o")?.layers.get_mut(1).and_then(|layer| layer.shapes.first_mut()) {
+                    path.nodes.pop();
+                }
+                Ok(())
+            })
+            .unwrap();
+        }
+        let mut t = edit_of(s);
+        let h = on_screen(&t, 510.0 + 520.0 + 250.0, 250.0);
+        go(&mut t, json!({"place": "edit", "tool": "select", "weight": 1}));
+        t.frames(6);
+        click(&mut t, h);
+        assert_eq!(held(&t), "h", "o blends: {blends}");
     }
 }
 
@@ -1321,6 +1349,34 @@ fn the_numbers_go_with_a_letter_that_is_out_of_sight() {
         swipe(&mut t, at, vec2(0.0, by));
         t.frames(3);
         assert!(found(&mut t, "Width 480").is_none(), "scrolled by {by}");
+    }
+}
+
+/// While a tool draws, one scrolls along a line as far as with any other tool, and not only to the end of the held letter.
+#[test]
+fn one_scrolls_on_past_the_held_letter_while_a_tool_draws() {
+    for hand in [false, true] {
+        let mut t = edit_of(with_text(&"n".repeat(20), 200.0));
+        assert!(found(&mut t, "Width 480").is_some());
+        let paper = t.app.view.canvas.rect;
+        let by = vec2(60.0 - paper.width(), 0.0);
+        let from = pos2(paper.right() - 20.0, paper.bottom() - 40.0);
+        let (first, second) = (on_screen(&t, 250.0, 250.0), on_screen(&t, 730.0, 250.0));
+        if hand {
+            drag_with_space(&mut t, from, from + by);
+        } else {
+            swipe(&mut t, from, by);
+        }
+        t.frames(3);
+        assert!(found(&mut t, "Width 480").is_none(), "by hand: {hand}");
+        if !hand {
+            // The letter that stands in the middle now opens where it stands.
+            let step = second.x - first.x;
+            let nth = ((paper.center().x - by.x - first.x) / step).round();
+            let at = pos2(first.x + nth * step + by.x, first.y);
+            click(&mut t, at);
+            assert!((on_screen(&t, 250.0, 250.0) - at).length() < 3.0);
+        }
     }
 }
 
