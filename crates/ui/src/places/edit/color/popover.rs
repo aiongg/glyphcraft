@@ -13,8 +13,9 @@ use glyphcraft_engine::color::Rgba;
 
 use super::{ColorWords, Paint, Scheme};
 use crate::canvas::color::swatch::{of_srgba, picked, shade};
+use crate::places::kit::panel::Turn;
 use crate::places::kit::{self, Icon};
-use crate::places::tokens::{Look, gap, size};
+use crate::places::tokens::{Look, gap, part, size};
 
 /// The colors in a line, and the lines that show before they scroll.
 const ACROSS: usize = 10;
@@ -22,29 +23,16 @@ const LINES: usize = 6;
 /// The height of a line.
 const LINE: f32 = 24.0;
 
-/// What the hand does on a control that changes a `T`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Turn<T> {
-    Begin,
-    To(T),
-    Done(T),
-    /// One step without a drag, such as a typed color.
-    Put(T),
-    Back,
-}
-
-impl<T> Turn<T> {
-    /// `event`, with what `read` makes of its value.
-    pub fn of<U>(event: &EditEvent<U>, read: impl Fn(&U) -> T) -> Option<Turn<T>> {
-        let value = event.value().map(read);
-        match event.phase() {
-            None => value.map(Turn::Put),
-            Some(GesturePhase::Begin) => Some(Turn::Begin),
-            Some(GesturePhase::Update) => value.map(Turn::To),
-            Some(GesturePhase::Commit) => value.map(Turn::Done),
-            Some(GesturePhase::Cancel) => Some(Turn::Back),
-            _ => None,
-        }
+/// What the hand did on one of craft's controls, with what `read` makes of its value.
+pub fn turn<T, U>(event: &EditEvent<U>, read: impl Fn(&U) -> T) -> Option<Turn<T>> {
+    let value = event.value().map(read);
+    match event.phase() {
+        None => value.map(Turn::Put),
+        Some(GesturePhase::Begin) => Some(Turn::Begin),
+        Some(GesturePhase::Update) => value.map(Turn::To),
+        Some(GesturePhase::Commit) => value.map(Turn::Done),
+        Some(GesturePhase::Cancel) => Some(Turn::Back),
+        _ => None,
     }
 }
 
@@ -81,18 +69,7 @@ pub fn still(ui: &mut Ui, fill: Color32) {
 /// Shows the popover while `open`, for a thing painted in `now`, whose color `shared` layers have.
 pub fn show(ui: &mut Ui, opener: &Response, open: &mut bool, scheme: &Scheme, now: Paint, shared: usize) -> Vec<Pick> {
     let words = Env::of(ui).words::<ColorWords>();
-    let title = words.change_color.as_str().to_string();
-    let out = Popover::new(title, Bind::bound(&mut *open)).opened_by(opener).close_on_enter(true);
-    // Enter, Escape and a press beside it close it, and nothing else: a change of the color is a command, and the swatch may
-    // move while one types.
-    let out = out.overlay(|mut overlay| {
-        overlay.dismiss = overlay.dismiss.commands(false).opener_out_of_view(false);
-        overlay
-    });
-    let mut entered = false;
-    let out = out.show(ui, |ui, _| {
-        // The field of the color code keeps Enter to itself, so the window does not hear of it.
-        entered |= WindowHost::of(ui.ctx()).typing() && ui.input(|i| i.key_pressed(Key::Enter));
+    let picks = over(ui, opener, open, words.change_color.as_str(), |ui| {
         let look = Look::of(ui);
         let mut picks = Vec::new();
         ui.horizontal(|ui| {
@@ -122,20 +99,50 @@ pub fn show(ui: &mut Ui, opener: &Response, open: &mut bool, scheme: &Scheme, no
         };
         if let Some(color) = color {
             ui.add_space(gap::S);
-            // Another row is another picker: it does not keep the hue of the last one.
             let which = if let Paint::Row(row) = now { Some(row) } else { None };
-            let events = ui.push_id(("picker", which), |ui| {
-                ColorPicker::new(words.change_color.clone(), Bind::given(picked(color))).alpha(true).show(ui).events
-            });
-            picks.extend(events.inner.iter().filter_map(|event| Turn::of(event, |p: &PickedColor| of_srgba(p.color))).map(Pick::Turn));
+            picks.extend(picker(ui, which, color, &words).into_iter().map(Pick::Turn));
         }
         picks
+    });
+    picks.unwrap_or_default()
+}
+
+/// Shows the picker alone while `open`, for the color of the row `row` of a palette.
+pub fn of_row(ui: &mut Ui, opener: &Response, open: &mut bool, row: u16, color: Rgba) -> Vec<Turn<Rgba>> {
+    let words = Env::of(ui).words::<ColorWords>();
+    let turns = over(ui, opener, open, words.change_color.as_str(), |ui| {
+        ui.set_width(part::POPOVER);
+        picker(ui, Some(row), color, &words)
+    });
+    turns.unwrap_or_default()
+}
+
+/// The popover `name` at `opener`. Enter, Escape and a press beside it close it, and nothing else: a change of the color is a
+/// command, and the swatch may move while one types.
+fn over<R>(ui: &mut Ui, opener: &Response, open: &mut bool, name: &str, mut add: impl FnMut(&mut Ui) -> R) -> Option<R> {
+    let out = Popover::new(name.to_string(), Bind::bound(&mut *open)).opened_by(opener).close_on_enter(true);
+    let out = out.overlay(|mut overlay| {
+        overlay.dismiss = overlay.dismiss.commands(false).opener_out_of_view(false);
+        overlay
+    });
+    let mut entered = false;
+    let out = out.show(ui, |ui, _| {
+        // The field of the color code keeps Enter to itself, so the window does not hear of it.
+        entered |= WindowHost::of(ui.ctx()).typing() && ui.input(|i| i.key_pressed(Key::Enter));
+        add(ui)
     });
     if entered {
         *open = false;
         kit::end_typing(ui.ctx());
     }
-    out.inner.unwrap_or_default()
+    out.inner
+}
+
+/// The picker with its opacity. Another row (`which`) is another picker: it does not keep the hue of the last one.
+fn picker(ui: &mut Ui, which: Option<u16>, color: Rgba, words: &ColorWords) -> Vec<Turn<Rgba>> {
+    let events =
+        ui.push_id(("picker", which), |ui| ColorPicker::new(words.change_color.clone(), Bind::given(picked(color))).alpha(true).show(ui).events);
+    events.inner.iter().filter_map(|event| turn(event, |p: &PickedColor| of_srgba(p.color))).collect()
 }
 
 /// The colors of the palette that shows; the one that was pressed.
