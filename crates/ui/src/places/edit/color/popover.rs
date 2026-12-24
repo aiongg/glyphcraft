@@ -81,7 +81,14 @@ pub fn still(ui: &mut Ui, fill: Color32) {
 pub fn show(ui: &mut Ui, opener: &Response, open: &mut bool, scheme: &Scheme, now: Paint, shared: usize) -> Vec<Pick> {
     let words = Env::of(ui).words::<ColorWords>();
     let title = words.change_color.as_str().to_string();
-    let out = Popover::new(title, Bind::bound(open)).opened_by(opener).show(ui, |ui, _| {
+    let out = Popover::new(title, Bind::bound(open)).opened_by(opener).close_on_enter(true);
+    // Enter, Escape and a press beside it close it, and nothing else: a change of the color is a command, and the swatch may
+    // move while one types.
+    let out = out.overlay(|mut overlay| {
+        overlay.dismiss = overlay.dismiss.commands(false).opener_out_of_view(false);
+        overlay
+    });
+    let out = out.show(ui, |ui, _| {
         let look = Look::of(ui);
         let mut picks = Vec::new();
         ui.horizontal(|ui| {
