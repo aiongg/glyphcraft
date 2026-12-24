@@ -3,50 +3,57 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`window`] | the window: where it stands, its keys, opening it at a field |
-//! | [`more`] | every other detail of the font, its weights and its styles, and adding one by name |
-//! | [`font`] | units, grid, steps of the arrows, how names and parts behave |
-//! | [`files`] | which styles become files, and the names in them |
+//! | [`font`] | units and grid, how names and components behave, the arrows, the version of the file |
+//! | [`names`] | the names of the family and its styles, and which style is the bold one of which |
+//! | [`credits`] | who made the font, its version, its license |
+//! | [`lines`] | the room of a line, and where glyphs are cut off |
+//! | [`files`] | the names in every file |
+//! | [`more`] | every other field and parameter of the font, its masters and its styles, and adding one by name |
+//! | [`fields`] | the fields the pages are made of |
 //!
-//! Names, Credits and Lines are the pages of Release ([`Pages`]). This module holds the list of the pages, the search over
-//! all fields, and that list of fields, which Search reads too.
+//! This module holds the list of the pages, the search over all fields, and that list of fields, which Search reads too.
 
 use craft::ui::runtime::env::Env;
-use egui::{Align, Key, Layout, Modifiers, Rect, Response, ScrollArea, Ui, pos2, vec2};
-use glyphcraft_engine::fontinfo::{Scope, catalog, fields};
+use egui::{Align, Key, Layout, Modifiers, Rect, Response, Ui, pos2, vec2};
+use glyphcraft_engine::fontinfo::{Scope, catalog, fields as known};
 use serde_json::{Value, json};
 
 use super::frame::finds::{self, Thing, Typed};
 use super::frame::search::Goal;
 use super::kit;
-use super::release::Pages;
-use super::release::parts::{self, FIELD, Fields, Stand};
-use super::tokens::{Look, bold, font as face, gap, size};
+use super::kit::Icon;
+use super::kit::panel::{self, Row, RowTurn, Section};
+use super::release::work::Checked;
+use super::tokens::{Look, part};
 use super::{Place, PlaceCx, inset};
 use crate::app::Msg;
 use crate::panels::font_info::notes_tab;
 use crate::shell::params::string;
+use fields::{FIELD, Fields};
+use names::Named;
 
+pub mod credits;
+pub mod fields;
 pub mod files;
 pub mod font;
+pub mod lines;
 pub mod more;
+pub mod names;
 pub mod window;
 
 craft::ui::words! {
     /// The words of Font Info.
     pub struct InfoWords {
         title: "glyphcraftInfo.title" = "Font Info";
-        find: "glyphcraftInfo.find" = "Search all fields";
+        find: "glyphcraftInfo.find" = "Find field";
         nothing: "glyphcraftInfo.nothing" = "Nothing found";
+        font: "glyphcraftInfo.font" = "Font";
         names: "glyphcraftInfo.names" = "Names";
         credits: "glyphcraftInfo.credits" = "Credits";
-        lines: "glyphcraftInfo.lines" = "Lines";
+        lines: "glyphcraftInfo.lines" = "Line spacing";
         files: "glyphcraftInfo.files" = "Files";
-        font: "glyphcraftInfo.font" = "Font";
-        notes: "glyphcraftInfo.notes" = "Notes";
-        more: "glyphcraftInfo.more" = "More";
-        heights_for: "glyphcraftInfo.heightsFor" = "x-height, cap height, ascender and descender of each weight";
-        axes_for: "glyphcraftInfo.axesFor" = "What a variable font changes, and where each drawing stands";
-        weights_for: "glyphcraftInfo.weightsFor" = "The drawings of the font, from light to heavy";
+        notes: "glyphcraftInfo.notes" = "Note";
+        more: "glyphcraftInfo.more" = "All parameters";
     }
 }
 
@@ -54,28 +61,27 @@ craft::ui::words! {
 pub const ID: &str = "fontInfo";
 
 /// The width of the list of pages, and in a narrow window.
-const LIST: f32 = 168.0;
-const LIST_NARROW: f32 = 128.0;
+const LIST: f32 = 180.0;
+const LIST_NARROW: f32 = 132.0;
 const NARROW: f32 = 520.0;
-/// Most answers of the search, and the height of one.
+/// Most answers of the search.
 const MOST: usize = 60;
-const ANSWER: f32 = 44.0;
 
 /// The pages, in the order of the list.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Page {
     #[default]
+    Font,
     Names,
     Credits,
     Lines,
     Files,
-    Font,
     Notes,
     More,
 }
 
 impl Page {
-    pub const ALL: [Page; 7] = [Page::Names, Page::Credits, Page::Lines, Page::Files, Page::Font, Page::Notes, Page::More];
+    pub const ALL: [Page; 7] = [Page::Font, Page::Names, Page::Credits, Page::Lines, Page::Files, Page::Notes, Page::More];
 
     /// Its name in commands.
     pub fn id(self) -> &'static str {
@@ -113,13 +119,13 @@ impl Page {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Where {
     pub page: Option<Page>,
-    /// On More: whose details.
+    /// On All parameters: whose they are.
     pub scope: Option<Scope>,
-    /// On More: which weight or style, by its place in the font.
+    /// On All parameters: which master or style, by its place in the font.
     pub target: Option<usize>,
     /// The field or parameter to go to, as the engine calls it.
     pub key: String,
-    /// On More: what its search holds.
+    /// What the search holds.
     pub find: String,
 }
 
@@ -135,12 +141,12 @@ impl Where {
             (Scope::Font, "versionMinor") => "versionMajor",
             (_, key) => key,
         };
-        // Units, names and rights are the font's; a weight or a style that has its own has it on More.
+        // Units, names and rights are the font's; a master or a style that has its own has it on All parameters.
         if let Some((page, own, ..)) = OWN.iter().find(|(page, own, ..)| *own == key && (scope == Scope::Font || *page == Page::Lines)) {
             return Some(Where::field(*page, Scope::Font, own));
         }
-        let known = fields::field(scope, key).is_some() || catalog::lookup(key).is_some();
-        known.then(|| Where::field(Page::More, scope, key))
+        let there = known::field(scope, key).is_some() || catalog::lookup(key).is_some();
+        there.then(|| Where::field(Page::More, scope, key))
     }
 
     /// Where a check finds what it is about, from the name it gives the field: `master.customParameters.typoAscender`.
@@ -178,7 +184,7 @@ pub fn asked(params: &Value) -> Result<Option<Where>, String> {
         return Ok(Some(at));
     }
     let page = match (string(params, "page")?, string(params, "tab")?) {
-        (Some(id), _) => Some(Page::of(id).ok_or("unknown page: use names, credits, lines, files, font, notes or more")?),
+        (Some(id), _) => Some(Page::of(id).ok_or("unknown page: use font, names, credits, lines, files, notes or more")?),
         (None, Some("masters" | "exports" | "features")) => return Ok(None),
         (None, Some("font")) => Some(Page::Names),
         (None, Some("other")) => Some(Page::Font),
@@ -210,44 +216,44 @@ pub struct Entry {
 
 /// The fields with a place of their own on a page: the key, the name, what others call it.
 const OWN: &[(Page, &str, &str, &str)] = &[
-    (Page::Names, "familyName", "Family name", "font name, typeface name, menu name"),
-    (Page::Credits, "versionMajor", "Version", "version number, revision"),
-    (Page::Credits, "date", "Date", "creation date, created"),
-    (Page::Credits, "designers", "Designer", "author, creator, made by"),
-    (Page::Credits, "designerURL", "Web page of the designer", "designer url, website"),
-    (Page::Credits, "manufacturers", "Published by", "manufacturer, foundry, vendor, publisher, company"),
-    (Page::Credits, "manufacturerURL", "Web page of the publisher", "vendor url, manufacturer url, foundry url"),
-    (Page::Credits, "copyrights", "Copyright", "rights, owner"),
-    (Page::Credits, "licenses", "License", "licence, eula, ofl, open font license, terms"),
-    (Page::Credits, "licenseURL", "Web page of the license", "license url, licence url"),
-    (Page::Credits, "trademarks", "Trademark", "registered name"),
-    (Page::Credits, "descriptions", "About the font", "description"),
-    (Page::Credits, "vendorID", "Maker's code", "vendor id, vendor code, achvendid, foundry code"),
-    (Page::Credits, "fsType", "Embedding", "embedding, fstype, embed in pdf, installable, editable, restricted, rights"),
-    (Page::Lines, "hheaAscender", "Line spacing", "line height, leading, vertical metrics, ascent, descent, line gap, typo, hhea, clipping, cut off"),
-    (Page::Font, "unitsPerEm", "Units", "units per em, upm, em size, scale font, 1000, 2048"),
-    (Page::Font, font::SCALE, "Scale glyphs to", "scale letters, scale font, change upm, convert units, resize"),
-    (Page::Font, "gridSpacing", "Grid", "grid spacing, rounding, decimals, snap"),
+    (Page::Font, "unitsPerEm", "Units per em", "units, upm, em size, scale font, 1000, 2048"),
+    (Page::Font, font::SCALE, "Scale Font", "scale glyphs to, scale letters, change upm, convert units, resize"),
+    (Page::Font, "gridSpacing", "Grid step", "grid spacing, rounding, decimals, snap"),
     (Page::Font, "gridSubdivision", "Subdivision", "grid subdivision, decimals, finer grid"),
-    (Page::Font, "keyboardIncrementShift", "Arrow with Shift", "arrow steps, nudge, keyboard increment, shift arrow, step size"),
-    (Page::Font, "keyboardIncrementCmd", "Arrow with Ctrl", "arrow with cmd, arrow with command, nudge, keyboard increment, step size"),
-    (Page::Font, "useCustomNaming", "Own glyph names", "custom naming, keep glyph names, nice names"),
+    (Page::Font, "useCustomNaming", "Keep custom glyph names", "own glyph names, custom naming, keep glyph names, nice names"),
     (
         Page::Font,
         "disableAutomaticAlignment",
-        "Components placed by hand",
-        "parts placed by hand, automatic alignment, auto alignment, component alignment",
+        "Align components automatically",
+        "components placed by hand, parts placed by hand, automatic alignment, auto alignment, component alignment",
     ),
-    (Page::Font, "keepAlternatesNextToBase", "Alternates beside base glyph", "keep alternates next to base glyph, glyph order, sorting"),
+    (Page::Font, "keepAlternatesNextToBase", "Keep alternates beside base glyph", "keep alternates next to base glyph, glyph order, sorting"),
+    (Page::Font, "keyboardIncrementShift", "Arrow with Shift", "arrow steps, nudge, keyboard increment, shift arrow, step size"),
+    (Page::Font, "keyboardIncrementCmd", "Arrow with Ctrl", "arrow with cmd, arrow with command, nudge, keyboard increment, step size"),
     (Page::Font, "fileFormatVersion", "File format", "format version, source version, save for older version"),
     (Page::Font, "fontType", "Font type", "variable font, default"),
+    (Page::Names, "familyName", "Family name", "font name, typeface name, menu name"),
+    (Page::Credits, "designers", "Designer", "author, creator, made by"),
+    (Page::Credits, "manufacturers", "Manufacturer", "published by, foundry, vendor, publisher, company"),
+    (Page::Credits, "manufacturerURL", "Website", "vendor url, manufacturer url, foundry url, web page of the publisher"),
+    (Page::Credits, "versionMajor", "Version", "version number, revision"),
+    (Page::Credits, "vendorID", "Vendor ID", "maker's code, vendor code, achvendid, foundry code"),
+    (Page::Credits, "copyrights", "Copyright", "rights, owner"),
+    (Page::Credits, "trademarks", "Trademark", "registered name"),
+    (Page::Credits, "fsType", "Embedding", "fstype, embed in pdf, installable, editable, restricted, rights"),
+    (Page::Credits, "licenses", "License", "licence, license text, eula, ofl, open font license, terms"),
+    (Page::Credits, "licenseURL", "License website", "license url, licence url, web page of the license"),
+    (Page::Credits, "designerURL", "Designer website", "designer url, web page of the designer"),
+    (Page::Credits, "date", "Date", "creation date, created"),
+    (Page::Credits, "descriptions", "Description", "about the font"),
+    (Page::Lines, "hheaAscender", "Line spacing", "line height, leading, vertical metrics, ascent, descent, line gap, typo, hhea, clipping, cut off"),
     (Page::Notes, NOTE, "Note", "comment, remarks, todo"),
 ];
 
-/// The field of the page Notes.
+/// The field of the page Note.
 const NOTE: &str = "note";
 
-/// Every page and every field, a field of a page by its place there and the others under More.
+/// Every page and every field, a field of a page by its place there and the others under All parameters.
 pub fn entries(ui: &Ui) -> Vec<Entry> {
     let page_of = |page: Page| Where { page: Some(page), ..Where::default() };
     let mut out: Vec<Entry> =
@@ -263,7 +269,7 @@ pub fn entries(ui: &Ui) -> Vec<Entry> {
     let own = |key: &str| OWN.iter().any(|(_, own, ..)| *own == key);
     let mut listed: Vec<&str> = Vec::new();
     for scope in [Scope::Font, Scope::Instance] {
-        for field in fields::fields(scope).iter().filter(|f| (!f.built_in || more::BUILT_IN.contains(&(scope, f.key))) && !own(f.key)) {
+        for field in known::fields(scope).iter().filter(|f| (!f.built_in || more::BUILT_IN.contains(&(scope, f.key))) && !own(f.key)) {
             if listed.contains(&field.key) {
                 continue;
             }
@@ -278,7 +284,7 @@ pub fn entries(ui: &Ui) -> Vec<Entry> {
         }
     }
     for spec in catalog::all().iter().filter(|spec| !own(spec.name) && !listed.contains(&spec.name)) {
-        // Where it is set most: for the font where it may be, else for a style, else for a weight.
+        // Where it is set most: for the font where it may be, else for a style, else for a master.
         let scope = [Scope::Font, Scope::Instance, Scope::Master].into_iter().find(|s| spec.scopes.allows(*s)).unwrap_or(Scope::Font);
         out.push(Entry {
             name: spec.name.to_string(),
@@ -313,29 +319,36 @@ pub struct Info {
     at: usize,
     /// The search had the keyboard in the last pass.
     finding: bool,
-    /// Every field with what it does, made when one first searches.
-    things: Option<Vec<(Thing, String)>>,
-    pages: Pages,
+    /// Every field, made when one first searches.
+    things: Option<Vec<Thing>>,
+    fields: Fields,
+    /// The names every style writes.
+    named: Checked<(u64, u64), Result<Vec<Named>, String>>,
     font: font::Settings,
+    names: names::Shown,
+    lines: lines::Measured,
     files: files::Files,
     more: more::More,
 }
 
+/// The names every style writes, as far as they are known.
+fn known_names(named: &Checked<(u64, u64), Result<Vec<Named>, String>>) -> Option<&[Named]> {
+    named.last().and_then(|names| names.as_ref().ok()).map(Vec::as_slice)
+}
+
 impl Info {
-    /// Starts afresh when another font came.
+    /// Starts afresh when another font came. The page and the search stay.
     fn enter(&mut self, cx: &PlaceCx<'_>) {
         let id = cx.view.doc.id;
         if self.doc != Some(id) {
-            self.doc = Some(id);
-            self.pages = Pages::default();
-            self.font = font::Settings::default();
-            self.files = files::Files::default();
-            self.more = more::More::default();
+            let (page, find, things) = (self.page, std::mem::take(&mut self.find), self.things.take());
+            *self = Info { page, doc: Some(id), find, things, ..Info::default() };
         }
     }
 
     fn go(&mut self, at: &Where) {
-        self.find.clear();
+        self.find.clone_from(&at.find);
+        self.at = 0;
         if let Some(page) = at.page {
             self.page = page;
         }
@@ -343,11 +356,23 @@ impl Info {
             self.more.go(at);
         }
         if !at.key.is_empty() {
-            self.pages.fields.seek(&at.key);
+            self.fields.seek(&at.key);
         }
     }
 
-    /// The search and the pages under it, each with a mark when something on it is open.
+    /// What is open on `page`, in a few words.
+    fn open_on(&self, ui: &Ui, cx: &PlaceCx<'_>, page: Page) -> Option<String> {
+        let env = Env::of(ui);
+        match page {
+            Page::Names => names::open(cx, known_names(&self.named), &env.words::<names::NamesWords>()),
+            Page::Credits => credits::open(cx, &env.words::<credits::CreditsWords>()),
+            Page::Lines => lines::open(cx, self.lines.last(), &env.words::<lines::LinesWords>()),
+            _ => None,
+        }
+    }
+
+    /// The search and the pages under it, each with a sign when something on it is open. Gives where Enter in the search
+    /// goes.
     fn list(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &InfoWords) -> Option<Goal> {
         // The keys that go through the answers, before the field takes them.
         let (mut up, mut down) = (false, false);
@@ -355,7 +380,8 @@ impl Info {
             (up, down) = ui.input_mut(|i| (i.consume_key(Modifiers::NONE, Key::ArrowUp), i.consume_key(Modifiers::NONE, Key::ArrowDown)));
         }
         let enter = ui.input(|i| i.key_pressed(Key::Enter));
-        let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
+        ui.add_space(part::M);
+        let rect = panel::one(ui);
         let typed = kit::find(ui, rect, cx.slot.with((cx.place, "find")), words.find.as_str(), &mut self.find, false);
         self.finding = typed.has_focus;
         if typed.entered.is_some() {
@@ -367,109 +393,85 @@ impl Info {
         if down {
             self.at = self.at.saturating_add(1);
         }
-        ui.add_space(gap::S);
+        ui.add_space(part::M);
         let searches = !self.find.trim().is_empty();
+        let warn = Look::of(ui).warn;
         for page in Page::ALL {
-            let row = kit::row(ui, None, &page.name(ui), "", !searches && self.page == page);
-            let stand = match page {
-                Page::Names => self.pages.names_stand(ui, cx).1,
-                Page::Credits => self.pages.credits_stand(ui, cx).1,
-                Page::Lines => self.pages.lines_stand(ui, cx).1,
-                _ => Stand::Done,
-            };
-            let at = pos2(row.rect.right() - gap::M, row.rect.center().y);
-            if stand == Stand::Open {
-                parts::mark(ui, at, stand);
-            } else if page == Page::Notes && !cx.view.doc.font.note.trim().is_empty() {
-                ui.painter().circle_filled(at, 3.0, Look::of(ui).quiet);
+            let (name, open) = (page.name(ui), self.open_on(ui, cx, page));
+            let mut row = Row::new(page.id(), &name).on(!searches && self.page == page);
+            if let Some(open) = &open {
+                row = row.sign(Icon::Warning, warn, open);
             }
-            if row.clicked() {
+            if row.show(ui).1.is_some() {
                 self.page = page;
                 self.find.clear();
             }
         }
-        let first = (enter && typed.has_focus && searches).then(|| self.answers(ui).get(self.at).map(|(at, ..)| at.clone()));
-        first.flatten()
+        if !(enter && typed.has_focus && searches) {
+            return None;
+        }
+        let at = self.at;
+        self.answers(ui).get(at).map(|(goal, ..)| goal.clone())
     }
 
-    /// What the search finds, the best first: where it is, its name, its page, what it does.
-    fn answers(&mut self, ui: &Ui) -> Vec<(Goal, String, String, String)> {
+    /// What the search finds, the best first: where it is, its name, its page.
+    fn answers(&mut self, ui: &Ui) -> Vec<(Goal, String, String)> {
         let things = self.things.get_or_insert_with(|| {
-            let thing = |entry: Entry| (finds::field_of(&entry, entry.page.name(ui)), entry.about);
-            let words = Env::of(ui).words::<InfoWords>();
-            let about = [&words.heights_for, &words.axes_for, &words.weights_for].map(|words| words.as_str().to_string());
-            finds::beside_info(ui).into_iter().zip(about).chain(entries(ui).into_iter().map(thing)).collect()
+            let thing = |entry: Entry| finds::field_of(&entry, entry.page.name(ui));
+            finds::beside_info(ui).into_iter().chain(entries(ui).into_iter().map(thing)).collect()
         });
         let typed = Typed::new(&self.find);
-        let mut found: Vec<(u8, &Thing, &String)> = things.iter().filter_map(|(thing, about)| Some((thing.rank(&typed)?, thing, about))).collect();
-        found.sort_by_key(|(rank, ..)| *rank);
-        let answer = |(_, thing, about): (u8, &Thing, &String)| (thing.goal.clone(), thing.name.clone(), thing.under.clone(), about.clone());
-        let out: Vec<_> = found.into_iter().take(MOST).map(answer).collect();
+        let mut found: Vec<(u8, &Thing)> = things.iter().filter_map(|thing| Some((thing.rank(&typed)?, thing))).collect();
+        found.sort_by_key(|(rank, _)| *rank);
+        let out: Vec<_> = found.into_iter().take(MOST).map(|(_, thing)| (thing.goal.clone(), thing.name.clone(), thing.under.clone())).collect();
         self.at = self.at.min(out.len().saturating_sub(1));
         out
     }
 
-    /// The page of the search.
+    /// The page of the search. Gives where a press on an answer goes.
     fn found(&mut self, ui: &mut Ui, words: &InfoWords) -> Option<Goal> {
-        let look = Look::of(ui);
         let answers = self.answers(ui);
         let mut chosen = None;
-        ScrollArea::vertical().id_salt("found").auto_shrink([false, false]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
-            ui.add_space(gap::S);
-            inset(ui, gap::S, |ui| {
+        panel::body(ui, "found", |ui| {
+            ui.add_space(part::M);
+            Section::bare(ui, "info.found", |ui| {
                 if answers.is_empty() {
-                    parts::note(ui, words.nothing.as_str());
+                    panel::empty(ui, words.nothing.as_str());
                 }
-                for (nth, (at, name, page, about)) in answers.iter().enumerate() {
-                    let rect = ui.allocate_space(vec2(ui.available_width(), ANSWER)).1;
-                    let on = nth == self.at;
-                    let response = kit::press_on(ui, rect, ui.scope_id().with(("found", nth)), name, true, on);
-                    if on || response.hovered() {
-                        ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
+                panel::list(ui, |ui| {
+                    for (nth, (goal, name, page)) in answers.iter().enumerate() {
+                        if let Some(RowTurn::Press(_) | RowTurn::Open) = Row::new(nth, name).quiet(page).on(nth == self.at).show(ui).1 {
+                            chosen = Some(goal.clone());
+                        }
                     }
-                    kit::controls::focus_ring(ui, &response, rect, look);
-                    detail(ui, rect.shrink2(vec2(gap::S, 0.0)), name, page, about);
-                    if response.clicked() {
-                        chosen = Some(at.clone());
-                    }
-                }
+                });
             });
         });
         chosen
     }
 
-    fn notes(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &InfoWords) {
-        parts::page(ui, words.notes.as_str(), |ui| {
-            ui.add_space(gap::S);
-            let room = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), size::control()));
-            if self.pages.fields.reach(ui, NOTE, room) {
-                self.pages.fields.found();
+    fn note(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        ui.add_space(part::L);
+        let doc = std::rc::Rc::clone(&cx.view.doc);
+        let mut sent = Vec::new();
+        Section::bare(ui, "info.note", |ui| {
+            let room = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), part::field()));
+            if self.fields.reach(ui, NOTE, room) {
+                self.fields.found();
             }
-            let doc = std::rc::Rc::clone(&cx.view.doc);
-            let mut sent = Vec::new();
             notes_tab::view(ui, &doc.font.note, &mut sent);
-            carry_out(cx, &mut self.pages.fields, NOTE, sent);
-            self.pages.fields.fault(ui, NOTE);
+            self.fields.fault(ui, NOTE);
         });
+        carry_out(cx, &mut self.fields, NOTE, sent);
     }
-}
-
-/// A name with quiet words at the end of its line, and what it is for under it, inside `rect`.
-fn detail(ui: &Ui, rect: Rect, name: &str, end: &str, about: &str) {
-    let look = Look::of(ui);
-    let (first, second) = (rect.center().y - 9.0, rect.center().y + 9.0);
-    let first = if about.is_empty() { rect.center().y } else { first };
-    let end = kit::say(ui, pos2(rect.right(), first), egui::Align2::RIGHT_CENTER, end, face(size::SMALL), look.quiet);
-    kit::lay_line(ui, pos2(rect.left(), first), name, bold(size::TEXT), look.text, end.left() - rect.left() - gap::S);
-    kit::lay_line(ui, pos2(rect.left(), second), about, face(size::SMALL), look.quiet, rect.width());
 }
 
 impl Place for Info {
     /// The whole of the window.
     fn middle(&mut self, ui: &mut Ui, _: &Response, cx: &mut PlaceCx<'_>) {
         self.enter(cx);
-        self.pages.keep(ui, cx);
+        let now = (cx.view.doc.id, cx.view.doc.revision);
+        self.named.keep(cx, ui.ctx(), &now, "font info names", names::read);
         let words = Env::of(ui).words::<InfoWords>();
         let look = Look::of(ui);
         let room = ui.max_rect();
@@ -477,20 +479,25 @@ impl Place for Info {
         let left = Rect::from_min_max(room.min, pos2(room.left() + wide, room.bottom()));
         let right = Rect::from_min_max(pos2(left.right() + 1.0, room.top()), room.max);
         ui.painter().rect_filled(room, 0.0, look.pane);
-        ui.painter().rect_filled(right, 0.0, look.paper);
         ui.painter().vline(left.right() + 0.5, room.y_range(), look.rule());
-        let mut going = kit::part(ui, left.shrink(gap::S), "pages", Layout::top_down(Align::Min), |ui| self.list(ui, cx, &words));
+        let mut going = kit::part(ui, left, "pages", Layout::top_down(Align::Min), |ui| inset(ui, part::SIDE, |ui| self.list(ui, cx, &words)));
         if !self.find.trim().is_empty() && going.is_none() {
             going = kit::part(ui, right, "answers", Layout::top_down(Align::Min), |ui| self.found(ui, &words));
         } else {
-            kit::part(ui, right, self.page.id(), Layout::top_down(Align::Min), |ui| match self.page {
-                Page::Names => self.pages.names(ui, cx),
-                Page::Credits => self.pages.credits(ui, cx),
-                Page::Lines => self.pages.lines(ui, cx),
-                Page::Files => self.files.page(ui, cx, &self.pages),
-                Page::Font => self.font.page(ui, cx, &mut self.pages.fields),
-                Page::Notes => self.notes(ui, cx, &words),
-                Page::More => self.more.page(ui, cx, &mut self.pages.fields),
+            let page = self.page;
+            kit::part(ui, right, page.id(), Layout::top_down(Align::Min), |ui| {
+                panel::body(ui, page.id(), |ui| {
+                    let (fields, names) = (&mut self.fields, known_names(&self.named));
+                    match page {
+                        Page::Font => self.font.page(ui, cx, fields),
+                        Page::Names => names::page(ui, cx, &mut self.names, fields, names),
+                        Page::Credits => credits::page(ui, cx, fields),
+                        Page::Lines => lines::page(ui, cx, &mut self.lines, fields),
+                        Page::Files => self.files.page(ui, cx, fields, names),
+                        Page::Notes => self.note(ui, cx),
+                        Page::More => self.more.page(ui, cx, fields),
+                    }
+                });
             });
         }
         match going {
@@ -510,7 +517,7 @@ impl Place for Info {
 
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, _: &mut PlaceCx<'_>) {
         if tag == FIELD {
-            self.pages.fields.answer(out);
+            self.fields.answer(out);
         }
     }
 }

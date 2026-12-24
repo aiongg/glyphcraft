@@ -36,6 +36,6 @@ own = true
 id = "places.proof.color"
 area = "color"
 milestone = "M11"
-summary = "Proof shows the letters of a page in their colors, at every weight and between two drawings, in the first palette for dark backgrounds on dark paper and in the first one on light paper. A font with color layers has a choice between color and black in the options row, which is kept. A held letter in color has a line around it."
+summary = "Proof shows the letters of a page in their colors, at every weight and between two drawings, in the first palette for dark backgrounds on dark paper and in the first one on light paper. A font with color layers has the switch Color under the paper, which is kept; without it the page is black. A held letter in color has a line around it."
 ref = "docs/ui-canvas.md"
 status = "inferred"

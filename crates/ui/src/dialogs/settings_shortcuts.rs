@@ -7,6 +7,9 @@
 //! took edits back, the whole set goes through `settings.importShortcuts`, so the engine's rules apply and the settings
 //! stay the one record. What the engine left out is taken out of the dialog's keymap again.
 //!
+//! In the window with places the group Tools has the keys of the rail and, under a heading for each tool, what one holds
+//! while it works (`places::edit::held_keys`). Opened while such a tool is in hand, the dialog stands at its keys.
+//!
 //! The tools' letters, the keys of one area and the numbered keys are listed as fixed rows. Rows: `settings.shortcuts`,
 //! `shortcuts.scopeFilters`, `shortcuts.sections`, `shortcuts.search`, `settings.recordShortcut`,
 //! `settings.cancelShortcutRecording`.
@@ -32,6 +35,8 @@ use serde_json::{Value, json};
 use super::settings::SettingsDialog;
 use crate::app::catalog::{Kind, definitions, kind};
 use crate::app::{GlyphCraftApp, Msg, shortcuts};
+use crate::places::edit::held_keys;
+use crate::places::frame::Places;
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::{getters, params};
 
@@ -42,8 +47,8 @@ const IMPORT: &str = "settings.importShortcuts";
 
 const COMMANDS: &[UiCommand] = &[UiCommand {
     id: EDIT,
-    label: "Edit Shortcuts…",
-    menu: &[],
+    label: "Keyboard Shortcuts…",
+    menu: &["Help"],
     shortcut: None,
     params: "{open?: bool (default true), command?: id} open or close the Keyboard Shortcuts dialog, on a command when one is named. ui.inspect reports it as settings.shortcutsOpen",
 }];
@@ -153,8 +158,9 @@ fn accepts(def: &CommandDef, binding: &Binding) -> Result<(), String> {
 }
 
 /// The dialog's rows for keys that stay where they are.
-fn fixed_rows() -> Vec<FixedRow> {
-    let fixed = shortcuts::window_commands().into_iter().filter(|c| c.fixed);
+/// `rail`: the tools' letters are those of the rail, which has rows of its own.
+fn fixed_rows(rail: bool) -> Vec<FixedRow> {
+    let fixed = shortcuts::window_commands().into_iter().filter(|c| c.fixed && !(rail && c.section == shortcuts::TOOLS_SECTION));
     fixed
         .map(|c| {
             let keys = c.shortcut.unwrap_or_default();
@@ -167,13 +173,16 @@ fn fixed_rows() -> Vec<FixedRow> {
         .collect()
 }
 
-fn options() -> Options {
+/// `tools`: the rows of the rail's tools, in the window that has it.
+fn options(tools: Option<Vec<FixedRow>>) -> Options {
     Options::default().with(|o| {
         o.allow_keep = false;
         o.summary = false;
         o.areas = vec![Area::new("menus", "All Menus", in_menus), Area::new("commands", "Commands", allowed)];
         o.visible = Some(listed);
-        o.fixed = fixed_rows();
+        let others = fixed_rows(tools.is_some());
+        o.fixed = tools.unwrap_or_default();
+        o.fixed.extend(others);
         o.accept = Some(Box::new(accepts));
     })
 }
@@ -196,6 +205,12 @@ pub struct ShortcutsEditor {
     /// The set posted last, while the settings have not answered it.
     posted: Option<Value>,
     close: bool,
+    /// The window has the rail with the tools.
+    rail: bool,
+    /// The tool in hand, whose keys the dialog opens at.
+    tool: Option<&'static str>,
+    /// The dialog showed once, so the list is the person's to choose.
+    shown: bool,
 }
 
 impl ShortcutsEditor {
@@ -204,7 +219,18 @@ impl ShortcutsEditor {
         if let Some(id) = command {
             state.select(&CommandRef::new(id));
         }
-        ShortcutsEditor { id: dialog_id("glyphcraft.shortcuts"), stored, keymap: None, state, outbox: Vec::new(), posted: None, close: false }
+        ShortcutsEditor {
+            id: dialog_id("glyphcraft.shortcuts"),
+            stored,
+            keymap: None,
+            state,
+            outbox: Vec::new(),
+            posted: None,
+            close: false,
+            rail: false,
+            tool: None,
+            shown: false,
+        }
     }
 
     /// Takes what the settings hold. An edit the engine changed or refused shows as the settings have it.
@@ -244,7 +270,15 @@ impl ShortcutsEditor {
         let stored = &self.stored;
         let keymap = self.keymap.get_or_insert_with(|| Keymap::new(definitions(), Scopes::new(), platform).with_overrides(stored.clone()));
         // Made per pass: the host's dialogs are `Send`, and the options hold a closure that is not.
-        let options = options();
+        let tools = self.rail.then(|| held_keys::rows(ui, self.tool));
+        let options = options(tools);
+        if !std::mem::replace(&mut self.shown, true) && self.tool.is_some() {
+            // The list of the fixed keys, in which the tool stands first.
+            let at = ShortcutsDialog::new(keymap).options(&options).set_json_field(ui, &mut self.state, "area", &json!("fixed"));
+            if let Err(e) = at {
+                log::warn!("the keys of the tool do not show: {e}");
+            }
+        }
         let shown = ShortcutsDialog::new(keymap).options(&options).show(ui, &mut self.state);
         // A Cancel reports Changed on the pass after it, when it put edits back.
         if matches!(shown.outcome, Some(Outcome::Changed | Outcome::Ok)) {
@@ -311,7 +345,12 @@ fn editor(app: &GlyphCraftApp, wanted: &ShortcutsState) -> ShortcutsEditor {
             *kept = ids;
         }
     });
-    ShortcutsEditor::new(shortcuts::overrides(app.catalog.custom()), wanted.command.as_deref())
+    let mut editor = ShortcutsEditor::new(shortcuts::overrides(app.catalog.custom()), wanted.command.as_deref());
+    editor.rail = app.places.is_some();
+    // Settings asks for the commands, and so does whoever names one.
+    let asked = wanted.command.is_some() || app.view.settings.open;
+    editor.tool = app.places.as_ref().map(Places::held_tool).filter(|tool| !asked && held_keys::has(tool));
+    editor
 }
 
 #[cfg(test)]
@@ -366,6 +405,28 @@ mod tests {
         assert!(t.error("engine.execute", json!({"command": EDIT, "params": {"command": "no.such"}})).contains("no.such"));
     }
 
+    /// From the Help menu the dialog stands at the keys of the tool in hand; without one, and from Settings, at the commands.
+    #[test]
+    fn the_dialog_opens_at_the_keys_of_the_tool_in_hand() {
+        for (tool, settings, stands) in [("rapid", false, true), ("select", false, false), ("rapid", true, false)] {
+            let mut t = TestApp::new();
+            t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
+            t.frames(2);
+            t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "n"}}));
+            t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit", "glyph": "n", "tool": tool}}));
+            t.frames(4);
+            if settings {
+                t.ok("engine.execute", json!({"command": "app.settings", "params": {}}));
+                t.frames(3);
+            }
+            t.ok("engine.execute", json!({"command": EDIT, "params": {}}));
+            t.frames(4);
+            let shows = |text: &str| t.frames.texts().iter().any(|run| run.text == text);
+            assert_eq!(shows("Remove the last node"), stands, "{tool}, from Settings: {settings}");
+            assert_eq!(shows("Tools \u{203a} Rapid Pen"), stands, "{tool}, from Settings: {settings}");
+        }
+    }
+
     /// Cancel puts the set back as it was when the dialog opened, in the settings too: the edits went there as they were
     /// made.
     #[test]
@@ -398,7 +459,7 @@ mod tests {
         assert!(accepts(&def("edit.undo"), &binding("Cmd+Alt+Shift+U")).is_ok());
         assert!(accepts(&def("edit.undo"), &binding("U")).is_err());
         assert!(accepts(&def("tool.draw"), &binding("Cmd+Alt+D")).is_err());
-        assert!(in_menus(&def("edit.undo")) && !fixed_rows().is_empty());
+        assert!(in_menus(&def("edit.undo")) && !fixed_rows(false).is_empty());
         let mut overrides = Overrides::new();
         overrides.insert("edit.undo", vec!["Cmd+Alt+U".into(), "Cmd+Alt+I".into()]);
         overrides.insert("edit.redo", Vec::new());

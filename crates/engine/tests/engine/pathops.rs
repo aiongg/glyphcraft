@@ -228,6 +228,25 @@ fn booleans_subtract_intersect_and_unite() {
 }
 
 #[test]
+fn exclude_leaves_out_what_two_paths_share_and_among_keeps_other_paths_out_of_it() {
+    let mut s = Session::with_document();
+    // B: two squares of 100 that share 50 by 50.
+    overlapping_squares(&mut s, "B", None);
+    run(&mut s, "transform.booleanExclude", json!({"glyph": "B"}));
+    assert!((total_area(&paths(&s, "B", None)) - 15_000.0).abs() < 1e-6, "{}", total_area(&paths(&s, "B", None)));
+
+    // A large one under both takes no part when the two are combined with each other.
+    for (glyph, among, left) in [("C", true, [160_000.0, 7_500.0]), ("D", false, [142_500.0, 0.0])] {
+        add(&mut s, glyph, rect(-100.0, -100.0, 300.0, 300.0));
+        overlapping_squares(&mut s, glyph, None);
+        run(&mut s, "transform.booleanSubtract", json!({"glyph": glyph, "shapes": [1, 2], "among": among}));
+        let ps = paths(&s, glyph, None);
+        assert!((total_area(&ps) - (left[0] + left[1])).abs() < 1e-6, "{glyph}: {}", total_area(&ps));
+    }
+    assert!(s.execute("transform.booleanExclude", &json!({"glyph": "B", "among": true})).is_err(), "`among` needs paths");
+}
+
+#[test]
 fn correct_path_direction_nests_restarts_and_sorts_components_among_paths() {
     let mut s = Session::with_document();
     add(&mut s, "B", rect(0.0, 0.0, 100.0, 100.0));

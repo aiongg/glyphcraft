@@ -10,10 +10,9 @@ use serde_json::Value;
 
 use super::Canvas;
 use super::hit::Hit;
-use crate::places::kit::{Hint, Icon};
+use crate::places::kit::Icon;
 use crate::places::properties::Thing;
 use crate::places::shared::ink::Ink;
-use crate::places::shared::store::View;
 use crate::places::tokens::Look;
 use crate::places::{PlaceCx, Press};
 
@@ -237,12 +236,6 @@ pub trait Tool {
         let _ = (ui, canvas, cx);
     }
 
-    /// Its keys, for the line at the bottom.
-    fn keys(&self, ui: &Ui, canvas: &Canvas, cx: &PlaceCx<'_>) -> Vec<Hint> {
-        let _ = (ui, canvas, cx);
-        Vec::new()
-    }
-
     /// The letter `name` was chosen outside the texts: in the list, by search or by another place. Hold it where a text has
     /// it, else offer a text with it.
     fn bring(&mut self, name: &Arc<str>, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
@@ -257,18 +250,10 @@ pub trait Tool {
         let _ = canvas.pick(name, cx);
     }
 
-    /// What the row of weights writes beside a weight, and draws there: as for a place.
-    fn weight_note(&self, view: &View, canvas: &Canvas) -> String {
-        let _ = (view, canvas);
-        String::new()
-    }
+    /// What the row of weights draws: as for a place.
     fn weight_letters(&self, canvas: &Canvas) -> Option<Vec<Arc<str>>> {
         let _ = canvas;
         None
-    }
-    fn weight_off(&self, view: &View, canvas: &Canvas) -> bool {
-        let _ = (view, canvas);
-        false
     }
 
     /// The change that was open is an undo step now: forget it. The canvas sends no more of the drag that made it.

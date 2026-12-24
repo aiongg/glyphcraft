@@ -7,6 +7,7 @@ use craft::ui::testing::Fixture;
 use egui::{Key, Modifiers, Rect, pos2, vec2};
 
 use super::*;
+use crate::places::kit::Icon;
 
 /// A window that shows `show`, and what it gave in each pass.
 fn shown<T: 'static>(mut show: impl FnMut(&mut Ui) -> Option<T> + 'static) -> (Fixture, Rc<RefCell<Vec<T>>>) {
@@ -112,4 +113,35 @@ fn a_layer_goes_into_a_group_only_at_its_middle() {
     let row = Rect::from_min_size(pos2(0.0, 100.0), vec2(200.0, 30.0));
     assert_eq!([102.0, 115.0, 128.0].map(|y| Edge::at(row, y, true)), [Edge::Above, Edge::Into, Edge::Below]);
     assert_eq!([102.0, 114.0, 116.0].map(|y| Edge::at(row, y, false)), [Edge::Above, Edge::Above, Edge::Below]);
+}
+
+#[test]
+fn the_icon_of_a_layer_shows_under_the_pointer_and_does_not_press_the_row() {
+    let (mut fixture, given) = shown(|ui| {
+        let row = LayerRow::new("part", "acutecomb").value("top").lock(false, "Lock Layer");
+        row.icons(vec![HeadIcon::new("users", Icon::Grid, "Show Glyphs Using acutecomb")]).show(ui).1
+    });
+    assert!(fixture.by_label("Show Glyphs Using acutecomb").is_none());
+    let row = fixture.by_label("acutecomb").unwrap();
+    fixture.frame(vec![egui::Event::PointerMoved(row.center())]).settle();
+    let users = fixture.by_label("Show Glyphs Using acutecomb").unwrap();
+    fixture.click(&users).settle();
+    assert_eq!(*given.borrow(), [LayerTurn::Icon("users")]);
+}
+
+#[test]
+fn a_row_keeps_the_margins_in_a_section_and_outside_of_one() {
+    let (fixture, _) = shown(|ui| {
+        let room = Rect::from_min_size(ui.max_rect().min, vec2(232.0, 200.0));
+        let mut pane = ui.new_child(UiBuilder::new().max_rect(room));
+        pane.set_clip_rect(room);
+        over_list(&mut pane, "Above", "");
+        Row::new("free", "Outside").show(&mut pane);
+        Section::bare(&mut pane, "tests.rows", |ui| Row::new("held", "Inside").show(ui));
+        None::<()>
+    });
+    let left = |text: &str| fixture.texts().iter().find(|painted| painted.text == text).unwrap().rect.left();
+    let from = left("Inside");
+    assert!((left("Outside") - from).abs() < 0.5 && (left("Above") - from).abs() < 0.5, "{from}");
+    assert!(from >= part::SIDE, "{from}");
 }

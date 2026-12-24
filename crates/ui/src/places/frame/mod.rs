@@ -1,5 +1,5 @@
-//! The window around the places: the menu bar, the top bar, the options row, two panes, the row of weights and the line with the
-//! keys (`docs/ui-places.md`).
+//! The window around the places: the menu bar, the top bar, the options row, two panes, the row of weights and the row at the
+//! bottom (`docs/ui-places.md`).
 //!
 //! | Module | Holds |
 //! |---|---|
@@ -40,7 +40,7 @@ pub mod top;
 pub mod weights_row;
 pub mod work;
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -60,7 +60,7 @@ use serde_json::{Value, json};
 use self::arrange::{Arrangement, Beside, Setups, SlotSetup, Visits};
 use super::edit::checks::repairs::Repairs;
 use super::edit::frame::{self as edit_frame, Dock};
-use super::kit::{self, Hint};
+use super::kit;
 use super::shared::doc::Doc;
 use super::shared::ink::Ink;
 use super::shared::languages::Chosen;
@@ -77,7 +77,6 @@ craft::ui::words! {
     /// The words of the window.
     pub struct FrameWords {
         open_fonts: "glyphcraftFrame.openFonts" = "Open fonts";
-        places: "glyphcraftFrame.places" = "Places in this bar";
         save: "glyphcraftFrame.save" = "Save";
         undo: "glyphcraftFrame.undo" = "Undo";
         /// On a message that tells of letters to draw: goes to them in Edit.
@@ -103,11 +102,7 @@ craft::ui::words! {
         paper: "glyphcraftFrame.paper" = "Paper";
         /// In the menu at the sign of a drawing that does not blend.
         hide_points: "glyphcraftFrame.hidePoints" = "Hide nodes";
-        in_weights: "glyphcraftFrame.inWeights" = "Open in Weights";
-        key_panes: "glyphcraftFrame.keyPanes" = "hide the panes";
-        key_all: "glyphcraftFrame.keyAll" = "all glyphs";
-        /// `{place}` is the place one came from.
-        key_back: "glyphcraftFrame.keyBack" = "back to {place}";
+        in_weights: "glyphcraftFrame.inWeights" = "Open in Masters";
         /// `{place}` is a place, or several with commas.
         too_large: "glyphcraftFrame.tooLarge" = "{place} holds more than this computer keeps. Some of it will be missing after a restart.";
     }
@@ -542,7 +537,7 @@ impl Places {
     pub fn shown(&self) -> impl Iterator<Item = &'static PlaceDef> + '_ {
         let start = super::start::DEF.id;
         let some = self.doc.is_some();
-        super::PLACES.iter().filter(move |d| some || d.id == start).filter(move |d| self.window.shown.get(d.id).copied().unwrap_or(d.shows))
+        super::PLACES.iter().filter(move |d| if some { d.shows } else { d.id == start })
     }
 
     /// Whether the first slot shows Edit, which has a dock around its canvas.
@@ -566,6 +561,12 @@ impl Places {
     /// The slot the keys go to.
     pub fn active(&self) -> &Slot {
         self.second.as_ref().filter(|_| self.on_second).unwrap_or(&self.first)
+    }
+
+    /// The tool that is on in the place that has the keys; empty where it has none.
+    pub fn held_tool(&self) -> &'static str {
+        let slot = self.active();
+        slot.made.get(slot.place).map_or("", |made| made.held_tool())
     }
 
     /// Whether the place that has the keys takes something back itself, whatever the font has to undo.
@@ -1014,7 +1015,9 @@ fn body(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let look = Look::of(ui);
     let whole = ui.max_rect();
     ui.painter().rect_filled(whole, 0.0, look.pane);
-    let (mut rest, line) = split_bottom(whole, size::keys());
+    // As it was before the pass: what a place does in it shows in the next one.
+    let has_foot = foot_of(places);
+    let (mut rest, row) = split_bottom(whole, if has_foot.is_some() { size::foot() } else { 0.0 });
     places.weights_row = None;
     if let Some(notice) = crate::app::open_report::notice(app) {
         let (row, below) = split_top(rest, NOTICE);
@@ -1031,10 +1034,14 @@ fn body(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     }
     // After the places, so that what they took is gone.
     window_keys(ui, places, app);
-    timing::time("keys", || key_line(ui, line, places, app));
+    if foot_of(places) != has_foot {
+        ui.ctx().request_repaint();
+    } else if let Some(second) = has_foot {
+        timing::time("foot", || foot(ui, row, places, app, second));
+    }
     search::show(ui, places, app);
-    let foot = said::show(ui, whole, places, app);
-    crate::shell::disk_watch::show(ui, whole, foot, app);
+    let above = said::show(ui, whole.with_max_y(row.top()), places, app);
+    crate::shell::disk_watch::show(ui, whole, above, app);
 }
 
 /// The room of the two places.
@@ -1221,42 +1228,25 @@ fn number_key(key: Key) -> Option<usize> {
     [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9].iter().position(|k| *k == key)
 }
 
-/// The line with the keys of the place that has the keyboard.
-fn key_line(ui: &mut Ui, line: Rect, places: &mut Places, app: &mut GlyphCraftApp) {
+/// Whether the row at the bottom is there, and whether it is the second place's: the one with the keyboard comes first.
+fn foot_of(places: &Places) -> Option<bool> {
+    let has = |second: bool| {
+        let slot = if second { places.second.as_ref() } else { Some(&places.first) };
+        slot.and_then(|slot| slot.made.get(slot.place)).is_some_and(|made| made.has_foot())
+    };
+    let active = places.on_second && places.second.is_some();
+    [active, !active].into_iter().find(|second| places.doc.is_some() && has(*second))
+}
+
+/// The row at the bottom, which a place fills.
+fn foot(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp, second: bool) {
     let look = Look::of(ui);
-    let words = Env::of(ui).words::<FrameWords>();
-    ui.painter().rect_filled(line, 0.0, look.frame);
-    ui.painter().hline(line.x_range(), line.top() + 0.5, look.rule());
-    let second = places.on_second && places.second.is_some();
-    let clean = Cell::new(false);
-    let mut hints: Vec<Hint> = places
-        .with(app, second, |made, cx| {
-            clean.set(made.clean());
-            made.keys(ui, cx)
-        })
-        .unwrap_or_default();
-    if clean.get() {
-        return;
-    }
-    if places.active().place != super::start::DEF.id {
-        hints.push(Hint::new("\\", words.key_panes.as_str()));
-    }
-    // Where Escape has work in the place itself, the place says so.
-    let taken = hints.iter().any(|h| h.keys == "Esc");
-    let place = places.active().place;
-    let stays = [super::glyphs::DEF.id, super::features::DEF.id].contains(&place) || (place == super::edit::DEF.id && places.back().is_none());
-    if !taken && !stays && places.doc.is_some() {
-        let back = places.back().map(|d| words.key_back.as_str().replace("{place}", &(d.title)(ui)));
-        hints.push(Hint::new("Esc", back.unwrap_or_else(|| words.key_all.as_str().to_string())));
-    }
-    let inside = Rect::from_min_max(line.min + vec2(gap::L, 1.0), line.max - vec2(gap::L, 0.0));
-    kit::part(ui, inside, "keys", egui::Layout::left_to_right(egui::Align::Center), |ui| {
-        ui.spacing_mut().item_spacing.x = 18.0;
-        // The place's own keys come first, so a narrow window leaves out the ones that are the same everywhere.
-        for hint in &hints {
-            if !kit::key_hint(ui, hint) {
-                break;
-            }
+    ui.painter().rect_filled(row, 0.0, look.frame);
+    ui.painter().hline(row.x_range(), row.top() + 0.5, look.rule());
+    let inside = Rect::from_min_max(row.min + vec2(gap::S, 1.0), row.max - vec2(gap::S, 0.0));
+    places.with(app, second, |made, cx| {
+        if !made.clean() {
+            kit::part(ui, inside, "foot", egui::Layout::left_to_right(egui::Align::Center), |ui| made.foot(ui, cx));
         }
     });
 }

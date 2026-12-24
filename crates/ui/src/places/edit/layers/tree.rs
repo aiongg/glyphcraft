@@ -1,0 +1,519 @@
+//! The rows of the tree: what the glyph has, from the drawing that is exported at the top to the background at the bottom.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use craft::ui::runtime::env::Env;
+use egui::{Color32, Rect, Ui, pos2, vec2};
+use glyphcraft_engine::cmd::stroke::shown_layer_outline;
+use glyphcraft_engine::cmd::{drawing_group, is_drawing_layer};
+use glyphcraft_model::{Font, Glyph, Layer, Shape, fc_keys};
+
+use super::special::{self, Reach};
+use super::{Layers, PaneWords, behind, is_special, is_version, name_of, shown};
+use crate::places::PlaceCx;
+use crate::places::edit::color::{ColorWords, Paint, name_of as color_name};
+use crate::places::kit::Icon;
+use crate::places::kit::panel::{self, Edge, HeadIcon, LayerRow, LayerTurn};
+use crate::places::shared::store::Drawn;
+use crate::places::tokens::{Look, part};
+
+/// Most versions, shapes of one drawing, special drawings and drawings whose shapes are kept.
+const VERSIONS: usize = 200;
+const SHAPES: usize = 64;
+const SPECIALS: usize = 32;
+const KEPT: usize = 32;
+
+/// What a row stands for.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Key {
+    /// The drawing that is exported.
+    Drawing,
+    Version(String),
+    /// A range or intermediate drawing.
+    Special(String),
+    Colors,
+    Color(String),
+    Background,
+    /// A group of the background, by its name.
+    Group(String),
+    /// A layer to draw on.
+    Free(String),
+    /// A glyph or a style behind, by its place in the list.
+    Behind(usize),
+    /// The outline in the layer's background.
+    Outline,
+    Picture,
+    /// A path or component of the drawing of a layer.
+    Shape(String, usize),
+}
+
+pub(super) enum Thumb {
+    Icon(Icon),
+    Drawn(Rc<Drawn>, Option<Color32>),
+    None,
+}
+
+pub(super) struct Item {
+    pub key: Key,
+    pub depth: usize,
+    /// `Some` for a row that holds others: whether they show.
+    pub fold: Option<bool>,
+    pub name: String,
+    pub value: String,
+    pub eye: Option<bool>,
+    pub lock: Option<bool>,
+    pub thumb: Thumb,
+    pub renames: bool,
+    /// The name of the sign that lists the glyphs using a component, on the row of one.
+    pub users: Option<String>,
+}
+
+impl Item {
+    fn new(key: Key, depth: usize, name: impl Into<String>) -> Item {
+        Item {
+            key,
+            depth,
+            fold: None,
+            name: name.into(),
+            value: String::new(),
+            eye: None,
+            lock: None,
+            thumb: Thumb::None,
+            renames: false,
+            users: None,
+        }
+    }
+}
+
+/// The pictures of the shapes of one drawing.
+struct Shapes {
+    glyph: Arc<Glyph>,
+    layer: String,
+    drawn: Vec<Rc<Drawn>>,
+}
+
+#[derive(Default)]
+pub(super) struct Pictures(Vec<Rc<Shapes>>);
+
+impl Pictures {
+    /// The pictures of the shapes of `layer`, each alone.
+    fn of(&mut self, font: &Font, glyph: &Arc<Glyph>, layer: &Layer) -> Rc<Shapes> {
+        let same = |k: &&Rc<Shapes>| Arc::ptr_eq(&k.glyph, glyph) && k.layer == layer.id;
+        if let Some(kept) = self.0.iter().find(same) {
+            return Rc::clone(kept);
+        }
+        let drawn = layer
+            .shapes
+            .iter()
+            .take(SHAPES)
+            .map(|shape| {
+                let (mut alone, mut shape) = (layer.clone(), shape.clone());
+                // A shape that cuts out shows as what it cuts.
+                match &mut shape {
+                    Shape::Path(p) => p.info.attrs.mask = None,
+                    Shape::Component(c) => c.info.attrs.mask = None,
+                    _ => {}
+                }
+                alone.shapes = vec![shape];
+                Rc::new(Drawn::new(shown_layer_outline(font, glyph, &alone).unwrap_or_default(), layer.width))
+            })
+            .collect();
+        let made = Rc::new(Shapes { glyph: Arc::clone(glyph), layer: layer.id.clone(), drawn });
+        if self.0.len() >= KEPT {
+            self.0.drain(..KEPT / 2);
+        }
+        self.0.push(Rc::clone(&made));
+        made
+    }
+}
+
+/// Whether everything in `layer` is locked; `None` for an empty drawing, which has nothing to lock.
+pub(super) fn locked(layer: &Layer) -> Option<bool> {
+    let mut any = false;
+    let mut all = true;
+    for shape in &layer.shapes {
+        let locked = match shape {
+            Shape::Path(p) => p.info.locked,
+            Shape::Component(c) => c.info.locked,
+            _ => continue,
+        };
+        any = true;
+        all &= locked;
+    }
+    any.then_some(all)
+}
+
+/// The kept versions of the drawing of `master`, the newest first.
+pub(super) fn versions<'a>(glyph: &'a Glyph, master: &str) -> Vec<&'a Layer> {
+    glyph.layers.iter().filter(|l| l.master == master && is_version(l)).rev().take(VERSIONS).collect()
+}
+
+impl Layers {
+    /// Whether the rows of `key` show. The drawing, the colors and the background begin open, versions shut.
+    fn open(&self, key: &Key) -> bool {
+        matches!(key, Key::Drawing | Key::Colors | Key::Background | Key::Group(_)) != self.turned.contains(key)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn shapes(&mut self, out: &mut Vec<Item>, cx: &PlaceCx<'_>, font: &Font, glyph: &Arc<Glyph>, layer: &Layer, words: &PaneWords) {
+        let pictures = self.pictures.of(font, glyph, layer);
+        let mut paths = 0;
+        for (i, shape) in layer.shapes.iter().take(SHAPES).enumerate() {
+            let (name, locked, renames) = match shape {
+                Shape::Path(path) => {
+                    paths += 1;
+                    let given = path.extra.get(glyphcraft_model::Family::Native, fc_keys::CONTOUR_NAME).and_then(|v| v.as_str());
+                    let name = given.map_or_else(|| words.path.as_str().replace("{number}", &paths.to_string()), str::to_string);
+                    (name, Some(path.info.locked), true)
+                }
+                Shape::Component(c) => (cx.view.doc.show(&c.glyph), Some(c.info.locked), false),
+                Shape::Image(_) => (words.image.as_str().to_string(), None, false),
+                Shape::Raw(_) => continue,
+            };
+            let mut item = Item::new(Key::Shape(layer.id.clone(), i), 1, name);
+            item.lock = locked;
+            item.renames = renames;
+            if let Shape::Component(c) = shape {
+                item.users = Some(format!("Show Glyphs Using {}", cx.view.doc.show(&c.glyph)));
+            }
+            item.thumb = pictures.drawn.get(i).map_or(Thumb::None, |d| Thumb::Drawn(Rc::clone(d), None));
+            out.push(item);
+        }
+    }
+
+    /// The rows, from the top.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn items(
+        &mut self,
+        ui: &Ui,
+        cx: &mut PlaceCx<'_>,
+        font: &Arc<Font>,
+        glyph: &Arc<Glyph>,
+        master: &str,
+        reaches: &[Reach],
+        words: &PaneWords,
+    ) -> Vec<Item> {
+        let mut out = Vec::new();
+        let held = Arc::clone(&cx.focus.glyph);
+        let Some(own) = glyph.layer(master) else { return out };
+
+        let mut top = Item::new(Key::Drawing, 0, cx.view.doc.show(&held));
+        top.fold = (!own.shapes.is_empty()).then(|| self.open(&Key::Drawing));
+        top.lock = locked(own);
+        top.thumb = self.behind.outline(font, &held, master).map_or(Thumb::None, |d| Thumb::Drawn(d, None));
+        let open = top.fold == Some(true);
+        out.push(top);
+        if open {
+            self.shapes(&mut out, cx, font, glyph, own, words);
+        }
+
+        for layer in glyph.layers.iter().filter(|l| l.master == master && is_special(l)).take(SPECIALS) {
+            let full = special::name(font, reaches, layer, words);
+            let (name, value) = full.split_once(": ").map_or((full.as_str(), ""), |(n, v)| (n, v));
+            let mut item = Item::new(Key::Special(layer.id.clone()), 0, name);
+            item.value = value.to_string();
+            item.eye = Some(layer.info.visible);
+            item.lock = locked(layer);
+            item.thumb = self.behind.outline(font, &held, &layer.id).map_or(Thumb::None, |d| Thumb::Drawn(d, None));
+            out.push(item);
+        }
+
+        for layer in versions(glyph, master) {
+            let key = Key::Version(layer.id.clone());
+            let name = name_of(layer);
+            let name = if name.is_empty() { words.version.as_str().replace("{when}", "?") } else { name.to_string() };
+            let mut item = Item::new(key.clone(), 0, name);
+            item.fold = (!layer.shapes.is_empty()).then(|| self.open(&key));
+            item.eye = Some(self.behind.compares(&layer.id));
+            item.lock = locked(layer);
+            item.renames = true;
+            item.thumb = self.behind.outline(font, &held, &layer.id).map_or(Thumb::None, |d| Thumb::Drawn(d, None));
+            let open = item.fold == Some(true);
+            out.push(item);
+            if open {
+                self.shapes(&mut out, cx, font, glyph, layer, words);
+            }
+        }
+
+        self.color_items(ui, cx, &mut out);
+        self.background_items(ui, cx, font, glyph, master, words, &mut out);
+        out
+    }
+
+    fn color_items(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, out: &mut Vec<Item>) {
+        let look = Look::of(ui);
+        let Some(here) = self.color.here(cx, look) else { return };
+        let layers = here.layers();
+        if layers.is_empty() {
+            return;
+        }
+        let words = Env::of(ui).words::<ColorWords>();
+        let title = Env::of(ui).words::<PaneWords>();
+        let mut group = Item::new(Key::Colors, 0, title.color.as_str());
+        group.fold = Some(self.open(&Key::Colors));
+        group.eye = Some(layers.iter().any(|(l, _)| !self.color.hides(&l.id)));
+        group.thumb = Thumb::Icon(Icon::ColorLayer);
+        let open = group.fold == Some(true);
+        out.push(group);
+        if !open {
+            return;
+        }
+        // Painted first at the bottom.
+        for (i, (layer, kind)) in layers.iter().enumerate().rev() {
+            let color = Paint::of_layer(kind).and_then(|p| here.scheme.shade(p, look.ink));
+            let mut item = Item::new(Key::Color(layer.id.clone()), 1, color_name(&words, i, kind));
+            item.eye = Some(!self.color.hides(&layer.id));
+            item.lock = locked(layer);
+            item.thumb = self.behind.outline(&here.font, &here.name, &layer.id).map_or(Thumb::None, |d| Thumb::Drawn(d, color));
+            out.push(item);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn background_items(
+        &mut self,
+        ui: &Ui,
+        cx: &mut PlaceCx<'_>,
+        font: &Arc<Font>,
+        glyph: &Arc<Glyph>,
+        master: &str,
+        words: &PaneWords,
+        out: &mut Vec<Item>,
+    ) {
+        let look = Look::of(ui);
+        let held = Arc::clone(&cx.focus.glyph);
+        let mut inside: Vec<(Option<String>, Item)> = Vec::new();
+        for layer in glyph.layers.iter().filter(|l| l.master == master && is_drawing_layer(l)).rev() {
+            let mut item = Item::new(Key::Free(layer.id.clone()), 1, name_of(layer));
+            item.eye = Some(!self.hidden.contains(&layer.id));
+            item.lock = locked(layer);
+            item.renames = true;
+            item.thumb = self.behind.outline(font, &held, &layer.id).map_or(Thumb::None, |d| Thumb::Drawn(d, Some(look.good)));
+            inside.push((drawing_group(layer).map(str::to_string), item));
+        }
+        for (i, entry) in self.behind.entries.clone().iter().enumerate() {
+            let what = match &entry.from {
+                behind::Source::Here => String::new(),
+                behind::Source::Style(name) => name.to_string(),
+                behind::Source::Saved => super::take::saved_name(cx, words).to_string(),
+                behind::Source::Open(id) => {
+                    cx.old_window().session.documents().iter().find(|d| d.id == *id).map(|d| d.title.clone()).unwrap_or_default()
+                }
+                behind::Source::File(path) => path.rsplit(['/', '\\']).next().unwrap_or_default().to_string(),
+            };
+            let letter = entry.letter.as_ref().map(|l| cx.view.doc.show(l));
+            let (name, value) = match letter {
+                Some(letter) => (letter, what),
+                None => (what, String::new()),
+            };
+            let mut item = Item::new(Key::Behind(i), 1, name);
+            item.value = value;
+            item.eye = Some(entry.on);
+            item.thumb = match self.behind.resolve(cx, entry) {
+                Ok((drawn, _, _)) => Thumb::Drawn(drawn, Some(behind::color(entry.tint, look))),
+                Err(_) => Thumb::Icon(Icon::Warning),
+            };
+            inside.push((entry.group.as_ref().map(|g| g.to_string()), item));
+        }
+        let Some(own) = glyph.layer(master) else { return };
+        if own.info.background.as_ref().is_some_and(|b| !b.shapes.is_empty() || !b.anchors.is_empty()) {
+            let mut item = Item::new(Key::Outline, 1, words.outline.as_str());
+            item.eye = Some(self.sketch);
+            inside.push((None, item));
+        }
+        // The picture of the drawing on the canvas.
+        let on = shown(font, cx, glyph).unwrap_or_default();
+        if let Some(image) = glyph.layers.iter().find(|l| l.id == on).and_then(|l| l.info.image.as_ref()) {
+            let mut item = Item::new(Key::Picture, 1, words.picture.as_str());
+            item.eye = Some(self.picture);
+            item.lock = Some(image.locked);
+            item.thumb = Thumb::Icon(Icon::Picture);
+            inside.push((None, item));
+        }
+        if inside.is_empty() {
+            return;
+        }
+        let mut group = Item::new(Key::Background, 0, words.background.as_str());
+        group.fold = Some(self.open(&Key::Background));
+        group.eye = Some(self.background);
+        group.thumb = Thumb::Icon(Icon::Behind);
+        let open = group.fold == Some(true);
+        out.push(group);
+        if !open {
+            return;
+        }
+        // A group stands where its first row would.
+        let mut done: Vec<String> = Vec::new();
+        let mut waiting: Vec<(Option<String>, Option<Item>)> = inside.into_iter().map(|(g, i)| (g, Some(i))).collect();
+        for at in 0..waiting.len() {
+            let Some((group, slot)) = waiting.get_mut(at) else { break };
+            let Some(name) = group.clone() else {
+                out.extend(slot.take());
+                continue;
+            };
+            if done.contains(&name) {
+                continue;
+            }
+            done.push(name.clone());
+            let key = Key::Group(name.clone());
+            let shown = self.open(&key);
+            let mut members: Vec<Item> = waiting.iter_mut().filter(|(g, _)| g.as_deref() == Some(&*name)).filter_map(|(_, i)| i.take()).collect();
+            let mut head = Item::new(key, 1, name);
+            head.fold = Some(shown);
+            head.eye = Some(members.iter().any(|m| m.eye == Some(true)));
+            head.lock = members.iter().any(|m| m.lock.is_some()).then(|| members.iter().all(|m| m.lock != Some(false)));
+            head.thumb = Thumb::Icon(Icon::Folder);
+            head.renames = true;
+            out.push(head);
+            if shown {
+                members.iter_mut().for_each(|m| m.depth += 1);
+                out.extend(members);
+            }
+        }
+    }
+
+    /// Shows the tree and does what was done with its rows.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn tree(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut PlaceCx<'_>,
+        font: &Arc<Font>,
+        glyph: &Arc<Glyph>,
+        master: &str,
+        reaches: &[Reach],
+        words: &PaneWords,
+    ) {
+        let items = self.items(ui, cx, font, glyph, master, reaches, words);
+        let lit = self.lit(cx, font, glyph, master);
+        let pointer = ui.input(|i| i.pointer.interact_pos());
+        let released = ui.input(|i| i.pointer.any_released());
+        let ink = cx.ink;
+        let em = cx.view.em() as f32;
+        let mut done = Vec::new();
+        let mut menus = Vec::new();
+        let mut drop = None;
+        panel::list(ui, |ui| {
+            for item in &items {
+                let rect = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), part::layer()));
+                // Where what is dragged would go, if the pointer is here.
+                let edge = self.dragged.as_ref().zip(pointer).filter(|(_, at)| rect.contains(*at)).and_then(|(from, at)| {
+                    super::act::lands(from, &item.key, Edge::at(rect, at.y, matches!(item.key, Key::Background | Key::Group(_))))
+                });
+                let paint = |ui: &Ui, rect: Rect| match &item.thumb {
+                    Thumb::Drawn(drawn, color) => {
+                        let scale = rect.height() / (em.max(1.0) * 1.25);
+                        let origin = pos2(rect.center().x - drawn.width as f32 * scale / 2.0, rect.top() + rect.height() * 0.74);
+                        ink.letter(&ui.painter().with_clip_rect(rect), drawn, origin, scale, color.unwrap_or_else(|| Look::of(ui).ink));
+                    }
+                    Thumb::Icon(icon) => {
+                        crate::places::kit::icon::paint(ui.painter(), rect, *icon, crate::places::tokens::size::icon(), Look::of(ui).icon)
+                    }
+                    Thumb::None => {}
+                };
+                let mut row = LayerRow::new(&item.key, &item.name)
+                    .depth(item.depth)
+                    .value(&item.value)
+                    .on(lit.contains(&item.key))
+                    .renaming(self.renaming.as_ref() == Some(&item.key))
+                    .drop(edge)
+                    .dragged(self.dragged.as_ref() == Some(&item.key))
+                    .thumb(&paint);
+                if let Some(open) = item.fold {
+                    row = row.fold(open);
+                }
+                if let Some(on) = item.eye {
+                    row = row.eye(on, if on { "Hide Layer" } else { "Show Layer" });
+                }
+                if let Some(on) = item.lock {
+                    row = row.lock(on, if on { "Unlock Layer" } else { "Lock Layer" });
+                }
+                if let Some(name) = &item.users {
+                    row = row.icons(vec![HeadIcon::new("users", Icon::Grid, name)]);
+                }
+                if item.key == Key::Drawing {
+                    row = row.export(true, "Exported");
+                }
+                let (response, turn) = row.show(ui);
+                if response.drag_started() && self.renaming.is_none() {
+                    self.dragged = Some(item.key.clone());
+                }
+                if let Some(edge) = edge
+                    && released
+                {
+                    drop = self.dragged.clone().map(|from| (from, item.key.clone(), edge));
+                }
+                if let Some(turn) = turn {
+                    done.push((item.key.clone(), item.renames, turn));
+                }
+                if response.secondary_clicked() && !self.rows.contains(&item.key) {
+                    self.rows = vec![item.key.clone()];
+                }
+                let rows = self.row_menu(cx, glyph, master, &item.key, item, words);
+                if let Some(picked) = panel::context_menu(ui, &response, &item.name, &rows) {
+                    menus.push((item.key.clone(), picked));
+                }
+            }
+        });
+        if released {
+            self.dragged = None;
+        }
+        for (key, renames, turn) in done {
+            match turn {
+                LayerTurn::Press(keys) => self.press(cx, glyph, master, &items, key, keys),
+                LayerTurn::Open if renames => self.renaming = Some(key),
+                LayerTurn::Open => {}
+                LayerTurn::Fold => {
+                    if !self.turned.remove(&key) {
+                        self.turned.insert(key);
+                    }
+                }
+                LayerTurn::Eye(on) => self.eye(cx, glyph, &key, on),
+                LayerTurn::Lock(on) => self.lock(cx, glyph, master, &key, on),
+                LayerTurn::Export(_) => {}
+                LayerTurn::Rename(name) => {
+                    self.renaming = None;
+                    self.rename(cx, glyph, &key, &name, words);
+                }
+                LayerTurn::RenameEnd => self.renaming = None,
+                // An icon does what the row of the menu with its id does.
+                LayerTurn::Icon(id) => menus.push((key, id)),
+            }
+        }
+        for (key, picked) in menus {
+            self.row_picked(ui, cx, glyph, master, &key, picked, words);
+        }
+        if let Some((from, to, edge)) = drop {
+            self.drop_row(ui, cx, glyph, master, &from, &to, edge, words);
+        }
+    }
+
+    /// The rows that show as selected: those pressed, else what is selected on the canvas, else the drawing shown.
+    pub(super) fn lit(&self, cx: &mut PlaceCx<'_>, font: &Font, glyph: &Glyph, master: &str) -> Vec<Key> {
+        let shown = shown(font, cx, glyph).unwrap_or_default();
+        let selection = &cx.old_window().tools.selection;
+        let mut shapes: Vec<usize> = selection.shapes.iter().copied().chain(selection.points.iter().map(|(s, _)| *s)).collect();
+        shapes.sort_unstable();
+        shapes.dedup();
+        if !self.rows.is_empty() {
+            return self.rows.clone();
+        }
+        if !shapes.is_empty() {
+            return shapes.into_iter().map(|s| Key::Shape(shown.clone(), s)).collect();
+        }
+        if cx.old_window().view.edit_background {
+            return vec![Key::Outline];
+        }
+        if shown == master {
+            return vec![Key::Drawing];
+        }
+        let on = glyph.layers.iter().find(|l| l.id == shown);
+        vec![match on {
+            Some(l) if is_drawing_layer(l) => Key::Free(shown),
+            Some(l) if is_special(l) => Key::Special(shown),
+            Some(l) if is_version(l) => Key::Version(shown),
+            _ => Key::Color(shown),
+        }]
+    }
+}

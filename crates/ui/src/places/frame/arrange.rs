@@ -106,8 +106,6 @@ pub struct Arrangement {
     /// The panels of Edit (`edit::frame::Dock::stored`); `None` as they came.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dock: Option<Value>,
-    /// Places the person added to the bar or took out of it, against what the font asks for.
-    pub shown: BTreeMap<String, bool>,
 }
 
 impl Default for Arrangement {
@@ -120,7 +118,6 @@ impl Default for Arrangement {
             bare: false,
             folded: BTreeSet::new(),
             dock: None,
-            shown: BTreeMap::new(),
         }
     }
 }
@@ -156,10 +153,8 @@ impl Arrangement {
         const LOOKS: [(&str, &str, &str); 3] =
             [("draw", "stems", "/tools/outline/stems"), ("space", "words", "/tools/space/words"), ("kern", "words", "/tools/kern/words")];
         let id = edit::DEF.id;
-        let mut old = false;
         for slot in std::iter::once(&mut self.first).chain(self.second.as_mut()) {
             let tool = moved::tool(&slot.place);
-            old |= tool.is_some() || slot.states.keys().any(|place| moved::tool(place).is_some());
             for (place, key, at) in LOOKS {
                 if let Some(look) = slot.states.get(place).and_then(|state| state.get(key)).cloned() {
                     let state = slot.states.entry(id.into()).or_default();
@@ -175,13 +170,6 @@ impl Arrangement {
         }
         // The folds of their sections go with them.
         self.folded.retain(|key| key.split_once('/').is_none_or(|(place, _)| moved::tool(place).is_none()));
-        for (place, ..) in moved::MOVED {
-            old |= self.shown.remove(place).is_some();
-        }
-        if old {
-            // Edit had been taken out of the bar beside them: now it is the way to their work.
-            self.shown.remove(id);
-        }
         self
     }
 
@@ -213,7 +201,7 @@ impl Arrangement {
         }
         let of = |slot: &SlotSetup| SlotSetup { place: crate::places::def(&slot.place).map_or("", |d| d.id).into(), ..slot.clone() };
         let (first, second) = (of(&self.first), self.second.as_ref().map(of));
-        Arrangement { first, second, folded: BTreeSet::new(), dock: None, shown: BTreeMap::new(), ..self }.write()
+        Arrangement { first, second, folded: BTreeSet::new(), dock: None, ..self }.write()
     }
 
     /// Whether the section `section` of `place` is folded.

@@ -12,7 +12,7 @@ use crate::app::Msg;
 use crate::canvas::camera::Camera;
 use crate::places::edit::texts::RECORD;
 use crate::places::shared::store::View;
-use crate::places::testing::{drag_with_space, element, enter, font, go, key, masters, pinch, reveal, said, sides, steps, swipe};
+use crate::places::testing::{drag_with_space, element, enter, font, go, key, masters, pinch, reveal, said, show, sides, steps, swipe};
 use crate::testing::TestApp;
 
 /// The window over `session` in Edit, with the letter `glyph` alone on the paper, open for drawing.
@@ -114,6 +114,7 @@ fn a_change_goes_to_every_weight_together() {
 #[test]
 fn the_numbers_under_the_letter_set_its_sides_and_its_width() {
     let mut t = at("n");
+    show(&mut t, "view.showInfo");
     let (_, width) = sides(&t, "n", 0);
     let before = steps(&t);
     enter(&mut t, "Left side", "70");
@@ -226,8 +227,9 @@ fn guides(t: &TestApp) -> Vec<(f64, f64, f64)> {
     guides.iter().map(|g| (g.x, g.y, g.angle)).collect()
 }
 
-/// A place on the ruler at the top and on the one at the left.
-fn rulers(t: &TestApp) -> [egui::Pos2; 2] {
+/// A place on the ruler at the top and on the one at the left, which show from then on.
+fn rulers(t: &mut TestApp) -> [egui::Pos2; 2] {
+    show(t, "view.showRulers");
     let paper = t.app.view.canvas.rect;
     let middle = crate::places::shared::rulers::band() / 2.0;
     [egui::pos2(paper.center().x, paper.top() + middle), egui::pos2(paper.left() + middle, paper.center().y)]
@@ -250,6 +252,8 @@ fn words(t: &mut TestApp) -> Vec<(String, egui::Pos2, egui::Rect)> {
 #[test]
 fn the_rulers_count_from_the_baseline_up_with_every_tool() {
     let mut t = at("n");
+    assert!(!t.app.view.display.rulers, "off until one asks for them");
+    show(&mut t, "view.showRulers");
     let paper = t.app.view.canvas.rect;
     let band = crate::places::shared::rulers::band();
     let inner = paper.min + egui::vec2(band, band);
@@ -262,7 +266,7 @@ fn the_rulers_count_from_the_baseline_up_with_every_tool() {
         assert!(words.iter().filter(top).any(|w| w.0 == "0" && (w.1.x - zero.x).abs() < 4.0), "{tool}: zero is at the letter's origin");
         let left: Vec<_> = words.iter().filter(|w| w.2.right() <= inner.x + 0.5 && w.2.left() >= paper.left() - 0.5).collect();
         assert!(left.iter().any(|w| w.0 == "0" && (w.1.y - zero.y).abs() < 4.0), "{tool}: zero is at the baseline");
-        let minus: Vec<f32> = left.iter().filter(|w| w.0 == "\u{2212}").map(|w| w.1.y).collect();
+        let minus: Vec<f32> = left.iter().filter(|w| w.0.starts_with('\u{2212}')).map(|w| w.1.y).collect();
         assert!(!minus.is_empty() && minus.iter().all(|y| *y > zero.y), "{tool}: only what is under the baseline is negative");
     }
 }
@@ -305,7 +309,7 @@ fn a_guide_follows_the_pointer_out_of_each_ruler_whatever_tool_is_on() {
         swipe(&mut t, corner, egui::vec2(20.0, -30.0));
         assert!((on_screen(&t, 50.0, 500.0) - corner - egui::vec2(20.0, -30.0)).length() < 1.0, "{tool}: the paper went along");
         let before = steps(&t);
-        let ([top, left], to) = (rulers(&t), on_screen(&t, 640.0, 333.0));
+        let ([top, left], to) = (rulers(&mut t), on_screen(&t, 640.0, 333.0));
         pull(&mut t, top, to);
         t.frame();
         let shown = guides(&t);
@@ -327,7 +331,7 @@ fn a_guide_follows_the_pointer_out_of_each_ruler_whatever_tool_is_on() {
 fn a_guide_goes_back_with_escape_and_onto_its_ruler() {
     let mut t = at("n");
     let before = steps(&t);
-    let ([top, _], to) = (rulers(&t), on_screen(&t, 240.0, 333.0));
+    let ([top, _], to) = (rulers(&mut t), on_screen(&t, 240.0, 333.0));
     pull(&mut t, top, to);
     t.frame_with(vec![egui::Event::Key {
         key: egui::Key::Escape,
@@ -353,7 +357,7 @@ fn a_guide_goes_back_with_escape_and_onto_its_ruler() {
 #[test]
 fn a_guide_is_moved_by_its_line_and_taken_out() {
     let mut t = at("n");
-    let ([top, _], first) = (rulers(&t), on_screen(&t, 240.0, 333.0));
+    let ([top, _], first) = (rulers(&mut t), on_screen(&t, 240.0, 333.0));
     drag(&mut t, top, first);
     let before = steps(&t);
     // Beside its knob, over the letter.
@@ -380,7 +384,7 @@ fn a_guide_is_moved_by_its_line_and_taken_out() {
 #[test]
 fn a_pulled_guide_is_selected_and_can_be_given_to_every_letter() {
     let mut t = high("n");
-    let ([top, _], to) = (rulers(&t), on_screen(&t, 240.0, 333.0));
+    let ([top, _], to) = (rulers(&mut t), on_screen(&t, 240.0, 333.0));
     drag(&mut t, top, to);
     press(&mut t, "Every glyph");
     let shared = t.app.session.font().unwrap().masters[0].guides.len();
@@ -393,7 +397,7 @@ fn a_pulled_guide_is_selected_and_can_be_given_to_every_letter() {
 #[test]
 fn a_chosen_guide_has_fields_of_its_own() {
     let mut t = high("n");
-    let ([top, _], to) = (rulers(&t), on_screen(&t, 240.0, 333.0));
+    let ([top, _], to) = (rulers(&mut t), on_screen(&t, 240.0, 333.0));
     drag(&mut t, top, to);
     let edge = f64::from(t.app.view.canvas.rect.right());
     let all = t.ok("ui.elements", json!({"limit": 2000}));
@@ -417,7 +421,7 @@ fn a_chosen_guide_has_fields_of_its_own() {
 #[test]
 fn a_locked_guide_stays_and_says_so() {
     let mut t = at("n");
-    let ([top, _], to) = (rulers(&t), on_screen(&t, 240.0, 333.0));
+    let ([top, _], to) = (rulers(&mut t), on_screen(&t, 240.0, 333.0));
     drag(&mut t, top, to);
     let layer = masters(&t.app.session)[0].clone();
     let lock = json!({"glyph": "n", "layer": layer, "guides": [{"scope": "local", "index": 0}]});
@@ -467,7 +471,7 @@ fn the_pointer_tells_what_the_tool_does() {
         t.frames(2);
         t.app.tools.view.cursor
     };
-    let ([top, _], to) = (rulers(&t), on_screen(&t, 240.0, 333.0));
+    let ([top, _], to) = (rulers(&mut t), on_screen(&t, 240.0, 333.0));
     drag(&mut t, top, to);
     assert_eq!(hover(&mut t, 340.0, 333.0), CursorIcon::ResizeVertical, "a guide");
     assert_eq!(hover(&mut t, 50.0, 500.0), CursorIcon::Move, "a point");

@@ -322,22 +322,6 @@ impl Compare {
             ui.ctx().request_repaint();
         }
     }
-
-    /// What the row of weights says of the held letter at the weight of `view`.
-    pub(super) fn letter_note(&self, view: &View) -> String {
-        let Some((answer, letter)) = self.held_letter() else { return String::new() };
-        if !letter.here || letter.there.is_none() {
-            return String::new();
-        }
-        let there = view.weight().and_then(|w| answer.other.weight(w, &answer.found.masters));
-        let Both { then: Some(then), now: Some(now) } = Both::of(answer, there.as_ref(), view, letter) else { return "–".to_string() };
-        let wider = now.width - then.width;
-        if letter.kind == Kind::Space && wider.abs() > APART {
-            return super::kerning::signed(wider.round());
-        }
-        let off = self.overs.of(&then, &now, true).map_or(0.0, |over| over.off);
-        if off > 0.0 && off < 0.01 { "<1%".to_string() } else { format!("{:.0}%", off * 100.0) }
-    }
 }
 
 #[cfg(test)]

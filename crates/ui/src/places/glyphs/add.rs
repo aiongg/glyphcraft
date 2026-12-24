@@ -1,67 +1,109 @@
-//! Adding letters: a page over the grid. One names a set or a language or types the letters, sees what the font lacks of
-//! them, and adds them in one step, or makes a set of one's own of them. What has its parts in the font, or gets them in
-//! the same step, is built from them; the rest comes in empty.
+//! Add Glyphs: a dialog over Glyphs. One types glyphs or checks languages or glyph sets, sees what the font lacks of them, and
+//! adds it in one step. What has its components in the font, or gets them in the same step, is built from them; the rest
+//! comes in empty.
 
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Key, Rect, ScrollArea, Ui, Vec2, pos2, vec2};
+use egui::{Align2, Key, ScrollArea, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::joined_letters::POSITIONAL_SUFFIXES;
 use glyphcraft_model::Font;
 use glyphcraft_model::glyphdata::{GlyphData, MAX_NAME_BYTES, validate};
 
-use super::data::{Cover, Item, MAX_WISHES, Plan, SetCover, Wish};
-use super::{Glyphs, GlyphsWords, add_label, fill};
+use super::data::{Cover, Item, MAX_WISHES, Plan, Set, SetCover, Wish};
+use super::{Glyphs, GlyphsWords, dialog, fill};
 use crate::places::PlaceCx;
+use crate::places::kit::panel::{self, Button, DialogPress, Row, RowTurn, Segment};
 use crate::places::kit::{self, press_on, say};
-use crate::places::shared::language_list::{Finder, Listing, Row};
+use crate::places::shared::language_list::{Finder, Row as Listed};
 use crate::places::shared::languages::MAX_FOLLOWED;
-use crate::places::shared::ready_sets::{self, Pick, ReadySet, ReadyWords, SET_ROW, SetRow, seen_rows, title};
-use crate::places::tokens::{Look, bold, font, gap, size};
+use crate::places::shared::ready_sets::{self, ReadySet, ReadyWords, SetRow};
+use crate::places::tokens::{Look, font, part, size};
 
-/// The width of the list of sets and languages, a row of it, and the foot with the buttons.
-const LIST: f32 = 280.0;
-const ROW: f32 = 32.0;
-const FOOT: f32 = 56.0;
-/// A letter on the page.
-const CELL: Vec2 = vec2(64.0, 68.0);
+craft::ui::words! {
+    /// The words of Add Glyphs.
+    pub struct AddWords {
+        title: "glyphcraftAddGlyphs.title" = "Add Glyphs";
+        source: "glyphcraftAddGlyphs.type" = "Type";
+        languages: "glyphcraftAddGlyphs.languages" = "Languages";
+        sets: "glyphcraftAddGlyphs.sets" = "Glyph sets";
+        characters: "glyphcraftAddGlyphs.characters" = "Characters, /names or A–Z";
+        find_language: "glyphcraftAddGlyphs.findLanguage" = "Find language";
+        find_set: "glyphcraftAddGlyphs.findSet" = "Find glyph set";
+        /// What the font lacks of a language or a set.
+        lacks: "glyphcraftAddGlyphs.lacks" = "+ {count}";
+        from_components: "glyphcraftAddGlyphs.fromComponents" = "From components: {count}";
+        empty: "glyphcraftAddGlyphs.empty" = "Empty: {count}";
+        add: "glyphcraftAddGlyphs.add" = "Add {count} Glyphs";
+        cancel: "glyphcraftAddGlyphs.cancel" = "Cancel";
+    }
+}
+
+/// The width of the dialog.
+const WIDE: f32 = 480.0;
+/// The rows of the list of languages or sets that show at once.
+const ROWS: f32 = 5.0;
+/// A glyph of the preview, its size, and the fewest and the most lines of them that show at once.
+const CELL: Vec2 = vec2(48.0, 50.0);
 const SIGN: f32 = 30.0;
+const LINES: (usize, usize) = (2, 4);
 /// Most code points one range of them is read for.
 const MAX_RANGE: usize = 4_096;
-/// Most letters the page names that are there.
-const NAMED: usize = 12;
 
-/// What the letters shown were looked up for.
+/// Where the glyphs to add come from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Source {
+    #[default]
+    Type,
+    Languages,
+    Sets,
+}
+
+/// What the glyphs shown were looked up for.
+#[derive(PartialEq)]
 struct Asked {
-    font: Arc<Font>,
+    from: Source,
     text: String,
-    picked: Option<Pick>,
+    /// The languages by their keys, or the sets by their ids.
+    picked: Vec<String>,
     /// The state of what is known beside the font.
     epoch: u64,
 }
 
-/// The state of the page.
+/// The state of the dialog.
 #[derive(Default)]
 pub struct Adding {
+    from: Source,
     text: String,
-    /// The field has the keyboard.
+    /// What is searched among the languages or the sets.
+    find: String,
+    /// The field has had the keyboard.
     begun: bool,
-    /// The set or the language one chose.
-    picked: Option<Pick>,
-    /// The sets behind "More sets" show.
-    pub sets_open: bool,
-    /// The rows of the languages.
+    /// The languages and the sets that are checked.
+    languages: Vec<String>,
+    sets: Vec<String>,
     rows: Finder,
-    asked: Option<Asked>,
-    /// The letters the font lacks, and every letter asked for by its name.
+    asked: Option<(Arc<Font>, Asked)>,
+    /// The glyphs the font lacks.
     lacks: Rc<Plan>,
-    names: Vec<Arc<str>>,
-    /// The letters one pressed to leave them out.
+    /// The glyphs one pressed to leave them out.
     without: HashSet<Arc<str>>,
-    /// The letters that are added; `None` when what is left out changed.
+    /// The glyphs that are added; `None` when what is left out changed.
     wanted: Option<Rc<Plan>>,
+}
+
+/// What the hand did in a pass.
+#[derive(Default)]
+struct Done {
+    from: Option<Source>,
+    /// A row of the list was pressed: the key or the id of what it stands for, and whether it is to be checked.
+    check: Option<(String, bool)>,
+    /// A glyph was pressed, and whether it is to be left out.
+    leave: Option<(Arc<str>, bool)>,
+    enter: bool,
+    press: Option<DialogPress>,
 }
 
 /// The code points of `1E00-1EFF` or `U+1E00-U+1EFF`.
@@ -96,12 +138,6 @@ fn is_name(data: &GlyphData, word: &str) -> bool {
     word.len() <= MAX_NAME_BYTES && validate(word, true).is_ok() && (word.contains('_') || form())
 }
 
-/// Whether `text` can only be letters: single characters, ranges, a code, or anything beyond ASCII.
-fn is_letters(text: &str) -> bool {
-    let single = !text.is_empty() && text.split_whitespace().all(|w| w.chars().count() == 1 || span_of(w).is_some());
-    single || !text.is_ascii() || text.starts_with("U+") || text.starts_with("u+") || range_of(text).is_some()
-}
-
 /// Whether the letter `name` is left out: it, or the letter it is a joined form of.
 fn is_out(without: &HashSet<Arc<str>>, name: &str) -> bool {
     let base = || name.rsplit_once('.').filter(|(_, form)| POSITIONAL_SUFFIXES.contains(form)).map(|(base, _)| base);
@@ -109,17 +145,26 @@ fn is_out(without: &HashSet<Arc<str>>, name: &str) -> bool {
 }
 
 impl Adding {
-    /// The languages `text` names, those beside letters that may be a name too; the whole list while nothing is typed.
-    fn named(&mut self, list: &Arc<Listing>) -> Arc<Vec<Row>> {
-        let text = self.text.trim();
-        if is_letters(text) && !list.names(text) {
-            return Arc::default();
+    /// Ready to choose from `from`.
+    pub(super) fn from(from: Source) -> Adding {
+        Adding { from, ..Adding::default() }
+    }
+
+    /// What is checked in the list that shows.
+    fn picked(&self) -> &[String] {
+        match self.from {
+            Source::Type => &[],
+            Source::Languages => &self.languages,
+            Source::Sets => &self.sets,
         }
-        let held = match &self.picked {
-            Some(Pick::Language(key)) => Some(key.as_str()),
-            _ => None,
-        };
-        self.rows.rows(list, text, held, None)
+    }
+
+    fn check(&mut self, key: String, on: bool) {
+        let list = if self.from == Source::Languages { &mut self.languages } else { &mut self.sets };
+        list.retain(|one| *one != key);
+        if on {
+            list.push(key);
+        }
     }
 
     fn wanted(&mut self) -> Rc<Plan> {
@@ -129,92 +174,156 @@ impl Adding {
     }
 }
 
+/// The languages or the sets of the list, by their places.
+struct Lists {
+    every: Rc<Vec<Cover>>,
+    ready: Rc<Vec<ReadySet>>,
+    have: Rc<Vec<SetCover>>,
+    rows: Vec<usize>,
+}
+
+impl Lists {
+    /// The key, the name, how many glyphs the one at the place `nth` has and how many of them the font lacks.
+    fn row(&self, from: Source, nth: usize) -> Option<(&str, &str, usize, usize)> {
+        let at = *self.rows.get(nth)?;
+        if from == Source::Languages {
+            let cover = self.every.get(at)?;
+            return Some((&cover.key, &cover.name, cover.all.len(), cover.lack.len()));
+        }
+        let (set, have) = (self.ready.get(at)?, self.have.get(at)?);
+        Some((&set.id, &set.name, have.all, have.all.saturating_sub(have.has)))
+    }
+}
+
 impl Glyphs {
-    pub(super) fn add_page(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
-        let Some(mut adding) = self.adding.take() else { return };
-        let look = Look::of(ui);
-        let whole = ui.max_rect();
+    /// Opens Add Glyphs to choose from `from`.
+    pub(super) fn open_add(&mut self, from: Source) {
+        self.open = Some(dialog::Open::Add(Box::new(Adding::from(from))));
+    }
+
+    pub(super) fn add_dialog(&mut self, ui: &mut Ui, mut adding: Box<Adding>, cx: &mut PlaceCx<'_>, glyphs: &GlyphsWords) -> Option<Box<Adding>> {
+        let words = Env::of(ui).words::<AddWords>();
+        let titles = Env::of(ui).words::<ReadyWords>();
         if adding.asked.is_none() {
             cx.languages.renew();
         }
-        let listing = cx.language_list();
-        let every = self.known.languages(cx);
-        let list = Rect::from_min_max(whole.min, pos2((whole.left() + LIST).min(whole.center().x), whole.bottom()));
-        let page = Rect::from_min_max(pos2(list.right(), whole.top()), whole.max);
-        let foot = Rect::from_min_max(pos2(page.left(), page.bottom() - FOOT), page.max);
-        let letters = Rect::from_min_max(page.min, pos2(page.right(), foot.top()));
-
-        // The field takes Enter for itself, so it is read before.
-        let enter = ui.input(|i| i.key_pressed(Key::Enter));
-        let field = Rect::from_min_size(list.min + Vec2::splat(gap::M), vec2(list.width() - 2.0 * gap::M, 30.0));
-        let typed = kit::find(ui, field, cx.slot.with("add letters"), words.add_field.as_str(), &mut adding.text, !adding.begun);
-        adding.begun |= typed.has_focus;
-        if typed.entered.is_some() {
-            adding.picked = None;
-        }
-        let languages = adding.named(&listing);
-        let ready = self.known.ready_sets();
-        let have = Rc::clone(&self.known.sets_have);
-        let held = |id: &str| matches!(&adding.picked, Some(Pick::Set(set)) if set == id);
-        let usual = |at: usize, set: &ReadySet| held(&set.id) || have.get(at).is_some_and(|s| s.usual);
-        let text = adding.text.trim();
-        let sets = if is_letters(text) { Vec::new() } else { ready_sets::rows(&ready, text, adding.sets_open, listing.scripts(), usual) };
-        let lists = Lists { ready: &ready, have: &have, every: &every, sets: &sets, languages: &languages };
-        if let Some(pick) = pick_list(ui, list.with_min_y(field.bottom() + gap::S), &mut adding, &lists) {
-            if let Pick::Language(key) = &pick {
-                cx.languages.used(key);
-            }
-            adding.picked = Some(pick);
-        }
-        ui.painter().vline(list.right() - 0.5, list.y_range(), look.rule());
-
-        let typed_letters = (languages.is_empty() && sets.is_empty()) || is_letters(adding.text.trim());
-        self.look_up(&mut adding, &every, typed_letters, cx);
-        kit::part(ui, letters, "lacking", egui::Layout::top_down(egui::Align::Min), |ui| lacking(ui, &mut adding, words));
-
+        let lists = self.lists(&mut adding, cx);
+        self.look_up(&mut adding, &lists.every, cx);
         let wanted = adding.wanted();
-        ui.painter().hline(foot.x_range(), foot.top() + 0.5, look.rule());
-        let (mut close, mut add, mut set) = (false, enter && typed.has_focus, false);
-        let make = if adding.names.is_empty() { words.new_set.as_str() } else { words.make_set.as_str() };
-        let inside = foot.shrink2(vec2(gap::L, 0.0));
-        kit::part(ui, inside, "foot", egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = gap::S;
-            let label = add_label(words, wanted.built.len(), wanted.empty());
-            add |= kit::button(ui, &label, false, !wanted.wishes.is_empty()).clicked();
-            close = kit::button(ui, words.close.as_str(), false, true).clicked();
-            set = kit::button(ui, make, false, true).clicked();
-            if let Some(Pick::Language(key)) = &adding.picked {
-                let on = self.known.followed().contains(key);
-                let words = if on { words.unfollow.as_str() } else { words.follow.as_str() };
-                if kit::button(ui, words, false, true).clicked() {
-                    self.set_followed(key, !on, cx);
+        let lacks = Rc::clone(&adding.lacks);
+        let count = wanted.wishes.len();
+        // A language can be followed for what the font lacks of it, without adding that now.
+        let follows = self.known.followed();
+        let new = adding.from == Source::Languages && adding.languages.iter().any(|key| !follows.contains(key));
+
+        let from = adding.from;
+        let picked = adding.picked().to_vec();
+        let asks = !picked.is_empty() || (from == Source::Type && !adding.text.trim().is_empty());
+        let main = fill(words.add.as_str(), "count", &count.to_string());
+        let built = fill(words.from_components.as_str(), "count", &wanted.built.len().to_string());
+        let empty = fill(words.empty.as_str(), "count", &wanted.empty().to_string());
+        let tabs = [
+            Segment::words(Source::Type, words.source.as_str()),
+            Segment::words(Source::Languages, words.languages.as_str()),
+            Segment::words(Source::Sets, words.sets.as_str()),
+        ];
+        let Adding { text, find, begun, without, .. } = &mut *adding;
+        let (done, closed) = dialog::show(ui, "glyphs.add", words.title.as_str(), WIDE, |ui| {
+            let mut done = Done::default();
+            // The field takes Enter for itself, so it is read before.
+            let enter = ui.input(|i| i.key_pressed(Key::Enter));
+            panel::dialog(ui, "add", |ui| {
+                let rect = panel::one(ui);
+                done.from = panel::segments(ui, rect, Some(from), &tabs);
+                let rect = panel::one(ui);
+                let (name, typed) = match from {
+                    Source::Type => (words.characters.as_str(), &mut *text),
+                    Source::Languages => (words.find_language.as_str(), &mut *find),
+                    Source::Sets => (words.find_set.as_str(), &mut *find),
+                };
+                let typed = dialog::live(ui, rect, name, typed, !*begun);
+                *begun |= typed.has_focus;
+                done.enter = enter && typed.has_focus && from == Source::Type;
+                if from != Source::Type {
+                    done.check = list(ui, from, &lists, &picked, &words, &titles);
+                }
+                done.leave = preview(ui, &lacks, without, if asks { glyphs.nothing_missing.as_str() } else { "" });
+                let line = ui.allocate_space(vec2(ui.available_width(), size::line(18.0))).1;
+                let look = Look::of(ui);
+                let first = say(ui, line.left_center(), Align2::LEFT_CENTER, &built, font(part::TEXT), look.quiet);
+                say(ui, pos2(first.right() + 2.0 * part::M, line.center().y), Align2::LEFT_CENTER, &empty, font(part::TEXT), look.quiet);
+            });
+            let other = (from == Source::Languages).then(|| Button::new(glyphs.follow.as_str()).off(!new));
+            done.press = panel::dialog_foot(ui, other, Button::new(words.cancel.as_str()), Button::new(&main).off(count == 0));
+            done
+        });
+        let done = done.unwrap_or_default();
+        if let Some(from) = done.from {
+            adding.from = from;
+            adding.find.clear();
+            adding.begun = false;
+        }
+        if let Some((key, on)) = done.check {
+            if on && from == Source::Languages {
+                cx.languages.used(&key);
+            }
+            adding.check(key, on);
+        }
+        if let Some((name, out)) = done.leave {
+            adding.wanted = None;
+            if out {
+                adding.without.insert(name);
+            } else {
+                adding.without.remove(&name);
+            }
+        }
+        if closed || done.press == Some(DialogPress::Cancel) {
+            return None;
+        }
+        if done.press == Some(DialogPress::Other) {
+            self.follow_all(&adding.languages, cx);
+            return None;
+        }
+        if count > 0 && (done.enter || done.press == Some(DialogPress::Main)) {
+            match from {
+                Source::Type => {}
+                Source::Languages => self.follow_all(&adding.languages, cx),
+                // The set stays in view with what is to be drawn of it.
+                Source::Sets => {
+                    if let [id] = adding.sets.as_slice() {
+                        self.show_set(Set::Ready(id.clone()), ui);
+                    }
                 }
             }
-        });
-        if set {
-            let name = match &adding.picked {
-                Some(Pick::Set(id)) => have.iter().find(|s| s.id == *id).map(|s| s.name.as_str()),
-                Some(Pick::Language(key)) => every.iter().find(|c| c.key == *key).map(|c| c.name.as_str()),
-                _ => None,
-            };
-            let names: Vec<Arc<str>> = adding.names.iter().filter(|n| !is_out(&adding.without, n)).cloned().collect();
-            self.make_set_of(&names, name, make, cx);
-            close = true;
-        } else if add && !wanted.wishes.is_empty() {
-            match &adding.picked {
-                Some(Pick::Language(key)) => self.set_followed(key, true, cx),
-                // The set stays in view with what is to be drawn of it.
-                Some(Pick::Set(id)) => self.show_set(super::data::Set::Ready(id.clone()), ui),
-                _ => {}
-            }
             Self::add_wishes(&wanted, "made", cx);
-            close = true;
+            return None;
         }
-        if close {
-            ui.ctx().request_repaint();
-        } else {
-            self.adding = Some(adding);
-        }
+        Some(adding)
+    }
+
+    /// The rows of the list that shows, for what is searched: the languages in the order every list of them has, the usual
+    /// sets first.
+    fn lists(&mut self, adding: &mut Adding, cx: &mut PlaceCx<'_>) -> Lists {
+        let every = self.known.languages(cx);
+        let ready = self.known.ready_sets();
+        let have = Rc::clone(&self.known.sets_have);
+        let find = adding.find.trim();
+        let rows = match adding.from {
+            Source::Type => Vec::new(),
+            Source::Languages => {
+                let listing = cx.language_list();
+                adding.rows.open = true;
+                let rows = adding.rows.rows(&listing, find, None, None);
+                rows.iter().filter_map(|row| if let Listed::Language(at) = row { Some(*at) } else { None }).collect()
+            }
+            Source::Sets => {
+                let listing = cx.language_list();
+                let usual = |at: usize, _: &ReadySet| have.get(at).is_some_and(|set| set.usual);
+                let rows = ready_sets::rows(&ready, find, true, listing.scripts(), usual);
+                rows.into_iter().filter_map(|row| if let SetRow::Set(at) = row { Some(at) } else { None }).collect()
+            }
+        };
+        Lists { every, ready, have, rows }
     }
 
     /// Follows a language in the left pane, or no longer. The languages shown there become the person's choice.
@@ -227,51 +336,63 @@ impl Glyphs {
         cx.languages.choose(list);
     }
 
-    /// Finds the letters asked for that the font lacks, once per change of what is asked or of the font.
-    fn look_up(&mut self, adding: &mut Adding, every: &[Cover], letters: bool, cx: &mut PlaceCx<'_>) {
+    /// Follows all of `keys` beside the languages followed before.
+    fn follow_all(&self, keys: &[String], cx: &mut PlaceCx<'_>) {
+        let mut list = self.known.followed().to_vec();
+        for key in keys {
+            if !list.contains(key) && list.len() < MAX_FOLLOWED {
+                list.push(key.clone());
+            }
+        }
+        cx.languages.choose(list);
+    }
+
+    /// Finds the glyphs asked for that the font lacks, once per change of what is asked or of the font.
+    fn look_up(&mut self, adding: &mut Adding, every: &[Cover], cx: &mut PlaceCx<'_>) {
         let font = Arc::clone(&cx.view.doc.font);
-        let text = if letters { adding.text.trim().to_string() } else { String::new() };
-        let epoch = self.known.epoch;
-        let same = |a: &Asked| Arc::ptr_eq(&a.font, &font) && a.text == text && a.picked == adding.picked && a.epoch == epoch;
-        if adding.asked.as_ref().is_some_and(same) {
+        let text = if adding.from == Source::Type { adding.text.trim().to_string() } else { String::new() };
+        let asked = Asked { from: adding.from, text, picked: adding.picked().to_vec(), epoch: self.known.epoch };
+        if adding.asked.as_ref().is_some_and(|(of, before)| Arc::ptr_eq(of, &font) && *before == asked) {
             return;
         }
         let mut second = HashSet::new();
-        let items = match &adding.picked {
-            Some(Pick::Set(id)) => self.known.letters_of_set(cx, id),
-            Some(Pick::Language(key)) => {
-                let all = every.iter().find(|c| c.key == *key).map(|c| c.all.as_slice()).unwrap_or_default();
-                self.known.letters_of_language(cx, all)
-            }
-            _ => {
-                let mut items = Vec::new();
+        let mut items = Vec::new();
+        match adding.from {
+            Source::Type => {
                 let mut lacks = 0;
-                for word in text.split_whitespace() {
+                for word in asked.text.split_whitespace() {
                     self.look_up_word(word, &mut items, &mut second, &mut lacks, cx);
                 }
-                items
             }
-        };
+            Source::Languages => {
+                for cover in asked.picked.iter().filter_map(|key| every.iter().find(|c| c.key == *key)) {
+                    items.extend(self.known.letters_of_language(cx, &cover.all));
+                }
+            }
+            Source::Sets => {
+                for id in &asked.picked {
+                    items.extend(self.known.letters_of_set(cx, id));
+                }
+            }
+        }
         let mut seen = HashSet::new();
-        let items: Vec<Item> = items.into_iter().filter(|i| seen.insert(Arc::clone(i.name()))).collect();
-        adding.names = items.iter().map(|i| Arc::clone(i.name())).collect();
         let mut lacks: Vec<Rc<Wish>> = Vec::new();
         for item in items {
             if let Item::Lacks(wish) = item
                 && font.glyph(&wish.name).is_none()
+                && seen.insert(Arc::clone(&wish.name))
             {
                 lacks.push(wish);
             }
         }
         // A ready-made set names the joined forms it has.
-        if !matches!(adding.picked, Some(Pick::Set(_))) {
+        if adding.from != Source::Sets {
             lacks = self.known.with_forms(cx, lacks);
-            adding.names.extend(lacks.iter().map(|w| Arc::clone(&w.name)).filter(|n| seen.insert(Arc::clone(n))));
         }
         adding.lacks = Rc::new(Plan::of(lacks));
         adding.without = second;
         adding.wanted = None;
-        adding.asked = Some(Asked { font, text, picked: adding.picked.clone(), epoch });
+        adding.asked = Some((font, asked));
     }
 
     /// A range of codes or letters, a name, or letters. At most [`MAX_WISHES`] the font lacks are looked up. Those in
@@ -279,6 +400,13 @@ impl Glyphs {
     fn look_up_word(&mut self, word: &str, items: &mut Vec<Item>, second: &mut HashSet<Arc<str>>, lacks: &mut usize, cx: &mut PlaceCx<'_>) {
         let doc = Rc::clone(&cx.view.doc);
         let several = word.chars().count() > 1;
+        // `/a/b.ss01`: names with a slash before each.
+        if several && let Some(names) = word.strip_prefix('/') {
+            for name in names.split('/').filter(|name| !name.is_empty()) {
+                self.look_up_word(name, items, second, lacks, cx);
+            }
+            return;
+        }
         if several && let Some(glyph) = doc.font.glyph(word) {
             items.push(Item::Has(glyph.name.as_str().into()));
             return;
@@ -330,152 +458,76 @@ impl Glyphs {
     }
 }
 
-/// What the list of sets and languages is made of.
-struct Lists<'a> {
-    ready: &'a [ReadySet],
-    /// What the font has of each of `ready`, and of every language.
-    have: &'a [SetCover],
-    every: &'a [Cover],
-    sets: &'a [SetRow],
-    languages: &'a [Row],
-}
-
-/// The row of a ready-made set: its name, the line about it, and at the `end` what the font lacks of it. Returns whether it
-/// was pressed.
-fn set_row(ui: &mut Ui, set: &ReadySet, end: &str, on: bool, words: &ReadyWords) -> bool {
-    let look = Look::of(ui);
-    let room = ui.allocate_space(vec2(ui.available_width(), size::row(SET_ROW))).1;
-    if !ui.is_rect_visible(room) {
-        return false;
-    }
-    let rect = room.shrink2(vec2(gap::S, 0.0));
-    let about = set.about(words);
-    let response = press_on(ui, rect, ui.scope_id().with(("set", &set.id)), &set.name, true, on).on_hover_text(about.as_str());
-    if on || response.hovered() {
-        ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
-    }
-    ready_sets::write(ui, rect, rect.left() + gap::S, (set.name.as_str(), end), &about, if on { look.hold } else { look.text });
-    response.clicked()
-}
-
-/// The list of sets and languages, each with what the font lacks of it. Returns the one pressed.
-fn pick_list(ui: &mut Ui, rect: Rect, adding: &mut Adding, lists: &Lists<'_>) -> Option<Pick> {
-    let words = Env::of(ui).words::<GlyphsWords>();
-    let titles = Env::of(ui).words::<ReadyWords>();
-    let held = adding.picked.clone();
-    let end = |all: usize, lack: usize| if lack == 0 { all.to_string() } else { fill(words.lack_count.as_str(), "count", &lack.to_string()) };
+/// The list of languages or sets, each with what the font lacks of it. Gives the one pressed, and whether it is to be checked.
+fn list(ui: &mut Ui, from: Source, lists: &Lists, picked: &[String], words: &AddWords, titles: &ReadyWords) -> Option<(String, bool)> {
     let mut pressed = None;
-    kit::part(ui, rect, "sets and languages", egui::Layout::top_down(egui::Align::Min), |ui| {
-        kit::bare_scroll(ui);
-        ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            // Each list has a title while it has rows.
-            if !lists.sets.is_empty() {
-                title(ui, titles.sets.as_str());
+    let high = ROWS * part::row();
+    dialog::paper(ui, 1, |ui| {
+        ui.set_min_height(high);
+        panel::long_list(ui, ("add", from as u8), high, lists.rows.len(), |ui, nth| {
+            let Some((key, name, all, lack)) = lists.row(from, nth) else { return };
+            let on = picked.iter().any(|one| one == key);
+            let quiet = if lack == 0 { all.to_string() } else { fill(words.lacks.as_str(), "count", &lack.to_string()) };
+            let (response, turn) = Row::new(("add", key), name).plain().check(Some(on)).quiet(&quiet).show(ui);
+            if from == Source::Sets
+                && response.hovered()
+                && let Some(set) = lists.rows.get(nth).and_then(|at| lists.ready.get(*at))
+            {
+                response.on_hover_text(set.about(titles));
             }
-            for row in lists.sets {
-                match row {
-                    SetRow::Set(at) => {
-                        let (Some(set), Some(have)) = (lists.ready.get(*at), lists.have.get(*at)) else { continue };
-                        let pick = Pick::Set(set.id.clone());
-                        let on = held.as_ref() == Some(&pick);
-                        if set_row(ui, set, &end(have.all, have.all.saturating_sub(have.has)), on, &titles) {
-                            pressed = Some(pick);
-                        }
-                    }
-                    SetRow::More(count) => crate::places::inset(ui, gap::S, |ui| ready_sets::more(ui, &mut adding.sets_open, *count)),
-                    SetRow::Script(at) => title(ui, lists.ready.get(*at).map_or("", |s| s.script_name.as_str())),
-                }
+            if matches!(turn, Some(RowTurn::Press(_) | RowTurn::Open | RowTurn::Check(_))) {
+                pressed = Some((key.to_string(), !on));
             }
-            if !lists.languages.is_empty() {
-                title(ui, titles.languages.as_str());
-            }
-            seen_rows(ui, size::row(ROW), lists.languages.len(), |ui, at| match lists.languages.get(at) {
-                Some(Row::Language(at)) => {
-                    let Some(cover) = lists.every.get(*at) else { return };
-                    let pick = Pick::Language(cover.key.clone());
-                    let (end, on) = (end(cover.all.len(), cover.lack.len()), held.as_ref() == Some(&pick));
-                    let row = ui.push_id(&pick, |ui| crate::places::inset(ui, gap::S, |ui| kit::row(ui, None, &cover.name, &end, on)));
-                    if row.inner.clicked() {
-                        pressed = Some(pick);
-                    }
-                }
-                Some(Row::More(count)) => crate::places::inset(ui, gap::S, |ui| adding.rows.more(ui, *count)),
-                Some(Row::LeftOut(_)) | None => {}
-            });
         });
     });
     pressed
 }
 
-/// What the page says when nothing of what was asked for is missing: which letters that were, where they were typed.
-fn nothing_lacks(adding: &Adding, words: &GlyphsWords) -> String {
-    if adding.names.is_empty() {
-        return words.add_hint.as_str().to_string();
-    }
-    if adding.picked.is_some() {
-        return words.all_there.as_str().to_string();
-    }
-    let mut some = adding.names.iter().take(NAMED).map(|n| n.to_string()).collect::<Vec<String>>().join(", ");
-    if adding.names.len() > NAMED {
-        some.push('…');
-    }
-    fill(words.has_letters.as_str(), "letters", &some)
-}
-
-/// The letters the font lacks, those that can be made first. A press leaves one out.
-fn lacking(ui: &mut Ui, adding: &mut Adding, words: &GlyphsWords) {
+/// The glyphs the font lacks: those that are built from components in the color of the ink, the others pale, and those left
+/// out paler still. Gives the one pressed, and whether it is to be left out. `nothing` stands there when there are none.
+fn preview(ui: &mut Ui, lacks: &Plan, without: &HashSet<Arc<str>>, nothing: &str) -> Option<(Arc<str>, bool)> {
     let look = Look::of(ui);
-    let lacks = Rc::clone(&adding.lacks);
-    if lacks.wishes.is_empty() {
-        let text = nothing_lacks(adding, words);
-        let room = ui.max_rect();
-        let galley = ui.painter().layout(text, font(size::TEXT), look.quiet, (room.width() - 2.0 * gap::XL).max(0.0));
-        ui.painter().galley(room.center() - galley.size() / 2.0, galley, look.quiet);
-        return;
-    }
-    kit::bare_scroll(ui);
-    ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        let left = ui.max_rect().left() + gap::XL;
-        let columns = ((ui.available_width() - 2.0 * gap::XL) / CELL.x).floor().max(1.0) as usize;
-        let group = |w: &Wish| if !lacks.built.contains(&w.name) { 2 } else { usize::from(!w.by_rule) };
-        for (at, title) in [words.by_rule.as_str(), words.from_parts.as_str(), words.to_draw.as_str()].into_iter().enumerate() {
-            let in_group = |w: &&Rc<Wish>| group(w) == at;
-            let some: Vec<&Rc<Wish>> = lacks.wishes.iter().filter(in_group).collect();
-            if some.is_empty() {
-                continue;
-            }
-            let head = ui.allocate_space(vec2(ui.available_width(), 44.0)).1;
-            let title = say(ui, pos2(left, head.center().y + gap::XS), Align2::LEFT_CENTER, title, bold(size::TEXT), look.text);
-            let count = some.len().to_string();
-            say(ui, pos2(title.right() + gap::S, title.center().y), Align2::LEFT_CENTER, &count, font(size::SMALL), look.quiet);
-            for line in some.chunks(columns) {
-                let row = ui.allocate_space(vec2(ui.available_width(), CELL.y)).1;
-                if !ui.is_rect_visible(row) {
-                    continue;
-                }
-                for (i, wish) in line.iter().enumerate() {
-                    let rect = Rect::from_min_size(pos2(left + i as f32 * CELL.x, row.top()), CELL).shrink(1.0);
-                    let on = !is_out(&adding.without, &wish.name);
-                    let response = press_on(ui, rect, ui.scope_id().with(("lacks", &wish.name)), &wish.name, true, on);
-                    if response.hovered() {
-                        ui.painter().rect_filled(rect, look.radius_chip, look.band);
-                    }
-                    let ink = if on { look.ink } else { look.pale };
-                    say(ui, pos2(rect.center().x, rect.top() + 24.0), Align2::CENTER_CENTER, &wish.sign(), font(SIGN), ink);
-                    let name = kit::text::lay_in(ui.painter(), &wish.name, font(size::CAPTION), look.quiet, rect.width() - gap::XS);
-                    let at = Align2::CENTER_CENTER.anchor_size(pos2(rect.center().x, rect.bottom() - 11.0), name.size()).min;
-                    ui.painter().galley(at, name, if on { look.quiet } else { look.pale });
-                    if response.clicked() {
-                        adding.wanted = None;
-                        if !adding.without.remove(&wish.name) {
-                            adding.without.insert(Arc::clone(&wish.name));
-                        }
-                    }
-                }
-            }
+    let mut pressed = None;
+    dialog::paper(ui, part::M as i8, |ui| {
+        let wide = ui.available_width();
+        let columns = ((wide / CELL.x).floor() as usize).max(1);
+        let lines = lacks.wishes.len().div_ceil(columns);
+        let high = lines.clamp(LINES.0, LINES.1) as f32 * CELL.y;
+        if lines == 0 {
+            let room = ui.allocate_space(vec2(wide, high)).1;
+            say(ui, room.center(), Align2::CENTER_CENTER, nothing, font(part::TEXT), look.quiet);
+            return;
         }
-        ui.add_space(gap::XL);
+        ui.set_min_height(high);
+        kit::bare_scroll(ui);
+        ScrollArea::vertical().id_salt("add.preview").max_height(high).auto_shrink([false, true]).show_rows(ui, CELL.y, lines, |ui, seen| {
+            for line in seen {
+                let row = ui.allocate_space(vec2(ui.available_width(), CELL.y)).1;
+                for (nth, wish) in lacks.wishes.iter().skip(line * columns).take(columns).enumerate() {
+                    let rect = egui::Rect::from_min_size(pos2(row.left() + nth as f32 * CELL.x, row.top()), CELL);
+                    let out = is_out(without, &wish.name);
+                    let response = press_on(ui, rect, ui.scope_id().with(("lacks", &wish.name)), &wish.name, true, !out);
+                    if response.hovered() {
+                        ui.painter().rect_filled(rect, look.radius_chip, look.hover);
+                    }
+                    let ink = if lacks.built.contains(&wish.name) { look.ink } else { look.pale };
+                    let ink = if out { ink.gamma_multiply(part::OFF) } else { ink };
+                    let sign = wish.sign();
+                    if sign.is_empty() {
+                        // A form or an alternate has no character to show.
+                        let name = kit::text::lay_in(ui.painter(), &wish.name, font(size::CAPTION), ink, CELL.x - part::XS);
+                        ui.painter().galley(Align2::CENTER_CENTER.anchor_size(rect.center(), name.size()).min, name, ink);
+                    } else {
+                        say(ui, rect.center(), Align2::CENTER_CENTER, &sign, font(SIGN), ink);
+                    }
+                    if response.on_hover_text(&*wish.name).clicked() {
+                        pressed = Some((Arc::clone(&wish.name), !out));
+                    }
+                }
+            }
+        });
     });
+    pressed
 }
 
 #[cfg(test)]
@@ -483,15 +535,13 @@ fn lacking(ui: &mut Ui, adding: &mut Adding, words: &GlyphsWords) {
 mod tests {
     use glyphcraft_model::glyphdata::GlyphData;
 
-    use super::{is_letters, is_name, range_of, span_of};
+    use super::{is_name, range_of, span_of};
 
     #[test]
-    fn what_is_typed_is_a_range_letters_or_the_name_of_a_language() {
+    fn a_range_of_codes_is_read() {
         assert_eq!(range_of("U+1E00-1EFF"), Some(0x1E00..=0x1EFF));
         assert_eq!(range_of("00C0-00FF"), Some(0xC0..=0xFF));
         assert_eq!(range_of("a-cy"), None);
-        let letters = ["é", "ÄÖ", "U+00C4", "00C0-00FF", "x", "n a"].map(is_letters);
-        assert_eq!((letters, is_letters("thai"), is_letters("")), ([true; 6], false, false));
     }
 
     #[test]
@@ -516,9 +566,7 @@ mod tests {
             ("", None),
         ] {
             assert_eq!(read(word).as_deref(), letters, "{word}");
-            assert!(letters.is_none() || is_letters(word), "{word}");
         }
-        assert!(is_letters("A-Z 0-9") && !is_letters("a-cy"));
     }
 
     #[test]

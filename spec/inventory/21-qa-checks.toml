@@ -637,7 +637,7 @@ milestone = "M12"
 summary = "A base letter lacks an anchor that its glyph-data entry expects (such as top or bottom) while the font contains marks that attach there. The fix adds the default anchors for the glyph at their computed positions."
 ref = "Editor audit convention (missing anchors)"
 status = "inferred"
-notes = "Runs on the drawn master layers of exporting glyphs of a source, in the profile outlines. The expected anchors are those Set Anchors adds (custom glyph data first, then the default table of glyphcraft-components); an anchor counts as expected only when some glyph has the attaching anchor of that name (`_top` for `top`), and anchors taken over from components count as present. Built in M12.84; tested on GlyphCraft fonts only."
+notes = "Runs on the drawn master layers of exporting glyphs of a source, in the profile outlines. The expected anchors are those Set Anchors adds (custom glyph data first, then the default table of glyphcraft-components, by the names the font uses); an anchor counts as expected only when some glyph has the attaching anchor of that name (`_top` for `top`), and anchors taken over from components count as present. Built in M12.84; tested on GlyphCraft fonts only."
 guesses = [
   "A base is any glyph to which the glyph data gives anchors but no attaching one, so a figure with anchors in custom glyph data is checked like a letter.",
   "Master layers only: a special layer without the anchors of its master is not reported.",

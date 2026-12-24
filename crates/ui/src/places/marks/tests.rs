@@ -4,7 +4,7 @@
 use egui::{Modifiers, PointerButton, vec2};
 use serde_json::{Value, json};
 
-use crate::places::testing::{drag, found, go, key, masters, press, rect, steps, wheel, window};
+use crate::places::testing::{drag, found, go, key, masters, press, rect, steps, two_axes, wheel, window};
 use crate::testing::TestApp;
 
 fn run(t: &mut TestApp, command: &str, params: Value) {
@@ -122,4 +122,87 @@ fn the_wheel_with_command_changes_the_size_of_the_glyphs() {
     wheel(&mut t, before.center(), 3.0, Modifiers::COMMAND);
     t.frames(3);
     assert!(rect(&mut t, "acutecomb on n").width() > before.width());
+}
+
+#[test]
+fn an_anchor_missing_in_another_weight_shows_among_the_missing_ones() {
+    let mut t = started();
+    let bold = masters(&t.app.session)[1].clone();
+    run(&mut t, "anchor.remove", json!({"glyph": "n", "layer": bold, "anchors": ["top"]}));
+    go(&mut t, json!({"place": "marks", "page": "missing"}));
+    t.frames(3);
+    assert!(found(&mut t, "acutecomb on n").is_some());
+    assert!(found(&mut t, "acutecomb on o").is_none());
+}
+
+#[test]
+fn with_edit_all_masters_an_anchor_moves_in_every_master() {
+    let mut t = started();
+    press(&mut t, "acutecomb on o");
+    key(&mut t, "E", json!({"cmd": true, "shift": true}));
+    key(&mut t, "ArrowUp", json!({"shift": true}));
+    for master in [0, 1] {
+        assert_eq!(at(&t, "o", "top", master), Some((250.0, 510.0)), "master {master}");
+    }
+}
+
+/// Opens the menu of the row of `mark` and gives its row Add Form for Capitals.
+fn case_row(t: &mut TestApp, mark: &str) -> Value {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let row = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == mark).unwrap()["id"].clone();
+    t.ok("ui.click", json!({"element": row, "button": "right"}));
+    t.frames(3);
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Add Form for Capitals").unwrap().clone()
+}
+
+#[test]
+fn the_form_for_capitals_is_a_copy_with_the_anchors_made_once() {
+    let mut t = started();
+    let before = steps(&t);
+    let item = case_row(&mut t, "acutecomb");
+    assert_eq!(item["enabled"], true, "{item}");
+    t.ok("ui.click", json!({"element": item["id"]}));
+    t.frames(6);
+    assert_eq!(steps(&t), before + 1);
+    for master in [0, 1] {
+        assert_eq!(at(&t, "acutecomb.case", "_top", master), Some((100.0, 500.0)), "master {master}");
+    }
+    go(&mut t, json!({"place": "marks", "glyph": "acutecomb"}));
+    t.frames(3);
+    let item = case_row(&mut t, "acutecomb");
+    assert_eq!(item["enabled"], false, "{item}");
+}
+
+/// At every stop of every axis the mark of the held cell stands where the drawings there have it.
+#[test]
+fn a_mark_stands_on_its_glyph_at_the_stops_of_a_further_axis() {
+    let mut t = TestApp::with(two_axes());
+    t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
+    t.frames(2);
+    mark(&mut t, "acutecomb", "_top");
+    for layer in masters(&t.app.session) {
+        // The narrow drawings have it further left.
+        let x = if ["m03", "m04"].contains(&layer.as_str()) { 150 } else { 250 };
+        run(&mut t, "anchor.add", json!({"glyph": "n", "layer": layer, "name": "top", "x": x, "y": 500}));
+    }
+    go(&mut t, json!({"place": "marks", "glyph": "n", "spot": "top", "weight": 0}));
+    t.frames(3);
+    press(&mut t, "acutecomb on n");
+    t.frames(6);
+    for (stop, x) in [("Width 75", 150.0), ("Width 100", 250.0)] {
+        let cell = rect(&mut t, stop);
+        t.frames.record_paint();
+        t.frame();
+        let mut paint = t.frames.take_paint().unwrap();
+        // Nobody draws this frame; egui wants to be told that its textures are not needed.
+        paint.textures_delta.clear();
+        let meshes = paint.shapes.iter().filter(|s| matches!(s.shape, egui::Shape::Mesh(_))).map(|s| s.shape.visual_bounding_rect());
+        let mut drawn: Vec<egui::Rect> = meshes.filter(|r| cell.contains(r.center())).collect();
+        drawn.sort_by(|a, b| a.top().total_cmp(&b.top()));
+        let [mark, base] = drawn[..] else { panic!("{stop}: {drawn:?}") };
+        // The mark is 80 units wide with its anchor in the middle; n begins 50 units from its origin.
+        let units = (mark.center().x - base.left()) * 80.0 / mark.width();
+        assert!((units - (x - 50.0)).abs() < 5.0, "{stop}: {units}");
+    }
 }

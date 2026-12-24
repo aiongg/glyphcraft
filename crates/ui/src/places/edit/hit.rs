@@ -54,7 +54,7 @@ impl Hit {
             near.map(|(_, i)| i)
         };
         let gap = nearest(&mut line.gaps.iter().enumerate().map(|(i, g)| (((g.from + g.to) / 2.0 - x).abs(), i)), GAP);
-        let height = nearest(&mut line.heights.iter().enumerate().map(|(i, h)| ((h.y - y).abs(), i)), HEIGHT);
+        let height = nearest(&mut line.heights.iter().enumerate().map(|(i, height)| ((height - y).abs(), i)), HEIGHT);
         Some(Hit { line: i, x, y, letter, half, side: side(line, x, letter, SIDE / points), gap, height, caret: line.caret_at(x) })
     }
 

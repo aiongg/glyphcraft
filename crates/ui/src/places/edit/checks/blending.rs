@@ -30,7 +30,7 @@ craft::ui::words! {
 }
 
 /// What the button says for `n` letters.
-pub fn name(ui: &Ui, n: usize) -> String {
+fn name(ui: &Ui, n: usize) -> String {
     Env::of(ui).words::<BlendingWords>().fix.fill(&[("n", n.to_string().as_str())])
 }
 

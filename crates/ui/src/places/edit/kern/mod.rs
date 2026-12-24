@@ -3,7 +3,7 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`paint`] | the bands of the gaps, the marks, the value at the held gap |
-//! | [`pane`] | the options row and the pair in the panel Properties |
+//! | [`pane`] | the options bar and the pair in the panel Properties |
 //! | [`reach`] | how many letters the value of the held pair goes to |
 //! | [`members`] | changing a group, and what that does to the kerning |
 //! | [`groups_page`] | every group with the groups it is kerned with |
@@ -64,7 +64,7 @@ use super::lay::{Gap, Line};
 use super::texts::{Offer, Spot, TextId};
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, item};
-use crate::places::kit::{self, Hint, Icon, number};
+use crate::places::kit::{self, Icon, number};
 use crate::places::properties::Thing;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
@@ -76,7 +76,7 @@ use crate::places::{PlaceCx, Press};
 pub const DEF: ToolDef = ToolDef {
     id: "kern",
     buttons: &[Button::new("kern", Icon::Kerning, Key::K, |ui| Env::of(ui).words::<EditWords>().kern.as_str().to_string())],
-    make: || Box::new(Kern::default()),
+    make: || Box::new(Kern { numbers: true, ..Kern::default() }),
 };
 
 craft::ui::words! {
@@ -199,16 +199,6 @@ craft::ui::words! {
         calculated: "glyphcraftEditKern.calculated" = "Weights that change";
         changed_in: "glyphcraftEditKern.changedIn" = "Changed in {weights}";
         unknown_number: "glyphcraftEditKern.unknownNumber" = "Not a number";
-        key_move: "glyphcraftEditKern.keyMove" = "closer, wider";
-        key_move_left: "glyphcraftEditKern.keyMoveLeft" = "wider, closer";
-        key_gap: "glyphcraftEditKern.keyGap" = "next gap";
-        key_only: "glyphcraftEditKern.keyOnly" = "only this glyph";
-        key_member: "glyphcraftEditKern.keyMember" = "next in group";
-        key_none: "glyphcraftEditKern.keyNone" = "no kerning";
-        key_value: "glyphcraftEditKern.keyValue" = "type the value";
-        key_type: "glyphcraftEditKern.keyType" = "type a pair";
-        key_groups: "glyphcraftEditKern.keyGroups" = "all groups";
-        key_sheet: "glyphcraftEditKern.keySheet" = "preview";
     }
 }
 
@@ -397,6 +387,8 @@ pub struct Kern {
     reach: Option<Rc<reach::Reach>>,
     /// The letters the held pair is kerned with stand pale behind it.
     behind: bool,
+    /// Each kerned gap of the line in use has its value under it.
+    numbers: bool,
     page: groups_page::Page,
     sheet: sheet::Sheet,
     /// Replies to act on in the next pass: the groups the engine found, and how many pairs got a first value.
@@ -895,37 +887,8 @@ impl Tool for Kern {
         }
     }
 
-    fn keys(&self, ui: &Ui, canvas: &Canvas, _: &PlaceCx<'_>) -> Vec<Hint> {
-        let words = Env::of(ui).words::<KernToolWords>();
-        let left = self.target(canvas).is_some_and(|t| to_left(&t.view, &t.pair));
-        let moves = if left { &words.key_move_left } else { &words.key_move };
-        let [_, shift, alt] = STEPS;
-        vec![
-            Hint::new("← →", moves.as_str()),
-            Hint::new("Tab", words.key_gap.as_str()),
-            Hint::new("Shift", number(shift)),
-            Hint::new("Alt", number(alt)),
-            Hint::new("Q E", words.key_only.as_str()),
-            Hint::new("Alt ↑ ↓", words.key_member.as_str()),
-            Hint::new("Del", words.key_none.as_str()),
-            Hint::new("=", words.key_value.as_str()),
-            Hint::new("Enter", words.key_type.as_str()),
-            Hint::new("G", words.key_groups.as_str()),
-            Hint::new("A", words.key_sheet.as_str()),
-        ]
-    }
-
-    fn weight_note(&self, view: &View, canvas: &Canvas) -> String {
-        let target = self.target(canvas).filter(|t| reading::reads(view, &t.pair).is_some());
-        target.map_or_else(String::new, |t| signed(view.kern(&t.pair.0, &t.pair.1).round()))
-    }
-
     fn weight_letters(&self, canvas: &Canvas) -> Option<Vec<Arc<str>>> {
         self.target(canvas).map(|t| vec![t.pair.0, t.pair.1])
-    }
-
-    fn weight_off(&self, view: &View, canvas: &Canvas) -> bool {
-        self.target(canvas).is_some_and(|t| values::off(view, &t.pair))
     }
 
     fn settle(&mut self) {
@@ -965,7 +928,7 @@ impl Tool for Kern {
     }
 
     fn save(&self) -> Value {
-        json!({ "list": self.list.save(), "behind": self.behind, "words": self.words.lists.choice() })
+        json!({ "list": self.list.save(), "behind": self.behind, "numbers": self.numbers, "words": self.words.lists.choice() })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -973,6 +936,7 @@ impl Tool for Kern {
             self.list.restore(list);
         }
         self.behind = state.get("behind").and_then(Value::as_bool).unwrap_or(false);
+        self.numbers = state.get("numbers").and_then(Value::as_bool).unwrap_or(true);
         if let Some(list) = state.get("words").and_then(Value::as_str) {
             self.words.lists.choose(list);
         }

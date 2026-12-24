@@ -65,12 +65,11 @@ use self::stem::Stems;
 use self::steps::Proposal;
 use self::styles::ADDED;
 use super::edit::space::links::Links;
-use super::kit::{self, number};
+use super::kit;
 use super::properties::{Of, Properties, Thing};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
 use super::shared::pan::{Move, Pan, Sizes};
-use super::shared::store::View;
 use super::shared::words::{Words, typed};
 use super::tokens::{gap, size};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, inset};
@@ -486,10 +485,6 @@ impl Place for Weights {
                 weights.place_by_stem(ui, cx);
             }
         });
-    }
-
-    fn weight_note(&self, view: &View, cx: &PlaceCx<'_>) -> String {
-        self.stems.of(&view.get(&cx.focus.glyph), view.em()).map(|v| number(v.round())).unwrap_or_default()
     }
 
     fn key(&mut self, _: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {

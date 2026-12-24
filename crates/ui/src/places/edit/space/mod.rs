@@ -9,7 +9,7 @@
 //! | [`agree`] | the sides that no longer have the room of what they follow |
 //! | [`level`] | the line that measures the room of letters at a height |
 //! | [`paint`] | the sides and numbers on the canvas |
-//! | [`pane`] | the options row and the page of the right pane |
+//! | [`pane`] | the options bar and the page of the right pane |
 
 mod agree;
 pub mod alike;
@@ -48,7 +48,7 @@ use super::texts::Offer;
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, item};
 use crate::canvas::text::input;
-use crate::places::kit::{self, Hint, Icon, number};
+use crate::places::kit::{self, Icon, number};
 use crate::places::properties::Thing;
 use crate::places::shared::doc::{Doc, MAX_TEXT};
 use crate::places::shared::line::Side;
@@ -136,18 +136,10 @@ craft::ui::words! {
         set_to: "glyphcraftEditSpace.setTo" = "Set to {value}";
         /// Beside the held letter while a drag changes all its drawings; and what the keys for it do.
         every_weight: "glyphcraftEditSpace.everyWeight" = "every weight";
-        alt_drag: "glyphcraftEditSpace.altDrag" = "Alt + drag";
         loops: "glyphcraftEditSpace.loops" = "It follows this one already";
         /// Said of a sum with letters in it that no side can follow.
         kept: "glyphcraftEditSpace.kept" = "Kept as a number: {value}";
         cannot: "glyphcraftEditSpace.cannot" = "This side is locked";
-        key_move: "glyphcraftEditSpace.keyMove" = "move this side";
-        key_other: "glyphcraftEditSpace.keyOther" = "other side";
-        key_left: "glyphcraftEditSpace.keyLeft" = "left side";
-        /// While a number is typed.
-        key_number: "glyphcraftEditSpace.keyNumber" = "next number";
-        key_next: "glyphcraftEditSpace.keyNext" = "next glyph";
-        key_follow: "glyphcraftEditSpace.keyFollow" = "follow a glyph";
     }
 }
 
@@ -171,8 +163,6 @@ const SIDE_KEYS: &[Chord] = &[
 ];
 const CMD_SHIFT: Mods = Mods { shift: true, ..Mods::CMD };
 const ALT_SHIFT: Mods = Mods { shift: true, ..Mods::ALT };
-/// Arrows with the Control key, as the line with the keys writes them.
-const CONTROL_ARROWS: &str = if cfg!(target_os = "macos") { "\u{2303} \u{2190} \u{2192}" } else { "Ctrl \u{2190} \u{2192}" };
 /// How long after the last press a run of presses is one undo step.
 const RUN: f64 = 0.7;
 /// Most words offered in the strip.
@@ -437,7 +427,7 @@ impl Default for Space {
             alike: Alike::default(),
             compare: Compare::default(),
             words: Words::default(),
-            numbers: false,
+            numbers: true,
             low: RefCell::default(),
             taken: Vec::new(),
             on_number: [None; 2],
@@ -1166,35 +1156,6 @@ impl Tool for Space {
         self.line(name, canvas, cx);
     }
 
-    fn keys(&self, ui: &Ui, _: &Canvas, cx: &PlaceCx<'_>) -> Vec<Hint> {
-        let words = Env::of(ui).words::<SpaceToolWords>();
-        if self.typing.is_some() {
-            return vec![Hint::new("Tab", words.key_number.as_str()), Hint::new("↑ ↓", "1"), Hint::new("Shift ↑ ↓", "10")];
-        }
-        let step = |by: usize| number(STEPS.get(by).map_or(1.0, |part| units(*part, cx.view.em())));
-        vec![
-            Hint::new("← →", words.key_move.as_str()),
-            Hint::new("Tab", words.key_other.as_str()),
-            Hint::new("↑ ↓", words.key_next.as_str()),
-            Hint::new("=", words.key_follow.as_str()),
-            Hint::new("Shift", step(1)),
-            Hint::new("Alt", step(2)),
-            Hint::new(CONTROL_ARROWS, words.key_left.as_str()),
-            Hint::new(words.alt_drag.as_str(), words.every_weight.as_str()),
-        ]
-    }
-
-    fn weight_note(&self, view: &View, canvas: &Canvas) -> String {
-        let Some((_, letter)) = canvas.held().filter(|(_, l)| l.stands() && l.missing.is_none()) else { return String::new() };
-        let drawn = view.get(&letter.name);
-        format!("{}  {}", number(drawn.left().round()), number(drawn.right().round()))
-    }
-
-    fn weight_off(&self, view: &View, canvas: &Canvas) -> bool {
-        let of = |(_, letter): (_, &Letter)| [Side::Left, Side::Right].into_iter().any(|side| self.off(&letter.name, view, side).is_some());
-        canvas.held().is_some_and(of)
-    }
-
     fn settle(&mut self) {
         self.change = None;
         self.drag = None;
@@ -1210,14 +1171,14 @@ impl Tool for Space {
     }
 
     fn save(&self) -> Value {
-        json!({ "words": self.words.choice(), "numbers": self.numbers, "between": self.between.save(), "level": self.level.save() })
+        json!({ "words": self.words.choice(), "showNumbers": self.numbers, "between": self.between.save(), "level": self.level.save() })
     }
 
     fn restore(&mut self, state: &Value) {
         if let Some(list) = state.get("words").and_then(Value::as_str) {
             self.words.choose(list);
         }
-        self.numbers = state.get("numbers").and_then(Value::as_bool).unwrap_or(false);
+        self.numbers = state.get("showNumbers").and_then(Value::as_bool).unwrap_or(true);
         self.between.restore(state.get("between"));
         self.level.restore(state.get("level"));
     }

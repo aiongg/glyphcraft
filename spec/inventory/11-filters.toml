@@ -296,7 +296,7 @@ label = "Offset Curve"
 menu = ["Filter"]
 shortcut = ""
 kind = "engine"
-params = "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], horizontal: number, vertical?: number = horizontal, makeStroke?: bool = false, autoStroke?: bool = false, position?: percent 0..100 = 50, keepCompatible?: bool = false, capStyle?: \"flat\"|\"square\"|\"round\"|\"roundInset\"|\"aligned\" = \"flat\"}"
+params = "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], shapes?: [index] (with glyph), horizontal: number, vertical?: number = horizontal, makeStroke?: bool = false, autoStroke?: bool = false, position?: percent 0..100 = 50, keepCompatible?: bool = false, capStyle?: \"flat\"|\"square\"|\"round\"|\"roundInset\"|\"aligned\" = \"flat\"}"
 area = "path-ops"
 milestone = "M3"
 summary = "Moves the outline outward (positive) or inward (negative) by separate horizontal and vertical distances, thickening or thinning stems. With Make Stroke it instead expands each path to both sides into a stroke outline, with a position split, optional vertical-dimension preservation (Auto Stroke) and a cap style for open paths. vertical defaults to horizontal (the locked state)."
