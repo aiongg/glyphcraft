@@ -6,7 +6,9 @@ app. They are made for the Craft suite's shared release workflow
 signs what it has keys for and collects the files in a **draft** GitHub release. Nobody sees a draft
 until a maintainer publishes it.
 
-**State: prepared, no release made.** This repository has no workflow that calls the shared one yet.
+**State: prepared, no release made.** `.github/workflows/release.yml` calls the shared workflow and has
+never run. It does nothing outside the `storytold` organisation: there its one job runs, elsewhere it is
+skipped. Don't start it before this repository is there and the signing keys below exist.
 None of the package scripts has run yet (see "Not tried yet").
 
 ## What gets built
@@ -36,8 +38,8 @@ change `PATH`.
 packaging/set-app-id.sh org.example.glyphcraft
 ```
 
-changes it everywhere: file names, packaging, the window's id and the docs. Do it before the first
-release. Afterwards a new id orphans what the old one registered.
+changes it everywhere: file names, packaging, the window's id and the docs. The publisher's own id,
+`ai.storyteller` in the AppStream metadata, stays. Do it before the first release. Afterwards a new id orphans what the old one registered.
 
 ## The version
 
@@ -70,8 +72,7 @@ runner, unless its input `macos-runner` names another.
 
 ## Making a release
 
-This needs a workflow in this repository that calls the shared one, the secrets above and a branch
-named `release`.
+This needs the repository in `storytold`, the secrets above and a branch named `release`.
 
 1. Set the version on `master`.
 2. Fast-forward `release` to `master` and push it. The shared workflow makes a draft only from that
@@ -83,6 +84,11 @@ named `release`.
 
 - **A second push before publishing** rebuilds the draft and replaces its files.
 - **After publishing**, the shared workflow refuses that version. Raise it first.
+- **Started by hand on another branch**, the workflow is a dry run: everything but macOS is built, nothing
+  is signed and no draft is made.
+- **No run publishes.** `publish` is `false`, and no container image is pushed as long as
+  `packaging/linux/flatpak-oci.sh` does not exist. If you add that script, also set
+  `stage-flatpak-oci: true`: without it, the image goes out before the draft is published.
 
 ## Installing, updating, removing
 
@@ -113,7 +119,7 @@ GlyphCraft embeds nothing from craft-fonts or craft-i18n, so a build is the same
 ## Checking the scripts
 
 `packaging/lint.sh` checks the shell scripts, the XML and property lists, the desktop entry, the
-AppStream metadata and the id, without a build. It names the tools it did not find.
+AppStream metadata and the id, without a build. `actionlint` checks the workflow. It names the tools it did not find.
 
 ## Not tried yet
 
