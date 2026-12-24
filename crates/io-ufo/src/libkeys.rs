@@ -765,6 +765,14 @@ pub(crate) fn default_id(font: &Font) -> String {
     axes::default_source(font).map(|m| m.id.clone()).unwrap_or_default()
 }
 
+/// Whether the glyphs have a part in [`losses`]: their user data goes into the libs ([`entries`]), and
+/// full-color layers decide whether a color layer list is written.
+pub(crate) fn reads_glyphs(font: &Font) -> bool {
+    font.glyphs
+        .iter()
+        .any(|g| !g.info.user_data.is_empty() || g.layers.iter().any(|l| l.info.attrs.full_color || l.info.attrs.color_palette.is_some()))
+}
+
 /// What the libs of a document's UFOs cannot hold of the font's and the masters' data, one line
 /// each (the settings and name parts no key holds, and the values the keys cannot take), but for what
 /// our own lib keys bring back (`whole`).

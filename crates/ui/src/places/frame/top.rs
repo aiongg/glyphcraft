@@ -5,9 +5,8 @@ use craft::ui::runtime::env::Env;
 use craft::ui::shell::TitleBar;
 use egui::{Align, Align2, Layout, Rect, Ui, Vec2, pos2, vec2};
 
-use super::{FrameWords, Places, fire};
+use super::{FrameWords, Places, fire, font_menu};
 use crate::app::GlyphCraftApp;
-use crate::places::kit::controls::menus_under;
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Icon, icon, press};
 use crate::places::tokens::{Look, bold, font, gap, size};
@@ -64,12 +63,11 @@ fn leading(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let end = rect.left() + gap::S + name.size().x;
     ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + gap::S, rect.center().y), name.size()).min, name, look.text);
     icon::paint(ui.painter(), Rect::from_center_size(pos2(end + 12.0, rect.center().y), Vec2::splat(16.0)), Icon::Down, size::ICON_SMALL, look.quiet);
-    if button.clicked() {
-        // What the menus say must be true of the font as it is.
-        places.settle(app);
-        places.old_models_due = true;
+    let was_open = places.font_menu;
+    font_menu::show(ui, words.font_menu.as_str(), &button, &mut places.font_menu, app);
+    if places.font_menu && !was_open {
+        places.menus_open(app);
     }
-    menus_under(ui, words.font_menu.as_str(), &button, &app.catalog.menu);
     ui.add_space(if narrow { gap::M } else { gap::XL });
     nav(ui, places, app, &words, wide);
 }

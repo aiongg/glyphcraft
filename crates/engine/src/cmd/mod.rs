@@ -195,6 +195,7 @@ pub mod transform;
 mod transform_metrics;
 mod vertical_metrics;
 mod widths;
+mod word_lists;
 pub(crate) use widths::color_layers_follow_master;
 // M12: whole-file tools and the audit services; file plumbing in `file_io`.
 mod audit_config_file;
@@ -611,6 +612,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     edit_view_input::specs,
     edit_view_text::specs,
     sample_strings::specs,
+    word_lists::specs,
     space_center::specs,
     custom_params::specs,
     custom_params_effective::specs,

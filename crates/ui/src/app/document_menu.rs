@@ -147,6 +147,13 @@ pub struct RecentFiles {
     look_again: bool,
 }
 
+impl RecentFiles {
+    /// The paths of the files that are there, newest first.
+    pub fn there(&self) -> impl Iterator<Item = &str> {
+        self.files.iter().flatten().filter(|(_, there)| *there).map(|(path, _)| path.as_str())
+    }
+}
+
 /// The rows of File › Open Recent.
 fn recent_rows(files: &[(String, bool)]) -> Vec<Row> {
     if files.is_empty() {

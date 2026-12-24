@@ -38,7 +38,7 @@ pub const COMMANDS: &[UiCommand] = &[
         label: "Start Window",
         menu: &["Window"],
         shortcut: None,
-        params: "{open?: bool (default true), chooser?: bool, script?: id, include?: bool, glyphSet?: id, on?: bool, search?: string, selected?: path} show or hide the Start Window: the recent documents, or with chooser the script and glyph-set chooser that creates a document (it also shows when there are no recent documents). Opening the window restores the last picks of file.newFromGlyphSets. script shows that script's glyph sets; include takes it into the new document or leaves it out; glyphSet with on checks or clears one of its glyph sets; search filters the script list; selected marks a recent document. ui.inspect reports the window as startWindow: {open, chooser, recent, picks, script, error}",
+        params: "{open?: bool (default true), chooser?: bool, script?: id, include?: bool, glyphSet?: id, on?: bool, search?: string, selected?: path} show or hide the Start Window (in the window with places: go to Start): the recent documents, or with chooser the script and glyph-set chooser that creates a document (it also shows when there are no recent documents). Opening the window restores the last picks of file.newFromGlyphSets. script shows that script's glyph sets; include takes it into the new document or leaves it out; glyphSet with on checks or clears one of its glyph sets; search filters the script list; selected marks a recent document. ui.inspect reports the window as startWindow: {open, chooser, recent, picks, script, error}",
     },
     UiCommand {
         id: "file.showInFinder",
@@ -264,6 +264,10 @@ fn start_window(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let on = params::flag(p, "on")?;
     let search = params::string(p, "search")?;
     let selected = params::string(p, "selected")?;
+    // The window with places has Start for the documents; the chooser stays a dialog.
+    if app.places.is_some() && open && chooser != Some(true) && !app.view.start.open {
+        return crate::places::commands::start(app);
+    }
     open_window(app, open, chooser);
     let st = &mut app.view.start;
     if let Some(script) = script {

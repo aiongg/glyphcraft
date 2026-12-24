@@ -12,6 +12,7 @@ use super::tokens::gap;
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::font_view;
+use crate::shell::dock::PanelId;
 
 craft::ui::words! {
     /// The words of Glyphs.
@@ -46,11 +47,9 @@ impl Place for Glyphs {
     }
 
     fn left(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        let GlyphCraftApp { models, sent, .. } = cx.old_window();
         let inside = ui.max_rect().shrink2(egui::vec2(gap::S, gap::S));
         kit::part(ui, inside, "sidebar", egui::Layout::top_down(egui::Align::Min), |ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(gap::S, gap::S);
-            font_view::sidebar::show(ui, font_view::sidebar::Props { model: &models.sidebar, inspector: &models.inspector, sent });
+            cx.old_panel(ui, PanelId::Sidebar);
         });
     }
 

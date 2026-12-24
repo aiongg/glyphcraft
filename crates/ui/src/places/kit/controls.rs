@@ -1,7 +1,5 @@
 //! Buttons, segments, sliders, titles.
 
-use craft::menu::context;
-use craft::ui::contract::ShowContainer as _;
 use egui::{Align2, Id, Rect, Response, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2};
 
 use super::icon::{self, Icon};
@@ -123,10 +121,11 @@ pub fn nav_button(ui: &mut Ui, words: &str, id: &str, on: bool, band: bool, side
     response
 }
 
-/// Words with an arrow that open a list of choices. Returns the choice picked.
+/// Words with an arrow that open a list of choices. An entry can have other words while the list is closed
+/// (`Entry::closed_label`). Returns the choice picked.
 pub fn pick<T: craft::behavior::Value>(ui: &mut Ui, name: &str, now: &T, choices: &[craft::ui::contract::Entry<T>], width: f32) -> Option<T> {
     let look = Look::of(ui);
-    let words = choices.iter().find(|e| e.value() == Some(now)).map(|e| e.label().as_str().to_string()).unwrap_or_default();
+    let words = choices.iter().find(|e| e.value() == Some(now)).map(|e| e.face_label().as_str().to_string()).unwrap_or_default();
     let rect = room(ui, width, size::CONTROL);
     let response = ui.interact(rect, ui.scope_id().with(("pick", name)), Sense::click());
     response.widget_info(|| {
@@ -270,13 +269,4 @@ pub fn key_hint(ui: &mut Ui, hint: &Hint) {
     ui.painter().galley(Align2::CENTER_CENTER.anchor_size(at.center(), keys.size()).min, keys, look.quiet);
     let words = Align2::LEFT_CENTER.anchor_size(pos2(at.right() + 6.0, rect.center().y), does.size()).min;
     ui.painter().galley(words, does, look.quiet);
-}
-
-/// The menus of `bar` as one menu under `opener`, each a submenu. A row that runs fires its command.
-pub fn menus_under(ui: &mut Ui, name: &str, opener: &Response, bar: &craft::menu::MenuBar) {
-    let _ = craft::ui::menu::Menu::new(name.to_string()).opened_by(opener, craft::ui::contract::Trigger::Click).show(ui, |ui, _| {
-        let nodes: Vec<craft::menu::Node> =
-            bar.menus.iter().map(|menu| craft::menu::Node::submenu(menu.title.clone(), menu.children.clone())).collect();
-        context::rows(ui, &nodes);
-    });
 }

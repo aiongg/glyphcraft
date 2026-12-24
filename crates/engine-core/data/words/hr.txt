@@ -1,0 +1,11 @@
+name: Croatian
+own: Hrvatski
+code: hr
+
+anđeo auto bijel bor brdo brod crven cvijet cvrčak ćevap ćuk čaj Čakovec češalj čovjek dijete
+djevojka dom drvo dud džem džep ekran fazan film frula galeb glazba grožđe guska hlače hrast ići
+igla ime jagoda jež jug kamen kiša ključ knjiga kolač kruška kuća lav led list Ljubljana lonac lula
+mačka med miš most mrkva nebo njiva noć nož oblak oko orah otok ovca pas pčela pet pjesma ples pola
+prozor ptica put rak rijeka ruža sat selo sir sjever slon snijeg sol srce stol sunce svijeća šah
+šest Šibenik šljiva šuma tanjur trg tri Trogir uho ujak ulica uvala Varaždin večer vjetar vlak vrata
+vuk Zagreb zec zid zlato zmaj zub zvijezda žaba život žlica Žumberak Đakovo đumbir

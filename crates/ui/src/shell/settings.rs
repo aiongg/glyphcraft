@@ -1,7 +1,7 @@
 //! The Settings window's commands and state (`app.settings`), and the sample-string commands of its Sample Strings
 //! section (`settings.*SampleString*`). The window itself is `dialogs/settings.rs`.
 //!
-//! The seven sections come in the reference's order. A section that is not built yet is listed greyed with the
+//! The eight sections come in the reference's order. A section that is not built yet is listed greyed with the
 //! reason, and `app.settings` refuses to open it. Every control writes its setting with `settings.set` (or its own
 //! command), so the sections do not depend on where the settings are stored.
 //!
@@ -22,7 +22,7 @@ pub const COMMANDS: &[UiCommand] = &[UiCommand {
     label: "Settings…",
     menu: &["Edit"],
     shortcut: Some("Cmd+Comma"),
-    params: "{section?: \"updates\" | \"appearance\" | \"userSettings\" | \"sampleStrings\" | \"sharing\" | \"addons\" | \"shortcuts\", open?: bool, group?: number} open the Settings window (open: false closes it), on a section or else on the section last shown; a section that is not available yet is refused. group marks a group of the Sample Strings section. ui.inspect reports the window as settings: {open, section, sections: [{id, label, available, reason?}], group, shortcutsOpen}",
+    params: "{section?: \"updates\" | \"appearance\" | \"userSettings\" | \"sampleStrings\" | \"wordLists\" | \"sharing\" | \"addons\" | \"shortcuts\", open?: bool, group?: number, list?: id} open the Settings window (open: false closes it), on a section or else on the section last shown; a section that is not available yet is refused. group marks a group of the Sample Strings section, list a list of the Word Lists section. ui.inspect reports the window as settings: {open, section, sections: [{id, label, available, reason?}], group, list, shortcutsOpen}",
 }];
 
 /// The sample-string commands are the engine's; the window sends them as shell commands.
@@ -59,6 +59,7 @@ pub const SECTIONS: &[Section] = &[
     Section { id: "appearance", label: "Appearance", available: true, unavailable: "" },
     Section { id: USER_SETTINGS, label: "User Settings", available: true, unavailable: "" },
     Section { id: "sampleStrings", label: "Sample Strings", available: true, unavailable: "" },
+    Section { id: crate::dialogs::word_lists::SECTION, label: "Word Lists", available: true, unavailable: "" },
     Section { id: "sharing", label: "Sharing", available: true, unavailable: "" },
     Section { id: "addons", label: "Extensions", available: true, unavailable: "" },
     Section { id: "shortcuts", label: "Shortcuts", available: true, unavailable: "" },
@@ -72,6 +73,8 @@ pub struct SettingsState {
     pub section: String,
     /// The group the Sample Strings section shows.
     pub group: usize,
+    /// The id of the list the Word Lists section shows; the first one while there is none with it.
+    pub word_list: String,
     /// The External Preview devices already asked about with the notice.
     pub noticed: Vec<String>,
     /// The Keyboard Shortcuts dialog.
@@ -98,7 +101,7 @@ pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
         .collect();
     out.insert(
         "settings".into(),
-        json!({"open": st.open, "section": current(st), "sections": sections, "group": st.group, "shortcutsOpen": st.shortcuts.open}),
+        json!({"open": st.open, "section": current(st), "sections": sections, "group": st.group, "list": st.word_list, "shortcutsOpen": st.shortcuts.open}),
     );
 }
 
@@ -144,7 +147,16 @@ fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         None | Some(Value::Null) => None,
         Some(_) => Some(group_index(&groups(&app.session), p)?),
     };
+    let list = match params::string(p, "list")? {
+        Some(id) if !glyphcraft_engine::word_lists::all(app.session.settings()).iter().any(|l| l.id == id) => {
+            return Err(format!("there is no word list `{}`", params::quoted(id)));
+        }
+        list => list.map(str::to_string),
+    };
     let st = &mut app.view.settings;
+    if let Some(list) = list {
+        st.word_list = list;
+    }
     if let Some(s) = section {
         st.section = s.to_string();
     }

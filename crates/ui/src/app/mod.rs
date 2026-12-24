@@ -28,6 +28,7 @@ pub mod menu_variants;
 pub mod menus_dynamic;
 pub mod models;
 mod msg;
+pub mod native_menu;
 pub(crate) mod notices;
 pub mod open;
 pub mod open_report;
@@ -93,6 +94,8 @@ pub struct ViewState {
     pub tabs: crate::shell::tabs::EditTabs,
     /// The dock: which panels show where.
     pub workspace: Workspace<PanelId>,
+    /// The panels that places of the new window lend room (`places::frame::panels`).
+    pub lent: crate::places::frame::panels::Lent,
     /// The document canvas's view.
     pub canvas: CanvasView,
     /// The canvas's display toggles (View menu).
@@ -187,6 +190,7 @@ impl Default for ViewState {
             glyph: None,
             tabs: Default::default(),
             workspace: dock::default_workspace(),
+            lent: Default::default(),
             canvas: CanvasView::new(egui::Rect::NOTHING, Point::ZERO, 1.0),
             display: crate::canvas::Display::default(),
             edit_background: false,
@@ -334,6 +338,8 @@ pub struct GlyphCraftApp {
     pub(crate) window: Option<egui::Context>,
     /// The window with places, while it shows in place of the one with panels (`crate::places`).
     pub places: Option<crate::places::frame::Places>,
+    /// The Mac's menu bar; `None` where the menus are drawn in the window (`native_menu`).
+    pub native_menu: Option<craft::menu::NativeMenu>,
     /// The status text is a failure nobody has seen yet; the window with places keeps it on screen until it is pressed.
     pub(crate) status_failed: bool,
     /// A place has a change open: begun, and neither committed nor cancelled.
@@ -414,6 +420,7 @@ impl GlyphCraftApp {
             export_names: Default::default(),
             window: None,
             places: None,
+            native_menu: None,
             status_failed: false,
             change_open: false,
             kept_places: None,
@@ -639,6 +646,7 @@ impl GlyphCraftApp {
                     clipboard::after_run(self, &command.id, &reply);
                     crate::shell::font_info_tabs::after_run(self, &command.id, &reply);
                 }
+                crate::dialogs::word_lists::after_run(self, &command.id, &reply);
                 crate::shell::project::after_run(self, &command.id, &reply);
                 crate::shell::extension_downloads::after_run(self, &command.id, &params, &reply);
                 web_store::after_run(self, &command.id, &params, &reply);
@@ -729,6 +737,10 @@ impl GlyphCraftApp {
         if let Some(places) = &mut self.places {
             if !places.wants_old_models() {
                 self.project_commands();
+                if self.native_menu.is_some() {
+                    // The Mac's bar takes new rows only while it is closed, so they are made before it opens.
+                    document_menu::refresh(self);
+                }
                 return;
             }
             places.old_models_due = false;
@@ -981,6 +993,7 @@ fn tool_slots() -> Vec<ToolSlot<&'static str>> {
 
 impl ShellApp for GlyphCraftApp {
     fn frame_input(&mut self) -> FrameInput {
+        native_menu::poll(self);
         FrameInput::new(self.root.clone().tooltips(self.tooltips.show)).host(Arc::clone(&self.host)).commands(self.command_input())
     }
 
@@ -1020,6 +1033,7 @@ impl ShellApp for GlyphCraftApp {
         if self.window.is_none() {
             self.window = Some(ctx.clone());
         }
+        native_menu::run_clicks(self, ctx);
         self.set_system_dark(appearance::system_dark(&self.root, ctx));
         models::text_preview::logic(&mut self.models.text_preview, ctx);
         models::preview::logic(&self.models.preview_cache, ctx);
@@ -1052,6 +1066,7 @@ impl ShellApp for GlyphCraftApp {
         if let Some(again) = user_store::save(self) {
             ctx.request_repaint_after(again);
         }
+        native_menu::sync(self, ctx);
         if self.closing.take_close_window() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }

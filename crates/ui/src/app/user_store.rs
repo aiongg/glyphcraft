@@ -105,10 +105,11 @@ fn take_changes(app: &mut GlyphCraftApp) -> Option<()> {
     let places = app.places.as_ref().map(|p| p.stored_value()).or_else(|| app.kept_places.clone());
     let store = app.user_store.as_mut()?;
     let view = &app.view;
+    let dock = app.places.as_ref().map_or(&view.workspace, |places| &places.panels.dock);
     if let Some((workspace, palette)) = &mut app.kept_layout
-        && (*workspace != view.workspace || *palette != view.palette.hidden || places != app.kept_places)
+        && (*workspace != *dock || *palette != view.palette.hidden || places != app.kept_places)
     {
-        workspace.clone_from(&view.workspace);
+        workspace.clone_from(dock);
         palette.clone_from(&view.palette.hidden);
         app.kept_places = places;
         if let Some(mut layout) = kept_layout::to_value(workspace, palette) {

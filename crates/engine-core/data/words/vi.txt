@@ -1,0 +1,9 @@
+name: Vietnamese
+own: Tiếng Việt
+code: vi
+
+anh áo âm ấm ăn ảnh bằng bé bếp biển bò cần cẩn cả chị chợ chuối chữ cỏ cũng cửa cụ dễ dừa em ếch
+gạo giấy gió giờ gỗ gương Hà hè hồ hổ học Huế im ít kem kéo khí kỳ kỹ kỷ lá lúa lửa lụa máy mẫu mã
+mắt mật mặt mẹ mì mỡ một mùa năm nắng Nẵng nghĩ nghỉ ngọt nón Nội núi nước ong ông ổi ở phố quạt quê
+rõ rượu rừng sẵn sớm sữa tay tây thầy thẳng thơ thứ tình tô tốt trẻ trò trường tự Tỵ uống ưa vải về
+vẽ Việt vịt vở xa xe xoài Yên yếu ý Đà đất đèn đẹp điện đồng đỏ đủ

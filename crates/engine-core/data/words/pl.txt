@@ -1,0 +1,11 @@
+name: Polish
+own: Polski
+code: pl
+
+aktor bajka biały ból brzoza być chmura cień cukier czwartek ćma ćwierć dąb deszcz dom drzewo dywan
+dzień dźwięk dżem ekran fala fiołek flaga fotel gęś góra grzyb guzik gwiazda herbata hotel huta igła
+imię jabłko jaskółka jezioro kąt klucz kot król księżyc kwiat las lekcja lew liść lód mąka miłość
+mleko most mysz niebo noc nóż obraz ocean ogród okno orzeł owca ołówek ósmy pająk pies pióro pociąg
+pszczoła ptak pył płot rak ręka róża ryż sąsiad serce siedem sowa sól stół szafa słońce Śląsk śnieg
+środa święto tęcza Toruń trawa twarz Tychy ucho ulica uśmiech Wawel wąż węgiel wilk wiosna woda wóz
+wyspa zamek zegar zielony złoto źle źrebak żaba żółty żółw Żywiec łabędź łąka Łódź łyżka łza

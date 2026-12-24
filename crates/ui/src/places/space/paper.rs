@@ -1,6 +1,5 @@
 //! The paper of Space.
 
-use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
@@ -8,7 +7,7 @@ use egui::{Align2, CursorIcon, Rect, Response, Stroke, Ui, pos2, vec2};
 use glyphcraft_model::metric as kinds;
 use serde_json::json;
 
-use super::{How, Space, SpaceWords, Text, Typing, side_of, words};
+use super::{How, Space, SpaceWords, Text, Typing, side_of};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, lay, number, press, say};
 use crate::places::shared::line::{Line, Side, Stage};
@@ -305,8 +304,7 @@ impl Space {
         let own = entry.and_then(|e| e.code).and_then(char::from_u32);
         let base = entry.and_then(|e| view.doc.order.entry(&e.base)).and_then(|e| e.code).and_then(char::from_u32);
         let Some(held) = own.or(base) else { return };
-        let kind = entry.map(|e| e.kind);
-        let list = self.words(cx, held, kind);
+        let list = self.words.holding(cx, held.encode_utf8(&mut [0; 4]));
         let big = ((h - from) * 0.42).clamp(40.0, 110.0);
         let scale = big / view.em() as f32;
         let (gap, mut x) = (big * 0.3, 0.0);
@@ -326,20 +324,9 @@ impl Space {
             Stage { origin: pos2(start + at, y), scale }.draw(ui.painter(), cx.ink, line, |_| look.ink);
         }
         let rest = list.iter().skip(large.len()).map(String::as_str);
-        let words: Vec<&str> = rest.chain(words::plain(&view.doc)).collect();
+        let text = self.words.text(cx);
+        let words: Vec<&str> = rest.chain(text.iter().map(String::as_str)).collect();
         reading(ui, cx, &words, y + (paper.bottom() - y) * 0.62);
-    }
-
-    fn words(&mut self, cx: &PlaceCx<'_>, held: char, kind: Option<Kind>) -> Rc<Vec<String>> {
-        let order = Rc::as_ptr(&cx.view.doc.order) as usize;
-        match &self.words {
-            Some((c, o, words)) if *c == held && *o == order => Rc::clone(words),
-            _ => {
-                let words = Rc::new(words::with(&cx.view.doc, held, kind));
-                self.words = Some((held, order, Rc::clone(&words)));
-                words
-            }
-        }
     }
 
     /// The held letter at every second beginning or end of a line, in a justified text.
@@ -362,7 +349,7 @@ impl Space {
                 ui.painter().vline(x, top - size..=top + (rows - 1) as f32 * step + size * 0.4, stroke);
             }
         }
-        let vocabulary = words::plain(&view.doc);
+        let vocabulary = self.words.text(cx);
         if vocabulary.is_empty() {
             return;
         }
@@ -390,7 +377,7 @@ impl Space {
             // The word at the edge begins or ends with the held letter.
             let mut edge = own.clone();
             if held {
-                let word = vocabulary.get((row * 7) % vocabulary.len()).copied().unwrap_or_default();
+                let word = vocabulary.get((row * 7) % vocabulary.len()).map(String::as_str).unwrap_or_default();
                 let word = view.doc.letters(word);
                 if left {
                     edge.extend(word.into_iter().skip(1));
@@ -401,7 +388,7 @@ impl Space {
             }
             let edge_wide = if held { Line::of(&view, &edge).width as f32 * scale + space } else { 0.0 };
             for _ in 0..80 {
-                let word = vocabulary.get(next % vocabulary.len()).copied().unwrap_or_default();
+                let word = vocabulary.get(next % vocabulary.len()).map(String::as_str).unwrap_or_default();
                 if !put(&view.doc.letters(word), false, &mut parts, &mut used, wide - edge_wide) {
                     break;
                 }

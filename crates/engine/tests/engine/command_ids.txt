@@ -401,6 +401,11 @@ settings.addSampleStringGroup
 settings.removeSampleStringGroup
 settings.setSampleStrings
 settings.resetSampleStrings
+settings.listWordLists
+settings.addWordList
+settings.setWordList
+settings.removeWordList
+settings.resetWordLists
 spaceCenter.layout
 spaceCenter.setValue
 spaceCenter.interpret

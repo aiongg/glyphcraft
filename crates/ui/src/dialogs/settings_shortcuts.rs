@@ -55,6 +55,8 @@ pub struct ShortcutsState {
     pub open: bool,
     /// The command the dialog opens on.
     pub command: Option<String>,
+    /// The dialog waits for the keys of a new shortcut, so every key is its own.
+    pub recording: bool,
 }
 
 craft::ui::words! {
@@ -109,7 +111,7 @@ fn run_command(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), Stri
     {
         return Err(format!("there is no command `{}`", params::quoted(id)));
     }
-    app.view.settings.shortcuts = ShortcutsState { open, command: named };
+    app.view.settings.shortcuts = ShortcutsState { open, command: named, recording: false };
     Ok(())
 }
 
@@ -261,6 +263,7 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let wanted = app.view.settings.shortcuts.clone();
     if let Some(dialog) = host.get_mut::<ShortcutsEditor>() {
         dialog.close = !wanted.open;
+        app.view.settings.shortcuts.recording = dialog.state.is_recording();
         if !dialog.outbox.is_empty() {
             app.sent.append(&mut dialog.outbox);
         } else if !app.sent.iter().any(|msg| msg.command_id() == Some(IMPORT)) {

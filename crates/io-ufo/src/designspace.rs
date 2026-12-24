@@ -761,16 +761,16 @@ fn names_origin(font: &Font, id: &str) -> bool {
 /// What saving `font` as a designspace and its UFOs leaves out of its font information, axes and
 /// instances, one line each.
 pub fn info_losses(font: &Font) -> Vec<String> {
-    let maps_back = mappings_come_back(font);
-    let origin_back = font
-        .info
-        .params
-        .get(ORIGIN)
-        .and_then(Value::as_str)
-        .is_some_and(|id| glyphcraft_model::axes::origin(font).is_some_and(|m| m.id == id) && names_origin(font, id));
-    let carried = ownkeys::carried(font, ufo::FilesFrom::Designspace);
+    info_losses_with(font, Some(ownkeys::carried(font, ufo::FilesFrom::Designspace)))
+}
+
+/// [`info_losses`], where `carried` says what our own lib keys bring back; `None`: only the lines the
+/// glyphs or the kerning have a part in, as in [`ufo::font_losses`], but for [`ufo::own_files_replaced`].
+pub(crate) fn info_losses_with(font: &Font, carried: Option<ownkeys::Carried>) -> Vec<String> {
     let mut out: Vec<String> = ufo::font_losses(font, ufo::FilesFrom::Designspace, carried);
-    out.extend(ufo::own_files_replaced(font));
+    if carried.is_some() {
+        out.extend(ufo::own_files_replaced(font));
+    }
     let alternates = rules::alternate_losses(font);
     let pairs: usize = font.glyphs.iter().map(|g| glyphcraft_model::alternates::pairs(g).count()).sum();
     let lines = [
@@ -790,6 +790,14 @@ pub fn info_losses(font: &Font) -> Vec<String> {
     for (n, what) in lines.into_iter().filter(|(n, _)| *n > 0) {
         out.push(format!("{what} ({n})"));
     }
+    let Some(carried) = carried else { return out };
+    let maps_back = mappings_come_back(font);
+    let origin_back = font
+        .info
+        .params
+        .get(ORIGIN)
+        .and_then(Value::as_str)
+        .is_some_and(|id| glyphcraft_model::axes::origin(font).is_some_and(|m| m.id == id) && names_origin(font, id));
     // The document holds these two; its UFOs do not repeat them.
     if font.info.params.get(AXIS_MAPPINGS).is_some() && !maps_back {
         out.push(format!("parameter `{AXIS_MAPPINGS}`"));

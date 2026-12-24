@@ -1,0 +1,12 @@
+name: Dutch
+own: Nederlands
+code: nl
+
+aap appel avond baby bakker beeld België bloem boom boterham brief brug café cijfer citroen
+coördinatie dak dát deur dít dorp draad duif eiland één fabriek feest fiets fluit fruit gebouw
+gezellig glas groen haven hemel hoofd huis ijs IJsland ijzer ja jas jongen kaas keuken kijken kikker
+klok knäckebröd knie koffie koning kruidnagel lepel licht lucht maïs markt melk mooi muis nacht neus
+noot nú oever ogen olifant oud paard paraplu pen plein quiz raam reünie rivier rood ruïne schaap
+schrijven sleutel sneeuw stoel suiker tafel taxi thee tijger toren trui tuin twaalf uil Utrecht uur
+vader vallei vijf Vlaanderen vogel vóór vrijdag vuur warm water week weg wijn winter wolk xylofoon
+yoghurt zacht zeven zilver zoet zoölogie zuur

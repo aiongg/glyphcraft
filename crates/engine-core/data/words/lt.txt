@@ -1,0 +1,13 @@
+name: Lithuanian
+own: Lietuvių
+code: lt
+
+akmuo arklys ausis avis ąsotis ąžuolas baltas bitė braškė brolis bulvė citrina Čekija česnakas čia
+daržas didelis draugas du durys dviratis eglė elnias ežeras ežys ėriukas fabrikas filmas gatvė
+gegužė geltonas gėlė gintaras grįžti grybas gulbė gyvatė hektaras imti Ispanija įlanka įvairus
+jautis juodas jūra karvė Kaunas kepurė kėdė kiaušinis knyga kopa kryžius kumštis lapė ledai lėktuvas
+lietus lova lūpa lygus medus mėnuo miškas mokykla muzika namas naujas nosis obuolys oras ožka
+pavasaris peilis pienas pietūs plaukti povas puodelis pyragas ranka ruduo rūta rytas saulė sesuo
+skęsti sodas stogas sūris svogūnas šaukštas šešėlis Šiauliai širdis šuo tėvas tortas Trakai turgus
+tylus ugnis uoga upė ūkis ūsai Varėna veidas vėjas Vilnius vynuogė vyšnia yra zuikis žąsis žemė
+žiema žodžių žuvis žvaigždė

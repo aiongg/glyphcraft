@@ -88,8 +88,21 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             Ok(())
         }
         "window.resetLayout" => {
-            app.view.workspace = dock::default_workspace();
+            if let Some(places) = &mut app.places {
+                places.panels.dock = dock::default_workspace();
+                app.view.workspace = dock::bare_workspace();
+            } else {
+                app.view.workspace = dock::default_workspace();
+            }
             app.view.palette.hidden.clear();
+            Ok(())
+        }
+        "window.palette" if app.places.is_some() => {
+            // The panes of the window with places are its Palette.
+            let on = super::params::flag(&command.params, "on")?;
+            if let Some(places) = &mut app.places {
+                places.window.bare = !on.unwrap_or(places.window.bare);
+            }
             Ok(())
         }
         "window.palette" => {
@@ -132,7 +145,7 @@ fn toggle_section(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String>
 
 /// Whether the Palette shows: a panel is docked at the window's end edge.
 pub(crate) fn palette_shows(app: &GlyphCraftApp) -> bool {
-    !palette_panels(app.view.workspace.layout()).is_empty()
+    app.places.as_ref().map_or_else(|| !palette_panels(app.view.workspace.layout()).is_empty(), |places| !places.window.bare)
 }
 
 /// The panels docked at the window's end edge, in layout order.
