@@ -400,6 +400,21 @@ pub fn on_computer(session: &Session) -> Vec<OwnSet> {
     out
 }
 
+/// The sets kept in the font.
+fn in_font(font: &Font) -> Vec<OwnSet> {
+    let mut out = Vec::new();
+    own_sets(&font_filters(font), &[], &[FONT_FILTERS.to_string()], 0, &mut out);
+    out
+}
+
+/// Every own set, the font's first. One on this computer stands back for one of the font with the same name.
+pub fn own_of(session: &Session, font: &Font) -> Vec<OwnSet> {
+    let mut own = in_font(font);
+    let named: HashSet<String> = own.iter().map(|o| o.name.clone()).collect();
+    own.extend(on_computer(session).into_iter().filter(|o| !named.contains(&o.name)));
+    own
+}
+
 /// The font's letters without a character that it calls otherwise than the glyph data, by the glyph data's names:
 /// `uni0648.fina` is `waw-ar.fina`.
 fn other_names(font: &Font, data: &GlyphData) -> HashMap<String, Arc<str>> {
@@ -614,8 +629,7 @@ impl Known {
     pub fn read_own(&mut self, cx: &mut PlaceCx<'_>) {
         let font = Arc::clone(&cx.view.doc.font);
         let stored = cx.old_window().session.settings().reserved::<Vec<Filter>>(Reserved::Filters).ok().flatten().unwrap_or_default();
-        let mut own = Vec::new();
-        own_sets(&font_filters(&font), &[], &[FONT_FILTERS.to_string()], 0, &mut own);
+        let mut own = in_font(&font);
         let computer = on_computer(&cx.old_window().session);
         let named: HashSet<String> = own.iter().map(|o| o.name.clone()).collect();
         let (hidden, shown): (Vec<OwnSet>, Vec<OwnSet>) = computer.into_iter().partition(|o| named.contains(&o.name));

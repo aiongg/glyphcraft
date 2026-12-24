@@ -986,9 +986,11 @@ impl Place for Glyphs {
         if !self.lead.is_empty() {
             self.grid.reveal = Some(Arc::clone(&self.lead));
         }
-        // Search sends a set or a language by its name in the lists: `{"set": "latin-core"}`, `{"language": "latin/de"}`.
+        // Search sends a list by its id: `{"set": "latin-core"}`, `{"language": "latin/de"}`, or an own set by its path,
+        // `{"own": ["filters", "Mine"]}`. One that is not there gives way to all letters.
         let text = |key: &str| at.get(key).and_then(Value::as_str).map(str::to_string);
-        if let Some(set) = text("set").map(Set::Ready).or_else(|| text("language").map(Set::Language)) {
+        let path = || at.get("own").and_then(Value::as_array).map(|p| p.iter().filter_map(Value::as_str).map(str::to_string).collect());
+        if let Some(set) = text("set").map(Set::Ready).or_else(|| text("language").map(Set::Language)).or_else(|| path().map(Set::Own)) {
             self.show.set = set;
             self.show.find.clear();
             self.adding = None;
