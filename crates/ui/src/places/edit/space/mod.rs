@@ -781,18 +781,18 @@ impl Space {
         let mono = self.mono(cx);
         let font = Arc::clone(&cx.view.doc.font);
         let free = |name: &str| held.view.weight().is_some_and(|w| sides::kind(&font, w, name, true, mono) == Kind::Free);
-        let sides: Vec<_> = names
-            .iter()
-            .filter(|n| free(n))
-            .map(|n| (Arc::clone(n), side))
-            .filter(|e| !kin.contains(e))
+        let mut edges: Vec<links::Edge> = names.iter().filter(|n| free(n)).map(|n| (Arc::clone(n), side)).filter(|e| !kin.contains(e)).collect();
+        let some = !edges.is_empty();
+        edges.retain(|(name, side)| !links.loops(name, Some(*side), &root));
+        let sides: Vec<_> = edges
+            .into_iter()
             .map(|e| {
                 let off = (side_of(&held.view.get(&e.0), side) - own).round();
                 (e, if off.abs() > held.view.em() * 0.012 { off } else { 0.0 })
             })
             .collect();
         if sides.is_empty() {
-            cx.say(words.cannot.as_str());
+            cx.say(if some { words.loops.as_str() } else { words.cannot.as_str() });
             return;
         }
         let label = fill(words.followed.as_str(), "letter", &cx.view.doc.show(&root.0));

@@ -133,7 +133,12 @@ impl Links {
     /// The links without that of one side.
     pub fn without(&self, name: &str, side: Side) -> Links {
         let mut out = self.clone();
-        out.links.remove(&(Arc::from(name), side));
+        let me: Edge = (name.into(), side);
+        if let Some(link) = out.links.remove(&me)
+            && let Some(followers) = out.followers.get_mut(&link.to)
+        {
+            followers.retain(|one| *one != me);
+        }
         out
     }
 

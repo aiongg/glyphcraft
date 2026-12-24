@@ -165,7 +165,7 @@ impl Place for Lender {
 #[test]
 fn a_panel_a_place_lends_room_fills_there_and_opens_no_window() {
     let mut t = started();
-    assert!(!t.app.view.panel_shows(PanelId::Sidebar), "Space lends the sidebar no room");
+    assert!(!t.app.view.panel_shows(PanelId::Sidebar), "Edit lends the sidebar no room");
     t.app.places.as_mut().unwrap().first.made.insert("features", Box::new(Lender));
     go(&mut t, json!({"place": "features"}));
     t.frames(SETTLE);
