@@ -29,6 +29,8 @@ pub(super) const FONTS: usize = 8;
 /// Heights a shape is compared at, letters compared, and letters suggested.
 const HEIGHTS: usize = 12;
 const COMPARED: usize = 500;
+/// How strong a thing behind shows until one says otherwise, in percent.
+const OPACITY: f64 = 60.0;
 const SUGGESTED: usize = 5;
 
 /// The font a thing behind comes from.
@@ -67,6 +69,11 @@ pub(super) struct Entry {
     pub(super) on: bool,
     pub(super) tint: u8,
     pub(super) edge: Edge,
+    /// How far it is moved to the right of where the alignment puts it, in font units.
+    pub(super) offset: f64,
+    pub(super) fill: bool,
+    /// In percent.
+    pub(super) opacity: f64,
 }
 
 /// Why a thing behind shows nothing.
@@ -225,7 +232,7 @@ impl Behind {
                 Source::File(path) => json!({ "file": &**path }),
                 Source::Open(_) => return None,
             };
-            Some(json!({ "from": from, "letter": e.letter.as_deref(), "on": e.on, "tint": e.tint, "edge": e.edge.key() }))
+            Some(json!({ "from": from, "letter": e.letter.as_deref(), "on": e.on, "tint": e.tint, "edge": e.edge.key(), "offset": e.offset, "fill": e.fill, "opacity": e.opacity }))
         });
         Value::Array(kept.collect())
     }
@@ -248,6 +255,9 @@ impl Behind {
                 on: v.get("on").and_then(Value::as_bool).unwrap_or(true),
                 tint: v.get("tint").and_then(Value::as_u64).and_then(|t| u8::try_from(t).ok()).unwrap_or(0),
                 edge: edge.map_or(Edge::Left, |(e, _)| *e),
+                offset: v.get("offset").and_then(Value::as_f64).filter(|n| n.is_finite()).unwrap_or(0.0),
+                fill: v.get("fill").and_then(Value::as_bool).unwrap_or(false),
+                opacity: v.get("opacity").and_then(Value::as_f64).filter(|n| n.is_finite()).unwrap_or(OPACITY).clamp(0.0, 100.0),
             })
         };
         self.entries = state.as_array().map(|all| all.iter().filter_map(read).take(ENTRIES).collect()).unwrap_or_default();
@@ -325,16 +335,16 @@ impl Behind {
         let em = cx.view.em();
         let own = cx.view.get(&held);
         let mut out = Vec::new();
-        let line = |tint: u8| Some(Stroke::new(1.25, color(tint, look)));
         for entry in self.entries.clone().into_iter().filter(|e| e.on) {
             // A letter behind itself would only hide the drawing.
             if entry.from == Source::Here && entry.letter.as_ref() == Some(&held) {
                 continue;
             }
             let Ok((drawn, ratio, _)) = self.resolve(cx, &entry) else { continue };
-            let by = shift(entry.edge, &own, em, &drawn, ratio);
-            let filled = entry.tint.is_multiple_of(4);
-            out.push(Thing { drawn, by, ratio, fill: filled.then(|| color(entry.tint, look)), line: if filled { None } else { line(entry.tint) } });
+            let by = shift(entry.edge, &own, em, &drawn, ratio) + entry.offset;
+            let ink = color(entry.tint, look).gamma_multiply((entry.opacity / 100.0) as f32);
+            let stroke = (!entry.fill).then(|| Stroke::new(1.25, ink));
+            out.push(Thing { drawn, by, ratio, fill: entry.fill.then_some(ink), line: stroke });
         }
         out.extend(self.compared_things(cx, look));
         out
@@ -372,7 +382,7 @@ impl Behind {
             return false;
         }
         let tint = u8::try_from(self.entries.len() % 4).unwrap_or(0);
-        self.entries.push(Entry { from, letter, on: true, tint, edge });
+        self.entries.push(Entry { from, letter, on: true, tint, edge, offset: 0.0, fill: tint == 0, opacity: OPACITY });
         true
     }
 

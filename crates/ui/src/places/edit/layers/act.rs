@@ -16,6 +16,7 @@ use crate::places::PlaceCx;
 use crate::places::edit::Edit;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{self, Edge, IconButton, MenuRow, Strip, StripPick, Text};
+use crate::places::properties::Thing as Chosen;
 use crate::places::tokens::{Look, part};
 
 /// Most other masters a drawing is copied to, and most users of a glyph listed.
@@ -138,6 +139,12 @@ impl Layers {
                 return;
             }
         }
+        self.selected = match &key {
+            Key::Picture => Some(Chosen::Picture),
+            Key::Behind(i) => Some(Chosen::Behind(i.to_string())),
+            Key::Color(id) => Some(Chosen::Color(id.clone())),
+            _ => None,
+        };
         // The drawing and its shapes are lit by what is selected on the canvas.
         self.rows = if matches!(key, Key::Drawing | Key::Shape(..)) { Vec::new() } else { vec![key.clone()] };
         match &key {
@@ -148,6 +155,7 @@ impl Layers {
             Key::Version(id) | Key::Special(id) | Key::Color(id) | Key::Free(id) => {
                 edit_sketch(cx, false);
                 select_layer(cx, glyph, id);
+                select(cx, Selection::new());
             }
             Key::Shape(layer, i) => {
                 edit_sketch(cx, false);

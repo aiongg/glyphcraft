@@ -16,6 +16,7 @@
 mod act;
 pub(super) mod behind;
 mod color;
+mod forms;
 mod special;
 mod take;
 mod tree;
@@ -159,6 +160,10 @@ impl Layers {
     /// Once at the beginning of a pass of Edit, whether the panel is open or not.
     pub fn pass(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         self.follow(cx);
+        // What is selected on the canvas shows in Properties instead of a row.
+        if cx.old_window().tools.selection.len() > 0 {
+            self.selected = None;
+        }
         if self.new.is_some()
             && let Some(glyph) = cx.view.doc.font.glyph(&cx.focus.glyph).cloned()
         {
