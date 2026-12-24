@@ -186,9 +186,9 @@ impl Store {
             let Some((location, _)) = same.first() else { continue };
             for batch in same.chunks(BATCH) {
                 let names: Vec<String> = batch.iter().map(|(_, n)| n.to_string()).collect();
-                let view = session.location_view(location, &names).ok();
+                let view = session.location_drawings(location, &names).ok();
                 // One letter that cannot be interpolated must not keep the others from showing.
-                let alone = |session: &mut Session, name: &String| session.location_view(location, std::slice::from_ref(name)).ok();
+                let alone = |session: &mut Session, name: &String| session.location_drawings(location, std::slice::from_ref(name)).ok();
                 for (name, (_, short)) in names.iter().zip(batch) {
                     let from = view.clone().or_else(|| alone(session, name));
                     self.keep(&font, location, short, from.as_deref());
