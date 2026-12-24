@@ -1,11 +1,12 @@
-//! The scripts whose text loses its marks when the Languagesystems prefix does not list them.
+//! The kerned scripts that the Languagesystems prefix lists for the sake of their marks.
 //!
 //! Rows: `autoFeature.languageSystems`.
 //!
 //! The kern writer makes a `GPOS` record for each script it kerns, whether the code lists the script
 //! or not; the mark writer registers its features for the scripts the code lists. Shapers read one
-//! record, that of the text's script, so a script with a record of its own that holds `kern` alone
-//! has no attached marks. The scripts come from the kern writer itself ([`crate::kerned_script_tags`]),
+//! record, that of the text's script. `glyphcraft_fea` gives the record the kerning brings the marks of
+//! the default script; the reference compilers don't, so in a font they build from the code a script that
+//! is not listed has no attached marks. The scripts come from the kern writer itself ([`crate::kerned_script_tags`]),
 //! run with what it reads at export: the kerning of every master and the substitutions of the code,
 //! which tell the script of a glyph without a code point (`beh-ar.init`, `a.sc`).
 
