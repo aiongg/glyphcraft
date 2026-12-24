@@ -16,8 +16,9 @@ use crate::app::models::component_state::{ComponentState, component_state};
 use crate::app::models::components::{ComponentBox, component_box};
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{
-    Button, Choice, HeadIcon, IconButton, Kind, List, MenuRow, Number, Section, Turn, follow, one, pair, row, switch, what,
+    Button, Choice, HeadIcon, IconButton, Kind, List, MenuRow, Number, Section, Turn, follow, one, pair, row, salted, switch, what,
 };
+use crate::places::shared::axis_names;
 use crate::places::tokens::{Look, part};
 use crate::places::{PlaceCx, glyphs};
 
@@ -243,14 +244,15 @@ impl Parts {
                 set(cx, "layerName", json!(id));
             }
             for (nth, axis) in source.axes.iter().enumerate() {
-                let room = row(ui, &axis.name);
+                let name = axis_names::called(ui, &axis.tag, &axis.name);
+                let room = row(ui, &name);
                 let field = Rect::from_min_max(room.min, pos2(room.right() - part::slot() - part::XS, room.bottom()));
                 let slot = Rect::from_min_max(pos2(room.right() - part::slot(), room.top()), room.max);
                 let others = || -> Map<String, Value> {
                     source.axes.iter().filter(|a| a.tag != axis.tag).filter_map(|a| Some((a.tag.clone(), json!(a.value?)))).collect()
                 };
-                ui.push_id(("axis", nth), |ui| {
-                    if let Some(turn) = Number::new(&axis.name, axis.value).show(ui, field) {
+                salted(ui, ("axis", nth), |ui| {
+                    if let Some(turn) = Number::new(&name, axis.value).show(ui, field) {
                         follow(cx, words.drawn_from.as_str(), turn, |v| {
                             let mut location = others();
                             location.insert(axis.tag.clone(), json!(v));

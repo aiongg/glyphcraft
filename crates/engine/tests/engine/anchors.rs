@@ -205,6 +205,16 @@ fn set_anchors_adds_the_missing_defaults_and_reset_anchors_rebuilds_them() {
     assert!(names(f, "A", "m01").contains(&"mine".to_string()), "a locked anchor that is not a default stays too");
 }
 
+/// The middle of an outline of an odd width lies between two units.
+#[test]
+fn default_anchors_stand_on_the_grid() {
+    let mut s = set_anchors_fixture(false);
+    run(&mut s, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 601, "height": 701}));
+    run(&mut s, "glyph.resetAnchors", json!({"glyph": "A"}));
+    let all = anchors(s.font().unwrap(), "A", "m01");
+    assert!(!all.is_empty() && all.iter().all(|(_, x, y)| x.fract() == 0.0 && y.fract() == 0.0), "{all:?}");
+}
+
 #[test]
 fn set_and_reset_anchors_for_all_masters_change_every_master_layer() {
     let mut s = set_anchors_fixture(true);

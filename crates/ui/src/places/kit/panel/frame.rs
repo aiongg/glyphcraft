@@ -221,6 +221,13 @@ impl<'a> Section<'a> {
         ui.add_space(part::L);
         out
     }
+
+    /// The line between two of [`Section::bare`].
+    pub fn line(ui: &mut Ui) {
+        let rest = ui.available_rect_before_wrap();
+        ui.painter().hline(rest.x_range(), rest.top() + 0.5, Look::of(ui).rule());
+        ui.add_space(part::L);
+    }
 }
 
 /// Draws `add` between the two margins of a panel.

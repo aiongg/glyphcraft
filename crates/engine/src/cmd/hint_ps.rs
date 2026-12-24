@@ -202,7 +202,12 @@ fn read(p: &Params, font: &Font) -> Result<Read> {
 fn write(s: &mut Session, p: &Params, label: &str, r: &Read, list: &[PsHint], mut out: Value) -> Result<Value> {
     s.edit(label, |font| r.target.edit_layer(font, |l| set_ps_hints(l, list).map_err(|e| p.bad(e.to_string()))))?;
     if let Some(m) = out.as_object_mut() {
-        m.insert("selection".into(), r.target.to_json());
+        let mut selection = r.target.to_json();
+        // The hints it worked on are the ones selected.
+        if let (Some(selection), Some(hints)) = (selection.as_object_mut(), m.get("hints")) {
+            selection.insert("hints".into(), hints.clone());
+        }
+        m.insert("selection".into(), selection);
     }
     Ok(out)
 }

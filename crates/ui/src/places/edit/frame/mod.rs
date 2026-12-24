@@ -33,7 +33,7 @@ use craft::ui::runtime::drag;
 use craft::ui::runtime::env::{Env, Overrides, WordSet as _, with_env};
 use craft::ui::runtime::windows::WindowHost;
 use craft_ext::ui::runtime::pointer::end_lost_press;
-use egui::{Align, Event, Layout, Rect, Ui, UiBuilder, vec2};
+use egui::{Align, Event, Layout, Pos2, Rect, Ui, UiBuilder, vec2};
 use serde_json::{Value, json};
 
 use self::panels::{Body, PANELS, PanelDef, Stands};
@@ -107,8 +107,8 @@ pub struct Dock {
     pub weights: bool,
     /// The panel that is open beside its collapsed column.
     flyout: Option<PanelId>,
-    /// The row of the tabs over each panel in the last pass: its three dots stand at the end of it.
-    heads: HashMap<PanelId, Rect>,
+    /// The upper right corner of the room of each panel in the last pass: its three dots stand over it.
+    ends: HashMap<PanelId, Pos2>,
     /// A floating panel to bring to the front in the next pass.
     raise: Option<PanelId>,
     /// The tool that was on in the last pass, by its button.
@@ -133,7 +133,7 @@ impl Default for Dock {
             specs: None,
             weights: true,
             flyout: None,
-            heads: HashMap::new(),
+            ends: HashMap::new(),
             raise: None,
             tool: "",
             brought: None,
@@ -242,14 +242,6 @@ fn in_front_of(workspace: &Workspace<PanelId>, panel: PanelId) -> Option<PanelId
     }
     let group = layout.group(&layout.place(&panel)?)?;
     group.active_panel().copied().filter(|_| !group.minimized)
-}
-
-/// The tabs the panel `id` has inside, when they stand in the row of the dock: no other panel shares it.
-pub(super) fn own_tabs(id: &str, app: &GlyphCraftApp) -> Option<fn(&mut Edit, &mut Ui)> {
-    let def = panels::def(id)?;
-    let layout = app.view.workspace.layout();
-    let group = layout.place(&def.panel()).and_then(|place| layout.group(&place));
-    def.tabs.filter(|_| group.is_none_or(|group| group.panels.len() < 2))
 }
 
 fn activate(workspace: &mut Workspace<PanelId>, panel: PanelId) {
@@ -492,7 +484,7 @@ impl DockPanels<PanelId> for Panels<'_> {
             ui.allocate_rect(room, egui::Sense::hover());
             return;
         }
-        self.places.dock.heads.insert(*panel, Rect::from_min_max(room.min - vec2(0.0, part::tabs()), room.right_top()));
+        self.places.dock.ends.insert(*panel, room.right_top());
         if let Body::Old(old) = def.body {
             // They stand under each other, each in its part of the height.
             let high = room.height() / old.len().max(1) as f32;
@@ -510,7 +502,7 @@ impl DockPanels<PanelId> for Panels<'_> {
         ui.allocate_rect(room, egui::Sense::hover());
     }
 
-    /// The tabs the panel in front has inside, where it stands alone, and the three dots with its menu.
+    /// The three dots with the menu of the panel in front.
     fn group_header(&mut self, group: &[PanelId], active: usize, ui: &mut Ui, _: &mut BodyCx<'_>) {
         // They take no room of the row, and as in `body` they must not stand at two places in one pass.
         if ui.is_sizing_pass() {
@@ -519,13 +511,7 @@ impl DockPanels<PanelId> for Panels<'_> {
         let Some(panel) = group.get(active).copied() else { return };
         let (line, side) = (ui.max_rect(), part::tabs());
         // `ui` is the row before anything stands in it, without a height of its own.
-        let head = self.places.dock.heads.get(&panel).copied();
-        if let Some(head) = head {
-            let mut row = ui.new_child(UiBuilder::new().max_rect(head).id_salt("edit.panel.tabs"));
-            row.set_clip_rect(head);
-            self.places.with(self.app, false, |made, cx| made.panel_tabs(panel.id(), &mut row, cx));
-        }
-        let end = head.map_or(line.right_top() + vec2(side, side), |head| head.max);
+        let end = self.places.dock.ends.get(&panel).copied().unwrap_or(line.right_top() + vec2(side, side));
         let rect = Rect::from_min_size(end - vec2(side, side), vec2(side, side));
         let mut dots = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("edit.panel.dots"));
         dots.set_clip_rect(rect);
@@ -678,13 +664,6 @@ impl Edit {
             Body::Own(show) => show(self, ui, cx),
             Body::Opens(place) => bodies::opens(ui, place, cx),
             Body::Old(_) => {}
-        }
-    }
-
-    /// The tabs the panel `id` has inside, over the one the dock draws for it. That one is still dragged by them.
-    pub(super) fn show_panel_tabs(&mut self, id: &str, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        if let Some(tabs) = own_tabs(id, cx.old_window()) {
-            tabs(self, ui);
         }
     }
 

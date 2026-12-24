@@ -442,11 +442,15 @@ fn default_anchors(s: &mut Session, p: &Params, label: &str, reset: bool, all_ma
                 }
             }
             for id in &layers {
-                let new = font_anchors(font, &data, &own, name, id).map_err(|e| p.bad(e.to_string()))?;
+                let mut new = font_anchors(font, &data, &own, name, id).map_err(|e| p.bad(e.to_string()))?;
                 if new.is_empty() {
                     continue;
                 }
                 added = added.saturating_add(new.len());
+                let step = grid(font);
+                for anchor in &mut new {
+                    (anchor.x, anchor.y) = (round_to_grid(anchor.x, step), round_to_grid(anchor.y, step));
+                }
                 let mut g = font.glyph_mut(name)?;
                 if let Some(l) = g.layers.iter_mut().find(|l| l.id == *id) {
                     l.anchors.extend(new);

@@ -18,7 +18,7 @@ use crate::places::kit::panel::{
 };
 use crate::places::properties::arrange::{self, ArrangeWords, To, reach, with};
 use crate::places::properties::hand::{Hand, batch, step};
-use crate::places::tokens::{Look, part};
+use crate::places::tokens::part;
 use crate::shell::dock::PanelId;
 use crate::shell::palette::TransformSettings;
 
@@ -236,9 +236,7 @@ impl State {
     fn turns(&mut self, ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>, words: &TransformPanelWords) {
         ui.add_space(part::L);
         Section::bare(ui, "transform.place", |ui| arrange::position(ui, hand, cx));
-        let rest = ui.available_rect_before_wrap();
-        ui.painter().hline(rest.x_range(), rest.top() + 0.5, Look::of(ui).rule());
-        ui.add_space(part::L);
+        Section::line(ui);
         let kept = cx.old_window().view.palette.transform.clone();
         let (rotate, slant, scale) = (kept.rotate_angle, kept.slant_angle, kept.scale_percent().0 - 100.0);
         let off = !self.can.turn;

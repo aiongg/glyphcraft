@@ -362,7 +362,7 @@ fn the_three_dots_of_a_panel_beside_its_icon_stand_once() {
         let layout = t.app.view.workspace.layout();
         let group = layout.group(&layout.place(&PanelId::Own(panel)).unwrap()).unwrap();
         assert_eq!(group.panels, [PanelId::Own(panel)], "an icon opens one panel");
-        let end = t.app.places.as_ref().unwrap().dock.heads[&PanelId::Own(panel)].max;
+        let end = t.app.places.as_ref().unwrap().dock.ends[&PanelId::Own(panel)];
         let all = t.ok("ui.elements", json!({"limit": 2000}));
         let mut dots = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Panel Menu");
         let side = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap() as f32;

@@ -152,11 +152,6 @@ pub trait Place {
         let _ = (id, ui, cx);
     }
 
-    /// Shows the tabs the panel `id` has inside in the row of the dock's tabs, where it stands alone.
-    fn panel_tabs(&mut self, id: &'static str, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        let _ = (id, ui, cx);
-    }
-
     /// The tool that is on, by its button, where a place has tools the dock follows.
     fn held_tool(&self) -> &'static str {
         ""
