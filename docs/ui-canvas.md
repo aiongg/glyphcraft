@@ -153,7 +153,7 @@ handles, corners, the font's own corners and caps, lines, components, anchors. `
 of paths with colors and the kept selections.
 
 - What a thing *is* goes to every weight: line or curve, the start point, the kind of a corner, the ends of a line, the
-  name of an anchor. *Numbers* are those of the held weight. A sketch, a version and a color layer stand for
+  name of an anchor. *Numbers* are those of the held weight. A background, a version and a color layer stand for
   themselves. Corner or smooth goes to every weight while points move there too.
 - A corner is a change that stays open: another size or kind starts from the outline as it was, Sharp and Escape take it
   back, and whatever is done elsewhere keeps it. The outline stores the points alone: a corner made earlier can be made
