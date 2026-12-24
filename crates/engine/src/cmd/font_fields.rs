@@ -279,7 +279,8 @@ fn builtin_text(spec: &FieldSpec, v: &Value) -> std::result::Result<String, Stri
 
 /// Writes one field of one target: a built-in field, or an added field (added when absent).
 /// A text sets a localizable field's default language; `[{language, value}]` replaces all of
-/// its languages. Warnings go to `warnings`.
+/// its languages. Warnings go to `warnings`. The caller takes the style-linked families along
+/// ([`names_styles`]).
 pub(super) fn set_field(
     font: &mut Font,
     scope: Scope,
@@ -334,7 +335,7 @@ pub(super) fn set_field(
             return Err(format!("`{key}` must be {expected}, got {}", kind(other)));
         }
     };
-    write_property(font, scope, i, &stored, new_value, warnings)
+    write_property(font, scope, i, &stored, new_value)
 }
 
 /// The value of the localizable field `key` that `entries` (`[{language, value}]`) give, or why it is refused.
@@ -352,24 +353,19 @@ pub(super) fn localized_value(key: &str, entries: &[Value]) -> std::result::Resu
     rows::property_from_value(key, &PlistValue::Dict(dict), true).map_err(|e| e.to_string())
 }
 
-/// Replaces the property `key` of one target in place, or appends it. A style name or a family name takes the
-/// style-linked families along.
-fn write_property(
-    font: &mut Font,
-    scope: Scope,
-    i: usize,
-    key: &str,
-    value: PropertyValue,
-    warnings: &mut Vec<String>,
-) -> std::result::Result<(), String> {
-    let links = is_name(key).then(|| StyleLinks::of(font));
+/// Whether the field `key` holds the name of a style or a family: an edit of it takes the style-linked families along,
+/// all its targets at once ([`StyleLinks::follow`]).
+pub(super) fn names_styles(scope: Scope, key: &str) -> bool {
+    let key = fields::field(scope, key).map_or(key, |f| f.key);
+    is_name(key) || (scope == Scope::Instance && key == "name")
+}
+
+/// Replaces the property `key` of one target in place, or appends it.
+fn write_property(font: &mut Font, scope: Scope, i: usize, key: &str, value: PropertyValue) -> std::result::Result<(), String> {
     let props = properties_mut(font, scope, i).ok_or_else(|| format!("there is no {} #{i}", scope.name()))?;
     match props.0.iter_mut().find(|p| p.key == key) {
         Some(p) => p.value = value,
         None => props.0.push(Property { key: key.to_string(), value, extra: Extra::new() }),
-    }
-    if let Some(links) = links {
-        warnings.extend(links.follow(font, &[]));
     }
     Ok(())
 }
@@ -389,9 +385,7 @@ fn set_builtin(font: &mut Font, scope: Scope, i: usize, key: &str, text: &str, w
         (Scope::Font, "familyName") => {
             let name = text.trim();
             warnings.extend(warn::family_name(name));
-            let links = StyleLinks::of(font);
             font.family_name = name.to_string();
-            warnings.extend(links.follow(font, &[]));
         }
         (Scope::Font, "unitsPerEm") => {
             let upm = whole(text)?;
@@ -409,9 +403,7 @@ fn set_builtin(font: &mut Font, scope: Scope, i: usize, key: &str, text: &str, w
             warnings.extend(super::master_refs::rename(font, i, text.trim()));
         }
         (Scope::Instance, "name") => {
-            let links = StyleLinks::of(font);
             Arc::make_mut(&mut font.instances).get_mut(i).ok_or_else(missing)?.name = text.trim().to_string();
-            warnings.extend(links.follow(font, &[]));
             let font: &Font = font;
             let inst = font.instances.get(i).ok_or_else(missing)?;
             warnings.extend(warn::style_name(font, inst));
@@ -655,11 +647,11 @@ fn set_localized(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let changed: Vec<usize> = plan.iter().map(|(i, ..)| *i).collect();
     let warnings = s.edit("Set Localized Value", |font| {
-        let mut warnings = Vec::new();
+        let links = is_name(&stored).then(|| StyleLinks::of(font));
         for (i, stored, entries) in plan {
-            write_property(font, scope, i, &stored, PropertyValue::Localized(entries), &mut warnings).map_err(|m| p.bad(m))?;
+            write_property(font, scope, i, &stored, PropertyValue::Localized(entries)).map_err(|m| p.bad(m))?;
         }
-        Ok(warnings)
+        Ok(links.map(|links| links.follow(font, &[])).unwrap_or_default())
     })?;
     Ok(with_warnings(json!({ "key": stored, "language": language, "targets": changed }), warnings))
 }
@@ -701,7 +693,6 @@ fn remove_localized(s: &mut Session, p: &Value) -> Result<Value> {
     let field_removed = plan.iter().any(|(_, _, rest)| rest.is_empty());
     let changed: Vec<usize> = plan.iter().map(|(i, ..)| *i).collect();
     let warnings = s.edit("Remove Localized Value", |font| {
-        let mut warnings = Vec::new();
         let links = is_name(&stored).then(|| StyleLinks::of(font));
         for (i, stored, rest) in plan {
             if rest.is_empty() {
@@ -709,13 +700,10 @@ fn remove_localized(s: &mut Session, p: &Value) -> Result<Value> {
                     props.remove(&stored);
                 }
             } else {
-                write_property(font, scope, i, &stored, PropertyValue::Localized(rest), &mut warnings).map_err(|m| p.bad(m))?;
+                write_property(font, scope, i, &stored, PropertyValue::Localized(rest)).map_err(|m| p.bad(m))?;
             }
         }
-        if let Some(links) = links {
-            warnings.extend(links.follow(font, &[]));
-        }
-        Ok(warnings)
+        Ok(links.map(|links| links.follow(font, &[])).unwrap_or_default())
     })?;
     Ok(with_warnings(json!({ "key": stored, "language": language, "fieldRemoved": field_removed, "targets": changed }), warnings))
 }
@@ -940,12 +928,20 @@ fn paste_rows(s: &mut Session, p: &Value) -> Result<Value> {
         None => PasteMode::default(),
         Some(m) => PasteMode::from_name(m).ok_or_else(|| p.bad(format!("`mode` is replace, append or skip, got `{m}`")))?,
     };
+    let names = rows.iter().any(|row| match row.kind {
+        RowKind::Field => names_styles(scope, &row.key),
+        RowKind::Param => is_name(catalog::lookup(&row.key).map_or(row.key.as_str(), |spec| spec.name)),
+    });
     let report = s.edit("Paste Rows", |font| {
         let mut report = PasteReport::default();
+        let links = names.then(|| StyleLinks::of(font));
         for &i in &targets {
             for row in &rows {
                 paste_row(font, scope, i, row, mode, &mut report).map_err(|m| p.bad(format!("row `{}`: {m}", row.key)))?;
             }
+        }
+        if let Some(links) = links {
+            report.warnings.extend(links.follow(font, &[]));
         }
         Ok(report)
     })?;
@@ -995,7 +991,7 @@ fn paste_row(font: &mut Font, scope: Scope, i: usize, row: &Row, mode: PasteMode
             if !present && props.0.len() >= glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE {
                 return Err(format!("the {} already has {} fields", scope.name(), glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE));
             }
-            write_property(font, scope, i, spec.key, value, &mut report.warnings)?;
+            write_property(font, scope, i, spec.key, value)?;
             if present {
                 report.replaced += 1;
             } else {
@@ -1029,7 +1025,7 @@ fn paste_row(font: &mut Font, scope: Scope, i: usize, row: &Row, mode: PasteMode
                     if !present && props.0.len() >= glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE {
                         return Err(format!("the {} already has {} fields", scope.name(), glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE));
                     }
-                    write_property(font, scope, i, spec.name, value, &mut report.warnings)?;
+                    write_property(font, scope, i, spec.name, value)?;
                     if present {
                         report.replaced += 1;
                     } else {

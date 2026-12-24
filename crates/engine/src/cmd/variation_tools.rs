@@ -750,6 +750,11 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
     if start == location {
         return Err(p.bad(format!("master `{}` is already at {location} on `{tag}`: give another location", font.master_label(original))));
     }
+    if let Some(there) = existing.and_then(|axis| super::masters::beside_copy(font, &original.id, axis, location)) {
+        return Err(
+            p.bad(format!("`location` places the copy of `{}` where master `{there}` is: give another location", font.master_label(original)))
+        );
+    }
     let (from_id, from_name) = (original.id.clone(), original.name.clone());
     // A new axis has no map yet: its external coordinates are the design coordinates.
     let external = existing.map_or(location, |i| external_at(&axes::mapping(font, i), location));

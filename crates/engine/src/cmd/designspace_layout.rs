@@ -8,6 +8,7 @@ use glyphcraft_fontinfo::target::instance_name;
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Family, FileStore, Font, Instance};
 
+use super::style_links::StyleLinks;
 use super::*;
 use crate::io::SaveFormat;
 use crate::params::Params;
@@ -101,19 +102,22 @@ fn move_files(font: &mut Font, renamed: &[(String, String)]) {
 }
 
 /// Applies `masterDir`, `instanceDir`, `familyName` and `normalize` of `p` to `font`, the copy a
-/// designspace save writes.
-pub(super) fn apply(p: &Params<'_>, font: &mut Font, format: SaveFormat) -> Result<()> {
+/// designspace save writes. Returns what to tell the user about its styles.
+pub(super) fn apply(p: &Params<'_>, font: &mut Font, format: SaveFormat) -> Result<Vec<String>> {
     if format != SaveFormat::Designspace {
         if let Some(key) = KEYS.into_iter().find(|k| p.get(k).is_some()) {
             return Err(p.bad(format!("`{key}` applies to a designspace")));
         }
-        return Ok(());
+        return Ok(Vec::new());
     }
+    let mut warnings = Vec::new();
     if let Some(name) = p.opt_str("familyName")? {
         if name.is_empty() || name.len() > MAX_NAME || name.chars().any(char::is_control) {
             return Err(p.bad("`familyName` must be a name of 1 to 255 characters without control characters"));
         }
+        let links = StyleLinks::of(font);
         font.family_name = name.to_string();
+        warnings = links.follow(font, &[]);
     }
     let normalize = p.bool_or("normalize", false)?;
     let master_dir = p.opt_str("masterDir")?.map(|d| folder(p, "masterDir", d)).transpose()?;
@@ -177,5 +181,5 @@ pub(super) fn apply(p: &Params<'_>, font: &mut Font, format: SaveFormat) -> Resu
             inst.params.set(UFO_FILENAME, Value::String(format!("{dir}/{base}").into()));
         }
     }
-    Ok(())
+    Ok(warnings)
 }

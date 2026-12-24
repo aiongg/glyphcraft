@@ -4,7 +4,8 @@
 //! they are. Parts are applied in an order that keeps the font consistent: axes (moving the
 //! master and instance locations with them), masters, instances, Font Info, glyphs, kerning,
 //! features; the layers and kerning of removed masters go last, and then the glyphs that would have
-//! two sources at one place are settled ([`settle_places`]). The caller checks that the result is a
+//! two sources at one place are settled ([`settle_places`]) and the styles of a family that got another
+//! name stay together ([`StyleLinks::follow_merge`]). The caller checks that the result is a
 //! consistent font before writing anything.
 
 use std::collections::{BTreeSet, HashMap};
@@ -18,6 +19,7 @@ use serde_json::Value;
 use super::super::kerning_group_edits::{Along, Version, keep_all_own_values};
 use super::compare::{Change, Diff, Dir, List, Place, glyph_at, map_glyph, mapped_context, to_json};
 use crate::cmd::merged_layers::settle_places;
+use crate::cmd::style_links::StyleLinks;
 use crate::{EngineError, Result};
 
 fn stale(c: &Change) -> EngineError {
@@ -74,9 +76,13 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
         font.masters = Arc::new(masters);
     }
 
+    // The entry of `a` that each instance was.
+    let mut styles = None;
     let sel = of(List::Instances);
     if !sel.is_empty() {
-        font.instances = Arc::new(records(&font.instances, &b.instances, &pairs(List::Instances), &sel, Clone::clone)?.0);
+        let (instances, from) = records(&font.instances, &b.instances, &pairs(List::Instances), &sel, Clone::clone)?;
+        font.instances = Arc::new(instances);
+        styles = Some(from);
     }
 
     for c in chosen {
@@ -121,7 +127,12 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
     if !removed_masters.is_empty() {
         drop_masters(&mut font, &removed_masters);
     }
-    let warnings = settle_places(a, &mut font);
+    let mut warnings = settle_places(a, &mut font);
+    let mut links = StyleLinks::of(a);
+    if let Some(from) = styles {
+        links = links.in_order(&from, &font);
+    }
+    warnings.extend(links.follow_merge(&mut font, &[], (chosen.len() == diff.changes.len()).then_some(b)));
     let masters = b.masters.iter().map(|m| (diff.masters.a_id(&m.id), m.id.clone())).collect();
     let version = Version { font: b, masters, names: HashMap::new() };
     keep_all_own_values(command, &mut font, a, &Along::Version(&version))?;

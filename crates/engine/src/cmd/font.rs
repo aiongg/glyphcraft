@@ -6,8 +6,11 @@ use glyphcraft_geom::Shape as _;
 use glyphcraft_model::{StyleClass, metric};
 use serde_json::{Map, Value, json};
 
-use super::font_fields::{fields_json, params_json, params_of, properties, property_value_json, scope_of, set_field, target_of, targets_of};
+use super::font_fields::{
+    fields_json, names_styles, params_json, params_of, properties, property_value_json, scope_of, set_field, target_of, targets_of,
+};
 use super::glyph_selector::{Lists, Roster, Rules, names_in, wants_cids};
+use super::style_links::StyleLinks;
 use super::*;
 use crate::params::Params;
 
@@ -116,12 +119,17 @@ fn info_set(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(p.bad("`values` is empty"));
     }
     let targets = targets_of(&p, s.font()?, scope, "targets")?;
+    let names = values.keys().any(|key| names_styles(scope, key));
     let mut warnings = s.edit("Set Font Info", |font| {
         let mut warnings = Vec::new();
+        let links = names.then(|| StyleLinks::of(font));
         for &i in &targets {
             for (key, v) in values {
                 set_field(font, scope, i, key, v, &mut warnings).map_err(|m| p.bad(m))?;
             }
+        }
+        if let Some(links) = links {
+            warnings.extend(links.follow(font, &[]));
         }
         Ok(warnings)
     })?;

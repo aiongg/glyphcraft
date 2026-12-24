@@ -22,7 +22,7 @@ use glyphcraft_model::{Font, Instance, PropertyValue, StyleClass};
 use serde_json::{Map, json};
 
 use super::masters::moved_order;
-use super::style_links::StyleLinks;
+use super::style_links::{StyleLinks, unlink_copy};
 use super::*;
 use crate::params::{Params, kind};
 
@@ -75,7 +75,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Duplicate Export",
             [],
             None,
-            "{instances: [id|name|index], to?: integer} copy the named instances or variable font settings as one undo step: each copy goes right after its original, or, with to, the copies go together at position to (from 0) of the list as it was. A copy keeps its original's settings, has no id of its own and is named after it with ` copy` (then ` copy 2`…); warns when it also keeps a PostScript name or file name → {instances: [index of each copy], names: [string], warnings: [string]}",
+            "{instances: [id|name|index], to?: integer} copy the named instances or variable font settings as one undo step: each copy goes right after its original, or, with to, the copies go together at position to (from 0) of the list as it was. A copy keeps its original's settings, has no id of its own and is named after it with ` copy` (then ` copy 2`…); a style with a Link Style or a stated style-linked family gives a copy without them, a style of its own; warns when it also keeps a PostScript name or file name → {instances: [index of each copy], names: [string], warnings: [string]}",
             has_doc,
             duplicate
         ),
@@ -627,6 +627,7 @@ fn duplicate(s: &mut Session, v: &Value) -> Result<Value> {
                 warnings.push(format!("`{name}` keeps the PostScript name or file name of its original: change one before exporting both"));
             }
             set_copy_name(&mut copy, name);
+            unlink_copy(&mut copy);
             warnings.extend(warn::style_name(font, &copy));
             copies.push((k, copy));
         }
