@@ -246,6 +246,8 @@ separate command that does respect the origin setting (see the path editing note
 | subtraction | cuts the selected paths out of the paths that are not selected | frontmost path is subtracted from the rest |
 | intersection | keeps where selected and unselected paths overlap | frontmost path is intersected with the rest |
 
+Two or more selected paths that reach no unselected path are combined with each other, the frontmost with
+those behind it, so choosing the two shapes is enough (ours).
 Paths taking part in a subtraction are merged first so the outcome is stable. Union is the
 operation the Remove Overlap export option runs on every glyph.
 
