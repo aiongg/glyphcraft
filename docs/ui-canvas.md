@@ -209,7 +209,7 @@ Bitmaps and Tables stand in the Window menu, the older panels there under More. 
 next tool puts Glyphs back. Whoever goes back to Glyphs while Kern is on keeps them there, until they press Kerning
 themselves.
 Masters, styles and axes have a screen of their own (`weights/`); `places.go {place: weights, view: axes}` opens one of its
-lists.
+lists. Under Properties it has the glyphs whose masters are not compatible, with what repairs them (`weights/compat.rs`).
 
 **Preview** (`edit/preview/`) shows the text of the held letter, or words of its own, through the same `lay` as the canvas,
 in a `Stack` of its own at one size: another size only scales the page, and a new text, font or line break lays it out
