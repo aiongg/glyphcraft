@@ -623,6 +623,8 @@ pub struct Strip<'a> {
     names: &'a [Arc<str>],
     on: Option<&'a str>,
     held: &'a [Arc<str>],
+    out: Option<&'a dyn Fn(&str) -> bool>,
+    told: Option<&'a dyn Fn(&str) -> String>,
     wrap: bool,
     most: usize,
 }
@@ -632,7 +634,7 @@ const STRIP_MOST: usize = 200;
 
 impl<'a> Strip<'a> {
     pub fn new(id: impl Hash + std::fmt::Debug, names: &'a [Arc<str>]) -> Strip<'a> {
-        Strip { id: Id::unique(("panel.strip", id)), names, on: None, held: &[], wrap: false, most: STRIP_MOST }
+        Strip { id: Id::unique(("panel.strip", id)), names, on: None, held: &[], out: None, told: None, wrap: false, most: STRIP_MOST }
     }
 
     /// The one that is selected.
@@ -645,6 +647,18 @@ impl<'a> Strip<'a> {
     #[must_use]
     pub fn held(self, held: &'a [Arc<str>]) -> Self {
         Strip { held, ..self }
+    }
+
+    /// The ones `out` says are left out: pale and struck through.
+    #[must_use]
+    pub fn out(self, out: &'a dyn Fn(&str) -> bool) -> Self {
+        Strip { out: Some(out), ..self }
+    }
+
+    /// The tooltip of a glyph, where it says more than its name.
+    #[must_use]
+    pub fn told(self, told: &'a dyn Fn(&str) -> String) -> Self {
+        Strip { told: Some(told), ..self }
     }
 
     /// It takes as many rows as it needs.
@@ -720,8 +734,13 @@ impl<'a> Strip<'a> {
             }
             focus_ring(ui, &response, rect, look);
             let base = rect.center().y + part::STRIP_GLYPH * 0.35;
-            cell::letter(ui.painter(), look, view, ink, name, Cell { room: rect.shrink(2.0), base, scale }, look.ink);
-            if tip(ui, response, name, "").clicked() {
+            let out = self.out.is_some_and(|out| out(name));
+            cell::letter(ui.painter(), look, view, ink, name, Cell { room: rect.shrink(2.0), base, scale }, if out { look.pale } else { look.ink });
+            if out {
+                ui.painter().hline(rect.shrink(part::XS).x_range(), rect.center().y, Stroke::new(1.0, look.quiet));
+            }
+            let told = self.told.filter(|_| response.hovered()).map(|told| told(name));
+            if tip(ui, response, told.as_deref().unwrap_or(name), "").clicked() {
                 pick = Some(StripPick::Glyph(Arc::clone(name)));
             }
         }
