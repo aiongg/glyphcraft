@@ -123,7 +123,8 @@ pub struct Slot {
 }
 
 impl Slot {
-    fn new(n: u64, setup: &SlotSetup) -> Slot {
+    /// The places of `setup` as they looked, each with its parts of the window's `work`.
+    fn new(n: u64, setup: &SlotSetup, work: &work::Work) -> Slot {
         let place = def(&setup.place).map_or(super::edit::DEF.id, |d| d.id);
         let mut slot = Slot {
             id: Id::unique(("places.slot", n)),
@@ -140,12 +141,17 @@ impl Slot {
                 slot.made.insert(d.id, made);
             }
         }
-        slot.show(place);
+        for d in super::PLACES {
+            for (part, value) in work.of(d.id) {
+                slot.made.entry(d.id).or_insert_with(d.make).take_work(part, value);
+            }
+        }
+        slot.show(place, work);
         slot
     }
 
-    /// Shows the place `id`, made anew when it never showed here.
-    fn show(&mut self, id: &'static str) {
+    /// Shows the place `id`. One that never showed here is made, with its parts of the window's `work`.
+    fn show(&mut self, id: &'static str, work: &work::Work) {
         if let Some(d) = def(id) {
             if self.place != d.id
                 && let Some(left) = self.made.get_mut(self.place)
@@ -153,16 +159,11 @@ impl Slot {
                 left.hidden();
             }
             self.place = d.id;
-            self.made.entry(d.id).or_insert_with(d.make);
-        }
-    }
-
-    /// Hands every place its parts of the window's work. A place that has some is made for it.
-    fn take_work(&mut self, work: &work::Work) {
-        for d in super::PLACES {
-            for (part, value) in work.of(d.id) {
-                self.made.entry(d.id).or_insert_with(d.make).take_work(part, value);
-            }
+            self.made.entry(d.id).or_insert_with(|| {
+                let mut made = (d.make)();
+                work.of(d.id).for_each(|(part, value)| made.take_work(part, value));
+                made
+            });
         }
     }
 
@@ -285,14 +286,15 @@ impl Places {
     pub fn of(window: Arrangement, mut setups: Setups) -> Places {
         let mut languages = Chosen::default();
         languages.restore(&setups.languages);
+        let work = std::mem::take(&mut setups.work);
         let mut places = Places {
-            first: Slot::new(0, &window.first),
-            second: window.second.as_ref().map(|s| Slot::new(1, s)),
+            first: Slot::new(0, &window.first, &work),
+            second: window.second.as_ref().map(|s| Slot::new(1, s, &work)),
             leaving: Vec::new(),
             window,
             visits: Visits::read(&setups.places),
             met: Vec::new(),
-            kept: RefCell::new(work::Kept::new(std::mem::take(&mut setups.work))),
+            kept: RefCell::new(work::Kept::new(work)),
             setups,
             languages,
             on_second: false,
@@ -321,17 +323,21 @@ impl Places {
         };
         places.on_second = false;
         places.dock.take(places.window.dock.as_ref());
-        places.hand_work();
         let given = places.given_work();
         places.kept.borrow_mut().begin(given);
         places
     }
 
-    /// Hands the places of both sides the work that is kept.
-    fn hand_work(&mut self) {
-        let kept = self.kept.borrow();
-        for slot in std::iter::once(&mut self.first).chain(self.second.as_mut()) {
-            slot.take_work(&kept.work);
+    /// Shows the place `id` on a side. One that is made for it has the work as it is now on both sides.
+    pub(super) fn show(&mut self, second: bool, id: &'static str) {
+        self.note_work();
+        let slot = if second { self.second.as_mut() } else { Some(&mut self.first) };
+        let Some(slot) = slot else { return };
+        let mut kept = self.kept.borrow_mut();
+        let new = !slot.made.contains_key(id);
+        slot.show(id, &kept.work);
+        if let Some(made) = slot.made.get(id).filter(|_| new) {
+            kept.met(work::given(slot.id, id, made.as_ref()));
         }
     }
 
@@ -460,9 +466,12 @@ impl Places {
         let focus = self.first.focus.clone();
         let n = self.slots_made;
         self.slots_made += 2;
-        let mut before = std::mem::replace(&mut self.first, Slot::new(n, &window.first));
-        let mut beside = std::mem::replace(&mut self.second, window.second.as_ref().map(|s| Slot::new(n + 1, s)));
-        self.hand_work();
+        let (first, second) = {
+            let work = &self.kept.borrow().work;
+            (Slot::new(n, &window.first, work), window.second.as_ref().map(|s| Slot::new(n + 1, s, work)))
+        };
+        let mut before = std::mem::replace(&mut self.first, first);
+        let mut beside = std::mem::replace(&mut self.second, second);
         self.first.keep(&mut before);
         self.first.focus = focus.clone();
         self.leave(before);
@@ -487,6 +496,7 @@ impl Places {
     /// Puts the place `id` beside the first one, or takes the second one away.
     pub fn beside(&mut self, place: Option<(&'static str, Beside)>) {
         self.on_second = false;
+        self.note_work();
         if let Some(gone) = self.second.take() {
             self.leave(gone);
         }
@@ -497,12 +507,14 @@ impl Places {
         self.window.beside = beside;
         let closed = |width| arrange::Pane { open: false, width };
         let setup = SlotSetup { place: id.to_string(), left: closed(size::LEFT), right: closed(size::RIGHT), ..SlotSetup::default() };
-        let mut slot = Slot::new(self.slots_made, &setup);
+        let mut slot = Slot::new(self.slots_made, &setup, &self.kept.borrow().work);
         self.slots_made += 1;
         slot.focus = self.first.focus.clone();
         self.second = Some(slot);
         self.window.second = Some(setup);
         self.old_models_due = true;
+        let given = self.given_work();
+        self.kept.borrow_mut().begin(given);
     }
 
     /// The places the bar shows: with no font open only Start.
@@ -576,8 +588,8 @@ impl Places {
         } else if slot.made.get(from).is_some_and(|p| p.returns()) {
             self.back = Some((second, from));
         }
-        slot.show(place);
-        self.old_models_due |= slot.uses_old_models();
+        self.show(second, place);
+        self.old_models_due |= if second { self.second.as_ref() } else { Some(&self.first) }.is_some_and(Slot::uses_old_models);
         self.with(app, second, |made, cx| {
             if let Some(name) = at.get("glyph").and_then(Value::as_str) {
                 cx.hold(name);
@@ -797,7 +809,7 @@ impl Places {
         let Some(doc) = &self.doc else {
             if self.first.place != start {
                 self.before = Some(self.first.place);
-                self.first.show(start);
+                self.show(false, start);
             }
             self.on_second = false;
             return;
@@ -813,7 +825,7 @@ impl Places {
             let place = kept.map_or(first, |d| d.id);
             // It is not shown twice: beside the same place the first one stays.
             if self.first.place == start || self.other(false) != Some(place) {
-                self.first.show(place);
+                self.show(false, place);
             }
             self.back = None;
             self.old_models_due = true;

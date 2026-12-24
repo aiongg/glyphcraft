@@ -11,6 +11,7 @@ use egui::Id;
 use serde_json::{Map, Value, json};
 
 use super::arrange::Arrangement;
+use crate::places::compare;
 use crate::places::edit::texts::MAX_TEXTS;
 use crate::places::edit::words::MOST as MAX_OWN;
 use crate::places::kern::seen;
@@ -22,6 +23,12 @@ use crate::places::{Place, def};
 enum Rule {
     /// The side that changed it last says what is kept. One that is too large leaves what was kept before.
     Last,
+    /// An object whose entries have nothing to do with one another: of each entry the side that changed it last says what
+    /// is kept. Too large, it stays as it was before.
+    Each,
+    /// A list with the one used last in front, and how many it has at most: what a side brings to the front comes first,
+    /// what the other one has follows.
+    Recent(usize),
     /// The marks of both sides and those kept before are joined. The newer one of a pair counts, and the oldest go when
     /// there are too many.
     Marks(fn(&Value, &Value, usize) -> Value),
@@ -55,7 +62,7 @@ const fn part(name: &'static str, at: &'static [(&'static str, &'static str)], l
 pub const PARTS: &[Part] = &[
     part("edit.texts", &[("edit", "/texts")], 64 * KB, Rule::Texts),
     part("edit.own", &[("edit", "/textPanel/own")], 64 * KB, Rule::Own),
-    part("edit.beside", &[("edit", "/tools/space/compare")], 24 * KB, Rule::Last),
+    part("edit.beside", &[("edit", "/tools/space/compare")], 24 * KB, Rule::Each),
     part("edit.behind", &[("edit", "/layers/behind")], 16 * KB, Rule::Last),
     part("edit.preview", &[("edit", "/preview/words")], 12 * KB, Rule::Last),
     part("edit.previewWeight", &[("edit", "/preview/weight")], 2 * KB, Rule::Last),
@@ -67,11 +74,11 @@ pub const PARTS: &[Part] = &[
     part("features.text", &[("features", "/text")], 12 * KB, Rule::Last),
     part("weights.text", &[("weights", "/text")], 12 * KB, Rule::Last),
     part("weights.place", &[("weights", "/place")], KB, Rule::Last),
-    part("change.used", &[("change", "/used")], 24 * KB, Rule::Last),
-    part("compare.files", &[("compare", "/files")], 28 * KB, Rule::Last),
-    part("proof.texts", &[("proof", "/texts")], 64 * KB, Rule::Last),
+    part("change.used", &[("change", "/used")], 24 * KB, Rule::Each),
+    part("compare.files", &[("compare", "/files")], 28 * KB, Rule::Recent(compare::FILES)),
+    part("proof.texts", &[("proof", "/texts")], 64 * KB, Rule::Each),
     part("release.formats", &[("release", "/files/formats")], KB, Rule::Last),
-    part("release.folders", &[("release", "/files/folders")], 56 * KB, Rule::Last),
+    part("release.folders", &[("release", "/files/folders")], 56 * KB, Rule::Each),
 ];
 
 const fn sum(parts: &[Part]) -> usize {
@@ -157,6 +164,29 @@ fn own(kept: Option<&Value>, was: Option<&Value>, now: Option<&Value>) -> Value 
     Value::Array(all)
 }
 
+/// The entries `kept` with what changed from `was` to `now`.
+fn each(kept: Option<&Value>, was: Option<&Value>, now: Option<&Value>) -> Value {
+    let entries = |value: Option<&Value>| value.and_then(Value::as_object).cloned().unwrap_or_default();
+    let (mut all, was, now) = (entries(kept), entries(was), entries(now));
+    all.retain(|key, _| now.contains_key(key) || !was.contains_key(key));
+    all.extend(now.into_iter().filter(|(key, value)| was.get(key) != Some(value)));
+    Value::Object(all)
+}
+
+/// The list `kept` with what `now` has before the first one of `was` in front, without what was in `was` and is gone, and
+/// at most `most` long.
+fn recent(kept: Option<&Value>, was: Option<&Value>, now: Option<&Value>, most: usize) -> Value {
+    let (was, now) = (list(was), list(now));
+    let mut all: Vec<Value> = now.iter().take_while(|one| was.first() != Some(*one)).cloned().collect();
+    for one in list(kept) {
+        if !all.contains(one) && (now.contains(one) || !was.contains(one)) {
+            all.push(one.clone());
+        }
+    }
+    all.truncate(most);
+    Value::Array(all)
+}
+
 /// The work as it is kept.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Work {
@@ -215,6 +245,9 @@ impl Work {
             (Rule::Marks(join), kept) => join(kept.unwrap_or(&Value::Null), value, part.limit),
             (Rule::Own, kept) => own(kept, None, Some(value)),
             (Rule::Texts, Some(kept)) => texts(kept, value),
+            // What is kept counts where both have an entry.
+            (Rule::Each, kept) => each(Some(value), None, kept),
+            (Rule::Recent(most), kept) => recent(Some(value), None, kept, most),
             (Rule::Last, Some(kept)) if kept.as_str() != Some("") => return,
             _ => value.clone(),
         };
@@ -239,7 +272,7 @@ impl Work {
                 let (kept, whole) = some(list(value.get("texts")), MAX_TEXTS, part.limit.saturating_sub(12));
                 (Some(json!({ "texts": kept })), whole)
             }
-            Rule::Last | Rule::Marks(_) => {
+            Rule::Last | Rule::Each | Rule::Recent(_) | Rule::Marks(_) => {
                 let fits = size(&value) <= part.limit;
                 (fits.then_some(value), fits)
             }
@@ -305,6 +338,11 @@ impl Kept {
         self.given = now;
     }
 
+    /// A place that was just made and handed the work that is kept has it from here on.
+    pub fn met(&mut self, new: Vec<Given>) {
+        self.given.extend(new);
+    }
+
     /// Follows what changed in the places since the last call. `now` is what all of them have, the first side before the
     /// second. A place that went away takes nothing with it.
     pub fn follow(&mut self, now: Vec<Given>) {
@@ -325,6 +363,8 @@ impl Kept {
             let kept = self.work.parts.get(one.part.name);
             let next = match (one.part.rule, &one.value) {
                 (Rule::Own, now) => own(kept, was, now.as_ref()),
+                (Rule::Each, now) => each(kept, was, now.as_ref()),
+                (Rule::Recent(most), now) => recent(kept, was, now.as_ref(), most),
                 (Rule::Last, Some(value)) => value.clone(),
                 (Rule::Last, None) => Value::Null,
                 (Rule::Marks(join), Some(value)) => join(value, kept.unwrap_or(&Value::Null), one.part.limit),
@@ -416,6 +456,8 @@ mod tests {
             (_, Rule::Own) => (json!(["noh"]), json!(["noh", long])),
             (_, Rule::Texts) => (json!({ "texts": [{ "text": "noh" }] }), json!({ "texts": [{ "text": "noh" }, { "text": long }] })),
             (_, Rule::Last) => (json!("noh"), json!(long)),
+            (_, Rule::Each) => (json!({ "own": "noh" }), json!({ "own": long })),
+            (_, Rule::Recent(_)) => (json!(["/noh"]), json!([long])),
         }
     }
 
@@ -447,7 +489,7 @@ mod tests {
             let kept = read["work"].as_object_mut().unwrap().remove(part.name).unwrap_or_default();
             assert!(size(&kept) <= part.limit, "{}", part.name);
             match part.rule {
-                Rule::Last => assert_eq!(kept, Value::Null, "{}", part.name),
+                Rule::Last | Rule::Each | Rule::Recent(_) => assert_eq!(kept, Value::Null, "{}", part.name),
                 Rule::Own | Rule::Texts => assert_eq!(kept, small, "{}: what fits stays", part.name),
                 Rule::Marks(_) => assert!(size(&kept) > part.limit / 2, "{}: only the oldest go", part.name),
             }
@@ -601,6 +643,8 @@ mod tests {
             let fill = |around: usize| "x".repeat(part.limit - around);
             let value = match part.rule {
                 Rule::Last => json!(fill(2)),
+                Rule::Each => json!({ "own": fill(10) }),
+                Rule::Recent(_) => json!([fill(4)]),
                 Rule::Marks(_) => values(part).1,
                 Rule::Own => json!([fill(5)]),
                 Rule::Texts => json!({ "texts": [{ "text": fill(12 + 2 + 11 + 1) }] }),
@@ -658,6 +702,38 @@ mod tests {
         }
     }
 
+    /// A place that shows for the first time on a side has what is kept, and what it changes takes nothing from the other
+    /// side: after a restart both are there.
+    #[test]
+    fn a_side_that_opens_later_has_the_work_and_leaves_it() {
+        use crate::places::frame::arrange::Beside;
+
+        for begins_with in ["proof", "space"] {
+            let window = Arrangement::read(&json!({ "first": { "place": "proof" } }));
+            let mut places = Places::of(window, Setups::default());
+            let typed = |slot: &mut crate::places::frame::Slot, texts: Value| slot.made.get_mut("proof").unwrap().take_work("proof.texts", &texts);
+            let has = |slot: &crate::places::frame::Slot| slot.made["proof"].work().remove(0).1;
+            typed(&mut places.first, json!({ "own": "noh" }));
+            places.beside(Some((begins_with, Beside::Right)));
+            places.show(true, "proof");
+            assert_eq!(has(places.second.as_ref().unwrap()), json!({ "own": "noh" }), "{begins_with}");
+
+            // Both change something before anything is noted.
+            typed(&mut places.first, json!({ "own": "nono" }));
+            typed(places.second.as_mut().unwrap(), json!({ "own": "noh", "story": "hoho" }));
+            let both = json!({ "own": "nono", "story": "hoho" });
+            assert_eq!(places.stored_value()["work"]["proof.texts"], both, "{begins_with}");
+
+            // What a side changed last is kept when the side goes.
+            typed(places.second.as_mut().unwrap(), json!({ "own": "noh" }));
+            places.beside(None);
+            let stored = places.stored_value();
+            assert_eq!(stored["work"]["proof.texts"], json!({ "own": "nono" }), "{begins_with}");
+            let again = Places::of(Arrangement::read(&json!({ "first": { "place": "proof" } })), Setups::read(&stored));
+            assert_eq!(has(&again.first), json!({ "own": "nono" }), "{begins_with}");
+        }
+    }
+
     /// What two sides have of one place, and what is kept of it.
     #[test]
     fn two_sides_are_joined_or_the_last_change_counts() {
@@ -681,6 +757,33 @@ mod tests {
             ),
             ("edit.preview", [json!("a"), json!("a")], [json!("a"), json!("b")], json!("b")),
             ("edit.preview", [json!("a"), json!("b")], [json!("c"), json!("b")], json!("c")),
+            // What one side changed stays when the other one changes something else.
+            (
+                "proof.texts",
+                [json!({"story": "a", "own": "b"}), json!({"story": "a", "own": "b"})],
+                [json!({"story": "a1", "own": "b"}), json!({"story": "a", "own": "b", "sizes": "c"})],
+                json!({"story": "a1", "own": "b", "sizes": "c"}),
+            ),
+            (
+                "proof.texts",
+                [json!({"story": "a", "own": "b"}), json!({"story": "a", "own": "b"})],
+                [json!({"own": "b"}), json!({"story": "a", "own": "b1"})],
+                json!({"own": "b1"}),
+            ),
+            ("proof.texts", [json!({"own": "b"}), json!({"own": "b"})], [json!({"own": "b1"}), json!({"own": "b2"})], json!({"own": "b2"})),
+            (
+                "compare.files",
+                [json!(["/a", "/b"]), json!(["/a", "/b"])],
+                [json!(["/c", "/a", "/b"]), json!(["/d", "/a", "/b"])],
+                json!(["/d", "/c", "/a", "/b"]),
+            ),
+            ("compare.files", [json!(["/a", "/b"]), json!(["/a", "/b"])], [json!(["/b", "/a"]), json!(["/a"])], json!(["/a"])),
+            (
+                "compare.files",
+                [json!(["/1", "/2", "/3", "/4", "/5"]), json!(null)],
+                [json!(["/1", "/2", "/3", "/4", "/5"]), json!(["/7", "/6"])],
+                json!(["/7", "/6", "/1", "/2", "/3", "/4"]),
+            ),
             ("kern.seen", [json!(""), json!("")], [json!("FOne\n1\ta\tb\n"), json!("FOne\n2\ta\tc\n")], json!("FOne\n2\ta\tc\n1\ta\tb\n")),
         ];
         for (name, begin, next, expected) in cases {

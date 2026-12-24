@@ -179,7 +179,7 @@ const SIZES: std::ops::RangeInclusive<f32> = 32.0..=240.0;
 /// How long the font stands still before it is compared again, in seconds.
 const PAUSE: f64 = 0.4;
 /// Most files remembered, and the longest path of one.
-const FILES: usize = 6;
+pub(in crate::places) const FILES: usize = 6;
 const PATH: usize = 4_096;
 /// Whether files can be opened by their path and versions are kept.
 const DISK: bool = cfg!(not(target_arch = "wasm32"));

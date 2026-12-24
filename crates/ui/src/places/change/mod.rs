@@ -263,6 +263,8 @@ pub struct Change {
     doc: Option<u64>,
     ready: Ready,
     recipe: Recipe,
+    /// `recipe` as it was taken up: until it differs, nobody set anything.
+    began: Recipe,
     /// The settings used last, by ready change.
     used: BTreeMap<&'static str, Recipe>,
     /// `None` until one chose: the kind of the letter one holds.
@@ -292,6 +294,7 @@ impl Default for Change {
             doc: None,
             ready: Ready::default(),
             recipe: Recipe::default(),
+            began: Recipe::default(),
             used: BTreeMap::new(),
             group: None,
             typed: String::new(),
@@ -479,6 +482,7 @@ impl Change {
         let width = cx.view.get(&cx.focus.glyph).width;
         self.ready = ready;
         self.recipe = self.used.get(ready.id()).cloned().unwrap_or_else(|| ready.recipe(if width > 0.0 { width } else { cx.view.em() / 2.0 }));
+        self.began = self.recipe.clone();
         self.out.clear();
         self.done = None;
         // Small capitals find their capitals themselves, and small figures begin with the figures.
@@ -492,8 +496,15 @@ impl Change {
         }
     }
 
+    /// The settings of the ready change that shows, when somebody set them.
+    fn set(&self) -> Option<&Recipe> {
+        (self.recipe != self.began || self.used.contains_key(self.ready.id())).then_some(&self.recipe)
+    }
+
     fn keep_used(&mut self) {
-        self.used.insert(self.ready.id(), self.recipe.clone());
+        if let Some(recipe) = self.set().cloned() {
+            self.used.insert(self.ready.id(), recipe);
+        }
     }
 
     fn stop(&mut self) {
@@ -846,6 +857,7 @@ impl Place for Change {
         if let Some(ready) = state.get("ready").and_then(Value::as_str).and_then(Ready::of) {
             self.ready = ready;
             self.recipe = self.used.get(ready.id()).cloned().unwrap_or_else(|| ready.recipe(500.0));
+            self.began = self.recipe.clone();
         }
         self.how = match state.get("how").and_then(Value::as_str) {
             Some("beside") => How::Beside,
@@ -859,7 +871,7 @@ impl Place for Change {
 
     fn work(&self) -> Vec<(&'static str, Value)> {
         let mut used: serde_json::Map<String, Value> = self.used.iter().map(|(id, r)| ((*id).to_string(), json!(r))).collect();
-        used.insert(self.ready.id().to_string(), json!(self.recipe));
+        used.extend(self.set().map(|recipe| (self.ready.id().to_string(), json!(recipe))));
         vec![("change.used", Value::Object(used))]
     }
 
@@ -871,6 +883,7 @@ impl Place for Change {
         }
         if let Some(recipe) = self.used.get(self.ready.id()) {
             self.recipe = recipe.clone();
+            self.began = self.recipe.clone();
         }
     }
 }
