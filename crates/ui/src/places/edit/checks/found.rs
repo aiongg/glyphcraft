@@ -3,13 +3,13 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-/// What a result means for the files; only [`Grade::Detail`] is left out of the sign, the number of faults and Fix all.
+/// What a result means for the files; only [`Grade::Detail`] is left out of the sign, the number of faults and Fix All.
 pub use glyphcraft_engine::audit_grade::{AuditGrade as Grade, Writing};
 use glyphcraft_engine::{AUDIT_NOT_COMPILED, AuditMemory, Session};
 use glyphcraft_model::{Features, Font};
 use serde_json::{Value, json};
 
-use super::blending;
+use super::{blending, unattached};
 use crate::app::timing;
 use crate::places::release::letters;
 use crate::places::release::work::Desk;
@@ -18,7 +18,7 @@ use crate::shell::font_info_tabs::{EntryKey, EntryKind};
 
 /// Most letters one kind of fault keeps; [`Kind::count`] counts them all.
 const MAX_LETTERS: usize = 20_000;
-/// Most messages a fault of the whole font keeps.
+/// Most reasons one keeps why files could not be made, and most characters a fault names.
 const MAX_SAID: usize = 8;
 /// Most points a letter keeps of its fault, to select them.
 const MAX_POINTS: usize = 200;
@@ -34,7 +34,7 @@ const TRIED_FONT: usize = 5_000;
 /// Most drawings, letters times weights, of a font that is checked without being asked. A look takes up to 84 KB for each
 /// (measured with 131,070), so that it stays under 2 GB.
 const UNASKED: usize = 20_000;
-/// Most times Fix all repairs and looks again: a repair can bring up what another check has to say.
+/// Most times Fix All repairs and looks again: a repair can bring up what another check has to say.
 const ROUNDS: usize = 6;
 
 /// The checks that say of many letters at once that they have no drawing.
@@ -43,7 +43,7 @@ const EMPTY_LETTERS: [&str; 2] = ["check.glyphset.emptyLetters", "check.outlines
 /// The groups of checks whose faults one sees while drawing.
 const OF_A_LETTER: [&str; 6] = ["outlines", "components", "anchors", "metrics", "color", "variations"];
 
-/// Where a fault is repaired, in the order of the list.
+/// Where a fault is repaired.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Repair {
     Drawing,
@@ -57,23 +57,6 @@ pub enum Repair {
 }
 
 impl Repair {
-    pub const ALL: [Repair; 8] =
-        [Repair::Drawing, Repair::Spacing, Repair::Kerning, Repair::Marks, Repair::Features, Repair::Weights, Repair::Letters, Repair::Files];
-
-    /// The name of its section, for what is folded.
-    pub fn id(self) -> &'static str {
-        match self {
-            Repair::Drawing => "checks.drawing",
-            Repair::Spacing => "checks.spacing",
-            Repair::Kerning => "checks.kerning",
-            Repair::Marks => "checks.marks",
-            Repair::Features => "checks.features",
-            Repair::Weights => "checks.weights",
-            Repair::Letters => "checks.letters",
-            Repair::Files => "checks.files",
-        }
-    }
-
     /// By the group of the check. `glyph`: the fault is in a letter, not in the font.
     pub fn of(group: &str, glyph: bool) -> Repair {
         match group {
@@ -148,8 +131,6 @@ pub struct Letter {
     pub layer: Option<String>,
     pub points: Vec<[usize; 2]>,
     pub spot: Option<Spot>,
-    /// The first message.
-    pub said: String,
 }
 
 /// What tells one kind from another: its check, what it is about and what it means.
@@ -160,9 +141,8 @@ pub type KindKey = (String, About, Grade);
 pub struct Kind {
     pub check: String,
     pub grade: Grade,
-    /// What it is called, and what the check looks for.
+    /// What the engine calls it.
     pub label: String,
-    pub description: String,
     pub repair: Repair,
     pub about: About,
     pub worst: Severity,
@@ -172,8 +152,6 @@ pub struct Kind {
     pub field: Option<String>,
     /// The place in the feature code the first one names.
     pub spot: Option<Spot>,
-    /// For a fault of the font: what was found, how often, and what can be repaired.
-    pub said: Vec<String>,
     /// The characters it is about, by the checks that name some.
     pub characters: BTreeSet<u32>,
     pub count: usize,
@@ -183,6 +161,43 @@ pub struct Kind {
 }
 
 impl Kind {
+    /// The kind of the pairs [`unattached`] found; `None` without any.
+    fn unattached(pairs: Vec<(Arc<str>, Arc<str>)>) -> Option<Kind> {
+        let letters: Vec<Letter> = pairs
+            .into_iter()
+            .take(MAX_LETTERS)
+            .map(|(base, mark)| Letter {
+                name: base,
+                second: Some(mark),
+                count: 1,
+                fixable: 0,
+                safe: 0,
+                ignored: false,
+                worst: Severity::Warn,
+                master: None,
+                layer: None,
+                points: Vec::new(),
+                spot: None,
+            })
+            .collect();
+        (!letters.is_empty()).then(|| Kind {
+            check: unattached::CHECK.to_string(),
+            grade: Grade::Fault,
+            label: "Not in the features".to_string(),
+            repair: Repair::Features,
+            about: About::Pairs,
+            worst: Severity::Warn,
+            count: letters.len(),
+            letters,
+            field: None,
+            spot: None,
+            characters: BTreeSet::new(),
+            fixable: 0,
+            safe: 0,
+            ignored: 0,
+        })
+    }
+
     pub fn key(&self) -> KindKey {
         (self.check.clone(), self.about, self.grade)
     }
@@ -190,11 +205,6 @@ impl Kind {
     /// Something in the files is wrong, or can't be written.
     pub fn fault(&self) -> bool {
         self.grade > Grade::Detail
-    }
-
-    /// Fix all leaves it to a person: every repair of it can change how a text looks.
-    pub fn left_alone(&self) -> bool {
-        self.fault() && self.fixable > 0 && self.safe == 0
     }
 }
 
@@ -209,6 +219,8 @@ pub struct Found {
     pub unmade: Vec<String>,
     /// What the next run need not examine again.
     pub memory: Option<AuditMemory>,
+    /// The answer of the engine, for the report one saves.
+    pub report: Arc<Value>,
 }
 
 /// What to look at.
@@ -254,8 +266,14 @@ pub fn look(session: &mut Session, desk: &Desk, scope: &Scope, memory: Option<Au
     let writing = session.font().map(|font| Writing::of(font, overlaps_stay)).map_err(|e| e.to_string())?;
     let empty: Arc<[Arc<str>]> = letters::empty(session).into();
     let none = empty.iter().cloned().collect();
-    let kinds = kinds(report.get("results"), &checks(&listed), writing, &none, letters::drawn(session));
-    Ok(Found { kinds, empty, unmade: unmade(&report), memory })
+    let mut kinds = kinds(report.get("results"), &checks(&listed), writing, &none, letters::drawn(session));
+    let apart = match scope {
+        Scope::Source => unattached::unattached(session),
+        Scope::Letter(name) => unattached::unattached(session).into_iter().filter(|(base, mark)| base == name || mark == name).collect(),
+        Scope::Files => Vec::new(),
+    };
+    kinds.extend(Kind::unattached(apart).map(Arc::new));
+    Ok(Found { kinds, empty, unmade: unmade(&report), memory, report: Arc::new(report) })
 }
 
 /// How many faults there are in all, without the details.
@@ -263,7 +281,7 @@ pub fn faults<'a>(kinds: impl IntoIterator<Item = &'a Arc<Kind>>) -> usize {
     kinds.into_iter().filter(|kind| kind.fault()).map(|kind| kind.count).sum()
 }
 
-/// What Fix all does, tried on a copy of the font.
+/// What Fix All does, tried on a copy of the font.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tried {
     /// The parameters of the calls of `audit.fix`, one after the other.
@@ -272,8 +290,6 @@ pub struct Tried {
     pub fewer: usize,
     /// The font after them, which shares with the one before what they left alone.
     pub font: Option<Arc<Font>>,
-    /// The faults that are there then, by kind.
-    pub left: BTreeMap<KindKey, usize>,
 }
 
 /// What [`try_all`] begins with.
@@ -322,8 +338,7 @@ pub fn try_all(session: &mut Session, desk: &Desk, start: Start) -> Result<Tried
         if left < least {
             least = left;
             let font = Arc::clone(&session.doc().map_err(|e| e.to_string())?.font);
-            let there = kinds.iter().filter(|kind| kind.fault()).map(|kind| (kind.key(), kind.count)).collect();
-            best = Tried { calls: calls.clone(), fewer: before.saturating_sub(left), font: Some(font), left: there };
+            best = Tried { calls: calls.clone(), fewer: before.saturating_sub(left), font: Some(font) };
         }
     }
     Ok(best)
@@ -469,13 +484,12 @@ impl Profiles {
 #[derive(Clone, Debug, Default)]
 pub struct Check {
     pub label: String,
-    pub description: String,
     pub group: String,
 }
 
 fn checks(listed: &Value) -> HashMap<String, Check> {
     let list = listed.get("checks").and_then(Value::as_array).into_iter().flatten().take(MAX_CHECKS);
-    list.map(|c| (text(c, "id"), Check { label: text(c, "label"), description: text(c, "description"), group: text(c, "group") })).collect()
+    list.map(|c| (text(c, "id"), Check { label: text(c, "label"), group: text(c, "group") })).collect()
 }
 
 /// The pair a result is about.
@@ -549,14 +563,12 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, writing: 
                 check: item.check.clone(),
                 grade,
                 label: known.map(|c| c.label.clone()).filter(|l| !l.is_empty()).unwrap_or_else(|| item.check.clone()),
-                description: known.map(|c| c.description.clone()).unwrap_or_default(),
                 repair: Repair::of(group, about == About::Letters),
                 about,
                 worst: Severity::Info,
                 letters: Vec::new(),
                 field: None,
                 spot: None,
-                said: Vec::new(),
                 characters: BTreeSet::new(),
                 count: 0,
                 fixable: 0,
@@ -598,12 +610,7 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, writing: 
         if kind.spot.is_none() {
             kind.spot = spot.clone();
         }
-        let Some(key) = key else {
-            if kind.said.len() < MAX_SAID && !kind.said.contains(&item.message) {
-                kind.said.push(item.message);
-            }
-            continue;
-        };
+        let Some(key) = key else { continue };
         if let Some(letter) = there.and_then(|i| kind.letters.get_mut(i)) {
             letter.count += 1;
             letter.fixable += usize::from(item.fixable);
@@ -627,7 +634,6 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, writing: 
                 layer: item.layer.filter(|id| !id.is_empty()),
                 points,
                 spot,
-                said: item.message,
             });
         }
     }
@@ -646,7 +652,7 @@ mod tests {
     use super::*;
 
     fn check(group: &str) -> Check {
-        Check { label: group.to_uppercase(), description: String::new(), group: group.into() }
+        Check { label: group.to_uppercase(), group: group.into() }
     }
 
     #[test]
@@ -859,7 +865,7 @@ mod tests {
                 s.execute("path.addRectangle", &json!({"glyph": name, "x": 60, "y": low, "width": 400, "height": 500})).unwrap();
             }
             let kinds = all(&mut s, &[Scope::Source, Scope::Files]);
-            let faults: Vec<_> = kinds.iter().filter(|kind| kind.fault()).map(|kind| (&kind.check, &kind.said, &kind.letters)).collect();
+            let faults: Vec<_> = kinds.iter().filter(|kind| kind.fault()).map(|kind| (&kind.check, kind.count, &kind.letters)).collect();
             assert!(faults.is_empty(), "{from} with {drawn:?}: {faults:?}");
         }
     }

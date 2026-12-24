@@ -1,77 +1,69 @@
-//! The Layers panel of Edit: the held letter's drawings, what stands behind it only to look at, its color layers and
-//! its shapes.
+//! The panel Layers of Edit: the drawing of the glyph with its paths, the range and intermediate drawings, the kept
+//! versions, the color layers and the background, as one tree with a row of buttons under it.
 //!
 //! | Module | Holds |
 //! |---|---|
-//! | [`own`] | the drawing, the sketch, saved versions, alternate and in-between drawings, shapes |
-//! | [`behind`] | letters and pictures behind the drawing |
-//! | [`color`] | the list of color layers; the colors themselves are in `edit/color` |
-//! | [`rows`] | the rows of the lists |
-//! | [`take`] | taking a version back: the whole letter, or the chosen points |
-//! | [`special`] | adding alternate and in-between drawings, where they apply, the menu of a row |
+//! | [`tree`] | the rows of the tree |
+//! | [`act`] | what presses, drags, menus and buttons do |
+//! | [`behind`] | glyphs and pictures behind the drawing |
+//! | [`color`] | adding color layers; the colors are in `edit/color` |
+//! | [`take`] | taking a version back: the whole glyph, or the chosen nodes |
+//! | [`special`] | adding range and intermediate drawings, and where they apply |
 //!
 //! Nothing here depends on the tool that is on. [`show`] is the panel's content; [`Layers::behind`] and [`paint`] put
 //! what stands behind under the drawing.
 
+mod act;
 pub(super) mod behind;
 mod color;
-mod own;
-mod rows;
+mod forms;
 mod special;
 mod take;
+mod tree;
 
+use std::cell::RefCell;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Shape, Ui, pos2, vec2};
+use egui::{Shape, Stroke, Ui};
+use glyphcraft_engine::cmd::is_drawing_layer;
+use glyphcraft_model::{Font, Glyph, Layer};
 use serde_json::{Value, json};
 
+pub(crate) use self::act::{menu_picked, menu_rows};
 pub use self::behind::{Thing, paint};
 pub use self::special::TAG;
+use self::tree::Key;
 use super::Canvas;
 use super::color::Colors;
 use crate::places::PlaceCx;
-use crate::places::kit::{self, Icon};
+use crate::places::kit::{Icon, panel};
 use crate::places::properties::Thing as Chosen;
-use crate::places::tokens::{Look, font, gap, size};
+use crate::places::tokens::Look;
+use crate::shell::masters;
+
+/// The key of the version that is the glyph as the file has it.
+pub(super) const SAVED: &str = "saved";
 
 craft::ui::words! {
     /// The words of the Layers panel of Edit.
     pub struct PaneWords {
-        this_letter: "glyphcraftCanvasLayers.thisLetter" = "This glyph";
-        drawing: "glyphcraftCanvasLayers.drawing" = "Drawing: {weight}";
-        parts_only: "glyphcraftCanvasLayers.partsOnly" = "made of components";
-        empty: "glyphcraftCanvasLayers.empty" = "nothing drawn";
-        no_drawing: "glyphcraftCanvasLayers.noDrawing" = "No drawing: {weight}";
-        calculated: "glyphcraftCanvasLayers.calculated" = "Calculated from these weights";
-        add_between: "glyphcraftCanvasLayers.addBetween" = "Add in-between";
-        add_alternate: "glyphcraftCanvasLayers.addAlternate" = "Add alternate";
-        sketch: "glyphcraftCanvasLayers.sketch" = "Background";
-        copy_to_sketch: "glyphcraftCanvasLayers.copyToSketch" = "Copy to background";
-        move_to_sketch: "glyphcraftCanvasLayers.moveToSketch" = "Move to background";
-        move_back: "glyphcraftCanvasLayers.moveBack" = "Move to drawing";
-        copy_back: "glyphcraftCanvasLayers.copyBack" = "Copy to drawing";
-        exchange: "glyphcraftCanvasLayers.exchange" = "Swap with background";
-        empty_sketch: "glyphcraftCanvasLayers.emptySketch" = "Empty background";
-        versions: "glyphcraftCanvasLayers.versions" = "Saved versions";
-        keep: "glyphcraftCanvasLayers.keep" = "Keep version";
-        version: "glyphcraftCanvasLayers.version" = "Version {number}";
-        unnamed: "glyphcraftCanvasLayers.unnamed" = "No name";
-        all: "glyphcraftCanvasLayers.all" = "All {count}";
-        fewer: "glyphcraftCanvasLayers.fewer" = "Fewer";
-        /// Takes the whole letter from a version, in every weight.
-        use_letter: "glyphcraftCanvasLayers.useLetter" = "Use for the glyph";
-        /// Takes only the chosen points from a version.
-        use_points: "glyphcraftCanvasLayers.usePoints" = "Use for {count} nodes";
-        use_point: "glyphcraftCanvasLayers.usePoint" = "Use for 1 node";
-        /// Puts a version on the canvas, to look at it or to draw in it, and goes back from there.
-        open_version: "glyphcraftCanvasLayers.openVersion" = "Open version";
-        back_to_drawing: "glyphcraftCanvasLayers.backToDrawing" = "Back to drawing";
-        /// At the end of the row of a version that is on the canvas.
-        opened: "glyphcraftCanvasLayers.opened" = "open";
-        between: "glyphcraftCanvasLayers.between" = "In-between: {where}";
-        alternate: "glyphcraftCanvasLayers.alternate" = "Alternate: {where}";
+        version: "glyphcraftCanvasLayers.version" = "Version {when}";
+        layer: "glyphcraftCanvasLayers.layer" = "Layer {number}";
+        path: "glyphcraftCanvasLayers.path" = "Path {number}";
+        image: "glyphcraftCanvasLayers.image" = "Image";
+        background: "glyphcraftCanvasLayers.sketch" = "Background";
+        outline: "glyphcraftCanvasLayers.outline" = "Outline";
+        picture: "glyphcraftCanvasLayers.picture" = "Picture";
+        color: "glyphcraftCanvasLayers.color" = "Color";
+        between: "glyphcraftCanvasLayers.between" = "Intermediate: {where}";
+        alternate: "glyphcraftCanvasLayers.alternate" = "Range: {where}";
+        /// A range layer whose range has no ends yet.
+        to_alternate: "glyphcraftCanvasLayers.toAlternate" = "Range";
+        add_between: "glyphcraftCanvasLayers.addBetween" = "Add Intermediate Layer";
+        add_alternate: "glyphcraftCanvasLayers.addAlternate" = "Add Range Layer\u{2026}";
         from: "glyphcraftCanvasLayers.from" = "From";
         to: "glyphcraftCanvasLayers.to" = "To";
         from_on: "glyphcraftCanvasLayers.fromOn" = "From: {axis}";
@@ -80,71 +72,44 @@ craft::ui::words! {
         no_number: "glyphcraftCanvasLayers.noNumber" = "Not a number: {text}";
         reversed: "glyphcraftCanvasLayers.reversed" = "From is above To";
         outside: "glyphcraftCanvasLayers.outside" = "Outside {ends}";
-        /// The menu of a right click on a drawing.
-        row_menu: "glyphcraftCanvasLayers.rowMenu" = "Drawing";
-        rename: "glyphcraftCanvasLayers.rename" = "Rename";
-        copy_to: "glyphcraftCanvasLayers.copyTo" = "Copy to";
-        to_drawing: "glyphcraftCanvasLayers.toDrawing" = "Drawing";
-        turn_into: "glyphcraftCanvasLayers.turnInto" = "Turn into";
-        to_alternate: "glyphcraftCanvasLayers.toAlternate" = "Alternate";
-        to_between: "glyphcraftCanvasLayers.toBetween" = "In-between";
-        to_version: "glyphcraftCanvasLayers.toVersion" = "Version";
-        delete: "glyphcraftCanvasLayers.delete" = "Delete";
-        remove_drawing: "glyphcraftCanvasLayers.removeDrawing" = "Delete drawing";
-        shapes: "glyphcraftCanvasLayers.shapes" = "Shapes and components";
-        path: "glyphcraftCanvasLayers.path" = "Shape {number}";
-        /// Beside a shape.
-        points: "glyphcraftCanvasLayers.points" = "{count} nodes";
-        point: "glyphcraftCanvasLayers.point" = "1 node";
-        part: "glyphcraftCanvasLayers.part" = "Component: {name}";
-        image: "glyphcraftCanvasLayers.image" = "Image";
-        every_weight: "glyphcraftCanvasLayers.everyWeight" = "Every weight";
-        behind: "glyphcraftCanvasLayers.behind" = "Behind";
-        type_letters: "glyphcraftCanvasLayers.typeLetters" = "Add glyphs";
-        unknown: "glyphcraftCanvasLayers.unknown" = "Not in font: {name}";
-        full: "glyphcraftCanvasLayers.full" = "Take one out first";
-        same: "glyphcraftCanvasLayers.same" = "Same glyph";
-        other_weights: "glyphcraftCanvasLayers.otherWeights" = "Other weights";
-        saved: "glyphcraftCanvasLayers.saved" = "Last saved";
-        /// In its place for a font whose file is only read, such as a compiled one.
-        as_opened: "glyphcraftCanvasLayers.asOpened" = "As opened";
-        from_font: "glyphcraftCanvasLayers.fromFont" = "From {font}";
-        font_file: "glyphcraftCanvasLayers.fontFile" = "Font file";
-        gone: "glyphcraftCanvasLayers.gone" = "no such glyph";
-        closed: "glyphcraftCanvasLayers.closed" = "font closed";
+        to_version: "glyphcraftCanvasLayers.toVersion" = "Turn into Version";
+        use_letter: "glyphcraftCanvasLayers.useLetter" = "Move to Top";
+        use_points: "glyphcraftCanvasLayers.usePoints" = "Use {count} Nodes";
+        use_point: "glyphcraftCanvasLayers.usePoint" = "Use 1 Node";
+        saved: "glyphcraftCanvasLayers.saved" = "Last Saved";
+        as_opened: "glyphcraftCanvasLayers.asOpened" = "As Opened";
+        full: "glyphcraftCanvasLayers.full" = "Background is full";
         unreadable: "glyphcraftCanvasLayers.unreadable" = "cannot be read";
-        line_up: "glyphcraftCanvasLayers.lineUp" = "Align";
-        left: "glyphcraftCanvasLayers.left" = "Left side";
-        stem: "glyphcraftCanvasLayers.stem" = "First stem";
-        center: "glyphcraftCanvasLayers.center" = "Center";
-        right: "glyphcraftCanvasLayers.right" = "Right side";
-        take_out: "glyphcraftCanvasLayers.takeOut" = "Take out";
-        draw_it: "glyphcraftCanvasLayers.drawIt" = "Draw this glyph";
-        other_letter: "glyphcraftCanvasLayers.otherLetter" = "Another glyph";
-        similar: "glyphcraftCanvasLayers.similar" = "Similar shapes";
-        picture: "glyphcraftCanvasLayers.picture" = "Picture";
-        picture_note: "glyphcraftCanvasLayers.pictureNote" = "in font";
-        picture_gone: "glyphcraftCanvasLayers.pictureGone" = "File missing";
-        choose_picture: "glyphcraftCanvasLayers.choosePicture" = "Choose picture\u{2026}";
-        move_picture: "glyphcraftCanvasLayers.movePicture" = "Move or resize";
-        trace: "glyphcraftCanvasLayers.trace" = "Trace to outlines";
-        remove_picture: "glyphcraftCanvasLayers.removePicture" = "Remove picture";
     }
 }
 
-/// What the panel keeps: what stands behind, what is shown, and what it read of the font.
+/// What the panel keeps: what stands behind, what is shown and selected, and what it read of the font.
 pub struct Layers {
     behind: behind::Behind,
-    /// The sketch and the picture show.
+    /// The background shows, and in it the outline and the picture.
+    background: bool,
     sketch: bool,
     picture: bool,
-    /// The letter of the last pass.
+    /// The layers to draw on that are hidden, by id.
+    hidden: HashSet<String>,
+    /// The glyph of the last pass.
     held: Arc<str>,
-    own: own::Own,
     /// A drawing that was just made and is to be shown.
     new: Option<special::New>,
-    /// The row whose values Properties shows: a picture, a glyph or a style of the background, a color layer. `None` for a
-    /// drawing and for what lies in it, which Properties reads from the selection on the canvas.
+    /// The rows that are selected, the one pressed first at the start. Empty: the drawing on the canvas is.
+    rows: Vec<Key>,
+    /// The rows that are folded otherwise than they begin.
+    turned: HashSet<Key>,
+    renaming: Option<Key>,
+    dragged: Option<Key>,
+    /// The glyph whose users are listed under the tree.
+    users: Option<Arc<str>>,
+    /// What the menu of the panel was asked for, done when the panel shows.
+    asked: Option<&'static str>,
+    /// What is typed into the field that finds a glyph for the background.
+    find: String,
+    pictures: tree::Pictures,
+    /// The row whose values Properties shows, when it has a form. `None` for what Properties reads from the canvas.
     pub selected: Option<Chosen>,
     /// What is kept about colors.
     pub color: Colors,
@@ -156,11 +121,20 @@ impl Default for Layers {
     fn default() -> Self {
         Layers {
             behind: behind::Behind::default(),
+            background: true,
             sketch: true,
             picture: true,
+            hidden: HashSet::new(),
             held: Arc::default(),
-            own: own::Own::default(),
             new: None,
+            rows: Vec::new(),
+            turned: HashSet::new(),
+            renaming: None,
+            dragged: None,
+            users: None,
+            asked: None,
+            find: String::new(),
+            pictures: tree::Pictures::default(),
             selected: None,
             color: Colors::default(),
             below: Vec::new(),
@@ -169,7 +143,7 @@ impl Default for Layers {
 }
 
 impl Layers {
-    /// What belongs to the letter one left goes.
+    /// What belongs to the glyph one left goes.
     fn follow(&mut self, cx: &mut PlaceCx<'_>) {
         if self.held == cx.focus.glyph {
             return;
@@ -177,8 +151,9 @@ impl Layers {
         let first = self.held.is_empty();
         self.held = Arc::clone(&cx.focus.glyph);
         self.behind.leave();
-        self.own = own::Own::default();
-        (self.new, self.selected) = (None, None);
+        self.rows.clear();
+        self.turned.clear();
+        (self.new, self.selected, self.renaming, self.dragged, self.users) = (None, None, None, None, None);
         if !first && cx.old_window().view.edit_background {
             cx.fire(CommandRef::with_params("path.editBackground", json!({ "on": false })));
         }
@@ -187,6 +162,10 @@ impl Layers {
     /// Once at the beginning of a pass of Edit, whether the panel is open or not.
     pub fn pass(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         self.follow(cx);
+        // What is selected on the canvas shows in Properties instead of a row.
+        if cx.old_window().tools.selection.len() > 0 {
+            self.selected = None;
+        }
         if self.new.is_some()
             && let Some(glyph) = cx.view.doc.font.glyph(&cx.focus.glyph).cloned()
         {
@@ -194,20 +173,38 @@ impl Layers {
         }
     }
 
-    /// The outlines behind the held letter, for [`paint`].
+    /// The outlines behind the held glyph, for [`paint`].
     pub fn behind(&mut self, cx: &mut PlaceCx<'_>, look: &Look) -> Vec<Thing> {
         self.follow(cx);
-        self.behind.things(cx, look)
+        let mut things = if self.background { self.behind.things(cx, look) } else { self.behind.compared_things(cx, look) };
+        let font = Arc::clone(&cx.view.doc.font);
+        let held = Arc::clone(&cx.focus.glyph);
+        let Some(glyph) = font.glyph(&held) else { return things };
+        let Some(master) = cx.view.weight().and_then(|w| w.drawn.clone()) else { return things };
+        let shown = shown(&font, cx, glyph).unwrap_or_default();
+        let layers = glyph.layers.iter().filter(|l| l.master == master && is_drawing_layer(l));
+        for layer in layers.filter(|l| self.background && l.id != shown && !self.hidden.contains(&l.id)) {
+            if let Some(drawn) = self.behind.outline(&font, &held, &layer.id) {
+                things.push(Thing::line(drawn, Stroke::new(1.25, look.good)));
+            }
+        }
+        // While one draws on a layer, the drawing of the glyph stays in sight.
+        if glyph.layers.iter().any(|l| l.id == shown && is_drawing_layer(l))
+            && let Some(drawn) = self.behind.outline(&font, &held, &master)
+        {
+            things.push(Thing::line(drawn, Stroke::new(1.25, look.pale)));
+        }
+        things
     }
 
-    /// Whether the letter's picture is to be painted.
+    /// Whether the glyph's picture is to be painted.
     pub fn picture_shows(&self) -> bool {
-        self.picture
+        self.background && self.picture
     }
 
-    /// Whether the letter's sketch is to be painted.
+    /// Whether the outline in the background is to be painted.
     pub fn sketch_shows(&self) -> bool {
-        self.sketch
+        self.background && self.sketch
     }
 
     pub fn save(&self) -> Value {
@@ -223,21 +220,32 @@ impl Layers {
     fn ui(&mut self, ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>) {
         self.follow(cx);
         let words = Env::of(ui).words::<PaneWords>();
-        if canvas.held().is_none_or(|(_, letter)| letter.name.is_empty()) || cx.view.doc.font.glyph(&cx.focus.glyph).is_none() {
-            return;
+        let font = Arc::clone(&cx.view.doc.font);
+        let glyph = font.glyph(&cx.focus.glyph).filter(|_| canvas.held().is_some_and(|(_, l)| !l.name.is_empty())).cloned();
+        let master = cx.view.weight().and_then(|w| w.drawn.clone());
+        let here = glyph.zip(master).filter(|(g, m)| g.layer(m).is_some());
+        if let Some(asked) = self.asked.take()
+            && let Some((glyph, master)) = &here
+        {
+            self.act_menu(ui, cx, asked, glyph, master, &words);
         }
-        egui::ScrollArea::vertical().id_salt(cx.slot.with("layers")).auto_shrink([false, false]).show(ui, |ui| {
-            let room = ui.available_rect_before_wrap();
-            let reaches = special::reaches(&cx.view.doc.font);
-            self.letter(ui, cx, &reaches, &words);
-            self.new_layer(ui, room, cx, &reaches, &words);
-            self.colors(ui, cx);
-            self.versions(ui, cx, &words);
-            // Over the shapes, which can be many.
-            self.behind_section(ui, cx, &words);
-            self.shapes(ui, cx, &words);
-            ui.add_space(gap::XL);
-        });
+        // The tree and the row under it take turns with the panel.
+        let both = RefCell::new((self, cx));
+        panel::body_and_foot(
+            ui,
+            "layers",
+            |ui| {
+                let Some((glyph, master)) = &here else { return };
+                let (layers, cx) = &mut *both.borrow_mut();
+                let reaches = special::reaches(&font);
+                layers.tree(ui, cx, &font, glyph, master, &reaches, &words);
+                layers.under(ui, cx, &font, glyph, &reaches, &words);
+            },
+            |ui| {
+                let (layers, cx) = &mut *both.borrow_mut();
+                layers.foot(ui, cx, here.as_ref().map(|(g, m)| (&**g, m.as_str())), &words);
+            },
+        );
     }
 }
 
@@ -248,32 +256,39 @@ pub fn show(ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
     canvas.layers = layers;
 }
 
-/// A line of quiet words that wraps.
-fn note(ui: &mut Ui, words: &str) {
-    let look = Look::of(ui);
-    let galley = ui.painter().layout(words.to_string(), font(size::SMALL), look.quiet, ui.available_width().max(1.0));
-    let rect = ui.allocate_space(galley.size()).1;
-    ui.painter().galley(rect.min, galley, look.quiet);
+/// A kept copy of a drawing.
+pub(super) fn is_version(layer: &Layer) -> bool {
+    !layer.is_master_layer() && layer.info.attrs.is_empty() && !is_drawing_layer(layer)
 }
 
-/// A button on the full width: an icon and up to three words.
-pub(super) fn wide(ui: &mut Ui, icon: Icon, words: &str) -> bool {
-    wide_if(ui, icon, words, true)
+pub(super) fn is_special(layer: &Layer) -> bool {
+    !layer.is_master_layer() && (!layer.info.attrs.coordinates.is_empty() || !layer.info.attrs.axis_rules.is_empty())
 }
 
-/// [`wide`], gray and without a use while not `enabled`.
-pub(super) fn wide_if(ui: &mut Ui, icon: Icon, words: &str, enabled: bool) -> bool {
-    let look = Look::of(ui);
-    let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
-    let response = kit::press(ui, rect, ui.scope_id().with(("layers do", words)), words, enabled);
-    if enabled && response.hovered() {
-        ui.painter().rect_filled(rect, look.radius, look.hover);
+pub(super) fn name_of(layer: &Layer) -> &str {
+    layer.info.name.as_deref().unwrap_or_default()
+}
+
+/// The id of the drawing the canvas shows for `glyph`.
+pub(super) fn shown(font: &Font, cx: &mut PlaceCx<'_>, glyph: &Glyph) -> Option<String> {
+    masters::shown_layer(font, &cx.old_window().view.layers, glyph).map(|l| l.id.clone())
+}
+
+pub(super) fn edit_sketch(cx: &mut PlaceCx<'_>, on: bool) {
+    if cx.old_window().view.edit_background != on {
+        cx.fire(CommandRef::with_params("path.editBackground", json!({ "on": on })));
     }
-    kit::controls::focus_ring(ui, &response, rect, look);
-    let icon = kit::mark(ui, pos2(rect.left() + gap::XS, rect.center().y), icon, "", if enabled { look.icon } else { look.quiet });
-    let from = pos2(icon.right() + gap::S, rect.center().y);
-    kit::lay_line(ui, from, words, font(size::TEXT), if enabled { look.text } else { look.quiet }, rect.right() - from.x);
-    enabled && response.clicked()
+}
+
+/// A button on the full width: an icon and a few words.
+pub(super) fn wide(ui: &mut Ui, icon: Icon, words: &str) -> bool {
+    let rect = panel::one(ui);
+    panel::Button::new(words).icon(icon).show(ui, rect).clicked()
+}
+
+/// A line of quiet words.
+pub(super) fn note(ui: &mut Ui, words: &str) {
+    panel::empty(ui, words);
 }
 
 pub(super) fn step(command: &str, params: Value) -> Value {

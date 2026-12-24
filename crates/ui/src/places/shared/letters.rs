@@ -8,21 +8,23 @@ use std::sync::Arc;
 
 use craft::ui::contract::Entry as Choice;
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align, Align2, Layout, Pos2, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::ColorLabel;
+use serde_json::{Value, json};
 
 use super::cell::{self, Cell};
 use super::doc::Doc;
 use super::ink::Ink;
 use super::order::{Kind, Order};
 use super::store::View;
+use crate::places::kit::panel::{Number, Slider, Turn};
 use crate::places::kit::{self, say};
-use crate::places::tokens::{Look, bold, font, gap, size};
+use crate::places::tokens::{Look, bold, font, gap, part, size};
 
 craft::ui::words! {
     /// The words of the list of letters.
     pub struct LetterWords {
-        find: "glyphcraftLetters.find" = "Find a glyph";
+        find: "glyphcraftLetters.find" = "Find glyph";
         sets: "glyphcraftLetters.sets" = "Which glyphs";
         all: "glyphcraftLetters.all" = "All glyphs";
         found: "glyphcraftLetters.found" = "Found";
@@ -30,14 +32,14 @@ craft::ui::words! {
         beside: "glyphcraftLetters.beside" = "On the same base glyph";
         nothing: "glyphcraftLetters.nothing" = "Nothing found";
         empty: "glyphcraftLetters.empty" = "No glyphs";
-        upper: "glyphcraftLetters.upper" = "Capitals";
+        upper: "glyphcraftLetters.upper" = "Uppercase";
         lower: "glyphcraftLetters.lower" = "Lowercase";
-        letter: "glyphcraftLetters.letter" = "Letters";
+        letter: "glyphcraftLetters.letter" = "Other letters";
         figure: "glyphcraftLetters.figure" = "Figures";
         punctuation: "glyphcraftLetters.punctuation" = "Punctuation";
         symbol: "glyphcraftLetters.symbol" = "Symbols";
         blank: "glyphcraftLetters.blank" = "Spaces";
-        upper_accented: "glyphcraftLetters.upperAccented" = "Accented capitals";
+        upper_accented: "glyphcraftLetters.upperAccented" = "Accented uppercase";
         lower_accented: "glyphcraftLetters.lowerAccented" = "Accented lowercase";
         alternate: "glyphcraftLetters.alternate" = "Alternates";
         mark: "glyphcraftLetters.mark" = "Marks";
@@ -46,6 +48,8 @@ craft::ui::words! {
         redraw: "glyphcraftLetters.redraw" = "To redraw";
         done: "glyphcraftLetters.done" = "Done";
         no_mark: "glyphcraftLetters.noMark" = "No mark";
+        glyph_size: "glyphcraftLetters.glyphSize" = "Glyph size";
+        reset_size: "glyphcraftLetters.resetSize" = "Reset Size";
     }
 }
 
@@ -116,6 +120,10 @@ const HEAD: f32 = 28.0;
 const SIDE: f32 = 10.0;
 /// Most letters a search shows.
 const FOUND: usize = 500;
+/// The sizes of the letters in the panel Glyphs, in points to the em, the one it has at first and the common ones.
+const SIZES: std::ops::RangeInclusive<f32> = 14.0..=96.0;
+const USUAL: f32 = 28.0;
+const COMMON: [f64; 5] = [20.0, 28.0, 36.0, 48.0, 72.0];
 
 struct Place {
     /// The place in the order.
@@ -147,6 +155,7 @@ struct Laid {
     /// The marks follow the font.
     revision: u64,
     captions: bool,
+    size: u32,
 }
 
 /// The list's state: one per place that shows it.
@@ -163,6 +172,20 @@ pub struct Letters {
     held: Option<Arc<str>>,
     /// The field wants the keyboard.
     pub focus_find: bool,
+    /// The size of the letters in points to the em, where it can be changed ([`Letters::panel`]).
+    points: Option<f32>,
+    /// How far down the list is scrolled.
+    offset: f32,
+    /// How much of the list was in view last.
+    seen: f32,
+    /// The letter that keeps its height through a change of size: its place in the list, a height below the top of what one
+    /// sees, and how far down its row that is (0 to 1).
+    anchor: Option<(usize, f32, f32)>,
+    /// The same letter while the pointer rests and the zoom goes on: where the pointer is, the letter's place, and how far
+    /// down its row.
+    under: Option<(Pos2, usize, f32)>,
+    /// The size before the drag of the slider that is going on.
+    before: Option<f32>,
 }
 
 /// What the list draws under a letter.
@@ -196,6 +219,134 @@ impl Letters {
             self.reveal.get_or_insert_with(|| Arc::clone(held));
         }
         self.rows(ui, view, ink, held, caption).or(first)
+    }
+
+    /// [`Letters::show`] over a bottom row with the size of the letters.
+    pub fn panel(&mut self, ui: &mut Ui, view: &View, ink: &Ink, held: &Arc<str>, caption: Option<Caption<'_>>) -> Option<Arc<str>> {
+        let words = Env::of(ui).words::<LetterWords>();
+        let points = *self.points.get_or_insert(USUAL);
+        let all = ui.available_rect_before_wrap();
+        let line = (all.bottom() - part::foot()).max(all.top());
+        let above = Rect::from_min_max(all.min, pos2(all.right(), line));
+        let picked = kit::part(ui, above, "list", Layout::top_down(Align::Min), |ui| self.show(ui, view, ink, held, caption));
+        let look = Look::of(ui);
+        ui.painter().hline(all.x_range(), line + 0.5, look.rule());
+        let under = Rect::from_min_max(pos2(all.left() + part::SIDE, line + 1.0), pos2(all.right() - part::SIDE, all.bottom()));
+        let under = Rect::from_center_size(under.center(), vec2(under.width(), part::field()));
+        let number = Number::new(words.glyph_size.as_str(), Some(f64::from(points)))
+            .range(f64::from(*SIZES.start())..=f64::from(*SIZES.end()))
+            .decimals(0)
+            .common(&COMMON);
+        let turn = Slider::new(number).usual(f64::from(USUAL), words.reset_size.as_str()).show_in(ui, under);
+        match turn {
+            Some(Turn::Begin) => self.before = self.points,
+            Some(Turn::To(to) | Turn::Done(to) | Turn::Put(to)) => self.resize(&view.doc.order, held, to as f32),
+            Some(Turn::Back) => self.resize(&view.doc.order, held, self.before.unwrap_or(USUAL)),
+            None => {}
+        }
+        ui.allocate_rect(all, Sense::hover());
+        picked
+    }
+
+    fn letter(&self) -> f32 {
+        self.points.unwrap_or(LETTER)
+    }
+
+    /// The size of the letters in the panel, for the window to keep.
+    pub fn save(&self) -> Value {
+        json!({ "points": self.points })
+    }
+
+    pub fn restore(&mut self, state: &Value) {
+        if let Some(points) = state.get("points").and_then(Value::as_f64).filter(|p| p.is_finite()) {
+            self.points = Some((points as f32).clamp(*SIZES.start(), *SIZES.end()));
+        }
+    }
+
+    /// A new size for the letters; the one at `held` keeps its height while it is in view, else the first one in view does.
+    fn resize(&mut self, order: &Order, held: &str, to: f32) {
+        if self.points.is_none() || !to.is_finite() {
+            return;
+        }
+        let held = order.at.get(held).copied();
+        let (mut before, mut first, mut found) = (0, None, None);
+        for row in &self.rows {
+            let Row::Letters { y, cells } = row else { continue };
+            let top = y - self.offset;
+            if top >= 0.0 && top < self.seen {
+                first = first.or(Some((before, top)));
+                if let Some(nth) = cells.iter().position(|c| Some(c.entry) == held) {
+                    found = Some((before + nth, top));
+                    break;
+                }
+            }
+            before += cells.len();
+        }
+        self.anchor = found.or(first).map(|(nth, top)| (nth, top, 0.0));
+        self.points = Some(to.clamp(*SIZES.start(), *SIZES.end()));
+    }
+
+    /// Where the row with the letter at the place `nth` of the list stands.
+    fn row_with(&self, nth: usize) -> Option<f32> {
+        let mut before = 0;
+        self.rows.iter().find_map(|row| match row {
+            Row::Letters { y, cells } => {
+                before += cells.len();
+                (nth < before).then_some(*y)
+            }
+            Row::Head { .. } => None,
+        })
+    }
+
+    /// The letter at `at`, measured from the top left of what one sees: its place in the list, and how far down its row that
+    /// is. `step` is the height of a row.
+    fn letter_at(&self, at: Pos2, step: f32) -> Option<(usize, f32)> {
+        let down = at.y + self.offset;
+        let mut before = 0;
+        for row in &self.rows {
+            let Row::Letters { y, cells } = row else { continue };
+            if *y <= down && down < y + step {
+                let nth = cells.iter().position(|c| c.x + c.width >= at.x).unwrap_or(cells.len().saturating_sub(1));
+                return Some((before + nth, (down - y) / step.max(1.0)));
+            }
+            before += cells.len();
+        }
+        None
+    }
+
+    /// Takes the wheel with Cmd or Ctrl, or two fingers: the letter under the pointer keeps its height, else the held one.
+    fn pinch(&mut self, ui: &Ui, order: &Order, held: &str, step: f32) {
+        let whole = ui.available_rect_before_wrap();
+        let Some(points) = self.points.filter(|_| ui.rect_contains_pointer(whole)) else { return };
+        let (by, pointer) = ui.input(|i| (i.zoom_delta(), i.pointer.latest_pos()));
+        let Some(at) = pointer.map(|p| (p - whole.min).to_pos2()).filter(|_| by != 1.0 && by.is_finite()) else { return };
+        // Another letter may be under the pointer after a step: the one the zoom began over stays the one that is kept.
+        let stays = |nth: usize, down: f32| self.row_with(nth).is_some_and(|y| (y + down * step - self.offset - at.y).abs() < 2.0);
+        let began = self.under.filter(|(then, nth, down)| *then == at && stays(*nth, *down)).map(|(_, nth, down)| (nth, down));
+        self.resize(order, held, points * by);
+        if let Some((nth, down)) = began.or_else(|| self.letter_at(at, step)) {
+            self.anchor = Some((nth, at.y, down));
+            self.under = Some((at, nth, down));
+        }
+        ui.ctx().request_repaint();
+    }
+
+    /// The letters the list shows, the first `most` of them.
+    pub fn listed(&self, order: &Order, most: usize) -> Vec<Arc<str>> {
+        let cells = self.rows.iter().flat_map(|row| match row {
+            Row::Letters { cells, .. } => cells.as_slice(),
+            Row::Head { .. } => &[],
+        });
+        cells.take(most).filter_map(|c| order.entries.get(c.entry)).map(|e| Arc::clone(&e.name)).collect()
+    }
+
+    /// The height of a row of letters, and that of the letter in it.
+    fn step(&self, captions: bool) -> (f32, f32) {
+        let tall = match self.points {
+            Some(points) => (points * 1.5).round(),
+            None => LETTER,
+        };
+        (tall + if captions { CAPTION } else { 0.0 } + 2.0, tall)
     }
 
     fn sets(&mut self, ui: &mut Ui, view: &View, words: &LetterWords) {
@@ -238,16 +389,20 @@ impl Letters {
             find: self.find.clone(),
             revision: if marked { view.doc.revision } else { 0 },
             captions,
+            size: self.letter().to_bits(),
         };
         if self.laid.as_ref() == Some(&laid) {
             return;
         }
         self.laid = Some(laid);
         self.rows.clear();
-        let room = (width - 2.0 * SIDE).max(LETTER);
-        let columns = (room / (LETTER * 0.94)).floor().max(1.0);
-        let column = room / columns;
-        let scale = scale_of(view);
+        let room = (width - 2.0 * SIDE).max(self.letter());
+        // Whole points where the size changes, so that letters do not tremble.
+        let column = match self.points {
+            Some(points) => (points * 1.5).round().min(room.floor()),
+            None => room / (room / (LETTER * 0.94)).floor().max(1.0),
+        };
+        let scale = self.scale(view);
         // The advance as drawn at the weight the font starts from: reading it costs no outline, and the rows stay
         // where they are when the weight changes.
         let start = view.doc.weights.get(view.doc.start).and_then(|w| w.drawn.clone());
@@ -256,7 +411,7 @@ impl Letters {
             let layer = glyph.and_then(|g| start.as_deref().and_then(|m| g.layer(m)).or(g.layers.first()));
             layer.map_or(0.0, |l| l.width as f32 * scale)
         };
-        let step = LETTER + if captions { CAPTION } else { 0.0 } + 2.0;
+        let (step, _) = self.step(captions);
         let mut y = 2.0;
         for (title, list) in self.shown(view, words) {
             self.rows.push(Row::Head { y, title, count: list.len() });
@@ -281,7 +436,16 @@ impl Letters {
             y += gap::S;
         }
         self.height = y + 20.0;
-        self.reveal = self.reveal.take().or_else(|| self.held.clone());
+        if self.anchor.is_none() {
+            self.reveal = self.reveal.take().or_else(|| self.held.clone());
+        }
+    }
+
+    fn scale(&self, view: &View) -> f32 {
+        match self.points {
+            Some(points) => points / (view.em() as f32).max(1.0),
+            None => LETTER / (view.em() as f32 * 1.14),
+        }
     }
 
     fn row_of(&self, order: &Order, name: &str) -> Option<f32> {
@@ -295,12 +459,23 @@ impl Letters {
     fn rows(&mut self, ui: &mut Ui, view: &View, ink: &Ink, held: &Arc<str>, caption: Option<Caption<'_>>) -> Option<Arc<str>> {
         let look = Look::of(ui);
         let order = Rc::clone(&view.doc.order);
-        let step = LETTER + if caption.is_some() { CAPTION } else { 0.0 } + 2.0;
+        let (step, tall) = self.step(caption.is_some());
+        let letter = self.letter();
         let target = self.reveal.take().and_then(|name| self.row_of(&order, &name));
-        let scale = scale_of(view);
+        let scale = self.scale(view);
         let mut picked = None;
-        egui::ScrollArea::vertical().id_salt("letters").auto_shrink([false, false]).show_viewport(ui, |ui, seen| {
-            let origin = ui.max_rect().min;
+        let mut area = egui::ScrollArea::vertical().id_salt("letters").auto_shrink([false, false]);
+        let kept = self.anchor.take().and_then(|(nth, at, down)| Some((self.row_with(nth)? + down * step - at).max(0.0)));
+        if let Some(offset) = kept {
+            // What follows reads it before the area says where it stands.
+            self.offset = offset.min((self.height - ui.available_height()).max(0.0));
+            area = area.vertical_scroll_offset(self.offset);
+        }
+        self.pinch(ui, &order, held, step);
+        area.show_viewport(ui, |ui, seen| {
+            let origin = ui.max_rect().min.round();
+            self.offset = seen.top();
+            self.seen = seen.height();
             ui.set_height(self.height);
             if let Some(y) = target
                 && (y < seen.top() + HEAD || y + step > seen.bottom())
@@ -329,14 +504,15 @@ impl Letters {
                             if on || response.hovered() {
                                 ui.painter().rect_filled(rect.shrink2(vec2(1.0, 0.5)), look.radius_chip, if on { look.soft } else { look.hover });
                             }
-                            let room = Rect::from_min_size(rect.min, vec2(rect.width(), LETTER)).shrink(2.0);
-                            let at = Cell { room, base: rect.top() + LETTER * 0.7, scale };
+                            let room = Rect::from_min_size(rect.min, vec2(rect.width(), tall)).shrink(2.0);
+                            let base = if tall == letter { letter * 0.7 } else { letter * 1.1 };
+                            let at = Cell { room, base: rect.top() + base, scale };
                             cell::letter(ui.painter(), look, view, ink, &entry.name, at, look.ink);
                             let mark = view.doc.font.glyph(&entry.name).and_then(|g| mark_of(g.info.color.as_ref())).and_then(|m| look.marks.get(m));
                             if let Some(caption) = caption {
                                 let words = caption(view, &entry.name);
                                 let shift = if mark.is_some() { 5.0 } else { 0.0 };
-                                let at = pos2(rect.center().x + shift, rect.top() + LETTER + 9.0);
+                                let at = pos2(rect.center().x + shift, rect.top() + tall + 9.0);
                                 let text = say(ui, at, Align2::CENTER_CENTER, &words, font(size::CAPTION), if on { look.hold } else { look.quiet });
                                 if let Some(mark) = mark {
                                     ui.painter().circle_filled(pos2(text.left() - 7.0, at.y), 3.0, *mark);
@@ -378,8 +554,4 @@ impl Letters {
         let to = i.saturating_add_signed(by).min(list.len().saturating_sub(1));
         list.get(to).and_then(|e| order.entries.get(*e)).map(|e| Arc::clone(&e.name))
     }
-}
-
-fn scale_of(view: &View) -> f32 {
-    LETTER / (view.em() as f32 * 1.14)
 }

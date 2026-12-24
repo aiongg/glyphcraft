@@ -255,7 +255,7 @@ fn latin(doc: &Doc) -> Vec<Pair> {
 }
 
 /// Every two letters that follow each other, in the order one reads.
-fn within(text: &Reading) -> Vec<Pair> {
+pub fn within(text: &Reading) -> Vec<Pair> {
     let mut seen = HashSet::new();
     (0..text.gaps.len()).filter_map(|at| text.pair(at)).filter(|p| seen.insert(p.clone())).collect()
 }

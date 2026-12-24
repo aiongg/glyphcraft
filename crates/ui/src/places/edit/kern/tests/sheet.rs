@@ -6,9 +6,9 @@ use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 use super::form::exception;
-use super::{kern, started};
+use super::{held, kern, kern_by, started};
 use crate::places::edit::frame::panels::PAIRS;
-use crate::places::testing::{enter, font, font_of, found, go, key, press};
+use crate::places::testing::{font, font_of, found, go, key, press};
 use crate::testing::TestApp;
 
 /// The pairs of the tab that touch, by their names.
@@ -66,7 +66,7 @@ fn a_letter_of_the_group_that_collides_is_red_and_counted() {
         assert!(cells.count() >= 1, "{collides}: the one that stands free is among all");
         press(&mut t, "Touching");
         // Kerned far enough apart nothing touches any more, and the panel follows.
-        enter(&mut t, "Kerning value", "800");
+        kern_by(&mut t, "800");
         assert_eq!((touching(&mut t), found(&mut t, "No collisions").is_some()), (Vec::new(), true), "{collides}");
     }
 }
@@ -80,7 +80,7 @@ fn a_press_holds_the_pair_and_properties_make_an_exception() {
     t.ok("ui.click", json!({"element": id}));
     t.frames(6);
     assert_eq!(t.app.places.as_ref().unwrap().first.made["edit"].held_tool(), "kern");
-    assert!(found(&mut t, "Kern î alone").is_some());
+    assert_eq!(held(&mut t), "nî");
     exception(&mut t, "Second glyph");
     key(&mut t, "ArrowRight", json!({}));
     key(&mut t, "Tab", json!({}));

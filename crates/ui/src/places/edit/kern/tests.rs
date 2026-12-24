@@ -16,6 +16,7 @@ mod groups;
 mod list;
 mod sheet;
 
+use self::form::{choose, exception};
 use super::seen::{NOTE, Seen, State};
 use super::values::Pair;
 use super::{Kern, Target};
@@ -23,7 +24,9 @@ use crate::places::edit::texts::RECORD;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
-use crate::places::testing::{clashes, drag, enter, font, font_of, found, go, hover, kept, key, masters, press, rect, said, steps, two_axes};
+use crate::places::testing::{
+    clashes, drag, font, font_of, found, go, hover, kept, key, masters, numbers, press, rect, said, steps, two_axes, type_into,
+};
 use crate::testing::TestApp;
 
 /// What applies between two letters in a drawing, the one read first first.
@@ -39,6 +42,19 @@ fn kern(t: &TestApp, left: &str, right: &str, master: usize) -> Option<f64> {
 fn run(t: &mut TestApp, command: &str, params: Value) {
     t.ok("engine.execute", json!({"command": command, "params": params}));
     t.frames(3);
+}
+
+/// The pair in the options bar.
+fn held(t: &mut TestApp) -> String {
+    let all = t.ok("ui.elements", json!({"role": "textInput", "prefix": "Pair"}));
+    let field = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Pair");
+    field.unwrap_or_else(|| panic!("no pair in {all}"))["value"].as_str().unwrap_or_default().to_string()
+}
+
+/// Types the value of the held pair in the options bar.
+fn kern_by(t: &mut TestApp, value: &str) {
+    let field = numbers(t, "Kerning").remove(0);
+    type_into(t, &field, value);
 }
 
 /// The window over `session`, in Edit with Kern at the pair.
@@ -81,14 +97,10 @@ fn arrows_kern_the_gap_in_the_weight_of_its_line_as_one_step() {
 }
 
 #[test]
-fn a_typed_value_and_the_buttons_of_the_options_row_kern_and_0_takes_it_away() {
+fn a_value_typed_in_the_options_bar_kerns_and_0_takes_it_away() {
     let mut t = started(font(), "n", "o");
-    enter(&mut t, "Kerning value", "-40");
+    kern_by(&mut t, "-40");
     assert_eq!(kern(&t, "n", "o", 0), Some(-40.0));
-    press(&mut t, "Wider");
-    press(&mut t, "Wider");
-    press(&mut t, "Closer");
-    assert_eq!(kern(&t, "n", "o", 0), Some(-35.0));
     key(&mut t, "0", json!({}));
     assert_eq!(kern(&t, "n", "o", 0), None);
 }
@@ -128,12 +140,11 @@ fn a_change_between_the_drawings_names_those_it_goes_to() {
     go(&mut t, json!({"place": "edit", "axes": {"wdth": 88}, "weight": 0}));
     t.frames(4);
     assert!(found(&mut t, "Weights that change: Regular, Narrow Regular").is_some());
-    for (how, value) in [("arrow", Some(-20.0)), ("typed", Some(-50.0)), ("button", Some(-55.0)), ("none", None)] {
+    for (how, value) in [("arrow", Some(-20.0)), ("typed", Some(-50.0)), ("none", None)] {
         let before = steps(&t);
         match how {
             "arrow" => key(&mut t, "ArrowLeft", json!({"shift": true})),
-            "typed" => enter(&mut t, "Kerning value", "-50"),
-            "button" => press(&mut t, "Closer"),
+            "typed" => kern_by(&mut t, "-50"),
             _ => key(&mut t, "0", json!({})),
         }
         assert_eq!(said(&mut t), "Changed in Regular, Narrow Regular", "{how}");
@@ -204,30 +215,11 @@ fn a_group_shares_the_value_until_one_letter_kerns_alone_and_comes_back() {
     let mut t = started(font(), "n", "o");
     run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h"], "group": "n"}));
     key(&mut t, "ArrowLeft", json!({}));
-    press(&mut t, "Kern n alone");
+    exception(&mut t, "First glyph");
     key(&mut t, "ArrowLeft", json!({}));
     assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-10.0), Some(-5.0)));
-    press(&mut t, "Kern n with group");
+    choose(&mut t, "First glyph", "Group");
     assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-5.0), Some(-5.0)));
-}
-
-/// The number is that of the letters the value goes to: one with a value of its own is not among them.
-#[test]
-fn the_sign_counts_the_letters_that_move_together() {
-    let mut t = started(font(), "n", "o");
-    assert!(found(&mut t, "Kern n ").is_none(), "no group, no sign");
-    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n"], "group": "n"}));
-    assert!(found(&mut t, "Kern n ").is_none(), "nothing else is in the group");
-    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h", "H"], "group": "n"}));
-    assert!(found(&mut t, "Kern n alone, 3").is_some());
-    assert!(found(&mut t, "Kern o ").is_none());
-    press(&mut t, "Kern n alone");
-    key(&mut t, "ArrowLeft", json!({}));
-    key(&mut t, "Tab", json!({}));
-    go(&mut t, json!({"place": "edit", "tool": "kern", "pair": ["h", "o"]}));
-    assert!(found(&mut t, "Kern h alone, 2").is_some(), "n has a value of its own");
-    go(&mut t, json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}));
-    assert!(found(&mut t, "Kern n with group, 1").is_some());
 }
 
 /// Kerning a letter alone is a step like any other, also while the pair has no value: undo takes it back and leaves the text.
@@ -242,24 +234,11 @@ fn a_letter_that_kerns_alone_is_one_step_whatever_the_value() {
         let shows = |t: &mut TestApp| (kern(t, "n", "o", 0), kern(t, "h", "o", 0), t.ok("ui.inspect", json!({}))["editText"].clone());
         let (before, was) = (steps(&t), shows(&mut t));
         key(&mut t, "Q", json!({}));
-        assert!(found(&mut t, "Kern n with group").is_some(), "{value}");
         assert_eq!((kern(&t, "n", "o", 0), steps(&t)), (Some(f64::from(value)), before + 1), "{value}");
         t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
         t.frames(4);
-        assert!(found(&mut t, "Kern n alone").is_some(), "{value}");
         assert_eq!((shows(&mut t), steps(&t)), (was, before), "{value}");
     }
-}
-
-/// The first letter of a pair read from right to left stands at the right, with its sign beside it.
-#[test]
-fn the_signs_stand_beside_their_letters_from_right_to_left_too() {
-    let mut s = font_of(&[0x5E8, 0x5D0, 0x5D3, 0x5D1], &[]);
-    s.execute("kerning.setLeftGroup", &json!({"glyphs": ["uni05E8", "uni05D3"], "group": "resh"})).unwrap();
-    s.execute("kerning.setRightGroup", &json!({"glyphs": ["uni05D0", "uni05D1"], "group": "alef"})).unwrap();
-    let mut t = started(s, "uni05E8", "uni05D0");
-    let (resh, alef) = (rect(&mut t, "Kern \u{5E8} alone, 2"), rect(&mut t, "Kern \u{5D0} alone, 2"));
-    assert!(alef.right() < resh.left(), "{alef:?} {resh:?}");
 }
 
 /// Over the whole of a line the pointer shows that a press takes a gap, and the press takes the nearest one.
@@ -305,7 +284,7 @@ fn kerning_of_another_weight_is_locked() {
     key(&mut t, "3", json!({}));
     let gap = rect(&mut t, "0 at the gap").center();
     assert_eq!(hover(&mut t, pos2(gap.x, gap.y - 40.0)), CursorIcon::Default);
-    assert!(found(&mut t, "Kerning of ").is_some() && found(&mut t, "Closer").is_none());
+    assert!(found(&mut t, "Kerning of ").is_some());
     key(&mut t, "ArrowLeft", json!({}));
     key(&mut t, "0", json!({}));
     assert_eq!(steps(&t), before);
@@ -366,15 +345,14 @@ fn a_pair_asked_for_is_held_also_when_the_font_makes_other_letters_of_it() {
 fn alt_and_the_arrows_go_through_the_letters_of_a_group() {
     let mut t = started(font(), "n", "o");
     run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h", "H"], "group": "n"}));
-    let held = |t: &mut TestApp| ["n", "h", "H"].into_iter().find(|name| found(t, &format!("Kern {name} alone, 3")).is_some()).unwrap();
     let mut seen = Vec::new();
     for _ in 0..3 {
         key(&mut t, "ArrowDown", json!({"alt": true}));
         t.frames(4);
         seen.push(held(&mut t));
     }
-    assert_eq!(seen[2], "n", "{seen:?}");
-    assert!(seen.contains(&"h") && seen.contains(&"H"), "{seen:?}");
+    assert_eq!(seen[2], "no", "{seen:?}");
+    assert!(["ho", "Ho"].into_iter().all(|pair| seen.iter().any(|one| one == pair)), "{seen:?}");
     key(&mut t, "ArrowUp", json!({"alt": true}));
     t.frames(4);
     assert_eq!(held(&mut t), seen[1]);
@@ -393,13 +371,30 @@ fn the_letters_behind_a_pair_are_those_that_move_with_it() {
     let reach = kern.reach(&Target { line: 0, gap: 0, pair: ("n".into(), "o".into()), view });
     assert_eq!(reach.along(Side::Left).map(|n| &**n).collect::<Vec<_>>(), ["h"]);
     assert_eq!(reach.along(Side::Right).count(), 0);
-    press(&mut t, "Groups behind");
+    press(&mut t, "Show Group Members");
     let on = t.ok("ui.elements", json!({"limit": 2000}))["elements"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|e| e["label"] == "Groups behind" && e["toggled"] == true);
+        .any(|e| e["label"] == "Show Group Members" && e["toggled"] == true);
     assert!(on, "the switch is on");
+}
+
+/// From the start every kerned gap of the line has its value under it, and Show Numbers takes them away.
+#[test]
+fn every_kerned_gap_has_its_value_until_the_numbers_are_off() {
+    let mut s = font();
+    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": "nohn", "size": 200.0}]}})).unwrap();
+    let first = masters(&s)[0].clone();
+    for (left, right, value) in [("n", "o", -30), ("h", "n", -47)] {
+        s.execute("kerning.setPair", &json!({"left": left, "right": right, "value": value, "master": first})).unwrap();
+    }
+    let mut t = started(s, "n", "o");
+    // Beside the number, of whatever sign for minus.
+    let shows = |t: &TestApp| t.frames.texts().iter().any(|run| run.text.ends_with("47") && run.text.chars().count() == 3);
+    assert!(shows(&t));
+    press(&mut t, "Show Numbers");
+    assert!(!shows(&t));
 }
 
 /// Delete takes the kerning of the held pair out of the weight of its line, with Alt out of every weight, and never the

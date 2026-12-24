@@ -86,8 +86,11 @@ pub fn layer_shapes(cx: &PaintCx<'_>, layer: &Layer, metrics: &Metrics) -> Vec<S
                 continue;
             }
             if let Some(mark) = &t.hollow {
-                let (list, shape) =
-                    if node.on_curve() { (&mut nodes, hollow_node(at, node.smooth, t, mark)) } else { (&mut handles, hollow_handle(at, t, mark)) };
+                let (list, shape) = if node.on_curve() {
+                    (&mut nodes, hollow_node(at, node.smooth, 1.0, t, mark))
+                } else {
+                    (&mut handles, hollow_handle(at, t, mark))
+                };
                 list.push(shape);
                 continue;
             }
@@ -141,13 +144,13 @@ fn node_mark(at: Pos2, smooth: bool, t: &Tokens) -> Shape {
     }
 }
 
-/// A node as a mark with an edge.
-fn hollow_node(at: Pos2, smooth: bool, t: &Tokens, mark: &Hollow) -> Shape {
+/// A node as a mark with an edge, `scale` times its size.
+fn hollow_node(at: Pos2, smooth: bool, scale: f32, t: &Tokens, mark: &Hollow) -> Shape {
     let edge = Stroke::new(mark.node_width, mark.node);
     if smooth {
-        CircleShape { center: at, radius: t.smooth_node_radius, fill: mark.inside, stroke: edge }.into()
+        CircleShape { center: at, radius: t.smooth_node_radius * scale, fill: mark.inside, stroke: edge }.into()
     } else {
-        RectShape::new(Rect::from_center_size(at, Vec2::splat(t.node_size)), 0.0, mark.inside, edge, StrokeKind::Middle).into()
+        RectShape::new(Rect::from_center_size(at, Vec2::splat(t.node_size * scale)), 0.0, mark.inside, edge, StrokeKind::Middle).into()
     }
 }
 
@@ -159,7 +162,10 @@ fn hollow_handle(at: Pos2, t: &Tokens, mark: &Hollow) -> Shape {
 /// The mark of a selected node or handle where marks have an edge.
 pub fn selected(at: Pos2, on_curve: bool, smooth: bool, t: &Tokens, mark: &Hollow) -> Shape {
     let full = Hollow { inside: t.tools.selection, node: t.tools.selection, handle: t.tools.selection, ..*mark };
-    if on_curve { hollow_node(at, smooth, t, &full) } else { hollow_handle(at, t, &full) }
+    if !on_curve {
+        return hollow_handle(at, t, &full);
+    }
+    hollow_node(at, smooth, mark.selected_scale, t, &full)
 }
 
 /// A filled triangle pointing along `d` (a unit vector), centred on `at`.

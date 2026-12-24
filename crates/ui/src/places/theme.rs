@@ -99,6 +99,9 @@ pub fn sizes(places: bool, menus: bool) -> Arc<AppSizes> {
             serde_json::json!({
                 "size.bar.title": if menus { sizes.menus } else { sizes.top },
                 "size.bar.options": sizes.top,
+                // The row with the arrows over a column of panels: the least craft allows, since the tabs are what one needs.
+                "size.bar.column": 8.0,
+                "size.panel_header": sizes.tabs(),
                 "size.control.md": sizes.control,
                 "size.row.menu": sizes.control,
                 "typography.body.size": size::TEXT + sizes.words,

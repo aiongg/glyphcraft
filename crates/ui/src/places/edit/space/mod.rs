@@ -9,7 +9,7 @@
 //! | [`agree`] | the sides that no longer have the room of what they follow |
 //! | [`level`] | the line that measures the room of letters at a height |
 //! | [`paint`] | the sides and numbers on the canvas |
-//! | [`pane`] | the options row |
+//! | [`pane`] | the options bar |
 
 mod agree;
 pub mod alike;
@@ -22,7 +22,6 @@ mod pane;
 pub mod sides;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -50,7 +49,7 @@ use super::texts::Offer;
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, item};
 use crate::canvas::text::input;
-use crate::places::kit::{self, Hint, Icon, number};
+use crate::places::kit::{self, Icon, number};
 use crate::places::properties::Thing;
 use crate::places::shared::doc::{Doc, MAX_TEXT};
 use crate::places::shared::line::Side;
@@ -74,22 +73,10 @@ pub const DEF: ToolDef = ToolDef {
 craft::ui::words! {
     /// The words of the Space tool.
     pub struct SpaceToolWords {
-        left: "glyphcraftEditSpace.left" = "Left side";
-        right: "glyphcraftEditSpace.right" = "Right side";
-        width: "glyphcraftEditSpace.width" = "Width";
-        left_short: "glyphcraftEditSpace.leftShort" = "Left";
-        right_short: "glyphcraftEditSpace.rightShort" = "Right";
         left_of: "glyphcraftEditSpace.leftOf" = "Left of {letter}";
         right_of: "glyphcraftEditSpace.rightOf" = "Right of {letter}";
         width_of: "glyphcraftEditSpace.widthOf" = "Width of {letter}";
         joined: "glyphcraftEditSpace.joined" = "joined";
-        /// What a press on the sign of the letters with the same side does. `{count}` letters are to move together, or that many
-        /// more, or none of them any longer, which the window says too.
-        tie: "glyphcraftEditSpace.tie" = "Tie {count}";
-        tie_more: "glyphcraftEditSpace.tieMore" = "Tie {count} more";
-        untie: "glyphcraftEditSpace.untie" = "Untie {letter}";
-        untie_all: "glyphcraftEditSpace.untieAll" = "Untie all {count}";
-        untied: "glyphcraftEditSpace.untied" = "Untied: {count}";
         words: "glyphcraftEditSpace.words" = "Words";
         words_with: "glyphcraftEditSpace.wordsWith" = "Words with {letter}";
         /// Said of a letter made of parts.
@@ -97,19 +84,18 @@ craft::ui::words! {
         /// Said when a change at a weight between drawings begins.
         changed_in: "glyphcraftEditSpace.changedIn" = "Changed in {weights}";
         space_of: "glyphcraftEditSpace.spaceOf" = "Space of {letter}";
-        followed: "glyphcraftEditSpace.followed" = "Follow {letter}";
-        released: "glyphcraftEditSpace.released" = "{letter} on its own";
         unknown: "glyphcraftEditSpace.unknown" = "No such glyph";
         /// The switch of the small numbers under all letters.
-        numbers: "glyphcraftEditSpace.numbers" = "Numbers under glyphs";
-        /// The choice of the letters that stand before and after every letter of the texts, what it reads while there are none,
-        /// and its row for none.
-        between: "glyphcraftEditSpace.between" = "Glyphs between";
-        between_off: "glyphcraftEditSpace.betweenOff" = "Between";
-        between_none: "glyphcraftEditSpace.betweenNone" = "None";
+        numbers: "glyphcraftEditSpace.numbers" = "Show Numbers";
+        /// The letters that stand before and after every one.
+        glyph_before: "glyphcraftEditSpace.glyphBefore" = "Glyph before";
+        glyph_after: "glyphcraftEditSpace.glyphAfter" = "Glyph after";
+        left_bearing: "glyphcraftEditSpace.leftSidebearing" = "Left sidebearing";
+        advance: "glyphcraftEditSpace.advanceWidth" = "Advance width";
+        right_bearing: "glyphcraftEditSpace.rightSidebearing" = "Right sidebearing";
         /// The switch of the line that measures at a height, the field for that height, and the two numbers of the held
         /// letter on it.
-        at_height: "glyphcraftEditSpace.atHeight" = "Space at a height";
+        at_height: "glyphcraftEditSpace.atHeight" = "Measure at Height";
         height: "glyphcraftEditSpace.height" = "Height";
         left_at: "glyphcraftEditSpace.leftAt" = "At {height}, left of {letter}";
         right_at: "glyphcraftEditSpace.rightAt" = "At {height}, right of {letter}";
@@ -118,18 +104,10 @@ craft::ui::words! {
         set_to: "glyphcraftEditSpace.setTo" = "Set to {value}";
         /// Beside the held letter while a drag changes all its drawings; and what the keys for it do.
         every_weight: "glyphcraftEditSpace.everyWeight" = "every weight";
-        alt_drag: "glyphcraftEditSpace.altDrag" = "Alt + drag";
         loops: "glyphcraftEditSpace.loops" = "It follows this one already";
         /// Said of a sum with letters in it that no side can follow.
         kept: "glyphcraftEditSpace.kept" = "Kept as a number: {value}";
         cannot: "glyphcraftEditSpace.cannot" = "This side is locked";
-        key_move: "glyphcraftEditSpace.keyMove" = "move this side";
-        key_other: "glyphcraftEditSpace.keyOther" = "other side";
-        key_left: "glyphcraftEditSpace.keyLeft" = "left side";
-        /// While a number is typed.
-        key_number: "glyphcraftEditSpace.keyNumber" = "next number";
-        key_next: "glyphcraftEditSpace.keyNext" = "next glyph";
-        key_follow: "glyphcraftEditSpace.keyFollow" = "follow a glyph";
     }
 }
 
@@ -153,8 +131,6 @@ const SIDE_KEYS: &[Chord] = &[
 ];
 const CMD_SHIFT: Mods = Mods { shift: true, ..Mods::CMD };
 const ALT_SHIFT: Mods = Mods { shift: true, ..Mods::ALT };
-/// Arrows with the Control key, as the line with the keys writes them.
-const CONTROL_ARROWS: &str = if cfg!(target_os = "macos") { "\u{2303} \u{2190} \u{2192}" } else { "Ctrl \u{2190} \u{2192}" };
 /// How long after the last press a run of presses is one undo step.
 const RUN: f64 = 0.7;
 /// Most words offered in the strip.
@@ -234,6 +210,7 @@ pub fn reads_link(doc: &Doc, link: &Link, side: Side) -> String {
     }
     out
 }
+
 /// The letters of the text on a line that the font has, in the order one reads.
 fn reading(line: &Line) -> Vec<usize> {
     let mut letters: Vec<usize> =
@@ -242,17 +219,6 @@ fn reading(line: &Line) -> Vec<usize> {
         letters.reverse();
     }
     letters
-}
-
-/// What can be done to the letters with the same side.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Tie {
-    /// Those that do not follow yet follow from now on.
-    Together,
-    /// The held letter goes its own way, the others stay together.
-    Alone,
-    /// Each goes its own way. The held letter is the one the others follow.
-    Apart,
 }
 
 /// The held letter as the tool reads it, at the weight of its line.
@@ -384,17 +350,6 @@ enum Typing {
     Level(Side),
 }
 
-/// The letters that look alike, by a letter and one of its sides.
-type BySide = HashMap<(Arc<str>, Side), Rc<Vec<Arc<str>>>>;
-
-/// The letters whose side looks like the held one, kept while nothing but a drag happens.
-#[derive(Default)]
-struct Alike {
-    revision: u64,
-    weight: usize,
-    kept: BySide,
-}
-
 /// The Space tool of one canvas.
 struct Space {
     side: Side,
@@ -406,7 +361,6 @@ struct Space {
     typing: Option<(Typing, bool)>,
     links: Option<(Arc<Font>, Rc<Links>)>,
     mono: Option<(Arc<Font>, bool)>,
-    alike: Alike,
     compare: Compare,
     words: Words,
     /// Under every letter of the line in use stand the rooms at its sides, not only under the held one.
@@ -430,7 +384,6 @@ impl Default for Space {
             typing: None,
             links: None,
             mono: None,
-            alike: Alike::default(),
             compare: Compare::default(),
             words: Words::default(),
             numbers: true,
@@ -634,14 +587,6 @@ impl Space {
         self.kind(held, cx).has_width()
     }
 
-    /// The room of a side at a master.
-    fn room(cx: &PlaceCx<'_>, name: &str, master: &str, side: Side) -> Option<f64> {
-        let font = &cx.view.doc.font;
-        let glyph = font.glyph(name)?;
-        let layer = glyph.layer(master)?;
-        glyphcraft_spacing::glyph_metric(font, glyph, layer, links::field(side)).ok().flatten()
-    }
-
     /// How a side reads in its field: its number, or what it follows.
     fn reads(cx: &PlaceCx<'_>, links: &Links, held: &Held, side: Side) -> String {
         links.of(&held.name, side).map_or_else(|| number(side_of(&held.drawn, side).round()), |link| reads_link(&cx.view.doc, link, side))
@@ -728,89 +673,6 @@ impl Space {
             self.side = side;
         }
         Self::tell_kept(kept, cx, words);
-    }
-
-    /// The letters whose side looks the same as the held one and does not follow yet.
-    fn alike(&mut self, held: &Held, cx: &PlaceCx<'_>, links: &Links, side: Side) -> Rc<Vec<Arc<str>>> {
-        let now = (cx.view.doc.revision, held.view.weight);
-        // While a side moves its shape stays.
-        if self.change.is_none() && (self.alike.revision, self.alike.weight) != now {
-            self.alike = Alike { revision: now.0, weight: now.1, kept: HashMap::new() };
-        }
-        let found = || Rc::new(alike::alike(&held.view, links, &held.name, side));
-        Rc::clone(self.alike.kept.entry((Arc::clone(&held.name), side)).or_insert_with(found))
-    }
-
-    /// Lets `names` follow the held side. A small difference goes; a large one stays as part of what they follow.
-    fn follow(&mut self, names: &[Arc<str>], side: Side, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
-        self.finish(cx);
-        let Some(held) = held(canvas) else { return };
-        let links = self.links(cx);
-        let root = links.root(&held.name, side);
-        let mono = self.mono(cx);
-        let font = Arc::clone(&cx.view.doc.font);
-        let (sides, some) = sides::joining(&held.view, &links, mono, &root, names, side);
-        if sides.is_empty() {
-            cx.say(if some { words.loops.as_str() } else { words.cannot.as_str() });
-            return;
-        }
-        let label = fill(words.followed.as_str(), "letter", &cx.view.doc.show(&root.0));
-        cx.edit(links::follow(&font, &links, &sides, &root, &label));
-    }
-
-    /// Lets `edges` stand on their own with the room they have.
-    fn release(&mut self, edges: &[links::Edge], cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
-        self.finish(cx);
-        let Some((name, _)) = edges.first() else { return };
-        let label = match edges.len() {
-            1 => fill(words.released.as_str(), "letter", &cx.view.doc.show(name)),
-            // With the one they followed.
-            count => fill(words.untie_all.as_str(), "count", &(count + 1).to_string()),
-        };
-        let font = Arc::clone(&cx.view.doc.font);
-        let command = links::release(&font, edges, |n, m, s| Self::room(cx, n, m, s), &label);
-        cx.edit(command);
-    }
-
-    /// The letters that have the same side as the held one, those that follow first; the second list does not follow
-    /// yet.
-    fn same(&mut self, held: &Held, cx: &PlaceCx<'_>) -> (Vec<links::Edge>, Vec<Arc<str>>) {
-        let links = self.links(cx);
-        let kin = links.kin(&held.name, self.side);
-        let free = if self.kind(held, cx) == Kind::Free {
-            let side = self.side;
-            self.alike(held, cx, &links, side).iter().take(pane::LINKED).cloned().collect()
-        } else {
-            Vec::new()
-        };
-        (kin, free)
-    }
-
-    /// What a press on the sign of the letters with the same side does, for what [`Space::same`] found.
-    fn tie(&self, held: &Held, kin: &[links::Edge], free: &[Arc<str>]) -> Tie {
-        if !free.is_empty() {
-            Tie::Together
-        } else if kin.first().is_some_and(|(name, side)| *name == held.name && *side == self.side) {
-            Tie::Apart
-        } else {
-            Tie::Alone
-        }
-    }
-
-    fn set_tie(&mut self, tie: Tie, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
-        let Some(held) = held(canvas) else { return };
-        let (kin, free) = self.same(&held, cx);
-        let side = self.side;
-        match tie {
-            Tie::Together => self.follow(&free, side, canvas, cx, words),
-            Tie::Alone => self.release(&[(Arc::clone(&held.name), side)], cx, words),
-            Tie::Apart => {
-                self.release(kin.get(1..).unwrap_or_default(), cx, words);
-                if kin.len() > 2 {
-                    cx.say(fill(words.untied.as_str(), "count", &kin.len().to_string()));
-                }
-            }
-        }
     }
 
     /// Offers the held letter, or `name`, between the two letters one compares with.
@@ -1123,35 +985,6 @@ impl Tool for Space {
         self.line(name, canvas, cx);
     }
 
-    fn keys(&self, ui: &Ui, _: &Canvas, cx: &PlaceCx<'_>) -> Vec<Hint> {
-        let words = Env::of(ui).words::<SpaceToolWords>();
-        if self.typing.is_some() {
-            return vec![Hint::new("Tab", words.key_number.as_str()), Hint::new("↑ ↓", "1"), Hint::new("Shift ↑ ↓", "10")];
-        }
-        let step = |by: usize| number(STEPS.get(by).map_or(1.0, |part| units(*part, cx.view.em())));
-        vec![
-            Hint::new("← →", words.key_move.as_str()),
-            Hint::new("Tab", words.key_other.as_str()),
-            Hint::new("↑ ↓", words.key_next.as_str()),
-            Hint::new("=", words.key_follow.as_str()),
-            Hint::new("Shift", step(1)),
-            Hint::new("Alt", step(2)),
-            Hint::new(CONTROL_ARROWS, words.key_left.as_str()),
-            Hint::new(words.alt_drag.as_str(), words.every_weight.as_str()),
-        ]
-    }
-
-    fn weight_note(&self, view: &View, canvas: &Canvas) -> String {
-        let Some((_, letter)) = canvas.held().filter(|(_, l)| l.stands() && l.missing.is_none()) else { return String::new() };
-        let drawn = view.get(&letter.name);
-        format!("{}  {}", number(drawn.left().round()), number(drawn.right().round()))
-    }
-
-    fn weight_off(&self, view: &View, canvas: &Canvas) -> bool {
-        let of = |(_, letter): (_, &Letter)| [Side::Left, Side::Right].into_iter().any(|side| self.off(&letter.name, view, side).is_some());
-        canvas.held().is_some_and(of)
-    }
-
     fn settle(&mut self) {
         self.change = None;
         self.drag = None;
@@ -1167,14 +1000,14 @@ impl Tool for Space {
     }
 
     fn save(&self) -> Value {
-        json!({ "words": self.words.choice(), "all_numbers": self.numbers, "between": self.between.save() })
+        json!({ "words": self.words.choice(), "showNumbers": self.numbers, "between": self.between.save() })
     }
 
     fn restore(&mut self, state: &Value) {
         if let Some(list) = state.get("words").and_then(Value::as_str) {
             self.words.choose(list);
         }
-        self.numbers = state.get("all_numbers").and_then(Value::as_bool).unwrap_or(true);
+        self.numbers = state.get("showNumbers").and_then(Value::as_bool).unwrap_or(true);
         self.between.restore(state.get("between"));
     }
 

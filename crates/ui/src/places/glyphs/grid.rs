@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use egui::{Align2, Key, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align2, Key, Pos2, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::Font;
 
 use super::GlyphsWords;
@@ -13,21 +13,30 @@ use super::data::{Item, Section, Showing, width_of};
 use super::table::{self, Col, Extra, To};
 use crate::places::PlaceCx;
 use crate::places::kit::text::lay_in;
-use crate::places::kit::{self, Icon, icon, number, say};
+use crate::places::kit::{self, Icon, icon, number, press, say};
 use crate::places::shared::cell;
 use crate::places::shared::letters::mark_of;
 use crate::places::shared::order::Order;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, bold, font, gap, size};
 
-/// The sizes a letter can have.
-pub const SIZES: std::ops::RangeInclusive<f32> = 30.0..=200.0;
+/// The sizes a letter can have, in points to the em, and the one it has at first.
+pub const SIZES: std::ops::RangeInclusive<f32> = 24.0..=256.0;
+pub const USUAL: f32 = 48.0;
 /// The margin at the sides, the height of a section's title, the room after a section.
 pub const SIDE: f32 = 28.0;
 const HEAD: f32 = 40.0;
 const AFTER: f32 = 18.0;
 /// Below this size there is no room for words under a letter.
-const CAPTION_FROM: f32 = 44.0;
+const CAPTION_FROM: f32 = 48.0;
+/// The height of one line under a letter.
+const CAPTION_LINE: f32 = 15.0;
+/// A cell is this many times the size wide, and at least this wide with words under it.
+const WIDE: f32 = 1.45;
+const NAMED: f32 = 64.0;
+/// The room of the letter itself is this many times the size high, and its baseline stands this far down.
+const TALL: f32 = 1.5;
+const BASE: f32 = 1.1;
 /// The width of a row of the table for a drag over the rows: more than any table has.
 const WHOLE: f32 = 1.0e6;
 
@@ -42,15 +51,25 @@ pub enum Way {
     Table,
 }
 
-/// What stands under a letter.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Caption {
-    #[default]
-    Name,
-    Sides,
-    Width,
-    Code,
-    None,
+/// What stands under a letter: each on a line of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Caption {
+    pub name: bool,
+    pub code: bool,
+    pub width: bool,
+    pub sides: bool,
+}
+
+impl Default for Caption {
+    fn default() -> Self {
+        Caption { name: true, code: false, width: false, sides: false }
+    }
+}
+
+impl Caption {
+    fn lines(self) -> usize {
+        [self.name, self.code, self.width, self.sides].into_iter().filter(|on| *on).count()
+    }
 }
 
 /// What the rows were laid out for.
@@ -95,6 +114,8 @@ enum What {
         title: String,
         has: usize,
         of: usize,
+        /// Its letters, all of them missing where the head has a plus.
+        cells: std::ops::Range<usize>,
     },
     /// The cells of the row.
     Letters(std::ops::Range<usize>),
@@ -147,6 +168,11 @@ pub enum Hit {
     /// A press on the head of a column, and a right click on the head.
     Sort(Col),
     Columns(Pos2),
+    /// The plus of a missing letter, and of a group of them.
+    Add(usize),
+    AddAll(std::ops::Range<usize>),
+    /// The wheel with Cmd or Ctrl, or two fingers: the size times this.
+    Zoom(f32),
 }
 
 /// How the letters are drawn.
@@ -156,6 +182,8 @@ pub struct Style {
     pub way: Way,
     /// Counts the orders of the table.
     pub turn: u64,
+    /// The labels show their colors.
+    pub colors: bool,
 }
 
 /// The state of the grid.
@@ -169,6 +197,8 @@ pub struct Grid {
     laid: Option<Laid>,
     /// Bring this letter into view in the next pass.
     pub reveal: Option<Arc<str>>,
+    /// Go to the first row in the next pass.
+    pub top: bool,
     /// Bring the column of the table one stands on into view.
     pub reveal_column: bool,
     /// Where a drag over the letters began, in the grid's own points, and whether it adds.
@@ -177,11 +207,18 @@ pub struct Grid {
     seen: f32,
     /// From one row of letters to the next.
     step: f32,
+    /// How far down the grid is scrolled.
+    offset: f32,
+    /// A letter that keeps its height through a change of size: its place, a height below the top of what one sees, and how
+    /// far down its row that is (0 to 1).
+    anchor: Option<(usize, f32, f32)>,
+    /// The same letter while the pointer rests and the zoom goes on: where the pointer is, the letter's place, and how far
+    /// down its row.
+    under: Option<(Pos2, usize, f32)>,
 }
 
-/// The mockup draws a letter of 48 on a body of 2280 units for an em of 2000.
 fn scale_of(view: &View, size: f32) -> f32 {
-    size / (view.em() as f32 * 1.14)
+    size / (view.em() as f32).max(1.0)
 }
 
 impl Grid {
@@ -202,21 +239,16 @@ impl Grid {
         style: &Style,
         show: &Showing,
         epoch: u64,
-        make: impl FnOnce(&mut PlaceCx<'_>, Option<&str>) -> Vec<Section>,
+        make: impl FnOnce(&mut PlaceCx<'_>) -> Vec<Section>,
     ) {
         let doc = Rc::clone(&cx.view.doc);
         let master = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string);
         let lines = style.way == Way::Lines;
         let table = style.way == Way::Table;
-        let widths = lines || show.sort == super::data::Sort::Width;
-        let follows = widths || show.rules.is_some() || (show.find.trim().is_empty() && show.follows_facts());
-        let cap = if lines || table || style.size < CAPTION_FROM {
-            0.0
-        } else if style.caption == Caption::None {
-            6.0
-        } else {
-            17.0
-        };
+        let widths = lines;
+        let follows = widths || (show.find.trim().is_empty() && show.follows_facts());
+        let under = if lines || table || style.size < CAPTION_FROM { 0 } else { style.caption.lines() };
+        let cap = if under == 0 { 0.0 } else { under as f32 * CAPTION_LINE + 2.0 };
         let laid = Laid {
             order: Rc::clone(&doc.order),
             font: follows.then(|| Arc::clone(&doc.font)),
@@ -232,15 +264,15 @@ impl Grid {
         if !self.due(laid) {
             return;
         }
-        let sections = make(cx, master.as_deref());
+        let sections = make(cx);
         self.rows.clear();
         self.cells.clear();
         self.at.clear();
         let scale = scale_of(&cx.view, style.size);
         let room = (width - 2.0 * SIDE).max(style.size);
-        let columns = (room / (style.size * 0.94)).floor().max(1.0);
-        let column = room / columns;
-        let step = if table { table::row_height(style.size) } else { style.size + cap + gap::S };
+        // Whole points, so that letters do not tremble while the size changes.
+        let column = (style.size * WIDE).max(if cap > 0.0 { NAMED } else { 0.0 }).round().min(room.floor());
+        let step = if table { table::row_height() } else { (style.size * TALL).round() + cap + gap::XS };
         self.step = step;
         // In columns the rows stay where they are when the weight changes: the first drawing says which letters are wide.
         let measure = if widths { master.as_deref() } else { None };
@@ -248,7 +280,9 @@ impl Grid {
         for section in sections {
             // Sorted by a column the letters are one list without a title.
             if !(table && section.title.is_empty()) {
-                self.rows.push(Row { y, height: HEAD, what: What::Head { title: section.title, has: section.has, of: section.items.len() } });
+                let of = section.items.len();
+                let cells = self.cells.len()..self.cells.len() + of;
+                self.rows.push(Row { y, height: HEAD, what: What::Head { title: section.title, has: section.has, of, cells } });
                 y += HEAD;
             }
             let mut from = self.cells.len();
@@ -261,7 +295,7 @@ impl Grid {
                 let wide = if table {
                     WHOLE
                 } else if lines {
-                    (wide + style.size * 0.1).clamp(4.0, room)
+                    (wide + style.size * 0.1).round().clamp(4.0, room.max(4.0))
                 } else if wide > column * 0.98 {
                     // A wide letter takes the room of two.
                     (column * 2.0).min(room)
@@ -303,6 +337,57 @@ impl Grid {
 
     pub fn place_of(&self, name: &str) -> Option<usize> {
         self.at.get(name).copied()
+    }
+
+    fn row_of(&self, at: usize) -> Option<&Row> {
+        self.cells.get(at).and_then(|c| self.rows.get(c.row))
+    }
+
+    /// Keeps the row of `name` where it is on the screen through the next change of size, or the first one in view when
+    /// that one is not.
+    pub fn keep(&mut self, name: &str) {
+        let above = |at: usize| self.row_of(at).map(|row| (at, row.y - self.offset, row.height));
+        let held = self.place_of(name).and_then(above).filter(|(_, top, height)| top + height > 0.0 && *top < self.seen);
+        let first = || {
+            let from = self.rows.partition_point(|r| r.y < self.offset);
+            let mut rows = self.rows.iter().skip(from);
+            let at = rows.find_map(|r| if let What::Letters(range) = &r.what { Some(range.start) } else { None })?;
+            above(at).filter(|(_, top, _)| *top < self.seen)
+        };
+        if let Some((at, top, _)) = held.or_else(first) {
+            self.anchor = Some((at, top, 0.0));
+        }
+    }
+
+    /// The letter at `at`, measured from the top left of what one sees, and how far down its row that is.
+    fn letter_at(&self, at: Pos2) -> Option<(usize, f32)> {
+        let y = at.y + self.offset;
+        let row = self.rows.get(self.rows.partition_point(|r| r.y + r.height < y)).filter(|r| r.y <= y)?;
+        let What::Letters(range) = &row.what else { return None };
+        let past = |i: &usize| self.cells.get(*i).is_some_and(|c| c.x + c.width >= at.x);
+        let cell = range.clone().find(past).or_else(|| range.clone().last())?;
+        Some((cell, (y - row.y) / row.height.max(1.0)))
+    }
+
+    /// Keeps what is under the pointer at `at`, measured from the top left of what one sees, else `lead`.
+    fn keep_under(&mut self, at: Pos2, lead: &str) {
+        // Another letter may be under the pointer after a step: the one the zoom began over stays the one that is kept.
+        let stays = |i: usize, down: f32| self.row_of(i).is_some_and(|r| (r.y + down * r.height - self.offset - at.y).abs() < 2.0);
+        let began = self.under.filter(|(then, i, down)| *then == at && stays(*i, *down)).map(|(_, i, down)| (i, down));
+        match began.or_else(|| self.letter_at(at)) {
+            Some((i, down)) => {
+                self.anchor = Some((i, at.y, down));
+                self.under = Some((at, i, down));
+            }
+            None => self.keep(lead),
+        }
+    }
+
+    /// Where to scroll so that the kept letter stands where it stood.
+    fn kept_offset(&mut self) -> Option<f32> {
+        let (i, at, down) = self.anchor.take()?;
+        let row = self.row_of(i)?;
+        Some((row.y + down * row.height - at).max(0.0))
     }
 
     /// The letters from one place to another, both included.
@@ -381,9 +466,29 @@ impl Grid {
         let table = style.way == Way::Table;
         // The head of the table covers the top of what one sees.
         let top = if table { table::head_height() } else { 0.0 };
-        let area = if table { egui::ScrollArea::both().id_salt("table") } else { egui::ScrollArea::vertical().id_salt("grid") };
+        let mut area = if table { egui::ScrollArea::both().id_salt("table") } else { egui::ScrollArea::vertical().id_salt("grid") };
+        let whole = ui.available_rect_before_wrap();
+        let kept = self.kept_offset();
+        let kept = if std::mem::take(&mut self.top) { Some(0.0) } else { kept };
+        if let Some(offset) = kept {
+            // What follows reads it before the area says where it stands.
+            self.offset = offset.min((self.height - whole.height()).max(0.0));
+            area = area.vertical_scroll_offset(self.offset);
+        }
+        if ui.rect_contains_pointer(whole) {
+            let (by, pointer) = ui.input(|i| (i.zoom_delta(), i.pointer.latest_pos()));
+            if by != 1.0
+                && by.is_finite()
+                && let Some(pointer) = pointer
+            {
+                self.keep_under((pointer - whole.min).to_pos2(), lead);
+                hits.push(Hit::Zoom(by));
+                ui.ctx().request_repaint();
+            }
+        }
         area.auto_shrink([false, false]).show_viewport(ui, |ui, seen| {
-            let origin = ui.max_rect().min;
+            let origin = ui.max_rect().min.round();
+            self.offset = seen.top();
             if table {
                 ui.set_min_size(vec2(extra.table.width().max(seen.width()), self.height.max(seen.height())));
             } else {
@@ -416,9 +521,12 @@ impl Grid {
             let first = self.rows.partition_point(|r| r.y + r.height < seen.top());
             for row in self.rows.iter().skip(first).take_while(|r| r.y <= seen.bottom()) {
                 match &row.what {
-                    What::Head { title, has, of } => {
+                    What::Head { title, has, of, cells } => {
                         let x = if table { seen.left() + gap::M } else { SIDE + gap::XS };
-                        head(ui, origin + vec2(x, row.y + 22.0), title, *has, *of, words);
+                        let plus = head(ui, origin + vec2(x, row.y + 22.0), title, *has, *of, words);
+                        if plus {
+                            hits.push(Hit::AddAll(cells.clone()));
+                        }
                     }
                     What::Letters(range) if table => {
                         let rect = Rect::from_min_size(origin + vec2(seen.left(), row.y), vec2(seen.width(), row.height));
@@ -476,31 +584,47 @@ impl Grid {
     }
 }
 
-fn head(ui: &Ui, at: Pos2, title: &str, has: usize, of: usize, words: &GlyphsWords) {
+/// The title of a section with its count; a section of letters that are all missing has a plus. `true` when it is pressed.
+fn head(ui: &Ui, at: Pos2, title: &str, has: usize, of: usize, words: &GlyphsWords) -> bool {
     let look = Look::of(ui);
-    let title = say(ui, at, Align2::LEFT_CENTER, title, bold(size::TEXT), look.text);
+    let title_at = say(ui, at, Align2::LEFT_CENTER, title, bold(size::TEXT), look.text);
+    if of == 0 {
+        return false;
+    }
     let count =
         if of > has && has > 0 { words.some_of.as_str().replace("{has}", &has.to_string()).replace("{of}", &of.to_string()) } else { of.to_string() };
-    if of > 0 {
-        say(ui, pos2(title.right() + gap::S, at.y), Align2::LEFT_CENTER, &count, font(size::SMALL), look.quiet);
+    let count = say(ui, pos2(title_at.right() + gap::S, at.y), Align2::LEFT_CENTER, &count, font(size::SMALL), look.quiet);
+    if has > 0 {
+        return false;
     }
+    let side = size::icon_button();
+    let rect = Rect::from_min_size(pos2(count.right() + gap::S, at.y - side / 2.0), vec2(side, side));
+    let response = press(ui, rect, ui.scope_id().with(("add section", title)), words.add_missing.as_str(), true);
+    if response.hovered() {
+        ui.painter().rect_filled(rect, look.radius_chip, look.hover);
+    }
+    icon::paint(ui.painter(), rect, Icon::Plus, size::icon(), look.text);
+    response.on_hover_text(words.add_missing.as_str()).clicked()
 }
 
-/// What stands under `name`.
-fn caption_of(view: &View, name: &str, caption: Caption) -> String {
-    match caption {
-        Caption::Name => name.to_string(),
-        Caption::Sides => {
-            let letter = view.get(name);
-            format!("{}  {}", number(letter.left().round()), number(letter.right().round()))
-        }
-        Caption::Width => number(view.get(name).width.round()),
-        Caption::Code => {
-            let code = view.doc.font.glyph(name).and_then(|g| g.unicodes.first().copied());
-            code.map_or_else(|| "–".to_string(), |c| format!("{c:04X}"))
-        }
-        Caption::None => String::new(),
+/// What stands under `name`, a line for each.
+fn caption_of(view: &View, name: &str, caption: Caption) -> Vec<String> {
+    let mut lines = Vec::new();
+    if caption.name {
+        lines.push(name.to_string());
     }
+    if caption.code {
+        let code = view.doc.font.glyph(name).and_then(|g| g.unicodes.first().copied());
+        lines.push(code.map_or_else(|| "–".to_string(), |c| format!("{c:04X}")));
+    }
+    if caption.width {
+        lines.push(number(view.get(name).width.round()));
+    }
+    if caption.sides {
+        let letter = view.get(name);
+        lines.push(format!("{}  {}", number(letter.left().round()), number(letter.right().round())));
+    }
+    lines
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -527,55 +651,74 @@ fn letter(
         };
         WidgetInfo::selected(Role::Button, true, on, name)
     });
+    let ground = Rect::from_min_max(rect.min + vec2(1.0, 0.0), rect.max - vec2(1.0, 2.0));
     if on || response.hovered() {
-        let ground = Rect::from_min_max(rect.min + vec2(1.0, 0.0), rect.max - vec2(1.0, 3.0));
         ui.painter().rect_filled(ground, look.radius_chip, if on { look.soft } else { look.band });
     }
-    let base = rect.top() + style.size * 0.72;
+    let lines = style.way == Way::Lines;
+    let tall = rect.height() - cap - if lines { 0.0 } else { gap::XS };
+    let room = Rect::from_min_size(rect.min, vec2(rect.width(), tall)).shrink(2.0);
+    let fits = cell::Cell { room, base: (rect.top() + style.size * BASE).round(), scale: scale_of(view, style.size) };
+    let side = size::icon();
+    let corner = |n: f32| Rect::from_min_size(pos2(rect.right() - (side + 3.0) * (n + 1.0), rect.top() + 3.0), vec2(side, side));
     let mut mark = None;
-    let words_under = match item {
+    let mut plus = None;
+    let under = match item {
         Item::Has(name) => {
             let glyph = view.doc.font.glyph(name);
             let export = glyph.is_none_or(|g| g.export);
             let ink = if export { look.ink } else { look.between };
-            let room = Rect::from_min_size(rect.min, vec2(rect.width(), style.size)).shrink(2.0);
-            cell::letter(ui.painter(), look, view, cx.ink, name, cell::Cell { room, base, scale: scale_of(view, style.size) }, ink);
-            if glyph.is_some_and(|g| !g.info.note.trim().is_empty()) {
-                let corner = rect.right_top() + vec2(-5.0, 4.0);
-                let points = vec![corner - vec2(7.0, 0.0), corner, corner + vec2(0.0, 7.0)];
-                ui.painter().add(Shape::convex_polygon(points, look.between, Stroke::NONE));
+            cell::letter(ui.painter(), look, view, cx.ink, name, fits, ink);
+            let mut signs = 0.0;
+            for (shows, sign, colour) in [
+                (!export, Icon::ExportOff, look.quiet),
+                (stale, Icon::Warning, look.warn),
+                (glyph.is_some_and(|g| !g.info.note.trim().is_empty()), Icon::Note, look.quiet),
+            ] {
+                if shows {
+                    icon::paint(ui.painter(), corner(signs), sign, side, colour);
+                    signs += 1.0;
+                }
             }
-            mark = glyph.and_then(|g| mark_of(g.info.color.as_ref())).and_then(|m| look.marks.get(m));
-            if cap > 6.0 { caption_of(view, name, style.caption) } else { String::new() }
+            if style.colors {
+                mark = glyph.and_then(|g| mark_of(g.info.color.as_ref())).and_then(|m| look.marks.get(m));
+            }
+            if cap > 0.0 { caption_of(view, name, style.caption) } else { Vec::new() }
         }
         Item::Lacks(wish) => {
+            if !lines {
+                ui.painter().rect_stroke(ground, look.radius_chip, look.rule(), egui::StrokeKind::Inside);
+            }
             let sign = wish.sign();
             if !sign.is_empty() {
-                let room = Rect::from_min_size(rect.min, vec2(rect.width(), style.size)).shrink(2.0);
-                cell::stand_sign(ui.painter(), view, &sign, cell::Cell { room, base, scale: scale_of(view, style.size) }, look.pale);
+                cell::stand_sign(ui.painter(), view, &sign, fits, look.pale);
             }
-            if cap > 6.0 && (response.hovered() || on || sign.is_empty()) { wish.name.to_string() } else { String::new() }
+            if !lines {
+                let at = corner(0.0);
+                let name = format!("{}: {}", words.add_one.as_str(), wish.name);
+                let response = press(ui, at, ui.scope_id().with(("add letter", i)), &name, true);
+                icon::paint(ui.painter(), at, Icon::Plus, side, if response.hovered() { look.text } else { look.quiet });
+                plus = Some(response.on_hover_text(words.add_one.as_str()));
+            }
+            if cap > 0.0 || sign.is_empty() { vec![wish.name.to_string()] } else { Vec::new() }
         }
     };
-    if !words_under.is_empty() {
-        let colour = if on { look.hold } else { look.quiet };
-        let shift = if mark.is_some() { 5.0 } else { 0.0 };
-        let galley = lay_in(ui.painter(), &words_under, font(size::CAPTION), colour, rect.width() - gap::S - 2.0 * shift);
-        let at = pos2(rect.center().x + shift, rect.top() + style.size + 6.0);
+    let colour = if on { look.hold } else { look.quiet };
+    // A missing letter without a character shows its name in its own room when there is none below.
+    let top = if cap > 0.0 { rect.top() + tall + CAPTION_LINE / 2.0 } else { rect.top() + tall / 2.0 };
+    for (n, line) in under.iter().enumerate() {
+        let galley = lay_in(ui.painter(), line, font(size::CAPTION), colour, rect.width() - gap::S);
+        let at = pos2(rect.center().x, top + n as f32 * CAPTION_LINE);
         let text = Align2::CENTER_CENTER.anchor_size(at, galley.size());
         ui.painter().galley(text.min, galley, colour);
-        if let Some(mark) = mark {
-            ui.painter().circle_filled(pos2(text.left() - 7.0, at.y), 3.0, *mark);
-        }
-    } else if let Some(mark) = mark {
-        ui.painter().circle_filled(pos2(rect.right() - gap::S, rect.top() + gap::S), 3.0, *mark);
     }
-    if stale {
-        let side = size::icon();
-        let at = Rect::from_min_size(rect.left_top() + vec2(3.0, 2.0), vec2(side, side));
-        icon::paint(ui.painter(), at, Icon::Chain, side, look.warn);
+    if let Some(mark) = mark {
+        let bar = Rect::from_min_size(pos2(rect.left() + rect.width() * 0.1, rect.top()), vec2(rect.width() * 0.8, 3.0));
+        ui.painter().rect_filled(bar, 1.5, *mark);
     }
-    if response.double_clicked() {
+    if plus.is_some_and(|plus| plus.clicked()) {
+        hits.push(Hit::Add(i));
+    } else if response.double_clicked() {
         hits.push(Hit::Open(i));
     } else if response.clicked() {
         hits.push(Hit::Press(i, How::of(ui)));

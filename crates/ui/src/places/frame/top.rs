@@ -13,9 +13,6 @@ use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Icon, icon, press};
 use crate::places::tokens::{Look, bold, font, gap, size};
 
-/// With more places than this a narrow bar gives up air and the word Search.
-const CROWDED: usize = 8;
-
 /// The row as the window's title bar, with room for the system's buttons.
 pub fn title_bar(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     // Lent to both ends of the bar, which run one after the other.
@@ -110,17 +107,13 @@ fn leading(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         places.font_menu = false;
     }
     ui.add_space(if narrow { gap::M } else { gap::XL });
-    nav(ui, places, app, &words, wide);
+    nav(ui, places, app, wide);
 }
 
-fn nav(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, words: &FrameWords, wide: f32) {
-    let look = Look::of(ui);
+fn nav(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, wide: f32) {
     let shown: Vec<_> = places.shown().collect();
-    let crowded = wide <= size::NARROW && shown.len() > CROWDED;
     let side = if wide <= size::NARROWEST {
         7.0
-    } else if crowded {
-        6.0
     } else if wide <= size::NARROW {
         9.0
     } else {
@@ -133,30 +126,6 @@ fn nav(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, words: &FrameW
         let title = (d.title)(ui);
         if kit::nav_button(ui, &title, d.id, d.id == now, side).clicked() {
             go = Some(d.id);
-        }
-    }
-    ui.add_space(2.0);
-    let rect = ui.allocate_space(vec2(28.0, size::control())).1;
-    let more = press(ui, rect, ui.scope_id().with("more"), words.places.as_str(), true);
-    if more.hovered() {
-        ui.painter().rect_filled(rect, look.radius, look.hover);
-    }
-    icon::paint(ui.painter(), rect, Icon::Plus, size::icon(), look.quiet);
-    let choices: Vec<_> = super::super::PLACES
-        .iter()
-        .map(|d| craft::ui::contract::Entry::new(d.id, (d.title)(ui)).checked(shown.iter().any(|s| s.id == d.id)))
-        .collect();
-    let picked = kit::picked(
-        craft::ui::menu::Menu::new(words.places.as_str().to_string()).opened_by(&more, craft::ui::contract::Trigger::Click).pick(ui, &choices).picked,
-        ui,
-    );
-    if let Some(id) = picked {
-        let on = !shown.iter().any(|s| s.id == id);
-        // What the bar does by itself needs no note.
-        if super::super::def(id).is_some_and(|d| d.shows == on) {
-            places.window.shown.remove(id);
-        } else {
-            places.window.shown.insert(id.to_string(), on);
         }
     }
     if let Some(id) = go {
@@ -196,14 +165,11 @@ fn trailing(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
 
 fn search_button(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, words: &FrameWords, wide: f32) {
     let look = Look::of(ui);
-    let crowded = wide <= size::NARROW && places.shown().count() > CROWDED;
-    let named = !crowded;
     let word = kit::lay(ui.painter(), words.search.as_str(), font(size::TEXT), look.quiet);
     let key = kit::lay(ui.painter(), &kit::controls::shortcut(ui.ctx(), "Ctrl K"), font(size::CAPTION), look.quiet);
-    let with_key = wide > size::NARROWEST && !crowded;
+    let with_key = wide > size::NARROWEST;
     let key_wide = key.size().x + 10.0;
-    let width =
-        if wide > size::NARROW { 176.0 } else { 30.0 + if named { word.size().x + 8.0 } else { 0.0 } + if with_key { key_wide + 6.0 } else { 0.0 } };
+    let width = if wide > size::NARROW { 176.0 } else { 30.0 + word.size().x + 8.0 + if with_key { key_wide + 6.0 } else { 0.0 } };
     ui.add_space(if wide > size::NARROW { gap::S } else { 0.0 });
     let rect = ui.allocate_space(vec2(width, size::control())).1;
     let button = press(ui, rect, ui.scope_id().with("search"), words.search.as_str(), true);
@@ -215,9 +181,7 @@ fn search_button(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, word
         size::icon(),
         look.quiet,
     );
-    if named {
-        ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + 32.0, rect.center().y), word.size()).min, word, look.quiet);
-    }
+    ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + 32.0, rect.center().y), word.size()).min, word, look.quiet);
     if with_key {
         let cap = Rect::from_min_size(pos2(rect.right() - 6.0 - key_wide, rect.center().y - 8.5), vec2(key_wide, 17.0));
         ui.painter().rect(cap, gap::XS, look.paper, look.control_edge(false), egui::StrokeKind::Inside);

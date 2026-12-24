@@ -25,8 +25,6 @@ pub type Pair = (Arc<str>, Arc<str>);
 
 /// The largest value a pair can have.
 pub const LARGEST: f64 = 10_000.0;
-/// How far a value may lie off the ones beside it in the row of weights, in parts of the em.
-const OFF: f64 = 0.025;
 
 /// The sides on which a pair is kerned for its one letter, without the group.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -309,45 +307,4 @@ pub fn missing(view: &View, pair: &Pair, masters: &[String]) -> bool {
 pub fn row(view: &View, pair: &Pair) -> Vec<(usize, f64)> {
     let drawn = view.doc.weights.iter().enumerate().filter(|(_, w)| w.drawn.is_some());
     drawn.map(|(i, _)| (i, view.at(i).kern(&pair.0, &pair.1))).collect()
-}
-
-/// Whether the value at a drawn weight breaks the row: it lies off the line between its neighbours, or it is missing
-/// or turns the other way at an end.
-pub fn breaks(along: &[(f64, f64)], at: usize, em: f64) -> bool {
-    let limit = em * OFF;
-    let Some(&(x, v)) = along.get(at) else { return false };
-    let before = at.checked_sub(1).and_then(|i| along.get(i));
-    let after = along.get(at + 1);
-    match (before, after) {
-        (Some(&(x0, a)), Some(&(x1, b))) => {
-            let part = if x1 - x0 > 1e-9 { (x - x0) / (x1 - x0) } else { 0.5 };
-            (v - (a + (b - a) * part)).abs() > limit
-        }
-        (Some(&(_, near)), None) | (None, Some(&(_, near))) => (v - near).abs() > limit && v * near <= 0.0 && v.abs() < near.abs(),
-        (None, None) => false,
-    }
-}
-
-/// Whether the pair's value at the weight of `view` breaks the row of weights.
-pub fn off(view: &View, pair: &Pair) -> bool {
-    let row = row(view, pair);
-    let Some(at) = row.iter().position(|(i, _)| *i == view.weight) else { return false };
-    let along: Vec<(f64, f64)> = row.iter().map(|(i, v)| (view.doc.weights.get(*i).map_or(0.0, |w| f64::from(w.along)), *v)).collect();
-    breaks(&along, at, view.em())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::breaks;
-
-    #[test]
-    fn a_value_off_the_line_of_its_neighbours_breaks_the_row() {
-        let row = [(0.0, -80.0), (0.4, -75.0), (1.0, -60.0)];
-        assert!((0..3).all(|i| !breaks(&row, i, 1000.0)));
-        let row = [(0.0, -80.0), (0.4, 0.0), (1.0, -60.0)];
-        assert_eq!((0..3).map(|i| breaks(&row, i, 1000.0)).collect::<Vec<_>>(), [false, true, false]);
-        assert!(breaks(&[(0.0, 0.0), (1.0, -60.0)], 0, 1000.0), "missing at an end");
-        assert!(!breaks(&[(0.0, -20.0), (1.0, -60.0)], 0, 1000.0));
-        assert!(!breaks(&[(0.0, -60.0)], 0, 1000.0));
-    }
 }

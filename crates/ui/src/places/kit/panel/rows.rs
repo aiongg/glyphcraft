@@ -13,7 +13,7 @@ use super::super::field::{typed, typing_ended};
 use super::super::icon::{self, Icon};
 use super::super::text::{lay, lay_in, lay_line, say};
 use super::super::{part as room, press_on};
-use super::{HeadIcon, check_at, faded, tip};
+use super::{HeadIcon, check_at, faded, salted, tip};
 use crate::places::shared::cell::{self, Cell};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::store::View;
@@ -63,6 +63,7 @@ pub struct Row<'a> {
     id: Id,
     name: &'a str,
     quiet: &'a str,
+    end: Option<(f32, Paint<'a>)>,
     icon: Option<Icon>,
     paint: Option<(f32, Paint<'a>)>,
     icons: Vec<HeadIcon<'a>>,
@@ -80,6 +81,7 @@ impl<'a> Row<'a> {
             id: Id::unique(("panel.row", id)),
             name,
             quiet: "",
+            end: None,
             icon: None,
             paint: None,
             icons: Vec::new(),
@@ -96,6 +98,12 @@ impl<'a> Row<'a> {
     #[must_use]
     pub fn quiet(self, quiet: &'a str) -> Self {
         Row { quiet, ..self }
+    }
+
+    /// At its right end stands what `paint` draws, `width` points wide: the glyph it is about.
+    #[must_use]
+    pub fn end(self, width: f32, paint: Paint<'a>) -> Self {
+        Row { end: Some((width, paint)), ..self }
     }
 
     #[must_use]
@@ -153,7 +161,7 @@ impl<'a> Row<'a> {
     pub fn show(self, ui: &mut Ui) -> (Response, Option<RowTurn>) {
         let look = Look::of(ui);
         let given = ui.allocate_space(vec2(ui.available_width(), part::row())).1;
-        let rect = if self.plain { given } else { given.expand2(vec2(part::SIDE, 0.0)) };
+        let rect = if self.plain { given } else { over_margins(ui, given) };
         let id = ui.scope_id().with(self.id);
         let response = pressable(ui, rect, id, self.name, (self.on, self.off, self.grip));
         let over = !self.off && ui.rect_contains_pointer(rect);
@@ -176,7 +184,7 @@ impl<'a> Row<'a> {
         }
         if let Some(on) = self.check {
             let at = Rect::from_min_size(pos2(left, rect.top()), vec2(part::BOX, rect.height()));
-            if let Some(on) = ui.push_id(self.id, |ui| check_at(ui, at, self.name, on, self.off)).inner {
+            if let Some(on) = salted(ui, self.id, |ui| check_at(ui, at, self.name, on, self.off)) {
                 turn = Some(RowTurn::Check(on));
             }
             left = at.right() + part::M;
@@ -192,21 +200,28 @@ impl<'a> Row<'a> {
         }
 
         let mut right = rect.right() - part::S;
-        if self.on || over || (!self.icons.is_empty() && stays(ui, id)) {
-            for icon in self.icons.into_iter().rev() {
-                let side = part::row_icon();
+        let shows = self.on || over || (!self.icons.is_empty() && stays(ui, id));
+        let side = part::row_icon();
+        // The room for them is made in every pass: what stands under the row keeps its ids while the pointer comes and goes.
+        let icon = salted(ui, self.id, |ui| {
+            let mut chosen = None;
+            for icon in self.icons.into_iter().rev().filter(|_| shows) {
                 let at = Rect::from_min_size(pos2(right - side, middle - side / 2.0), Vec2::splat(side));
                 right = at.left();
-                if let Some(id) = ui.push_id(self.id, |ui| icon.show(ui, at)).inner {
-                    turn = Some(RowTurn::Icon(id));
-                }
+                chosen = icon.show(ui, at).or(chosen);
             }
-        }
+            chosen
+        });
+        turn = icon.map(RowTurn::Icon).or(turn);
         if let Some((sign, colour, name)) = self.sign {
             let at = Rect::from_min_size(pos2(right - size::icon(), middle - size::icon() / 2.0), Vec2::splat(size::icon()));
             icon::paint(ui.painter(), at, sign, size::icon(), faded(colour, self.off));
             super::super::tip(ui, ("row.sign", self.id), at, name);
             right = at.left() - part::S;
+        }
+        if let Some((width, paint)) = self.end {
+            paint(ui, Rect::from_min_max(pos2(right - width, rect.top()), pos2(right, rect.bottom())));
+            right -= width + part::S;
         }
         if !self.quiet.is_empty() {
             let at = pos2(right - part::XS, middle);
@@ -218,6 +233,12 @@ impl<'a> Row<'a> {
         ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(left, middle), laid.size()).min, laid, ink);
         (if cut { tip(ui, response, self.name, "") } else { response }, turn)
     }
+}
+
+/// `given` over the margins of the panel. In a list that stands outside of a section `given` has them in it already.
+fn over_margins(ui: &Ui, given: Rect) -> Rect {
+    let over = given.expand2(vec2(part::SIDE, 0.0));
+    if over.left() < ui.clip_rect().left() - 0.5 { given } else { over }
 }
 
 /// Whether the icons of the row `id` stay although the pointer is not on it: it went from there to the menu one of them
@@ -259,6 +280,7 @@ fn pressed(ui: &Ui, response: &Response) -> Option<RowTurn> {
 pub fn over_list(ui: &mut Ui, left: &str, right: &str) {
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), part::over_list())).1;
+    let rect = over_margins(ui, rect).shrink2(vec2(part::SIDE, 0.0));
     let face = font(part::OVER_LIST);
     let end = if right.is_empty() {
         rect.right()
@@ -304,6 +326,8 @@ pub enum LayerTurn {
     Rename(String),
     /// The renaming ends and the name stays.
     RenameEnd,
+    /// The icon with this id was pressed, or this row of its menu.
+    Icon(&'static str),
 }
 
 /// A row of the tree of layers.
@@ -314,6 +338,7 @@ pub struct LayerRow<'a> {
     fold: Option<bool>,
     eye: Option<(bool, &'a str)>,
     thumb: Option<Paint<'a>>,
+    icons: Vec<HeadIcon<'a>>,
     value: &'a str,
     export: Option<(bool, &'a str)>,
     lock: Option<(bool, &'a str)>,
@@ -335,6 +360,7 @@ impl<'a> LayerRow<'a> {
             fold: None,
             eye: None,
             thumb: None,
+            icons: Vec::new(),
             value: "",
             export: None,
             lock: None,
@@ -367,6 +393,12 @@ impl<'a> LayerRow<'a> {
     #[must_use]
     pub fn thumb(self, paint: Paint<'a>) -> Self {
         LayerRow { thumb: Some(paint), ..self }
+    }
+
+    /// Icons after the name, which show while the pointer is on the row or the row is selected.
+    #[must_use]
+    pub fn icons(self, icons: Vec<HeadIcon<'a>>) -> Self {
+        LayerRow { icons, ..self }
     }
 
     /// Quiet words after the name, such as its location or its opacity.
@@ -420,10 +452,13 @@ impl<'a> LayerRow<'a> {
         self.show_in(&mut child, rect)
     }
 
-    fn show_in(&self, ui: &mut Ui, rect: Rect) -> (Response, Option<LayerTurn>) {
+    fn show_in(mut self, ui: &mut Ui, rect: Rect) -> (Response, Option<LayerTurn>) {
         let look = Look::of(ui);
         let response = pressable(ui, rect, ui.scope_id().with("layer"), self.name, (self.on, false, !self.renaming));
         let over = ui.rect_contains_pointer(rect);
+        if over && !self.icons.is_empty() {
+            ui.data_mut(|d| d.insert_temp(last_row(), response.id));
+        }
         if self.on || over || self.drop == Some(Edge::Into) {
             let ground = if self.on || self.drop == Some(Edge::Into) { look.soft } else { look.hover };
             ui.painter().rect_filled(rect, 0.0, ground);
@@ -491,6 +526,12 @@ impl<'a> LayerRow<'a> {
         }
         if !self.value.is_empty() {
             right = say(ui, pos2(right - part::XS, middle), Align2::RIGHT_CENTER, self.value, font(part::TEXT), look.quiet).left() - part::S;
+        }
+        let shows = !self.renaming && (self.on || over || (!self.icons.is_empty() && stays(ui, response.id)));
+        for icon in std::mem::take(&mut self.icons).into_iter().rev().filter(|_| shows) {
+            if let Some(id) = icon.show(ui, end(&mut right, middle)) {
+                turn = Some(LayerTurn::Icon(id));
+            }
         }
 
         let name = Rect::from_min_max(pos2(left, rect.top()), pos2(right.max(left), rect.bottom()));
@@ -702,9 +743,12 @@ impl<'a> Strip<'a> {
 /// What an empty list says: what one can put there.
 pub fn empty(ui: &mut Ui, words: &str) {
     let look = Look::of(ui);
-    let wide = ui.available_width();
-    let laid = ui.painter().layout(words.to_string(), font(part::TEXT), look.quiet, wide);
-    let rect = ui.allocate_space(vec2(wide, laid.size().y.max(part::row()))).1;
+    let line = Rect::from_min_size(ui.available_rect_before_wrap().min, vec2(ui.available_width(), part::row()));
+    let line = over_margins(ui, line).shrink2(vec2(part::SIDE, 0.0));
+    let laid = ui.painter().layout(words.to_string(), font(part::TEXT), look.quiet, line.width());
+    let high = laid.size().y.max(part::row());
+    ui.allocate_space(vec2(ui.available_width(), high));
+    let rect = Rect::from_min_size(line.min, vec2(line.width(), high));
     ui.painter().galley(Align2::LEFT_CENTER.anchor_size(rect.left_center(), laid.size()).min, laid, look.quiet);
 }
 

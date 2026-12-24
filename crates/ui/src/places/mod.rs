@@ -53,16 +53,16 @@ use serde_json::{Value, json};
 use crate::app::{GlyphCraftApp, Msg, Preview};
 use crate::shell::line_work::LinesNow;
 use edit::checks::repairs::{Pressed, Repairs};
-use kit::Hint;
 use shared::ink::Ink;
 use shared::languages::Chosen;
 use shared::line::Cluster;
 use shared::pan::Move;
 use shared::store::View;
+use shared::weights::Weight;
 
 /// The places, in the order of the bar.
 pub const PLACES: &[PlaceDef] =
-    &[start::DEF, glyphs::DEF, edit::DEF, marks::DEF, features::DEF, weights::DEF, change::DEF, compare::DEF, proof::DEF, release::DEF];
+    &[start::DEF, glyphs::DEF, edit::DEF, marks::DEF, features::DEF, weights::DEF, compare::DEF, proof::DEF, release::DEF];
 
 /// What the window knows of a place before it is made.
 pub struct PlaceDef {
@@ -72,8 +72,8 @@ pub struct PlaceDef {
     pub title: fn(&Ui) -> String,
     /// The plain key that goes there.
     pub key: Option<Key>,
-    /// Whether the bar shows it, unless the person says otherwise. No place depends on what the font has: one without
-    /// letters is where the first is drawn, and what is empty says so itself.
+    /// Whether it stands in the bar and in Search. One that does not is the work of a panel of Edit (`Body::Opens`). No
+    /// place depends on what the font has: one without letters is where the first is drawn, and what is empty says so itself.
     pub shows: bool,
     pub make: fn() -> Box<dyn Place>,
 }
@@ -136,6 +136,12 @@ pub trait Place {
         let _ = (ui, cx);
     }
 
+    /// The least width of a right pane that is one panel: it has the whole height, scrolls by itself and can have a bottom
+    /// row ([`kit::panel::body_and_foot`]). `None` for a pane the window scrolls.
+    fn right_panel(&self) -> Option<f32> {
+        None
+    }
+
     /// Shows the panel `id` of the window's dock, for the place that has one ([`edit::frame`]).
     fn panel(&mut self, id: &str, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let _ = (id, ui, cx);
@@ -151,33 +157,15 @@ pub trait Place {
         ""
     }
 
-    /// What the row of weights writes beside a weight's name. `view` is the font at that weight.
-    fn weight_note(&self, view: &View, cx: &PlaceCx<'_>) -> String {
-        let _ = (view, cx);
-        String::new()
-    }
-
     /// What the row of weights draws at every weight: the held letter, or the letters this place works on together.
     fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
         vec![Arc::clone(&cx.focus.glyph)]
     }
 
-    /// What the row draws at the weight of `view` instead of those letters: glyphs that stand on each other.
-    fn weight_cluster(&self, view: &View, cx: &PlaceCx<'_>) -> Option<Cluster> {
-        let _ = (view, cx);
+    /// What the strip draws at `weight`, a stop of any axis, instead of those letters: glyphs that stand on each other.
+    fn weight_cluster(&self, weight: &Weight, cx: &PlaceCx<'_>) -> Option<Cluster> {
+        let _ = (weight, cx);
         None
-    }
-
-    /// Whether what [`Place::weight_note`] says at a weight does not fit the other weights: the row marks it.
-    fn weight_off(&self, view: &View, cx: &PlaceCx<'_>) -> bool {
-        let _ = (view, cx);
-        false
-    }
-
-    /// The keys that work here, for the line at the bottom.
-    fn keys(&self, ui: &Ui, cx: &PlaceCx<'_>) -> Vec<Hint> {
-        let _ = (ui, cx);
-        Vec::new()
     }
 
     /// A key was pressed. `true` when it was for this place; the window's own keys come after.
@@ -197,6 +185,16 @@ pub trait Place {
     fn let_go(&mut self, cx: &mut PlaceCx<'_>) -> bool {
         let _ = cx;
         false
+    }
+
+    /// Whether it has something for the row at the bottom of the window ([`Place::foot`]); without, the row is not there.
+    fn has_foot(&self) -> bool {
+        false
+    }
+
+    /// Fills the row at the bottom of the window, from left to right, in the first place that has one.
+    fn foot(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let _ = (ui, cx);
     }
 
     /// Close was asked for: a page that lies over the place closes, and the font stays open. `true` when there was one.
@@ -536,6 +534,15 @@ impl PlaceCx<'_> {
             self.app.sent.push(Msg::Change(Preview::Commit));
             self.ended = true;
         }
+    }
+
+    /// The masters a weight at `location`, a place on every axis in design units, is made of, with their parts. Empty where
+    /// the masters give none.
+    pub fn blend(&mut self, location: &[f64]) -> Vec<(String, f64)> {
+        use glyphcraft_engine::interp::{InterpOptions, Location, instance::master_weights};
+        use glyphcraft_engine::interp_cache::SessionInterpExt as _;
+        let Ok(space) = self.app.session.designspace() else { return Vec::new() };
+        master_weights(&space, &Location(location.to_vec()), &InterpOptions::default()).unwrap_or_default()
     }
 
     /// Seconds since the window opened.

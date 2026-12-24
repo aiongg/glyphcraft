@@ -1,0 +1,106 @@
+//! The dialogs of Glyphs: Add Glyphs ([`super::add`]), New Smart Set ([`super::rules`]) and Rename Glyphs
+//! ([`super::rename`]). One is open at a time, in a window of its own where the app opens windows, else over the place.
+//!
+//! The body of a dialog may run twice in a pass, so it changes nothing but the texts of its fields and gives back what the
+//! hand did.
+
+use craft::ui::contract::{Bind, Props as _, ShowContainer as _};
+use craft::ui::dialog::Dialog;
+use egui::{Frame, Margin, Rect, Stroke, Ui, Vec2, pos2};
+use serde_json::Value;
+
+use super::add::Adding;
+use super::rename::Renaming;
+use super::rules::Smart;
+use super::{Glyphs, GlyphsWords};
+use crate::dialogs::windows;
+use crate::places::PlaceCx;
+use crate::places::kit::{self, Typed};
+use crate::places::tokens::{Look, font, part};
+
+/// The dialog that is open.
+pub(super) enum Open {
+    Add(Box<Adding>),
+    Smart(Box<Smart>),
+    Rename(Box<Renaming>),
+}
+
+/// Shows the dialog called `title`, kept under `id` and `wide` points wide inside. Gives what `body` gave, and whether its
+/// cross or Escape closed it.
+pub(super) fn show<R>(ui: &mut Ui, id: &'static str, title: &str, wide: f32, mut body: impl FnMut(&mut Ui) -> R) -> (Option<R>, bool) {
+    let dialog = Dialog::new(title.to_string()).id_salt(id).opened(Bind::given(true)).fills_os_window().title_rule(false);
+    let shown = windows::dialog(ui, id, dialog).show(ui, |ui, cx| {
+        // A window of its own can be made wider.
+        let own = windows::is_apart(ui) && !ui.is_sizing_pass() && ui.available_width().is_finite();
+        ui.set_width(if own { ui.available_width().max(wide) } else { wide });
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        let out = body(ui);
+        windows::fits(ui, cx);
+        out
+    });
+    (shown.inner, shown.output.closed.is_some())
+}
+
+/// A field that changes `text` as one types, for what a dialog shows at once. `take` asks the keyboard into it.
+pub(super) fn live(ui: &mut Ui, rect: Rect, name: &str, text: &mut String, take: bool) -> Typed {
+    let id = ui.scope_id().with(("glyphs.live", name));
+    kit::find(ui, rect, id, name, text, take)
+}
+
+/// A box on paper with an edge, for the rows or the glyphs a dialog shows.
+pub(super) fn paper<R>(ui: &mut Ui, margin: i8, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let look = Look::of(ui);
+    let frame = Frame::new().fill(look.paper).stroke(Stroke::new(1.0, look.edge)).corner_radius(look.radius).inner_margin(Margin::same(margin));
+    let show = |ui: &mut Ui| {
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        add(ui)
+    };
+    frame.show(ui, show).inner
+}
+
+/// Says why the engine did not do what the dialog asked for.
+pub(super) fn refusal(ui: &mut Ui, why: &str) {
+    let look = Look::of(ui);
+    let laid = ui.painter().layout(why.to_string(), font(part::TEXT), look.bad, ui.available_width());
+    let rect = ui.allocate_space(laid.size()).1;
+    ui.painter().galley(rect.min, laid, look.bad);
+}
+
+/// Writes `words` at the left of the bottom row whose top is `top`, beside its buttons.
+pub(super) fn beside_buttons(ui: &Ui, top: f32, words: &str) {
+    let row = ui.min_rect();
+    let at = pos2(row.left() + part::DIALOG_SIDE, top + part::dialog_foot() / 2.0);
+    kit::lay_line(ui, at, words, font(part::TEXT), Look::of(ui).quiet, row.width() / 2.0);
+}
+
+impl Glyphs {
+    /// Shows the dialog that is open.
+    pub(super) fn dialogs(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
+        self.open = match self.open.take() {
+            None => return,
+            Some(Open::Add(adding)) => self.add_dialog(ui, adding, cx, words).map(Open::Add),
+            Some(Open::Smart(smart)) => self.smart_dialog(ui, smart, cx, words).map(Open::Smart),
+            Some(Open::Rename(renaming)) => Self::rename_dialog(ui, renaming, cx).map(Open::Rename),
+        };
+        if self.open.is_none() {
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// The reply to what a dialog asked for: it closes, or says why nothing happened.
+    pub(super) fn dialog_answer(&mut self, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
+        match (self.open.take(), out) {
+            (Some(Open::Smart(_)), Ok(reply)) => self.smart_made(reply, cx),
+            (Some(Open::Rename(_)), Ok(reply)) => self.names_changed(reply, cx),
+            (Some(Open::Smart(mut smart)), Err(why)) => {
+                smart.refused(why);
+                self.open = Some(Open::Smart(smart));
+            }
+            (Some(Open::Rename(mut renaming)), Err(why)) => {
+                renaming.refused(why);
+                self.open = Some(Open::Rename(renaming));
+            }
+            (open, _) => self.open = open,
+        }
+    }
+}

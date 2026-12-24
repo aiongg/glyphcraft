@@ -10,7 +10,7 @@ use super::super::super::Canvas;
 use super::super::super::frame::panels::PAIRS;
 use super::super::Kern;
 use super::super::panel::Tab;
-use super::{Act, GroupWords, Page, Part, SIZE, SIZES, count, overlay, pairs};
+use super::{GroupWords, Page, Part, SIZE, SIZES, count, overlay, pairs};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, IconButton, Number, Segment, Slider, Text, Turn};
 use crate::places::kit::text::lay_in;

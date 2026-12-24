@@ -91,8 +91,6 @@ impl Search {
 pub enum Goal {
     /// A place, at a thing it understands.
     Place(&'static str, Value),
-    /// One of the ready changes of Change.
-    Change(crate::places::change::recipe::Ready),
     Letter(std::sync::Arc<str>),
     /// The letters of a set, by what Glyphs opens it with.
     Set(Value),
@@ -213,7 +211,7 @@ fn find(ui: &Ui, places: &mut Places, app: &GlyphCraftApp, raw: &str) -> Vec<Ans
             let is = |thing: &&Thing| thing.why.is_none() && matches!(&thing.goal, Goal::Place(of, at) if *of == id && at.is_null());
             things.iter().find(is).map(answer)
         };
-        return crate::places::PLACES.iter().filter_map(|def| place(def.id)).collect();
+        return crate::places::PLACES.iter().filter(|def| def.shows).filter_map(|def| place(def.id)).collect();
     }
     // How well each answers, and how many of the typed words its own name lacks.
     let mut out: Vec<((u8, usize), Answer)> = Vec::new();
@@ -225,13 +223,6 @@ fn find(ui: &Ui, places: &mut Places, app: &GlyphCraftApp, raw: &str) -> Vec<Ans
             // One character means the letter; longer words more likely something else.
             let r = if raw.chars().count() == 1 || *e.name == *raw { 0 } else { 3 };
             out.push(((r, 0), Answer::new(words_of, words.letter.as_str(), Goal::Letter(e.name.clone()))));
-        }
-        let names = Env::of(ui).words::<crate::places::change::ChangeWords>();
-        for ready in crate::places::change::recipe::Ready::all() {
-            let title = ready.title(&names);
-            if let Some(r) = rank(&folded(title), text) {
-                out.push(((r, 0), Answer::new(title.to_string(), names.title.as_str(), Goal::Change(ready))));
-            }
         }
     }
     for setup in &places.setups.named {
@@ -345,7 +336,6 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         let second = places.on_second && places.second.is_some();
         match goal {
             Goal::Place(id, at) => places.go(app, second, id, &at),
-            Goal::Change(ready) => places.go(app, second, crate::places::change::DEF.id, &json!({ "ready": ready.id() })),
             Goal::Letter(name) => {
                 let place = places.active().place;
                 places.go(app, second, place, &json!({ "glyph": &*name }));

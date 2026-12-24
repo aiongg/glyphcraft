@@ -320,6 +320,7 @@ fn operation(op: BoolOp, pair: &str) -> String {
         BoolOp::Union => "union ".to_string(),
         BoolOp::Difference => format!("difference {pair}"),
         BoolOp::Intersection => format!("intersection {pair}"),
+        BoolOp::Exclusion => format!("exclusion {pair}"),
     }
 }
 

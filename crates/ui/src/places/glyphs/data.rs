@@ -165,6 +165,8 @@ pub enum Set {
     /// Changed on the last day anything was.
     Changed,
     Off,
+    /// Nothing drawn.
+    Empty,
     /// A language, by [`key_of`].
     Language(String),
     /// A ready-made set, by its id.
@@ -180,14 +182,14 @@ pub enum Set {
 impl Set {
     /// Whether the list changes with facts of the letters, not only with the letters there are.
     pub fn follows_facts(&self) -> bool {
-        matches!(self, Set::Mark(_) | Set::Noted | Set::Changed | Set::Off | Set::Stale | Set::Tag(_))
+        matches!(self, Set::Mark(_) | Set::Noted | Set::Changed | Set::Off | Set::Empty | Set::Stale | Set::Tag(_))
     }
 
     /// Sets of one group add up when they show together; those of several groups narrow each other.
     fn group(&self) -> u8 {
         match self {
             Set::All | Set::Kind(_) | Set::Shown(_) => 0,
-            Set::Missing | Set::Mark(_) | Set::Noted | Set::Changed | Set::Off | Set::Stale => 1,
+            Set::Missing | Set::Mark(_) | Set::Noted | Set::Changed | Set::Off | Set::Empty | Set::Stale => 1,
             Set::Tag(_) => 2,
             Set::Ready(_) | Set::Own(_) => 3,
             Set::Language(_) => 4,
@@ -195,12 +197,15 @@ impl Set {
     }
 }
 
-/// How the letters of a section are sorted.
+/// How the letters are sorted: by kind and alphabet, or in one list. By a column is what the table does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Sort {
     #[default]
     Alphabet,
-    Width,
+    Unicode,
+    Name,
+    /// The order of the glyphs in the file.
+    Font,
 }
 
 /// What the grid is asked to show.
@@ -209,12 +214,12 @@ pub struct Showing {
     pub set: Set,
     /// More sets that show with it.
     pub also: Vec<Set>,
-    /// Rules that narrow what shows.
-    pub rules: Option<Rc<RuleTree>>,
     pub find: String,
     /// The accented letters stand beside the letter they are made of.
     pub beside: bool,
     pub sort: Sort,
+    /// Letters the font lacks stay out.
+    pub hide_missing: bool,
 }
 
 impl Showing {
@@ -246,6 +251,8 @@ pub struct Facts {
     pub marks: [usize; 3],
     pub noted: usize,
     pub off: usize,
+    /// Glyphs with no outline and no component in any drawing, the blanks left out.
+    pub empty: usize,
     /// The last day a letter changed, as `2026-12-24`, and how many did.
     pub day: Option<String>,
     pub changed: usize,
@@ -258,6 +265,11 @@ fn day_of(change: Option<&String>) -> Option<&str> {
     change.and_then(|t| t.get(..10)).filter(|t| t.chars().all(|c| c.is_ascii_digit() || c == '-'))
 }
 
+/// Whether nothing is drawn in a glyph that should have something.
+fn is_empty(glyph: &Glyph) -> bool {
+    glyph.layers.iter().all(|l| l.shapes.is_empty()) && !glyph.unicodes.first().is_some_and(|c| blank(*c))
+}
+
 impl Facts {
     fn of(doc: &Doc) -> Facts {
         let mut facts = Facts::default();
@@ -268,6 +280,7 @@ impl Facts {
             }
             facts.noted += usize::from(!glyph.info.note.trim().is_empty());
             facts.off += usize::from(!glyph.export);
+            facts.empty += usize::from(is_empty(glyph));
             for tag in glyph.info.tags.iter() {
                 *facts.tags.entry(tag.to_string()).or_default() += 1;
             }
@@ -476,9 +489,9 @@ fn asks_blend(tree: &RuleTree) -> bool {
     })
 }
 
-/// The letters `rules` find, layer rules read at `master`; why not when a rule can't be read as it stands.
-fn found_by(cx: &mut PlaceCx<'_>, rules: &RuleTree, master: Option<&str>) -> Result<Vec<String>, String> {
-    let asked = json!({ "rules": rules.to_json(), "master": master, "knownCompatibility": !asks_blend(rules) });
+/// The letters `rules` find; why not when a rule can't be read as it stands.
+pub(super) fn found_by(cx: &mut PlaceCx<'_>, rules: &RuleTree) -> Result<Vec<String>, String> {
+    let asked = json!({ "rules": rules.to_json(), "knownCompatibility": !asks_blend(rules) });
     let found = cx.query("fontView.queryGlyphs", &asked)?;
     Ok(found.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect())
 }
@@ -634,8 +647,6 @@ pub struct Known {
     pub stale: Rc<HashSet<Arc<str>>>,
     /// The font they were looked up in.
     linked: Option<Arc<Font>>,
-    /// Why the rules that narrow the grid can't be read, while they can't.
-    pub unread: Option<String>,
     /// What the rules of the own sets found, and in which font.
     filled: Vec<(RuleTree, Vec<String>)>,
     filled_in: Option<Arc<Font>>,
@@ -841,7 +852,7 @@ impl Known {
                 set.names.clone_from(names);
                 continue;
             }
-            set.names = found_by(cx, rules, None).unwrap_or_default();
+            set.names = found_by(cx, rules).unwrap_or_default();
             self.filled.push((rules.clone(), set.names.clone()));
         }
     }
@@ -872,7 +883,12 @@ impl Known {
     /// the computer's stands back, so an undo loses nothing. Out of it, it becomes a set of this computer, unless the
     /// one that stood back is the same.
     pub fn moved(&self, path: &[String]) -> Option<(Value, Vec<String>)> {
-        let own = self.own.iter().find(|o| o.path == path)?;
+        self.own.iter().find(|o| o.path == path).map(|own| self.moved_set(own))
+    }
+
+    /// [`Known::moved`] for the set at the path of `own` with the name and the rules `own` has.
+    pub(super) fn moved_set(&self, own: &OwnSet) -> (Value, Vec<String>) {
+        let path = own.path.as_slice();
         let add = |name: &str, more: Value| {
             let (command, mut params) = match &own.rules {
                 Some(rules) => ("fontView.addSmartFilter", json!({ "name": name, "rules": rules.to_json() })),
@@ -885,14 +901,14 @@ impl Known {
         };
         if shelf_of(path) == Shelf::Computer {
             let steps = json!([add(&own.name, json!({ "folder": FONT_FILTERS }))]);
-            return Some((steps, vec![FONT_FILTERS.to_string(), own.name.clone()]));
+            return (steps, vec![FONT_FILTERS.to_string(), own.name.clone()]);
         }
         let remove = json!({ "command": "fontView.removeFilter", "params": { "filter": path_value(path) } });
         if let Some(same) = self.hidden.iter().find(|h| h.name == own.name && h.rules == own.rules && (own.rules.is_some() || h.names == own.names)) {
-            return Some((json!([remove]), same.path.clone()));
+            return (json!([remove]), same.path.clone());
         }
         let name = unique_name(&self.taken, &own.name);
-        Some((json!([add(&name, json!({})), remove]), vec!["filters".to_string(), name]))
+        (json!([add(&name, json!({})), remove]), vec!["filters".to_string(), name])
     }
 
     /// What the glyph data and the font say about the letter `name`.
@@ -1042,31 +1058,16 @@ impl Known {
         }
     }
 
-    /// The letters of `show`, in sections. `master` is the drawing whose widths sort them.
-    pub fn sections(&mut self, cx: &mut PlaceCx<'_>, show: &Showing, master: Option<&str>, words: &GlyphsWords, kinds: &LetterWords) -> Vec<Section> {
+    /// The letters of `show`, in sections.
+    pub fn sections(&mut self, cx: &mut PlaceCx<'_>, show: &Showing, words: &GlyphsWords, kinds: &LetterWords) -> Vec<Section> {
         let doc = Rc::clone(&cx.view.doc);
         let mut out = self.listed(cx, &doc, show, words, kinds);
         if show.find.trim().is_empty() && !show.also.is_empty() {
             out = self.together(cx, &doc, show, out, words, kinds);
         }
-        self.unread = None;
-        if let Some(rules) = &show.rules {
-            match found_by(cx, rules, master) {
-                Ok(found) => {
-                    let found: HashSet<Arc<str>> = found.into_iter().map(Arc::from).collect();
-                    out = narrowed(out, &found, kinds);
-                }
-                Err(why) => self.unread = Some(why),
-            }
-        }
-        if show.sort == Sort::Width {
-            let width = |i: &Item| match i {
-                Item::Has(name) => width_of(&doc.font, name, master),
-                Item::Lacks(_) => f64::INFINITY,
-            };
-            for section in &mut out {
-                section.items.sort_by(|a, b| width(a).total_cmp(&width(b)));
-            }
+        // What a search finds stands with the best first.
+        if show.find.trim().is_empty() {
+            out = sorted(missing_apart(out, show, words, kinds), &doc.font, show.sort, words);
         }
         out
     }
@@ -1133,15 +1134,14 @@ impl Known {
             Set::All => self.by_kind(doc, show.beside, None, kinds),
             Set::Kind(kind) => self.by_kind(doc, false, Some(*kind), kinds),
             Set::Missing => {
-                let (made, drawn): (Vec<_>, Vec<_>) = self.missing.iter().cloned().partition(|w| w.made);
-                let lacks = |l: Vec<Rc<Wish>>| -> Vec<Item> { l.into_iter().map(Item::Lacks).collect() };
-                let mut out = vec![Section::new(words.from_parts.as_str(), lacks(made)), Section::new(words.to_draw.as_str(), lacks(drawn))];
-                out.retain(|s| !s.items.is_empty());
-                if out.is_empty() { one(words.nothing_missing.as_str(), Vec::new()) } else { out }
+                let lacks: Vec<Item> = self.missing.iter().cloned().map(Item::Lacks).collect();
+                let title = if lacks.is_empty() { words.nothing_missing.as_str() } else { words.missing_group.as_str() };
+                vec![Section::new(title, lacks)]
             }
             Set::Mark(mark) => one(kinds.mark(*mark), has(&|g| mark_of(g.info.color.as_ref()) == Some(*mark))),
             Set::Noted => one(words.noted.as_str(), has(&|g| !g.info.note.trim().is_empty())),
             Set::Off => one(words.off.as_str(), has(&|g| !g.export)),
+            Set::Empty => one(words.empty.as_str(), has(&is_empty)),
             Set::Stale => {
                 let stale = Rc::clone(&self.stale);
                 one(words.stale.as_str(), has(&|g| stale.contains(g.name.as_str())))
@@ -1224,12 +1224,75 @@ fn cleaned(sections: Vec<Section>, kinds: &LetterWords) -> Vec<Section> {
     out
 }
 
-/// Only the letters in `found`; those the font lacks have nothing a rule could look at.
-fn narrowed(mut sections: Vec<Section>, found: &HashSet<Arc<str>>, kinds: &LetterWords) -> Vec<Section> {
-    for section in &mut sections {
-        section.items.retain(|i| matches!(i, Item::Has(name) if found.contains(name)));
+/// The letters the font lacks in a group of their own: before those it has where one language or set shows, else after
+/// the last section. One that was asked not to show them has none.
+fn missing_apart(sections: Vec<Section>, show: &Showing, words: &GlyphsWords, kinds: &LetterWords) -> Vec<Section> {
+    let alone = show.also.is_empty();
+    let listed = alone && matches!(show.set, Set::Language(_) | Set::Ready(_) | Set::Own(_));
+    if show.set == Set::Missing && alone {
+        return sections;
     }
-    cleaned(sections, kinds)
+    let mut lacks = Vec::new();
+    let mut there = Vec::with_capacity(sections.len());
+    for section in sections {
+        let (has, lacking): (Vec<Item>, Vec<Item>) = section.items.into_iter().partition(|i| matches!(i, Item::Has(_)));
+        lacks.extend(lacking);
+        if !has.is_empty() {
+            there.push(Section::new(section.title, has));
+        }
+    }
+    let lacks = if show.hide_missing { Vec::new() } else { once_each(lacks) };
+    let mut out = Vec::with_capacity(there.len() + 1);
+    if listed {
+        let has: Vec<Item> = there.into_iter().flat_map(|s| s.items).collect();
+        if !lacks.is_empty() {
+            out.push(Section::new(words.missing_group.as_str(), lacks));
+        }
+        if !has.is_empty() {
+            out.push(Section::new(words.present.as_str(), has));
+        }
+    } else {
+        out = there;
+        if !lacks.is_empty() {
+            out.push(Section::new(words.missing_group.as_str(), lacks));
+        }
+    }
+    if out.is_empty() {
+        out.push(Section::new(kinds.empty.as_str(), Vec::new()));
+    }
+    out
+}
+
+/// The letters in another order than by kind: one list of those the font has. The missing ones keep their group and its place.
+fn sorted(sections: Vec<Section>, font: &Font, sort: Sort, words: &GlyphsWords) -> Vec<Section> {
+    if sort == Sort::Alphabet {
+        return sections;
+    }
+    let lacking = |s: &Section| s.has == 0 && !s.items.is_empty();
+    let first = sections.first().is_some_and(lacking);
+    let (mut lacks, mut has): (Vec<Section>, Vec<Section>) = sections.into_iter().partition(lacking);
+    if has.len() > 1 {
+        has = vec![Section::new(words.title.as_str(), once_each(has.into_iter().flat_map(|s| s.items).collect()))];
+    }
+    let code = |i: &Item| match i {
+        Item::Has(name) => font.glyph(name).and_then(|g| g.unicodes.first().copied()),
+        Item::Lacks(wish) => wish.code,
+    };
+    let mut at: HashMap<&str, usize> = HashMap::new();
+    if sort == Sort::Font {
+        at.extend(font.glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)));
+    }
+    for section in lacks.iter_mut().chain(&mut has) {
+        match sort {
+            Sort::Alphabet => {}
+            Sort::Unicode => section.items.sort_by_cached_key(|i| code(i).unwrap_or(u32::MAX)),
+            Sort::Name => section.items.sort_by(|a, b| a.name().cmp(b.name())),
+            Sort::Font => section.items.sort_by_cached_key(|i| at.get(&**i.name()).copied().unwrap_or(usize::MAX)),
+        }
+    }
+    let (mut out, rest) = if first { (lacks, has) } else { (has, lacks) };
+    out.extend(rest);
+    out
 }
 
 /// Each letter once, where it stands first: a glyph with two characters of a language would stand there twice.

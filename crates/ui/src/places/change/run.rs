@@ -1,5 +1,4 @@
-//! Doing a change on a copy of the font: the commands it becomes, in order, and what looks wrong afterwards. The
-//! pictures and the change itself go through here, so what one sees is what one gets.
+//! Carrying a recipe out on a copy of the font: the commands it becomes, in order, and what looks wrong afterwards.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -30,7 +29,7 @@ pub struct Order {
     pub recipe: Recipe,
     /// The drawings that change.
     pub masters: Vec<String>,
-    /// Letters of the whole choice whose stems are measured, so that a part of it comes out as all of it does.
+    /// The glyphs whose stems are measured.
     pub sample: Vec<Arc<str>>,
 }
 
@@ -77,30 +76,6 @@ fn stems_of(font: &Font, masters: &[String], sample: &[Arc<str>]) -> Stems {
 /// The letters `glyph` is built from, in any drawing.
 fn parts(glyph: &Glyph) -> impl Iterator<Item = &str> {
     glyph.layers.iter().flat_map(|l| &l.shapes).filter_map(|s| if let Shape::Component(c) = s { Some(c.glyph.as_str()) } else { None })
-}
-
-/// `some` of `all`, with the letters they are built from where these change too: without them a part would be seen as it
-/// was.
-pub fn with_parts(font: &Font, all: &[Pair], some: Vec<Pair>) -> Vec<Pair> {
-    let mut by: HashMap<&str, Vec<&Pair>> = HashMap::new();
-    for pair in all {
-        by.entry(&*pair.from).or_default().push(pair);
-    }
-    let mut seen: HashSet<Arc<str>> = some.iter().map(|p| Arc::clone(&p.to)).collect();
-    let mut out = some;
-    let mut at = 0;
-    while let Some(pair) = out.get(at).cloned() {
-        at += 1;
-        let Some(glyph) = font.glyph(&pair.from) else { continue };
-        for part in parts(glyph) {
-            for more in by.get(part).into_iter().flatten() {
-                if seen.insert(Arc::clone(&more.to)) {
-                    out.push((*more).clone());
-                }
-            }
-        }
-    }
-    out
 }
 
 /// Whether `glyph` is built from parts and none of them is among `changing`.
@@ -211,8 +186,9 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
         desk.begin(i + 1, count);
         let font = runner.font()?;
         for (id, params) in commands(step, &font, &to, &mut stems) {
-            // A letter made of parts is moved together with its parts, so only the filters go piece by piece.
-            if !id.starts_with("filter.") || to.len() <= AT_ONCE {
+            // A letter made of parts is moved together with its parts, so only what works on outlines goes piece by piece.
+            let outlines = id.starts_with("filter.") || matches!(id, "path.removeOverlap" | "path.addExtremes");
+            if !outlines || to.len() <= AT_ONCE {
                 runner.run(id, params)?;
                 continue;
             }

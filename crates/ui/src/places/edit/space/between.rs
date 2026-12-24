@@ -4,17 +4,15 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::contract::Entry;
 use serde_json::{Value, json};
 
 use super::super::lay::Around;
-use super::SpaceToolWords;
 use super::compare::Compare;
 use crate::places::shared::doc::Doc;
 
 /// Which of the two letters one compares with stand before and after.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Which {
+enum Which {
     #[default]
     None,
     First,
@@ -52,11 +50,17 @@ pub(super) struct Between {
 }
 
 impl Between {
-    pub fn which(&self) -> Which {
-        self.which
+    /// Whether letters stand there.
+    pub fn on(&self) -> bool {
+        self.which != Which::None
     }
 
-    pub fn choose(&mut self, which: Which) {
+    /// Both letters stand there, or none.
+    pub fn choose(&mut self, on: bool) {
+        self.put(if on { Which::Both } else { Which::None });
+    }
+
+    fn put(&mut self, which: Which) {
         (self.which, self.made) = (which, None);
     }
 
@@ -74,22 +78,12 @@ impl Between {
         Some(Rc::clone(made))
     }
 
-    /// The choices, written with the letters for `name`, the letter between them as a dot.
-    pub fn choices(compare: &Compare, doc: &Doc, name: &Arc<str>, words: &SpaceToolWords) -> Vec<Entry<Which>> {
-        let two = compare.of(doc, name);
-        let entry = |which: Which| match Which::of(two.clone(), which) {
-            Some([before, after]) => Entry::new(which, format!("{}\u{b7}{}", doc.show(&before), doc.show(&after))),
-            None => Entry::new(which, words.between_none.as_str().to_string()).closed_label(words.between_off.as_str().to_string()),
-        };
-        Which::ALL.into_iter().map(entry).collect()
-    }
-
     pub fn save(&self) -> Value {
         json!(self.which.id())
     }
 
     pub fn restore(&mut self, state: Option<&Value>) {
         let id = state.and_then(Value::as_str);
-        self.choose(Which::ALL.into_iter().find(|which| Some(which.id()) == id).unwrap_or_default());
+        self.put(Which::ALL.into_iter().find(|which| Some(which.id()) == id).unwrap_or_default());
     }
 }

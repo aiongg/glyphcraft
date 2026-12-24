@@ -40,9 +40,8 @@ use serde_json::{Map, Value, json};
 
 use self::found::{Dir, Found, Kind, Letter, Pair};
 use self::other::{Compared, Other, Overs, With};
-use super::kit::{self, Hint, say};
+use super::kit::{self, say};
 use super::release::work::{Desk, Running};
-use super::shared::store::View;
 use super::tokens::{Look, bold, font, gap, size};
 use super::weights::stem::Stems;
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
@@ -154,15 +153,9 @@ craft::ui::words! {
         classes: "glyphcraftCompare.classes" = "Classes";
         code: "glyphcraftCompare.code" = "Code before the features";
         same_more: "glyphcraftCompare.sameMore" = "Names, heights, styles and rules are the same";
-        in_release: "glyphcraftCompare.inRelease" = "Names in Release";
+        in_release: "glyphcraftCompare.inRelease" = "Names in Export";
         in_features: "glyphcraftCompare.inFeatures" = "Open Features";
         // Keys.
-        key_walk: "glyphcraftCompare.keyWalk" = "next difference";
-        key_peek: "glyphcraftCompare.keyPeek" = "hold: only the other one";
-        key_way: "glyphcraftCompare.keyWay" = "over or beside";
-        key_take: "glyphcraftCompare.keyTake" = "take it back";
-        key_open: "glyphcraftCompare.keyOpen" = "draw";
-        key_kern: "glyphcraftCompare.keyKern" = "kern";
     }
 }
 
@@ -170,7 +163,7 @@ pub const DEF: PlaceDef = PlaceDef {
     id: "compare",
     title: |ui| Env::of(ui).words::<CompareWords>().title.as_str().to_string(),
     key: None,
-    // The bar has no room for it by itself: Search, Release and the File menu lead here.
+    // The panel Compare, Export and the File menu lead here.
     shows: false,
     make: || Box::new(Compare::default()),
 };
@@ -943,15 +936,6 @@ impl Place for Compare {
         self.made_later(ui);
     }
 
-    /// How much of the black differs at each weight, or how much the width does; for a pair its values.
-    fn weight_note(&self, view: &View, cx: &PlaceCx<'_>) -> String {
-        match self.page {
-            Page::Letters => self.letter_note(view),
-            Page::Kerning => self.pair_note(view, cx),
-            Page::Text | Page::More => String::new(),
-        }
-    }
-
     fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
         match self.page {
             Page::Letters => match &self.at {
@@ -963,28 +947,6 @@ impl Place for Compare {
             Page::Kerning => self.pair_letters(cx),
             Page::Text | Page::More => vec![Arc::clone(&cx.focus.glyph)],
         }
-    }
-
-    fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
-        let words = Env::of(ui).words::<CompareWords>();
-        let mut keys = Vec::new();
-        let listed = match self.page {
-            Page::Letters => self.held.is_some(),
-            Page::Kerning => self.pair_key.is_some(),
-            Page::Text | Page::More => false,
-        };
-        if listed {
-            keys.push(Hint::new(if self.page == Page::Letters { "← ↑ → ↓" } else { "↑ ↓" }, words.key_walk.as_str()));
-        }
-        if matches!(self.page, Page::Letters | Page::Text) {
-            keys.push(Hint::new("Space", words.key_peek.as_str()));
-            keys.push(Hint::new("Tab", words.key_way.as_str()));
-        }
-        if listed {
-            keys.push(Hint::new("T", words.key_take.as_str()));
-            keys.push(Hint::new("Enter", if self.page == Page::Letters { words.key_open.as_str() } else { words.key_kern.as_str() }));
-        }
-        keys
     }
 
     fn key(&mut self, _: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
