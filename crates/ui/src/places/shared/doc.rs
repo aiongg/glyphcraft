@@ -18,16 +18,11 @@ use crate::places::tokens::{font, size};
 /// Most letters a text of a place has.
 pub const MAX_TEXT: usize = 2_000;
 
-/// What the font has, for choosing which places it shows and which letters stand beside which.
+/// What the font has, for choosing what its places offer.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Facts {
     /// More than one weight can be shown.
     pub weights: bool,
-    /// It has kerning, or letters that could be kerned.
-    pub letters: bool,
-    /// It has marks to attach.
-    pub marks: bool,
-    pub glyphs: usize,
 }
 
 /// The font at one revision.
@@ -107,13 +102,7 @@ impl Doc {
             }
         };
         let kerning = session.kern_index().ok();
-        let has = |kinds: &[Kind]| order.sections.iter().any(|(k, _)| kinds.contains(k));
-        let facts = Facts {
-            weights: weights.len() > 1 || !scales.is_empty(),
-            letters: has(&[Kind::Upper, Kind::Lower, Kind::Letter]),
-            marks: has(&[Kind::Mark]),
-            glyphs: font.glyphs.len(),
-        };
+        let facts = Facts { weights: weights.len() > 1 || !scales.is_empty() };
         Some(Rc::new(Doc {
             id,
             revision,

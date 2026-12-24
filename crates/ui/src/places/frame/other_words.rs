@@ -60,10 +60,13 @@ pub fn leading(id: &str) -> Vec<&'static str> {
 }
 
 /// Parts of the panels of Edit that Search leads to by themselves.
-const PARTS: &[(&str, &str)] = &[(
-    "edit.layers.color",
-    "color, colour, color font, colour font, fill color, two colors, multicolor, chromatic, emoji, palette, gradient, colr, cpal, sbix, svg",
-)];
+const PARTS: &[(&str, &str)] = &[
+    (
+        "edit.layers.color",
+        "color, colour, color font, colour font, fill color, two colors, multicolor, chromatic, emoji, palette, gradient, colr, cpal, sbix, svg",
+    ),
+    ("edit.styles.axes", "axis, variable font, designspace, weight axis, width axis, italic axis, optical size, axis mapping, avar"),
+];
 
 /// Panels of Edit.
 const PANELS: &[(&str, &str)] = &[

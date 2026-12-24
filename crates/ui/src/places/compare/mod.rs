@@ -176,7 +176,7 @@ pub const DEF: PlaceDef = PlaceDef {
     key: None,
     group: None,
     // The bar has no room for it by itself: Search, Release and the File menu lead here.
-    shows: |_| false,
+    shows: false,
     make: || Box::new(Compare::default()),
 };
 
