@@ -278,7 +278,8 @@ impl Checks {
                 if let Some(here) = kit::segments(ui, self.here, &choices) {
                     self.here = here;
                 }
-                let progress = self.whole.progress().or_else(|| self.files.progress());
+                let fixing = self.fixes.front().and_then(|fix| fix.work.as_ref()).map(|(_, running)| running.desk.progress());
+                let progress = fixing.or_else(|| self.whole.progress()).or_else(|| self.files.progress());
                 if let Some(progress) = progress {
                     let part = format!("{:.0} %", progress.part() * 100.0);
                     let at = ui.max_rect();

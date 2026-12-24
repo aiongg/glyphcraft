@@ -5,12 +5,13 @@
 //! | `dialog.interpolateWithBackground` | `path.interpolateWithBackground`: the blend percentage | live preview |
 //! | `dialog.adjustByVariation` | `glyph.replaceWithInstance`: the master, one coordinate per axis, relative or absolute | live preview |
 //! | `dialog.setMasterLocations` | `font.setMasterLocations`: the axis, then a table (`40:100, 160:900`) or a scale and offset | on OK |
-//! | `dialog.addVariation` | `font.addVariation`: the axis tag and name, the location, the master to copy, the new name | on OK |
+//! | `dialog.addVariation` | `font.addVariation`: the axis tag and name, where the others stand on it, the location, the master to copy, the new name, whether it is a style | on OK |
 //! | `dialog.mergeFontsToMasters` | `font.mergeFontsToMasters`: the open fonts to merge, the family name | on OK |
 //!
 //! Firing one of these commands from its menu without parameters opens its dialog.
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::variation_tools::usual_places;
 use glyphcraft_engine::interp::MAX_COORDINATE;
 use glyphcraft_engine::model::{Font, MAX_NAME_LEN};
 use serde_json::{Map, Value, json};
@@ -48,7 +49,7 @@ pub const ADD_VARIATION: DialogSpec = DialogSpec::new(
     "dialog.addVariation",
     "Add Variation",
     "font.addVariation",
-    Fields::Shaped(Shaped { fields: variation_fields, given: variation_given, params: variation_params, link: no_link }),
+    Fields::Shaped(Shaped { fields: variation_fields, given: variation_given, params: variation_params, link: variation_link }),
 )
 .run_on_ok()
 .buttons("Add", "");
@@ -215,15 +216,36 @@ fn locations_params(values: &Map<String, Value>) -> Map<String, Value> {
 fn variation_fields(session: &Session) -> Vec<Field> {
     let Ok(font) = session.font() else { return Vec::new() };
     let free = REGISTERED.iter().find(|t| !font.axes.iter().any(|a| a.tag == **t)).copied().unwrap_or("wdth");
-    let mut tag = Field::text("tag", "Axis Tag", 4, "The axis of the new master: an axis of the font, or a new one added at 0 for the other masters");
+    let mut tag = Field::text("tag", "Axis Tag", 4, "The axis of the new master: an axis of the font, or a new one");
     tag.default = json!(free);
+    let (start, place) = usual_places(free);
     vec![
         tag,
         Field::text("axisName", "Axis Name", MAX_NAME_LEN, "The new axis's name; empty takes the registered name of the tag"),
-        Field::number("location", "Location", -MAX_COORDINATE, MAX_COORDINATE, 0.0, "The new master's coordinate on the axis"),
+        Field::number(
+            "start",
+            "Others Stand At",
+            -MAX_COORDINATE,
+            MAX_COORDINATE,
+            start,
+            "The coordinate of the drawings the font has, on a new axis: 100 on Width, the text size on Optical Size, 0 on Slant and Italic",
+        ),
+        Field::number("location", "Location", -MAX_COORDINATE, MAX_COORDINATE, place, "The new master's coordinate on the axis"),
         choice("from", "Copy of", masters(font), "The master the new one copies, with its layers and kerning"),
         Field::text("name", "Master Name", MAX_NAME_LEN, "The new master's name; empty names it after the original, the axis and the location"),
+        Field::bool("style", "Becomes a File", true, "Adds a style for the new master, so that it is written with the others"),
     ]
+}
+
+/// Another tag brings the usual places of its axis.
+fn variation_link(values: &mut Map<String, Value>, changed: &str) {
+    if changed != "tag" {
+        return;
+    }
+    let Some(tag) = values.get("tag").and_then(Value::as_str).map(str::trim).filter(|t| REGISTERED.contains(t)) else { return };
+    let (start, place) = usual_places(tag);
+    values.insert("start".into(), json!(start));
+    values.insert("location".into(), json!(place));
 }
 
 fn variation_given(session: &Session, given: &Map<String, Value>) -> Result<Map<String, Value>, String> {
@@ -256,6 +278,11 @@ fn variation_params(values: &Map<String, Value>) -> Map<String, Value> {
     let mut m = Map::new();
     m.insert("axis".into(), if axis_name.is_empty() { json!(tag) } else { json!({"tag": tag, "name": axis_name}) });
     m.insert("location".into(), values.get("location").cloned().unwrap_or(Value::Null));
+    for key in ["start", "style"] {
+        if let Some(value) = values.get(key).filter(|v| !v.is_null()) {
+            m.insert(key.into(), value.clone());
+        }
+    }
     if let Some(from) = values.get("from").filter(|v| !v.is_null()) {
         m.insert("from".into(), from.clone());
     }

@@ -488,7 +488,7 @@ milestone = "M5"
 summary = "The spacing shortcuts act only while the Text tool is active, on the current glyph (the one after the cursor). They are disabled in the locked kerning mode."
 ref = "Spacing & Kerning › Spacing › Spacing Shortcuts; Kerning › Kerning Modes"
 status = "handbook"
-notes = "Documented, not yet observed. The commands take `glyphs` and `layer`; in text mode the shell fills them with the current glyph and the layer its text item shows. Outside text mode the keys run nothing; in locked kerning mode the key changes nothing and the status line says why. In top-to-bottom text the shell adds `vertical: true` and the keys are Up and Down (M5.53)."
+notes = "Documented, not yet observed. The commands take `glyphs` and `layer`; in text mode the shell fills them with the current glyph and the layer its text item shows. In the new window the keys are those of Edit's Space tool and move the held letter's sides or drawing, while Ctrl or Cmd with an arrow moves the caret in its Text tool and the selection in the drawing tools. Outside text mode the keys run nothing; in locked kerning mode the key changes nothing and the status line says why. In top-to-bottom text the shell adds `vertical: true` and the keys are Up and Down (M5.53)."
 guesses = [
   "A spacing shortcut on a metric that holds a metrics key changes the number and keeps the key, which then shows as out of sync; no source says whether the reference keeps the key, removes it or ignores the keypress.",
 ]

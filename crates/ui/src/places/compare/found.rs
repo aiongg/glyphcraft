@@ -11,7 +11,7 @@ use std::sync::Arc;
 use craft::behavior::kurbo::{BezPath, Shape as _};
 use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::pathops;
-use glyphcraft_model::{Font, Glyph, KernTable, Layer, Master, Shape, Snippet, SourceFormat, axes, glyphs_side, side_group};
+use glyphcraft_model::{Axis, Font, Glyph, Instance, KernTable, Layer, Master, Shape, Snippet, SourceFormat, axes, glyphs_side, side_group};
 
 /// How far two values lie apart that count as one, in units: between sources, and with a compiled font, which rounds.
 const EXACT: f64 = 1e-3;
@@ -573,6 +573,25 @@ fn facts(now: &Font, then: &Font, masters: &[(String, String)]) -> Vec<Fact> {
             }
         }
     }
+    // Of several styles with one name, the first is held against the first.
+    let mut met: HashSet<(&str, Option<&str>)> = HashSet::new();
+    for new in now.instances.iter() {
+        let kind = new.kind.as_deref();
+        let Some(old) = then.instances.iter().find(|i| i.name == new.name && i.kind.as_deref() == kind) else { continue };
+        if !met.insert((new.name.as_str(), kind)) {
+            continue;
+        }
+        let file = |i: &Instance| Some(if i.exports { "becomes a file" } else { "no file" }.to_string());
+        add(About::Style, short(&new.name), file(old), file(new));
+        // A compiled font can count its axes in other units.
+        if now.axes == then.axes {
+            let place = |i: &Instance| {
+                let at = |(n, axis): (usize, &Axis)| format!("{} {}", axis.tag, crate::places::kit::number(axes::design_value(&i.location, n)));
+                Some(now.axes.iter().enumerate().map(at).collect::<Vec<String>>().join(", "))
+            };
+            add(About::Style, short(&new.name), place(old), place(new));
+        }
+    }
     let (f, g) = (&then.features, &now.features);
     for (about, old, new) in
         [(About::Feature, &f.features, &g.features), (About::Class, &f.classes, &g.classes), (About::Code, &f.prefixes, &g.prefixes)]
@@ -646,6 +665,20 @@ mod tests {
                 path.nodes.iter_mut().for_each(&f);
             }
         }
+    }
+
+    #[test]
+    fn a_style_that_is_switched_off_or_moved_is_told() {
+        let mut then = font();
+        let location = then.masters[0].location.clone();
+        Arc::make_mut(&mut then.instances).push(Instance { name: "Book".into(), exports: true, location, ..Instance::default() });
+        let mut now = then.clone();
+        let style = Arc::make_mut(&mut now.instances).last_mut().unwrap();
+        style.exports = false;
+        style.location[0] += 7.0;
+        let facts = compare(&now, &then, &|_, _| true).unwrap().facts;
+        assert_eq!(facts.iter().map(|f| (f.about, f.what.as_str())).collect::<Vec<_>>(), [(About::Style, "Book"); 2]);
+        assert_eq!((facts[0].then.as_deref(), facts[0].now.as_deref()), (Some("becomes a file"), Some("no file")));
     }
 
     #[test]

@@ -5042,7 +5042,7 @@ summary = "Gives each master one consistent set of vertical metrics without chan
 ref = "Our design; docs/spec/21-qa.md § 5 (fix syncVerticalMetrics)"
 status = "inferred"
 own = true
-notes = "The source side of the audit fix syncVerticalMetrics (check.metrics.hheaMatchesTypo, winAscentDescent, lineGaps); added by M12.63. The glyph extents come from compiling each master, as the checks read them."
+notes = "The source side of the audit fix syncVerticalMetrics (check.metrics.hheaMatchesTypo, winAscentDescent, lineGaps); added by M12.63. The glyph extents come from compiling each master, as the checks read them, and from the drawings where those reach a part of a unit further."
 guesses = [
   "The line gap moves into the ascenders so the hhea line height stays as it was; a reference tool that recommends vertical metrics would settle it.",
   "winAscent and winDescent take the extremes of all masters, so every instance between them is covered; a reference tool's recommendation would settle it.",
@@ -5072,7 +5072,7 @@ kind = "engine"
 params = "{dryRun?: bool} → {changed: [{scope, target, field, old, new}], dryRun}"
 area = "font-info"
 milestone = "M12"
-summary = "Sets the style linking of each static instance from its style name: Bold, Italic and Bold Italic link to Regular with their Bold and Italic flags, Regular has neither flag and no link, and another style with the word Italic becomes the italic of the same style without that word. Other styles keep their settings. The compiler derives fsSelection, macStyle and the subfamily name from these settings."
+summary = "Sets the style linking of each static instance from its style name: Bold, Italic and Bold Italic link to Regular with their Bold and Italic flags, Regular has neither flag and no link, a style named after another one with the word Bold added (Bold Condensed beside Condensed) becomes the bold of that one, and another style with the word Italic becomes the italic of the same style without that word. Other styles keep their settings. The compiler derives fsSelection, macStyle and the subfamily name from these settings."
 ref = "Handbook: Font Info › Exports › Style Linking (the recommended linking strategy); docs/spec/21-qa.md § 5 (fix syncStyleLinking)"
 status = "handbook"
 own = true
@@ -5080,6 +5080,7 @@ notes = "The source side of the audit fix syncStyleLinking (check.names.subfamil
 guesses = [
   "An italic style whose Bold flag was set by hand keeps its flag and its link, since the handbook allows linking bolds to other styles; nothing in the reference settles it.",
   "A link is made only to a style the font exports as a static instance; otherwise the link stays as it was.",
+  "A style whose name is another exported style's with the word Bold added is the bold of that style, so that each width has its own Bold button; the handbook names only Regular, Bold, Italic and Bold Italic.",
 ]
 
 [[command]]

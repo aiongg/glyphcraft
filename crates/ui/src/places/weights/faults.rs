@@ -126,7 +126,13 @@ impl Fault {
         matches!(self.what, What::Order(_) | What::Start { reverse: false, .. } | What::Mixed)
     }
 
-    /// The steps that put it right, one after the other; none when somebody has to draw.
+    /// Whether the drawing has to begin again from the others ([`super::again`]): no order or first point puts it right.
+    pub fn begins_again(&self) -> bool {
+        matches!(self.what, What::Points | What::Shapes(..) | What::Parts) && !self.layer.is_empty()
+    }
+
+    /// The steps that put it right with the points it has, one after the other; none when it has to begin again or
+    /// somebody has to draw.
     fn steps(&self, glyph: &str) -> Vec<(&'static str, Value)> {
         let layer = &self.layer;
         match &self.what {
@@ -137,9 +143,6 @@ impl Fault {
                 reverse.then_some(turn).into_iter().chain([begin]).collect()
             }
             What::Mixed => vec![("glyph.matchMasters", json!({ "glyph": glyph, "reference": self.against }))],
-            What::Points | What::Shapes(..) | What::Parts if !layer.is_empty() => {
-                vec![("layers.reInterpolate", json!({ "glyph": glyph, "layer": layer }))]
-            }
             _ => Vec::new(),
         }
     }
@@ -153,7 +156,7 @@ impl Fault {
         }
     }
 
-    /// Puts it right in one undo step.
+    /// Puts it right with the points it has, in one undo step.
     pub fn repair(&self, glyph: &str, words: &WeightsWords) -> Option<CommandRef> {
         let mut steps = self.steps(glyph);
         if steps.len() > 1 {

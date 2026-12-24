@@ -8,7 +8,7 @@
 //! |---|---|
 //! | `file.open` | several files of every format `file.open` reads ([`super::open::OPEN_EXTENSIONS`]), and modules and macros, which install ([`super::dropped::open_as_install`]) |
 //! | `file.openFolder` | a folder (a `.ufo`, `.glyphspackage` or `.sfdir` source) |
-//! | `file.saveAs` | a file to write, offered under the document's name (`DocState::file_name`) with its format's extension |
+//! | `file.saveAs` | a file to write, offered under the document's name (`DocState::file_name`) with its format's extension; each format is a file type of its own |
 //! | `file.exportWithModule` | a file to write, offered as the document's title with the format module's first extension |
 //! | `file.save` | as Save As, for a document without a file it can write back to (never saved, or a compiled font) |
 //! | `file.importOutlines` | several SVG or EPS files, into `files` |
@@ -34,6 +34,7 @@
 use craft::host::{Host, PickId, PickRequest, Picked};
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::assets::MAX_ADD_IMAGE_FILES;
+use glyphcraft_engine::io::SaveFormat;
 use glyphcraft_engine::{DocState, Session};
 use glyphcraft_model::SourceFormat;
 use serde_json::{Value, json};
@@ -132,13 +133,12 @@ fn request(session: &Session, command: &CommandRef) -> Option<(PickRequest, &'st
     let &(_, param) = PICKED.iter().find(|(id, param)| *id == command.id && command.params.get(*param).is_none_or(Value::is_null))?;
     let save_as = |session: &Session, title: &str| {
         let doc = session.active()?;
-        let extension = save_extension(doc.file_format()).unwrap_or(NATIVE_EXTENSION);
-        let request = PickRequest::save("document")
-            .title(title)
-            .filter("Font source", &SAVE_EXTENSIONS)
-            .file_name(format!("{}.{extension}", doc.file_name()))
-            .suggested_extension(extension);
-        Some(request)
+        let own = SaveFormat::of_source(doc.file_format()).unwrap_or(SaveFormat::Native);
+        // A type for each format: the panel gives the name the ending of the one chosen.
+        let request = SaveFormat::offered(own)
+            .into_iter()
+            .fold(PickRequest::save("document").title(title), |request, format| request.filter(format.label(), &[format.name()]));
+        Some(request.file_name(format!("{}.{}", doc.file_name(), own.name())).suggested_extension(own.name()))
     };
     let request = match command.id.as_str() {
         "file.open" => {
@@ -378,6 +378,25 @@ mod tests {
         assert_eq!((row.path.clone(), row.label.as_str()), (vec!["File".to_string(), "Export".to_string()], "Toy Format"));
         assert!(request(&session, &row.command).is_some());
         assert!(request(&session, &CommandRef::with_params(EXPORT_FORMAT, json!({"module": "org.test.toy", "path": "a.toy"}))).is_none());
+    }
+
+    /// Save As has a file type of its own for each format it writes, and starts with that of the name it offers: the panel
+    /// gives a name left alone the ending of the chosen type.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn save_as_offers_each_format_by_name() {
+        let (asked, ..) = request(&Session::with_document(), &CommandRef::new("file.saveAs")).unwrap();
+        let types: Vec<(&str, Vec<&str>)> =
+            asked.filters.iter().map(|f| (f.name.as_str(), f.extensions.iter().map(String::as_str).collect())).collect();
+        assert_eq!(types.first().unwrap().1, [asked.suggested_extension.as_deref().unwrap()]);
+        for (name, extension) in [("GlyphCraft", "glyphcraft"), ("Glyphs", "glyphs"), ("UFO", "ufo"), ("Designspace with UFOs", "designspace")] {
+            assert!(types.contains(&(name, vec![extension])), "{name}: {types:?}");
+        }
+        let mut offered: Vec<&str> = types.iter().flat_map(|(_, extensions)| extensions.iter().copied()).collect();
+        let mut written = SAVE_EXTENSIONS.to_vec();
+        offered.sort_unstable();
+        written.sort_unstable();
+        assert_eq!(offered, written);
     }
 
     /// A UFOZ document saves back to a UFOZ, and the save chooser offers the format (M1.11).

@@ -434,6 +434,12 @@ impl Places {
         self.second.as_ref().filter(|_| self.on_second).unwrap_or(&self.first)
     }
 
+    /// Whether the place that has the keys takes something back itself, whatever the font has to undo.
+    fn undoes(&self) -> bool {
+        let slot = self.active();
+        slot.made.get(slot.place).is_some_and(|made| made.undoes())
+    }
+
     /// Whether both slots show.
     fn two(&self) -> bool {
         self.second.is_some() && !self.window.bare && self.doc.is_some()
@@ -1002,8 +1008,10 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
         places.search.begin();
         return;
     }
-    // The menus' own undo is off until there is a step; a change still open is taken back all the same.
-    if press.mods.command && press.key == Key::Z && !press.mods.shift && !press.mods.alt && app.session.interaction().is_some() {
+    // The menus' own undo is off until there is a step; a change still open, and what a place takes back itself, goes all
+    // the same.
+    let open = app.session.interaction().is_some() || places.undoes();
+    if press.mods.command && press.key == Key::Z && !press.mods.shift && !press.mods.alt && open {
         fire(places, app, CommandRef::new("edit.undo"));
         return;
     }
@@ -1215,6 +1223,12 @@ pub(super) fn fire(places: &mut Places, app: &mut GlyphCraftApp, command: Comman
         let second = places.on_second && places.second.is_some();
         places.go(app, second, super::compare::DEF.id, &Value::Null);
         return;
+    }
+    if matches!(command.id.as_str(), "edit.undo" | "edit.redo") {
+        let (second, redo) = (places.on_second && places.second.is_some(), command.id == "edit.redo");
+        if places.with(app, second, |place, cx| place.undo(redo, cx)).unwrap_or(false) {
+            return;
+        }
     }
     places.point(app);
     places.old_models_due = true;

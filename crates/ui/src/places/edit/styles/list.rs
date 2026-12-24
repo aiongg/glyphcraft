@@ -392,7 +392,7 @@ impl List {
 /// Runs what a control gave, or says why the style stays as it is.
 fn run(cx: &mut PlaceCx<'_>, page: Page<'_>, done: Result<Option<CommandRef>, Stays>) {
     match done {
-        Ok(Some(command)) => cx.edit(command),
+        Ok(Some(command)) => family::edit(cx, command, page.words),
         Ok(None) => {}
         Err(stays) => cx.say(stays.text(page.words)),
     }

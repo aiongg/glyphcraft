@@ -1,7 +1,7 @@
 //! The warning sign at a weight whose drawing of the held letter does not blend with the others.
 //!
 //! A press holds that drawing, shows on the canvas which point goes with which in every drawing, and opens a short menu:
-//! the repair, where there is one, and the place Weights, which has the rest.
+//! the repair, where there is one that needs no question, and the place Weights, which has the rest.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -19,6 +19,7 @@ use crate::app::GlyphCraftApp;
 use crate::places::kit::{self, Icon, icon, press};
 use crate::places::tokens::{Look, gap, size};
 use crate::places::weights::WeightsWords;
+use crate::places::weights::again::{self, Again};
 use crate::places::weights::faults::{self, Fault};
 use crate::places::{Place, PlaceCx, draw, edit, weights};
 
@@ -28,6 +29,8 @@ pub struct Bad {
     /// The master it belongs to.
     pub master: String,
     pub fault: Fault,
+    /// How the drawing begins again, where no order or first point puts it right.
+    pub again: Option<Again>,
 }
 
 /// What is known of the held letter of a slot.
@@ -54,7 +57,8 @@ impl Blend {
             // An alternate or in-between drawing is told of at the weight it belongs to.
             let Some(master) = glyph.layers.iter().find(|l| l.id == fault.layer).map(|l| l.master.clone()) else { continue };
             if bad.iter().all(|b| b.master != master) {
-                bad.push(Bad { master, fault });
+                let again = fault.begins_again().then(|| again::of(&cx.view.doc, glyph, &fault.layer));
+                bad.push(Bad { master, fault, again });
             }
         }
         Blend { of: Some((Arc::clone(glyph), Arc::clone(&font.masters))), bad: Rc::new(bad) }
@@ -107,7 +111,9 @@ pub fn sign(ui: &mut Ui, cell: Rect, id: Id, bad: &Bad, made: &dyn Place, cx: &m
             cx.fire(CommandRef::with_params(view, json!({ "on": true })));
         }
     }
-    let repair = bad.fault.repair(&cx.focus.glyph, &words);
+    // A drawing that would only be a copy is asked about in Weights.
+    let follows = || bad.again.as_ref().filter(|a| matches!(a, Again::Follows(_))).map(|a| a.command(bad.fault.label(&words)));
+    let repair = bad.fault.repair(&cx.focus.glyph, &words).or_else(follows);
     let mut choices: Vec<Entry<Do>> = Vec::new();
     if repair.is_some() {
         choices.push(Entry::new(Do::Repair, bad.fault.label(&words).to_string()));

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use craft::host::{Host, Picked, ScriptedFiles};
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Font, Node, NodeKind, Path as Outline, Shape};
+use glyphcraft_model::{Axis, Font, Node, NodeKind, Path as Outline, Shape};
 use serde_json::{Value, json};
 
 use super::state;
@@ -77,6 +77,37 @@ fn a_lossy_save_asks_before_it_writes() {
     let reply = app.run_request(Msg::run("file.saveAs", json!({"path": other}))).unwrap();
     assert!(reply.get("losses").is_some() && other.exists(), "a request runs as given: {reply}");
     assert_eq!(state(&app)["open"], false);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A family can't go into one UFO: that is said at once, with what to do instead, and not after a question about what
+/// would be left out. A designspace of the same font asks that question.
+#[test]
+fn a_family_is_refused_as_one_ufo_before_anything_is_asked() {
+    let dir = temp("loss-family");
+    let mut app = with_corner(Vec::new());
+    app.session
+        .edit("a second weight", |font| {
+            Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+            let mut bold = font.default_master()?.clone();
+            bold.id = "m02".into();
+            bold.name = "Bold".into();
+            bold.location = vec![900.0];
+            let masters = Arc::make_mut(&mut font.masters);
+            masters[0].location = vec![100.0];
+            masters.push(bold);
+            Ok(())
+        })
+        .unwrap();
+    for name in ["Family.ufo", "Family.ufoz"] {
+        let path = dir.join(name);
+        post(&mut app, "file.saveAs", json!({"path": path}));
+        assert_eq!(state(&app)["open"], false, "{name}: {}", app.status);
+        assert!(app.status.contains("designspace") && !app.status.contains("not supported"), "{name}: {}", app.status);
+        assert!(!path.exists());
+    }
+    post(&mut app, "file.saveAs", json!({"path": dir.join("Family.designspace")}));
+    assert_eq!(state(&app)["kind"], "losses", "{}", app.status);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

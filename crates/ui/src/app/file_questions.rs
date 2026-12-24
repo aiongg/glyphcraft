@@ -22,6 +22,7 @@ use std::path::Path;
 
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::file_questions;
 use glyphcraft_engine::include_files::Waiting;
 use serde_json::{Map, Value, json};
 
@@ -161,6 +162,9 @@ pub fn ask(app: &mut GlyphCraftApp, command: &CommandRef) -> Option<Value> {
         return None;
     }
     let saves = matches!(command.id.as_str(), "file.save" | "file.saveAs");
+    if saves && file_questions::save_refused(&app.session, &command.id, &command.params) {
+        return None;
+    }
     let includes = if saves { includes(app, command) } else { None };
     let (kind, question) = match (command.id.as_str(), includes) {
         (_, Some(question)) => ("includes", Question::Includes(question)),

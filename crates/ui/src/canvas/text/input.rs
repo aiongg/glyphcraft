@@ -18,7 +18,7 @@ use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::tools::ToolInput;
 
 /// Where the engine's commands say a shortcut works in text mode.
-const TEXT_MODE: &str = "textMode";
+pub const TEXT_MODE: &str = "textMode";
 
 /// Hands one event to text mode. Returns the errors, in order.
 pub fn input(app: &mut GlyphCraftApp, input: ToolInput) -> Vec<String> {
@@ -208,6 +208,14 @@ pub fn text_mode_command(custom: &Custom, key: Key, mods: Modifiers) -> Option<&
     let runs = |c: &CommandSpec| c.when == Some(TEXT_MODE) && shortcut(c).is_some_and(|(k, m)| k == key && held(m) == held(mods));
     let own = command_specs().iter().find(|c| runs(c) && custom.get(c.id).is_some());
     own.or_else(|| command_specs().iter().find(|c| runs(c))).map(|c| c.id)
+}
+
+/// Whether an arrow to the side, Home or End runs the text-mode command `id` with Cmd, Ctrl or Alt: it may have another
+/// key, or share its key with a command that comes first.
+pub fn on_line_key(custom: &Custom, id: &str) -> bool {
+    let key = glyphcraft_engine::find_command(id).and_then(|spec| custom.shortcut(spec.id, spec.shortcut)).as_deref().and_then(parse_shortcut);
+    let line = |key: Key| matches!(key, Key::Left | Key::Right | Key::Home | Key::End);
+    key.is_some_and(|(k, m)| line(k) && (m.cmd || m.ctrl || m.alt) && text_mode_command(custom, k, m) == Some(id))
 }
 
 /// The command `id` when it is one of the spacing and kerning shortcuts of text mode, which [`shortcut`] runs.

@@ -251,6 +251,12 @@ pub trait Place {
         false
     }
 
+    /// Whether [`Place::undo`] has something to take back that the font knows nothing of, so that Undo works in a font
+    /// without steps too.
+    fn undoes(&self) -> bool {
+        false
+    }
+
     /// The window ended the change this place had open: it is an undo step now. Forget the drag or the run of presses
     /// behind it; a drag that goes on with the button held must not begin again.
     fn settle(&mut self) {}
