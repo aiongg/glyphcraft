@@ -48,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Selection Position",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name], guides?: [{scope, index}], annotations?: [index], x?: number, y?: number, referencePoint?: \"bottomLeft\" | \"bottom\" | \"bottomRight\" | \"left\" | \"center\" | \"right\" | \"topLeft\" | \"top\" | \"topRight\" (default bottomLeft)} moves the selection so that the reference point of its bounding box lands on x and/or y (a single point: its coordinates). Whole paths count with their outline's bounds, components with their transformed outline → {dx, dy, selection}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name], guides?: [{scope, index}], annotations?: [index], x?: number, y?: number, referencePoint?: \"bottomLeft\" | \"bottom\" | \"bottomRight\" | \"left\" | \"center\" | \"right\" | \"topLeft\" | \"top\" | \"topRight\" (default bottomLeft), matchLayers?: bool} moves the selection so that the reference point of its bounding box lands on x and/or y (a single point: its coordinates). Whole paths count with their outline's bounds, components with their transformed outline. `matchLayers: true` moves the same things by the same distance on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, as selection.move does → {dx, dy, selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             set_position
         )
@@ -510,8 +510,12 @@ fn set_position(s: &mut Session, v: &Value) -> Result<Value> {
         let at = reference.of(rect);
         (Vec2::new(x.map_or(0.0, |x| x - at.x), y.map_or(0.0, |y| y - at.y)), grid(font))
     };
-    s.edit("Set Position", |font| moving::apply(font, &t, d, Mode::Normal, false, step, true))?;
-    Ok(json!({ "dx": d.x, "dy": d.y, "selection": t.to_json() }))
+    let plan = Plan::of(s.font()?, &p, &t)?;
+    s.edit("Set Position", |font| {
+        moving::apply(font, &t, d, Mode::Normal, false, step, true)?;
+        plan.as_ref().map_or(Ok(()), |plan| moving::apply_matched(font, plan, &p, &t, d, Mode::Normal, step))
+    })?;
+    Ok(with_matched(json!({ "dx": d.x, "dy": d.y, "selection": t.to_json() }), plan))
 }
 
 pub(super) fn get_info(s: &mut Session, v: &Value) -> Result<Value> {

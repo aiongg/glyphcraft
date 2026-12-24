@@ -8,6 +8,7 @@
 //! | the commands that add glyphs (Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Paste of glyphs, Paste Special) | `glyphcraftNotice.addedGlyphs`: how many glyphs were added, replaced, renamed, already there and skipped, then the first format warning |
 //! | Make an Alternate | `glyphcraftNotice.alternates`: the forms that were made and the stylistic set that switches them on |
 //! | Match Masters, Relocate Start Points, the two glyph Autohints, Set Component Transform and Anchor, the edits that take `matchLayers`, the commands "in All Masters": `skipped` | `glyphcraftNotice.skipped`: each skipped glyph or component base, with its reason |
+//! | the transformations: `freed` | `glyphcraftNotice.freed`: the components that were aligned automatically are placed by hand from now on |
 //! | `font.info.pasteRows`: `skipped` | `glyphcraftNotice.skipped`: each skipped row key once, with its first reason |
 //! | `font.features.compile`: `errors`, `warnings`, `targetErrors`, `targetWarnings` | `glyphcraftNotice.compiled`: how many errors and warnings |
 //! | `font.features.update`: `added`, `updated`, `removed` | `glyphcraftNotice.updated`: how many entries it added, changed and removed |
@@ -38,7 +39,7 @@ pub const MAX_NOTICE_TEXT: usize = 500;
 pub const MAX_COMMAND_ID_BYTES: usize = 256;
 
 /// The commands whose reply lists, under `skipped`, the glyphs, layers or components they left alone. The last
-/// six report it only when they ran with `matchLayers`.
+/// six report it only when they ran with `matchLayers`, as every other command that takes it does ([`matched_layers`]).
 const REPORTS_SKIPPED: [&str; 12] = [
     "glyph.matchMasters",
     "glyph.relocateStartPoints",
@@ -240,9 +241,22 @@ fn added_with_warning(id: &str, reply: &Value) -> Option<Notice> {
 }
 
 /// The notice the window takes from the reply of `id` alone.
+/// Whether a reply tells of the layers `matchLayers` matched.
+fn matched_layers(reply: &Value) -> bool {
+    reply.get("matched").is_some_and(Value::is_array)
+}
+
+/// That components which were aligned automatically are placed by hand from now on (`freed` of the transformations).
+fn freed(id: &str, reply: &Value) -> Option<Notice> {
+    reply.get("freed")?.as_array().filter(|list| !list.is_empty())?;
+    let label = find_command(id).map_or(id, |spec| spec.label);
+    let text = format!("{label}: the components it moved are placed by hand from now on");
+    Some(Notice { key: "glyphcraftNotice.freed", args: json!({ "command": label }), text })
+}
+
 fn notice(id: &str, reply: &Value) -> Option<Notice> {
-    if REPORTS_SKIPPED.contains(&id) || id.ends_with("InAllMasters") {
-        return skipped(id, reply).or_else(|| format_warning(reply));
+    if REPORTS_SKIPPED.contains(&id) || id.ends_with("InAllMasters") || matched_layers(reply) {
+        return skipped(id, reply).or_else(|| freed(id, reply)).or_else(|| format_warning(reply));
     }
     match id {
         "font.features.compile" => Some(compiled(reply)),
