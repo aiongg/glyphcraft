@@ -314,6 +314,12 @@ impl Edit {
         pressed.then_some(Act::Add)
     }
 
+    /// Begins a new line of text under the others; `false` when there is no room for one.
+    pub(super) fn start_line(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        self.choose("text", cx);
+        typing::start(&mut self.canvas, cx)
+    }
+
     fn act(&mut self, ui: &Ui, act: Act, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<EditWords>();
         match act {
@@ -362,8 +368,7 @@ impl Edit {
             }
             Act::Choose(id) => self.canvas.choose_line(id, cx),
             Act::Add => {
-                self.choose("text", cx);
-                if !typing::start(&mut self.canvas, cx) {
+                if !self.start_line(cx) {
                     cx.say(words.full.as_str());
                 }
             }

@@ -7,18 +7,13 @@ use egui::{Rect, ScrollArea, Ui, pos2, vec2};
 use super::super::super::Canvas;
 use super::super::Kern;
 use super::super::panel::room;
-use super::{Act, GroupWords, Page, count, shapes};
+use super::{Act, GroupWords, Page, count};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{IconButton, Section, Strip, StripPick};
 use crate::places::kit::text::{lay, lay_in};
 use crate::places::kit::{self, Icon};
 use crate::places::properties::p28_groups::{Both, Pick};
 use crate::places::tokens::{Look, bold, part};
-
-/// The rows of the menu of the panel that belong to the groups, and whether Copy Groups from Font works.
-pub const SHAPES: &str = "shapes";
-pub const COPY: &str = "copy";
-pub const COPIES: bool = false;
 
 /// The highest the members get under the list, and the height of the line with the name of their group.
 pub(super) const LOW: f32 = 170.0;
@@ -37,13 +32,6 @@ pub fn show(kern: &mut Kern, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<
     let act = kern.group_list(ui, whole, low, &all, cx, &words).or(act);
     if let Some(act) = act {
         kern.act_on_group(act, ui, canvas, cx, &words);
-    }
-}
-
-/// A row of the menu of the panel was picked; the tab is in front.
-pub fn menu_row(kern: &mut Kern, row: &'static str, cx: &mut PlaceCx<'_>) {
-    if row == SHAPES {
-        shapes::ask(kern, cx);
     }
 }
 

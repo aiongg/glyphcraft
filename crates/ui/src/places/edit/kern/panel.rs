@@ -6,8 +6,8 @@ use egui::{Align, Layout, Rect, Ui, pos2};
 use serde_json::json;
 
 use super::super::Canvas;
-use super::super::frame::panels::PAIRS;
-use super::group::tab as groups_tab;
+use super::super::frame::panels::{PAIRS, TABLE};
+use super::group::{shapes, tab as groups_tab};
 use super::pairs::Which;
 use super::tidy::{Clean, Part, Take};
 use super::values::Pair;
@@ -21,6 +21,13 @@ use crate::places::shared::line::{Line, Side, Stage};
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, part};
 
+craft::ui::words! {
+    /// The words of the panel's menu that no part of the tool has.
+    pub struct KernPanelWords {
+        table: "glyphcraftKernPanel.table" = "Kerning Table…";
+    }
+}
+
 /// The tabs of the panel.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -32,7 +39,8 @@ pub enum Tab {
 
 /// The rows behind the three dots.
 pub fn rows(ui: &Ui) -> Vec<MenuRow> {
-    let words = Env::of(ui).words::<KernToolWords>();
+    let env = Env::of(ui);
+    let (words, own) = (env.words::<KernToolWords>(), env.words::<KernPanelWords>());
     vec![
         MenuRow::new("auto", words.kern_auto.as_str()),
         MenuRow::new("clean", words.clean.as_str()),
@@ -41,8 +49,9 @@ pub fn rows(ui: &Ui) -> Vec<MenuRow> {
         MenuRow::Line,
         MenuRow::new("take", words.take.as_str()),
         MenuRow::new("list", words.open_list.as_str()),
-        MenuRow::new(groups_tab::SHAPES, words.shape_groups.as_str()),
-        MenuRow::new(groups_tab::COPY, words.copy_groups.as_str()).off(!groups_tab::COPIES),
+        MenuRow::new("shapes", words.shape_groups.as_str()),
+        MenuRow::Line,
+        MenuRow::new("table", own.table.as_str()),
     ]
 }
 
@@ -112,10 +121,10 @@ impl Kern {
     }
 
     fn menu_row(&mut self, row: &'static str, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
-        if row == groups_tab::SHAPES || row == groups_tab::COPY {
+        if row == "shapes" {
             self.finish(cx);
             self.tab = Tab::Groups;
-            groups_tab::menu_row(self, row, cx);
+            shapes::ask(self, cx);
             return;
         }
         let rows = self.chosen_pairs();
@@ -134,6 +143,10 @@ impl Kern {
                 self.list.keys.take();
             }
             "list" => self.open_pair_list(cx),
+            "table" => {
+                self.finish(cx);
+                cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": TABLE, "show": true })));
+            }
             _ => {}
         }
     }

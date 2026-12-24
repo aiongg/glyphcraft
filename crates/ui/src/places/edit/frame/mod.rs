@@ -63,7 +63,7 @@ craft::ui::words! {
 }
 
 /// The least width and height of a panel, and of the canvas.
-const LEAST: egui::Vec2 = vec2(*size::PANE.start(), 80.0);
+const LEAST: egui::Vec2 = vec2(part::LEAST, 80.0);
 const LEAST_CANVAS: egui::Vec2 = vec2(size::MIDDLE_MIN, 160.0);
 /// The height of a panel under another one, and the least it gives way to.
 const HEIGHT: f32 = 280.0;
@@ -73,7 +73,7 @@ const SHARES: [(PanelId, f32); 2] = [(panels::PROPERTIES, 0.58), (panels::LAYERS
 /// The row with the arrow that craft's dock draws over a column.
 const ARROW_ROW: f32 = 8.0;
 /// How large a panel is that is pulled out of the dock.
-const FLOATS: egui::Vec2 = vec2(280.0, 420.0);
+const FLOATS: egui::Vec2 = vec2(part::WIDTH, 420.0);
 /// What the dock keeps for the three dots in the row of the tabs. They stand at its end, over the room the dock leaves there to
 /// drag all tabs together: one drags a panel by its tab and a column by the edge over it.
 const HEAD_SHARE: f32 = 0.02;
@@ -86,7 +86,7 @@ const MARGIN: egui::Vec2 = vec2(40.0, 40.0);
 /// How large a panel is over the canvas at first.
 fn floats(def: &PanelDef) -> egui::Vec2 {
     match (def.stands, def.body) {
-        (Stands::Window(_) | Stands::More(_), Body::Old(_)) => vec2(820.0, 520.0),
+        (Stands::Window(_) | Stands::More(_) | Stands::Asked, Body::Old(_)) => vec2(820.0, 520.0),
         _ => FLOATS,
     }
 }
@@ -279,7 +279,7 @@ fn open(workspace: &mut Workspace<PanelId>, panel: PanelId, area: Rect) {
         Stands::Right => beside(&[panels::LAYERS, panels::PROPERTIES]),
         Stands::Dock => panels::docked().chain([panels::LAYERS, panels::PROPERTIES]).find(|p| layout.contains(p)),
         Stands::Rail | Stands::Under => None,
-        Stands::Window(_) | Stands::More(_) | Stands::Narrow => {
+        Stands::Window(_) | Stands::More(_) | Stands::Narrow | Stands::Asked => {
             // It takes the room it is given, less a margin.
             let room = area.is_positive() && area.is_finite();
             let size = panels::def(panel.id()).map_or(FLOATS, floats) + MARGIN;
@@ -352,7 +352,8 @@ fn workspace_rows(places: &Places) -> Vec<Row> {
     rows
 }
 
-/// The rows of the Window menu: the workspaces, and a check row for each panel, the special ones in a menu of their own.
+/// The rows of the Window menu: the workspaces, and a check row for each panel but those another one opens, the special ones
+/// in a menu of their own.
 pub fn menu_rows(places: &Places) -> Vec<Row> {
     let words = PanelWords::english();
     let row = |def: &PanelDef| {
@@ -368,7 +369,7 @@ pub fn menu_rows(places: &Places) -> Vec<Row> {
         row.tooltip = Some((def.purpose)(&words).as_str().to_string());
         row
     };
-    workspace_rows(places).into_iter().chain(PANELS.iter().map(row)).collect()
+    workspace_rows(places).into_iter().chain(PANELS.iter().filter(|def| def.stands != Stands::Asked).map(row)).collect()
 }
 
 /// The commands with a row in the Window menu whose panel goes to one of [`menu_rows`].

@@ -76,6 +76,8 @@ craft::ui::words! {
         heights: "glyphcraftCompare.heights" = "Heights";
         masters: "glyphcraftCompare.masters" = "Masters";
         styles: "glyphcraftCompare.styles" = "Styles";
+        /// Before the name of a style that differs.
+        style: "glyphcraftCompare.style" = "Style";
         features: "glyphcraftCompare.features" = "Features";
         classes: "glyphcraftCompare.classes" = "Classes";
         code: "glyphcraftCompare.code" = "Prefix";

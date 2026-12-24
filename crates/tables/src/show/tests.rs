@@ -52,6 +52,32 @@ fn tables_show_decodes_head_cmap_and_gpos_with_glyph_names() {
     assert!(subtable.offset.is_some_and(|o| o > 0 && o < shown[2].length), "subtables carry their offset");
 }
 
+/// The fields of the flat tables have the places the specification gives them; `hhea` has reserved numbers between two.
+#[test]
+fn the_fields_of_flat_tables_have_their_offsets() {
+    let tables = vec![*b"head", *b"hhea", *b"maxp", *b"OS/2", *b"post"];
+    let shown = show(&kerned(), &ShowOptions { tables, depth: None, glyph_names: false }).unwrap();
+    for (nth, name, offset) in [
+        (0, "version", 0),
+        (0, "unitsPerEm", 18),
+        (0, "xMin", 36),
+        (0, "glyphDataFormat", 52),
+        (1, "caretOffset", 22),
+        (1, "metricDataFormat", 32),
+        (1, "numberOfHMetrics", 34),
+        (2, "numGlyphs", 4),
+        (3, "usWeightClass", 4),
+        (3, "ulUnicodeRange1", 42),
+        (3, "achVendID", 58),
+        (3, "usWinAscent", 74),
+        (3, "usMaxContext", 94),
+        (4, "isFixedPitch", 12),
+        (4, "maxMemType1", 28),
+    ] {
+        assert_eq!(child(&shown[nth].root, name).offset, Some(offset), "{name}");
+    }
+}
+
 #[test]
 fn tables_show_counts_what_lies_below_the_depth() {
     let font = kerned();

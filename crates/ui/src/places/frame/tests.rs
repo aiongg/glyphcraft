@@ -33,7 +33,7 @@ fn an_open_change_shows_in_both_places_and_is_one_step() {
     t.frames(2);
     let before = steps(&t);
     assert_eq!(t.app.places.as_ref().unwrap().second.as_ref().unwrap().focus.glyph.as_ref(), "n");
-    key(&mut t, "ArrowLeft", json!({}));
+    key(&mut t, "ArrowRight", json!({}));
     let shown = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
         let doc = std::rc::Rc::clone(places.doc.as_ref().unwrap());
@@ -587,6 +587,18 @@ fn search_puts_first_what_a_word_means() {
         key(&mut t, "Escape", json!({}));
         t.frames(3);
     }
+}
+
+/// The button under the lines of Edit is found by its name, and Return begins a line, from any place.
+#[test]
+fn search_adds_a_line_of_text() {
+    let mut t = started();
+    let names = answers(&mut t, "add line");
+    assert!(names.iter().any(|n| n == "Add Line"), "{names:?}");
+    key(&mut t, "Return", json!({}));
+    t.frames(4);
+    let first = &t.app.places.as_ref().unwrap().first;
+    assert_eq!((first.place, first.made["edit"].held_tool()), ("edit", "text"));
 }
 
 /// Return on a panel shows it in Edit.

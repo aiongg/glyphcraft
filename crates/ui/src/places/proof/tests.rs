@@ -68,6 +68,37 @@ fn a_press_on_a_letter_opens_it_in_edit_and_escape_comes_back_to_the_text() {
     }
 }
 
+/// Only a letter leads to Edit: a press between two words leaves the page as it is.
+#[test]
+fn a_press_on_a_space_stays_on_the_page() {
+    let mut t = started();
+    go(&mut t, json!({"place": "proof"}));
+    write(&mut t, "ooo ooo");
+    let line = lines(&mut t, "ooo ooo").remove(0);
+    t.ok("ui.click", json!({"element": line}));
+    t.frames(6);
+    assert_eq!(shown(&t).0, "proof");
+}
+
+/// A size is the same on every page. Pairs stand whole between their letters: where they have no room in a column there are
+/// fewer columns.
+#[test]
+fn pairs_stand_whole_in_the_size_one_set() {
+    let mut t = started();
+    t.app.session.execute("kerning.setPair", &json!({"left": "n", "right": "o", "value": -40})).unwrap();
+    t.frames(3);
+    go(&mut t, json!({"place": "proof"}));
+    write(&mut t, "hon\n\nnoh");
+    restore(&mut t, json!({"points": 40}));
+    let text = rect(&mut t, "noh");
+    restore(&mut t, json!({"page": "kerning"}));
+    for columns in [12, 1] {
+        restore(&mut t, json!({"points": 40, "columns": columns}));
+        assert_eq!(lines(&mut t, "nnnonn").len(), 1, "{columns}");
+        assert!((rect(&mut t, "nnnonn").height() - text.height()).abs() < 0.5);
+    }
+}
+
 #[test]
 fn a_letter_goes_along_with_the_word_around_it() {
     use super::page::word_around;
@@ -179,8 +210,8 @@ fn the_print_has_the_lines_and_columns_of_the_page() {
     // The whole sheet shows.
     let set = json!({"format": "a4", "points": 9, "lead": 300, "columns": 3, "zoom": 0.25});
     for (page, columns, least) in [("text", 2, 20), ("styles", 1, 3)] {
-        restore(&mut t, set.clone());
         restore(&mut t, json!({"page": page}));
+        restore(&mut t, set.clone());
         let mut same = None;
         // The lines are set again when the preview fonts of the drawings are there.
         for _ in 0..50 {

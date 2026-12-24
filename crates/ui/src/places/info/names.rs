@@ -311,7 +311,9 @@ fn styles(ui: &mut Ui, cx: &mut PlaceCx<'_>, language: Option<&str>, fields: &mu
         let wrong = names.iter().find(|n| n.index == index).filter(|_| style.exports).and_then(|named| fault(named, words));
         if ui.is_rect_visible(row) {
             let (place, lists) = cells(row);
-            ui.push_id(("style", index), |ui| {
+            {
+                // `push_id` would take a row of its own.
+                let ui = &mut ui.new_child(egui::UiBuilder::new().id_salt(("style", index)).max_rect(row));
                 let title = words.style.fill(&[("style", style.name.as_str())]);
                 let (now, placeholder) = match language {
                     Some(tag) => (text_in(&style.properties, "styleNames", tag).unwrap_or_default(), style.name.as_str()),
@@ -343,7 +345,7 @@ fn styles(ui: &mut Ui, cx: &mut PlaceCx<'_>, language: Option<&str>, fields: &mu
                         fields.run(cx, &key, "font.instance.set", link(*which, index, style, &base));
                     }
                 }
-            });
+            }
         }
         if let Some(wrong) = &wrong {
             fields::lines(ui, wrong, look.bad);

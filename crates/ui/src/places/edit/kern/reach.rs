@@ -17,13 +17,6 @@ pub struct Members {
     pub all: Vec<(Arc<str>, bool)>,
 }
 
-impl Members {
-    /// Whether there are other letters the one of the pair could move with.
-    pub fn shared(&self) -> bool {
-        self.all.len() > 1
-    }
-}
-
 /// Both sides, counted once for the pair and the font.
 pub struct Reach {
     font: Arc<Font>,

@@ -22,7 +22,7 @@ impl Kern {
     pub(super) fn row(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<KernToolWords>();
         for (sign, name, key, by) in
-            [(Icon::ChevronUp, words.previous_pair.as_str(), "\u{2191}", -1), (Icon::Down, words.next_pair.as_str(), "\u{2193} Tab", 1)]
+            [(Icon::ChevronUp, words.previous_pair.as_str(), "\u{2191}", -1), (Icon::Down, words.next_pair.as_str(), "\u{2193}", 1)]
         {
             if bar::icon(ui, IconButton::new(sign, name).key(key)) {
                 self.next(by, canvas, cx);

@@ -329,6 +329,8 @@ craft::ui::words! {
         edit_audit_for: "glyphcraftPanel.editAuditFor" = "Every result, families, reports";
         edit_font_info: "glyphcraftPanel.editFontInfo" = "Font Info Tabs";
         edit_font_info_for: "glyphcraftPanel.editFontInfoFor" = "Masters, exports, order of parameters";
+        edit_kerning_table: "glyphcraftPanel.editKerningTable" = "Kerning Table";
+        edit_kerning_table_for: "glyphcraftPanel.editKerningTableFor" = "Pairs in every writing direction";
         edit_pair_lists: "glyphcraftPanel.editPairLists" = "Pairs & Phrases";
         edit_pair_lists_for: "glyphcraftPanel.editPairListsFor" = "Kerning by a list from a file";
         edit_info: "glyphcraftPanel.editInfo" = "Info";

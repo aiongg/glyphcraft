@@ -12,15 +12,13 @@ use craft_ext::ui::runtime::shown::passes;
 use egui::{Align2, Color32, CursorIcon, Id, Key, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 
 use super::super::controls::shortcut;
-use super::super::field::{picked, typed_number};
+use super::super::field::{Shape, picked, typed_number_in};
 use super::super::icon::{self, Icon};
+use super::super::press;
 use super::super::text::{lay_in, say};
-use super::super::{part as room, press};
-use super::{HELD_EDGE, IconButton, MIXED, Turn, faded, field_frame, salted};
+use super::{IconButton, MIXED, PATIENCE, Turn, bare_field, faded, field_frame, salted};
 use crate::places::tokens::{Look, font, part};
 
-/// Passes a field may take to get the keyboard before it is a face again.
-const PATIENCE: u64 = 8;
 /// How many steps one arrow goes with Shift.
 const FAR: f64 = 10.0;
 /// The most decimals a field shows.
@@ -193,7 +191,7 @@ impl<'a> Number<'a> {
         if self.off {
             ui.data_mut(|d| d.remove::<Phase>(id));
             let response = ui.interact(rect, id, Sense::hover());
-            self.face(ui, rect, &response, self.value, false);
+            self.face(ui, rect, &response, self.value, (false, None));
             super::tip(ui, response, self.name, self.key);
             return (None, None);
         }
@@ -237,15 +235,14 @@ impl<'a> Number<'a> {
         field_frame(ui, rect, (true, true, self.bad, false));
         let text = self.value.map(|v| self.written(v)).unwrap_or_default();
         let dash = if self.value.is_none() { MIXED } else { "" };
-        // craft's field keeps its own room around the text.
-        let signed = self.signed() && self.seat(ui, rect, &text).loose;
+        let seat = self.seat(ui, rect, &text);
+        // Where the number has little room, the sign gives way while one types.
+        let (signed, left) = if seat.loose { (seat.sign, seat.left) } else { (false, rect.left() + part::XS) };
         if signed {
             self.sign(ui, rect);
         }
-        // craft's field with its own frame out of sight: the frame here has the size and the corners of the kit.
-        let inner = self.inside(rect, signed).shrink(HELD_EDGE);
-        let typed = room(ui, inner, id.with("clip"), egui::Layout::default(), |ui| {
-            typed_number(ui, inner.expand(HELD_EDGE + 1.0), id.with("typed"), self.name, &text, dash, !held)
+        let typed = bare_field(ui, self.inside(rect, signed), left, id.with("clip"), |ui, at| {
+            typed_number_in(ui, at, id.with("typed"), (self.name, &text, dash), !held, Shape::PANEL)
         });
         let pass = passes(ui.ctx());
         let next = match (typed.has_focus, held) {
@@ -316,12 +313,13 @@ impl<'a> Number<'a> {
         });
         let dragging = matches!(next, Some(Phase::Drags { .. }));
         let over = response.hovered() || dragging || response.contains_pointer();
-        self.face(ui, rect, &response, shown, over);
+        let arrows = if over && !dragging { self.arrows_at(ui, rect) } else { None };
+        self.face(ui, rect, &response, shown, (over, arrows));
         if over {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
         }
-        if over && !dragging {
-            turn = self.arrows(ui, rect, id).map(Turn::Put).or(turn);
+        if let Some(at) = arrows {
+            turn = self.arrows(ui, at, id).map(Turn::Put).or(turn);
         }
         if !self.common.is_empty() {
             turn = self.common_values(ui, rect, id).map(Turn::Put).or(turn);
@@ -332,8 +330,9 @@ impl<'a> Number<'a> {
         turn
     }
 
-    /// The field while nobody types in it.
-    fn face(&self, ui: &Ui, rect: Rect, response: &Response, value: Option<f64>, over: bool) {
+    /// The field while nobody types in it. Under the pointer (`over`) what follows the number gives way to its arrows, which
+    /// stand at `arrows`.
+    fn face(&self, ui: &Ui, rect: Rect, response: &Response, value: Option<f64>, (over, arrows): (bool, Option<Rect>)) {
         let text = value.map(|v| self.written(v));
         response.widget_info(|| {
             let mut info = WidgetInfo::labeled(Role::SpinButton, !self.off, self.name);
@@ -351,7 +350,7 @@ impl<'a> Number<'a> {
         if sign {
             self.sign(ui, rect);
         }
-        if !self.from.is_empty() {
+        if !self.from.is_empty() && arrows.is_none() {
             right = say(ui, pos2(right, rect.center().y), Align2::RIGHT_CENTER, self.from, font(part::TEXT), faded(look.hold, self.off)).left()
                 - part::XS;
         }
@@ -364,7 +363,9 @@ impl<'a> Number<'a> {
         if show_unit {
             // On the canvas the unit follows the number; in a panel it stands at the end of the field.
             let at = if self.quiet.is_some() { left + wide + part::XS } else { right - unit.size().x };
-            ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(at, rect.center().y), unit.size()).min, unit, quiet);
+            if arrows.is_none_or(|arrows| at + unit.size().x <= arrows.left()) {
+                ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(at, rect.center().y), unit.size()).min, unit, quiet);
+            }
         }
         if !self.common.is_empty() {
             let at = Rect::from_min_max(pos2(rect.right() - part::CHEVRON_ROOM, rect.top()), rect.max);
@@ -383,19 +384,20 @@ impl<'a> Number<'a> {
         }
     }
 
-    /// The two arrows that show while the pointer is on the field, where they do not cover its number. Gives the value a
-    /// press leads to.
-    fn arrows(&self, ui: &Ui, rect: Rect, id: Id) -> Option<f64> {
-        let value = self.value?;
-        let look = Look::of(ui);
+    /// Where the two arrows stand that show while the pointer is on the field; `None` where they would cover its number.
+    fn arrows_at(&self, ui: &Ui, rect: Rect) -> Option<Rect> {
         let end = rect.right() - 1.0 - if self.common.is_empty() { 0.0 } else { part::CHEVRON_ROOM };
         let all = Rect::from_min_max(pos2(end - part::ARROWS, rect.top() + 1.0), pos2(end, rect.bottom() - 1.0));
-        let written = self.written(value);
+        let written = self.written(self.value?);
         let seat = self.seat(ui, rect, &written);
-        let wide = super::super::text::lay(ui.painter(), &written, font(part::TEXT), look.text).size().x;
-        if all.left() < (rect.left() + rect.width() / 2.0).max(seat.left + wide) {
-            return None;
-        }
+        let wide = super::super::text::lay(ui.painter(), &written, font(part::TEXT), Color32::PLACEHOLDER).size().x;
+        (all.left() >= (rect.left() + rect.width() / 2.0).max(seat.left + wide)).then_some(all)
+    }
+
+    /// The two arrows at `all`. Gives the value a press leads to.
+    fn arrows(&self, ui: &Ui, all: Rect, id: Id) -> Option<f64> {
+        let value = self.value?;
+        let look = Look::of(ui);
         ui.painter().rect_filled(all, 0.0, look.paper);
         let by = if ui.input(|i| i.modifiers.shift) { FAR } else { 1.0 } * self.step;
         let mut to = None;

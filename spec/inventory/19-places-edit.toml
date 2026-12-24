@@ -290,6 +290,14 @@ ref = "docs/ui-canvas.md"
 status = "inferred"
 
 [[behavior]]
+id = "places.edit.kerningTable"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Kerning Table in the menu of the panel Kerning opens the list of pairs of the window with panels over the canvas. Its Writing Direction also lists the pairs of text set from top to bottom, which the panel does not have."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
 id = "places.edit.stylesHeights"
 area = "guides-metrics"
 milestone = "M5"

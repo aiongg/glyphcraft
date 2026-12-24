@@ -123,12 +123,6 @@ impl Settings {
                 }
             }
         });
-        fields.unfold(cx, "info.arrows", &[SHIFT, COMMAND]);
-        Section::new("info.arrows", words.arrows.as_str()).show(ui, cx, |ui, cx| {
-            let command = if cfg!(target_os = "macos") { &words.command } else { &words.ctrl };
-            self.number(ui, cx, fields, (SHIFT, &words.shift), (NEAR..=FAR, 3), &words);
-            self.number(ui, cx, fields, (COMMAND, command), (NEAR..=FAR, 3), &words);
-        });
         fields.unfold(cx, "info.file", &[FORMAT, KIND]);
         Section::new("info.file", words.file.as_str()).show(ui, cx, |ui, cx| {
             let format = self.values.get(FORMAT).and_then(Value::as_i64).unwrap_or(3);
@@ -145,6 +139,12 @@ impl Settings {
             if let Some(picked) = fields.list_row(ui, KIND, name, List::new(name, Some(&kind), &kinds)) {
                 fields.run(cx, KIND, "font.settings.set", json!({ KIND: picked }));
             }
+        });
+        fields.unfold(cx, "info.arrows", &[SHIFT, COMMAND]);
+        Section::new("info.arrows", words.arrows.as_str()).show(ui, cx, |ui, cx| {
+            let command = if cfg!(target_os = "macos") { &words.command } else { &words.ctrl };
+            self.number(ui, cx, fields, (SHIFT, &words.shift), (NEAR..=FAR, 3), &words);
+            self.number(ui, cx, fields, (COMMAND, command), (NEAR..=FAR, 3), &words);
         });
     }
 

@@ -113,6 +113,32 @@ fn a_name_typed_in_the_window_is_one_step() {
     assert!(shows(&t));
 }
 
+/// Tab goes on to the next field, where nothing is typed yet: Undo takes the name back, and Redo brings it again. What is
+/// typed and not entered comes first.
+#[test]
+fn undo_in_the_window_is_the_fonts_after_tab() {
+    let mut t = open(json!({"page": "names"}));
+    let family = |t: &TestApp| t.app.session.font().unwrap().family_name.clone();
+    let name = family(&t);
+    click(&mut t, "textInput", "Family name");
+    chord(&mut t, "a");
+    t.ok("ui.text", json!({"text": "Harbor"}));
+    key(&mut t, "Tab", json!({}));
+    t.frames(4);
+    assert_eq!(family(&t), "Harbor");
+    t.ok("ui.text", json!({"text": "x"}));
+    t.frames(2);
+    chord(&mut t, "z");
+    t.frames(4);
+    assert_eq!(family(&t), "Harbor", "the letter goes first");
+    chord(&mut t, "z");
+    t.frames(4);
+    assert_eq!(family(&t), name);
+    key(&mut t, "z", json!({"cmd": true, "shift": true}));
+    t.frames(4);
+    assert_eq!((family(&t).as_str(), shows(&t)), ("Harbor", true));
+}
+
 /// What cannot be taken is said at its field, and changes nothing.
 #[test]
 fn a_wrong_number_is_said_at_its_field() {

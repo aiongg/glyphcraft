@@ -2,8 +2,10 @@
 //! where there are any. Its content is a value of the first slot like a place ([`super::Info`]), so that its commands
 //! and their answers go the same way.
 
+use craft::behavior::edit_history::Step;
 use craft::ui::contract::{Bind, Props as _, ShowContainer as _};
 use craft::ui::dialog::Dialog;
+use craft::ui::runtime::commands::{CommandRef, Commands as _};
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget, Initial};
 use egui::{Align, Align2, Key, Layout, Modifiers, Order, Rect, Sense, Ui, Vec2, vec2};
@@ -11,7 +13,7 @@ use egui::{Align, Align2, Key, Layout, Modifiers, Order, Rect, Sense, Ui, Vec2, 
 use super::{ID, Info, InfoWords, Where};
 use crate::app::GlyphCraftApp;
 use crate::dialogs::windows;
-use crate::places::frame::Places;
+use crate::places::frame::{self, Places};
 use crate::places::{Press, kit};
 
 /// How large the content is at first, and at least.
@@ -74,6 +76,13 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         apart |= windows::is_apart(ui);
         content(ui, places, app);
         windows::own_keys(ui, cx);
+        // craft keeps Undo from the font behind a dialog. Here it takes back what one typed in the window, once the field
+        // with the keyboard has nothing of its own to take back.
+        let can = places.doc.as_ref().map_or((false, false), |doc| (doc.can_undo, doc.can_redo));
+        while let Some(step) = cx.take_step(can.0, can.1) {
+            let id = if step == Step::Undo { "edit.undo" } else { "edit.redo" };
+            frame::fire(places, app, CommandRef::new(id));
+        }
     });
     if shown.output.closed.is_some() {
         places.info = Window::default();

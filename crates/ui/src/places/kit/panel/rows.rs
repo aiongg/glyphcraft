@@ -10,7 +10,7 @@ use egui::{
 };
 
 use super::super::controls::focus_ring;
-use super::super::field::{typed, typing_ended};
+use super::super::field::{Shape as FieldShape, typed_in, typing_ended};
 use super::super::icon::{self, Icon};
 use super::super::text::{lay, lay_in, lay_line, say};
 use super::super::{part as room, press_on};
@@ -624,7 +624,9 @@ fn rename(ui: &mut Ui, rect: Rect, name: &str) -> Option<LayerTurn> {
     let look = Look::of(ui);
     ui.painter().rect(at, part::SWATCH_CORNER, look.paper, Stroke::new(1.0, look.hold), StrokeKind::Inside);
     let clip = at.shrink(1.0);
-    let out = room(ui, clip, id.with("clip"), egui::Layout::default(), |ui| typed(ui, clip.expand(2.0), id.with("typed"), name, name, "", !held));
+    let out = room(ui, clip, id.with("clip"), egui::Layout::default(), |ui| {
+        typed_in(ui, clip.expand(2.0), id.with("typed"), (name, name, ""), !held, FieldShape::PANEL)
+    });
     ui.data_mut(|d| d.insert_temp(id, (pass, held || out.has_focus)));
     let entered = out.entered.map(|text| text.trim().to_string()).filter(|text| !text.is_empty() && text != name);
     let turn = match entered {

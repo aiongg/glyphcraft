@@ -19,8 +19,9 @@ mod sheet;
 use self::form::{choose, exception};
 use super::seen::{NOTE, Seen, State};
 use super::values::Pair;
-use super::{Kern, Target};
+use super::{Kern, Target, in_steps};
 use crate::places::edit::texts::RECORD;
+use crate::places::frame::work::whole;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
@@ -77,7 +78,7 @@ fn the_arrows_go_to_the_canvas_after_a_pick_in_a_menu() {
     t.ok("ui.click", json!({"element": row}));
     t.frames(4);
     key(&mut t, "ArrowLeft", json!({}));
-    key(&mut t, "Tab", json!({}));
+    key(&mut t, "ArrowDown", json!({}));
     assert!(kern(&t, "n", "o", 0).is_some_and(|value| value < 0.0));
 }
 
@@ -86,10 +87,11 @@ fn arrows_kern_the_gap_in_the_weight_of_its_line_as_one_step() {
     let mut t = started(font(), "n", "o");
     let before = steps(&t);
     key(&mut t, "ArrowLeft", json!({}));
+    key(&mut t, "ArrowLeft", json!({}));
     key(&mut t, "ArrowLeft", json!({"shift": true}));
-    key(&mut t, "ArrowRight", json!({"alt": true}));
-    key(&mut t, "Tab", json!({}));
-    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "n", "o", 1)), (Some(-24.0), None));
+    key(&mut t, "ArrowRight", json!({}));
+    key(&mut t, "ArrowDown", json!({}));
+    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "n", "o", 1)), (Some(-11.0), None));
     assert_eq!(steps(&t), before + 1);
     t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
     t.frames(3);
@@ -140,7 +142,7 @@ fn a_change_between_the_drawings_names_those_it_goes_to() {
     go(&mut t, json!({"place": "edit", "axes": {"wdth": 88}, "weight": 0}));
     t.frames(4);
     assert!(found(&mut t, "Weights that change: Regular, Narrow Regular").is_some());
-    for (how, value) in [("arrow", Some(-20.0)), ("typed", Some(-50.0)), ("none", None)] {
+    for (how, value) in [("arrow", Some(-10.0)), ("typed", Some(-50.0)), ("none", None)] {
         let before = steps(&t);
         match how {
             "arrow" => key(&mut t, "ArrowLeft", json!({"shift": true})),
@@ -162,11 +164,19 @@ fn a_gap_is_dragged_at_once_and_one_undo_takes_the_drag_back() {
     let value = rect(&mut t, "0 at the gap");
     let from = pos2(value.center().x, value.top() - 40.0);
     drag(&mut t, PointerButton::Primary, from, pos2(from.x + 30.0, from.y));
-    assert!(kern(&t, "n", "o", 0).is_some_and(|v| v > 0.0), "{:?}", kern(&t, "n", "o", 0));
+    assert!(kern(&t, "n", "o", 0).is_some_and(|v| v > 0.0 && v % 2.0 == 0.0), "{:?}", kern(&t, "n", "o", 0));
     assert_eq!(steps(&t), before + 1);
     t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
     t.frames(3);
     assert_eq!(kern(&t, "n", "o", 0), None);
+}
+
+/// A drag takes even values, also from an odd one, and back at the press the gap has the value it had.
+#[test]
+fn a_dragged_gap_goes_in_steps_of_2() {
+    for (from, by, to) in [(0.0, 0.4, 0.0), (0.0, 5.2, 6.0), (-31.0, 0.0, -31.0), (-31.0, -1.6, -32.0), (-31.0, 12.0, -20.0)] {
+        assert_eq!(from + in_steps(from, by), to, "{from} by {by}");
+    }
 }
 
 /// n and o kerned by -30 and o and n by 20, over `texts`, at the first pair n o.
@@ -205,9 +215,9 @@ fn a_line_that_is_not_in_use_has_no_values() {
         let over = |x: f32| (x - held.center().x).abs() < 3.0;
         assert_eq!(t.frames.texts().iter().filter(|run| run.text == "\u{2212}30" && over(run.rect.center().x)).count(), 1);
         tops.push(held.top());
-        key(&mut t, "Tab", json!({}));
+        key(&mut t, "ArrowDown", json!({}));
     }
-    assert!(tops[0] < tops[1], "Tab went on to the second line: {tops:?}");
+    assert!(tops[0] < tops[1], "Down went on to the second line: {tops:?}");
 }
 
 #[test]
@@ -217,9 +227,9 @@ fn a_group_shares_the_value_until_one_letter_kerns_alone_and_comes_back() {
     key(&mut t, "ArrowLeft", json!({}));
     exception(&mut t, "First glyph");
     key(&mut t, "ArrowLeft", json!({}));
-    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-10.0), Some(-5.0)));
+    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-2.0), Some(-1.0)));
     choose(&mut t, "First glyph", "Group");
-    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-5.0), Some(-5.0)));
+    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-1.0), Some(-1.0)));
 }
 
 /// Kerning a letter alone is a step like any other, also while the pair has no value: undo takes it back and leaves the text.
@@ -323,8 +333,8 @@ fn every_control_of_all_groups_has_an_id_of_its_own() {
 fn a_pair_read_from_right_to_left_is_kerned_as_it_is_read() {
     let mut t = started(font_of(&[0x5E8, 0x5D0], &[]), "uni05E8", "uni05D0");
     key(&mut t, "ArrowLeft", json!({}));
-    key(&mut t, "Tab", json!({}));
-    assert_eq!(kern_in(&t.app.session, Direction::Rtl, "uni05E8", "uni05D0", 0), Some(5.0), "the second letter goes left, so wider");
+    key(&mut t, "ArrowDown", json!({}));
+    assert_eq!(kern_in(&t.app.session, Direction::Rtl, "uni05E8", "uni05D0", 0), Some(1.0), "the second letter goes left, so wider");
 }
 
 /// Kerning is of the letters one asked for, also when the font's features put others in their place.
@@ -336,26 +346,37 @@ fn a_pair_asked_for_is_held_also_when_the_font_makes_other_letters_of_it() {
     let mut t = started(s, "n", "o");
     t.frames(8);
     key(&mut t, "ArrowLeft", json!({}));
-    key(&mut t, "Tab", json!({}));
-    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "n.alt", "o", 0)), (Some(-5.0), None));
+    key(&mut t, "ArrowDown", json!({}));
+    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "n.alt", "o", 0)), (Some(-1.0), None));
 }
 
-/// Alt with Down goes through the group and comes back to its first letter, Alt with Up goes the other way.
+/// The lines of the canvas.
+fn lines(t: &TestApp) -> Vec<String> {
+    let state = whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
+    state["texts"]["texts"].as_array().unwrap().iter().map(|text| text["text"].as_str().unwrap().to_string()).collect()
+}
+
+/// Tab puts the next letter of the group in the place of the second glyph, Shift with Tab in the place of the first, in the
+/// line itself. After the last letter comes the first; without a group the glyph stays.
 #[test]
-fn alt_and_the_arrows_go_through_the_letters_of_a_group() {
-    let mut t = started(font(), "n", "o");
-    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h", "H"], "group": "n"}));
-    let mut seen = Vec::new();
-    for _ in 0..3 {
-        key(&mut t, "ArrowDown", json!({"alt": true}));
+fn tab_puts_the_letters_of_a_group_in_the_pair() {
+    let mut s = font();
+    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": "noo", "size": 200.0}]}})).unwrap();
+    let mut t = started(s, "n", "o");
+    let tab = |t: &mut TestApp, shift: bool| {
+        key(t, "Tab", json!({"shift": shift}));
         t.frames(4);
-        seen.push(held(&mut t));
-    }
-    assert_eq!(seen[2], "no", "{seen:?}");
-    assert!(["ho", "Ho"].into_iter().all(|pair| seen.iter().any(|one| one == pair)), "{seen:?}");
-    key(&mut t, "ArrowUp", json!({"alt": true}));
-    t.frames(4);
-    assert_eq!(held(&mut t), seen[1]);
+        (held(t), lines(t))
+    };
+    let shows = |pair: &str| (pair.to_string(), vec![format!("{pair}o")]);
+    assert_eq!(tab(&mut t, false), shows("no"));
+    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h", "H"], "group": "n"}));
+    run(&mut t, "kerning.setLeftGroup", json!({"glyphs": ["o", "h"], "group": "o"}));
+    assert_eq!(tab(&mut t, false), shows("nh"));
+    assert_eq!(tab(&mut t, false), shows("no"));
+    let seen: Vec<_> = (0..3).map(|_| tab(&mut t, true)).collect();
+    assert_eq!(seen[2], shows("no"), "{seen:?}");
+    assert!(["ho", "Ho"].into_iter().all(|pair| seen.contains(&shows(pair))), "{seen:?}");
 }
 
 /// Behind the held pair stand the letters that take its value: not the pair's own ones, nor one with a value of its own.
@@ -499,10 +520,10 @@ fn a_hebrew_pair_comes_out_in_the_font_as_it_was_kerned() {
     let before = set(&mut t, "\u{5e8}\u{5d0}", "resh-hb", "alef-hb");
     key(&mut t, "ArrowRight", json!({"shift": true}));
     key(&mut t, "ArrowLeft", json!({}));
-    key(&mut t, "Tab", json!({}));
-    assert_eq!((kern_left(&t, "resh-hb", "alef-hb"), kern_left(&t, "alef-hb", "resh-hb")), (Some(-15.0), None));
+    key(&mut t, "ArrowDown", json!({}));
+    assert_eq!((kern_left(&t, "resh-hb", "alef-hb"), kern_left(&t, "alef-hb", "resh-hb")), (Some(-9.0), None));
     assert_eq!(kern(&t, "alef-hb", "resh-hb", 0), None, "nothing goes to the other direction");
-    assert!((set(&mut t, "\u{5e8}\u{5d0}", "resh-hb", "alef-hb") - (before - 15.0)).abs() < 0.01);
+    assert!((set(&mut t, "\u{5e8}\u{5d0}", "resh-hb", "alef-hb") - (before - 9.0)).abs() < 0.01);
 }
 
 #[test]
@@ -510,12 +531,12 @@ fn arabic_pairs_kern_in_their_joined_forms() {
     let mut t = turned("reh-ar.fina", "alef-ar");
     let (reh, waw) = (set(&mut t, "برا", "reh-ar.fina", "alef-ar"), set(&mut t, "بوب", "waw-ar.fina", "beh-ar"));
     key(&mut t, "ArrowRight", json!({}));
-    key(&mut t, "Tab", json!({}));
+    key(&mut t, "ArrowDown", json!({}));
     go(&mut t, json!({"place": "edit", "tool": "kern", "pair": ["waw-ar.fina", "beh-ar"]}));
     key(&mut t, "ArrowLeft", json!({}));
-    key(&mut t, "Tab", json!({}));
-    assert!((set(&mut t, "برا", "reh-ar.fina", "alef-ar") - (reh - 5.0)).abs() < 0.01);
-    assert!((set(&mut t, "بوب", "waw-ar.fina", "beh-ar") - (waw + 5.0)).abs() < 0.01);
+    key(&mut t, "ArrowDown", json!({}));
+    assert!((set(&mut t, "برا", "reh-ar.fina", "alef-ar") - (reh - 1.0)).abs() < 0.01);
+    assert!((set(&mut t, "بوب", "waw-ar.fina", "beh-ar") - (waw + 1.0)).abs() < 0.01);
     assert_eq!(kern_left(&t, "reh-ar", "alef-ar"), None, "the letter alone is a pair of its own");
 }
 
@@ -524,7 +545,7 @@ fn a_figure_beside_hebrew_is_left_alone() {
     let mut t = turned("alef-hb", "one");
     let before = steps(&t);
     key(&mut t, "ArrowLeft", json!({}));
-    key(&mut t, "Tab", json!({}));
+    key(&mut t, "ArrowDown", json!({}));
     assert_eq!((kern_left(&t, "alef-hb", "one"), kern(&t, "alef-hb", "one", 0), steps(&t)), (None, None, before));
 }
 
@@ -552,7 +573,7 @@ fn the_pairs_looked_at_stay_with_the_font() {
     let mut t = started(font(), "n", "o");
     run(&mut t, "file.saveAs", json!({"path": path}));
     let before = steps(&t);
-    key(&mut t, "Tab", json!({"shift": true}));
+    key(&mut t, "ArrowUp", json!({}));
     run(&mut t, "places.arrange", json!({"window": {}}));
     assert!(kept(&t, NOTE).as_str().is_some_and(|note| !note.is_empty()), "another arrangement");
     run(&mut t, "file.save", json!({}));

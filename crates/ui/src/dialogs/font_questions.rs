@@ -12,6 +12,7 @@
 
 use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::GROUP_DIFFERENCE;
 use glyphcraft_engine::model::MAX_NAME_LEN;
 use serde_json::{Map, Value, json};
 
@@ -19,7 +20,7 @@ use super::export::master_field;
 use super::fields::{Field, Kind, MAX_CHOICES, Needed};
 use super::spec::{DialogSpec, Fields, Shaped};
 use crate::app::GlyphCraftApp;
-use crate::shell::kerning_tools::{DEFAULT_MAX_DIFFERENCE, MAX_DIFFERENCE};
+use crate::shell::kerning_tools::MAX_DIFFERENCE;
 
 /// Lists the versions; its menu item opens the dialog of [`REVERT`].
 const VERSIONS: &str = "file.listVersions";
@@ -193,14 +194,15 @@ fn group_given(_: &Session, given: &Map<String, Value>) -> Result<Map<String, Va
     Ok(out)
 }
 
-fn group_fields(_: &Session) -> Vec<Field> {
+fn group_fields(session: &Session) -> Vec<Field> {
+    let em = session.font().map_or(1000.0, |font| f64::from(font.units_per_em));
     vec![
         Field::number(
             "maxDifference",
             "Largest Difference",
             0.0,
             MAX_DIFFERENCE,
-            DEFAULT_MAX_DIFFERENCE,
+            (GROUP_DIFFERENCE * em).round(),
             "How far apart, in font units, the sides of two glyphs in one group may be on average",
         ),
         Field::choice("side", "Sides", &[("both", "Both"), ("left", "Left"), ("right", "Right")], "both", "The sides to build groups for"),

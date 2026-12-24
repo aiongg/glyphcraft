@@ -371,7 +371,7 @@ fn facts(now: &Font, then: &Font, masters: &[(String, String)]) -> Vec<Fact> {
         if !met.insert((new.name.as_str(), kind)) {
             continue;
         }
-        let file = |i: &Instance| Some(if i.exports { "becomes a file" } else { "no file" }.to_string());
+        let file = |i: &Instance| Some(if i.exports { "exported" } else { "not exported" }.to_string());
         add(About::Style, short(&new.name), file(old), file(new));
         // A compiled font can count its axes in other units.
         if now.axes == then.axes {
@@ -468,7 +468,7 @@ mod tests {
         style.location[0] += 7.0;
         let facts = compare(&now, &then, &|_, _| true).unwrap().facts;
         assert_eq!(facts.iter().map(|f| (f.about, f.what.as_str())).collect::<Vec<_>>(), [(About::Style, "Book"); 2]);
-        assert_eq!((facts[0].then.as_deref(), facts[0].now.as_deref()), (Some("becomes a file"), Some("no file")));
+        assert_eq!((facts[0].then.as_deref(), facts[0].now.as_deref()), (Some("exported"), Some("not exported")));
     }
 
     #[test]

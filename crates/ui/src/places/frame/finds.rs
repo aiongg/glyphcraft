@@ -215,6 +215,9 @@ pub fn all(ui: &Ui, places: &Places, app: &GlyphCraftApp) -> Vec<Thing> {
             .called_all(other_words::of("edit.layers.color"))
             .unless(no_font.clone()),
     );
+    let lines = Env::of(ui).words::<edit::EditWords>();
+    let goal = Goal::Place(edit::DEF.id, json!({ "line": edit::NEW_LINE }));
+    out.push(Thing::new(lines.add_line.as_str(), (edit::DEF.title)(ui), goal).unless(no_font.clone()));
     let title = (weights::DEF.title)(ui);
     let lists = Env::of(ui).words::<MastersWords>();
     let form = Env::of(ui).words::<MasterWords>();

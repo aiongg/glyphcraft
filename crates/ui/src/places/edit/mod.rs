@@ -145,6 +145,9 @@ craft::ui::words! {
     }
 }
 
+/// What leads here as `line` to begin a new line of text.
+pub const NEW_LINE: &str = "new";
+
 pub const DEF: PlaceDef = PlaceDef {
     id: "edit",
     title: |ui| Env::of(ui).words::<EditWords>().title.as_str().to_string(),
@@ -473,18 +476,11 @@ impl Canvas {
     /// A press on the letter `name` in Glyphs, while no caret stands in a text: it takes the place of the held letter, and
     /// the view stays; without one it begins a new line. `false` when the canvas is full.
     pub fn pick(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) -> bool {
-        let new = item(&cx.view.doc, name);
-        // Letters that became one glyph go together.
-        let items = self.held().map(|(_, letter)| letter.items.clone()).filter(|items| !items.is_empty());
-        if let Some((spot, items)) = self.held.zip(items) {
-            let at = items.start;
-            self.write(spot.text, cx, |text| {
-                let _ = text.replace(items, vec![new]);
-            });
-            self.stack.rest();
-            self.hold(Spot { text: spot.text, item: at, nth: 0 }, cx);
+        if let Some(spot) = self.held.and_then(|spot| self.put(spot, name, cx)) {
+            self.hold(spot, cx);
             return true;
         }
+        let new = item(&cx.view.doc, name);
         let Some(id) = self.new_text(cx) else { return false };
         self.write(id, cx, |text| {
             let _ = text.replace(0..0, vec![new]);
@@ -493,6 +489,22 @@ impl Canvas {
         self.hold(Spot { text: id, item: 0, nth: 0 }, cx);
         self.reveal_held();
         true
+    }
+
+    /// Puts the letter `name` in the place of the one at `spot`, as a step of its own, and gives its place. Letters that
+    /// became one glyph go together. `None`, with nothing changed, where no letter of a text stands.
+    pub fn put(&mut self, spot: Spot, name: &Arc<str>, cx: &mut PlaceCx<'_>) -> Option<Spot> {
+        let (line, letter) = self.laid.find(spot)?;
+        let items = self.laid.lines.get(line)?.letters.get(letter)?.items.clone();
+        if items.is_empty() {
+            return None;
+        }
+        let (at, new) = (items.start, item(&cx.view.doc, name));
+        self.write(spot.text, cx, |text| {
+            let _ = text.replace(items, vec![new]);
+        });
+        self.stack.rest();
+        Some(Spot { text: spot.text, item: at, nth: 0 })
     }
 
     /// An empty line goes when one leaves it. While one `types`, the one with the caret stays.
@@ -2151,6 +2163,9 @@ impl Place for Edit {
         }
         if let Some(what) = at.get("checks").and_then(Value::as_str) {
             self.checks.turn_to(what, cx);
+        }
+        if at.get("line").and_then(Value::as_str) == Some(NEW_LINE) {
+            self.start_line(cx);
         }
         if ["with", "path"].iter().any(|key| at.get(*key).is_some_and(Value::is_string)) {
             self.panels.compare.open(at, cx);

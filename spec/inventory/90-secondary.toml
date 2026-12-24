@@ -5001,7 +5001,7 @@ label = "Build Kerning Groups…"
 menu = ["Font", "Kerning"]
 shortcut = ""
 kind = "engine"
-params = "{glyphs?, masters?: [id], side?: 'left' | 'right' | 'both', maxDifference: number, replaceExisting?: bool, step?: number, depth?: number, depthShare?: number, apply?: bool}"
+params = "{glyphs?, masters?: [id], side?: 'left' | 'right' | 'both', maxDifference?: number, replaceExisting?: bool, step?: number, depth?: number, depthShare?: number, apply?: bool}"
 area = "spacing-kerning"
 milestone = "M13"
 summary = "Proposes kerning groups by comparing the side profiles of the given glyphs and putting glyphs in one group while their accumulated profile difference stays under the limit. Returns the proposal for review before it is applied."
@@ -5012,8 +5012,8 @@ notes = "Moved from M5 to M13 by the M5 plan, which the owner accepted (docs/pla
 guesses = [
   "The menu item's dialog stores the groups at once, as one undo step, for two or more glyphs selected in Font View, else for every letter and figure; the Kerning Groups Editor shows a proposal first.",
   "Progress and cancel: per side, one unit per glyph profile read and one per glyph grouped; a cancel stops and changes nothing. Our choice.",
-  "Two glyphs fall in one group while the root mean square of their side profiles' differences over the band stays under maxDifference; FontForge does not describe its grouping rule.",
-  "Each profile is compared as its depth inward from the side's extreme, clipped to `depth`, or to `depthShare` of the x-height (default 0.2; on the corpus measure, docs/plans/M13.md § \"M13.21c\", shares from 10% to 50% agree with the sources' groups about equally well); rows inside the x-height (cap height) where only one glyph has ink count as the full clipping depth, rows in the overshoot zones where only one has ink are left out. Over several masters the largest difference counts.",
+  "Two glyphs fall in one group while the root mean square of their side profiles' differences over the band stays under maxDifference (by default 1.5% of the em, our choice); FontForge does not describe its grouping rule.",
+  "Each profile is compared as its depth inward from the side's extreme, clipped to `depth`, or to `depthShare` of the x-height (default 0.4: past the serifs, which cover most of a depth of 0.2, where H and X count as alike; on the corpus measure, docs/plans/M13.md § \"M13.21c\", shares from 10% to 50% agree with the sources' groups about equally well); rows inside the x-height (cap height) where only one glyph has ink count as the full clipping depth, rows in the overshoot zones where only one has ink are left out. Over several masters the largest difference counts.",
   "Glyphs are taken in glyph order; each joins the group whose members all lie within maxDifference (the closest such group), else starts one, and lowercase never shares a group with capitals and figures.",
   "A group of two or more glyphs is named after its first member (`.2`, `.3`… when another glyph keeps that name); a glyph left alone gets no group and keeps what it has.",
   "Without `replaceExisting`, glyphs that have a group on a side keep it and are left out of that side; `apply` defaults to false, so the call proposes until told to apply.",
@@ -5032,14 +5032,14 @@ label = "List Glyphs with a Similar Side"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph, side: 'left' | 'right', maxDifference: number, glyphs?, masters?: [id], step?: number, depth?: number, depthShare?: number, limit?: number}"
+params = "{glyph, side: 'left' | 'right', maxDifference?: number, glyphs?, masters?: [id], step?: number, depth?: number, depthShare?: number, limit?: number}"
 area = "spacing-kerning"
 milestone = "M13"
 summary = "Query: the glyphs whose side has the shape of one glyph's, the most similar first, each with its kerning group on that side. It finds the group a glyph belongs in."
 ref = "Our design"
 status = "inferred"
 own = true
-notes = "The measure is that of kerning.buildGroups, with a depth of 0.4 x-heights by default: at 0.2 a serif covers most of the depth. With limit the answer also has the edge of each side and the heights where it differs, for a drawing of the members over each other."
+notes = "The measure is that of kerning.buildGroups, with its defaults. With limit the answer also has the edge of each side and the heights where it differs, for a drawing of the members over each other."
 
 [[command]]
 id = "dialog.kerningGroupsEditor"
