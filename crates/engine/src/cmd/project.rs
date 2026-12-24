@@ -707,6 +707,7 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
         path: Some(&font_path),
         font: &font,
         data: data.clone(),
+        include_texts: Default::default(),
         build: if jobs.is_empty() { Build::Variable { settings: &picked, dest: &req.dest } } else { Build::Static { jobs: &jobs, req: &req } },
         outside: s.export_outside(),
     };
@@ -732,6 +733,7 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
             path: Some(&font_path),
             font: &font,
             data: data.clone(),
+            include_texts: Default::default(),
             build: Build::Variable { settings: &picked, dest: &req.dest },
             outside: s.export_outside(),
         }];
