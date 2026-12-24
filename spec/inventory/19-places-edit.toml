@@ -181,3 +181,19 @@ milestone = "M5"
 summary = "The fields for a side and the width in Edit take a number, a letter to follow, or a sum such as =(n+o)/2, in which a letter stands for its own side or width. A sum sets its result and follows nothing."
 ref = "docs/ui-canvas.md"
 status = "inferred"
+
+[[behavior]]
+id = "places.edit.pairsMany"
+area = "ui-chrome"
+milestone = "M5"
+summary = "In the panel Pairs a press holds a pair, Cmd adds or takes out a row and Shift chooses the rows up to one. The list then has the keyboard, whatever tool is on: Up and Down go through the rows, Left and Right, 0 and a typed value (-20, +=5, *0.9) go to every chosen pair at the held weight, Delete takes them out and Alt with Delete does so in every weight. Copy, Cut, Paste and Select All of the Edit menu act on the rows; Paste asks about pairs with another value. A right click has the same. Each is one undo step."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.pairsLists"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The panel Pairs also lists the exceptions, which are the stored pairs of a letter that has a group on that side, and the pairs without use, which name a letter the font lacks or a group no letter is in."
+ref = "docs/ui-canvas.md"
+status = "inferred"
