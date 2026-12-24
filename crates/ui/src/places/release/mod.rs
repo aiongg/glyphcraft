@@ -86,11 +86,30 @@ impl Page {
         Page::ALL.into_iter().find(|p| p.id() == id)
     }
 
+    /// Its name in the list.
+    fn name(self, ui: &Ui) -> String {
+        let env = Env::of(ui);
+        let name = match self {
+            Page::Letters => env.words::<letters::LettersWords>().title.clone(),
+            Page::Drawing => env.words::<ReleaseWords>().drawing.clone(),
+            Page::Lines => env.words::<lines::LinesWords>().title.clone(),
+            Page::Names => env.words::<names::NamesWords>().title.clone(),
+            Page::Credits => env.words::<credits::CreditsWords>().title.clone(),
+            Page::Files => env.words::<files::FilesWords>().title.clone(),
+        };
+        name.as_str().to_string()
+    }
+
     /// The part `by` further down the list.
     fn next(self, by: isize) -> Page {
         let at = Page::ALL.iter().position(|p| *p == self).unwrap_or(0);
         Page::ALL.get(at.saturating_add_signed(by)).copied().unwrap_or(self)
     }
+}
+
+/// The parts by what `places.go` calls them, and their names: for Search.
+pub fn pages(ui: &Ui) -> Vec<(&'static str, String)> {
+    Page::ALL.into_iter().map(|page| (page.id(), page.name(ui))).collect()
 }
 
 #[derive(Default)]

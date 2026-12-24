@@ -8,6 +8,7 @@
 //! | [`kit`] | the controls places are made of |
 //! | [`shared`] | the font as places read it, lines of letters, their drawing, the list of letters |
 //! | [`frame`] | the window around the places: top bar, panes, row of weights, keys, search, setups |
+//! | [`info`] | Font Info |
 //! | one folder per place | what that place shows and does |
 //!
 //! A place is a value that implements [`Place`]. The window makes one per slot, so two of a kind can stand side by
@@ -22,6 +23,7 @@ pub mod edit;
 pub mod features;
 pub mod frame;
 pub mod glyphs;
+pub mod info;
 pub mod kern;
 pub mod kit;
 pub mod later;

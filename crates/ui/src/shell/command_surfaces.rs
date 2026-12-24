@@ -24,7 +24,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Commands…",
         menu: &["Help"],
         shortcut: Some("Cmd+Shift+P"),
-        params: "{} open the search over the commands in the menus; Return runs the one picked",
+        params: "{} open the search over the commands in the menus, in the window with places over everything; Return runs the one picked",
     },
     UiCommand {
         id: "app.about",
@@ -38,6 +38,7 @@ const COMMANDS: &[UiCommand] = &[
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     match command.id.as_str() {
         CONSOLE_COMMAND => console_command(app, &command.params),
+        "app.commandPalette" if app.places.is_some() => crate::places::commands::search(app),
         "app.commandPalette" => {
             if app.view.commands.palette.is_empty() {
                 app.view.commands.palette = console::palette_entries();

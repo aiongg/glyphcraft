@@ -19,6 +19,12 @@ Pane and Right Pane, which are greyed out in a place without that pane. View ›
 it starts and stays in the place (`frame/pane_switches.rs`). Edit has a dock with panels instead of the two panes
 ([`ui-canvas.md`](ui-canvas.md) › Panels).
 
+Search (Ctrl K, `frame/search.rs`) finds letters, sets, languages and everything in `frame/finds.rs`: places and their pages,
+commands, the panels and tools of Edit, every field and parameter of Font Info, settings. A thing is found by its name, by what
+other apps call it (`frame/other_words.rs`: add a phrase there when somebody looked for something in vain) and by what it does
+(`spec/help.toml`, a parameter's summary, a panel's purpose). What can't run now is gray and says why. A new command, panel,
+parameter or setting is found without further work.
+
 ## Build a place
 
 1. Work in `places/<id>/`. Every place of the first cut has that folder with a quiet page: replace what is in it.
