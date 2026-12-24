@@ -356,13 +356,6 @@ impl Tool for Outline {
 
     fn over(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         if !self.ready {
-            // What reads where the held letter stands reads it from today's canvas, open or not.
-            let app = cx.old_window();
-            if let Some((line, letter)) = canvas.held()
-                && let Some(glyph) = app.models.canvas.glyph.as_ref().filter(|glyph| glyph.name == *letter.name)
-            {
-                app.view.canvas = canvas.eye.lend(line, letter, glyph.ascender);
-            }
             self.offer_drawing(ui, canvas, cx);
             return;
         }

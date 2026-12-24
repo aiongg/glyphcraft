@@ -1315,6 +1315,16 @@ impl Canvas {
         self.signs.1.get(&c).map(String::as_str)
     }
 
+    /// Where the held letter stands is read from the view of today's canvas, also while that does not draw it.
+    fn lend(&self, cx: &mut PlaceCx<'_>) {
+        let app = cx.old_window();
+        if let Some((line, letter)) = self.held()
+            && let Some(glyph) = app.models.canvas.glyph.as_ref().filter(|glyph| glyph.name == *letter.name)
+        {
+            app.view.canvas = self.eye.lend(line, letter, glyph.ascender);
+        }
+    }
+
     /// Takes what was painted so far back out of the pass, for a canvas that covers the paper.
     fn lift(&mut self, ctx: &egui::Context) -> Vec<Shape> {
         let Some((layer, range)) = self.painted.take() else { return Vec::new() };
@@ -1710,7 +1720,7 @@ impl Edit {
         };
         // A click beside the letters selects the line, one beside all lines deselects. A tool that types does it as the
         // button goes down.
-        let hand = self.button == "hand";
+        let hand = matches!(self.button, "hand" | "zoom");
         let types = self.tool_on().is_some_and(|tool| tool.types());
         if matches!(phase, Phase::Click | Phase::Double) && !types && !hand && self.canvas.is_beside(at) {
             self.canvas.click_beside(at, cx);
@@ -1937,8 +1947,11 @@ impl Place for Edit {
             self.lacks.signs(ui, &self.canvas, cx);
         }
         self.lacks.pass(ui, cx);
-        if !draws && self.canvas.edge > 0.0 {
-            self.rulers(ui);
+        if !draws {
+            self.canvas.lend(cx);
+            if self.canvas.edge > 0.0 {
+                self.rulers(ui);
+            }
         }
         self.weights_of_lines(ui);
         self.labels(ui, cx);

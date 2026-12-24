@@ -1463,6 +1463,12 @@ fn a_click_with_zoom_comes_nearer_and_alt_goes_away() {
     t.ok("ui.click", json!({"x": a.x, "y": a.y, "mods": ["alt"]}));
     t.frames(4);
     assert!((wide(&t) / (b.x - a.x) - 0.98).abs() < 0.02, "{}", wide(&t));
+    // On the empty paper too, and n stays selected.
+    let (before, paper) = (wide(&t), t.app.view.canvas.rect);
+    click(&mut t, paper.right_bottom() - vec2(40.0, 40.0));
+    assert!((wide(&t) / before - 1.4).abs() < 0.02, "{}", wide(&t));
+    key(&mut t, "v", json!({}));
+    assert!(draws(&mut t));
 }
 
 /// A letter pressed while something is dragged belongs to the drag: G leaves a measuring guide where the ruler lies, and no
