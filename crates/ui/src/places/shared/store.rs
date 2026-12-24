@@ -18,7 +18,7 @@ use craft::behavior::kurbo::{BezPath, Rect, Shape as _};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
-use glyphcraft_model::{Font, Glyph, Shape};
+use glyphcraft_model::{Font, Glyph, Shape, metric};
 
 use super::doc::Doc;
 use super::weights::Weight;
@@ -258,5 +258,21 @@ impl View {
     /// Font units per em, at least 1.
     pub fn em(&self) -> f64 {
         f64::from(self.doc.font.units_per_em.max(1))
+    }
+
+    /// A height of the font at this weight, in font units; without it `or` parts of the em.
+    pub fn level(&self, kind: &str, or: f64) -> f64 {
+        let font = &self.doc.font;
+        let Some(weight) = self.weight() else { return or * self.em() };
+        let of = |(id, part): &(String, f64)| font.master(id).ok().map(|m| font.metric_pos(m, kind, or * self.em()) * part);
+        let sum: f64 = weight.blend.iter().filter_map(of).sum();
+        if sum.is_finite() { sum } else { or * self.em() }
+    }
+
+    /// How high the small letters of the font are, or its capitals, in font units: more than 0.
+    pub fn letter_height(&self, small: bool) -> f64 {
+        let (kind, or) = if small { (metric::X_HEIGHT, 0.5) } else { (metric::CAP_HEIGHT, 0.7) };
+        let high = self.level(kind, or);
+        if high > 0.0 { high } else { or * self.em() }
     }
 }

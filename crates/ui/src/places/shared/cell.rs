@@ -5,11 +5,16 @@
 //!
 //! [`letter`] stands a letter in the middle of a cell on its baseline, [`fitted`] a mark by its own box, [`line`] draws
 //! letters beside each other, and [`pale`] is for a list that places its drawn letters by itself and asks [`stands`] first.
+//!
+//! Where a cell has a baseline, and on the canvas of Edit, a sign stands on it as high as the heights of the font say
+//! ([`sign_size`]), so that it takes the place of the drawing.
 
 use std::sync::Arc;
 
+use egui::emath::TSTransform;
+use egui::epaint::TextShape;
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
-use egui::{Color32, Galley, Painter, Rect, Stroke, pos2};
+use egui::{Color32, FontId, Galley, Painter, Pos2, Rect, Stroke, pos2, vec2};
 
 use super::doc::Doc;
 use super::ink::Ink;
@@ -20,9 +25,18 @@ use super::store::View;
 use crate::places::kit::text::{lay, number};
 use crate::places::tokens::{Look, font, size};
 
-/// How large a sign is in a cell, of the height of the cell, and how wide a cell is for one, of the size of its letters.
-pub const SIGN: f32 = 0.6;
-const WIDE: f32 = 0.7;
+/// How large a sign is in a cell without a baseline, of the height of the cell.
+const SIGN: f32 = 0.6;
+/// How wide a cell is at least for a space, of the size of its letters.
+const WIDE: f32 = 0.35;
+/// The heights of the small letters and of the capitals of Inter, the window's font, of its em.
+const SMALL: f32 = 0.546;
+const CAPITAL: f32 = 0.7275;
+/// The largest size the window's font makes pictures of its letters for. A larger sign is the picture of this size drawn
+/// larger: pictures as large as the paper would fill the texture that holds the letters of the whole window.
+const LARGEST: f32 = 200.0;
+/// What a mark stands on in place of its letter.
+const RING: char = '\u{25CC}';
 /// The most room a name takes beside other letters, and the lines it takes in a cell.
 const NAME: f32 = 64.0;
 const LINES: usize = 2;
@@ -56,7 +70,58 @@ pub fn sign(doc: &Doc, name: &str) -> Option<String> {
     let code = doc.font.glyph(name)?.unicodes.first().copied()?;
     let c = char::from_u32(code).filter(|c| !order::blank(u32::from(*c)) && doc.writes(*c))?;
     let mark = doc.order.entry(name).is_some_and(|e| e.kind == Kind::Mark);
-    Some(if mark { format!("\u{25CC}{c}") } else { c.to_string() })
+    Some(if mark { format!("{RING}{c}") } else { c.to_string() })
+}
+
+/// Whether a sign goes by the small letters of a font: all others go by its capitals.
+pub fn is_small(sign: &str) -> bool {
+    sign.chars().next().is_some_and(|c| c == RING || c.is_lowercase())
+}
+
+/// The points per em at which the letters a sign goes by are `high` points high.
+pub fn size_of_high(sign: &str, high: f32) -> f32 {
+    high / if is_small(sign) { SMALL } else { CAPITAL }
+}
+
+/// The points per em of `sign` beside letters that take `scale` points per font unit.
+pub fn sign_size(view: &View, sign: &str, scale: f32) -> f32 {
+    size_of_high(sign, view.letter_height(is_small(sign)) as f32 * scale)
+}
+
+/// A sign laid out, and how many times as large it is drawn.
+fn laid(painter: &Painter, sign: &str, size: f32, colour: Color32) -> (Arc<Galley>, f32) {
+    let at = size.clamp(1.0, LARGEST);
+    (lay(painter, sign, FontId::proportional(at), colour), size / at)
+}
+
+/// Writes `sign` at `size` points per em, or as much smaller as it takes to be at most `most` wide; `foot` is on its
+/// baseline, in the middle of its width.
+pub fn put_sign(painter: &Painter, sign: &str, foot: Pos2, size: f32, most: f32, colour: Color32) {
+    if !(foot.is_finite() && size.is_finite() && size >= 1.0) {
+        return;
+    }
+    let (galley, by) = laid(painter, sign, size, colour);
+    let fits = most / (galley.size().x * by).max(1.0);
+    if fits < 1.0 {
+        put_sign(painter, sign, foot, size * fits, f32::INFINITY, colour);
+        return;
+    }
+    let base = galley.rows.first().and_then(|row| Some(row.pos.y + row.glyphs.first()?.pos.y));
+    let Some(base) = base else { return };
+    let at = foot - vec2(galley.size().x / 2.0, base) * by;
+    if by > 1.0 {
+        let mut shape = TextShape::new(Pos2::ZERO, galley, colour);
+        shape.transform(TSTransform::new(at.to_vec2(), by));
+        painter.add(shape);
+    } else {
+        painter.galley(at, galley, colour);
+    }
+}
+
+/// Writes `sign` on the baseline of its cell, no wider than the cell.
+pub fn stand_sign(painter: &Painter, view: &View, sign: &str, cell: Cell, colour: Color32) {
+    let foot = pos2(cell.room.center().x, cell.base);
+    put_sign(painter, sign, foot, sign_size(view, sign, cell.scale), cell.room.width(), colour);
 }
 
 /// `name` in small letters, on two lines where it is wider than `width`, and cut with … after these.
@@ -121,10 +186,11 @@ pub fn pale(painter: &Painter, look: &Look, view: &View, name: &str, room: Rect)
 pub fn width(painter: &Painter, look: &Look, view: &View, name: &str, size: f32, scale: f32) -> f32 {
     if stands(view, name) {
         view.get(name).width as f32 * scale
-    } else if sign(&view.doc, name).is_some() {
-        size * WIDE
     } else if is_blank(view, name) {
-        (view.get(name).width as f32 * scale).max(size * WIDE / 2.0)
+        (view.get(name).width as f32 * scale).max(size * WIDE)
+    } else if let Some(sign) = sign(&view.doc, name) {
+        let (galley, by) = laid(painter, &sign, sign_size(view, &sign, scale), look.pale);
+        galley.size().x * by
     } else {
         named(painter, name, NAME, look.quiet).size().x
     }
@@ -136,6 +202,8 @@ pub fn letter(painter: &Painter, look: &Look, view: &View, ink: &Ink, name: &str
         let drawn = view.get(name);
         let left = cell.room.center().x - drawn.width as f32 * cell.scale / 2.0;
         ink.letter(painter, &drawn, pos2(left, cell.base), cell.scale, colour);
+    } else if let Some(sign) = sign(&view.doc, name).filter(|_| !is_blank(view, name)) {
+        stand_sign(painter, view, &sign, cell, look.pale);
     } else {
         pale(painter, look, view, name, cell.room);
     }
@@ -168,7 +236,7 @@ pub fn line(painter: &Painter, look: &Look, view: &View, ink: &Ink, line: &Line,
             if is_blank(view, &placed.name) {
                 blank(painter, look, view, &placed.name, room, false);
             } else {
-                pale(painter, look, view, &placed.name, room);
+                letter(painter, look, view, ink, &placed.name, Cell { room, base: stage.origin.y, scale: stage.scale }, colour);
             }
         }
     }

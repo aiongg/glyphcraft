@@ -544,7 +544,8 @@ fn letter(
         Item::Lacks(wish) => {
             let sign = wish.sign();
             if !sign.is_empty() {
-                say(ui, pos2(rect.center().x, rect.top() + style.size * 0.5), Align2::CENTER_CENTER, &sign, font(style.size * 0.55), look.pale);
+                let room = Rect::from_min_size(rect.min, vec2(rect.width(), style.size)).shrink(2.0);
+                cell::stand_sign(ui.painter(), view, &sign, cell::Cell { room, base, scale: scale_of(view, style.size) }, look.pale);
             }
             if cap > 6.0 && (response.hovered() || on || sign.is_empty()) { wish.name.to_string() } else { String::new() }
         }

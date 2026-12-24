@@ -223,7 +223,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("tableViewer.show", "ttx, inspect font file, opentype tables"),
     ("app.settings", "preferences, options, configuration"),
     ("document.showNext", "next font, switch font"),
-    ("view.zoomToActiveLayer", "fit in window, fit glyph"),
+    ("view.zoomToActiveLayer", "fit in window, fit glyph, whole line, whole word, show all"),
     ("view.zoomToActualSize", "100%, actual pixels"),
 ];
 

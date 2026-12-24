@@ -76,7 +76,7 @@ impl Features {
             if let Some(key) = &language {
                 cx.languages.used(key);
             }
-            canvas.stack.look(hand.text, |text| text.language = language);
+            canvas.look(hand.text, |text| text.language = language);
             self.choosing = false;
             self.find.clear();
         }

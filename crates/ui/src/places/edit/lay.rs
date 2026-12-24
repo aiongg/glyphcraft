@@ -315,7 +315,7 @@ pub fn lay(stack: &Stack, around: Option<&Around>, cx: &mut PlaceCx<'_>) -> (Lai
             out.blocks.push(Block { text: row.text.id, lines: out.lines.len()..out.lines.len(), top: y, bottom: y });
             y += HEAD;
         }
-        let (high, low) = (level(&view, metric::ASCENDER, 0.74), level(&view, metric::DESCENDER, -0.26));
+        let (high, low) = (view.level(metric::ASCENDER, 0.74), view.level(metric::DESCENDER, -0.26));
         let scale = f64::from(row.text.size) / view.em();
         let em = (high - low).max(1.0) * scale;
         let room = em * f64::from(row.text.lead);
@@ -394,15 +394,6 @@ fn is_space(doc: &Doc, put: &Put, name: &str) -> bool {
     };
     let code = || doc.order.entry(name).and_then(|e| e.code).and_then(char::from_u32);
     typed.or_else(code).is_some_and(|c| c.is_whitespace() || c.is_control())
-}
-
-/// A height of the font at the weight of `view`; without it `or` parts of the em.
-fn level(view: &View, kind: &str, or: f64) -> f64 {
-    let font = &view.doc.font;
-    let Some(weight) = view.weight() else { return or * view.em() };
-    let of = |(id, part): &(String, f64)| font.master(id).ok().map(|m| font.metric_pos(m, kind, or * view.em()) * part);
-    let sum: f64 = weight.blend.iter().filter_map(of).sum();
-    if sum.is_finite() { sum } else { or * view.em() }
 }
 
 /// Every height the font has for all letters. One it keeps for some letters only is left out.
