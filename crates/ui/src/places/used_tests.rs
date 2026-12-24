@@ -11,6 +11,7 @@ use glyphcraft_spacing::kerning::{Direction, KernIndex};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
+use crate::places::edit::texts::RECORD;
 use crate::places::testing::{choose, chord, drag, go, key, masters, press, rect, reveal, started, two_axes};
 use crate::testing::TestApp;
 
@@ -106,7 +107,7 @@ fn hold(t: &mut TestApp, all: bool) {
     t.frames(4);
 }
 
-/// A press in Layers that picks nothing.
+/// A press in Layers that picks nothing: with nothing selected its trash can is off.
 fn use_layers(t: &mut TestApp) {
     let trash = rect(t, "Delete Layer").center();
     click(t, trash, &[]);
@@ -250,7 +251,6 @@ const ROWS: [Row; 13] = [
         name: "a component in Properties",
         open: || {
             let mut t = started();
-            run(&mut t, "glyph.newGlyph", json!({"name": "x"}));
             run(&mut t, "glyph.addComponentAllMasters", json!({"glyph": "x", "component": "o"}));
             go(&mut t, json!({"place": "glyphs", "glyph": "x"}));
             t
@@ -547,21 +547,18 @@ fn after_the_canvas_was_used_delete_acts_there() {
     }
 }
 
-/// While one types on the canvas after a press in a panel, Backspace takes back what was typed.
+/// While one works in a text of the canvas after a press in a panel, Backspace takes a letter.
 #[test]
-fn backspace_takes_back_what_was_typed_after_a_press_in_a_panel() {
+fn backspace_takes_a_letter_of_the_text_after_a_press_in_a_panel() {
     let mut t = started();
-    go(&mut t, json!({"place": "edit", "glyph": "n"}));
-    key(&mut t, "t", json!({}));
-    let before = written(&t);
-    let trash = rect(&mut t, "Delete Layer").center();
-    click(&mut t, trash, &[]);
-    t.ok("ui.text", json!({"text": "h"}));
-    t.frames(3);
-    assert_ne!(written(&t), before);
+    run(&mut t, "font.record.note", json!({"name": RECORD, "value": {"texts": [{"text": "nho", "size": 60}]}}));
+    go(&mut t, json!({"place": "edit", "tool": "text"}));
+    assert_eq!(written(&t)[0]["text"], "nho");
+    use_layers(&mut t);
+    key(&mut t, "End", json!({}));
     key(&mut t, "Backspace", json!({}));
     t.frames(2);
-    assert_eq!(written(&t), before);
+    assert_eq!(written(&t)[0]["text"], "nh");
 }
 
 /// The texts of Edit.
@@ -600,9 +597,9 @@ fn delete_takes_nothing_that_was_not_picked() {
             },
             |t| press(t, "Redraw from Outline"),
         ),
-        ("a path of which one node is selected, after a press on an eye", drawing, |t| {
+        ("a path of which one node is selected, after a press on an eye", kept, |t| {
             hold(t, false);
-            click_first(t, "Hide Layer");
+            click_first(t, "Show Layer");
         }),
         ("a new layer nobody pressed", drawing, |t| press(t, "New Layer")),
     ];
@@ -623,8 +620,8 @@ fn delete_takes_nothing_that_was_not_picked() {
 #[test]
 fn the_command_delete_tells_when_nothing_is_picked() {
     let mut t = drawing();
-    hold(&mut t, true);
     use_layers(&mut t);
+    hold(&mut t, true);
     t.app.fire(CommandRef::new("edit.delete"));
     t.frames(4);
     assert_eq!(shapes(&t), [1, 1]);
