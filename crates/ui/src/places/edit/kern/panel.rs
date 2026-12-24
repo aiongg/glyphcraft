@@ -76,7 +76,7 @@ impl Kern {
         let words = Env::of(ui).words::<KernToolWords>();
         self.seen.follow(&cx.view.doc.font);
         if let Some(row) = self.picked.take() {
-            self.menu_row(row, ui, cx);
+            self.menu_row(row, cx);
         }
         let all = ui.available_rect_before_wrap();
         let tabs = Rect::from_min_size(all.min, egui::vec2(all.width(), part::M + part::field()));
@@ -110,11 +110,11 @@ impl Kern {
         self.picked = Some(row);
     }
 
-    fn menu_row(&mut self, row: &'static str, ui: &Ui, cx: &mut PlaceCx<'_>) {
+    fn menu_row(&mut self, row: &'static str, cx: &mut PlaceCx<'_>) {
         if row == groups_tab::SHAPES || row == groups_tab::COPY {
             self.finish(cx);
             self.tab = Tab::Groups;
-            groups_tab::menu_row(self, row, ui, cx);
+            groups_tab::menu_row(self, row, cx);
             return;
         }
         let rows = self.chosen_pairs();

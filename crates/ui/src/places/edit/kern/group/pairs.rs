@@ -99,7 +99,7 @@ struct Gathered {
 }
 
 /// The glyph a group goes by.
-fn lead_of(index: &KernIndex, side: GroupSide, group: &str) -> Option<Arc<str>> {
+pub(super) fn lead_of(index: &KernIndex, side: GroupSide, group: &str) -> Option<Arc<str>> {
     index.members(side, group).find(|name| *name == group).or_else(|| index.members(side, group).next()).map(Arc::from)
 }
 
@@ -377,9 +377,14 @@ impl Rows<'_> {
 
     /// The other glyphs of the group of `partner`.
     fn others(&self, partner: &Partner) -> String {
-        let (Some(index), Some(group)) = (&self.view.doc.kerning, partner.key.1.strip_prefix('@')) else { return String::new() };
-        let lead = partner.glyph(self.side);
-        let others = index.members(group_side(self.side.other()), group).filter(|name| **name != **lead);
-        others.take(NAMED).map(|name| self.view.doc.show(name)).collect::<Vec<_>>().join(" ")
+        let group = partner.key.1.strip_prefix('@');
+        group.map(|group| others_of(self.view, group_side(self.side.other()), group, partner.glyph(self.side))).unwrap_or_default()
     }
+}
+
+/// The glyphs of a group beside `lead`, as a row names them.
+pub(super) fn others_of(view: &View, side: GroupSide, group: &str, lead: &str) -> String {
+    let Some(index) = &view.doc.kerning else { return String::new() };
+    let others = index.members(side, group).filter(|name| *name != lead).take(NAMED);
+    others.map(|name| view.doc.show(name)).collect::<Vec<_>>().join(" ")
 }

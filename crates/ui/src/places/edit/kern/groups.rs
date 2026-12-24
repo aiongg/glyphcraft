@@ -279,7 +279,7 @@ impl Work {
         }
         let group = match self.of.get(head) {
             Some(group) => group.clone(),
-            None => self.begin(head),
+            None => self.begin(head, head),
         };
         for letter in letters {
             if self.of.get(letter) != Some(&group) {
@@ -345,9 +345,9 @@ impl Work {
         }
     }
 
-    /// Begins a group with a letter that is in none, and gives it the letter's pairs.
-    fn begin(&mut self, letter: &str) -> String {
-        let name = self.fresh(letter);
+    /// Begins a group, named after the letter `after`, with a letter that is in none, and gives it the letter's pairs.
+    fn begin(&mut self, letter: &str, after: &str) -> String {
+        let name = self.fresh(after);
         self.of.insert(letter.to_string(), name.clone());
         self.members.entry(name.clone()).or_default().insert(letter.to_string());
         for Rows { rows, .. } in &mut self.tables {
@@ -360,11 +360,7 @@ impl Work {
 
     /// A name for a group, after a letter, that no letter and no pair uses.
     fn fresh(&self, letter: &str) -> String {
-        let plain = letter.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-') { c } else { '_' });
-        let mut plain: String = plain.take(MAX_GROUP_NAME_LEN.saturating_sub(NUMBER)).collect();
-        if check_group_name(&plain).is_err() {
-            plain = "group".to_string();
-        }
+        let plain = plain_name(letter);
         let taken = |name: &str| {
             let end: End = (true, name.to_string());
             self.members.contains_key(name) || self.tables.iter().any(|t| t.rows.contains_key(&end))
@@ -377,6 +373,13 @@ impl Work {
         }
         name
     }
+}
+
+/// The name of a group after a letter.
+fn plain_name(letter: &str) -> String {
+    let plain = letter.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-') { c } else { '_' });
+    let plain: String = plain.take(MAX_GROUP_NAME_LEN.saturating_sub(NUMBER)).collect();
+    if check_group_name(&plain).is_err() { "group".to_string() } else { plain }
 }
 
 /// Whether the accent of `c` changes the right side of its letter: a horn, and a caron written as an apostrophe.
@@ -493,45 +496,62 @@ pub(crate) fn moved(view: &View, side: GroupSide, glyphs: &[Arc<str>], to: &Pick
     }
 }
 
-/// What the shapes gave: the change, how many groups are new, and how many letters are in a group that were in none.
-pub struct Shaped {
-    pub groups: Groups,
-    pub made: usize,
-    pub letters: usize,
-}
-
-/// The groups `proposal` names, the reply of `kerning.buildGroups`, for letters that have none; each accented letter
-/// goes with its letter. A group begins with the letter that has the most pairs, so the others get them.
-pub fn from_shapes(view: &View, proposal: &Value) -> Shaped {
+/// The change that makes a group on `side` of each of `sets`, named after the first of its glyphs, as one undo step; `None`
+/// when every set is a group already.
+///
+/// A set with glyphs of a group gets a copy of the pairs of that group, by which those glyphs keep their kerning. In one
+/// without, the glyph that has the most pairs by itself gives them to the others. A group that loses all its glyphs goes, and
+/// its name is free for the new group.
+pub fn from_shapes(view: &View, side: GroupSide, sets: &[Vec<Arc<str>>], label: &str) -> Option<CommandRef> {
     let mut groups = Groups::read(&view.doc.font, &values::own_masters(view));
-    let families = Families::read(&view.doc);
-    let (mut made, mut letters) = (0usize, 0usize);
-    for side in [GroupSide::Right, GroupSide::Left] {
-        let before = groups.now.of(side).clone();
-        let pairs = groups.own_pairs(side);
-        let mut joins: Vec<Join> = Vec::new();
-        let list = proposal.get("groups").and_then(|g| g.get(side.name())).and_then(Value::as_array);
-        for group in list.into_iter().flatten() {
-            let names = group.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
-            let mut names: Vec<Arc<str>> = names.filter(|n| !before.contains_key(*n)).map(Arc::from).collect();
-            let most = names.iter().enumerate().max_by_key(|(i, n)| (pairs.get(&***n).copied().unwrap_or(0), std::cmp::Reverse(*i)));
-            if let Some(head) = most.map(|(i, _)| i) {
-                let to = names.remove(head);
-                joins.push(Join { letters: names, to: Some(to) });
-            }
-        }
-        for entry in &view.doc.order.entries {
-            let mut free = families.of(view, &entry.name, side);
-            free.retain(|n| !before.contains_key(&**n));
-            joins.push(Join { letters: free, to: Some(Arc::clone(&entry.name)) });
-        }
-        groups.join(side, &joins, Some(view.em() * SAME));
-        let now = groups.now.of(side);
-        let old: HashSet<&String> = before.values().collect();
-        made += now.values().filter(|g| !old.contains(g)).collect::<HashSet<_>>().len();
-        letters += now.len().saturating_sub(before.len());
+    let was = groups.now.of(side).clone();
+    let mut members: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for (letter, group) in &was {
+        members.entry(group).or_default().insert(letter);
     }
-    Shaped { groups, made, letters }
+    let is_group = |set: &[Arc<str>]| {
+        let all = set.first().and_then(|first| was.get(&**first)).and_then(|group| members.get(group.as_str()));
+        all.is_some_and(|all| all.len() == set.len() && set.iter().all(|letter| all.contains(&**letter)))
+    };
+    let sets: Vec<&[Arc<str>]> = sets.iter().map(Vec::as_slice).filter(|set| !set.is_empty() && !is_group(set)).collect();
+    let moving: BTreeSet<&str> = sets.iter().copied().flatten().map(|letter| &**letter).collect();
+    let (grouped, free): (Vec<&[Arc<str>]>, Vec<&[Arc<str>]>) =
+        sets.into_iter().partition(|set| set.iter().any(|letter| was.contains_key(&**letter)));
+    let pairs = groups.own_pairs(side);
+    let mut names = Vec::with_capacity(grouped.len());
+    groups.work(side, |work| {
+        for set in free {
+            let most = set.iter().enumerate().max_by_key(|(i, letter)| (pairs.get(&***letter).copied().unwrap_or(0), std::cmp::Reverse(*i)));
+            let (Some(first), Some((_, head))) = (set.first(), most) else { continue };
+            work.begin(head, first);
+            let letters = set.iter().filter(|letter| *letter != head).cloned().collect();
+            work.join(&Join { letters, to: Some(Arc::clone(head)) }, Some(view.em() * SAME));
+        }
+        for first in grouped.iter().filter_map(|set| set.first()) {
+            let name = work.fresh(first);
+            work.members.entry(name.clone()).or_default();
+            names.push(name);
+        }
+    });
+    let mut steps = groups.steps();
+    let mut renamed: BTreeSet<String> = BTreeSet::new();
+    let mut renames = Vec::new();
+    for (set, name) in grouped.iter().zip(&names) {
+        let of = set.iter().find_map(|letter| was.get(&**letter));
+        let letters: Vec<&str> = set.iter().map(|letter| &**letter).collect();
+        let params = json!({ "side": side.name(), "glyphs": letters, "group": name, "pairsOf": of });
+        steps.push(json!({ "command": "kerning.newGroup", "params": params }));
+        let Some(plain) = set.first().map(|first| plain_name(first)).filter(|plain| plain != name) else { continue };
+        let goes = members.get(plain.as_str()).is_some_and(|all| all.is_subset(&moving));
+        if goes && renamed.insert(plain.clone()) {
+            // The command names the column of the pair whose glyphs have the group on this side.
+            let column = if side == GroupSide::Left { "right" } else { "left" };
+            let params = json!({ "side": column, "from": name, "to": plain, "scope": "font" });
+            renames.push(json!({ "command": "kerning.renameGroup", "params": params }));
+        }
+    }
+    steps.extend(renames);
+    (!steps.is_empty()).then(|| values::batch(label, steps))
 }
 
 #[cfg(test)]
@@ -691,6 +711,33 @@ mod tests {
         assert_eq!(all(&s), before);
         let group = |name: &str| GroupSide::Right.of(&s.font().unwrap().glyph(name).unwrap().kern_groups).map(str::to_string);
         assert!(group("B").is_some() && group("B") == group("C") && group("B") != group("A"));
+    }
+
+    /// A and B leave C, which keeps the group. V and Y had none: the pairs of Y are now those of both.
+    #[test]
+    fn sets_of_glyphs_become_groups_with_the_kerning_their_glyphs_had() {
+        let mut s = font();
+        let before = all(&s);
+        let make = |s: &mut Session, sets: &[&[&str]]| {
+            let view = View { doc: Doc::read(s, None).unwrap(), weight: 0, store: Rc::default() };
+            let sets: Vec<Vec<Arc<str>>> = sets.iter().map(|set| names(set)).collect();
+            from_shapes(&view, GroupSide::Right, &sets, "Groups").map(|command| s.execute(&command.id, &command.params).unwrap())
+        };
+        let undo = s.active().unwrap().history.undo.len();
+        make(&mut s, &[&["A", "B"], &["V", "Y"]]).unwrap();
+        let group = |s: &Session, name: &str| GroupSide::Right.of(&s.font().unwrap().glyph(name).unwrap().kern_groups).map(str::to_string);
+        assert_eq!(["A", "B", "C", "V", "Y"].map(|name| group(&s, name).unwrap()), ["A.2", "A.2", "A", "V", "V"]);
+        let now = all(&s);
+        let row = |of: &[(&str, &str, f64)], first: &str| of.iter().filter(|(a, ..)| *a == first).map(|(_, _, v)| *v).collect::<Vec<_>>();
+        for (a, b) in [("A", "A"), ("B", "B"), ("C", "C"), ("Y", "Y"), ("V", "Y")] {
+            assert_eq!(row(&now, a), row(&before, b), "{a}");
+        }
+        assert_eq!(s.active().unwrap().history.undo.len(), undo + 1);
+        // Both groups go into new ones, so the name of the one of A is free again.
+        make(&mut s, &[&["B", "C"], &["A", "W"]]).unwrap();
+        assert_eq!(["A", "W", "B", "C"].map(|name| group(&s, name).unwrap()), ["A", "A", "B", "B"]);
+        assert_eq!(row(&all(&s), "W"), row(&before, "A"));
+        assert!(make(&mut s, &[&["B", "C"]]).is_none(), "they are a group");
     }
 
     /// Accents over a letter go with it on both sides; a horn and the caron of d change the right one.

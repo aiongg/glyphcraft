@@ -138,3 +138,75 @@ fn the_pairs_of_a_group_change_in_place_and_an_exception_goes_back_to_it() {
     click(&mut t, trash);
     assert_eq!((kern(&t, "h", "o", 0), steps(&t)), (Some(-50.0), before + 2));
 }
+
+/// Presses the control of the dialog called exactly `name`: it comes after those of the panels.
+fn answer(t: &mut TestApp, name: &str) {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let last = all["elements"].as_array().unwrap().iter().rfind(|e| e["label"] == name).unwrap_or_else(|| panic!("no `{name}` in {all}"));
+    let id = last["id"].clone();
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+}
+
+fn reads(t: &TestApp, text: &str) -> bool {
+    t.frames.texts().iter().any(|run| run.text == text)
+}
+
+/// The dialog counts the pairs before anything changes. The kerning stays as pairs of the glyphs, or goes.
+#[test]
+fn a_group_is_deleted_with_its_kerning_or_without() {
+    for (way, left) in [("Keep Kerning", Some(-30.0)), ("Delete Kerning", None)] {
+        let mut t = grouped();
+        let edge = edge(&mut t);
+        let row = left_of(&mut t, edge, "h")[0];
+        click(&mut t, row);
+        press(&mut t, "Delete Group…");
+        t.frames(4);
+        assert!(reads(&t, "2 glyph pairs"));
+        let before = steps(&t);
+        answer(&mut t, way);
+        assert_eq!(steps(&t), before);
+        answer(&mut t, "Delete Group");
+        assert_eq!((group_of(&t, "n"), kern(&t, "n", "o", 0), kern(&t, "h", "o", 0), steps(&t)), (None, left, left, before + 1), "{way}");
+        assert!(!called(&mut t, "Delete Group…").is_empty() && called(&mut t, "Cancel").is_empty(), "the dialog closes");
+    }
+}
+
+/// The groups of H and n have other values with o. That of the second one is taken, and the glyph of the first keeps its own
+/// as an exception.
+#[test]
+fn two_groups_are_joined_with_the_value_that_was_chosen() {
+    let mut t = grouped();
+    let edge = edge(&mut t);
+    let row = left_of(&mut t, edge, "h")[0];
+    t.ok("ui.click", json!({"x": row.center().x, "y": row.center().y, "mods": ["cmd"]}));
+    t.frames(4);
+    press(&mut t, "Join Groups…");
+    t.frames(4);
+    assert!(reads(&t, "Different values: 1"));
+    let before = steps(&t);
+    answer(&mut t, "\u{2212}30");
+    answer(&mut t, "Join Groups");
+    assert_eq!((group_of(&t, "n").as_deref(), group_of(&t, "h").as_deref()), (Some("H"), Some("H")));
+    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0), kern(&t, "H", "o", 0)), (Some(-30.0), Some(-30.0), Some(-70.0)));
+    let stored = serde_json::to_string(&t.app.session.font().unwrap().kerning).unwrap();
+    assert!(!stored.contains("@n"), "{stored}");
+    assert_eq!(steps(&t), before + 1);
+}
+
+/// All four glyphs are rectangles, so the lower case ones have the same left side. o is left out of the group.
+#[test]
+fn of_the_groups_from_shapes_one_takes_a_part() {
+    let mut t = started(font(), "n", "o");
+    key(&mut t, "G", json!({}));
+    press(&mut t, "Groups from Shapes…");
+    t.frames(4);
+    assert!(reads(&t, "3 glyphs"));
+    let before = steps(&t);
+    answer(&mut t, "o");
+    assert!(reads(&t, "2 glyphs"));
+    answer(&mut t, "Create 1 Group");
+    let left = |t: &TestApp, name: &str| t.app.session.font().unwrap().glyph(name).unwrap().kern_groups.left.clone();
+    assert_eq!(["n", "h", "o", "H"].map(|name| left(&t, name).is_some()), [true, true, false, false]);
+    assert_eq!((left(&t, "n"), steps(&t)), (left(&t, "h"), before + 1));
+}

@@ -41,9 +41,9 @@ pub fn show(kern: &mut Kern, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<
 }
 
 /// A row of the menu of the panel was picked; the tab is in front.
-pub fn menu_row(kern: &mut Kern, row: &'static str, ui: &Ui, cx: &mut PlaceCx<'_>) {
+pub fn menu_row(kern: &mut Kern, row: &'static str, cx: &mut PlaceCx<'_>) {
     if row == SHAPES {
-        shapes::ask(kern, cx, &Env::of(ui).words::<GroupWords>());
+        shapes::ask(kern, cx);
     }
 }
 
