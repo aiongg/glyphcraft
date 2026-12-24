@@ -90,6 +90,7 @@ craft::ui::words! {
         open_axis: "glyphcraftFrame.openAxis" = "Open Axis";
         reset: "glyphcraftFrame.reset" = "Reset";
         add_style: "glyphcraftFrame.addStyle" = "Add Style…";
+        animate: "glyphcraftFrame.animate" = "Animate Axes";
         width_left: "glyphcraftFrame.widthLeft" = "Width of the left pane";
         width_right: "glyphcraftFrame.widthRight" = "Width of the right pane";
         width_second: "glyphcraftFrame.widthSecond" = "Room of the second place";

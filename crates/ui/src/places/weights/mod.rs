@@ -1,6 +1,7 @@
 //! Masters: the masters, styles and axes of the font as lists, their map, and a text in every one of them. Properties, at
 //! the right, has the values of the row that is selected. One glyph beside itself in every weight and a word in every
-//! weight are two more views, with the repairs of what does not blend.
+//! weight are two more views. Under Properties stand the glyphs that are not compatible in all masters, with what repairs
+//! them.
 //!
 //! | Module | Holds |
 //! |---|---|
@@ -13,7 +14,8 @@
 //! | [`family`] | which styles there are, and the commands on them |
 //! | [`add`], [`styles`] | adding a weight |
 //! | [`between`] | any place between the drawings: the slider, and making the place a style |
-//! | [`pane`] | the right pane of the two views |
+//! | [`pane`] | what the right pane has in the two views |
+//! | [`compat`] | the compatibility of the masters at the bottom of the right pane, with the repairs |
 //! | [`faults`] | the letters that do not blend and those that may turn between the drawings, with what puts them right |
 //! | [`again`] | beginning a drawing again from the other weights |
 //! | [`edit`] | the commands that change a letter in one weight or in every weight |
@@ -27,6 +29,7 @@ pub mod again;
 pub mod axis;
 pub mod between;
 pub mod columns;
+pub mod compat;
 pub mod edit;
 pub mod family;
 pub mod faults;
@@ -45,7 +48,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Key, Response, Ui, vec2};
+use egui::{Key, Response, Ui, vec2};
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
@@ -59,14 +62,13 @@ use self::stem::Stems;
 use self::steps::Proposal;
 use self::styles::ADDED;
 use super::edit::space::links::Links;
-use super::kit::controls::shortcut;
-use super::kit::{self, press, say};
+use super::kit::{self, number};
 use super::properties::{Of, Properties, Thing};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
 use super::shared::pan::{Move, Pan, Sizes};
 use super::shared::words::{Words, typed};
-use super::tokens::{Look, bold, gap, size};
+use super::tokens::{gap, size};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, inset};
 
 craft::ui::words! {
@@ -108,22 +110,7 @@ craft::ui::words! {
         same_width: "glyphcraftWeights.sameWidth" = "Same width as in {weight}";
         same_already: "glyphcraftWeights.sameAlready" = "It has this width in every drawing";
         thickness: "glyphcraftWeights.thickness" = "Thickness";
-        /// On the button in the options row, with the number of letters.
-        repair_one: "glyphcraftWeights.repairOne" = "1 glyph to repair";
-        repair_many: "glyphcraftWeights.repairMany" = "{count} glyphs to repair";
-        repair_tip: "glyphcraftWeights.repairTip" = "Go to the next glyph to repair";
-        to_repair: "glyphcraftWeights.toRepair" = "Glyphs to repair";
-        /// As [`WeightsWords::repair_one`], for letters that blend and may turn on the way.
-        look_one: "glyphcraftWeights.lookOne" = "1 glyph to look at";
-        look_many: "glyphcraftWeights.lookMany" = "{count} glyphs to look at";
-        look_tip: "glyphcraftWeights.lookTip" = "Go to the next glyph to look at";
-        to_look: "glyphcraftWeights.toLook" = "Glyphs to look at";
-        to_look_note: "glyphcraftWeights.toLookNote" = "They blend and stop no file. Some may turn or break between the weights.";
         fault: "glyphcraftWeights.fault" = "Does not blend";
-        /// The title over what may go wrong between two drawings that blend.
-        may_turn: "glyphcraftWeights.mayTurn" = "May turn between the weights";
-        may_turn_note: "glyphcraftWeights.mayTurnNote" = "It blends. When it looks right in between, leave it.";
-        show_between: "glyphcraftWeights.showBetween" = "Show it in between";
         /// Instead of a weight's name, for a drawing of one letter between the weights.
         single: "glyphcraftWeights.single" = "The drawing in between";
         fault_points: "glyphcraftWeights.faultPoints" = "{weight} has other nodes than {other}.";
@@ -135,20 +122,11 @@ craft::ui::words! {
         fault_reverse: "glyphcraftWeights.faultReverse" = "An outline of {weight} runs the other way than in {other}.";
         fault_anchor: "glyphcraftWeights.faultAnchor" = "Not every drawing has the anchor {anchor}.";
         fault_anchors: "glyphcraftWeights.faultAnchors" = "{weight} has other anchors than {other}.";
-        /// The title over a point that is smooth in the drawings and not between them.
-        fault_between: "glyphcraftWeights.faultBetween" = "Breaks between the drawings";
         fault_kink: "glyphcraftWeights.faultKink" = "A node is smooth in {weight} and in {other}, and turns by {angle}° between them.";
-        smooth: "glyphcraftWeights.smooth" = "Smooth it in every drawing";
-        smooth_by: "glyphcraftWeights.smoothBy" = "The drawings change by {units} units at most";
-        smooth_not: "glyphcraftWeights.smoothNot" = "No small change makes it smooth. It needs your eye, in Edit.";
-        show_kink: "glyphcraftWeights.showKink" = "Show where it is worst";
-        repair_start: "glyphcraftWeights.repairStart" = "Begin at the same node";
-        repair_order: "glyphcraftWeights.repairOrder" = "Take the same order";
-        repair_again: "glyphcraftWeights.repairAgain" = "Begin again from the other weights";
-        /// Asked before a drawing begins again as a copy, where the font doesn't say how it differs.
-        copy_note: "glyphcraftWeights.copyNote" = "{weight} will look like {other} until you draw it.";
-        copy_go: "glyphcraftWeights.copyGo" = "Begin with a copy";
-        copy_leave: "glyphcraftWeights.copyLeave" = "Cancel";
+        smooth: "glyphcraftWeights.smooth" = "Smooth Node between Masters";
+        repair_start: "glyphcraftWeights.repairStart" = "Match Start Node";
+        repair_order: "glyphcraftWeights.repairOrder" = "Match Path Order";
+        repair_again: "glyphcraftWeights.repairAgain" = "Redraw from Other Masters";
         /// Said once a drawing began again as a copy.
         copied_lighter: "glyphcraftWeights.copiedLighter" = "Copied from {other}: make it lighter now.";
         copied_bolder: "glyphcraftWeights.copiedBolder" = "Copied from {other}: make it bolder now.";
@@ -156,10 +134,6 @@ craft::ui::words! {
         copied: "glyphcraftWeights.copied" = "Copied from {other}: draw {weight} now.";
         /// Said once a drawing began again as more than a copy.
         began_again: "glyphcraftWeights.beganAgain" = "{weight} is made from the other weights now.";
-        /// Why no drawing can begin again.
-        again_alone: "glyphcraftWeights.againAlone" = "No other weight of this glyph is drawn.";
-        again_apart: "glyphcraftWeights.againApart" = "The other weights do not blend with each other. Put those right first.";
-        open_draw: "glyphcraftWeights.openDraw" = "Open it in Edit";
         heavier: "glyphcraftWeights.heavier" = "Heavier: {name}";
         lighter: "glyphcraftWeights.lighter" = "Lighter: {name}";
         /// Behind either of them, in a menu.
@@ -289,10 +263,12 @@ pub struct Weights {
     stems: Stems,
     /// How the drawing that doesn't blend begins again, for one state of the font, and its layer.
     again: Option<Begun>,
-    /// The letter whose drawing is to begin again as a copy, while that is asked.
-    asked: Option<Arc<str>>,
     /// What to say once the drawing that begins again is there.
     begun: Option<String>,
+    /// The row of the held glyph in the compatibility of the masters is closed.
+    shut: bool,
+    /// That list scrolls to the row in the next pass.
+    reveal: bool,
     /// The plain letters shown beside the held one.
     beside: Option<(Arc<Font>, Arc<str>, Vec<char>)>,
 }
@@ -324,8 +300,9 @@ impl Default for Weights {
             faults: Faults::default(),
             stems: Stems::default(),
             again: None,
-            asked: None,
             begun: None,
+            shut: false,
+            reveal: false,
             beside: None,
         }
     }
@@ -370,24 +347,6 @@ impl Weights {
         }
     }
 
-    /// Holds the letter after the held one in `list` and shows it large.
-    fn next_fault(&mut self, cx: &mut PlaceCx<'_>, list: &[Arc<str>]) {
-        if let Some(name) = faults::next(list, &cx.view.doc.font, &cx.focus.glyph) {
-            self.hold_fault(cx, &name);
-            self.mode = Mode::Letter;
-        }
-    }
-
-    /// Holds `name` and shows what is wrong with it.
-    fn hold_fault(&mut self, cx: &mut PlaceCx<'_>, name: &Arc<str>) {
-        self.finish(cx);
-        cx.hold(name);
-        if self.mode == Mode::Masters {
-            self.mode = Mode::Letter;
-        }
-        self.show_fault(cx, name);
-    }
-
     /// Goes to the place between the drawings where `name` may turn or breaks. One that does not blend has no picture
     /// there.
     fn show_fault(&mut self, cx: &PlaceCx<'_>, name: &str) {
@@ -398,29 +357,6 @@ impl Weights {
             self.mode = Mode::Letter;
             self.show = Show::Between;
             self.place = Some(at);
-        }
-    }
-
-    /// The buttons that say how many letters do not blend, and how many one may look at. Each goes to the next one.
-    fn fault_buttons(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
-        let look = Look::of(ui);
-        let kinds = [
-            (self.faults.list(), "letters to repair", [&words.repair_one, &words.repair_many, &words.repair_tip], look.warn),
-            (self.faults.to_look(), "letters to look at", [&words.look_one, &words.look_many, &words.look_tip], look.quiet),
-        ];
-        for (list, id, [one, many, tip], colour) in kinds {
-            if list.is_empty() {
-                continue;
-            }
-            let text = if list.len() == 1 { one.as_str().to_string() } else { fill(many.as_str(), "count", &list.len().to_string()) };
-            let wide = kit::lay(ui.painter(), &text, bold(size::SMALL), colour).size().x;
-            let rect = ui.allocate_space(vec2(wide + 2.0 * gap::M, size::line(26.0))).1;
-            let response = press(ui, rect, cx.slot.with(id), &text, true);
-            ui.painter().rect_filled(rect, rect.height() / 2.0, colour.gamma_multiply(if response.hovered() { 0.28 } else { 0.16 }));
-            say(ui, rect.center(), Align2::CENTER_CENTER, &text, bold(size::SMALL), colour);
-            if response.on_hover_text(format!("{}  {}", tip.as_str(), shortcut(ui.ctx(), "Tab"))).clicked() {
-                self.next_fault(cx, &list);
-            }
         }
     }
 }
@@ -436,18 +372,13 @@ impl Weights {
         }
     }
 
-    /// Whether the masters are compatible, with what repairs them: under Properties in the right pane. Card W4 stands here;
-    /// until it does, these are the lists of the view of one glyph, and the places by the thickness of a stem.
-    fn compatibility(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    /// Under Properties of a style: its place by the thickness of a stem.
+    fn place_by_stem(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<WeightsWords>();
-        if self.lists.tab == Tab::Styles {
-            let family = self.family(cx);
-            if let Some(style) = family.styles.iter().find(|style| style.instance == Some(self.lists.style)) {
-                inset(ui, gap::L, |ui| self.stem_controls(ui, cx, &family, style, &words));
-            }
+        let family = self.family(cx);
+        if let Some(style) = family.styles.iter().find(|style| style.instance == Some(self.lists.style)) {
+            inset(ui, gap::L, |ui| self.stem_controls(ui, cx, &family, style, &words));
         }
-        self.repair_section(ui, cx, &words);
-        self.look_section(ui, cx, &words);
     }
 }
 
@@ -492,7 +423,6 @@ impl Place for Weights {
         } else {
             self.style_here(ui, cx, &words);
         }
-        self.fault_buttons(ui, cx, &words);
         if self.mode == Mode::Word {
             let width = (ui.available_width() - gap::S).clamp(80.0, 260.0);
             let rect = ui.allocate_space(vec2(width, size::control())).1;
@@ -535,14 +465,18 @@ impl Place for Weights {
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        if self.mode != Mode::Masters {
-            self.pane(ui, cx);
-            return;
-        }
-        if let Some(thing) = self.thing(cx) {
-            self.properties.show_in_pane(ui, &mut Of::new(&thing), cx);
-        }
-        self.compatibility(ui, cx);
+        self.right_pane(ui, cx, |weights, ui, cx| {
+            if weights.mode != Mode::Masters {
+                weights.pane(ui, cx);
+                return;
+            }
+            if let Some(thing) = weights.thing(cx) {
+                weights.properties.show_in_pane(ui, &mut Of::new(&thing), cx);
+            }
+            if weights.lists.tab == Tab::Styles {
+                weights.place_by_stem(ui, cx);
+            }
+        });
     }
 
     fn key(&mut self, _: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
@@ -579,10 +513,7 @@ impl Place for Weights {
                 self.finish(cx);
                 self.all = !self.all;
             }
-            Key::Tab => {
-                let list = self.faults.list();
-                self.next_fault(cx, &list);
-            }
+            Key::Tab => self.next_fault(cx),
             Key::Slash => self.letters.focus_find = true,
             Key::D if !press.repeat => {
                 self.finish(cx);
@@ -594,7 +525,6 @@ impl Place for Weights {
                 self.settle();
             }
             Key::Escape if lists && self.proposal.is_some() => self.proposal = None,
-            Key::Escape if self.asked.is_some() => self.asked = None,
             _ => return false,
         }
         true
