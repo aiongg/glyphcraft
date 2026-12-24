@@ -430,8 +430,8 @@ impl Canvas {
         }
     }
 
-    /// Brings the caret of a text into view, with some room around it on the screen. A line higher than the paper stays at
-    /// the height it has. `false` while the text does not stand still yet.
+    /// Brings the caret of a text into view, with some room around it on the screen. Of a line higher than the
+    /// paper the baseline shows, with more room over it than under it. `false` while the text does not stand still yet.
     pub fn reveal_caret(&mut self, id: TextId, caret: usize) -> bool {
         if !self.whole || self.fresh.is_some() || !self.eye.paper.is_positive() {
             return false;
@@ -443,7 +443,7 @@ impl Canvas {
         let x = line.left + line.caret_x(caret) * line.scale;
         let high = f64::from(self.eye.paper.height()) / zoom;
         let (top, bottom) = (line.top - edge - air, line.bottom + air);
-        let (top, bottom) = if bottom - top <= high { (top, bottom) } else { (self.eye.at.y, self.eye.at.y) };
+        let (top, bottom) = if bottom - top <= high { (top, bottom) } else { (line.base - 0.4 * high, line.base + 0.15 * high) };
         self.eye.show(Area::new(x - edge - air, top, x + air, bottom));
         true
     }
@@ -687,7 +687,6 @@ impl Canvas {
         }
     }
 
-    /// The letters that show, without the one today's canvas draws (`skip`).
     /// Takes what was painted so far back out of the pass, for a canvas that covers the paper.
     fn lift(&mut self, ctx: &egui::Context) -> Vec<Shape> {
         let Some((layer, range)) = self.painted.take() else { return Vec::new() };
@@ -702,6 +701,7 @@ impl Canvas {
         })
     }
 
+    /// The letters that show, without the one today's canvas draws (`skip`).
     fn paint_letters(&self, painter: &Painter, look: &Look, ink: &Ink, skip: Option<Spot>) {
         let skip = skip.and_then(|spot| self.laid.find(spot));
         let seen = self.laid.seen(&self.eye);
