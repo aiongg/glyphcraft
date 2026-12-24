@@ -34,7 +34,8 @@
 //! | L O U d l o t u | also `topright` at the outline's right, at the top's height |
 //!
 //! The line a mark was drawn over is the cap height for a `.case` mark and for one drawn wholly above the cap height, else
-//! the x-height. Anchors centred on the outline, whatever the advance, follow the italic angle about its middle height.
+//! the x-height. A mark above that lies wholly under that line was drawn over a lower one: the x-height, or the baseline,
+//! or its own lower edge where it reaches below that; so its `_top` is never above it. Anchors centred on the outline, whatever the advance, follow the italic angle about its middle height.
 
 use glyphcraft_geom::{BezPath, Rect, Shape as _};
 use glyphcraft_glyphdata::{Case, Category, Direction, GlyphData, SubCategory};
@@ -116,11 +117,11 @@ pub fn usual_place(font: &Font, data: &GlyphData, glyph: &str, layer: &str, name
     Some((finite(x), finite(y)))
 }
 
-/// The height a mark was drawn over on `layer`, where its attaching anchor goes when it sits above a letter.
+/// The height a mark was drawn over on `layer`, where its attaching anchor goes when it sits above a letter or at its side.
 pub fn mark_line(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Option<f64> {
     let g = font.glyph(glyph)?;
     let l = g.layers.iter().find(|l| l.id == layer)?;
-    Placer::new(font, data, g, l).ok().map(|p| p.mark_line())
+    Placer::new(font, data, g, l).ok().map(|p| if p.role == Role::MarkAbove { p.top_line() } else { p.mark_line() })
 }
 
 /// The default anchors `glyph`'s layer `layer` lacks, placed on that layer.
@@ -356,6 +357,18 @@ impl Placer {
         if self.case_mark || (over && self.cap_height > self.x_height) { self.cap_height } else { self.x_height }
     }
 
+    /// The height of `_top`: [`Self::mark_line`], or a lower line for a mark that lies wholly under it, which would
+    /// otherwise hang down into its letter.
+    fn top_line(&self) -> f64 {
+        let line = self.mark_line();
+        match self.bounds {
+            Some(r) if r.y1 > line => line,
+            Some(r) if r.y1 > self.x_height => self.x_height,
+            Some(r) => r.y0.min(0.0),
+            None => line,
+        }
+    }
+
     /// The height of a letter's `top`.
     fn letter_top(&self) -> f64 {
         let r = self.rect();
@@ -396,7 +409,7 @@ impl Placer {
             ("end", _) => (self.width, 0.0),
             ("entry" | "#entry", _) => (if self.rtl { self.width } else { 0.0 }, 0.0),
             ("exit" | "#exit", _) => (if self.rtl { 0.0 } else { self.width }, 0.0),
-            ("_top", _) => centred(self.mark_line()),
+            ("_top", _) => centred(self.top_line()),
             ("top", _) if self.is_mark() => centred(r.y1),
             ("top", _) => centred(self.letter_top()),
             ("_bottom", _) => centred(0.0),
