@@ -2,7 +2,6 @@
 //! (`docs/ui-canvas.md` › Drawing). The canvas, its tools and the pane are those of [`Draw`]; this lends them the view of
 //! the text.
 
-mod keys;
 mod more;
 mod options;
 
@@ -24,7 +23,7 @@ use super::{Canvas, EditWords, letter_area};
 use crate::app::catalog::SELECT_TOOL;
 use crate::canvas::hinting::INSTRUCTOR;
 use crate::places::edit::drawing::{Draw, select_tool, selects};
-use crate::places::kit::{self, Hint, Icon};
+use crate::places::kit::{self, Icon};
 use crate::places::shared::store::View;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, gap, size};
@@ -442,16 +441,6 @@ impl Tool for Outline {
             }
             more::show(ui, cx);
         }
-    }
-
-    fn keys(&self, ui: &Ui, _: &Canvas, cx: &PlaceCx<'_>) -> Vec<Hint> {
-        if !self.ready {
-            return Vec::new();
-        }
-        // The keys that move nodes move PostScript hints.
-        let selects = self.button == Some("hint") && self.hints == Hints::PostScript;
-        let button = self.button.filter(|_| !selects).unwrap_or("select");
-        self.draw.keys(ui, keys::of(ui, button, cx.app.tools.toolbox.open()), cx)
     }
 
     fn key(&mut self, ui: &Ui, press: Press, _: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {

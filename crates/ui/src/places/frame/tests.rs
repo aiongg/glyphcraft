@@ -548,7 +548,11 @@ fn search_puts_first_what_a_word_means() {
         ("sidebearing", "Spacing"),
         ("x-height", "Heights"),
         ("brace layer", "One glyph"),
-        ("master", "Weights"),
+        ("master", "Masters"),
+        ("weights", "Masters"),
+        ("release", "Export"),
+        ("change", "Batch Edit"),
+        ("compare", "Compare"),
         ("alternate", "Make an Alternate"),
         ("svg", "Outlines"),
         ("Illustrator", "Outlines"),
@@ -967,7 +971,7 @@ fn a_sign_at_a_weight_that_does_not_blend_shows_the_points_and_leads_to_the_repa
     let places = t.app.places.as_ref().unwrap();
     let drawn = places.doc.as_ref().unwrap().weights[places.first.focus.weight].drawn.clone();
     assert_eq!((places.first.place, drawn.as_deref()), ("edit", Some("m02")));
-    press(&mut t, "Open in Weights");
+    press(&mut t, "Open in Masters");
     assert_eq!(t.app.places.as_ref().unwrap().first.place, "weights");
 }
 

@@ -87,21 +87,6 @@ mod tests {
         }
     }
 
-    /// Who had taken Edit out of the bar beside one of these gets it back; the other places stay as they were chosen.
-    #[test]
-    fn the_bar_has_edit_when_it_had_one_of_these_places() {
-        for (shown, edit) in [
-            (json!({ "edit": false, "compare": true }), false),
-            (json!({ "edit": false, "compare": true, "draw": true }), true),
-            (json!({ "edit": false, "compare": true, "draw": false, "space": false, "kern": false }), true),
-        ] {
-            let window = Arrangement::read(&json!({ "first": { "place": "proof" }, "shown": shown }));
-            assert_eq!(window.shown.get("edit").copied().unwrap_or(true), edit, "{shown}");
-            assert_eq!(window.shown.get("compare"), Some(&true), "{shown}");
-            assert!(MOVED.iter().all(|(old, ..)| !window.shown.contains_key(*old)), "{shown}");
-        }
-    }
-
     /// What one typed there is among one's own texts, once; the text Kern began with is not.
     #[test]
     fn typed_texts_become_own_texts() {

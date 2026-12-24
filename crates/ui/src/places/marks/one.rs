@@ -31,7 +31,7 @@ use crate::places::{PlaceCx, Press, inset};
 use glyphcraft_engine::cmd::text_preview_lines::LineText;
 
 /// How far one press moves a mark, in units: plain, with Shift, with Alt.
-pub const STEPS: [f64; 3] = [5.0, 20.0, 1.0];
+const STEPS: [f64; 3] = [5.0, 20.0, 1.0];
 /// Most letters the pane shows, and their size.
 const SHOWN: usize = 63;
 const LETTER: f32 = 32.0;

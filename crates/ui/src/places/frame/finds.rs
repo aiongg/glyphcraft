@@ -19,7 +19,7 @@ use super::search::{Goal, SearchWords};
 use crate::app::{GlyphCraftApp, menu_alternates, menu_labels, names, plain_text};
 use crate::canvas::text::input::TEXT_MODE;
 use crate::places::edit::color::ColorWords;
-use crate::places::edit::frame::panels::{PANELS, Stands};
+use crate::places::edit::frame::panels::{Body, PANELS, Stands};
 use crate::places::edit::styles::StylesWords;
 use crate::places::edit::tool::TOOLS;
 use crate::places::weights::WeightsWords;
@@ -195,7 +195,7 @@ pub fn all(ui: &Ui, places: &Places, app: &GlyphCraftApp) -> Vec<Thing> {
     let words = Env::of(ui).words::<SearchWords>();
     let no_font = places.doc.is_none().then(|| words.no_font.as_str().to_string());
     let mut out = Vec::new();
-    for def in crate::places::PLACES {
+    for def in crate::places::PLACES.iter().filter(|def| def.shows) {
         let id = format!("place.{}", def.id);
         out.push(
             Thing::new((def.title)(ui), words.place.as_str(), Goal::Place(def.id, serde_json::Value::Null))
@@ -374,7 +374,11 @@ fn opener(def: &crate::places::edit::frame::panels::PanelDef) -> Option<&'static
 fn panels(ui: &Ui, app: &GlyphCraftApp, words: &SearchWords, no_font: Option<&String>, out: &mut Vec<Thing>) {
     let names = Env::of(ui).words::<PanelWords>();
     for def in PANELS {
-        let goal = opener(def).map_or(Goal::Panel(def.panel()), |id| Goal::Command(CommandRef::new(id)));
+        let goal = match (opener(def), def.body) {
+            (Some(id), _) => Goal::Command(CommandRef::new(id)),
+            (None, Body::Opens(place)) => Goal::Place(place, serde_json::Value::Null),
+            _ => Goal::Panel(def.panel()),
+        };
         let mut thing =
             Thing::new((def.name)(&names).as_str(), words.panel.as_str(), goal).known_as(def.id).near("panel").does((def.purpose)(&names).as_str());
         for old in def.replaces.iter().chain(def.old()) {

@@ -46,12 +46,12 @@ use serde_json::{Value, json};
 use self::edit::Reach;
 use self::gaps::Gaps;
 use self::known::{Keeper, Known, Put};
-use self::one::{One, STEPS};
+use self::one::One;
 use self::ready::Unbuilt;
 use self::sheet::Sheet;
 use self::stand::Side;
 use self::table::Table;
-use super::kit::{self, Hint, number};
+use super::kit::{self, number};
 use super::properties::{Of, Properties, Thing};
 use super::shared::line::{Cluster, Stage};
 use super::shared::pan::{self, Move, Pan, Sizes};
@@ -105,9 +105,6 @@ craft::ui::words! {
         give_one: "glyphcraftMarks.giveOne" = "Add Anchor";
         build_one: "glyphcraftMarks.buildOne" = "Build it";
         in_words: "glyphcraftMarks.inWords" = "In words";
-        key_right: "glyphcraftMarks.keyRight" = "looks right, next";
-        key_language: "glyphcraftMarks.keyLanguage" = "find a language";
-        key_back: "glyphcraftMarks.keyBack" = "all combinations";
         missing: "glyphcraftMarks.missing" = "Missing";
         missing_tip: "glyphcraftMarks.missingTip" = "Missing anchors and glyphs";
         nothing_missing: "glyphcraftMarks.nothingMissing" = "Nothing missing";
@@ -130,9 +127,6 @@ craft::ui::words! {
         one_drawing: "glyphcraftMarks.oneDrawing" = "One drawing";
         moves: "glyphcraftMarks.moves" = "Moves";
         these_change: "glyphcraftMarks.theseChange" = "Linked glyphs";
-        key_what: "glyphcraftMarks.keyWhat" = "what moves";
-        key_other: "glyphcraftMarks.keyOther" = "next mark";
-        key_open: "glyphcraftMarks.keyOpen" = "move the mark";
         table: "glyphcraftMarks.table" = "The marks";
         table_tip: "glyphcraftMarks.tableTip" = "Each mark with its forms";
         size: "glyphcraftMarks.size" = "Size of the glyph";
@@ -190,11 +184,6 @@ craft::ui::words! {
         not_drawn: "glyphcraftMarks.notDrawn" = "Not drawn";
         start_from: "glyphcraftMarks.startFrom" = "Copy the normal one";
         stack: "glyphcraftMarks.stack" = "Stack it with";
-        key_move: "glyphcraftMarks.keyMove" = "move the mark";
-        key_every: "glyphcraftMarks.keyEvery" = "every weight";
-        key_clean: "glyphcraftMarks.keyClean" = "only glyphs";
-        key_walk: "glyphcraftMarks.keyWalk" = "walk";
-        key_draw: "glyphcraftMarks.keyDraw" = "draw it";
     }
 }
 
@@ -482,42 +471,6 @@ impl Place for Marks {
 
     fn weight_cluster(&self, view: &View, cx: &PlaceCx<'_>) -> Option<Cluster> {
         self.cluster(view, cx)
-    }
-
-    fn keys(&self, ui: &Ui, cx: &PlaceCx<'_>) -> Vec<Hint> {
-        let words = Env::of(ui).words::<MarksWords>();
-        let walk = Hint::new("← → ↑ ↓", words.key_walk.as_str());
-        match self.mode {
-            Mode::Gaps => return Vec::new(),
-            Mode::Table => return vec![walk, Hint::new("Enter", words.key_draw.as_str())],
-            Mode::Sheet => {
-                return vec![
-                    walk,
-                    Hint::new("Tab", words.key_right.as_str()),
-                    Hint::new("Enter", words.key_open.as_str()),
-                    Hint::new("/", words.key_language.as_str()),
-                ];
-            }
-            Mode::One => {}
-        }
-        let [_, shift, alt] = STEPS;
-        let mut keys = vec![
-            Hint::new("Esc", words.key_back.as_str()),
-            Hint::new("← → ↑ ↓", words.key_move.as_str()),
-            Hint::new("Shift", number(shift)),
-            Hint::new("Alt", number(alt)),
-            Hint::new("Tab", words.key_right.as_str()),
-            Hint::new("Q", words.key_what.as_str()),
-        ];
-        if self.sheet.held.len() > 2 {
-            keys.push(Hint::new("W", words.key_other.as_str()));
-        }
-        if cx.view.doc.weights.len() > 1 {
-            keys.push(Hint::new("E", words.key_every.as_str()));
-        }
-        keys.push(Hint::new("Space", words.key_clean.as_str()));
-        keys.extend(pan::hints(ui, self.pan.moved()));
-        keys
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
