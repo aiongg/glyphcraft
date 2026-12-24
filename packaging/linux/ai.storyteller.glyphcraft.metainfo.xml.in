@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata (software centres, Flatpak). Template: package.sh substitutes @VERSION@ and
+     @DATE@ from Cargo.toml and the build date, and the repository in the links by the one the build runs in. -->
+<component type="desktop-application">
+  <id>ai.storyteller.glyphcraft</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>GlyphCraft</name>
+  <summary>Draw, edit and export fonts</summary>
+  <developer id="ai.storyteller">
+    <name>Learning Machines LLC</name>
+  </developer>
+  <description>
+    <p>
+      GlyphCraft is a font editor. Draw glyphs, space and kern them, write feature code, set up
+      masters and instances, and export static, variable and colour fonts.
+    </p>
+    <p>
+      It opens .glyphs, UFO and designspace sources and compiled fonts. The glyphcraft-cli command
+      converts, checks and compiles fonts without a window. This is an early alpha: work on copies
+      of your fonts.
+    </p>
+  </description>
+  <launchable type="desktop-id">ai.storyteller.glyphcraft.desktop</launchable>
+  <icon type="stock">ai.storyteller.glyphcraft</icon>
+  <!-- Only url types known to appstream 0.15 (Ubuntu 22.04, where releases are built): no vcs-browser. -->
+  <url type="homepage">https://github.com/aiongg/glyphcraft</url>
+  <url type="bugtracker">https://github.com/aiongg/glyphcraft/issues</url>
+  <categories>
+    <category>Graphics</category>
+    <category>VectorGraphics</category>
+  </categories>
+  <keywords>
+    <keyword>font</keyword>
+    <keyword>typeface</keyword>
+    <keyword>type design</keyword>
+  </keywords>
+  <requires>
+    <display_length compare="ge">640</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+    <control>tablet</control>
+  </supports>
+  <provides>
+    <binary>glyphcraft</binary>
+    <binary>glyphcraft-cli</binary>
+    <mediatype>application/x-glyphcraft</mediatype>
+    <mediatype>font/ttf</mediatype>
+    <mediatype>font/otf</mediatype>
+    <mediatype>font/collection</mediatype>
+    <mediatype>font/woff</mediatype>
+    <mediatype>font/woff2</mediatype>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>
