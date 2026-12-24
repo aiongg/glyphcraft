@@ -277,10 +277,10 @@ status = "inferred"
 id = "places.edit.stylesHeights"
 area = "guides-metrics"
 milestone = "M5"
-summary = "The screen Masters has beside a selected master a line per height of the font with its position and overshoot, the slant below them, the usual stems and the alignment zones that belong to no height, for the held weight or for every weight of the row. An overshoot of more than a tenth of the em is refused in a few words under its field. Where the drawings of the row differ the field shows the range, and a number typed there goes to all of them in one undo step. At a calculated weight the numbers are blended and cannot be changed; a press leads to the nearest drawing. The stems of the held letter can be taken as the usual ones, each drawing getting its own. Recalculate measures the heights, overshoots and stems of those drawings again in their letters. A press on the name of a height line on the canvas opens the page with the field of that height ready to type in."
+summary = "With nothing selected Properties shows the master in use, in Edit and beside the list of masters on the screen Masters: a row for each height with its position and overshoot, the italic angle, the stems, the number values, and the zones that belong to no height. Each number is dragged or typed, as one undo step. An overshoot of more than a tenth of the em is refused. The plus of a head adds a height, a stem or a number, a right click on a name renames, edits or deletes. Between two drawings the numbers are calculated and off. Recalculate Heights and Recalculate Stems measure them again in the glyphs of the master."
 ref = "docs/ui-canvas.md"
 status = "inferred"
-guesses = ["An overshoot is at most a tenth of the em; the dialog of a height takes more.", "A measured stem goes to the stem of its direction that has no width yet, else to the nearest one, else to a new one."]
+guesses = ["An overshoot is at most a tenth of the em; the dialog of a height takes more."]
 
 [[behavior]]
 id = "places.edit.layersAlternate"

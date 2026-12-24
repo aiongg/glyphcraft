@@ -167,13 +167,15 @@ The head of `edit/panels/mod.rs` says how to fill one.
 Nothing a panel of that window could do is lost. One whose replacement lacks a part of it is also the content of an entry
 of its own in Window › More; the entry goes once the new panel does all of it.
 
-**What is held, in Properties** (`edit/held/`). Each kind of thing has its section, only while it is held: points and
-handles, corners, the font's own corners and caps, lines, components, anchors. `edit/outline/more.rs` adds the attributes
-of paths with colors and the kept selections.
+**What is selected, in Properties** (`places/properties/`). Each kind of thing has a form, which `edit/panels/properties.rs`
+chooses: a node, a handle, a path, a component, an anchor, a guide, a hint, and with nothing selected the glyph or the master.
+After the form of anything drawn come the curve of a node between masters (`between.rs`) and the colors (`color.rs`). The
+menu of the panel has the stored selections (`edit/panels/stored.rs`).
 
 - What a thing *is* goes to every weight: line or curve, the start point, the kind of a corner, the ends of a line, the
-  name of an anchor. *Numbers* are those of the held weight. A background, a version and a color layer stand for
-  themselves. Corner or smooth goes to every weight while points move there too.
+  component. *Numbers*, and the name of an anchor, are those of the held weight, or with Edit All Masters on of every
+  weight with the same drawing. A background, a version and a color layer stand for themselves. Corner or smooth goes to
+  every weight while points move there too.
 - A corner is a change that stays open: another size or kind starts from the outline as it was, Sharp and Escape take it
   back, and whatever is done elsewhere keeps it. The outline stores the points alone: a corner made earlier can be made
   sharp, and has a size while cutting it again gives the same points. Such a round or open corner gets another size in

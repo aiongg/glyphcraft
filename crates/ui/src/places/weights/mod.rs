@@ -7,7 +7,6 @@
 //! | [`lists`] | the left pane: the three lists, with what adds, orders and deletes their rows |
 //! | [`screen`] | the middle: map, sample, and the text in every master or style |
 //! | [`map`] | two axes with the masters and styles, and the place one looks at |
-//! | [`heights`] | the heights and stems of the master in use, until its form of Properties has them |
 //! | [`letter`] | the view of one glyph: a column per drawing with its points and numbers |
 //! | [`word`] | the view of a word: a row per weight |
 //! | [`columns`] | which columns there are, and where each letter comes from |
@@ -31,7 +30,6 @@ pub mod columns;
 pub mod edit;
 pub mod family;
 pub mod faults;
-pub mod heights;
 pub mod letter;
 pub mod lists;
 pub mod map;
@@ -55,7 +53,6 @@ use self::again::{AGAIN, Again};
 use self::columns::Column;
 use self::family::Kept;
 use self::faults::Faults;
-use self::heights::Heights;
 use self::lists::{Lists, Tab};
 use self::map::Map;
 use self::stem::Stems;
@@ -264,7 +261,6 @@ pub struct Weights {
     properties: Properties,
     lists: Lists,
     map: Map,
-    heights: Heights,
     pub mode: Mode,
     pan: Pan,
     /// How many times the usual size the letters have, and the mode that is for.
@@ -307,7 +303,6 @@ impl Default for Weights {
             properties: Properties::default(),
             lists: Lists::default(),
             map: Map::default(),
-            heights: Heights::default(),
             mode: Mode::default(),
             pan: Pan::default(),
             zoom: 1.0,
@@ -544,11 +539,8 @@ impl Place for Weights {
             self.pane(ui, cx);
             return;
         }
-        if let Some(thing) = self.thing(cx)
-            && !self.properties.show_in_pane(ui, &mut Of::new(&thing), cx)
-            && thing == Thing::Master
-        {
-            self.heights.show(ui, cx);
+        if let Some(thing) = self.thing(cx) {
+            self.properties.show_in_pane(ui, &mut Of::new(&thing), cx);
         }
         self.compatibility(ui, cx);
     }
@@ -619,10 +611,6 @@ impl Place for Weights {
             }
             None => {}
         }
-        if let Some(height) = at.get("height").and_then(Value::as_str) {
-            (self.mode, self.lists.tab) = (Mode::Masters, Tab::Masters);
-            self.heights.ask(height);
-        }
         self.typing = None;
     }
 
@@ -647,7 +635,6 @@ impl Place for Weights {
     fn settle(&mut self) {
         self.change = None;
         self.drag = None;
-        self.heights.settle();
     }
 
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {

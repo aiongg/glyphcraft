@@ -55,7 +55,7 @@ fn dots(points: &[[f64; 2]], clock: f64) -> Option<[[f64; 2]; 2]> {
 }
 
 /// Paints the frame, the diagonal, the graph and the dots into `rect`.
-fn paint(painter: &egui::Painter, ink: Color32, rect: Rect, points: &[[f64; 2]], clock: Option<f64>) {
+pub fn paint(painter: &egui::Painter, ink: Color32, rect: Rect, points: &[[f64; 2]], clock: Option<f64>) {
     let hairline = 1.0 / painter.pixels_per_point().max(0.01);
     let at =
         |[s, t]: [f64; 2]| Pos2::new(rect.left() + s.clamp(0.0, 1.0) as f32 * rect.width(), rect.bottom() - t.clamp(0.0, 1.0) as f32 * rect.height());
