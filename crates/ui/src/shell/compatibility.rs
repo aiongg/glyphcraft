@@ -1,7 +1,6 @@
 //! What two of the engine's switches do in the window: Edit › Keep Layer Selection in Sync carries the canvas selection
 //! to another master of a compatible glyph ([`carried`]), and Edit › Match When Editing makes the window's edits on
-//! every compatible layer ([`super::every_weight`]). In the window with places, putting another component in the place of
-//! one goes to every weight, as adding one does ([`parts_everywhere`]).
+//! every compatible layer ([`super::every_weight`]).
 
 use std::collections::HashMap;
 
@@ -14,40 +13,6 @@ use serde_json::{Value, json};
 
 use crate::app::GlyphCraftApp;
 use crate::canvas::tools::Target;
-
-/// `command`, which the person ran in the window with places, for every weight when it takes another glyph for components: a
-/// batch that does the same on each other source layer with the same component at the same place, whatever else is drawn
-/// there. `None` leaves the command as it is, also one that stays on its drawing ([`super::every_weight::stays`]).
-pub fn parts_everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<CommandRef> {
-    if command.id != "component.setBaseGlyph" {
-        return None;
-    }
-    app.places.as_ref()?;
-    let params = command.params.as_object()?;
-    if params.get("side").and_then(Value::as_str) == Some("background") || super::every_weight::stays(params) {
-        return None;
-    }
-    let glyph = app.session.font().ok()?.glyph(params.get("glyph")?.as_str()?)?;
-    let id = params.get("layer")?.as_str()?;
-    let layer = glyph.layers.iter().find(|l| l.id == id).filter(|l| l.is_source_layer())?;
-    let base = |layer: &Layer, at: usize| if let Some(Shape::Component(c)) = layer.shapes.get(at) { Some(c.glyph.clone()) } else { None };
-    let at = params.get("components")?.as_array()?.iter().filter_map(|i| i.as_u64().and_then(|i| usize::try_from(i).ok()));
-    let parts: Vec<(usize, String)> = at.filter_map(|i| Some((i, base(layer, i)?))).collect();
-    let mut own = params.clone();
-    own.remove("matchLayers");
-    let mut steps = vec![json!({ "command": command.id, "params": own })];
-    for other in glyph.layers.iter().filter(|l| l.id != layer.id && l.is_source_layer()) {
-        let there: Vec<usize> = parts.iter().filter(|(i, glyph)| base(other, *i).as_ref() == Some(glyph)).map(|(i, _)| *i).collect();
-        if !there.is_empty() {
-            let mut params = own.clone();
-            params.insert("layer".into(), json!(other.id));
-            params.insert("components".into(), json!(there));
-            steps.push(json!({ "command": command.id, "params": params }));
-        }
-    }
-    let label = glyphcraft_engine::find_command(&command.id)?.label;
-    (steps.len() > 1).then(|| CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps })))
-}
 
 /// The selection the tools keep when the canvas moves from editing `old` to editing `new`, while Keep Layer Selection
 /// in Sync is on: the same glyph and side, two layers that interpolate with each other (both among the master and

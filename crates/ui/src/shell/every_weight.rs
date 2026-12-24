@@ -16,7 +16,7 @@
 //!
 //! What is changed in Properties or Transform on a drawing that is no master's, or on a background, goes to that drawing
 //! alone, whatever the switch says: [`on_its_own`] writes `matchLayers: false` into all that these panels send for one.
-//! No command that carries it goes anywhere else, here and in [`super::compatibility::parts_everywhere`]. The same holds for
+//! No command that carries it goes anywhere else, here and in [`super::every_master`]. The same holds for
 //! a dialog that was opened for such a drawing, from whatever panel or menu ([`for_dialog`]).
 
 use craft::ui::runtime::commands::CommandRef;
@@ -389,6 +389,9 @@ type Step = (String, Map<String, Value>);
 
 /// The command `id` on the edited layer and wherever else it goes; `None` when it stays as it is.
 fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: &mut Vec<String>) -> Option<Vec<Step>> {
+    if between(app, params) {
+        return None;
+    }
     match follows(id)? {
         Follows::Matches if params.get("matchLayers").is_some_and(|given| given != &Value::Bool(true)) => None,
         // Its weights are chosen, as in a form that lists them, or it is for one drawing.
@@ -427,6 +430,45 @@ fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: 
         }
         // A step that adds takes its whole batch along ([`adding`]).
         Follows::Adds | Follows::Itself | Follows::Alone => None,
+    }
+}
+
+/// Whether `params` name an intermediate layer or an alternate, in the window with places: what only moves or reshapes
+/// there is for that drawing. What builds it goes on to the masters ([`super::every_master`]).
+fn between(app: &GlyphCraftApp, params: &Map<String, Value>) -> bool {
+    let text = |key: &str| params.get(key).and_then(Value::as_str);
+    let layer = || {
+        let font = app.session.interaction_start().or_else(|| app.session.font().ok())?;
+        let id = text("layer")?;
+        font.glyph(text("glyph")?)?.layers.iter().find(|layer| layer.id == id)
+    };
+    app.places.is_some() && layer().is_some_and(|layer| !layer.is_master_layer())
+}
+
+/// What a tool asked for on an intermediate layer or an alternate, without what would carry a move to the masters: with Edit
+/// All Masters on the tool names every layer itself.
+pub fn on_this_layer(app: &GlyphCraftApp, command: &mut CommandRef) {
+    let own = |id: &str, params: &mut Value| {
+        let Some(params) = params.as_object_mut() else { return };
+        if between(app, params) && glyphcraft_engine::cmd::every_master::goes(id, params).is_none() {
+            params.remove("matchLayers");
+        }
+    };
+    if command.id != BATCH {
+        return own(&command.id, &mut command.params);
+    }
+    let Some(steps) = command.params.get_mut("steps").and_then(Value::as_array_mut) else { return };
+    let layer = |step: &Value| step.pointer("/params/layer").and_then(Value::as_str).map(str::to_string);
+    // The first step is on the layer in hand; those that free components of the other layers for a move follow it.
+    let first = steps.first().filter(|step| step.get("params").and_then(Value::as_object).is_some_and(|params| between(app, params))).and_then(layer);
+    if let Some(first) = first {
+        steps.retain(|step| layer(step).is_none_or(|layer| layer == first));
+    }
+    for step in steps {
+        let id = step.get("command").and_then(Value::as_str).unwrap_or_default().to_string();
+        if let Some(params) = step.get_mut("params") {
+            own(&id, params);
+        }
     }
 }
 

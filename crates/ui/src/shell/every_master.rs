@@ -23,6 +23,7 @@ use super::commands::{Module, UiCommand};
 use super::every_weight::{Everywhere, stays};
 use crate::app::GlyphCraftApp;
 use crate::app::targets::BATCH;
+use crate::places::kit::panel::Reach;
 
 /// Runs a command on the master in use alone.
 pub const ONLY: &str = "glyph.inThisMasterOnly";
@@ -110,6 +111,11 @@ pub fn left_out(id: &str) -> bool {
 /// drawings shows, not a background, a color layer or a version.
 pub fn in_use(app: &GlyphCraftApp) -> Option<(String, String)> {
     app.places.as_ref()?;
+    at_hand(app)
+}
+
+/// [`in_use`] for a place or a panel of the window with places, which draws itself while the app has no hold of them.
+pub fn at_hand(app: &GlyphCraftApp) -> Option<(String, String)> {
     let font = app.session.font().ok()?;
     if font.masters.len() < 2 || (app.view.edit_background && !app.font_view_shows()) {
         return None;
@@ -183,6 +189,14 @@ pub fn keep(command: &mut CommandRef, master: Option<&str>) {
     }
 }
 
+/// `command` as a button was pressed for it ([`Reach`]).
+pub fn reaching(mut command: CommandRef, reach: Reach) -> CommandRef {
+    if reach == Reach::Only {
+        keep(&mut command, None);
+    }
+    command
+}
+
 /// [`keep`] for the parameters of one run.
 pub fn keep_params(params: &mut Map<String, Value>, master: Option<&str>) {
     params.insert("matchLayers".into(), Value::Bool(false));
@@ -211,8 +225,6 @@ fn builds(app: &GlyphCraftApp, (id, params): (&str, &Map<String, Value>)) -> boo
     let by_tool = app.tools.by_tool && !AT_ONCE.contains(&id);
     !by_tool
         && !(marks && id.starts_with("anchor."))
-        // Another glyph for a component goes to every master with that component ([`super::compatibility::parts_everywhere`]).
-        && id != "component.setBaseGlyph"
         && !stays(params)
         && params.get("side").and_then(Value::as_str) != Some("background")
         && goes(id, params).is_some()
@@ -359,7 +371,8 @@ pub fn message(before: &Font, font: &Font, asked: &CommandRef, reply: &Value) ->
         };
         let said = format!("{} {}", put(words.some.as_str()), why.replace("{master}", who));
         let shows = left.get("layer").and_then(Value::as_str).filter(|id| name(id).is_some());
-        let show = |id: &str| (words.show.as_str().replace("{master}", who), vec![CommandRef::with_params("view.selectMaster", json!({ "master": id }))]);
+        let show =
+            |id: &str| (words.show.as_str().replace("{master}", who), vec![CommandRef::with_params("view.selectMaster", json!({ "master": id }))]);
         return Some(Told { words: said, button: shows.map(show) });
     }
     let said = if glyphs > 1 { put(words.glyphs_all.as_str()).replace("{glyphs}", &glyphs.to_string()) } else { put(words.all.as_str()) };

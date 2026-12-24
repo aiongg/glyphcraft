@@ -20,6 +20,7 @@ use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, list};
 use crate::places::kit::{Icon, number};
 use crate::places::tokens::{part, size};
 use crate::places::used::{self, Thing};
+use crate::shell::every_master;
 
 /// The anchors the menu names.
 const ANCHORS: [&str; 6] = ["top", "bottom", "center", "ogonek", "topright", "_top"];
@@ -83,9 +84,10 @@ impl Parts {
             self.recipe = None;
         }
         let recipe = self.recipe.as_ref().map(|kept| &kept.recipe);
+        let only = every_master::at_hand(cx.old_window()).map(|(_, name)| every_master::only_in(&name));
         let mut section = Section::new("glyph.components", "Components")
             .empty(all.is_empty() && recipe.is_none())
-            .icon(HeadIcon::new("add", Icon::Plus, "Add Component"))
+            .icon(HeadIcon::new("add", Icon::Plus, "Add Component").only("add only", only.as_deref()))
             .icon(HeadIcon::new("delete", Icon::Trash, "Delete Component").key("Del").off(selected.is_none()).deletes(component(selected)));
         if !all.is_empty() {
             section = section.count(all.len());
@@ -130,10 +132,10 @@ impl Parts {
         match (pressed, selected) {
             // Without a glyph to add it asks for one.
             (Some("add"), _) => cx.fire(CommandRef::new("glyph.addComponent")),
+            (Some("add only"), _) => cx.fire(CommandRef::with_params(every_master::ONLY, json!({ "command": "glyph.addComponent" }))),
             (Some("delete"), Some(nth)) => {
                 self.component = None;
-                let id = if layer.is_master_layer() { "edit.deleteInAllMasters" } else { "edit.delete" };
-                cx.run(id, json!({ "glyph": glyph.name, "layer": layer.id, "shapes": [nth] }));
+                cx.run("edit.delete", json!({ "glyph": glyph.name, "layer": layer.id, "shapes": [nth] }));
             }
             _ => {}
         }

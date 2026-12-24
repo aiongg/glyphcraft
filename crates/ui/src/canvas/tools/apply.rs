@@ -299,7 +299,12 @@ pub fn key(app: &mut GlyphCraftApp, ev: glyphcraft_tools::KeyEvent) -> Option<Ve
 pub fn apply(app: &mut GlyphCraftApp, out: Output) -> Vec<String> {
     let out = crate::canvas::overlays::unless_locked(app, out);
     let mut errors = Vec::new();
-    for action in out.actions {
+    for mut action in out.actions {
+        if let Action::Run { invocation } | Action::Preview { invocation } = &mut action {
+            let mut command = CommandRef::with_params(std::mem::take(&mut invocation.id), invocation.params.take());
+            every_weight::on_this_layer(app, &mut command);
+            (invocation.id, invocation.params) = (command.id, command.params);
+        }
         let ran = match &action {
             Action::Run { invocation } => Some((invocation.id.clone(), invocation.params.clone())),
             _ => None,

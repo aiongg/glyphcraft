@@ -6,7 +6,7 @@ use super::super::controls::focus_ring;
 use super::super::icon::{self, Icon};
 use super::super::text::{lay, lay_in, say};
 use super::super::{part as room, press_on};
-use super::{IconButton, MenuRow, form, menu, salted};
+use super::{IconButton, MenuRow, Reach, form, menu, salted};
 use crate::places::tokens::{Look, bold, font, part, size};
 use crate::places::used::Thing;
 use crate::places::{Ask, PlaceCx};
@@ -64,11 +64,13 @@ pub struct HeadIcon<'a> {
     rows: Vec<MenuRow>,
     /// What it deletes, when the key Delete presses it.
     deletes: Option<Thing>,
+    /// What it gives when it was pressed for the master in use alone, and the end of its name then.
+    only: Option<(&'static str, &'a str)>,
 }
 
 impl<'a> HeadIcon<'a> {
     pub fn new(id: &'static str, icon: Icon, name: &'a str) -> HeadIcon<'a> {
-        HeadIcon { id, button: IconButton::new(icon, name), name, rows: Vec::new(), deletes: None }
+        HeadIcon { id, button: IconButton::new(icon, name), name, rows: Vec::new(), deletes: None, only: None }
     }
 
     #[must_use]
@@ -98,7 +100,16 @@ impl<'a> HeadIcon<'a> {
         HeadIcon { deletes: Some(thing), ..self }
     }
 
+    /// It changes how a glyph is built, and gives `id` when that is for the master in use alone ([`IconButton::reach`]).
+    #[must_use]
+    pub fn only(self, id: &'static str, only: Option<&'a str>) -> Self {
+        HeadIcon { only: only.map(|only| (id, only)), ..self }
+    }
+
     pub(super) fn show(self, ui: &mut Ui, rect: Rect) -> Option<&'static str> {
+        if let Some((id, only)) = self.only {
+            return self.button.reach(ui, rect, Some(only)).map(|reach| if reach == Reach::Only { id } else { self.id });
+        }
         if let Some(thing) = self.deletes {
             return self.button.deletes(ui, rect, || thing).then_some(self.id);
         }

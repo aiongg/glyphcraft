@@ -14,14 +14,14 @@ use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{
-    Button, IconButton, MenuRow, Number, Section, Segment, Turn, body, buttons, one, pair, popover, row, segments, shut, tabs_over,
+    Button, IconButton, MenuRow, Number, Reach, Section, Segment, Turn, body, buttons, one, pair, popover, row, segments, shut, tabs_over,
 };
 use crate::places::properties::arrange::{self, ArrangeWords, To, reach, with};
 use crate::places::properties::hand::{Hand, batch, step};
 use crate::places::tokens::part;
 use crate::shell::dock::PanelId;
-use crate::shell::every_weight;
 use crate::shell::palette::TransformSettings;
+use crate::shell::{every_master, every_weight};
 
 pub const DEF: PanelDef =
     PanelDef::new("edit.transform", |w| &w.edit_transform, |w| &w.edit_transform_for, "transform", Stands::Dock, Body::Own(show))
@@ -200,8 +200,15 @@ fn show_tab(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
 }
 
 /// A row with words, a field, and two icons at the end. Gives the turn of the field and the place of the icon that was
-/// pressed.
-fn turn_row(ui: &mut Ui, words: &str, field: Option<Number<'_>>, icons: [(Icon, &str); 2], off: bool) -> (Option<Turn<f64>>, Option<usize>) {
+/// pressed, with the masters it was pressed for (`only` as in [`IconButton::reach`]).
+fn turn_row(
+    ui: &mut Ui,
+    words: &str,
+    field: Option<Number<'_>>,
+    icons: [(Icon, &str); 2],
+    off: bool,
+    only: Option<&str>,
+) -> (Option<Turn<f64>>, Option<(usize, Reach)>) {
     let rect = row(ui, words);
     let side = part::icon();
     let high = vec2(side, side);
@@ -211,8 +218,8 @@ fn turn_row(ui: &mut Ui, words: &str, field: Option<Number<'_>>, icons: [(Icon, 
     let turn = field.and_then(|field| field.show(ui, room));
     let mut pressed = None;
     for (nth, (at, (icon, name))) in [first, second].into_iter().zip(icons).enumerate() {
-        if IconButton::new(icon, name).off(off).show(ui, at).clicked() {
-            pressed = Some(nth);
+        if let Some(reach) = IconButton::new(icon, name).off(off).reach(ui, at, only) {
+            pressed = Some((nth, reach));
         }
     }
     (turn, pressed)
@@ -248,42 +255,47 @@ impl State {
         let (rotate, slant, scale) = (kept.rotate_angle, kept.slant_angle, kept.scale_percent().0 - 100.0);
         let off = !self.can.turn;
         let mut set: Option<Value> = None;
-        let mut act: Option<(&'static str, Value)> = None;
+        let mut act: Option<(&'static str, Value, Reach)> = None;
+        let only = every_master::at_hand(cx.old_window()).map(|(_, name)| every_master::only_in(&name));
+        // Only a turn by a quarter or a half goes to every master.
+        let turns = only.as_deref().filter(|_| every_master::offered("transform.rotateClockwise", &json!({ "angle": rotate })));
         Section::bare(ui, "transform.turns", |ui| {
             // Two of the fields are called Angle.
             ui.push_id("rotate", |ui| {
                 let field = Number::new(words.angle.as_str(), Some(rotate)).icon(Icon::Angle).unit("°").common(&ANGLES).range(0.0..=360.0);
                 let icons = [(Icon::RotateCcw, words.rotate_left.as_str()), (Icon::RotateCw, words.rotate_right.as_str())];
-                let (turn, pressed) = turn_row(ui, words.rotate.as_str(), Some(field), icons, off);
+                let (turn, pressed) = turn_row(ui, words.rotate.as_str(), Some(field), icons, off, turns);
                 set = settled(turn).map(|to| json!({ "rotate": to })).or(set.take());
                 let ids = ["transform.rotateCounterclockwise", "transform.rotateClockwise"];
-                act = pressed.and_then(|nth| ids.get(nth)).map(|id| (*id, json!({ "angle": rotate }))).or(act.take());
+                act = pressed.and_then(|(nth, reach)| Some((*ids.get(nth)?, json!({ "angle": rotate }), reach))).or(act.take());
             });
             let field = Number::new(words.scale.as_str(), Some(scale)).icon(Icon::Scale).unit("%").common(&SCALES).range(0.1..=1_000.0);
             let icons = [(Icon::ScaleDown, words.scale_down.as_str()), (Icon::ScaleUp, words.scale_up.as_str())];
-            let (turn, pressed) = turn_row(ui, words.scale.as_str(), Some(field), icons, off);
+            let (turn, pressed) = turn_row(ui, words.scale.as_str(), Some(field), icons, off, None);
             set = settled(turn).map(|to| json!({ "scaleX": 100.0 + to, "scaleY": 100.0 + to })).or(set.take());
             // Down takes back what up did.
             let ids = ["transform.reverseScale", "transform.scale"];
-            act = pressed.and_then(|nth| ids.get(nth)).map(|id| (*id, json!({ "x": 100.0 + scale, "y": 100.0 + scale }))).or(act.take());
+            act = pressed.and_then(|(nth, reach)| Some((*ids.get(nth)?, json!({ "x": 100.0 + scale, "y": 100.0 + scale }), reach))).or(act.take());
             ui.push_id("slant", |ui| {
                 let field = Number::new(words.angle.as_str(), Some(slant)).icon(Icon::Slant).unit("°").common(&SLANTS).range(0.0..=89.0);
                 let icons = [(Icon::SlantLeft, words.slant_left.as_str()), (Icon::SlantRight, words.slant_right.as_str())];
-                let (turn, pressed) = turn_row(ui, words.slant.as_str(), Some(field), icons, off);
+                let (turn, pressed) = turn_row(ui, words.slant.as_str(), Some(field), icons, off, None);
                 set = settled(turn).map(|to| json!({ "slant": to })).or(set.take());
                 let ids = ["transform.slantLeft", "transform.slantRight"];
-                act = pressed.and_then(|nth| ids.get(nth)).map(|id| (*id, json!({ "angle": slant }))).or(act.take());
+                act = pressed.and_then(|(nth, reach)| Some((*ids.get(nth)?, json!({ "angle": slant }), reach))).or(act.take());
             });
             let icons = [(Icon::MirrorAcross, words.flip_across.as_str()), (Icon::MirrorDown, words.flip_down.as_str())];
-            let (_, pressed) = turn_row(ui, words.reflect.as_str(), None, icons, off);
+            let (_, pressed) = turn_row(ui, words.reflect.as_str(), None, icons, off, only.as_deref());
             let ids = ["transform.mirrorHorizontal", "transform.mirrorVertical"];
-            act = pressed.and_then(|nth| ids.get(nth)).map(|id| (*id, json!({}))).or(act.take());
+            act = pressed.and_then(|(nth, reach)| Some((*ids.get(nth)?, json!({}), reach))).or(act.take());
         });
         if let Some(values) = set {
             cx.run("transform.setSettings", values);
         }
-        if let (Some((id, extra)), Some(hand)) = (act, hand) {
-            let command = turned(hand, cx, id, &extra);
+        if let (Some((id, extra, reach)), Some(hand)) = (act, hand) {
+            // Transform Again does it for the same masters.
+            let extra = if reach == Reach::Only { with(&extra, &json!({ "matchLayers": false })) } else { extra };
+            let command = every_master::reaching(turned(hand, cx, id, &extra), reach);
             cx.edit(command);
             self.last = Some((id, extra));
         }

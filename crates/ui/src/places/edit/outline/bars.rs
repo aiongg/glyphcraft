@@ -34,11 +34,12 @@ use crate::app::catalog::SELECT_TOOL;
 use crate::app::models::palette::TransformModel;
 use crate::canvas::{hinting, hoi};
 use crate::places::PlaceCx;
-use crate::places::edit::bar::{self, act, grid, icon, icons, label, line, number, option, set, shown, take};
+use crate::places::edit::bar::{self, act, build, builder, grid, icon, icons, label, line, number, option, set, shown, take};
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{Button, Choice, IconButton, List, Number, Segment, Slider, follow};
 use crate::places::shared::axis_names;
 use crate::places::shared::turned;
+use crate::shell::every_master;
 
 craft::ui::words! {
     pub struct ToolBarWords {
@@ -165,15 +166,20 @@ pub fn show(ui: &mut Ui, button: &str, hints: Hints, cx: &mut PlaceCx<'_>) -> Op
     None
 }
 
-/// What the command `id` gets to transform what is selected, or the whole layer.
-fn transform(cx: &mut PlaceCx<'_>, id: &str, mut extra: Value) {
+/// Transforms what is selected, or the whole layer, by the command `id`.
+fn transform(cx: &mut PlaceCx<'_>, id: &str, extra: Value) {
+    let message = transformation(cx, id, extra);
+    act(cx, message);
+}
+
+/// The message that does so.
+fn transformation(cx: &mut PlaceCx<'_>, id: &str, mut extra: Value) -> Option<Msg> {
     let model: &TransformModel = &cx.old_window().models.palette.transform;
     let origin: Value = serde_json::from_str(&model.origin).unwrap_or(Value::Null);
     if let Some(extra) = extra.as_object_mut() {
         extra.insert("origin".into(), origin);
     }
-    let message = model.targets.as_ref().map(|targets| targets.run(id, extra));
-    act(cx, message);
+    model.targets.as_ref().map(|targets| targets.run(id, extra))
 }
 
 fn select(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
@@ -184,17 +190,16 @@ fn select(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     line(ui);
     let model = &cx.old_window().models.palette.transform;
     let (none, one) = (model.targets.is_none(), model.boolean.is_none());
+    let only = every_master::at_hand(cx.old_window()).map(|(_, name)| every_master::only_in(&name));
     for (sign, name, id) in [
         (Icon::MirrorAcross, words.flip_across.as_str(), "transform.mirrorHorizontal"),
         (Icon::MirrorDown, words.flip_down.as_str(), "transform.mirrorVertical"),
     ] {
-        if icon(ui, IconButton::new(sign, name).off(none)) {
+        if let Some(reach) = builder(ui, IconButton::new(sign, name).off(none), only.as_deref()) {
             // Selected corner components flip where they are.
             let corners = cx.old_window().models.palette.transform.corners.as_ref().map(|corners| Msg::run(id, corners.with(json!({}))));
-            match corners {
-                Some(message) => act(cx, Some(message)),
-                None => transform(cx, id, json!({})),
-            }
+            let message = corners.or_else(|| transformation(cx, id, json!({})));
+            build(cx, message, reach);
         }
     }
     line(ui);
@@ -204,9 +209,9 @@ fn select(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
         (Icon::Intersect, words.intersect.as_str(), "transform.booleanIntersect"),
         (Icon::Exclude, words.exclude.as_str(), "transform.booleanExclude"),
     ] {
-        if icon(ui, IconButton::new(sign, name).off(one)) {
+        if let Some(reach) = builder(ui, IconButton::new(sign, name).off(one), only.as_deref()) {
             let message = cx.old_window().models.palette.transform.boolean.as_ref().map(|targets| targets.run(id, json!({})));
-            act(cx, message);
+            build(cx, message, reach);
         }
     }
 }
