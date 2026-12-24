@@ -52,6 +52,25 @@ pub(super) fn glyphs(
     Ok(report)
 }
 
+/// Where the feature code written by hand names one of `glyphs`, as [`rename_in_code`] says it. Update writes the
+/// automatic entries again without them.
+pub(super) fn named_by_hand(font: &Font, glyphs: &HashSet<&str>) -> Vec<GlyphReference> {
+    let known: HashSet<&str> = font.glyphs.iter().map(|g| g.name.as_str()).collect();
+    // Found by a rename in a copy, to names that no glyph has.
+    let mut end = String::from(".gone");
+    while known.iter().any(|name| name.ends_with(&end)) {
+        end.push('_');
+    }
+    let gone: Vec<(&str, String)> = glyphs.iter().map(|name| (*name, format!("{name}{end}"))).collect();
+    let map: HashMap<&str, &str> = gone.iter().map(|(name, to)| (*name, to.as_str())).collect();
+    let subject = Subject::Glyphs { known: &known, map: &map };
+    match rename_in_code(&mut font.clone(), &subject, Scope::HandWritten) {
+        Ok(uses) => uses.updated,
+        // Code too long to rewrite is still read.
+        Err(_) => rename_in_code(&mut font.clone(), &subject, Scope::Nothing).map(|uses| uses.still_used).unwrap_or_default(),
+    }
+}
+
 /// `[{name, place}]`.
 pub(super) fn references(list: &[GlyphReference]) -> Value {
     Value::Array(list.iter().map(|x| json!({"name": x.name, "place": x.place})).collect())

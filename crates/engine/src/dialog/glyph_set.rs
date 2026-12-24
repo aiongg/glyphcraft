@@ -166,6 +166,21 @@ fn remove_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<
             "dissolve clears the metrics keys that name a removed glyph; keep leaves them pointing at a glyph that is gone",
         ));
     }
+    let rules: Vec<String> = report
+        .get("usedInCode")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|used| Some(format!("{}: {}", used.get("name")?.as_str()?, used.get("place")?.as_str()?)))
+        .collect();
+    if !rules.is_empty() {
+        fields.push(Field::rows(
+            "usedInCode",
+            "These rules name them",
+            rules,
+            "Feature code written by hand that names a removed glyph stays as it is, and the font does not compile until the names are taken out there",
+        ));
+    }
     Ok(fields)
 }
 
