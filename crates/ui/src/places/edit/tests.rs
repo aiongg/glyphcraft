@@ -1843,7 +1843,7 @@ fn a_letter_that_is_not_drawn_is_told_of_in_the_text() {
     // The glyph, its character, how it is written in the text, and what stands there.
     for (name, code, text, told) in [
         ("p", Some("0070"), "p", Some("p")),
-        ("acutecomb", Some("0301"), "\u{301}", Some("\u{25CC}\u{301}")),
+        ("acutecomb", Some("0301"), "\u{301}", Some("U+0301")),
         ("dotaboverightcomb", Some("0358"), "\u{358}", Some("U+0358")),
         ("n.alt", None, "/n.alt ", Some("n.alt")),
         ("space", Some("0020"), " ", None),
