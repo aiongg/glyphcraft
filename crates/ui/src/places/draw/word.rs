@@ -8,10 +8,13 @@ use glyphcraft_textlayout::{Item, Text};
 
 use crate::app::GlyphCraftApp;
 use crate::canvas::text;
+use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::Order;
-use crate::places::shared::everyday as words;
+use crate::places::shared::words::Words;
 
+/// The lists answer with this many made-up words for a letter no word has.
+const NONE: usize = 3;
 /// Most words to choose from.
 const GIVEN: usize = 12;
 /// Words up to this long are given first: both neighbours of the letter are in view.
@@ -34,8 +37,13 @@ pub struct Sample {
     pub letters: Vec<Arc<str>>,
 }
 
-/// The letter and the order of letters some words were made for, and the words.
-type Made = (Arc<str>, Rc<Order>, Rc<Vec<Sample>>);
+/// What some words were made of: the letter, the order of letters, and the words that hold it.
+struct Made {
+    letter: Arc<str>,
+    order: Rc<Order>,
+    from: Option<Rc<Vec<String>>>,
+    samples: Rc<Vec<Sample>>,
+}
 
 #[derive(Default)]
 pub struct Word {
@@ -48,6 +56,8 @@ pub struct Word {
     at: usize,
     /// The canvas has to show another word, even when the one it shows has the letter.
     pub(super) fresh: bool,
+    /// The lists the words come from.
+    pub lists: Words,
     samples: Option<Made>,
 }
 
@@ -76,8 +86,18 @@ impl Word {
         now.current() == Some(held) && enough
     }
 
+    /// The words come from another list.
+    pub fn from_list(&mut self) {
+        self.typed = None;
+        self.picked = None;
+        self.fresh = true;
+    }
+
     /// Puts the word on the canvas, with the letter `held` in it as the one that is edited.
-    pub fn show(&mut self, app: &mut GlyphCraftApp, doc: &Doc, held: &Arc<str>) {
+    pub fn show(&mut self, cx: &mut PlaceCx<'_>, held: &Arc<str>) {
+        let doc = Rc::clone(&cx.view.doc);
+        let samples = self.samples(cx, held);
+        let app = cx.old_window();
         let fresh = std::mem::take(&mut self.fresh);
         let now = &mut app.view.text;
         let stands = (0..now.text.len()).find(|i| now.item_glyph(*i) == Some(&**held));
@@ -85,7 +105,7 @@ impl Word {
             self.at = at;
             now.text.set_cursor(at);
         } else {
-            let (letters, at) = self.letters(doc, held);
+            let (letters, at) = self.letters(&doc, held, &samples);
             let items: Vec<Item> = letters.iter().map(|n| text::commands::glyph_item(&doc.font, n)).collect();
             let mut next = Text::new();
             if next.replace(0..0, items).is_err() {
@@ -98,7 +118,7 @@ impl Word {
         text::follow(app);
     }
 
-    fn letters(&mut self, doc: &Doc, held: &Arc<str>) -> (Vec<Arc<str>>, usize) {
+    fn letters(&mut self, doc: &Doc, held: &Arc<str>, samples: &[Sample]) -> (Vec<Arc<str>>, usize) {
         if self.around == Around::Nothing {
             return (vec![Arc::clone(held)], 0);
         }
@@ -121,46 +141,59 @@ impl Word {
             return (letters.clone(), at);
         }
         self.picked = None;
-        let first = self.samples(doc, held).first().map(|s| s.letters.clone()).unwrap_or_default();
+        let first = samples.first().map(|s| s.letters.clone()).unwrap_or_default();
         match place(&first) {
             Some(at) => (first, at),
             None => (vec![Arc::clone(held)], 0),
         }
     }
 
-    /// Words with the letter `held`. An accented letter or another form stands in the words of the letter it is made of.
-    pub fn samples(&mut self, doc: &Doc, held: &Arc<str>) -> Rc<Vec<Sample>> {
-        if let Some((letter, order, samples)) = &self.samples
-            && letter == held
-            && Rc::ptr_eq(order, &doc.order)
-        {
-            return Rc::clone(samples);
+    /// Words with the letter `held`. An accented letter no word has, or another form, stands in the words of the letter
+    /// it is made of.
+    pub fn samples(&mut self, cx: &PlaceCx<'_>, held: &Arc<str>) -> Rc<Vec<Sample>> {
+        let doc = &cx.view.doc;
+        let (own, base) = characters(doc, held);
+        let mut from = own.map(|c| self.lists.holding(cx, &c.to_string()));
+        if let Some(base) = base.filter(|_| from.as_ref().is_none_or(|words| words.len() <= NONE)) {
+            from = Some(self.lists.holding(cx, &base.to_string()));
         }
-        let samples = Rc::new(samples(doc, held));
-        self.samples = Some((Arc::clone(held), Rc::clone(&doc.order), Rc::clone(&samples)));
+        if let Some(made) = &self.samples
+            && made.letter == *held
+            && Rc::ptr_eq(&made.order, &doc.order)
+            && made.from.as_ref().map(Rc::as_ptr) == from.as_ref().map(Rc::as_ptr)
+        {
+            return Rc::clone(&made.samples);
+        }
+        let samples = Rc::new(samples(doc, held, from.as_ref().map(|words| words.as_slice()).unwrap_or_default()));
+        self.samples = Some(Made { letter: Arc::clone(held), order: Rc::clone(&doc.order), from, samples: Rc::clone(&samples) });
         samples
     }
 }
 
-fn samples(doc: &Doc, held: &Arc<str>) -> Vec<Sample> {
+/// The character of `held`, and that of the letter it is made of when that is another one.
+fn characters(doc: &Doc, held: &str) -> (Option<char>, Option<char>) {
     let entry = doc.order.entry(held);
     let own = entry.and_then(|e| e.code).and_then(char::from_u32);
-    let base = entry.filter(|e| e.base != *held).and_then(|e| doc.order.entry(&e.base)).and_then(|e| e.code).and_then(char::from_u32);
+    let base = entry.filter(|e| &*e.base != held).and_then(|e| doc.order.entry(&e.base)).and_then(|e| e.code).and_then(char::from_u32);
+    (own, base)
+}
+
+fn samples(doc: &Doc, held: &Arc<str>, words: &[String]) -> Vec<Sample> {
+    let (own, base) = characters(doc, held);
     let mut out: Vec<Sample> = Vec::new();
-    if let Some(by) = base.or(own) {
-        for word in words::with(doc, by, entry.map(|e| e.kind)) {
-            let mut letters = doc.letters(&word);
-            let mut reads = word;
-            if doc.letter(by) != Some(held) {
-                let of_base = doc.letter(by).cloned();
-                let Some(slot) = letters.iter_mut().find(|n| Some(&**n) == of_base.as_ref()) else { continue };
-                *slot = Arc::clone(held);
-                if let Some(own) = own {
-                    reads = reads.replacen(by, &own.to_string(), 1);
-                }
+    for word in words {
+        let mut letters = doc.letters(word);
+        let mut reads = word.clone();
+        if !letters.contains(held) {
+            // The word is one of the letter it is made of: it takes that one's place.
+            let Some(by) = base.or(own) else { continue };
+            let Some(slot) = letters.iter_mut().find(|n| Some(&**n) == doc.letter(by)) else { continue };
+            *slot = Arc::clone(held);
+            if let Some(own) = own {
+                reads = reads.replacen(by, &own.to_string(), 1);
             }
-            out.push(Sample { reads, letters });
         }
+        out.push(Sample { reads, letters });
     }
     if out.is_empty() {
         // No word has it: it stands between two plain letters.

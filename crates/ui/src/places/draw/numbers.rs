@@ -1,0 +1,227 @@
+//! Numbers at the letter: its sides and its width under it, each one a field once it is pressed.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use craft::behavior::kurbo::{Point, Shape as _};
+use craft::ui::runtime::env::Env;
+use egui::{Align2, Color32, Pos2, Rect, StrokeKind, Ui, pos2, vec2};
+use serde_json::Value;
+
+use super::stems::{self, Cut};
+use super::{Draw, DrawWords};
+use crate::app::GlyphCraftApp;
+use crate::canvas::camera::Camera;
+use crate::places::PlaceCx;
+use crate::places::kit::{self, number, press};
+use crate::places::shared::line::Side;
+use crate::places::space::links::{self, Entered, Links};
+use crate::places::tokens::{Look, bold, font, size};
+
+/// How far under the descender the numbers stand, and the least room they keep to the edge of the paper.
+const UNDER: f32 = 20.0;
+const EDGE: f32 = 16.0;
+/// A letter this wide, in points, has its numbers between its sides; a narrower one has them outside; one narrower than
+/// the second has none.
+const INSIDE: f32 = 150.0;
+const LEAST: f32 = 24.0;
+/// The least width of a field on the paper.
+const FIELD: f32 = 72.0;
+
+/// A number on the paper.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Typing {
+    Side(bool),
+    Width,
+    Stem(usize),
+    /// The words that bring a stem in line.
+    Make(usize),
+}
+
+/// Words on the paper that one can press.
+pub struct Label<'a> {
+    pub what: Typing,
+    pub at: Pos2,
+    pub anchor: Align2,
+    pub text: String,
+    pub name: &'a str,
+    pub colour: Color32,
+    pub strong: bool,
+}
+
+/// What the numbers say of the letter as the canvas shows it, also while it is dragged.
+pub struct Edited {
+    /// The layer the canvas edits.
+    pub layer: String,
+    /// It is not the drawing of the held weight.
+    pub beside: bool,
+    pub width: f64,
+    pub left: f64,
+    pub right: f64,
+    pub descender: f64,
+    pub cut: Cut,
+}
+
+impl Edited {
+    pub fn of(app: &GlyphCraftApp, em: f64) -> Option<Edited> {
+        let glyph = app.models.canvas.glyph.as_ref()?;
+        let empty = glyph.outline.elements().is_empty();
+        let bounds = (!empty).then(|| glyph.outline.bounding_box()).filter(|b| b.is_finite());
+        Some(Edited {
+            layer: glyph.layer.id.clone(),
+            beside: glyph.layer.id != glyph.master,
+            width: glyph.width,
+            left: bounds.map_or(0.0, |b| b.x0),
+            right: bounds.map_or(glyph.width, |b| glyph.width - b.x1),
+            descender: glyph.descender,
+            cut: stems::cut(&glyph.outline, em),
+        })
+    }
+}
+
+impl Draw {
+    /// Words on the paper with their ground, and where they stand.
+    fn write(ui: &Ui, label: &Label<'_>) -> (Rect, Arc<egui::Galley>) {
+        let face = if label.strong { bold(size::ON_PAPER) } else { font(size::ON_PAPER) };
+        let galley = kit::lay(ui.painter(), &label.text, face, label.colour);
+        (label.anchor.anchor_size(label.at, galley.size() + vec2(10.0, 6.0)), galley)
+    }
+
+    /// Words on the paper that do something. Returns whether they were pressed.
+    pub(super) fn press_paper(&mut self, ui: &Ui, cx: &PlaceCx<'_>, label: &Label<'_>) -> bool {
+        let look = Look::of(ui);
+        let (rect, galley) = Self::write(ui, label);
+        let response = press(ui, rect, cx.slot.with(("paper", label.what)), &format!("{} {}", label.name, label.text), true);
+        self.over |= response.hovered();
+        ui.painter().rect_filled(rect, size::RADIUS_CHIP, look.paper.gamma_multiply(0.86));
+        if response.hovered() {
+            ui.painter().rect_stroke(rect, size::RADIUS_CHIP, look.control_edge(true), StrokeKind::Inside);
+        }
+        ui.painter().galley(rect.center() - galley.size() / 2.0, galley, label.colour);
+        response.clicked()
+    }
+
+    /// A number on the paper; pressing it opens a field, unless it is not `free`. Returns what was entered.
+    pub(super) fn on_paper(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, label: &Label<'_>, free: bool) -> Option<String> {
+        if !free {
+            let (rect, galley) = Self::write(ui, label);
+            ui.painter().rect_filled(rect, size::RADIUS_CHIP, Look::of(ui).paper.gamma_multiply(0.86));
+            ui.painter().galley(rect.center() - galley.size() / 2.0, galley, label.colour);
+            return None;
+        }
+        if let Some((what, fresh)) = self.entry
+            && what == label.what
+        {
+            let (rect, _) = Self::write(ui, label);
+            let field = label.anchor.anchor_size(label.at, vec2(rect.width().max(FIELD), size::CONTROL));
+            self.over |= ui.rect_contains_pointer(field);
+            let typed = kit::typed(ui, field, cx.slot.with(("typing", what)), label.name, &label.text, "", fresh);
+            if fresh {
+                self.entry = Some((what, !typed.has_focus));
+            } else if !typed.has_focus {
+                self.entry = None;
+            }
+            if typed.entered.is_some() {
+                self.entry = None;
+            }
+            return typed.entered;
+        }
+        if self.press_paper(ui, cx, label) {
+            self.entry = Some((label.what, true));
+        }
+        None
+    }
+
+    /// The sides and the width under the letter.
+    pub(super) fn numbers(&mut self, ui: &mut Ui, room: Rect, cx: &mut PlaceCx<'_>, edited: &Edited, camera: &Camera, free: bool) {
+        let look = Look::of(ui);
+        let words = Env::of(ui).words::<DrawWords>();
+        let from = camera.to_screen(Point::new(0.0, edited.descender));
+        let to = camera.to_screen(Point::new(edited.width, edited.descender));
+        let wide = to.x - from.x;
+        if !(from.is_finite() && to.is_finite()) || wide < LEAST {
+            return;
+        }
+        let y = (from.y + UNDER).min(room.bottom() - EDGE);
+        let (left, right) = if wide > INSIDE {
+            ((from.x + 3.0, Align2::LEFT_CENTER), (to.x - 3.0, Align2::RIGHT_CENTER))
+        } else {
+            ((from.x - 3.0, Align2::RIGHT_CENTER), (to.x + 3.0, Align2::LEFT_CENTER))
+        };
+        let label = |what, (x, anchor): (f32, Align2), value: f64, name| Label {
+            what,
+            at: pos2(x, y),
+            anchor,
+            text: number(value),
+            name,
+            colour: look.ink,
+            strong: false,
+        };
+        let one = label(Typing::Side(true), left, edited.left, words.left.as_str());
+        if let Some(text) = self.on_paper(ui, cx, &one, free) {
+            enter(Side::Left, &text, edited.left, cx, &words);
+        }
+        let one = label(Typing::Width, ((from.x + to.x) / 2.0, Align2::CENTER_CENTER), edited.width, words.width.as_str());
+        if let Some(text) = self.on_paper(ui, cx, &one, free) {
+            // A width is given by the room on the right.
+            match super::pane::value(&text) {
+                Some(width) if width >= 0.0 => move_side(Side::Right, width - edited.width, cx, &words),
+                _ => cx.say(words.no_number.as_str()),
+            }
+        }
+        let one = label(Typing::Side(false), right, edited.right, words.right.as_str());
+        if let Some(text) = self.on_paper(ui, cx, &one, free) {
+            enter(Side::Right, &text, edited.right, cx, &words);
+        }
+    }
+}
+
+/// What was typed for a side: a number moves it, `= n` lets it follow a letter.
+fn enter(side: Side, text: &str, now: f64, cx: &mut PlaceCx<'_>, words: &DrawWords) {
+    let doc = Rc::clone(&cx.view.doc);
+    let letter = |n: &str| {
+        let one = n.chars().next().filter(|_| n.chars().count() == 1).and_then(|c| doc.letter(c)).cloned();
+        one.or_else(|| doc.font.glyph(n).map(|g| g.name.as_str().into()))
+    };
+    match links::read(text, side, letter) {
+        None => cx.say(words.no_number.as_str()),
+        Some(Entered::Value(value)) => move_side(side, value - now, cx, words),
+        Some(Entered::Follow(to, extra)) => {
+            let me = (Arc::clone(&cx.focus.glyph), side);
+            let links = Links::read(&doc.font);
+            if to == me || links.following(&me.0, side).contains(&to) {
+                cx.say(words.loops.as_str());
+                return;
+            }
+            let label = words.space_of.as_str().replace("{letter}", &doc.show(&me.0));
+            cx.edit(links::follow(&doc.font, &links, &[(me, extra)], &to, &label));
+        }
+    }
+}
+
+/// Moves a side of the held letter by `delta` units, with the sides that follow it. A side that followed another one
+/// stands on its own from then on.
+fn move_side(side: Side, delta: f64, cx: &mut PlaceCx<'_>, words: &DrawWords) {
+    let Some(weight) = cx.view.weight().cloned() else { return };
+    if delta.abs() < 1e-6 {
+        return;
+    }
+    let doc = Rc::clone(&cx.view.doc);
+    let held = Arc::clone(&cx.focus.glyph);
+    let label = words.space_of.as_str().replace("{letter}", &doc.show(&held));
+    let links = Links::read(&doc.font);
+    if links.of(&held, side).is_none() {
+        cx.edit(links::shift(&doc.font, &links, &weight, &held, side, delta, &label));
+        return;
+    }
+    let now = |name: &str, master: &str, side: Side| {
+        let glyph = doc.font.glyph(name)?;
+        glyphcraft_spacing::glyph_metric(&doc.font, glyph, glyph.layer(master)?, links::field(side)).ok().flatten()
+    };
+    let mut all = links::release(&doc.font, &[(Arc::clone(&held), side)], now, &label);
+    let moved = links::shift(&doc.font, &Links::default(), &weight, &held, side, delta, &label);
+    if let (Some(Value::Array(steps)), Some(Value::Array(more))) = (all.params.get_mut("steps"), moved.params.get("steps")) {
+        steps.extend(more.iter().cloned());
+    }
+    cx.edit(all);
+}

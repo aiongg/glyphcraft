@@ -9,11 +9,13 @@ use craft::ui::runtime::env::Env;
 use egui::{Align, Key, Layout, Ui, vec2};
 use serde_json::json;
 
+use super::pane::choose_picture;
 use super::word::{Around, reads};
 use super::{Draw, DrawWords};
 use crate::app::catalog::{SELECT_TOOL, TOOL_PREFIX};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, Icon};
+use crate::places::shared::words::PICKER;
 use crate::places::tokens::{Look, font, gap, size};
 use crate::shell::view::ZOOM_RANGE;
 
@@ -48,6 +50,50 @@ const BUTTONS: [Button; 7] = [
 /// Tools that have a key here and no button.
 const MORE: [(Key, &[&str]); 2] = [(Key::E, &["erase", "knife"]), (Key::Z, &["zoom"])];
 
+/// What one can have on the paper with the letter, each by a button and a key.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Peek {
+    Stems,
+    Related,
+    Weights,
+    Saved,
+    Picture,
+}
+
+const PEEKS: [Peek; 5] = [Peek::Stems, Peek::Related, Peek::Weights, Peek::Saved, Peek::Picture];
+
+impl Peek {
+    fn icon(self) -> Icon {
+        match self {
+            Peek::Stems => Icon::Stems,
+            Peek::Related => Icon::Behind,
+            Peek::Weights => Icon::Weights,
+            Peek::Saved => Icon::Opened,
+            Peek::Picture => Icon::Picture,
+        }
+    }
+
+    fn key(self) -> Key {
+        match self {
+            Peek::Stems => Key::M,
+            Peek::Related => Key::B,
+            Peek::Weights => Key::W,
+            Peek::Saved => Key::U,
+            Peek::Picture => Key::I,
+        }
+    }
+
+    fn name(self, words: &DrawWords) -> &str {
+        match self {
+            Peek::Stems => words.stems.as_str(),
+            Peek::Related => words.behind.as_str(),
+            Peek::Weights => words.weights.as_str(),
+            Peek::Saved => words.was_saved.as_str(),
+            Peek::Picture => words.under.as_str(),
+        }
+    }
+}
+
 /// Whether `tool` selects.
 pub fn selects(tool: &str) -> bool {
     BUTTONS.first().is_some_and(|b| b.tools.contains(&tool))
@@ -74,6 +120,12 @@ fn take(cx: &mut PlaceCx<'_>, tools: &'static [&'static str]) {
     cx.run(SELECT_TOOL, json!({ "tool": tool }));
 }
 
+/// The layer the canvas edits, and whether it has a picture.
+fn edited(cx: &mut PlaceCx<'_>) -> Option<(String, bool)> {
+    let glyph = cx.old_window().models.canvas.glyph.as_ref()?;
+    Some((glyph.layer.id.clone(), glyph.layer.info.image.is_some()))
+}
+
 /// Whether more than one weight is drawn, so that a change can go to all of them.
 fn several(cx: &PlaceCx<'_>) -> bool {
     cx.view.doc.weights.iter().filter(|w| w.drawn.is_some()).count() > 1
@@ -90,11 +142,56 @@ fn change_every(cx: &mut PlaceCx<'_>) {
 }
 
 impl Draw {
+    /// Whether `peek` is on. The picture is on while the letter has one and it shows.
+    fn shows(&self, peek: Peek, cx: &mut PlaceCx<'_>) -> bool {
+        match peek {
+            Peek::Stems => self.stems,
+            Peek::Related => self.behind.letter.is_some(),
+            Peek::Weights => self.behind.weights,
+            Peek::Saved => self.behind.saved,
+            Peek::Picture => self.behind.picture && edited(cx).is_some_and(|(_, image)| image),
+        }
+    }
+
+    /// Turns `peek` on or off, or says why there is nothing to show.
+    fn peek(&mut self, peek: Peek, cx: &mut PlaceCx<'_>, words: &DrawWords) {
+        match peek {
+            Peek::Stems => self.stems = !self.stems,
+            Peek::Related => {
+                self.behind.letter = if self.behind.letter.is_some() { None } else { Self::kin(cx).first().cloned() };
+                if self.behind.letter.is_none() && Self::kin(cx).is_empty() {
+                    cx.say(words.no_related.as_str());
+                }
+            }
+            Peek::Weights => self.behind.weights = !self.behind.weights,
+            Peek::Saved => {
+                let held = Arc::clone(&cx.focus.glyph);
+                let now = cx.view.doc.font.glyph(&held).cloned();
+                let was = cx.old_window().session.active().and_then(|d| d.saved.glyph(&held).cloned());
+                let differs = now.zip(was).is_some_and(|(now, was)| !Arc::ptr_eq(&now, &was));
+                self.behind.saved = differs && !self.behind.saved;
+                self.behind.version = None;
+                if !differs {
+                    cx.say(words.same_as_saved.as_str());
+                }
+            }
+            Peek::Picture => match edited(cx) {
+                Some((_, true)) => self.behind.picture = !self.behind.picture,
+                Some((layer, false)) => choose_picture(cx, &layer),
+                None => {}
+            },
+        }
+    }
+
     /// The keys of the row. `true` when `key` is one of them.
-    pub(super) fn bar_key(&mut self, key: Key, cx: &mut PlaceCx<'_>) -> bool {
+    pub(super) fn bar_key(&mut self, ui: &Ui, key: Key, cx: &mut PlaceCx<'_>) -> bool {
         let button = BUTTONS.iter().find(|b| b.key == key).map(|b| b.tools);
         if let Some(tools) = button.or_else(|| MORE.iter().find(|(k, _)| *k == key).map(|(_, tools)| *tools)) {
             take(cx, tools);
+            return true;
+        }
+        if let Some(peek) = PEEKS.into_iter().find(|p| p.key() == key) {
+            self.peek(peek, cx, &Env::of(ui).words::<DrawWords>());
             return true;
         }
         if key == Key::A && several(cx) {
@@ -123,6 +220,13 @@ impl Draw {
             let rect = ui.allocate_space(galley.size()).1;
             ui.painter().galley(rect.min, galley, look.hold);
         }
+        parting(ui, look);
+        for peek in PEEKS {
+            let on = self.shows(peek, cx);
+            if kit::icon_button(ui, peek.icon(), peek.name(&words), peek.key().name(), Some(on), true).clicked() {
+                self.peek(peek, cx, &words);
+            }
+        }
         if several(cx) {
             parting(ui, look);
             let every = cx.old_window().view.display.match_when_editing;
@@ -135,6 +239,10 @@ impl Draw {
             self.sizes(ui, cx, &words);
             if self.word.around == Around::Word {
                 self.choose_word(ui, cx, &words);
+                if ui.available_width() > PICKER + AROUND && self.word.lists.picker(ui, cx) {
+                    self.typing = None;
+                    self.word.from_list();
+                }
             }
             let choices =
                 [Entry::new(Around::Word, words.in_word.as_str().to_string()), Entry::new(Around::Nothing, words.alone.as_str().to_string())];
@@ -193,7 +301,7 @@ impl Draw {
             }
             return;
         }
-        let samples = self.word.samples(&doc, &held);
+        let samples = self.word.samples(cx, &held);
         let mut choices = Vec::with_capacity(samples.len() + 3);
         if !samples.iter().any(|s| s.reads == now) {
             choices.push(Entry::new(NOW, now.clone()));

@@ -7,13 +7,23 @@
 //! | [`word`] | the word the letter stands in |
 //! | [`sight`] | where the letter stands on the paper, and a click on its neighbour |
 //! | [`look`] | the canvas in the colours of the window |
+//! | [`numbers`] | the sides and the width under the letter |
+//! | [`stems`] | how thick the strokes are, at the strokes |
+//! | [`behind`] | what stands behind the letter: a related one, other weights, versions |
+//! | [`rules`] | the rulers, and pulling guides out of them |
+//! | [`pane`] | the right pane |
 //!
 //! The canvas, the tools and the panels read the app's one [`crate::app::ViewState`], so only one Draw can be live: a
 //! second one shows the same letter.
 
 mod bar;
+mod behind;
 mod look;
+mod numbers;
+mod pane;
+mod rules;
 mod sight;
+mod stems;
 mod word;
 
 use std::rc::Rc;
@@ -22,19 +32,23 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget};
-use egui::{Align2, Id, Key, Layout, Modifiers, Response, Ui, vec2};
+use egui::{Align2, Id, Key, Layout, Modifiers, Painter, Rect, Response, Ui};
 use glyphcraft_tools::Selection;
 use serde_json::{Value, json};
 
+use self::behind::Behind;
+use self::numbers::{Edited, Typing};
 use self::word::{Around, Word};
 use super::kit::{self, Hint};
 use super::shared::letters::Letters;
 use super::shared::store::View;
 use super::shared::weights::Weight;
-use super::tokens::{Look, font, gap, size};
-use super::{Place, PlaceCx, PlaceDef, Press, inset};
+use super::tokens::{Look, font, size};
+use super::weights::stem::Stems;
+use super::{Place, PlaceCx, PlaceDef, Press};
 use crate::app::{GlyphCraftApp, Msg, ViewMsg};
 use crate::canvas;
+use crate::canvas::camera::Camera;
 use crate::shell::masters;
 
 craft::ui::words! {
@@ -71,6 +85,79 @@ craft::ui::words! {
         key_type: "glyphcraftDraw.keyType" = "Type";
         key_type_does: "glyphcraftDraw.keyTypeDoes" = "the letters around this one";
         key_draw: "glyphcraftDraw.keyDraw" = "draw this letter";
+        key_behind: "glyphcraftDraw.keyBehind" = "show behind it";
+        stems: "glyphcraftDraw.stems" = "Thickness of the stems";
+        behind: "glyphcraftDraw.behind" = "A related letter behind this one";
+        weights: "glyphcraftDraw.weights" = "The other weights behind this one";
+        was_saved: "glyphcraftDraw.wasSaved" = "The letter as it was saved, behind this one";
+        same_as_saved: "glyphcraftDraw.sameAsSaved" = "This letter is as it was saved.";
+        no_related: "glyphcraftDraw.noRelated" = "This font has no letter with strokes like these.";
+        under: "glyphcraftDraw.under" = "A picture under the letter";
+        left: "glyphcraftDraw.left" = "Left side";
+        right: "glyphcraftDraw.right" = "Right side";
+        width: "glyphcraftDraw.width" = "Width";
+        first_stem: "glyphcraftDraw.firstStem" = "First stem";
+        last_stem: "glyphcraftDraw.lastStem" = "Last stem";
+        /// `{width}` is the thickness the other letters have.
+        make: "glyphcraftDraw.make" = "make {width}";
+        no_stem: "glyphcraftDraw.noStem" = "This stroke has no points of its own on both sides. Move its edge by hand.";
+        no_number: "glyphcraftDraw.noNumber" = "That is not a number this can have.";
+        loops: "glyphcraftDraw.loops" = "That letter follows this one already.";
+        space_of: "glyphcraftDraw.spaceOf" = "Space of {letter}";
+        add_guide: "glyphcraftDraw.addGuide" = "Add a guide";
+        beside: "glyphcraftDraw.beside" = "You draw \u{201c}{name}\u{201d}.";
+        between: "glyphcraftDraw.between" = "a drawing between the weights";
+        back_to: "glyphcraftDraw.backTo" = "Back to {weight}";
+        whole: "glyphcraftDraw.whole" = "Whole letter";
+        one_point: "glyphcraftDraw.onePoint" = "One point";
+        points: "glyphcraftDraw.points" = "{count} points";
+        part: "glyphcraftDraw.part" = "Part {name}";
+        anchor: "glyphcraftDraw.anchor" = "Accents attach here: {name}";
+        selected: "glyphcraftDraw.selected" = "Selected";
+        mirror_across: "glyphcraftDraw.mirrorAcross" = "Mirror left to right";
+        mirror_down: "glyphcraftDraw.mirrorDown" = "Mirror top to bottom";
+        turn: "glyphcraftDraw.turn" = "Turn by half";
+        lines: "glyphcraftDraw.lines" = "Line or outline";
+        thickness: "glyphcraftDraw.thickness" = "Thickness";
+        as_line: "glyphcraftDraw.asLine" = "Give it a thickness";
+        no_line: "glyphcraftDraw.noLine" = "Take the thickness away";
+        to_outline: "glyphcraftDraw.toOutline" = "Turn into an outline";
+        end_flat: "glyphcraftDraw.endFlat" = "Flat";
+        end_round: "glyphcraftDraw.endRound" = "Round";
+        end_square: "glyphcraftDraw.endSquare" = "Square";
+        cut_out: "glyphcraftDraw.cutOut" = "Cut out of the letter";
+        make_part: "glyphcraftDraw.makePart" = "Make a part of it";
+        parts: "glyphcraftDraw.parts" = "Parts";
+        add_part: "glyphcraftDraw.addPart" = "Add a part\u{2026}";
+        build: "glyphcraftDraw.build" = "Build it from its letter and accent";
+        open_part: "glyphcraftDraw.openPart" = "Draw {name}, for every letter with it";
+        other_part: "glyphcraftDraw.otherPart" = "Take another part\u{2026}";
+        dissolve: "glyphcraftDraw.dissolve" = "Turn into points of this letter";
+        anchors: "glyphcraftDraw.anchors" = "Where accents attach";
+        usual_anchors: "glyphcraftDraw.usualAnchors" = "Add the usual places";
+        versions: "glyphcraftDraw.versions" = "Versions";
+        version: "glyphcraftDraw.version" = "Version {number}";
+        saved: "glyphcraftDraw.saved" = "Saved";
+        keep: "glyphcraftDraw.keep" = "Keep";
+        keep_tip: "glyphcraftDraw.keepTip" = "Keep this version of the letter";
+        show_behind: "glyphcraftDraw.showBehind" = "Show it behind the letter";
+        go_back: "glyphcraftDraw.goBack" = "Go back to it";
+        remove_version: "glyphcraftDraw.removeVersion" = "Remove this version";
+        related: "glyphcraftDraw.related" = "Related letters";
+        related_tip: "glyphcraftDraw.relatedTip" = "Show it behind the letter. Two clicks draw it.";
+        changes_with: "glyphcraftDraw.changesWith" = "Changes with it";
+        clean_up: "glyphcraftDraw.cleanUp" = "Clean up";
+        doubled: "glyphcraftDraw.doubled" = "Points on each other";
+        slanted: "glyphcraftDraw.slanted" = "Lines almost straight";
+        tidy: "glyphcraftDraw.tidy" = "Tidy up the outline";
+        extremes: "glyphcraftDraw.extremes" = "Add points at the extremes";
+        merge: "glyphcraftDraw.merge" = "Merge what overlaps";
+        picture: "glyphcraftDraw.picture" = "Picture to draw over";
+        choose_picture: "glyphcraftDraw.choosePicture" = "Choose a picture\u{2026}";
+        show_picture: "glyphcraftDraw.showPicture" = "Show it";
+        trace: "glyphcraftDraw.trace" = "Trace it";
+        place_picture: "glyphcraftDraw.placePicture" = "Move or resize it";
+        remove_picture: "glyphcraftDraw.removePicture" = "Remove it";
     }
 }
 
@@ -89,7 +176,6 @@ const WAIT: u8 = 8;
 /// What the canvas was last told to show: the font, the letter and the master.
 type Told = (u64, Arc<str>, Option<String>);
 
-#[derive(Default)]
 pub struct Draw {
     letters: Letters,
     told: Option<Told>,
@@ -106,6 +192,45 @@ pub struct Draw {
     types: bool,
     /// What has the keyboard while the canvas does.
     canvas: Option<Id>,
+    /// The thickness of the strokes shows.
+    stems: bool,
+    behind: Behind,
+    /// A number on the paper is a field; `true` until it has the keyboard.
+    entry: Option<(Typing, bool)>,
+    /// The pointer is on something that stands on the paper.
+    over: bool,
+    /// A guide is pulled out of a ruler: where it is, `None` while it is still on one.
+    guide: Option<Option<[f64; 2]>>,
+    /// A drawing of the letter to go to that is not the one of a weight in the row.
+    at_layer: Option<(Arc<str>, String)>,
+    thick: Stems,
+    users: Option<pane::Users>,
+    faults: pane::Faults,
+}
+
+impl Default for Draw {
+    fn default() -> Self {
+        Draw {
+            letters: Letters::default(),
+            told: None,
+            word: Word::default(),
+            typing: None,
+            centre: 0,
+            fitted: None,
+            clean: false,
+            types: false,
+            canvas: None,
+            stems: true,
+            behind: Behind::default(),
+            entry: None,
+            over: false,
+            guide: None,
+            at_layer: None,
+            thick: Stems::default(),
+            users: None,
+            faults: pane::Faults::default(),
+        }
+    }
 }
 
 impl Draw {
@@ -156,15 +281,40 @@ impl Draw {
         let arrives = app.view.tabs.font_view_shows() || self.told.as_ref() != Some(&want);
         if arrives {
             super::frame::point(app, &want.1, want.2.as_deref());
+            if self.told.as_ref().is_none_or(|told| told.1 != want.1) {
+                self.behind.leave();
+            }
+            self.entry = None;
             self.told = Some(want);
         }
         let held = Arc::clone(&cx.focus.glyph);
-        let doc = Rc::clone(&cx.view.doc);
-        let app = cx.old_window();
-        if self.word.fresh || (arrives && !self.word.has(app, &held)) {
-            self.word.show(app, &doc, &held);
+        if self.word.fresh || (arrives && !self.word.has(cx.old_window(), &held)) {
+            self.word.show(cx, &held);
             self.centre = WAIT;
         }
+        if let Some((glyph, layer)) = self.at_layer.take()
+            && glyph == held
+        {
+            cx.run("layers.select", json!({ "glyphs": [&*held], "layer": layer }));
+        }
+    }
+}
+
+impl Draw {
+    /// What stands on the paper over the canvas: the rulers, the numbers and the thickness of the strokes. They can be
+    /// pressed while a Select tool is on; the other tools draw there.
+    fn on_top(&mut self, ui: &mut Ui, room: Rect, cx: &mut PlaceCx<'_>) {
+        let em = cx.view.em();
+        let app = cx.old_window();
+        let free = bar::selects(app.view.tool);
+        let Some(top) = app.models.canvas.glyph.as_ref().map(|g| g.ascender) else { return };
+        let camera = Camera::new(app.view.canvas, top);
+        let Some(edited) = Edited::of(app, em) else { return };
+        if self.stems {
+            self.stems(ui, cx, &edited, &camera, free);
+        }
+        self.numbers(ui, room, cx, &edited, &camera, free && !edited.beside);
+        self.over |= self.rulers(ui, room, cx, &edited, &camera);
     }
 }
 
@@ -183,6 +333,7 @@ impl Place for Draw {
     fn middle(&mut self, ui: &mut Ui, paper: &Response, cx: &mut PlaceCx<'_>) {
         let look = Look::of(ui);
         let words = Env::of(ui).words::<DrawWords>();
+        self.over = false;
         let drawn = self.drawn_weight(ui, cx);
         if !drawn || cx.view.doc.font.glyph(&cx.focus.glyph).is_none() {
             let why = if drawn { words.no_letter.as_str() } else { words.nothing.as_str() };
@@ -209,11 +360,15 @@ impl Place for Draw {
                 ui.ctx().request_repaint();
             }
         }
-        let GlyphCraftApp { view, models, sent, active_tool, tools, overlays, .. } = app;
+        let ink = cx.ink;
+        let things = if self.clean || self.types { Vec::new() } else { self.behind.things(cx, look) };
+        let under = |painter: &Painter, camera: &Camera| behind::paint(&things, ink, painter, camera);
+        let GlyphCraftApp { view, models, sent, active_tool, tools, overlays, .. } = cx.old_window();
         let tokens = look::tokens(&models.canvas_tokens, look);
         let hinting = canvas::hinting::HintPaint { model: &models.hint_canvas, view: &view.hinting, tokens: &models.hint_tokens };
         let mut display = canvas::text::display(view);
         display.metrics_names = display.metrics;
+        display.image &= self.behind.picture;
         if self.clean {
             display = canvas::Display { nodes: false, metrics: false, metrics_names: false, anchors: false, guides: false, info: false, ..display };
         }
@@ -232,6 +387,7 @@ impl Place for Draw {
             anchor: &mut overlays.anchor,
             hinting,
             in_place: true,
+            under: &under,
         };
         let id = kit::part(ui, room, "canvas", Layout::top_down(egui::Align::Min), |ui| canvas::show(ui, &mut props, sent));
         self.canvas = Some(id);
@@ -239,30 +395,22 @@ impl Place for Draw {
             // The window gives the keyboard to the paper; in Draw the canvas on it reads the keys.
             let _ = focus::request(ui.ctx(), FocusTarget::Id(id));
         }
-        if let Some(item) = sight::neighbour(ui, room, cx.old_window()) {
+        if !(self.clean || self.types) {
+            self.on_top(ui, room, cx);
+        }
+        if !self.over
+            && let Some(item) = sight::neighbour(ui, room, cx.old_window())
+        {
             cx.run("editView.setCursor", json!({ "index": item }));
         }
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        use crate::panels::{info_box, transformations};
-        let words = Env::of(ui).words::<DrawWords>();
-        // The panels bring their own titles, so they stand in the pane without a second one.
-        inset(ui, gap::L, |ui| {
-            ui.add_space(gap::M);
-            ui.spacing_mut().item_spacing = vec2(gap::S, gap::S);
-            let GlyphCraftApp { models, sent, .. } = cx.old_window();
-            info_box::body(ui, info_box::Props { model: &models.palette.info_box, clock: None, sent });
-        });
-        cx.section(ui, "transform", words.transform.as_str(), None, false, |ui, cx| {
-            ui.spacing_mut().item_spacing = vec2(gap::S, gap::S);
-            let GlyphCraftApp { models, sent, .. } = cx.old_window();
-            transformations::body(ui, transformations::Props { model: &models.palette.transform, sent });
-        });
+        self.pane(ui, cx);
     }
 
     fn weight_note(&self, view: &View, cx: &PlaceCx<'_>) -> String {
-        kit::number(view.get(&cx.focus.glyph).width.round())
+        self.thick.of(&view.get(&cx.focus.glyph), view.em()).map(|t| kit::number(t.round())).unwrap_or_default()
     }
 
     fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
@@ -274,6 +422,7 @@ impl Place for Draw {
             Hint::new("\u{2190} \u{2192} \u{2191} \u{2193}", words.key_nudge.as_str()),
             Hint::new("Shift", "\u{d7}10"),
             Hint::new("Tab", words.key_next.as_str()),
+            Hint::new("M B W U", words.key_behind.as_str()),
             Hint::new(words.key_more_keys.as_str(), words.key_more.as_str()),
             Hint::new("Space", words.key_clean.as_str()),
             Hint::new("S", words.key_space.as_str()),
@@ -282,7 +431,7 @@ impl Place for Draw {
     }
 
     /// The canvas takes its keys first: arrows, Tab, Space, Enter, Escape and the deletes. The letters come here.
-    fn key(&mut self, _: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+    fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         if press.mods != Modifiers::NONE {
             return false;
         }
@@ -290,9 +439,34 @@ impl Place for Draw {
             Key::Home => cx.run("editView.previousGlyph", json!({})),
             Key::End => cx.run("editView.nextGlyph", json!({})),
             Key::Slash => self.letters.focus_find = true,
-            key => return !press.repeat && self.bar_key(key, cx),
+            key => return !press.repeat && self.bar_key(ui, key, cx),
         }
         true
+    }
+
+    /// Weights opens a drawing of the letter here: the one of a weight in the row, or one between the weights.
+    fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
+        self.entry = None;
+        let Some(layer) = at.get("layer").and_then(Value::as_str) else { return };
+        let row = Rc::clone(&cx.view.doc.weights);
+        let drawn = |id: &str| row.iter().position(|w| w.drawn.as_deref() == Some(id));
+        if let Some(weight) = drawn(layer) {
+            self.at_layer = None;
+            cx.hold_weight(weight);
+            return;
+        }
+        let held = Arc::clone(&cx.focus.glyph);
+        let master = cx.view.doc.font.glyph(&held).and_then(|g| g.layers.iter().find(|l| l.id == layer)).map(|l| l.master.clone());
+        let Some(master) = master else { return };
+        // The canvas stays at the weight the drawing belongs to.
+        if let Some(weight) = drawn(&master) {
+            cx.hold_weight(weight);
+        }
+        self.at_layer = Some((held, layer.to_string()));
+    }
+
+    fn settle(&mut self) {
+        self.guide = None;
     }
 
     fn clean(&self) -> bool {
@@ -300,7 +474,7 @@ impl Place for Draw {
     }
 
     fn save(&self) -> Value {
-        json!({ "alone": self.word.around == Around::Nothing, "word": self.word.typed })
+        json!({ "alone": self.word.around == Around::Nothing, "word": self.word.typed, "words": self.word.lists.choice(), "stems": self.stems })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -309,6 +483,12 @@ impl Place for Draw {
         }
         if let Some(word) = state.get("word").and_then(Value::as_str) {
             self.word.typed = Some(word.chars().take(super::shared::doc::MAX_TEXT).collect());
+        }
+        if let Some(list) = state.get("words").and_then(Value::as_str) {
+            self.word.lists.choose(list);
+        }
+        if let Some(on) = state.get("stems").and_then(Value::as_bool) {
+            self.stems = on;
         }
     }
 
