@@ -58,36 +58,91 @@ traced from or redrawn after an icon of a reference app. Letters in icons are ou
 
 | Path | What | Author | Source | Licence |
 |---|---|---|---|---|
+| `assets/icons/advance.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/anchor.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/angle.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/arrows-across.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/arrows-down.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/as-stroke.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/axis.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/batch.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/bbox.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/becomes.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/below.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/beside.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/blur.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/cap-butt.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/cap-round.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/cap-square.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/changed.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/check.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/checks.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/chevron-down.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/chevron-right.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/chevron-up.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/close.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/closed-path.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/color-layer.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/compare.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/copy.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/corner.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/corner-loop.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/corner-open.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/corner-round.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/corner-sharp.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/corner-trap.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
-| `assets/icons/corner.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
+| `assets/icons/cubic.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/curvature.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/cut-out.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/cut-shape.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/dark.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/decompose.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/diameter.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/dir-ccw.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/dir-cw.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/direction.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/direction-ttb.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/display.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/distribute-h.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/distribute-v.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/empty.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/error.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/exception.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/export.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/export-off.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/eye.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
+| `assets/icons/eye-off.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/fill.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/filter.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/fit-all.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/fit-glyph.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/fit-line.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/fix.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/flip-horizontal.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/flip-vertical.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
+| `assets/icons/folder.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/font-new.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/font-size.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
+| `assets/icons/grid-snap.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/grip.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/guide.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/handle.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/handle-in.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/handle-out.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/heights.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/hint-ghost.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/hint-h.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/hint-v.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/hscale.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
+| `assets/icons/info.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/kern-group.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/kerning.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
 | `assets/icons/language.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/layer-add.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/letter-behind.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/ligature.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
+| `assets/icons/line-add.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/line-spacing.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/link.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/link-broken.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/lock.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
@@ -95,12 +150,16 @@ traced from or redrawn after an icon of a reference app. Letters in icons are ou
 | `assets/icons/marks.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
 | `assets/icons/minus.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/more.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
+| `assets/icons/move-down.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/move-up.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/node-add.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/node-corner.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/node-smooth.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/node-start.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/note-arrow.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/note-circle.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/note-select.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/numbers.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/objalign-bottom.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/objalign-hcenter.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/objalign-left.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
@@ -108,34 +167,53 @@ traced from or redrawn after an icon of a reference app. Letters in icons are ou
 | `assets/icons/objalign-top.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/objalign-vcenter.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/one-width.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/opacity.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/open-glyph.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/origin-point.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/outline.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/pane-left.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/pane-right.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/panel-history.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/panes.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/part.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
 | `assets/icons/part-add.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
+| `assets/icons/path.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/path-join.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/path-open.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/pdir-ltr.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
 | `assets/icons/pdir-rtl.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
 | `assets/icons/pf-add.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
+| `assets/icons/pf-exclude.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/pf-intersect.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/pf-subtract.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/picture.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/play.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/plus.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
+| `assets/icons/preview.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/print.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/quadratic.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/range.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/redo.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/refresh.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/reset.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/rotate-ccw.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/rotate-clockwise.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
+| `assets/icons/rotate-cw.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/save.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/scale-down.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/scale-up.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/script.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/search.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/segment-curve.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/segment-line.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/set.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/settings.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/setup.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/shapes.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/side-left.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/side-right.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/sides.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/similar.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/skew.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
 | `assets/icons/slant-down.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/slant-left.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
@@ -143,8 +221,18 @@ traced from or redrawn after an icon of a reference app. Letters in icons are ou
 | `assets/icons/slant-up.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/small-caps.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
 | `assets/icons/small-figures.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
+| `assets/icons/sort.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/stems.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/stroke-center.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/stroke-left.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/stroke-right.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/stroke-width.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/swap.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
+| `assets/icons/swap-code.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/swatches.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/tip-round.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/tip-square.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/tool-convert.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/tool-ellipse.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/tool-erase.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/tool-hand.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged; proportions after the hands of Phosphor and Tabler (MIT), no path data copied | MIT OR Apache-2.0 |
@@ -168,10 +256,15 @@ traced from or redrawn after an icon of a reference app. Letters in icons are ou
 | `assets/icons/tool-type.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
 | `assets/icons/tool-type-vertical.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
 | `assets/icons/tool-zoom.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
+| `assets/icons/transform.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/trash.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/undo.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/upside-down.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/version-add.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/view-grid.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/view-lines.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/view-list.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/view-table.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/warning.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/weights.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/weights-behind.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
