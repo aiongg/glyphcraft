@@ -1249,6 +1249,9 @@ fn settings_set(s: &mut Session, raw: &Value) -> Result<Value> {
             glyphcraft_io_glyphs::keep_mask_modes(font, from, v);
             font.source.glyphs_version = Some(v);
         }
+        if alignment.is_some() {
+            crate::stated_placement::option_chosen(font);
+        }
         let st = &mut Arc::make_mut(&mut font.info).settings;
         if let Some(v) = grid {
             put(&mut st.grid_length, v, 1.0);

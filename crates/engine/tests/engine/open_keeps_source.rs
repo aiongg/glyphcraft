@@ -1,0 +1,244 @@
+//! Opening a font changes no drawing, width or name, and a save writes only what was edited
+//! (`open.alignsCompositeMetrics`, `open.appliesNamingScheme`, `source.ufoPerFileImportOptions`).
+// Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Alignment, Anchor, Component, Font, Glyph, Layer, Path as Outline, Shape};
+use serde_json::{Value, json};
+
+fn run(s: &mut Session, id: &str, p: Value) -> Value {
+    s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
+}
+
+/// Two masters with `minus` (width 500), `equal` of two of them one over the other, which
+/// alignment would set side by side, `uni0410`, whose nice name is A-cy, and `uni04D2`, which is
+/// where alignment puts it.
+fn font() -> Font {
+    let mut f = Font::new("Kept");
+    let mut m = f.masters[0].clone();
+    m.id = "m02".into();
+    m.name = "Heavy".into();
+    Arc::make_mut(&mut f.masters).push(m);
+    for g in f.glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>() {
+        f.glyph_mut(&g).unwrap().layers.push(Layer::new("m02", 700.0));
+    }
+    let part = |glyph: &str, y: f64| Shape::Component(Component::new(glyph, 0.0, y));
+    let bar = || Shape::Path(Outline::rect(50.0, 200.0, 450.0, 260.0));
+    let glyphs: [(&str, u32, f64, Vec<Shape>); 4] = [
+        ("minus", 0x2212, 500.0, vec![bar()]),
+        ("equal", 0x3D, 500.0, vec![part("minus", -90.0), part("minus", 90.0)]),
+        ("uni0410", 0x410, 600.0, vec![Shape::Path(Outline::rect(50.0, 0.0, 550.0, 700.0))]),
+        ("uni04D2", 0x4D2, 600.0, vec![part("uni0410", 0.0)]),
+    ];
+    for (name, code, width, shapes) in glyphs {
+        let mut g = Glyph::new(name);
+        g.unicodes.push(code);
+        for id in ["m01", "m02"] {
+            let mut l = Layer::new(id, width);
+            l.shapes = shapes.clone();
+            if name == "minus" {
+                // A compiled font has mark attachment by it.
+                l.anchors.push(Anchor::new("top", 250.0, 300.0));
+            }
+            g.layers.push(l);
+        }
+        f.glyphs.push(g);
+    }
+    let mut mark = Glyph::new("dotaccentcomb");
+    mark.unicodes.push(0x307);
+    for id in ["m01", "m02"] {
+        let mut l = Layer::new(id, 0.0);
+        l.shapes.push(Shape::Path(Outline::rect(-40.0, 300.0, 40.0, 380.0)));
+        l.anchors.push(Anchor::new("_top", 0.0, 300.0));
+        mark.layers.push(l);
+    }
+    f.glyphs.push(mark);
+    f
+}
+
+/// The font saved as `file` in an empty folder.
+fn saved(name: &str, file: &str) -> PathBuf {
+    let path = glyphcraft_testkit::temp_dir(name).join(file);
+    let mut font = font();
+    if !file.ends_with(".designspace") {
+        Arc::make_mut(&mut font.masters).pop();
+        for g in font.glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>() {
+            font.glyph_mut(&g).unwrap().layers.retain(|l| l.master == "m01");
+        }
+    }
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    run(&mut s, "file.saveAs", json!({ "path": path }));
+    path
+}
+
+/// Every file beside `path`, with its contents.
+fn files(path: &Path) -> BTreeMap<String, Vec<u8>> {
+    fn walk(dir: &Path, root: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                walk(&p, root, out);
+            } else {
+                out.insert(p.strip_prefix(root).unwrap().to_string_lossy().into_owned(), std::fs::read(&p).unwrap());
+            }
+        }
+    }
+    let root = path.parent().unwrap();
+    let mut out = BTreeMap::new();
+    walk(root, root, &mut out);
+    out
+}
+
+/// The file names (without folders) that differ, are new or are gone; sorted, each once.
+fn changed(before: &BTreeMap<String, Vec<u8>>, after: &BTreeMap<String, Vec<u8>>) -> Vec<String> {
+    let mut out: Vec<String> = before
+        .keys()
+        .chain(after.keys())
+        .filter(|k| before.get(*k) != after.get(*k))
+        .map(|k| k.rsplit(['/', '\\']).next().unwrap().to_string())
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The width and the components' places and alignments of `glyph`'s first layer.
+fn placed(s: &Session, glyph: &str) -> (f64, Vec<(f64, f64, Alignment)>) {
+    let l = &s.font().unwrap().glyph(glyph).unwrap().layers[0];
+    let part = |s: &Shape| match s {
+        Shape::Component(c) => {
+            let [.., x, y] = c.affine().as_coeffs();
+            (x, y, c.info.alignment)
+        }
+        other => panic!("{other:?}"),
+    };
+    (l.width, l.shapes.iter().map(part).collect())
+}
+
+const STACKED: [(f64, f64, Alignment); 2] = [(0.0, -90.0, Alignment::Disabled), (0.0, 90.0, Alignment::Disabled)];
+
+#[test]
+fn a_save_writes_only_the_glyphs_that_were_edited() {
+    for file in ["Kept.ufo", "Kept.designspace"] {
+        let path = saved("open-keeps-edits", file);
+        let as_read = files(&path);
+        let mut s = Session::new();
+        let r = run(&mut s, "file.open", json!({ "path": path }));
+        assert_eq!((&r["renamed"], &r["unaligned"]), (&json!(0), &json!(1)), "{file}: {r}");
+        assert_eq!(placed(&s, "equal"), (500.0, STACKED.to_vec()), "{file}");
+        assert!(!s.doc().unwrap().modified());
+        run(&mut s, "file.save", json!({}));
+        assert_eq!(changed(&as_read, &files(&path)), [""; 0], "{file}: nothing was edited");
+
+        // The composite that is not aligned stays when its base changes.
+        run(&mut s, "spacing.setWidth", json!({ "glyphs": ["minus"], "value": 520 }));
+        run(&mut s, "file.save", json!({}));
+        let first = files(&path);
+        assert_eq!(changed(&as_read, &first), ["minus.glif"], "{file}");
+        assert_eq!(placed(&s, "equal"), (500.0, STACKED.to_vec()), "{file}");
+
+        // The aligned one follows.
+        run(&mut s, "spacing.setWidth", json!({ "glyphs": ["uni0410"], "value": 620 }));
+        run(&mut s, "file.save", json!({}));
+        let second = files(&path);
+        assert_eq!(changed(&first, &second), ["uni0410.glif", "uni04D_2.glif"], "{file}");
+        assert_eq!(placed(&s, "uni04D2").0, 620.0, "{file}");
+
+        let r = run(&mut s, "file.reviewExternalChanges", json!({}));
+        assert_eq!(r["glyphs"].as_array().unwrap().iter().filter(|g| g["glyph"] == "equal").count(), 0, "{file}: {r}");
+
+        // Edited itself, the composite is written with its alignment.
+        run(&mut s, "spacing.setWidth", json!({ "glyphs": ["equal"], "value": 540 }));
+        run(&mut s, "file.save", json!({}));
+        let third = files(&path);
+        assert_eq!(changed(&second, &third), ["equal.glif"], "{file}");
+        let text = third.iter().find(|(k, _)| k.ends_with("equal.glif")).map(|(_, v)| String::from_utf8_lossy(v).into_owned()).unwrap();
+        assert!(text.contains("ComponentInfo"), "{file}: {text}");
+        run(&mut s, "edit.undo", json!({}));
+        run(&mut s, "file.save", json!({}));
+        let undone = files(&path);
+        assert!(!undone.iter().any(|(k, v)| k.ends_with("equal.glif") && String::from_utf8_lossy(v).contains("ComponentInfo")), "{file}");
+    }
+}
+
+/// With the user setting on, the option is on in the document and in no `lib.plist`, until the
+/// user sets it.
+#[test]
+fn the_setting_that_disables_alignment_is_not_written_into_the_source() {
+    let path = saved("open-keeps-setting", "Kept.designspace");
+    let as_read = files(&path);
+    let mut s = Session::new();
+    run(&mut s, "settings.set", json!({"id": "user.disableAutomaticAlignmentForImportedFiles", "value": true}));
+    run(&mut s, "file.open", json!({ "path": path }));
+    assert_eq!(s.font().unwrap().info.settings.disables_automatic_alignment, Some(true));
+    run(&mut s, "spacing.setWidth", json!({ "glyphs": ["uni0410"], "value": 620 }));
+    run(&mut s, "file.save", json!({}));
+    let edited = files(&path);
+    assert_eq!(changed(&as_read, &edited), ["uni0410.glif"]);
+    assert_eq!(placed(&s, "uni04D2").0, 600.0, "nothing is aligned");
+
+    run(&mut s, "font.settings.set", json!({ "disableAutomaticAlignment": true }));
+    run(&mut s, "file.save", json!({}));
+    assert_eq!(changed(&edited, &files(&path)), ["lib.plist"]);
+    let mut again = Session::new();
+    run(&mut again, "file.open", json!({ "path": path }));
+    assert_eq!(again.font().unwrap().info.settings.disables_automatic_alignment, Some(true));
+}
+
+/// Save As in the formats that state alignment writes what opening worked out.
+#[test]
+fn a_native_file_and_another_ufo_made_of_the_source_keep_the_placement() {
+    let path = saved("open-keeps-save-as", "Kept.ufo");
+    for other in ["Other.glyphcraft", "Other.glyphs", "Other.ufo", "Other.designspace"] {
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({ "path": path }));
+        let to = path.with_file_name(other);
+        run(&mut s, "file.saveAs", json!({ "path": to }));
+        let mut again = Session::new();
+        run(&mut again, "file.open", json!({ "path": to }));
+        assert_eq!(placed(&again, "equal"), (500.0, STACKED.to_vec()), "{other}");
+        run(&mut again, "spacing.setWidth", json!({ "glyphs": ["minus"], "value": 520 }));
+        assert_eq!(placed(&again, "equal"), (500.0, STACKED.to_vec()), "{other}");
+    }
+}
+
+/// `equal` keeps its bars one over the other in a compiled font too, with mark attachment (which
+/// opens as anchors) and without.
+#[test]
+fn a_compiled_font_keeps_its_composites_as_drawn() {
+    let dir = glyphcraft_testkit::temp_dir("open-keeps-compiled");
+    for anchors in [true, false] {
+        let mut font = font();
+        if !anchors {
+            for g in font.glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>() {
+                for l in &mut font.glyph_mut(&g).unwrap().layers {
+                    l.anchors.clear();
+                }
+            }
+        }
+        // The layers place `equal` as drawn while the source compiles.
+        for l in &mut font.glyph_mut("equal").unwrap().layers {
+            for s in &mut l.shapes {
+                if let Shape::Component(c) = s {
+                    c.info.alignment = Alignment::Disabled;
+                }
+            }
+        }
+        let mut source = Session::new();
+        source.add_document(font, None).unwrap();
+        let ttf = dir.join(format!("Kept-{anchors}.ttf"));
+        run(&mut source, "file.exportStatic", json!({ "destination": ttf }));
+        let mut s = Session::new();
+        let r = run(&mut s, "file.open", json!({ "path": ttf }));
+        assert_eq!(r["unaligned"], json!(1), "anchors {anchors}: {r}");
+        assert_eq!(placed(&s, "equal"), (500.0, STACKED.to_vec()), "anchors {anchors}");
+        run(&mut s, "spacing.setWidth", json!({ "glyphs": ["minus"], "value": 520 }));
+        assert_eq!(placed(&s, "equal"), (500.0, STACKED.to_vec()), "anchors {anchors}");
+    }
+}
