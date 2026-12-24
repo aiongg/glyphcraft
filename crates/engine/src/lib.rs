@@ -108,12 +108,21 @@ use serde_json::{Value, json};
 
 /// The registered name of the language a name's language tag (`model::LANGUAGES`) stands for: `DEU` is German.
 pub fn language_name(tag: &str) -> Option<&'static str> {
-    let bytes = tag.as_bytes();
-    let mut padded = *b"    ";
-    for (to, from) in padded.iter_mut().zip(bytes) {
+    padded(tag).and_then(glyphcraft_audit::data::tags::language_name)
+}
+
+/// The registered name of an OpenType script tag: `latn` is Latin.
+pub fn script_name(tag: &str) -> Option<&'static str> {
+    padded(tag).and_then(glyphcraft_audit::data::tags::script_name)
+}
+
+/// `tag` with spaces up to four bytes, as a font stores it.
+fn padded(tag: &str) -> Option<[u8; 4]> {
+    let mut out = *b"    ";
+    for (to, from) in out.iter_mut().zip(tag.as_bytes()) {
         *to = *from;
     }
-    if bytes.len() > padded.len() { None } else { glyphcraft_audit::data::tags::language_name(padded) }
+    (tag.len() <= out.len()).then_some(out)
 }
 
 /// The extension traits through which the command areas reach their state on a [`Session`] or a
