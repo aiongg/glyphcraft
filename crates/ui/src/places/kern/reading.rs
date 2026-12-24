@@ -20,6 +20,7 @@ use glyphcraft_textlayout::{Item, KerningMode, Layout, Options, Text, layout};
 use super::values::Pair;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::{Flow, Kind, Reads};
+use crate::places::shared::scripts::plain_beside;
 use crate::places::shared::store::View;
 
 /// Arabic letters that join the letter before them only, from the Unicode Character Database, `ArabicShaping.txt`.
@@ -280,27 +281,28 @@ fn script_of(doc: &Doc, reads: &Reads<'_>) -> Option<Script> {
 /// Two letters that stand beside a pair, the outer one first.
 pub type Beside = [Option<Arc<str>>; 2];
 
-/// The letters around a pair read from right to left, at its left and at its right. Hebrew pairs stand between het, which
-/// is straight, and samekh, which is round. Arabic ones stand between alef, dal and beh, which join where the form of the
-/// pair's letter does; nothing follows a letter that ends a word.
+/// The letters around a pair read from right to left, at its left and at its right: a straight and a round one of its
+/// script ([`plain_beside`]). In Arabic these are alef and dal, and beh, which join where the form of the pair's letter
+/// does; nothing follows a letter that ends a word.
 pub fn around(doc: &Doc, reads: &Reads<'_>) -> (Beside, Beside) {
     let letter = |c: char| doc.letter(c).cloned();
+    let held = [reads.first, reads.second].into_iter().find(|n| doc.order.flow(n) == Flow::ToLeft).and_then(|n| char_of(doc, n));
+    let Some([straight, round]) = held.and_then(|c| plain_beside(doc, &c.to_string())) else { return ([None, None], [None, None]) };
     match script_of(doc, reads) {
-        Some(Script::Hebrew) => (['ח', 'ס'].map(letter), ['ח', 'ס'].map(letter)),
         Some(Script::Arabic) => {
             let shown = |c: char, as_form: (bool, bool)| letter(c).map(|n| formed(doc, &n, as_form));
             let right =
-                if form(reads.first).is_some_and(|f| f.0) { [letter('د'), shown('ب', (false, true))] } else { [letter('ا'), letter('د')] };
+                if form(reads.first).is_some_and(|f| f.0) { [letter(round), shown('ب', (false, true))] } else { [letter(straight), letter(round)] };
             let left = if form(reads.second).is_some_and(|f| f.1) {
-                [letter('د'), shown('ا', (true, false))]
+                [letter(round), shown(straight, (true, false))]
             } else if doc.order.flow(reads.second) == Flow::ToLeft && joins(doc, plain(reads.second)) == (true, false) {
-                [letter('د'), letter('ا')]
+                [letter(round), letter(straight)]
             } else {
                 [None, None]
             };
             (left, right)
         }
-        None => ([None, None], [None, None]),
+        _ => ([straight, round].map(letter), [straight, round].map(letter)),
     }
 }
 
