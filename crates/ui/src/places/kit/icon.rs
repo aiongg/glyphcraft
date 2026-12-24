@@ -26,7 +26,16 @@ pub enum Icon {
     Gear,
     Dark,
     Check,
+    /// Moves together with other letters.
     Chain,
+    /// Only this one, although it could follow.
+    Unchain,
+    /// Cannot be changed here.
+    Lock,
+    /// Something is missing.
+    Warning,
+    /// Looked at.
+    Seen,
     Grid,
     Select,
     Pen,
@@ -100,6 +109,10 @@ impl Icon {
             Icon::Dark => "dark",
             Icon::Check => "check",
             Icon::Chain => "link",
+            Icon::Unchain => "link-broken",
+            Icon::Lock => "lock",
+            Icon::Warning => "warning",
+            Icon::Seen => "eye",
             Icon::Grid => "view-grid",
             Icon::Select => "tool-selection",
             Icon::Pen => "tool-pen",
@@ -177,6 +190,10 @@ mod tests {
             Icon::Dark,
             Icon::Check,
             Icon::Chain,
+            Icon::Unchain,
+            Icon::Lock,
+            Icon::Warning,
+            Icon::Seen,
             Icon::Grid,
             Icon::Select,
             Icon::Pen,
