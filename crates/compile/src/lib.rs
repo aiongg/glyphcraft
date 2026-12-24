@@ -80,6 +80,7 @@ pub use glyphcraft_model::ranges;
 pub mod source_filters;
 pub mod thickness;
 pub mod tt_hints;
+mod ufo_anchors;
 mod ufo_flags;
 pub mod var;
 pub mod woff_metadata;
@@ -96,6 +97,7 @@ use write_fonts::types::Tag;
 pub use glyphcraft_geom::stop;
 pub use marks::{PassedAnchors, token_values};
 pub use outline::Flavour;
+pub use ufo_anchors::keep_passed_anchors;
 
 /// Largest coordinate, in font units, an outline point may have in a TrueType outline. `glyf`
 /// stores each point as a 16-bit difference from the one before, so two points may be at most
