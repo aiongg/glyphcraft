@@ -1251,9 +1251,10 @@ fn compile_sources(t: &mut Target, run: &Run, ex: &mut Examined) {
     if flavours.is_empty() {
         return;
     }
-    let sources: Vec<Arc<Font>> = t.srcs.iter().filter(|s| s.source).map(|s| s.model.clone()).collect();
-    for font in sources {
-        let (instances, notes) = EngineServices::default().compile_all(&font, &flavours);
+    let path = |i: usize| t.fonts.get(i).and_then(|f| f.get("path")).and_then(Value::as_str).map(std::path::PathBuf::from);
+    let sources: Vec<(Arc<Font>, Option<std::path::PathBuf>)> = t.srcs.iter().filter(|s| s.source).map(|s| (s.model.clone(), path(s.font))).collect();
+    for (font, path) in sources {
+        let (instances, notes) = EngineServices::default().compile_all(&font, path.as_deref(), &flavours);
         t.notes.extend(notes);
         for flavour in &flavours {
             let (reads, reason) = match flavour {
