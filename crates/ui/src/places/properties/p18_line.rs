@@ -14,6 +14,7 @@ use super::{Of, Thing};
 use crate::places::PlaceCx;
 use crate::places::edit::Canvas;
 use crate::places::edit::texts::{At, LEADS, SIZES, Text, TextId};
+use crate::places::features::due::{self, Due, UPDATE};
 use crate::places::features::files::Files;
 use crate::places::frame::weights_row::new_style;
 use crate::places::kit::Icon;
@@ -46,6 +47,10 @@ craft::ui::words! {
         reset: "glyphcraftLine.reset" = "Reset {axis}";
         features: "glyphcraftLine.features" = "Features";
         show_features: "glyphcraftLine.showFeatures" = "Show Features";
+        reset_features: "glyphcraftLine.resetFeatures" = "Reset Features";
+        update_features: "glyphcraftLine.updateFeatures" = "Update All Features";
+        /// The features no reader switches.
+        always: "glyphcraftLine.always" = "Always on";
         language: "glyphcraftLine.language" = "Language";
         /// The language goes by the letters.
         automatic: "glyphcraftLine.automatic" = "Automatic";
@@ -62,6 +67,8 @@ craft::ui::words! {
 /// The sizes and line spacings to choose from.
 const COMMON_SIZES: [f64; 10] = [12.0, 18.0, 24.0, 36.0, 48.0, 72.0, 96.0, 128.0, 200.0, 400.0];
 const COMMON_LEADS: [f64; 6] = [100.0, 110.0, 120.0, 130.0, 150.0, 200.0];
+/// Features the shaper leaves alone until a text asks for them, although no reader switches them.
+const ASKED: [&str; 7] = ["aalt", "size", "vert", "vrt2", "vkrn", "rtlm", "rtla"];
 /// A drag of a number this long goes along a whole axis.
 const ALONG: f64 = 200.0;
 
@@ -79,6 +86,8 @@ pub struct Form {
     shapers: Shapers,
     /// The features of files and shared code, which the font's own list lacks.
     files: Files,
+    /// The automatic features whose code no longer fits the font.
+    due: Due,
     finder: Finder,
 }
 
@@ -114,25 +123,37 @@ impl Form {
         });
     }
 
-    /// A chip for each feature a reader can switch.
+    /// A chip for each feature: those a reader can switch, and folded those that always work.
     fn features(&mut self, ui: &mut Ui, text: &Text, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &LineWords) {
         self.read(ui, cx);
-        let listed = self.listed(cx);
+        let (listed, always): (Vec<_>, Vec<_>) = self.listed(cx).into_iter().partition(|(tag, _)| effects::optional(tag));
         // A line of a text can have features of its own.
         let row = canvas.held_spot().filter(|spot| spot.text == text.id).map_or(0, |spot| text.row_of(spot.item));
         let now = text.features_of(row);
-        let open = HeadIcon::new("open", Icon::Joined, words.show_features.as_str());
-        let mut pressed = None;
-        let section = Section::new("line.features", words.features.as_str()).empty(listed.is_empty()).icon(open);
-        let opened = section.show(ui, cx, |ui, _| {
-            let all: Vec<(&str, bool)> = listed.iter().map(|(tag, title)| (title.as_str(), is_on(now, tag))).collect();
-            pressed = chips(ui, &all);
-        });
-        if opened.is_some() {
-            cx.go("features", Value::Null);
+        let mut section = Section::new("line.features", words.features.as_str()).empty(listed.is_empty());
+        if !self.due.list().is_empty() {
+            section = section.icon(HeadIcon::new("update", Icon::Refresh, words.update_features.as_str()));
         }
-        if let Some((tag, _)) = pressed.and_then(|nth| listed.get(nth)) {
-            let new = with(now, tag, !is_on(now, tag));
+        section = section.icon(HeadIcon::new("reset", Icon::Reset, words.reset_features.as_str()).off(now.is_empty()));
+        section = section.icon(HeadIcon::new("open", Icon::Joined, words.show_features.as_str()));
+        let mut new = None;
+        let mut show = |ui: &mut Ui, some: &[(String, String)]| {
+            let all: Vec<(&str, bool)> = some.iter().map(|(tag, title)| (title.as_str(), is_on(now, tag))).collect();
+            if let Some((tag, _)) = chips(ui, &all).and_then(|nth| some.get(nth)) {
+                new = Some(with(now, tag, !is_on(now, tag)));
+            }
+        };
+        let pressed = section.show(ui, cx, |ui, _| show(ui, &listed));
+        if !always.is_empty() {
+            Section::new("line.always", words.always.as_str()).shut().show(ui, cx, |ui, _| show(ui, &always));
+        }
+        match pressed {
+            Some("open") => cx.go("features", Value::Null),
+            Some("update") => cx.run(UPDATE, due::params()),
+            Some("reset") => new = Some(Vec::new()),
+            _ => {}
+        }
+        if let Some(new) = new {
             canvas.look(text.id, |text| match text.own.get_mut(&row).and_then(|own| own.features.as_mut()) {
                 Some(own) => *own = new,
                 None => text.features = new,
@@ -142,6 +163,9 @@ impl Form {
 
     /// Reads which features files and shared code bring, while nothing is dragged.
     fn read(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
+        if let Some(wait) = self.due.step(cx) {
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(wait.clamp(0.05, 5.0)));
+        }
         if cx.changing() || ui.input(|i| i.pointer.any_down()) {
             return;
         }
@@ -153,15 +177,15 @@ impl Form {
         self.files.sync(cx.view.doc.id, &cx.view.doc.font.features, &setting);
     }
 
-    /// The tags and names of the features one can switch: those of the font in the order of its code, those of files, and
-    /// kerning. What always works and what is off in the font is left out.
+    /// The tags and names of the features: those of the font in the order of its code, those of files, and kerning. What is
+    /// off in the font is left out, as no text can have it.
     fn listed(&self, cx: &PlaceCx<'_>) -> Vec<(String, String)> {
         let doc = &cx.view.doc;
         let own = doc.font.features.features.iter().filter(|entry| !entry.disabled).map(|entry| entry.name.trim());
         let filed = self.files.list.iter().map(|filed| filed.tag.as_str());
         let kern = doc.kerning.is_some().then_some("kern");
         let mut out: Vec<(String, String)> = Vec::new();
-        for tag in own.chain(filed).chain(kern).filter(|tag| !tag.is_empty() && effects::optional(tag)) {
+        for tag in own.chain(filed).chain(kern).filter(|tag| !tag.is_empty()) {
             if out.iter().all(|(there, _)| there != tag) {
                 out.push((tag.to_string(), effects::title(doc, tag)));
             }
@@ -322,18 +346,23 @@ fn tag_of(feature: &str) -> &str {
     feature.strip_prefix('-').unwrap_or(feature).split('=').next().unwrap_or_default()
 }
 
-/// Whether `tag`, one a reader can switch, is on in a text with these features.
+/// Whether a text has the feature `tag` unless it says otherwise.
+fn default_on(tag: &str) -> bool {
+    effects::ON.contains(&tag) || (!effects::optional(tag) && !ASKED.contains(&tag))
+}
+
+/// Whether `tag` is on in a text with these features.
 fn is_on(features: &[String], tag: &str) -> bool {
     match features.iter().rev().find(|feature| tag_of(feature) == tag) {
         Some(feature) => !feature.starts_with('-') && !feature.ends_with("=0"),
-        None => effects::ON.contains(&tag),
+        None => default_on(tag),
     }
 }
 
 /// `features` with `tag` on or off. What is as it would be by itself is not written down.
 fn with(features: &[String], tag: &str, on: bool) -> Vec<String> {
     let mut out: Vec<String> = features.iter().filter(|feature| tag_of(feature) != tag).cloned().collect();
-    if on != effects::ON.contains(&tag) {
+    if on != default_on(tag) {
         out.push(if on { tag.to_string() } else { format!("-{tag}") });
     }
     out
@@ -341,7 +370,9 @@ fn with(features: &[String], tag: &str, on: bool) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+    use serde_json::{Value, json};
 
     use super::{is_on, with};
     use crate::places::testing::{chord, element, enter, found, go, key, press, rect, steps, window};
@@ -372,15 +403,29 @@ mod tests {
         assert_eq!(steps(&t), before);
     }
 
+    /// The features of the first line on the canvas.
+    fn features(t: &mut TestApp) -> Value {
+        let app = &mut t.app;
+        let mut places = app.places.take().unwrap();
+        let out = places.with(app, false, |place, _| crate::places::frame::work::whole("edit", place)).unwrap();
+        app.places = Some(places);
+        out["texts"]["texts"][0]["features"].clone()
+    }
+
     /// A chip has the same width on and off, so that the chips after it stay where they are.
     #[test]
-    fn a_feature_that_is_switched_keeps_the_width_of_its_chip() {
+    fn a_chip_switches_a_feature_of_the_line_and_keeps_its_width() {
         let mut t = open();
         t.ok("engine.execute", json!({"command": "font.features.addFeature", "params": {"tag": "ss01", "code": "sub n by o;"}}));
         t.frames(4);
         let before = rect(&mut t, "Stylistic Set 1");
+        let off = found(&mut t, "Reset Features");
         press(&mut t, "Stylistic Set 1");
         assert_eq!(rect(&mut t, "Stylistic Set 1"), before);
+        assert_eq!(found(&mut t, "Reset Features"), off);
+        assert_eq!(features(&mut t), json!(["ss01"]));
+        press(&mut t, "Reset Features");
+        assert_eq!(features(&mut t), json!([]));
     }
 
     #[test]
@@ -388,6 +433,7 @@ mod tests {
         let off = with(&[], "liga", false);
         assert_eq!(off, ["-liga"]);
         assert!(!is_on(&off, "liga") && is_on(&off, "kern") && !is_on(&off, "smcp"));
+        assert!(is_on(&[], "locl") && !is_on(&[], "aalt") && !is_on(&["ss01".into(), "-ss01".into()], "ss01"));
         assert!(with(&off, "liga", true).is_empty());
         assert_eq!(with(&["aalt=2".into()], "smcp", true), ["aalt=2", "smcp"]);
     }
