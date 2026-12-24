@@ -232,6 +232,36 @@ fn switching_the_option_off_moves_no_composite_that_disagreed() {
     assert_eq!(changed(&as_saved, &files(&path)), [""; 0]);
 }
 
+/// The option saved as on and switched off in the next session moves nothing that disagreed; and a
+/// composite that agrees with its edited base by the time of the save is not aligned in full then.
+#[test]
+fn what_opening_worked_out_survives_a_save_and_another_opening() {
+    let path = saved("open-keeps-reopened", "Kept.ufo");
+    let open = || {
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({ "path": path }));
+        s
+    };
+    let mut s = open();
+    run(&mut s, "font.settings.set", json!({ "disableAutomaticAlignment": true }));
+    run(&mut s, "file.save", json!({}));
+    let mut s = open();
+    let as_opened = files(&path);
+    run(&mut s, "file.save", json!({}));
+    assert_eq!(changed(&as_opened, &files(&path)), [""; 0]);
+    run(&mut s, "font.settings.set", json!({ "disableAutomaticAlignment": false }));
+    assert_eq!(placed(&s, "equal"), (500.0, STACKED.to_vec()));
+    assert_eq!(placed(&s, "uni2238"), raised(500.0));
+
+    // The dot is where the moved anchor gives, and keeps its height when the anchor moves back.
+    run(&mut s, "anchor.setPosition", json!({ "glyph": "minus", "anchor": "top", "x": 250, "y": 340 }));
+    assert_eq!(placed(&s, "uni2238"), raised(500.0));
+    run(&mut s, "file.save", json!({}));
+    let mut s = open();
+    run(&mut s, "anchor.setPosition", json!({ "glyph": "minus", "anchor": "top", "x": 250, "y": 300 }));
+    assert_eq!(placed(&s, "uni2238"), raised(500.0));
+}
+
 /// Alignment the user turns off by command is written, though the composite is where alignment
 /// puts it by now; an export of an unedited source states nothing opening worked out.
 #[test]
