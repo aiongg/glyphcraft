@@ -12,7 +12,7 @@ use crate::places::kit::{self, Chip, Icon, icon, number, press, say};
 use crate::places::shared::letters::{LetterWords, MARK_LABELS, mark_of};
 use crate::places::shared::line::Side;
 use crate::places::tokens::{Look, bold, font, gap, size};
-use crate::places::{Place as _, PlaceCx, inset};
+use crate::places::{PlaceCx, inset};
 
 /// Most letters shown beside a side: the ones that are linked, the ones that look alike, the accented ones.
 const LINKED: usize = 24;
@@ -39,7 +39,7 @@ impl Space {
                 picked = kit::chips(ui, "family", &cx.view, cx.ink, &list, 32.0, |_| ());
             });
             if let Some(name) = picked {
-                self.settle(cx);
+                self.finish(cx);
                 cx.hold(&name);
             }
         }
@@ -75,7 +75,7 @@ impl Space {
             });
         });
         if let Some(color) = set {
-            self.settle(cx);
+            self.finish(cx);
             cx.run("glyph.setColorLabel", json!({ "glyphs": [&*held], "color": color }));
         }
     }
@@ -90,7 +90,7 @@ impl Space {
         let on = self.side == side;
         let head = Rect::from_min_max(row.min, pos2(row.right() - 110.0, row.bottom()));
         if press(ui, head, cx.slot.with(("side", title)), title, true).clicked() {
-            self.settle(cx);
+            self.finish(cx);
             self.side = side;
         }
         say(ui, row.left_center(), Align2::LEFT_CENTER, title, bold(size::TEXT), if on { look.hold } else { look.text });
@@ -162,7 +162,7 @@ impl Space {
             }
         }
         if let Some(name) = picked {
-            self.settle(cx);
+            self.finish(cx);
             self.side = side;
             cx.hold(&name);
         }

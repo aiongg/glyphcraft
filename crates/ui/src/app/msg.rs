@@ -16,6 +16,11 @@ pub enum Msg {
     Shell(CommandRef),
     /// A step of an interaction: a drag previews commands on a snapshot and ends as one undo step or as nothing.
     Preview(Preview),
+    /// A step of a change a place has open. Unlike [`Msg::Preview`] it needs no glyph on the canvas, and any other
+    /// command commits it first (`GlyphCraftApp::end_change`).
+    Change(Preview),
+    /// A command a place runs whose reply comes back to it (`places::PlaceCx::ask`).
+    Ask(crate::places::Question),
     /// Pointer, modifier or key input for the active tool, in the edited glyph's font units. `drain` hands it to the
     /// toolbox, whose answer comes back as more messages.
     Tool(ToolInput),
@@ -97,7 +102,8 @@ impl Msg {
     pub fn command_id(&self) -> Option<&str> {
         match self {
             Msg::Run(command) | Msg::Shell(command) => Some(&command.id),
-            Msg::View(_) | Msg::Preview(_) | Msg::Tool(_) => None,
+            Msg::Ask(question) => Some(&question.command.id),
+            Msg::View(_) | Msg::Preview(_) | Msg::Change(_) | Msg::Tool(_) => None,
         }
     }
 }

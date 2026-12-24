@@ -1,0 +1,95 @@
+//! Space, driven the way a person or an agent does.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+use serde_json::json;
+
+use crate::places::testing::{chord, element, enter, go, key, sides, started, steps, window};
+
+#[test]
+fn a_run_of_arrows_moves_the_side_and_its_followers_as_one_step() {
+    let mut t = window();
+    let (n, h, before) = (sides(&t, "n", 0), sides(&t, "h", 0), steps(&t));
+    let bold = sides(&t, "n", 1);
+    key(&mut t, "ArrowLeft", json!({}));
+    key(&mut t, "ArrowLeft", json!({"shift": true}));
+    key(&mut t, "Tab", json!({}));
+    // One unit, then five: the left side moves out, so the room and the width grow by six.
+    assert_eq!(sides(&t, "n", 0), (n.0 + 6.0, n.1 + 6.0));
+    assert_eq!(sides(&t, "h", 0), (h.0 + 6.0, h.1 + 6.0), "h follows n");
+    assert_eq!(sides(&t, "n", 1), bold, "the other weight stays");
+    assert_eq!(steps(&t), before + 1);
+    t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+    assert_eq!((sides(&t, "n", 0), sides(&t, "h", 0)), (n, h));
+}
+
+#[test]
+fn undo_during_a_run_of_arrows_takes_that_run_back() {
+    let mut t = window();
+    let (n, before) = (sides(&t, "n", 0), steps(&t));
+    key(&mut t, "ArrowLeft", json!({}));
+    t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+    assert_eq!((sides(&t, "n", 0), steps(&t)), (n, before));
+}
+
+#[test]
+fn a_weight_between_the_drawings_moves_every_drawing_it_is_made_of() {
+    let mut t = window();
+    let (light, bold) = (sides(&t, "n", 0), sides(&t, "n", 1));
+    go(&mut t, json!({"place": "space", "glyph": "n", "weight": 1}));
+    key(&mut t, "ArrowLeft", json!({}));
+    key(&mut t, "Tab", json!({}));
+    assert_eq!(sides(&t, "n", 0).0, light.0 + 1.0);
+    assert_eq!(sides(&t, "n", 1).0, bold.0 + 1.0);
+}
+
+#[test]
+fn a_typed_number_sets_the_side_and_a_typed_letter_is_followed() {
+    let mut t = window();
+    enter(&mut t, "Left side 50", "70");
+    assert_eq!((sides(&t, "n", 0).0, sides(&t, "h", 0).0), (70.0, 70.0));
+    enter(&mut t, "Left side 70", "= o + 5");
+    assert_eq!((sides(&t, "n", 0).0, sides(&t, "h", 0).0), (45.0, 45.0), "n follows o, and h goes on following n");
+}
+
+#[test]
+fn the_undo_key_takes_back_a_run_of_arrows_open_or_done() {
+    let mut t = started();
+    let n = sides(&t, "n", 0);
+    key(&mut t, "ArrowLeft", json!({}));
+    chord(&mut t, "z");
+    assert_eq!((sides(&t, "n", 0), steps(&t)), (n, 0), "while the run is open");
+    key(&mut t, "ArrowLeft", json!({}));
+    key(&mut t, "Tab", json!({}));
+    assert_eq!(steps(&t), 1);
+    chord(&mut t, "z");
+    assert_eq!((sides(&t, "n", 0), steps(&t)), (n, 0), "after it");
+}
+
+/// The window commits the drag for a command; the button still held must not move the side again.
+#[test]
+fn a_command_during_a_drag_keeps_what_was_dragged_and_the_drag_ends() {
+    let mut t = started();
+    let n = sides(&t, "n", 0).0;
+    let id = element(&mut t, "Left side 50");
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let rect = all["elements"].as_array().unwrap().iter().find(|e| e["id"] == json!(id)).unwrap()["rect"].clone();
+    let (x, y) = (rect[0].as_f64().unwrap() as f32, rect[1].as_f64().unwrap() as f32 - 60.0);
+    let at = |dx: f32| egui::pos2(x + dx, y);
+    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    t.frame_with(vec![egui::Event::PointerMoved(at(0.0))]);
+    t.frame_with(vec![button(at(0.0), true)]);
+    for dx in [-8.0, -16.0, -24.0] {
+        t.frame_with(vec![egui::Event::PointerMoved(at(dx))]);
+    }
+    t.frames(2);
+    let dragged = sides(&t, "n", 0).0;
+    assert!(dragged > n, "the drag shows: {n} {dragged}");
+    t.ok("engine.execute", json!({"command": "glyph.setColorLabel", "params": {"glyphs": ["o"], "color": 1}}));
+    assert_eq!(steps(&t), 2, "the drag and the command");
+    for dx in [-32.0, -40.0] {
+        t.frame_with(vec![egui::Event::PointerMoved(at(dx))]);
+    }
+    t.frame_with(vec![button(at(-40.0), false)]);
+    t.frames(2);
+    assert_eq!((sides(&t, "n", 0).0, steps(&t)), (dragged, 2));
+}

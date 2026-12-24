@@ -226,8 +226,8 @@ impl Space {
             .change
             .as_ref()
             .is_some_and(|c| c.glyph == glyph && c.weight == weight && c.side == self.side && matches!(c.how, How::Drag) == matches!(how, How::Drag));
-        if !goes_on {
-            self.settle(cx);
+        if !goes_on && self.change.take().is_some() {
+            cx.commit();
         }
         let label = fill(words.space_of.as_str(), "letter", &cx.view.doc.show(&glyph));
         let links = self.links(cx);
@@ -237,6 +237,12 @@ impl Space {
         }
         cx.preview(links::shift(&cx.view.doc.font, &links, &at, &glyph, self.side, delta, &label));
         self.change = Some(Change { glyph, weight, side: self.side, delta, how });
+    }
+
+    /// Makes what is under way an undo step now, so that the next pass reads the font with it.
+    fn finish(&mut self, cx: &mut PlaceCx<'_>) {
+        cx.commit();
+        self.settle();
     }
 
     /// The units a press moves by.
@@ -254,7 +260,7 @@ impl Space {
 
     /// What was typed for a side: a number moves it, a letter is followed.
     fn enter(&mut self, side: Side, text: &str, cx: &mut PlaceCx<'_>, words: &SpaceWords) {
-        self.settle(cx);
+        self.finish(cx);
         self.side = side;
         let doc = Rc::clone(&cx.view.doc);
         let letter = |n: &str| {
@@ -304,7 +310,7 @@ impl Space {
 
     /// Lets `names` follow the held side. A small difference goes; a large one stays as part of what they follow.
     fn follow(&mut self, names: &[Arc<str>], side: Side, cx: &mut PlaceCx<'_>, words: &SpaceWords) {
-        self.settle(cx);
+        self.finish(cx);
         let links = self.links(cx);
         let root = links.root(&cx.focus.glyph, side);
         let own = side_of(&cx.view.get(&root.0), root.1);
@@ -326,7 +332,7 @@ impl Space {
     }
 
     fn release(&mut self, edge: links::Edge, cx: &mut PlaceCx<'_>, words: &SpaceWords) {
-        self.settle(cx);
+        self.finish(cx);
         let label = fill(words.released.as_str(), "letter", &cx.view.doc.show(&edge.0));
         let font = Arc::clone(&cx.view.doc.font);
         let command = links::release(&font, &[edge], |n, m, s| self.now(cx, n, m, s), &label);
@@ -374,7 +380,7 @@ impl Place for Space {
             (Text::Margin, words.margin.as_str(), words.margin_tip.as_str()),
         ];
         if let Some(text) = kit::segments(ui, self.text, &choices) {
-            self.settle(cx);
+            self.finish(cx);
             self.text = text;
             self.typing = None;
         }
@@ -398,7 +404,7 @@ impl Place for Space {
     fn left(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let held = Arc::clone(&cx.focus.glyph);
         if let Some(name) = self.letters.show(ui, &cx.view, cx.ink, &held, Some(&both_sides)) {
-            self.settle(cx);
+            self.finish(cx);
             cx.hold(&name);
         }
     }
@@ -411,7 +417,7 @@ impl Place for Space {
         if let Some(Change { how: How::Presses { at }, .. }) = &self.change {
             let left = at + RUN - ui.input(|i| i.time);
             if left <= 0.0 {
-                self.settle(cx);
+                self.finish(cx);
             } else {
                 ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left + 0.01));
             }
@@ -471,12 +477,12 @@ impl Place for Space {
                 let by = if press.key == Key::ArrowDown { 1 } else { -1 };
                 let order = Rc::clone(&cx.view.doc.order);
                 if let Some(next) = self.letters.next(&order, &cx.focus.glyph, by) {
-                    self.settle(cx);
+                    self.finish(cx);
                     cx.hold(&next);
                 }
             }
             Key::Tab => {
-                self.settle(cx);
+                self.finish(cx);
                 self.side = self.side.other();
             }
             Key::Equals => self.ask = Some(self.side),
@@ -505,10 +511,9 @@ impl Place for Space {
         self.clean
     }
 
-    fn settle(&mut self, cx: &mut PlaceCx<'_>) {
-        if self.change.take().is_some() {
-            cx.commit();
-        }
+    fn settle(&mut self) {
+        self.change = None;
+        self.drag = None;
     }
 
     fn save(&self) -> Value {
@@ -534,3 +539,6 @@ impl Place for Space {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
