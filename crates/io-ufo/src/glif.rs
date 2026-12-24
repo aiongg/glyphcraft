@@ -72,7 +72,7 @@ use glyphcraft_model::{
     Anchor, AnchorInfo, ColorLabel, Component, Extra, Family, Guide, Image, Layer, MAX_COORDINATE, MAX_LAYER_GUIDES, Node, NodeInfo, NodeKind, Path,
     Rare, RawShape, Shape, Transform, UserData, guide_follow,
 };
-use glyphcraft_plist::xml::{self, Element, Node as XNode};
+use glyphcraft_plist::xml::{self, AttrKind, Element, Node as XNode};
 use glyphcraft_plist::{Array, Dict, Layout, Number, Str, Value, xmlplist};
 
 use crate::{Result, UfoError, bad, valid};
@@ -485,10 +485,21 @@ fn apply_source(el: &mut Element, source: Option<&str>, x: Option<&Extra>) {
     for name in not_counted {
         parsed.remove_attr(&name);
     }
-    if xml::same_attributes(&parsed, el) {
+    let element = el.name();
+    if xml::same_attributes(&parsed, el, |name| attr_kind(element, name)) {
         el.set_start_source(src);
     } else {
         spell_as_read(el, &parsed);
+    }
+}
+
+/// What the attribute `name` of a GLIF element holds. One the format does not give the element is text.
+fn attr_kind(element: &str, name: &str) -> AttrKind {
+    match (element, name) {
+        ("glyph", "format") => AttrKind::Number,
+        ("unicode", "hex") => AttrKind::Hex,
+        _ if NUMBERS.contains(&name) && format_attributes(element, 2).contains(&name) => AttrKind::Number,
+        _ => AttrKind::Text,
     }
 }
 
@@ -1593,6 +1604,81 @@ mod tests {
         let out = write(Head::of(&g), &g.layer, 2, &g.style).unwrap();
         assert!(out.contains("<point x=\"448\" y=\"434\" type=\"line\"/>"), "{out}");
         assert!(out.contains("<point y='520' x=\"250\"/>"), "an untouched point keeps its spelling");
+    }
+
+    /// Names, identifiers and other text that read as equal numbers are still different texts, while the
+    /// numbers of the same tag keep the file's spelling.
+    #[test]
+    fn a_text_changed_to_another_spelling_of_one_number_is_written() {
+        type Edit = fn(&mut Glif);
+        fn path(g: &mut Glif) -> &mut Path {
+            g.layer.shapes.iter_mut().find_map(|s| if let Shape::Path(p) = s { Some(p) } else { None }).unwrap()
+        }
+        fn component(g: &mut Glif) -> &mut Component {
+            g.layer.shapes.iter_mut().find_map(|s| if let Shape::Component(c) = s { Some(c) } else { None }).unwrap()
+        }
+        // What is edited, the tag in the file, and the tag written.
+        let cases: [(&str, &str, &str, Edit); 9] = [
+            ("glyph name", "<glyph format=\"2\" name=\"1\">", "<glyph name=\"1.0\" format=\"2\">", |g| g.name = "1.0".into()),
+            ("anchor name", "<anchor name=\"1\" x=\"1105\" y=\"10.0\"/>", "<anchor x=\"1105\" y=\"10.0\" name=\"1.0\"/>", |g| {
+                g.layer.anchors[0].name = "1.0".into();
+            }),
+            (
+                "anchor identifier",
+                "<anchor identifier=\"1\" x=\"1105\" y=\"10.0\" name=\"top\"/>",
+                "<anchor x=\"1105\" y=\"10.0\" name=\"top\" identifier=\"1.0\"/>",
+                |g| g.layer.anchors[0].info.identifier = Some("1.0".into()),
+            ),
+            (
+                "guide name",
+                "<guideline name=\"1\" x=\"1105\" y=\"10.0\" angle=\"30\"/>",
+                "<guideline x=\"1105\" y=\"10.0\" angle=\"30\" name=\"1.0\"/>",
+                |g| g.layer.info.guides[0].name = Some("1.0".into()),
+            ),
+            (
+                "point name",
+                "<point name=\"1\" x=\"1105\" y=\"10.0\" type=\"line\"/>",
+                "<point x=\"1105\" y=\"10.0\" type=\"line\" name=\"1.0\"/>",
+                |g| path(g).nodes[0].info.name = Some("1.0".into()),
+            ),
+            (
+                "point identifier",
+                "<point identifier=\"1\" x=\"1105\" y=\"10.0\" type=\"line\"/>",
+                "<point x=\"1105\" y=\"10.0\" type=\"line\" identifier=\"1.0\"/>",
+                |g| path(g).nodes[0].info.identifier = Some("1.0".into()),
+            ),
+            ("contour identifier", "<contour identifier='1'>", "<contour identifier=\"1.0\">", |g| path(g).info.identifier = Some("1.0".into())),
+            (
+                "component base",
+                "<component xOffset=\"1105\" yOffset=\"10.0\" base=\"1\"/>",
+                "<component base=\"1.0\" xOffset=\"1105\" yOffset=\"10.0\"/>",
+                |g| component(g).glyph = "1.0".into(),
+            ),
+            (
+                "component identifier",
+                "<component identifier=\"1\" base=\"a\" xOffset=\"1105\" yOffset=\"10.0\"/>",
+                "<component base=\"a\" xOffset=\"1105\" yOffset=\"10.0\" identifier=\"1.0\"/>",
+                |g| component(g).info.identifier = Some("1.0".into()),
+            ),
+        ];
+        for (what, tag, written, edit) in cases {
+            let is = |name: &str| tag.starts_with(&format!("<{name} "));
+            let or = |name: &str, plain: &str| if is(name) { tag.to_string() } else { plain.to_string() };
+            let text = format!(
+                "<?xml version='1.0' encoding='UTF-8'?>\n{}\n  {}\n  {}\n  <outline>\n    {}\n      {}\n      <point x=\"3\" y=\"4\" type=\"line\"/>\n    </contour>\n    {}\n  </outline>\n</glyph>\n",
+                or("glyph", "<glyph name=\"a\" format=\"2\">"),
+                or("guideline", "<guideline x=\"5\" y=\"6\" angle=\"30\"/>"),
+                or("anchor", "<anchor x=\"7\" y=\"8\" name=\"bottom\"/>"),
+                or("contour", "<contour>"),
+                or("point", "<point x=\"1\" y=\"2\" type=\"line\"/>"),
+                or("component", "<component base=\"b\" xOffset=\"9\"/>"),
+            );
+            assert_eq!(round_trip(&text), text, "{what}: unedited");
+            let mut g = read(&text, "a.glif", "m", "m").unwrap();
+            edit(&mut g);
+            let out = write(Head::of(&g), &g.layer, 2, &g.style).unwrap();
+            assert_eq!(out, text.replace(tag, written), "{what}");
+        }
     }
 
     #[test]
