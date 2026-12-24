@@ -358,7 +358,8 @@ pub fn every_row_works(make: impl Fn() -> TestApp, open: impl Fn(&mut TestApp)) 
         let found = all["elements"].as_array().unwrap().iter().find(|e| on(e) && e["label"] == row.as_str()).unwrap();
         t.ok("ui.click", json!({"element": found["id"]}));
         t.frames(8);
-        let told = format!("{} {}", t.app.status, said(&mut t));
+        let said = said(&mut t);
+        let told = format!("{} {said}", t.app.status);
         assert!(!told.contains('`'), "{row}: {told}");
         if row.ends_with('…') {
             let shows = t.app.dialogs.open.is_some() || names(&mut t, |_| true).iter().any(|name| !before.contains(name));
