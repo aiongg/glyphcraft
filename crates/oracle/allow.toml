@@ -1039,6 +1039,7 @@ sources = [
   "glyphs2/AxisLocationInstanceWithout.glyphs",
   "glyphs2/AxisLocationNonMonotonic.glyphs",
   "glyphs2/AxisLocationOverridesMaster.glyphs",
+  "glyphs2/AxisMappingsBeyondMasters.glyphs",
   "glyphs2/BracketTestFontKerning.glyphs",
   "glyphs2/InstanceMappingBeyondMasters.glyphs",
   "glyphs2/InstanceMappingDecreasing.glyphs",
