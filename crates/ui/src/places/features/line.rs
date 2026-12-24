@@ -16,8 +16,10 @@ use super::{FeaturesPlace, FeaturesWords, SIDE, features, fill};
 use crate::app::models::font_features::FeaturesModel;
 use crate::places::PlaceCx;
 use crate::places::kit::{lay_line, say};
+use crate::places::proof::lacking::{self, Lacking};
 use crate::places::proof::set::{self, Letter, Room, SetLine, Setting};
-use crate::places::proof::{Page, effects, texts};
+use crate::places::proof::{Page, ProofWords, effects, texts};
+use crate::places::shared::doc::Doc;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, font, gap, size};
@@ -152,7 +154,7 @@ impl FeaturesPlace {
         self.set_lines(cx, setting, tried, language, text, tag.clone(), width);
         let Some(shown) = &self.shown else { return paper.top() };
 
-        let name = tag.as_deref().map(|t| title_of(model, t)).unwrap_or_default();
+        let name = tag.as_deref().map(|t| title_of(model, &cx.view.doc, t)).unwrap_or_default();
         let count = shown.changed.len();
         // A rule that is made is tried in a feature that is switched on.
         let disabled = disabled && !making;
@@ -239,11 +241,11 @@ impl FeaturesPlace {
     }
 }
 
-/// What a feature is called: its own name in the font for a set, else the registered one, else its tag.
-pub fn title_of(model: &FeaturesModel, tag: &str) -> String {
+/// What a feature is called: the name it was given in the font, else the registered one, else its tag.
+pub fn title_of(model: &FeaturesModel, doc: &Doc, tag: &str) -> String {
     let entry = model.entry.as_ref().filter(|e| e.key.name == tag);
     let own = entry.and_then(|e| e.labels.first()).map(|(_, name)| name.clone()).filter(|n| !n.trim().is_empty());
-    own.unwrap_or_else(|| effects::name(tag).to_string())
+    own.unwrap_or_else(|| effects::title(doc, tag))
 }
 
 /// The characters whose glyphs or widths differ.
@@ -282,21 +284,32 @@ impl Drawing<'_> {
         let end = y + CAPTION + HEIGHT * size_;
         // Named by its caption, so that tests, agents and screen readers read what the feature does.
         let area = Rect::from_min_size(pos2(self.left, y), vec2(self.shown.width, end - y));
-        ui.interact(area, ui.scope_id().with(("features line", caption)), Sense::hover())
-            .widget_info(|| WidgetInfo::labeled(Role::Label, true, caption));
+        let response = ui.interact(area, ui.scope_id().with(("features line", caption)), Sense::hover());
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, caption));
+        let mut lacking = Lacking::default();
         let base = y + CAPTION + BASE * size_;
         for letter in &line.letters {
             let x = self.left + letter.x as f32 * scale;
             let colour = if self.shown.changed.contains(&letter.item) { look.hold } else { look.ink };
             match &letter.source {
                 Source::Glyph(name) => {
-                    self.ink.letter(ui.painter(), &self.view.get(name), pos2(x, base - letter.y as f32 * scale), scale, colour);
+                    let (drawn, y) = (self.view.get(name), base - letter.y as f32 * scale);
+                    if let Some(why) = &drawn.lacks {
+                        lacking.add(&self.view.doc, name, why, self.view.weight().map_or("", |weight| weight.name.as_str()));
+                        lacking::sign(ui.painter(), (x, y), letter.advance as f32 * scale, size_, look.warn);
+                    } else {
+                        self.ink.letter(ui.painter(), &drawn, pos2(x, y), scale, colour);
+                    }
                 }
                 Source::Fallback(c) => {
                     let at = pos2(x + letter.advance as f32 * scale / 2.0, base - 0.35 * size_);
                     say(ui, at, Align2::CENTER_CENTER, &c.to_string(), font((size_ * 0.8).min(120.0)), look.pale);
                 }
             }
+        }
+        let says = lacking.says(&Env::of(ui).words::<ProofWords>());
+        if !says.is_empty() {
+            response.on_hover_text(says.join("\n"));
         }
         end
     }
