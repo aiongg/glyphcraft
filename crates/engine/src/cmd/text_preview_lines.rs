@@ -179,7 +179,7 @@ impl<'a> Shape<'a> {
         let (script, language) = (script.to_string(), language.to_string());
         let system = format!("{} {}", script.trim_end(), language.trim_end());
         Some(format!(
-            "Marks are not put on their letters: the font has its features for marks, but not for the language system `{system}`. Feature code lists it with `languagesystem {system};`"
+            "Marks are not put on their base glyphs: the font has its features for marks, but not for the language system `{system}`. Feature code lists it with `languagesystem {system};`"
         ))
     }
 
