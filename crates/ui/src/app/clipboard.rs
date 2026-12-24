@@ -384,6 +384,8 @@ pub fn read_waiting(app: &mut GlyphCraftApp) -> bool {
     let (Some(kind), Some(read)) = (app.clipboard.request, app.clipboard_reader) else { return false };
     app.clipboard.request = None;
     app.clipboard.asked = None;
+    // The place that has the keys may have lent the canvas to another since the command.
+    crate::places::frame::outside_command(app);
     let read = read();
     if kind == PasteKind::Paste && reads_pdf(app) {
         match &read {

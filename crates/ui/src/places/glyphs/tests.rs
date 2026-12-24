@@ -1,6 +1,7 @@
 //! Glyphs, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use craft::ui::runtime::commands::CommandRef;
 use serde_json::{Value, json};
 
 use super::data::{Cover, covers_of, drawn_in, suggested};
@@ -82,10 +83,56 @@ fn select_all_of_the_menu_chooses_what_the_grid_shows() {
     assert_eq!(names, ('a'..='z').map(String::from).collect::<Vec<_>>());
 }
 
+/// Draw beside Glyphs shows the letter chosen here, and the menus still act on what is chosen here.
+#[test]
+fn glyphs_and_draw_stand_beside_each_other() {
+    let mut t = glyphs();
+    go(&mut t, json!({"place": "draw", "second": true}));
+    t.frames(6);
+    let there = |t: &mut TestApp| {
+        let places = t.ok("ui.inspect", json!({}))["places"].clone();
+        (places["first"]["place"].clone(), places["second"]["place"].clone(), places["second"]["glyph"].clone())
+    };
+    assert_eq!(there(&mut t), (json!("glyphs"), json!("draw"), json!("n")));
+    key(&mut t, "h", json!({}));
+    t.frames(3);
+    assert_eq!((there(&mut t), t.app.view.glyph.as_deref()), ((json!("glyphs"), json!("draw"), json!("h")), Some("h")));
+    // From the menu as a click fires it: the pass between the click and the command is Draw's too.
+    t.app.fire(CommandRef::new("edit.selectAll"));
+    t.frames(4);
+    assert!(chosen(&t).len() > 50, "{:?}", chosen(&t));
+    assert_eq!(there(&mut t).0, json!("glyphs"));
+    assert!(!t.app.view.tabs.font_view_shows(), "Draw has its letter back");
+    // A command that opens a letter opens it in Draw, and Glyphs goes along.
+    t.app.fire(CommandRef::with_params("view.newTab", json!({"glyphs": ["o"]})));
+    t.frames(4);
+    assert_eq!(there(&mut t), (json!("glyphs"), json!("draw"), json!("o")));
+    // Without Draw the old window is Glyphs' again.
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": {"first": {"place": "glyphs"}}}}));
+    t.frames(4);
+    assert_eq!((there(&mut t).0, t.app.view.tabs.font_view_shows()), (json!("glyphs"), true));
+}
+
+#[test]
+fn the_grid_begins_with_the_letters_the_font_has_most_of() {
+    for (text, first_one) in [("ABab1กขค", 'ก'), ("ABCabc1กข", 'A')] {
+        let mut t = glyphs();
+        t.app.session = font_of(&text.chars().map(u32::from).collect::<Vec<_>>(), &[]);
+        t.frames(3);
+        key(&mut t, "End", json!({}));
+        key(&mut t, "Home", json!({}));
+        assert_eq!(first(&mut t)["glyph"], json!(format!("uni{:04X}", u32::from(first_one))), "{text}");
+    }
+}
+
 #[test]
 fn name_code_and_width_are_typed_over_where_they_stand() {
     let mut t = glyphs();
-    enter(&mut t, "Width", "500");
+    // The edges of the panes have names that begin with the same word.
+    let width = called(&mut t, "Width").remove(0);
+    click(&mut t, &width);
+    t.ok("ui.text", json!({"text": "500"}));
+    key(&mut t, "Return", json!({}));
     assert_eq!(sides(&t, "n", 0).1, 500.0);
     enter(&mut t, "Code U+006E", "006F");
     let codes = |t: &TestApp, name: &str| t.app.session.font().unwrap().glyph(name).unwrap().unicodes.clone();

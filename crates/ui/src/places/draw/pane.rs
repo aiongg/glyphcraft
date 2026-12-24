@@ -8,13 +8,15 @@ use std::sync::Arc;
 use craft::behavior::kurbo::Shape as _;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
+use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Align, Align2, Layout, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
-use glyphcraft_tools::{Item, Selection};
+use glyphcraft_tools::{Item, Selection, guide_drag};
 use serde_json::{Value, json};
 
 use super::behind::related;
 use super::{Draw, DrawWords, stems};
+use crate::app::models::guide_box::GuideBox;
 use crate::app::models::palette::{InfoBoxModel, SelectionKind, StrokeModel, Targets};
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::{info_box, transformations};
@@ -36,6 +38,8 @@ const ANCHORS: usize = 32;
 const RELATED: usize = 3;
 /// Most points of one kind of fault that are selected at once.
 const FAULTY: usize = 2_000;
+/// Longest name of a guide, in characters.
+const GUIDE_NAME: usize = 256;
 /// The sizes of letters in the pane, in points per em.
 const LETTER: f32 = 34.0;
 const LARGE: f32 = 72.0;
@@ -93,6 +97,14 @@ fn drawings(font: &Font, glyph: &Glyph, shapes: &[usize], like: fn(&Shape) -> bo
     font.masters.iter().filter_map(|m| glyph.layer(&m.id)).filter(fits).map(|l| l.id.clone()).collect()
 }
 
+/// Enter in a field gives the keyboard back to the paper: Space, the arrows and the keys of the tools work there at once.
+/// Tab and a press elsewhere went on to where they lead.
+fn back_to_paper(ui: &Ui, cx: &PlaceCx<'_>, typed: &kit::Typed) {
+    if typed.entered.is_some() && typed.has_focus {
+        let _ = focus::request(ui.ctx(), FocusTarget::Id(cx.slot.with("canvas")));
+    }
+}
+
 /// A field with its name before it. Returns the number that was entered.
 fn field(ui: &mut Ui, cx: &mut PlaceCx<'_>, rect: Rect, name: &str, now: Option<f64>, words: &DrawWords) -> Option<f64> {
     let look = Look::of(ui);
@@ -100,7 +112,37 @@ fn field(ui: &mut Ui, cx: &mut PlaceCx<'_>, rect: Rect, name: &str, now: Option<
     let room = Rect::from_min_max(pos2(rect.left() + 18.0, rect.top()), rect.max);
     let text = now.map(number).unwrap_or_default();
     let typed = kit::typed(ui, room, cx.slot.with(("field", name)), name, &text, "", false);
+    back_to_paper(ui, cx, &typed);
     let entered = value(&typed.entered?);
+    if entered.is_none() {
+        cx.say(words.no_number.as_str());
+    }
+    entered
+}
+
+/// A row with its name at the left. Returns the room at its right, for what is there.
+fn named_row(ui: &mut Ui, name: &str) -> Rect {
+    let row = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+    ui.add_space(gap::XS);
+    say(ui, row.left_center(), Align2::LEFT_CENTER, name, font(size::TEXT), Look::of(ui).text);
+    Rect::from_min_max(pos2(row.right() - 104.0, row.top()), row.max)
+}
+
+/// A value one can only read.
+fn fact(ui: &mut Ui, name: &str, value: &str) {
+    let room = named_row(ui, name);
+    say(ui, room.right_center(), Align2::RIGHT_CENTER, value, font(size::TEXT), Look::of(ui).quiet);
+}
+
+/// A row with a field. Returns what was entered.
+fn typed_row(ui: &mut Ui, cx: &PlaceCx<'_>, name: &str, now: &str) -> Option<String> {
+    let room = named_row(ui, name);
+    kit::typed(ui, room, cx.slot.with(("row", name)), name, now, "", false).entered
+}
+
+/// A row with a number. Returns the one that was entered.
+fn typed_number(ui: &mut Ui, cx: &mut PlaceCx<'_>, name: &str, now: f64, words: &DrawWords) -> Option<f64> {
+    let entered = value(&typed_row(ui, cx, name, &number(now))?);
     if entered.is_none() {
         cx.say(words.no_number.as_str());
     }
@@ -198,9 +240,15 @@ impl Draw {
     /// What is selected: where it is, how large, mirror and turn. With nothing selected it is the whole letter.
     fn thing(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, layer: &Layer, words: &DrawWords) {
         let info = InfoBoxModel::clone(&cx.old_window().models.palette.info_box);
+        if let Some(guide) = &info.guide {
+            let held = cx.old_window().tools.selection.guides.iter().next().copied();
+            if held.is_some_and(|g| cx.old_window().tools.selection == Selection::from_items([Item::Guide(g)])) {
+                Self::guide(ui, cx, guide, words);
+                return;
+            }
+        }
         // What only today's box can say and set.
-        let special = info.guide.is_some()
-            || info.image.is_some()
+        let special = info.image.is_some()
             || info.corner.is_some()
             || info.cap.is_some()
             || info.segment.is_some()
@@ -226,7 +274,6 @@ impl Draw {
                 let sizes = (!point && s.anchor.is_none()).then_some((s.width, s.height));
                 (head, (s.x, s.y), sizes, Some(s.place.clone()))
             }
-            None if info.guide.is_some() => (words.guide.as_str().to_string(), (None, None), None, None),
             None => {
                 let whole = json!({
                     "glyph": &*cx.focus.glyph,
@@ -275,21 +322,6 @@ impl Draw {
                     }
                 }
             }
-            if let Some(guide) = &info.guide
-                && !guide.locked
-            {
-                let whose = [(false, words.guide_here.as_str(), ""), (true, words.guide_every.as_str(), words.guide_every_tip.as_str())];
-                if let Some(every) = kit::segments(ui, guide.global, &whose)
-                    && every != guide.global
-                {
-                    let mut params = guide.target.with(json!({}));
-                    if let Some(params) = params.as_object_mut() {
-                        let one = params.remove("guide");
-                        params.insert("guides".into(), json!([one]));
-                    }
-                    act = Some(CommandRef::with_params(if every { "guide.makeGlobal" } else { "guide.makeLocal" }, params));
-                }
-            }
             ui.add_space(gap::S);
             let whole = cx.old_window().models.palette.transform.targets.clone();
             let row = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
@@ -320,6 +352,53 @@ impl Draw {
                 ui.spacing_mut().item_spacing = vec2(gap::S, gap::S);
                 let GlyphCraftApp { models, sent, .. } = cx.old_window();
                 info_box::body(ui, info_box::Props { model: &models.palette.info_box, clock: None, sent });
+            }
+        });
+    }
+
+    /// The one selected guide: where it is, its angle, its name, whether it measures the letter, and whose it is.
+    fn guide(ui: &mut Ui, cx: &mut PlaceCx<'_>, guide: &GuideBox, words: &DrawWords) {
+        cx.section(ui, "guide", words.guide.as_str(), None, false, |ui, cx| {
+            if guide.locked {
+                for (name, now) in [("X", guide.x), ("Y", guide.y), (words.guide_angle.as_str(), guide.angle)] {
+                    fact(ui, name, &number(now));
+                }
+                return;
+            }
+            let mut set: Option<Value> = None;
+            // A guide that lies straight is moved up and down, one that stands straight sideways.
+            let straight = guide.angle.rem_euclid(90.0) == 0.0;
+            let lies = guide_drag::lies(guide.angle);
+            for (name, key, now, shown) in [("X", "x", guide.x, !(straight && lies)), ("Y", "y", guide.y, !straight || lies)] {
+                if shown && let Some(to) = typed_number(ui, cx, name, now, words) {
+                    set = Some(json!({ key: to }));
+                }
+            }
+            if guide.angle_locked {
+                fact(ui, words.guide_angle.as_str(), &number(guide.angle));
+            } else if let Some(angle) = typed_number(ui, cx, words.guide_angle.as_str(), guide.angle, words) {
+                set = Some(json!({ "angle": angle }));
+            }
+            if let Some(name) = typed_row(ui, cx, words.guide_name.as_str(), &guide.name) {
+                set = Some(json!({ "name": name.trim().chars().take(GUIDE_NAME).collect::<String>() }));
+            }
+            ui.add_space(gap::XS);
+            if kit::switch(ui, words.guide_measures.as_str(), guide.measurement) {
+                set = Some(json!({ "measurement": !guide.measurement }));
+            }
+            ui.add_space(gap::XS);
+            let whose = [(false, words.guide_here.as_str(), ""), (true, words.guide_every.as_str(), words.guide_every_tip.as_str())];
+            if let Some(every) = kit::segments(ui, guide.global, &whose)
+                && every != guide.global
+            {
+                let mut params = guide.target.with(json!({}));
+                if let Some(params) = params.as_object_mut() {
+                    let one = params.remove("guide");
+                    params.insert("guides".into(), json!([one]));
+                }
+                cx.edit(CommandRef::with_params(if every { "guide.makeGlobal" } else { "guide.makeLocal" }, params));
+            } else if let Some(set) = set {
+                cx.edit(CommandRef::with_params("guide.setProperties", guide.target.with(set)));
             }
         });
     }
@@ -361,6 +440,7 @@ impl Draw {
                 let room = Rect::from_min_max(pos2(row.right() - 104.0, row.top()), row.max);
                 let now = stroke.width.map(number).unwrap_or_default();
                 let typed = kit::typed(ui, room, cx.slot.with("line width"), words.thickness.as_str(), &now, "", false);
+                back_to_paper(ui, cx, &typed);
                 if let Some(text) = typed.entered {
                     match value(&text).filter(|w| *w > 0.0) {
                         // The width is this weight's own.
