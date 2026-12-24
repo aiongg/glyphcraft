@@ -685,7 +685,6 @@ impl Canvas {
         }
     }
 
-    /// The letters that show, without the one today's canvas draws (`skip`).
     /// Takes what was painted so far back out of the pass, for a canvas that covers the paper.
     fn lift(&mut self, ctx: &egui::Context) -> Vec<Shape> {
         let Some((layer, range)) = self.painted.take() else { return Vec::new() };
@@ -700,6 +699,7 @@ impl Canvas {
         })
     }
 
+    /// The letters that show, without the one today's canvas draws (`skip`).
     fn paint_letters(&self, painter: &Painter, look: &Look, ink: &Ink, skip: Option<Spot>) {
         let skip = skip.and_then(|spot| self.laid.find(spot));
         let seen = self.laid.seen(&self.eye);
