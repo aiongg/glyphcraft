@@ -41,11 +41,13 @@ pub struct Editing {
     plan: Option<Plan>,
     /// The joined forms of the letters of the group that are in none, for the font they were looked up in.
     forms: Option<(Arc<Font>, Vec<Arc<str>>)>,
+    /// The field for letters asks for the keyboard, until it has it.
+    take: bool,
 }
 
 impl Editing {
     pub fn new(side: Side) -> Editing {
-        Editing { side, add: Vec::new(), out: Vec::new(), whole: false, plan: None, forms: None }
+        Editing { side, add: Vec::new(), out: Vec::new(), whole: false, plan: None, forms: None, take: true }
     }
 
     /// Picks letters to come into the group of `letter`; those that are in it already stay as they are.
@@ -227,7 +229,8 @@ impl Kern {
         let mut done = false;
         let rect = ui.allocate_space(vec2(ui.available_width(), 30.0)).1;
         let id = cx.slot.with(("kern add", side == Side::Left));
-        let typed = kit::typed(ui, rect, id, words.type_letters.as_str(), "", words.type_letters.as_str(), false);
+        let typed = kit::typed(ui, rect, id, words.type_letters.as_str(), "", words.type_letters.as_str(), editing.take);
+        editing.take &= !typed.has_focus;
         if let Some(text) = typed.entered {
             editing.add_letters(&t.view, &letter, t.view.doc.letters(&text));
         }
@@ -276,6 +279,12 @@ impl Kern {
         if !done {
             self.editing = Some(editing);
         }
+    }
+
+    /// Begins a change of the group with `name` picked to go out of it: what that changes shows before it is done.
+    pub(super) fn take_out(&mut self, side: Side, name: Arc<str>, cx: &mut PlaceCx<'_>) {
+        self.finish(cx);
+        self.editing = Some(Editing { out: vec![name], take: false, ..Editing::new(side) });
     }
 
     /// Picks a letter of the group to go out of it, or lets a picked one stay.

@@ -16,7 +16,7 @@ use super::{Kern, Target};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
-use crate::places::testing::{drag, element, enter, font, font_of, found, go, hover, key, masters, press, rect, steps};
+use crate::places::testing::{clashes, drag, element, enter, font, font_of, found, go, hover, key, masters, press, rect, steps};
 use crate::testing::TestApp;
 
 /// What applies between two letters in a drawing, the one read first first.
@@ -222,6 +222,71 @@ fn a_letter_pressed_in_its_group_is_taken_out() {
     let font = t.app.session.font().unwrap();
     let group = |name: &str| GroupSide::Right.of(&font.glyph(name).unwrap().kern_groups).map(str::to_string);
     assert_eq!((group("n").as_deref(), group("h")), (Some("n"), None));
+}
+
+fn group_of(t: &TestApp, name: &str) -> Option<String> {
+    GroupSide::Right.of(&t.app.session.font().unwrap().glyph(name).unwrap().kern_groups).map(str::to_string)
+}
+
+/// A right click on a letter of a group takes it out: in Properties once the button says so, in All groups at once.
+#[test]
+fn a_right_click_takes_a_letter_out_of_its_group() {
+    let mut t = started(font(), "n", "o");
+    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h", "H"], "group": "n"}));
+    let right = |t: &mut TestApp, name: &str| {
+        // The letter stands in the list of letters too; Properties is at the right.
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let named = all["elements"].as_array().unwrap().iter().filter(|e| e["visible"] == true && e["label"] == name);
+        let last = named.max_by(|a, b| a["rect"][0].as_f64().unwrap().total_cmp(&b["rect"][0].as_f64().unwrap())).unwrap();
+        t.ok("ui.click", json!({"element": last["id"], "button": "right"}));
+        t.frames(4);
+    };
+    right(&mut t, "h");
+    assert_eq!(group_of(&t, "h").as_deref(), Some("n"), "it shows first what that changes");
+    press(&mut t, "Take out h");
+    assert_eq!((group_of(&t, "h"), group_of(&t, "n").as_deref()), (None, Some("n")));
+    key(&mut t, "G", json!({}));
+    let before = steps(&t);
+    right(&mut t, "H");
+    assert_eq!((group_of(&t, "H"), group_of(&t, "n").as_deref(), steps(&t)), (None, Some("n"), before + 1));
+}
+
+/// Delete with Alt on the canvas takes the held pair out of every weight, not points out of a drawing.
+#[test]
+fn delete_with_alt_on_the_canvas_takes_the_pair_out_of_every_weight() {
+    let mut t = started(font(), "n", "o");
+    for master in masters(&t.app.session) {
+        run(&mut t, "kerning.setPair", json!({"left": "n", "right": "o", "value": -30, "master": master}));
+    }
+    key(&mut t, "Delete", json!({"alt": true}));
+    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "n", "o", 1)), (None, None));
+}
+
+/// The plus of a group makes its field ready to type.
+#[test]
+fn letters_are_typed_at_once_after_the_plus() {
+    let mut t = started(font(), "n", "o");
+    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n"], "group": "n"}));
+    press(&mut t, "n: change group");
+    t.ok("ui.text", json!({"text": "h"}));
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(3);
+    press(&mut t, "Add h");
+    assert_eq!(group_of(&t, "h").as_deref(), Some("n"));
+}
+
+#[test]
+fn every_control_of_all_groups_has_an_id_of_its_own() {
+    let mut t = started(font(), "n", "o");
+    for name in ["n", "h", "H", "o"] {
+        run(&mut t, "kerning.setRightGroup", json!({"glyphs": [name], "group": name}));
+        run(&mut t, "kerning.setPair", json!({"left": format!("@{name}"), "right": "o", "value": -30}));
+    }
+    t.ok("ui.key", json!({"key": "G"}));
+    for _ in 0..6 {
+        t.frame();
+        assert_eq!(clashes(&t), [""; 0]);
+    }
 }
 
 /// Whether a control whose name starts with `name` shows without scrolling.

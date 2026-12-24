@@ -9,7 +9,7 @@ use egui::{Align2, Id, Rect, StrokeKind, Ui, Vec2, pos2, vec2};
 use super::super::Canvas;
 use super::between::Between;
 use super::sides::Kind;
-use super::{Held, Space, SpaceToolWords, Typing, fill, held, side_of};
+use super::{Held, Space, SpaceToolWords, Tie, Typing, fill, held, side_of};
 use crate::places::kit::{self, Chip, Icon, Typed, number, press, say};
 use crate::places::shared::line::Side;
 use crate::places::shared::words::PICKER;
@@ -63,8 +63,9 @@ pub(super) fn options(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
         tool.typed_value(Typing::Width, &typed, canvas, cx, &words);
         let (kin, free) = tool.same(&one, cx);
         if kin.len() + free.len() > 1 {
-            if together(ui, cx, kin.len(), free.len(), "row", &words) {
-                tool.together(!free.is_empty(), canvas, cx, &words);
+            let tie = tool.tie(&one, &kin, &free);
+            if together(ui, cx, &one.name, (kin.len(), free.len()), tie, "row", &words) {
+                tool.set_tie(tie, canvas, cx, &words);
             }
             ui.add_space(gap::M);
         }
@@ -160,14 +161,18 @@ fn notes(side: Side, ui: &mut Ui, one: &Held, kind: &Kind, cx: &PlaceCx<'_>, wor
     picked
 }
 
-/// The sign of how many of the letters with the same side move together. Returns whether it was pressed, which links all
-/// of them or lets them go.
-fn together(ui: &mut Ui, cx: &PlaceCx<'_>, kin: usize, free: usize, at: &str, words: &SpaceToolWords) -> bool {
-    let text = if free == 0 { kin.to_string() } else { format!("{kin} / {}", kin + free) };
-    let name = if free == 0 { words.alone.as_str() } else { words.together.as_str() };
+/// The sign of the letters with the same side as `letter`, of which `kin` move together and `free` do not: it says what a
+/// press does. Returns whether it was pressed.
+fn together(ui: &mut Ui, cx: &PlaceCx<'_>, letter: &str, (kin, free): (usize, usize), tie: Tie, at: &str, words: &SpaceToolWords) -> bool {
+    let text = match tie {
+        Tie::Together if kin > 1 => fill(words.tie_more.as_str(), "count", &free.to_string()),
+        Tie::Together => fill(words.tie.as_str(), "count", &(kin + free).to_string()),
+        Tie::Alone => fill(words.untie.as_str(), "letter", &cx.view.doc.show(letter)),
+        Tie::Apart => fill(words.untie_all.as_str(), "count", &kin.to_string()),
+    };
     let room = vec2(kit::badge_size(ui, &text).x, size::control());
     let rect = ui.allocate_space(room).1;
-    kit::badge(ui, rect.center(), cx.slot.with(("edit space together", at)), kin <= 1, &text, name, "", true).clicked()
+    kit::badge(ui, rect.center(), cx.slot.with(("edit space together", at)), kin <= 1, &text, &text, "", true).clicked()
 }
 
 /// What a press beside a side that follows another asks for.
@@ -324,8 +329,16 @@ fn same(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, one: &Held, cx: &mut
     cx.section(ui, "edit.space.same", head, None, false, |ui, cx| {
         let picked = kit::chips(ui, "same side", &one.view, cx.ink, &list, LETTER, |_| ());
         ui.add_space(gap::XS);
-        if together(ui, cx, kin.len(), free.len(), "page", words) {
-            tool.together(!free.is_empty(), canvas, cx, words);
+        let tie = tool.tie(one, &kin, &free);
+        if together(ui, cx, &one.name, (kin.len(), free.len()), tie, "page", words) {
+            tool.set_tie(tie, canvas, cx, words);
+        }
+        // The sign lets the held letter alone go: the others have a button.
+        if tie == Tie::Alone && kin.len() > 2 {
+            ui.add_space(gap::XS);
+            if kit::button(ui, &fill(words.untie_all.as_str(), "count", &kin.len().to_string()), false, true).clicked() {
+                tool.set_tie(Tie::Apart, canvas, cx, words);
+            }
         }
         if let Some(name) = picked {
             tool.line(&name, canvas, cx);
