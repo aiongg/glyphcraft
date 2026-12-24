@@ -7,7 +7,7 @@
 //! uppercase form of each lowercase letter added, and the exemplar strings of several characters
 //! (a letter with its combining marks, a digraph), grouped under the glyph database's script ids.
 //! Letters used now and then, figures and punctuation are kept apart: only the main letters say
-//! whether a font covers a language. The glyph sets are the Google Fonts glyph sets. `cargo xtask
+//! whether a font covers a language. How many people use a language is CLDR's count. The glyph sets are the Google Fonts glyph sets. `cargo xtask
 //! glyphsets --generate` compiles all of it into `data/sets.bin` (sources and licences:
 //! `xtask/glyphsets.toml`, `ASSETS.md`, `NOTICE`); it is decoded once, on first use.
 //!
@@ -18,7 +18,7 @@
 //! |---|---|
 //! | `SETV` | u16: the layout version of the other sections, [`SETS_VERSION`] |
 //! | `META` | UTF-8 text, `key=value` lines: the sources |
-//! | `LANG` | u32 count, then per language: id, English name, own name (may be empty), script id (strings), the letters, their sequences, the marks, the free marks, the extra letters, their sequences, the figures, the punctuation |
+//! | `LANG` | u32 count, then per language: id, English name, own name (may be empty), script id (strings), the speakers (u32), the letters, their sequences, the marks, the free marks, the extra letters, their sequences, the figures, the punctuation |
 //! | `GLYF` | u32 count, then per glyph: name (string), code point (u24, `FFFFFF` none) |
 //! | `GSET` | u32 count, then per set: id, name, script id (strings), flags (u8, bit 0: picked by default), u32 glyph count, that many u16 indexes into `GLYF` |
 //!
@@ -34,7 +34,7 @@ use crate::blob::{Payload, u8_at, u16_at, u24_at, u32_at};
 use crate::{Error, GeneralCategory, GlyphData};
 
 /// The layout version of the sections; the reader refuses others.
-pub const SETS_VERSION: u16 = 3;
+pub const SETS_VERSION: u16 = 4;
 /// Most languages the reader accepts.
 pub const MAX_LANGUAGES: usize = 4096;
 /// Most characters one language may list.
@@ -64,6 +64,9 @@ pub struct Language {
     pub own_name: String,
     /// The glyph database's script id it is listed under (`latin`).
     pub script: String,
+    /// How many people use it in this script, as a first or a further language; 0 where the source does not count them,
+    /// which says nothing about how many there are. A variant for a region has the number of the whole language.
+    pub speakers: u32,
     /// The letters it must have: the code points, ascending, each once.
     pub characters: Vec<u32>,
     /// The letters of several characters (`ẹ́`, `dž`) with their uppercase forms, ascending,
@@ -311,12 +314,13 @@ fn read_sequences(r: &mut Reader<'_>) -> Result<Vec<String>, Error> {
 
 fn read_languages(bytes: &[u8]) -> Result<Vec<Language>, Error> {
     let mut r = Reader::new(bytes, "LANG");
-    // The length bytes of four strings and eight counts.
-    let n = r.count(MAX_LANGUAGES, 36, "languages")?;
+    // The length bytes of four strings, the speakers and eight counts.
+    let n = r.count(MAX_LANGUAGES, 40, "languages")?;
     let mut out = Vec::with_capacity(n);
     for _ in 0..n {
         let (id, name, own_name, script) = (r.string()?, r.string()?, r.string()?, r.string()?);
         out.push(Language {
+            speakers: r.u32()?,
             characters: read_characters(&mut r, &id)?,
             sequences: read_sequences(&mut r)?,
             marks: read_characters(&mut r, &id)?,
@@ -446,6 +450,7 @@ impl Sets {
             push_string(&mut lang, &l.name, "language name")?;
             push_string(&mut lang, &l.own_name, "own name")?;
             push_string(&mut lang, &l.script, "script id")?;
+            crate::blob::push_u32(&mut lang, l.speakers);
             push_characters(&mut lang, &l.characters, &l.id)?;
             push_sequences(&mut lang, &l.sequences)?;
             push_characters(&mut lang, &l.marks, &l.id)?;
@@ -526,6 +531,7 @@ mod tests {
                     name: "German".into(),
                     own_name: "Deutsch".into(),
                     script: "latin".into(),
+                    speakers: 90_000_000,
                     characters: vec![0x41, 0x61, 0xC4, 0xE4, 0x1E9E],
                     sequences: vec!["a\u{308}".into()],
                     marks: vec![0x308],
@@ -592,6 +598,9 @@ mod tests {
         assert!(german.figures.contains(&0x30) && german.punctuation.contains(&0x201E));
         assert!(german.free_marks.is_empty(), "the dots stand on certain letters: {:?}", german.free_marks);
         assert!(language("vi").marks.contains(&0x323) && language("th").marks.contains(&0xE48));
+        let speakers = |id: &str| language(id).speakers;
+        assert!(speakers("de") > speakers("cs") && speakers("cs") > 1_000_000 && speakers("de-CH") == speakers("de"));
+        assert!(speakers("so") > 0 && speakers("so-Arab") == 0, "nobody counted who writes Somali in Arabic letters");
         let core = sets.glyph_set("latin-core").unwrap();
         assert!(core.default && core.script == "latin");
         for c in ('A'..='Z').chain('a'..='z') {

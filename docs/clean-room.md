@@ -98,7 +98,8 @@ table above), and the same limits apply to it as to any documentation:
   Its README carries Adobe's BSD-3-Clause notice for the Adobe Glyph List, which travels with the
   data. Fields those do not publish (decomposition recipes, default anchors, sort order) are
   derived by us from Unicode data or authored, never extracted from an app.
-- **Language and glyph-set data.** Permitted: the Unicode CLDR data (Unicode License v3), the
+- **Language and glyph-set data.** Permitted: the Unicode CLDR data (Unicode License v3; letters, names
+  and the number of speakers, which the Google Fonts language data gives without a source), the
   copy of IANA's language subtag registry in its repository (CC0-1.0, language names) and the
   Google Fonts glyph sets (Apache-2.0, characters adapted from CLDR). Not permitted: Hyperglot
   (GPL-3.0), ScriptSource (its terms could not be read) and the reference app's own language and
