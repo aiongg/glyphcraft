@@ -64,16 +64,37 @@ ref = "docs/ui-canvas.md"
 status = "inferred"
 own = true
 
+[[tool]]
+id = "hint"
+label = "Hint"
+shortcut = "I"
+group = ""
+gestures = [
+  "drag over the paper: a horizontal or a vertical stem hint between press and pointer, linked where both edges meet nodes",
+  "click near a node, for a ghost hint: one linked to that node",
+  "click a badge or a marker: selects the hint; Shift adds or removes",
+  "drag a marker: moves that edge; dropped on a node it is linked",
+]
+area = "hinting-ps"
+milestone = "M5"
+summary = "Sets and moves PostScript hints on the glyph, which shows pale and without its nodes meanwhile."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+guesses = [
+  "An edge of a new hint takes the place of an on-curve node that is within the hit distance.",
+]
+
 [[command]]
 id = "tool.options"
 label = "Tool Options"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{convert?: smooth|corner, keepShape?: bool, cut?: shape|open|nodes, eraser?: font units, eraserSquare?: bool}"
+params = "{convert?: smooth|corner, keepShape?: bool, cut?: shape|open|nodes, eraser?: font units, eraserSquare?: bool, hint?: horizontal|vertical|ghost}"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Sets what the options bar offers for Convert Node, the Knife and the Eraser."
+summary = "Sets what the options bar offers for Convert Node, the Knife, the Eraser and the Hint tool."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 own = true

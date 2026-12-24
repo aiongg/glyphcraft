@@ -71,6 +71,10 @@ fn rulers(app: &GlyphCraftApp) -> Option<Rulers> {
 
 /// What a Select tool has at `pos` (font units).
 fn over(toolbox: &Toolbox, cx: &Context<'_>, pos: Point) -> Over {
+    if toolbox.active_id() == glyphcraft_tools::hint::ID {
+        let hint = cx.scene.ps_hints.hit(&cx.view, pos, cx.settings.hit_tolerance);
+        return if hint.is_some() { Over::Hint } else { Over::Nothing };
+    }
     if !matches!(toolbox.active_id(), "select" | glyphcraft_tools::all_layers::ID) {
         return Over::Nothing;
     }

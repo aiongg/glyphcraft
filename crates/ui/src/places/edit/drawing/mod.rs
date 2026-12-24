@@ -338,7 +338,13 @@ impl Draw {
         if let Some(hollow) = tokens.hollow.as_mut().filter(|_| colors.as_ref().is_some_and(|c| c.on)) {
             hollow.glyph = egui::Color32::TRANSPARENT;
         }
-        let hinting = canvas::hinting::HintPaint { model: &models.hint_canvas, view: &view.hinting, tokens: &models.hint_tokens };
+        // The Hint tool must not look like Select.
+        let hints_only = view.tool == glyphcraft_tools::hint::ID && !self.clean;
+        if hints_only {
+            look::under_hints(&mut tokens, look);
+        }
+        let hint_tokens = look::hint_tokens(&models.hint_tokens, look);
+        let hinting = canvas::hinting::HintPaint { model: &models.hint_canvas, view: &view.hinting, tokens: &hint_tokens };
         let mut display = canvas::text::display(view);
         // Edit paints the lines of the heights, and the colors in the palette that is chosen there.
         (display.metrics, display.metrics_names, display.color) = (false, false, false);
@@ -349,6 +355,9 @@ impl Draw {
         display.coordinates = false;
         if self.clean {
             display = canvas::Display { nodes: false, anchors: false, guides: false, info: false, ..display };
+        }
+        if hints_only {
+            display = canvas::Display { nodes: false, extra_nodes: false, anchors: false, bounding_box: false, ..display };
         }
         let mut props = canvas::CanvasProps {
             view: &mut view.canvas,

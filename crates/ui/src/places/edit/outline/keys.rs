@@ -105,7 +105,7 @@ pub fn of(ui: &Ui, button: &str, open: bool) -> Option<Vec<Hint>> {
         "measure" => {
             (vec![hint("Shift", words.straight.as_str()), hint("Ctrl", words.select.as_str())], vec![Hint::new("Esc", words.remove_line.as_str())])
         }
-        // The Hint tool, but for PostScript hints: those are moved with Select.
+        // The Hint tool, but for PostScript hints, whose keys are those of Select.
         "note" | "hint" => (vec![hint("Shift", words.add.as_str())], vec![]),
         "interpolate" => (vec![hint("Shift", words.add.as_str())], vec![Hint::new("Esc", words.deselect.as_str())]),
         // Neither reads a held key.

@@ -107,6 +107,7 @@ pub fn for_tool(id: &str) -> &'static str {
         "lasso" => "tool-lasso",
         "selectAllLayers" => "tool-select-weights",
         "convert" => "tool-convert",
+        "hint" => "tool-hint",
         "draw" => "tool-pen",
         "pencil" => "tool-pencil",
         "pixel" => "tool-pixel",

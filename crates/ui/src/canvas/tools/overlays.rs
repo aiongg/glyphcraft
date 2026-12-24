@@ -40,6 +40,8 @@ const DASH: f32 = 5.0;
 const DASH_GAP: f32 = 4.0;
 /// The radius of the dot where a node comes.
 const NEW_NODE: f32 = 3.5;
+/// The height of the beam that says that a hint is set.
+const SIGN_BEAM: f32 = 5.0;
 /// How much of its color the eraser is filled with over something it takes out.
 const ERASES: f32 = 0.15;
 /// Most selected extra nodes that get a ring.
@@ -126,6 +128,10 @@ fn sign_shapes(at: Pos2, sign: Sign, t: &super::tokens::ToolTokens) -> Vec<Shape
             Sign::Minus => out.push(line(vec2(-reach, 0.0), vec2(reach, 0.0), stroke)),
             Sign::Circle => out.push(Shape::circle_stroke(center, reach, stroke)),
             Sign::Slash => out.push(line(vec2(-reach, reach), vec2(reach, -reach), stroke)),
+            Sign::Lie | Sign::Stand => {
+                let beam = if sign == Sign::Lie { vec2(2.0 * reach, SIGN_BEAM) } else { vec2(SIGN_BEAM, 2.0 * reach) };
+                out.push(Shape::rect_filled(Rect::from_center_size(center, beam).expand((stroke.width - SIGN_STROKE) / 2.0), 1.0, stroke.color));
+            }
         }
     }
     out

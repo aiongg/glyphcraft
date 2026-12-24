@@ -13,6 +13,10 @@ pub struct HintTokens {
     /// A ghost hint's band.
     pub ps_ghost: Color32,
     pub ps_ghost_band: f32,
+    /// How far a bar sticks out of the glyph at both ends; `None` for one across the canvas.
+    pub ps_beam: Option<f32>,
+    /// A selected hint's bar and its edge, where they differ from the others.
+    pub ps_bar_selected: Option<(Color32, Color32)>,
     pub ps_badge: Color32,
     pub ps_badge_selected: Color32,
     pub ps_badge_text: Color32,
@@ -70,6 +74,8 @@ impl HintTokens {
             ps_vertical: Color32::from_rgba_unmultiplied(0x3c, 0xb4, 0x4b, 0x40),
             ps_ghost: Color32::from_rgba_unmultiplied(0x2d, 0x7d, 0xd2, 0x60),
             ps_ghost_band: 6.0,
+            ps_beam: None,
+            ps_bar_selected: None,
             ps_badge: Color32::from_rgb(0x8a, 0x8a, 0x90),
             ps_badge_selected: Color32::from_rgb(0xf2, 0x96, 0x2a),
             ps_badge_text: Color32::WHITE,

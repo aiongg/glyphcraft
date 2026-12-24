@@ -96,6 +96,7 @@ const BEHIND: &[(&str, &str)] = &[
     ("knife", "knife"),
     ("eraser", "erase"),
     ("measure", "measurement"),
+    ("hint", glyphcraft_tools::hint::ID),
     ("interpolate", "higherOrderInterpolation"),
 ];
 
@@ -173,8 +174,7 @@ fn is_drawn(ui: &Ui, cx: &mut PlaceCx<'_>) -> bool {
 }
 
 impl Outline {
-    /// The tool of today's canvas behind `button`. Select goes by the weights a change is for, also under PostScript
-    /// hints, which it moves.
+    /// The tool of today's canvas behind `button`. Select goes by the weights a change is for.
     fn behind(&self, button: &str, every: bool) -> &'static str {
         match button {
             "note" => self.note,
@@ -319,11 +319,9 @@ impl Tool for Outline {
         {
             self.note = note_tool(tool).unwrap_or(self.note);
             if button == "hint" {
-                self.hints = Hints::TrueType;
+                self.hints = if tool == INSTRUCTOR { Hints::TrueType } else { Hints::PostScript };
             }
-            // Select works under PostScript hints.
-            let hints = button == "select" && self.button == Some("hint") && self.hints == Hints::PostScript;
-            if !hints && self.button.replace(button) != Some(button) {
+            if self.button.replace(button) != Some(button) {
                 self.show_for(button, cx);
             }
         }
@@ -385,9 +383,9 @@ impl Tool for Outline {
             ui.ctx().request_repaint();
         }
         self.left = Some(Left { held, eye: canvas.eye, view: after, moves: moves(cx) });
-        // Another letter of any text opens with a click on it or a double click in its room, while one selects.
+        // Another letter of any text opens with a click on it or a double click in its room, while one selects or hints.
         let app = cx.old_window();
-        if !selects(app.view.tool) {
+        if !(selects(app.view.tool) || app.view.tool == glyphcraft_tools::hint::ID) {
             return;
         }
         let paper = canvas.eye.paper;
@@ -454,7 +452,7 @@ impl Tool for Outline {
         if !self.ready {
             return Vec::new();
         }
-        // Under PostScript hints the canvas selects.
+        // The keys that move nodes move PostScript hints.
         let selects = self.button == Some("hint") && self.hints == Hints::PostScript;
         let button = self.button.filter(|_| !selects).unwrap_or("select");
         self.draw.keys(ui, keys::of(ui, button, cx.app.tools.toolbox.open()), cx)
