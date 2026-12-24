@@ -5,8 +5,9 @@
 # the generator then says that the entry here can go; it also names the languages a source has under another id for the
 # same language and script.
 #
-# The letters are facts taken from public descriptions of the spelling, named in `source` and in docs/references.md;
-# no text, table or list is copied (docs/clean-room.md). Write the lowercase letters: the generator adds the capitals.
+# The letters are facts taken from public descriptions of the spelling and from people who write it, named in `source`
+# and in docs/references.md; no text, table or list is copied (docs/clean-room.md). Write the lowercase letters: the
+# generator adds the capitals.
 #
 #   id           language tag (BCP 47), the same as that of the word list in crates/engine-core/data/words if there is one
 #   name         English name
@@ -17,7 +18,7 @@
 #   marks        marks that go on any letter; those of the letters above are found by themselves (optional)
 #   extra        letters used now and then, in the same form (optional)
 #   figures, punctuation   the signs between spaces (optional)
-#   source       the descriptions the letters come from
+#   source       the descriptions, and the people, the letters come from
 #
 # How many people use a language comes from CLDR alone: a count for the language in this script, or none.
 
@@ -26,26 +27,31 @@ id = "nan-Latn-pehoeji"
 name = "Taiwanese (Pe̍h-ōe-jī)"
 own_name = "Tâi-gí"
 script = "latin"
-# Five marks for the tones, on the six vowels and on m and n, which can stand for a whole syllable (n before g). The
-# vertical line above (U+030D) marks syllables that end in a stop, the dot above right (U+0358) makes a vowel of its own
-# out of o, and the raised n (U+207F) says that a vowel is nasal.
+# Seven marks for the tones (acute, grave, circumflex, macron, breve, caron, and the vertical line above, U+030D), on
+# every letter that can carry a tone: the vowels, and m and n, which can stand for a whole syllable (n before g). The dot
+# above right (U+0358) and the two dots below (U+0324) or above make vowels of their own. The raised n says that a vowel is
+# nasal; it is raised in capitals too. d f q r v w x y z are for names and foreign words.
 letters = """
-a á à â ā a̍
-e é è ê ē e̍
-i í ì î ī i̍
-o ó ò ô ō o̍
-o͘ ó͘ ò͘ ô͘ ō͘ o̍͘
-u ú ù û ū u̍
-m ḿ m̂ m̄ m̍
-n ń ǹ n̂ n̄ n̍
-b c g h j k l p s t ⁿ
+a á à â ā ă ǎ a̍
+e é è ê ē ĕ ě e̍
+i í ì î ī ĭ ǐ i̍
+o ó ò ô ō ŏ ǒ o̍
+o͘ ó͘ ò͘ ô͘ ō͘ ŏ͘ ǒ͘ o̍͘
+o̤ ó̤ ò̤ ô̤ ō̤ ŏ̤ ǒ̤ o̤̍
+ö ö́ ö̀ ö̂ ȫ ö̆ ö̌ ö̍
+u ú ù û ū ŭ ǔ u̍
+ṳ ṳ́ ṳ̀ ṳ̂ ṳ̄ ṳ̆ ṳ̌ ṳ̍
+ü ǘ ǜ ü̂ ǖ ü̆ ǚ ü̍
+m ḿ m̀ m̂ m̄ m̆ m̌ m̍
+n ń ǹ n̂ n̄ n̆ ň n̍
+b c d f g h j k l p q r s t v w x y z
+ⁿ ᴺ
 """
 digraphs = "ch chh kh ng ph th"
-# m with a grave is part of the system but stands in no common word; the rest are for foreign names.
-extra = "m̀ d f q r v w x y z"
 figures = "0 1 2 3 4 5 6 7 8 9"
 punctuation = "- , . ; : ! ? ( ) ' \""
 source = [
     "Alvin Lin, Writing Taiwanese, Sino-Platonic Papers 89 (1999), the summary of church romanization at its end: consonants, vowels, tone marks",
     "ISO/IEC JTC1/SC2/WG2 N2507 = L2/02-348 (2002), a proposal for Unicode: which letters carry which marks, the dot above right, the raised n",
+    "The project owner, who writes the language: the breve, the caron, the raised capital N, o and u with two dots below or above, and that the letters of names and foreign words are needed",
 ]
