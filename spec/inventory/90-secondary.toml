@@ -2068,14 +2068,14 @@ label = "Auto Kern…"
 menu = ["Font", "Kerning"]
 shortcut = ""
 kind = "ui"
-params = "{}"
+params = "{pairs?: [[left, right]], direction?: 'ltr' | 'rtl', master?: id}"
 area = "spacing-kerning"
 milestone = "M13"
 summary = "The dialog over kerning.autoKern: asks where the pairs come from and the options, lists what would be stored and stores the ticked rows."
 ref = "Our design (M5.55)"
 status = "inferred"
 own = true
-notes = "`crates/ui/src/dialogs/kerning_batch.rs`. Its menu row takes the place of kerning.autoKern's. Apply does what the preview showed: it is off until a preview ran with the settings as they are, and refused when the font changed since."
+notes = "`crates/ui/src/dialogs/kerning_batch.rs`. Its menu row takes the place of kerning.autoKern's. Apply does what the preview showed: it is off until a preview ran with the settings as they are, and refused when the font changed since. Opened with `pairs`, as from the list of pairs in Edit, it starts with those."
 guesses = [
   "The pairs come from the Kerning window's selected rows, the Font View selection with itself or with a typed list, the Pairs & Phrases list, or every stored pair; the defaults are the command's, for the master shown.",
   "At most 20,000 pairs at once, since they are measured on the window's thread. One kerning dialog is open at a time: asking for another is refused.",
@@ -2087,14 +2087,14 @@ label = "Kern to Distance…"
 menu = ["Font", "Kerning"]
 shortcut = ""
 kind = "ui"
-params = "{}"
+params = "{pairs?: [[left, right]], direction?: 'ltr' | 'rtl', master?: id}"
 area = "spacing-kerning"
 milestone = "M13"
 summary = "The dialog over kerning.kernToDistance: asks for the pairs and the distance, lists what would be stored and stores the ticked rows."
 ref = "Our design (M5.55)"
 status = "inferred"
 own = true
-notes = "`crates/ui/src/dialogs/kerning_batch.rs`. Its menu row takes the place of kerning.kernToDistance's. Apply does what the preview showed: it is off until a preview ran with the settings as they are, and refused when the font changed since."
+notes = "`crates/ui/src/dialogs/kerning_batch.rs`. Its menu row takes the place of kerning.kernToDistance's. Apply does what the preview showed: it is off until a preview ran with the settings as they are, and refused when the font changed since. Opened with `pairs`, as from the list of pairs in Edit, it starts with those."
 guesses = [
   "It offers the same sources of pairs as dialog.autoKern.",
 ]
@@ -2105,14 +2105,14 @@ label = "Remove Pairs…"
 menu = ["Font", "Kerning"]
 shortcut = ""
 kind = "ui"
-params = "{}"
+params = "{pairs?: [[left, right]], direction?: 'ltr' | 'rtl', master?: id}"
 area = "spacing-kerning"
 milestone = "M13"
 summary = "The dialog over kerning.removePairsByRule: asks for the rules, counts and lists the pairs, and deletes them."
 ref = "Our design (M5.55)"
 status = "inferred"
 own = true
-notes = "`crates/ui/src/dialogs/kerning_batch.rs`. Its menu row takes the place of kerning.removePairsByRule's. Apply does what the preview showed: it is off until a preview ran with the settings as they are, and refused when the font changed since."
+notes = "`crates/ui/src/dialogs/kerning_batch.rs`. Its menu row takes the place of kerning.removePairsByRule's. Apply does what the preview showed: it is off until a preview ran with the settings as they are, and refused when the font changed since. Opened with `pairs`, as from the list of pairs in Edit, it looks at those alone until its tick is taken away."
 guesses = [
   "The preview is ours.",
 ]
@@ -2162,7 +2162,7 @@ label = "Remove Pairs…"
 menu = ["Font", "Kerning"]
 shortcut = ""
 kind = "engine"
-params = "{masters?: [id], direction?: 'ltr' | 'rtl' | 'vertical', smallerThan?: number, exceptionsWithin?: number, glyphs?: [names], apply?: bool}"
+params = "{masters?: [id], direction?: 'ltr' | 'rtl' | 'vertical', smallerThan?: number, exceptionsWithin?: number, glyphs?: [names], pairs?: [[left, right]], apply?: bool}"
 area = "spacing-kerning"
 milestone = "M13"
 summary = "Deletes kerning pairs by rule: values whose magnitude is below a limit, and exceptions that differ from their class value by no more than a given number of units."
