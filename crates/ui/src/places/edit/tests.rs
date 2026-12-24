@@ -1979,8 +1979,8 @@ fn key_line(t: &TestApp) -> Vec<(String, String)> {
     pairs.filter(|(keys, _)| *keys != zoom).collect()
 }
 
-/// Every drawing tool has its own held keys in the line at the bottom, those of Select stand there for Select alone, and
-/// Escape puts each tool down.
+/// Every drawing tool has its own held keys in the line at the bottom, and Escape puts each tool down. Those of Select stand
+/// there for Select and for PostScript hints, which the arrows move.
 #[test]
 fn the_line_with_the_keys_has_those_of_the_tool() {
     let own: &[(&str, &[(&str, &str)])] = &[
@@ -1999,6 +1999,7 @@ fn the_line_with_the_keys_has_those_of_the_tool() {
         ("eraser", &[("Alt", "remove a segment")]),
         ("measure", &[("Shift", "horizontal, vertical"), ("Ctrl", "Select")]),
         ("note", &[("Shift", "add or remove")]),
+        ("hint", &[("Shift", "add or remove")]),
         ("interpolate", &[("Shift", "add or remove")]),
     ];
     let mut t = edit_of(with_text("n", 200.0));
@@ -2007,11 +2008,15 @@ fn the_line_with_the_keys_has_those_of_the_tool() {
     for button in super::outline::DEF.buttons {
         go(&mut t, json!({"place": "edit", "tool": button.id}));
         t.frames(4);
+        let nudges = |t: &TestApp| key_line(t).iter().any(|(_, does)| does == "nudge");
+        if button.id == "hint" {
+            assert!(nudges(&t), "PostScript hints: {:?}", key_line(&t));
+            press(&mut t, "TrueType");
+        }
+        assert_eq!(nudges(&t), button.id == "select", "{}: {:?}", button.id, key_line(&t));
         let line = key_line(&t);
-        let nudges = line.iter().any(|(_, does)| does == "nudge");
-        assert_eq!(nudges, button.id == "select", "{}: {line:?}", button.id);
         let Some((_, own)) = own.iter().find(|(id, _)| *id == button.id) else {
-            assert!(["select", "hint"].contains(&button.id), "{} has no keys here", button.id);
+            assert_eq!(button.id, "select", "a tool without keys here");
             continue;
         };
         // The Control key of a Mac is no Cmd.
