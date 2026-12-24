@@ -533,17 +533,34 @@ fn a_letter_opens_for_drawing_whatever_the_units_per_em() {
     }
 }
 
-/// A letter too small to aim at stays filled; a press comes near to it, and it opens.
+/// A letter too small to aim at stays filled: a click selects it where it is and a drag moves nothing. A press of a tool that
+/// draws comes near to it, and it opens.
 #[test]
-fn a_press_on_a_tiny_letter_comes_near_and_opens_it() {
-    let paper = edit().app.view.canvas.rect;
-    let mut t = edit_of(with_text("n", 30.0));
-    assert!(!draws(&mut t));
-    // The first letter of the first line.
-    let at = paper.min + vec2(52.0, 75.0);
-    t.ok("ui.click", json!({"x": at.x, "y": at.y}));
-    t.frames(4);
-    assert!(draws(&mut t));
+fn a_small_letter_is_selected_and_not_drawn_until_a_drawing_tool_comes_near() {
+    for size in [30.0, 110.0] {
+        let mut t = edit_of(with_text("no", size));
+        let em = stands(&t).0;
+        let second = on_screen(&t, 520.0, 250.0);
+        click(&mut t, second);
+        assert_eq!((held(&t).as_str(), stands(&t).0), ("o", em), "{size}");
+        let before = shapes_of(&t, "o");
+        let from = on_screen(&t, 250.0, 250.0);
+        drag(&mut t, egui::PointerButton::Primary, from, from + vec2(20.0, 5.0));
+        assert_eq!(shapes_of(&t, "o"), before, "{size}");
+        assert!(!draws(&mut t), "{size}");
+        key(&mut t, "p", json!({}));
+        let on = on_screen(&t, 250.0, 250.0);
+        click(&mut t, on);
+        assert!(stands(&t).0 > em, "{size}");
+        key(&mut t, "v", json!({}));
+        assert!(draws(&mut t), "{size}");
+    }
+    assert!(draws(&mut edit_of(with_text("n", 130.0))));
+}
+
+/// What a letter is drawn with in its first master.
+fn shapes_of(t: &TestApp, name: &str) -> Vec<Shape> {
+    t.app.session.font().unwrap().glyph(name).unwrap().layers[0].shapes.clone()
 }
 
 /// The size of the held letter in points per em, and where it begins and ends on the paper: 0 and 1 are its edges.

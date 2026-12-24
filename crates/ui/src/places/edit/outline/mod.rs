@@ -29,8 +29,8 @@ use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, Press, inset, properties};
 
 /// Letters can be drawn from this many points per em on the screen on: their points can still be told apart. Smaller
-/// ones stay filled, and a press comes near to them.
-const AIM: f64 = 40.0;
+/// ones stay filled; a click selects one, and a press of a tool that draws comes near to it.
+const AIM: f64 = 120.0;
 /// How much of its color the field of the selected glyph has.
 const FIELD_TINT: f32 = 0.35;
 /// How many passes today's canvas may take to show another letter.
@@ -242,7 +242,7 @@ impl Outline {
         canvas.eye = eye;
     }
 
-    /// A press holds the letter, and comes near to one that is too small to draw. A letter that is small or has nothing
+    /// A press holds the letter, and with a tool that draws comes near to one that is too small for it. A letter that is small or has nothing
     /// drawn is pressed anywhere in its room, others as [`spot_at`] says.
     fn press(&self, pointer: &Pointer, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         if matches!(pointer.phase, Phase::Click | Phase::Double)
@@ -253,7 +253,7 @@ impl Outline {
             let small = line.is_some_and(|line| canvas.points(line) < AIM);
             let Some(spot) = spot_at(hit, canvas, pointer.phase == Phase::Double || empty || small) else { return };
             canvas.hold(spot, cx);
-            if canvas.held().is_some_and(|(line, _)| canvas.points(line) < AIM) {
+            if self.button != Some("select") && canvas.held().is_some_and(|(line, _)| canvas.points(line) < AIM) {
                 canvas.approach();
             }
         }
@@ -356,6 +356,13 @@ impl Tool for Outline {
 
     fn over(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         if !self.ready {
+            // What reads where the held letter stands reads it from today's canvas, open or not.
+            let app = cx.old_window();
+            if let Some((line, letter)) = canvas.held()
+                && let Some(glyph) = app.models.canvas.glyph.as_ref().filter(|glyph| glyph.name == *letter.name)
+            {
+                app.view.canvas = canvas.eye.lend(line, letter, glyph.ascender);
+            }
             self.offer_drawing(ui, canvas, cx);
             return;
         }

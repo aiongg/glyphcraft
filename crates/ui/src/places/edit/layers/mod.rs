@@ -225,11 +225,11 @@ impl Layers {
                 things.push(Thing::line(drawn, Stroke::new(1.25, look.good)));
             }
         }
-        // While one draws on a layer, the drawing of the glyph stays in sight.
-        if glyph.layers.iter().any(|l| l.id == shown && is_drawing_layer(l))
+        // While one draws in the background the drawing of the glyph stays, under everything else.
+        if draws_behind(cx).is_some()
             && let Some(drawn) = self.behind.outline(&font, &held, &master)
         {
-            things.push(Thing::line(drawn, Stroke::new(1.25, look.pale)));
+            things.insert(0, Thing::filled(drawn, look.pale));
         }
         things
     }
@@ -315,6 +315,25 @@ pub(super) fn name_of(layer: &Layer) -> &str {
 /// The id of the drawing the canvas shows for `glyph`.
 pub(super) fn shown(font: &Font, cx: &mut PlaceCx<'_>, glyph: &Glyph) -> Option<String> {
     masters::shown_layer(font, &cx.old_window().view.layers, glyph).map(|l| l.id.clone())
+}
+
+/// What one draws on in place of the glyph, when that is something in its background.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum DrawsOn {
+    /// The outline Copy to Background makes.
+    Outline,
+    /// A layer to draw on.
+    Layer,
+}
+
+pub fn draws_behind(cx: &mut PlaceCx<'_>) -> Option<DrawsOn> {
+    if cx.old_window().view.edit_background {
+        return Some(DrawsOn::Outline);
+    }
+    let font = Arc::clone(&cx.view.doc.font);
+    let glyph = font.glyph(&cx.focus.glyph)?;
+    let shown = masters::shown_layer(&font, &cx.old_window().view.layers, glyph)?;
+    is_drawing_layer(shown).then_some(DrawsOn::Layer)
 }
 
 pub(super) fn edit_sketch(cx: &mut PlaceCx<'_>, on: bool) {

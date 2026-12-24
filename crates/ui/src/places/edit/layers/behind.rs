@@ -107,6 +107,11 @@ impl Thing {
     pub(super) fn line(drawn: Rc<Drawn>, line: Stroke) -> Thing {
         Thing { drawn, by: 0.0, ratio: 1.0, fill: None, line: Some(line) }
     }
+
+    /// `drawn` as a shape where the held glyph stands.
+    pub(super) fn filled(drawn: Rc<Drawn>, fill: Color32) -> Thing {
+        Thing { drawn, by: 0.0, ratio: 1.0, fill: Some(fill), line: None }
+    }
 }
 
 /// The glyphs that look like a glyph on the left, on the right and in width, after the font and that glyph.
