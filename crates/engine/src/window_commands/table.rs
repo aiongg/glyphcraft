@@ -1516,7 +1516,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Arrange Places",
         &[],
         None,
-        "{window?: an arrangement as ui.inspect gives it (what it lacks takes its default), name?: a kept setup to take, saveAs?: a name to keep the arrangement under, which happens after `window` or `name` is taken} arranges the places of the window",
+        "{window?: an arrangement as ui.inspect gives it (what it lacks takes its default), name?: a kept workspace to take, saveAs?: a name to keep the arrangement under, which happens after `window` or `name` is taken, remove?: a kept workspace to delete} arranges the places and panels of the window; without parameters it asks for a name to keep the arrangement under",
     ),
     window(
         "view.leftPane",

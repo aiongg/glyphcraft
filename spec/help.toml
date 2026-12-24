@@ -311,7 +311,7 @@
 "view.filterByEncodingFile" = "Lists glyphs in the order of a character encoding."
 "window.newWindow" = "Switches between the window with places and the one with panels."
 "places.go" = "Shows a place, such as Draw or Kern, at a letter or a page."
-"places.arrange" = "Arranges the places of the window, or keeps the arrangement under a name."
+"places.arrange" = "Arranges the places and panels of the window, or keeps the arrangement as a workspace under a name."
 "view.leftPane" = "Shows or hides the pane at the left."
 "view.rightPane" = "Shows or hides the pane at the right."
 "view.resetWindow" = "Puts the panes, the places in the bar and the panels back to how they start."
