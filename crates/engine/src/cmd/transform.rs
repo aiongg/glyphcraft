@@ -237,11 +237,11 @@ pub fn specs() -> Vec<CommandSpec> {
             "Transformations",
             ["Path"],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, layers?: [ids] (with glyphs; default the first master's layer), side?, points?: [[shape, node]], segments?, shapes?: [index] (target lists with glyph; without them, whole layers), translate?: {x, y}, scale?: {x: percent, y?: percent (default x)}, slant?: degrees, cursivy?: bool, origin?: \"capHeight\" | \"halfCapHeight\" | \"xHeight\" | \"halfXHeight\" | \"baseline\" (default) or an origin object as for transform.mirrorHorizontal, string?: export-filter string} scales, then slants, about the origin, then translates. `string` takes the place of the other settings, e.g. \"Transformations;ScaleX:90;ScaleY:90;Slant:10;SlantCorrection:0;OffsetX:20;Origin:4;\" (Origin 0 cap height … 4 baseline; LSB, RSB or Width change the metrics after the transformation, added with a sign and set without one; include: or exclude: name the glyphs); with `string` and no glyph or glyphs, every glyph is changed. cursivy needs a horizontal and a vertical stem in the layer's master: the slant is corrected so that round strokes keep their thickness; closed paths' curves move, straight segments stay on the plain slant. Points and anchors are rounded to the grid, except with `string`, which leaves them unrounded as an export does. Locks and components as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y]}",
+            "{glyph?: name, glyphs?: [names], layer?: id, layers?: [ids] (with glyphs; default the first master's layer), side?, points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name] (target lists with glyph; without them, whole layers; lists that hold every shape of the layer take its unlocked anchors along), translate?: {x, y}, scale?: {x: percent, y?: percent (default x)}, slant?: degrees, cursivy?: bool, origin?: \"capHeight\" | \"halfCapHeight\" | \"xHeight\" | \"halfXHeight\" | \"baseline\" (default) or an origin object as for transform.mirrorHorizontal, string?: export-filter string} scales, then slants, about the origin, then translates. `string` takes the place of the other settings, e.g. \"Transformations;ScaleX:90;ScaleY:90;Slant:10;SlantCorrection:0;OffsetX:20;Origin:4;\" (Origin 0 cap height … 4 baseline; LSB, RSB or Width change the metrics after the transformation, added with a sign and set without one; include: or exclude: name the glyphs); with `string` and no glyph or glyphs, every glyph is changed. cursivy needs a horizontal and a vertical stem in the layer's master: the slant is corrected so that round strokes keep their thickness; closed paths' curves move, straight segments stay on the plain slant. Points and anchors are rounded to the grid, except with `string`, which leaves them unrounded as an export does. Locks and components as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y]}",
             has_doc,
             transformations
         )
-        .targets(&[TargetKind::Glyphs, TargetKind::Layer, TargetKind::Points, TargetKind::Segments, TargetKind::Shapes]),
+        .targets(&[TargetKind::Glyphs, TargetKind::Layer, TargetKind::Points, TargetKind::Segments, TargetKind::Shapes, TargetKind::Anchors]),
         cmd!(
             query "path.transformations.copyFilterParameter",
             "Copy Filter Parameter",
@@ -551,6 +551,16 @@ fn movable(t: &Targets, parts: LayerParts, master: &Master) -> Result<Selection>
         }
     }
     Ok(sel)
+}
+
+/// The anchors that go along with `sel` though nobody named them: every unlocked one of a side whose paths, components
+/// and images `sel` moves whole. Slanted without its anchors, a letter would have its accents in the wrong place.
+fn along(parts: LayerParts, sel: &Selection) -> BTreeSet<usize> {
+    let paths = whole_paths(parts, sel);
+    if parts.shapes.is_empty() || !(0..parts.shapes.len()).all(|i| sel.shapes.contains(&i) || paths.contains(&i)) {
+        return BTreeSet::new();
+    }
+    parts.anchors.iter().enumerate().filter(|(_, a)| !a.info.locked).map(|(i, _)| i).collect()
 }
 
 /// The off-curve neighbours of on-curve node `n`: the handles that belong to it. A lone
@@ -980,7 +990,8 @@ struct Ran {
 /// flips the corners and caps of the paths it moves whole ([`mirror_attached`]).
 ///
 /// `image` is the box of the layer's placed image when the image is transformed too (one job):
-/// see [`image_bounds`]. `settings` holds the rest of a transformation: the optical correction of
+/// see [`image_bounds`]. Anchors that go along ([`along`]) do not count for a box origin, which is that of what was
+/// named. `settings` holds the rest of a transformation: the optical correction of
 /// its slant, for which every layer's master needs its stems ([`primary_stems`]), and the metrics
 /// changed once every layer is transformed.
 ///
@@ -1030,6 +1041,8 @@ fn run_jobs(
             let (sel, placements, master, width, stems) = {
                 let r = t.resolve(font)?;
                 let mut sel = chosen(t, &r)?;
+                let anchors = along(r.parts, &sel);
+                sel.anchors.extend(anchors);
                 let placements = bases.placements(p, font, &r, &sel, m)?;
                 for (i, _) in &placements {
                     sel.shapes.remove(i);
