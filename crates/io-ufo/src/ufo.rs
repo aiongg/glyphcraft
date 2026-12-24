@@ -2541,8 +2541,33 @@ pub fn info_losses(font: &Font) -> Vec<String> {
 /// [`info_losses`] for the writer `files` names (not a designspace: see
 /// [`crate::designspace::info_losses`]).
 pub fn info_losses_for(font: &Font, files: FilesFrom) -> Vec<String> {
-    let carried = ownkeys::carried(font, files);
-    let mut out = font_losses(font, files, carried);
+    info_losses_with(font, files, ownkeys::carried(font, files))
+}
+
+/// Whether the information losses ([`info_losses_for`], or [`crate::designspace::info_losses`] for a
+/// designspace) of `a` and `b` may differ, where the two fonts differ in nothing but their glyphs and
+/// their kerning. `false` is certain; `true` may be a line that both reports leave out.
+///
+/// Only the lines that the glyphs or the kerning have a part in are compared. The others are the same for
+/// both fonts, and so is what our own lib keys bring back, which takes a trial save to find out.
+pub fn info_losses_may_differ(a: &Font, b: &Font, files: FilesFrom) -> bool {
+    let lines = |font: &Font| match files {
+        FilesFrom::Designspace => crate::designspace::info_losses_with(font, None),
+        FilesFrom::Single | FilesFrom::PerMaster => font_losses(font, files, None),
+    };
+    lines(a) != lines(b) || files == FilesFrom::Designspace && order_facts_differ(a, b) && own_files_replaced(a) != own_files_replaced(b)
+}
+
+/// Whether what [`own_files_replaced`] reads of the glyphs differs between `a` and `b`: their names and
+/// order, their extra entries and which masters they have layers of.
+fn order_facts_differ(a: &Font, b: &Font) -> bool {
+    let same =
+        |a: &Glyph, b: &Glyph| a.name == b.name && a.extra == b.extra && a.layers.iter().map(|l| &l.master).eq(b.layers.iter().map(|l| &l.master));
+    a.glyphs.len() != b.glyphs.len() || !a.glyphs.iter().zip(b.glyphs.iter()).all(|(a, b)| Arc::ptr_eq(a, b) || same(a, b))
+}
+
+fn info_losses_with(font: &Font, files: FilesFrom, carried: Carried) -> Vec<String> {
+    let mut out = font_losses(font, files, Some(carried));
     // A UFO that is not the whole document leaves the instances to it.
     let instances: &[glyphcraft_model::Instance] = if carried.instances { &[] } else { font.instances.as_slice() };
     for i in instances {
@@ -2631,7 +2656,7 @@ fn ufo2_losses(font: &Font, files: FilesFrom) -> Vec<String> {
 
 /// Whether `t` has a character XML cannot hold.
 fn unwritable(t: &str) -> bool {
-    !t.chars().all(xml::is_xml_char)
+    !t.bytes().all(|b| (0x20..0x7f).contains(&b)) && !t.chars().all(xml::is_xml_char)
 }
 
 /// Counts the texts with a character XML cannot hold.
@@ -2757,9 +2782,22 @@ impl Unwritable {
 
 /// How many texts other than notes that go to a UFO's XML files (and to the designspace document,
 /// with `designspace`) have a character XML cannot hold. Feature code is not XML, and the names of
-/// glyphs have none.
-fn unwritable_strings(font: &Font, designspace: bool) -> usize {
+/// glyphs have none. Without `whole`, only those of the glyphs and the kerning.
+fn unwritable_strings(font: &Font, designspace: bool, whole: bool) -> usize {
     let mut n = Unwritable::default();
+    let kerning = &font.kerning;
+    for f in kerning.ltr.0.iter().chain(&kerning.rtl.0).chain(&kerning.vertical.0).flat_map(|m| m.firsts.iter()) {
+        n.text(&f.first);
+        for (second, _) in &f.seconds {
+            n.text(second);
+        }
+    }
+    for g in font.glyphs.iter() {
+        n.glyph(g);
+    }
+    if !whole {
+        return n.0;
+    }
     n.text(&font.family_name);
     n.texts([&font.source.app_version]);
     n.info(&font.info.properties, &font.info.params);
@@ -2776,22 +2814,12 @@ fn unwritable_strings(font: &Font, designspace: bool) -> usize {
     for s in font.features.prefixes.iter().chain(&font.features.classes) {
         n.text(&s.notes);
     }
-    let kerning = &font.kerning;
-    for f in kerning.ltr.0.iter().chain(&kerning.rtl.0).chain(&kerning.vertical.0).flat_map(|m| m.firsts.iter()) {
-        n.text(&f.first);
-        for (second, _) in &f.seconds {
-            n.text(second);
-        }
-    }
     for m in font.masters.iter() {
         n.text(&m.name);
         n.texts([&m.icon, &m.name_parts.weight, &m.name_parts.width, &m.name_parts.custom]);
         n.info(&m.properties, &m.params);
         n.user_data(&m.user_data);
         n.guides(&m.guides);
-    }
-    for g in font.glyphs.iter() {
-        n.glyph(g);
     }
     if designspace {
         for a in font.axes.iter() {
@@ -2807,36 +2835,40 @@ fn unwritable_strings(font: &Font, designspace: bool) -> usize {
 }
 
 /// What the UFOs of `font` (the sources of a designspace, or one UFO) leave out of the font's and
-/// the masters' information, one line each. `carried` says what our own lib keys bring back.
-pub(crate) fn font_losses(font: &Font, files: FilesFrom, carried: Carried) -> Vec<String> {
+/// the masters' information, one line each. `carried` says what our own lib keys bring back; `None`: only
+/// the lines the glyphs or the kerning have a part in, for comparing fonts that differ in nothing else
+/// ([`info_losses_may_differ`]). A line that reads glyphs or kerning goes outside the `carried` blocks.
+pub(crate) fn font_losses(font: &Font, files: FilesFrom, carried: Option<Carried>) -> Vec<String> {
     // The layers and glyphs as the writer writes them.
     let original = font;
     let expanded = crate::colorglyphs::expand(font);
     let font = expanded.as_ref().unwrap_or(font);
     let designspace = files == FilesFrom::Designspace;
     let mut out: Vec<String> = Vec::new();
-    for m in font.masters.iter().filter(|m| m.extra.get(Family::Designspace, "layer").is_none()) {
-        let (read, _) = kept_dict(m, FONTINFO);
-        let font_info = Info { params: font.info.params.clone(), ..Default::default() };
-        let own = Info { params: m.params.clone(), ..Default::default() };
-        let name = if m.name.is_empty() { &m.id } else { &m.name };
-        let design = |l: &str| ["guide ", "a guide", "alignment zones", "stems"].iter().any(|what| l.starts_with(what));
-        let lost = |l: &String| if design(l) { !carried.design } else { !carried.info };
-        for line in info_entries(font, m, &read).1.into_iter().chain(fontinfo::replaced(&font_info, &own, name)).filter(lost) {
-            let param = line.split(" (").next().unwrap_or(&line);
-            if !out.iter().any(|l| l == &line || (line.contains("replaces it with") && l.split(" (").next() == Some(param))) {
-                out.push(line);
+    if let Some(carried) = carried {
+        for m in font.masters.iter().filter(|m| m.extra.get(Family::Designspace, "layer").is_none()) {
+            let (read, _) = kept_dict(m, FONTINFO);
+            let font_info = Info { params: font.info.params.clone(), ..Default::default() };
+            let own = Info { params: m.params.clone(), ..Default::default() };
+            let name = if m.name.is_empty() { &m.id } else { &m.name };
+            let design = |l: &str| ["guide ", "a guide", "alignment zones", "stems"].iter().any(|what| l.starts_with(what));
+            let lost = |l: &String| if design(l) { !carried.design } else { !carried.info };
+            for line in info_entries(font, m, &read).1.into_iter().chain(fontinfo::replaced(&font_info, &own, name)).filter(lost) {
+                let param = line.split(" (").next().unwrap_or(&line);
+                if !out.iter().any(|l| l == &line || (line.contains("replaces it with") && l.split(" (").next() == Some(param))) {
+                    out.push(line);
+                }
             }
         }
-    }
-    if font.source.ufo_version == Some(2) {
-        out.extend(ufo2_losses(font, files));
+        if font.source.ufo_version == Some(2) {
+            out.extend(ufo2_losses(font, files));
+        }
     }
     let texts = std::iter::once(&font.note).chain(font.glyphs.iter().map(|g| &g.info.note)).filter(|t| unwritable(t)).count();
     if texts > 0 {
         out.push(format!("control characters in notes, which XML has no place for ({texts})"));
     }
-    let others = unwritable_strings(font, designspace);
+    let others = unwritable_strings(font, designspace, carried.is_some());
     if others > 0 {
         out.push(format!(
             "control characters in names, user data and other texts than notes, which XML has no place for; U+FFFD stands for each ({others})"
@@ -2847,12 +2879,20 @@ pub(crate) fn font_losses(font: &Font, files: FilesFrom, carried: Carried) -> Ve
     out.extend(crate::colorkeys::losses(font));
     out.extend(crate::colorglyphs::losses(original));
     out.extend(shape_losses(font, designspace));
-    if !carried.features {
+    if carried.is_some_and(|c| !c.features) {
         out.extend(crate::features::losses(&font.features));
     }
     out.extend(ownkeys::kerning_losses(font, designspace));
-    out.extend(libkeys::losses(font, designspace, carried));
+    match carried {
+        Some(carried) => out.extend(libkeys::losses(font, designspace, carried)),
+        // What is alike with nothing and with everything brought back is alike in the cases between.
+        None if libkeys::reads_glyphs(font) => {
+            out.extend([Carried::NONE, Carried::ALL].into_iter().flat_map(|carried| libkeys::losses(font, designspace, carried)));
+        }
+        None => {}
+    }
     out.extend(glyphkeys::conflict_losses(font, &libkeys::default_id(font)));
+    let Some(carried) = carried else { return out };
     // Stems travel as unnamed stem snaps, the horizontal ones first.
     let named = font.stems.iter().filter(|d| !d.name.is_empty() || d.filter.is_some() || !d.extra.is_empty()).count();
     if named > 0 && !carried.design {

@@ -1122,6 +1122,11 @@ impl Font {
         if self.glyphs.len() > MAX_GLYPHS {
             return Err(ModelError::TooManyGlyphs);
         }
+        Ok(())
+    }
+
+    /// Every glyph has a name of its own.
+    fn check_glyph_names(&self) -> Result<(), ModelError> {
         let mut names = HashSet::new();
         for g in self.glyphs.iter() {
             if g.name.is_empty() {
@@ -1132,6 +1137,12 @@ impl Font {
             }
         }
         Ok(())
+    }
+
+    /// Whether the glyphs have the names of `before`'s, place by place.
+    fn named_as(&self, before: &Font) -> bool {
+        let (now, was) = (self.glyphs.as_arcs(), before.glyphs.as_arcs());
+        now.len() == was.len() && now.iter().zip(was).all(|(a, b)| Arc::ptr_eq(a, b) || a.name == b.name)
     }
 
     /// The checks inside one glyph: its name, code points, layers, and that every path is a
@@ -1217,6 +1228,7 @@ impl Font {
     /// command must leave true. `Err` names the first problem.
     pub fn check(&self) -> Result<(), ModelError> {
         self.check_font_level()?;
+        self.check_glyph_names()?;
         self.check_numbers(None)?;
         crate::strike::check_strikes(&self.bitmap_strikes)?;
         self.check_glyphs(self.glyphs.iter())
@@ -1227,6 +1239,9 @@ impl Font {
     /// to one glyph from costing a pass over the whole font.
     pub fn check_changed(&self, before: &Font) -> Result<(), ModelError> {
         self.check_font_level()?;
+        if !self.named_as(before) {
+            self.check_glyph_names()?;
+        }
         self.check_numbers(Some(before))?;
         // Strikes can hold many megabytes of pixels: they are checked only when an edit changed them.
         if !Arc::ptr_eq(&self.bitmap_strikes, &before.bitmap_strikes) {
