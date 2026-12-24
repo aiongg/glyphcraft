@@ -30,7 +30,7 @@ use self::set::Shapers;
 use super::kit::{self, Hint, Icon, icon};
 use super::shared::mine::Texts;
 use super::shared::pan::{self, Move};
-use super::shared::words::{PICKER, Words};
+use super::shared::words::{Drawn, PICKER, Words};
 use super::tokens::{Look, font, gap, size};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
 
@@ -161,8 +161,8 @@ impl To {
 struct Made {
     page: Page,
     text: String,
-    /// The words the font can set: others come with other letters and another list.
-    words: Rc<Vec<String>>,
+    /// What was drawn of the font.
+    words: Rc<Drawn>,
     blocks: Rc<Vec<Block>>,
 }
 
@@ -174,8 +174,8 @@ pub struct Proof {
     kept: Texts,
     /// The list the words come from.
     words: Words,
-    /// The first texts of the pages, for the words the font can set.
-    first: Option<(Rc<Vec<String>>, HashMap<Page, String>)>,
+    /// The first texts of the pages, for what is drawn of the font.
+    first: Option<(Rc<Drawn>, HashMap<Page, String>)>,
     zoom: f32,
     /// The letters have the paper's colour and the paper the letters'.
     turned: bool,
@@ -228,7 +228,7 @@ impl Proof {
         if let Some(own) = self.own.get(&self.page) {
             return own.clone();
         }
-        let words = self.words.text(cx);
+        let words = self.words.drawn(cx);
         if !self.first.as_ref().is_some_and(|(seen, _)| Rc::ptr_eq(seen, &words)) {
             self.first = Some((Rc::clone(&words), HashMap::new()));
         }
