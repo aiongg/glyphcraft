@@ -18,7 +18,7 @@ use crate::params::Params;
 /// Most pairs one call takes.
 const MAX_PAIRS: usize = 100_000;
 
-const LETTERS: &str = "Take Letters from Another Version";
+const LETTERS: &str = "Take Glyphs from Another Version";
 const KERNING: &str = "Take Kerning from Another Version";
 const BOTH: &str = "Take from Another Version";
 
