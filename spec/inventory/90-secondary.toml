@@ -5717,7 +5717,7 @@ summary = "Shows the External Changes window for the open documents whose files 
 ref = "RoboFont reference › External Changes window"
 status = "docs"
 origin = "robofont"
-notes = "Our shell command for the dialog.externalChanges window, so the menu, shortcuts and agents can open and answer it; the work is file.reviewExternalChanges. selectFont shows another listed font's items and tick ticks or unticks items by key, so every click in the window is a command a script can make too. With font, the list of that document opens at once. takeIn takes every change of document font without the window; where the document's own unsaved edits changed the same things, it opens the list instead."
+notes = "Our shell command for the dialog.externalChanges window, so the menu, shortcuts and agents can open and answer it; the work is file.reviewExternalChanges. selectFont shows another listed font's items and tick ticks or unticks items by key, so every click in the window is a command a script can make too. With font, the list of that document opens at once. takeIn takes every change of document font without the window; where the document's own unsaved edits changed the same things, it opens the list instead. Reject All is an answer, after which io.watchSourceOnDisk does not tell of that state again; close, which Escape and the cross post, is none, and its line stays."
 
 [[command]]
 id = "file.reviewExternalChanges"
