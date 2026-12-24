@@ -452,12 +452,20 @@ impl Path {
     /// The index in `other` of the node that corresponds to node `node` of this path: the one as far
     /// from the start. `None` when either path has no such node.
     pub fn counterpart(&self, node: usize, other: &Path) -> Option<usize> {
+        self.counterparts(other)(node)
+    }
+
+    /// [`Path::counterpart`] for many nodes of the same two paths: their starts are looked up once.
+    pub fn counterparts(&self, other: &Path) -> impl Fn(usize) -> Option<usize> + use<> {
         let (len, there) = (self.nodes.len(), other.nodes.len());
-        if node >= len {
-            return None;
+        let (from, to) = (self.start(), other.start());
+        move |node| {
+            if node >= len {
+                return None;
+            }
+            let place = (node + len - from) % len;
+            (place < there).then(|| (place + to) % there)
         }
-        let place = (node + len - self.start()) % len;
-        (place < there).then(|| (place + other.start()) % there)
     }
 
     /// Whether the two paths have the same nodes but for their positions: both open or both closed,

@@ -4,7 +4,8 @@
 //! Revert Glyph reads the document's saved font ([`crate::DocState::saved`]): the font as it was
 //! last read from or written to disk, or as it was created for a document never saved.
 
-use std::collections::HashSet;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_interp::places::Places;
@@ -145,18 +146,18 @@ fn with_points(to: &Layer, from: &Layer, points: &[(usize, usize)]) -> std::resu
         return Err(format!("the layer has {} shapes against {}", to.shapes.len(), from.shapes.len()));
     }
     let mut shapes = to.shapes.clone();
-    let mut fits: HashSet<usize> = HashSet::new();
+    // By shape, the point of `from` that goes with a point of `to`.
+    let mut fits = HashMap::new();
     for (shape, node) in points {
         let (Some(Shape::Path(now)), Some(Shape::Path(was))) = (shapes.get_mut(*shape), from.shapes.get(*shape)) else {
             return Err(format!("shape {shape} is not a path in both layers"));
         };
-        if fits.insert(*shape) {
-            if !now.same_structure(was) {
-                return Err(format!("path {shape} has other points in the two layers"));
-            }
-        }
-        let there = now.counterpart(*node, was);
-        let (Some(now), Some(was)) = (now.nodes.get_mut(*node), there.and_then(|n| was.nodes.get(n))) else {
+        let there = &*match fits.entry(*shape) {
+            Entry::Occupied(there) => there.into_mut(),
+            Entry::Vacant(_) if !now.same_structure(was) => return Err(format!("path {shape} has other points in the two layers")),
+            Entry::Vacant(first) => first.insert(now.counterparts(was)),
+        };
+        let (Some(now), Some(was)) = (now.nodes.get_mut(*node), there(*node).and_then(|n| was.nodes.get(n))) else {
             return Err(format!("path {shape} has no point {node}"));
         };
         (now.x, now.y, now.smooth, now.tangent) = (was.x, was.y, was.smooth, was.tangent);

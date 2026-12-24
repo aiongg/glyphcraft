@@ -881,26 +881,30 @@ type = TopGhost;
         use NodeKind::{Line, OffCurve, QCurve};
         use glyphcraft_model::{Node, NodeKind, Path};
 
-        let drawn = |x: f64, turn: usize| {
-            let places = [(0.0, 0.0, QCurve), (x, 0.0, Line), (x, 500.0, Line), (0.0, 500.0, OffCurve), (-40.0, 300.0, OffCurve)];
+        // Three nodes lie on each other: only their place in the list tells them apart. An image counts as a shape,
+        // and is no path.
+        let drawn = |x: f64, turn: usize, image: bool| {
+            let corner = (x, 500.0, Line);
+            let places = [(0.0, 0.0, QCurve), (x, 0.0, Line), corner, corner, corner, (0.0, 500.0, OffCurve), (-40.0, 300.0, OffCurve)];
             let mut nodes: Vec<Node> = places.iter().map(|&(x, y, kind)| Node::new(x, y, kind)).collect();
             nodes.rotate_right(turn);
             let mut l = Layer::new("m", 500.0);
-            l.shapes = vec![Shape::Path(Path::new(true, nodes))];
+            l.shapes.extend(image.then(|| Shape::Image(Box::default())));
+            l.shapes.push(Shape::Path(Path::new(true, nodes)));
             l
         };
         let point = |node: usize| TtPoint::Node(NodeRef::new(0, node));
-        let mut main = drawn(100.0, 0);
-        set_tt_instructions(
-            &mut main,
-            &[TtInstruction { origin: Some(point(0)), ..TtInstruction::new(TtKind::Shift, Direction::Horizontal, point(2)) }],
-        )
-        .unwrap();
-        for turn in 0..3 {
-            let built = drawn(180.0, turn);
-            assert!(same_nodes(&main, &built), "{turn}");
-            let list = tt_instructions(&crate::listed_like(&main, &built)).unwrap();
-            assert_eq!(list[0].1.points(), [point(turn), point(2 + turn)], "{turn}");
+        for (image, there) in [(false, false), (true, false), (false, true), (true, true)] {
+            for (from, turn) in [(0, 0), (0, 1), (0, 2), (2, 0), (1, 2)] {
+                let what = format!("images {image} and {there}, lists from {from} and {turn}");
+                let mut main = drawn(100.0, from, image);
+                let shift = TtInstruction::new(TtKind::Shift, Direction::Horizontal, point(3 + from));
+                set_tt_instructions(&mut main, &[TtInstruction { origin: Some(point(from)), ..shift }]).unwrap();
+                let built = drawn(180.0, turn, there);
+                assert!(same_nodes(&main, &built), "{what}");
+                let list = tt_instructions(&crate::listed_like(&main, &built)).unwrap();
+                assert_eq!(list[0].1.points(), [point(turn), point(3 + turn)], "{what}");
+            }
         }
     }
 

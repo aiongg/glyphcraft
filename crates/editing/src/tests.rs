@@ -242,3 +242,40 @@ fn the_kept_selection_empties_when_the_glyph_or_side_changes() {
     assert_eq!(left.target.map(|t| t.glyph), Some("A".into()));
     assert_eq!(kept.target().map(|t| t.glyph.as_str()), Some("B"));
 }
+
+/// The marks of the interpolation tool name a node as the commands take it, on the edited layer, though the layer below
+/// keeps the curve and may list the path from another node on.
+#[test]
+fn a_mark_names_its_node_on_the_edited_layer() {
+    use glyphcraft_engine::model::NodeKind::{Curve, Line, OffCurve};
+    use glyphcraft_engine::model::{Node, Path, Shape};
+    use glyphcraft_tools::hoi::Toward;
+
+    let path = |wide: f64, turn: usize| {
+        let places = [(0.0, Curve), (100.0, Line), (200.0, Line), (300.0, Line), (400.0, OffCurve), (500.0, OffCurve)];
+        let mut nodes: Vec<Node> = places.iter().map(|&(x, kind)| Node::new(x + wide, wide, kind)).collect();
+        nodes.rotate_right(turn);
+        Shape::Path(Path::new(true, nodes))
+    };
+    let mut s = Session::with_document();
+    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+    run(&mut s, "font.master.add", json!({"name": "Bold", "axes": {"wght": 700}}));
+    let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    s.edit("paths", |font| {
+        let mut g = font.glyph_mut("A")?;
+        for (id, wide, turn) in [(&ids[0], 0.0, 2), (&ids[1], 40.0, 0)] {
+            g.layer_mut(id).unwrap().shapes = vec![path(wide, turn)];
+        }
+        Ok(())
+    })
+    .unwrap();
+    for (layer, toward, begins) in [(&ids[0], Toward::Up, 2), (&ids[1], Toward::Down, 0)] {
+        let edit = EditTarget { layer: Some(layer.clone()), ..edit_a() };
+        let marks = crate::marks::hoi_marks(s.font().unwrap(), &edit, None).unwrap();
+        // The nodes in the order of the path, by where they are on the lighter layer.
+        let named: Vec<(usize, f64, f64)> = marks.spans.iter().map(|m| (m.node, m.lower.x, m.upper.x)).collect();
+        let wanted: Vec<(usize, f64, f64)> = (0..6).map(|k| ((k + begins) % 6, 100.0 * k as f64, 100.0 * k as f64 + 40.0)).collect();
+        assert_eq!(named, wanted, "{toward:?}");
+        assert!(marks.spans.iter().all(|m| m.toward == toward));
+    }
+}
