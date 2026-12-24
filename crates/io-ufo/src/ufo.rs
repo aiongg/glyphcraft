@@ -49,7 +49,7 @@ use std::sync::Arc;
 use glyphcraft_model::fc_keys::CONTOUR_NAME;
 use glyphcraft_model::{
     Anchor, Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Group, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning,
-    MetricDef, MetricValue, Param, PropertyValue, Source, SourceFormat, StemDef, UserData, metric, ufo_kept,
+    MetricDef, MetricValue, Param, PropertyValue, Source, SourceFormat, StemDef, UserData, metric, stated_name, ufo_kept,
 };
 use glyphcraft_plist::xml::{self, Node as XNode};
 use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value, xmlplist};
@@ -552,8 +552,9 @@ pub(crate) fn read_master_as(files: &Files, master_id: &str, named: Option<Named
         patch(info, STYLE_MAP_STYLE, Some(v.clone()));
     }
     let get = |k: &str| info.as_ref().and_then(|d| d.get(k));
-    let family_name = get("familyName").and_then(Value::as_str).map(str::to_string);
-    master.name = get("styleName").and_then(Value::as_str).unwrap_or("").to_string();
+    // A name the model refuses, such as one of blanks alone, is none; the writer leaves it as the file has it.
+    let family_name = get("familyName").and_then(Value::as_str).map(|n| stated_name(n).to_string());
+    master.name = get("styleName").and_then(Value::as_str).map_or("", stated_name).to_string();
     let units_per_em = get("unitsPerEm").and_then(as_f64);
     let (version_major, version_minor) = (read_version(get("versionMajor")), read_version(get("versionMinor")));
     let note = get("note").and_then(Value::as_str).map(str::to_string);
@@ -1911,10 +1912,10 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     // Whether the model has a value is judged by the default master's file; `font_wide` then
     // keeps this master's own where it differed.
     let family = (!font.family_name.is_empty() || default_info.get("familyName").is_some()).then(|| str_value(&font.family_name));
-    let family = font_wide("familyName", family, &same_text(&font.family_name));
+    let family = font_wide("familyName", family, &|v| v.as_str().map_or("", stated_name) == font.family_name);
     let style_name = match info.get("styleName") {
-        // Not text: kept as written while the master has no name.
-        Some(v) if v.as_str().is_none() && master.name.is_empty() => Some(v.clone()),
+        // Kept as written while the master is called what it was read as: a name the model does not hold, too.
+        Some(v) if v.as_str().map_or("", stated_name) == master.name => Some(v.clone()),
         stated => (!master.name.is_empty() || stated.is_some()).then(|| str_value(&master.name)),
     };
     // A UFO without unitsPerEm reads as 1000; it is not added on saving.
