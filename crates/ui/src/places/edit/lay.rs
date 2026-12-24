@@ -259,9 +259,13 @@ pub fn lay(stack: &Stack, around: Option<&Around>, cx: &mut PlaceCx<'_>) -> (Lai
     let of = |text: &'_ Text, row: usize| text.at_of(row).find(&doc.weights).unwrap_or(doc.start);
     let puts = |text: &'_ Text, items: &Range<usize>| -> Vec<Put> {
         let own = text.items.items().get(items.clone()).unwrap_or_default();
-        // A text keeps a character the font lacked when it was typed. The font may have the letter by now.
+        // A text keeps a character the font lacked when it was typed. The font may have the letter by now. A letter stays the
+        // glyph it is when its character goes to another one or to none; one that is gone is what its character says.
         let now = |item: &Item| match item {
             Item::Missing(c) => doc.letter(*c).map(|name| Item::Glyph { name: Arc::clone(name), typed: Some(*c) }),
+            Item::Glyph { name, typed: Some(c) } => {
+                (doc.letter(*c) != Some(name) && doc.font.glyph(name).is_some()).then(|| Item::Glyph { name: Arc::clone(name), typed: None })
+            }
             _ => None,
         };
         own.iter().zip(items.clone()).map(|(item, at)| Put { item: now(item).unwrap_or_else(|| item.clone()), from: Some(at) }).collect()

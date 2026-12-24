@@ -125,7 +125,6 @@ pub const PANELS: &[PanelDef] = &[
     PanelDef::new("edit.hinting", |w| &w.edit_hinting, |w| &w.edit_hinting_for, "tool-hint", Stands::More(None), Body::Old(&[PanelId::HintingWaterfall])),
     PanelDef::new("edit.audit", |w| &w.edit_audit, |w| &w.edit_audit_for, "view-list", Stands::More(None), Body::Old(&[PanelId::FontAudit])),
     PanelDef::new("edit.fontInfo", |w| &w.edit_font_info, |w| &w.edit_font_info_for, "settings", Stands::More(None), Body::Old(&[PanelId::FontInfo])),
-    PanelDef::new("edit.kerning", |w| &w.edit_kerning, |w| &w.edit_kerning_for, "kerning", Stands::More(None), Body::Old(&[PanelId::KerningWindow])),
     PanelDef::new("edit.pairLists", |w| &w.edit_pair_lists, |w| &w.edit_pair_lists_for, "kerning", Stands::Narrow, Body::Old(&[PanelId::PairsAndPhrases])),
     PanelDef::new("edit.info", |w| &w.edit_info, |w| &w.edit_info_for, "settings", Stands::Narrow, Body::Old(&[PanelId::InfoBox])),
     PanelDef::new("edit.names", |w| &w.edit_names, |w| &w.edit_names_for, "language", Stands::Narrow, Body::Old(&[PanelId::SelectionInfo])),

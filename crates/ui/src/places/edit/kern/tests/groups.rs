@@ -5,7 +5,7 @@ use egui::{PointerButton, Rect, pos2};
 use serde_json::json;
 
 use super::{group_of, kern, run, started};
-use crate::places::testing::{drag, enter, font, found, key, press, steps};
+use crate::places::testing::{drag, enter, font, found, hover, key, press, steps, type_into, written};
 use crate::testing::TestApp;
 
 /// n and h share their right side, and H has a group of its own; both groups are kerned with o. The tab shows the right
@@ -21,15 +21,39 @@ fn grouped() -> TestApp {
     t
 }
 
-/// Where the controls called exactly `name` stand left of `before`, from the top down.
-fn left_of(t: &mut TestApp, before: f32, name: &str) -> Vec<Rect> {
+/// Where the controls called exactly `name` stand, from the top down.
+fn called(t: &mut TestApp, name: &str) -> Vec<Rect> {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let named = all["elements"].as_array().unwrap().iter().filter(|e| e["visible"] == true && e["label"] == name);
     let at = |rect: &serde_json::Value, i: usize| rect[i].as_f64().unwrap() as f32;
     let rects = named.map(|e| &e["rect"]).map(|r| Rect::from_min_max(pos2(at(r, 0), at(r, 1)), pos2(at(r, 2), at(r, 3))));
-    let mut rects: Vec<Rect> = rects.filter(|rect| rect.right() <= before).collect();
+    let mut rects: Vec<Rect> = rects.collect();
     rects.sort_by(|a, b| a.top().total_cmp(&b.top()));
     rects
+}
+
+/// [`called`] left of `before`.
+fn left_of(t: &mut TestApp, before: f32, name: &str) -> Vec<Rect> {
+    called(t, name).into_iter().filter(|rect| rect.right() <= before).collect()
+}
+
+/// Presses the middle of `rect`.
+fn click(t: &mut TestApp, rect: Rect) {
+    t.ok("ui.click", json!({"x": rect.center().x, "y": rect.center().y}));
+    t.frames(4);
+}
+
+/// The large view of the group of n and h, with its part `part`. Gives the room under its bar.
+fn large(t: &mut TestApp, part: &str) -> Rect {
+    let edge = edge(t);
+    let row = left_of(t, edge, "h")[0];
+    click(t, row);
+    press(t, "Open Large View");
+    let close = found(t, "Close Large View").unwrap();
+    let bar = found(t, "Group name").unwrap();
+    let segment = called(t, part).into_iter().find(|rect| rect.left() > edge && rect.top() < bar.bottom()).unwrap();
+    click(t, segment);
+    Rect::from_min_max(pos2(edge, bar.bottom()), pos2(close.right(), f32::INFINITY))
 }
 
 /// The right end of the panel Kerning.
@@ -46,6 +70,8 @@ fn a_glyph_dragged_onto_a_group_goes_into_it_and_the_group_it_leaves_empty_goes(
     assert_eq!(of_h.len(), 2, "{of_h:?}");
     let to = left_of(&mut t, edge, "h")[0].center();
     let before = steps(&t);
+    let row = left_of(&mut t, edge, "h")[0];
+    assert_eq!(written(&t, row), ["2"], "its glyphs are drawn, not written in the font of the window");
     drag(&mut t, PointerButton::Primary, of_h[1].center(), to);
     assert_eq!((group_of(&t, "H").as_deref(), kern(&t, "H", "o", 0), steps(&t)), (Some("n"), Some(-30.0), before + 1));
     assert!(!serde_json::to_string(&t.app.session.font().unwrap().kerning).unwrap().contains("@H"), "its pairs went with it");
@@ -84,4 +110,128 @@ fn the_large_view_renames_the_group_with_its_pairs_and_closes_with_escape() {
     press(&mut t, "Members");
     key(&mut t, "Escape", json!({}));
     assert!(found(&mut t, "Accented forms with base").is_none());
+}
+
+/// Of the group of n and h, h has an exception.
+#[test]
+fn the_pairs_of_a_group_change_in_place_and_an_exception_goes_back_to_it() {
+    let mut t = grouped();
+    run(&mut t, "kerning.setPair", json!({"left": "h", "right": "o", "value": -10}));
+    let room = large(&mut t, "Pairs");
+    press(&mut t, "Show Exceptions");
+    let fields = |t: &mut TestApp| -> Vec<(String, Rect)> {
+        let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Kerning"}));
+        let at = |rect: &serde_json::Value, i: usize| rect[i].as_f64().unwrap() as f32;
+        let one = |e: &serde_json::Value| {
+            let r = &e["rect"];
+            (e["id"].as_str().unwrap().to_string(), Rect::from_min_max(pos2(at(r, 0), at(r, 1)), pos2(at(r, 2), at(r, 3))))
+        };
+        let mut all: Vec<_> = all["elements"].as_array().unwrap().iter().filter(|e| e["rect"].is_array()).map(one).collect();
+        all.retain(|(_, rect)| room.contains(rect.center()));
+        all.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+        all
+    };
+    let [whole, own] = <[_; 2]>::try_from(fields(&mut t)).unwrap();
+    let before = steps(&t);
+    type_into(&mut t, &whole.0, "-50");
+    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0), steps(&t)), (Some(-50.0), Some(-10.0), before + 1));
+    hover(&mut t, own.1.center());
+    let trash = called(&mut t, "Delete Exception").into_iter().find(|rect| rect.y_range().contains(own.1.center().y)).unwrap();
+    click(&mut t, trash);
+    assert_eq!((kern(&t, "h", "o", 0), steps(&t)), (Some(-50.0), before + 2));
+}
+
+/// Presses the control of the dialog called exactly `name`: it comes after those of the panels.
+fn answer(t: &mut TestApp, name: &str) {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let last = all["elements"].as_array().unwrap().iter().rfind(|e| e["label"] == name).unwrap_or_else(|| panic!("no `{name}` in {all}"));
+    let id = last["id"].clone();
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+}
+
+fn reads(t: &TestApp, text: &str) -> bool {
+    t.frames.texts().iter().any(|run| run.text == text)
+}
+
+/// The dialog counts the pairs before anything changes. The kerning stays as pairs of the glyphs, or goes.
+#[test]
+fn a_group_is_deleted_with_its_kerning_or_without() {
+    for (way, left) in [("Keep Kerning", Some(-30.0)), ("Delete Kerning", None)] {
+        let mut t = grouped();
+        let edge = edge(&mut t);
+        let row = left_of(&mut t, edge, "h")[0];
+        click(&mut t, row);
+        press(&mut t, "Delete Group…");
+        t.frames(4);
+        assert!(reads(&t, "2 glyph pairs"));
+        let before = steps(&t);
+        answer(&mut t, way);
+        assert_eq!(steps(&t), before);
+        answer(&mut t, "Delete Group");
+        assert_eq!((group_of(&t, "n"), kern(&t, "n", "o", 0), kern(&t, "h", "o", 0), steps(&t)), (None, left, left, before + 1), "{way}");
+        assert!(!called(&mut t, "Delete Group…").is_empty() && called(&mut t, "Cancel").is_empty(), "the dialog closes");
+    }
+}
+
+/// The groups of H and n have other values with o. That of the second one is taken, and the glyph of the first keeps its own
+/// as an exception.
+#[test]
+fn two_groups_are_joined_with_the_value_that_was_chosen() {
+    let mut t = grouped();
+    let edge = edge(&mut t);
+    let row = left_of(&mut t, edge, "h")[0];
+    t.ok("ui.click", json!({"x": row.center().x, "y": row.center().y, "mods": ["cmd"]}));
+    t.frames(4);
+    press(&mut t, "Join Groups…");
+    t.frames(4);
+    assert!(reads(&t, "Different values: 1"));
+    let before = steps(&t);
+    answer(&mut t, "\u{2212}30");
+    answer(&mut t, "Join Groups");
+    assert_eq!((group_of(&t, "n").as_deref(), group_of(&t, "h").as_deref()), (Some("H"), Some("H")));
+    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0), kern(&t, "H", "o", 0)), (Some(-30.0), Some(-30.0), Some(-70.0)));
+    let stored = serde_json::to_string(&t.app.session.font().unwrap().kerning).unwrap();
+    assert!(!stored.contains("@n"), "{stored}");
+    assert_eq!(steps(&t), before + 1);
+}
+
+/// All four glyphs are rectangles, so the lower case ones have the same left side. o is left out of the group.
+#[test]
+fn of_the_groups_from_shapes_one_takes_a_part() {
+    let mut t = started(font(), "n", "o");
+    key(&mut t, "G", json!({}));
+    press(&mut t, "Groups from Shapes…");
+    t.frames(4);
+    assert!(reads(&t, "3 glyphs"));
+    let before = steps(&t);
+    answer(&mut t, "o");
+    assert!(reads(&t, "2 glyphs"));
+    answer(&mut t, "Create 1 Group");
+    let left = |t: &TestApp, name: &str| t.app.session.font().unwrap().glyph(name).unwrap().kern_groups.left.clone();
+    assert_eq!(["n", "h", "o", "H"].map(|name| left(&t, name).is_some()), [true, true, false, false]);
+    assert_eq!((left(&t, "n"), steps(&t)), (left(&t, "h"), before + 1));
+}
+
+/// h gets a foot at its right side, by which it differs from n. A press on it selects it for the bottom row.
+#[test]
+fn the_overlay_shows_first_what_differs_most() {
+    let mut t = grouped();
+    run(&mut t, "path.addRectangle", json!({"glyph": "h", "x": 440, "y": 0, "width": 60, "height": 100}));
+    let room = large(&mut t, "Overlay");
+    assert!(reads(&t, "Difference from n"));
+    let of = |t: &mut TestApp, name: &str| called(t, name).into_iter().find(|rect| room.contains(rect.center())).unwrap();
+    let (h, n) = (of(&mut t, "h"), of(&mut t, "n"));
+    assert!(h.top() == n.top() && h.left() < n.left(), "{h:?} {n:?}");
+    let number = |t: &TestApp, cell: Rect| -> f32 {
+        let run = t.frames.texts().into_iter().find(|run| cell.contains(run.rect.center())).unwrap();
+        run.text.parse().unwrap()
+    };
+    assert_eq!(number(&t, n), 0.0);
+    // Four fifths of the height are 60 units further in.
+    assert!((45.0..60.0).contains(&number(&t, h)));
+    click(&mut t, h);
+    assert!(reads(&t, "1 selected"));
+    press(&mut t, "Remove Glyph from Group");
+    assert_eq!((group_of(&t, "h"), group_of(&t, "n").as_deref()), (None, Some("n")));
 }

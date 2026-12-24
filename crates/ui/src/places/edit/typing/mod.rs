@@ -278,7 +278,7 @@ impl Tool for Typing {
             canvas.look(id, |text| text.rtl = Some(to));
         }
         bar::line(ui);
-        if bar::icon(ui, IconButton::new(Icon::LineAdd, words.add_line.as_str())) && !start(canvas, cx) {
+        if bar::icon(ui, IconButton::new(Icon::LineAdd, words.add_line.as_str()).key("Enter")) && !start(canvas, cx) {
             cx.say(Env::of(ui).words::<EditWords>().full.as_str());
         }
     }

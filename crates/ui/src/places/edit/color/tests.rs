@@ -33,12 +33,6 @@ fn at_tall(glyph: &str) -> TestApp {
     t
 }
 
-/// Types a number into the field of Properties that is called `name`.
-fn set(t: &mut TestApp, name: &str, text: &str) {
-    let field = numbers(t, name).pop().unwrap();
-    type_into(t, &field, text);
-}
-
 fn font(t: &TestApp) -> &Font {
     t.app.session.font().unwrap()
 }

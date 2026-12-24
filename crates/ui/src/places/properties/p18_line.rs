@@ -24,6 +24,7 @@ use crate::places::kit::panel::{
 };
 use crate::places::proof::effects;
 use crate::places::proof::set::Shapers;
+use crate::places::shared::axis_names;
 use crate::places::shared::language_list::{self, Finder, Listing, key_of};
 use crate::places::shared::turned;
 use crate::places::shared::weights::{Scale, run};
@@ -273,9 +274,10 @@ fn places(ui: &mut Ui, id: TextId, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, wo
             } else {
                 scale.stops.iter().map(|stop| scale.shown(*stop)).collect()
             };
-            over_list(ui, &scale.name, "");
-            let reset = words.reset.as_str().replace("{axis}", &scale.name);
-            let slider = Slider::new(scale.field(&scale.name, ALONG)).dots(&dots).usual(scale.shown(scale.home), &reset);
+            let name = axis_names::called(ui, &scale.tag, &scale.name);
+            over_list(ui, &name, "");
+            let reset = words.reset.as_str().replace("{axis}", &name);
+            let slider = Slider::new(scale.field(&name, ALONG)).dots(&dots).usual(scale.shown(scale.home), &reset);
             let turn = slider.show(ui);
             let slot = cx.slot.with(("line axis", scale.axis));
             if let Some(value) = turn.and_then(|turn| turned::value(ui, slot, scale.shown(scale.at), turn)) {

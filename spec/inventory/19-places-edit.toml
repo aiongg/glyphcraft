@@ -274,6 +274,22 @@ ref = "docs/ui-canvas.md"
 status = "inferred"
 
 [[behavior]]
+id = "places.edit.pairsCompress"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Compress Kerning in the menu of the panel Kerning gives the kerning of single glyphs to their groups, in every weight, as one undo step, and says how many pairs there were before and are now. A pair whose value differs from that of the groups stays as an exception."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.pairsRenameGroup"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A right click on a pair of the panel Kerning has Rename Left Group and Rename Right Group, for the groups the pair has its kerning from. Each asks for the name and whether the group gets it everywhere or this pair alone points at it."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
 id = "places.edit.stylesHeights"
 area = "guides-metrics"
 milestone = "M5"

@@ -1873,6 +1873,9 @@ impl Place for Edit {
         self.late = false;
         self.begin(cx);
         self.panels.batch.batch.tend(ui, cx);
+        if let Some(kern) = frame::bodies::kern(&mut self.tools) {
+            kern.group_dialogs(ui, cx);
+        }
         self.panels.compare.tend(ui, cx);
         self.canvas.eye.paper = ui.max_rect();
         self.canvas.edge = if cx.old_window().view.display.rulers { rulers::band() } else { 0.0 };
@@ -2218,9 +2221,9 @@ impl Place for Edit {
             self.checks.answer(out, cx);
             return;
         }
-        if tag == kern::group::shapes::TAG {
+        if kern::group::TAGS.contains(&tag) {
             if let Some(kern) = frame::bodies::kern(&mut self.tools) {
-                kern.shaped(out, cx);
+                kern.group_answer(tag, out, cx);
             }
             return;
         }

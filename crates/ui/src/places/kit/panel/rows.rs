@@ -67,6 +67,7 @@ pub struct Row<'a> {
     end: Option<(f32, Paint<'a>)>,
     icon: Option<Icon>,
     paint: Option<(f32, Paint<'a>)>,
+    drawn: Option<Paint<'a>>,
     icons: Vec<HeadIcon<'a>>,
     check: Option<Option<bool>>,
     sign: Option<(Icon, Color32, &'a str)>,
@@ -85,6 +86,7 @@ impl<'a> Row<'a> {
             end: None,
             icon: None,
             paint: None,
+            drawn: None,
             icons: Vec::new(),
             check: None,
             sign: None,
@@ -116,6 +118,12 @@ impl<'a> Row<'a> {
     #[must_use]
     pub fn paint(self, width: f32, paint: Paint<'a>) -> Self {
         Row { paint: Some((width, paint)), ..self }
+    }
+
+    /// What `paint` draws stands in place of the name, which is still what the row is called and says in its tooltip.
+    #[must_use]
+    pub fn drawn(self, paint: Paint<'a>) -> Self {
+        Row { drawn: Some(paint), ..self }
     }
 
     /// Icons at its right end, which show while the pointer is on the row or the row is selected.
@@ -227,6 +235,10 @@ impl<'a> Row<'a> {
         if !self.quiet.is_empty() {
             let at = pos2(right - part::XS, middle);
             right = say(ui, at, Align2::RIGHT_CENTER, self.quiet, font(part::TEXT), faded(look.quiet, self.off)).left() - part::S;
+        }
+        if let Some(paint) = self.drawn {
+            paint(ui, Rect::from_min_max(pos2(left, rect.top()), pos2(right.max(left), rect.bottom())));
+            return (tip(ui, response, self.name, ""), turn);
         }
         let ink = faded(look.text, self.off);
         let laid = lay_in(ui.painter(), self.name, font(part::TEXT), ink, right - left);
@@ -632,6 +644,8 @@ pub struct Strip<'a> {
     names: &'a [Arc<str>],
     on: Option<&'a str>,
     held: &'a [Arc<str>],
+    out: Option<&'a dyn Fn(&str) -> bool>,
+    told: Option<&'a dyn Fn(&str) -> String>,
     wrap: bool,
     most: usize,
     drawn: Option<(&'a str, Drawing<'a>)>,
@@ -645,7 +659,7 @@ const STRIP_MOST: usize = 200;
 
 impl<'a> Strip<'a> {
     pub fn new(id: impl Hash + std::fmt::Debug, names: &'a [Arc<str>]) -> Strip<'a> {
-        Strip { id: Id::unique(("panel.strip", id)), names, on: None, held: &[], wrap: false, most: STRIP_MOST, drawn: None }
+        Strip { id: Id::unique(("panel.strip", id)), names, on: None, held: &[], out: None, told: None, wrap: false, most: STRIP_MOST, drawn: None }
     }
 
     /// The one that is selected.
@@ -658,6 +672,18 @@ impl<'a> Strip<'a> {
     #[must_use]
     pub fn held(self, held: &'a [Arc<str>]) -> Self {
         Strip { held, ..self }
+    }
+
+    /// The ones `out` says are left out: pale and struck through.
+    #[must_use]
+    pub fn out(self, out: &'a dyn Fn(&str) -> bool) -> Self {
+        Strip { out: Some(out), ..self }
+    }
+
+    /// The tooltip of a glyph, where it says more than its name.
+    #[must_use]
+    pub fn told(self, told: &'a dyn Fn(&str) -> String) -> Self {
+        Strip { told: Some(told), ..self }
     }
 
     /// It takes as many rows as it needs.
@@ -741,11 +767,16 @@ impl<'a> Strip<'a> {
             focus_ring(ui, &response, rect, look);
             let base = rect.center().y + part::STRIP_GLYPH * 0.35;
             let stands = Cell { room: rect.shrink(2.0), base, scale };
+            let out = self.out.is_some_and(|out| out(name));
             match self.drawn {
                 Some((_, paint)) => paint(ui.painter(), nth, stands),
-                None => cell::letter(ui.painter(), look, view, ink, name, stands, look.ink),
+                None => cell::letter(ui.painter(), look, view, ink, name, stands, if out { look.pale } else { look.ink }),
             }
-            if tip(ui, response, name, "").clicked() {
+            if out {
+                ui.painter().hline(rect.shrink(part::XS).x_range(), rect.center().y, Stroke::new(1.0, look.quiet));
+            }
+            let told = self.told.filter(|_| response.hovered()).map(|told| told(name));
+            if tip(ui, response, told.as_deref().unwrap_or(name), "").clicked() {
                 pick = Some(StripPick::Glyph(Arc::clone(name)));
             }
         }

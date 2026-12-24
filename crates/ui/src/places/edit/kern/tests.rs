@@ -422,8 +422,11 @@ fn groups_come_from_the_shapes_and_keep_the_pairs() {
     run(&mut t, "kerning.setPair", json!({"left": "n", "right": "o", "value": -30}));
     let before = steps(&t);
     key(&mut t, "G", json!({}));
+    press(&mut t, "Right side");
     press(&mut t, "Groups from Shapes…");
     t.frames(4);
+    assert_eq!((group_of(&t, "n"), steps(&t)), (None, before), "the dialog asks first");
+    press(&mut t, "Create 1 Group");
     assert!(group_of(&t, "n").is_some() && group_of(&t, "h") == group_of(&t, "n"));
     assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-30.0), Some(-30.0)));
     assert_eq!(steps(&t), before + 1);
