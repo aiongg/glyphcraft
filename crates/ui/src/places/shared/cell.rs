@@ -90,6 +90,7 @@ pub fn sign_size(view: &View, sign: &str, scale: f32) -> f32 {
 
 /// A sign laid out, and how many times as large it is drawn.
 fn laid(painter: &Painter, sign: &str, size: f32, colour: Color32) -> (Arc<Galley>, f32) {
+    let size = if size.is_finite() { size } else { 1.0 };
     let at = size.clamp(1.0, LARGEST);
     (lay(painter, sign, FontId::proportional(at), colour), size / at)
 }

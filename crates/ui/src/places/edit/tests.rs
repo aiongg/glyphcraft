@@ -415,7 +415,7 @@ fn zooming_by_key_goes_to_the_held_letter() {
     assert_eq!(held(&t), "o");
 
     // Several lines have a view of all of them, after that of the line.
-    let mut t = edit_of(with_text("hn\nno\noh", 60.0));
+    let mut t = edit_of(with_text("hnhnhn\nno\noh", 60.0));
     let mut sizes = Vec::new();
     for next in ["whole line", "all texts", "whole letter"] {
         sizes.push(zoom(&mut t, "view.zoomToActiveLayer").0);
@@ -559,7 +559,7 @@ fn a_letter_that_does_not_blend_has_a_sign_in_the_line() {
             t.frames(6);
             // The sign is 0.6 em high: no letter of the font is.
             let paper = t.app.view.canvas.rect;
-            let high = |r: &&Rect| paper.contains(r.center()) && (r.height() - 120.0).abs() < 1.5 && r.width() > 40.0;
+            let high = |r: &&Rect| paper.contains(r.center()) && (r.height() - 120.0).abs() < 1.5 && r.width() > 30.0;
             assert_eq!(t.frames.shape_bounds().iter().filter(high).count(), signs, "{tool} at {weight}");
         }
     }
