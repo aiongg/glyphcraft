@@ -5,7 +5,7 @@ use glyphcraft_model::Font;
 use serde_json::json;
 
 use super::panel;
-use crate::places::testing::{drag, enter, press, rect, steps};
+use crate::places::testing::{drag, enter, press, rect, scroll_to, steps};
 use crate::testing::TestApp;
 
 fn font(t: &TestApp) -> &Font {
@@ -50,6 +50,7 @@ fn a_dragged_style_moves_in_one_step_and_nothing_else_does() {
 #[test]
 fn an_axis_is_hidden_and_goes_to_another_place_and_keeps_its_tag_from_the_others() {
     let mut t = panel("axes");
+    scroll_to(&mut t, "Visibility Breadth", "Styles");
     press(&mut t, "Visibility Breadth");
     assert_eq!(font(&t).axes.iter().map(|a| a.hidden).collect::<Vec<_>>(), [false, true]);
 
@@ -64,5 +65,18 @@ fn an_axis_is_hidden_and_goes_to_another_place_and_keeps_its_tag_from_the_others
     t.frames(3);
     assert_eq!(font(&t).axes.iter().map(|a| a.tag.as_str()).collect::<Vec<_>>(), ["wdth", "wght"]);
     assert_eq!(font(&t).instances[0].location, [100.0, 500.0]);
+    assert_eq!(steps(&t), before + 1);
+}
+
+/// The drawings there are stand at the text size of the new axis, not at 0.
+#[test]
+fn a_new_axis_begins_at_its_usual_place() {
+    let mut t = panel("axes");
+    let before = steps(&t);
+    scroll_to(&mut t, "Add axis", "Styles");
+    press(&mut t, "Add axis");
+    press(&mut t, "Optical size");
+    assert_eq!(font(&t).axes[2].tag, "opsz");
+    assert!(font(&t).masters.iter().map(|m| &m.location).chain(font(&t).instances.iter().map(|i| &i.location)).all(|at| at[2] == 12.0));
     assert_eq!(steps(&t), before + 1);
 }

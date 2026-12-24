@@ -41,6 +41,7 @@ use glyphcraft_engine::color_drawing::master_color;
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
+use super::late_text::LateText;
 use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::widgets::{self, labelled};
@@ -757,7 +758,7 @@ pub fn preview_view(ui: &mut Ui, m: &PrintModel, preview: &mut Preview) {
 }
 
 /// The page half: what the pages show. Edits are posted as `file.print` with what changed.
-pub fn setup_view(ui: &mut Ui, m: &PrintModel, sent: &mut Vec<Msg>) {
+pub fn setup_view(ui: &mut Ui, m: &PrintModel, text: &mut LateText, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<PrintWords>();
     let setup = &m.setup;
     let layouts: Vec<Entry<PageLayout>> = PageLayout::ALL.into_iter().map(|l| Entry::new(l, l.label(&words).clone())).collect();
@@ -801,10 +802,11 @@ pub fn setup_view(ui: &mut Ui, m: &PrintModel, sent: &mut Vec<Msg>) {
     let runs = setup.layout == PageLayout::SampleText && !setup.runs.is_empty();
     if setup.layout.has_text() && !runs {
         let typed = labelled(ui, &words.text, |ui| {
-            let out = TextField::new(words.text.clone(), Bind::given(setup.text.clone())).lines(TEXT_LINES).limit(MAX_TEXT).show(ui);
-            out.events.value().cloned()
+            let mut typed = text.over(&setup.text);
+            let _ = TextField::new(words.text.clone(), Bind::bound(&mut typed)).lines(TEXT_LINES).limit(MAX_TEXT).show(ui);
+            text.typed(typed)
         });
-        if let Some(text) = typed.flatten().filter(|t| *t != setup.text) {
+        if let Some(text) = typed.flatten() {
             sent.push(post(json!({"text": text})));
         }
     }
@@ -916,7 +918,7 @@ mod printer {
 pub use printer::PrinterHalf;
 
 /// The dialog's body: the preview, what the pages show, the printer, Print and Save as PDF….
-pub fn view(ui: &mut Ui, m: &PrintModel, preview: &mut Preview, printer: &mut PrinterHalf, sent: &mut Vec<Msg>) {
+pub fn view(ui: &mut Ui, m: &PrintModel, preview: &mut Preview, text: &mut LateText, printer: &mut PrinterHalf, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<PrintWords>();
     let wide = COLUMNS.iter().sum::<f32>() + 2.0 * BETWEEN;
     let (room, _) = ui.allocate_exact_size(Vec2::new(wide, HEIGHT), Sense::hover());
@@ -929,7 +931,7 @@ pub fn view(ui: &mut Ui, m: &PrintModel, preview: &mut Preview, printer: &mut Pr
         low = low.max(child.min_rect().bottom());
     };
     column(ui, 0.0, first, "preview", &mut |ui| preview_view(ui, m, preview));
-    column(ui, first + BETWEEN, second, "setup", &mut |ui| setup_view(ui, m, sent));
+    column(ui, first + BETWEEN, second, "setup", &mut |ui| setup_view(ui, m, text, sent));
     column(ui, first + second + 2.0 * BETWEEN, third, "printer", &mut |ui| {
         let ready = printer.show(ui);
         let _ = Row::new().show(ui, |ui, _| {
@@ -955,6 +957,8 @@ pub fn view(ui: &mut Ui, m: &PrintModel, preview: &mut Preview, printer: &mut Pr
 pub struct PrintDialog {
     pub model: PrintModel,
     preview: Preview,
+    /// The text field, as it is typed.
+    text: LateText,
     printer: PrinterHalf,
     /// What the person did, until the dialog module takes it.
     outbox: Vec<Msg>,
@@ -974,9 +978,9 @@ impl StackDialog for PrintDialog {
             return Some(DialogResult::Cancel);
         }
         let words = Env::of(ui).words::<PrintWords>();
-        let PrintDialog { model, preview, printer, outbox, open, .. } = self;
+        let PrintDialog { model, preview, text, printer, outbox, open, .. } = self;
         let dialog = Dialog::new(words.title.clone()).opened(Bind::bound(open)).buttons([FooterButton::new(words.done.clone(), DialogRole::Accept)]);
-        let shown = windows::dialog(ui, "print", dialog).show(ui, |ui, _| view(ui, model, preview, printer, outbox));
+        let shown = windows::dialog(ui, "print", dialog).show(ui, |ui, _| view(ui, model, preview, text, printer, outbox));
         shown.output.closed.map(|_| DialogResult::Ok(()))
     }
 }
@@ -1002,7 +1006,15 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         }
         (None, Some(model)) => {
             let printer = PrinterHalf::of(app);
-            host.open(PrintDialog { model, preview: Preview::default(), printer, outbox: Vec::new(), closing: false, open: true });
+            host.open(PrintDialog {
+                model,
+                preview: Preview::default(),
+                text: LateText::default(),
+                printer,
+                outbox: Vec::new(),
+                closing: false,
+                open: true,
+            });
         }
         (None, None) => {}
     }
@@ -1143,7 +1155,7 @@ mod tests {
             let took = Rc::new(RefCell::new(Rect::NOTHING));
             let seen = Rc::clone(&took);
             let mut f = Fixture::new(move |ui| {
-                let shown = ui.scope(|ui| view(ui, &model, &mut preview, &mut printer, &mut Vec::new()));
+                let shown = ui.scope(|ui| view(ui, &model, &mut preview, &mut LateText::default(), &mut printer, &mut Vec::new()));
                 *seen.borrow_mut() = shown.response.rect;
             });
             f.room(Vec2::new(1600.0, 1200.0)).settle();
@@ -1170,7 +1182,7 @@ mod tests {
         let seen = Rc::clone(&posted);
         let mut f = Fixture::new(move |ui| {
             let mut sent = Vec::new();
-            view(ui, &model, &mut preview, &mut printer, &mut sent);
+            view(ui, &model, &mut preview, &mut LateText::default(), &mut printer, &mut sent);
             seen.borrow_mut().extend(sent);
         });
         f.room(Vec2::new(1600.0, 1200.0)).settle();

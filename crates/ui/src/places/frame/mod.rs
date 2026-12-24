@@ -24,6 +24,7 @@ pub mod close_page;
 pub mod finds;
 pub mod font_menu;
 pub mod other_words;
+pub mod own_print;
 pub mod pane_switches;
 pub mod panels;
 pub mod said;
@@ -51,6 +52,7 @@ use glyphcraft_model::axes;
 use serde_json::{Value, json};
 
 use self::arrange::{Arrangement, Beside, Setups, SlotSetup, Visits};
+use super::edit::checks::repairs::Repairs;
 use super::edit::frame::{self as edit_frame, Dock};
 use super::info;
 use super::kit::{self, Hint};
@@ -239,6 +241,8 @@ pub struct Places {
     status_seen: String,
     /// The change that is open, by the slot that began it.
     change: Option<Id>,
+    /// The repairs one pressed for in Checks.
+    pub(in crate::places) repairs: Repairs,
     /// Replies on their way to the places that asked.
     pub(crate) answers: Vec<(Question, Result<Value, String>)>,
     /// The view models of the old window are read by something that shows, or a command from outside the places ran.
@@ -289,6 +293,7 @@ impl Places {
             weights_row: None,
             status_seen: String::new(),
             change: None,
+            repairs: Repairs::default(),
             answers: Vec::new(),
             old_models_due: true,
             slots_made: 2,
@@ -338,6 +343,16 @@ impl Places {
         let weight = self.doc.as_ref().and_then(|doc| nearest_along(&doc.weights, v, along));
         if let Some(weight) = weight {
             self.with(app, second, |_, cx| cx.hold_weight(weight));
+        }
+    }
+
+    /// Has the row stand at `location` before a place opens at `at`, which then says the weight that is held there.
+    fn stand_for(&mut self, app: &mut GlyphCraftApp, second: bool, location: &Value, at: &mut Value) {
+        let Ok(location) = serde_json::from_value::<Vec<f64>>(location.clone()) else { return };
+        self.stand(app, second, &location);
+        let slot = if second { self.second.as_ref() } else { Some(&self.first) };
+        if let (Some(slot), Some(at)) = (slot, at.as_object_mut()) {
+            at.insert("weight".into(), json!(slot.focus.weight));
         }
     }
 
@@ -619,6 +634,7 @@ impl Places {
                 asks: &mut asks,
                 folded: &folded,
                 change: &mut change,
+                repairs: &mut self.repairs,
                 ended: false,
                 app: &mut *app,
             };
@@ -646,11 +662,18 @@ impl Places {
         }
         for ask in asks {
             match ask {
-                Ask::Go { place: to, at } => {
+                Ask::Go { place: to, mut at } => {
+                    if place == super::info::ID {
+                        // What Font Info leads to shows in the window under it.
+                        self.info = super::info::window::Window::default();
+                    }
                     // A place that shows beside this one is not shown twice: the letter opens there.
                     let beside = to != place && self.other(second) == Some(to);
                     if beside {
                         self.on_second = !second;
+                    }
+                    if let Some(stand) = at.as_object_mut().and_then(|at| at.remove(super::STAND)) {
+                        self.stand_for(app, second != beside, &stand, &mut at);
                     }
                     self.go(app, second != beside, to, &at);
                     if to == super::edit::DEF.id && to != place && !beside && self.returns_to(second, place) {
@@ -766,10 +789,14 @@ impl Places {
 pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     let Some(mut places) = app.places.take() else { return };
     let begun = timing::clock();
+    let repaired = timing::time("repairs", || places.repairs.poll(app, ui));
     timing::time("read", || places.read(app));
     timing::time("renew", || places.store.renew(&mut app.session));
     places.deliver(app);
     places.listen(app);
+    if let Some(words) = repaired {
+        places.say(ui.input(|i| i.time), words);
+    }
     places.ink.begin();
     edit_frame::begin(&mut places, app);
     app.places = Some(places);

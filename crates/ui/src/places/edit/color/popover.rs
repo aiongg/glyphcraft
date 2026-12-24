@@ -7,7 +7,8 @@ use craft::color_ui::ui::{ColorPicker, PickedColor};
 use craft::ui::contract::{Bind, ShowContainer as _};
 use craft::ui::popover::Popover;
 use craft::ui::runtime::env::Env;
-use egui::{Color32, Response, Stroke, Ui, vec2};
+use craft::ui::runtime::windows::WindowHost;
+use egui::{Color32, Key, Response, Stroke, Ui, vec2};
 use glyphcraft_engine::color::Rgba;
 
 use super::{ColorWords, Paint, Scheme};
@@ -81,14 +82,17 @@ pub fn still(ui: &mut Ui, fill: Color32) {
 pub fn show(ui: &mut Ui, opener: &Response, open: &mut bool, scheme: &Scheme, now: Paint, shared: usize) -> Vec<Pick> {
     let words = Env::of(ui).words::<ColorWords>();
     let title = words.change_color.as_str().to_string();
-    let out = Popover::new(title, Bind::bound(open)).opened_by(opener).close_on_enter(true);
+    let out = Popover::new(title, Bind::bound(&mut *open)).opened_by(opener).close_on_enter(true);
     // Enter, Escape and a press beside it close it, and nothing else: a change of the color is a command, and the swatch may
     // move while one types.
     let out = out.overlay(|mut overlay| {
         overlay.dismiss = overlay.dismiss.commands(false).opener_out_of_view(false);
         overlay
     });
+    let mut entered = false;
     let out = out.show(ui, |ui, _| {
+        // The field of the color code keeps Enter to itself, so the window does not hear of it.
+        entered |= WindowHost::of(ui.ctx()).typing() && ui.input(|i| i.key_pressed(Key::Enter));
         let look = Look::of(ui);
         let mut picks = Vec::new();
         ui.horizontal(|ui| {
@@ -127,6 +131,10 @@ pub fn show(ui: &mut Ui, opener: &Response, open: &mut bool, scheme: &Scheme, no
         }
         picks
     });
+    if entered {
+        *open = false;
+        kit::end_typing(ui.ctx());
+    }
     out.inner.unwrap_or_default()
 }
 

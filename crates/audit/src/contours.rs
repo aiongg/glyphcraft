@@ -68,8 +68,8 @@ fn shared_run(a: Point, b: Point, c: Point, d: Point) -> Option<Point> {
 /// Contours that cross each other or themselves, contours of two shapes that overlap with an edge
 /// of each on one line (two bars of one height). A contour inside another that crosses nothing is
 /// no overlap: when both run the same way, [`path_direction`] reports it. Components take part as
-/// their outlines; their own contours are not compared with each other. A decoded variable TrueType font is skipped: it keeps its overlaps on purpose, as
-/// merged contours would not interpolate.
+/// their outlines; their own contours are not compared with each other. A decoded variable TrueType font is skipped: it
+/// keeps its overlaps on purpose, as merged contours would not interpolate.
 pub(crate) fn overlap(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut Sink) {
     if input.ctx.glyf_outlines && input.ctx.variable {
         sink.skip("a variable TrueType font keeps its overlaps");

@@ -16,6 +16,7 @@ use glyphcraft_textlayout::{Direction, Layout, Measure, PreviewShaper, Text, Wid
 use crate::app::models::text_preview::shaping::{FontKey, FontSlot};
 use crate::places::PlaceCx;
 use crate::places::shared::store::View;
+use crate::places::shared::weights::Weight;
 
 /// Most drawings that have a preview font, and most of them built at the same time.
 const MAX_MASTERS: usize = 24;
@@ -46,8 +47,8 @@ struct Kept {
 /// What a text at a weight is set with.
 #[derive(Clone, Default)]
 pub struct Setting {
-    /// The place in the row of weights.
-    pub weight: usize,
+    /// The weight, of the row or beside it.
+    pub weight: Weight,
     /// The drawing the lines are broken in: the one nearest to the weight.
     pub master: String,
     /// The preview fonts of the drawings the weight is made of, with their parts.
@@ -78,11 +79,16 @@ impl Setting {
 }
 
 impl Shapers {
-    /// What the weight at `weight` is set with now. Asks for the preview fonts it lacks.
+    /// What the weight at a place of the row is set with now. Asks for the preview fonts it lacks.
     pub fn of(&mut self, cx: &mut PlaceCx<'_>, weight: usize) -> Setting {
         let doc = Rc::clone(&cx.view.doc);
-        let mut out = Setting { weight, ..Setting::default() };
-        let Some(at) = doc.weights.get(weight) else { return out };
+        doc.weights.get(weight).map(|weight| self.at(cx, weight)).unwrap_or_default()
+    }
+
+    /// The same for a weight that need not stand in the row.
+    pub fn at(&mut self, cx: &mut PlaceCx<'_>, at: &Weight) -> Setting {
+        let doc = Rc::clone(&cx.view.doc);
+        let mut out = Setting { weight: at.clone(), ..Setting::default() };
         let Some(nearest) = at.nearest() else { return out };
         out.master = nearest.to_string();
         if self.doc != doc.id {

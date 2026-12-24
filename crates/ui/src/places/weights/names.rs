@@ -22,7 +22,7 @@ pub fn class_of(name: &str) -> Option<f64> {
 }
 
 /// Whether a style or a drawing of the font is called `name`.
-fn taken(font: &Font, name: &str) -> bool {
+pub fn taken(font: &Font, name: &str) -> bool {
     font.instances.iter().any(|i| i.name.eq_ignore_ascii_case(name)) || font.masters.iter().any(|m| font.master_name(m).eq_ignore_ascii_case(name))
 }
 

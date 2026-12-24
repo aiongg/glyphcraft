@@ -14,6 +14,7 @@ use super::set::{Letter, SetLine};
 use crate::canvas::color::{ColorArt, paint, swatch};
 use crate::places::PlaceCx;
 use crate::places::edit::color::paint::{Art, Setting, dark_palette};
+use crate::places::shared::weights::Weight;
 
 /// What was read of a font.
 struct Read {
@@ -53,12 +54,11 @@ impl Colors {
     }
 
     /// Finds the colors of the letters of `lines` at a weight.
-    pub fn find(&mut self, lines: &[SetLine], weight: usize, cx: &mut PlaceCx<'_>) {
+    pub fn find(&mut self, lines: &[SetLine], weight: &Weight, cx: &mut PlaceCx<'_>) {
         let doc = Rc::clone(&cx.view.doc);
         if lines.is_empty() || self.black || !self.some(&doc.font) {
             return;
         }
-        let Some(weight) = doc.weights.get(weight) else { return };
         let name = |letter: &Letter| match &letter.source {
             Source::Glyph(name) => Some(Arc::clone(name)),
             Source::Fallback(_) => None,
@@ -72,12 +72,12 @@ impl Colors {
     }
 
     /// The colors of a letter that [`Colors::find`] found; `None` for one that is black.
-    pub fn of(&self, letter: &Letter, weight: usize, cx: &PlaceCx<'_>) -> Option<&ColorArt> {
+    pub fn of(&self, letter: &Letter, weight: &Weight) -> Option<&ColorArt> {
         if self.black {
             return None;
         }
         let Source::Glyph(name) = &letter.source else { return None };
-        self.art.at(cx.view.doc.weights.get(weight)?)?.art(name)
+        self.art.at(weight)?.art(name)
     }
 }
 

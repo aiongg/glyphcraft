@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::host::{PickId, PickRequest, Picked};
@@ -13,12 +14,16 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::Ui;
 use glyphcraft_engine::Session;
+use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
 use super::parts::{self, Stand};
 use super::work::{Checked, Desk, Running};
 use crate::places::kit::{self, Chip};
 use crate::places::tokens::{Look, bold, font, gap, size};
+use crate::places::weights::faults::{self, What};
+use crate::places::weights::pane::tell;
+use crate::places::weights::{self, WeightsWords};
 use crate::places::{PlaceCx, Seen, inset};
 
 craft::ui::words! {
@@ -44,6 +49,8 @@ craft::ui::words! {
         left_out: template "glyphcraftReleaseFiles.leftOut" = "Not among them: {styles}";
         stops: "glyphcraftReleaseFiles.stops" = "What stops it";
         blend: "glyphcraftReleaseFiles.blend" = "The outlines of these letters do not match from weight to weight, so the styles between the drawings cannot be made, nor all weights in one file. Press a letter to draw it.";
+        /// A letter and what keeps it from matching.
+        why: template "glyphcraftReleaseFiles.why" = "{letter}: {why}";
         match_points: "glyphcraftReleaseFiles.matchPoints" = "Match their points";
         match_note: "glyphcraftReleaseFiles.matchNote" = "Starts every outline at its lowest point and puts the outlines in one order, in all weights. Most of these letters blend then. Some may still turn between the weights: Weights shows them under Letters to look at. You can undo it.";
         /// Asked before files are written: letters without a drawing, which show as blanks where people type them.
@@ -486,8 +493,18 @@ pub struct Files {
     asks: Option<(u64, u64)>,
     /// What was decided: to leave them out, or not. It holds for that revision.
     decided: Option<((u64, u64), bool)>,
+    /// The letters that match only once somebody draws, with what is wrong, for one state of the font and the letters
+    /// that were looked at.
+    by_hand: Option<ByHand>,
     /// How many test fonts were taken away just now.
     removed: Option<usize>,
+}
+
+/// What [`by_hand`] found.
+struct ByHand {
+    font: Arc<Font>,
+    of: Vec<Arc<str>>,
+    told: Vec<(Arc<str>, String)>,
 }
 
 /// The size of a file in words.
@@ -796,7 +813,7 @@ impl Files {
     }
 
     /// What stops files from being written, and the ways out of it.
-    fn stops(&self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords) {
+    fn stops(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords) {
         let Some(plan) = self.plan.last().filter(|p| !p.blockers.is_empty()) else { return };
         parts::head(ui, words.stops.as_str());
         let letters = plan.letters();
@@ -813,12 +830,31 @@ impl Files {
             }
             and_more(ui, letters.len(), LETTERS, words);
             ui.add_space(gap::S);
-            if kit::button(ui, words.match_points.as_str(), false, true).clicked() {
-                let names: Vec<&str> = letters.iter().map(|n| &**n).filter(|n| cx.view.doc.font.glyph(n).is_some()).collect();
-                cx.run("path.correctPathDirectionForAllMasters", json!({ "glyphs": names }));
+            let doc = Rc::clone(&cx.view.doc);
+            let known = self.by_hand.take().filter(|known| Arc::ptr_eq(&known.font, &doc.font) && known.of == letters);
+            let known = known.unwrap_or_else(|| {
+                let told = by_hand(cx, &letters, &Env::of(ui).words::<WeightsWords>());
+                ByHand { font: Arc::clone(&doc.font), of: letters, told }
+            });
+            for (name, why) in known.told.iter().take(MESSAGES) {
+                let text = words.why.fill(&[("letter", doc.show(name).as_str()), ("why", why.as_str())]);
+                if kit::row(ui, None, &text, "", false).clicked() {
+                    cx.go(weights::DEF.id, json!({ "glyph": &**name, "view": "letter" }));
+                }
             }
-            ui.add_space(gap::XS);
-            parts::note(ui, words.match_note.as_str());
+            and_more(ui, known.told.len(), MESSAGES, words);
+            // The others have the same points in another order.
+            let turns = |name: &&Arc<str>| doc.font.glyph(name).is_some() && known.told.iter().all(|(other, _)| other != *name);
+            let names: Vec<&str> = known.of.iter().filter(turns).map(|name| &**name).collect();
+            if !names.is_empty() {
+                ui.add_space(gap::S);
+                if kit::button(ui, words.match_points.as_str(), false, true).clicked() {
+                    cx.run("path.correctPathDirectionForAllMasters", json!({ "glyphs": names }));
+                }
+                ui.add_space(gap::XS);
+                parts::note(ui, words.match_note.as_str());
+            }
+            self.by_hand = Some(known);
         }
         ui.add_space(gap::S);
         if kit::button(ui, words.checks.as_str(), false, true).clicked() {
@@ -954,6 +990,20 @@ impl Files {
             .take(FOLDERS_KEPT)
             .collect();
     }
+}
+
+/// Which of `letters` no order and no first point makes match, with what is wrong with each.
+fn by_hand(cx: &mut PlaceCx<'_>, letters: &[Arc<str>], words: &WeightsWords) -> Vec<(Arc<str>, String)> {
+    let doc = Rc::clone(&cx.view.doc);
+    let mut out = Vec::new();
+    for name in letters.iter().take(LETTERS) {
+        let Some(glyph) = doc.font.glyph(name) else { continue };
+        let faults = faults::of_one(cx, glyph);
+        if let Some(fault) = faults.iter().find(|f| f.begins_again() || matches!(f.what, What::Anchors(_))) {
+            out.push((Arc::clone(name), tell(words, &doc, fault)));
+        }
+    }
+    out
 }
 
 /// The check that says whether the style `index`, by its place among the font's instances, becomes a file. A press

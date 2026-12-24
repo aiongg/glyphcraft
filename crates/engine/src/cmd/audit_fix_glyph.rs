@@ -593,8 +593,8 @@ fn unit(v: Vec2) -> Option<Vec2> {
 }
 
 /// Where the handles of smooth node `i` go to lie on one line through it, keeping their
-/// lengths: the line along the mean of the incoming and outgoing directions, or along the
-/// straight segment when one side is a line, which does not move.
+/// lengths. A straight segment does not move, nor does a handle that is exactly level or upright while the other is not:
+/// the node stays the extreme it is. Else the line lies along the mean of the incoming and outgoing directions.
 fn aligned_handles(path: &Path, i: usize) -> Option<Vec<(usize, Point)>> {
     let node = path.nodes.get(i).filter(|n| n.on_curve())?.point();
     let (pi, ni) = neighbours(path, i);
@@ -603,17 +603,22 @@ fn aligned_handles(path: &Path, i: usize) -> Option<Vec<(usize, Point)>> {
     let (len_in, len_out) = ((node - before.point()).hypot(), (after.point() - node).hypot());
     let (d_in, d_out) = (unit(node - before.point())?, unit(after.point() - node)?);
     let (h_in, h_out) = (!before.on_curve(), !after.on_curve());
+    let straight = |d: Vec2| d.x == 0.0 || d.y == 0.0;
     let d = match (h_in, h_out) {
-        (true, true) => unit(d_in + d_out)?,
+        (true, true) => match (straight(d_in), straight(d_out)) {
+            (true, false) => d_in,
+            (false, true) => d_out,
+            _ => unit(d_in + d_out)?,
+        },
         (true, false) => d_out,
         (false, true) => d_in,
         (false, false) => return None,
     };
     let mut out = Vec::new();
-    if h_in {
+    if h_in && d != d_in {
         out.push((pi, node - d * len_in));
     }
-    if h_out {
+    if h_out && d != d_out {
         out.push((ni, node + d * len_out));
     }
     out.iter().all(|(_, p)| p.is_finite()).then_some(out)

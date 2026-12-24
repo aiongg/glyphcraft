@@ -3,7 +3,7 @@
 //! it is a style that is calculated.
 
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_model::axes;
+use glyphcraft_model::{Font, Layer, Master, axes};
 use serde_json::{Map, Value, json};
 
 use super::axis::{APART, Axis};
@@ -14,6 +14,7 @@ use super::{WeightsWords, family, fill, names};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::scripts;
 use crate::places::shared::store::View;
+use crate::places::shared::weights::Weight;
 
 /// How much thicker a stroke is a hundred steps further on.
 const RATIO: f64 = 1.2;
@@ -27,6 +28,16 @@ pub enum Which {
     Heavier,
     Lighter,
     Between,
+}
+
+/// What becomes of the room beside the letters when a second drawing gets thicker or thinner strokes from the first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Sides {
+    /// The strokes grow into it, so that a letter with one stem keeps its width.
+    #[default]
+    Give,
+    /// It stays, and the letters get wider or narrower.
+    Stay,
 }
 
 /// A weight one can add.
@@ -109,14 +120,29 @@ pub fn plan(doc: &Doc, which: Which, held: usize) -> Option<Plan> {
     Some(Plan { name: names::suggest(font, to), class: to, at: here + to - class, how: How::Second { here, class } })
 }
 
-/// What one can add beside the weight `held` of the row, with the words for it.
-pub fn choices(doc: &Doc, held: usize, words: &WeightsWords) -> Vec<(Which, String)> {
+/// What one can add beside the weight `held` of the row, with the words for it. A second drawing is offered with either
+/// kind of sides.
+pub fn choices(doc: &Doc, held: usize, words: &WeightsWords) -> Vec<((Which, Sides), String)> {
     let kinds = [(Which::Heavier, &words.heavier), (Which::Lighter, &words.lighter), (Which::Between, &words.in_between)];
-    kinds.into_iter().filter_map(|(which, text)| Some((which, fill(text.as_str(), "name", &plan(doc, which, held)?.name)))).collect()
+    let mut out = Vec::new();
+    for (which, text) in kinds {
+        let Some(plan) = plan(doc, which, held) else { continue };
+        let text = fill(text.as_str(), "name", &plan.name);
+        let stay = matches!(plan.how, How::Second { .. }).then(|| fill(words.with_sides.as_str(), "weight", &text));
+        out.push(((which, Sides::Give), text));
+        out.extend(stay.map(|text| ((which, Sides::Stay), text)));
+    }
+    out
 }
 
 /// The plan for `which` with its command, or why it cannot be done here. `None` where the font has no room for it.
-pub fn ready(view: &View, which: Which, held: usize, stems: &Stems, words: &WeightsWords) -> Option<Result<(Plan, CommandRef), String>> {
+pub fn ready(
+    view: &View,
+    (which, sides): (Which, Sides),
+    held: usize,
+    stems: &Stems,
+    words: &WeightsWords,
+) -> Option<Result<(Plan, CommandRef), String>> {
     let doc = &view.doc;
     let plan = plan(doc, which, held)?;
     if too_many(doc, &plan) {
@@ -124,7 +150,7 @@ pub fn ready(view: &View, which: Which, held: usize, stems: &Stems, words: &Weig
     }
     let start = view.at(doc.start);
     let stem = scripts::plain_letter(doc).and_then(|name| stems.of(&start.get(&name), start.em()));
-    let command = command(doc, &plan, stem, &fill(words.add_step.as_str(), "name", &plan.name))?;
+    let command = command(doc, &plan, sides, stem, &fill(words.add_step.as_str(), "name", &plan.name))?;
     Some(Ok((plan, command)))
 }
 
@@ -151,9 +177,7 @@ pub fn here(doc: &Doc, family: &Family, held: usize, words: &WeightsWords) -> Op
     if own().any(|s| s.instance.is_some()) {
         return None;
     }
-    let drawing = own().next();
-    // Without a drawing the row says the place behind the name.
-    let name = drawing.map_or_else(|| weight.name.replace(" \u{b7} ", " ").replace(',', ""), |s| s.weight.name.clone());
+    let name = own().next().map_or_else(|| between(doc, weight), |s| s.weight.name.clone());
     let name = if name.trim().is_empty() { "Regular".to_string() } else { name };
     let at = |tag: &str| {
         let i = font.axes.iter().position(|a| a.tag == tag)?;
@@ -167,13 +191,63 @@ pub fn here(doc: &Doc, family: &Family, held: usize, words: &WeightsWords) -> Op
         }
         None => names::class_of(&name).unwrap_or(400.0),
     };
-    let place: Map<String, Value> = font.axes.iter().zip(&weight.location).map(|(axis, v)| (axis.tag.clone(), json!(v))).collect();
+    let label = fill(words.add_step.as_str(), "name", &name);
+    let mut steps = of_drawings(font);
+    // The drawing one holds may be among those already.
+    if steps.is_empty() || weight.drawn.is_none() {
+        steps.push(style(font, &name, places(font, &weight.location), class));
+    }
+    Some((name, batch(&label, steps)))
+}
+
+/// The name for a style at `weight`, a calculated one the row names by its place: `Condensed Bold` beside the drawing
+/// `Condensed`, else the place.
+fn between(doc: &Doc, weight: &Weight) -> String {
+    let place = || weight.name.replace(" \u{b7} ", " ").replace(',', "");
+    let Some((usual, _)) = weight.name.split_once(" \u{b7} ") else { return place() };
+    let Some(drawing) = doc.weights.iter().find(|w| w.drawn.is_some()) else { return place() };
+    let mut own: Vec<&str> = drawing.name.split_whitespace().filter(|word| names::class_of(word).is_none()).collect();
+    if own.is_empty() {
+        return place();
+    }
+    own.push(usual);
+    Some(own.join(" ")).filter(|name| !names::taken(&doc.font, name)).unwrap_or_else(place)
+}
+
+/// Whether the font has styles. Then only they become files, and a drawing without one does not.
+pub fn has_styles(font: &Font) -> bool {
+    font.instances.iter().any(|i| i.kind.is_none())
+}
+
+/// The steps that give every drawing a style, before the first style of a font is added: until then every drawing becomes
+/// a file. None for a font with styles.
+pub fn of_drawings(font: &Font) -> Vec<Value> {
+    if has_styles(font) {
+        return Vec::new();
+    }
+    let weight_axis = font.axes.iter().position(|a| a.tag == "wght");
+    let one = |m: &Master| {
+        let name = font.master_name(m);
+        let class = weight_axis.map(|i| axes::mapping(font, i).to_user(axes::design_value(&m.location, i))).or_else(|| names::class_of(name));
+        style(font, name, places(font, &m.location), class.unwrap_or(400.0))
+    };
+    font.masters.iter().map(one).collect()
+}
+
+/// A place as commands take it: by the tag of each axis.
+pub fn places(font: &Font, location: &[f64]) -> Map<String, Value> {
+    font.axes.iter().enumerate().map(|(i, axis)| (axis.tag.clone(), json!(axes::design_value(location, i)))).collect()
+}
+
+/// The step that adds a style, with the numbers apps know its weight and its width by.
+pub fn style(font: &Font, name: &str, place: Map<String, Value>, class: f64) -> Value {
+    let wide = font.axes.iter().position(|a| a.tag == "wdth").zip(place.get("wdth").and_then(Value::as_f64));
+    let name = if name.trim().is_empty() { "Regular" } else { name };
     let mut params = json!({ "styleName": name, "axes": place, "weightClass": class.round().clamp(1.0, 1000.0) });
-    if let (Some((i, v)), Some(params)) = (at("wdth"), params.as_object_mut()) {
+    if let (Some((i, v)), Some(params)) = (wide, params.as_object_mut()) {
         params.insert("widthClass".into(), json!(names::width_class(axes::mapping(font, i).to_user(v))));
     }
-    let label = fill(words.add_step.as_str(), "name", &name);
-    Some((name, batch(&label, vec![step("font.instance.add", params)])))
+    step("font.instance.add", params)
 }
 
 /// Whether the font has too many letters to begin the drawing here.
@@ -182,28 +256,33 @@ fn too_many(doc: &Doc, plan: &Plan) -> bool {
 }
 
 /// The command that adds the weight. `stem` is how thick an n of the start is.
-fn command(doc: &Doc, plan: &Plan, stem: Option<f64>, label: &str) -> Option<CommandRef> {
+fn command(doc: &Doc, plan: &Plan, sides: Sides, stem: Option<f64>, label: &str) -> Option<CommandRef> {
     let font = &doc.font;
     let start = doc.weights.get(doc.start)?;
     // Every other axis stays where the row of weights lies.
-    let mut place: Map<String, Value> = font.axes.iter().zip(&start.location).map(|(axis, v)| (axis.tag.clone(), json!(v))).collect();
+    let mut place = places(font, &start.location);
     place.insert("wght".into(), json!(plan.at));
-    let style = step("font.instance.add", json!({ "styleName": plan.name, "axes": place, "weightClass": plan.class }));
+    let added = style(font, &plan.name, place, plan.class);
     let mut steps = Vec::new();
     match plan.how {
-        How::Style => steps.push(style),
+        How::Style => {
+            steps.extend(of_drawings(font));
+            steps.push(added);
+        }
         How::Beyond => {
             // An axis with a map of its own needs a point for the new end.
             let mapped = axes::mapping_parameter(font, "wght").unwrap_or_default();
             if mapped.first().zip(mapped.last()).is_some_and(|(first, last)| plan.class < first.0 || plan.class > last.0) {
                 steps.push(step("axisMappings.addPoint", json!({ "axis": "wght", "internal": plan.at, "external": plan.class })));
             }
-            steps.push(style);
-            steps.push(step("font.instance.toMaster", json!({ "instance": { "index": font.instances.len() } })));
+            let drawings = of_drawings(font);
+            let index = font.instances.len() + drawings.len();
+            steps.extend(drawings);
+            steps.push(added);
+            steps.push(step("font.instance.toMaster", json!({ "instance": { "index": index } })));
         }
         How::Second { here, class } => {
             let id = start.drawn.as_ref()?;
-            let master = font.master(id).ok()?;
             let styles: Vec<Value> =
                 font.instances.iter().enumerate().filter(|(_, i)| i.kind.is_none()).map(|(i, _)| json!({ "index": i })).collect();
             if !font.axes.iter().any(|a| a.tag == "wght") {
@@ -215,25 +294,37 @@ fn command(doc: &Doc, plan: &Plan, stem: Option<f64>, label: &str) -> Option<Com
                 }
             }
             if styles.is_empty() {
-                let name = Some(font.master_name(master)).filter(|n| !n.is_empty()).unwrap_or("Regular");
-                let mut at = place.clone();
-                at.insert("wght".into(), json!(here));
-                steps.push(step("font.instance.add", json!({ "styleName": name, "axes": at, "weightClass": class })));
+                for master in font.masters.iter() {
+                    let mut at = places(font, &master.location);
+                    at.entry("wght").or_insert(json!(here));
+                    let name = font.master_name(master);
+                    let own = if master.id == *id { class } else { names::class_of(name).unwrap_or(class) };
+                    steps.push(style(font, name, at, own));
+                }
             }
             let stem = stem.unwrap_or(f64::from(font.units_per_em) * STEM);
             let amount = (stem * (RATIO.powf((plan.class - class) / 100.0) - 1.0)).round().clamp(-1000.0, 1000.0);
-            let letters: Vec<&str> =
-                font.glyphs.iter().filter(|g| g.layer(id).is_some_and(|l| !l.shapes.is_empty())).map(|g| g.name.as_str()).collect();
-            let thicker = if letters.is_empty() || amount == 0.0 {
-                Vec::new()
-            } else {
-                vec![step("filter.changeWeight", json!({ "glyphs": letters, "layer": "$master", "amount": amount }))]
+            let drawn = |is: &dyn Fn(&Layer) -> bool| -> Vec<&str> {
+                font.glyphs.iter().filter(|g| g.layer(id).is_some_and(|l| !l.shapes.is_empty() && is(l))).map(|g| g.name.as_str()).collect()
             };
+            let letters = drawn(&|_| true);
+            let mut thicker = Vec::new();
+            if !letters.is_empty() && amount != 0.0 {
+                thicker.push(step("filter.changeWeight", json!({ "glyphs": letters, "layer": "$master", "amount": amount })));
+                // A stroke grows by half on either side. A mark without a width of its own keeps none.
+                let wide = drawn(&|l| l.width > 0.0);
+                if sides == Sides::Stay && !wide.is_empty() {
+                    let left = (amount / 2.0).round();
+                    for (command, more) in [("spacing.increaseLeftSidebearing", left), ("spacing.increaseRightSidebearing", amount - left)] {
+                        thicker.push(step(command, json!({ "glyphs": wide, "layer": "$master", "amount": more, "keepComposites": true })));
+                    }
+                }
+            }
             steps.push(step(
                 "font.addVariation",
                 json!({ "axis": "wght", "from": { "id": id }, "location": plan.at, "name": plan.name, "commands": thicker }),
             ));
-            steps.push(style);
+            steps.push(added);
         }
     }
     Some(batch(label, steps))

@@ -4366,7 +4366,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `file.print` | M13 | docs | yes | The ladder has 15 sizes from 72 to 4 points (72, 60, 48, 36, 30, 24, 18, 14, 12, 10, 9, 8, 7, 6, 4); the reference names its ends only. |
 | `file.print` | M13 | docs | yes | The waterfall and the one-glyph-per-page layouts take the Font View selection, or every glyph (the proof's own sample for the waterfall) when nothing is selected; the reference prints the selection. |
 | `file.print` | M13 | docs | yes | Pages default to US Letter, upright, with a title line; a page larger than the printer's paper is shrunk onto it. |
-| `file.print` | M13 | docs | yes | The reference app's own printing has not been looked at; no shortcut is bound. |
+| `file.print` | M13 | docs | yes | The reference app's own printing has not been looked at; Cmd+P is the platforms' key for it. |
 | `hint.tt.editInstructions` | M13 | docs | yes | The command has no menu item, since the app has no Hints menu; it runs from the command search, the console and agents. Adding a Hints menu would settle where it goes. |
 | `hint.tt.setAssembly` | M13 | docs | yes | A call's function number is known only when a push sits just before the call, as hand-written programs put it; other calls only need the font programs to define some function. A program that computes its numbers would need the interpreter to check, and nothing in the secondary reference says it checks at all. |
 | `hint.tt.setAssembly` | M13 | docs | yes | Without `master`, fpgm and prep text goes to every master and the font-level parameter is removed, as opening a hinted font stores them on every master; the secondary reference has a single font, so nothing settles it there. |
