@@ -11,7 +11,7 @@ use super::rows::{self, Act, Colored, Picture, Row};
 use super::special::{self, Reach};
 use super::{Layers, PaneWords, batch, wide};
 use crate::places::PlaceCx;
-use crate::places::edit::color::{ColorWords, New, Paint, gaps, name_of};
+use crate::places::edit::color::{ColorWords, New, Paint, gaps, name_of, to_paper};
 use crate::places::kit::{self, Icon};
 use crate::places::tokens::{Look, gap, size};
 
@@ -49,6 +49,7 @@ impl Layers {
         }
         let picked = Menu::new(words.new_layer.as_str().to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked;
         let Some(picked) = picked else { return };
+        to_paper(ui, cx);
         if let Some((add, _)) = drawings.get(picked) {
             self.add_drawing(ui, cx, add);
         } else if let (Some(here), Some((new, _))) = (&here, picked.checked_sub(drawings.len()).and_then(|i| kinds.get(i))) {
