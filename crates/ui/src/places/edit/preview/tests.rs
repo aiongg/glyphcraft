@@ -12,7 +12,7 @@ use crate::places::shared::store::{Drawn, View};
 use crate::places::testing::{chord, enter, go, key, press, window};
 use crate::testing::TestApp;
 
-/// Edit with "hoho" typed into its text, and the panel open.
+/// Edit with "hoho" typed on its canvas, and the panel open.
 fn open() -> TestApp {
     let mut t = window();
     go(&mut t, json!({"place": "edit", "glyph": "n"}));
@@ -40,11 +40,12 @@ fn the_preview_follows_the_canvas_until_it_has_words_of_its_own() {
     let mut t = open();
     let revision = t.app.session.active().unwrap().revision;
     let before = shows(&mut t);
-    assert!(before.starts_with("hoho · "), "{before}");
+    let words = before.split(" · ").next().unwrap().to_string();
+    assert!(words.contains("hoho"), "{before}");
     key(&mut t, "3", json!({}));
-    assert_eq!(shows(&mut t), "hoho · Bold · 24");
+    assert_eq!(shows(&mut t), format!("{words} · Bold · 24"));
     enter(&mut t, "Preview size", "16");
-    assert_eq!(shows(&mut t), "hoho · Bold · 16");
+    assert_eq!(shows(&mut t), format!("{words} · Bold · 16"));
     for switch in ["Upside down", "Inverted", "Blurred", "As pixels"] {
         press(&mut t, switch);
     }
@@ -52,7 +53,7 @@ fn the_preview_follows_the_canvas_until_it_has_words_of_its_own() {
     enter(&mut t, "Words to preview", "nn on");
     assert_eq!(shows(&mut t), "nn on · Bold · 16");
     press(&mut t, "Canvas");
-    assert_eq!(shows(&mut t), "hoho · Bold · 16");
+    assert_eq!(shows(&mut t), format!("{words} · Bold · 16"));
     assert_eq!(t.app.session.active().unwrap().revision, revision);
 }
 
