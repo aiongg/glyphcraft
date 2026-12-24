@@ -4,7 +4,9 @@
 use egui::{Modifiers, PointerButton, vec2};
 use serde_json::{Value, json};
 
-use crate::places::testing::{chord, drag, drag_with_space, element, enter, found, go, key, masters, pinch, rect, steps, swipe, wheel, window};
+use crate::places::testing::{
+    chord, drag, drag_with_space, element, enter, found, go, key, masters, pinch, rect, steps, swipe, wheel, window, written,
+};
 use crate::testing::TestApp;
 
 fn run(t: &mut TestApp, command: &str, params: Value) {
@@ -675,4 +677,14 @@ fn from_a_combination_edit_opens_the_same_form_in_a_word() {
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], "edit");
     let places = t.app.places.as_ref().unwrap();
     assert_eq!(&*places.active().focus.glyph, "n");
+}
+
+#[test]
+fn a_mark_that_is_not_drawn_stands_pale_in_the_table() {
+    let mut t = window();
+    run(&mut t, "glyph.addGlyphs", json!({"text": "gravecomb"}));
+    go(&mut t, json!({"place": "marks", "page": "marks"}));
+    let cell = rect(&mut t, "gravecomb");
+    let words = written(&t, cell);
+    assert!(words.iter().any(|w| w.contains('\u{300}') || w == "gravecomb"), "{words:?}");
 }

@@ -227,6 +227,11 @@ pub fn rect(t: &mut TestApp, name: &str) -> Rect {
     found(t, name).unwrap_or_else(|| panic!("no `{name}` with a place on screen"))
 }
 
+/// The words painted in `at`, a letter that is not drawn among them: it stands there as text.
+pub fn written(t: &TestApp, at: Rect) -> Vec<String> {
+    t.frames.texts().iter().filter(|run| at.contains(run.rect.center())).map(|run| run.text.clone()).collect()
+}
+
 /// The pointer rests at `at`; the cursor it has there.
 pub fn hover(t: &mut TestApp, at: Pos2) -> CursorIcon {
     t.frame_with(vec![Event::PointerMoved(at)]);

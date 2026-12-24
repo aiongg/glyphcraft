@@ -7,6 +7,7 @@ use egui::{Align2, Color32, Id, Pos2, Rect, Response, Ui, pos2, vec2};
 
 use crate::places::PlaceCx;
 use crate::places::kit::{Icon, icon, lay, lay_line, press, say};
+use crate::places::shared::cell;
 use crate::places::tokens::{Look, bold, font, gap, size};
 
 /// The height of a badge, and the room between its icon and its number.
@@ -74,14 +75,10 @@ pub const SIGN: f32 = 22.0;
 
 /// The mark `mark` small in the middle of `rect`.
 pub fn sign(ui: &Ui, cx: &PlaceCx<'_>, rect: Rect, mark: &str) {
-    let drawn = cx.view.get(mark);
-    let Some(b) = drawn.bounds else { return };
-    let room = rect.shrink(3.0);
+    let look = Look::of(ui);
     // As large as beside a letter of 40 points, or as fits.
-    let fits = (room.width() / b.width().max(1.0) as f32).min(room.height() / b.height().max(1.0) as f32);
-    let (scale, middle) = (fits.min(40.0 / cx.view.em() as f32), b.center());
-    let origin = pos2(rect.center().x - middle.x as f32 * scale, rect.center().y + middle.y as f32 * scale);
-    cx.ink.letter(ui.painter(), &drawn, origin, scale, Look::of(ui).ink);
+    let most = 40.0 / cx.view.em() as f32;
+    cell::fitted(ui.painter(), look, &cx.view, cx.ink, mark, (rect.shrink(3.0), most), look.ink);
 }
 
 /// [`fact`] for an anchor: a mark that sits there stands beside a name that says nothing (`m13`).

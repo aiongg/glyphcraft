@@ -15,6 +15,7 @@ use super::rules::RuleWords;
 use super::{Glyphs, GlyphsWords, fill};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, Icon, icon, press, press_on, say};
+use crate::places::shared::cell;
 use crate::places::shared::language_list::Row;
 use crate::places::shared::letters::LetterWords;
 use crate::places::shared::order::{Kind, Order};
@@ -69,7 +70,13 @@ fn line(ui: &mut Ui, cx: &PlaceCx<'_>, id: impl std::hash::Hash + std::fmt::Debu
             let scale = SAMPLE / (view.em() as f32 * 1.14);
             let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(Rect::from_min_max(rect.min, pos2(x - 2.0, rect.bottom()))));
             let mut at = rect.left() + gap::S;
-            for name in names {
+            for name in names.iter().filter(|name| view.doc.font.glyph(name).is_some()) {
+                if !cell::stands(&view, name) {
+                    let wide = cell::width(&clip, look, &view, name, SAMPLE / 1.14, scale).min(x - 2.0 - at);
+                    cell::pale(&clip, look, &view, name, Rect::from_min_size(pos2(at, rect.top()), vec2(wide, rect.height())));
+                    at += wide.max(4.0);
+                    continue;
+                }
                 let letter = view.get(name);
                 // A mark without a width stands left of its origin.
                 let back = letter.bounds.map_or(0.0, |b| b.x0.min(0.0)) as f32 * scale;
