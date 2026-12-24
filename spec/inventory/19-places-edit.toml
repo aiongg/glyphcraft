@@ -204,3 +204,11 @@ milestone = "M5"
 summary = "The page Styles of the panel Styles has a row per style, those of one width and slant under a head and the ones where the font starts from first: a check for whether it becomes a file, a filled dot for a drawing or a hollow one for a calculated style, the name and the weight number. A press holds the style, and the row of weights goes to its width. Below stand the held style's name, whether it is drawn or calculated, its weight number, width class, place on every axis and what its Bold button gives. A right click on a row renames the style, draws or calculates it, or takes it out. Add a style offers a heavier or lighter weight, one in between, a style at the held place and a drawing of another open font. Each change is one undo step."
 ref = "docs/ui-canvas.md"
 status = "inferred"
+
+id = "places.edit.stylesHeights"
+area = "guides-metrics"
+milestone = "M5"
+summary = "The page Heights of the Styles panel has a line per height of the font with its position and overshoot, the slant below them, the usual stems and the alignment zones that belong to no height, for the held weight or for every weight of the row. Where the drawings of the row differ the field shows the range, and a number typed there goes to all of them in one undo step. At a calculated weight the numbers are blended and cannot be changed; a press leads to the nearest drawing. The stems of the held letter can be taken as the usual ones, each drawing getting its own. A press on the name of a height line on the canvas opens the page with the field of that height ready to type in."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+guesses = ["A measured stem goes to the stem of its direction that has no width yet, else to the nearest one, else to a new one."]
