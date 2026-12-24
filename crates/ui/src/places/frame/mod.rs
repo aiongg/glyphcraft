@@ -113,6 +113,15 @@ impl Slot {
         }
     }
 
+    /// Hands every place what it kept before another arrangement was taken.
+    fn inherit(&mut self, kept: &SlotSetup) {
+        for d in super::PLACES {
+            if let Some(state) = kept.states.get(d.id) {
+                self.made.entry(d.id).or_insert_with(d.make).inherit(state);
+            }
+        }
+    }
+
     pub fn def(&self) -> &'static PlaceDef {
         def(self.place).unwrap_or(&super::space::DEF)
     }
@@ -238,9 +247,12 @@ impl Places {
     /// Takes an arrangement: every slot is made anew from it.
     pub fn arrange(&mut self, window: Arrangement) {
         let focus = self.first.focus.clone();
+        let mut kept = SlotSetup::default();
+        self.first.save_into(&mut kept);
         let n = self.slots_made;
         self.slots_made += 2;
         self.first = Slot::new(n, &window.first);
+        self.first.inherit(&kept);
         self.first.focus = focus.clone();
         self.second = window.second.as_ref().map(|s| Slot::new(n + 1, s));
         if let Some(second) = &mut self.second {

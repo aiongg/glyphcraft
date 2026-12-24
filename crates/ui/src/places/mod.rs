@@ -122,6 +122,17 @@ pub trait Place {
         String::new()
     }
 
+    /// What the row of weights draws at every weight: the held letter, or the letters this place works on together.
+    fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
+        vec![Arc::clone(&cx.focus.glyph)]
+    }
+
+    /// Whether what [`Place::weight_note`] says at a weight does not fit the other weights: the row marks it.
+    fn weight_off(&self, view: &View, cx: &PlaceCx<'_>) -> bool {
+        let _ = (view, cx);
+        false
+    }
+
     /// The keys that work here, for the line at the bottom.
     fn keys(&self, ui: &Ui, cx: &PlaceCx<'_>) -> Vec<Hint> {
         let _ = (ui, cx);
@@ -159,6 +170,12 @@ pub trait Place {
         Value::Null
     }
     fn restore(&mut self, state: &Value) {
+        let _ = state;
+    }
+
+    /// Another arrangement was taken, and `state` is what this place kept until now ([`Place::save`]): take over what
+    /// belongs to the work and not to the arrangement.
+    fn inherit(&mut self, state: &Value) {
         let _ = state;
     }
 

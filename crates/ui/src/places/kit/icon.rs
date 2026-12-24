@@ -34,6 +34,7 @@ pub enum Icon {
     Check,
     Chain,
     Grid,
+    Share,
 }
 
 /// The path of an icon, and the part of it that is filled.
@@ -63,6 +64,7 @@ fn path(icon: Icon) -> (&'static str, &'static str) {
         Icon::Check => ("M4.5 10.5l3.8 3.8L15.5 6.5", ""),
         Icon::Chain => ("M8.4 11.6l3.2-3.2M9 6.4l1.8-1.8a3.2 3.2 0 0 1 4.6 4.6L13.6 11M11 13.6l-1.8 1.8a3.2 3.2 0 0 1-4.6-4.6L6.4 9", ""),
         Icon::Grid => ("M3.5 3.5h5v5h-5zM11.5 3.5h5v5h-5zM3.5 11.5h5v5h-5zM11.5 11.5h5v5h-5z", ""),
+        Icon::Share => ("M11 10a4 4 0 1 1 -8 0a4 4 0 1 1 8 0zM17 10a4 4 0 1 1 -8 0a4 4 0 1 1 8 0z", ""),
     }
 }
 
@@ -152,6 +154,7 @@ mod tests {
             Icon::Check,
             Icon::Chain,
             Icon::Grid,
+            Icon::Share,
         ] {
             let d = drawing(icon);
             assert!(!(d.lines.is_empty() && d.fills.is_empty()), "{icon:?}");
