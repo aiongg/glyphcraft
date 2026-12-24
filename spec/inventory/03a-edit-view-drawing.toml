@@ -2850,7 +2850,7 @@ guesses = [
 
 [[command]]
 id = "glyph.setAnchors"
-label = "Set Anchors"
+label = "Set Default Anchors"
 menu = ["Glyph"]
 shortcut = "Cmd+U"
 kind = "engine"
@@ -2871,7 +2871,7 @@ guesses = [
 
 [[command]]
 id = "glyph.setAnchorsForAllMasters"
-label = "Set Anchors for All Masters"
+label = "Set Default Anchors for All Masters"
 menu = ["Glyph"]
 shortcut = "Cmd+Alt+U"
 kind = "engine"
