@@ -62,7 +62,7 @@ use self::stem::Stems;
 use self::steps::Proposal;
 use self::styles::ADDED;
 use super::edit::space::links::Links;
-use super::kit::{self, number};
+use super::kit;
 use super::properties::{Of, Properties, Thing};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
