@@ -11,7 +11,7 @@ use serde_json::json;
 use super::eye::Eye;
 use super::texts::{At, Own, RECORD, Stack, Text, followed};
 use crate::places::shared::rulers;
-use crate::places::testing::{chord, font, found, go, kept, key, press, rect, sides, window};
+use crate::places::testing::{chord, enter, font, found, go, kept, key, press, rect, sides, steps, window};
 use crate::testing::TestApp;
 
 fn items(text: &str) -> Vec<Item> {
@@ -413,4 +413,119 @@ fn the_other_letters_show_while_one_is_drawn() {
     assert!(shown.iter().any(|r| r.right() < origin.x + 5.0), "the h before it: {shown:?} {origin:?}");
     assert!(shown.iter().any(|r| r.left() > origin.x + 5.0), "the h after it: {shown:?} {origin:?}");
     assert!(letters(&shapes[..ground]).is_empty(), "nothing is painted under the canvas");
+}
+
+/// The hints one sets show on the letter while the tool is on, and no longer than that; Escape goes back to Select.
+#[test]
+fn postscript_hints_show_while_one_sets_them() {
+    let mut t = edit();
+    assert!(!t.app.view.display.hints);
+    key(&mut t, "h", json!({"shift": true}));
+    press(&mut t, "Horizontal");
+    assert!(t.app.view.display.hints);
+    assert_eq!(t.app.models.hint_canvas.ps.hints.len(), 1);
+    key(&mut t, "Escape", json!({}));
+    let slot = &t.app.places.as_ref().unwrap().first;
+    assert_eq!((slot.place, slot.made["edit"].held_tool()), ("edit", "select"));
+    assert!(!t.app.view.display.hints);
+}
+
+/// TrueType instructions go to the selected points, and stay the choice of the tool.
+#[test]
+fn truetype_instructions_go_to_the_selected_points() {
+    let mut t = edit();
+    key(&mut t, "h", json!({"shift": true}));
+    press(&mut t, "TrueType");
+    assert_eq!(tool(&t), "trueTypeInstructor");
+    t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0)]);
+    t.frames(2);
+    press(&mut t, "Snap");
+    let font = t.app.session.font().unwrap();
+    assert_eq!(glyphcraft_engine::hinting::tt_instructions(&font.glyph("n").unwrap().layers[0]).unwrap().len(), 1);
+    key(&mut t, "Escape", json!({}));
+    assert_eq!(tool(&t), "select");
+    key(&mut t, "h", json!({"shift": true}));
+    assert_eq!(tool(&t), "trueTypeInstructor");
+}
+
+/// Note comes back with the kind of note that was made last.
+#[test]
+fn a_note_is_chosen_in_the_options_row() {
+    let mut t = edit();
+    key(&mut t, "n", json!({"shift": true}));
+    assert_eq!(tool(&t), "annotationText");
+    press(&mut t, "Arrow");
+    key(&mut t, "v", json!({}));
+    key(&mut t, "n", json!({"shift": true}));
+    assert_eq!(tool(&t), "annotationArrow");
+}
+
+#[test]
+fn the_size_of_a_pixel_is_typed_beside_its_tool() {
+    let mut t = edit();
+    key(&mut t, "x", json!({}));
+    enter(&mut t, "Grid", "50");
+    assert_eq!(t.app.session.font().unwrap().info.settings.grid_length, Some(50.0));
+}
+
+/// The eye stays open while one turns several things on; Suggestions are four switches that go together.
+#[test]
+fn the_eye_turns_things_on_the_canvas_on_and_off() {
+    let mut t = edit();
+    let suggested = |t: &TestApp| {
+        let on = t.app.session.view_switches();
+        [on.suggest_handles, on.suggest_lines, on.suggest_distance, on.suggest_stems]
+    };
+    t.ok("engine.execute", json!({"command": "view.suggestLines", "params": {"on": true}}));
+    press(&mut t, "Show on canvas");
+    press(&mut t, "Curvature");
+    assert!(t.app.session.view_switches().curvature);
+    press(&mut t, "Suggestions");
+    assert_eq!(suggested(&t), [false; 4], "one was on");
+    press(&mut t, "Suggestions");
+    assert_eq!(suggested(&t), [true; 4]);
+    assert!(steps(&t) == steps(&edit()), "what shows is no change of the font");
+}
+
+/// The menu calls a switch what the eye calls it, and has no rows for tabs, which this window lacks.
+#[test]
+fn the_view_menu_says_what_the_eye_says() {
+    let mut t = edit();
+    let bar = |t: &mut TestApp| t.ok("ui.menu.list", json!({})).to_string();
+    let shown = bar(&mut t);
+    assert!(shown.contains("\"Mark places\"") && !shown.contains("\"Show Anchors\""));
+    for id in super::shows::IDLE_ROWS {
+        assert!(!shown.contains(&format!("\"{id}\"")), "{id}");
+    }
+    t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": false}}));
+    t.frames(3);
+    let old = bar(&mut t);
+    assert!(old.contains("\"Show Anchors\"") && old.contains("\"view.newTab\""));
+}
+
+/// Typing goes on in view, however long the line gets, also after a click at its end; the view stays while one scrolls.
+#[test]
+fn the_view_goes_with_the_caret() {
+    let mut t = edit();
+    key(&mut t, "t", json!({}));
+    key(&mut t, "End", json!({}));
+    t.ok("ui.text", json!({"text": "honohonohonohonohonohono"}));
+    t.frames(6);
+    // The held letter is the one before the caret; Select opens it where it stands.
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    let (_, left, right) = stands(&t);
+    assert!(left > 0.0 && right < 1.0, "{left} to {right}");
+}
+
+/// A letter that the features of the font take apart or give another form opens as itself.
+#[test]
+fn a_letter_asked_for_opens_also_when_the_font_makes_another_of_it() {
+    let mut s = font();
+    s.execute("glyph.newGlyph", &json!({"name": "H.alt"})).unwrap();
+    s.execute("font.features.addFeature", &json!({"tag": "ccmp", "automatic": false, "code": "sub H by H.alt;"})).unwrap();
+    let mut t = edit_of(s);
+    go(&mut t, json!({"place": "edit", "glyph": "H"}));
+    t.frames(8);
+    assert_eq!(held(&t), "H");
 }

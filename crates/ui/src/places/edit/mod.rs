@@ -10,6 +10,7 @@
 //! | [`checks`] | what is wrong in the font: the panel, and the sign at the held letter |
 //! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
 //! | [`features`] | the panel Features: what the features of the font do in the text at hand |
+//! | [`shows`] | the eye: what shows on the canvas |
 //! | [`frame`] | the dock around the canvas: the rail and the panels |
 //! | [`styles`] | the Styles panel: the styles, heights and axes of the font |
 //! | [`outline`], [`typing`], [`space`], [`kern`], [`hand`] | the tools |
@@ -29,6 +30,7 @@ pub mod lay;
 pub mod layers;
 pub mod outline;
 mod pane;
+pub mod shows;
 pub mod space;
 pub mod styles;
 pub mod texts;
@@ -180,6 +182,8 @@ pub struct Canvas {
     /// The view from before the strip came.
     before: Option<Eye>,
     fresh: Option<Fresh>,
+    /// The letter the strip was offered for, until its text is shaped ([`Canvas::insist`]).
+    wanted: Option<(TextId, Arc<str>)>,
     /// What has the keyboard while the paper does.
     pub paper: Option<Id>,
     /// The shapes of this pass that are the ground, the letters and what a tool shows under them.
@@ -405,6 +409,41 @@ impl Canvas {
         let hold = names.iter().position(|n| *n == name);
         let text = self.like(names.into_iter().map(|n| item(&doc, n)).collect(), cx);
         self.offer(Offer { by: "letter", name: doc.show(name), text, hold }, cx);
+        self.wanted = self.strip_id().map(|id| (id, Arc::clone(name)));
+        self.insist(cx);
+    }
+
+    /// Once the text offered for a letter is shaped: where the font's features made something else of the letter, a form
+    /// of it or its parts, the text shows its letters as they are. The letter asked for is the one that opens.
+    fn insist(&mut self, cx: &mut PlaceCx<'_>) {
+        if !self.whole {
+            return;
+        }
+        let Some((id, name)) = self.wanted.take() else { return };
+        let other = self.held().is_some_and(|(line, letter)| line.text == id && letter.name != name);
+        if let Some(spot) = self.held.filter(|_| other && self.strip_id() == Some(id)) {
+            self.stack.look(id, |text| text.plain = true);
+            self.lay(cx);
+            self.hold(spot, cx);
+        }
+    }
+
+    /// Brings the caret of a text into view, with some room around it on the screen. A line higher than the paper stays at
+    /// the height it has. `false` while the text does not stand still yet.
+    pub fn reveal_caret(&mut self, id: TextId, caret: usize) -> bool {
+        if !self.whole || self.fresh.is_some() || !self.eye.paper.is_positive() {
+            return false;
+        }
+        let laid = Rc::clone(&self.laid);
+        let Some(line) = laid.lines.iter().find(|l| l.text == id && l.items.start <= caret && caret <= l.items.end) else { return true };
+        let zoom = self.eye.zoom;
+        let (edge, air) = (f64::from(rulers::band()) / zoom, AIR / zoom);
+        let x = line.left + line.caret_x(caret) * line.scale;
+        let high = f64::from(self.eye.paper.height()) / zoom;
+        let (top, bottom) = (line.top - edge - air, line.bottom + air);
+        let (top, bottom) = if bottom - top <= high { (top, bottom) } else { (self.eye.at.y, self.eye.at.y) };
+        self.eye.show(Area::new(x - edge - air, top, x + air, bottom));
+        true
     }
 
     /// The offered text becomes the person's.
@@ -558,6 +597,7 @@ impl Canvas {
             self.weigh(row, cx);
         }
         self.lay(cx);
+        self.insist(cx);
         let glyph = Arc::clone(&cx.focus.glyph);
         let other = self.told.as_ref().is_none_or(|(told, _)| *told != glyph);
         // Lines that are still being shaped have other letters for a pass, and a change that is open must not end for them.
@@ -568,8 +608,8 @@ impl Canvas {
         other.then_some(glyph)
     }
 
-    /// The tint of the strip, and the height lines with their names.
-    fn paint_ground(&self, painter: &Painter, look: &Look) {
+    /// The tint of the strip, and the height lines with their names where `heights` and the text have them.
+    fn paint_ground(&self, painter: &Painter, look: &Look, heights: bool) {
         let paper = self.eye.paper;
         let y = |y: f64| self.eye.to_screen((0.0, y).into()).y;
         let strip = self.stack.strip().map(|offer| offer.text.id);
@@ -581,7 +621,7 @@ impl Canvas {
         let heads: Vec<f32> = self.laid.blocks.iter().filter_map(|block| self.head_of(block)).collect();
         let mut names: Vec<f32> = Vec::new();
         for line in self.laid.lines.get(self.laid.seen(&self.eye)).unwrap_or_default() {
-            let Some(text) = self.stack.get(line.text).filter(|text| text.heights) else { continue };
+            let Some(text) = self.stack.get(line.text).filter(|text| heights && text.heights) else { continue };
             let stage = self.eye.stage(line, 0.0);
             let named = f64::from(text.size) * self.eye.zoom >= NAMES_FROM && (line.row == 0 || held == Some((line.text, line.row)));
             for height in line.heights.iter() {
@@ -727,6 +767,8 @@ pub struct Edit {
     button: &'static str,
     /// The tools the buttons of the rail show: of each that stands for several, the one that was on last.
     faces: Vec<&'static str>,
+    /// The switches of the eye stand open.
+    shows: bool,
     letters: Letters,
     words: Words,
     styles: styles::Styles,
@@ -753,6 +795,7 @@ impl Default for Edit {
             on: 0,
             button,
             faces: Vec::new(),
+            shows: false,
             letters: Letters::default(),
             words: Words::default(),
             styles: styles::Styles::default(),
@@ -1027,6 +1070,7 @@ impl Place for Edit {
         pane::size_of(ui, &mut self.canvas);
         ui.add_space(gap::S);
         features::button(ui, &self.canvas, cx);
+        shows::eye(ui, &mut self.shows, cx);
         ui.add_space(gap::L);
         self.tool(|tool, canvas| tool.options(ui, canvas, cx));
     }
@@ -1075,8 +1119,9 @@ impl Place for Edit {
         let ink = cx.ink;
         let painter = ui.painter().clone();
         let open = self.canvas.held_spot().filter(|_| draws);
+        let heights = cx.old_window().view.display.metrics;
         let first = painter.add(Shape::Noop);
-        self.canvas.paint_ground(&painter, look);
+        self.canvas.paint_ground(&painter, look, heights);
         if let Some(tool) = self.tools.get(self.on).filter(|_| !space) {
             tool.under(&painter, look, &self.canvas);
         }

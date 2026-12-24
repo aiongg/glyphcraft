@@ -3,6 +3,7 @@
 //! the text.
 
 mod more;
+mod options;
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -11,12 +12,14 @@ use craft::ui::runtime::env::{Env, Label};
 use egui::{Key, Order, Ui};
 use serde_json::{Value, json};
 
+use self::options::{Hints, note_tool};
 use super::color::gaps;
 use super::hit::Hit;
 use super::texts::Spot;
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords};
 use crate::app::catalog::SELECT_TOOL;
+use crate::canvas::hinting::INSTRUCTOR;
 use crate::places::draw::{Draw, select_tool, selects};
 use crate::places::kit::{Hint, Icon};
 use crate::places::shared::store::View;
@@ -52,14 +55,25 @@ pub const DEF: ToolDef = ToolDef {
         Button::new("hint", Icon::Hint, Key::H, |ui| word(ui, |w| &w.hint)).shifted(),
         Button::new("interpolate", Icon::Curves, Key::I, |ui| word(ui, |w| &w.interpolate)).shifted(),
     ],
-    make: || Box::new(Outline { draw: Draw::lent(), button: None, seen: None, ready: false, waits: 0 }),
+    make: || {
+        Box::new(Outline {
+            draw: Draw::lent(),
+            button: None,
+            seen: None,
+            ready: false,
+            waits: 0,
+            hints: Hints::default(),
+            lit: false,
+            note: "annotationText",
+        })
+    },
 };
 
 fn word(ui: &Ui, pick: fn(&EditWords) -> &Label) -> String {
     pick(&Env::of(ui).words::<EditWords>()).as_str().to_string()
 }
 
-/// The tools of today's canvas behind the buttons. Select has none here: its tool goes by the weights a change is for.
+/// The tools of today's canvas behind the buttons that always have the same one ([`Outline::behind`]).
 const BEHIND: &[(&str, &str)] = &[
     ("lasso", "lasso"),
     ("scale", "scale"),
@@ -75,8 +89,6 @@ const BEHIND: &[(&str, &str)] = &[
     ("knife", "knife"),
     ("eraser", "erase"),
     ("measure", "measurement"),
-    ("note", "annotationText"),
-    ("hint", "trueTypeInstructor"),
     ("interpolate", "higherOrderInterpolation"),
 ];
 
@@ -91,12 +103,21 @@ struct Outline {
     ready: bool,
     /// The passes that went by since today's canvas was asked for the held letter.
     waits: u8,
+    /// The kind of hints the Hint tool sets.
+    hints: Hints,
+    /// The Hint tool made the hints visible, and hides them again.
+    lit: bool,
+    /// The tool for notes that was on last.
+    note: &'static str,
 }
 
 /// The button that stands for a tool of today's canvas.
 fn button_of(tool: &str) -> Option<&'static str> {
-    if tool.starts_with("annotation") {
+    if note_tool(tool).is_some() {
         return Some("note");
+    }
+    if tool == INSTRUCTOR {
+        return Some("hint");
     }
     let named = BEHIND.iter().find(|(_, behind)| *behind == tool).map(|(button, _)| *button);
     named.or_else(|| selects(tool).then_some("select"))
@@ -122,6 +143,31 @@ fn is_drawn(ui: &Ui, cx: &mut PlaceCx<'_>) -> bool {
 }
 
 impl Outline {
+    /// The tool of today's canvas behind `button`. Select goes by the weights a change is for, also under PostScript
+    /// hints, which it moves.
+    fn behind(&self, button: &str, every: bool) -> &'static str {
+        match button {
+            "note" => self.note,
+            "hint" if self.hints == Hints::TrueType => INSTRUCTOR,
+            _ => BEHIND.iter().find(|(id, _)| *id == button).map_or_else(|| select_tool(every), |(_, tool)| *tool),
+        }
+    }
+
+    /// `button` is on: hints show while one sets them, notes from the first one on.
+    fn show_for(&mut self, button: &str, cx: &mut PlaceCx<'_>) {
+        let display = &cx.old_window().view.display;
+        let (hints, notes) = (display.hints, display.annotations);
+        if button == "hint" && !hints && !self.lit {
+            self.lit = true;
+            cx.run("view.showHints", json!({ "on": true }));
+        } else if button != "hint" && std::mem::take(&mut self.lit) {
+            cx.run("view.showHints", json!({ "on": false }));
+        }
+        if button == "note" && !notes {
+            cx.run("view.showAnnotations", json!({ "on": true }));
+        }
+    }
+
     /// Points today's canvas at the held letter. `true` when it can be drawn where it stands in this pass. What says no for
     /// longer than a pass: a character the font lacks, a letter no weight has a drawing of, and one too small to aim at.
     fn point(&mut self, ui: &Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>) -> bool {
@@ -164,7 +210,8 @@ impl Tool for Outline {
     fn take(&mut self, button: &'static str, _: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let view = &cx.old_window().view;
         let (now, every) = (view.tool, view.display.match_when_editing);
-        let tool = BEHIND.iter().find(|(id, _)| *id == button).map_or_else(|| select_tool(every), |(_, tool)| *tool);
+        let tool = self.behind(button, every);
+        self.show_for(button, cx);
         if self.button.is_none() {
             self.draw.arrive();
         }
@@ -172,7 +219,8 @@ impl Tool for Outline {
         cx.run(SELECT_TOOL, json!({ "tool": tool }));
     }
 
-    fn leave(&mut self, _: &mut Canvas, _: &mut PlaceCx<'_>) {
+    fn leave(&mut self, _: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.show_for("", cx);
         Place::settle(&mut self.draw);
         (self.button, self.seen, self.ready, self.waits) = (None, None, false, 0);
     }
@@ -186,7 +234,15 @@ impl Tool for Outline {
         if self.seen.replace(tool) != Some(tool)
             && let Some(button) = button_of(tool)
         {
-            self.button = Some(button);
+            self.note = note_tool(tool).unwrap_or(self.note);
+            if button == "hint" {
+                self.hints = Hints::TrueType;
+            }
+            // Select works under PostScript hints.
+            let hints = button == "select" && self.button == Some("hint") && self.hints == Hints::PostScript;
+            if !hints && self.button.replace(button) != Some(button) {
+                self.show_for(button, cx);
+            }
         }
         self.ready = self.point(ui, canvas, cx);
     }
@@ -248,6 +304,19 @@ impl Tool for Outline {
     }
 
     fn options(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        match self.button {
+            Some("note") => options::notes(ui, cx),
+            Some("pixel") => options::grid(ui, cx),
+            Some("interpolate") => options::axis(ui, cx),
+            Some("hint") => {
+                if let Some(kind) = options::hints(ui, self.hints, cx) {
+                    self.hints = kind;
+                    self.take("hint", canvas, cx);
+                }
+                return;
+            }
+            _ => {}
+        }
         if self.ready {
             canvas.layers.color.drawn_on(ui, "options", cx);
             self.draw.peeks(ui, cx);
@@ -255,7 +324,9 @@ impl Tool for Outline {
     }
 
     fn right(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        if canvas.held().is_some() {
+        if matches!(self.button, Some("hint" | "interpolate")) {
+            options::values(ui, cx);
+        } else if canvas.held().is_some() {
             if canvas.layers.color.here(cx, Look::of(ui)).is_some_and(|here| !here.layers().is_empty()) {
                 inset(ui, gap::L, |ui| {
                     ui.add_space(gap::S);
@@ -294,11 +365,19 @@ impl Tool for Outline {
     }
 
     fn save(&self) -> Value {
-        Place::save(&self.draw)
+        let mut state = Place::save(&self.draw);
+        if let Some(state) = state.as_object_mut() {
+            state.insert("hints".into(), json!(self.hints.id()));
+            state.insert("note".into(), json!(self.note));
+        }
+        state
     }
 
     fn restore(&mut self, state: &Value) {
         Place::restore(&mut self.draw, state);
+        let id = |key: &str| state.get(key).and_then(Value::as_str);
+        self.hints = id("hints").and_then(Hints::find).unwrap_or(self.hints);
+        self.note = id("note").and_then(note_tool).unwrap_or(self.note);
         // The canvas of a text shows the held letter alone, whatever Draw last kept.
         self.draw.stand_alone();
     }

@@ -49,6 +49,22 @@ summary = "Window › Workspace saves the arrangement under a name, takes and de
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
+[[behavior]]
+id = "places.edit.eye"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The eye in the options row of Edit opens switches for what shows on the canvas: points and their numbers, guides, mark places, height lines, sides and width, hints, curvature, tension, suggestions, notes. They are the switches of the View menu, whose rows have the same names in this window."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.hint"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The Hint tool sets PostScript hints or TrueType instructions at the selected points with buttons in the options row; what is set shows on the letter while the tool is on."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
 [[command]]
 id = "canvas.tool"
 label = "Canvas Tool"
