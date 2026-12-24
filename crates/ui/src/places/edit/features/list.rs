@@ -225,7 +225,8 @@ impl Features {
             let colour = if one.off { look.pale } else { look.ink };
             example(ui, &cx.view, cx.ink, sample, pos2(left, rect.top() + 37.0), (LETTERS, rect.width() - 2.0 * gap::S), colour);
         }
-        if response.on_hover_text(says).clicked() {
+        let response = response.on_hover_text(says);
+        if response.clicked() {
             act = Some(if one.off { Act::Open(one.key.clone()) } else { Act::Compare(one.tag.clone(), one.title.clone(), sample.cloned()) });
         }
         let name = if one.off { words.off_in_font.as_str().to_string() } else { fill(words.here.as_str(), "feature", &one.title) };
@@ -242,9 +243,8 @@ impl Features {
         if switch.on_hover_text(name).clicked() {
             act = Some(Act::Switch(one.tag.clone(), !on));
         }
-        let entry = ui.interact(rect, id.with("menu"), egui::Sense::hover());
         let choices = [Choice::new(true, words.open.as_str().to_string())];
-        if Menu::new(words.open.as_str().to_string()).opened_by(&entry, Trigger::Context).pick(ui, &choices).picked.is_some() {
+        if Menu::new(words.open.as_str().to_string()).opened_by(&response, Trigger::Context).pick(ui, &choices).picked.is_some() {
             act = Some(Act::Open(one.key.clone()));
         }
         act

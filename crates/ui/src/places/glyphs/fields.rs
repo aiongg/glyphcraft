@@ -1,0 +1,305 @@
+//! What the fields of the right pane show for one letter or for many, and the commands behind them. A change goes to all
+//! of the letters in one undo step.
+
+use std::collections::{BTreeMap, HashSet};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_model::{Font, Glyph};
+use glyphcraft_spacing::{Field, derives_metrics, effective_key, glyph_metric};
+use serde_json::{Value, json};
+
+use super::pane::KindOf;
+use super::{GlyphsWords, fill, strings};
+use crate::places::PlaceCx;
+use crate::places::shared::doc::Doc;
+use crate::places::shared::line::Side;
+use crate::places::shared::weights::Weight;
+use crate::places::space::links::{self, Edge, Entered, Links};
+
+/// What stands in a field whose letters differ.
+pub const DIFFER: &str = "–";
+/// Longest chain of sides that follow each other that is read.
+const CHAIN: usize = 64;
+
+/// The value all of `values` have; `None` where two differ, or without any.
+pub fn same<T: PartialEq>(mut values: impl Iterator<Item = T>) -> Option<T> {
+    let first = values.next()?;
+    values.all(|v| v == first).then_some(first)
+}
+
+/// What letters have in common; `None` where they differ. A text is empty where none is set.
+#[derive(Default)]
+pub struct Common {
+    pub groups: [Option<String>; 2],
+    pub kind: Option<KindOf>,
+    pub script: Option<String>,
+    pub direction: Option<String>,
+    pub sort_name: Option<String>,
+    pub file_name: Option<String>,
+    pub export: Option<bool>,
+    pub note: Option<String>,
+    /// Every tag of one of them, with how many have it.
+    pub tags: Vec<(String, usize)>,
+}
+
+impl Common {
+    pub fn of(names: &[Arc<str>], cx: &mut PlaceCx<'_>) -> Common {
+        let font = Arc::clone(&cx.view.doc.font);
+        let glyphs: Vec<&Arc<Glyph>> = names.iter().filter_map(|n| font.glyph(n)).collect();
+        let props = cx.old_window().session.effective_props().ok();
+        let props = || glyphs.iter().map(|g| props.as_ref().and_then(|p| p.get(g)));
+        let text = |v: &Option<String>| v.clone().unwrap_or_default();
+        let mut tags: BTreeMap<&str, usize> = BTreeMap::new();
+        for tag in glyphs.iter().flat_map(|g| g.info.tags.iter()) {
+            *tags.entry(tag.as_str()).or_default() += 1;
+        }
+        Common {
+            groups: [same(glyphs.iter().map(|g| text(&g.kern_groups.left))), same(glyphs.iter().map(|g| text(&g.kern_groups.right)))],
+            kind: same(props().map(|p| p.map_or(KindOf::Other, |p| KindOf::read(p.category.value.as_deref(), p.case.value.as_deref())))),
+            script: same(props().map(|p| p.map(|p| text(&p.script.value)).unwrap_or_default())),
+            direction: same(props().map(|p| p.map(|p| text(&p.direction.value)).unwrap_or_default())),
+            sort_name: same(props().map(|p| p.map(|p| text(&p.sort_name.value)).unwrap_or_default())),
+            file_name: same(props().map(|p| p.map(|p| text(&p.production_name.value)).unwrap_or_default())),
+            export: same(glyphs.iter().map(|g| g.export)),
+            note: same(glyphs.iter().map(|g| g.info.note.clone())),
+            tags: tags.into_iter().map(|(tag, count)| (tag.to_string(), count)).collect(),
+        }
+    }
+}
+
+/// The left side, the width and the right side the letters share at the held weight, in whole units.
+pub fn room_of(names: &[Arc<str>], cx: &PlaceCx<'_>) -> [Option<f64>; 3] {
+    let drawn = || names.iter().map(|n| cx.view.get(n));
+    [same(drawn().map(|d| d.left().round())), same(drawn().map(|d| d.width.round())), same(drawn().map(|d| d.right().round()))]
+}
+
+pub fn step(command: &str, params: Value) -> Value {
+    json!({ "command": command, "params": params })
+}
+
+pub fn batch(label: &str, steps: &[Value]) -> CommandRef {
+    CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps }))
+}
+
+/// The names of `letters`' undo step.
+fn label_of(names: &[Arc<str>], doc: &Doc, words: &GlyphsWords) -> String {
+    let who = match names {
+        [one] => doc.show(one),
+        many => fill(words.letters.as_str(), "count", &many.len().to_string()),
+    };
+    fill(words.space_of.as_str(), "letter", &who)
+}
+
+fn command_of(field: Field) -> &'static str {
+    match field {
+        Field::Left => "spacing.setLeftSidebearing",
+        Field::Right => "spacing.setRightSidebearing",
+        _ => "spacing.setWidth",
+    }
+}
+
+fn metric(font: &Font, name: &str, master: &str, field: Field) -> Option<f64> {
+    let glyph = font.glyph(name)?;
+    glyph_metric(font, glyph, glyph.layer(master)?, field).ok().flatten()
+}
+
+/// The letters whose `field` can be set at every one of `masters`: one made of parts that are aligned by themselves takes
+/// its room from them. When that is all of them they stay, and the command says why it is refused.
+fn settable(font: &Font, names: &[Arc<str>], masters: &[&str]) -> Vec<Arc<str>> {
+    let has_own = |name: &Arc<str>| {
+        let glyph = font.glyph(name);
+        glyph.is_some_and(|g| masters.iter().all(|m| g.layer(m).is_some_and(|l| !derives_metrics(font, l))))
+    };
+    let own: Vec<Arc<str>> = names.iter().filter(|n| has_own(n)).cloned().collect();
+    if own.is_empty() { names.to_vec() } else { own }
+}
+
+/// Whether the side follows one of `set` without a difference, so it has the same number once that one is set.
+fn goes_along(all: &Links, name: &Arc<str>, side: Side, set: &HashSet<Edge>) -> bool {
+    let root = all.root(name, side);
+    if root.0 == *name || !set.contains(&root) {
+        return false;
+    }
+    let mut at: Edge = (Arc::clone(name), side);
+    for _ in 0..CHAIN {
+        if at == root {
+            return true;
+        }
+        match all.of(&at.0, at.1) {
+            Some(link) if !link.scaled && link.extra.abs() < 1e-6 => at = link.to.clone(),
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// The steps that bring the sides that follow `movers` in line at `masters`.
+fn followers(font: &Font, all: &Links, movers: &[Arc<str>], side: Side, masters: &[&str], steps: &mut Vec<Value>) {
+    let set: HashSet<&Arc<str>> = movers.iter().collect();
+    let mut seen: HashSet<Edge> = HashSet::new();
+    for (name, side) in movers.iter().flat_map(|n| all.following(n, side)) {
+        if set.contains(&name) || !seen.insert((Arc::clone(&name), side)) {
+            continue;
+        }
+        let field = if side == Side::Left { "left" } else { "right" };
+        for master in masters.iter().filter(|m| font.glyph(&name).is_some_and(|g| g.layer(m).is_some())) {
+            steps.push(step("spacing.updateMetricsKey", json!({ "glyph": &*name, "layer": master, "field": field })));
+        }
+    }
+}
+
+/// The steps that give `field` of every letter the number `value` at the held weight. A number takes a side off what it
+/// followed; at the other weights it keeps the room it has.
+fn number_steps(cx: &PlaceCx<'_>, all: &Links, weight: &Weight, names: &[Arc<str>], field: Field, value: f64) -> Vec<Value> {
+    let doc = Rc::clone(&cx.view.doc);
+    let font = &doc.font;
+    let sources: Vec<&str> = weight.sources().collect();
+    let mut movers = settable(font, names, &sources);
+    let side = if field == Field::Left { Side::Left } else { Side::Right };
+    if field != Field::Width {
+        let set: HashSet<Edge> = movers.iter().map(|n| (Arc::clone(n), side)).collect();
+        movers.retain(|n| !goes_along(all, n, side, &set));
+    }
+    let command = command_of(field);
+    let set =
+        |name: &str, master: &str, value: f64| step(command, json!({ "glyphs": [name], "layer": master, "value": (value * 100.0).round() / 100.0 }));
+    let mut steps = Vec::new();
+    for name in &movers {
+        let Some(glyph) = font.glyph(name) else { continue };
+        if !glyph.layers.iter().any(|l| sources.contains(&l.id.as_str()) && effective_key(glyph, l, field).is_some()) {
+            continue;
+        }
+        for master in font.masters.iter().map(|m| m.id.as_str()).filter(|m| !sources.contains(m)) {
+            if let Some(now) = metric(font, name, master, field) {
+                steps.push(set(name, master, now));
+            }
+        }
+    }
+    if let (true, [master]) = (weight.drawn.is_some(), sources.as_slice()) {
+        steps.push(step(command, json!({ "glyphs": strings(&movers), "layer": master, "value": value })));
+    } else {
+        // A weight between drawings moves each drawing it is made of by as much.
+        for name in &movers {
+            let drawn = cx.view.get(name);
+            let delta = value
+                - match field {
+                    Field::Left => drawn.left(),
+                    Field::Right => drawn.right(),
+                    _ => drawn.width,
+                };
+            for master in &sources {
+                if let Some(now) = metric(font, name, master, field) {
+                    let to = now + delta;
+                    steps.push(set(name, master, if field == Field::Width { to.max(0.0) } else { to }));
+                }
+            }
+        }
+    }
+    followers(font, all, &movers, side, &sources, &mut steps);
+    steps
+}
+
+/// Sets a side of the letters, or their width with [`Field::Width`], to what was typed: a number or a sum at the held
+/// weight, `= n` to follow a letter, or any other sum the engine reads, kept at every weight.
+pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
+    let doc = Rc::clone(&cx.view.doc);
+    let font = &doc.font;
+    let Some(weight) = cx.view.weight().cloned() else { return };
+    let label = label_of(names, &doc, words);
+    let all = Links::read(font);
+    let side = if field == Field::Left { Side::Left } else { Side::Right };
+    let letter = |n: &str| -> Option<Arc<str>> {
+        if field == Field::Width {
+            return None;
+        }
+        let one = n.chars().next().filter(|_| n.chars().count() == 1).and_then(|c| doc.letter(c)).cloned();
+        one.or_else(|| font.glyph(n).map(|g| g.name.as_str().into()))
+    };
+    let steps = match links::read(text, side, letter) {
+        Some(Entered::Value(value)) => number_steps(cx, &all, &weight, names, field, value),
+        Some(Entered::Follow(to, extra)) => {
+            let sources: Vec<&str> = weight.sources().collect();
+            let mut sides: Vec<(Edge, f64)> = Vec::new();
+            for name in settable(font, names, &sources) {
+                // A side can't follow itself, nor one that follows it.
+                let me: Edge = (name, side);
+                if me != to && !all.following(&me.0, side).contains(&to) {
+                    sides.push((me, extra));
+                }
+            }
+            if sides.is_empty() {
+                cx.say(words.bad_number.as_str());
+                return;
+            }
+            cx.edit(links::follow(font, &all, &sides, &to, &label));
+            return;
+        }
+        None if text.trim().starts_with('=') => {
+            let sum: String = text.split_whitespace().collect();
+            let masters: Vec<&str> = font.masters.iter().map(|m| m.id.as_str()).collect();
+            let mut steps = Vec::new();
+            for master in &masters {
+                let there: Vec<Arc<str>> = names.iter().filter(|n| font.glyph(n).is_some_and(|g| g.layer(master).is_some())).cloned().collect();
+                if !there.is_empty() {
+                    steps.push(step(command_of(field), json!({ "glyphs": strings(&there), "layer": master, "value": sum })));
+                }
+            }
+            followers(font, &all, names, side, &masters, &mut steps);
+            steps
+        }
+        None => {
+            cx.say(words.bad_number.as_str());
+            return;
+        }
+    };
+    if !steps.is_empty() {
+        cx.edit(batch(&label, &steps));
+    }
+}
+
+/// Puts the letters into the group `text` on a side, or out of theirs with no text or a dash.
+pub fn set_group(names: &[Arc<str>], side: Side, text: &str, cx: &mut PlaceCx<'_>) {
+    let group = Some(text.trim()).filter(|t| !t.is_empty() && *t != "-" && *t != DIFFER);
+    let command = if side == Side::Left { "kerning.setLeftGroup" } else { "kerning.setRightGroup" };
+    cx.run(command, json!({ "glyphs": strings(names), "group": group }));
+}
+
+pub fn set_kind(names: &[Arc<str>], kind: KindOf, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
+    let (category, case) = kind.kept();
+    let names = strings(names);
+    let steps = [
+        step("glyph.setCategory", json!({ "glyphs": names, "category": category })),
+        step("glyph.setCase", json!({ "glyphs": names, "case": case })),
+    ];
+    cx.edit(batch(words.kind.as_str(), &steps));
+}
+
+pub fn set_script(names: &[Arc<str>], text: &str, cx: &mut PlaceCx<'_>) {
+    cx.run("glyph.setScript", json!({ "glyphs": strings(names), "script": text.trim().to_lowercase() }));
+}
+
+/// Gives every letter the tags in `text`, with commas between them, beside those it has.
+pub fn add_tags(names: &[Arc<str>], text: &str, cx: &mut PlaceCx<'_>) {
+    let tags: Vec<&str> = text.split(',').map(str::trim).filter(|t| !t.is_empty()).collect();
+    if !tags.is_empty() {
+        cx.run("glyph.addTag", json!({ "glyphs": strings(names), "tags": tags }));
+    }
+}
+
+/// Sets a cell of the table that is kept as it is typed, by the engine's name of its column.
+pub fn set_cell(names: &[Arc<str>], column: &str, text: &str, cx: &mut PlaceCx<'_>) {
+    let master = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string);
+    cx.run("fontView.setCell", json!({ "glyphs": strings(names), "column": column, "text": text, "master": master }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same;
+
+    #[test]
+    fn letters_share_a_value_only_when_all_have_it() {
+        assert_eq!((same([50, 50].into_iter()), same([50, 40].into_iter()), same(std::iter::empty::<i32>())), (Some(50), None, None));
+    }
+}

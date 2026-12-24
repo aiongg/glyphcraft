@@ -7,6 +7,7 @@
 //! | [`behind`] | letters and pictures behind the drawing |
 //! | [`color`] | the list of color layers; the colors themselves are in `edit/color` |
 //! | [`rows`] | the rows of the lists |
+//! | [`special`] | adding alternate and in-between drawings, where they apply, the menu of a row |
 //!
 //! Nothing here depends on the tool that is on. [`show`] is the panel's content; [`Layers::behind`] and [`paint`] put
 //! what stands behind under the drawing.
@@ -15,6 +16,7 @@ mod behind;
 mod color;
 mod own;
 mod rows;
+mod special;
 
 use std::sync::Arc;
 
@@ -24,6 +26,7 @@ use egui::{Shape, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 pub use self::behind::{Thing, paint};
+pub use self::special::TAG;
 use super::Canvas;
 use super::color::Colors;
 use crate::places::PlaceCx;
@@ -39,7 +42,8 @@ craft::ui::words! {
         empty: "glyphcraftCanvasLayers.empty" = "nothing drawn";
         no_drawing: "glyphcraftCanvasLayers.noDrawing" = "No drawing: {weight}";
         calculated: "glyphcraftCanvasLayers.calculated" = "Calculated from these weights";
-        add_between: "glyphcraftCanvasLayers.addBetween" = "Add in-between drawing";
+        add_between: "glyphcraftCanvasLayers.addBetween" = "Add in-between";
+        add_alternate: "glyphcraftCanvasLayers.addAlternate" = "Add alternate";
         sketch: "glyphcraftCanvasLayers.sketch" = "Sketch";
         sketch_note: "glyphcraftCanvasLayers.sketchNote" = "background";
         copy_to_sketch: "glyphcraftCanvasLayers.copyToSketch" = "Copy to sketch";
@@ -58,6 +62,25 @@ craft::ui::words! {
         remove_version: "glyphcraftCanvasLayers.removeVersion" = "Delete version";
         between: "glyphcraftCanvasLayers.between" = "In-between: {where}";
         alternate: "glyphcraftCanvasLayers.alternate" = "Alternate: {where}";
+        from: "glyphcraftCanvasLayers.from" = "From";
+        to: "glyphcraftCanvasLayers.to" = "To";
+        from_on: "glyphcraftCanvasLayers.fromOn" = "From: {axis}";
+        to_on: "glyphcraftCanvasLayers.toOn" = "To: {axis}";
+        place_on: "glyphcraftCanvasLayers.placeOn" = "Place: {axis}";
+        no_number: "glyphcraftCanvasLayers.noNumber" = "Not a number: {text}";
+        reversed: "glyphcraftCanvasLayers.reversed" = "From is above To";
+        outside: "glyphcraftCanvasLayers.outside" = "Outside {ends}";
+        /// The menu of a right click on a drawing.
+        row_menu: "glyphcraftCanvasLayers.rowMenu" = "Drawing";
+        rename: "glyphcraftCanvasLayers.rename" = "Rename";
+        copy_to: "glyphcraftCanvasLayers.copyTo" = "Copy to";
+        to_drawing: "glyphcraftCanvasLayers.toDrawing" = "Drawing";
+        use_it: "glyphcraftCanvasLayers.useIt" = "Use as drawing";
+        turn_into: "glyphcraftCanvasLayers.turnInto" = "Turn into";
+        to_alternate: "glyphcraftCanvasLayers.toAlternate" = "Alternate";
+        to_between: "glyphcraftCanvasLayers.toBetween" = "In-between";
+        to_version: "glyphcraftCanvasLayers.toVersion" = "Version";
+        delete: "glyphcraftCanvasLayers.delete" = "Delete";
         remove_drawing: "glyphcraftCanvasLayers.removeDrawing" = "Delete drawing";
         shapes: "glyphcraftCanvasLayers.shapes" = "Shapes and parts";
         path: "glyphcraftCanvasLayers.path" = "Shape {number}";
@@ -106,6 +129,8 @@ pub struct Layers {
     /// The letter of the last pass.
     held: Arc<str>,
     own: own::Own,
+    /// A drawing that was just made and is to be shown.
+    new: Option<special::New>,
     /// What is kept about colors.
     pub color: Colors,
     /// What Edit painted in this pass that stands under the drawing.
@@ -120,6 +145,7 @@ impl Default for Layers {
             picture: true,
             held: Arc::default(),
             own: own::Own::default(),
+            new: None,
             color: Colors::default(),
             below: Vec::new(),
         }
@@ -136,6 +162,7 @@ impl Layers {
         self.held = Arc::clone(&cx.focus.glyph);
         self.behind.leave();
         self.own = own::Own::default();
+        self.new = None;
         if !first && cx.old_window().view.edit_background {
             cx.fire(CommandRef::with_params("path.editBackground", json!({ "on": false })));
         }

@@ -1,5 +1,6 @@
-//! The right pane of Glyphs: the letter large, what it is, its room, what it is built from and where it is used. For
-//! several letters what one can do with all of them, for one the font lacks how to get it.
+//! The right pane of Glyphs: the letter large, its room and groups, what it is, what it is built from and where it is
+//! used. Several letters have the same fields, with a dash where they differ, and what one can do with all of them. For a
+//! letter the font lacks it says how to get it.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -10,16 +11,17 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Id, Layout, Rect, Ui, pos2, vec2};
 use glyphcraft_model::Font;
+use glyphcraft_spacing::Field;
 use serde_json::{Value, json};
 
 use super::data::{Set, Shown, Wish};
+use super::fields::{self, Common, DIFFER, batch, step};
 use super::menu::{Like, parts_of, users_of};
 use super::{Glyphs, GlyphsWords, fill, strings};
 use crate::places::kit::{self, Chip, number, press, say};
 use crate::places::shared::letters::{LetterWords, mark_of};
 use crate::places::shared::line::Side;
 use crate::places::shared::mine;
-use crate::places::space::links::{self, Entered, Links};
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
 
@@ -32,6 +34,8 @@ const CHIPS: usize = 14;
 const CHOSEN: usize = 60;
 /// Where the values of About begin.
 const VALUES: f32 = 76.0;
+/// Which way letters are read, as the font keeps it.
+pub const DIRECTIONS: [&str; 5] = ["LTR", "RTL", "BIDI", "VTR", "VTL"];
 /// Most codes one letter is given by typing.
 const MAX_CODES: usize = 16;
 
@@ -52,8 +56,6 @@ struct Edit {
 
 /// What the pane shows of a letter that takes a look at the whole font.
 struct About {
-    kind: Option<KindOf>,
-    script: String,
     parts: Vec<Arc<str>>,
     users: Vec<Arc<str>>,
 }
@@ -66,6 +68,10 @@ pub struct Pane {
     /// still goes to these.
     typing: Option<(Id, Vec<Arc<str>>)>,
     about: Option<(Arc<Font>, Arc<str>, Rc<About>)>,
+    /// What the chosen letters have in common.
+    common: Option<(Arc<Font>, Vec<Arc<str>>, Rc<Common>)>,
+    /// Their room at a drawn weight, which no later pass changes.
+    room: Option<(Arc<Font>, Vec<Arc<str>>, usize, [Option<f64>; 3])>,
 }
 
 impl Pane {
@@ -94,7 +100,7 @@ impl Pane {
 
 /// What a letter is, as one says it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum KindOf {
+pub enum KindOf {
     Capital,
     Small,
     Letter,
@@ -108,7 +114,7 @@ enum KindOf {
 }
 
 impl KindOf {
-    const ALL: [KindOf; 9] = [
+    pub const ALL: [KindOf; 9] = [
         KindOf::Capital,
         KindOf::Small,
         KindOf::Letter,
@@ -120,7 +126,7 @@ impl KindOf {
         KindOf::ByName,
     ];
 
-    fn read(category: Option<&str>, case: Option<&str>) -> KindOf {
+    pub fn read(category: Option<&str>, case: Option<&str>) -> KindOf {
         match (category, case) {
             (Some("Letter"), Some("upper")) => KindOf::Capital,
             (Some("Letter"), Some("lower")) => KindOf::Small,
@@ -134,7 +140,7 @@ impl KindOf {
     }
 
     /// The category and the case it is kept as.
-    fn kept(self) -> (Value, Value) {
+    pub fn kept(self) -> (Value, Value) {
         let (category, case) = match self {
             KindOf::Capital => ("Letter", Some("upper")),
             KindOf::Small => ("Letter", Some("lower")),
@@ -149,7 +155,7 @@ impl KindOf {
         (json!(category), json!(case))
     }
 
-    fn words(self, words: &GlyphsWords) -> &str {
+    pub fn words(self, words: &GlyphsWords) -> &str {
         match self {
             KindOf::Capital => words.capital.as_str(),
             KindOf::Small => words.small.as_str(),
@@ -184,22 +190,26 @@ fn codes_of(text: &str) -> Option<Vec<u32>> {
     (out.len() <= MAX_CODES).then_some(out)
 }
 
-fn step(command: &str, params: Value) -> Value {
-    json!({ "command": command, "params": params })
-}
-
-fn batch(label: &str, steps: &[Value]) -> CommandRef {
-    CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps }))
-}
-
-fn steps_of(command: &CommandRef) -> Vec<Value> {
-    command.params.get("steps").and_then(Value::as_array).cloned().unwrap_or_default()
-}
-
 /// A wide button with the gap above it.
 fn wide(ui: &mut Ui, words: &str) -> bool {
     ui.add_space(gap::S);
     kit::button(ui, words, true, true).clicked()
+}
+
+/// A choice among `list` with nothing in particular picked where the letters differ. Returns the one picked.
+fn pick_of<T: Copy + PartialEq + Send + Sync + 'static>(ui: &mut Ui, rect: Rect, name: &str, now: Option<T>, list: &[(T, String)]) -> Option<T> {
+    let mut choices: Vec<Choice<Option<T>>> = Vec::new();
+    if now.is_none() {
+        choices.push(Choice::new(None, DIFFER.to_string()));
+    }
+    choices.extend(list.iter().map(|(value, words)| Choice::new(Some(*value), words.clone())));
+    let at = rect.translate(vec2(-gap::S, 0.0));
+    kit::part(ui, at, name, Layout::left_to_right(Align::Center), |ui| kit::pick(ui, name, &now, &choices, rect.width())).flatten()
+}
+
+/// What a field shows, and what stands there while it is empty.
+fn shown_in<'a>(value: Option<&'a String>, hint: &'a str) -> (&'a str, &'a str) {
+    value.map_or(("", DIFFER), |v| (v.as_str(), hint))
 }
 
 /// A row with a quiet title; returns the room for its value.
@@ -291,9 +301,10 @@ impl Glyphs {
         ui.add_space(gap::M);
         self.name_row(ui, cx, name, words);
         ui.add_space(gap::S);
-        self.room(ui, cx, name, words);
+        let one = [Arc::clone(name)];
+        self.room(ui, cx, &one, words);
+        self.facts(ui, cx, &one, words);
         let about = self.known_of(name, cx);
-        self.facts(ui, cx, name, &about, words);
         self.kin(ui, cx, name, &about, words);
     }
 
@@ -306,15 +317,8 @@ impl Glyphs {
             return Rc::clone(about);
         }
         let glyph = font.glyph(name);
-        let props = cx.old_window().session.effective_props().ok();
-        let props = glyph.and_then(|g| props.as_ref().and_then(|p| p.get(g)));
-        let script = props.and_then(|p| p.script.value.clone()).unwrap_or_default();
-        let mut letters = script.chars();
-        let script = letters.next().map(|c| c.to_uppercase().chain(letters).collect()).unwrap_or_default();
         let parts = glyph.map(|g| parts_of(g)).unwrap_or_default();
         let about = Rc::new(About {
-            kind: props.map(|p| KindOf::read(p.category.value.as_deref(), p.case.value.as_deref())),
-            script,
             parts: parts.into_iter().filter(|p| font.glyph(p).is_some()).map(Arc::from).collect(),
             users: users_of(&font, &[&**name]),
         });
@@ -379,7 +383,7 @@ impl Glyphs {
     }
 
     /// Gives `name` the codes in `text`. A letter that had one of them loses it, in the same step.
-    fn recode(name: &Arc<str>, text: &str, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
+    pub(super) fn recode(name: &Arc<str>, text: &str, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
         let Some(codes) = codes_of(text) else {
             cx.say(words.bad_code.as_str());
             return;
@@ -399,135 +403,154 @@ impl Glyphs {
         }
     }
 
-    /// The sides and the width, each a field.
-    fn room(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, name: &Arc<str>, words: &GlyphsWords) {
+    /// What the chosen letters have in common, worked out when they or the font change.
+    fn common(&mut self, names: &[Arc<str>], cx: &mut PlaceCx<'_>) -> Rc<Common> {
+        let font = Arc::clone(&cx.view.doc.font);
+        if let Some((seen, of, common)) = &self.pane.common
+            && Arc::ptr_eq(seen, &font)
+            && of.as_slice() == names
+        {
+            return Rc::clone(common);
+        }
+        let common = Rc::new(Common::of(names, cx));
+        self.pane.common = Some((font, names.to_vec(), Rc::clone(&common)));
+        common
+    }
+
+    /// The left side, the width and the right side the letters share.
+    fn shared_room(&mut self, names: &[Arc<str>], cx: &PlaceCx<'_>) -> [Option<f64>; 3] {
+        let font = Arc::clone(&cx.view.doc.font);
+        let weight = cx.view.weight;
+        if let Some((seen, of, at, room)) = &self.pane.room
+            && Arc::ptr_eq(seen, &font)
+            && *at == weight
+            && of.as_slice() == names
+        {
+            return *room;
+        }
+        let room = fields::room_of(names, cx);
+        // Between two drawings the outlines come a pass later.
+        let done = cx.view.weight().is_some_and(|w| w.drawn.is_some());
+        self.pane.room = done.then(|| (font, names.to_vec(), weight, room));
+        room
+    }
+
+    /// The sides, the width and the kerning groups, each a field.
+    fn room(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, names: &[Arc<str>], words: &GlyphsWords) {
         let look = Look::of(ui);
-        let drawn = cx.view.get(name);
-        let values = [
-            (words.left.as_str(), drawn.left(), Some(Side::Left)),
-            (words.width.as_str(), drawn.width, None),
-            (words.right.as_str(), drawn.right(), Some(Side::Right)),
+        let common = self.common(names, cx);
+        let [left, width, right] = self.shared_room(names, cx).map(|v| v.map(number));
+        let [left_group, right_group] = &common.groups;
+        let rows = [
+            vec![(words.left.as_str(), &left, ""), (words.width.as_str(), &width, ""), (words.right.as_str(), &right, "")],
+            vec![(words.left_group.as_str(), left_group, ""), (words.right_group.as_str(), right_group, "")],
         ];
         inset(ui, gap::L, |ui| {
-            let rect = ui.allocate_space(vec2(ui.available_width(), 20.0 + size::control())).1;
-            let column = (rect.width() - 2.0 * gap::S) / 3.0;
-            for (i, (title, value, side)) in values.into_iter().enumerate() {
-                let x = rect.left() + i as f32 * (column + gap::S);
-                say(ui, pos2(x, rect.top() + 9.0), Align2::LEFT_CENTER, title, font(size::SMALL), look.quiet);
-                let field = Rect::from_min_size(pos2(x, rect.top() + 20.0), vec2(column, size::control()));
-                let now = [Arc::clone(name)];
-                // Between two drawings the numbers have fractions nobody set.
-                let text = number(value.round());
-                let entered = self.pane.field(ui, field, cx.slot.with(("room", title)), (title, ""), &text, &now);
-                if let Some((text, to)) = entered
-                    && let Some(to) = to.first()
-                {
-                    match side {
-                        Some(side) => Self::set_side(to, side, &text, cx, words),
-                        None => Self::set_width(to, &text, cx, words),
+            for (y, row) in rows.iter().enumerate() {
+                let rect = ui.allocate_space(vec2(ui.available_width(), 20.0 + size::control())).1;
+                let count = row.len() as f32;
+                let column = ((rect.width() - (count - 1.0) * gap::S) / count).max(1.0);
+                for (i, &(title, value, hint)) in row.iter().enumerate() {
+                    let x = rect.left() + i as f32 * (column + gap::S);
+                    kit::lay_line(ui, pos2(x, rect.top() + 9.0), title, font(size::SMALL), look.quiet, column);
+                    let field = Rect::from_min_size(pos2(x, rect.top() + 20.0), vec2(column, size::control()));
+                    let (text, hint) = shown_in(value.as_ref(), hint);
+                    let entered = self.pane.field(ui, field, cx.slot.with(("room", title)), (title, hint), text, names);
+                    if let Some((text, to)) = entered {
+                        match (y, i) {
+                            (0, 0) => fields::set_room(&to, Field::Left, &text, cx, words),
+                            (0, 1) => fields::set_room(&to, Field::Width, &text, cx, words),
+                            (0, _) => fields::set_room(&to, Field::Right, &text, cx, words),
+                            (_, 0) => fields::set_group(&to, Side::Left, &text, cx),
+                            _ => fields::set_group(&to, Side::Right, &text, cx),
+                        }
                     }
+                }
+            }
+            let stale = Rc::clone(&self.known.stale);
+            let stale: Vec<Arc<str>> = names.iter().filter(|n| stale.contains(*n)).cloned().collect();
+            if !stale.is_empty() {
+                ui.add_space(gap::S);
+                if kit::button(ui, &fill(words.set_right.as_str(), "count", &stale.len().to_string()), true, true).clicked() {
+                    self.set_right(&stale, cx);
                 }
             }
         });
     }
 
-    /// What was typed for a side: a number moves it and what follows it, `= n` lets it follow a letter.
-    fn set_side(name: &Arc<str>, side: Side, text: &str, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
-        let doc = Rc::clone(&cx.view.doc);
-        let letter = |n: &str| {
-            let one = n.chars().next().filter(|_| n.chars().count() == 1).and_then(|c| doc.letter(c)).cloned();
-            one.or_else(|| doc.font.glyph(n).map(|g| g.name.as_str().into()))
-        };
-        let Some(weight) = cx.view.weight().cloned() else { return };
-        let label = fill(words.space_of.as_str(), "letter", &doc.show(name));
-        let all = Links::read(&doc.font);
-        match links::read(text, side, letter) {
-            None => cx.say(words.bad_number.as_str()),
-            Some(Entered::Value(value)) => {
-                let drawn = cx.view.get(name);
-                let delta = value - if side == Side::Left { drawn.left() } else { drawn.right() };
-                if all.of(name, side).is_none() {
-                    if delta.abs() > 1e-6 {
-                        cx.edit(links::shift(&doc.font, &all, &weight, name, side, delta, &label));
-                    }
-                    return;
-                }
-                // A number takes the side off what it followed.
-                let now = |n: &str, master: &str, side: Side| {
-                    let glyph = doc.font.glyph(n)?;
-                    glyphcraft_spacing::glyph_metric(&doc.font, glyph, glyph.layer(master)?, links::field(side)).ok().flatten()
-                };
-                let mut steps = steps_of(&links::release(&doc.font, &[(Arc::clone(name), side)], now, &label));
-                steps.extend(steps_of(&links::shift(&doc.font, &Links::default(), &weight, name, side, delta, &label)));
-                cx.edit(batch(&label, &steps));
-            }
-            Some(Entered::Follow(to, extra)) => {
-                let me = (Arc::clone(name), side);
-                if to == me || all.following(name, side).contains(&to) {
-                    cx.say(words.bad_number.as_str());
-                } else {
-                    cx.edit(links::follow(&doc.font, &all, &[(me, extra)], &to, &label));
-                }
-            }
-        }
+    /// Brings the sides of the letters in line with what they follow, at every weight.
+    pub(super) fn set_right(&mut self, names: &[Arc<str>], cx: &mut PlaceCx<'_>) {
+        cx.run("glyph.updateMetricsForAllMasters", json!({ "glyphs": strings(names) }));
     }
 
-    /// What was typed for the width: a number at the held weight, or `= n` at every weight.
-    fn set_width(name: &Arc<str>, text: &str, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
-        let doc = Rc::clone(&cx.view.doc);
-        let (Some(weight), Some(glyph)) = (cx.view.weight().cloned(), doc.font.glyph(name)) else { return };
-        let set = |master: &str, value: Value| step("spacing.setWidth", json!({ "glyphs": [&**name], "layer": master, "value": value }));
-        let steps: Vec<Value> = match links::read(text, Side::Left, |_| None) {
-            Some(Entered::Value(value)) => {
-                // A weight between drawings moves each drawing it is made of by as much.
-                let delta = value - cx.view.get(name).width;
-                let wide = |master: &str| glyph.layer(master).map(|l| l.width + delta);
-                weight.sources().filter_map(|m| wide(m).map(|w| set(m, json!(w.max(0.0))))).collect()
-            }
-            _ if text.trim().starts_with('=') => {
-                let masters = doc.font.masters.iter().filter(|m| glyph.layer(&m.id).is_some());
-                masters.map(|m| set(&m.id, json!(text.split_whitespace().collect::<String>()))).collect()
-            }
-            _ => {
-                cx.say(words.bad_number.as_str());
-                return;
-            }
-        };
-        cx.edit(batch(&fill(words.space_of.as_str(), "letter", &doc.show(name)), &steps));
-    }
-
-    fn facts(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, name: &Arc<str>, about: &About, words: &GlyphsWords) {
-        let glyph = cx.view.doc.font.glyph(name).cloned();
-        let Some(glyph) = glyph else { return };
+    fn facts(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, names: &[Arc<str>], words: &GlyphsWords) {
+        let common = self.common(names, cx);
         cx.section(ui, "about", words.about.as_str(), None, false, |ui, cx| {
-            let kind = row(ui, words.kind.as_str());
-            let choices: Vec<Choice<KindOf>> = KindOf::ALL.into_iter().map(|k| Choice::new(k, k.words(words).to_string())).collect();
-            let now = about.kind.unwrap_or(KindOf::Other);
-            let picked = kit::part(ui, kind.translate(vec2(-gap::S, 0.0)), "kind", Layout::left_to_right(Align::Center), |ui| {
-                kit::pick(ui, words.kind.as_str(), &now, &choices, kind.width())
-            });
-            if let Some(kind) = picked {
-                let (category, case) = kind.kept();
-                let steps = [
-                    step("glyph.setCategory", json!({ "glyphs": [&**name], "category": category })),
-                    step("glyph.setCase", json!({ "glyphs": [&**name], "case": case })),
-                ];
-                cx.edit(batch(words.kind.as_str(), &steps));
+            let kinds: Vec<(KindOf, String)> = KindOf::ALL.into_iter().map(|k| (k, k.words(words).to_string())).collect();
+            let rect = row(ui, words.kind.as_str());
+            if let Some(kind) = pick_of(ui, rect, words.kind.as_str(), common.kind, &kinds)
+                && common.kind != Some(kind)
+            {
+                fields::set_kind(names, kind, cx, words);
             }
-            if !about.script.is_empty() {
-                let value = row(ui, words.script.as_str());
-                kit::lay_line(ui, value.left_center(), &about.script, bold(size::TEXT), Look::of(ui).text, value.width());
+            let rect = row(ui, words.script.as_str());
+            let (text, hint) = shown_in(common.script.as_ref(), "");
+            if let Some((text, to)) = self.pane.field(ui, rect, cx.slot.with("script"), (words.script.as_str(), hint), text, names) {
+                fields::set_script(&to, &text, cx);
             }
-            if in_files(ui, words, glyph.export) {
-                cx.run("glyph.setExport", json!({ "glyphs": [&**name], "export": !glyph.export }));
+            if in_files(ui, words, common.export) {
+                cx.run("glyph.setExport", json!({ "glyphs": strings(names), "export": common.export != Some(true) }));
             }
             ui.add_space(gap::XS);
             let rect = ui.allocate_space(vec2(ui.available_width(), size::row(30.0))).1;
-            let text = glyph.info.note.replace(['\n', '\r'], " ");
+            let note = common.note.as_ref().map(|n| n.replace(['\n', '\r'], " "));
             let hint = words.note.as_str();
-            let entered = self.pane.field(ui, rect, cx.slot.with("note"), (hint, hint), &text, &[Arc::clone(name)]);
-            if let Some((text, to)) = entered {
+            let (text, under) = shown_in(note.as_ref(), hint);
+            if let Some((text, to)) = self.pane.field(ui, rect, cx.slot.with("note"), (hint, under), text, names) {
                 cx.run("glyph.setNote", json!({ "glyphs": strings(&to), "note": text.trim() }));
+            }
+        });
+        self.tags(ui, cx, names, &common, words);
+        cx.folded_section(ui, "glyphs.more", words.more_facts.as_str(), |ui, cx| {
+            let ways: Vec<(Option<usize>, String)> =
+                DIRECTIONS.iter().enumerate().map(|(i, d)| (Some(i), (*d).to_string())).chain([(None, words.by_code.as_str().to_string())]).collect();
+            let now = common.direction.as_ref().map(|d| DIRECTIONS.iter().position(|w| w == d));
+            let rect = row(ui, words.direction.as_str());
+            if let Some(way) = pick_of(ui, rect, words.direction.as_str(), now, &ways) {
+                let text = way.and_then(|i| DIRECTIONS.get(i)).copied().unwrap_or_default();
+                fields::set_cell(names, "direction", text, cx);
+            }
+            let texts = [("sortName", words.sort_name.as_str(), &common.sort_name), ("productionName", words.file_name.as_str(), &common.file_name)];
+            for (column, title, value) in texts {
+                let rect = row(ui, title);
+                let (text, hint) = shown_in(value.as_ref(), "");
+                if let Some((text, to)) = self.pane.field(ui, rect, cx.slot.with(column), (title, hint), text, names) {
+                    fields::set_cell(&to, column, &text, cx);
+                }
+            }
+        });
+    }
+
+    /// The tags of the letters, each with how many have it where not all do. A press gives one to all of them, or takes it
+    /// from all when they have it.
+    fn tags(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, names: &[Arc<str>], common: &Common, words: &GlyphsWords) {
+        let count = (!common.tags.is_empty()).then_some(common.tags.len());
+        cx.section(ui, "glyphs.tags", words.tags.as_str(), count, false, |ui, cx| {
+            for (tag, has) in &common.tags {
+                let all = *has == names.len();
+                let end = if all { String::new() } else { format!("{has} / {}", names.len()) };
+                if kit::row(ui, all.then_some(kit::Icon::Check), tag, &end, false).clicked() {
+                    if all {
+                        cx.run("glyph.removeTag", json!({ "glyphs": strings(names), "tag": tag }));
+                    } else {
+                        fields::add_tags(names, tag, cx);
+                    }
+                }
+            }
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::row(30.0))).1;
+            let hint = words.add_tag.as_str();
+            if let Some((text, to)) = self.pane.field(ui, rect, cx.slot.with("tag"), (hint, hint), "", names) {
+                fields::add_tags(&to, &text, cx);
             }
         });
     }
@@ -580,7 +603,13 @@ impl Glyphs {
         ui.add_space(gap::M);
         inset(ui, gap::L, |ui| {
             let (room, marks) = name_room(ui);
-            let count = fill(words.letters.as_str(), "count", &(real.len() + absent.len()).to_string());
+            // What one changes goes to the letters the font has: they are counted apart from those it lacks.
+            let count = match (real.len(), absent.len()) {
+                (has, 0) => has.to_string(),
+                (0, lacks) => lacks.to_string(),
+                (has, lacks) => format!("{has} + {lacks}"),
+            };
+            let count = fill(words.letters.as_str(), "count", &count);
             say(ui, room.left_center(), Align2::LEFT_CENTER, &count, bold(size::TITLE), look.text);
             if !real.is_empty() {
                 set = dots(ui, marks, now);
@@ -603,6 +632,10 @@ impl Glyphs {
         });
         if let Some(to) = go {
             self.go_to(&to, cx);
+        }
+        if !real.is_empty() {
+            self.room(ui, cx, real, words);
+            self.facts(ui, cx, real, words);
         }
         let (made, drawn): (Vec<&Rc<Wish>>, Vec<&Rc<Wish>>) = absent.iter().partition(|w| w.made);
         let names = |list: &[&Rc<Wish>]| -> Vec<Arc<str>> { list.iter().map(|w| Arc::clone(&w.name)).collect() };
@@ -630,10 +663,6 @@ impl Glyphs {
             }
             if wide(ui, words.replace_names.as_str()) {
                 cx.fire(CommandRef::new("edit.findAndReplace"));
-            }
-            let exports = real.iter().any(|n| doc.font.glyph(n).is_some_and(|g| g.export));
-            if wide(ui, if exports { words.leave_out.as_str() } else { words.take_in.as_str() }) {
-                self.set_export(!exports, cx);
             }
             if wide(ui, words.take_out.as_str()) {
                 cx.fire(CommandRef::new("glyph.removeGlyph"));
@@ -672,11 +701,16 @@ impl Glyphs {
     }
 }
 
-/// The switch that puts a letter into the finished files; its words stand in line with the rows above.
-fn in_files(ui: &mut Ui, words: &GlyphsWords, on: bool) -> bool {
+/// The switch that puts letters into the finished files; its words stand in line with the rows above. A dash stands
+/// before it where some go there and some don't.
+fn in_files(ui: &mut Ui, words: &GlyphsWords, on: Option<bool>) -> bool {
     let rect = ui.allocate_space(vec2(ui.available_width(), size::row(32.0))).1;
     let rect = rect.expand2(vec2(gap::S, 0.0));
-    kit::part(ui, rect, "in files", Layout::top_down(Align::Min), |ui| kit::switch(ui, words.in_files.as_str(), on))
+    if on.is_none() {
+        let at = pos2(rect.right() - gap::S - 26.0 - gap::S, rect.center().y);
+        say(ui, at, Align2::RIGHT_CENTER, DIFFER, font(size::TEXT), Look::of(ui).quiet);
+    }
+    kit::part(ui, rect, "in files", Layout::top_down(Align::Min), |ui| kit::switch(ui, words.in_files.as_str(), on == Some(true)))
 }
 
 #[cfg(test)]

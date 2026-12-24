@@ -483,3 +483,124 @@ fn the_field_at_the_left_finds_sets_and_languages_by_any_of_their_names() {
         assert!(adds(&mut t).is_some(), "{typed}: the letters of {row} show, and the font lacks some");
     }
 }
+
+/// Glyphs as a table of four letters that differ in every number.
+fn table() -> TestApp {
+    let mut t = glyphs();
+    go(&mut t, json!({"place": "glyphs", "show": {"title": "Some", "names": ["H", "h", "n", "o"]}}));
+    press(&mut t, "Table");
+    t
+}
+
+/// The letters of the table from top to bottom, by the cells of the column `head`.
+fn rows(t: &mut TestApp, head: &str) -> Vec<String> {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let cell = |e: &Value| {
+        let (name, _) = e["label"].as_str()?.split_once(&format!(" {head}: "))?;
+        Some((e["rect"][1].as_f64()?, name.to_string()))
+    };
+    let mut cells: Vec<(f64, String)> = all["elements"].as_array().unwrap().iter().filter_map(cell).collect();
+    cells.sort_by(|a, b| a.0.total_cmp(&b.0));
+    cells.into_iter().map(|(_, name)| name).collect()
+}
+
+#[test]
+fn a_press_on_a_head_sorts_the_table_and_a_second_one_turns_it_round() {
+    let mut t = table();
+    press(&mut t, "Sort by Width");
+    assert_eq!(rows(&mut t, "Width"), ["h", "n", "o", "H"]);
+    press(&mut t, "Sort by Width");
+    assert_eq!(rows(&mut t, "Width"), ["H", "o", "n", "h"]);
+}
+
+/// Enter goes to the cell below, Tab to the one beside it, and each cell is a step of its own.
+#[test]
+fn cells_of_the_table_are_typed_over_one_after_another() {
+    let mut t = table();
+    press(&mut t, "Sort by Width");
+    let before = steps(&t);
+    // The first press stands on the cell, the second writes in it.
+    press(&mut t, "n Left: 50");
+    press(&mut t, "n Left: 50");
+    t.ok("ui.text", json!({"text": "70"}));
+    key(&mut t, "Return", json!({}));
+    t.frames(4);
+    t.ok("ui.text", json!({"text": "45"}));
+    key(&mut t, "Tab", json!({}));
+    t.frames(4);
+    t.ok("ui.text", json!({"text": "505"}));
+    key(&mut t, "Return", json!({}));
+    t.frames(3);
+    assert_eq!((sides(&t, "n", 0).0, sides(&t, "h", 0).0), (70.0, 70.0), "h follows n");
+    assert_eq!((sides(&t, "o", 0), steps(&t)), ((45.0, 505.0), before + 3));
+}
+
+/// What was typed goes to the letter it was typed for, also when a press on another one ends the typing.
+#[test]
+fn a_press_on_another_letter_keeps_what_was_typed_in_a_cell() {
+    let mut t = table();
+    let n = sides(&t, "n", 0);
+    press(&mut t, "o Left: 40");
+    press(&mut t, "o Left: 40");
+    t.ok("ui.text", json!({"text": "45"}));
+    press(&mut t, "n Width: ");
+    t.frames(3);
+    assert_eq!((sides(&t, "o", 0).0, sides(&t, "n", 0), chosen(&t)), (45.0, n, vec!["n".to_string()]));
+}
+
+#[test]
+fn a_field_for_several_letters_is_empty_where_they_differ_and_sets_all_in_one_step() {
+    let mut t = glyphs();
+    key(&mut t, "n", json!({}));
+    key(&mut t, "ArrowRight", json!({"shift": true}));
+    assert_eq!(chosen(&t), ["n", "o"]);
+    let before = (sides(&t, "n", 0).1, sides(&t, "o", 0).1, steps(&t));
+    assert_ne!(before.0, before.1);
+    let width = called(&mut t, "Width").remove(0);
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let field = all["elements"].as_array().unwrap().iter().find(|e| e["id"] == json!(width)).unwrap().clone();
+    assert_eq!(field["value"].as_str().unwrap_or_default(), "", "{field}");
+    click(&mut t, &width);
+    t.ok("ui.text", json!({"text": "520"}));
+    key(&mut t, "Return", json!({}));
+    t.frames(3);
+    assert_eq!((sides(&t, "n", 0).1, sides(&t, "o", 0).1, steps(&t)), (520.0, 520.0, before.2 + 1));
+}
+
+#[test]
+fn rules_narrow_the_letters_and_are_kept_as_a_set_that_fills_itself() {
+    let mut t = glyphs();
+    let make = |t: &mut TestApp, name: &str| {
+        t.ok("engine.execute", json!({"command": "glyph.addGlyphs", "params": {"text": name, "onExisting": "keep"}}));
+        t.frames(4);
+    };
+    make(&mut t, "n.alt");
+    press(&mut t, "Filter");
+    press(&mut t, "Add a rule");
+    press(&mut t, "Has a code: No");
+    assert_eq!((called(&mut t, "n.alt").len(), called(&mut t, "n").len()), (1, 0));
+    press(&mut t, "Keep as a set");
+    name_the_set(&mut t, "Without a code");
+    key(&mut t, "Escape", json!({}));
+    assert_eq!(called(&mut t, "n").len(), 1, "without the rules all letters show");
+    make(&mut t, "o.alt");
+    press(&mut t, "Without a code");
+    assert_eq!((called(&mut t, "o.alt").len(), called(&mut t, "n").len()), (1, 0), "a new letter is in the set by itself");
+}
+
+#[test]
+fn a_letter_out_of_step_with_what_it_follows_is_listed_and_set_right() {
+    let mut t = glyphs();
+    // h keeps its room when the outline of n changes, although its left side follows n.
+    let wider = json!({"glyph": "n", "x": 10, "y": 0, "width": 20, "height": 100});
+    t.ok("engine.execute", json!({"command": "path.addRectangle", "params": wider}));
+    t.frames(4);
+    assert_eq!((sides(&t, "n", 0).0, sides(&t, "h", 0).0), (10.0, 50.0));
+    let before = steps(&t);
+    press(&mut t, "Out of step");
+    assert_eq!(first(&mut t)["glyph"], json!("h"));
+    press(&mut t, "Set 1 right");
+    assert_eq!((sides(&t, "h", 0).0, steps(&t)), (10.0, before + 1));
+    t.frames(3);
+    assert!(called(&mut t, "Set 1 right").is_empty());
+}

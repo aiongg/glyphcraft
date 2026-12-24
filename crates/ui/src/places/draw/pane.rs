@@ -45,7 +45,7 @@ const GUIDE_NAME: usize = 256;
 const LETTER: f32 = 34.0;
 const LARGE: f32 = 72.0;
 /// A new line is this part of the em wide.
-const LINE: f64 = 0.04;
+pub const LINE: f64 = 0.04;
 
 /// The letters that use a letter, and the letter and the order they were read for.
 pub type Users = (Arc<str>, Rc<Order>, Vec<Arc<str>>);
@@ -100,7 +100,7 @@ fn drawings(font: &Font, glyph: &Glyph, shapes: &[usize], like: fn(&Shape) -> bo
 
 /// Enter in a field gives the keyboard back to the paper: Space, the arrows and the keys of the tools work there at once.
 /// Tab and a press elsewhere went on to where they lead.
-fn back_to_paper(ui: &Ui, cx: &PlaceCx<'_>, typed: &kit::Typed) {
+pub fn back_to_paper(ui: &Ui, cx: &PlaceCx<'_>, typed: &kit::Typed) {
     if typed.entered.is_some() && typed.has_focus {
         let _ = focus::request(ui.ctx(), FocusTarget::Id(cx.slot.with("canvas")));
     }
@@ -130,7 +130,7 @@ fn named_row(ui: &mut Ui, name: &str) -> Rect {
 }
 
 /// A value one can only read.
-fn fact(ui: &mut Ui, name: &str, value: &str) {
+pub fn fact(ui: &mut Ui, name: &str, value: &str) {
     let room = named_row(ui, name);
     say(ui, room.right_center(), Align2::RIGHT_CENTER, value, font(size::TEXT), Look::of(ui).quiet);
 }
@@ -179,7 +179,7 @@ fn tiles(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
 }
 
 /// A button on the full width with air above it.
-fn wide(ui: &mut Ui, words: &str) -> bool {
+pub fn wide(ui: &mut Ui, words: &str) -> bool {
     ui.add_space(gap::XS + 2.0);
     kit::button(ui, words, true, true).clicked()
 }
@@ -201,8 +201,12 @@ impl Draw {
         let shown = masters::shown_layer(&doc.font, &cx.old_window().view.layers, glyph);
         let Some(layer) = shown else { return };
         self.way_back(ui, cx, layer, &words);
-        time("thing", || self.thing(ui, cx, layer, &words));
-        time("lines", || self.lines(ui, cx, glyph, layer, &words));
+        if self.in_edit {
+            time("held", || self.held.show(ui, cx, glyph, layer));
+        } else {
+            time("thing", || self.thing(ui, cx, layer, &words));
+            time("lines", || self.lines(ui, cx, glyph, layer, &words));
+        }
         time("parts", || self.parts(ui, cx, glyph, layer, &words));
         time("anchors", || self.anchors(ui, cx, layer, &words));
         if !self.in_edit {
@@ -363,7 +367,7 @@ impl Draw {
     }
 
     /// The one selected guide: where it is, its angle, its name, whether it measures the letter, and whose it is.
-    fn guide(ui: &mut Ui, cx: &mut PlaceCx<'_>, guide: &GuideBox, words: &DrawWords) {
+    pub fn guide(ui: &mut Ui, cx: &mut PlaceCx<'_>, guide: &GuideBox, words: &DrawWords) {
         cx.section(ui, "guide", words.guide.as_str(), None, false, |ui, cx| {
             if guide.locked {
                 for (name, now) in [("X", guide.x), ("Y", guide.y), (words.guide_angle.as_str(), guide.angle)] {
@@ -825,7 +829,7 @@ impl Draw {
 }
 
 /// Asks for a letter and puts it into the held one, in every weight.
-fn add_part(cx: &mut PlaceCx<'_>) {
+pub fn add_part(cx: &mut PlaceCx<'_>) {
     let held = Arc::clone(&cx.focus.glyph);
     cx.fire(CommandRef::with_params("editView.chooseGlyph", json!({ "purpose": "addComponentAllMasters", "glyph": &*held })));
 }

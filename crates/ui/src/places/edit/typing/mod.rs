@@ -79,7 +79,7 @@ fn items(doc: &Doc, text: &str) -> Vec<Item> {
 }
 
 /// Breaks every line that is longer than a line can be, at its last space within reach.
-fn wrap(text: &mut Text) {
+pub(super) fn wrap(text: &mut Text) {
     let caret = text.items.cursor();
     while let Some(long) = text.rows().into_iter().find(|row| row.len() > MAX_LINE) {
         let room = text.items.items().get(long.start..long.start + MAX_LINE).unwrap_or_default();

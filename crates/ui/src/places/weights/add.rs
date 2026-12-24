@@ -8,15 +8,19 @@ use serde_json::{Map, Value, json};
 
 use super::axis::{APART, Axis};
 use super::edit::{batch, step};
-use super::{family, names};
+use super::family::Family;
+use super::stem::Stems;
+use super::{WeightsWords, family, fill, names};
 use crate::places::shared::doc::Doc;
+use crate::places::shared::scripts;
+use crate::places::shared::store::View;
 
 /// How much thicker a stroke is a hundred steps further on.
 const RATIO: f64 = 1.2;
 /// The stroke of a font that has no letter to measure, as a part of the em.
 const STEM: f64 = 0.08;
 /// Most letters that are made thicker in one go.
-pub const MAX_LETTERS: usize = 5_000;
+const MAX_LETTERS: usize = 5_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Which {
@@ -105,13 +109,80 @@ pub fn plan(doc: &Doc, which: Which, held: usize) -> Option<Plan> {
     Some(Plan { name: names::suggest(font, to), class: to, at: here + to - class, how: How::Second { here, class } })
 }
 
+/// What one can add beside the weight `held` of the row, with the words for it.
+pub fn choices(doc: &Doc, held: usize, words: &WeightsWords) -> Vec<(Which, String)> {
+    let kinds = [(Which::Heavier, &words.heavier), (Which::Lighter, &words.lighter), (Which::Between, &words.in_between)];
+    kinds.into_iter().filter_map(|(which, text)| Some((which, fill(text.as_str(), "name", &plan(doc, which, held)?.name)))).collect()
+}
+
+/// The plan for `which` with its command, or why it cannot be done here. `None` where the font has no room for it.
+pub fn ready(view: &View, which: Which, held: usize, stems: &Stems, words: &WeightsWords) -> Option<Result<(Plan, CommandRef), String>> {
+    let doc = &view.doc;
+    let plan = plan(doc, which, held)?;
+    if too_many(doc, &plan) {
+        return Some(Err(fill(words.too_many.as_str(), "count", &MAX_LETTERS.to_string())));
+    }
+    let start = view.at(doc.start);
+    let stem = scripts::plain_letter(doc).and_then(|name| stems.of(&start.get(&name), start.em()));
+    let command = command(doc, &plan, stem, &fill(words.add_step.as_str(), "name", &plan.name))?;
+    Some(Ok((plan, command)))
+}
+
+/// Where the weight of `plan` lies on every axis once it is added.
+pub fn place(doc: &Doc, plan: &Plan) -> Vec<f64> {
+    let mut place = doc.weights.get(doc.start).map(|w| w.location.clone()).unwrap_or_default();
+    match doc.font.axes.iter().position(|a| a.tag == "wght") {
+        Some(i) => {
+            if let Some(slot) = place.get_mut(i) {
+                *slot = plan.at;
+            }
+        }
+        // The axis is added after the others.
+        None => place.push(plan.at),
+    }
+    place
+}
+
+/// A style where the row of weights is held, by its name and the command that adds it. `None` where there is one.
+pub fn here(doc: &Doc, family: &Family, held: usize, words: &WeightsWords) -> Option<(String, CommandRef)> {
+    let font = &doc.font;
+    let weight = doc.weights.get(held)?;
+    let own = || family.styles.iter().filter(|s| s.row == Some(held));
+    if own().any(|s| s.instance.is_some()) {
+        return None;
+    }
+    let drawing = own().next();
+    // Without a drawing the row says the place behind the name.
+    let name = drawing.map_or_else(|| weight.name.replace(" \u{b7} ", " ").replace(',', ""), |s| s.weight.name.clone());
+    let name = if name.trim().is_empty() { "Regular".to_string() } else { name };
+    let at = |tag: &str| {
+        let i = font.axes.iter().position(|a| a.tag == tag)?;
+        Some((i, axes::design_value(&weight.location, i)))
+    };
+    // The number of the same weight at another width, else the one of the place.
+    let class = match at("wght") {
+        Some((i, v)) => {
+            let alike = |s: &&family::Style| s.instance.is_some() && (axes::design_value(&s.weight.location, i) - v).abs() < APART;
+            family.styles.iter().find(alike).map_or_else(|| axes::mapping(font, i).to_user(v), |s| s.class)
+        }
+        None => names::class_of(&name).unwrap_or(400.0),
+    };
+    let place: Map<String, Value> = font.axes.iter().zip(&weight.location).map(|(axis, v)| (axis.tag.clone(), json!(v))).collect();
+    let mut params = json!({ "styleName": name, "axes": place, "weightClass": class.round().clamp(1.0, 1000.0) });
+    if let (Some((i, v)), Some(params)) = (at("wdth"), params.as_object_mut()) {
+        params.insert("widthClass".into(), json!(names::width_class(axes::mapping(font, i).to_user(v))));
+    }
+    let label = fill(words.add_step.as_str(), "name", &name);
+    Some((name, batch(&label, vec![step("font.instance.add", params)])))
+}
+
 /// Whether the font has too many letters to begin the drawing here.
-pub fn too_many(doc: &Doc, plan: &Plan) -> bool {
+fn too_many(doc: &Doc, plan: &Plan) -> bool {
     matches!(plan.how, How::Second { .. }) && doc.font.glyphs.len() > MAX_LETTERS
 }
 
 /// The command that adds the weight. `stem` is how thick an n of the start is.
-pub fn command(doc: &Doc, plan: &Plan, stem: Option<f64>, label: &str) -> Option<CommandRef> {
+fn command(doc: &Doc, plan: &Plan, stem: Option<f64>, label: &str) -> Option<CommandRef> {
     let font = &doc.font;
     let start = doc.weights.get(doc.start)?;
     // Every other axis stays where the row of weights lies.

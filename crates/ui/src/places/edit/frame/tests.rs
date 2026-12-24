@@ -46,13 +46,14 @@ const DONE_BY: &[(PanelId, &str)] = &[
     (PanelId::KerningPairsPreview, "Pairs: every pair with its value"),
     (PanelId::KerningGroupsEditor, "Pairs: the page of the groups"),
     (PanelId::GlyphMetrics, "Properties with the tool Space"),
-    (PanelId::Stroke, "Properties: its section"),
+    (PanelId::Stroke, "Properties: Line or outline"),
     (PanelId::Attributes, "Properties: Fill and Stroke, and its section"),
-    (PanelId::SmartComponent, "Properties: its section"),
+    (PanelId::SmartComponent, "Properties: the section of a part"),
     (PanelId::AnchorContext, "Properties: its section"),
     (PanelId::Selections, "Properties: its section"),
     (PanelId::ShapeOrder, "Layers: the shapes of the letter"),
     (PanelId::ReferenceFont, "Layers: what stands behind"),
+    (PanelId::Measurements, "Styles: the page Heights"),
 ];
 
 /// Whoever replaces a panel says where its work went, or shows it as it was under More.
@@ -85,14 +86,11 @@ fn properties_has_the_sections_of_what_is_selected() {
         t.frames(4);
     };
     let light = t.app.session.font().unwrap().masters[0].id.clone();
-    assert!(!section(&mut t, "Join and ends") && !section(&mut t, "Anchor Context") && !section(&mut t, "Attributes"));
+    assert!(!section(&mut t, "Thickness") && !section(&mut t, "Anchor Context") && !section(&mut t, "Attributes"));
     run(&mut t, "path.setStroke", json!({"glyph": "n", "layer": light, "shapes": [0], "width": 40}));
     chord(&mut t, "a");
     t.frames(3);
-    assert!(section(&mut t, "Join and ends"));
-    assert!(!section(&mut t, "Stroke Height"), "it begins folded");
-    press(&mut t, "Join and ends");
-    assert!(section(&mut t, "Stroke Height"));
+    assert!(section(&mut t, "Thickness") && section(&mut t, "Join"));
 
     assert!(!t.app.view.panel_shows(PanelId::Selections));
     press(&mut t, "Selections");
@@ -102,7 +100,7 @@ fn properties_has_the_sections_of_what_is_selected() {
     run(&mut t, "anchor.add", json!({"glyph": "n", "layer": light, "name": "*top", "x": 100, "y": 500}));
     t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Anchor("*top".into())]);
     t.frames(4);
-    assert!(section(&mut t, "Anchor Context") && !section(&mut t, "Stroke Height"));
+    assert!(section(&mut t, "Anchor Context") && !section(&mut t, "Thickness"));
 
     run(&mut t, "layers.addBackupLayer", json!({"glyphs": ["n"], "master": light}));
     let copy = t.app.session.font().unwrap().glyph("n").unwrap().layers.iter().find(|l| !l.is_master_layer()).unwrap().id.clone();
@@ -121,9 +119,9 @@ fn panels_without_a_successor_open_under_more() {
         ("preview", "edit.instances"),
         ("hintingWaterfall", "edit.hinting"),
         ("glyphSources", "edit.sources"),
-        ("measurements", "edit.measurements"),
         ("dimensions", "edit.dimensions"),
         ("selectionInfo", "edit.names"),
+        ("pairsAndPhrases", "edit.pairLists"),
     ] {
         toggle(&mut t, old);
         assert_eq!(state(&t, PanelId::Own(new)), PanelState::Front, "{old}");
@@ -177,7 +175,10 @@ fn an_old_panel_opens_as_the_one_that_took_its_place() {
     assert_eq!(state(&t, panels::PAIRS), PanelState::Front);
     toggle(&mut t, "textPreview");
     assert_eq!(state(&t, PanelId::Own("edit.preview")), PanelState::Front);
-    assert!(t.app.view.panel_shows(PanelId::TextPreview), "its view model follows the font");
+    toggle(&mut t, "edit.textPreview");
+    assert!(t.app.view.panel_shows(PanelId::TextPreview), "as it was, under More: its view model follows the font");
+    toggle(&mut t, "measurements");
+    assert_eq!(state(&t, PanelId::Own("edit.styles")), PanelState::Front);
 }
 
 /// An arrangement of another version: a panel this one does not know is left out, the others stay.

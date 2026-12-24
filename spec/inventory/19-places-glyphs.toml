@@ -29,7 +29,39 @@ status = "inferred"
 id = "places.glyphs.letter"
 area = "ui-chrome"
 milestone = "M5"
-summary = "The right pane of Glyphs shows the letter large with its name, code, mark, sides, width, kind, note, whether it goes into the files, what it is built from and where it is used, each changed where it stands. A code another letter had is taken from it in the same undo step."
+summary = "The right pane of Glyphs shows the letter large with its name, code, mark, sides, width, kerning groups, kind, script, note, tags, whether it goes into the files, and folded its direction, sort name and name in the files, then what it is built from and where it is used, each changed where it stands. A code another letter had is taken from it in the same undo step."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.glyphs.several"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Several chosen letters have the fields of one: sides, width, kerning groups, kind, script, mark, tags, note, whether they go into the files, direction, sort name and name in the files. A field shows what they share and a dash where they differ. What is entered goes to all of them in one undo step; the title counts them, those the font lacks apart. A number typed for a side sets the held weight and takes the side off what it followed, with its room kept in the other weights; `= n` lets the sides follow a letter; letters made of parts that are aligned by themselves are left out of it. A tag says how many of the letters have it: a press gives it to all, or takes it from all when each has it."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.glyphs.table"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Glyphs as a table has a row for each letter that shows, with the letter and its name standing still at the left. A right click on the head chooses the columns: name, code, sides, width, the four kerning groups, kind, script, tags, state, in the files, note, parts, last changed, direction, sort name and name in the files. A press on a head sorts, a second one the other way, a third gives the order of the grid back; the order stays while values change. A press on the cell one stands on, or Enter, writes in it: Enter goes down a row, Tab along it, Escape leaves the value. In a row that is chosen with others, what is entered goes to all of them; name, code and parts are written for one letter at a time."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.glyphs.rules"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A button beside the field of the left pane opens rows of rules, each a property, a comparison and a value, that narrow whatever set shows. The first ones offered are empty, no code, no kerning group, made of parts, changed since a day, and does not blend. All, any or none of the rules have to hold, and groups of rules stand within each other. Kept as a set, on the computer or in the font, they fill it by themselves; its gear opens them again to change it. Sets with rules that a font brings are listed with the others. Cmd (Ctrl) and a press on a row shows it along with the ones that show: rows of one group add up, groups narrow each other."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.glyphs.stale"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A letter with a side or a width that no longer agrees with the key it follows, in any weight, has a sign in the grid and in the table and is counted under State as out of step. One press sets the chosen ones right at every weight, or all of them while they show, in one undo step."
 ref = "docs/ui-places.md"
 status = "inferred"
 

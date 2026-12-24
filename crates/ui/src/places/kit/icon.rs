@@ -99,9 +99,33 @@ pub enum Icon {
     Hint,
     /// Curves on the way from one weight to the next.
     Curves,
+    /// A point where the outline turns.
+    NodeCorner,
+    /// A point the outline runs through smoothly.
+    NodeSmooth,
+    /// The point a path begins at.
+    NodeStart,
+    /// A straight piece of outline.
+    Straight,
+    /// A curved piece of outline.
+    Curved,
+    JoinPaths,
+    OpenPath,
+    /// The kinds of corners.
+    Sharp,
+    Round,
+    Trap,
+    OpenCorner,
+    Loop,
+    Across,
+    UpDown,
+    /// Back to how it was drawn.
+    Reset,
     Language,
     /// Bring up to date.
     Refresh,
+    Blur,
+    Pixels,
 }
 
 impl Icon {
@@ -189,8 +213,25 @@ impl Icon {
             Icon::Minus => "minus",
             Icon::Hint => "tool-hint",
             Icon::Curves => "tool-hoi",
+            Icon::NodeCorner => "node-corner",
+            Icon::NodeSmooth => "node-smooth",
+            Icon::NodeStart => "node-start",
+            Icon::Straight => "segment-line",
+            Icon::Curved => "segment-curve",
+            Icon::JoinPaths => "path-join",
+            Icon::OpenPath => "path-open",
+            Icon::Sharp => "corner-sharp",
+            Icon::Round => "corner-round",
+            Icon::Trap => "corner-trap",
+            Icon::OpenCorner => "corner-open",
+            Icon::Loop => "corner-loop",
+            Icon::Across => "arrows-across",
+            Icon::UpDown => "arrows-down",
+            Icon::Reset => "refresh",
             Icon::Language => "language",
             Icon::Refresh => "refresh",
+            Icon::Blur => "blur",
+            Icon::Pixels => "tool-pixel",
         }
     }
 }
@@ -287,10 +328,27 @@ mod tests {
             Icon::Minus,
             Icon::Hint,
             Icon::Curves,
+            Icon::NodeCorner,
+            Icon::NodeSmooth,
+            Icon::NodeStart,
+            Icon::Straight,
+            Icon::Curved,
+            Icon::JoinPaths,
+            Icon::OpenPath,
+            Icon::Sharp,
+            Icon::Round,
+            Icon::Trap,
+            Icon::OpenCorner,
+            Icon::Loop,
+            Icon::Across,
+            Icon::UpDown,
+            Icon::Reset,
             Icon::Language,
             Icon::Refresh,
+            Icon::Blur,
+            Icon::Pixels,
         ];
-        assert_eq!(all.len(), Icon::Refresh as usize + 1);
+        assert_eq!(all.len(), Icon::Pixels as usize + 1);
         for icon in all {
             assert!(has_icon(&icons::id(icon.name())), "{icon:?}");
         }
