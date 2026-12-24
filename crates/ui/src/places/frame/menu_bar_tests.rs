@@ -71,7 +71,7 @@ fn every_menu_opens_from_its_title_and_a_row_runs() {
 /// other menu.
 #[test]
 fn escape_in_a_menu_gives_the_keyboard_to_the_place() {
-    for way in ["pointer", "F10", "Alt"] {
+    for way in ["pointer", "F10"] {
         let mut t = started();
         go(&mut t, json!({"place": "glyphs"}));
         match way {
@@ -79,12 +79,11 @@ fn escape_in_a_menu_gives_the_keyboard_to_the_place() {
                 let file = title(&mut t, "File").unwrap();
                 click(&mut t, &file);
             }
-            "F10" => {
+            _ => {
                 tap(&mut t, Key::F10, Modifiers::NONE);
                 assert!(bar::is_focused(&t.frames.ctx) && !bar::is_open(&t.frames.ctx));
                 tap(&mut t, Key::ArrowDown, Modifiers::NONE);
             }
-            _ => tap(&mut t, Key::F, Modifiers::ALT),
         }
         assert!(bar::is_open(&t.frames.ctx), "{way}");
         tap(&mut t, Key::Escape, Modifiers::NONE);
@@ -94,6 +93,30 @@ fn escape_in_a_menu_gives_the_keyboard_to_the_place() {
         }
         let first = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
         assert_eq!((first["place"].clone(), first["glyph"].clone()), (json!("edit"), json!("o")), "{way}");
+    }
+}
+
+/// Alt held over the canvas and let go, or pressed with a letter, leaves the keyboard in the place: the next key is a
+/// tool's.
+#[test]
+fn alt_leaves_the_keyboard_in_the_place() {
+    for letter in [None, Some(Key::F)] {
+        let mut t = started();
+        go(&mut t, json!({"place": "draw", "glyph": "n"}));
+        tap(&mut t, Key::V, Modifiers::NONE);
+        assert_eq!(t.app.view.tool, "select");
+        let at = t.frames.ctx.content_rect().center();
+        t.frame_with(vec![Event::PointerMoved(at), Event::ModifiersChanged(Modifiers::ALT)]);
+        t.frame_with(vec![Event::PointerMoved(at + vec2(12.0, 8.0))]);
+        if let Some(key) = letter {
+            tap(&mut t, key, Modifiers::ALT);
+        }
+        t.frame_with(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+        t.frames(4);
+        assert!(!bar::is_open(&t.frames.ctx) && !bar::is_focused(&t.frames.ctx), "{letter:?}");
+        tap(&mut t, Key::P, Modifiers::NONE);
+        assert!(!bar::is_open(&t.frames.ctx), "{letter:?}");
+        assert_eq!(t.app.view.tool, "draw", "{letter:?}");
     }
 }
 
