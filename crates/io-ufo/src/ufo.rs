@@ -2548,14 +2548,37 @@ pub fn info_losses_for(font: &Font, files: FilesFrom) -> Vec<String> {
 /// designspace) of `a` and `b` may differ, where the two fonts differ in nothing but their glyphs and
 /// their kerning. `false` is certain; `true` may be a line that both reports leave out.
 ///
-/// Only the lines that the glyphs or the kerning have a part in are compared. The others are the same for
+/// Only the lines that the glyphs or the kerning have a part in are compared, but for the glyph order's
+/// ([`order_losses_may_differ`]). The others are the same for
 /// both fonts, and so is what our own lib keys bring back, which takes a trial save to find out.
 pub fn info_losses_may_differ(a: &Font, b: &Font, files: FilesFrom) -> bool {
     let lines = |font: &Font| match files {
         FilesFrom::Designspace => crate::designspace::info_losses_with(font, None),
         FilesFrom::Single | FilesFrom::PerMaster => font_losses(font, files, None),
     };
-    lines(a) != lines(b) || files == FilesFrom::Designspace && order_facts_differ(a, b) && own_files_replaced(a) != own_files_replaced(b)
+    lines(a) != lines(b)
+}
+
+/// Whether the glyph orders of its own that a designspace of `a` and one of `b` lose may differ, which
+/// [`info_losses_may_differ`] leaves out: the order is one of all glyphs, so `a` and `b` are the fonts with
+/// all of theirs. The two differ in nothing but their glyphs and their kerning.
+pub fn order_losses_may_differ(a: &Font, b: &Font) -> bool {
+    order_facts_differ(a, b) && own_files_replaced(a) != own_files_replaced(b)
+}
+
+/// Whether the losses of `g` can depend on glyphs it is not tied to by components, or theirs on it, so that
+/// only fonts with all their glyphs can be compared: alternate layers (one bracket glyph's name that is
+/// taken undoes them all, and the regions share limits), color layers (they share the names of layer glyphs
+/// and a limit on measured outlines) and images (converting one takes a file name).
+pub fn losses_reach_other_glyphs(g: &Glyph) -> bool {
+    let image = |s: &glyphcraft_model::Shape| matches!(s, glyphcraft_model::Shape::Image(_));
+    g.name.contains(crate::designspace::BRACKET_INFIX)
+        || g.layers.iter().any(|l| {
+            let a = &l.info.attrs;
+            let background = l.info.background.as_ref().is_some_and(|b| b.image.is_some() || b.shapes.iter().any(image));
+            let colored = a.full_color || a.color_palette.is_some();
+            !a.axis_rules.is_empty() || colored || l.info.image.is_some() || l.shapes.iter().any(image) || background
+        })
 }
 
 /// Whether what [`own_files_replaced`] reads of the glyphs differs between `a` and `b`: their names and
