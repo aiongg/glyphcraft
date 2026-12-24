@@ -104,9 +104,9 @@ impl<'a> Places<'a> {
 }
 
 /// A stored side whatever the spelling of its group: whether it is a group, and its name.
-type Key<'a> = (bool, &'a str);
+pub(super) type Key<'a> = (bool, &'a str);
 
-fn key(stored: &str) -> Key<'_> {
+pub(super) fn key(stored: &str) -> Key<'_> {
     side_group(stored).map_or((false, stored), |g| (true, g))
 }
 

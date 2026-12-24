@@ -8,8 +8,9 @@ use std::sync::Arc;
 use glyphcraft_compile::Options;
 use glyphcraft_compile::var::{VariableOptions, compile_variable};
 use glyphcraft_engine::Session;
+use glyphcraft_interp::instance::{InterpOptions, instance_font};
 use glyphcraft_model::plist::{Array, Dict, Value as Plist};
-use glyphcraft_model::{Axis, Family, Layer, Master};
+use glyphcraft_model::{Axis, Family, Font, Instance, KernTable, Layer, Master};
 use glyphcraft_shaping::{Direction as Run, ShapeRequest, ShapingFont, Tag, shape};
 use glyphcraft_spacing::kerning::{Direction, KernIndex};
 use serde_json::{Value, json};
@@ -43,9 +44,8 @@ fn refused(s: &mut Session, id: &str, p: Value) -> String {
     message
 }
 
-/// A light and a bold master with the right groups O (O D Q) and C (C G), the left groups V (V W)
-/// and O (O C Q), and pairs of every kind, not the same ones in both masters.
-fn font() -> Session {
+/// A light and a bold master without kerning, and static instances at the places `instances` on their axis.
+fn masters(instances: &[f64]) -> Session {
     let mut s = Session::with_document();
     s.edit("masters", |font| {
         font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
@@ -59,9 +59,18 @@ fn font() -> Session {
             let layer = glyph.layer_mut(&light).unwrap().clone();
             glyph.layers.push(Layer { id: "bold".into(), master: "bold".into(), ..layer });
         }
+        let at = |place: &f64| Instance { name: format!("At {place}"), location: vec![*place], ..Instance::default() };
+        font.instances = Arc::new(instances.iter().map(at).collect());
         Ok(())
     })
     .unwrap();
+    s
+}
+
+/// The font of [`masters`] with the right groups O (O D Q) and C (C G), the left groups V (V W)
+/// and O (O C Q), and pairs of every kind, not the same ones in both masters.
+fn font() -> Session {
+    let mut s = masters(&[500.0]);
     for (id, group, glyphs) in [
         ("kerning.setRightGroup", "O", json!(["O", "D", "Q"])),
         ("kerning.setRightGroup", "C", json!(["C", "G"])),
@@ -114,6 +123,34 @@ fn of(s: &Session, pair: &str) -> (f64, f64) {
     kerning(s).into_iter().find(|(d, p, ..)| *d == Direction::Ltr && p == pair).map(|(_, _, light, bold)| (light, bold)).unwrap()
 }
 
+/// The kerning of every two letters in the static instance `nth`.
+fn in_instance(s: &Session, nth: usize) -> Vec<(String, f64)> {
+    let options = InterpOptions { round_kerning: false, ..InterpOptions::default() };
+    let instance = instance_font(s.font().unwrap(), nth, &options).unwrap();
+    of_master(&instance, &instance.masters[0].id)
+}
+
+/// The left-to-right kerning of every two letters in a master of `font`.
+fn of_master(font: &Font, master: &str) -> Vec<(String, f64)> {
+    let index = KernIndex::new(font);
+    let value = |a: char, b: char| index.lookup(Direction::Ltr, master, &a.to_string(), &b.to_string()).unwrap().map_or(0.0, |p| p.value);
+    LETTERS.into_iter().flat_map(|a| LETTERS.map(|b| (format!("{a}{b}"), value(a, b)))).collect()
+}
+
+/// The middle of what two masters have for every two letters.
+fn middle(s: &Session, [one, other]: [&str; 2]) -> Vec<(String, f64)> {
+    let font = s.font().unwrap();
+    of_master(font, one).into_iter().zip(of_master(font, other)).map(|((pair, a), (_, b))| (pair, (a + b) / 2.0)).collect()
+}
+
+/// Every two letters have the values they should have; the message lists the others as the pair, its value and the right one.
+fn assert_same(is: &[(String, f64)], should: &[(String, f64)], what: &str) {
+    assert_eq!(is.len(), should.len(), "{what}");
+    let differ = |((_, a), (_, b)): &(&(String, f64), &(String, f64))| (a - b).abs() > 1e-6;
+    let wrong: Vec<(&str, f64, f64)> = is.iter().zip(should).filter(differ).map(|((pair, a), (_, b))| (pair.as_str(), *a, *b)).collect();
+    assert!(wrong.is_empty(), "{what}: {wrong:?}");
+}
+
 /// The changes that keep the kerning of every glyph.
 fn keeping() -> Vec<(&'static str, Value)> {
     vec![
@@ -160,6 +197,111 @@ fn right_to_left_pairs_keep_their_values_too() {
         run(&mut s, id, params.clone());
         assert_eq!(kerning(&s), before, "{id} {params}");
         run(&mut s, "edit.undo", json!({}));
+    }
+}
+
+#[test]
+fn an_instance_between_the_masters_keeps_its_kerning_too() {
+    let mut s = font();
+    let before = middle(&s, ["m01", "bold"]);
+    assert_same(&in_instance(&s, 0), &before, "before a change");
+    for (id, params) in keeping() {
+        run(&mut s, id, params.clone());
+        assert_same(&in_instance(&s, 0), &before, &format!("{id} {params}"));
+        run(&mut s, "edit.undo", json!({}));
+    }
+}
+
+/// The joined glyph C keeps its value with the group V as an exception in the light master only, which in an instance
+/// hides the value the bold master has for the group with W.
+#[test]
+fn joined_glyphs_keep_the_value_an_exception_of_another_master_would_hide() {
+    // Whether the joined groups stand first in the pair, and how many exceptions each master gets.
+    for (first, counts) in [(true, json!([["m01", 2]])), (false, json!([["m01", 1], ["bold", 1]]))] {
+        let mut s = masters(&[500.0]);
+        let (joined, facing) = if first { ("right", "left") } else { ("left", "right") };
+        let command = |side: &str| if side == "right" { "kerning.setRightGroup" } else { "kerning.setLeftGroup" };
+        for (side, group, glyphs) in [(joined, "O", json!(["O"])), (joined, "C", json!(["C"])), (facing, "V", json!(["V", "W"]))] {
+            run(&mut s, command(side), json!({"glyphs": glyphs, "group": group}));
+        }
+        for (master, own, other, value) in [
+            ("m01", "@O", "@V", -50),
+            ("m01", "@C", "@V", -20),
+            ("bold", "@O", "@V", -60),
+            ("bold", "@O", "W", -40),
+            ("bold", "@C", "@V", -60),
+            ("bold", "@C", "W", -40),
+        ] {
+            let (left, right) = if first { (own, other) } else { (other, own) };
+            run(&mut s, "kerning.setPair", json!({"left": left, "right": right, "value": value, "master": master}));
+        }
+        let (before, light, bold) = (middle(&s, ["m01", "bold"]), of_master(s.font().unwrap(), "m01"), of_master(s.font().unwrap(), "bold"));
+        assert_same(&in_instance(&s, 0), &before, &format!("first: {first}"));
+        let pair = if first { "CW" } else { "WC" };
+        assert_eq!(before.iter().find(|(p, _)| p == pair).unwrap().1, -30.0);
+
+        let out = run(&mut s, "kerning.joinGroups", json!({"side": joined, "into": "O", "from": "C"}));
+        assert_same(&in_instance(&s, 0), &before, &format!("first: {first}"));
+        let font = s.font().unwrap();
+        assert_eq!((of_master(font, "m01"), of_master(font, "bold")), (light, bold), "first: {first}");
+        let told: Vec<Value> = out["exceptions"].as_array().unwrap().iter().map(|e| json!([e["master"], e["count"]])).collect();
+        assert_eq!(json!(told), counts, "first: {first}");
+    }
+}
+
+/// Many small tables in three masters; each instance is between two of them.
+#[test]
+fn joined_groups_keep_the_kerning_between_any_two_masters() {
+    const OWN: [&str; 6] = ["@O", "@C", "O", "D", "C", "Q"];
+    const OTHER: [&str; 4] = ["@V", "V", "W", "T"];
+    const VALUES: [f64; 5] = [0.0, -10.0, -20.0, -40.0, -60.0];
+    // A fixed sequence of numbers (Knuth's constants for a linear congruential generator).
+    let mut state = 1u64;
+    let mut next = |below: usize| {
+        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (state >> 33) as usize % below
+    };
+    for side in ["right", "left"] {
+        let first = side == "right";
+        let mut s = masters(&[300.0, 700.0]);
+        s.edit("a master in the middle", |font| {
+            let light = font.masters[0].clone();
+            Arc::make_mut(&mut font.masters).insert(1, Master { id: "medium".into(), name: "Medium".into(), location: vec![500.0], ..light.clone() });
+            for at in 0..font.glyphs.len() {
+                let mut glyph = font.glyphs.get_mut_at(at).unwrap();
+                let layer = glyph.layer_mut(&light.id).unwrap().clone();
+                glyph.layers.push(Layer { id: "medium".into(), master: "medium".into(), ..layer });
+            }
+            Ok(())
+        })
+        .unwrap();
+        let (own, facing) = if first { ("kerning.setRightGroup", "kerning.setLeftGroup") } else { ("kerning.setLeftGroup", "kerning.setRightGroup") };
+        for (id, group, glyphs) in [(own, "O", json!(["O", "D"])), (own, "C", json!(["C"])), (facing, "V", json!(["V", "W"]))] {
+            run(&mut s, id, json!({"glyphs": glyphs, "group": group}));
+        }
+        for case in 0..150 {
+            let mut table = KernTable::default();
+            for master in ["m01", "medium", "bold"] {
+                for _ in 0..=next(4) {
+                    let (a, b, value) = (OWN[next(OWN.len())], OTHER[next(OTHER.len())], VALUES[next(VALUES.len())]);
+                    let (a, b) = if first { (a, b) } else { (b, a) };
+                    let side = |text: &str, prefix: &str| text.strip_prefix('@').map_or(text.to_string(), |group| format!("{prefix}{group}"));
+                    table.set(master, &side(a, "@MMK_L_"), &side(b, "@MMK_R_"), value);
+                }
+            }
+            s.edit("pairs", |font| {
+                Arc::make_mut(&mut font.kerning).ltr = table.clone();
+                Ok(())
+            })
+            .unwrap();
+            let before = [middle(&s, ["m01", "medium"]), middle(&s, ["medium", "bold"])];
+            let values = if next(2) == 0 { "into" } else { "from" };
+            run(&mut s, "kerning.joinGroups", json!({"side": side, "into": "O", "from": "C", "values": values}));
+            for (nth, before) in before.iter().enumerate() {
+                assert_same(&in_instance(&s, nth), before, &format!("{side}, case {case}, instance {nth}: {table:?}"));
+            }
+            run(&mut s, "edit.undo", json!({}));
+        }
     }
 }
 

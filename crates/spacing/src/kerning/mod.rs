@@ -46,7 +46,8 @@
 //! # Changing groups ([`group_edits`])
 //! [`group_edits::deleted`], [`group_edits::joined`] and [`group_edits::copied`] give one master's
 //! pairs after a group was deleted, joined with another or made from glyphs of another, so that the
-//! glyphs keep the values they should keep.
+//! glyphs keep the values they should keep. [`group_edits::between_masters`] then adds the pairs an instance between
+//! the masters needs for that.
 //!
 //! # Pair list ([`pairs`])
 //! The Kerning window's list: [`pairs::stored_pairs`] in stored order, [`pairs::filter`] with
@@ -104,6 +105,7 @@
 //! group_edits::deleted(entry: &MasterKerning, Regrouping, group: &str, keep: bool) -> Option<Deleted>
 //! group_edits::joined(entry: &MasterKerning, Regrouping, &Join) -> Option<Joined>
 //! group_edits::copied(entry: &MasterKerning, Regrouping, to: &str, of: Option<&str>, stay: &HashSet<&str>) -> Option<Copied>
+//! group_edits::between_masters(table: &mut KernTable, own: &[Option<SideGroups>], shared: &SideGroups, Position, group: &str) -> Option<Vec<usize>>
 //! ```
 
 pub mod group_edits;
