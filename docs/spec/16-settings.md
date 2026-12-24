@@ -4,19 +4,18 @@ Source: Glyphs 4 Handbook, chapter "Settings". Inventory: `spec/inventory/16-set
 
 ## Settings window
 
-- Opened with `app.settings` (application menu › Settings…, Cmd+Comma). On macOS 12 the item is
-  named Preferences. GlyphCraft draws its own menu bar, so the item is the last one of the Edit
-  menu on every platform.
-- Seven sections (`window.settings` and one `settings.*` panel each): Updates, Appearance, User
-  Settings, Sample Strings, Sharing, Addons, Shortcuts. In GlyphCraft a section that is not built
-  yet stays in the switcher, greyed with the reason, and `app.settings` refuses to open it. Each
-  section is an entry in `SECTIONS` (`crates/ui/src/shell/settings.rs`) whose body a
-  package fills; a body changes settings only through `settings.set` or its own commands.
+- Opened with `app.settings` (Cmd+Comma). On macOS 12 the reference's item is named Preferences. In GlyphCraft it is
+  Settings… in the application menu on the Mac, and Preferences… at the end of the Edit menu on Windows and Linux.
+- The reference has seven sections (`window.settings` and one `settings.*` panel each): Updates, Appearance, User
+  Settings, Sample Strings, Sharing, Addons, Shortcuts. GlyphCraft lists General (id `userSettings`), Appearance,
+  Editing, Export, Sample Strings, Sharing, Extensions and Keyboard Shortcuts at the left, and the chosen one's groups
+  at the right. Updates is not built: it is not listed, and `app.settings` refuses it with the reason.
+- A change applies at once, through `settings.set` or a command of its own. OK keeps the changes; Cancel puts the
+  settings back as they were when the window opened. The devices trusted to see External Preview stay as they are.
 - Preferences persist across installing a newer or older version (`settings.surviveVersionChange`).
 - Headless access is our addition: `settings.get {id?}` and `settings.set {id, value}` address any
   `[[setting]]` row by id. Button actions have their own commands. `settings.schema` describes the
-  whole screen: the sections above in order, then Other for preferences the reference's window has no
-  section for, and each preference's label, help line, group and order. It marks the preference that
+  whole screen: the sections in order, and each preference's label, help line, group and order. It marks the preference that
   takes a restart and the ones stored without effect.
 
 ## Updates
