@@ -33,8 +33,8 @@ const FAINT: f32 = 0.45;
 /// The top and the foot of the letters of a line, in units.
 fn levels(line: &Line) -> (f64, f64) {
     let em = line.view.em();
-    let top = line.heights.iter().map(|h| h.y).reduce(f64::max).unwrap_or(em * 0.74);
-    let foot = line.heights.iter().map(|h| h.y).reduce(f64::min).unwrap_or(em * -0.26);
+    let top = line.heights.iter().copied().reduce(f64::max).unwrap_or(em * 0.74);
+    let foot = line.heights.iter().copied().reduce(f64::min).unwrap_or(em * -0.26);
     (top, foot)
 }
 

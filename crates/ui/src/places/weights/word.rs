@@ -7,10 +7,11 @@ use egui::{Align2, CursorIcon, Rect, Response, Stroke, Ui, pos2, vec2};
 use glyphcraft_textlayout::Item;
 
 use super::axis::Axis;
+use super::screen::line_at;
 use super::{Mode, Weights, WeightsWords};
 use crate::places::kit::{self, say};
 use crate::places::shared::doc::MAX_TEXT;
-use crate::places::shared::line::{Line, Placed, Stage};
+use crate::places::shared::line::{Line, Stage};
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, Seen};
@@ -26,26 +27,6 @@ struct Row {
     at: Option<usize>,
     drawn: bool,
     line: Line,
-}
-
-/// The word at a place that is no weight of the row.
-pub(super) fn between(cx: &PlaceCx<'_>, weight: &Weight, names: &[Arc<str>]) -> Line {
-    let doc = &cx.view.doc;
-    // Its kerning lies between the kerning of the drawings beside it.
-    let beside: Vec<_> = weight
-        .blend
-        .iter()
-        .filter_map(|(id, part)| Some((cx.view.at(doc.weights.iter().position(|w| w.drawn.as_ref() == Some(id))?), *part)))
-        .collect();
-    let mut line = Line::default();
-    for name in names {
-        let kern = line.letters.last().map_or(0.0, |before: &Placed| beside.iter().map(|(view, part)| view.kern(&before.name, name) * part).sum());
-        let letter = cx.view.letter_at(weight, name);
-        let x = line.width + kern;
-        line.width = x + letter.width;
-        line.letters.push(Placed { name: Arc::clone(name), letter, x, kern });
-    }
-    line
 }
 
 impl Weights {
@@ -84,7 +65,7 @@ impl Weights {
             && rows.iter().all(|r| (axis.value(&r.weight) - v).abs() >= super::axis::APART)
         {
             let weight = axis.weight(v);
-            let line = between(cx, &weight, &names);
+            let line = line_at(cx, &weight, &names);
             rows.push(Row { weight, at: None, drawn: false, line });
             rows.sort_by(|a, b| axis.value(&a.weight).total_cmp(&axis.value(&b.weight)));
         }

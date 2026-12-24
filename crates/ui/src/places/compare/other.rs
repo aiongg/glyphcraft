@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::behavior::kurbo::{BezPath, Shape as _};
+use craft::behavior::kurbo::BezPath;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::other_font::{OtherFont, at_units_per_em};
 use glyphcraft_engine::pathops::{BoolOp, binary};
@@ -136,8 +136,6 @@ impl Other {
 pub struct Over {
     /// The black both have; `None` when they are the same.
     pub both: Option<Drawn>,
-    /// The part of the black that only one of them has, 0 to 1.
-    pub off: f64,
 }
 
 /// Two letters laid over each other; `None` where there is nothing to lay.
@@ -162,13 +160,11 @@ fn joined(paths: Vec<BezPath>) -> BezPath {
 
 fn lay(then: &Drawn, now: &Drawn) -> Option<Over> {
     if then.outline == now.outline {
-        return Some(Over { both: None, off: 0.0 });
+        return Some(Over { both: None });
     }
     let (a, b) = (std::slice::from_ref(&then.outline), std::slice::from_ref(&now.outline));
     let both = joined(binary(a, b, BoolOp::Intersection).ok()?);
-    let whole = joined(binary(a, b, BoolOp::Union).ok()?).area().abs();
-    let off = if whole > 0.0 { (1.0 - both.area().abs() / whole).clamp(0.0, 1.0) } else { 0.0 };
-    Some(Over { both: Some(Drawn::new(both, now.width)), off })
+    Some(Over { both: Some(Drawn::new(both, now.width)) })
 }
 
 impl Overs {
@@ -207,17 +203,16 @@ impl Overs {
 
 #[cfg(test)]
 mod tests {
-    use craft::behavior::kurbo::Rect;
+    use craft::behavior::kurbo::{Rect, Shape as _};
 
     use super::*;
 
     #[test]
-    fn the_part_that_differs_is_counted_of_all_the_black() {
+    fn only_the_black_that_both_have_is_kept() {
         let square = |x: f64| Drawn::new(Rect::new(x, 0.0, x + 100.0, 100.0).to_path(0.1), 100.0);
-        let off = |a: &Drawn, b: &Drawn| lay(a, b).map(|o| (o.off * 100.0).round());
-        assert_eq!(off(&square(0.0), &square(0.0)), Some(0.0));
-        // 50 of 150 in both.
-        assert_eq!(off(&square(0.0), &square(50.0)), Some(67.0));
-        assert_eq!(off(&square(0.0), &square(200.0)), Some(100.0));
+        let both = |a: &Drawn, b: &Drawn| lay(a, b).and_then(|over| over.both).map(|both| both.outline.area().abs().round());
+        assert_eq!(both(&square(0.0), &square(0.0)), None, "the same");
+        assert_eq!(both(&square(0.0), &square(50.0)), Some(5000.0));
+        assert_eq!(both(&square(0.0), &square(200.0)), Some(0.0));
     }
 }

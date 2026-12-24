@@ -11,8 +11,9 @@ use serde_json::{Value, json};
 
 use super::eye::Eye;
 use super::texts::{At, Own, RECORD, Stack, Text, follow, followed, joined};
-use crate::places::shared::rulers;
-use crate::places::testing::{chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, sides, steps, swipe, window};
+use crate::places::testing::{
+    chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, show, sides, steps, swipe, window,
+};
 use crate::places::tokens::{DARK, LIGHT};
 use crate::testing::{SCREEN, TestApp};
 
@@ -538,8 +539,8 @@ fn a_press_on_a_tiny_letter_comes_near_and_opens_it() {
     let paper = edit().app.view.canvas.rect;
     let mut t = edit_of(with_text("n", 30.0));
     assert!(!draws(&mut t));
-    // A text stands in the middle of the paper inside the rulers.
-    let at = paper.center() + egui::Vec2::splat(rulers::band() / 2.0);
+    // The first letter of the first line.
+    let at = paper.min + vec2(52.0, 75.0);
     t.ok("ui.click", json!({"x": at.x, "y": at.y}));
     t.frames(4);
     assert!(draws(&mut t));
@@ -574,7 +575,7 @@ fn a_font_is_shown_with_a_word_that_fits_the_paper() {
 }
 
 /// The first view goes with the size of the window as long as the person leaves it alone: the words fit the paper again,
-/// and a text somebody made stays in the middle with its size.
+/// and a text somebody made stays where it is with its size.
 #[test]
 fn the_first_view_goes_with_the_window_until_somebody_moves_it() {
     let sizes = [vec2(1180.0, 800.0), vec2(1440.0, 900.0), vec2(1180.0, 800.0)];
@@ -590,7 +591,6 @@ fn the_first_view_goes_with_the_window_until_somebody_moves_it() {
         let [small, large, again] = sizes.map(|size| resized(&mut t, size));
         for (size, left, right) in [small, large, again] {
             assert!(left > 0.0 && right < 1.0, "{text}, {size}: {left} to {right}");
-            assert!(text != "o" || (left + right - 1.0).abs() < 0.1, "{size}: {left} to {right}");
         }
         assert!(large.0 > small.0 && (again.0 - small.0).abs() < 0.01, "{text}: {small:?}, {large:?}, {again:?}");
         assert_eq!(saved(&mut t, "resized"), "null", "{text}");
@@ -598,8 +598,9 @@ fn the_first_view_goes_with_the_window_until_somebody_moves_it() {
 
     let mut t = edit_of(with_text("hno", 60.0));
     for size in sizes {
-        let (points, left, right) = resized(&mut t, size);
-        assert!((points - 60.0).abs() < 0.01 && left > 0.3 && right < 0.7, "{points}: {left} to {right}");
+        let points = resized(&mut t, size).0;
+        assert!((points - 60.0).abs() < 0.01, "{points}");
+        at_the_upper_left(&mut t);
     }
 
     // A view the person zoomed keeps its zoom, also once it is back at the size it was zoomed at.
@@ -613,13 +614,23 @@ fn the_first_view_goes_with_the_window_until_somebody_moves_it() {
     }
 }
 
-/// A text somebody made keeps its size, and begins in view.
+/// The text "hno" of 60 points begins 44 from the left edge of the paper, and its label 26 under the upper one.
+fn at_the_upper_left(t: &mut TestApp) {
+    let paper = t.app.view.canvas.rect;
+    let before = t.app.session.font().unwrap().glyph("h").unwrap().layers[0].width * 0.06;
+    let n = stands(t).1 * f64::from(paper.width());
+    assert!((n - 44.0 - before).abs() < 1.0, "the n after the h: {n}");
+    let grip = rect(t, "Move Line").center().y - paper.top();
+    assert!((grip - 26.0 - 15.0).abs() < 1.0, "{grip}");
+}
+
+/// A text somebody made keeps its size, and begins at the upper left.
 #[test]
 fn a_kept_text_keeps_its_size() {
-    let t = edit_of(with_text("hno", 60.0));
-    let (size, left, right) = stands(&t);
+    let mut t = edit_of(with_text("hno", 60.0));
+    let size = stands(&t).0;
     assert!((size - 60.0).abs() < 0.01, "{size}");
-    assert!(left > 0.3 && right < 0.7, "in the middle: {left} to {right}");
+    at_the_upper_left(&mut t);
 }
 
 /// Keys choose by letter, word, line and the whole text, and what is typed takes the place of the choice.
@@ -991,10 +1002,16 @@ fn type_number(t: &mut TestApp, name: &str, text: &str) {
     t.frames(4);
 }
 
-/// Another place on an axis, given at one label, is that of every line and shows at every label.
+/// Another place on an axis, given at one label, is that of every line and shows at every label. An axis no one knows is
+/// called what the font calls it.
 #[test]
 fn an_axis_changed_at_one_label_changes_at_all() {
     let mut s = crate::places::testing::two_axes();
+    s.edit("an axis of its own", |font| {
+        std::sync::Arc::make_mut(&mut font.axes)[1].tag = "BRED".into();
+        Ok(())
+    })
+    .unwrap();
     let texts = json!({"texts": [{"text": "n", "size": 60.0}, {"text": "nn", "size": 60.0}]});
     s.execute("font.record.note", &json!({"name": RECORD, "value": texts})).unwrap();
     let mut t = opened(s, json!({"place": "edit", "glyph": "n"}));
@@ -1578,34 +1595,6 @@ fn the_other_letters_show_while_one_is_drawn() {
     assert!(letters(&shapes[..ground]).is_empty(), "nothing is painted under the canvas");
 }
 
-#[test]
-fn a_letter_at_the_edge_covers_no_name_of_a_height() {
-    let mut t = edit_of(with_text("hhhnhhh", 200.0));
-    assert!(draws(&mut t));
-    let inside = t.app.view.canvas.rect.left() + rulers::band();
-    // An h, wherever it stands, passes under the name at one of these places.
-    let mut covered = 0;
-    for _ in 0..12 {
-        let middle = t.app.view.canvas.rect.center();
-        swipe(&mut t, middle, vec2(-12.0, 0.0));
-        t.frames.record_paint();
-        t.frame();
-        let mut paint = t.frames.take_paint().unwrap();
-        // Nobody draws this frame; egui wants to be told that its textures are not needed.
-        paint.textures_delta.clear();
-        let shapes: Vec<_> = paint.shapes.iter().map(|s| &s.shape).collect();
-        let name = shapes.iter().position(|s| matches!(s, egui::Shape::Text(w) if w.galley.job.text.eq_ignore_ascii_case("baseline")));
-        let name = name.unwrap();
-        let place = shapes[name].visual_bounding_rect();
-        assert!(place.left() >= inside);
-        assert!(matches!(shapes[name - 1], egui::Shape::Rect(ground) if ground.rect.contains_rect(place.shrink(1.0))), "it has a ground");
-        let letter = |s: &&&egui::Shape| matches!(s, egui::Shape::Mesh(_)) && s.visual_bounding_rect().intersects(place);
-        covered += shapes[..name].iter().filter(letter).count();
-        assert_eq!(shapes[name..].iter().filter(letter).count(), 0, "no letter is painted over it");
-    }
-    assert!(covered > 0, "a letter was behind the name");
-}
-
 /// The hints one sets show on the letter while the tool is on, and no longer than that; Escape goes back to Select.
 #[test]
 fn postscript_hints_show_while_one_sets_them() {
@@ -1785,7 +1774,6 @@ fn the_numbers_of_two_stems_never_cover_each_other_or_a_small_letter() {
         go(&mut t, json!({"place": "edit", "glyph": "i"}));
         t.frames(6);
         assert_eq!(held(&t), "i");
-        assert!(found(&mut t, "Width").is_some(), "the numbers under the letter show at every size here");
         [found(&mut t, "First stem"), found(&mut t, "Last stem")]
     };
     assert_eq!(stems(150.0), [None, None]);
@@ -1798,6 +1786,7 @@ fn the_numbers_of_two_stems_never_cover_each_other_or_a_small_letter() {
 fn a_number_under_the_letter_is_typed_whatever_tool_is_on() {
     for name in ["v", "o", "p"] {
         let mut t = edit_of(with_text("n", 400.0));
+        show(&mut t, "view.showInfo");
         key(&mut t, name, json!({}));
         let before = steps(&t);
         let number = rect(&mut t, "Width").center();
@@ -1816,6 +1805,7 @@ fn a_number_under_the_letter_is_typed_whatever_tool_is_on() {
 #[test]
 fn tab_writes_a_number_under_the_letter_and_goes_to_the_next() {
     let mut t = edit_of(with_text("n", 400.0));
+    show(&mut t, "view.showInfo");
     let before = steps(&t);
     let number = rect(&mut t, "Left side").center();
     click(&mut t, number);
@@ -1842,6 +1832,7 @@ fn a_number_under_a_letter_made_of_parts_is_taken() {
     s.execute("glyph.newGlyph", &json!({"name": "nmod"})).unwrap();
     s.execute("glyph.addComponentAllMasters", &json!({"glyph": "nmod", "component": "n"})).unwrap();
     let mut t = opened(s, json!({"place": "edit", "glyph": "nmod"}));
+    show(&mut t, "view.showInfo");
     for (field, text, then) in [("Left side", "55", (55.0, 485.0)), ("Right side", "40", (55.0, 495.0)), ("Width", "500", (55.0, 500.0))] {
         let number = rect(&mut t, field).center();
         click(&mut t, number);
@@ -1946,6 +1937,7 @@ fn what_one_adds_goes_to_every_weight_while_the_switch_is_on() {
 #[test]
 fn all_masters_stand_over_the_word_which_stays() {
     let mut t = edit_of(with_text("noh", 200.0));
+    show(&mut t, "view.showInfo");
     go(&mut t, json!({"place": "edit", "glyph": "o"}));
     t.frames(4);
     let named = |t: &TestApp| ["Regular", "Bold"].map(|name| t.frames.texts().iter().filter(|run| run.text == name).count());
@@ -2065,6 +2057,7 @@ fn escape_takes_no_line_away() {
 fn the_numbers_go_with_a_letter_that_is_out_of_sight() {
     for by in [-3000.0, 3000.0] {
         let mut t = edit_of(with_text("n", 200.0));
+        show(&mut t, "view.showInfo");
         assert!(found(&mut t, "Width 480").is_some());
         let at = on_screen(&t, 250.0, 250.0);
         swipe(&mut t, at, vec2(0.0, by));
@@ -2078,6 +2071,7 @@ fn the_numbers_go_with_a_letter_that_is_out_of_sight() {
 fn one_scrolls_on_past_the_held_letter_while_a_tool_draws() {
     for hand in [false, true] {
         let mut t = edit_of(with_text(&"n".repeat(20), 200.0));
+        show(&mut t, "view.showInfo");
         assert!(found(&mut t, "Width 480").is_some());
         let paper = t.app.view.canvas.rect;
         let by = vec2(60.0 - paper.width(), 0.0);

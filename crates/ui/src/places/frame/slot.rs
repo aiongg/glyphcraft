@@ -9,7 +9,7 @@ use super::{FrameWords, Places, split_bottom, split_top, weights_row};
 use crate::app::GlyphCraftApp;
 use crate::app::timing::time;
 use crate::places::kit::{self, Icon};
-use crate::places::tokens::{Look, gap, size};
+use crate::places::tokens::{Look, gap, part, size};
 use crate::places::{Parts, def};
 
 /// Shows a slot in `rect`; `second` is the one beside the first.
@@ -35,11 +35,11 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
         ui.painter().rect_filled(row, 0.0, look.pane);
         ui.painter().hline(row.x_range(), row.top() + 0.5, look.rule());
         ui.painter().hline(row.x_range(), row.bottom() - 0.5, look.rule());
-        let inside = row.shrink2(vec2(if second { 10.0 } else { gap::L }, 1.0));
+        let inside = row.shrink2(vec2(part::M, 1.0));
         if !clean {
             places.with(app, second, |made, cx| {
                 kit::part(ui, inside, (cx.slot, "options"), Layout::left_to_right(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = gap::L;
+                    ui.spacing_mut().item_spacing.x = part::S;
                     time("options", || made.options(ui, cx));
                 });
             });
@@ -105,7 +105,8 @@ fn panes(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, 
         width
     };
     let left = take(parts.left && setup.left.open, setup.left.width);
-    let right = take(parts.right && setup.right.open, setup.right.width);
+    let panel = places.with(app, second, |made, _| made.right_panel()).flatten();
+    let right = take(parts.right && setup.right.open, setup.right.width.max(panel.unwrap_or(0.0)));
     let left_rect = Rect::from_min_max(rect.min, pos2(rect.left() + left, rect.bottom()));
     let right_rect = Rect::from_min_max(pos2(rect.right() - right, rect.top()), rect.max);
     let middle = Rect::from_min_max(pos2(left_rect.right(), rect.top()), pos2(right_rect.left(), rect.bottom()));
@@ -130,6 +131,10 @@ fn panes(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, 
         if !clean {
             places.with(app, second, |made, cx| {
                 kit::part(ui, right_rect, (cx.slot, cx.place, "right"), Layout::top_down(Align::Min), |ui| {
+                    if panel.is_some() {
+                        time("right", || made.right(ui, cx));
+                        return;
+                    }
                     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                         ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
                         time("right", || made.right(ui, cx));

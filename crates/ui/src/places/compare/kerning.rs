@@ -197,17 +197,6 @@ impl Compare {
         out
     }
 
-    /// What the row of weights says of the held pair: its values then and now.
-    pub(super) fn pair_note(&self, view: &View, _: &PlaceCx<'_>) -> String {
-        let Some(answer) = &self.answer else { return String::new() };
-        let Some((pair, weight)) = answer.found.pairs.get(self.pair).zip(view.weight()) else { return String::new() };
-        let then = answer.other.weight(weight, &answer.found.masters).map(|w| value(&answer.other.doc.font, pair, &w));
-        let now = value(&view.doc.font, pair, weight);
-        let show = |v: Option<f64>| v.map_or("–".to_string(), |v| signed(v.round()));
-        let Some(then) = then else { return show(now) };
-        if then == now { show(now) } else { format!("{} \u{2192} {}", show(then), show(now)) }
-    }
-
     pub(super) fn kerning_page(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, room: Rect, words: &CompareWords) {
         let look = Look::of(ui);
         let reveal = std::mem::take(&mut self.reveal);

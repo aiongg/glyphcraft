@@ -54,6 +54,7 @@ pub const SWITCHES: &[&str] = &[
     "view.showInfo",
     "view.showBackground",
     "view.showGuides",
+    "view.showRulers",
     "view.showBoundingBox",
     "view.showAnnotations",
     "view.showAnchors",

@@ -224,6 +224,7 @@ fn rule(op: BoolOp) -> fn(bool, bool) -> bool {
         BoolOp::Union => either,
         BoolOp::Difference => |a, b| a && !b,
         BoolOp::Intersection => |a, b| a && b,
+        BoolOp::Exclusion => |a, b| a != b,
     }
 }
 

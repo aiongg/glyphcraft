@@ -21,6 +21,7 @@ pub fn mirror(app: &mut GlyphCraftApp) {
         anchors: now.anchors,
         bounding_box: now.bounding_box,
         guides: now.guides,
+        rulers: now.rulers,
         annotations: now.annotations,
         fill_preview: now.fill_preview,
         info: now.info,

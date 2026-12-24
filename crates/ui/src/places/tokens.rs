@@ -444,9 +444,9 @@ impl Sizes {
     /// The sizes in Compact.
     const COMPACT: Sizes = Sizes {
         menus: 32.0,
-        top: 44.0,
-        options: 44.0,
-        foot: 28.0,
+        top: 42.0,
+        options: 40.0,
+        foot: 26.0,
         guest: 36.0,
         control: 28.0,
         icon_button: 32.0,

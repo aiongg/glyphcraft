@@ -186,6 +186,7 @@ path.alignSelection
 path.transformations
 path.transformations.copyFilterParameter
 path.transformations.copyPreFilterParameter
+transform.distribute
 guide.add
 guide.addGlobal
 guide.makeGlobal
@@ -273,6 +274,7 @@ path.removeOverlapForAllMasters
 transform.booleanUnion
 transform.booleanSubtract
 transform.booleanIntersect
+transform.booleanExclude
 path.correctPathDirection
 path.correctPathDirectionForAllMasters
 path.addExtremes
@@ -974,6 +976,7 @@ view.showMetricsNames
 view.showInfo
 view.showBackground
 view.showGuides
+view.showRulers
 view.showBoundingBox
 view.showAnnotations
 view.showAnchors

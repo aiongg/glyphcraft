@@ -708,6 +708,9 @@ milestone = "M3"
 summary = "Toggles the Info box under the current glyph together with the context-dependent controls at the bottom of the Palette."
 ref = "Edit View › Glyph Display › View Options"
 status = "handbook"
+guesses = [
+  "Show Info is off by default: the numbers of a glyph stand in Properties, and those of its sides on the canvas while the Spacing tool is on.",
+]
 
 [[command]]
 id = "view.showBackground"

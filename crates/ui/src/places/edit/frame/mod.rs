@@ -23,13 +23,14 @@ use craft::behavior::dock::{Action, PanelPlace, PanelState, Permissions, Workspa
 use craft::menu::{ItemKind, Row};
 use craft::ui::contract::{Bind, BodyCx, Pad, PlainData, Revision, SizeLimits, Tracked};
 use craft::ui::docking::{
-    DockConfig, DockHeights, DockPanels, GroupAt, GroupDrag, HeaderPlace, HidePanels, PanelDrag, PanelKey, PanelSpec, PanelSpecs, request_actions,
+    DockConfig, DockGripMarks, DockHeights, DockPanels, GroupAt, GroupDrag, HeaderPlace, HidePanels, PanelDrag, PanelKey, PanelSpec, PanelSpecs,
+    request_actions,
 };
 use craft::ui::patterns::dock::DockArea;
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::drag;
-use craft::ui::runtime::env::{Env, WordSet as _};
+use craft::ui::runtime::env::{Env, Overrides, WordSet as _, with_env};
 use craft::ui::runtime::windows::WindowHost;
 use craft_ext::ui::runtime::pointer::end_lost_press;
 use egui::{Align, Event, Layout, Rect, Ui, UiBuilder, pos2, vec2};
@@ -51,9 +52,6 @@ use crate::shell::kept_layout;
 craft::ui::words! {
     /// The words of Edit's panels.
     pub struct EditPanelWords {
-        /// A step of the history that was taken back.
-        undone: "glyphcraftEditPanel.undone" = "undone";
-        opened: "glyphcraftEditPanel.opened" = "Opened";
         /// `{place}` is the place it goes to.
         go_to: "glyphcraftEditPanel.goTo" = "Open {place}";
         save_workspace: "glyphcraftEditPanel.saveWorkspace" = "Save Workspace…";
@@ -89,9 +87,9 @@ fn floats(def: &PanelDef) -> egui::Vec2 {
     }
 }
 
-/// What is written with a kept arrangement. One without it is from before the column of icons, and gives way to
-/// [`panels::default_workspace`].
-const VERSION: u64 = 2;
+/// What is written with a kept arrangement. One of another version gives way to [`panels::default_workspace`]: before 2
+/// there was no column of icons, before 3 an icon opened several panels.
+const VERSION: u64 = 3;
 
 /// The state of Edit's dock that is no arrangement of panels, and the arrangement while it is not in use.
 pub struct Dock {
@@ -476,7 +474,6 @@ impl DockPanels<PanelId> for Panels<'_> {
         if !room.is_positive() {
             return;
         }
-        self.places.dock.ends.insert(*panel, room.right());
         let Some(def) = panels::def(panel.id()) else {
             dock::show_panel(ui, self.app, *panel);
             return;
@@ -487,6 +484,7 @@ impl DockPanels<PanelId> for Panels<'_> {
             ui.allocate_rect(room, egui::Sense::hover());
             return;
         }
+        self.places.dock.ends.insert(*panel, room.right());
         if let Body::Old(old) = def.body {
             // They stand under each other, each in its part of the height.
             let high = room.height() / old.len().max(1) as f32;
@@ -506,6 +504,10 @@ impl DockPanels<PanelId> for Panels<'_> {
 
     /// The three dots with the menu of the panel in front.
     fn group_header(&mut self, group: &[PanelId], active: usize, ui: &mut Ui, _: &mut BodyCx<'_>) {
+        // They take no room of the row, and as in `body` they must not stand at two places in one pass.
+        if ui.is_sizing_pass() {
+            return;
+        }
         let Some(panel) = group.get(active).copied() else { return };
         let (line, side) = (ui.max_rect(), part::tabs());
         let end = self.places.dock.ends.get(&panel).copied().unwrap_or(line.right() + side);
@@ -595,7 +597,11 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
         if let Some(panel) = raise {
             area = area.raise(panel);
         }
-        area.show(ui)
+        // Every icon is a group with a grip over it: the grips drag, but a mark at each would be more than the icons.
+        let bare = |scope: &mut Overrides| {
+            scope.values.set(DockGripMarks::Hidden);
+        };
+        with_env(ui, bare, |ui| area.show(ui))
     });
     let dock = &mut places.dock;
     dock.specs = Some(specs);

@@ -42,7 +42,6 @@ use self::found::{Dir, Found, Kind, Letter, Pair};
 use self::other::{Compared, Other, Overs, With};
 use super::kit::{self, say};
 use super::release::work::{Desk, Running};
-use super::shared::store::View;
 use super::tokens::{Look, bold, font, gap, size};
 use super::weights::stem::Stems;
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
@@ -935,15 +934,6 @@ impl Place for Compare {
             Page::Text | Page::More => {}
         }
         self.made_later(ui);
-    }
-
-    /// How much of the black differs at each weight, or how much the width does; for a pair its values.
-    fn weight_note(&self, view: &View, cx: &PlaceCx<'_>) -> String {
-        match self.page {
-            Page::Letters => self.letter_note(view),
-            Page::Kerning => self.pair_note(view, cx),
-            Page::Text | Page::More => String::new(),
-        }
     }
 
     fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {

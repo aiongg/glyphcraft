@@ -470,3 +470,46 @@ fn slants_refuse_bad_angles_and_locked_glyphs_and_change_nothing() {
     let e = run_err(&mut s, "transform.slantUp", json!({"glyph": "A", "angle": 10}));
     assert!(e.contains("locked"), "{e}");
 }
+
+/// The boxes of the shapes of a glyph as (left, bottom).
+fn corners(s: &mut Session, glyph: &str) -> Vec<(f64, f64)> {
+    let low = |at: &[(f64, f64)], side: fn(&(f64, f64)) -> f64| at.iter().map(side).fold(f64::INFINITY, f64::min);
+    nodes(s, glyph).iter().map(|at| (low(at, |p| p.0), low(at, |p| p.1))).collect()
+}
+
+#[test]
+fn one_shape_aligns_to_the_glyph_and_to_the_heights() {
+    let mut s = two_rects();
+    run(&mut s, "spacing.setWidth", json!({"glyphs": ["A"], "value": 600}));
+    let (cap, one) = (s.font().unwrap().masters[0].clone(), json!({"glyph": "A", "shapes": [0]}));
+    let cap = s.font().unwrap().metric_pos(&cap, glyphcraft_engine::model::metric::CAP_HEIGHT, 700.0);
+    let to = |to: &str| {
+        let mut p = one.clone();
+        p["to"] = json!(to);
+        p
+    };
+    assert_eq!(run(&mut s, "transform.alignRight", one.clone())["moved"], 0, "one shape has nothing to line up with");
+    run(&mut s, "transform.alignRight", to("glyph"));
+    run(&mut s, "transform.alignTop", to("glyph"));
+    assert_eq!(corners(&mut s, "A"), [(500.0, 200.0), (200.0, 50.0)], "the advance width, and the top of the other shape");
+    run(&mut s, "transform.alignTop", to("heights"));
+    assert_eq!(corners(&mut s, "A")[0], (500.0, cap - 100.0));
+    run(&mut s, "transform.alignBottom", to("heights"));
+    assert_eq!(corners(&mut s, "A")[0], (500.0, 0.0));
+    run_err(&mut s, "transform.alignLeft", to("page"));
+}
+
+#[test]
+fn distribute_makes_the_distances_equal_or_as_large_as_told() {
+    let mut s = two_rects();
+    let all = json!({"glyph": "A", "axis": "horizontal"});
+    assert_eq!(run(&mut s, "transform.distribute", all.clone())["moved"], 0, "two shapes have one distance");
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(400.0, 0.0, 500.0, 100.0)}));
+    let before = undo_steps(&s);
+    run(&mut s, "transform.distribute", all);
+    assert_eq!(corners(&mut s, "A"), [(0.0, 0.0), (225.0, 50.0), (400.0, 0.0)], "125 on both sides of the middle one");
+    assert_eq!(undo_steps(&s), before + 1);
+    run(&mut s, "transform.distribute", json!({"glyph": "A", "shapes": [0, 1], "axis": "vertical", "gap": 10}));
+    assert_eq!(corners(&mut s, "A"), [(0.0, 0.0), (225.0, 110.0), (400.0, 0.0)]);
+    run_err(&mut s, "transform.distribute", json!({"glyph": "A", "axis": "both"}));
+}
