@@ -1,4 +1,4 @@
-//! What is held on the canvas, in Properties: a point, a handle, a corner, a line, a part or a mark place, with what one
+//! What is held on the canvas, in Properties: a point, a handle, a corner, a line, a component or an anchor, with what one
 //! can change about it.
 //!
 //! | Module | Holds |
@@ -8,7 +8,7 @@
 //! | [`attach`] | the font's own corners, caps, segments and brushes |
 //! | [`line`] | thickness, height, position, join and ends of a path drawn as a line |
 //! | [`part`] | scale, slant, angle, following, lock and the properties of a part |
-//! | [`mark`] | the name and the place of a mark place |
+//! | [`mark`] | the name and the place of an anchor |
 //!
 //! What a thing *is* goes to every weight, because weights whose drawings differ in it no longer blend. *Numbers* are those
 //! of the held weight, unless the switch for every weight is on (`shell::every_weight`): then the other weights change with
@@ -110,10 +110,10 @@ craft::ui::words! {
         left_width: "glyphcraftHeld.leftWidth" = "Left of point";
         right_width: "glyphcraftHeld.rightWidth" = "Right of point";
         even_width: "glyphcraftHeld.evenWidth" = "Same as line";
-        /// A part.
+        /// A component.
         for_you: "glyphcraftHeld.forYou" = "Placed for you. Press to move it by hand.";
         by_hand: "glyphcraftHeld.byHand" = "Placed by hand. Press to have it placed for you.";
-        /// Of several parts, or in several weights: `{names}` are the weights that differ from the rest.
+        /// Of several components, or in several weights: `{names}` are the weights that differ from the rest.
         some_for_you: "glyphcraftHeld.someForYou" = "Some of them are placed for you. Press to have all placed for you.";
         by_hand_in: "glyphcraftHeld.byHandIn" = "Placed by hand in {names}, for you in the others. Press to have it placed for you in all.";
         for_you_in: "glyphcraftHeld.forYouIn" = "Placed for you in {names}, by hand in the others. Press to have it placed for you in all.";
@@ -126,14 +126,14 @@ craft::ui::words! {
         scale_down: "glyphcraftHeld.scaleDown" = "Height %";
         slant: "glyphcraftHeld.slant" = "Slant";
         angle: "glyphcraftHeld.angle" = "Angle";
-        hangs_on: "glyphcraftHeld.hangsOn" = "Hangs on";
+        hangs_on: "glyphcraftHeld.hangsOn" = "Anchor";
         flatten: "glyphcraftHeld.flatten" = "Flatten";
         drawn_from: "glyphcraftHeld.drawnFrom" = "Drawn from";
         smart_value: "glyphcraftHeld.smartValue" = "Change {name}";
-        /// A mark place.
+        /// An anchor.
         name: "glyphcraftHeld.name" = "Name";
         usual_names: "glyphcraftHeld.usualNames" = "Usual names";
-        rename: "glyphcraftHeld.rename" = "Rename mark place";
+        rename: "glyphcraftHeld.rename" = "Rename anchor";
         guide_more: "glyphcraftHeld.guideMore" = "More of the guide";
         more: "glyphcraftHeld.more" = "More";
     }
@@ -160,7 +160,7 @@ pub struct Held {
     kin: Option<attach::Kin>,
     /// The field for a position between left, center and right is open.
     percent: bool,
-    /// The mark place that is getting another name, and the name: it is held again once the font has it.
+    /// The anchor that is getting another name, and the name: it is held again once the font has it.
     renamed: Option<(String, String)>,
 }
 

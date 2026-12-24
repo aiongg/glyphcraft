@@ -82,9 +82,9 @@ craft::ui::words! {
         /// `{count}` letters a language needs and the font has not.
         lacking: "glyphcraftMarks.lacking" = "{count} letters missing";
         lacking_one: "glyphcraftMarks.lackingOne" = "1 letter missing";
-        /// `{count}` combinations of the table have a mark without a place.
-        no_places: "glyphcraftMarks.noPlaces" = "{count} lack a place";
-        no_places_one: "glyphcraftMarks.noPlacesOne" = "1 lacks a place";
+        /// `{count}` combinations of the table have a mark without an anchor to sit at.
+        no_places: "glyphcraftMarks.noPlaces" = "{count} lack an anchor";
+        no_places_one: "glyphcraftMarks.noPlacesOne" = "1 lacks an anchor";
         /// `{count}` combinations of the table show the dot of i or j under a mark above.
         dots: "glyphcraftMarks.dots" = "{count} keep their dot";
         dots_one: "glyphcraftMarks.dotsOne" = "1 keeps its dot";
@@ -95,19 +95,20 @@ craft::ui::words! {
         looked: "glyphcraftMarks.looked" = "{seen} / {count}";
         /// The font takes the letter and the mark apart: nobody writes them together.
         unwritten: "glyphcraftMarks.unwritten" = "not written so";
-        no_place: "glyphcraftMarks.noPlace" = "no mark place";
+        no_place: "glyphcraftMarks.noPlace" = "no anchor";
+        anchor_tip: "glyphcraftMarks.anchorTip" = "Point where a mark attaches to a base glyph";
         /// Letter and mark have their anchors, and the font's features do not use them.
         no_rule: "glyphcraftMarks.noRule" = "not in the features";
         not_there: "glyphcraftMarks.notThere" = "not in the font";
         unshaped: "glyphcraftMarks.unshaped" = "Shown without the font's features: {reason}";
-        give_one: "glyphcraftMarks.giveOne" = "Add mark place";
+        give_one: "glyphcraftMarks.giveOne" = "Add Anchor";
         build_one: "glyphcraftMarks.buildOne" = "Build it";
         in_words: "glyphcraftMarks.inWords" = "In words";
         key_right: "glyphcraftMarks.keyRight" = "looks right, next";
         key_language: "glyphcraftMarks.keyLanguage" = "find a language";
         key_back: "glyphcraftMarks.keyBack" = "all combinations";
         missing: "glyphcraftMarks.missing" = "Missing";
-        missing_tip: "glyphcraftMarks.missingTip" = "Missing mark places and letters";
+        missing_tip: "glyphcraftMarks.missingTip" = "Missing anchors and letters";
         nothing_missing: "glyphcraftMarks.nothingMissing" = "Nothing missing";
         /// The way back from one combination to the sheet of all.
         all: "glyphcraftMarks.all" = "All combinations";
@@ -122,9 +123,9 @@ craft::ui::words! {
         /// The three moves in the Edit menu, and going back to the anchors.
         undo_letter: "glyphcraftMarks.undoLetter" = "Move the Marks on {letter}";
         undo_mark: "glyphcraftMarks.undoMark" = "Move the {mark} on Every Letter";
-        undo_follow: "glyphcraftMarks.undoFollow" = "Link {letter} to the Mark Places";
+        undo_follow: "glyphcraftMarks.undoFollow" = "Link {letter} to the Anchors";
         undo_only: "glyphcraftMarks.undoOnly" = "Move the {mark} in {letter}";
-        not_here: "glyphcraftMarks.notHere" = "No mark place here";
+        not_here: "glyphcraftMarks.notHere" = "No anchor here";
         one_drawing: "glyphcraftMarks.oneDrawing" = "One drawing";
         moves: "glyphcraftMarks.moves" = "Moves";
         these_change: "glyphcraftMarks.theseChange" = "Linked letters";
@@ -153,27 +154,27 @@ craft::ui::words! {
         height: "glyphcraftMarks.height" = "Height";
         across: "glyphcraftMarks.across" = "Off the middle";
         /// `{place}` is a place such as Above, `{letter}` a letter.
-        added: "glyphcraftMarks.added" = "Mark place on {letter}: {place}";
-        remove: "glyphcraftMarks.remove" = "Remove mark place";
-        removed: "glyphcraftMarks.removed" = "Take the mark place off {letter}: {place}";
+        added: "glyphcraftMarks.added" = "Anchor on {letter}: {place}";
+        remove: "glyphcraftMarks.remove" = "Remove Anchor";
+        removed: "glyphcraftMarks.removed" = "Take the anchor off {letter}: {place}";
         unbuilt: "glyphcraftMarks.unbuilt" = "Can be built";
         build_all: "glyphcraftMarks.buildAll" = "Build all {count}";
         built: "glyphcraftMarks.built" = "{count} built";
         built_none: "glyphcraftMarks.builtNone" = "Nothing built";
         /// `{place}` is a place such as Above.
-        lack: "glyphcraftMarks.lack" = "No mark place: {place}";
+        lack: "glyphcraftMarks.lack" = "No anchor: {place}";
         give: "glyphcraftMarks.give" = "Add to all {count}";
-        gave: "glyphcraftMarks.gave" = "Mark place on {count} letters: {place}";
+        gave: "glyphcraftMarks.gave" = "Anchor on {count} letters: {place}";
         /// `{count}` more marks or letters than there is room for.
         and_more: "glyphcraftMarks.andMore" = "+{count}";
         no_font_marks: "glyphcraftMarks.noFontMarks" = "No marks";
-        no_font_places: "glyphcraftMarks.noFontPlaces" = "No mark places";
+        no_font_places: "glyphcraftMarks.noFontPlaces" = "No anchors";
         /// Shown in a font none of whose marks sits on a letter, above the button for the next step.
         what_accents_are: "glyphcraftMarks.whatAccentsAre" = "An accented letter is a letter and a mark.";
         draw_first: "glyphcraftMarks.drawFirst" = "Draw an acute accent";
         /// `{mark}` is a name such as Acute accent.
         draw_one: "glyphcraftMarks.drawOne" = "Draw: {mark}";
-        usual_places: "glyphcraftMarks.usualPlaces" = "Add usual places";
+        usual_places: "glyphcraftMarks.usualPlaces" = "Add usual anchors";
         add_letters: "glyphcraftMarks.addLetters" = "Go to Glyphs";
         to_features: "glyphcraftMarks.toFeatures" = "Go to Features";
         normal: "glyphcraftMarks.normal" = "Normal";

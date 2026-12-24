@@ -687,7 +687,7 @@ fn a_new_letter_and_its_forms_are_built_from_the_fonts_own_parts() {
         t.frames(4);
         let before = letters(&t);
         wanted(&mut t, "پ");
-        assert!(reads(&t, "Can be made from parts") && !reads(&t, "To be drawn"), "{called}");
+        assert!(reads(&t, "Can be made from components") && !reads(&t, "To be drawn"), "{called}");
         press(&mut t, "Add 4");
         assert_eq!(new_since(&t, &before), [called.to_string(), format!("{called}.fina"), format!("{called}.init"), format!("{called}.medi")]);
         assert_eq!(t.app.session.font().unwrap().glyph(called).unwrap().unicodes, [0x67E]);
@@ -711,7 +711,7 @@ fn a_letter_the_fonts_rules_put_together_comes_alone_under_the_name_of_the_rule(
     t.frames(4);
     let before = letters(&t);
     wanted(&mut t, "پ");
-    assert!(reads(&t, "From parts, joined by a rule of the font"));
+    assert!(reads(&t, "From components, joined by a rule of the font"));
     press(&mut t, "Add 1");
     assert_eq!(new_since(&t, &before), ["uni067E"]);
     let font = t.app.session.font().unwrap();

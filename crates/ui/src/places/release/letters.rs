@@ -34,7 +34,7 @@ craft::ui::words! {
         lacks: template "glyphcraftReleaseLetters.lacks" = "{n} missing";
         none: "glyphcraftReleaseLetters.none" = "No language is complete yet.";
         add: "glyphcraftReleaseLetters.add" = "Add these letters";
-        add_about: "glyphcraftReleaseLetters.addAbout" = "Letters with accents are put together from their parts where the font has them. The others are added empty, for you to draw.";
+        add_about: "glyphcraftReleaseLetters.addAbout" = "Letters with accents are built from components where the font has the base glyph and the mark. The others are added empty, for you to draw.";
         more: template "glyphcraftReleaseLetters.more" = "and {n} more";
         state: template "glyphcraftReleaseLetters.state" = "Languages: {n}";
         state_unknown: "glyphcraftReleaseLetters.stateUnknown" = "Which languages it can write";

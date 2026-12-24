@@ -40,7 +40,7 @@ craft::ui::words! {
     pub struct PaneWords {
         this_letter: "glyphcraftCanvasLayers.thisLetter" = "This letter";
         drawing: "glyphcraftCanvasLayers.drawing" = "Drawing: {weight}";
-        parts_only: "glyphcraftCanvasLayers.partsOnly" = "made of parts";
+        parts_only: "glyphcraftCanvasLayers.partsOnly" = "made of components";
         empty: "glyphcraftCanvasLayers.empty" = "nothing drawn";
         no_drawing: "glyphcraftCanvasLayers.noDrawing" = "No drawing: {weight}";
         calculated: "glyphcraftCanvasLayers.calculated" = "Calculated from these weights";
@@ -91,11 +91,11 @@ craft::ui::words! {
         to_version: "glyphcraftCanvasLayers.toVersion" = "Version";
         delete: "glyphcraftCanvasLayers.delete" = "Delete";
         remove_drawing: "glyphcraftCanvasLayers.removeDrawing" = "Delete drawing";
-        shapes: "glyphcraftCanvasLayers.shapes" = "Shapes and parts";
+        shapes: "glyphcraftCanvasLayers.shapes" = "Shapes and components";
         path: "glyphcraftCanvasLayers.path" = "Shape {number}";
         /// Beside a shape.
         points: "glyphcraftCanvasLayers.points" = "{count} points";
-        part: "glyphcraftCanvasLayers.part" = "Part: {name}";
+        part: "glyphcraftCanvasLayers.part" = "Component: {name}";
         image: "glyphcraftCanvasLayers.image" = "Image";
         every_weight: "glyphcraftCanvasLayers.everyWeight" = "Every weight";
         behind: "glyphcraftCanvasLayers.behind" = "Behind";

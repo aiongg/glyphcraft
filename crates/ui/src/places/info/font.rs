@@ -26,7 +26,7 @@ craft::ui::words! {
         ctrl: "glyphcraftInfoFont.ctrl" = "Arrow with Ctrl";
         letters: "glyphcraftInfoFont.letters" = "Letters";
         own_names: "glyphcraftInfoFont.ownNames" = "Own glyph names";
-        by_hand: "glyphcraftInfoFont.byHand" = "Parts placed by hand";
+        by_hand: "glyphcraftInfoFont.byHand" = "Components placed by hand";
         alternates: "glyphcraftInfoFont.alternates" = "Alternates beside letters";
         file: "glyphcraftInfoFont.file" = "File";
         format: "glyphcraftInfoFont.format" = "File format";

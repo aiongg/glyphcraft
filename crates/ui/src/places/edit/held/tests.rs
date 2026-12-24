@@ -330,7 +330,7 @@ fn a_part_follows_the_arrows_as_it_follows_a_drag() {
     assert_eq!((now[0].0, now[1].0), ((was[0].0.0, was[0].0.1 + 1.0), was[1].0));
 }
 
-/// A mark stays where its mark place holds it, and the pointer says so, with a way out.
+/// A mark stays where its anchor holds it, and the pointer says so, with a way out.
 #[test]
 fn a_part_held_by_a_mark_place_says_so_when_it_is_dragged() {
     let mut t = edit();
@@ -586,13 +586,13 @@ fn an_accent_that_is_not_drawn_is_a_small_sign_and_the_message_opens_it() {
     }
 }
 
-/// The list of parts has the words of the button over it.
+/// The list of components has the words of the button over it.
 #[test]
-fn the_list_of_parts_is_called_as_its_button() {
+fn the_list_of_components_is_called_as_its_button() {
     let mut t = edit();
-    tap(&mut t, "Add a part\u{2026}");
+    tap(&mut t, "Add Component\u{2026}");
     let picker = t.app.view.components.picker.as_ref().unwrap();
-    assert_eq!(picker.title.as_deref(), Some("Add a part"));
+    assert_eq!(picker.title.as_deref(), Some("Add Component"));
 }
 
 /// What is typed or pressed in Properties changes the held weight, and with "Change every weight" the other one alike.

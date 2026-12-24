@@ -123,7 +123,7 @@ craft::ui::words! {
         fault_points: "glyphcraftWeights.faultPoints" = "{weight} has other points than {other}.";
         fault_undrawn: "glyphcraftWeights.faultUndrawn" = "{weight} is not drawn yet.";
         fault_shapes: "glyphcraftWeights.faultShapes" = "{weight} has {count} shapes, {other} has {others}.";
-        fault_parts: "glyphcraftWeights.faultParts" = "{weight} is not built of the same parts as {other}.";
+        fault_parts: "glyphcraftWeights.faultParts" = "{weight} is not built of the same components as {other}.";
         fault_order: "glyphcraftWeights.faultOrder" = "The shapes of {weight} stand in another order than in {other}.";
         fault_start: "glyphcraftWeights.faultStart" = "An outline of {weight} begins at another point than in {other}.";
         fault_reverse: "glyphcraftWeights.faultReverse" = "An outline of {weight} runs the other way than in {other}.";

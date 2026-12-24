@@ -41,8 +41,8 @@ craft::ui::words! {
         removed: "glyphcraftNotice.entriesRemoved" = "removed";
         /// After the name of a macro that names its letters itself, when none of them differs now.
         nothing_changed: "glyphcraftNotice.nothingChanged" = "nothing changed";
-        /// After the name of a change that turned or moved a part which had been placed automatically.
-        by_hand: "glyphcraftNotice.byHand" = "the part is placed by hand from now on";
+        /// After the name of a change that turned or moved a component which had been placed automatically.
+        by_hand: "glyphcraftNotice.byHand" = "the component is placed by hand from now on";
         /// After the number of installed test fonts that stayed.
         kept: "glyphcraftNotice.kept" = "kept";
         nothing_to_update: "glyphcraftNotice.nothingToUpdate" = "every automatic entry is up to date";

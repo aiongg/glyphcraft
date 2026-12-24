@@ -108,7 +108,8 @@ impl Marks {
                 features = kit::button(ui, words.to_features.as_str(), true, true).clicked();
                 return;
             };
-            anchor(ui, cx, Icon::Warning, &words.place(spot), words.sign(known, spot), &self.name(known, glyph, cx));
+            let line = anchor(ui, cx, Icon::Warning, &words.place(spot), words.sign(known, spot), &self.name(known, glyph, cx));
+            kit::tip(ui, "anchor", line, words.anchor_tip.as_str());
             give = kit::button(ui, words.give_one.as_str(), true, true).clicked();
             if let Some(alike) = &alike {
                 all = kit::button(ui, &fill(words.give.as_str(), "count", &alike.len().to_string()), false, true).clicked();

@@ -300,7 +300,7 @@ craft::ui::words! {
         edit_styles: "glyphcraftPanel.editStyles" = "Styles";
         edit_styles_for: "glyphcraftPanel.editStylesFor" = "Axes, styles, heights";
         edit_used_in: "glyphcraftPanel.editUsedIn" = "Used In";
-        edit_used_in_for: "glyphcraftPanel.editUsedInFor" = "Letters that share parts";
+        edit_used_in_for: "glyphcraftPanel.editUsedInFor" = "Letters that share components";
         edit_preview: "glyphcraftPanel.editPreview" = "Preview";
         edit_preview_for: "glyphcraftPanel.editPreviewFor" = "Text small and as pixels";
         edit_checks: "glyphcraftPanel.editChecks" = "Checks";

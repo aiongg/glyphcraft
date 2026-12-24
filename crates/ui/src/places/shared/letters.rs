@@ -27,7 +27,7 @@ craft::ui::words! {
         all: "glyphcraftLetters.all" = "All letters";
         found: "glyphcraftLetters.found" = "Found";
         built: "glyphcraftLetters.built" = "Built with {letter}";
-        beside: "glyphcraftLetters.beside" = "On the same base";
+        beside: "glyphcraftLetters.beside" = "On the same base glyph";
         nothing: "glyphcraftLetters.nothing" = "Nothing found";
         empty: "glyphcraftLetters.empty" = "No letters";
         upper: "glyphcraftLetters.upper" = "Capitals";

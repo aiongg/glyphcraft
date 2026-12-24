@@ -61,9 +61,9 @@ craft::ui::words! {
         /// The place's name in the bar.
         title: "glyphcraftGlyphs.title" = "Glyphs";
         // The grid.
-        from_parts: "glyphcraftGlyphs.fromParts" = "Can be made from parts";
-        /// The same for letters that need no joined forms: a rule of the font puts them together from their parts.
-        by_rule: "glyphcraftGlyphs.byRule" = "From parts, joined by a rule of the font";
+        from_parts: "glyphcraftGlyphs.fromParts" = "Can be made from components";
+        /// The same for letters that need no joined forms: a rule of the font puts them together from their components.
+        by_rule: "glyphcraftGlyphs.byRule" = "From components, joined by a rule of the font";
         to_draw: "glyphcraftGlyphs.toDraw" = "To be drawn";
         nothing_missing: "glyphcraftGlyphs.nothingMissing" = "Nothing is missing";
         some_of: "glyphcraftGlyphs.someOf" = "{has} of {of}";
@@ -91,8 +91,8 @@ craft::ui::words! {
         more: "glyphcraftGlyphs.more" = "Order, and what shows";
         add: "glyphcraftGlyphs.add" = "Add letters…";
         size: "glyphcraftGlyphs.size" = "Size of the letters";
-        make_all: "glyphcraftGlyphs.makeAll" = "Make {count} from parts";
-        /// The letters that are built from parts, and those that come in empty.
+        make_all: "glyphcraftGlyphs.makeAll" = "Make {count} from components";
+        /// The letters that are built from components, and those that come in empty.
         add_all: "glyphcraftGlyphs.addAll" = "Add {built} + {empty}";
         change_set: "glyphcraftGlyphs.changeSet" = "Change this set…";
         remove_set: "glyphcraftGlyphs.removeSet" = "Remove this set";
@@ -164,13 +164,13 @@ craft::ui::words! {
         direction: "glyphcraftGlyphs.direction" = "Direction";
         sort_name: "glyphcraftGlyphs.sortName" = "Sort name";
         file_name: "glyphcraftGlyphs.fileName" = "Name in files";
-        built_from: "glyphcraftGlyphs.builtFrom" = "Built from";
+        built_from: "glyphcraftGlyphs.builtFrom" = "Components";
         used_in: "glyphcraftGlyphs.usedIn" = "Used in";
         in_grid: "glyphcraftGlyphs.inGrid" = "Show these in the grid";
         used_title: "glyphcraftGlyphs.usedTitle" = "Built from {letter}";
         like: "glyphcraftGlyphs.like" = "Show letters like it";
         like_family: "glyphcraftGlyphs.likeFamily" = "With and without accents";
-        like_part: "glyphcraftGlyphs.likePart" = "With the same part";
+        like_part: "glyphcraftGlyphs.likePart" = "With the same component";
         like_shape: "glyphcraftGlyphs.likeShape" = "With a side of the same shape";
         like_alternates: "glyphcraftGlyphs.likeAlternates" = "Its alternates";
         like_width: "glyphcraftGlyphs.likeWidth" = "With the same width";

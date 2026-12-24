@@ -18,8 +18,8 @@ craft::ui::words! {
         points: "glyphcraftEditShows.points" = "Points";
         indexes: "glyphcraftEditShows.indexes" = "Point numbers";
         guides: "glyphcraftEditShows.guides" = "Guides";
-        anchors: "glyphcraftEditShows.anchors" = "Mark places";
-        /// Every mark that can stand at the chosen mark place.
+        anchors: "glyphcraftEditShows.anchors" = "Anchors";
+        /// Every mark that can stand at the chosen anchor.
         all_marks: "glyphcraftEditShows.allMarks" = "All marks there";
         hints: "glyphcraftEditShows.hints" = "Hints";
         /// The comb on the curves.

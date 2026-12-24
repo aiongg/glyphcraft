@@ -1298,7 +1298,7 @@ fn the_view_menu_says_what_the_eye_says() {
     let mut t = edit();
     let bar = |t: &mut TestApp| t.ok("ui.menu.list", json!({})).to_string();
     let shown = bar(&mut t);
-    assert!(shown.contains("\"Mark places\"") && !shown.contains("\"Show Anchors\""));
+    assert!(shown.contains("\"Anchors\"") && !shown.contains("\"Show Anchors\""));
     for id in super::shows::IDLE_ROWS {
         assert!(!shown.contains(&format!("\"{id}\"")), "{id}");
     }

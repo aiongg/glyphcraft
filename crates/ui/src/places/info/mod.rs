@@ -232,7 +232,12 @@ const OWN: &[(Page, &str, &str, &str)] = &[
     (Page::Font, "keyboardIncrementShift", "Arrow with Shift", "arrow steps, nudge, keyboard increment, shift arrow, step size"),
     (Page::Font, "keyboardIncrementCmd", "Arrow with Ctrl", "arrow with cmd, arrow with command, nudge, keyboard increment, step size"),
     (Page::Font, "useCustomNaming", "Own glyph names", "custom naming, keep glyph names, nice names"),
-    (Page::Font, "disableAutomaticAlignment", "Parts placed by hand", "automatic alignment, auto alignment, component alignment"),
+    (
+        Page::Font,
+        "disableAutomaticAlignment",
+        "Components placed by hand",
+        "parts placed by hand, automatic alignment, auto alignment, component alignment",
+    ),
     (Page::Font, "keepAlternatesNextToBase", "Alternates beside letters", "keep alternates next to base glyph, glyph order, sorting"),
     (Page::Font, "fileFormatVersion", "File format", "format version, source version, save for older version"),
     (Page::Font, "fontType", "Font type", "variable font, default"),
