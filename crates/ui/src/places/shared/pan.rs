@@ -9,22 +9,10 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::RangeInclusive;
 
-use craft::ui::runtime::env::Env;
 use egui::{CursorIcon, Key, Modifiers, Order, PointerButton, Pos2, Rect, Response, Ui, Vec2, pos2, vec2};
 
 use super::line::Stage;
-use crate::places::kit::{Hint, controls::shortcut};
 use crate::places::{PlaceCx, Press};
-
-craft::ui::words! {
-    /// The words for moving the view.
-    pub struct PanWords {
-        /// What one does, where the line at the bottom has a key.
-        drag: "glyphcraftPan.drag" = "Space + drag";
-        moves: "glyphcraftPan.moves" = "move the view";
-        usual: "glyphcraftPan.usual" = "back to the usual view";
-    }
-}
 
 /// At least so much of the letters stays on the paper, in points.
 const KEEP: f32 = 48.0;
@@ -154,16 +142,6 @@ pub fn pages(ui: &Ui, cx: &PlaceCx<'_>) {
     if by != 0.0 {
         ui.scroll_with_delta(vec2(0.0, by * ui.clip_rect().height() * PAGE));
     }
-}
-
-/// The hints for the line at the bottom; the way back shows once the view was `moved`.
-pub fn hints(ui: &Ui, moved: bool) -> Vec<Hint> {
-    let words = Env::of(ui).words::<PanWords>();
-    let mut hints = vec![Hint::new(words.drag.as_str(), words.moves.as_str())];
-    if moved {
-        hints.push(Hint::new(shortcut(ui.ctx(), "Ctrl 0"), words.usual.as_str()));
-    }
-    hints
 }
 
 /// `off` changed as little as needed for `KEEP` points of `from..to`, moved by it, to stay inside `low..high`.

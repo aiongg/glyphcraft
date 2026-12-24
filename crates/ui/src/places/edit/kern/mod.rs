@@ -64,7 +64,7 @@ use super::lay::{Gap, Line};
 use super::texts::{Offer, Spot, TextId};
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, item};
-use crate::places::kit::{self, Hint, Icon, number};
+use crate::places::kit::{self, Icon, number};
 use crate::places::properties::Thing;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
@@ -199,16 +199,6 @@ craft::ui::words! {
         calculated: "glyphcraftEditKern.calculated" = "Weights that change";
         changed_in: "glyphcraftEditKern.changedIn" = "Changed in {weights}";
         unknown_number: "glyphcraftEditKern.unknownNumber" = "Not a number";
-        key_move: "glyphcraftEditKern.keyMove" = "closer, wider";
-        key_move_left: "glyphcraftEditKern.keyMoveLeft" = "wider, closer";
-        key_gap: "glyphcraftEditKern.keyGap" = "next gap";
-        key_only: "glyphcraftEditKern.keyOnly" = "only this glyph";
-        key_member: "glyphcraftEditKern.keyMember" = "next in group";
-        key_none: "glyphcraftEditKern.keyNone" = "no kerning";
-        key_value: "glyphcraftEditKern.keyValue" = "type the value";
-        key_type: "glyphcraftEditKern.keyType" = "type a pair";
-        key_groups: "glyphcraftEditKern.keyGroups" = "all groups";
-        key_sheet: "glyphcraftEditKern.keySheet" = "preview";
     }
 }
 
@@ -893,26 +883,6 @@ impl Tool for Kern {
         } else {
             self.pane(ui, canvas, cx);
         }
-    }
-
-    fn keys(&self, ui: &Ui, canvas: &Canvas, _: &PlaceCx<'_>) -> Vec<Hint> {
-        let words = Env::of(ui).words::<KernToolWords>();
-        let left = self.target(canvas).is_some_and(|t| to_left(&t.view, &t.pair));
-        let moves = if left { &words.key_move_left } else { &words.key_move };
-        let [_, shift, alt] = STEPS;
-        vec![
-            Hint::new("← →", moves.as_str()),
-            Hint::new("Tab", words.key_gap.as_str()),
-            Hint::new("Shift", number(shift)),
-            Hint::new("Alt", number(alt)),
-            Hint::new("Q E", words.key_only.as_str()),
-            Hint::new("Alt ↑ ↓", words.key_member.as_str()),
-            Hint::new("Del", words.key_none.as_str()),
-            Hint::new("=", words.key_value.as_str()),
-            Hint::new("Enter", words.key_type.as_str()),
-            Hint::new("G", words.key_groups.as_str()),
-            Hint::new("A", words.key_sheet.as_str()),
-        ]
     }
 
     fn weight_note(&self, view: &View, canvas: &Canvas) -> String {

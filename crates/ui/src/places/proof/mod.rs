@@ -35,7 +35,7 @@ use self::effects::Effects;
 use self::page::{Block, Mark, Sheet};
 use self::set::Shapers;
 use self::styles::Styles;
-use super::kit::{self, Hint, Icon, icon};
+use super::kit::{self, Icon, icon};
 use super::shared::mine::Texts;
 use super::shared::order::Kind;
 use super::shared::pan::{self, Move};
@@ -87,12 +87,6 @@ craft::ui::words! {
         no_blend: "glyphcraftProof.noBlend" = "No picture where the sign stands: the drawings of {letters} do not blend";
         no_drawing: "glyphcraftProof.noDrawing" = "No picture where the sign stands: there is no drawing of {letters}";
         cut: "glyphcraftProof.cut" = "Only the first part of the page is printed: it is longer than the Print dialog takes";
-        key_click: "glyphcraftProof.keyClick" = "Click";
-        /// `{place}` is Edit, or its tool Space.
-        key_open: "glyphcraftProof.keyOpen" = "open the glyph in {place}";
-        key_type: "glyphcraftProof.keyType" = "type";
-        key_page: "glyphcraftProof.keyPage" = "page";
-        key_print: "glyphcraftProof.keyPrint" = "print";
     }
 }
 
@@ -386,17 +380,6 @@ impl Place for Proof {
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         self.pane(ui, cx);
-    }
-
-    fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
-        let words = Env::of(ui).words::<ProofWords>();
-        let mut keys = vec![Hint::new(words.key_click.as_str(), words.key_open.as_str().replace("{place}", &self.to.title(ui)))];
-        if self.page != Page::Letters {
-            keys.push(Hint::new("T", words.key_type.as_str()));
-        }
-        keys.push(Hint::new("↑ ↓", words.key_page.as_str()));
-        keys.push(Hint::new(kit::controls::shortcut(ui.ctx(), "Ctrl P"), words.key_print.as_str()));
-        keys
     }
 
     fn key(&mut self, _: &Ui, press: Press, _: &mut PlaceCx<'_>) -> bool {

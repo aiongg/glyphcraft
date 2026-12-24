@@ -21,7 +21,7 @@ use egui::{Key, Layout, Response, Ui};
 use serde_json::{Value, json};
 
 use super::edit::checks::{self, Checks, State};
-use super::kit::{self, Hint};
+use super::kit;
 use super::tokens::gap;
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, inset};
 use names::Named;
@@ -40,7 +40,7 @@ craft::ui::words! {
     /// The words of Release.
     pub struct ReleaseWords {
         /// The place's name in the bar.
-        title: "glyphcraftRelease.title" = "Release";
+        title: "glyphcraftRelease.title" = "Export";
         checks: "glyphcraftRelease.checks" = "Checks";
         /// How the checks stand; a number follows.
         faults: "glyphcraftRelease.faults" = "Faults:";
@@ -49,8 +49,6 @@ craft::ui::words! {
         /// A large font is checked when one asks.
         not_yet: "glyphcraftRelease.notYet" = "Not checked yet";
         not_checked: "glyphcraftRelease.notChecked" = "Could not be checked";
-        key_part: "glyphcraftRelease.keyPart" = "go through the parts";
-        key_write: "glyphcraftRelease.keyWrite" = "write the files";
         compare: "glyphcraftRelease.compare" = "What changed…";
     }
 }
@@ -286,15 +284,6 @@ impl Place for Release {
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         self.files.right(ui, cx);
-    }
-
-    fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
-        let words = Env::of(ui).words::<ReleaseWords>();
-        let mut keys = vec![Hint::new("↑ ↓", words.key_part.as_str())];
-        if self.page == Page::Files {
-            keys.push(Hint::new("Enter", words.key_write.as_str()));
-        }
-        keys
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
