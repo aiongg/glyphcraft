@@ -86,7 +86,7 @@ pub mod fit_curve;
 mod font;
 mod font_fields;
 mod font_info_rows;
-mod font_view;
+pub mod font_view;
 mod font_view_rows;
 pub(crate) mod format_warnings;
 mod glyph;
