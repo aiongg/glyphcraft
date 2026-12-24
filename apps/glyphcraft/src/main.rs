@@ -17,6 +17,8 @@
 //! the clipboard is read off the window's thread for a paste on the canvas ([`clipboard`]). The Extension Manager's
 //! HTTPS downloads are [`net`]. File › Print… prints through the system's queue ([`spooler`]).
 #![forbid(unsafe_code)]
+// A release build for Windows opens no console window beside its own.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(not(target_arch = "wasm32"))]
 mod app_icon;
