@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::dialog;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::places::frame::Places;
-use crate::places::kit::panel::{self, Button, DialogPress};
+use crate::places::kit::panel::{self, Button, DialogPress, Text};
 use crate::places::kit::say;
 use crate::places::tokens::{Look, font, part};
 
@@ -126,7 +126,8 @@ pub(crate) fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         let before = window.text.clone();
         panel::dialog(ui, "new glyph", |ui| {
             let rect = panel::one(ui);
-            let typed = dialog::live(ui, rect, words.field.as_str(), &mut window.text, !window.begun);
+            let name = words.field.as_str();
+            let typed = Text::new(name, None).placeholder(name).bad(reason.is_some()).take(!window.begun).live(ui, rect, &mut window.text);
             window.begun |= typed.has_focus;
             typed_enter = enter && typed.has_focus;
             let line = ui.allocate_space(vec2(ui.available_width(), LINE)).1;
