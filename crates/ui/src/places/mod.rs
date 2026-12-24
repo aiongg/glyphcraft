@@ -581,6 +581,11 @@ impl PlaceCx<'_> {
         self.asks.push(Ask::SayUndo(words.into()));
     }
 
+    /// The font as its file has it; `None` for one that was never saved: what it began as is no saved state.
+    pub fn saved_font(&self) -> Option<Arc<glyphcraft_model::Font>> {
+        self.app.session.active().filter(|doc| doc.path.is_some()).map(|doc| Arc::clone(&doc.saved))
+    }
+
     /// Holds the letter `name`, if the font has it.
     pub fn hold(&mut self, name: &str) {
         if *self.focus.glyph != *name && self.view.doc.font.glyph(name).is_some() {
