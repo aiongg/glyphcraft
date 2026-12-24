@@ -39,7 +39,7 @@ use glyphcraft_model::axes::{AXIS_MAPPINGS, DEFAULT_SOURCE, ORIGIN, ORIGIN_READ,
 use glyphcraft_model::fc_keys::CROSS_AXIS_MAPPINGS;
 use glyphcraft_model::{
     Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Instance, KernTable, Kerning, Master, MetricDef, MetricValue, Param, Source,
-    SourceFormat, UserData, ufo_kept,
+    SourceFormat, UserData, stated_name, ufo_kept,
 };
 use glyphcraft_plist::xml::{self, Element, Node as XNode, Text};
 use glyphcraft_plist::{Array, Dict, Value, xmlplist};
@@ -556,7 +556,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         }
         let mut master = Master {
             id: s.id.clone(),
-            name: s.style_name.clone().unwrap_or_else(|| layer.clone()),
+            name: stated_name(s.style_name.as_deref().unwrap_or(layer)).to_string(),
             location: s.location.clone(),
             metric_values: main.and_then(|m| main_values.get(&m.filename)).cloned().unwrap_or_default(),
             ..Default::default()
@@ -1778,17 +1778,17 @@ fn replace_children(parent: &mut Element, name: &str, new: Vec<Element>, after: 
 }
 
 /// A source's `stylename` and `familyname` follow the master's and the font's names while they
-/// agreed with the source's UFO when read.
+/// agreed with the source's UFO when read. A name the model does not hold ([`stated_name`]) stays as it is.
 fn patch_source_names(el: &mut Element, font: &Font, m: &Master) {
     let layer = ds_str(&m.extra, "layer").is_some();
     if let Some(s) = el.attr("stylename")
-        && s != m.name
+        && stated_name(s) != m.name
         && (layer || ufo::kept_info_str(m, "styleName").as_deref() == Some(s))
     {
         el.set_attr("stylename", &m.name);
     }
     if let Some(f) = el.attr("familyname")
-        && f != font.family_name
+        && stated_name(f) != font.family_name
         && !layer
         && ufo::kept_info_str(m, "familyName").as_deref() == Some(f)
     {

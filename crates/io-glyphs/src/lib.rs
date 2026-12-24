@@ -308,15 +308,15 @@ fn as_pair(v: &Value, at: &str) -> Result<(f64, f64)> {
 
 /// Whether the model accepts `s` as a family or master name (its `check_name`).
 pub(crate) fn usable_name(s: &str) -> bool {
-    !s.trim().is_empty() && s.len() <= glyphcraft_model::MAX_NAME_LEN && !s.chars().any(char::is_control)
+    !glyphcraft_model::stated_name(s).is_empty()
 }
 
-/// `familyName`, empty when the file has none. A name the model refuses (a line break in it)
-/// stays in `d` as written, so that the file still opens.
+/// `familyName`, empty when the file has none. A name the model refuses (blanks alone, a line break
+/// in it) and an empty one stay in `d` as written, so that the file still opens and is saved as it was.
 pub(crate) fn take_family_name(d: &mut Dict) -> Result<String> {
     let Some(v) = take(d, "familyName") else { return Ok(String::new()) };
     let name = info::text_of(&v).ok_or_else(|| bad("familyName", "expected a string"))?;
-    if name.is_empty() || usable_name(&name) {
+    if usable_name(&name) {
         return Ok(name);
     }
     d.entries.push(("familyName".into(), v));
@@ -982,11 +982,14 @@ fn read_metric(v: Value, at: &str) -> Result<MetricDef> {
 fn read_master(v: Value, at: &str) -> Result<Master> {
     let mut d = as_dict(v, at)?;
     let id = opt_string(&mut d, "id", at)?.ok_or_else(|| bad(at, "a master has no id"))?;
-    let mut name = opt_string(&mut d, "name", at)?.unwrap_or_default();
-    if !name.is_empty() && !usable_name(&name) {
-        // One the model refuses (a line break in it) stays as written, so that the file still opens.
-        d.entries.push(("name".into(), string(&name)));
-        name.clear();
+    let mut name = String::new();
+    if let Some(stated) = opt_string(&mut d, "name", at)? {
+        if usable_name(&stated) {
+            name = stated;
+        } else {
+            // One the model refuses (blanks alone, a line break in it) and an empty one stay as written.
+            d.entries.push(("name".into(), string(&stated)));
+        }
     }
     let mut location = Vec::new();
     if let Some(v) = take(&mut d, "axesValues") {
