@@ -6,11 +6,12 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::behavior::kurbo::Vec2;
 use egui::{Key, Pos2, Rect, Response, Stroke, Ui, pos2, vec2};
 use glyphcraft_model::metric as kinds;
 use serde_json::json;
 
-use super::badge::{Badge, fact};
+use super::badge::{Badge, anchor, fact};
 use super::edit::{self, Mover, Reach};
 use super::grid::Sign;
 use super::grip::{Axis, Hand, LINE, Numbers};
@@ -18,7 +19,7 @@ use super::known::{self, Known, Put, Rules, Spot, partner};
 use super::shaped::{Shape, State};
 use super::sheet::shown;
 use super::stand::{Piece, Point, Side, Stand, changed};
-use super::{Marks, MarksWords, Mode, fill, note, table};
+use super::{Marks, MarksWords, Mode, SIZE, fill, note, table};
 use crate::places::kit::{self, Chip, Icon, press_on};
 use crate::places::shared::line::{Cluster, Stage};
 use crate::places::shared::pan::{Scene, key};
@@ -37,6 +38,8 @@ const LETTER: f32 = 32.0;
 /// The height of a picture of a move with its badge, and the size of its letter at most.
 const MOVE: f32 = 88.0;
 const PICTURE: f32 = 60.0;
+/// The room over and under a combination that would else be cut off, in points.
+const AIR: f32 = 16.0;
 
 /// Under way: shown on the paper, not yet an undo step.
 struct Change {
@@ -169,7 +172,10 @@ impl Marks {
         if let Some(want) = want {
             self.one.mark = still.marks().rev().find(|i| still.pieces.get(*i).is_some_and(|p| p.name == want));
         }
-        let held = self.one.mark.filter(|i| still.marks().any(|m| m == *i)).or_else(|| still.marks().next_back());
+        // The mark typed last, wherever it stands in a line read from right to left.
+        let typed = self.sheet.held.get(1..).and_then(<[Sign]>::last).and_then(|s| s.glyph.as_ref());
+        let last = || still.marks().rev().find(|i| still.pieces.get(*i).is_some_and(|p| Some(&p.name) == typed));
+        let held = self.one.mark.filter(|i| still.marks().any(|m| m == *i)).or_else(last).or_else(|| still.marks().next_back());
         Some(Opened { known, weight, shape, line, still, now, held })
     }
 
@@ -390,14 +396,19 @@ impl Marks {
         let low = metric(kinds::DESCENDER, em * -0.26);
         let x_height = metric(kinds::X_HEIGHT, em * 0.5);
         let width = open.still.width;
-        let scale = self.size / em as f32;
+        // Before the change under way, so that the letter stays while its mark is moved.
+        let offer = if open.shape.state == State::Loose { self.offered(&open, cx) } else { None };
+        let offered = offer.as_ref().and_then(|put| Some(cx.view.get(&put.name).bounds? + Vec2::new(put.dx, put.dy)));
+        let all = open.still.bounds(&cx.view).into_iter().chain(offered).reduce(|a, b| a.union(b)).unwrap_or_default();
         // Above the letter there is room for what stands on it.
         let middle = (high * 1.25 + low) / 2.0;
+        let (size, base) = stands(room, em, middle, (all.y0, all.y1), self.size, self.pan.moved());
+        let scale = size / em as f32;
         let start = room.center().x - width as f32 * scale / 2.0;
-        let usual = Stage { origin: pos2(start, (room.center().y + middle as f32 * scale).round()), scale };
+        let usual = Stage { origin: pos2(start, base), scale };
         let held = key(&open.line);
         let (all, letter) = ((0.0, width), (0.0, width));
-        let scene = Scene { stage: usual, size: self.size, mark: 0.0, text: held, held, all, letter, high, low };
+        let scene = Scene { stage: usual, size, mark: 0.0, text: held, held, all, letter, high, low };
         let stage = self.pan.place(room, &scene);
 
         let boxes: Vec<_> = open.now.marks().filter_map(|i| Some((i, open.now.pieces.get(i)?.bounds(&cx.view)?))).collect();
@@ -434,16 +445,18 @@ impl Marks {
         let loose = open.shape.state != State::Sits;
         for (i, piece) in open.now.pieces.iter().enumerate() {
             let held = !self.clean && !loose && open.held == Some(i);
-            // A mark without an anchor stands nowhere yet.
-            if loose && open.known.stands_on(&piece.name) {
+            // A mark without an anchor stands nowhere yet: it shows where it would, below, or else pale.
+            if piece.loose && offer.is_some() {
                 continue;
             }
-            let colour = if held { look.hold } else { look.ink };
+            let colour = match (held, piece.loose) {
+                (true, _) => look.hold,
+                (_, true) => look.pale,
+                _ => look.ink,
+            };
             cx.ink.letter(&clip, &cx.view.get(&piece.name), stage.point(piece.dx, piece.dy), scale, colour);
         }
-        if open.shape.state == State::Loose
-            && let Some(put) = self.offered(&open, cx)
-        {
+        if let Some(put) = offer {
             let mark = cx.view.get(&put.name);
             cx.ink.letter(&clip, &mark, stage.point(put.dx, put.dy), scale, look.pale);
             if let Some(b) = mark.bounds.filter(|_| !self.clean) {
@@ -546,7 +559,8 @@ impl Marks {
             let point = now.and_then(|side| piece.point(side, &spots));
             let there = point.as_ref().and_then(|p| Some((p, spots(&p.glyph).into_iter().find(|s| s.name == p.spot)?)));
             if let Some((point, spot)) = there {
-                fact(ui, Icon::Anchor, &point.spot, &format!("{}, {}", kit::number(spot.x), kit::number(spot.y)));
+                let sign = words.sign(&open.known, &point.spot);
+                anchor(ui, cx, Icon::Anchor, &point.spot, sign, &format!("{}, {}", kit::number(spot.x), kit::number(spot.y)));
                 if now == Some(Side::Letter) {
                     remove = kit::button(ui, words.remove.as_str(), true, true).clicked();
                 }
@@ -710,6 +724,22 @@ impl Marks {
         let glyphs = stand.pieces.into_iter().map(|p| (p.name, p.dx, p.dy)).collect();
         Some(Cluster { glyphs, width: stand.width })
     }
+}
+
+/// How large a combination that reaches from `low` to `high` stands in `room`, and where its baseline is. It stands with
+/// `middle` in the middle, or as far from there as it takes for its marks to show. One that is higher than the room is
+/// made smaller, unless the person chose a larger `size` or `moved` the view.
+pub(super) fn stands(room: Rect, em: f64, middle: f64, (low, high): (f64, f64), size: f32, moved: bool) -> (f32, f32) {
+    let (top, bottom) = (room.top() + AIR, room.bottom() - AIR);
+    let tall = ((high - low) / em) as f32;
+    let fits = (bottom - top) / tall;
+    let size = if !moved && size <= SIZE && fits.is_finite() && fits > 0.0 { size.min(fits) } else { size };
+    let scale = size / em as f32;
+    let base = (room.center().y + middle as f32 * scale).round();
+    let (least, most) = (top + high as f32 * scale, bottom + low as f32 * scale);
+    // A hair of room for a size that fills the height.
+    let base = if least <= most + 1.0 { base.min(most.floor()).max(least.floor()) } else { base };
+    (size, base)
 }
 
 /// The room the paper leaves the keys for: whether the canvas has the keyboard and no number is typed.

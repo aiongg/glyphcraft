@@ -48,6 +48,8 @@ pub struct Piece {
     pub dy: f64,
     pub inside: Option<Inside>,
     pub hold: Option<Hold>,
+    /// A mark that needs a place on the letter and has none.
+    pub loose: bool,
 }
 
 impl Piece {
@@ -153,13 +155,13 @@ impl Stand {
     pub fn of(shape: &Shape, known: &Known, font: &Font, weight: &Weight, spots: Spots<'_>) -> Stand {
         let laid = shape.lay_by(known, weight, spots);
         let mut out = Stand { pieces: Vec::with_capacity(laid.puts.len()), width: laid.width };
-        for put in &laid.puts {
+        for (put, loose) in laid.puts.iter().zip(shape.astray(known)) {
             let Some(parts) = placed(font, weight, &put.name) else {
                 let hold = put.on.as_ref().and_then(|on| {
                     let holder = Arc::clone(&laid.puts.get(on.glyph)?.name);
                     Some(Hold { mark: Arc::clone(&put.name), by: Arc::clone(&on.by), holder, at: Arc::clone(&on.at) })
                 });
-                out.pieces.push(Piece { name: Arc::clone(&put.name), dx: put.dx, dy: put.dy, inside: None, hold });
+                out.pieces.push(Piece { name: Arc::clone(&put.name), dx: put.dx, dy: put.dy, inside: None, hold, loose });
                 continue;
             };
             let names: Vec<Arc<str>> = parts.iter().map(|(name, _, _)| Arc::clone(name)).collect();
@@ -170,7 +172,7 @@ impl Stand {
                     Some(Hold { mark: Arc::clone(&name), by: Arc::clone(&on.by), holder, at: Arc::clone(&on.at) })
                 });
                 let inside = Inside { glyph: Arc::clone(&put.name), index, follows: kept(font, weight, &put.name, index) };
-                out.pieces.push(Piece { name, dx: put.dx + x, dy: put.dy + y, inside: Some(inside), hold });
+                out.pieces.push(Piece { name, dx: put.dx + x, dy: put.dy + y, inside: Some(inside), hold, loose });
             }
         }
         out
@@ -181,9 +183,26 @@ impl Stand {
         self.pieces.iter().enumerate().filter(|(_, p)| p.is_mark()).map(|(i, _)| i)
     }
 
+    /// The letter under the mark `index`: what holds it, or holds the mark it sits on. The marks of a letter read from right
+    /// to left come before it, and some of them may sit on nothing.
+    fn under(&self, index: usize) -> Option<&Piece> {
+        let mut at = self.pieces.get(index)?;
+        for _ in 0..self.pieces.len() {
+            let Some(hold) = at.hold.as_ref().filter(|_| at.is_mark()) else { break };
+            let Some(next) = self.pieces.iter().find(|p| p.name == hold.holder) else { break };
+            at = next;
+        }
+        if at.is_mark() { self.pieces.iter().find(|p| !p.is_mark()) } else { Some(at) }
+    }
+
+    /// The box of everything drawn, without the marks that stand nowhere.
+    pub fn bounds(&self, view: &View) -> Option<Rect> {
+        self.pieces.iter().filter(|p| !p.loose).filter_map(|p| p.bounds(view)).reduce(|a, b| a.union(b))
+    }
+
     /// How high the mark `index` stands, by its edge towards the letter, and how far its middle is from the letter's.
     pub fn numbers(&self, index: usize, view: &View) -> Option<(f64, f64)> {
-        let letter = self.pieces.iter().find(|p| !p.is_mark())?.bounds(view)?;
+        let letter = self.under(index)?.bounds(view)?;
         let mark = self.pieces.get(index)?.bounds(view)?;
         let under = mark.center().y < letter.center().y;
         Some((if under { mark.y1 } else { mark.y0 }, mark.center().x - letter.center().x))

@@ -52,6 +52,10 @@ pub enum State {
 #[derive(Clone, Debug)]
 struct Piece {
     shown: Shown,
+    /// The first character or glyph of the line it came from.
+    item: usize,
+    /// A mark the font draws its letter with when it takes the letter apart: it stands where the font puts it.
+    within: bool,
     /// Where it stands from the end of the one before it.
     lead: f64,
     y: f64,
@@ -91,9 +95,29 @@ fn advance(font: &Font, weight: &Weight, name: &str) -> f64 {
     weight.blend.iter().filter_map(|(master, part)| glyph.layer(master).map(|l| l.width * part)).sum()
 }
 
+/// The name of a glyph without its forms: `uni0650` for `uni0650.small`.
+fn stem(name: &str) -> &str {
+    name.split_once('.').map_or(name, |(stem, _)| if stem.is_empty() { name } else { stem })
+}
+
+impl Piece {
+    fn name(&self) -> Option<&Arc<str>> {
+        match &self.shown {
+            Shown::Glyph(name) => Some(name),
+            Shown::Missing(_) => None,
+        }
+    }
+
+    /// A mark that needs a place on a letter and has none.
+    fn is_loose(&self, known: &Known) -> bool {
+        self.on.is_none() && !self.within && self.name().is_some_and(|n| known.stands_on(n))
+    }
+}
+
 impl Shape {
-    /// `circle` is the font's dotted circle, for a line that does not have one of its own.
-    pub(super) fn of(line: &StringLine, known: &Known, weight: &Weight, circle: Option<&Arc<str>>) -> Shape {
+    /// `circle` is the font's dotted circle, for a line that does not have one of its own; `within` are the marks its
+    /// letters are drawn with ([`Known::marks_within`]).
+    pub(super) fn of(line: &StringLine, known: &Known, weight: &Weight, circle: Option<&Arc<str>>, within: Vec<Arc<str>>) -> Shape {
         let mut pen = 0.0;
         let mut pieces = Vec::with_capacity(line.glyphs.len());
         for g in &line.glyphs {
@@ -102,10 +126,11 @@ impl Shape {
                 Shown::Missing(_) => known.em() * MISSING,
             };
             let on = g.on.as_ref().map(|h| On { glyph: h.glyph, at: h.anchor.as_str().into(), by: h.mark.as_str().into() });
-            pieces.push(Piece { shown: g.shown.clone(), lead: g.x - pen, y: g.y, extra: (g.advance != 0.0).then_some(g.advance - own), on });
+            let extra = (g.advance != 0.0).then_some(g.advance - own);
+            pieces.push(Piece { shown: g.shown.clone(), item: g.item, within: false, lead: g.x - pen, y: g.y, extra, on });
             pen += g.advance;
         }
-        let mut shape = Shape::told(pieces, known);
+        let mut shape = Shape::told(pieces, known, within);
         if shape.state != State::Lacks && circle.is_some_and(|c| shape.names().any(|n| n == c)) {
             shape.state = State::Unwritten;
         }
@@ -114,12 +139,12 @@ impl Shape {
 
     /// `text` put together by the places alone: for a font whose features cannot be read.
     fn plain(text: &LineText, known: &Known, doc: &Doc, weight: &Weight) -> Shape {
-        let signs: Vec<Shown> = match text {
+        let (items, signs): (Vec<usize>, Vec<Shown>) = match text {
             LineText::Text(text) => {
-                let typed = text.chars().filter(|c| !is_ignorable(*c));
-                typed.map(|c| doc.letter(c).map_or(Shown::Missing(c), |n| Shown::Glyph(Arc::clone(n)))).collect()
+                let typed = text.chars().enumerate().filter(|(_, c)| !is_ignorable(*c));
+                typed.map(|(i, c)| (i, doc.letter(c).map_or(Shown::Missing(c), |n| Shown::Glyph(Arc::clone(n))))).unzip()
             }
-            LineText::Glyphs(names) => names.iter().map(|n| Shown::Glyph(n.as_str().into())).collect(),
+            LineText::Glyphs(names) => names.iter().enumerate().map(|(i, n)| (i, Shown::Glyph(n.as_str().into()))).unzip(),
         };
         let names: Option<Vec<Arc<str>>> = signs
             .iter()
@@ -132,14 +157,23 @@ impl Shape {
         let piece = |(i, shown): (usize, Shown)| {
             let mark = matches!(&shown, Shown::Glyph(name) if known.stands_on(name));
             let on = puts.as_ref().and_then(|p| p.get(i)).and_then(|p| p.on.clone());
-            Piece { shown, lead: 0.0, y: 0.0, extra: (!mark).then_some(0.0), on }
+            let item = items.get(i).copied().unwrap_or(i);
+            Piece { shown, item, within: false, lead: 0.0, y: 0.0, extra: (!mark).then_some(0.0), on }
         };
-        Shape::told(signs.into_iter().enumerate().map(piece).collect(), known)
+        Shape::told(signs.into_iter().enumerate().map(piece).collect(), known, Vec::new())
     }
 
-    fn told(pieces: Vec<Piece>, known: &Known) -> Shape {
+    fn told(mut pieces: Vec<Piece>, known: &Known, mut within: Vec<Arc<str>>) -> Shape {
         let lacks = pieces.iter().any(|p| matches!(p.shown, Shown::Missing(_)));
-        let loose = |p: &Piece| p.on.is_none() && matches!(&p.shown, Shown::Glyph(name) if known.stands_on(name));
+        for p in pieces.iter_mut().filter(|p| p.on.is_none()) {
+            if let Shown::Glyph(name) = &p.shown
+                && let Some(at) = within.iter().position(|w| stem(w) == stem(name))
+            {
+                within.swap_remove(at);
+                p.within = true;
+            }
+        }
+        let loose = |p: &Piece| p.is_loose(known);
         let state = if lacks {
             State::Lacks
         } else if pieces.len() > 1 && pieces.iter().any(loose) {
@@ -151,21 +185,37 @@ impl Shape {
     }
 
     pub fn names(&self) -> impl Iterator<Item = &Arc<str>> {
-        self.pieces.iter().filter_map(|p| match &p.shown {
-            Shown::Glyph(name) => Some(name),
-            Shown::Missing(_) => None,
-        })
+        self.pieces.iter().filter_map(Piece::name)
     }
 
-    /// The first mark without a place, and the glyph it was meant for: the nearest one that is no mark.
+    /// The glyph the letter shows as: the first that is no mark, which may be a form of it or the letter without its dots.
+    pub fn letter(&self, known: &Known) -> Option<&Arc<str>> {
+        self.names().find(|n| !known.is_mark(n)).or_else(|| self.names().find(|n| !known.stands_on(n)))
+    }
+
+    /// The first mark without a place, and the glyph it was meant for.
     pub fn loose(&self, known: &Known) -> Option<(Arc<str>, Arc<str>)> {
-        let mut letters = self.names().filter(|n| !known.stands_on(n));
-        let letter = letters.next()?;
-        let mark = self.pieces.iter().filter(|p| p.on.is_none()).find_map(|p| match &p.shown {
-            Shown::Glyph(name) if known.stands_on(name) => Some(name),
-            _ => None,
-        })?;
-        Some((Arc::clone(letter), Arc::clone(mark)))
+        let mark = self.pieces.iter().filter(|p| p.is_loose(known)).find_map(Piece::name)?;
+        Some((Arc::clone(self.letter(known)?), Arc::clone(mark)))
+    }
+
+    /// Of every glyph, in the order of [`Laid::puts`], whether it is a mark without a place.
+    pub fn astray<'s>(&'s self, known: &'s Known) -> impl Iterator<Item = bool> + 's {
+        self.pieces.iter().filter(|p| p.name().is_some()).map(move |p| p.is_loose(known))
+    }
+
+    /// Which glyph of the line wears the mark `mark`, or the form of it that stands there: `Some(None)` when none does.
+    /// `None` when no mark stands there, as where letter and mark became one drawing.
+    pub fn wearer(&self, known: &Known, mark: &str) -> Option<Option<&Arc<str>>> {
+        let marks = || self.pieces.iter().filter(|p| !p.within && p.name().is_some_and(|n| known.is_mark(n)));
+        let one = marks().find(|p| p.name().is_some_and(|n| **n == *mark));
+        let one = one.or_else(|| marks().find(|p| p.name().is_some_and(|n| stem(n) == stem(mark)))).or_else(|| marks().next())?;
+        Some(one.on.as_ref().and_then(|on| self.pieces.get(on.glyph)).and_then(Piece::name))
+    }
+
+    /// Whether the character `item` of the line shows as the glyph `name`, by itself or with others.
+    pub fn shows(&self, item: usize, name: &str) -> bool {
+        self.pieces.iter().any(|p| p.item == item && p.name().is_some_and(|n| **n == *name))
     }
 
     /// The line at a weight, with the places as `known` has them.
@@ -253,6 +303,14 @@ impl Laid {
         let scale = most.min(fits);
         let at = rect.center() + egui::vec2(-((x0 + x1) / 2.0) as f32 * scale, ((y0 + y1) / 2.0) as f32 * scale);
         self.draw(ui, cx, at, scale, colour, lacks);
+    }
+}
+
+/// The marks the letters of `text` are drawn with.
+fn within(text: &LineText, known: &Known, doc: &Doc) -> Vec<Arc<str>> {
+    match text {
+        LineText::Text(text) => text.chars().filter_map(|c| doc.letter(c)).flat_map(|n| known.marks_within(n)).collect(),
+        LineText::Glyphs(names) => names.iter().flat_map(|n| known.marks_within(n)).collect(),
     }
 }
 
@@ -344,7 +402,7 @@ impl Shapes {
                     || Shape::plain(text, known, &doc, weight),
                     |line| {
                         let typed = matches!(text, LineText::Text(t) if t.contains(CIRCLE));
-                        Shape::of(line, known, weight, circle.filter(|_| !typed))
+                        Shape::of(line, known, weight, circle.filter(|_| !typed), within(text, known, &doc))
                     },
                 );
                 self.kept.insert(text.clone(), Rc::new(shape));

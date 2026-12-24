@@ -1,8 +1,11 @@
 //! States in short: an icon with a number at the thing it is about. `link` and a count is how many letters move along,
 //! `link-broken` is one that stands alone, `warning` is something that is missing.
 
+use std::sync::Arc;
+
 use egui::{Align2, Color32, Id, Pos2, Rect, Response, Ui, pos2, vec2};
 
+use crate::places::PlaceCx;
 use crate::places::kit::{Icon, icon, lay, lay_line, press, say};
 use crate::places::tokens::{Look, bold, font, gap, size};
 
@@ -63,6 +66,32 @@ impl Badge {
         ui.painter().rect_filled(rect, look.radius_chip, if enabled && response.hovered() { look.hover } else { look.soft });
         self.paint(ui, rect, true);
         response.on_hover_text(name)
+    }
+}
+
+/// The width of a mark drawn beside a name.
+pub const SIGN: f32 = 22.0;
+
+/// The mark `mark` small in the middle of `rect`.
+pub fn sign(ui: &Ui, cx: &PlaceCx<'_>, rect: Rect, mark: &str) {
+    let drawn = cx.view.get(mark);
+    let Some(b) = drawn.bounds else { return };
+    let room = rect.shrink(3.0);
+    // As large as beside a letter of 40 points, or as fits.
+    let fits = (room.width() / b.width().max(1.0) as f32).min(room.height() / b.height().max(1.0) as f32);
+    let (scale, middle) = (fits.min(40.0 / cx.view.em() as f32), b.center());
+    let origin = pos2(rect.center().x - middle.x as f32 * scale, rect.center().y + middle.y as f32 * scale);
+    cx.ink.letter(ui.painter(), &drawn, origin, scale, Look::of(ui).ink);
+}
+
+/// [`fact`] for an anchor: a mark that sits there stands beside a name that says nothing (`m13`).
+pub fn anchor(ui: &mut Ui, cx: &PlaceCx<'_>, icon: Icon, words: &str, mark: Option<&Arc<str>>, end: &str) {
+    let top = ui.cursor().min;
+    fact(ui, icon, words, end);
+    if let Some(mark) = mark {
+        let wide = lay(ui.painter(), words, font(size::TEXT), Look::of(ui).text).size().x;
+        let left = top.x + size::icon() + gap::S + wide + gap::XS;
+        sign(ui, cx, Rect::from_min_size(pos2(left, top.y), vec2(SIGN, size::control())), mark);
     }
 }
 

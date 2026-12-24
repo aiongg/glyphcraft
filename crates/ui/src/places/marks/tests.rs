@@ -454,7 +454,7 @@ fn a_dotted_circle_that_was_not_typed_says_that_nobody_writes_this() {
     let circle: std::sync::Arc<str> = "dottedCircle".into();
     let glyph = |name: &str, item: usize| StringGlyph { shown: Shown::Glyph(name.into()), item, x: 0.0, y: 0.0, advance: 500.0, on: None };
     let line = StringLine { glyphs: vec![glyph("n", 0), glyph("dottedCircle", 1)], ..StringLine::default() };
-    let state = |circle: Option<&std::sync::Arc<str>>| Shape::of(&line, &known, &doc.weights[0], circle).state;
+    let state = |circle: Option<&std::sync::Arc<str>>| Shape::of(&line, &known, &doc.weights[0], circle, Vec::new()).state;
     assert_eq!((state(Some(&circle)), state(None)), (State::Unwritten, State::Sits));
 }
 
@@ -581,4 +581,98 @@ fn letters_without_case_follow_the_alphabet_and_an_apostrophe_comes_after_the_ma
     assert_eq!(rows, ["alef-hb", "bet-hb", "vavvav-hb"]);
     let table = super::table::Rows::of(&known);
     assert_eq!(table.rows.iter().map(|r| &*r.mark).collect::<Vec<_>>(), ["dagesh-hb", "apostrophemod"]);
+}
+
+fn glyph(name: &str, item: usize, on: Option<(usize, &str, &str)>) -> glyphcraft_textlayout::strings::StringGlyph {
+    use glyphcraft_textlayout::strings::{Held, Shown, StringGlyph};
+    let on =
+        on.map(|(glyph, at, by)| Held { glyph, anchor: at.into(), anchor_at: (0.0, 0.0), mark: by.into(), mark_at: (0.0, 0.0), offset: (0.0, 0.0) });
+    StringGlyph { shown: Shown::Glyph(name.into()), item, x: 0.0, y: 0.0, advance: 0.0, on }
+}
+
+/// A font may take a letter apart: a mark it is drawn with stands where the font puts it and lacks no place, one that is
+/// typed does. From right to left the marks come before the letter.
+#[test]
+fn a_mark_a_letter_is_drawn_with_lacks_no_place() {
+    use super::shaped::{Shape, State};
+    use glyphcraft_textlayout::strings::StringLine;
+    let mut t = window();
+    letter(&mut t, "reh-ar", "bottom");
+    for (name, by) in [("kasra-ar", "_bottom"), ("shadda-ar", "_top"), ("fatha-ar", "_top")] {
+        mark(&mut t, name, by, 50.0, 0.0);
+    }
+    go(&mut t, json!({"place": "marks"}));
+    let (doc, known) = known(&t);
+    let shape = |first: (&str, Option<(usize, &str, &str)>)| {
+        let glyphs = vec![glyph(first.0, 0, first.1), glyph("shadda-ar", 0, None), glyph("reh-ar", 0, None)];
+        Shape::of(&StringLine { glyphs, ..StringLine::default() }, &known, &doc.weights[0], None, vec!["shadda-ar".into()])
+    };
+    let held = shape(("kasra-ar", Some((2, "bottom", "_bottom"))));
+    assert_eq!((held.state, held.letter(&known).map(|n| &**n)), (State::Sits, Some("reh-ar")));
+    assert_eq!(held.wearer(&known, "kasra-ar").flatten().map(|n| &**n), Some("reh-ar"));
+    let loose = shape(("fatha-ar", None));
+    assert_eq!(loose.loose(&known).map(|(l, m)| (l.to_string(), m.to_string())), Some(("reh-ar".into(), "fatha-ar".into())));
+}
+
+/// Missing agrees with the sheet: a letter the font sets as another glyph that has the place lacks none, and neither
+/// figures nor characters that show a mark by itself are listed.
+#[test]
+fn missing_lists_no_letter_whose_mark_sits_and_no_picture_of_a_mark() {
+    let mut t = window();
+    letter(&mut t, "reh-ar", "bottom");
+    mark(&mut t, "kasra-ar", "_bottom", 50.0, 0.0);
+    // Without the place: one the font sets as reh, one it leaves alone, and the spacing form of a mark.
+    for (name, code) in [("rehLike", "0692"), ("waw-ar", "0648"), ("kasraShown", "FE7A")] {
+        run(&mut t, "glyph.newGlyph", json!({"name": name, "unicodes": [code]}));
+        for layer in masters(&t.app.session) {
+            run(&mut t, "path.addRectangle", json!({"glyph": name, "layer": layer, "x": 0, "y": 0, "width": 300, "height": 400}));
+        }
+    }
+    run(&mut t, "font.features.addFeature", json!({"tag": "ccmp", "automatic": false, "code": "sub rehLike by reh-ar;"}));
+    go(&mut t, json!({"place": "marks", "page": "missing"}));
+    t.frames(4);
+    element(&mut t, "waw-ar");
+    assert!(found(&mut t, "rehLike").is_none(), "its mark sits on reh");
+    assert!(found(&mut t, "kasraShown").is_none(), "it is a mark");
+}
+
+/// A combination with a mark that would hang out of the paper moves up, and one higher than the paper gets smaller; one
+/// that has room stands where every letter does.
+#[test]
+fn the_large_picture_shows_all_its_marks() {
+    use super::one::stands;
+    let room = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), vec2(800.0, 600.0));
+    let at = |low: f64, high: f64, size: f32, moved: bool| stands(room, 1000.0, 330.0, (low, high), size, moved);
+    let reach = |(size, base): (f32, f32), low: f64, high: f64| (base - high as f32 * size / 1000.0, base - low as f32 * size / 1000.0);
+    assert_eq!(at(0.0, 700.0, 440.0, false), (440.0, 445.0));
+    let below = at(-700.0, 300.0, 440.0, false);
+    assert!(below.0 == 440.0 && reach(below, -700.0, 300.0).1 <= 600.0, "{below:?}");
+    let tall = at(-700.0, 1000.0, 440.0, false);
+    let (top, bottom) = reach(tall, -700.0, 1000.0);
+    assert!(tall.0 < 440.0 && top >= 0.0 && bottom <= 600.0, "{tall:?}");
+    assert_eq!(at(-700.0, 1000.0, 900.0, false).0, 900.0, "a size the person chose");
+    assert_eq!(at(-700.0, 1000.0, 440.0, true).0, 440.0, "a view the person moved");
+}
+
+/// Edit opens at the combination in a word, not at the letter alone.
+#[test]
+fn from_a_combination_edit_opens_the_same_form_in_a_word() {
+    let mut t = accented();
+    go(&mut t, json!({"place": "marks", "page": "combinations"}));
+    press(&mut t, "n\u{301}");
+    let lead = {
+        let mut places = t.app.places.take().unwrap();
+        let lead = places.with(&mut t.app, false, |place, _| place.leads());
+        t.app.places = Some(places);
+        lead.unwrap()
+    };
+    assert_eq!(lead["glyph"], "n");
+    let word: Vec<char> = lead["word"].as_str().unwrap().chars().collect();
+    let item = usize::try_from(lead["item"].as_u64().unwrap()).unwrap();
+    assert!(matches!(word[item], 'n' | '\u{144}'), "{lead}");
+    press(&mut t, "Edit");
+    t.frames(4);
+    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], "edit");
+    let places = t.app.places.as_ref().unwrap();
+    assert_eq!(&*places.active().focus.glyph, "n");
 }

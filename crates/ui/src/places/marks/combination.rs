@@ -8,12 +8,12 @@ use egui::{Ui, pos2, vec2};
 use glyphcraft_engine::cmd::text_preview_lines::LineText;
 use serde_json::{Value, json};
 
-use super::badge::fact;
-use super::grid::Sign;
+use super::badge::{anchor, fact};
+use super::grid::{Joint, Sign};
 use super::known::Known;
 use super::ready::{spelled, whole};
 use super::shaped::{Laid, State};
-use super::sheet::shown;
+use super::sheet::{Lead, shown};
 use super::{Marks, MarksWords, Mode, edit, fill, note, table};
 use crate::places::kit::{self, Icon};
 use crate::places::shared::line::Cluster;
@@ -28,8 +28,26 @@ const LETTER: f32 = 190.0;
 const WORDS: usize = 4;
 const WORD: f32 = 52.0;
 const WORD_LETTER: f32 = 34.0;
+/// Most letters tried beside one that joins, and most words made of them.
+const BESIDE: usize = 24;
+const MADE: usize = 2;
 /// Longest word shown, in characters.
 const LONGEST: usize = 16;
+
+/// The places of `sought` in `word`, counted in characters.
+fn places_in(word: &str, sought: &str) -> Vec<usize> {
+    let starts = word.match_indices(sought).map(|(at, _)| at);
+    starts.filter_map(|at| Some(word.get(..at)?.chars().count())).collect()
+}
+
+/// A word in which `typed`, a letter with its marks, stands as `joint` says if `beside` joins it, and where it stands there.
+fn joined(typed: &str, beside: char, joint: Joint) -> (String, usize) {
+    match joint {
+        Joint::Start => (format!("{typed}{beside}"), 0),
+        Joint::Middle => (format!("{beside}{typed}{beside}"), 1),
+        Joint::Alone | Joint::End => (format!("{beside}{typed}"), 1),
+    }
+}
 
 impl Marks {
     pub(super) fn combination_pane(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &MarksWords) {
@@ -76,7 +94,7 @@ impl Marks {
                 fact(ui, Icon::Warning, words.no_place.as_str(), "");
                 return;
             };
-            fact(ui, Icon::Warning, &words.place(spot), &self.name(known, glyph, cx));
+            anchor(ui, cx, Icon::Warning, &words.place(spot), words.sign(known, spot), &self.name(known, glyph, cx));
             give = kit::button(ui, words.give_one.as_str(), true, true).clicked();
         });
         if let Some((glyph, spot)) = lack.filter(|_| give) {
@@ -176,16 +194,42 @@ impl Marks {
         }
         let typed: String = codes.iter().filter_map(|c| char::from_u32(*c)).collect();
         let sought = spelled(&known.data, &codes, |c| cx.view.doc.letter(c).is_some());
+        let held = self.sheet.line();
+        let grid = self.sheet.grid(known, cx);
+        self.sheet.shape(vec![held.clone()], known, cx);
+        let form = self.sheet.shapes.get(&held).and_then(|s| s.letter(known).cloned());
         let found = self.sheet.words.holding(cx, &sought);
         // What stands in for a word is Latin: other scripts get their own letter around the combination.
         let latin = signs.first().and_then(|s| s.glyph.as_ref()).and_then(|g| known.script(g)).as_deref() == Some("latin");
         let fits = |w: &&String| w.chars().count() <= LONGEST && (latin || !w.chars().any(|c| c.is_ascii_alphabetic()));
-        let mut list: Vec<String> = found.iter().filter(fits).take(WORDS).cloned().collect();
+        let mut list: Vec<(String, usize)> = Vec::new();
+        if let Some(form) = form.as_ref().filter(|_| grid.joins) {
+            // A letter that joins has the form one looks at only in some words, and only at some of its places there.
+            let all: Vec<(String, Vec<usize>)> = found.iter().filter(fits).map(|w| (w.clone(), places_in(w, &sought))).collect();
+            list = self.in_form(all, form, WORDS, known, cx);
+            if list.is_empty() {
+                let mut beside: Vec<char> = typed.chars().take(1).collect();
+                beside.extend(grid.rows.iter().filter_map(|r| r.first()?.char()).take(BESIDE));
+                let joint = self.sheet.joint;
+                let all = beside.into_iter().map(|c| joined(&typed, c, joint)).map(|(word, at)| (word, vec![at])).collect();
+                list = self.in_form(all, form, MADE, known, cx);
+            }
+        } else {
+            list.extend(found.iter().filter(fits).take(WORDS).map(|w| (w.clone(), places_in(w, &sought).first().copied().unwrap_or(0))));
+        }
         if list.is_empty() {
             let letter: String = typed.chars().take(1).collect();
-            list = vec![format!("{letter}{typed}{letter}"), format!("{typed}{typed}")];
+            list = match self.sheet.joint {
+                Joint::Alone => vec![(format!("{letter}{typed}{letter}"), 1), (format!("{typed}{typed}"), 0)],
+                // No letter here joins it so: by itself, in its form.
+                _ => match &held {
+                    LineText::Text(line) => vec![(line.clone(), line.chars().position(|c| typed.starts_with(c)).unwrap_or(0))],
+                    LineText::Glyphs(_) => Vec::new(),
+                },
+            };
         }
-        let lines: Vec<LineText> = list.into_iter().map(LineText::Text).collect();
+        self.sheet.lead = form.zip(list.first().cloned()).map(|(glyph, (word, item))| Lead { line: held, glyph, word, item });
+        let lines: Vec<LineText> = list.into_iter().map(|(word, _)| LineText::Text(word)).collect();
         self.sheet.shape(lines.clone(), known, cx);
         cx.section(ui, "marks words", words.in_words.as_str(), None, false, |ui, cx| {
             let look = Look::of(ui);
@@ -196,6 +240,27 @@ impl Marks {
                 laid.draw(ui, cx, pos2(rect.left(), rect.top() + WORD * 0.68), scale, look.ink, look.pale);
             }
         });
+    }
+
+    /// Those of `all`, each a word with the places the combination stands at, where its letter shows as the glyph `form`:
+    /// at most `most`, with the first such place.
+    fn in_form(&mut self, all: Vec<(String, Vec<usize>)>, form: &str, most: usize, known: &Rc<Known>, cx: &mut PlaceCx<'_>) -> Vec<(String, usize)> {
+        self.sheet.shape(all.iter().map(|(word, _)| LineText::Text(word.clone())).collect(), known, cx);
+        let at = |word: &str, places: &[usize]| {
+            let shape = self.sheet.shapes.get(&LineText::Text(word.to_string()))?;
+            places.iter().copied().find(|item| shape.shows(*item, form))
+        };
+        all.into_iter().filter_map(|(word, places)| at(&word, &places).map(|item| (word, item))).take(most).collect()
+    }
+
+    /// Where Edit opens from here: the combination in the form and the word it was looked at.
+    pub(super) fn lead(&self) -> Value {
+        let line = self.sheet.line();
+        // The words are in the pane, which may be hidden: then there is only the letter one holds.
+        match self.sheet.lead.as_ref().filter(|l| matches!(self.mode, Mode::Sheet | Mode::One) && l.line == line) {
+            Some(lead) => json!({ "glyph": &*lead.glyph, "word": lead.word, "item": lead.item }),
+            None => Value::Null,
+        }
     }
 
     /// The held combination at a weight of the row.
