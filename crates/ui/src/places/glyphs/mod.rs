@@ -661,6 +661,8 @@ impl Glyphs {
     fn follow(&mut self, width: f32, cx: &mut PlaceCx<'_>, words: &GlyphsWords, kinds: &LetterWords) {
         let arrived = std::mem::take(&mut self.arrived);
         if let Some(first) = arrived.first().cloned() {
+            // Laid for the font as it is now, so that only a set that hides the glyph is cleared.
+            self.lay(width, cx, words, kinds);
             self.reveal(&first, width, cx, words, kinds);
             self.choose(arrived, &first, cx);
             return;
