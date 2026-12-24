@@ -129,7 +129,7 @@ A folder in `edit/` with a `DEF`, a line in `TOOLS` (`tool.rs`), its button in `
 - **Paint** with `under` (between the height lines and the letters), `behind` (letters behind those of the texts, over what
   `under` painted) and `over` (numbers, handles, fields; ids from `cx.slot`). Only lines of `laid.seen(&eye)`. With Space
   held none of them is called.
-- **Panels.** `options`; `right`, the content of Properties while the tool is on; `left` of Kern, the panel Kerning; `keys`,
+- **Panels.** `options`; `right`, the content of Properties while the tool is on; `left` and `kern` of Kern, the panel Kerning; `keys`,
   and what the row of weights says.
 - **Letters between those of the texts**, which are no part of them, come from `canvas.surround` (Space: the letters one
   compares with). Such a letter has no items (`Letter::is_around`) and no `Spot`. To find a letter of the text by its name
@@ -190,14 +190,22 @@ of paths with colors and the kept selections.
 **Text** (`edit/words/`) offers texts: from its field (`/name` for a letter without a character), words of the word lists,
 the sample strings of the settings, and the person's own, kept in the font as `edit.mine` or on this computer. A press
 keeps the held letter, so the rows stay where they are while one tries several. `Lines` (`words/rows.rs`) draws a list of
-texts in the font and asks only for the rows in view. Lists of pairs from a file and Auto Kern on them are in
-Pairs & Phrases, under Window › More.
+texts in the font and asks only for the rows in view. Auto Kern on a list of pairs from a file and
+lists of phrases are in Pairs & Phrases, under Window › More.
 
-**Kerning Preview** (`edit/kern/sheet.rs`) draws every pair that gets the kerning of the held pair, the closest first and
-those that touch in red, with the number of both over them. Two letters whose groups are kerned well can still collide
-when one has an accent; this is where one sees it. A press holds the pair with Kern on; a right click has what Kerning offers
-for one pair, and the exceptions. It is closed at first; A shows and hides it while Kern is on. Of large groups each pass
-measures some thousand pairs more (`Found::go_on`), and the count of touching ones grows until all are measured.
+**Kerning** (`edit/kern/panel.rs`) has three tabs. Its content is the Kerning tool's, whatever tool is on.
+
+- *Pairs* (`list.rs`): a search, which pairs and their order, and each pair with a field for its value and a check. The
+  check is a mark one sets and takes away; a pair one leaves for another gets it too. A value typed or dragged at one of
+  several chosen pairs goes to all of them.
+- *Groups* (`groups_tab.rs`): the groups of a side. G brings it in front while Kerning is on.
+- *Collisions* (`sheet.rs`) draws the pairs that get the kerning of the held pair, the closest first and those that touch in
+  red. Two letters whose groups are kerned well can still collide when one has an accent; this is where one sees it. A
+  press holds the pair with Kerning on, and Properties makes an exception of it. A brings the tab in front. Of large groups
+  each pass measures some thousand pairs more (`Found::go_on`), and the count grows until all are measured.
+
+**The held pair, in Properties** (`edit/kern/form.rs`, called by `properties/p20_pair.rs`): its value, for each of its
+glyphs whether it is kerned with its group or as an exception, the glyphs of the group, and the exceptions of both groups.
 
 **The workspace one begins with:** the rail and Glyphs at the left, with Kerning behind it; Properties over Layers at the
 right; the axes under the canvas. Between the canvas and Properties stands a column of icons: Transform and Text; Preview;
