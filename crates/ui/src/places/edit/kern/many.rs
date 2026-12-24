@@ -216,6 +216,10 @@ impl Kern {
             return false;
         }
         let words = Env::of(ui).words::<KernToolWords>();
+        if press.key == Key::Escape && self.list.part.is_some() {
+            self.list.part = None;
+            return true;
+        }
         if self.idle_shows() {
             return self.idle_key(press, cx, &words);
         }

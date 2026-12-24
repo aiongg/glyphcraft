@@ -3,9 +3,10 @@
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::runtime::focus::{self, FocusRequest};
 use craft::ui::text::TextField;
-use egui::{Context, Id, Key, Rect, Response, Ui};
+use egui::{Context, Id, Key, Rect, Response, Ui, vec2};
 
 use super::part;
+use crate::places::tokens::size;
 
 /// Most characters a field of the window takes.
 const LIMIT: usize = 4_000;
@@ -45,10 +46,15 @@ pub fn enter_ended(ctx: &Context) -> bool {
     ctx.data(|d| d.get_temp::<u64>(ended())) == Some(pass)
 }
 
+/// The room of a field in `rect`: never lower than the field, which is as high as a control in every size of the interface.
+fn room(rect: Rect) -> Rect {
+    Rect::from_center_size(rect.center(), vec2(rect.width(), rect.height().max(size::control())))
+}
+
 /// A field in `rect` that shows `text` and gives what was typed once it is entered. Escape puts the text back. `take`
 /// asks the keyboard into it: pass it until [`Typed::has_focus`] says it is there.
 pub fn typed(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &str, placeholder: &str, take: bool) -> Typed {
-    part(ui, rect, id, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+    part(ui, room(rect), id, egui::Layout::left_to_right(egui::Align::Center), |ui| {
         let mut field = TextField::new(name.to_string(), Bind::given(text.to_string()))
             .placeholder(placeholder.to_string())
             .select_on_focus()
@@ -68,7 +74,7 @@ pub fn typed(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &str, placeholde
 
 /// A field in `rect` that changes `text` as one types; `take` as in [`typed`].
 pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, take: bool) -> Typed {
-    part(ui, rect, id, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+    part(ui, room(rect), id, egui::Layout::left_to_right(egui::Align::Center), |ui| {
         let before = text.clone();
         let mut field = TextField::search(name.to_string(), Bind::bound(&mut *text))
             .placeholder(name.to_string())
