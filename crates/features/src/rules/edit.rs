@@ -406,7 +406,8 @@ fn made_with(rules: &EntryRules, index: usize) -> Option<&Made> {
 /// anew only when it gains or loses a kind of part (letters around it, results).
 pub fn change(code: &str, rule: &Rule, change: &Change) -> Result<Edited, String> {
     match rule.kind {
-        RuleKind::Position => return Err("moving and spacing rules can't be changed here yet: change it in the code".into()),
+        // `ignore pos` too.
+        _ if rule.position.is_some() => return Err("moving and spacing rules can't be changed here yet: change it in the code".into()),
         RuleKind::Lookup => return Err("this rule runs a named lookup: change the rules of the lookup, or the code".into()),
         RuleKind::Text => return Err("this part of the code can't be read as a rule: change it in the code".into()),
         _ => {}
