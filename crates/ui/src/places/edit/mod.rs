@@ -859,6 +859,9 @@ impl Edit {
             });
             self.pressed = None;
         }
+        if button != self.button {
+            self.shows = false;
+        }
         self.on = at;
         self.turn_to(button);
         self.tool(|tool, canvas| tool.take(button, canvas, cx));

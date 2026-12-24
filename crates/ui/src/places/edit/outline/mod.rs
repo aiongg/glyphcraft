@@ -326,7 +326,8 @@ impl Tool for Outline {
     fn right(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         if matches!(self.button, Some("hint" | "interpolate")) {
             options::values(ui, cx);
-        } else if canvas.held().is_some() {
+        }
+        if canvas.held().is_some() {
             if canvas.layers.color.here(cx, Look::of(ui)).is_some_and(|here| !here.layers().is_empty()) {
                 inset(ui, gap::L, |ui| {
                     ui.add_space(gap::S);
