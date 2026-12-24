@@ -15,6 +15,7 @@ use super::tree::{Item, Key, versions};
 use super::{Layers, PaneWords, batch, edit_sketch, name_of, note, shown, step, take};
 use crate::places::PlaceCx;
 use crate::places::edit::Edit;
+use crate::places::edit::color::gaps;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{self, Edge, IconButton, MenuRow, Strip, StripPick, Text};
 use crate::places::properties::Thing as Chosen;
@@ -518,6 +519,9 @@ impl Layers {
                     "users" => self.users = Some(c.glyph.as_str().into()),
                     _ => cx.run("component.decompose", json!({ "glyph": glyph.name, "layer": on, "components": [i] })),
                 }
+            }
+            ("missing", Key::Colors) => {
+                batch(cx, "Add Missing Color Layers", gaps(&font, glyph).into_iter().flat_map(|gap| gap.steps).collect());
             }
             ("unbackground", _) => batch(cx, words.outline.as_str(), across(glyph, master, true, &shapes_of(glyph, master, true))),
             ("trace", _) => {

@@ -278,6 +278,42 @@ impl<'a> Fills<'a> {
         steps
     }
 
+    /// How thick the stroke of its paths is, 0 without one; `None` when they differ.
+    pub fn thickness(&self) -> Option<f64> {
+        let width = |attrs: &ShapeAttrs| match &attrs.stroke_width {
+            None => Some(0.0),
+            Some(Dimension::Number(width)) => Some(width.max(0.0)),
+            Some(Dimension::Expression(_)) => None,
+        };
+        shared(self.shown().map(width)).flatten()
+    }
+
+    /// Makes the stroke of its paths as thick as `to`. A path that gets its first one stays filled, and the stroke is as
+    /// opaque as the path.
+    pub fn thicken(&self, to: f64) -> Vec<Value> {
+        let mut steps = Vec::new();
+        for layer in &self.layers {
+            for (i, path) in paths(layer).filter(|(_, path)| to > 0.0 && !has_stroke(&path.info.attrs)) {
+                let attrs = &path.info.attrs;
+                // Without a color of its own a path with a stroke is not filled.
+                if attrs.gradient.is_none()
+                    && attrs.fill_color.is_none()
+                    && let Some(color) = fill(attrs)
+                {
+                    steps.push(self.step(layer, &[i], "attributes.setFillColor", json!({ "color": written(color) })));
+                }
+                if attrs.stroke_color.is_none_or(|color| alpha(&color) <= 0.0) {
+                    let share = Some(opacity(attrs)).filter(|share| *share > 0.0).unwrap_or(1.0);
+                    let color = with_alpha(Color::Rgba(Rgba::BLACK.to_f64()), share);
+                    steps.push(self.step(layer, &[i], "attributes.setStrokeColor", json!({ "color": written(color) })));
+                }
+            }
+            let all: Vec<usize> = paths(layer).map(|(i, _)| i).collect();
+            steps.push(self.step(layer, &all, "attributes.setStrokeWidth", json!({ "width": to })));
+        }
+        steps
+    }
+
     /// Where its linear gradients go, in degrees counterclockwise from the right; `None` when they differ.
     pub fn angle(&self) -> Option<f64> {
         let paths = self.layers.first().copied().into_iter().flat_map(paths);

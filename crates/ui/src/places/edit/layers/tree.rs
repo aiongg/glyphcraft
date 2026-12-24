@@ -10,9 +10,9 @@ use glyphcraft_engine::cmd::{drawing_group, is_drawing_layer};
 use glyphcraft_model::{Font, Glyph, Layer, Shape, fc_keys};
 
 use super::special::{self, Reach};
-use super::{Layers, PaneWords, behind, is_special, is_version, name_of, shown};
+use super::{Layers, PaneWords, behind, is_special, is_version, name_of, peek, shown};
 use crate::places::PlaceCx;
-use crate::places::edit::color::{ColorWords, Paint, name_of as color_name};
+use crate::places::edit::color::{ColorWords, Paint, gaps, name_of as color_name};
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{self, Edge, HeadIcon, LayerRow, LayerTurn};
 use crate::places::shared::store::Drawn;
@@ -65,8 +65,10 @@ pub(super) struct Item {
     pub lock: Option<bool>,
     pub thumb: Thumb,
     pub renames: bool,
-    /// The name of the sign that lists the glyphs using a component, on the row of one.
-    pub users: Option<String>,
+    /// The key that shows and hides it.
+    pub key_name: &'static str,
+    /// A sign that can be pressed: its id among the rows of the menu, and its name.
+    pub sign: Option<(&'static str, Icon, String)>,
 }
 
 impl Item {
@@ -81,7 +83,8 @@ impl Item {
             lock: None,
             thumb: Thumb::None,
             renames: false,
-            users: None,
+            key_name: "",
+            sign: None,
         }
     }
 }
@@ -175,7 +178,7 @@ impl Layers {
             item.lock = locked;
             item.renames = renames;
             if let Shape::Component(c) = shape {
-                item.users = Some(format!("Show Glyphs Using {}", cx.view.doc.show(&c.glyph)));
+                item.sign = Some(("users", Icon::Grid, format!("Show Glyphs Using {}", cx.view.doc.show(&c.glyph))));
             }
             item.thumb = pictures.drawn.get(i).map_or(Thumb::None, |d| Thumb::Drawn(Rc::clone(d), None));
             out.push(item);
@@ -245,14 +248,20 @@ impl Layers {
         let look = Look::of(ui);
         let Some(here) = self.color.here(cx, look) else { return };
         let layers = here.layers();
-        if layers.is_empty() {
+        let gaps = gaps(&here.font, &here.glyph);
+        if layers.is_empty() && gaps.is_empty() {
             return;
         }
         let words = Env::of(ui).words::<ColorWords>();
         let title = Env::of(ui).words::<PaneWords>();
         let mut group = Item::new(Key::Colors, 0, title.color.as_str());
-        group.fold = Some(self.open(&Key::Colors));
-        group.eye = Some(layers.iter().any(|(l, _)| !self.color.hides(&l.id)));
+        group.fold = (!layers.is_empty()).then(|| self.open(&Key::Colors));
+        group.eye = group.fold.map(|_| layers.iter().any(|(l, _)| !self.color.hides(&l.id)));
+        // The masters that lack color layers another one has.
+        group.value = gaps.iter().map(|gap| format!("{}: +{}", gap.weight, gap.missing)).collect::<Vec<_>>().join(", ");
+        if gaps.iter().any(|gap| !gap.steps.is_empty()) {
+            group.sign = Some(("missing", Icon::Warning, "Add Missing Color Layers".to_string()));
+        }
         group.thumb = Thumb::Icon(Icon::ColorLayer);
         let open = group.fold == Some(true);
         out.push(group);
@@ -292,6 +301,7 @@ impl Layers {
             item.thumb = self.behind.outline(font, &held, &layer.id).map_or(Thumb::None, |d| Thumb::Drawn(d, Some(look.good)));
             inside.push((drawing_group(layer).map(str::to_string), item));
         }
+        let kin = peek::kin(cx);
         for (i, entry) in self.behind.entries.clone().iter().enumerate() {
             let what = match &entry.from {
                 behind::Source::Here => String::new(),
@@ -310,6 +320,7 @@ impl Layers {
             let mut item = Item::new(Key::Behind(i), 1, name);
             item.value = value;
             item.eye = Some(entry.on);
+            item.key_name = self.key_of(i, &kin);
             item.thumb = match self.behind.resolve(cx, entry) {
                 Ok((drawn, _, _)) => Thumb::Drawn(drawn, Some(behind::color(entry.tint, look))),
                 Err(_) => Thumb::Icon(Icon::Warning),
@@ -415,6 +426,7 @@ impl Layers {
                 let mut row = LayerRow::new(&item.key, &item.name)
                     .depth(item.depth)
                     .value(&item.value)
+                    .key(item.key_name)
                     .on(lit.contains(&item.key))
                     .renaming(self.renaming.as_ref() == Some(&item.key))
                     .drop(edge)
@@ -429,8 +441,8 @@ impl Layers {
                 if let Some(on) = item.lock {
                     row = row.lock(on, if on { "Unlock Layer" } else { "Lock Layer" });
                 }
-                if let Some(name) = &item.users {
-                    row = row.icons(vec![HeadIcon::new("users", Icon::Grid, name)]);
+                if let Some((id, icon, name)) = &item.sign {
+                    row = row.icons(vec![HeadIcon::new(*id, *icon, name)]);
                 }
                 if item.key == Key::Drawing {
                     row = row.export(true, "Exported");
