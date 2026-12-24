@@ -160,6 +160,9 @@ fn a_save_writes_only_the_glyphs_that_were_edited() {
         assert_eq!(changed(&second, &third), ["equal.glif"], "{file}");
         let text = third.iter().find(|(k, _)| k.ends_with("equal.glif")).map(|(_, v)| String::from_utf8_lossy(v).into_owned()).unwrap();
         assert!(text.contains("ComponentInfo"), "{file}: {text}");
+        // The file as we wrote it holds no change of another program's.
+        let r = run(&mut s, "file.reviewExternalChanges", json!({}));
+        assert!(!r["glyphs"].as_array().unwrap().iter().any(|g| g["glyph"] == "equal"), "{file}: {r}");
         run(&mut s, "edit.undo", json!({}));
         run(&mut s, "file.save", json!({}));
         let undone = files(&path);
@@ -189,6 +192,48 @@ fn the_setting_that_disables_alignment_is_not_written_into_the_source() {
     let mut again = Session::new();
     run(&mut again, "file.open", json!({ "path": path }));
     assert_eq!(again.font().unwrap().info.settings.disables_automatic_alignment, Some(true));
+}
+
+/// Switched off again, the option leaves the composites that disagreed as drawn; a file that
+/// states the option keeps its own.
+#[test]
+fn switching_the_option_off_moves_no_composite_that_disagreed() {
+    let path = saved("open-keeps-option-off", "Kept.ufo");
+    let open = || {
+        let mut s = Session::new();
+        run(&mut s, "settings.set", json!({"id": "user.disableAutomaticAlignmentForImportedFiles", "value": true}));
+        run(&mut s, "file.open", json!({ "path": path }));
+        s
+    };
+    let mut s = open();
+    run(&mut s, "font.settings.set", json!({ "disableAutomaticAlignment": false }));
+    assert_eq!(placed(&s, "equal"), (500.0, STACKED.to_vec()));
+    run(&mut s, "spacing.setWidth", json!({ "glyphs": ["uni0410"], "value": 620 }));
+    assert_eq!(placed(&s, "uni04D2").0, 620.0, "the others are aligned");
+    run(&mut s, "file.save", json!({}));
+    let as_saved = files(&path);
+    let mut again = open();
+    assert_ne!(again.font().unwrap().info.settings.disables_automatic_alignment, Some(true));
+    run(&mut again, "file.save", json!({}));
+    assert_eq!(changed(&as_saved, &files(&path)), [""; 0]);
+}
+
+/// Alignment the user turns off by command is written, though the composite is where alignment
+/// puts it by now; an export of an unedited source states nothing opening worked out.
+#[test]
+fn alignment_the_user_chooses_is_written_and_what_opening_worked_out_is_not_exported() {
+    let path = saved("open-keeps-chosen", "Kept.ufo");
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": path }));
+    let out = path.parent().unwrap().join("export");
+    run(&mut s, "file.exportUfo", json!({ "destination": out }));
+    let stated = |dir: &Path| files(dir).iter().any(|(k, v)| k.ends_with("equal.glif") && String::from_utf8_lossy(v).contains("ComponentInfo"));
+    assert!(!stated(&out.join("any")), "the export");
+
+    run(&mut s, "component.disableAutomaticAlignment", json!({ "glyph": "equal" }));
+    run(&mut s, "file.save", json!({}));
+    assert!(stated(&path), "the choice");
+    assert_eq!(placed(&s, "equal"), (500.0, STACKED.to_vec()));
 }
 
 /// Save As in the formats that state alignment writes what opening worked out.
