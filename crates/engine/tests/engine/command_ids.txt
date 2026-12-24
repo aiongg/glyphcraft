@@ -406,6 +406,11 @@ settings.addWordList
 settings.setWordList
 settings.removeWordList
 settings.resetWordLists
+settings.listLanguages
+settings.addLanguage
+settings.setLanguage
+settings.removeLanguage
+settings.resetLanguages
 spaceCenter.layout
 spaceCenter.setValue
 spaceCenter.interpret
