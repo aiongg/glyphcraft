@@ -948,9 +948,9 @@ impl Canvas {
             return;
         }
         let (laid, whole) = time("text", || lay::lay(&self.stack, self.around.as_ref(), cx));
-        // Letters between two drawings are made after the pass that asked for them.
-        let made_later = laid.lines.iter().any(|line| line.view.weight().is_some_and(|w| w.drawn.is_none()));
-        self.whole = whole && (same || !made_later);
+        // Letters between two drawings are made after the pass that asked for them, and a pass may lay the texts out again.
+        let made = |line: &Line| line.letters.iter().all(|letter| letter.missing.is_some() || line.view.ready(&letter.name));
+        self.whole = whole && laid.lines.iter().all(made);
         self.laid = Rc::new(laid);
         self.from = Some(From { font: Arc::clone(&doc.font), weights: Rc::clone(&doc.weights), texts: self.stack.revision });
         self.settle_still();

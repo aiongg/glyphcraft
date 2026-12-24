@@ -247,6 +247,13 @@ impl Store {
         drawn
     }
 
+    /// Whether [`Store::get`] has the letter as the font has it now. One it does not have yet is made after the pass.
+    fn ready(&self, font: &Font, weight: &Weight, name: &str) -> bool {
+        weight.drawn.is_some()
+            || font.glyph(name).is_none()
+            || self.kept.borrow().get(&(key(weight), Arc::from(name))).is_some_and(|kept| kept.holds(font))
+    }
+
     fn nothing(&self) -> Rc<Drawn> {
         Rc::clone(self.empty.borrow_mut().get_or_insert_with(|| Rc::new(Drawn::new(BezPath::new(), 0.0))))
     }
@@ -277,6 +284,11 @@ impl View {
             Some(weight) => self.store.get(&self.doc.font, weight, name),
             None => self.store.nothing(),
         }
+    }
+
+    /// Whether [`View::get`] gives the letter `name` as the font has it now, and not one from before or an empty one.
+    pub fn ready(&self, name: &str) -> bool {
+        self.weight().is_none_or(|weight| self.store.ready(&self.doc.font, weight, name))
     }
 
     /// The letter `name` at a place that need not stand in the row: between two weights, or at a drawing beside the row.

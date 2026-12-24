@@ -32,7 +32,7 @@ use craft::behavior::CanvasView;
 use craft::behavior::CursorIcon;
 use craft::behavior::kurbo::Size;
 use craft::keymap::Mods;
-use craft::ui::canvas::{Canvas, CanvasTool, NavigationOptions, NoTool, ToolHost, WheelScheme, canvas_space, tool_pass};
+use craft::ui::canvas::{Canvas, CanvasTool, NavigationOptions, NoTool, ToolHost, ViewTarget, WheelScheme, canvas_space, tool_pass};
 use craft::ui::contract::{Bind, ShowContainer as _, Tracked};
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::NudgeMods;
@@ -214,7 +214,9 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) -> eg
     }
     let mut canvas = Canvas::new(words.document.clone()).view(Bind::bound(&mut *props.view)).navigation(navigation).body_nudges(ARROWS);
     if let Some(size) = document {
-        canvas = canvas.document(size);
+        // In a place the letter stands among others on a paper without an edge: one scrolls as far as with any other tool.
+        let target = if props.in_place { ViewTarget::unbounded(size.to_rect()) } else { ViewTarget::new(size) };
+        canvas = canvas.document(target);
     }
     let (model, tokens, display, edit_background, tool_view, text, hinting) =
         (props.model, props.tokens, props.display, props.edit_background, props.tools, props.text, props.hinting);
