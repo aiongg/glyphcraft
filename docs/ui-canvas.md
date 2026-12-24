@@ -16,7 +16,8 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **The further axes of the strip** take every text along to another width or slant (`At::find`): a text keeps how heavy it is.
 - **One line is in use** (`Canvas::in_use`): that of the held letter, or with the caret. A band, an edge at the left and its
   label in the accent show it. (On the screen a text is called a line; Enter breaks it in two and Backspace at its beginning joins it to the one
-  over it, `Stack::split` and `Stack::join`; a pasted text keeps its rows in one line.) A click beside its letters or on its
+  over it, `Stack::split` and `Stack::join`; each row of a pasted text becomes a line too, `Stack::part`, as
+  far as the canvas has room.) A click beside its letters or on its
   label selects it as a whole (`Canvas::whole_line`): Backspace deletes it, Ctrl D copies it, Enter puts the caret at its end.
   A click beside all lines deselects (`Canvas::deselect`): then none is in use.
 - **A press in Glyphs follows one rule** with every tool, the same as typing (`Canvas::pick`): the caret takes the letter; else
@@ -32,6 +33,8 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   that of the row at the bottom, so it is the same for all lines; of more than three axes the label has those that stand away
   from where the font starts from. On a view that is zoomed in, the label stands as near to the
   first row as without a zoom. A name of a height that would meet a label or another name is left out.
+- **The zoom** stands at the lower left in percent, with Fit Glyph beside it (`zoom.rs`): at 100 % a line has the size its label
+  says.
 - **The first look** (`Canvas::settle_in`). A font without texts shows a word of its own script, as large as the paper takes
   it, and a save leaves no trace of it until somebody writes (`Stack::made`). Texts somebody made keep their size. Either
   stands in the middle of the paper, or begins at its edge when it is larger. Another size of the window or width of the paper fits both
