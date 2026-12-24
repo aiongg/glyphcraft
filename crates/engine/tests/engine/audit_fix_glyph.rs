@@ -509,6 +509,61 @@ fn audit_fix_last_stage_puts_the_default_languagesystem_first() {
     assert_eq!(f.features[0].code, "sub f i by a;\n", "the features are left as they were");
 }
 
+/// A Hebrew letter and a point with the anchors that attach it, and `pair` as kerning between two letters.
+fn hebrew(pair: bool) -> Session {
+    let mut s = Session::with_document();
+    s.edit("hebrew", |font| {
+        let master = font.masters.first().map(|m| m.id.clone()).unwrap_or_default();
+        for (name, cp, width, anchor) in [
+            ("alef-hb", 0x05D0, 600.0, Some(Anchor::new("bottom", 310.0, 0.0))),
+            ("bet-hb", 0x05D1, 550.0, None),
+            ("patah-hb", 0x05B7, 0.0, Some(Anchor::new("_bottom", 40.0, 10.0))),
+        ] {
+            font.add_glyph(name, vec![cp], width)?;
+            if let Some(layer) = font.glyph_mut(name)?.layer_mut(&master) {
+                layer.anchors.extend(anchor);
+            }
+        }
+        if pair {
+            std::sync::Arc::make_mut(&mut font.kerning).rtl.set(&master, "alef-hb", "bet-hb", -50.0);
+        }
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+#[test]
+fn audit_fix_last_stage_gives_hebrew_its_language_system() {
+    let check = "check.layout.scriptWithoutLanguageSystem";
+    let select = json!({"profile": "strict", "checks": [check]});
+    // A font without feature code whose person never ran Update: kerning alone gives GPOS the script, without its marks.
+    for (pair, code) in [(false, "missing-script"), (true, "missing-features")] {
+        let mut s = hebrew(pair);
+        let found = run(&mut s, "audit.run", select.clone());
+        assert_eq!(found["results"][0]["code"], code, "{found}");
+        fix_one(&mut s, check, None, "font.features.addPrefix");
+        let prefix = &s.font().unwrap().features.prefixes[0];
+        assert!(prefix.automatic && prefix.code.contains("languagesystem hebr dflt;"), "{prefix:?}");
+    }
+    // Language systems written by hand, which Update leaves alone.
+    let mut s = hebrew(true);
+    let own = "languagesystem DFLT dflt;\nlanguagesystem latn dflt; # Latin\n";
+    run(&mut s, "font.features.addPrefix", json!({"name": "Mine", "code": own}));
+    run(&mut s, "font.features.update", json!({}));
+    fix_one(&mut s, check, None, "font.features.setCode");
+    assert_eq!(s.font().unwrap().features.prefixes[0].code, format!("{own}languagesystem hebr dflt;\n"));
+    // Latin marks and kerning are not Hebrew text.
+    let mut s = Session::with_document();
+    s.edit("latin", |font| {
+        let master = font.masters.first().map(|m| m.id.clone()).unwrap_or_default();
+        std::sync::Arc::make_mut(&mut font.kerning).ltr.set(&master, "A", "V", -80.0);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(count(&run(&mut s, "audit.run", select), check), 0);
+}
+
 #[test]
 fn audit_fix_last_stage_moves_small_caps_before_ligatures() {
     let mut s = Session::with_document();

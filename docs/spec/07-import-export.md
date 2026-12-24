@@ -192,8 +192,10 @@ add formats (`open.compiledFormats`).
   every covered pair keeps it. Limits: 2,000,000 covered pairs; a class table over 1,000,000
   class pairs is skipped with a warning.
   When the rebuilt entries open turned off (glyph names feature syntax cannot hold, or glyph ids
-  past the font's glyphs), the kerning read stays and the `kern` entry holds none of the pair
-  lookups it came from, so turning the entry back on kerns each pair once.
+  past the font's glyphs), the `Languagesystems` prefix, which names no glyph, stays on, so that the
+  kerning and marks generated at export reach every script the font listed. The kerning read stays
+  and the `kern` entry holds none of the pair lookups it came from, so turning the entry back on
+  kerns each pair once.
   A pair has one value per direction in the document. A font in which a second script gives a pair
   another value, or one language of a script kerns by lookups of its own, keeps its `kern` feature
   as code and opens without kerning, with a warning.

@@ -7,7 +7,9 @@
 use std::sync::Arc;
 
 use glyphcraft_compile::preview::{PreviewKind, layout_font};
+use glyphcraft_compile::{Options, compile_ttf};
 use glyphcraft_engine::Session;
+use glyphcraft_model::Anchor;
 use glyphcraft_shaping::{Direction, FeatureSetting, ShapeRequest, ShapingFont, Tag, shape};
 use serde_json::json;
 
@@ -116,6 +118,47 @@ fn arabic_joins_without_a_language_system() {
     assert_eq!(languagesystems(&s), "languagesystem DFLT dflt;\n");
     let words = shaped(&s, b"Arab", Direction::RightToLeft, &[], &["\u{0628}\u{0628}\u{0628}"]);
     assert_eq!(words[0], ["beh-ar.init", "beh-ar.medi", "beh-ar.fina"]);
+}
+
+/// Hebrew text reads `GPOS` only under `hebr`, so Update lists the script: the mark sits on its letter and the pair is
+/// kerned, in the font as the export compiles it.
+#[test]
+fn hebrew_marks_attach_and_pairs_kern_after_update() {
+    let mut s = Session::with_document();
+    s.edit("hebrew", |font| {
+        let master = font.masters.first().map(|m| m.id.clone()).unwrap_or_default();
+        for (name, cp, width, anchor) in [
+            ("alef-hb", 0x05D0, 600.0, Some(Anchor::new("bottom", 310.0, 0.0))),
+            ("bet-hb", 0x05D1, 550.0, None),
+            ("patah-hb", 0x05B7, 0.0, Some(Anchor::new("_bottom", 40.0, 10.0))),
+        ] {
+            font.add_glyph(name, vec![cp], width)?;
+            if let Some(layer) = font.glyph_mut(name)?.layer_mut(&master) {
+                layer.anchors.extend(anchor);
+            }
+        }
+        Arc::make_mut(&mut font.kerning).rtl.set(&master, "alef-hb", "bet-hb", -50.0);
+        Ok(())
+    })
+    .unwrap();
+    // The letters of "alef patah bet" from left to right: place in the text, advance, offset from the pen.
+    let placed = |s: &Session| -> Vec<(usize, i32, i32, i32)> {
+        let font = Arc::clone(&s.doc().unwrap().font);
+        let bytes = compile_ttf(&font, &Options::default()).unwrap().bytes;
+        let shaper = ShapingFont::new(Arc::from(bytes.as_slice()), &[]).unwrap();
+        let letters = shaper.nominal("\u{05D0}\u{05B7}\u{05D1}".chars());
+        let req =
+            ShapeRequest { script: Some(Tag::new(b"Hebr")), direction: Direction::RightToLeft, ..ShapeRequest::new("\u{05D0}\u{05B7}\u{05D1}") };
+        let run = shape(&shaper, &req).unwrap();
+        run.iter().map(|g| (letters.iter().position(|l| *l == Some(g.glyph)).unwrap(), g.x_advance, g.x_offset, g.y_offset)).collect()
+    };
+    let (alef, patah, bet) = (0, 1, 2);
+    // Without the statement the kerning alone brings a record for the script, and the mark is loose.
+    assert_eq!(placed(&s), [(bet, 550, 0, 0), (patah, 0, 0, 0), (alef, 550, -50, 0)]);
+    s.execute("font.features.update", &json!({})).unwrap();
+    assert_eq!(languagesystems(&s), "languagesystem DFLT dflt;\n\nlanguagesystem hebr dflt;\n");
+    // Alef is drawn 50 left of the pen, so its anchor less the mark's is 310 - 50 - 40 across and 0 - 10 up.
+    assert_eq!(placed(&s), [(bet, 550, 0, 0), (patah, 0, 220, -10), (alef, 550, -50, 0)]);
 }
 
 /// The shaper turns on `vert` for vertical text by itself, and not `vrt2`.
