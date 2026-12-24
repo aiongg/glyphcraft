@@ -62,12 +62,5 @@ impl Kern {
         if bar::button(ui, Button::new(words.kern_auto.as_str())) {
             cx.fire(CommandRef::new("dialog.autoKern"));
         }
-        // The words a pair is offered in come from this list.
-        if self.words.lists.picker(ui, cx)
-            && let Some(pair) = self.asked.as_ref().filter(|asked| canvas.strip_id() == Some(asked.text)).map(|asked| asked.pair.clone())
-        {
-            // The pair in the strip stands in a word of that list at once.
-            self.offer_pair(&pair, canvas, cx);
-        }
     }
 }

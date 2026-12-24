@@ -104,6 +104,11 @@ craft::ui::words! {
         kern_auto: "glyphcraftEditKern.kernAuto" = "Kern Automatically…";
         clean: "glyphcraftEditKern.clean" = "Clean Up Kerning…";
         remove_small: "glyphcraftEditKern.removeSmall" = "Remove Small Values…";
+        /// Pairs of single glyphs go to the groups of these glyphs. What it did, as the numbers of all pairs, or that there
+        /// was none.
+        compress: "glyphcraftEditKern.compress" = "Compress Kerning";
+        compressed: "glyphcraftEditKern.compressed" = "Pairs before: {before}, now: {after}";
+        compressed_none: "glyphcraftEditKern.compressedNone" = "No pair can go to a group";
         take: "glyphcraftEditKern.take" = "Copy from Master…";
         open_list: "glyphcraftEditKern.openList" = "Open Pair List…";
         shape_groups: "glyphcraftEditKern.shapeGroups" = "Groups from Shapes…";
@@ -138,6 +143,9 @@ craft::ui::words! {
         /// Also the undo step.
         delete: "glyphcraftEditKern.delete" = "Delete Pair";
         delete_all: "glyphcraftEditKern.deleteAll" = "Delete in All Masters";
+        /// Both ask whether the group gets the name everywhere or in this pair alone.
+        rename_left: "glyphcraftEditKern.renameLeft" = "Rename Left Group…";
+        rename_right: "glyphcraftEditKern.renameRight" = "Rename Right Group…";
         /// The undo step of a change to several pairs.
         kern_many: "glyphcraftEditKern.kernMany" = "Kern {count} pairs";
         /// Which pairs the tab Collisions shows, beside those that touch, and what it says without any.
@@ -942,7 +950,7 @@ impl Tool for Kern {
     }
 
     fn save(&self) -> Value {
-        json!({ "list": self.list.save(), "behind": self.behind, "bare": self.bare, "words": self.words.lists.choice() })
+        json!({ "list": self.list.save(), "behind": self.behind, "bare": self.bare })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -951,9 +959,6 @@ impl Tool for Kern {
         }
         self.behind = state.get("behind").and_then(Value::as_bool).unwrap_or(false);
         self.bare = state.get("bare").and_then(Value::as_bool).unwrap_or(false);
-        if let Some(list) = state.get("words").and_then(Value::as_str) {
-            self.words.lists.choose(list);
-        }
     }
 
     fn work(&self) -> Vec<(&'static str, Value)> {

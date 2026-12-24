@@ -19,7 +19,7 @@ use crate::places::PlaceCx;
 use crate::places::kit::panel::{IconButton, MIXED, Number, Turn, follow};
 use crate::places::kit::text::lay_line;
 use crate::places::kit::{self, Icon, icon, say};
-use crate::places::properties::p28_groups::{Both, Group, group_side};
+use crate::places::properties::p28_groups::{Both, Group, draw_row, group_side};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
@@ -33,7 +33,7 @@ const PAIR: f32 = 74.0;
 const COUNT: f32 = 44.0;
 const VALUE: f32 = 66.0;
 const GAP: f32 = 10.0;
-/// Most glyphs of the group of a partner that a row names: no row has room for more.
+/// Most glyphs of the group of a partner that a row draws: no row has room for more.
 const NAMED: usize = 40;
 
 /// A pair the font keeps, at the weight that shows.
@@ -366,25 +366,27 @@ impl Rows<'_> {
             say(ui, pos2(at.right() + part::XS, middle), Align2::LEFT_CENTER, &text, font(part::TEXT), look.quiet);
             kit::tip(ui, "exceptions", count, self.kern.exceptions.as_str());
         }
-        let name = match one {
-            Some(one) => format!("{} {}", one.pair.0, one.pair.1),
-            None => self.others(partner),
-        };
         let from = letters.right() + GAP;
-        lay_line(ui, pos2(from, middle), &name, font(part::TITLE), look.quiet, (count.left() - GAP - from).max(0.0));
+        let room = Rect::from_min_max(pos2(from, rect.top()), pos2((count.left() - GAP).max(from), rect.bottom()));
+        match one {
+            Some(one) => {
+                let name = format!("{} {}", one.pair.0, one.pair.1);
+                lay_line(ui, room.left_center(), &name, font(part::TITLE), look.quiet, room.width());
+            }
+            None => draw_row(ui, self.view, self.ink, self.others(partner).iter().map(String::as_str), room),
+        }
         did
     }
 
     /// The other glyphs of the group of `partner`.
-    fn others(&self, partner: &Partner) -> String {
+    fn others(&self, partner: &Partner) -> Vec<String> {
         let group = partner.key.1.strip_prefix('@');
         group.map(|group| others_of(self.view, group_side(self.side.other()), group, partner.glyph(self.side))).unwrap_or_default()
     }
 }
 
-/// The glyphs of a group beside `lead`, as a row names them.
-pub(super) fn others_of(view: &View, side: GroupSide, group: &str, lead: &str) -> String {
-    let Some(index) = &view.doc.kerning else { return String::new() };
-    let others = index.members(side, group).filter(|name| *name != lead).take(NAMED);
-    others.map(|name| view.doc.show(name)).collect::<Vec<_>>().join(" ")
+/// The glyphs of a group beside `lead`, for its row.
+pub(super) fn others_of(view: &View, side: GroupSide, group: &str, lead: &str) -> Vec<String> {
+    let Some(index) = &view.doc.kerning else { return Vec::new() };
+    index.members(side, group).filter(|name| *name != lead).take(NAMED).map(str::to_string).collect()
 }

@@ -5,7 +5,7 @@ use std::cell::RefCell;
 
 use serde_json::{Value, json};
 
-use super::{kern, run, started};
+use super::{group_of, kern, run, started};
 use crate::places::testing::{chord, element, enter, every_row_works, font, found, key, masters, press, rect, said, steps};
 use crate::testing::TestApp;
 
@@ -182,6 +182,38 @@ fn kerning_is_taken_from_another_weight_for_all_or_the_chosen_pairs() {
     press(&mut t, "Only selected");
     press(&mut t, "Copy into Bold");
     assert_eq!(values(&t, 1), [Some(-10.0), Some(-20.0), Some(-30.0)]);
+}
+
+/// The pair of a glyph goes to its group, whose other glyphs get its value. There is nothing to do the second time.
+#[test]
+fn kerning_is_compressed_into_groups_as_one_step() {
+    let mut t = started(font(), "n", "o");
+    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h"], "group": "n"}));
+    run(&mut t, "kerning.setPair", json!({"left": "n", "right": "o", "value": -30}));
+    let before = steps(&t);
+    more(&mut t, "Compress Kerning");
+    assert_eq!((values(&t, 0), steps(&t)), ([Some(-30.0), Some(-30.0), None], before + 1));
+    more(&mut t, "Compress Kerning");
+    assert_eq!(steps(&t), before + 1, "{}", said(&mut t));
+}
+
+/// The right click on a pair renames the group it has its kerning from.
+#[test]
+fn a_group_is_renamed_from_a_pair() {
+    let mut t = started(font(), "n", "o");
+    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h"], "group": "n"}));
+    run(&mut t, "kerning.setPair", json!({"left": "@n", "right": "o", "value": -30}));
+    list(&mut t, "All pairs");
+    row(&mut t, "no ", json!({"button": "right"}));
+    press(&mut t, "Rename Left Group…");
+    let field = element(&mut t, "New name for the group");
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(3);
+    t.ok("ui.text", json!({"text": "m"}));
+    t.frames(3);
+    press(&mut t, "All Pairs");
+    assert!(group_of(&t, "h").is_some_and(|group| group.contains('m')));
+    assert_eq!(kern(&t, "h", "o", 0), Some(-30.0));
 }
 
 #[test]

@@ -128,8 +128,6 @@ fn panels_without_a_successor_open_under_more() {
         toggle(&mut t, new);
         assert_eq!(state(&t, PanelId::Own(new)), PanelState::Hidden, "{new}");
     }
-    toggle(&mut t, "edit.kerning");
-    assert!(t.app.view.panel_shows(PanelId::KerningWindow), "the whole table, beside Pairs");
 }
 
 #[test]
@@ -142,6 +140,20 @@ fn a_panel_opened_in_another_place_opens_edit_with_it() {
     assert!(!is_open(&t, "edit.history"));
     go(&mut t, json!({"place": "weights"}));
     assert_eq!(state(&t, panels::LETTERS), PanelState::Hidden, "the panels are Edit's");
+}
+
+/// The command that opened the old list of pairs, with its shortcut, brings the panel Kerning in front from any place.
+#[test]
+fn the_kerning_command_brings_the_panel_kerning_in_front() {
+    let mut t = started();
+    for _ in 0..2 {
+        t.ok("engine.execute", json!({"command": "window.kerning", "params": {}}));
+        t.frames(3);
+        assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
+        assert_eq!(state(&t, panels::PAIRS), PanelState::Front);
+        assert_eq!(state(&t, PanelId::KerningWindow), PanelState::Hidden);
+    }
+    assert!(panels::def("edit.kerning").is_none(), "one panel of the name in the menu");
 }
 
 /// One command goes to Edit from another place and opens a panel there, as the buttons of Font Info do.

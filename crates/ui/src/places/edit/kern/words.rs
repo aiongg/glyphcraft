@@ -26,10 +26,10 @@ struct Kept {
     words: Rc<Vec<Word>>,
 }
 
-/// The words for the held pair, from the list one chose.
+/// The words for the held pair.
 #[derive(Default)]
 pub struct Found {
-    pub lists: Words,
+    lists: Words,
     kept: Option<Kept>,
 }
 

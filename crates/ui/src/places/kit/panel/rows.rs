@@ -66,6 +66,7 @@ pub struct Row<'a> {
     end: Option<(f32, Paint<'a>)>,
     icon: Option<Icon>,
     paint: Option<(f32, Paint<'a>)>,
+    drawn: Option<Paint<'a>>,
     icons: Vec<HeadIcon<'a>>,
     check: Option<Option<bool>>,
     sign: Option<(Icon, Color32, &'a str)>,
@@ -84,6 +85,7 @@ impl<'a> Row<'a> {
             end: None,
             icon: None,
             paint: None,
+            drawn: None,
             icons: Vec::new(),
             check: None,
             sign: None,
@@ -115,6 +117,12 @@ impl<'a> Row<'a> {
     #[must_use]
     pub fn paint(self, width: f32, paint: Paint<'a>) -> Self {
         Row { paint: Some((width, paint)), ..self }
+    }
+
+    /// What `paint` draws stands in place of the name, which is still what the row is called and says in its tooltip.
+    #[must_use]
+    pub fn drawn(self, paint: Paint<'a>) -> Self {
+        Row { drawn: Some(paint), ..self }
     }
 
     /// Icons at its right end, which show while the pointer is on the row or the row is selected.
@@ -226,6 +234,10 @@ impl<'a> Row<'a> {
         if !self.quiet.is_empty() {
             let at = pos2(right - part::XS, middle);
             right = say(ui, at, Align2::RIGHT_CENTER, self.quiet, font(part::TEXT), faded(look.quiet, self.off)).left() - part::S;
+        }
+        if let Some(paint) = self.drawn {
+            paint(ui, Rect::from_min_max(pos2(left, rect.top()), pos2(right.max(left), rect.bottom())));
+            return (tip(ui, response, self.name, ""), turn);
         }
         let ink = faded(look.text, self.off);
         let laid = lay_in(ui.painter(), self.name, font(part::TEXT), ink, right - left);

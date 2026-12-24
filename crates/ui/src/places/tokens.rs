@@ -367,6 +367,8 @@ pub mod part {
     }
     pub const STRIP_LEAST: f32 = 26.0;
     pub const STRIP_GLYPH: f32 = 20.0;
+    /// The glyphs a row of a list has in place of words.
+    pub const ROW_GLYPH: f32 = 14.0;
 
     /// A line of words in a field of several lines.
     const LINE: f32 = 18.0;

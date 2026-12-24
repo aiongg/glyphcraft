@@ -13,8 +13,9 @@ use super::{GroupWords, Open, by_letter};
 use crate::places::PlaceCx;
 use crate::places::glyphs::dialog;
 use crate::places::kit::panel::{self, Button, DialogPress, Segment, Strip};
+use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, lay_line};
-use crate::places::properties::p28_groups::{down_from, group_side, picture};
+use crate::places::properties::p28_groups::{down_from, draw_row, group_side, picture};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
@@ -49,7 +50,7 @@ struct Difference {
     partner: String,
     lead: Option<Arc<str>>,
     /// The other glyphs of its group.
-    others: String,
+    others: Vec<String>,
     /// The value of the first and of the second group, in the master one sees; in another one, which is named, where they
     /// have the same there.
     values: [f64; 2],
@@ -119,8 +120,8 @@ fn difference(view: &View, side: Side, told: &Value) -> Option<Difference> {
             let others = lead.as_ref().map(|lead| others_of(view, across, group, lead)).unwrap_or_default();
             (lead, others)
         }
-        (Some(_), None) => (None, String::new()),
-        (None, _) => (Some(Arc::from(partner.as_str())), String::new()),
+        (Some(_), None) => (None, Vec::new()),
+        (None, _) => (Some(Arc::from(partner.as_str())), Vec::new()),
     };
     Some(Difference { direction, partner, lead, others, values: *values, master, second: false })
 }
@@ -235,12 +236,20 @@ fn differ(ui: &mut Ui, (state, all): (&Joining, &[Difference]), (view, ink): (&V
                 if let Some(lead) = &one.lead {
                     picture(ui, view, ink, lead, (glyph, LETTER));
                 }
-                let mut quiet = if one.lead.is_some() { one.others.clone() } else { one.partner.clone() };
-                if let Some(master) = &one.master {
-                    quiet = if quiet.is_empty() { master.clone() } else { format!("{master}: {quiet}") };
-                }
+                // The master of the values, then the glyphs, or the name of a group that has none.
+                let named = if one.lead.is_some() { "" } else { one.partner.as_str() };
+                let follows = !named.is_empty() || !one.others.is_empty();
+                let words = match &one.master {
+                    Some(master) if follows => format!("{master}: {named}"),
+                    Some(master) => master.clone(),
+                    None => named.to_string(),
+                };
                 let from = glyph.right() + part::M;
-                lay_line(ui, pos2(from, row.center().y), &quiet, font(part::TEXT), look.quiet, (field(row).left() - part::M - from).max(0.0));
+                let room = Rect::from_min_max(pos2(from, row.top()), pos2((field(row).left() - part::M).max(from), row.bottom()));
+                let words = lay_in(ui.painter(), &words, font(part::TEXT), look.quiet, room.width());
+                let glyphs = Rect::from_min_max(pos2((from + words.size().x).min(room.right()), room.top()), room.max);
+                ui.painter().galley(pos2(from, row.center().y - words.size().y / 2.0), words, look.quiet);
+                draw_row(ui, view, ink, one.others.iter().map(String::as_str), glyphs);
                 let [a, b] = one.values.map(signed);
                 let choices = [Segment::words(false, a.as_str()), Segment::words(true, b.as_str())];
                 let chosen = ui.push_id(("difference", nth), |ui| panel::segments(ui, field(row), Some(one.second), &choices)).inner;

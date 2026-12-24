@@ -5,7 +5,7 @@ use egui::{PointerButton, Rect, pos2};
 use serde_json::json;
 
 use super::{group_of, kern, run, started};
-use crate::places::testing::{drag, enter, font, found, hover, key, press, steps, type_into};
+use crate::places::testing::{drag, enter, font, found, hover, key, press, steps, type_into, written};
 use crate::testing::TestApp;
 
 /// n and h share their right side, and H has a group of its own; both groups are kerned with o. The tab shows the right
@@ -70,6 +70,8 @@ fn a_glyph_dragged_onto_a_group_goes_into_it_and_the_group_it_leaves_empty_goes(
     assert_eq!(of_h.len(), 2, "{of_h:?}");
     let to = left_of(&mut t, edge, "h")[0].center();
     let before = steps(&t);
+    let row = left_of(&mut t, edge, "h")[0];
+    assert_eq!(written(&t, row), ["2"], "its glyphs are drawn, not written in the font of the window");
     drag(&mut t, PointerButton::Primary, of_h[1].center(), to);
     assert_eq!((group_of(&t, "H").as_deref(), kern(&t, "H", "o", 0), steps(&t)), (Some("n"), Some(-30.0), before + 1));
     assert!(!serde_json::to_string(&t.app.session.font().unwrap().kerning).unwrap().contains("@H"), "its pairs went with it");

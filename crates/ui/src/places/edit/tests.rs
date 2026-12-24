@@ -869,6 +869,16 @@ fn a_click_on_the_empty_paper_deselects() {
     assert_eq!(held(&t), "o");
 }
 
+/// Properties of a line calls the known axes by the names the window has for them, as the strip under the canvas does.
+#[test]
+fn a_line_has_the_known_axes_by_their_names() {
+    let mut t = opened(crate::places::testing::two_axes(), json!({"place": "edit", "tool": "text"}));
+    press(&mut t, "Add Line");
+    let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Width"}));
+    assert!(all["elements"].as_array().unwrap().len() >= 2, "the strip and the line: {all}");
+    assert!(found(&mut t, "Breadth").is_none(), "what the font calls it");
+}
+
 /// Lines are added, copied, moved and deleted where they stand. An empty one goes when one leaves it, and with Backspace.
 #[test]
 fn lines_are_added_copied_moved_and_deleted_at_their_labels() {

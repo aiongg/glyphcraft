@@ -14,7 +14,7 @@ use super::{Act, GroupWords, Page};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, IconButton, MenuRow, Row, RowTurn, Section, Segment, Strip, StripPick};
 use crate::places::kit::{self, Icon, icon};
-use crate::places::properties::p28_groups::{Both, Group, LEAD, Pick, others, picture};
+use crate::places::properties::p28_groups::{Both, Group, LEAD, Pick, draw_others, others, picture};
 use crate::places::shared::line::Side;
 use crate::places::tokens::{Look, part, size};
 
@@ -144,7 +144,8 @@ impl Page {
                         }
                     };
                     let (name, many) = (others(&view, group), group.members.len().to_string());
-                    Row::new(("group", &group.name), &name).paint(LEAD, &paint).quiet(&many).on(on).show(ui)
+                    let drawn = |ui: &Ui, room: Rect| draw_others(ui, &view, ink, group, room);
+                    Row::new(("group", &group.name), &name).paint(LEAD, &paint).drawn(&drawn).quiet(&many).on(on).show(ui)
                 }
                 None => {
                     let paint = |ui: &Ui, rect: Rect| icon::paint(ui.painter(), rect, Icon::Empty, size::icon(), Look::of(ui).icon);

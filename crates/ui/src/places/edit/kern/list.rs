@@ -28,6 +28,7 @@ use super::values::{self, LARGEST, Pair};
 use super::{Kern, KernToolWords, has_value, locked, show, signed, value};
 use crate::places::kit::panel::{self, Button, Choice, IconButton, List as Picker, MenuRow, Number, Section, Turn};
 use crate::places::kit::{self, Icon, press_on};
+use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, part};
 use crate::places::{PlaceCx, put};
@@ -100,6 +101,8 @@ enum Hand {
     /// The second button went down on it, and what was picked in the menu that opened.
     Second(Pair),
     Menu(&'static str),
+    /// A group of the pair is to be renamed, with what the question takes.
+    Rename(Value),
     Turn(Pair, Turn<f64>),
     /// Something else than a number was typed for its value.
     Typed(Pair, String),
@@ -288,6 +291,11 @@ impl Kern {
                     "delete" => Some(Act::Delete),
                     _ => Some(Act::DeleteAll),
                 };
+            }
+            Hand::Rename(question) => {
+                self.list.keys.take();
+                self.finish(cx);
+                cx.fire(CommandRef::with_params("dialog.renameKerningGroup", question));
             }
             Hand::Turn(pair, turn) => {
                 let rows = self.with_chosen(&pair, list);
@@ -619,13 +627,21 @@ impl Kern {
         }
         hands.extend(turn.map(|turn| Hand::Turn(pair.clone(), turn)));
         hands.extend(text.map(|text| Hand::Typed(pair.clone(), text)));
+        let [left, right] = [Side::Left, Side::Right].map(|side| values::renames(view, pair, side));
         let rows = [
             MenuRow::new("copy", words.copy_pairs.as_str()).key("Ctrl C"),
             MenuRow::new("paste", words.paste_pairs.as_str()).key("Ctrl V"),
             MenuRow::Line,
             MenuRow::new("delete", words.delete.as_str()).key("Del"),
             MenuRow::new("everywhere", words.delete_all.as_str()).key("Alt Del"),
+            MenuRow::Line,
+            MenuRow::new("left", words.rename_left.as_str()).off(off || left.is_none()),
+            MenuRow::new("right", words.rename_right.as_str()).off(off || right.is_none()),
         ];
-        hands.extend(panel::context_menu(ui, &response, words.pairs.as_str(), &rows).map(Hand::Menu));
+        hands.extend(panel::context_menu(ui, &response, words.pairs.as_str(), &rows).and_then(|row| match row {
+            "left" => left.map(Hand::Rename),
+            "right" => right.map(Hand::Rename),
+            row => Some(Hand::Menu(row)),
+        }));
     }
 }

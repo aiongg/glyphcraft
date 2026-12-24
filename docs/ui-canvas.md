@@ -199,11 +199,13 @@ keeps the held letter, so the rows stay where they are while one tries several. 
 texts in the font and asks only for the rows in view. Auto Kern on a list of pairs from a file and
 lists of phrases are in Pairs & Phrases, under Window › More.
 
-**Kerning** (`edit/kern/panel.rs`) has three tabs. Its content is the Kerning tool's, whatever tool is on.
+**Kerning** (`edit/kern/panel.rs`) has three tabs. Its content is the Kerning tool's, whatever tool is on. `window.kerning`
+brings it in front, from any place.
 
 - *Pairs* (`list.rs`): a search, which pairs and their order, and each pair with a field for its value and a check. The
   check is a mark one sets and takes away; a pair one leaves for another gets it too. A value typed or dragged at one of
-  several chosen pairs goes to all of them.
+  several chosen pairs goes to all of them. A right click also renames the group a pair has its kerning from, everywhere
+  or for this pair alone. The menu of the panel has what works on the whole kerning (`tidy.rs`).
 - *Groups* (`group/`): the glyphs without a group and the groups of a side of the glyphs, found by any member, and under
   them the glyphs of the chosen one. G brings it in front while Kerning is on. The large view (`group/large.rs`) lies over
   the canvas and has the same glyphs in a grid, with those of other groups whose side looks the same; the list beside it is

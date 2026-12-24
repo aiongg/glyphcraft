@@ -135,6 +135,9 @@ fn a_group_shows_four_members_and_the_number_of_the_others_and_a_glyph_changes_i
         for (group, value) in [("@n", -20), ("@o", -70)] {
             run(&mut t, "kerning.setPair", json!({ "left": "H", "right": group, "value": value }));
         }
+        let more = shown(&mut t, "+3")["rect"][1].as_f64().unwrap();
+        let field = called(&mut t, "7 glyphs")[0]["rect"][3].as_f64().unwrap();
+        assert!((more - field - 4.0).abs() < 1.0, "{place}: the members stand close under their field: {}", more - field);
         press(&mut t, "+3");
         assert!(called(&mut t, "+3").is_empty(), "{place}: all of them show");
 

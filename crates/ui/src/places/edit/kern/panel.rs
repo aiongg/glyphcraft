@@ -37,6 +37,7 @@ pub fn rows(ui: &Ui) -> Vec<MenuRow> {
         MenuRow::new("auto", words.kern_auto.as_str()),
         MenuRow::new("clean", words.clean.as_str()),
         MenuRow::new("small", words.remove_small.as_str()),
+        MenuRow::new("compress", words.compress.as_str()),
         MenuRow::Line,
         MenuRow::new("take", words.take.as_str()),
         MenuRow::new("list", words.open_list.as_str()),
@@ -76,7 +77,7 @@ impl Kern {
         let words = Env::of(ui).words::<KernToolWords>();
         self.seen.follow(&cx.view.doc.font);
         if let Some(row) = self.picked.take() {
-            self.menu_row(row, cx);
+            self.menu_row(row, cx, &words);
         }
         let all = ui.available_rect_before_wrap();
         let tabs = Rect::from_min_size(all.min, egui::vec2(all.width(), part::M + part::field()));
@@ -110,7 +111,7 @@ impl Kern {
         self.picked = Some(row);
     }
 
-    fn menu_row(&mut self, row: &'static str, cx: &mut PlaceCx<'_>) {
+    fn menu_row(&mut self, row: &'static str, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         if row == groups_tab::SHAPES || row == groups_tab::COPY {
             self.finish(cx);
             self.tab = Tab::Groups;
@@ -123,6 +124,7 @@ impl Kern {
             "auto" => self.ask_for("dialog.autoKern", !rows.is_empty(), &rows, cx),
             // One pair alone needs no rule to go by.
             "small" => self.ask_for("dialog.removeKerningPairs", rows.len() > 1, &rows, cx),
+            "compress" => self.compress(cx, words),
             "take" => {
                 self.list.part = Some(Part::Take(Take::new(rows.len() > 1)));
                 self.list.keys.take();

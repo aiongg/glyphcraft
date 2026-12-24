@@ -1,7 +1,7 @@
 //! Real words to look at letters in: the word lists of the settings (`glyphcraft_engine::word_lists`), which of them a
 //! place uses, and the words that hold what one looks at.
 //!
-//! A place keeps one [`Words`], draws [`Words::picker`] in its options, asks [`Words::holding`] for a letter or a pair,
+//! A place keeps one [`Words`], draws [`Words::picker`] where one chooses a list, asks [`Words::holding`] for a letter or a pair,
 //! [`Words::text`] or [`Words::text_with`] for words to read and [`Words::drawn`] for those in drawn letters, and saves
 //! [`Words::choice`]. Where a person can type a text of their own, [`Words::first`] stands until they do.
 
@@ -51,8 +51,6 @@ const LONGEST: usize = 15;
 const LETTERS: usize = 8;
 /// A text that saved windows can hold although nobody typed it.
 const NOT_TYPED: &str = "hamburgefonstiv";
-/// The width of the picker, in points.
-pub const PICKER: f32 = 190.0;
 
 craft::ui::words! {
     /// The words of the picker.
@@ -390,14 +388,9 @@ impl Words {
         words.into_iter().filter(|word| seen.insert(word.clone())).take(TEXT).collect()
     }
 
-    /// The choice of the list, [`PICKER`] points wide: Automatic, the languages, the person's own lists, and the way to
-    /// where one edits them. Returns whether another list was chosen.
-    pub fn picker(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) -> bool {
-        self.picker_in(ui, cx, PICKER)
-    }
-
-    /// [`Words::picker`], `width` points wide.
-    pub fn picker_in(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, width: f32) -> bool {
+    /// The choice of the list, `width` points wide: Automatic, the languages, the person's own lists, and the way to where
+    /// one edits them. Returns whether another list was chosen.
+    pub fn picker(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, width: f32) -> bool {
         self.refresh(cx.app.session.settings(), &cx.view.doc, cx.languages.now());
         let words = Env::of(ui).words::<PickerWords>();
         let entry = |id: &str, name: &str| {
