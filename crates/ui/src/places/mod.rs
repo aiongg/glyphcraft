@@ -58,6 +58,7 @@ use shared::languages::Chosen;
 use shared::line::Cluster;
 use shared::pan::Move;
 use shared::store::View;
+use shared::weights::Weight;
 
 /// The places, in the order of the bar.
 pub const PLACES: &[PlaceDef] =
@@ -161,9 +162,9 @@ pub trait Place {
         vec![Arc::clone(&cx.focus.glyph)]
     }
 
-    /// What the row draws at the weight of `view` instead of those letters: glyphs that stand on each other.
-    fn weight_cluster(&self, view: &View, cx: &PlaceCx<'_>) -> Option<Cluster> {
-        let _ = (view, cx);
+    /// What the strip draws at `weight`, a stop of any axis, instead of those letters: glyphs that stand on each other.
+    fn weight_cluster(&self, weight: &Weight, cx: &PlaceCx<'_>) -> Option<Cluster> {
+        let _ = (weight, cx);
         None
     }
 

@@ -38,7 +38,7 @@ use super::kit::Icon;
 use super::kit::panel::{self, IconButton, Number, Segment, Slider, Turn};
 use super::properties::{Of, Properties, Thing};
 use super::shared::line::Cluster;
-use super::shared::store::View;
+use super::shared::weights::Weight;
 use super::tokens::part;
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, Seen};
 
@@ -432,13 +432,12 @@ impl Place for Marks {
         }
     }
 
-    fn weight_cluster(&self, view: &View, cx: &PlaceCx<'_>) -> Option<Cluster> {
+    fn weight_cluster(&self, weight: &Weight, cx: &PlaceCx<'_>) -> Option<Cluster> {
         let (base, mark) = self.held_cell(cx)?;
         let known = self.keeper.last()?;
-        let weight = view.weight()?;
-        let font = &view.doc.font;
+        let font = &cx.view.doc.font;
         let puts = compose_by(&[Arc::clone(&base), mark], &|glyph| live(font, &known.data, weight, glyph))?;
-        let width = view.get(&base).width;
+        let width = cx.view.letter_at(weight, &base).width;
         Some(Cluster { glyphs: puts.into_iter().map(|p| (p.name, p.dx, p.dy)).collect(), width })
     }
 

@@ -4,7 +4,7 @@
 use egui::{Modifiers, PointerButton, vec2};
 use serde_json::{Value, json};
 
-use crate::places::testing::{drag, found, go, key, masters, press, rect, steps, wheel, window};
+use crate::places::testing::{drag, found, go, key, masters, press, rect, steps, two_axes, wheel, window};
 use crate::testing::TestApp;
 
 fn run(t: &mut TestApp, command: &str, params: Value) {
@@ -172,4 +172,37 @@ fn the_form_for_capitals_is_a_copy_with_the_anchors_made_once() {
     t.frames(3);
     let item = case_row(&mut t, "acutecomb");
     assert_eq!(item["enabled"], false, "{item}");
+}
+
+/// At every stop of every axis the mark of the held cell stands where the drawings there have it.
+#[test]
+fn a_mark_stands_on_its_glyph_at_the_stops_of_a_further_axis() {
+    let mut t = TestApp::with(two_axes());
+    t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
+    t.frames(2);
+    mark(&mut t, "acutecomb", "_top");
+    for layer in masters(&t.app.session) {
+        // The narrow drawings have it further left.
+        let x = if ["m03", "m04"].contains(&layer.as_str()) { 150 } else { 250 };
+        run(&mut t, "anchor.add", json!({"glyph": "n", "layer": layer, "name": "top", "x": x, "y": 500}));
+    }
+    go(&mut t, json!({"place": "marks", "glyph": "n", "spot": "top", "weight": 0}));
+    t.frames(3);
+    press(&mut t, "acutecomb on n");
+    t.frames(6);
+    for (stop, x) in [("Width 75", 150.0), ("Width 100", 250.0)] {
+        let cell = rect(&mut t, stop);
+        t.frames.record_paint();
+        t.frame();
+        let mut paint = t.frames.take_paint().unwrap();
+        // Nobody draws this frame; egui wants to be told that its textures are not needed.
+        paint.textures_delta.clear();
+        let meshes = paint.shapes.iter().filter(|s| matches!(s.shape, egui::Shape::Mesh(_))).map(|s| s.shape.visual_bounding_rect());
+        let mut drawn: Vec<egui::Rect> = meshes.filter(|r| cell.contains(r.center())).collect();
+        drawn.sort_by(|a, b| a.top().total_cmp(&b.top()));
+        let [mark, base] = drawn[..] else { panic!("{stop}: {drawn:?}") };
+        // The mark is 80 units wide with its anchor in the middle; n begins 50 units from its origin.
+        let units = (mark.center().x - base.left()) * 80.0 / mark.width();
+        assert!((units - (x - 50.0)).abs() < 5.0, "{stop}: {units}");
+    }
 }

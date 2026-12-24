@@ -283,6 +283,7 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
     let part = (over / FULL).clamp(0.2, 1.0);
     let mut to = None;
     let mut dots = Vec::with_capacity(fit);
+    let stacks = made.weight_cluster(&held, cx).is_some();
     for (n, (i, stop)) in axis.stops.iter().enumerate().skip(first).take(fit).enumerate() {
         let on = on(stop.v);
         let cell = Rect::from_min_size(pos2(rect.left() + n as f32 * column, rect.top()), vec2(column, high));
@@ -299,11 +300,19 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
         }
         let names = made.weight_letters(cx);
         let view = stop.weight.map_or_else(|| cx.view.clone(), |weight| cx.view.at(weight));
-        let cluster = stop.weight.and_then(|_| made.weight_cluster(&view, cx));
+        let mut weight = match stop.weight {
+            Some(_) => view.weight().cloned()?,
+            None => weights::moved(&view.doc.font, &held, axis.scale.axis, stop.v),
+        };
+        if stacks && stop.weight.is_none() {
+            // What stands on a letter stands where the drawings of this place have it, not those of the held one.
+            weight.blend = weight.drawn.clone().map_or_else(|| cx.blend(&weight.location), |id| vec![(id, 1.0)]);
+        }
+        let cluster = if stacks { made.weight_cluster(&weight, cx) } else { None };
         let letters = match (&cluster, stop.weight) {
             (Some(_), _) => Line::default(),
             (None, Some(_)) => Line::of(&view, &names),
-            (None, None) => line_at(&view, &weights::moved(&view.doc.font, &held, axis.scale.axis, stop.v), &names),
+            (None, None) => line_at(&view, &weight, &names),
         };
         let width = cluster.as_ref().map_or(letters.width, |c| c.width);
         let scale = (size::WEIGHT_LETTER * part / (view.em() as f32 * 1.14)).min((column - 6.0).max(6.0) / width.max(1.0) as f32);
@@ -313,7 +322,7 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
         let stage = Stage { origin: pos2(cell.center().x - wide / 2.0, cell.top() + BASELINE * part), scale };
         stage.draw(&clip, cx.ink, &letters, |_| ink);
         for (name, x, y) in cluster.iter().flat_map(|c| &c.glyphs) {
-            cx.ink.letter(&clip, &view.get(name), stage.point(*x, *y), scale, ink);
+            cx.ink.letter(&clip, &view.letter_at(&weight, name), stage.point(*x, *y), scale, ink);
         }
         let most = column - ROOM / 2.0;
         let words = if named || stop.short.is_empty() { stop.name.as_str() } else { stop.short.as_str() };
