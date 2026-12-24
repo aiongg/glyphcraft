@@ -58,6 +58,8 @@ it starts and stays in the place (`frame/pane_switches.rs`). Edit has a dock wit
   `cx.changing()` says whether it is still open.
 - **One row of weights.** Change the weight with `cx.hold_weight`. The row shows the weight axis, with other axes at
   their default; when other axes get a control, it will be in the window, so don't make one in a place.
+  What `weight_note` says is never cut: in a narrow row the names get shorter, then the notes stand under them, then
+  fewer weights show, with the held one among them. Keep a note to a number or two.
 - **Moving a side** goes through `space::links::shift`, which also updates the letters that follow it.
 - **Compute nothing over all letters in a pass.** Keep it by `Arc::ptr_eq` on the font, and draw only what is visible.
   Cap every count and text from outside with a named limit.
