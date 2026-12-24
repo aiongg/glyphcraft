@@ -2533,7 +2533,7 @@ label = "Add Variation…"
 menu = ["Font"]
 shortcut = ""
 kind = "engine"
-params = "{axis: tag | {tag, name?}, location: number, from?: master, name?: string, start?: number, style?: bool, commands?: [{command, params?}]} → {master, axis, results, warnings}"
+params = "{axis: tag | {tag, name?}, location: number, from?: master, name?: string, start?: number, style?: bool, keepWidths?: bool, commands?: [{command, params?}]} → {master, axis, results, warnings}"
 area = "interpolation"
 milestone = "M9"
 summary = "Duplicates a master as a new master on a new axis and optionally runs a list of commands on the copy (for example a weight change), giving a rough second master to refine."
@@ -2546,6 +2546,7 @@ guesses = [
   "The copy is named after the original, the axis and the location (`Regular Width 75`); the secondary reference's name for the new master would settle it.",
   "The external coordinate a copy states in its Axis Location is read off the axis's map, and beyond the map's ends along the nearest segment; adding a variation to a font with Axis Locations in the secondary reference would settle it.",
   "Metrics keys are applied in the copy after the commands, so a side that follows another letter stays with it when a command moves only one of them; a metrics key in a font given a variation with a weight change in the secondary reference would settle it.",
+  "With `keepWidths`, a parameter of ours, every glyph of the copy has the advance width of the original, also where a metrics key asks for another right side.",
   "The commands to run are listed in the call rather than read from a saved action set; a documented action set file format would settle whether a file should be read as well.",
 ]
 observe = [

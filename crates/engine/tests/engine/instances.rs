@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use glyphcraft_engine::{EngineError, Session};
-use glyphcraft_model::{Axis, Font, Instance};
+use glyphcraft_model::{Axis, Font, Instance, Master};
 use serde_json::{Value, json};
 use skrifa::MetadataProvider;
 use skrifa::raw::TableProvider;
@@ -59,7 +59,7 @@ fn font_instance_add_list_and_get() {
     assert_eq!(out["name"], "Regular");
     assert_eq!(out["warnings"], json!([]));
     let bold = run(&mut s, "font.instance.add", json!({"styleName": "Bold", "weightClass": 700, "axes": {"wght": 700}}));
-    assert_eq!(bold["index"], 1, "a new instance goes to the end of the list");
+    assert_eq!(bold["index"], 1, "behind the lighter one");
 
     let all = list(&mut s);
     assert_eq!(all.len(), 2);
@@ -90,6 +90,118 @@ fn font_instance_add_list_and_get() {
     // One undo step per add.
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(names(&mut s), ["Regular"]);
+}
+
+/// "Test Sans" with the axes `tags` and a master at each of the `places`, and no instances.
+fn family(tags: &[&str], places: &[(&str, &[f64])]) -> Session {
+    let mut f = Font::new("Test Sans");
+    f.axes = Arc::new(tags.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect());
+    let first = f.masters[0].clone();
+    let master = |(i, (name, at)): (usize, &(&str, &[f64]))| Master {
+        id: format!("m{:02}", i + 1),
+        name: (*name).into(),
+        location: at.to_vec(),
+        ..first.clone()
+    };
+    f.masters = Arc::new(places.iter().enumerate().map(master).collect());
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    s
+}
+
+/// Every order of `items`.
+fn orders<T: Clone>(items: &[T]) -> Vec<Vec<T>> {
+    let Some((first, rest)) = items.split_first() else { return vec![Vec::new()] };
+    let put = |order: Vec<T>| {
+        (0..=order.len()).map(move |at| {
+            let mut order = order.clone();
+            order.insert(at, first.clone());
+            order
+        })
+    };
+    orders(rest).into_iter().flat_map(put).collect()
+}
+
+/// In whatever order the weights of a family are added, they stand in the list as `check.variations.instancesInOrder`
+/// wants them, and the reply names the place. The last family says with its weight classes alone that its axis falls.
+#[test]
+fn font_instance_add_puts_every_weight_in_its_place() {
+    type Style<'a> = (&'a str, u32, &'a [(&'a str, f64)]);
+    let rising: [Style; 4] = [
+        ("Light", 300, &[("wght", 300.0)]),
+        ("Regular", 400, &[("wght", 400.0)]),
+        ("Medium", 500, &[("wght", 500.0)]),
+        ("Bold", 700, &[("wght", 700.0)]),
+    ];
+    let stems: [Style; 3] = [("Light", 300, &[("wght", 40.0)]), ("Regular", 400, &[("wght", 80.0)]), ("Black", 900, &[("wght", 220.0)])];
+    let falling: [Style; 3] = [("Regular", 400, &[("wght", 900.0)]), ("Medium", 500, &[("wght", 500.0)]), ("Bold", 700, &[("wght", 100.0)])];
+    // Black lies beyond the drawings.
+    for (ends, styles) in [([100.0, 900.0], &rising[..]), ([40.0, 160.0], &stems[..]), ([900.0, 100.0], &falling[..])] {
+        let expected: Vec<&str> = styles.iter().map(|s| s.0).collect();
+        for order in orders(styles) {
+            let mut s = family(&["wght"], &[("A", &[ends[0]]), ("B", &[ends[1]])]);
+            for (name, class, axes) in &order {
+                let axes: BTreeMap<&str, f64> = axes.iter().copied().collect();
+                let out = run(&mut s, "font.instance.add", json!({"styleName": name, "weightClass": class, "axes": axes}));
+                assert_eq!(names(&mut s)[out["index"].as_u64().unwrap() as usize], *name);
+            }
+            assert_eq!(names(&mut s), expected, "{order:?}");
+        }
+    }
+}
+
+#[test]
+fn font_instance_add_keeps_to_the_styles_that_differ_in_weight_alone() {
+    let at = |name: &str, wght: f64, wdth: f64| Instance { name: name.into(), location: vec![wght, wdth], ..Instance::default() };
+    let setting = || Instance { kind: Some("variable".into()), ..at("VF", 100.0, 100.0) };
+    let bold = || at("Bold", 700.0, 100.0);
+    let narrow = || at("Narrow Bold", 700.0, 75.0);
+    for (what, there, wdth, expected) in [
+        ("the first of a width", vec![bold()], 75.0, vec!["Bold", "New"]),
+        ("two widths", vec![bold(), narrow()], 100.0, vec!["New", "Bold", "Narrow Bold"]),
+        ("the second width", vec![bold(), narrow()], 75.0, vec!["Bold", "New", "Narrow Bold"]),
+        (
+            "widths in turn",
+            vec![at("Light", 300.0, 100.0), at("Narrow Light", 300.0, 75.0), bold(), narrow()],
+            75.0,
+            vec!["Light", "Narrow Light", "New", "Bold", "Narrow Bold"],
+        ),
+        ("a variable font setting", vec![setting(), bold()], 100.0, vec!["VF", "New", "Bold"]),
+        ("a setting alone", vec![setting()], 100.0, vec!["VF", "New"]),
+        ("the same place", vec![at("Twin", 400.0, 100.0), bold()], 100.0, vec!["Twin", "New", "Bold"]),
+        ("a list that was out of order", vec![bold(), at("Light", 300.0, 100.0)], 100.0, vec!["Bold", "Light", "New"]),
+    ] {
+        let mut s = family(&["wght", "wdth"], &[("A", &[100.0, 100.0]), ("B", &[900.0, 100.0]), ("C", &[100.0, 75.0])]);
+        s.edit("instances", |f| {
+            f.instances = Arc::new(there);
+            Ok(())
+        })
+        .unwrap();
+        run(&mut s, "font.instance.add", json!({"styleName": "New", "axes": {"wght": 400, "wdth": wdth}}));
+        assert_eq!(names(&mut s), expected, "{what}");
+    }
+
+    let mut s = family(&["wdth"], &[("A", &[100.0]), ("B", &[75.0])]);
+    for (name, wdth) in [("Regular", 100), ("Condensed", 75)] {
+        run(&mut s, "font.instance.add", json!({"styleName": name, "axes": {"wdth": wdth}}));
+    }
+    assert_eq!(names(&mut s), ["Regular", "Condensed"], "without a weight axis they stay as they were added");
+}
+
+#[test]
+fn add_for_each_master_puts_the_weights_in_order_and_says_where() {
+    let mut s = family(&["wght"], &[("Regular", &[400.0]), ("Bold", &[700.0]), ("Light", &[300.0])]);
+    run(&mut s, "font.instance.add", json!({"styleName": "Medium", "axes": {"wght": 500}}));
+    let out = run(&mut s, "font.instance.addForEachMaster", json!({}));
+    let all = names(&mut s);
+    assert_eq!(all, ["Light", "Regular", "Medium", "Bold"]);
+    let made: Vec<(&str, &str)> = out["instances"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| (m["name"].as_str().unwrap(), all[m["index"].as_u64().unwrap() as usize].as_str()))
+        .collect();
+    assert_eq!(made, [("Regular", "Regular"), ("Bold", "Bold"), ("Light", "Light")]);
 }
 
 #[test]

@@ -2047,7 +2047,8 @@ ref = "Font Info › Exports"
 status = "handbook"
 notes = "Video \"How To Make an Italic Font The Easy Method | Glyphs 3 For Beginners\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=4AJrNUWGRds; it shows Glyphs 3, not Glyphs 4), 0:24–0:50: the plus button in the Exports tab adds a second instance, which is then named Regular Italic. Not shown: the default name, the rest of the plus menu. Documented: the handbook names the new instance Regular. M7 plan § 4: M7.7."
 guesses = [
-  "The new instance has Weight Class 400, Width Class 5, the first master's axis coordinates, Active on, no style linking, and goes to the end of the list; adding an instance in the reference app settles the defaults and the position.",
+  "The new instance has Weight Class 400, Width Class 5, the first master's axis coordinates, Active on and no style linking; adding an instance in the reference app settles the defaults.",
+  "A new instance goes behind the last one that differs from it in weight alone and is not heavier, before the first of those when all are heavier, and to the end of the list when there is none, so that a family stays in the order check.variations.instancesInOrder wants; adding a light instance to a font with a bold one in the reference app settles the position.",
   "A new instance outside the range a designspace states for an axis, but within the masters' reach, widens that range, as font.instance.setAxisLocation does. No source describes this.",
 ]
 observe = [
@@ -2084,7 +2085,7 @@ milestone = "M9"
 summary = "Adds one static instance per master, each named after its master and placed at the master's axis coordinates (a Thin master at weight 100 yields a Thin instance at weight 100). Whether existing instances at those locations are skipped is not stated."
 ref = "Font Info › Exports"
 status = "handbook"
-notes = "Documented, not yet observed. M7.30: the added instances become the selection."
+notes = "Documented, not yet observed. M7.30: the added instances become the selection. Each goes to its place in the list as font.instance.add puts one there."
 guesses = [
   "Every chosen master gets an instance even when one already sits at its location, with no weight or width class of its own; settle by running the command twice on F1 in the reference app.",
 ]

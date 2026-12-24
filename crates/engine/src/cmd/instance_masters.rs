@@ -52,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Instance for Each Master",
             [],
             None,
-            "{masters?: [id|name|index]} add one active static instance per master (default: every master, in master order), named after the master and at the master's axis coordinates; an instance is added even when one already sits there → {instances: [{index, name, master}], warnings: [string]}",
+            "{masters?: [id|name|index]} add one active static instance per master (default: every master, in master order), named after the master and at the master's axis coordinates, each placed in the list as font.instance.add places one; an instance is added even when one already sits there → {instances: [{index, name, master}], warnings: [string]}",
             has_doc,
             add_for_each_master
         ),
@@ -207,10 +207,9 @@ fn add_for_each_master(s: &mut Session, v: &Value) -> Result<Value> {
     let places = s.edit("Add Instance for Each Master", |font| {
         let mut places: Vec<usize> = Vec::with_capacity(added.len());
         for inst in added {
-            let at = super::instances::place_in_order(font, &inst.location);
+            let at = super::instances::insert_in_order(font, inst);
             // One that goes before others moves them on.
             places.iter_mut().filter(|place| **place >= at).for_each(|place| *place = place.saturating_add(1));
-            Arc::make_mut(&mut font.instances).insert(at, inst);
             places.push(at);
         }
         Ok(places)

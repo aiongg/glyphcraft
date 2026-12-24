@@ -486,21 +486,37 @@ fn set_width_class(s: &mut Session, v: &Value) -> Result<Value> {
 /// Two coordinates closer than this, in design units, are the same place on an axis.
 const SAME_PLACE: f64 = 1e-5;
 
-/// Where a new static instance at `location` goes among the export entries of `font`: with those that differ from it in
-/// weight alone, behind the last that is not heavier, since some applications show a family in stored order
+/// Adds a static instance to the export entries of `font` and gives its index: with those that differ from it in weight
+/// alone, behind the last that is not heavier, since some applications show a family in stored order
 /// (`check.variations.instancesInOrder`). At the end when there are none, or no weight axis.
-pub(super) fn place_in_order(font: &Font, location: &[f64]) -> usize {
+pub(super) fn insert_in_order(font: &mut Font, inst: Instance) -> usize {
     let end = font.instances.len();
+    std::sync::Arc::make_mut(&mut font.instances).push(inst);
+    // The new one is in the list already: without a map of its own an axis takes its map from the instances.
+    let at = place_in_order(font, end);
+    if let Some(tail) = std::sync::Arc::make_mut(&mut font.instances).get_mut(at..) {
+        tail.rotate_right(1);
+    }
+    at
+}
+
+/// Where the last export entry of `font`, at the index `end`, belongs.
+fn place_in_order(font: &Font, end: usize) -> usize {
+    let Some(new) = font.instances.get(end) else { return end };
     let Some(weight) = font.axes.iter().position(|a| a.tag == "wght") else { return end };
-    // The weights rise as a user of the font sees them; the design values of an axis can fall.
+    // The design values of an axis can fall while the weights rise.
     let map = mapping(font, weight);
-    let of = |at: &[f64]| map.to_user(design_value(at, weight));
-    let beside = |at: &[f64]| (0..font.axes.len()).all(|i| i == weight || (design_value(at, i) - design_value(location, i)).abs() < SAME_PLACE);
-    let entries = font.instances.iter().enumerate();
-    let line: Vec<(usize, f64)> = entries.filter(|(_, i)| i.kind.is_none() && beside(&i.location)).map(|(n, i)| (n, of(&i.location))).collect();
-    let own = of(location);
+    let falls = map.pairs().first().zip(map.pairs().last()).is_some_and(|(light, heavy)| heavy.1 < light.1);
+    let weight_of = |i: &Instance| design_value(&i.location, weight) * if falls { -1.0 } else { 1.0 };
+    let beside = |i: &Instance| {
+        (0..font.axes.len()).all(|a| a == weight || (design_value(&i.location, a) - design_value(&new.location, a)).abs() < SAME_PLACE)
+    };
+    let others = font.instances.iter().enumerate().take(end);
+    let line: Vec<(usize, f64)> =
+        others.filter(|(_, i)| i.kind.as_deref() != Some("variable") && beside(i)).map(|(n, i)| (n, weight_of(i))).collect();
+    let own = weight_of(new) + SAME_PLACE;
     let behind = line.iter().rfind(|(_, w)| *w <= own).map(|(n, _)| n.saturating_add(1));
-    behind.or_else(|| line.first().map(|(n, _)| *n)).unwrap_or(end).min(end)
+    behind.or_else(|| line.first().map(|(n, _)| *n)).unwrap_or(end)
 }
 
 fn add(s: &mut Session, v: &Value) -> Result<Value> {
@@ -528,10 +544,9 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
         };
         let mut warnings = warn::style_name(font, &inst);
         warnings.extend(warn::instance_weight_class(&inst));
-        let index = place_in_order(font, &inst.location);
-        let out = json!({ "index": index, "name": inst.name, "warnings": warnings });
-        std::sync::Arc::make_mut(&mut font.instances).insert(index, inst);
-        Ok(out)
+        let name = inst.name.clone();
+        let index = insert_in_order(font, inst);
+        Ok(json!({ "index": index, "name": name, "warnings": warnings }))
     })
 }
 

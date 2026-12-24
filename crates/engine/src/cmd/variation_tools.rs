@@ -662,11 +662,14 @@ fn add_styles(s: &mut Session, copy: &str, original: &str, tag: &str) -> Result<
 /// Gives every glyph of the master `copy` the advance width it has in the master `original`. The left side stays where it
 /// is, so the right one takes what the commands or a metrics key changed.
 fn keep_advance_widths(s: &mut Session, copy: &str, original: &str) -> Result<()> {
-    let differs = |g: &Glyph| {
-        let (own, wanted) = (g.layer(copy)?.width, g.layer(original)?.width);
-        (own != wanted).then(|| (g.name.clone(), wanted))
-    };
-    let changes: Vec<(String, f64)> = s.font()?.glyphs.iter().filter_map(|g| differs(g)).collect();
+    let mut changes: Vec<(String, f64)> = Vec::new();
+    for g in s.font()?.glyphs.iter() {
+        if let Some((own, wanted)) = g.layer(copy).zip(g.layer(original)).map(|(own, wanted)| (own.width, wanted.width))
+            && own != wanted
+        {
+            changes.push((g.name.clone(), wanted));
+        }
+    }
     if changes.is_empty() {
         return Ok(());
     }
