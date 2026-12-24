@@ -125,12 +125,29 @@ fn accuracy(smoothing: f64) -> f64 {
     ACCURACY * SMOOTHEST.powf((smoothing / 100.0).clamp(0.0, 1.0))
 }
 
+/// `stroke` without the positions nearer than `near` units to its two ends, which themselves stay. So close to an end the
+/// hand's direction is chance, and a stroke's end would be cut askew by it.
+fn ends_cleared(stroke: &[Point], near: f64) -> Vec<Point> {
+    let (Some((&first, rest)), Some(&last)) = (stroke.split_first(), stroke.last()) else { return Vec::new() };
+    let inner = rest.split_last().map_or(rest, |(_, inner)| inner);
+    let from = inner.iter().position(|p| dist(*p, first) >= near).unwrap_or(inner.len());
+    let to = inner.iter().rposition(|p| dist(*p, last) >= near).map_or(0, |i| i + 1);
+    let mut out = vec![first];
+    out.extend(inner.get(from..to).unwrap_or_default());
+    if !rest.is_empty() {
+        out.push(last);
+    }
+    out
+}
+
 impl PencilTool {
     /// The `path.addPath` for a finished stroke, or `None` when it is too short to make a path.
     fn finish(cx: &Context<'_>, stroke: &[Point]) -> Option<Invocation> {
         let (Some(&first), Some(&last)) = (stroke.first(), stroke.last()) else { return None };
         let closed = stroke.len() > 3 && dist(cx.view.to_screen(first), cx.view.to_screen(last)) <= cx.settings.hit_tolerance;
-        let path = fit_polyline(stroke, cx.view.units(accuracy(cx.settings.options.smoothing)), closed);
+        let smoothing = accuracy(cx.settings.options.smoothing);
+        let stroke = if closed { stroke.to_vec() } else { ends_cleared(stroke, cx.view.units(smoothing.max(MIN_SAMPLE))) };
+        let path = fit_polyline(&stroke, cx.view.units(smoothing), closed);
         let nodes = nodes_of(&path, closed);
         let min_on_curve = if closed { 1 } else { 2 };
         if nodes.iter().filter(|n| n.on_curve()).count() < min_on_curve || nodes.len() < 2 {
@@ -214,5 +231,20 @@ impl Tool for PencilTool {
                 _ => None,
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_the_hand_does_beside_an_end_gives_no_direction() {
+        let at = |x: f64, y: f64| Point::new(x, y);
+        let line = [at(0.0, 0.0), at(1.0, 0.0), at(5.0, 5.0), at(9.0, 9.0), at(11.0, 9.0), at(10.0, 10.0)];
+        assert_eq!(ends_cleared(&line, 2.0), [at(0.0, 0.0), at(5.0, 5.0), at(10.0, 10.0)]);
+        assert_eq!(ends_cleared(&line, 100.0), [at(0.0, 0.0), at(10.0, 10.0)]);
+        assert_eq!(ends_cleared(&line[..1], 2.0), [at(0.0, 0.0)]);
+        assert!(ends_cleared(&[], 2.0).is_empty());
     }
 }
