@@ -162,6 +162,7 @@ The head of `edit/panels/mod.rs` says how to fill one.
 | `with` | the tool that brings it in front of the panels it shares tabs with |
 | `body` | a function of Edit's own, panels of the window with panels, or a button that opens a place |
 | `replaces` | the panels of that window whose place it takes: a command that opens one of them opens this one |
+| `reads` | the panels of that window it shows in a body of its own: it draws their view models, and their commands open and close it |
 | `menu` | the rows behind the three dots at the end of the row of the tabs, over Collapse to Icons and Close Panel, and what a press on one does |
 
 Nothing a panel of that window could do is lost. One whose replacement lacks a part of it is also the content of an entry
