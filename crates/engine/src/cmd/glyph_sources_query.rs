@@ -56,7 +56,6 @@ fn glyph_sources(s: &mut Session, raw: &Value) -> Result<Value> {
     }
     let mut out = show_source_influence(s, &params)?;
 
-    let font = s.font()?.clone();
     let mut external = Map::new();
     let internal: Vec<(String, f64)> = ds
         .axes()
@@ -69,7 +68,7 @@ fn glyph_sources(s: &mut Session, raw: &Value) -> Result<Value> {
     let compat = if s.compat_indicators() { s.glyph_compat(&glyph) } else { None };
     let mismatch = |layer: &str| -> String {
         let found: Option<&Mismatch> = compat.iter().flat_map(|c| &c.first_mismatch).find(|m| m.layer_b == layer);
-        found.map(|m| m.describe(&font)).unwrap_or_default()
+        found.map(ToString::to_string).unwrap_or_default()
     };
     let mut there = false;
     if let Some(sources) = out.get_mut("sources").and_then(Value::as_array_mut) {
