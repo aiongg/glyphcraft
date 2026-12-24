@@ -5,7 +5,6 @@ use craft::ui::runtime::commands::CommandRef;
 use serde_json::{Value, json};
 
 use super::data::{Cover, covers_of, drawn_in, suggested};
-use crate::places::Place;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::letters::mark_of;
 use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, rect, sides, started, steps};
