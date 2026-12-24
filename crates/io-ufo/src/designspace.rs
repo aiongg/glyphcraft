@@ -59,6 +59,8 @@ mod sparse;
 pub use rules::MAX_REGIONS;
 /// The extra key that marks a glyph the writer made of alternate layers.
 pub(crate) const BRACKET_GLYPH: &str = rules::MADE;
+/// What the name of a bracket glyph has after its glyph's name.
+pub(crate) const BRACKET_INFIX: &str = rules::INFIX;
 
 const DOC: &str = "the designspace";
 /// Most sources, instances or axes one designspace may have.

@@ -36,7 +36,7 @@ pub(crate) const FEATURE_PARAM: &str = "Feature for Feature Variations";
 /// `FEAVAR_FEATURETAG_LIB_KEY`).
 pub(crate) const FEATURE_TAG_KEY: &str = "com.github.fonttools.varLib.featureVarsFeatureTag";
 /// What a bracket glyph's name adds to its glyph's.
-const INFIX: &str = ".BRACKET.";
+pub(super) const INFIX: &str = ".BRACKET.";
 /// A marker on the glyphs [`lower`] makes, so that the glyph order leaves them out.
 pub(crate) const MADE: &str = "bracketGlyph";
 /// Most regions the overlay may make.
