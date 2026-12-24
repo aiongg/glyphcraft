@@ -11,7 +11,7 @@ use egui::{Align, Align2, Layout, Rect, ScrollArea, Stroke, Ui, Vec2, pos2, vec2
 use glyphcraft_model::{Glyph, Shape};
 use serde_json::{Value, json};
 
-use super::again::{self, AGAIN, Again};
+use super::again::{self, AGAIN, Again, Why};
 use super::faults::{self, Fault, Kink, What, outline};
 use super::lists::Listing;
 use super::pane::named;
@@ -44,6 +44,9 @@ craft::ui::words! {
         looking: "glyphcraftCompatibility.looking" = "Checking…";
         fix: "glyphcraftCompatibility.fix" = "Fix";
         fix_all: "glyphcraftCompatibility.fixAll" = "Fix All";
+        /// Why the repair of a glyph is off.
+        alone: "glyphcraftCompatibility.alone" = "No drawing to redraw from";
+        apart: "glyphcraftCompatibility.apart" = "Other masters don't blend";
         check: "glyphcraftCompatibility.check" = "Check Again";
         grid: "glyphcraftCompatibility.grid" = "Show in Grid";
         next: "glyphcraftCompatibility.next" = "Next Problem";
@@ -389,10 +392,19 @@ impl Weights {
             match (&mend, &mends) {
                 _ if selected != Some(nth) => fault.repair(name, &shared).map(|_| fix().off(!ready)).into_iter().collect(),
                 (Some(Mend::Now(_)), _) => vec![fix().off(!ready)],
-                (Some(Mend::Again(how)), _) if fault.what == What::Undrawn => {
-                    vec![HeadIcon::new("redraw", Icon::Fix, redraw).off(!ready || matches!(**how, Again::Not(_)))]
-                }
-                (Some(Mend::Again(_)), Some(row)) => vec![fix().rows(vec![row.clone()])],
+                (Some(Mend::Again(how)), row) => match (&**how, row) {
+                    // It says why instead of what it would do.
+                    (Again::Not(why), _) => {
+                        let why = match why {
+                            Why::Alone => words.alone.as_str(),
+                            Why::Apart => words.apart.as_str(),
+                        };
+                        vec![HeadIcon::new("redraw", Icon::Fix, why).off(true)]
+                    }
+                    _ if fault.what == What::Undrawn => vec![HeadIcon::new("redraw", Icon::Fix, redraw).off(!ready)],
+                    (_, Some(row)) => vec![fix().rows(vec![row.clone()])],
+                    _ => Vec::new(),
+                },
                 _ => Vec::new(),
             }
         };
