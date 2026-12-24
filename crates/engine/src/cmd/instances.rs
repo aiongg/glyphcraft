@@ -57,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Export",
             [],
             None,
-            "{instances: [id|name|index], active?: bool, styleName?: string, weightClass?: 1–1000, widthClass?: 1–9, axes?: {tag: number}, isBold?: bool, isItalic?: bool, linkStyle?: string (empty: no link)} write the given properties of every named entry as one undo step; axes sets the stored coordinates of the named axes only and leaves the classes alone; the links of other styles to a renamed one take its new name, unless another style keeps the old one; warnings cover the properties given (style name, style linking, weight class) → {changed: [keys], instances: [index], warnings: [string]}",
+            "{instances: [id|name|index], active?: bool, styleName?: string, weightClass?: 1–1000, widthClass?: 1–9, axes?: {tag: number}, isBold?: bool, isItalic?: bool, linkStyle?: string (empty: no link)} write the given properties of every named entry as one undo step; axes sets the stored coordinates of the named axes only and leaves the classes alone; the styles that share a style-linked family stay in one: those linked to a renamed style take its new name, unless another style keeps the old one, and a renamed bold or italic is linked to the style it had by its name (through styleMapFamilyNames where Link Style cannot say it), unless isBold, isItalic or linkStyle say otherwise; warnings cover the properties given (style name, style linking, weight class) → {changed: [keys], instances: [index], warnings: [string]}",
             has_doc,
             set
         ),
@@ -418,15 +418,18 @@ fn edit_instances(s: &mut Session, p: &Params, key: &str, label: &str, changes: 
     }
     let targets = many_targets(p, s.font()?, key)?;
     let warnings = s.edit(label, |font| {
-        let links = changes.style_name.is_some().then(|| StyleLinks::of(font));
+        let links = (changes.style_name.is_some() || changes.link_style.is_some()).then(|| StyleLinks::of(font));
         let axis_count = font.axes.len();
         let instances = std::sync::Arc::make_mut(&mut font.instances);
         for &i in &targets {
             let inst = instances.get_mut(i).ok_or_else(|| p.bad(format!("there is no instance #{i}")))?;
             changes.apply(inst, axis_count);
+            if let Some(links) = &links {
+                links.relinked(inst, i);
+            }
         }
-        if let Some(links) = links {
-            links.follow(font);
+        if let Some(links) = links.filter(|_| changes.style_name.is_some()) {
+            links.follow(font, if changes.link_style.is_some() { &targets } else { &[] });
         }
         let font: &Font = font;
         let mut warnings = Vec::new();

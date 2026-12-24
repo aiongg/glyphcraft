@@ -7,8 +7,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use base64::Engine as _;
+use glyphcraft_compile::Options;
+use glyphcraft_compile::exported::ExportedNames;
 use glyphcraft_engine::{EngineError, Session};
-use glyphcraft_model::{Axis, Font, Instance, Master};
+use glyphcraft_model::{Axis, Font, Instance, Master, SourceFormat};
 use serde_json::{Value, json};
 use skrifa::MetadataProvider;
 use skrifa::raw::TableProvider;
@@ -548,10 +550,10 @@ fn links_between_styles_follow_a_new_name_and_go_with_a_removed_style() {
         ),
         ("a link to itself", vec![("Light", true, false, Some("Light"))], set(json!([0]), "Thin"), vec![("Thin", true, false, Some("Thin"))]),
         (
-            "a link in other letter case, and one to a style of another file",
+            "a link in other letter case, which an export reads as another family, and one to a style of another file",
             vec![LIGHT, ("Heavy", true, false, Some("light")), ("Slanted", false, true, Some("Display"))],
             set(json!([0]), "Thin"),
-            vec![("Thin", false, false, None), ("Heavy", true, false, Some("Thin")), ("Slanted", false, true, Some("Display"))],
+            vec![("Thin", false, false, None), ("Heavy", true, false, Some("light")), ("Slanted", false, true, Some("Display"))],
         ),
         (
             "a link given with the name",
@@ -611,4 +613,229 @@ fn a_link_follows_the_style_of_its_own_family() {
     let links: Vec<_> = list(&mut s).iter().map(|i| i["linkStyle"].clone()).collect();
     assert_eq!(links, [Value::Null, json!("Regular"), Value::Null, json!("Book")]);
     assert_eq!(run(&mut s, "font.instance.remove", json!({"instances": [0]}))["unlinked"], json!(["Bold"]));
+}
+
+/// Name IDs 1, 2, 16 and 17 and the style bits of an export; 16 and 17 as 1 and 2 when they are left out.
+type Slot = (String, String, String, String, u16);
+
+fn slots(s: &mut Session) -> Vec<Slot> {
+    let font = Arc::clone(&s.doc().unwrap().font);
+    let exports = ExportedNames::new(&font);
+    (0..font.instances.len())
+        .map(|i| {
+            let info = exports.static_instance(i, &Options::default()).unwrap().info;
+            let (family, style) = (info.name(1).unwrap(), info.name(2).unwrap());
+            let (whole, name) = (info.name(16).unwrap_or_else(|| family.clone()), info.name(17).unwrap_or_else(|| style.clone()));
+            // Italic, bold and regular; head.macStyle is made from the first two.
+            (family, style, whole, name, info.selection.bits() & 0x61)
+        })
+        .collect()
+}
+
+/// For each style, the styles it shares its style-linked family with.
+fn groups(slots: &[Slot]) -> Vec<Vec<usize>> {
+    let same = |a: &Slot, b: &Slot| a.0 == b.0 && a.2 == b.2;
+    slots.iter().map(|a| (0..slots.len()).filter(|i| same(a, &slots[*i])).collect()).collect()
+}
+
+/// A style of a family (empty: the font's) by its name, its Bold and Italic checkboxes and its Link Style.
+type Member = (&'static str, &'static str, bool, bool, Option<&'static str>);
+
+/// Whatever style of a family gets another name, each export keeps its style bits and shares name ID 1 with the
+/// same styles as before.
+#[test]
+fn a_new_name_keeps_the_style_linked_families_of_an_export() {
+    const REGULAR: Member = ("", "Regular", false, false, None);
+    const BOLD: Member = ("", "Bold", true, false, None);
+    const LIGHT: Member = ("", "Light", false, false, None);
+    let both: &[SourceFormat] = &[SourceFormat::Glyphs, SourceFormat::Designspace];
+    let glyphs: &[SourceFormat] = &[SourceFormat::Glyphs];
+    let designspace: &[SourceFormat] = &[SourceFormat::Designspace];
+    // The formats, the styles, the renamed one with its new name, name ID 1 of each style afterwards, and the
+    // entries whose fields change with it.
+    type Case<'a> = (&'a str, &'a [SourceFormat], Vec<Member>, (usize, &'a str), Vec<&'a str>, Vec<usize>);
+    let cases: Vec<Case> = vec![
+        (
+            "links by name stay in their own family",
+            both,
+            vec![REGULAR, BOLD, ("B", "Bold", true, false, None)],
+            (0, "Book"),
+            vec!["Fam Book", "Fam Book", "B"],
+            vec![1],
+        ),
+        (
+            "two families with the same styles",
+            both,
+            vec![REGULAR, BOLD, ("B", "Regular", false, false, None), ("B", "Bold", true, false, Some("Regular"))],
+            (2, "Book"),
+            vec!["Fam", "Fam", "B Book", "B Book"],
+            vec![3],
+        ),
+        (
+            "an empty link is one to the family's Regular",
+            designspace,
+            vec![REGULAR, ("", "Black", true, false, Some(""))],
+            (0, "Text"),
+            vec!["Fam Text", "Fam Text"],
+            vec![1],
+        ),
+        (
+            "an empty link is none to the style of the name",
+            designspace,
+            vec![REGULAR, ("", "Display", false, false, None), ("", "Display Bold", true, false, Some(""))],
+            (1, "Show"),
+            vec!["Fam", "Fam Show", "Fam"],
+            vec![],
+        ),
+        (
+            "a link to Regular is none where the name says more",
+            both,
+            vec![REGULAR, LIGHT, ("", "Light Italic", false, true, Some("Regular"))],
+            (0, "Book"),
+            vec!["Fam Book", "Fam Light", "Fam Light"],
+            vec![],
+        ),
+        (
+            "the italic of a light whose link says Regular",
+            both,
+            vec![REGULAR, LIGHT, ("", "Light Italic", false, true, Some("Regular"))],
+            (1, "Thin"),
+            vec!["Fam", "Fam Thin", "Fam Thin"],
+            vec![2],
+        ),
+        (
+            "a regular that gets the name Regular",
+            both,
+            vec![("", "Text", false, false, None), ("", "Black", true, false, Some("Text")), ("", "Text Italic", false, true, None)],
+            (0, "Regular"),
+            vec!["Fam", "Fam", "Fam"],
+            vec![1, 2],
+        ),
+        ("a bold with a name of its own", both, vec![REGULAR, BOLD, LIGHT], (1, "Heavy"), vec!["Fam", "Fam", "Fam Light"], vec![]),
+        (
+            "an italic with a name of its own",
+            both,
+            vec![REGULAR, LIGHT, ("", "Light Italic", false, true, None)],
+            (2, "Light Slanted"),
+            vec!["Fam", "Fam Light", "Fam Light"],
+            vec![],
+        ),
+        (
+            "four styles of one family",
+            both,
+            vec![REGULAR, BOLD, ("", "Italic", false, true, None), ("", "Bold Italic", true, true, Some("Regular"))],
+            (0, "Book"),
+            vec!["Fam Book", "Fam Book", "Fam Book", "Fam Book"],
+            vec![1, 2, 3],
+        ),
+        (
+            "a bold and an italic without a regular",
+            both,
+            vec![REGULAR, ("", "Light Bold", true, false, None), ("", "Light Italic", false, true, None)],
+            (1, "Strong"),
+            vec!["Fam", "Fam Light", "Fam Light"],
+            vec![],
+        ),
+        ("a bold alone", both, vec![REGULAR, ("", "Light Bold", true, false, None)], (1, "Thin Bold"), vec!["Fam", "Fam Thin"], vec![]),
+        (
+            "nothing to keep",
+            both,
+            vec![REGULAR, BOLD, LIGHT, ("", "Medium", false, false, None)],
+            (3, "Semibold"),
+            vec!["Fam", "Fam", "Fam Light", "Fam Semibold"],
+            vec![],
+        ),
+        (
+            "a style-linked family stated over the link",
+            glyphs,
+            vec![LIGHT, ("map:Fam Light", "Heavy", true, false, Some("Text"))],
+            (0, "Thin"),
+            vec!["Fam Thin", "Fam Thin"],
+            vec![1],
+        ),
+    ];
+    for (what, formats, before, (index, name), after, changed) in cases {
+        for format in formats {
+            let what = format!("{what} ({format:?})");
+            let mut s = font(before.iter().map(member).collect());
+            s.edit("Source", |font| {
+                font.family_name = "Fam".into();
+                font.source.format = *format;
+                Ok(())
+            })
+            .unwrap();
+            let was = Arc::clone(&s.doc().unwrap().font);
+            let old = slots(&mut s);
+            run(&mut s, "font.instance.set", json!({"instances": [index], "styleName": name}));
+            let now = Arc::clone(&s.doc().unwrap().font);
+            let new = slots(&mut s);
+            assert_eq!(new.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), after, "{what}");
+            assert_eq!(groups(&new), groups(&old), "{what}");
+            for (i, (old, new)) in old.iter().zip(&new).enumerate() {
+                let own = if i == index { name.to_string() } else { old.3.clone() };
+                assert_eq!((&new.1, &new.2, &new.3, new.4), (&old.1, &old.2, &own, old.4), "{what}: style {i}");
+            }
+            let touched: Vec<usize> = (0..now.instances.len()).filter(|i| *i != index && now.instances[*i] != was.instances[*i]).collect();
+            assert_eq!(touched, changed, "{what}");
+            run(&mut s, "edit.undo", json!({}));
+            assert!(*s.doc().unwrap().font == *was, "{what}: one undo step");
+        }
+    }
+}
+
+/// `map:` before a family is one that styleMapFamilyNames states.
+fn member((family, name, is_bold, is_italic, link): &Member) -> Instance {
+    let mut inst = Instance { is_bold: *is_bold, is_italic: *is_italic, link_style: link.map(str::to_string), ..instance(name) };
+    match family.strip_prefix("map:") {
+        Some(map) => inst.properties.set("styleMapFamilyNames", map, true),
+        None if !family.is_empty() => inst.properties.set("familyNames", family, true),
+        None => {}
+    }
+    inst
+}
+
+/// A bold that Link Style alone cannot link to Regular stays its bold through names, a new family name and a new
+/// link, and what an edit says of a style stands.
+#[test]
+fn a_bold_of_regular_keeps_its_place_until_an_edit_gives_it_another() {
+    let families = |s: &mut Session| slots(s).into_iter().map(|x| x.0).collect::<Vec<_>>();
+    let member_of = |s: &mut Session, i: usize| {
+        let i = list(s)[i].clone();
+        (i["name"].as_str().unwrap().to_string(), i["linkStyle"].clone())
+    };
+    let started = || font(vec![instance("Regular"), Instance { is_bold: true, ..instance("Bold") }, instance("Light")]);
+    let set = |s: &mut Session, params: Value| run(s, "font.instance.set", params);
+
+    let mut s = started();
+    set(&mut s, json!({"instances": [1], "styleName": "Heavy"}));
+    assert_eq!(member_of(&mut s, 1), ("Heavy".to_string(), json!("Regular")));
+    assert_eq!(families(&mut s), ["Test Sans", "Test Sans", "Test Sans Light"]);
+    run(&mut s, "font.info.set", json!({"scope": "font", "values": {"familyName": "Fam"}}));
+    assert_eq!(families(&mut s), ["Fam", "Fam", "Fam Light"], "a new family name");
+    set(&mut s, json!({"instances": [0], "styleName": "Book"}));
+    assert_eq!(member_of(&mut s, 1), ("Heavy".to_string(), json!("Book")));
+    assert_eq!(families(&mut s), ["Fam Book", "Fam Book", "Fam Light"], "Link Style is enough again");
+    set(&mut s, json!({"instances": [0], "styleName": "Regular"}));
+    assert_eq!(families(&mut s), ["Fam", "Fam", "Fam Light"]);
+    set(&mut s, json!({"instances": [1], "linkStyle": "Light"}));
+    assert_eq!(families(&mut s), ["Fam", "Fam Light", "Fam Light"], "a link given later");
+
+    for (said, family) in [
+        (json!({"linkStyle": "Light"}), "Test Sans Light"),
+        (json!({"linkStyle": ""}), "Test Sans Heavy"),
+        (json!({"isBold": false}), "Test Sans Heavy"),
+    ] {
+        let mut s = started();
+        let mut params = json!({"instances": [1], "styleName": "Heavy"});
+        params.as_object_mut().unwrap().extend(said.as_object().unwrap().clone());
+        set(&mut s, params);
+        assert_eq!(families(&mut s)[1], family, "{said}");
+    }
+
+    // The exported name of a style can be a field of its own.
+    let mut s = started();
+    run(&mut s, "font.info.addField", json!({"scope": "instance", "targets": [0], "key": "styleNames", "value": "Book"}));
+    assert_eq!(families(&mut s), ["Test Sans Book", "Test Sans Book", "Test Sans Light"]);
+    run(&mut s, "font.info.removeField", json!({"scope": "instance", "targets": [0], "keys": ["styleNames"]}));
+    assert_eq!(families(&mut s), ["Test Sans", "Test Sans", "Test Sans Light"]);
 }
