@@ -15,10 +15,10 @@ use glyphcraft_engine::components::default_anchors::{default_anchor_names, defau
 use glyphcraft_engine::components::marks::listed_marks;
 use glyphcraft_engine::components::propagate::{effective_anchors_for_master_with, effective_anchors_with};
 use glyphcraft_engine::components::{AnchorSource, EffectiveAnchor};
-use glyphcraft_model::glyphdata::{GlyphData, SubCategory};
+use glyphcraft_model::glyphdata::{GeneralCategory, GlyphData, SubCategory};
 use glyphcraft_model::{Font, Shape};
 
-use super::ready::apart;
+use super::ready::{apart, general};
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::{Entry, Kind, Order};
@@ -146,6 +146,8 @@ pub struct Known {
     users: HashMap<Arc<str>, Vec<Arc<str>>>,
     /// The same while every glyph has places of the same names, wherever they stand.
     pub named: u64,
+    /// The script of each mark that goes on the letters of one script only.
+    bound: HashMap<Arc<str>, String>,
 }
 
 impl Known {
@@ -180,7 +182,9 @@ impl Known {
                 }
             }
         }
-        Known { data, order: Rc::clone(&doc.order), masters, marks, users, named, font }
+        let mut known = Known { data, order: Rc::clone(&doc.order), masters, marks, users, named, bound: HashMap::new(), font };
+        known.bound = known.marks.iter().filter_map(|m| Some((Arc::clone(m), known.belongs(m)?))).collect();
+        known
     }
 
     /// Font units per em, at least 1.
@@ -206,10 +210,13 @@ impl Known {
     /// and its form for capitals only the one for this letter is given.
     pub fn sitting(&self, weight: &Weight, glyph: &str, at: &str) -> Vec<Put> {
         let listed = listed_marks(&self.data, glyph);
+        let mark = self.order.entry(glyph).is_some_and(|e| e.kind == Kind::Mark);
+        let script = if mark { self.bound(glyph).cloned() } else { self.script(glyph) };
+        let goes = |m: &str| script.is_none() || self.bound(m).is_none() || self.bound(m) == script.as_ref();
         let here: Vec<Put> = self
             .marks
             .iter()
-            .filter(|m| &***m != glyph && listed.as_ref().is_none_or(|l| l.iter().any(|n| **n == ***m)))
+            .filter(|m| &***m != glyph && goes(m) && listed.as_ref().is_none_or(|l| l.iter().any(|n| **n == ***m)))
             .filter_map(|m| partner(&self.spots(weight, m), at).map(|s| Put::new(m, -s.x, -s.y)))
             .collect();
         let upper = self.order.entry(glyph).is_some_and(|e| e.kind.plain() == Kind::Upper);
@@ -282,6 +289,18 @@ impl Known {
         carries(e.kind.plain()) && whole && !markless(e.code)
     }
 
+    /// The script a mark belongs to; `None` for one that no script owns, also for a form of it (`acutecomb.case`).
+    fn belongs(&self, mark: &str) -> Option<String> {
+        let code = |name: &str| self.order.entry(name).and_then(|e| e.code);
+        let code = code(mark).or_else(|| mark.split(['.', '_']).next().and_then(code));
+        if code.is_some_and(general) { None } else { self.script(mark).or_else(|| self.script_of_code(code?)) }
+    }
+
+    /// The script whose letters alone take the mark `mark`; `None` when it goes on any.
+    pub fn bound(&self, mark: &str) -> Option<&String> {
+        self.bound.get(mark)
+    }
+
     /// How a mark behaves in a line: it stands on a letter, beside it, or is only the picture of an accent.
     fn sub_category(&self, mark: &str) -> Option<SubCategory> {
         let codes = self.font.glyph(mark).map(|g| g.unicodes.as_slice()).unwrap_or_default();
@@ -297,6 +316,12 @@ impl Known {
     /// Whether `mark` is typed after a letter: not the sign of an accent that stands alone.
     pub fn typed_after(&self, mark: &str) -> bool {
         self.sub_category(mark) != Some(SubCategory::Spacing)
+    }
+
+    /// Whether the character of `mark` combines with the letter before it; also for a mark without a character.
+    pub fn combines(&self, mark: &str) -> bool {
+        let code = self.order.entry(mark).and_then(|e| e.code);
+        code.is_none_or(|c| matches!(self.data.general_category(c), GeneralCategory::Mn | GeneralCategory::Mc | GeneralCategory::Me))
     }
 
     /// Where the place `at` of `glyph` is at a weight.
@@ -325,7 +350,30 @@ impl Known {
         if let Some(script) = &g.info.script {
             return Some(script.clone());
         }
-        self.data.lookup(glyph, &g.unicodes).script.map(|s| s.value)
+        let known = self.data.lookup(glyph, &g.unicodes).script.map(|s| s.value);
+        known.or_else(|| self.script_of_code(*g.unicodes.first()?))
+    }
+
+    /// The script Unicode gives a character, for one the glyph data does not list; `None` for what several scripts use.
+    fn script_of_code(&self, code: u32) -> Option<String> {
+        self.data.unicode_script(code).filter(|s| !matches!(*s, "Common" | "Inherited" | "Unknown"))?;
+        self.data.script_for_code_point(code).map(str::to_string)
+    }
+
+    /// Whether most of `letters` that have places have one marks sit at under a name of the font's own (`UCtop`): they
+    /// do not lack the usual one.
+    fn named_otherwise(&self, letters: &[Arc<str>], sat: &HashSet<Arc<str>>) -> bool {
+        let (mut with, mut own) = (0, 0);
+        for letter in letters {
+            let places = self.places(letter);
+            if places.is_empty() {
+                continue;
+            }
+            with += 1;
+            let usual = default_anchor_names(&self.font, &self.data, letter);
+            own += usize::from(places.iter().any(|p| sat.contains(p) && !usual.iter().any(|u| *u == **p)));
+        }
+        own * 2 > with
     }
 
     /// The names of the places a letter could be given: those marks of the font sit at, and the usual ones of the letter.
@@ -346,8 +394,9 @@ impl Known {
     }
 
     /// The letters that lack the place `at` in one of their drawings though their kin have it: letters the usual places
-    /// are meant for, or of whose kind and script most have it.
-    pub fn lacking(&self, at: &str) -> Vec<Arc<str>> {
+    /// are meant for, or of whose kind and script most have it. Letters whose marks sit at a place the font calls otherwise
+    /// lack nothing.
+    pub fn lacking(&self, at: &str, script: Option<&String>) -> Vec<Arc<str>> {
         let mut out = Vec::new();
         if at.starts_with('_') {
             return out;
@@ -355,13 +404,21 @@ impl Known {
         // By kind and script: how many have it, and which lack it.
         let mut groups: HashMap<(Kind, Option<String>), (usize, Vec<Arc<str>>)> = HashMap::new();
         for e in self.order.entries.iter().filter(|e| self.letter(e)) {
+            let own = self.script(&e.name);
+            if script.is_some() && own.as_ref() != script {
+                continue;
+            }
             let Some(glyph) = self.font.glyph(&e.name).filter(|g| g.export && g.layers.iter().any(|l| !l.shapes.is_empty())) else { continue };
             let lacks = self.font.masters.iter().any(|m| glyph.layer(&m.id).is_some() && !self.anchors(&m.id, &e.name).iter().any(|a| a.name == at));
-            let group = groups.entry((e.kind.plain(), self.script(&e.name))).or_default();
+            let group = groups.entry((e.kind.plain(), own)).or_default();
             if lacks { group.1.push(Arc::clone(&e.name)) } else { group.0 += 1 }
         }
+        let sat: HashSet<Arc<str>> = self.marks.iter().flat_map(|m| self.places(m)).filter_map(|n| n.strip_prefix('_').map(Arc::from)).collect();
         for (having, lack) in groups.into_values() {
             let most = having as f64 >= MOST * (having + lack.len()) as f64;
+            if !most && self.named_otherwise(&lack, &sat) {
+                continue;
+            }
             let usual = |n: &str| default_anchor_names(&self.font, &self.data, n).iter().any(|d| d == at);
             out.extend(lack.into_iter().filter(|n| (most && having >= RULE) || usual(n)));
         }

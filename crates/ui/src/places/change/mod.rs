@@ -126,7 +126,7 @@ craft::ui::words! {
         stems_along: "glyphcraftChange.stemsAlong" = "Go along";
         counted: "glyphcraftChange.counted" = "Counted in";
         units: "glyphcraftChange.units" = "Units";
-        of_stem: "glyphcraftChange.ofStem" = "Percent of the stem";
+        of_stem: "glyphcraftChange.ofStem" = "% of the stem";
         // What it makes.
         makes: "glyphcraftChange.makes" = "Makes";
         makes_same: "glyphcraftChange.makesSame" = "Same letters";
@@ -180,6 +180,8 @@ const SIZES: std::ops::RangeInclusive<f32> = 32.0..=240.0;
 const BY_COMMAND: usize = 1_500;
 /// So many commands are run again in the window; a change made of more lands as a whole.
 const COMMANDS: usize = 200;
+/// So many letters of the choice stand in the row of weights while none is held.
+const IN_ROW: usize = 3;
 /// How often a run begins again when the font changed under it.
 const TRIES: u8 = 3;
 
@@ -734,6 +736,26 @@ impl Place for Change {
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         self.about(ui, cx);
+    }
+
+    /// The row of weights shows the letter held here, else the first ones of the choice.
+    fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
+        let shown = self.shown();
+        let name = |pair: &Pair| Arc::clone(if self.done.is_some() { &pair.to } else { &pair.from });
+        if let Some(pair) = self.place(&shown).and_then(|i| shown.get(i)) {
+            return vec![name(pair)];
+        }
+        let going = shown.iter().filter(|p| self.done.is_some() || !self.out.contains(&p.to));
+        let mut some: Vec<Arc<str>> = Vec::new();
+        for letter in going.map(name).filter(|n| cx.view.doc.font.glyph(n).is_some()) {
+            if !some.contains(&letter) {
+                some.push(letter);
+            }
+            if some.len() == IN_ROW {
+                break;
+            }
+        }
+        if some.is_empty() { vec![Arc::clone(&cx.focus.glyph)] } else { some }
     }
 
     fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {

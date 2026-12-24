@@ -16,6 +16,7 @@
 
 pub mod change;
 pub mod commands;
+pub mod compare;
 pub mod draw;
 pub mod features;
 pub mod frame;
@@ -48,11 +49,24 @@ use shared::doc::Facts;
 use shared::ink::Ink;
 use shared::languages::Chosen;
 use shared::line::Cluster;
+use shared::pan::Move;
 use shared::store::View;
 
 /// The places, in the order of the bar.
-pub const PLACES: &[PlaceDef] =
-    &[start::DEF, glyphs::DEF, draw::DEF, space::DEF, kern::DEF, marks::DEF, features::DEF, weights::DEF, change::DEF, proof::DEF, release::DEF];
+pub const PLACES: &[PlaceDef] = &[
+    start::DEF,
+    glyphs::DEF,
+    draw::DEF,
+    space::DEF,
+    kern::DEF,
+    marks::DEF,
+    features::DEF,
+    weights::DEF,
+    change::DEF,
+    compare::DEF,
+    proof::DEF,
+    release::DEF,
+];
 
 /// What the window knows of a place before it is made.
 pub struct PlaceDef {
@@ -170,6 +184,12 @@ pub trait Place {
         false
     }
 
+    /// Zoom In, Zoom Out and the other view commands of the menu. `true` when the place took it.
+    fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (what, cx);
+        false
+    }
+
     /// The window ended the change this place had open: it is an undo step now. Forget the drag or the run of presses
     /// behind it; a drag that goes on with the button held must not begin again.
     fn settle(&mut self) {}
@@ -270,6 +290,8 @@ pub struct PlaceCx<'a> {
     pub languages: &'a mut Chosen,
     /// Whether no other place has the keyboard's attention.
     pub active: bool,
+    /// The place that shows in the other slot.
+    pub other: Option<&'static str>,
     asks: &'a mut Vec<Ask>,
     folded: &'a dyn Fn(&str) -> bool,
     /// The change that is open, by the slot that began it.

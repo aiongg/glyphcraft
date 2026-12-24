@@ -152,7 +152,7 @@ impl Marks {
     /// The letters that lack the held place.
     fn without(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, known: &Rc<Known>, words: &MarksWords) {
         let Some(spot) = self.spot.clone() else { return };
-        let lack = self.lacking(known, &spot);
+        let lack = self.lacking(known, &spot, &cx.focus.glyph);
         if lack.is_empty() {
             return;
         }

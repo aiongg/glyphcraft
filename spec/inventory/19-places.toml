@@ -20,10 +20,10 @@ label = "Go to Place"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{place: string, glyph?: name, side?: left|right, weight?: int (index in the row of weights), layer?: id (draw), pair?: [name, name] (kern), spot?: anchor name (marks), page?: combinations|places|marks (marks), letters|drawing|lines|names|credits|files (release), folder?: path (release), ready?: own|smallCaps|smallFigures|ending|size|weight|width|slant|oneWidth|sides|corners (change), names?: [name] or text?: the letters (change), second?: bool}"
+params = "{place: string, glyph?: name, side?: left|right, weight?: int (index in the row of weights), layer?: id (draw), pair?: [name, name] (kern), spot?: anchor name (marks), page?: combinations|places|marks (marks), letters|drawing|lines|names|credits|files (release), letters|text|kerning|more (compare), folder?: path (release), ready?: own|smallCaps|smallFigures|ending|size|weight|width|slant|oneWidth|sides|corners (change), names?: [name] or text?: the letters (change), with?: saved|version id or path?: path (compare), second?: bool}"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Shows a place of the new window, at a letter, a side and a weight, Draw at a drawing, Kern at a pair, Release at a page and with a folder to write to, Change at a ready change and with its letters. With second it shows in the place beside the first, which opens when there is none. Refused while the window with panels shows."
+summary = "Shows a place of the new window, at a letter, a side and a weight, Draw at a drawing, Kern at a pair, Release at a page and with a folder to write to, Change at a ready change and with its letters, Compare at a page and with an older version or another font. With second it shows in the place beside the first, which opens when there is none. Refused while the window with panels shows."
 ref = "docs/ui-places.md"
 status = "inferred"
 
@@ -39,3 +39,45 @@ milestone = "M5"
 summary = "Takes an arrangement of the new window, given as data or by the name it was kept under, and keeps the arrangement under a name. What an arrangement lacks takes its default."
 ref = "docs/ui-places.md"
 status = "inferred"
+
+[[command]]
+id = "view.leftPane"
+label = "Left Pane"
+menu = ["View"]
+shortcut = ""
+kind = "ui"
+params = "{on?: bool}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Shows or hides the pane at the left of the place that has the keys, with a check mark while it shows. While all panes are hidden it brings back this one alone. Greyed out in a place without that pane. The window with panels has no such row."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "view.rightPane"
+label = "Right Pane"
+menu = ["View"]
+shortcut = ""
+kind = "ui"
+params = "{on?: bool}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Shows or hides the pane at the right of the place that has the keys, as Left Pane does for the left one."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "view.resetWindow"
+label = "Reset Window"
+menu = ["View"]
+shortcut = ""
+kind = "ui"
+params = "{}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Puts the panes, the folded sections, the places in the bar and the panels back to how they start, and closes the second place. The place that shows, its letter and its weight stay. In the window with panels Window › Reset Layout stands in its place."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true

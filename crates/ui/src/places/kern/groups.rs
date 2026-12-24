@@ -135,6 +135,21 @@ impl Groups {
         });
     }
 
+    /// How many pairs each letter has by itself on one side.
+    fn own_pairs(&self, side: GroupSide) -> BTreeMap<String, usize> {
+        let mut count = BTreeMap::new();
+        for table in &self.tables {
+            let first = facing(table.direction, Position::First) == side;
+            for (a, b) in table.now.keys() {
+                let (is_group, name) = if first { a } else { b };
+                if !is_group {
+                    *count.entry(name.clone()).or_default() += 1;
+                }
+            }
+        }
+        count
+    }
+
     /// Runs `act` over the groups of one side, with the pairs sorted by their end on that side.
     fn work(&mut self, side: GroupSide, act: impl FnOnce(&mut Work)) {
         let of = std::mem::take(self.now.of_mut(side));
@@ -393,19 +408,22 @@ pub struct Shaped {
 }
 
 /// The groups `proposal` names, the reply of `kerning.buildGroups`, for letters that have none; each accented letter
-/// goes with its letter.
+/// goes with its letter. A group begins with the letter that has the most pairs, so the others get them.
 pub fn from_shapes(view: &View, proposal: &Value) -> Shaped {
     let mut groups = Groups::read(&view.doc.font, &values::own_masters(view));
     let (mut made, mut letters) = (0usize, 0usize);
     for side in [GroupSide::Right, GroupSide::Left] {
         let before = groups.now.of(side).clone();
+        let pairs = groups.own_pairs(side);
         let mut joins: Vec<Join> = Vec::new();
         let list = proposal.get("groups").and_then(|g| g.get(side.name())).and_then(Value::as_array);
         for group in list.into_iter().flatten() {
             let names = group.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
-            let mut names = names.filter(|n| !before.contains_key(*n)).map(Arc::<str>::from);
-            if let Some(to) = names.next() {
-                joins.push(Join { letters: names.collect(), to: Some(to) });
+            let mut names: Vec<Arc<str>> = names.filter(|n| !before.contains_key(*n)).map(Arc::from).collect();
+            let most = names.iter().enumerate().max_by_key(|(i, n)| (pairs.get(&***n).copied().unwrap_or(0), std::cmp::Reverse(*i)));
+            if let Some(head) = most.map(|(i, _)| i) {
+                let to = names.remove(head);
+                joins.push(Join { letters: names, to: Some(to) });
             }
         }
         for entry in view.doc.order.entries.iter().filter(|e| e.base == e.name) {

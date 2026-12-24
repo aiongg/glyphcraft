@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use super::commands::{Module, UiCommand};
 use crate::app::GlyphCraftApp;
+use crate::places::shared::pan::Move;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -33,14 +34,26 @@ const fn command(
 }
 
 const COMMANDS: &[UiCommand] = &[
-    command("view.zoomIn", "Zoom In", &["View"], Some("Cmd+Plus"), "{} zoom in by one step (×√2)"),
-    command("view.zoomOut", "Zoom Out", &["View"], Some("Cmd+Minus"), "{} zoom out by one step (÷√2)"),
+    command(
+        "view.zoomIn",
+        "Zoom In",
+        &["View"],
+        Some("Cmd+Plus"),
+        "{} zoom in by one step (×√2); in the window with places, in the place that has the keys",
+    ),
+    command(
+        "view.zoomOut",
+        "Zoom Out",
+        &["View"],
+        Some("Cmd+Minus"),
+        "{} zoom out by one step (÷√2); in the window with places, in the place that has the keys",
+    ),
     command(
         "view.zoomToActiveLayer",
         "Zoom to Active Layer",
         &["View"],
         Some("Cmd+0"),
-        "{} fit the descender-to-ascender span of the edited glyph in the window",
+        "{} fit the descender-to-ascender span of the edited glyph in the window; in the window with places, back to the usual view of the place that has the keys",
     ),
     command("view.zoomToActualSize", "Zoom to Actual Size", &["View"], Some("Cmd+Alt+0"), "{} one font unit per screen point (zoom 1000)"),
     command(
@@ -113,6 +126,16 @@ pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), S
             app.view.edit_background = on;
             app.view_changed();
         }
+        return Ok(());
+    }
+    let place = match command.id.as_str() {
+        "view.zoomIn" => Some(Move::In),
+        "view.zoomOut" => Some(Move::Out),
+        "view.zoomToActiveLayer" => Some(Move::Back),
+        "view.zoomToActualSize" => Some(Move::Actual),
+        _ => None,
+    };
+    if place.is_some_and(|what| crate::places::frame::view(app, what)) {
         return Ok(());
     }
     let glyph = app.models.canvas.glyph.as_ref().ok_or_else(|| args.err("no glyph is open in the canvas"))?;

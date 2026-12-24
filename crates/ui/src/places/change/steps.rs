@@ -60,6 +60,11 @@ impl Kind {
         }
     }
 
+    /// Whether it has a second number.
+    fn has_second(self) -> bool {
+        matches!(self, Kind::Sides | Kind::Move)
+    }
+
     /// How far its numbers go.
     fn range(self) -> (f64, f64) {
         match self {
@@ -144,7 +149,7 @@ impl Step {
         let (low, high) = self.kind.range();
         let fit = |v: f64, other: f64| if v.is_finite() { v.clamp(low, high) } else { other };
         self.a = fit(self.a, Step::neutral(self.kind, 0.0).a);
-        self.b = fit(self.b, 0.0);
+        self.b = if self.kind.has_second() { fit(self.b, 0.0) } else { 0.0 };
         if !self.kind.ways().contains(&self.way) {
             self.way = self.kind.ways().first().copied().unwrap_or_default();
         }

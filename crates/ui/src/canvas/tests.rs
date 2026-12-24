@@ -317,7 +317,7 @@ fn a_greek_ascender_replaces_the_masters_line_in_a_greek_glyph() {
     assert!(lines.iter().any(|(name, y)| name == "ascender" && *y == 800.0), "{lines:?}");
 }
 
-/// The canvas is filled with its stored colour, and Fill Preview fills with the stored foreground stroke colour
+/// The canvas is filled with its stored colour, and Fill Preview and the outline have the stored foreground stroke colour
 /// (`view.fillColorFromSettings`).
 #[test]
 fn the_canvas_and_the_fill_take_the_appearance_colours() {
@@ -336,7 +336,10 @@ fn the_canvas_and_the_fill_take_the_appearance_colours() {
     let outline = painted(&app, paint::outline::shapes);
     let filled = outline.iter().any(|s| matches!(s, Shape::Mesh(m) if m.vertices.iter().any(|v| v.color == ink)));
     assert!(filled, "the fill takes the foreground colour");
-    assert!(count(&outline, ink) >= 1, "so does the stroke");
+    assert_eq!(count(&outline, ink), 0, "a letter filled in full has no stroke: it would be bolder than its neighbours");
+    app.sent.push(Msg::View(ViewMsg::SelectTool("select")));
+    app.drain();
+    assert!(count(&painted(&app, paint::outline::shapes), ink) >= 1, "the stroke takes it too");
 }
 
 /// The active master's Master Background Color is painted over the canvas colour, its Dark form on a dark canvas and

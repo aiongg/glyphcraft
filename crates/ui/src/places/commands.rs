@@ -6,7 +6,7 @@ use serde_json::Value;
 use super::frame::{self, Places, arrange};
 use crate::app::GlyphCraftApp;
 use crate::shell::commands::{Module, UiCommand};
-use crate::shell::params::string;
+use crate::shell::params::{flag, string};
 
 /// The setting that opens the new window instead of the old one.
 pub const SETTING: &str = "appearance.newWindow";
@@ -26,7 +26,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Go to Place",
         menu: &[],
         shortcut: None,
-        params: "{place: start | glyphs | draw | space | kern | marks | features | weights | change | proof | release, glyph?: name, side?: left | right, weight?: index in the row of weights, layer?: id of a drawing (draw), pair?: [name, name] (kern), spot?: name of an anchor (marks), page?: combinations | places | marks (marks), letters | drawing | lines | names | credits | files (release), folder?: where Release writes, ready?: own | smallCaps | smallFigures | ending | size | weight | width | slant | oneWidth | sides | corners (change), names?: [name] or text?: the letters (change), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        params: "{place: start | glyphs | draw | space | kern | marks | features | weights | change | compare | proof | release, glyph?: name, side?: left | right, weight?: index in the row of weights, layer?: id of a drawing (draw), pair?: [name, name] (kern), spot?: name of an anchor (marks), page?: combinations | places | marks (marks), letters | drawing | lines | names | credits | files (release), letters | text | kerning | more (compare), folder?: where Release writes, ready?: own | smallCaps | smallFigures | ending | size | weight | width | slant | oneWidth | sides | corners (change), names?: [name] or text?: the letters (change), with?: saved | id of a version, or path?: a font file (compare), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     },
     UiCommand {
         id: "places.arrange",
@@ -35,7 +35,33 @@ const COMMANDS: &[UiCommand] = &[
         shortcut: None,
         params: "{window?: an arrangement as ui.inspect gives it (what it lacks takes its default), name?: a kept setup to take, saveAs?: a name to keep the arrangement under, which happens after `window` or `name` is taken} arranges the places of the window",
     },
+    UiCommand {
+        id: "view.leftPane",
+        label: "Left Pane",
+        menu: &["View"],
+        shortcut: None,
+        params: "{on?: bool} show or hide the pane at the left of the place that has the keys (omitted: toggle); refused while the window with panels shows",
+    },
+    UiCommand {
+        id: "view.rightPane",
+        label: "Right Pane",
+        menu: &["View"],
+        shortcut: None,
+        params: "{on?: bool} show or hide the pane at the right of the place that has the keys (omitted: toggle); refused while the window with panels shows",
+    },
+    UiCommand {
+        id: "view.resetWindow",
+        label: "Reset Window",
+        menu: &["View"],
+        shortcut: None,
+        params: "{} put the panes, the folded sections, the places in the bar and the panels back to how they start, and stay in the place that shows; refused while the window with panels shows",
+    },
 ];
+
+/// The menu rows that only the window with places has.
+pub const ROWS: &[&str] = &["view.leftPane", "view.rightPane", "view.resetWindow"];
+/// The menu row that only the window with panels has: Reset Window does its work here.
+pub const PANELS_ROW: &str = "window.resetLayout";
 
 /// Shows the new window (`on`) or the old one.
 pub fn switch(app: &mut GlyphCraftApp, on: bool) {
@@ -106,8 +132,21 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             }
             Ok(())
         }),
+        "view.leftPane" | "view.rightPane" => {
+            let on = flag(p, "on")?;
+            with(app, |places, _| places.show_pane(command.id == "view.leftPane", on))
+        }
+        "view.resetWindow" => reset(app),
         other => Err(format!("unknown command {other}")),
     }
+}
+
+/// Puts the window with places back to how it starts.
+pub fn reset(app: &mut GlyphCraftApp) -> Result<(), String> {
+    with(app, |places, app| {
+        places.reset(app);
+        Ok(())
+    })
 }
 
 /// Shows Start, for the command that opens the Start Window of the window with panels.
@@ -117,6 +156,30 @@ pub fn start(app: &mut GlyphCraftApp) -> Result<(), String> {
         places.go(app, false, super::start::DEF.id, &Value::Null);
         Ok(())
     })
+}
+
+/// The menu row that compares the font with a file, which the window with places answers with Compare.
+const COMPARE: &str = "document.compareWithFile";
+
+/// Whether `command`, fired without parameters, leads to the place Compare in the window with places.
+pub fn compares(command: &CommandRef) -> bool {
+    command.id == COMPARE && (command.params.is_null() || command.params.as_object().is_some_and(serde_json::Map::is_empty))
+}
+
+/// Shows Compare for the menu row fired while the window with places shows. `false` for any other command or window.
+pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
+    if !compares(command) || app.places.is_none() {
+        return false;
+    }
+    if let Err(error) = with(app, |places, app| {
+        places.read(app);
+        let second = places.on_second && places.second.is_some();
+        places.go(app, second, super::compare::DEF.id, &Value::Null);
+        Ok(())
+    }) {
+        app.status = error;
+    }
+    true
 }
 
 /// Runs `f` on the new window's state.

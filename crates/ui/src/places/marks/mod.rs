@@ -44,6 +44,7 @@ use super::kit::{self, Hint, number};
 use super::shared::letters::Letters;
 use super::shared::line::{Cluster, Side};
 use super::shared::order::Kind;
+use super::shared::pan::{self, Move, Pan, Sizes};
 use super::shared::store::View;
 use super::shared::weights::Weight;
 use super::space::links::{self, Entered};
@@ -74,6 +75,10 @@ craft::ui::words! {
         lacking: "glyphcraftMarks.lacking" = "{count} missing";
         looked: "glyphcraftMarks.looked" = "{seen} of {count} looked at";
         no_marks_written: "glyphcraftMarks.noMarksWritten" = "The list of this language names no marks the sheet can show";
+        no_script_marks: "glyphcraftMarks.noScriptMarks" = "No mark of the font goes with these letters";
+        /// The font takes the letter and the mark apart: nobody writes them together.
+        unwritten: "glyphcraftMarks.unwritten" = "not written so";
+        unwritten_text: "glyphcraftMarks.unwrittenText" = "This letter does not take the mark: text shows it on a dotted circle.";
         no_place: "glyphcraftMarks.noPlace" = "no place";
         not_there: "glyphcraftMarks.notThere" = "not in the font";
         unshaped: "glyphcraftMarks.unshaped" = "Shown without the font's features: {reason}";
@@ -218,6 +223,7 @@ const STEPS: [f64; 3] = [5.0, 20.0, 1.0];
 const RUN: f64 = 0.7;
 /// The sizes of the letter, in points per em.
 const SIZES: std::ops::RangeInclusive<f32> = 160.0..=1200.0;
+const SIZE: f32 = 440.0;
 
 /// What the middle shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -252,6 +258,14 @@ enum How {
     Presses { at: f64 },
 }
 
+/// The letters of a script without a place, and the state of the font they were looked up in.
+struct Lack {
+    known: Rc<Known>,
+    spot: Arc<str>,
+    script: Option<String>,
+    list: Rc<Vec<Arc<str>>>,
+}
+
 /// The state of one instance of Marks.
 pub struct Marks {
     pub mode: Mode,
@@ -261,6 +275,7 @@ pub struct Marks {
     only: Option<Arc<str>>,
     pub reach: Reach,
     pub size: f32,
+    pan: Pan,
     clean: bool,
     letters: Letters,
     keeper: Keeper,
@@ -270,7 +285,7 @@ pub struct Marks {
     /// The number on the paper that is being typed; `true` until the field has the keyboard.
     typing: Option<bool>,
     /// The letters without the held place, and what they were looked up for.
-    lack: Option<(Rc<Known>, Arc<str>, Rc<Vec<Arc<str>>>)>,
+    lack: Option<Lack>,
     unbuilt: Option<(Rc<Known>, Rc<Vec<Unbuilt>>)>,
     /// So many letters were built: to be said in the next pass.
     built: Option<usize>,
@@ -287,7 +302,8 @@ impl Default for Marks {
             spot: None,
             only: None,
             reach: Reach::default(),
-            size: 440.0,
+            size: SIZE,
+            pan: Pan::default(),
             clean: false,
             letters: Letters::default(),
             keeper: Keeper::default(),
@@ -419,15 +435,17 @@ impl Marks {
     }
 
     /// The letters without the place `spot`; worked out once per change of the font.
-    fn lacking(&mut self, known: &Rc<Known>, spot: &Arc<str>) -> Rc<Vec<Arc<str>>> {
-        if let Some((seen, name, list)) = &self.lack
-            && Rc::ptr_eq(seen, known)
-            && name == spot
+    fn lacking(&mut self, known: &Rc<Known>, spot: &Arc<str>, glyph: &str) -> Rc<Vec<Arc<str>>> {
+        let script = known.script(glyph);
+        if let Some(lack) = &self.lack
+            && Rc::ptr_eq(&lack.known, known)
+            && lack.spot == *spot
+            && lack.script == script
         {
-            return Rc::clone(list);
+            return Rc::clone(&lack.list);
         }
-        let list = Rc::new(known.lacking(spot));
-        self.lack = Some((Rc::clone(known), Arc::clone(spot), Rc::clone(&list)));
+        let list = Rc::new(known.lacking(spot, script.as_ref()));
+        self.lack = Some(Lack { known: Rc::clone(known), spot: Arc::clone(spot), script, list: Rc::clone(&list) });
         list
     }
 
@@ -520,7 +538,11 @@ impl Place for Marks {
         self.clean = here && self.mode == Mode::Spots && cx.active && ui.input(|i| i.key_down(Key::Space)) && self.typing.is_none();
         match self.mode {
             Mode::Sheet => self.combinations_sheet(ui, cx, &words),
-            Mode::Spots => self.paper(ui, canvas, cx, &words),
+            Mode::Spots => {
+                let sizes = Sizes { range: SIZES, usual: SIZE, actual: cx.view.em() as f32 };
+                self.pan.read(ui, canvas, self.clean, &mut self.size, &sizes);
+                self.paper(ui, canvas, cx, &words);
+            }
             Mode::Table => self.marks_table(ui, cx, &words),
         }
         // A run of presses ends by itself.
@@ -572,11 +594,9 @@ impl Place for Marks {
         if cx.view.doc.weights.len() > 1 {
             keys.push(Hint::new("E", words.key_every.as_str()));
         }
-        keys.extend([
-            Hint::new("/", words.key_find.as_str()),
-            Hint::new("Space", words.key_clean.as_str()),
-            Hint::new("D", words.key_draw_place.as_str()),
-        ]);
+        keys.extend([Hint::new("/", words.key_find.as_str()), Hint::new("Space", words.key_clean.as_str())]);
+        keys.extend(pan::hints(ui, self.pan.moved()));
+        keys.push(Hint::new("D", words.key_draw_place.as_str()));
         if self.back {
             keys.insert(0, Hint::new("Esc", words.key_back.as_str()));
         }
@@ -592,6 +612,9 @@ impl Place for Marks {
         }
         if self.mode == Mode::Sheet {
             return self.sheet_key(press, cx);
+        }
+        if self.pan.key(press) {
+            return true;
         }
         let words = Env::of(ui).words::<MarksWords>();
         match press.key {
@@ -667,6 +690,14 @@ impl Place for Marks {
 
     fn clean(&self) -> bool {
         self.clean
+    }
+
+    fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> bool {
+        let spots = self.mode == Mode::Spots;
+        if spots {
+            self.pan.ask(what);
+        }
+        spots
     }
 
     fn settle(&mut self) {

@@ -7,6 +7,7 @@ use craft::ui::runtime::env::Env;
 use egui::{Align2, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
+use super::files::{Known, unnamed};
 use super::line::try_features;
 use super::{FeaturesPlace, FeaturesWords, Ready, add, fill};
 use crate::app::models::font_features::{EntryRow, FeaturesModel, GroupModel};
@@ -27,6 +28,8 @@ const LETTERS: f32 = 24.0;
 /// What a press in the list does.
 enum Act {
     Choose(EntryKey),
+    /// A feature that is no entry.
+    Filed(String),
     Switch(EntryKey, bool),
     Add(String),
 }
@@ -35,6 +38,7 @@ impl FeaturesPlace {
     pub(super) fn list(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<FeaturesWords>();
         let model = self.model(cx);
+        self.read_files(cx);
         if try_features(self, &model, cx) {
             ui.ctx().request_repaint();
         }
@@ -52,18 +56,28 @@ impl FeaturesPlace {
             inset(ui, gap::S, |ui| {
                 for (kind, title) in [(EntryKind::Feature, &words.in_font), (EntryKind::Prefix, &words.shared), (EntryKind::Class, &words.lists)] {
                     let Some(group) = model.groups.iter().find(|g| g.kind == kind) else { continue };
-                    if group.entries.is_empty() {
-                        if kind == EntryKind::Feature {
-                            let look = Look::of(ui);
-                            let rect = ui.allocate_space(vec2(ui.available_width(), LOW)).1;
-                            lay_line(ui, rect.left_center() + vec2(gap::S, 0.0), words.none.as_str(), font(size::TEXT), look.quiet, rect.width());
-                        }
-                        continue;
+                    let filed = kind == EntryKind::Feature && !self.files.list.is_empty();
+                    if !group.entries.is_empty() || filed {
+                        head(ui, title.as_str(), "");
+                        act = self.group(ui, group, &model, cx, &words).or(act.take());
                     }
-                    head(ui, title.as_str(), "");
-                    act = self.group(ui, group, &model, cx, &words).or(act.take());
+                    if filed {
+                        act = self.filed_rows(ui, cx, &words).or(act.take());
+                    }
+                    if kind == EntryKind::Feature {
+                        let says = match self.files.known {
+                            Known::Waits => words.reading.as_str(),
+                            Known::Failed => words.files_failed.as_str(),
+                            Known::All if group.entries.is_empty() && !filed => words.none.as_str(),
+                            Known::All => continue,
+                        };
+                        let rect = ui.allocate_space(vec2(ui.available_width(), LOW)).1;
+                        lay_line(ui, rect.left_center() + vec2(gap::S, 0.0), says, font(size::TEXT), Look::of(ui).quiet, rect.width());
+                    }
                 }
-                let ready = self.ready.as_ref().map(|r| r.list.as_slice()).unwrap_or_default();
+                // What a file holds is not offered a second time, and nothing is while that is not known.
+                let ready = self.ready.as_ref().filter(|_| self.files.known == Known::All).map(|r| r.list.as_slice()).unwrap_or_default();
+                let ready: Vec<&(String, String)> = ready.iter().filter(|(tag, _)| self.files.of(tag).is_none()).collect();
                 if !ready.is_empty() {
                     head(ui, words.ready.as_str(), words.ready_tip.as_str());
                     for (tag, name) in ready {
@@ -76,7 +90,11 @@ impl FeaturesPlace {
             });
         });
         match act {
-            Some(Act::Choose(key)) => cx.edit(select_entries(&[key])),
+            Some(Act::Choose(key)) => {
+                self.files.chosen = None;
+                cx.edit(select_entries(&[key]));
+            }
+            Some(Act::Filed(tag)) => self.choose_filed(tag),
             Some(Act::Switch(key, disabled)) => {
                 cx.run("font.features.setDisabled", json!({ "entries": [Value::Object(key.params())], "disabled": disabled }));
             }
@@ -96,8 +114,8 @@ impl FeaturesPlace {
                 continue;
             }
             let key = EntryKey { kind: group.kind, name: row.name.clone(), index };
-            let on = model.selected.contains(&key);
-            let title = name_of(cx, group.kind, row, index);
+            let on = self.files.chosen.is_none() && model.selected.contains(&key);
+            let title = name_of(cx, group.kind, row, index, words);
             let id = ui.scope_id().with(("entry", group.kind.name(), index));
             let response = press_on(ui, rect, id, &format!("{title} {}", row.name), true, on);
             if on || response.hovered() {
@@ -140,6 +158,39 @@ impl FeaturesPlace {
         act
     }
 
+    /// The features that are no entries, each marked with where it stands; the one that was pressed.
+    fn filed_rows(&self, ui: &mut Ui, cx: &PlaceCx<'_>, words: &FeaturesWords) -> Option<Act> {
+        let look = Look::of(ui);
+        let mut act = None;
+        for filed in &self.files.list {
+            let rect = ui.allocate_space(vec2(ui.available_width(), ROW)).1;
+            if !ui.is_rect_visible(rect) {
+                continue;
+            }
+            let on = self.files.chosen.as_ref() == Some(&filed.tag);
+            let title = effects::name(&filed.tag);
+            let mark = if filed.file { words.in_file.as_str() } else { words.in_shared.as_str() };
+            let name = format!("{title} {}, {mark}", filed.tag);
+            let response = press_on(ui, rect, ui.scope_id().with(("filed", &filed.tag)), &name, true, on);
+            if on || response.hovered() {
+                ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
+            }
+            kit::controls::focus_ring(ui, &response, rect, look);
+            let (left, room) = (rect.left() + gap::S, rect.width() - 2.0 * gap::S);
+            let mark_wide = kit::lay(ui.painter(), mark, font(size::SMALL), look.quiet).size().x;
+            let colour = if on { look.hold } else { look.text };
+            lay_line(ui, pos2(left, rect.top() + 16.0), title, font(size::TEXT), colour, (room - mark_wide - gap::S).max(0.0));
+            say(ui, pos2(left + room, rect.top() + 16.0), Align2::RIGHT_CENTER, mark, font(size::SMALL), look.quiet);
+            if let Some(sample) = self.effects.of(&filed.tag) {
+                example(ui, &cx.view, cx.ink, sample, pos2(left, rect.top() + 37.0), (LETTERS, room), look.ink);
+            }
+            if response.clicked() {
+                act = Some(Act::Filed(filed.tag.clone()));
+            }
+        }
+        act
+    }
+
     /// The features the font has the shapes for and does not have yet, read again when its letters or its features change.
     fn read_ready(&mut self, cx: &mut PlaceCx<'_>) {
         let (order, features) = (Rc::clone(&cx.view.doc.order), Arc::clone(&cx.view.doc.font.features));
@@ -159,12 +210,16 @@ impl FeaturesPlace {
     }
 }
 
-/// What an entry is called: a set by its own name in the font.
-fn name_of(cx: &PlaceCx<'_>, kind: EntryKind, row: &EntryRow, index: usize) -> String {
+/// What an entry is called: a set by its own name in the font, shared code without a name by what it holds.
+fn name_of(cx: &PlaceCx<'_>, kind: EntryKind, row: &EntryRow, index: usize, words: &FeaturesWords) -> String {
     let own = || {
         let entry = kind.group(&cx.view.doc.font.features).get(index).filter(|e| e.name == row.name)?;
         entry.labels.first().map(|l| l.value.clone()).filter(|n| !n.trim().is_empty())
     };
+    if kind == EntryKind::Prefix && row.name.trim().is_empty() {
+        let code = kind.group(&cx.view.doc.font.features).get(index).map(|e| e.code.as_str());
+        return unnamed(code.unwrap_or_default(), words);
+    }
     if kind != EntryKind::Feature || row.title.is_empty() {
         return row.name.clone();
     }

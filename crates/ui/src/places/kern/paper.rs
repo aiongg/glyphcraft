@@ -289,12 +289,12 @@ impl Kern {
         }
         if paper.bottom() - y > 54.0 && to_left(&cx.view, pair) {
             let first = list.iter().skip(usize::from(word.is_some())).filter(|w| w.letters.len() > 2).map(|w| w.letters.clone());
-            let text = self.words.turned_text(cx);
+            let text = self.words.turned_text(cx, pair);
             reading(ui, cx, first.chain(text), y + (paper.bottom() - y) * 0.68, true);
         } else if paper.bottom() - y > 54.0 {
             let doc = &cx.view.doc;
             let first = list.iter().skip(usize::from(word.is_some())).map(|w| w.letters.clone());
-            let text = self.words.lists.text(cx);
+            let text = self.words.text(cx, pair);
             let rest = text.iter().map(|w| doc.letters(w));
             reading(ui, cx, first.chain(rest), y + (paper.bottom() - y) * 0.68, false);
         }

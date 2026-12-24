@@ -269,7 +269,7 @@ mod tests {
     /// A colour of its own anywhere in a place would stay as it is under another theme.
     #[test]
     fn no_place_has_a_colour_of_its_own() {
-        const MAKERS: [&str; 9] = ["from_rgb", "from_gray", "from_black", "from_white", "rgb(", "hex_color!", "from_hex", "\"#", "Color32::from"];
+        const MAKERS: [&str; 8] = ["from_rgb", "from_gray", "from_black", "from_white", "rgb(", "hex_color!", "from_hex", "Color32::from"];
         const NAMED: [&str; 14] =
             ["WHITE", "BLACK", "GRAY", "DARK_GRAY", "LIGHT_GRAY", "RED", "DARK_RED", "GREEN", "BLUE", "YELLOW", "ORANGE", "BROWN", "GOLD", "PURPLE"];
         fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
@@ -287,7 +287,9 @@ mod tests {
                 let code = text.split("\nmod tests {").next().unwrap_or_default();
                 for (n, line) in code.lines().enumerate().filter(|(_, line)| !line.trim_start().starts_with("//")) {
                     let named = NAMED.iter().any(|name| line.contains(&format!("Color32::{name}")));
-                    if named || MAKERS.iter().any(|maker| line.contains(maker)) {
+                    // `"#1a2b3c"`; a comment of feature code, `"# …"`, has a space there.
+                    let written = line.split("\"#").skip(1).any(|rest| !rest.starts_with(' '));
+                    if named || written || MAKERS.iter().any(|maker| line.contains(maker)) {
                         found.push(format!("{}:{}: {}", path.display(), n + 1, line.trim()));
                     }
                 }

@@ -1,6 +1,7 @@
 //! Glyphs, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use craft::ui::runtime::commands::CommandRef;
 use serde_json::{Value, json};
 
 use super::data::{Cover, covers_of, drawn_in, suggested};
@@ -26,7 +27,7 @@ fn chosen(t: &TestApp) -> Vec<String> {
 
 /// The controls called exactly `name`, from left to right.
 fn called(t: &mut TestApp, name: &str) -> Vec<String> {
-    let all = t.ok("ui.elements", json!({"limit": 5000}));
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
     let mut named: Vec<Value> = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name).cloned().collect();
     named.sort_by(|a, b| a["rect"][0].as_f64().unwrap().total_cmp(&b["rect"][0].as_f64().unwrap()));
     named.iter().map(|e| e["id"].as_str().unwrap().to_string()).collect()
@@ -82,10 +83,56 @@ fn select_all_of_the_menu_chooses_what_the_grid_shows() {
     assert_eq!(names, ('a'..='z').map(String::from).collect::<Vec<_>>());
 }
 
+/// Draw beside Glyphs shows the letter chosen here, and the menus still act on what is chosen here.
+#[test]
+fn glyphs_and_draw_stand_beside_each_other() {
+    let mut t = glyphs();
+    go(&mut t, json!({"place": "draw", "second": true}));
+    t.frames(6);
+    let there = |t: &mut TestApp| {
+        let places = t.ok("ui.inspect", json!({}))["places"].clone();
+        (places["first"]["place"].clone(), places["second"]["place"].clone(), places["second"]["glyph"].clone())
+    };
+    assert_eq!(there(&mut t), (json!("glyphs"), json!("draw"), json!("n")));
+    key(&mut t, "h", json!({}));
+    t.frames(3);
+    assert_eq!((there(&mut t), t.app.view.glyph.as_deref()), ((json!("glyphs"), json!("draw"), json!("h")), Some("h")));
+    // From the menu as a click fires it: the pass between the click and the command is Draw's too.
+    t.app.fire(CommandRef::new("edit.selectAll"));
+    t.frames(4);
+    assert!(chosen(&t).len() > 50, "{:?}", chosen(&t));
+    assert_eq!(there(&mut t).0, json!("glyphs"));
+    assert!(!t.app.view.tabs.font_view_shows(), "Draw has its letter back");
+    // A command that opens a letter opens it in Draw, and Glyphs goes along.
+    t.app.fire(CommandRef::with_params("view.newTab", json!({"glyphs": ["o"]})));
+    t.frames(4);
+    assert_eq!(there(&mut t), (json!("glyphs"), json!("draw"), json!("o")));
+    // Without Draw the old window is Glyphs' again.
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": {"first": {"place": "glyphs"}}}}));
+    t.frames(4);
+    assert_eq!((there(&mut t).0, t.app.view.tabs.font_view_shows()), (json!("glyphs"), true));
+}
+
+#[test]
+fn the_grid_begins_with_the_letters_the_font_has_most_of() {
+    for (text, first_one) in [("ABab1กขค", 'ก'), ("ABCabc1กข", 'A')] {
+        let mut t = glyphs();
+        t.app.session = font_of(&text.chars().map(u32::from).collect::<Vec<_>>(), &[]);
+        t.frames(3);
+        key(&mut t, "End", json!({}));
+        key(&mut t, "Home", json!({}));
+        assert_eq!(first(&mut t)["glyph"], json!(format!("uni{:04X}", u32::from(first_one))), "{text}");
+    }
+}
+
 #[test]
 fn name_code_and_width_are_typed_over_where_they_stand() {
     let mut t = glyphs();
-    enter(&mut t, "Width 480", "500");
+    // The edges of the panes have names that begin with the same word.
+    let width = called(&mut t, "Width").remove(0);
+    click(&mut t, &width);
+    t.ok("ui.text", json!({"text": "500"}));
+    key(&mut t, "Return", json!({}));
     assert_eq!(sides(&t, "n", 0).1, 500.0);
     enter(&mut t, "Code U+006E", "006F");
     let codes = |t: &TestApp, name: &str| t.app.session.font().unwrap().glyph(name).unwrap().unicodes.clone();
@@ -120,9 +167,9 @@ fn a_letter_that_is_taken_out_leaves_the_next_one_chosen() {
 /// The languages a font with the letters `drawn` and the empty ones `empty` suggests.
 fn suggests(drawn: &[u32], empty: &[u32]) -> Vec<String> {
     let mut s = font_of(drawn, empty);
-    let sets = s.language_sets().unwrap();
+    let languages = s.languages().unwrap();
     let doc = Doc::read(&mut s, None).unwrap();
-    suggested(&covers_of(&doc, &sets, &drawn_in(&doc.font)))
+    suggested(&covers_of(&doc, &languages, &drawn_in(&doc.font)))
 }
 
 /// The characters of all of `keys`, each once.
@@ -163,6 +210,7 @@ fn suggestions_take_turns_between_scripts_and_between_what_is_there_and_nearly_t
     let cover = |key: &str, all: usize, undrawn: usize| Cover {
         key: key.to_string(),
         name: key.to_string(),
+        speakers: 0,
         all: (0..all as u32).collect(),
         lack: Vec::new(),
         undrawn,
@@ -175,6 +223,70 @@ fn suggestions_take_turns_between_scripts_and_between_what_is_there_and_nearly_t
     every.push(cover("c/far", 30, 6));
     let expect = ["a/full00", "a/full01", "a/full02", "a/full03", "b/only", "a/near00", "a/near01", "a/near02"];
     assert_eq!(suggested(&every), expect, "a script with one language has its place");
+}
+
+#[test]
+fn suggestions_go_by_speakers_and_variants_of_a_language_share_a_place() {
+    let cover = |key: &str, speakers: u32, all: usize, undrawn: usize| Cover {
+        key: key.to_string(),
+        name: key.to_string(),
+        speakers,
+        all: (0..all as u32).collect(),
+        lack: Vec::new(),
+        undrawn,
+    };
+    let every = [
+        cover("a/aa", 0, 90, 0),
+        cover("a/bb", 0, 50, 0),
+        cover("a/cc", 7, 50, 0),
+        cover("a/dd-XX", 9, 60, 0),
+        cover("a/dd", 9, 50, 0),
+        cover("a/ee", 99, 60, 2),
+        cover("a/ee-XX", 99, 58, 0),
+        cover("a/ff", 999, 60, 11),
+        cover("a/gg", 0, 60, 1),
+        cover("a/hh", 3, 60, 9),
+        cover("a/own-1", 0, 40, 0),
+        cover("a/own-2", 0, 41, 0),
+        cover("b/dd-Yyyy", 1, 30, 0),
+    ];
+    // Of ee the font has only the variant; of ff too little; aa needs more letters than ee; uncounted ones come last.
+    assert_eq!(suggested(&every), ["a/ee-XX", "b/dd-Yyyy", "a/aa", "a/dd", "a/cc", "a/bb", "a/hh", "a/gg"]);
+    let own = [cover("a/own-1", 0, 40, 0), cover("a/own-2", 0, 41, 0)];
+    assert_eq!(suggested(&own), ["a/own-2", "a/own-1"], "the person's own languages are no variants of each other");
+}
+
+#[test]
+fn two_places_go_to_the_languages_that_need_the_most_letters() {
+    let cover = |key: &str, speakers: u32, all: usize, undrawn: usize| Cover {
+        key: key.to_string(),
+        name: key.to_string(),
+        speakers,
+        all: (0..all as u32).collect(),
+        lack: Vec::new(),
+        undrawn,
+    };
+    let mut every = vec![cover("a/most", 90, 52, 0), cover("a/next", 80, 52, 0), cover("a/less", 70, 48, 0), cover("a/near", 95, 60, 2)];
+    assert_eq!(suggested(&every), ["a/most", "a/next", "a/less", "a/near"], "none needs more letters than the first");
+    every.extend([cover("a/few", 1, 60, 0), cover("a/some", 5, 60, 0), cover("a/rich", 0, 82, 0)]);
+    assert_eq!(suggested(&every), ["a/most", "a/rich", "a/some", "a/next", "a/less", "a/few", "a/near"]);
+}
+
+#[test]
+fn a_font_with_every_letter_of_a_language_suggests_it() {
+    for key in ["latin/cs", "latin/is", "cyrillic/kk", "devanagari/mr", "arabic/fa", "thai/th"] {
+        let list = suggests(&letters_of(&[key]), &[]);
+        assert!(list.iter().take(3).any(|k| k == key), "{key}: {list:?}");
+    }
+}
+
+#[test]
+fn a_font_with_the_letters_a_to_z_suggests_languages_many_people_use() {
+    let latin: Vec<u32> = ('A'..='Z').chain('a'..='z').map(u32::from).collect();
+    let list = suggests(&latin, &[]);
+    for key in ["latin/en", "latin/sw", "latin/id"] {
+        assert_eq!(list.iter().filter(|k| k.starts_with(key)).count(), 1, "{key}: {list:?}");
+    }
 }
 
 #[test]

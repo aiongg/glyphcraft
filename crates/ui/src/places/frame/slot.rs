@@ -14,6 +14,10 @@ use crate::places::{Parts, def};
 pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, second: bool) {
     let look = Look::of(ui);
     let Some((parts, clean)) = places.with(app, second, |made, cx| (made.parts(cx), made.clean())) else { return };
+    let slot = if second { places.second.as_mut() } else { Some(&mut places.first) };
+    if let Some(slot) = slot {
+        slot.parts = parts;
+    }
     // A press anywhere in the slot gives it the keys.
     if places.second.is_some() && ui.ctx().input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| rect.contains(p))) {
         places.on_second = second;
@@ -133,7 +137,8 @@ fn panes(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, 
             });
         }
         ui.painter().vline(left_rect.right() - 0.5, left_rect.y_range(), look.rule());
-        let edge = Rect::from_x_y_ranges(left_rect.right() - 4.0..=left_rect.right() + 5.0, rect.y_range());
+        // Little of it lies over the paper, where Draw has a ruler.
+        let edge = Rect::from_x_y_ranges(left_rect.right() - 5.0..=left_rect.right() + 3.0, rect.y_range());
         if let Some(at) = grip(ui, edge, (second, "left"), words.width_left.as_str(), CursorIcon::ResizeColumn) {
             set_width(places, second, true, at.x - rect.left());
         }

@@ -59,7 +59,7 @@ summary = "Query: the nodes that are smooth in every master and intermediate lay
 ref = "docs/ui-places.md"
 status = "inferred"
 own = true
-notes = "`crates/engine/src/cmd/weight_kinks.rs`. A node is smooth when it turns by at most 4 degrees; it kinks when it turns by 3 degrees more in between and stands out by 0.1% of the em."
+notes = "`crates/engine/src/cmd/weight_kinks.rs`. A node is smooth when it turns by at most 4 degrees; it kinks when it turns by 6 degrees more in between and stands out by 0.1% of the em. A repair leaves less than 3 degrees of it."
 
 [[command]]
 id = "interpolation.repairKinks"

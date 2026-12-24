@@ -45,6 +45,7 @@ craft::ui::words! {
         drawing_state: "glyphcraftRelease.drawingState" = "Look for mistakes in the letters";
         key_part: "glyphcraftRelease.keyPart" = "go through the parts";
         key_write: "glyphcraftRelease.keyWrite" = "write the files";
+        compare: "glyphcraftRelease.compare" = "What changed…";
     }
 }
 
@@ -166,6 +167,11 @@ impl Place for Release {
                 if parts::part_row(ui, &name, &state, stand, self.page == page).clicked() {
                     self.page = page;
                 }
+            }
+            ui.add_space(gap::M);
+            let words = Env::of(ui).words::<ReleaseWords>();
+            if kit::row(ui, Some(kit::Icon::Beside), words.compare.as_str(), "", false).clicked() {
+                cx.go(super::compare::DEF.id, json!({}));
             }
         });
     }

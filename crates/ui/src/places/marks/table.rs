@@ -66,8 +66,8 @@ impl Form {
     }
 }
 
-struct Row {
-    mark: Arc<str>,
+pub(super) struct Row {
+    pub(super) mark: Arc<str>,
     title: String,
     /// The drawings of each form, in the order of [`Rows::forms`].
     cells: Vec<Vec<Arc<str>>>,
@@ -77,9 +77,9 @@ struct Row {
 
 /// The table for one state of the font.
 #[derive(Default)]
-struct Rows {
+pub(super) struct Rows {
     forms: Vec<Form>,
-    rows: Vec<Row>,
+    pub(super) rows: Vec<Row>,
 }
 
 /// What a mark is called: its Unicode name without what every mark's name says, else its glyph name.
@@ -93,12 +93,14 @@ pub fn title(known: &Known, mark: &str) -> String {
 }
 
 impl Rows {
-    fn of(known: &Known) -> Rows {
+    pub(super) fn of(known: &Known) -> Rows {
         let entries = || known.order.entries.iter().filter(|e| e.kind == Kind::Mark);
         let marks: HashSet<&str> = entries().map(|e| &*e.name).collect();
         // The places capitals have.
         let capitals: HashSet<Arc<str>> =
             known.order.entries.iter().filter(|e| e.kind == Kind::Upper).take(CAPITALS).flat_map(|e| known.places(&e.name)).collect();
+        let scripts: HashSet<String> =
+            known.order.entries.iter().filter(|e| e.kind == Kind::Upper).take(CAPITALS).filter_map(|e| known.script(&e.name)).collect();
         // The mark a drawing belongs to and its form; a mark of its own is a normal one.
         let place = |name: &str| -> (String, Form) {
             let (base, suffix) = known.data.split_suffix(name);
@@ -127,14 +129,17 @@ impl Rows {
         let forms: Vec<Form> =
             Form::ALL.into_iter().filter(|f| *f == Form::Normal || used(*f) || (*f == Form::Capitals && !capitals.is_empty())).collect();
         let normal = placed.iter().filter(|(_, form, _)| *form == Form::Normal);
-        let rows = normal
+        let mut rows: Vec<Row> = normal
             .map(|(_, _, mark)| {
                 let of = |form: &Form| placed.iter().filter(|(m, f, _)| f == form && **m == **mark).map(|(_, _, n)| Arc::clone(n)).collect();
                 let own = known.places(mark);
-                let on_capitals = own.iter().filter_map(|n| n.strip_prefix('_')).any(|n| capitals.contains(n));
+                let on_capitals = known.bound(mark).is_none_or(|s| scripts.contains(s))
+                    && own.iter().filter_map(|n| n.strip_prefix('_')).any(|n| capitals.contains(n));
                 Row { mark: Arc::clone(mark), title: title(known, mark), cells: forms.iter().map(of).collect(), on_capitals }
             })
             .collect();
+        // The signs of accents that stand alone, and letters like the apostrophe, come after the marks one types on a letter.
+        rows.sort_by_cached_key(|r| !(known.typed_after(&r.mark) && known.combines(&r.mark)));
         Rows { forms, rows }
     }
 

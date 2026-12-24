@@ -69,7 +69,8 @@ craft::ui::words! {
         add_group: "glyphcraftSettings.addGroup" = "Add Group";
         remove_group: "glyphcraftSettings.removeGroup" = "Remove Group";
         as_text: "glyphcraftSettings.asText" = "Edit as Text…";
-        as_text_note: "glyphcraftSettings.asTextNote" = "Every setting as a line of text. Open a font first.";
+        as_text_note: "glyphcraftSettings.asTextNote" = "Every setting as a line of text.";
+        as_text_no_font: "glyphcraftSettings.asTextNoFont" = "Every setting as a line of text. Open a font first.";
         strings: "glyphcraftSettings.strings" = "Sample strings, one per line";
         defaults: "glyphcraftSettings.defaults" = "Default";
         no_groups: "glyphcraftSettings.noGroups" = "No groups. Add one with Add Group, or restore the built-in ones with Default.";
@@ -273,11 +274,12 @@ pub fn section(ui: &mut Ui, model: &SettingsModel, new_index: &mut String, sent:
 /// The end of General: every setting as text, and what happens to crash reports.
 fn everything(ui: &mut Ui, model: &SettingsModel, sent: &mut Vec<Msg>, words: &SettingsWords) {
     group(ui, &words.all, |ui| {
-        let as_text = Button::new(words.as_text.clone()).tooltip(words.as_text_note.clone()).enabled(model.has_font).show(ui);
+        let about = if model.has_font { &words.as_text_note } else { &words.as_text_no_font };
+        let as_text = Button::new(words.as_text.clone()).tooltip(about.clone()).enabled(model.has_font).show(ui);
         if as_text.clicked() && model.has_font {
             sent.push(shell("dialog.open", json!({ "dialog": super::settings_text::ID })));
         }
-        note(ui, &words.as_text_note);
+        note(ui, about);
         note(ui, &words.crash_note);
     });
 }

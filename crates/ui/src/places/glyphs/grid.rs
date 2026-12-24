@@ -12,7 +12,7 @@ use super::GlyphsWords;
 use super::data::{Item, Section, Showing, sign, width_of};
 use crate::places::PlaceCx;
 use crate::places::kit::text::lay_in;
-use crate::places::kit::{number, say};
+use crate::places::kit::{self, number, say};
 use crate::places::shared::letters::mark_of;
 use crate::places::shared::order::Order;
 use crate::places::shared::store::View;
@@ -317,6 +317,7 @@ impl Grid {
         let target = self.reveal.take().and_then(|name| self.place_of(&name)).and_then(|i| self.cells.get(i)).and_then(|c| self.rows.get(c.row));
         let target = target.map(|r| (r.y, r.height));
         let cap = self.laid.as_ref().map_or(0.0, |l| l.cap);
+        kit::bare_scroll(ui);
         egui::ScrollArea::vertical().id_salt("grid").auto_shrink([false, false]).show_viewport(ui, |ui, seen| {
             let origin = ui.max_rect().min;
             ui.set_height(self.height);

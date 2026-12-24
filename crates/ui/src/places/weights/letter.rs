@@ -47,6 +47,12 @@ struct Cell {
 }
 
 impl Cell {
+    /// The room of the letter, between the name and the numbers.
+    fn letters(&self) -> Rect {
+        let (top, foot) = (self.rect.top() + HEAD, self.rect.bottom() - FOOT);
+        Rect::from_x_y_ranges(self.rect.x_range(), top.min(foot)..=foot.max(top))
+    }
+
     /// Where a side of the letter is.
     fn side(&self, side: Side) -> f32 {
         self.stage.x(if side == Side::Left { 0.0 } else { self.letter.width })
@@ -86,8 +92,24 @@ impl Weights {
         }
         let fault = self.faults.of(&name);
         let list = columns::of(cx, self.show == Show::Every, self.place_shown(), fault.as_deref());
-        let cells = place(cx, &name, list, paper);
-        self.take(ui, canvas, cx, &cells);
+        let mut cells = place(cx, &name, list, paper);
+        let actual = cells.first().map_or(1.0, |c| 1.0 / c.stage.scale.max(f32::EPSILON));
+        let zooms = self.read_view(ui, canvas, cx, actual);
+        // Every column moves and zooms like the held one.
+        let held = cells.iter().position(|c| c.column.row == Some(cx.focus.weight)).unwrap_or(0);
+        if let Some(cell) = cells.get(held) {
+            let middle = |c: &Cell| c.letters().center();
+            let room = cell.letters().translate(-middle(cell).to_vec2());
+            let all = Rect::from_two_pos(cell.stage.point(0.0, cx.view.em() * 0.5), cell.stage.point(cell.letter.width, 0.0));
+            let under = |p: egui::Pos2| cells.iter().find(|c| c.rect.contains(p)).map(middle);
+            self.pan.place_cells(zooms, room, all.translate(-middle(cell).to_vec2()), under);
+        }
+        for cell in &mut cells {
+            cell.stage = self.pan.in_cell(cell.stage, cell.letters().center(), zooms.1);
+        }
+        if self.drag.is_some() || !self.pan.busy() {
+            self.take(ui, canvas, cx, &cells);
+        }
         for cell in &cells {
             self.column(ui, cx, cell, &words);
             let here = |f: &Fault| match &f.what {
@@ -97,7 +119,11 @@ impl Weights {
             if let Some(fault) = fault.as_ref().filter(|f| here(f))
                 && let Some((x, y)) = fault.at
             {
-                ui.painter().circle_stroke(cell.stage.point(x, y), 13.0, Stroke::new(2.0, look.bad));
+                ui.painter().with_clip_rect(ui.clip_rect().intersect(cell.rect)).circle_stroke(
+                    cell.stage.point(x, y),
+                    13.0,
+                    Stroke::new(2.0, look.bad),
+                );
             }
         }
     }
@@ -127,6 +153,8 @@ impl Weights {
             kit::text::say_on(&painter, pos2(after, y), Align2::LEFT_CENTER, note, font(size::SMALL), look.quiet);
         }
 
+        // A letter the person moved goes under the name and the numbers.
+        let painter = if self.pan.moved() { ui.painter().with_clip_rect(ui.clip_rect().intersect(cell.letters())) } else { painter };
         let lines = rect.left() + gap::M..=rect.right() - gap::M;
         let (above, part) = line_of(cx);
         for v in [0.0, height(&cx.view, &column.weight, above, part)] {

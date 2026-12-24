@@ -1,5 +1,5 @@
 //! The window around the places.
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use crate::places::testing::{element, go, key, masters, said, started, steps, window};
+use crate::places::testing::{element, enter, go, key, masters, said, started, steps, window};
 use crate::places::{Place, PlaceCx};
 use crate::testing::TestApp;
 
@@ -40,13 +40,13 @@ fn an_open_change_shows_in_both_places_and_is_one_step() {
 }
 
 #[test]
-fn a_font_with_one_drawing_has_no_place_for_weights() {
+fn a_font_with_one_drawing_can_get_a_second_one_in_weights() {
     let ids = |t: &TestApp| t.app.places.as_ref().unwrap().shown().map(|d| d.id).collect::<Vec<_>>();
     assert!(ids(&window()).contains(&"weights"));
     let mut t = TestApp::new();
     t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
     t.frames(2);
-    assert!(!ids(&t).contains(&"weights"));
+    assert!(ids(&t).contains(&"weights"));
 }
 
 #[test]
@@ -149,36 +149,50 @@ fn a_place_asks_the_engine_and_gets_its_answer() {
 
 /// Whether a row called `name` shows.
 fn row_shows(t: &mut TestApp, name: &str) -> bool {
-    let all = t.ok("ui.elements", json!({"limit": 5000}));
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
     all["elements"].as_array().unwrap().iter().any(|e| e["label"].as_str().is_some_and(|label| label.starts_with(name)))
 }
 
+/// A menu bar at the top of the screen that nobody touches.
+struct Quiet;
+impl craft::menu::Backend for Quiet {
+    fn sync(&mut self, _: &craft::menu::MenuBar) {}
+    fn drain(&mut self) -> Vec<craft::menu::Event> {
+        Vec::new()
+    }
+    fn tracking(&self) -> bool {
+        false
+    }
+    fn update_while_open(&self) -> bool {
+        true
+    }
+    fn attach(&mut self, _: craft::menu::Dispatch) {}
+}
+
+/// Gives the window a menu bar at the top of the screen, as on the Mac.
+fn on_a_mac(t: &mut TestApp) {
+    t.app.native_menu = Some(craft::menu::NativeMenu::new(Box::new(Quiet)));
+    t.frames(2);
+}
+
+/// Opens a second font, called Untitled 2, and shows the first again.
+fn open_another(t: &mut TestApp) {
+    t.app.session.add_document(glyphcraft_model::Font::new("Another"), None).unwrap();
+    t.ok("engine.execute", json!({"command": "document.activate", "params": {"index": 0}}));
+    t.frames(3);
+}
+
 /// A click on the font's name opens its menu, which stays until a second click or Escape. Where the menus are at the top
-/// of the screen it has the File menu's rows, elsewhere every menu, and there F10 opens it as well.
+/// of the screen it lists the open fonts, elsewhere every menu, and there F10 opens it as well.
 #[test]
 fn the_font_name_opens_its_menu_and_it_stays() {
-    /// A menu bar at the top of the screen that nobody touches.
-    struct Quiet;
-    impl craft::menu::Backend for Quiet {
-        fn sync(&mut self, _: &craft::menu::MenuBar) {}
-        fn drain(&mut self) -> Vec<craft::menu::Event> {
-            Vec::new()
-        }
-        fn tracking(&self) -> bool {
-            false
-        }
-        fn update_while_open(&self) -> bool {
-            true
-        }
-        fn attach(&mut self, _: craft::menu::Dispatch) {}
-    }
     for native in [false, true] {
         let mut t = started();
         if native {
-            t.app.native_menu = Some(craft::menu::NativeMenu::new(Box::new(Quiet)));
-            t.frames(2);
+            on_a_mac(&mut t);
+            open_another(&mut t);
         }
-        let row = if native { "Save As" } else { "Filter" };
+        let row = if native { "Untitled 2" } else { "Filter" };
         let click = |t: &mut TestApp| {
             let name = element(t, "Font menu");
             t.ok("ui.click", json!({"element": name}));
@@ -203,6 +217,95 @@ fn the_font_name_opens_its_menu_and_it_stays() {
             assert!(!row_shows(&mut t, row), "a click closes what F10 opened");
         }
     }
+}
+
+/// With the menus at the top of the screen the name of the only open font is no button; with two fonts it goes from one
+/// to the other, and holds no File menu.
+#[test]
+fn on_a_mac_the_font_name_goes_between_the_open_fonts() {
+    let mut t = started();
+    on_a_mac(&mut t);
+    assert!(!row_shows(&mut t, "Font menu"), "one font: the name is no button");
+    open_another(&mut t);
+    let name = element(&mut t, "Font menu");
+    t.ok("ui.click", json!({"element": name}));
+    t.frames(8);
+    assert!(!row_shows(&mut t, "Save As"), "the File menu is at the top of the screen");
+    let other = element(&mut t, "Untitled 2");
+    t.ok("ui.click", json!({"element": other}));
+    t.frames(6);
+    assert_eq!(t.app.session.active().unwrap().title, "Untitled 2");
+}
+
+/// View › Left Pane and Right Pane: the check mark says what shows, and each does what it says in every state.
+#[test]
+fn the_pane_rows_show_and_hide_one_pane() {
+    let mut t = started();
+    let panes = |t: &TestApp| {
+        let places = t.app.places.as_ref().unwrap();
+        (places.pane_shows(true), places.pane_shows(false))
+    };
+    // What the row says: whether it can be chosen, and its check mark.
+    let row = |t: &mut TestApp, id: &str| {
+        let bar = t.ok("ui.menu.list", json!({}));
+        let rows: Vec<Value> = bar.as_array().unwrap().iter().flat_map(|menu| menu["items"].as_array().unwrap().clone()).collect();
+        let row = rows.into_iter().find(|r| r["command"] == id).unwrap_or_else(|| panic!("no row {id}"));
+        (row["enabled"].clone(), row["checked"].clone())
+    };
+    let choose = |t: &mut TestApp, id: &str| {
+        t.ok("ui.menu.invoke", json!({"command": id}));
+        t.frames(3);
+    };
+    assert_eq!((panes(&t), row(&mut t, "view.leftPane")), ((true, true), (json!(true), json!(true))));
+    choose(&mut t, "view.leftPane");
+    assert_eq!((panes(&t), row(&mut t, "view.leftPane")), ((false, true), (json!(true), json!(false))));
+
+    // All hidden, then one asked for: it comes back alone, and the button then hides it.
+    key(&mut t, "Backslash", json!({}));
+    assert_eq!(panes(&t), (false, false));
+    choose(&mut t, "view.leftPane");
+    assert_eq!(panes(&t), (true, false));
+    key(&mut t, "Backslash", json!({}));
+    assert_eq!(panes(&t), (false, false));
+    key(&mut t, "Backslash", json!({}));
+    assert_eq!(panes(&t), (true, false), "they come back as they were");
+
+    // Both turned off one by one: the button brings them back.
+    choose(&mut t, "view.leftPane");
+    assert_eq!(panes(&t), (false, false));
+    key(&mut t, "Backslash", json!({}));
+    assert_eq!(panes(&t), (true, true));
+
+    // Proof has nothing at the left.
+    go(&mut t, json!({"place": "proof"}));
+    assert_eq!(row(&mut t, "view.leftPane"), (json!(false), json!(false)));
+    assert_eq!(row(&mut t, "view.rightPane"), (json!(true), json!(true)));
+}
+
+#[test]
+fn reset_window_puts_the_panes_back_and_stays_in_the_place() {
+    let mut t = started();
+    go(&mut t, json!({"place": "kern"}));
+    go(&mut t, json!({"place": "draw", "second": true}));
+    t.ok("engine.execute", json!({"command": "view.rightPane", "params": {"on": false}}));
+    t.ok("engine.execute", json!({"command": "window.palette", "params": {"on": false}}));
+    t.frames(2);
+    t.ok("ui.menu.invoke", json!({"command": "view.resetWindow"}));
+    t.frames(3);
+    let places = t.app.places.as_ref().unwrap();
+    assert_eq!((places.first.place, places.second.is_none()), ("kern", true));
+    assert!(places.pane_shows(true) && places.pane_shows(false));
+}
+
+/// Each window has its own rows for the panes and for going back to the start.
+#[test]
+fn the_view_menu_has_the_rows_of_the_window_that_shows() {
+    let mut t = window();
+    let has = |t: &mut TestApp, id: &str| t.ok("ui.menu.list", json!({})).to_string().contains(&format!("\"{id}\""));
+    assert!(has(&mut t, "view.leftPane") && has(&mut t, "view.resetWindow") && !has(&mut t, "window.resetLayout"));
+    t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": false}}));
+    t.frames(3);
+    assert!(!has(&mut t, "view.leftPane") && !has(&mut t, "view.resetWindow") && has(&mut t, "window.resetLayout"));
 }
 
 /// On a Mac the close, minimise and zoom buttons stand over the start of the bar.
@@ -250,4 +353,34 @@ fn the_languages_chosen_for_a_font_outlive_the_window() {
     let mut again = super::Places::of(super::Arrangement::default(), setups);
     again.languages.show(7, Some("/a".into()));
     assert_eq!(again.languages.now(), places.languages.now());
+}
+
+#[test]
+fn enter_in_a_field_ends_the_typing_and_the_next_one_is_the_places() {
+    let mut t = started();
+    let place = |t: &mut TestApp| t.ok("ui.inspect", json!({}))["places"]["first"]["place"].clone();
+    go(&mut t, json!({"place": "change", "ready": "ending", "names": ["n", "o"]}));
+    enter(&mut t, "Name ending", "ss01");
+    assert_eq!(place(&mut t), json!("change"));
+    key(&mut t, "Enter", json!({}));
+    t.frames(3);
+    assert_eq!(place(&mut t), json!("draw"));
+}
+
+/// The keys that edit a text do nothing to the letters while one types.
+#[test]
+fn backspace_and_the_arrows_in_a_field_leave_the_letters_alone() {
+    let mut t = started();
+    go(&mut t, json!({"place": "glyphs", "glyph": "o"}));
+    let before = steps(&t);
+    let id = element(&mut t, "Find a letter");
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(3);
+    t.ok("ui.text", json!({"text": "o"}));
+    for name in ["Backspace", "Delete", "ArrowLeft"] {
+        key(&mut t, name, json!({}));
+    }
+    t.frames(3);
+    assert!(t.app.dialogs.open.is_none(), "no question whether to take the letter out");
+    assert_eq!((steps(&t), &*t.app.places.as_ref().unwrap().first.focus.glyph), (before, "o"));
 }

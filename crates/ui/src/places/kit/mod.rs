@@ -16,7 +16,7 @@ pub mod text;
 
 pub use chip::{Chip, chip, chips};
 pub use controls::{Hint, button, dot, icon_button, key_hint, nav_button, pick, row, segments, size_slider, switch, title};
-pub use field::{Typed, find, typed};
+pub use field::{Typed, enter_ended, find, typed};
 pub use icon::Icon;
 pub use text::{lay, lay_line, number, say};
 
@@ -44,4 +44,9 @@ pub fn part<R>(ui: &mut Ui, rect: Rect, name: impl std::hash::Hash + std::fmt::D
     child.set_clip_rect(ui.clip_rect().intersect(rect));
     child.spacing_mut().item_spacing = egui::Vec2::ZERO;
     add(&mut child)
+}
+
+/// Scroll bars of `ui` without a track: on light paper the theme's track is darker than the handle on it.
+pub fn bare_scroll(ui: &mut Ui) {
+    ui.visuals_mut().extreme_bg_color = egui::Color32::TRANSPARENT;
 }

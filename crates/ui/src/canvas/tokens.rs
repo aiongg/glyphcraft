@@ -111,7 +111,7 @@ pub struct Tokens {
     pub label_size: f32,
     /// Room between a line or a marker and its label.
     pub label_gap: f32,
-    /// Room the names of the metric lines keep from the left edge, for a ruler that lies there.
+    /// How deep the rulers at the left and at the top of the canvas are, which the names of the lines keep clear of; 0 without.
     pub metric_name_inset: f32,
     pub background_outline_width: f32,
     pub visible_layer_outline_width: f32,

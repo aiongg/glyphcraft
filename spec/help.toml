@@ -66,6 +66,7 @@
 "edit.compareFamily" = "Shows one property of every glyph across all open fonts in a table."
 "font.compareLayers" = "Lists the glyphs in which two layers differ in width, paths or components."
 "component.copyTransformation" = "Gives other components the position, scale, rotation and slant of this one."
+"app.appearance" = "Chooses the theme of the window and whether it is light or dark."
 "app.settings" = "Opens the settings of the application."
 
 # Glyph
@@ -308,6 +309,12 @@
 "view.showMasterCompatibility" = "Shows the layers of a glyph side by side and marks where they would not interpolate."
 "view.animateAxis" = "Sweeps the previews back and forth along a design axis."
 "view.filterByEncodingFile" = "Lists glyphs in the order of a character encoding."
+"window.newWindow" = "Switches between the window with places and the one with panels."
+"places.go" = "Shows a place, such as Draw or Kern, at a letter or a page."
+"places.arrange" = "Arranges the places of the window, or keeps the arrangement under a name."
+"view.leftPane" = "Shows or hides the pane at the left."
+"view.rightPane" = "Shows or hides the pane at the right."
+"view.resetWindow" = "Puts the panes, the places in the bar and the panels back to how they start."
 
 # Commands that are in no menu
 "anchor.add" = "Adds an anchor to a glyph layer at the point you give. If the name is already in use on that layer, the new one gets a distinct name."
@@ -1013,6 +1020,12 @@
 "editView.stepSampleText" = "Replaces a tab's text with the next or previous sample string."
 "editView.storeDisplayStrings" = "Saves the texts of editing tabs with the document as its display strings. This is not an undo step."
 "font.customParameters.move" = "Moves a custom parameter to another place in its list. The order matters for filters that run one after another."
+"font.features.addRule" = "Adds a rule to a feature: which letters it replaces, moves or kerns, and beside which letters."
+"font.features.moveRule" = "Moves a rule to another place in its feature. Rules are tried in their order, and the first that fits counts."
+"font.features.removeRules" = "Removes rules from the feature code. The letters they name stay in the font."
+"font.features.setRule" = "Changes one rule of a feature and leaves the code around it as it is."
+"font.instance.setPlaces" = "Moves styles along an axis. Their numbers for other programs stay the same."
+"interpolation.repairKinks" = "Makes curves that bend sharply between two drawings run smoothly, by moving a few points or handles slightly in every drawing."
 "font.instance.duplicate" = "Copies entries of the export list under new names."
 "font.record.note" = "Notes something in the font for the next time it is open, such as what was looked at. This is not an undo step, and the font does not count as changed."
 "font.record.remove" = "Takes something out of what the font carries for its window, such as a set or a text."

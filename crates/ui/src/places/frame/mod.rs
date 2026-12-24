@@ -4,12 +4,12 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`arrange`] | the arrangement as plain data, saved under names |
-//! | [`font_menu`] | the menu under the font's name: every menu of the app |
-//! | [`top`] | the top bar: the font and its menu, the places, save, undo, redo, panes, setups, search |
+//! | [`font_menu`] | the menu under the font's name: every menu of the app, or the open fonts |
+//! | [`top`] | the top bar: the font and its menu, the places, save, undo, redo, panes, search |
+//! | [`pane_switches`] | the panes on and off, from the bar, the keys and the View menu |
 //! | [`slot`] | one place with its options row, panes and row of weights |
 //! | [`weights_row`] | the row of weights and the axis under it |
 //! | [`search`] | going to a place, a letter or a command by typing |
-//! | [`setup`] | the panel of setups |
 //! | [`panels`] | today's panels, over the window or inside a place |
 //!
 //! The frame owns the state of the window and of every slot. It lends each place what it needs for a pass and carries
@@ -17,9 +17,9 @@
 
 pub mod arrange;
 pub mod font_menu;
+pub mod pane_switches;
 pub mod panels;
 pub mod search;
-pub mod setup;
 pub mod slot;
 pub mod top;
 pub mod weights_row;
@@ -31,7 +31,9 @@ use std::rc::Rc;
 use craft::ui::contract::BodyCx;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WindowKey};
+use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::runtime::keys;
+use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::{AppShell, ShellDialogsCx as _};
 use egui::{Id, Key, Modifiers, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
@@ -41,10 +43,11 @@ use super::kit::{self, Hint};
 use super::shared::doc::Doc;
 use super::shared::ink::Ink;
 use super::shared::languages::Chosen;
+use super::shared::pan::Move;
 use super::shared::scripts::first_letter;
 use super::shared::store::{Store, View};
 use super::tokens::{Look, font, gap, size};
-use super::{Ask, Focus, Place, PlaceCx, PlaceDef, Press, Question, def};
+use super::{Ask, Focus, Parts, Place, PlaceCx, PlaceDef, Press, Question, def};
 use crate::app::{GlyphCraftApp, Msg, Preview};
 
 craft::ui::words! {
@@ -56,7 +59,6 @@ craft::ui::words! {
         undo: "glyphcraftFrame.undo" = "Undo";
         redo: "glyphcraftFrame.redo" = "Redo";
         panes: "glyphcraftFrame.panes" = "Panes on or off";
-        setup: "glyphcraftFrame.setup" = "Setup";
         search: "glyphcraftFrame.search" = "Search";
         weights: "glyphcraftFrame.weights" = "Weights";
         axis: "glyphcraftFrame.axis" = "Weight";
@@ -93,12 +95,20 @@ pub struct Slot {
     pub(in crate::places) made: BTreeMap<&'static str, Box<dyn Place>>,
     /// The letter and weight of a slot that is not linked to the first one.
     pub focus: Focus,
+    /// What its place had beside the middle in the last pass.
+    parts: Parts,
 }
 
 impl Slot {
     fn new(n: u64, setup: &SlotSetup) -> Slot {
         let place = def(&setup.place).map_or(super::space::DEF.id, |d| d.id);
-        let mut slot = Slot { id: Id::unique(("places.slot", n)), place, made: BTreeMap::new(), focus: Focus { glyph: "".into(), weight: 0 } };
+        let mut slot = Slot {
+            id: Id::unique(("places.slot", n)),
+            place,
+            made: BTreeMap::new(),
+            focus: Focus { glyph: "".into(), weight: 0 },
+            parts: Parts::ALL,
+        };
         for d in super::PLACES {
             if let Some(state) = setup.states.get(d.id) {
                 let mut made = (d.make)();
@@ -158,8 +168,6 @@ pub struct Places {
     pub setups: Setups,
     /// The languages the person chose for each font.
     pub languages: Chosen,
-    /// The name of the setup last taken.
-    pub setup: Option<String>,
     pub first: Slot,
     pub second: Option<Slot>,
     /// Which slot the keys go to: the second when `true`.
@@ -176,7 +184,6 @@ pub struct Places {
     pub store: Rc<Store>,
     pub ink: Ink,
     pub search: search::Search,
-    pub panel: setup::Panel,
     /// Today's panels that stand over the window.
     pub panels: panels::Floating,
     /// The menu under the font's name shows.
@@ -217,7 +224,6 @@ impl Places {
             window,
             setups,
             languages,
-            setup: None,
             on_second: false,
             doc: None,
             nothing: Rc::new(Doc::none()),
@@ -226,7 +232,6 @@ impl Places {
             store: Rc::default(),
             ink: Ink::default(),
             search: Default::default(),
-            panel: Default::default(),
             panels: Default::default(),
             font_menu: false,
             said: None,
@@ -337,6 +342,17 @@ impl Places {
         self.second.as_ref().filter(|_| self.on_second).unwrap_or(&self.first)
     }
 
+    /// Whether both slots show.
+    fn two(&self) -> bool {
+        self.second.is_some() && !self.window.bare && self.doc.is_some()
+    }
+
+    /// The place that shows beside the one in a slot.
+    fn other(&self, second: bool) -> Option<&'static str> {
+        let slot = if second { Some(&self.first) } else { self.second.as_ref() };
+        slot.filter(|_| self.two()).map(|s| s.place)
+    }
+
     fn linked(&self) -> bool {
         self.window.second.as_ref().is_none_or(|s| s.linked)
     }
@@ -429,12 +445,16 @@ impl Places {
     }
 
     /// Points the old window at the letter and weight one holds: commands of the menus take their targets from it.
-    /// Draw and Glyphs show the old window's own parts, which are already there.
+    /// Draw and Glyphs keep it there themselves; beside Draw, Glyphs takes it only for the command.
     pub fn point(&self, app: &mut GlyphCraftApp) {
         let slot = self.active();
-        let Some(doc) = self.doc.as_ref().filter(|_| !slot.points_itself()) else { return };
+        let Some(doc) = &self.doc else { return };
         let master = doc.weights.get(slot.focus.weight).and_then(|w| w.nearest());
-        point(app, &slot.focus.glyph, master);
+        if !slot.points_itself() {
+            point(app, &slot.focus.glyph, master);
+        } else if slot.place == super::glyphs::DEF.id && self.other(self.on_second) == Some(super::draw::DEF.id) {
+            super::glyphs::take_menus(app, master);
+        }
     }
 
     /// Lends the place of a slot what it needs. `None` without a document.
@@ -458,6 +478,7 @@ impl Places {
         };
         let linked = self.linked();
         let active = self.on_second == second;
+        let other = self.other(second);
         let slot = if second { self.second.as_mut()? } else { &mut self.first };
         let id = slot.id;
         let mut made = slot.made.remove(place)?;
@@ -478,6 +499,7 @@ impl Places {
                 ink,
                 languages: &mut self.languages,
                 active,
+                other,
                 asks: &mut asks,
                 folded: &folded,
                 change: &mut change,
@@ -664,8 +686,7 @@ fn body(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         rest = below;
         kit::part(ui, row, "notice", egui::Layout::top_down(egui::Align::Min), |ui| crate::shell::bars::notice(ui, &notice, &mut app.sent));
     }
-    let two = places.second.is_some() && !places.window.bare && places.doc.is_some();
-    if two {
+    if places.two() {
         let (first, second) = divide(rest, places.window.beside, places.window.share);
         slot::show(ui, first, places, app, false);
         slot::show(ui, second, places, app, true);
@@ -677,7 +698,6 @@ fn body(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     window_keys(ui, places, app);
     key_line(ui, line, places, app);
     search::show(ui, places, app);
-    setup::show(ui, places, app);
     said(ui, whole, places, app);
 }
 
@@ -707,7 +727,7 @@ fn divider(ui: &mut Ui, rest: Rect, second: Rect, places: &mut Places) {
     };
     let _ = edge;
     let (grip, cursor) = if across {
-        (Rect::from_x_y_ranges(second.left() - 4.0..=second.left() + 5.0, second.y_range()), egui::CursorIcon::ResizeColumn)
+        (Rect::from_x_y_ranges(second.left() - 5.0..=second.left() + 3.0, second.y_range()), egui::CursorIcon::ResizeColumn)
     } else {
         (Rect::from_x_y_ranges(second.x_range(), second.top() - 4.0..=second.top() + 5.0), egui::CursorIcon::ResizeRow)
     };
@@ -727,6 +747,22 @@ pub(super) fn split_top(rect: Rect, height: f32) -> (Rect, Rect) {
     (Rect::from_min_max(rect.min, pos2(rect.right(), at)), Rect::from_min_max(pos2(rect.left(), at), rect.max))
 }
 
+/// The keys a field edits its text with. The framework leaves them in the window's input while one types, so without this
+/// Delete would also ask to take out a letter of the font, and an arrow would go to the next one.
+const EDITING: [Key; 11] = [
+    Key::Enter,
+    Key::Backspace,
+    Key::Delete,
+    Key::ArrowLeft,
+    Key::ArrowRight,
+    Key::ArrowUp,
+    Key::ArrowDown,
+    Key::Home,
+    Key::End,
+    Key::PageUp,
+    Key::PageDown,
+];
+
 /// The keys that nothing took: the place's first, then the window's.
 fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let ctx = ui.ctx().clone();
@@ -734,8 +770,16 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         return;
     }
     let second = places.on_second && places.second.is_some();
+    // Whether a field had the keyboard when these keys came.
+    let typing = WindowHost::of(&ctx).typing();
+    if typing && kit::enter_ended(&ctx) {
+        let _ = focus::request(&ctx, FocusTarget::Id(places.active().id.with("canvas")));
+    }
     for event in keys::unclaimed_events(&ctx) {
         let egui::Event::Key { key, pressed: true, repeat, modifiers, .. } = event else { continue };
+        if typing && EDITING.contains(&key) {
+            continue;
+        }
         let press = Press { key, mods: modifiers, repeat };
         if panels::key(places, app, press) {
             continue;
@@ -769,7 +813,7 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
             places.menus_open(app);
             places.font_menu = true;
         }
-        Key::Backslash => places.window.bare = !places.window.bare,
+        Key::Backslash => places.show_panes(None),
         Key::Escape => {
             let to = places.back().unwrap_or(&super::glyphs::DEF);
             places.go(app, second, to.id, &Value::Null);
@@ -819,8 +863,11 @@ fn key_line(ui: &mut Ui, line: Rect, places: &mut Places, app: &mut GlyphCraftAp
     let inside = Rect::from_min_max(line.min + vec2(gap::L, 1.0), line.max - vec2(gap::L, 0.0));
     kit::part(ui, inside, "keys", egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 18.0;
+        // The place's own keys come first, so a narrow window leaves out the ones that are the same everywhere.
         for hint in &hints {
-            kit::key_hint(ui, hint);
+            if !kit::key_hint(ui, hint) {
+                break;
+            }
         }
     });
 }
@@ -873,6 +920,57 @@ pub fn outside_command(app: &mut GlyphCraftApp) {
     app.places = Some(places);
 }
 
+/// What the old window shows: whether Font View is in front, the glyph and the master.
+type Shown = (bool, Option<String>, Option<String>);
+
+fn old_window(app: &GlyphCraftApp) -> Shown {
+    (app.view.tabs.font_view_shows(), app.view.glyph.clone(), app.view.layers.master.clone())
+}
+
+/// Commands are about to run. While Draw shows beside the place that has the keys, the old window shows Draw's letter;
+/// for the commands it shows what that other place has chosen. What it shows then, when that took a change.
+pub(crate) fn take_old_window(app: &mut GlyphCraftApp) -> Option<Shown> {
+    if !app.sent.iter().any(|msg| msg.command_id().is_some()) {
+        return None;
+    }
+    let places = app.places.take()?;
+    let draw = super::draw::DEF.id;
+    let before = old_window(app);
+    if places.active().place != draw && places.other(places.on_second) == Some(draw) {
+        places.point(app);
+    }
+    app.places = Some(places);
+    let now = old_window(app);
+    (now != before).then_some(now)
+}
+
+/// Hands the old window back to Draw after [`take_old_window`]. When a command went elsewhere in it, Draw finds that in
+/// its next pass and goes along.
+pub(crate) fn give_back(app: &mut GlyphCraftApp, taken: Option<Shown>) {
+    if taken.is_none_or(|taken| taken != old_window(app)) {
+        return;
+    }
+    let Some(places) = app.places.take() else { return };
+    let draws = if places.on_second { Some(&places.first) } else { places.second.as_ref() };
+    if let (Some(slot), Some(doc)) = (draws, &places.doc)
+        && app.session.active().is_some_and(|d| d.id == doc.id && d.font.glyph(&slot.focus.glyph).is_some())
+    {
+        point(app, &slot.focus.glyph, doc.weights.get(slot.focus.weight).and_then(|w| w.nearest()));
+    }
+    app.places = Some(places);
+}
+
+/// Hands a view command of the menus to the place that has the keys. `false` when it is for the canvas: in the window
+/// with panels, and in Draw as far as Draw leaves it.
+pub fn view(app: &mut GlyphCraftApp, what: Move) -> bool {
+    let Some(mut places) = app.places.take() else { return false };
+    let second = places.on_second && places.second.is_some();
+    let taken = places.with(app, second, |made, cx| made.view(what, cx)).unwrap_or(false);
+    let draws = places.active().place == super::draw::DEF.id;
+    app.places = Some(places);
+    taken || !draws
+}
+
 /// The key `places` of `ui.inspect`, while the window with places shows.
 pub fn inspect(app: &GlyphCraftApp, state: &mut serde_json::Map<String, Value>) {
     if let Some(places) = &app.places {
@@ -916,6 +1014,11 @@ pub(super) fn point(app: &mut GlyphCraftApp, glyph: &str, master: Option<&str>) 
 pub(super) fn fire(places: &mut Places, app: &mut GlyphCraftApp, command: CommandRef) {
     // The state is lent out for the pass, so `outside_command` does not see it.
     places.settle(app);
+    if super::commands::compares(&command) {
+        let second = places.on_second && places.second.is_some();
+        places.go(app, second, super::compare::DEF.id, &Value::Null);
+        return;
+    }
     places.point(app);
     places.old_models_due = true;
     app.fire(command);

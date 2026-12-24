@@ -1,18 +1,35 @@
 //! Features: what the font does with letters by itself. The list at the left switches each feature and shows it in a few
-//! letters; a line of text stands without the chosen feature and with it; its code is below.
+//! letters; a line of text stands without the chosen feature and with it; its rules are below, as pictures and as code.
 //!
 //! | Module | Holds |
 //! |---|---|
 //! | [`list`] | the left pane: the features, shared code, lists of letters, and what the font is ready for |
 //! | [`line`] | the line of text without the chosen feature and with it |
-//! | [`code`] | the chosen entry: its name, its code in today's editor, what is wrong with it |
+//! | [`code`] | the chosen entry: its name, its rules and its code beside each other, what is wrong with it |
+//! | [`files`] | features that are no entries: in files the code includes, or in shared code |
+//! | [`book`] | the rules as the engine reads them, a page at a time |
+//! | [`rules`], [`picture`] | the list of rules, the chosen one with what one can do with it; how a rule is drawn |
+//! | [`draft`], [`maker`] | a rule one makes or changes: its letters, and the controls for them |
+//! | [`trial`] | trying it on a copy of the font before it is kept |
+//! | [`language`], [`words`] | the languages the code names; the words of the rules |
+//!
+//! The code is the only store of the rules (`docs/spec/12-feature-code.md` § 14): what is made here is written into it.
 //!
 //! The entries, their errors and the editor are those of Font Info (`app/models/font_features.rs`,
 //! `panels/font_info/code_editor.rs`): which entry is chosen is one state for both.
 
+pub mod book;
 pub mod code;
+pub mod draft;
+pub mod files;
+pub mod language;
 pub mod line;
 pub mod list;
+pub mod maker;
+pub mod picture;
+pub mod rules;
+pub mod trial;
+pub mod words;
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -22,11 +39,15 @@ use craft::ui::runtime::env::Env;
 use egui::{Key, Response, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
+use self::files::Files;
 use self::line::Shown;
+use self::rules::Rules;
+use self::words::RuleWords;
 use super::kit::{self, Hint};
 use super::proof::effects::Effects;
 use super::proof::set::Shapers;
-use super::shared::order::Order;
+use super::shared::order::{Flow, Order};
+use super::shared::scripts;
 use super::shared::words::Words;
 use super::tokens::{Look, size};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
@@ -47,6 +68,17 @@ craft::ui::words! {
         ready_tip: "glyphcraftFeaturesPlace.readyTip" = "The font has the shapes: press one to add it";
         shared: "glyphcraftFeaturesPlace.shared" = "Shared code";
         lists: "glyphcraftFeaturesPlace.lists" = "Lists of letters";
+        /// Shared code without a name, by what it holds.
+        unnamed: "glyphcraftFeaturesPlace.unnamed" = "Code without a name";
+        unnamed_files: "glyphcraftFeaturesPlace.unnamedFiles" = "Included files";
+        unnamed_languages: "glyphcraftFeaturesPlace.unnamedLanguages" = "Languages";
+        /// Beside a feature that is no entry of the font.
+        in_file: "glyphcraftFeaturesPlace.inFile" = "from a file";
+        in_shared: "glyphcraftFeaturesPlace.inShared" = "in shared code";
+        file_says: "glyphcraftFeaturesPlace.fileSays" = "This feature works in the font and comes from a file its code includes. Its rules can't be shown or changed here: change them in that file.";
+        shared_says: "glyphcraftFeaturesPlace.sharedSays" = "This feature is written in the shared code of the font. Change it there.";
+        go_shared: "glyphcraftFeaturesPlace.goShared" = "Show that code";
+        files_failed: "glyphcraftFeaturesPlace.filesFailed" = "Included files can't be read";
         /// The name of a feature's switch; `{feature}` is its name.
         switch: "glyphcraftFeaturesPlace.switch" = "On or off: {feature}";
         none: "glyphcraftFeaturesPlace.none" = "This font has no features yet";
@@ -118,11 +150,12 @@ pub struct FeaturesPlace {
     read: Option<Read>,
     ready: Option<Ready>,
     shown: Option<Shown>,
-    /// The document whose first feature was chosen, and the one whose code was compiled for its errors.
-    began: Option<u64>,
+    /// The document whose code was compiled for its errors.
     compiled: Option<u64>,
     /// The document and how many features it had: one more is the one just added.
     count: Option<(u64, usize)>,
+    rules: Rules,
+    files: Files,
 }
 
 impl Default for FeaturesPlace {
@@ -137,9 +170,10 @@ impl Default for FeaturesPlace {
             read: None,
             ready: None,
             shown: None,
-            began: None,
             compiled: None,
             count: None,
+            rules: Rules::default(),
+            files: Files::default(),
         }
     }
 }
@@ -172,20 +206,29 @@ impl FeaturesPlace {
         model
     }
 
-    /// Chooses the first feature of a font one has not looked at, and the one just added; compiles once, so that errors
-    /// show. Later changes are compiled by themselves (`shell/feature_work.rs`).
+    /// Chooses the first feature while nothing is chosen, and the one just added; compiles once, so that errors show.
+    /// Later changes are compiled by themselves (`shell/feature_work.rs`).
     fn attend(&mut self, model: &FeaturesModel, cx: &mut PlaceCx<'_>) {
         let doc = cx.view.doc.id;
         let list = features(model);
         let added = self.count.is_some_and(|(of, count)| of == doc && list.len() == count + 1);
         self.count = Some((doc, list.len()));
-        let first = self.began != Some(doc) && model.selected.is_empty();
+        // With nothing chosen the model shows the first entry there is, and shared code stands before the features.
+        let app = cx.old_window();
+        let chosen = &app.view.font_info.features.selected;
+        let none = app.session.font().is_ok_and(|f| !chosen.iter().any(|key| key.resolve(&f.features).is_some()));
+        let first = none && self.files.chosen.is_none();
         let choose = if added { list.len().checked_sub(1) } else { first.then_some(0) };
-        self.began = Some(doc);
         if let Some(index) = choose
             && let Some(row) = list.get(index)
         {
+            self.files.chosen = None;
             cx.edit(select_entries(&[key_of(row, index)]));
+            // A feature without rules is there to get its first one.
+            let bare = cx.view.doc.font.features.features.get(index).is_some_and(|e| !e.automatic && e.code.trim().is_empty());
+            if added && bare && self.rules.draft.is_none() {
+                self.rules.make(to_left(cx), false);
+            }
         }
         if model.stale && !model.compiling && self.compiled != Some(doc) {
             self.compiled = Some(doc);
@@ -197,14 +240,46 @@ impl FeaturesPlace {
     fn next(&mut self, by: isize, cx: &mut PlaceCx<'_>) {
         let model = self.model(cx);
         let list = features(&model);
-        let now = model.selected.last().filter(|k| k.kind == EntryKind::Feature).map(|k| k.index);
-        let to = now.map_or(Some(0), |i| i.checked_add_signed(by));
-        if let Some(index) = to
-            && let Some(row) = list.get(index)
-        {
+        // Those that are no entries stand behind the others.
+        let filed = self.files.chosen.as_ref().and_then(|tag| self.files.list.iter().position(|f| f.tag == *tag));
+        let entry = model.selected.last().filter(|k| k.kind == EntryKind::Feature).map(|k| k.index);
+        let now = filed.map(|i| i.saturating_add(list.len())).or(entry);
+        let Some(index) = now.map_or(Some(0), |i| i.checked_add_signed(by)) else { return };
+        if let Some(row) = list.get(index) {
+            self.files.chosen = None;
             cx.edit(select_entries(&[key_of(row, index)]));
+        } else if let Some(tag) = self.files.list.get(index.saturating_sub(list.len())).map(|f| f.tag.clone()) {
+            self.choose_filed(tag);
         }
     }
+
+    /// Shows the feature `tag`, which is no entry.
+    fn choose_filed(&mut self, tag: String) {
+        self.files.chosen = Some(tag);
+        self.rules.cancel();
+        self.rules.chosen = None;
+    }
+
+    /// Reads which features stand outside the entries.
+    fn read_files(&mut self, cx: &mut PlaceCx<'_>) {
+        let weight = cx.focus.weight;
+        let setting = self.shapers.of(cx, weight);
+        self.files.sync(cx.view.doc.id, &cx.view.doc.font.features, &setting);
+    }
+
+    /// Starts a rule for the chosen feature.
+    fn make(&mut self, cx: &mut PlaceCx<'_>) {
+        let model = self.model(cx);
+        if let Some(entry) = model.entry.as_ref().filter(|e| e.key.kind == EntryKind::Feature && self.files.chosen.is_none()) {
+            self.rules.make(to_left(cx), entry.automatic);
+        }
+    }
+}
+
+/// Whether the font's letters are read from right to left: those of its main script.
+fn to_left(cx: &PlaceCx<'_>) -> bool {
+    let doc = &cx.view.doc;
+    doc.order.to_left && scripts::first_letter(doc).is_some_and(|n| doc.order.flow(&n) == Flow::ToLeft)
 }
 
 /// Opens the list of all features there are.
@@ -239,8 +314,13 @@ impl Place for FeaturesPlace {
 
     fn middle(&mut self, ui: &mut Ui, _: &Response, cx: &mut PlaceCx<'_>) {
         self.wish = self.wish.saturating_sub(1);
+        self.rules.wish = self.rules.wish.saturating_sub(1);
         let model = self.model(cx);
         self.attend(&model, cx);
+        self.read_files(cx);
+        if let Some(entry) = &model.entry {
+            self.rules.sync(&entry.key, entry.automatic, cx);
+        }
         let paper = ui.max_rect();
         // Large letters leave the code half of the room.
         let top = egui::Rect::from_min_max(paper.min, pos2(paper.right(), paper.center().y));
@@ -248,18 +328,68 @@ impl Place for FeaturesPlace {
         let below = end.min(top.bottom());
         ui.painter().hline(paper.x_range(), below.round() + 0.5, Look::of(ui).rule());
         self.entry(ui, &model, egui::Rect::from_min_max(pos2(paper.left(), below + 1.0), paper.max), cx);
+        if self.rules.waits() {
+            ui.ctx().request_repaint();
+        }
     }
 
     fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
         let words = Env::of(ui).words::<FeaturesWords>();
-        vec![Hint::new("↑ ↓", words.key_next.as_str()), Hint::new("T", words.key_type.as_str()), Hint::new("A", words.key_add.as_str())]
+        let rules = Env::of(ui).words::<RuleWords>();
+        if self.rules.draft.is_some() {
+            return vec![Hint::new("Enter", rules.key_keep.as_str()), Hint::new("Esc", rules.key_back.as_str())];
+        }
+        let mut hints = Vec::new();
+        if self.rules.chosen.is_some() {
+            hints.push(Hint::new("↑ ↓", rules.key_rule.as_str()));
+            hints.push(Hint::new("Enter", rules.key_change.as_str()));
+            hints.push(Hint::new("Del", rules.key_out.as_str()));
+            hints.push(Hint::new("Alt ↑ ↓", rules.key_order.as_str()));
+            hints.push(Hint::new("Esc", rules.key_back.as_str()));
+        } else {
+            hints.push(Hint::new("↑ ↓", words.key_next.as_str()));
+        }
+        if self.files.chosen.is_none() {
+            if self.rules.chosen.is_none() {
+                hints.push(Hint::new("→", rules.key_rule.as_str()));
+            }
+            hints.push(Hint::new("N", rules.key_make.as_str()));
+            hints.push(Hint::new("C", rules.key_code.as_str()));
+        }
+        hints.push(Hint::new("T", words.key_type.as_str()));
+        hints.push(Hint::new("A", words.key_add.as_str()));
+        hints
     }
 
     fn key(&mut self, _: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        if self.rules.draft.is_some() {
+            return match press.key {
+                _ if press.mods.any() => false,
+                Key::Enter if !press.repeat => self.rules.keep(cx),
+                Key::Escape => {
+                    self.rules.cancel();
+                    true
+                }
+                _ => false,
+            };
+        }
+        let chosen = self.rules.chosen.is_some();
+        if chosen && press.mods.alt && matches!(press.key, Key::ArrowUp | Key::ArrowDown) {
+            self.rules.move_by(press.key == Key::ArrowUp, cx);
+            return true;
+        }
         if press.mods.any() {
             return false;
         }
         match press.key {
+            Key::ArrowUp if chosen => self.rules.step(-1),
+            Key::ArrowDown if chosen => self.rules.step(1),
+            Key::ArrowRight if !chosen && self.files.chosen.is_none() => self.rules.step(1),
+            Key::ArrowLeft | Key::Escape if chosen => self.rules.chosen = None,
+            Key::Enter if chosen && !press.repeat => self.rules.change(cx),
+            Key::Delete | Key::Backspace if chosen && !press.repeat => self.rules.take_out(cx),
+            Key::N if !press.repeat => self.make(cx),
+            Key::C if !press.repeat => self.rules.code = !self.rules.code,
             Key::ArrowUp => self.next(-1, cx),
             Key::ArrowDown => self.next(1, cx),
             Key::T => self.wish = WISH,
@@ -269,14 +399,21 @@ impl Place for FeaturesPlace {
         true
     }
 
+    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, _: &mut PlaceCx<'_>) {
+        self.rules.answer(tag, out);
+    }
+
     fn save(&self) -> Value {
-        json!({ "text": self.text, "size": self.size })
+        json!({ "text": self.text, "size": self.size, "code": self.rules.code })
     }
 
     fn restore(&mut self, state: &Value) {
         self.inherit(state);
         if let Some(size) = state.get("size").and_then(Value::as_f64).filter(|s| s.is_finite()) {
             self.size = (size as f32).clamp(*SIZES.start(), *SIZES.end());
+        }
+        if let Some(code) = state.get("code").and_then(Value::as_bool) {
+            self.rules.code = code;
         }
     }
 
