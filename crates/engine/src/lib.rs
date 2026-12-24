@@ -177,7 +177,8 @@ fn realigned(what: &str, old: &Arc<Font>, new: &Arc<Font>, stamp: Option<&str>) 
     Ok(Some(Arc::new(next)))
 }
 
-/// A document's font before a save and after it, as the format written reads it.
+/// A document's font before a save and after it, as the format written reads it; or before the document went back to a
+/// version of its file and after it.
 struct SavedFont {
     doc: u64,
     before: Arc<Font>,
@@ -604,7 +605,7 @@ pub struct Session {
     /// The glyphs the running command renamed so far, by document id; the hint upkeep compares each with the one
     /// it was.
     renamed: HashMap<u64, GlyphRenames>,
-    /// What the saves of the running command made of the documents they wrote ([`Session::note_saved`]).
+    /// What the running command wrote to files or took back from them ([`Session::note_file`]).
     saves: Vec<SavedFont>,
     untitled: u32,
     next_id: u64,
@@ -1444,7 +1445,7 @@ impl Session {
     /// (`None` for a query). Undo and redo put back fonts as they were and are left alone; a
     /// document the command opened has no `before` and is not aligned. Previews run through
     /// [`Session::run_command`], so each preview is aligned too. What a save made of the font to
-    /// write it is no change to follow ([`since_saves`]).
+    /// write it, and a version of the file put back, is no change to follow ([`since_saves`]).
     ///
     /// Then the hint node references of every layer whose nodes the command changed are kept on
     /// the same nodes ([`hint_upkeep`]); what that removed or unlinked is returned.
@@ -1471,9 +1472,9 @@ impl Session {
         Ok(upkeep)
     }
 
-    /// Tells the session that the running command saved document `doc`, whose font was `before` until then and is
-    /// `after` as its new file reads.
-    pub(crate) fn note_saved(&mut self, doc: u64, before: Arc<Font>, after: Arc<Font>) {
+    /// Tells the session that the running command saved document `doc`, or took it back to a version of its file: its font
+    /// was `before` until then and is `after` as that file reads.
+    pub(crate) fn note_file(&mut self, doc: u64, before: Arc<Font>, after: Arc<Font>) {
         self.saves.push(SavedFont { doc, before, after });
     }
 
