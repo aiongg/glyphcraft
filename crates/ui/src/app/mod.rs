@@ -726,11 +726,19 @@ impl GlyphCraftApp {
                 };
                 open_report::after_run(self, &command.id, &reply);
                 crate::shell::start::after_run(self, &command.id);
-                // Of a command made on every weight, the edited one tells what is selected.
-                let own = if command.id == asked { Some(&reply) } else { reply.pointer("/results/0") };
-                crate::canvas::tools::apply::adopt(self, own.unwrap_or(&reply));
+                // Of a command made on every weight, the run on the edited one tells what is selected, what to ask next and
+                // what to say.
+                let own = (command.id != asked).then(|| reply.pointer("/results/0")).flatten();
+                let own = own.map(|own| {
+                    let params = command.params.pointer("/steps/0/params").cloned().unwrap_or_default();
+                    (CommandRef::with_params(asked.clone(), params), own)
+                });
+                crate::canvas::tools::apply::adopt(self, own.as_ref().map_or(&reply, |(_, own)| *own));
                 if origin == Origin::Person {
-                    crate::dialogs::after::after_run(self, &command.id, &params, &reply);
+                    match &own {
+                        Some((one, own)) => crate::dialogs::after::after_run(self, &one.id, &one.params, own),
+                        None => crate::dialogs::after::after_run(self, &command.id, &params, &reply),
+                    }
                     // A request that names a copy gets the text in its reply; the system clipboard stays the person's.
                     clipboard::after_run(self, &command.id, &reply);
                     crate::shell::font_info_tabs::after_run(self, &command.id, &reply);
@@ -742,7 +750,9 @@ impl GlyphCraftApp {
                 web_store::after_run(self, &command.id, &params, &reply);
                 crate::shell::text_preview::note_export(&mut self.view.text_preview, &reply);
                 let locked = self.session.font().ok().and_then(|font| font_view::locked_notice(font, &reply));
-                let notice = self.after_command(&command, &reply).or_else(|| notices::notice(&command.id, &reply)).or(locked).or(left_out);
+                let told = own.as_ref().and_then(|(one, own)| self.after_command(one, own).or_else(|| notices::notice(&one.id, own)));
+                let notice = told.or_else(|| self.after_command(&command, &reply)).or_else(|| notices::notice(&command.id, &reply));
+                let notice = notice.or(locked).or(left_out);
                 let exported = if origin == Origin::Person { export_results::after_run(self, &command.id, &reply) } else { None };
                 if let Some(notice) = opened.pop().or(exported).or(notice) {
                     self.status = notice;

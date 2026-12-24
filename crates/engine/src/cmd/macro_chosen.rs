@@ -435,6 +435,12 @@ impl On {
         }
         let mut params = step.params.clone();
         if let Value::Object(map) = &mut params {
+            // What the steps add goes to the other weights of the letters they work on now.
+            if let Some(added) = map.remove("matchAdded")
+                && let Some(added) = match_added(&added, &out)
+            {
+                map.insert("matchAdded".into(), added);
+            }
             map.insert("steps".into(), Value::Array(out));
         }
         Ok(Some((Step { command: BATCH.into(), params }, 0)))
@@ -515,6 +521,19 @@ fn names(value: &Value) -> Option<Vec<String>> {
         Value::Array(list) => Some(list.iter().filter_map(Value::as_str).map(str::to_string).collect()),
         _ => None,
     }
+}
+
+/// `matchAdded` of a batch for the letters and the layer its `steps` name. `None` when they work on several layers: each
+/// gets the change by itself.
+fn match_added(asked: &Value, steps: &[Value]) -> Option<Value> {
+    asked.as_object()?;
+    let mut layers = steps.iter().filter_map(|step| step.pointer("/params/layer")?.as_str());
+    let layer = layers.next()?;
+    if layers.any(|other| other != layer) {
+        return None;
+    }
+    let glyphs = named_letters(&[Step { command: BATCH.into(), params: json!({ "steps": steps }) }]);
+    Some(json!({ "glyphs": glyphs, "layer": layer }))
 }
 
 /// The letters and layers of `scope`, as the Actions window works them out; `given` replaces the letters.

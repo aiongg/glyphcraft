@@ -1192,6 +1192,76 @@ fn a_pen_click_on_the_outline_adds_a_point_in_every_weight() {
     assert_eq!(nodes(&t), [vec![4], vec![4]]);
 }
 
+/// Each way to add to the held letter by hand, with "Change every weight" on and off: on, the shape stands in every weight
+/// that had the same shapes, also in a letter that is empty, and the bottom line names the weight that had others; off, in
+/// the held weight. Each is one undo, and so is each point of the pen.
+#[test]
+fn what_one_adds_goes_to_every_weight_while_the_switch_is_on() {
+    type Shapes = Vec<Vec<(f64, f64)>>;
+    let shapes = |t: &TestApp, glyph: &str| -> [Shapes; 2] {
+        let glyph = t.app.session.font().unwrap().glyph(glyph).unwrap();
+        let points = |shape: &Shape| if let Shape::Path(path) = shape { path.nodes.iter().map(|n| (n.x, n.y)).collect() } else { Vec::new() };
+        ["m01", "m02"].map(|w| glyph.layers.iter().find(|l| l.id == w).unwrap().shapes.iter().map(points).collect())
+    };
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0H50V50H0Z"/></svg>"#;
+    for on in [true, false] {
+        for (glyph, matches) in [("q", true), ("n", true), ("o", false)] {
+            let mut s = font();
+            s.execute("glyph.setUnicodes", &json!({"glyphs": ["q"], "unicodes": ["0071"]})).unwrap();
+            assert_eq!(masters(&s), ["m01", "m02"]);
+            // n is wider in Bold, and o has a point more there.
+            s.execute("selection.move", &json!({"glyph": "n", "layer": "m02", "points": [[0, 1], [0, 2]], "dx": 40, "dy": 0})).unwrap();
+            s.execute("path.insertNode", &json!({"glyph": "o", "layer": "m02", "segment": [0, 1]})).unwrap();
+            let mut t = opened(noted(s, "nqo", 300.0), json!({"place": "edit", "glyph": glyph}));
+            t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": on}}));
+            t.frames(2);
+            assert_eq!(held(&t), glyph);
+            for way in ["rectangle", "ellipse", "pencil", "paste", "pen"] {
+                let (start, before) = (steps(&t), shapes(&t, glyph));
+                let (from, to) = (on_screen(&t, 150.0, 100.0), on_screen(&t, 300.0, 300.0));
+                match way {
+                    "rectangle" | "ellipse" | "pencil" => {
+                        let (name, shift) = if way == "pencil" { ("n", false) } else { ("o", way == "ellipse") };
+                        if way == "rectangle" {
+                            key(&mut t, "v", json!({}));
+                        }
+                        key(&mut t, name, json!({"shift": shift}));
+                        assert_eq!(tool(&t), way);
+                        drag(&mut t, egui::PointerButton::Primary, from, to);
+                    }
+                    "paste" => {
+                        crate::app::clipboard::paste(&mut t.app, svg, crate::app::clipboard::PasteKind::Paste);
+                        t.frames(3);
+                    }
+                    _ => {
+                        key(&mut t, "p", json!({}));
+                        click(&mut t, from);
+                        let first = shapes(&t, glyph);
+                        assert_eq!(first[1].len() > before[1].len(), on && matches, "the first point, in {glyph}, the switch {on}");
+                        click(&mut t, to);
+                    }
+                }
+                let (after, case) = (shapes(&t, glyph), format!("{way} in {glyph}, the switch {on}: {}", t.app.status));
+                assert_eq!(after[0].len(), before[0].len() + 1, "{case}");
+                if on && matches {
+                    let (stood, added) = after[1].split_at(before[1].len());
+                    assert_eq!((stood, added), (before[1].as_slice(), &after[0][before[0].len()..]), "{case}");
+                } else {
+                    assert_eq!(after[1], before[1], "{case}");
+                }
+                assert_eq!(t.app.status.starts_with("Not changed: Bold"), on && !matches, "{case}");
+                let count = if way == "pen" { 2 } else { 1 };
+                assert_eq!(steps(&t), start + count, "{case}");
+                for _ in 0..count {
+                    chord(&mut t, "z");
+                }
+                assert_eq!(shapes(&t, glyph), before, "{case}");
+                t.app.status.clear();
+            }
+        }
+    }
+}
+
 /// Show All Masters leaves the word as it is: the weights of the held letter stand over it, each with its name, and the
 /// one that is held is drawn in its own weight.
 #[test]
