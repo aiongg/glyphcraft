@@ -164,12 +164,15 @@ fn hit(scene: &Scene, view: &View, pos: Point, tolerance: f64, selecting: bool) 
             let locked = path_locked || n.locked;
             if n.on_curve() {
                 consider(dist(p, pos), 0, HitResult { hit: Hit::Node { shape, node }, at: p, locked });
-            } else {
+            } else if !scene.hidden_handles.contains(&(shape, node)) {
                 consider(dist(p, pos), 2, HitResult { hit: Hit::Handle { shape, node }, at: p, locked });
             }
         }
         if selecting {
             for ((before, after), p) in path.implied_nodes() {
+                if [before, after].iter().any(|&i| scene.hidden_handles.contains(&(shape, i))) {
+                    continue;
+                }
                 let locked = path_locked || [before, after].iter().any(|&i| path.nodes.get(i).is_none_or(|n| n.locked));
                 if finite(p) {
                     consider(dist(p, pos), 4, HitResult { hit: Hit::Implied { shape, before, after }, at: p, locked });
