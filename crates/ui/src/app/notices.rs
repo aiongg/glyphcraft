@@ -5,6 +5,7 @@
 //! | `glyph.matchMasters`, `glyph.relocateStartPoints`, the two hinting Autohints, `document.mergeFromFile`, the edits that take `matchLayers`, the commands "in All Masters": `skipped` | the label, then each skipped glyph with its reason |
 //! | `font.info.pasteRows`: `skipped` | the label, then each skipped row with its reason |
 //! | `component.setTransform`, `component.setAnchor` on several components: `skipped` | the label, then the base glyph of each skipped component with its reason |
+//! | the transformations: `freed` | that a part placed automatically is placed by hand from now on |
 //! | `color.generateDarkPalette`: `palette`, `name` | the new palette's number and name |
 //! | `kerning.buildGroups`, `font.buildFromConstructions` | how many groups or glyphs it built (`dialogs::font_questions::notice`) |
 //! | `file.removeTestInstalls`: `removed`, `kept` | how many fonts were deleted and how many stayed |
@@ -40,6 +41,8 @@ craft::ui::words! {
         removed: "glyphcraftNotice.entriesRemoved" = "removed";
         /// After the name of a macro that names its letters itself, when none of them differs now.
         nothing_changed: "glyphcraftNotice.nothingChanged" = "nothing changed";
+        /// After the name of a change that turned or moved a part which had been placed automatically.
+        by_hand: "glyphcraftNotice.byHand" = "the part is placed by hand from now on";
         /// After the number of installed test fonts that stayed.
         kept: "glyphcraftNotice.kept" = "kept";
         nothing_to_update: "glyphcraftNotice.nothingToUpdate" = "every automatic entry is up to date";
@@ -62,10 +65,26 @@ const REPORTS_SKIPPED: [&str; 7] = [
     "document.mergeFromFile",
 ];
 
+/// Whether the `skipped` of `reply` is what command `id` left alone; every reply of `matchLayers` says so.
+fn reports_skipped(id: &str, reply: &Value) -> bool {
+    REPORTS_SKIPPED.contains(&id) || id.ends_with("InAllMasters") || reply.get("matched").is_some_and(Value::is_array)
+}
+
+/// `Rotate Clockwise: the part is placed by hand from now on`, after a change alignment would have undone.
+fn freed(id: &str, reply: &Value) -> Option<String> {
+    reply.get("freed")?.as_array().filter(|list| !list.is_empty())?;
+    Some(format!("{}: {}", label(id), ReplyNoticeWords::english().by_hand.as_str()))
+}
+
 /// The notice for `reply` of command `id`, or `None` when it has nothing to say.
 pub fn notice(id: &str, reply: &Value) -> Option<String> {
-    if REPORTS_SKIPPED.contains(&id) || id.ends_with("InAllMasters") || crate::shell::compatibility::MATCHED.contains(&id) {
-        return skipped(id, reply).or_else(|| format_warning(reply));
+    // What a change says of other weights stands beside what it says of the parts it took out of their places.
+    let said: Vec<String> = [skipped(id, reply).filter(|_| reports_skipped(id, reply)), freed(id, reply)].into_iter().flatten().collect();
+    if !said.is_empty() {
+        return Some(said.join(". "));
+    }
+    if reports_skipped(id, reply) {
+        return format_warning(reply);
     }
     if id == "font.features.compile" {
         return Some(compiled(reply));

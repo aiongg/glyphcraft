@@ -27,6 +27,7 @@ use super::form::{self, OpenDialog};
 use super::windows;
 use crate::app::GlyphCraftApp;
 use crate::icons;
+use crate::shell::every_weight::EveryWeightWords;
 
 craft::ui::words! {
     /// The words of the spec dialogs beside the common OK and Cancel.
@@ -64,6 +65,8 @@ pub struct FormView {
     /// The tab labels and the tab showing.
     pub tabs: Option<(Vec<String>, usize)>,
     pub message: String,
+    /// OK changes one weight while the switch in Edit asks for every one.
+    pub alone: bool,
     pub fields: Vec<Field>,
     pub values: Map<String, Value>,
     pub error: Option<String>,
@@ -90,6 +93,7 @@ impl FormView {
             title: d.title.clone(),
             tabs: d.tabs.as_ref().map(|t| (t.list.iter().map(|tab| tab.label.to_string()).collect(), t.active)),
             message: d.message.to_string(),
+            alone: d.alone,
             fields: d.fields.clone(),
             values: d.values.clone(),
             error: d.error.as_deref().map(|e| crate::app::plain_text::message(e).to_string()),
@@ -266,6 +270,10 @@ pub fn view(ui: &mut Ui, v: &FormView, rows: &mut DialogFields) -> Shown {
         }
         if !v.message.is_empty() {
             let _ = Text::new(Label::from(v.message.clone())).show(ui);
+        }
+        if v.alone {
+            let said = Env::of(ui).words::<EveryWeightWords>();
+            let _ = Text::new(said.alone.clone()).show(ui);
         }
         let out = ParamRows::new(title.clone(), &params, Bind::bound(&mut *fields)).show(ui);
         if let Some(path) = out.path {

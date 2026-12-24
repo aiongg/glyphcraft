@@ -25,7 +25,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Handle Vector",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", handle: [shape, node] (an off-curve point), dx?: number, dy?: number, length?: number (0 or more)} place a handle relative to the on-curve node it belongs to: `dx` and `dy` set its offset from the node (one left out keeps its value); `length` alone sets its distance from the node and keeps its direction. A handle on its node has no direction, so `length` is refused there. Values are font units, at most 1,000,000 either way → {glyph, layer, handle, node: [shape, node], x, y, dx, dy, length}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", handle: [shape, node] (an off-curve point), dx?: number, dy?: number, length?: number (0 or more), matchLayers?: bool} place a handle relative to the on-curve node it belongs to: `dx` and `dy` set its offset from the node (one left out keeps its value); `length` alone sets its distance from the node and keeps its direction. A handle on its node has no direction, so `length` is refused there. Values are font units, at most 1,000,000 either way. `matchLayers: true` moves the handle by the same distance on every matching layer, as for selection.setPosition → {glyph, layer, handle, node: [shape, node], x, y, dx, dy, length, matched?, skipped?}",
             has_doc,
             set_handle_vector
         ),
@@ -34,7 +34,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Selection Size",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name], guides?, annotations?, width?: number, height?: number (0 or more), lock?: bool (default false: the other side keeps its size), referencePoint?: \"bottomLeft\" (default) | \"bottom\" | \"bottomRight\" | \"left\" | \"center\" | \"right\" | \"topLeft\" | \"top\" | \"topRight\"} scale the selection about the reference point of its bounding box so the box gets the given width and/or height. With `lock`, give one of them: the other side scales by the same factor. A side of size 0 cannot be given a size. A width or height of 0, given alone and for points and anchors only, brings them to one line through the reference point, as transform.alignLeft and its kin do: handles move with their nodes, and `lock` has no effect → {width, height, scale: {x, y} (percent), referencePoint}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name], guides?, annotations?, width?: number, height?: number (0 or more), lock?: bool (default false: the other side keeps its size), referencePoint?: \"bottomLeft\" (default) | \"bottom\" | \"bottomRight\" | \"left\" | \"center\" | \"right\" | \"topLeft\" | \"top\" | \"topRight\", matchLayers?: bool} scale the selection about the reference point of its bounding box so the box gets the given width and/or height. With `lock`, give one of them: the other side scales by the same factor. A side of size 0 cannot be given a size. A width or height of 0, given alone and for points and anchors only, brings them to one line through the reference point, as transform.alignLeft and its kin do: handles move with their nodes, and `lock` has no effect. `matchLayers: true` scales by the same factors, or brings to one line, on every matching layer, each about its own box; components alignment would put back are taken out of it: both as for transform.scale → {width, height, scale: {x, y} (percent), referencePoint, freed?, matched?, skipped?}",
             has_doc,
             set_box_size
         ),
@@ -60,6 +60,25 @@ fn coordinate(p: &Params, key: &str) -> Result<Option<f64>> {
         }
         v => Ok(v),
     }
+}
+
+/// Hands the `matchLayers` of `p` on to the command that makes the edit.
+fn pass_match(p: &Params, params: &mut Map<String, Value>) {
+    if let Some(v) = p.get("matchLayers") {
+        params.insert("matchLayers".into(), v.clone());
+    }
+}
+
+/// `reply` with what the command that made the edit, whose reply is `made`, says of other layers and of components.
+fn with_layers(mut reply: Value, made: &Value) -> Value {
+    if let Some(out) = reply.as_object_mut() {
+        for key in ["freed", "matched", "skipped"] {
+            if let Some(v) = made.get(key) {
+                out.insert(key.into(), v.clone());
+            }
+        }
+    }
+    reply
 }
 
 fn number(info: &Value, key: &str) -> Option<f64> {
@@ -110,12 +129,14 @@ fn set_handle_vector(s: &mut Session, v: &Value) -> Result<Value> {
     let mut place = query.clone();
     place.insert("x".into(), json!(tx));
     place.insert("y".into(), json!(ty));
-    s.execute("selection.setPosition", &Value::Object(place))?;
+    pass_match(&p, &mut place);
+    let made = s.execute("selection.setPosition", &Value::Object(place))?;
     let (layer, after) = handle_info(s, &p, &query)?;
-    Ok(json!({
+    let reply = json!({
         "glyph": p.get("glyph"), "layer": layer, "handle": handle, "node": after.get("node"),
         "x": after.get("x"), "y": after.get("y"), "dx": after.get("dx"), "dy": after.get("dy"), "length": after.get("length"),
-    }))
+    });
+    Ok(with_layers(reply, &made))
 }
 
 /// `new` over `old` as a percentage, for side `key` of the box.
@@ -152,12 +173,15 @@ fn align_in_line(s: &mut Session, p: &Params, query: Map<String, Value>, size: (
         _ if reference_name.starts_with("bottom") => "transform.alignBottom",
         _ => "transform.alignCenterVertical",
     };
-    s.execute(command, &Value::Object(query.clone()))?;
+    let mut line_up = query.clone();
+    pass_match(p, &mut line_up);
+    let made = s.execute(command, &Value::Object(line_up))?;
     let after = super::node::get_info(s, &Value::Object(query))?;
     let (x, y) = if across { (0.0, 100.0) } else { (100.0, 0.0) };
-    Ok(json!({
+    let reply = json!({
         "width": after.get("width"), "height": after.get("height"), "scale": { "x": x, "y": y }, "referencePoint": reference,
-    }))
+    });
+    Ok(with_layers(reply, &made))
 }
 
 fn set_box_size(s: &mut Session, v: &Value) -> Result<Value> {
@@ -188,9 +212,11 @@ fn set_box_size(s: &mut Session, v: &Value) -> Result<Value> {
     scale.insert("x".into(), json!(x));
     scale.insert("y".into(), json!(y));
     scale.insert("origin".into(), json!({ "mode": "box", "boxPoint": reference }));
-    s.execute("transform.scale", &Value::Object(scale))?;
+    pass_match(&p, &mut scale);
+    let made = s.execute("transform.scale", &Value::Object(scale))?;
     let after = super::node::get_info(s, &Value::Object(query))?;
-    Ok(json!({
+    let reply = json!({
         "width": after.get("width"), "height": after.get("height"), "scale": { "x": x, "y": y }, "referencePoint": reference,
-    }))
+    });
+    Ok(with_layers(reply, &made))
 }

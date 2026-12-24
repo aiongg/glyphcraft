@@ -29,6 +29,7 @@ use super::attachment_match::{Attached, edit_matched};
 use super::common::{grid, in_range, locked_entry, master_metrics, report_locked};
 use super::mirror_attached;
 use super::node::{Plan, undo_label, with_matched};
+use super::transform_layers::{leave_where_put, matched, report_freed};
 use super::transform_metrics::{self as tm, Shift};
 use super::*;
 use crate::EngineError;
@@ -67,7 +68,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Mirror Horizontally",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], image?: bool, origin?: origin} flips left to right across the vertical line through the origin. Target lists go with `glyph`; without them, or with `glyphs`, the whole layer (shapes and anchors) is changed. `image: true` (with `glyph`) changes the layer's placed image on that side too, and alone without target lists; a locked image, or none, refuses it. An on-curve node carries its handles. origin: {mode: \"box\" (default) | \"reference\" | \"metrics\" | \"layer\", boxPoint?: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" (default) | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\", metric?: \"baseline\" | \"halfXHeight\" | \"xHeight\" | \"halfCapHeight\" | \"capHeight\", point?: [x, y]}, a metric name, or [x, y]. A metrics origin sits at half the advance width; the layer origin at half the width, midway between ascender and descender. For a glyph of the han, hangul, kana or bopomofo script a metrics origin is the layer origin. Points and anchors are rounded to the grid; a mirror, scale, rotation or slant that undoes the last of these on the same targets and origin, with nothing changed in between, gives back the coordinates from before it exactly. A locked component, anchor or guide named in the target lists refuses it; without lists, locked components and anchors stay. A locked `glyph` is refused; a locked one in `glyphs` is left as it is and listed in `skipped`. A component whose base glyph is in `glyphs` too is not transformed twice. With `corners?: [hint indices]` and/or `caps?: [hint indices]` (and `glyph`, `layer?`, `matchLayers?: bool`; no other target or origin) it flips those corner and cap components in place instead, as their setScale with `flip` does, in one undo step, and returns {glyph, layer, corners?, caps?, warning?, selection, matched?, skipped?}. The corner and cap components on a foreground path that is mirrored whole flip with it, so the drawing is mirrored: when one of them has a corner, those paths are reversed as well, since a corner's mirror image needs it and a counter has to stay opposite to the path around it, and hints and power-guide links stay on their nodes. `inexact` lists the attachments that are not or may not be the mirror image: segment components, brushes, corners aligned to both sides or to none, caps on a path that was reversed, and a fitted cap without alignment → {glyphs: [names], layers: count, origin?: [x, y] (with one layer), inexact?: [{glyph, layer, hints: [hint indices]}]}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], image?: bool, origin?: origin, matchLayers?: bool} flips left to right across the vertical line through the origin. Target lists go with `glyph`; without them, or with `glyphs`, the whole layer (shapes and anchors) is changed. `image: true` (with `glyph`) changes the layer's placed image on that side too, and alone without target lists; a locked image, or none, refuses it. An on-curve node carries its handles. origin: {mode: \"box\" (default) | \"reference\" | \"metrics\" | \"layer\", boxPoint?: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" (default) | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\", metric?: \"baseline\" | \"halfXHeight\" | \"xHeight\" | \"halfCapHeight\" | \"capHeight\", point?: [x, y]}, a metric name, or [x, y]. A metrics origin sits at half the advance width; the layer origin at half the width, midway between ascender and descender. For a glyph of the han, hangul, kana or bopomofo script a metrics origin is the layer origin. Points and anchors are rounded to the grid; a mirror, scale, rotation or slant that undoes the last of these on the same targets and origin, with nothing changed in between, gives back the coordinates from before it exactly. A locked component, anchor or guide named in the target lists refuses it; without lists, locked components and anchors stay. A locked `glyph` is refused; a locked one in `glyphs` is left as it is and listed in `skipped`. A component whose base glyph is in `glyphs` too is not transformed twice. With `corners?: [hint indices]` and/or `caps?: [hint indices]` (and `glyph`, `layer?`, `matchLayers?: bool`; no other target or origin) it flips those corner and cap components in place instead, as their setScale with `flip` does, in one undo step, and returns {glyph, layer, corners?, caps?, warning?, selection, matched?, skipped?}. The corner and cap components on a foreground path that is mirrored whole flip with it, so the drawing is mirrored: when one of them has a corner, those paths are reversed as well, since a corner's mirror image needs it and a counter has to stay opposite to the path around it, and hints and power-guide links stay on their nodes. `inexact` lists the attachments that are not or may not be the mirror image: segment components, brushes, corners aligned to both sides or to none, caps on a path that was reversed, and a fitted cap without alignment. A component that automatic alignment would put back elsewhere is taken out of automatic alignment, in the same undo step, and listed in `freed`; with `glyphs` alignment places it again. `matchLayers: true` makes the same change on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step: about the same point of each layer's own box; guides, annotations and the image change on the edited layer only, and a master or intermediate layer that differs, or holds a locked component or anchor among the targets, is left alone and listed in `skipped` → {glyphs: [names], layers: count, origin?: [x, y] (with one layer), freed?: [{glyph, layer, components: [index]}], matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}], inexact?: [{glyph, layer, hints: [hint indices]}]}",
             has_doc,
             mirror_horizontal
         )
@@ -77,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Mirror Vertically",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name], guides?: [{scope, index}], annotations?, image?: bool, origin?: origin} flips top to bottom across the horizontal line through the origin; targets, `image`, origin, `corners` and `caps`, and the attachments on mirrored paths, as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], inexact?}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name], guides?: [{scope, index}], annotations?, image?: bool, origin?: origin, matchLayers?: bool} flips top to bottom across the horizontal line through the origin; targets, `image`, origin, `corners` and `caps`, and the attachments on mirrored paths, as for transform.mirrorHorizontal; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?, inexact?}",
             has_doc,
             mirror_vertical
         )
@@ -87,7 +88,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Scale",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, x: percent, y?: percent (default x), origin?: origin} scales about the origin; 100 changes nothing, a negative value also mirrors, corner and cap components included; at most ±1,000,000. Targets, `image`, origin and `inexact` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], inexact?}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, x: percent, y?: percent (default x), origin?: origin, matchLayers?: bool} scales about the origin; 100 changes nothing, a negative value also mirrors, corner and cap components included; at most ±1,000,000. Targets, `image`, origin and `inexact` as for transform.mirrorHorizontal; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?, inexact?}",
             has_doc,
             scale
         )
@@ -97,7 +98,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reverse Scale",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, x: percent, y?: percent (default x), origin?: origin} scales by 100 / percent, undoing transform.scale with the same values; 0 is refused → {glyphs: [names], layers: count, origin?: [x, y]}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, x: percent, y?: percent (default x), origin?: origin, matchLayers?: bool} scales by 100 / percent, undoing transform.scale with the same values; 0 is refused; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?}",
             has_doc,
             reverse_scale
         )
@@ -107,7 +108,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rotate Clockwise",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, angle: degrees, origin?: origin} rotates clockwise about the origin; multiples of 90° are exact → {glyphs: [names], layers: count, origin?: [x, y]}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, angle: degrees, origin?: origin, matchLayers?: bool} rotates clockwise about the origin; multiples of 90° are exact; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?}",
             has_doc,
             rotate_clockwise
         )
@@ -117,7 +118,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rotate Counterclockwise",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, angle: degrees, origin?: origin} rotates counterclockwise about the origin; multiples of 90° are exact → {glyphs: [names], layers: count, origin?: [x, y]}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, angle: degrees, origin?: origin, matchLayers?: bool} rotates counterclockwise about the origin; multiples of 90° are exact; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?}",
             has_doc,
             rotate_counterclockwise
         )
@@ -127,7 +128,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Slant Left",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, angle: degrees (between -90 and 90), origin?: origin} shears horizontally by the tangent of the angle, leaning left; the origin's height stays fixed → {glyphs: [names], layers: count, origin?: [x, y]}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, angle: degrees (between -90 and 90), origin?: origin, matchLayers?: bool} shears horizontally by the tangent of the angle, leaning left; the origin's height stays fixed; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?}",
             has_doc,
             slant_left
         )
@@ -137,7 +138,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Slant Right",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, angle: degrees (between -90 and 90), origin?: origin} shears horizontally by the tangent of the angle, leaning right; the origin's height stays fixed → {glyphs: [names], layers: count, origin?: [x, y]}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, angle: degrees (between -90 and 90), origin?: origin, matchLayers?: bool} shears horizontally by the tangent of the angle, leaning right; the origin's height stays fixed; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?}",
             has_doc,
             slant_right
         )
@@ -147,7 +148,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Slant Down",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, angle: degrees (between -90 and 90), origin?: origin} shears vertically by the tangent of the angle: what lies right of the origin moves down, what lies left moves up → {glyphs: [names], layers: count, origin?: [x, y]}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, angle: degrees (between -90 and 90), origin?: origin, matchLayers?: bool} shears vertically by the tangent of the angle: what lies right of the origin moves down, what lies left moves up; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?}",
             has_doc,
             slant_down
         )
@@ -157,7 +158,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Slant Up",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, angle: degrees (between -90 and 90), origin?: origin} shears vertically by the tangent of the angle: what lies right of the origin moves up, what lies left moves down → {glyphs: [names], layers: count, origin?: [x, y]}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, angle: degrees (between -90 and 90), origin?: origin, matchLayers?: bool} shears vertically by the tangent of the angle: what lies right of the origin moves up, what lies left moves down; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?}",
             has_doc,
             slant_up
         )
@@ -167,7 +168,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Align Left",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index]} moves each selected object so its left edge meets the left edge of the selection's box. Objects: each shape, each on-curve node with its handles, each lone handle, each anchor, each guide (by the point it passes through; its angle stays) and each annotation; without target lists, every shape of the layer. Ignores the transformation origin. Fewer than two objects change nothing → {glyph, moved: count, message?}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], matchLayers?: bool} moves each selected object so its left edge meets the left edge of the selection's box. Objects: each shape, each on-curve node with its handles, each lone handle, each anchor, each guide (by the point it passes through; its angle stays) and each annotation; without target lists, every shape of the layer. Ignores the transformation origin. Fewer than two objects change nothing. A component that automatic alignment would put back elsewhere is taken out of automatic alignment, in the same undo step, and listed in `freed`. `matchLayers: true` makes the same change on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step: each layer's objects line up with each other; guides, annotations and the image change on the edited layer only, and a master or intermediate layer that differs, or holds a locked component or anchor among the targets, is left alone and listed in `skipped` → {glyph, moved: count, message?, freed?: [{glyph, layer, components: [index]}], matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             align_left
         )
@@ -177,7 +178,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Align Horizontal Centers",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?} moves each selected object so its horizontal center is the center of the selection's box: they share one vertical axis. Objects as for transform.alignLeft → {glyph, moved: count, message?}",
+            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, matchLayers?: bool} moves each selected object so its horizontal center is the center of the selection's box: they share one vertical axis. Objects as for transform.alignLeft, `matchLayers` and `freed` too → {glyph, moved: count, message?, freed?, matched?, skipped?}",
             has_doc,
             align_center_horizontal
         )
@@ -187,7 +188,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Align Right",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?} moves each selected object so its right edge meets the right edge of the selection's box. Objects as for transform.alignLeft → {glyph, moved: count, message?}",
+            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, matchLayers?: bool} moves each selected object so its right edge meets the right edge of the selection's box. Objects as for transform.alignLeft, `matchLayers` and `freed` too → {glyph, moved: count, message?, freed?, matched?, skipped?}",
             has_doc,
             align_right
         )
@@ -197,7 +198,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Align Top",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?} moves each selected object so its top edge meets the top edge of the selection's box. Objects as for transform.alignLeft → {glyph, moved: count, message?}",
+            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, matchLayers?: bool} moves each selected object so its top edge meets the top edge of the selection's box. Objects as for transform.alignLeft, `matchLayers` and `freed` too → {glyph, moved: count, message?, freed?, matched?, skipped?}",
             has_doc,
             align_top
         )
@@ -207,7 +208,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Align Vertical Centers",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?} moves each selected object so its vertical center is the center of the selection's box: they share one horizontal axis. Objects as for transform.alignLeft → {glyph, moved: count, message?}",
+            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, matchLayers?: bool} moves each selected object so its vertical center is the center of the selection's box: they share one horizontal axis. Objects as for transform.alignLeft, `matchLayers` and `freed` too → {glyph, moved: count, message?, freed?, matched?, skipped?}",
             has_doc,
             align_center_vertical
         )
@@ -217,7 +218,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Align Bottom",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?} moves each selected object so its bottom edge meets the bottom edge of the selection's box. Objects as for transform.alignLeft → {glyph, moved: count, message?}",
+            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, matchLayers?: bool} moves each selected object so its bottom edge meets the bottom edge of the selection's box. Objects as for transform.alignLeft, `matchLayers` and `freed` too → {glyph, moved: count, message?, freed?, matched?, skipped?}",
             has_doc,
             align_bottom
         )
@@ -237,7 +238,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Transformations",
             ["Path"],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, layers?: [ids] (with glyphs; default the first master's layer), side?, points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name] (target lists with glyph; without them, whole layers; lists that hold every shape of the layer take its unlocked anchors along), translate?: {x, y}, scale?: {x: percent, y?: percent (default x)}, slant?: degrees, cursivy?: bool, origin?: \"capHeight\" | \"halfCapHeight\" | \"xHeight\" | \"halfXHeight\" | \"baseline\" (default) or an origin object as for transform.mirrorHorizontal, string?: export-filter string} scales, then slants, about the origin, then translates. `string` takes the place of the other settings, e.g. \"Transformations;ScaleX:90;ScaleY:90;Slant:10;SlantCorrection:0;OffsetX:20;Origin:4;\" (Origin 0 cap height … 4 baseline; LSB, RSB or Width change the metrics after the transformation, added with a sign and set without one; include: or exclude: name the glyphs); with `string` and no glyph or glyphs, every glyph is changed. cursivy needs a horizontal and a vertical stem in the layer's master: the slant is corrected so that round strokes keep their thickness; closed paths' curves move, straight segments stay on the plain slant. Points and anchors are rounded to the grid, except with `string`, which leaves them unrounded as an export does. Locks and components as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y]}",
+            "{glyph?: name, glyphs?: [names], layer?: id, layers?: [ids] (with glyphs; default the first master's layer), side?, points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name] (target lists with glyph; without them, whole layers; lists that hold every shape of the layer take its unlocked anchors along), translate?: {x, y}, scale?: {x: percent, y?: percent (default x)}, slant?: degrees, cursivy?: bool, origin?: \"capHeight\" | \"halfCapHeight\" | \"xHeight\" | \"halfXHeight\" | \"baseline\" (default) or an origin object as for transform.mirrorHorizontal, string?: export-filter string, matchLayers?: bool (with glyph)} scales, then slants, about the origin, then translates. `string` takes the place of the other settings, e.g. \"Transformations;ScaleX:90;ScaleY:90;Slant:10;SlantCorrection:0;OffsetX:20;Origin:4;\" (Origin 0 cap height … 4 baseline; LSB, RSB or Width change the metrics after the transformation, added with a sign and set without one; include: or exclude: name the glyphs); with `string` and no glyph or glyphs, every glyph is changed. cursivy needs a horizontal and a vertical stem in the layer's master: the slant is corrected so that round strokes keep their thickness; closed paths' curves move, straight segments stay on the plain slant. Points and anchors are rounded to the grid, except with `string`, which leaves them unrounded as an export does. Locks, components, `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?}",
             has_doc,
             transformations
         )
@@ -975,6 +976,19 @@ fn skip_locked_jobs(p: &Params, font: &Font, jobs: &mut Vec<Targets>) -> Vec<Val
     skipped
 }
 
+/// Adds to `jobs`, the one layer of `glyph`, the layers that `matchLayers` matches with it. A layer in which something the
+/// targets name is locked is left out.
+fn matched_jobs(p: &Params, font: &Font, jobs: &mut Vec<Targets>) -> Result<Option<Plan>> {
+    let ([t], true) = (jobs.as_slice(), p.get("glyph").is_some()) else { return Ok(None) };
+    // Without target lists `image` is the image alone, which belongs to the edited layer.
+    if !t.has_lists() && super::image::targeted(p)? {
+        return Ok(None);
+    }
+    let (plan, more) = matched(p, font, t, |t, r| movable(t, r.parts, r.master).map(|_| ()))?;
+    jobs.extend(more);
+    Ok(plan)
+}
+
 /// The paths of a side that `sel` moves whole.
 fn whole_paths(parts: LayerParts, sel: &Selection) -> BTreeSet<usize> {
     let named = |i: usize, nodes: usize| nodes > 0 && (0..nodes).all(|n| sel.points.contains(&(i, n)));
@@ -989,12 +1003,15 @@ struct Ran {
     /// `{glyph, layer, hints}` for each layer with attachments that are not mirrored exactly
     /// ([`mirror_attached`]).
     inexact: Vec<Value>,
+    /// `{glyph, layer, components}` for each layer with components taken out of automatic alignment
+    /// ([`leave_where_put`]).
+    freed: Vec<Value>,
 }
 
 /// Runs `lin` about `origin`, then `shift`, on every job, as one undo step. A `lin` that mirrors
 /// flips the corners and caps of the paths it moves whole ([`mirror_attached`]).
 ///
-/// `image` is the box of the layer's placed image when the image is transformed too (one job):
+/// `image` is the box of the placed image of the first job's layer when the image is transformed too:
 /// see [`image_bounds`]. Anchors that go along ([`along`]) do not count for a box origin, which is that of what was
 /// named. `settings` holds the rest of a transformation: the optical correction of
 /// its slant, for which every layer's master needs its stems ([`primary_stems`]), and the metrics
@@ -1018,13 +1035,14 @@ fn run_jobs(
     let data = if matches!(origin, Origin::Metric(_)) { s.glyph_data().ok() } else { None };
     s.edit(label, |font| {
         // The image alone, when it is given without target lists.
-        let chosen = |t: &Targets, r: &ResolvedTargets<'_>| {
+        let chosen = |t: &Targets, r: &ResolvedTargets<'_>| -> Result<Selection> {
             if image.is_some() && !t.has_lists() { Ok(Selection::default()) } else { movable(t, r.parts, r.master) }
         };
         let mut maps = Vec::with_capacity(jobs.len());
         // Jobs come glyph by glyph: the script is looked up once per glyph.
         let mut glyph_origin: Option<(&str, Origin)> = None;
-        for t in jobs {
+        for (at, t) in jobs.iter().enumerate() {
+            let image = image.filter(|_| at == 0);
             let origin = match glyph_origin {
                 Some((name, o)) if name == t.glyph => o,
                 _ => {
@@ -1040,9 +1058,9 @@ fn run_jobs(
             maps.push((o, Affine::translate(shift) * about(o, lin)));
         }
         let bases = BaseMaps::of(font, jobs, &maps)?;
-        let mut inexact = Vec::new();
+        let (mut inexact, mut freed) = (Vec::new(), Vec::new());
         let mut relinks = mirror_attached::Relinks::default();
-        for (t, &(_, m)) in jobs.iter().zip(&maps) {
+        for (at, (t, &(_, m))) in jobs.iter().zip(&maps).enumerate() {
             let (sel, placements, master, width, stems) = {
                 let r = t.resolve(font)?;
                 let mut sel = chosen(t, &r)?;
@@ -1075,7 +1093,7 @@ fn run_jobs(
                     let q = map_point(p, Affine::IDENTITY, at, step)?;
                     (node.x, node.y) = (q.x, q.y);
                 }
-                if image.is_some() {
+                if image.is_some() && at == 0 {
                     let placed = super::image::target_mut(p, t, l)?;
                     placed.transform = compose(p, &placed.transform, m)?;
                 }
@@ -1086,6 +1104,10 @@ fn run_jobs(
                 mirror_attached::mirror(p, l, &t.glyph, &whole, lin)
             })?;
             relink(font, p, t, mirrored.turns, &mut relinks)?;
+            // A run over `glyphs` changes the letters the components show as well, and alignment places them on those.
+            if m != Affine::IDENTITY && p.get("glyph").is_some() {
+                freed.extend(leave_where_put(font, t, &sel.shapes)?);
+            }
             if !mirrored.inexact.is_empty() {
                 inexact.push(json!({"glyph": t.glyph, "layer": t.resolve(font)?.layer.id, "hints": mirrored.inexact}));
             }
@@ -1111,7 +1133,7 @@ fn run_jobs(
                 }
             }
         }
-        Ok(Ran { origins: maps.into_iter().map(|(o, _)| o).collect(), inexact })
+        Ok(Ran { origins: maps.into_iter().map(|(o, _)| o).collect(), inexact, freed })
     })
 }
 
@@ -1144,6 +1166,7 @@ fn result(jobs: &[Targets], ran: &Ran, locked: Vec<Value>) -> Value {
             map.insert("inexact".into(), json!(ran.inexact));
         }
     }
+    report_freed(&mut out, &ran.freed);
     report_locked(&mut out, locked);
     out
 }
@@ -1174,12 +1197,13 @@ fn palette(s: &mut Session, v: &Value, id: &'static str, label: &str, lin: impl 
     let locked = skip_locked_jobs(&p, s.font()?, &mut jobs);
     // Every glyph is locked: the last transformation stays the one the next may undo exactly.
     if jobs.is_empty() {
-        return Ok(result(&jobs, &Ran { origins: Vec::new(), inexact: Vec::new() }, locked));
+        return Ok(result(&jobs, &Ran { origins: Vec::new(), inexact: Vec::new(), freed: Vec::new() }, locked));
     }
+    let plan = matched_jobs(&p, s.font()?, &mut jobs)?;
     // A drag with the Rotate or Scale tool previews from the interaction's start: no memory.
     if s.interaction().is_some() {
         s.slot_mut::<LastPalette>().0 = None;
-        return run_jobs(s, &p, label, &jobs, origin, lin, Vec2::ZERO, image, None).map(|ran| result(&jobs, &ran, locked));
+        return run_jobs(s, &p, label, &jobs, origin, lin, Vec2::ZERO, image, None).map(|ran| with_matched(result(&jobs, &ran, locked), plan));
     }
     let (doc, before) = {
         let d = s.doc()?;
@@ -1189,11 +1213,11 @@ fn palette(s: &mut Session, v: &Value, id: &'static str, label: &str, lin: impl 
     let ran = match undone_layers(s, &step)? {
         Some((layers, origins)) => {
             restore(s, &p, label, &step.jobs, layers, mirror_attached::mirrors(lin))?;
-            Ran { origins, inexact: Vec::new() }
+            Ran { origins, inexact: Vec::new(), freed: Vec::new() }
         }
         None => run_jobs(s, &p, label, &step.jobs, origin, lin, Vec2::ZERO, image, None)?,
     };
-    let out = result(&step.jobs, &ran, locked);
+    let out = with_matched(result(&step.jobs, &ran, locked), plan);
     let revision = s.doc()?.revision;
     s.slot_mut::<LastPalette>().0 = Some(PaletteStep { revision, origins: ran.origins, ..step });
     Ok(out)
@@ -1499,18 +1523,40 @@ fn align_units(font: &Font, master: &Master, parts: LayerParts, sel: &Selection)
 fn align(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Edge) -> Result<Value> {
     let p = Params::new(id, v)?;
     let t = Targets::parse(&p)?;
-    let step = grid(s.font()?);
-    let (units, master, width) = {
-        let font = s.font()?;
+    let font = s.font()?;
+    let units = {
         let r = t.resolve(font)?;
-        (align_units(font, r.master, r.parts, &movable(&t, r.parts, r.master)?), r.master.id.clone(), r.layer.width)
+        align_units(font, r.master, r.parts, &movable(&t, r.parts, r.master)?).len()
     };
-    let Some(all) = units.iter().map(|u| u.bounds).reduce(|a, b| a.union(b)) else {
+    if units == 0 {
         return Ok(json!({"glyph": t.glyph, "moved": 0, "message": "Nothing is selected to align."}));
-    };
-    if units.len() < 2 {
+    }
+    if units == 1 {
         return Ok(json!({"glyph": t.glyph, "moved": 0, "message": "Select at least two objects to align them with each other."}));
     }
+    let (plan, more) = matched(&p, font, &t, |t, r| movable(t, r.parts, r.master).map(|_| ()))?;
+    let (moved, freed) = s.edit(label, |font| {
+        let (moved, own) = line_up(font, &p, &t, edge)?;
+        let mut freed: Vec<Value> = own.into_iter().collect();
+        for t in &more {
+            freed.extend(line_up(font, &p, t, edge)?.1);
+        }
+        Ok((moved, freed))
+    })?;
+    let mut out = json!({"glyph": t.glyph, "moved": moved});
+    report_freed(&mut out, &freed);
+    Ok(with_matched(out, plan))
+}
+
+/// Brings the objects `t` names on its layer to `edge` of the box around them. Returns how many moved, and the components
+/// taken out of automatic alignment for it.
+fn line_up(font: &mut Font, p: &Params, t: &Targets, edge: Edge) -> Result<(usize, Option<Value>)> {
+    let step = grid(font);
+    let (units, master, width) = {
+        let r = t.resolve(font)?;
+        (align_units(font, r.master, r.parts, &movable(t, r.parts, r.master)?), r.master.id.clone(), r.layer.width)
+    };
+    let Some(all) = units.iter().map(|u| u.bounds).reduce(|a, b| a.union(b)) else { return Ok((0, None)) };
     let centre = |lo: f64, hi: f64| (lo + hi) / 2.0;
     let shift = |b: Rect| match edge {
         Edge::Left => Vec2::new(all.x0 - b.x0, 0.0),
@@ -1523,35 +1569,33 @@ fn align(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Edge) 
     // Handles that are objects of their own stay where the alignment puts them.
     let touched: BTreeSet<NodeRef> = units.iter().flat_map(|u| u.sel.points.iter().copied()).collect();
     let lone: BTreeSet<NodeRef> = units.iter().filter(|u| u.sel.points.len() == 1).flat_map(|u| u.sel.points.iter().copied()).collect();
-    let moved = s.edit(label, |font| {
-        let mut moved = t.edit_layer(font, |l| {
-            keeping_tangents(l, t.side, &touched, &lone, step, |l| {
-                let mut moved = 0usize;
-                for u in units.iter().filter(|u| u.sel.global_guides.is_empty()) {
-                    let d = shift(u.bounds);
-                    if d != Vec2::ZERO {
-                        apply(&p, l, t.side, &u.sel, Affine::translate(d), step)?;
-                        moved += 1;
-                    }
+    let mut moved = t.edit_layer(font, |l| {
+        keeping_tangents(l, t.side, &touched, &lone, step, |l| {
+            let mut moved = 0usize;
+            for u in units.iter().filter(|u| u.sel.global_guides.is_empty()) {
+                let d = shift(u.bounds);
+                if d != Vec2::ZERO {
+                    apply(p, l, t.side, &u.sel, Affine::translate(d), step)?;
+                    moved += 1;
                 }
-                Ok(moved)
-            })
-        })?;
-        // Global guides belong to the master, not the layer.
-        let global: Vec<(usize, Vec2)> =
-            units.iter().flat_map(|u| u.sel.global_guides.iter().map(move |&i| (i, shift(u.bounds)))).filter(|(_, d)| *d != Vec2::ZERO).collect();
-        if !global.is_empty() {
-            let masters = Arc::make_mut(&mut font.masters);
-            let m = masters.iter_mut().find(|x| x.id == master).ok_or_else(|| p.bad(format!("there is no master `{master}`")))?;
-            for (i, d) in global {
-                let g = m.guides.get_mut(i).ok_or_else(|| p.bad(format!("global guide {i} does not resolve")))?;
-                map_guide(&p, g, Affine::translate(d), Holder::Master, width)?;
-                moved += 1;
             }
-        }
-        Ok(moved)
+            Ok(moved)
+        })
     })?;
-    Ok(json!({"glyph": t.glyph, "moved": moved}))
+    // Global guides belong to the master, not the layer.
+    let global: Vec<(usize, Vec2)> =
+        units.iter().flat_map(|u| u.sel.global_guides.iter().map(move |&i| (i, shift(u.bounds)))).filter(|(_, d)| *d != Vec2::ZERO).collect();
+    if !global.is_empty() {
+        let masters = Arc::make_mut(&mut font.masters);
+        let m = masters.iter_mut().find(|x| x.id == master).ok_or_else(|| p.bad(format!("there is no master `{master}`")))?;
+        for (i, d) in global {
+            let g = m.guides.get_mut(i).ok_or_else(|| p.bad(format!("global guide {i} does not resolve")))?;
+            map_guide(p, g, Affine::translate(d), Holder::Master, width)?;
+            moved += 1;
+        }
+    }
+    let shapes = units.iter().flat_map(|u| u.sel.shapes.iter().copied()).collect();
+    Ok((moved, leave_where_put(font, t, &shapes)?))
 }
 
 fn align_left(s: &mut Session, v: &Value) -> Result<Value> {
@@ -2026,8 +2070,9 @@ fn transformations(s: &mut Session, v: &Value) -> Result<Value> {
         (true, other) => (other, args.linear_export()),
         (false, other) => (other, args.linear()),
     };
+    let plan = matched_jobs(&p, s.font()?, &mut jobs)?;
     let ran = run_jobs(s, &p, "Transformations", &jobs, origin, lin, shift, None, Some(&args))?;
-    Ok(result(&jobs, &ran, locked))
+    Ok(with_matched(result(&jobs, &ran, locked), plan))
 }
 
 const WIDTHS_DIFFER: &str = "the export scales each glyph about x = 0 and scales its advance; Transformations scales it about half the advance and keeps the advance. The exported glyphs have different advances, so no one offset makes the two agree: the export places the outlines elsewhere than Transformations does";

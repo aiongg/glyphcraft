@@ -71,6 +71,7 @@ use self::files::Picks;
 use self::models::{Models, ProjectCx, Stamp};
 pub use self::msg::{Msg, Preview, ViewMsg};
 use crate::shell::dock::{self, PanelId};
+use crate::shell::every_weight;
 
 /// The app's identity for the host: the settings folder name, the display name and the version.
 pub const APP: AppInfo = AppInfo { id: "glyphcraft", name: "GlyphCraft", version: env!("CARGO_PKG_VERSION") };
@@ -656,10 +657,11 @@ impl GlyphCraftApp {
                     }
                     return Ok(reply);
                 }
+                let every = if origin == Origin::Person { every_weight::everywhere(self, &command) } else { None };
+                let left_out = every.as_ref().and_then(every_weight::Everywhere::notice);
+                let asked = command.id.clone();
+                let command = every.map_or(command, |every| every.command);
                 let mut params = if command.params.is_null() { json!({}) } else { command.params.clone() };
-                if origin == Origin::Person {
-                    params = crate::shell::compatibility::with_matching(self, &command.id, params);
-                }
                 if matches!(command.id.as_str(), "file.save" | "file.saveAs") {
                     crate::shell::tabs::upkeep::store_display_strings(self);
                     crate::places::frame::store_notes(self);
@@ -724,7 +726,9 @@ impl GlyphCraftApp {
                 };
                 open_report::after_run(self, &command.id, &reply);
                 crate::shell::start::after_run(self, &command.id);
-                crate::canvas::tools::apply::adopt(self, &reply);
+                // Of a command made on every weight, the edited one tells what is selected.
+                let own = if command.id == asked { Some(&reply) } else { reply.pointer("/results/0") };
+                crate::canvas::tools::apply::adopt(self, own.unwrap_or(&reply));
                 if origin == Origin::Person {
                     crate::dialogs::after::after_run(self, &command.id, &params, &reply);
                     // A request that names a copy gets the text in its reply; the system clipboard stays the person's.
@@ -738,7 +742,7 @@ impl GlyphCraftApp {
                 web_store::after_run(self, &command.id, &params, &reply);
                 crate::shell::text_preview::note_export(&mut self.view.text_preview, &reply);
                 let locked = self.session.font().ok().and_then(|font| font_view::locked_notice(font, &reply));
-                let notice = self.after_command(&command, &reply).or_else(|| notices::notice(&command.id, &reply)).or(locked);
+                let notice = self.after_command(&command, &reply).or_else(|| notices::notice(&command.id, &reply)).or(locked).or(left_out);
                 let exported = if origin == Origin::Person { export_results::after_run(self, &command.id, &reply) } else { None };
                 if let Some(notice) = opened.pop().or(exported).or(notice) {
                     self.status = notice;
@@ -796,6 +800,7 @@ impl GlyphCraftApp {
             }
             _ if !self.change_open => Ok(()),
             Preview::Update(command) => {
+                let command = every_weight::everywhere(self, &command).map_or(command, |every| every.command);
                 let params = if command.params.is_null() { json!({}) } else { command.params };
                 timing::time("preview", || self.session.preview(&command.id, &params)).map(drop).map_err(|e| format!("{}: {e}", command.id))
             }

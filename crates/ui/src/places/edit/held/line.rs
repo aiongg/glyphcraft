@@ -13,7 +13,7 @@ use super::{Held, Here, MIXED, choice, number_row, paths, row};
 use crate::app::Msg;
 use crate::app::models::palette::StrokeModel;
 use crate::places::PlaceCx;
-use crate::places::draw::pane::{LINE, back_to_paper, value, wide};
+use crate::places::draw::pane::{LINE, back_to_paper, one_weight, value, wide};
 use crate::places::kit::{self, number};
 use crate::places::tokens::gap;
 
@@ -76,6 +76,7 @@ impl Held {
         let mut act: Option<CommandRef> = None;
         cx.section(ui, "lines", draw.lines.as_str(), None, false, |ui, cx| {
             if stroke.stroked {
+                one_weight(ui, cx, "path.setStroke", |w| &w.numbers_alone);
                 if !colored && let Some(width) = number_row(ui, cx, draw.thickness.as_str(), stroke.width, "", here) {
                     if width > 0.0 {
                         act = own(json!({ "width": width }));
