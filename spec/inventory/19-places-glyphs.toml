@@ -13,7 +13,7 @@ status = "inferred"
 id = "places.glyphs.sets"
 area = "ui-chrome"
 milestone = "M5"
-summary = "The left pane of Glyphs narrows the grid to a kind, a list filter, the missing letters, a mark, the letters with a note, the ones changed on the last day anything was, the ones left out of the files, or a language with a line for how much of it the font has. Until the person chooses languages for a font, the pane shows up to eight that its drawn letters cover in full or lack at most a sixth of, by the same rule for every script and with a share for each script the font has: the ones with the most speakers first, then those nobody counted, and the variants of a language in one script as one. No other list goes by speakers. Its last row opens the page that lists all languages."
+summary = "The left pane of Glyphs narrows the grid to a kind, a list filter, the missing letters, a mark, the letters with a note, the ones changed on the last day anything was, the ones left out of the files, or a language with a line for how much of it the font has. Until the person chooses languages for a font, the pane shows up to eight that its drawn letters cover in full or lack at most a sixth of, by the same rule for every script and with a share for each script the font has: the ones with the most speakers first, after the first up to two that need more letters than it, then those nobody counted, and the variants of a language in one script as one. No other list goes by speakers. Its last row opens the page that lists all languages."
 ref = "docs/ui-places.md"
 status = "inferred"
 

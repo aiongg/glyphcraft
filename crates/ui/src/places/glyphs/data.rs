@@ -27,6 +27,8 @@ use crate::places::shared::scripts::is_drawn;
 pub const MAX_WISHES: usize = 500;
 /// Most languages suggested in the left pane until the person chooses.
 pub const SUGGESTED: usize = 8;
+/// How many of them, in each script, stand there for having the most letters.
+const RICHEST: usize = 2;
 /// A language the font nearly has lacks at most one letter in this many.
 const NEARLY: usize = 6;
 /// Most letters a search shows.
@@ -239,13 +241,28 @@ struct Script<'a> {
 }
 
 impl<'a> Script<'a> {
-    /// One the font has, one it nearly has, and so on; the rest of the longer list ends it.
+    /// The language the font has that most people use, the [`RICHEST`] with more letters than that one, then one the font
+    /// nearly has, one it has, and so on; the rest of the longer list ends it.
     fn in_turn(mut self) -> Vec<&'a Cover> {
         let more = |a: &Cover, b: &Cover| b.speakers.cmp(&a.speakers);
         self.full.sort_by(|a, b| more(a, b).then_with(|| b.all.len().cmp(&a.all.len())).then_with(|| a.name.cmp(&b.name)));
         self.near.sort_by(|a, b| more(a, b).then_with(|| a.undrawn.cmp(&b.undrawn)).then_with(|| a.name.cmp(&b.name)));
-        let turns = self.full.len().max(self.near.len());
-        (0..turns).flat_map(|i| [self.full.get(i).copied(), self.near.get(i).copied()]).flatten().collect()
+        let first = self.full.first().map_or(0, |c| c.all.len());
+        let mut rich: Vec<&Cover> = self.full.iter().copied().filter(|c| c.all.len() > first).collect();
+        // Of those with as many letters the one with more speakers stays before the other.
+        rich.sort_by_key(|c| Reverse(c.all.len()));
+        rich.truncate(RICHEST);
+        self.full.retain(|c| rich.iter().all(|r| r.key != c.key));
+        let (mut full, mut near) = (self.full.into_iter(), self.near.into_iter());
+        let mut out: Vec<&Cover> = full.next().into_iter().chain(rich).collect();
+        loop {
+            let before = out.len();
+            out.extend(near.next());
+            out.extend(full.next());
+            if out.len() == before {
+                return out;
+            }
+        }
     }
 }
 
@@ -253,6 +270,10 @@ impl<'a> Script<'a> {
 /// or nearly has can stand here, by what is drawn. Those with the most speakers come first, then the ones nobody
 /// counted: of the ones the font has those with the most letters, of the others those that lack the least. Both kinds
 /// take turns, and so do the scripts. The variants of a language in one script share one place.
+///
+/// After the first language of a script stand the [`RICHEST`] the font has in full that need the most letters, if they
+/// need more than the first: a font with every Czech letter also has English and Swahili, but it is Czech that says what
+/// the font was drawn for.
 ///
 /// Nowhere else does the number of speakers count: every list of languages goes by what the font has, then by name.
 /// Here that order fails. Hundreds of languages need only the letters a to z, so the eight places would go to the first

@@ -203,10 +203,34 @@ fn suggestions_go_by_speakers_and_variants_of_a_language_share_a_place() {
         cover("a/own-2", 0, 41, 0),
         cover("b/dd-Yyyy", 1, 30, 0),
     ];
-    // Of ee the font has only the variant; of ff too little; uncounted languages come last, the one with most letters first.
-    assert_eq!(suggested(&every), ["a/ee-XX", "b/dd-Yyyy", "a/dd", "a/cc", "a/aa", "a/bb", "a/hh", "a/gg"]);
+    // Of ee the font has only the variant; of ff too little; aa needs more letters than ee; uncounted ones come last.
+    assert_eq!(suggested(&every), ["a/ee-XX", "b/dd-Yyyy", "a/aa", "a/dd", "a/cc", "a/bb", "a/hh", "a/gg"]);
     let own = [cover("a/own-1", 0, 40, 0), cover("a/own-2", 0, 41, 0)];
     assert_eq!(suggested(&own), ["a/own-2", "a/own-1"], "the person's own languages are no variants of each other");
+}
+
+#[test]
+fn two_places_go_to_the_languages_that_need_the_most_letters() {
+    let cover = |key: &str, speakers: u32, all: usize, undrawn: usize| Cover {
+        key: key.to_string(),
+        name: key.to_string(),
+        speakers,
+        all: (0..all as u32).collect(),
+        lack: Vec::new(),
+        undrawn,
+    };
+    let mut every = vec![cover("a/most", 90, 52, 0), cover("a/next", 80, 52, 0), cover("a/less", 70, 48, 0), cover("a/near", 95, 60, 2)];
+    assert_eq!(suggested(&every), ["a/most", "a/next", "a/less", "a/near"], "none needs more letters than the first");
+    every.extend([cover("a/few", 1, 60, 0), cover("a/some", 5, 60, 0), cover("a/rich", 0, 82, 0)]);
+    assert_eq!(suggested(&every), ["a/most", "a/rich", "a/some", "a/next", "a/less", "a/few", "a/near"]);
+}
+
+#[test]
+fn a_font_with_every_letter_of_a_language_suggests_it() {
+    for key in ["latin/cs", "latin/is", "cyrillic/kk", "devanagari/mr", "arabic/fa", "thai/th"] {
+        let list = suggests(&letters_of(&[key]), &[]);
+        assert!(list.iter().take(3).any(|k| k == key), "{key}: {list:?}");
+    }
 }
 
 #[test]
