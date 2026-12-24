@@ -124,7 +124,8 @@ A folder in `edit/` with a `DEF`, a line in `TOOLS` (`tool.rs`), its button in `
   the button is down it is what was pressed. `Line::ink_at` finds a mark or a letter by its black. Points of an outline
   come from the toolbox.
 - **Pointer.** Hover; Press, then Click (or Double), or Drag … Drop. Act on Press only to hold something. Wheel, pinch,
-  Space and the middle button are the view's.
+  Space and the middle button are the view's. While a field has the keyboard, a Press comes at the end of the pass
+  (`Edit::after`), once every field was drawn: what was typed is entered for the thing it was typed for.
 - **Weight.** Read `line.view`, never `cx.view`, for anything on the canvas: lines differ, and `cx.view` follows the held
   letter one pass later.
 - **A change** is `cx.begin`, `cx.preview`, `cx.commit`, as in every place. State it from the values before it. Another
