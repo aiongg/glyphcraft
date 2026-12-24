@@ -76,6 +76,8 @@ pub struct Display {
     pub match_when_editing: bool,
     /// The edited glyph's own color picture (`canvas::color`); off where the host paints the colors.
     pub color: bool,
+    /// The Measurement tool writes the place of every point and the steps between them beside its ruler.
+    pub coordinates: bool,
 }
 
 impl Default for Display {
@@ -100,6 +102,7 @@ impl Default for Display {
             keep_layer_selection_in_sync: false,
             match_when_editing: false,
             color: true,
+            coordinates: true,
         }
     }
 }
@@ -127,6 +130,9 @@ pub trait ActiveTool: CanvasTool {
     /// Whether a button of the pointer is down in the coming pass, or comes up in it. When the press is not the
     /// tool's own, something else has the pointer (a ruler a guide is pulled out of), and the tool hears nothing.
     fn set_button_down(&mut self, _down: bool) {}
+
+    /// The arrows pressed since the last pass, first to last. craft hands on one nudge a pass, and a slow pass has several.
+    fn set_arrows(&mut self, _presses: Vec<(glyphcraft_tools::Key, glyphcraft_tools::Modifiers)>) {}
 
     /// Whether Escape came, since the last call, for what has the pointer instead of the tool. craft gives a key the
     /// canvas has to its tool alone, so the tool hands it on.
@@ -221,6 +227,7 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) -> eg
     tool.set_in_place(props.in_place);
     tool.set_cursor(props.tools.cursor);
     tool.set_button_down(ui.input(|i| i.pointer.any_down() || i.pointer.any_released()));
+    tool.set_arrows(ui.input(|i| tools::bridge::arrows(&i.raw.events)));
     let mut reply = None;
     let extent = scroll_bars::extent(document, text::text_rect(text, top, glyph.map_or(0.0, |g| g.descender)), top).filter(|_| !props.in_place);
     let mut scrolled = None;

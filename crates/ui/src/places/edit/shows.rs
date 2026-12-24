@@ -19,6 +19,8 @@ craft::ui::words! {
         indexes: "glyphcraftEditShows.indexes" = "Point numbers";
         guides: "glyphcraftEditShows.guides" = "Guides";
         anchors: "glyphcraftEditShows.anchors" = "Mark places";
+        /// Every mark that can stand at the chosen mark place.
+        all_marks: "glyphcraftEditShows.allMarks" = "All marks there";
         hints: "glyphcraftEditShows.hints" = "Hints";
         /// The comb on the curves.
         curvature: "glyphcraftEditShows.curvature" = "Curvature";
@@ -52,6 +54,7 @@ const ROWS: &[Shown] = &[
     shown(|w| &w.indexes, &["view.showIndexes"]),
     shown(|w| &w.guides, &["view.showGuides"]),
     shown(|w| &w.anchors, &["view.showAnchors"]),
+    shown(|w| &w.all_marks, &["view.showMarkCloud"]),
     shown(|w| &w.heights, &["view.showMetrics"]),
     shown(|w| &w.numbers, &["view.showInfo"]),
     shown(|w| &w.hints, &["view.showHints"]),

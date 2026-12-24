@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use craft::keymap::Chord;
 use egui::{CursorIcon, Key, Modifiers, Painter, Pos2, Ui};
 use glyphcraft_engine::DocState;
 use serde_json::Value;
@@ -146,6 +147,15 @@ pub trait Tool {
     /// Letters type: every key without Cmd or Ctrl comes to [`Tool::key`], also those of the rail and of the window, and
     /// what they write to [`Tool::typed`].
     fn types(&self) -> bool {
+        false
+    }
+
+    /// As [`crate::places::Place::claims`] and [`crate::places::Place::select_all`].
+    fn claims(&self) -> &'static [Chord] {
+        &[]
+    }
+    fn select_all(&mut self, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (canvas, cx);
         false
     }
 

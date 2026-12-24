@@ -41,6 +41,7 @@ pub mod weights;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::keymap::Chord;
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Id, Key, Modifiers, Rect, Ui};
 use glyphcraft_engine::DocState;
@@ -189,6 +190,25 @@ pub trait Place {
     /// A key was pressed. `true` when it was for this place; the window's own keys come after.
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         let _ = (ui, press, cx);
+        false
+    }
+
+    /// Key combinations this place reads itself although a command has them: those of text, while one types. The command
+    /// does not run, and the press comes to [`Place::key`].
+    fn claims(&self) -> &'static [Chord] {
+        &[]
+    }
+
+    /// Escape, when no tool, panel or gesture had use for it: lets go of what is chosen, then of what is held. `false`
+    /// where the place has nothing of that kind, and Escape leaves it.
+    fn let_go(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = cx;
+        false
+    }
+
+    /// Select All was asked for. `true` when the place chose what it has.
+    fn select_all(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = cx;
         false
     }
 

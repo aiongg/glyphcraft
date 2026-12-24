@@ -1027,7 +1027,8 @@ fn key_line(ui: &mut Ui, line: Rect, places: &mut Places, app: &mut GlyphCraftAp
     }
     // Where Escape has work in the place itself, the place says so.
     let taken = hints.iter().any(|h| h.keys == "Esc");
-    if !taken && places.active().place != super::glyphs::DEF.id && places.doc.is_some() {
+    let stays = [super::glyphs::DEF.id, super::edit::DEF.id].contains(&places.active().place);
+    if !taken && !stays && places.doc.is_some() {
         let back = places.back().map(|d| words.key_back.as_str().replace("{place}", &(d.title)(ui)));
         hints.push(Hint::new("Esc", back.unwrap_or_else(|| words.key_all.as_str().to_string())));
     }

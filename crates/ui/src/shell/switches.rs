@@ -31,6 +31,7 @@ pub fn mirror(app: &mut GlyphCraftApp) {
         keep_layer_selection_in_sync: now.keep_layer_selection_in_sync,
         match_when_editing: now.match_when_editing,
         color: true,
+        coordinates: true,
     };
     if app.view.display != display {
         if app.view.display.hints && !display.hints {

@@ -81,6 +81,23 @@ observe = [
 ]
 
 [[command]]
+id = "view.showMarkCloud"
+label = "Show All Marks"
+menu = ["View", "Show More"]
+shortcut = ""
+kind = "engine"
+params = "{on?: bool}"
+area = "drawing"
+milestone = "M13"
+summary = "Toggles the mark cloud in the window with places: off, a selected anchor shows the outline of the mark that stands there in the text, or of one common mark; on, it shows every mark that attaches there, on each letter of the text that has the anchor. Nothing of a single mark shows while something is dragged."
+ref = "Our design; the cloud itself is the setting `appearance.displayMarkCloud`"
+status = "inferred"
+notes = "Display only (`crates/ui/src/canvas/mark_cloud.rs`). The window with panels has no such row: there the setting `appearance.displayMarkCloud` decides."
+guesses = [
+  "Where no mark stands at the anchor in the text, the one with the lowest code point shows.",
+]
+
+[[command]]
 id = "path.selectTunniLines"
 label = "Edit Tunni Lines"
 menu = ["Path", "Curves"]
