@@ -883,6 +883,7 @@
 "hint.tt.showPreviewAddress" = "Serves a web page that shows the current font at many sizes, for trying hinting on other devices."
 "tool.drawRectangle" = "Switches to the Primitives tool to draw rectangles."
 "tool.drawCircle" = "Switches to the Primitives tool to draw ellipses."
+"tool.options" = "Sets what the options bar offers for the tools of the canvas."
 "tool.select" = "Switches to the named tool, or to the Select tool."
 "selection.selectNext" = "Moves a single selection to the next point, component, anchor or guide."
 "selection.selectPrevious" = "Moves a single selection to the previous point, component, anchor or guide."

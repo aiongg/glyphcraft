@@ -32,25 +32,25 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1885 rows to check: 3766 guesses and 1252 observe steps.**
+**1892 rows to check: 3777 guesses and 1251 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
-| **Built milestones (M0 to M6)** | all | **688** |
-| Built milestones (M0 to M6) | Edit View: drawing, guides, layers and the Palette | 170 |
+| **Built milestones (M0 to M6)** | all | **694** |
+| Built milestones (M0 to M6) | Edit View: drawing, guides, layers and the Palette | 173 |
 | Built milestones (M0 to M6) | Edit View: text mode and preview | 39 |
 | Built milestones (M0 to M6) | Components and anchors | 92 |
 | Built milestones (M0 to M6) | Filters | 39 |
 | Built milestones (M0 to M6) | Spacing and metrics keys | 23 |
-| Built milestones (M0 to M6) | Kerning and the Kerning window | 42 |
+| Built milestones (M0 to M6) | Kerning and the Kerning window | 43 |
 | Built milestones (M0 to M6) | Font View | 130 |
 | Built milestones (M0 to M6) | Font Info and features | 34 |
-| Built milestones (M0 to M6) | Interpolation | 4 |
+| Built milestones (M0 to M6) | Interpolation | 3 |
 | Built milestones (M0 to M6) | Files: open, import, export | 74 |
-| Built milestones (M0 to M6) | Settings and the window | 33 |
+| Built milestones (M0 to M6) | Settings and the window | 36 |
 | Built milestones (M0 to M6) | Elsewhere | 8 |
-| **Later milestones (after M6)** | all | **1197** |
-| Later milestones (after M6) | Edit View: drawing, guides, layers and the Palette | 110 |
+| **Later milestones (after M6)** | all | **1198** |
+| Later milestones (after M6) | Edit View: drawing, guides, layers and the Palette | 111 |
 | Later milestones (after M6) | Edit View: text mode and preview | 33 |
 | Later milestones (after M6) | Components and anchors | 54 |
 | Later milestones (after M6) | Filters | 5 |
@@ -66,9 +66,9 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 | Later milestones (after M6) | Scripts, plug-ins and URLs | 66 |
 | Later milestones (after M6) | Elsewhere | 30 |
 
-## Built milestones (M0 to M6) (688)
+## Built milestones (M0 to M6) (694)
 
-### Edit View: drawing, guides, layers and the Palette (170)
+### Edit View: drawing, guides, layers and the Palette (173)
 
 - [ ] `dialog.fieldKeys` (behavior, M3, inferred): In a dialog's number field, Return takes the typed value, Escape drops…
   - Guess: Dialog number fields follow the Info box's editing and arrow-key rules (infoBox.fieldEditing, infoBox.arrowKeyStepping); the handbook documents them for the Info box only.
@@ -398,8 +398,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `scale` (tool, M3, handbook): Scale
   - Guess: The Scale tool's badge shows the horizontal and vertical percentages, without the new size.
 - [ ] `erase` (tool, M3, handbook): Erase
-  - Guess: A click on a handle makes its segment a line, as Delete does with the handle selected; Alt+click on a handle deletes its segment.
-  - Guess: A click on a segment without Alt, on a node with Alt, on an anchor, component or guide, or on empty canvas does nothing, and so does a drag.
+  - Guess: The eraser is a circle or a square in font units; a click or a drag deletes the on-curve nodes it touches, in one undo step. Handles, anchors, components and guides stay.
+  - Guess: Alt+click on a handle deletes its segment; Alt+click on a node, and a drag with Alt, do nothing.
   - Guess: Erase comes before Knife on the shared button, so E chooses it until Knife has been used: the PDF names E for Erase, and E or Shift+E for Knife.
   - Observe: With the Erase tool, click a handle, a segment, an anchor and a component, and Option-click a node: note what each removes.
   - Observe: Drag across nodes with the Erase tool: note whether it erases what it passes.
@@ -439,6 +439,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A crossing within one unit of a node of either segment is that node, not an Extra Node, the tolerance the corner and hinting commands use.
   - Guess: Two segments that cross twice show two Extra Nodes, though the hinting commands name only one of them.
   - Observe: Turn Extra Nodes on over two overlapping squares and over an arch crossing a bar twice, and count the marks.
+- [ ] `view.showInfo` (M3, handbook, live): Show Info
+  - Guess: Show Info is off by default: the numbers of a glyph stand in Properties, and those of its sides on the canvas while the Spacing tool is on.
 - [ ] `path.editBackground` (M3, handbook, live): Edit Background
   - Guess: The edited side belongs to the tab and stays when another glyph, layer or master is edited.
   - Guess: Audit markers are not drawn on the background.
@@ -555,16 +557,24 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `transform.slantUp` (M3, inferred, live): Slant Up
   - Guess: What lies right of the transformation origin moves up; the handbook does not say which side moves.
 - [ ] `transform.alignLeft` (M3, handbook, live): Align Left
+  - Guess: What the objects are brought to can be chosen (`to`, for all six align commands): the box around them, the glyph (its advance width, and the height of what is drawn) or the heights (the advance width, and the baseline with the x-height, or the cap height for an uppercase glyph).
   - Guess: Aligning a single object or point changes nothing and says so (Palette question 7).
   - Guess: A path whose on-curve nodes are all selected moves as one object, except an open path of two on-curve nodes selected alone, whose ends line up with each other; the selected nodes of other paths move one by one, and both go to the box around the whole selection.
+- [ ] `transform.distribute` (M3, inferred, live): Distribute
+  - Guess: The distance is measured between the boxes of the objects, not between their centers; the first and the last object stay.
+  - Guess: With `gap` the leftmost or the lowest object stays, and two objects are enough.
 - [ ] `transform.booleanUnion` (M3, handbook, live): Union
   - Guess: Open paths stay as they are, unlike Remove Overlap, and components are not changed (Palette question 8).
 - [ ] `transform.booleanSubtract` (M3, handbook, live): Subtract
+  - Guess: With `among`, which the panel gives for two or more selected paths, only these take part and the other paths of the glyph stay as they are.
   - Guess: The frontmost path is the last closed path in shape order (Palette question 8).
   - Guess: Two or more selected closed paths that reach no unselected closed path are combined with each other, the frontmost with those behind it; selecting two overlapping paths of three in the reference app and pressing the button settles it.
 - [ ] `transform.booleanIntersect` (M3, handbook, live): Intersect
+  - Guess: With `among`, which the panel gives for two or more selected paths, only these take part and the other paths of the glyph stay as they are.
   - Guess: The frontmost path is the last closed path in shape order (Palette question 8).
   - Guess: Two or more selected closed paths that reach no unselected closed path are combined with each other, the frontmost with those behind it; selecting two overlapping paths of three in the reference app and pressing the button settles it.
+- [ ] `transform.booleanExclude` (M3, inferred, live): Exclude
+  - Guess: Which paths are set against which is as for transform.booleanSubtract, `among` too.
 - [ ] `transform.getSettings` (M3, inferred, live): Get Transformation Settings
   - Guess: The starting values are ours: the box centre, 110 % with the lock closed, 90° and 10°.
 - [ ] `transform.setSettings` (M3, inferred, live): Set Transformation Values
@@ -643,9 +653,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Give a glyph the vertical width key =n+100 in the H field, then change n's vertical width: does the field show the key as out of sync, and does Update Metrics set it?
   - Observe: Type 1200 into the H field and read T, B and O.
   - Observe: Enter `=|n` and `=n@200` in the H field and note which are accepted.
-- [ ] `places.edit.stylesHeights` (behavior, M5, inferred): The page Heights of the Styles panel has a line per height…
+- [ ] `places.edit.stylesHeights` (behavior, M5, inferred): With nothing selected Properties shows the master in use, in Edit and…
   - Guess: An overshoot is at most a tenth of the em; the dialog of a height takes more.
-  - Guess: A measured stem goes to the stem of its direction that has no width yet, else to the nearest one, else to a new one.
 - [ ] `places.edit.layersTakeBack` (behavior, M5, inferred): Saved versions in Layers has the letter as it was last saved,…
   - Guess: Chosen points go back in the drawing one works on alone, the letter in every weight.
 - [ ] `align.anchorToPoints` (behavior, M6, handbook): When the selection is a single anchor plus a single path point,…
@@ -780,8 +789,9 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Typing or moving the cursor past the canvas's edge scrolls the canvas sideways, the zoom kept, so the cursor stays in view; typing past the window's edge in the reference app settles it.
   - Guess: A tab whose text holds several glyphs fits the whole text in the canvas the first time it draws, and so does a text that replaces the whole text (editView.setText, a sample string); typing keeps the zoom. Opening several glyphs in a new tab of the reference app settles it.
   - Guess: The canvas scrolls freely past the edited glyph's advance box, so the text around it can be scrolled into view; the framework's default keeps the document on screen.
-- [ ] `places.edit.preview` (behavior, M5, inferred): The panel Preview shows the text of the held letter small, with…
-  - Guess: Words typed into the panel take the features and the language of the text at hand.
+- [ ] `places.edit.preview` (behavior, M5, inferred): The panel Preview shows the line one works in, all lines of…
+  - Guess: The texts one kept take the features of the line at hand.
+  - Guess: All lines take the language and line spacing of the first one.
   - Guess: A line without a space that fits breaks before the letter that does not fit, in every script.
 - [ ] `places.edit.previewLooks` (behavior, M5, inferred): Three buttons turn the preview upside down, swap the colors of its…
   - Guess: The blur grows with the size of the letters: 8 percent of it.
@@ -810,7 +820,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Add an anchor from the context menu, type a name, press Return, then Undo once: note whether the anchor goes away or gets its first name back.
 - [ ] `anchor.editName` (M6, handbook, live): Edit Anchor Name
   - Guess: A click outside the field commits the typed name, as it does for a new anchor; trying it on an existing anchor in the reference app settles it.
-- [ ] `glyph.setAnchors` (M6, handbook, live): Set Anchors
+- [ ] `glyph.setAnchors` (M6, handbook, live): Set Default Anchors
+  - Guess: Set Anchors goes by the font's own names: a default is not added when the layer has an anchor whose name marks of the same kind (above, below, above right, ogonek, overlay) attach by, such as UCtop where marks above have _UCtop; a glyph without one gets the name it has on its other masters, else the one its components give it, else the one most other letters of its case use, else the default name; a name that marks of several kinds attach by counts for the kind most of them are, and names from custom glyph data are taken as written; Set Anchors in the reference app on a capital of a font with UCtop settles it.
   - Guess: Set Anchors adds only the default anchors the layer lacks and leaves existing anchors where they are; Set Anchors on a glyph with a moved anchor in the reference app settles it.
   - Guess: On a layer with components, a default anchor that propagation already gives the layer is added where propagation puts it, unless a component is turned by other than half a turn, when it is placed from the outline as it stands; Set Anchors on a composite whose base has a moved anchor in the reference app settles it.
   - Guess: The default anchors come from our table in `components::default_anchors` (M6.3): letters get top (cap height for uppercase; x-height for lowercase, or the ascender when the outline rises above the middle between the two; the outline's top without a case) and bottom (baseline), centred on the outline and slanted by the italic angle, plus ogonek for A E I O U a e i idotless o u, center for D H L O T d h l o t and topright for L O U d l o t u; marks above get _top at the x-height (cap height for .case and for a mark drawn wholly above the cap height; the next lower line, down to the baseline or the outline's bottom below it, for a mark that lies wholly under its line) and top on the outline's top, marks above right _topright at the outline's left at the same height, marks below _bottom on the baseline and bottom on the outline's bottom, ogonekcomb _ogonek, horncomb and caroncomb.alt _topright; Han, Hangul, Kana, Yi and Bopomofo letters get none; the anchors stored in corpus sources saved by the reference app measure the table (M6 plan § 5).
@@ -1329,7 +1340,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Offsets apply to the left and right sidebearing keys only: a left offset moves every component right and widens the glyph, a right offset widens it; an offset typed into the width field of an aligned glyph is refused, and one stored there by a file is ignored; entering =+N in the width field of an aligned glyph in the reference app settles it.
   - Observe: Enter =+20 in the width field of an aligned glyph and note what happens; enter it in the LSB and the RSB and read the width and each component's position.
 
-### Kerning and the Kerning window (42)
+### Kerning and the Kerning window (43)
 
 - [ ] `kerning.highlightColors` (behavior, M5, handbook): With the Text tool active, a kerned gap between two glyphs is…
   - Guess: The tint fills the gap between the two advances, from the descender to the ascender, behind the glyphs; a screenshot of the reference app in text mode settles it.
@@ -1524,6 +1535,9 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Paste pairs that clash and write down the buttons of the warning from left to right.
   - Observe: Note which of those buttons Return presses.
   - Observe: Note whether the warning lists the clashing pairs, and with which values.
+- [ ] `places.edit.kernGroups` (behavior, M5, inferred): The tab Groups of the panel Kerning lists, for the left or…
+  - Guess: In its new group a glyph has the kerning of that group; its own exceptions stay. A group that loses its last glyph goes with its pairs. A new group of glyphs that have one gets a copy of its pairs. Out of every group a glyph keeps the kerning it had, as pairs of its own.
+  - Guess: An accented form goes with its letter when it is as wide, and on the left side also when it begins where the letter does. On the right side a horn and a caron written as an apostrophe keep it from going along.
 
 ### Font View (130)
 
@@ -2261,17 +2275,12 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `Decompose Glyphs` (parameter, M6, handbook): List of glyph names whose components are turned into outlines at export
   - Guess: A text value is read as glyph names separated by commas or spaces, besides the documented list; the reference app with a text value would settle it.
 
-### Interpolation (4)
+### Interpolation (3)
 
 - [ ] `places.weights.scales` (behavior, M5, inferred): A font with drawings along further axes (width, slant, size) has a…
   - Guess: All texts and both places beside each other stand at the same place on the further axes.
 - [ ] `places.weights.toLook` (behavior, M5, inferred): Under Properties the screen Masters lists the glyphs whose masters are not…
   - Guess: A letter to look at is shown halfway between the two drawings that differ, one with a kink where the kink is worst.
-- [ ] `places.edit.stylesAxes` (behavior, M5, inferred): The page Axes of the Styles panel has a map of the…
-  - Guess: A calculated style stays between the outermost drawings of each axis; a drawing can go a little beyond them.
-  - Guess: Nothing goes to a place where another style or drawing lies.
-  - Guess: A style whose place has a number of its own in the axis mappings takes the number along, with every calculated style at that place, unless a drawing lies there or the drag leads past another place.
-  - Guess: A tag typed here has exactly four characters.
 - [ ] `components.braceLayersReadBaseAtLocation` (behavior, M6, inferred): A composite's intermediate layer reads each component's base glyph at the same…
   - Guess: A base without a layer at the location is interpolated there (anchors weighed by name, width, and the outline for derived sidebearings) rather than read at the composite layer's master.
   - Guess: A base whose layers cannot be interpolated at the location, or whose layers do not all have the anchors of the origin master's layer, is read at its master layer of the composite layer's master.
@@ -2565,7 +2574,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A caret missing in one master varies over the layers that have it, with a warning; a source with such a glyph would settle what the reference app does.
   - Guess: Carets at the same position are all kept, as fontc keeps them, where ufo2ft keeps one; a ligature with two carets at one position in the reference app's export would settle it.
 
-### Settings and the window (33)
+### Settings and the window (36)
 
 - [ ] `edit.undo` (M0, memory, live): Undo
   - Guess: The menu label and Cmd+Z are recalled from the reference, not read in a source.
@@ -2626,13 +2635,22 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The default is the tint GlyphCraft drew before the setting existed, the same for light and dark: light blue `#8cc8f590` for negative and yellow `#f5dc46a0` for positive kerning; the handbook names only the hues. Settled by reading the reference's colour wells after Standard.
 - [ ] `sampleStrings.groups` (setting, M5, handbook): Sample Strings
   - Guess: The built-in default holds groups of our own choosing: spacing strings built around n, o, H and O with placeholders, figures, and traditional pangrams for Latin, Greek and Cyrillic; no source lists the reference defaults we may copy.
-- [ ] `places.edit.textPanel` (behavior, M5, inferred): The panel Text looks for a text and offers it in the…
+- [ ] `places.edit.kerningCollisions` (behavior, M5, inferred): The tab Collisions of the panel Kerning draws the pairs that get…
+  - Guess: Two letters stand near each other within 3 % of the em.
+- [ ] `places.edit.textPanel` (behavior, M5, inferred): The panel Text lists texts for the canvas: words with the held…
   - Guess: A sample string is left out while the font lacks more than half of its characters.
-- [ ] `places.edit.eye` (behavior, M5, inferred): The eye in the options row of Edit opens switches for what…
+- [ ] `places.edit.ownTexts` (behavior, M5, inferred): Add to My Texts keeps what stands in the field of the…
+  - Guess: The texts of the font come first, then those of the computer, the newest first.
+- [ ] `places.edit.lineForm` (behavior, M5, inferred): With the caret in a line, or the line selected as a…
+  - Guess: Until one chooses a direction the segments show the one the letters have.
+  - Guess: Top to bottom is off, as lines are not set that way yet.
+- [ ] `places.edit.sideForm` (behavior, M5, inferred): With the tool Spacing Properties shows the side that is held: its…
+  - Guess: The list of links offers the glyphs with the same side; any other glyph is typed into the number.
+- [ ] `places.edit.eye` (behavior, M5, inferred): The eye at the right end of the options bar of Edit…
   - Guess: A tooth of the curvature comb is at most 12 percent of the height from the descender to the ascender long.
 - [ ] `places.edit.sideOff` (behavior, M5, inferred): A side that follows another letter and no longer has the room…
   - Guess: The sign brings only the held weight in line, not every weight at once.
-- [ ] `places.edit.spaceBetween` (behavior, M5, inferred): A choice in the options row of Space puts letters before and…
+- [ ] `places.edit.spaceBetween` (behavior, M5, inferred): The fields Glyph before and Glyph after in the options bar of…
   - Guess: Between two letters that ask for the same letter it stands once, not twice.
 - [ ] `places.edit.numberSteps` (behavior, M5, inferred): In a field for a number Up and Down move it by…
   - Guess: Fields outside Space and Kern make an undo step of every press.
@@ -2641,16 +2659,14 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `places.edit.between` (behavior, M5, inferred): A press on a weight between two drawings shows the texts there,…
   - Guess: A weight that is drawn, but not in the held letter, gives way to the nearest one the letter is drawn at.
 - [ ] `places.features.rename` (behavior, M5, inferred): A double click on a row, F2 or Rename in its menu…
-  - Guess: For a feature the field holds its tag; the name of a stylistic set has its own field beside the rules.
+  - Guess: For a feature the field holds its tag; the name of a stylistic set has its own field in Properties.
 - [ ] `places.features.files` (behavior, M5, inferred): A feature that is no entry of the font, because it stands…
   - Guess: The features of an included file are those that work in the preview font and stand in no entry; kerning, marks and optical margins are left out, since the font builds these by itself.
 - [ ] `places.features.make` (behavior, M5, inferred): A rule is made by choosing what it does (another form, several…
   - Guess: The rule is tried on a copy of the font a quarter of a second after the last change of it.
   - Guess: Forms are offered for names that continue the letter's name behind a dot, joined letters for names built of the parts with or without underscores.
-- [ ] `places.marks.sheet` (behavior, M5, inferred): Marks opens on a sheet of the letters of a script with…
-  - Guess: A mark that a language lists by itself goes on every letter of it; one that stands only in a listed sequence goes on that letter.
-- [ ] `places.marks.dots` (behavior, M5, inferred): Where a letter that Unicode calls soft-dotted, such as i, stands with…
-  - Guess: The generated ccmp stands after one written by hand, which goes first.
+- [ ] `places.glyphs.missing` (behavior, M5, inferred): A letter the font lacks has a form of its own in…
+  - Guess: Similar to a letter without a drawing are the letter that Unicode names it by, such as B for B with hook, and those that have a side of the same shape as that one.
 
 ### Elsewhere (8)
 
@@ -2684,9 +2700,9 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `audit.toggleMarkers` (M3, inferred, live): Show Audit Markers
   - Guess: Markers are on when the app starts; the default is ours.
 
-## Later milestones (after M6) (1197)
+## Later milestones (after M6) (1198)
 
-### Edit View: drawing, guides, layers and the Palette (110)
+### Edit View: drawing, guides, layers and the Palette (111)
 
 - [ ] `anchors.ccmpAlongsideMark` (behavior, M8, handbook): When the mark feature is generated and glyphs such as idotless and…
   - Guess: ccmp follows from the glyphs alone, whether or not the marks carry anchors for the mark feature; Update in the reference app on a font with idotless and an anchorless acutecomb would settle it.
@@ -2762,6 +2778,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: An image is turned as its Exif orientation says, as photo viewers do. Settled by placing a JPEG with orientation 6 in the reference and looking at how it lies and at the width and height the Info box shows.
   - Observe: Font with a JPEG and a TIFF image on two glyphs: export it as UFO; note the files in `images/`, their format and the GLIF `image` elements' file names.
   - Observe: Add a JPEG of 300 × 200 pixels with Exif orientation 6 to a glyph; note whether it is drawn upright and the width and height in the Info box.
+- [ ] `view.showRulers` (M13, inferred, live): Show Rulers
+  - Guess: The rulers count from the origin of the held glyph and are off at the start.
 - [ ] `palette.pluginSections` (behavior, M13, handbook): Plug-ins can register their own Palette sections, which appear alongside the built-in…
   - Guess: Module sections follow the built-in sections in the order of the modules' names; the handbook does not say where plug-in sections go.
   - Guess: Values typed into a module's form are kept for the session only, and a module replaced by another version starts again from its defaults.
@@ -3028,7 +3046,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: All kinds take links by default, and the setting does not turn off links already made.
 - [ ] `rapid` (tool, M13, docs): Rapid
   - Guess: A shape added to a layer that draws quadratic (its own curves, else the font's) gets its cubic curves fitted as quadratic splines within one unit; the reference's behaviour on TrueType-curve glyphs is not documented. `path.addPath`, `path.addRectangle` and `path.addEllipse` take `curve: cubic|quadratic` to override.
-  - Guess: With no sub-mode latched, a plain click adds a smooth curve node, Alt+click a corner and Cmd+Alt+click a tangent node; the reference's documentation of the tool's modifier keys would settle it.
+  - Guess: The options bar chooses what a plain click adds, at first a smooth curve node; Alt+click adds a corner and Cmd+Alt+click a tangent node whatever is chosen; the reference's documentation of the tool's modifier keys would settle it.
   - Guess: A segment's tension point sits halfway between its two handles and is dragged towards or away from the Tunni point; a click on it without dragging returns the segment to the master's tension. Watching the reference's tension points would settle it.
   - Guess: A segment whose handle lines do not meet ahead of both nodes (an S-curve) gets handles of the tension times the chord length over √2, a quarter circle's proportion; the reference's handles on an S-shaped run of clicks would settle it.
   - Observe: Draw four clicks around a circle with the Rapid tool and read the handle lengths: are they the master's curve tension of the distance to the Tunni point?
@@ -3046,7 +3064,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Nothing changes while a node is dragged: a line runs from the node to the pointer and the link is made on release; the node itself does not move.
   - Guess: A guide under the pointer wins over a metric line or zone edge. The tool offers the master's own metric positions, also where a per-script parameter shows a glyph another line, and leaves out metrics with a glyph filter.
 - [ ] `spiro` (tool, M13, docs): Spiro
-  - Guess: Plain click adds a G4 point, Shift+click G2, Alt+click a corner, Cmd+click a left point and Cmd+Shift+click a right point when no kind is latched; the reference's point tools have no modifier keys, so any mapping is ours.
+  - Guess: The options bar chooses what a plain click adds, at first a G4 point; Shift+click adds G2, Alt+click a corner, Cmd+click a left point and Cmd+Shift+click a right point whatever is chosen; the reference's point tools have no modifier keys, so any mapping is ours.
   - Guess: At a G2 point the second derivative of curvature is zero on both sides, at a corner (and an open contour's end) the first two derivatives are zero on each side, and a curve meeting a straight line is tangent to it with a zero second derivative; the thesis's exact end conditions, compared on a shared test contour, would settle it.
   - Guess: A left point is followed by the straight line and a right point preceded by it; drawing a left point and a right point in the reference app would settle it.
   - Guess: Spiro points are not kept with the path: once added, the contour is ordinary cubic segments, so there is no spiro mode to toggle back. A contour key in the stored data would be needed to keep them.
@@ -6166,7 +6184,6 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Palette font: in the Color Palettes editor choose Add Palette from the gear menu; note the new palette's colours (a copy of palette 0, all black, or empty).
 - [ ] `colorPalette.removePalette` (M11, handbook, live): Remove Palette
   - Guess: The last remaining palette cannot be removed; the command is refused. Settled by removing every palette in the reference's editor.
-  - Observe: Palette font: in the Color Palettes editor remove every palette but one, then try to remove the last palette and its last colour; note whether either can be removed.
 - [ ] `layer.convertToColorPalette` (M11, handbook, live): Color Palette
   - Guess: Without `index` the layer gets colour index 0, and a layer that already is a palette layer keeps its index. Settled by choosing Color Palette on a new layer in the reference.
   - Guess: A master layer cannot become a colour layer, and converting a colour layer to another kind replaces its kind. Settled by the Layers palette context menu on a master layer and on a colour layer.

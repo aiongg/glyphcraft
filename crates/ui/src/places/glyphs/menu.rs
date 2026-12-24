@@ -268,8 +268,9 @@ impl Glyphs {
             }
             Do::Copy => {
                 let mut params = json!({ "glyphs": super::strings(&names) });
-                if let Some(master) = crate::app::clipboard::font_view_master(cx.old_window()) {
-                    params["master"] = json!(master);
+                let master = crate::app::clipboard::font_view_master(cx.old_window());
+                if let (Some(master), Some(map)) = (master, params.as_object_mut()) {
+                    map.insert("master".into(), json!(master));
                 }
                 cx.fire(CommandRef::with_params("edit.copy", params));
             }

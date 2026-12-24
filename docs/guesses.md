@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4673 guesses on 2167 rows (928 of them live commands).**
+**4704 guesses on 2184 rows (939 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -220,6 +220,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `anchor.setContext` | M8 | inferred | yes | Only an anchor whose name starts with `*` takes a context, a plain anchor is refused, since the mark writer reads contexts of `*` anchors only; the running app would show whether the field appears for other anchors. |
 | `anchor.setContext` | M8 | inferred | yes | An empty or blank context removes the user-data key rather than storing an empty string; a file saved by the reference app after clearing the field would settle it. |
 | `anchor.markCloud` | M6 | inferred | yes | Marks without an outline on the master are left out of the cloud, and one cloud holds at most 50,000 outline elements and one reply 100,000 marks (then `truncated` is true), limits of ours. |
+| `view.showRulers` | M13 | inferred | yes | The rulers count from the origin of the held glyph and are off at the start. |
 | `guide.setProperties` | M3 | inferred | yes | Both sidebearings are written as `center`: our reading of the format, whose documentation lists the value without a meaning. |
 | `guide.remove` | M3 | inferred | yes | Delete removes a selected guide; the chapter does not say how the reference deletes one (03a question 27). |
 | `guide.displayLines` | M3 | inferred | yes | The scripts that count as CJK for an unprefixed grid parameter are han, hangul, kana and bopomofo, the same set that gives new CJK glyphs their width; the handbook says only "CJK glyphs". |
@@ -383,8 +384,8 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `select` (tool) | M3 | handbook | – | The canvas context menu's sections, item targets and what a right-click selects first are our design (docs/spec/03a § 6). |
 | `rotate` (tool) | M3 | handbook | – | The rotation badge shows the counter-clockwise angle in whole degrees. |
 | `scale` (tool) | M3 | handbook | – | The Scale tool's badge shows the horizontal and vertical percentages, without the new size. |
-| `erase` (tool) | M3 | handbook | – | A click on a handle makes its segment a line, as Delete does with the handle selected; Alt+click on a handle deletes its segment. |
-| `erase` (tool) | M3 | handbook | – | A click on a segment without Alt, on a node with Alt, on an anchor, component or guide, or on empty canvas does nothing, and so does a drag. |
+| `erase` (tool) | M3 | handbook | – | The eraser is a circle or a square in font units; a click or a drag deletes the on-curve nodes it touches, in one undo step. Handles, anchors, components and guides stay. |
+| `erase` (tool) | M3 | handbook | – | Alt+click on a handle deletes its segment; Alt+click on a node, and a drag with Alt, do nothing. |
 | `erase` (tool) | M3 | handbook | – | Erase comes before Knife on the shared button, so E chooses it until Knife has been used: the PDF names E for Erase, and E or Shift+E for Knife. |
 | `selectAllLayers` (tool) | M3 | inferred | – | The edits reach the master, intermediate and alternate layers with the edited layer's shapes and node types; one that differs stays as it is, and a master or intermediate layer is then named in the status line. |
 | `selectAllLayers` (tool) | M3 | inferred | – | Only the edited layer's objects can be clicked or caught by a marquee; the same addresses are selected on the other layers. |
@@ -416,6 +417,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `view.showExtraNodes` | M3 | handbook | yes | Two segments that cross twice show two Extra Nodes, though the hinting commands name only one of them. |
 | `view.showHints` | M10 | handbook | yes | Show Hints starts off in a new window; the reference app would settle its default. |
 | `view.showAnchors` | M6 | handbook | yes | Show Anchors is on by default; the View menu of a fresh install of the reference app settles it. |
+| `view.showInfo` | M3 | handbook | yes | Show Info is off by default: the numbers of a glyph stand in Properties, and those of its sides on the canvas while the Spacing tool is on. |
 | `view.showImage` | M11 | handbook | yes | Show Image is on in a new window. Settled by opening a file with a placed image in a fresh reference installation and reading the View menu. |
 | `view.showImage` | M11 | handbook | yes | Edit View draws the image of the edited glyph only, not the images of the other glyphs in the line. Settled by typing two glyphs with images in one Edit View tab in the reference. |
 | `view.showMeasurementLine` | M5 | handbook | yes | The numbers sit just above the line, each centred between the advance edge and the crossing it measures, and a glyph narrower than 24 screen points gets none; watching the reference app with a known glyph would settle it. |
@@ -667,6 +669,8 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `fitCurve.decrease` | M3 | inferred | yes | Minus moves to the step below the segment's mean percentage; the handbook gives no increment. |
 | `fitCurve.balanceHandles` | M3 | inferred | yes | Balance sets both handles to their mean percentage; the handbook gives no rule. |
 | `layers.toggleVisibility` | M3 | handbook | yes | Visibility is stored with the layer and saved (Palette question 3). |
+| `layers.addDrawingLayer` | M3 | inferred | yes | A layer to draw on is kept as a backup layer with a mark of our own in its user data; the reference app has no layer of this kind to compare with. |
+| `layers.setDrawingGroup` | M3 | inferred | yes | Groups of layers to draw on are a mark of our own in the layers' user data, and a group is there only while a layer is in it. |
 | `layers.addBackupLayer` | M3 | handbook | yes | Plus copies the active layer (Palette question 3). |
 | `layers.addBackupLayer` | M3 | handbook | yes | The section names the backup by the local date and time as 2026-10-10 14:05; the command alone, which agents run, by UTC. The name of a new backup in the reference app settles the spelling. |
 | `layers.useAsMaster` | M3 | handbook | yes | Use as Master takes backup layers only (Palette question 4). |
@@ -678,13 +682,19 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `transform.slantLeft` | M3 | handbook | yes | Slant is a shear by the tangent of the angle about the origin (Palette question 5). |
 | `transform.slantDown` | M3 | inferred | yes | What lies right of the transformation origin moves down; the handbook does not say which side moves. |
 | `transform.slantUp` | M3 | inferred | yes | What lies right of the transformation origin moves up; the handbook does not say which side moves. |
+| `transform.alignLeft` | M3 | handbook | yes | What the objects are brought to can be chosen (`to`, for all six align commands): the box around them, the glyph (its advance width, and the height of what is drawn) or the heights (the advance width, and the baseline with the x-height, or the cap height for an uppercase glyph). |
 | `transform.alignLeft` | M3 | handbook | yes | Aligning a single object or point changes nothing and says so (Palette question 7). |
 | `transform.alignLeft` | M3 | handbook | yes | A path whose on-curve nodes are all selected moves as one object, except an open path of two on-curve nodes selected alone, whose ends line up with each other; the selected nodes of other paths move one by one, and both go to the box around the whole selection. |
+| `transform.distribute` | M3 | inferred | yes | The distance is measured between the boxes of the objects, not between their centers; the first and the last object stay. |
+| `transform.distribute` | M3 | inferred | yes | With `gap` the leftmost or the lowest object stays, and two objects are enough. |
 | `transform.booleanUnion` | M3 | handbook | yes | Open paths stay as they are, unlike Remove Overlap, and components are not changed (Palette question 8). |
+| `transform.booleanSubtract` | M3 | handbook | yes | With `among`, which the panel gives for two or more selected paths, only these take part and the other paths of the glyph stay as they are. |
 | `transform.booleanSubtract` | M3 | handbook | yes | The frontmost path is the last closed path in shape order (Palette question 8). |
 | `transform.booleanSubtract` | M3 | handbook | yes | Two or more selected closed paths that reach no unselected closed path are combined with each other, the frontmost with those behind it; selecting two overlapping paths of three in the reference app and pressing the button settles it. |
+| `transform.booleanIntersect` | M3 | handbook | yes | With `among`, which the panel gives for two or more selected paths, only these take part and the other paths of the glyph stay as they are. |
 | `transform.booleanIntersect` | M3 | handbook | yes | The frontmost path is the last closed path in shape order (Palette question 8). |
 | `transform.booleanIntersect` | M3 | handbook | yes | Two or more selected closed paths that reach no unselected closed path are combined with each other, the frontmost with those behind it; selecting two overlapping paths of three in the reference app and pressing the button settles it. |
+| `transform.booleanExclude` | M3 | inferred | yes | Which paths are set against which is as for transform.booleanSubtract, `among` too. |
 | `transform.getSettings` | M3 | inferred | yes | The starting values are ours: the box centre, 110 % with the lock closed, 90° and 10°. |
 | `transform.setSettings` | M3 | inferred | yes | The defaults, scale 110 % with the lock closed, rotation 90° and slant 10°, are ours; the tutorial video named in palette.transformations shows the second scale field greyed, which suggests a closed lock. |
 | `transform.setSettings` | M3 | inferred | yes | The limits are ours: a scale is non-zero and within ±1000000 %, a rotation within ±3600°, a slant strictly between -90° and 90°. |
@@ -2639,6 +2649,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `colorPalette.removeColor` | M11 | handbook | yes | Palette colours of shapes in a layer's background count as uses of a row too: they hold it and are renumbered with the foreground. Settled by removing a row only a background shape uses in the reference's editor. |
 | `colorPalette.addPalette` | M11 | handbook | yes | A new palette is a copy of palette 0 (`copyFrom` defaults to 0). Settled by Add Palette in the reference's editor. |
 | `colorPalette.removePalette` | M11 | handbook | yes | The last remaining palette cannot be removed; the command is refused. Settled by removing every palette in the reference's editor. |
+| `colorPalette.setPalette` | M11 | inferred | yes | A palette for any background has no `backgroundStyle`, so its CPAL type stays 0; the reference's own way to set names and styles is not documented. |
 | `layer.convertToColorPalette` | M11 | handbook | yes | Without `index` the layer gets colour index 0, and a layer that already is a palette layer keeps its index. Settled by choosing Color Palette on a new layer in the reference. |
 | `layer.convertToColorPalette` | M11 | handbook | yes | A master layer cannot become a colour layer, and converting a colour layer to another kind replaces its kind. Settled by the Layers palette context menu on a master layer and on a colour layer. |
 | `layer.setColorPaletteIndex` | M11 | handbook | yes | The headless command accepts any index up to 65,533, also one beyond the rows of the font's palettes, so layers can be set up before the palettes grow. Settled by opening a file whose colorPalette index is beyond its palettes in the reference. |
@@ -3129,11 +3140,20 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `PostScript Autohint Max Segments` (parameter) | M10 | inferred | – | The reference app documents no parameter for this; the name and behaviour are GlyphCraft's own, after otfautohint's option. |
 | `PostScript Autohint No Flex` (parameter) | M10 | inferred | – | The reference app documents no parameter for this; the name and behaviour are GlyphCraft's own, after otfautohint's option. |
 
+## `19-places-edit-kern.toml`
+
+| Row | Milestone | Status | Live | Guess |
+|---|---|---|---|---|
+| `places.edit.kerningCollisions` (behavior) | M5 | inferred | – | Two letters stand near each other within 3 % of the em. |
+| `places.edit.kernGroups` (behavior) | M5 | inferred | – | In its new group a glyph has the kerning of that group; its own exceptions stay. A group that loses its last glyph goes with its pairs. A new group of glyphs that have one gets a copy of its pairs. Out of every group a glyph keeps the kerning it had, as pairs of its own. |
+| `places.edit.kernGroups` (behavior) | M5 | inferred | – | An accented form goes with its letter when it is as wide, and on the left side also when it begins where the letter does. On the right side a horn and a caron written as an apostrophe keep it from going along. |
+
 ## `19-places-edit-preview.toml`
 
 | Row | Milestone | Status | Live | Guess |
 |---|---|---|---|---|
-| `places.edit.preview` (behavior) | M5 | inferred | – | Words typed into the panel take the features and the language of the text at hand. |
+| `places.edit.preview` (behavior) | M5 | inferred | – | The texts one kept take the features of the line at hand. |
+| `places.edit.preview` (behavior) | M5 | inferred | – | All lines take the language and line spacing of the first one. |
 | `places.edit.preview` (behavior) | M5 | inferred | – | A line without a space that fits breaks before the letter that does not fit, in every script. |
 | `places.edit.previewLooks` (behavior) | M5 | inferred | – | The blur grows with the size of the letters: 8 percent of it. |
 
@@ -3142,6 +3162,17 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | Row | Milestone | Status | Live | Guess |
 |---|---|---|---|---|
 | `places.edit.textPanel` (behavior) | M5 | inferred | – | A sample string is left out while the font lacks more than half of its characters. |
+| `places.edit.ownTexts` (behavior) | M5 | inferred | – | The texts of the font come first, then those of the computer, the newest first. |
+| `places.edit.lineForm` (behavior) | M5 | inferred | – | Until one chooses a direction the segments show the one the letters have. |
+| `places.edit.lineForm` (behavior) | M5 | inferred | – | Top to bottom is off, as lines are not set that way yet. |
+| `places.edit.sideForm` (behavior) | M5 | inferred | – | The list of links offers the glyphs with the same side; any other glyph is typed into the number. |
+
+## `19-places-edit-tools.toml`
+
+| Row | Milestone | Status | Live | Guess |
+|---|---|---|---|---|
+| `path.convertNodes` | M5 | inferred | yes | New handles lie along the line from the node before to the node after, exactly horizontal or vertical within 10 degrees, and are 36 percent of the way to the next node long. |
+| `hint` (tool) | M5 | inferred | – | An edge of a new hint takes the place of an on-curve node that is within the hit distance. |
 
 ## `19-places-edit.toml`
 
@@ -3151,10 +3182,6 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `places.weights.scales` (behavior) | M5 | inferred | – | All texts and both places beside each other stand at the same place on the further axes. |
 | `places.weights.toLook` (behavior) | M5 | inferred | – | A letter to look at is shown halfway between the two drawings that differ, one with a kink where the kink is worst. |
 | `places.edit.stylesHeights` (behavior) | M5 | inferred | – | An overshoot is at most a tenth of the em; the dialog of a height takes more. |
-| `places.edit.stylesAxes` (behavior) | M5 | inferred | – | A calculated style stays between the outermost drawings of each axis; a drawing can go a little beyond them. |
-| `places.edit.stylesAxes` (behavior) | M5 | inferred | – | Nothing goes to a place where another style or drawing lies. |
-| `places.edit.stylesAxes` (behavior) | M5 | inferred | – | A style whose place has a number of its own in the axis mappings takes the number along, with every calculated style at that place, unless a drawing lies there or the drag leads past another place. |
-| `places.edit.stylesAxes` (behavior) | M5 | inferred | – | A tag typed here has exactly four characters. |
 | `places.edit.sideOff` (behavior) | M5 | inferred | – | The sign brings only the held weight in line, not every weight at once. |
 | `places.edit.spaceBetween` (behavior) | M5 | inferred | – | Between two letters that ask for the same letter it stands once, not twice. |
 | `places.edit.numberSteps` (behavior) | M5 | inferred | – | Fields outside Space and Kern make an undo step of every press. |
@@ -3176,12 +3203,36 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `places.features.make` (behavior) | M5 | inferred | – | The rule is tried on a copy of the font a quarter of a second after the last change of it. |
 | `places.features.make` (behavior) | M5 | inferred | – | Forms are offered for names that continue the letter's name behind a dot, joined letters for names built of the parts with or without underscores. |
 
-## `19-places-marks.toml`
+## `19-places-glyphs.toml`
 
 | Row | Milestone | Status | Live | Guess |
 |---|---|---|---|---|
-| `places.marks.sheet` (behavior) | M5 | inferred | – | A mark that a language lists by itself goes on every letter of it; one that stands only in a listed sequence goes on that letter. |
-| `places.marks.dots` (behavior) | M5 | inferred | – | The generated ccmp stands after one written by hand, which goes first. |
+| `places.glyphs.missing` (behavior) | M5 | inferred | – | Similar to a letter without a drawing are the letter that Unicode names it by, such as B for B with hook, and those that have a side of the same shape as that one. |
+
+## `19-places-kern-groups.toml`
+
+| Row | Milestone | Status | Live | Guess |
+|---|---|---|---|---|
+| `kerning.deleteGroup` | M5 | inferred | yes | A pair of the group with another group becomes one pair for each glyph of the deleted group with the other group; a pair in which the deleted group stands on the second side becomes one for each of its glyphs too. |
+| `kerning.deleteGroup` | M5 | inferred | yes | Contextual kerning is left as it is, since the syntax of its contexts is not read. |
+| `kerning.joinGroups` | M5 | inferred | yes | No pair counts as 0. A group's value with a single glyph is that of its pair with the glyph, else of its pair with the glyph's group. |
+| `kerning.joinGroups` | M5 | inferred | yes | The choice for a partner holds in every master, so that a pair does not take one group's value in one master and the other's in the next. |
+| `kerning.joinGroups` | M5 | inferred | yes | Pairs that a glyph has by itself stay and keep counting, also where the other group had a pair that would come before them. |
+| `kerning.joinGroups` | M5 | inferred | yes | A master whose last pairs would become 0 keeps them as pairs of 0: without any pair it would take the values of the other masters in a variable font. |
+| `kerning.newGroup` | M5 | inferred | yes | Glyphs of several groups, or of none, begin a group without pairs unless the call names the group whose pairs it copies. |
+| `kerning.newGroup` | M5 | inferred | yes | Without a name the group is called after its first glyph, with .2, .3 and so on when that is taken. |
+
+## `19-places-weights.toml`
+
+| Row | Milestone | Status | Live | Guess |
+|---|---|---|---|---|
+| `places.weights.lists` (behavior) | M5 | inferred | – | A copy of a master goes one design unit beside its master on the weight axis, towards the other masters when it is the last one, because two masters at one place leave no weights between them. |
+| `places.weights.lists` (behavior) | M5 | inferred | – | Distribute Weights Evenly makes the stem grow by as many units from style to style, not by the same ratio. |
+| `places.weights.lists` (behavior) | M5 | inferred | – | Deleting a master leaves a style at its place, which is calculated from then on. |
+| `places.weights.forms` (behavior) | M5 | inferred | – | Minimum, default and maximum are the user numbers of the first point of the axis map, the origin master and the last point; the masters stay where they are. |
+| `places.weights.forms` (behavior) | M5 | inferred | – | A range that the source file states cannot be changed here. |
+| `places.weights.forms` (behavior) | M5 | inferred | – | The ends of the axis map keep their design value while they are dragged. |
+| `places.weights.forms` (behavior) | M5 | inferred | – | A tag typed here has exactly four characters. |
 
 ## `20-cli.toml`
 
@@ -4807,7 +4858,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `spacing.autoSpacePercent` (setting) | M14 | docs | – | The default is 5% and the range -100 to 100, the same as the `percentOfUpm` parameter of `spacing.autoSpace`. |
 | `guides.powerGuideKinds` (setting) | M13 | docs | – | All kinds take links by default, and the setting does not turn off links already made. |
 | `rapid` (tool) | M13 | docs | – | A shape added to a layer that draws quadratic (its own curves, else the font's) gets its cubic curves fitted as quadratic splines within one unit; the reference's behaviour on TrueType-curve glyphs is not documented. `path.addPath`, `path.addRectangle` and `path.addEllipse` take `curve: cubic\|quadratic` to override. |
-| `rapid` (tool) | M13 | docs | – | With no sub-mode latched, a plain click adds a smooth curve node, Alt+click a corner and Cmd+Alt+click a tangent node; the reference's documentation of the tool's modifier keys would settle it. |
+| `rapid` (tool) | M13 | docs | – | The options bar chooses what a plain click adds, at first a smooth curve node; Alt+click adds a corner and Cmd+Alt+click a tangent node whatever is chosen; the reference's documentation of the tool's modifier keys would settle it. |
 | `rapid` (tool) | M13 | docs | – | A segment's tension point sits halfway between its two handles and is dragged towards or away from the Tunni point; a click on it without dragging returns the segment to the master's tension. Watching the reference's tension points would settle it. |
 | `rapid` (tool) | M13 | docs | – | A segment whose handle lines do not meet ahead of both nodes (an S-curve) gets handles of the tension times the chord length over √2, a quarter circle's proportion; the reference's handles on an S-shaped run of clicks would settle it. |
 | `thickness` (tool) | M13 | docs | – | A drag with no modifier changes the width on the dragged side only, at the dragged node or at every picked control point; the release notes list only the modified drags, and watching the tool would settle it. |
@@ -4819,7 +4870,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `magnet` (tool) | M13 | docs | – | A Shift+drag between two nodes adds a horizontal hint when the nodes are further apart vertically than horizontally, else a vertical one; watching the tool would settle it. |
 | `magnet` (tool) | M13 | docs | – | Nothing changes while a node is dragged: a line runs from the node to the pointer and the link is made on release; the node itself does not move. |
 | `magnet` (tool) | M13 | docs | – | A guide under the pointer wins over a metric line or zone edge. The tool offers the master's own metric positions, also where a per-script parameter shows a glyph another line, and leaves out metrics with a glyph filter. |
-| `spiro` (tool) | M13 | docs | – | Plain click adds a G4 point, Shift+click G2, Alt+click a corner, Cmd+click a left point and Cmd+Shift+click a right point when no kind is latched; the reference's point tools have no modifier keys, so any mapping is ours. |
+| `spiro` (tool) | M13 | docs | – | The options bar chooses what a plain click adds, at first a G4 point; Shift+click adds G2, Alt+click a corner, Cmd+click a left point and Cmd+Shift+click a right point whatever is chosen; the reference's point tools have no modifier keys, so any mapping is ours. |
 | `spiro` (tool) | M13 | docs | – | At a G2 point the second derivative of curvature is zero on both sides, at a corner (and an open contour's end) the first two derivatives are zero on each side, and a curve meeting a straight line is tangent to it with a zero second derivative; the thesis's exact end conditions, compared on a shared test contour, would settle it. |
 | `spiro` (tool) | M13 | docs | – | A left point is followed by the straight line and a right point preceded by it; drawing a left point and a right point in the reference app would settle it. |
 | `spiro` (tool) | M13 | docs | – | Spiro points are not kept with the path: once added, the contour is ordinary cubic segments, so there is no spiro mode to toggle back. A contour key in the stored data would be needed to keep them. |
