@@ -64,7 +64,8 @@ Add to them rather than making a second one.
 | `tokens.rs` | `Look::of(ui)` for the colours and corners of the theme that shows, `gap`, `size`, `font`, `bold`. No literal colour elsewhere: a test fails on one |
 | `theme.rs`, `looks.rs` | GlyphCraft's own theme, whose values are `LIGHT` and `DARK`; how any other theme becomes a `Look`. A new colour needs a field, its two values and its line in `looks.rs` |
 | `kit/` | buttons, segments, lists, slider, fields, chips, words. The name you give a control is how tests and agents find it |
-| `shared/line.rs` | a line of letters with kerning: draw it, and ask which letter or side a point is on. It does not shape |
+| `shared/line.rs` | a line of letters with kerning, given as they stand from left to right: draw it, and ask which letter or side a point is on. It does not shape |
+| `shared/order.rs` | the letters by kind; `Order::reads` says which of two letters side by side is read first and which direction kerns them |
 | `shared/letters.rs` | the list of letters on the left |
 | `shared/words.rs` | real words that hold a letter or a pair and that the font can set (`Words::holding`), words to read (`Words::text`), and the choice of the word list (`Words::picker`, for the options row). Keep one `Words` in your struct and save its `choice` |
 | `cx.ink.letter(…)` | fills a letter at any size and keeps the fill |
