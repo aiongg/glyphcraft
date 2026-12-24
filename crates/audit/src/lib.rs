@@ -8,7 +8,7 @@
 //! implements; an unavailable service makes the check skip with the reason.
 //! [`CHECKS`] lists every check with its id, label, severity, home profile,
 //! thresholds and fix. The `audit.*` engine commands pick checks with [`select`], run them with
-//! [`audit_layer`], apply the result cap with [`collapse`] and build the result document of
+//! [`audit_layer`], list [`too_many`] for a check over the result cap and build the result document of
 //! `docs/spec/21-qa.md` § 4 from the findings. Checks never change the font: a fix is carried out
 //! by the engine command its [`FixSpec`] names.
 //!
@@ -206,7 +206,7 @@ pub struct CheckSpec {
     /// that must stay compatible.
     pub skip_variable: bool,
     /// Heuristic: more than `maxResults` results in one font collapse into one summary
-    /// (`audit.resultCap`, [`collapse`]).
+    /// (`audit.resultCap`, [`too_many`]).
     pub capped: bool,
     /// The message codes the check emits, besides `too-many-results` when it is capped.
     pub codes: &'static [&'static str],
@@ -704,38 +704,17 @@ fn run_scope(
     report
 }
 
-/// Applies `audit.resultCap` to the findings of one font: every capped check with more than
-/// `max_results` findings keeps none of them and gets one informational summary with the count
-/// in their place.
-pub fn collapse(findings: Vec<Finding>, max_results: usize) -> Vec<Finding> {
-    let mut counts: BTreeMap<&'static str, usize> = BTreeMap::new();
-    for f in &findings {
-        *counts.entry(f.check).or_default() += 1;
+/// The one result listed for a capped check with `n` results in a font, more than `max_results` (`audit.resultCap`).
+pub fn too_many(check: &'static str, n: usize, max_results: usize) -> Finding {
+    Finding {
+        check,
+        code: TOO_MANY_RESULTS,
+        severity: Severity::Info,
+        message: format!("{n} results, more than {max_results}: this check probably does not suit the design."),
+        location: Location::default(),
+        data: BTreeMap::from([("count", n as f64)]),
+        fix: None,
     }
-    let over = |check: &str| find(check).is_some_and(|s| s.capped) && counts.get(check).is_some_and(|n| *n > max_results);
-    let mut out = Vec::with_capacity(findings.len().min(max_results.saturating_mul(4)));
-    let mut summarised: Vec<&'static str> = Vec::new();
-    for f in findings {
-        if !over(f.check) {
-            out.push(f);
-            continue;
-        }
-        if summarised.contains(&f.check) {
-            continue;
-        }
-        summarised.push(f.check);
-        let n = counts.get(f.check).copied().unwrap_or(0);
-        out.push(Finding {
-            check: f.check,
-            code: TOO_MANY_RESULTS,
-            severity: Severity::Info,
-            message: format!("{n} results, more than {max_results}: this check probably does not suit the design."),
-            location: Location::default(),
-            data: BTreeMap::from([("count", n as f64)]),
-            fix: None,
-        });
-    }
-    out
 }
 
 /// A finding under construction, before the check and the layer are filled in.
