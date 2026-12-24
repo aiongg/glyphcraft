@@ -41,6 +41,7 @@ pub mod external_autohint;
 pub mod feature_state;
 pub mod file_access;
 pub mod glyph_data;
+pub mod font_record;
 pub(crate) mod glyph_renames;
 pub mod help;
 mod image_carry;
