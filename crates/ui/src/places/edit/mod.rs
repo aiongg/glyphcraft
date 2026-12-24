@@ -7,6 +7,7 @@
 //! | [`eye`] | the view: the one way between the canvas and the screen |
 //! | [`hit`] | what a point is on |
 //! | [`label`] | the label over each line: its fields, moving, copying and deleting it, and Add Line under the last one |
+//! | [`zoom`] | the zoom in percent and Fit Glyph, at the lower left |
 //! | [`tool`] | what a tool is, and the list of them |
 //! | [`lacks`] | the characters of a text that the font lacks, and the buttons that add them |
 //! | [`undone`] | undo and redo bring what they change into view |
@@ -49,6 +50,7 @@ pub mod tool;
 pub mod typing;
 mod undone;
 pub mod words;
+mod zoom;
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -144,6 +146,8 @@ craft::ui::words! {
         duplicate_line: "glyphcraftEdit.duplicateLine" = "Duplicate Line";
         delete_line: "glyphcraftEdit.deleteLine" = "Delete Line";
         add_line: "glyphcraftEdit.addLine" = "Add Line";
+        zoom_field: "glyphcraftEdit.zoomField" = "Zoom";
+        fit_glyph: "glyphcraftEdit.fitGlyph" = "Fit Glyph";
         no_number: "glyphcraftEdit.noNumber" = "Not a number";
         full: "glyphcraftEdit.full" = "No room for another line";
         /// What Escape does with the held letter.
@@ -406,6 +410,11 @@ impl Canvas {
         }
     }
 
+    /// Whether a point of the screen is on a label or on what else stands over the canvas.
+    pub fn is_covered(&self, at: Pos2) -> bool {
+        self.labelled.iter().any(|rect| rect.contains(at))
+    }
+
     /// Whether a point of the screen is beside the letters of every line and the labels, and away from the numbers under the
     /// letters ([`Canvas::click_beside`]).
     pub fn is_beside(&self, at: Pos2) -> bool {
@@ -414,7 +423,7 @@ impl Canvas {
             let (from, to) = (self.eye.to_screen((area.x0, area.y0).into()), self.eye.to_screen((area.x1, area.y1).into()));
             Rect::from_min_max(from, pos2(to.x, to.y + NUMBERS)).expand2(vec2(gap::M, 0.0)).contains(at)
         };
-        !self.laid.lines.iter().any(near) && !self.labelled.iter().any(|rect| rect.contains(at))
+        !self.laid.lines.iter().any(near) && !self.is_covered(at)
     }
 
     /// Works in a line without holding one of its letters, at its weight.
@@ -462,6 +471,13 @@ impl Canvas {
         }
         self.lay(cx);
         Some(new)
+    }
+
+    /// Makes lines of the rows that were just written into one ([`Stack::part`]).
+    fn part_text(&mut self, id: TextId, new: Range<usize>, cx: &mut PlaceCx<'_>) -> Option<TextId> {
+        let last = self.stack.part(id, new)?;
+        self.lay(cx);
+        Some(last)
     }
 
     /// Puts what stands in a line behind the one over it ([`Stack::join`]).
@@ -1971,6 +1987,7 @@ impl Place for Edit {
         }
         self.weights_of_lines(ui);
         self.labels(ui, cx);
+        self.zoom_field(ui, cx);
         self.checks.arrive(ui.ctx(), draws, cx);
         if draws && let Some((line, letter)) = self.canvas.held() {
             let area = letter_area(line, letter);

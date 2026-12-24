@@ -140,12 +140,13 @@ impl Edit {
         let desk = self.canvas.desk();
         let height = size::line(HEIGHT);
         let row = Rect::from_x_y_ranges(desk.x_range(), y - height / 2.0..=y + height / 2.0);
-        self.canvas.labelled.push(row);
         let words = Env::of(ui).words::<EditWords>();
         // Where it stands over the letters of its line, on a view that is zoomed in, a press between the fields is theirs.
         let first = self.canvas.laid.lines.get(block.lines.start).map(|line| self.canvas.eye.to_screen((0.0, line.top).into()).y);
         let mut act = None;
-        if first.is_some_and(|first| row.bottom() <= first + 1.0) {
+        let clear = first.is_some_and(|first| row.bottom() <= first + 1.0);
+        if clear {
+            self.canvas.labelled.push(row);
             let response = ui.interact(row, cx.slot.with(("label row", id)), Sense::click());
             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, words.line.as_str()));
             act = response.clicked().then_some(Act::Choose(id));
@@ -203,8 +204,12 @@ impl Edit {
                 x = right + gap::S;
             }
         }
+        if !clear {
+            self.canvas.labelled.push(Rect::from_min_max(row.min, pos2(x, row.bottom())));
+        }
         if arrow {
             let buttons = Rect::from_min_max(pos2(end, row.top()), pos2(desk.right() - gap::S, row.bottom()));
+            self.canvas.labelled.push(buttons);
             kit::part(ui, buttons, ("line buttons", id), Layout::left_to_right(Align::Center), |ui| {
                 if kit::icon_button(ui, Icon::Copy, words.duplicate_line.as_str(), "", None, true).clicked() {
                     act = Some(Act::Double(id));

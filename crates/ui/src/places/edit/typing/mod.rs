@@ -146,6 +146,20 @@ fn write(canvas: &mut Canvas, cx: &mut PlaceCx<'_>, new: Vec<Item>, forward: Opt
     follow(canvas, cx, id);
 }
 
+/// As [`write`] for letters with line breaks: each begins a line of its own, as Enter does, and all of it is one step.
+fn write_lines(canvas: &mut Canvas, cx: &mut PlaceCx<'_>, new: Vec<Item>) {
+    let Some((id, from)) = in_use(canvas).map(|text| (text.id, text.items.selection().start)) else { return };
+    let least = from + new.len();
+    canvas.stack.rest();
+    write(canvas, cx, new, None);
+    // Where the canvas has no room for so many letters nothing was written.
+    let to = canvas.stack.get(id).map(|text| text.items.cursor()).filter(|to| *to >= least);
+    if let Some(last) = to.and_then(|to| canvas.part_text(id, from..to, cx)) {
+        follow(canvas, cx, last);
+    }
+    canvas.stack.rest();
+}
+
 /// The letters the selection of a text covers, or the word around a caret place.
 fn word(text: &Text, at: usize) -> Range<usize> {
     let all = text.items.items();
@@ -297,8 +311,10 @@ impl Tool for Typing {
 
     fn typed(&mut self, text: &str, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         own(canvas, cx);
-        let new = items(&cx.view.doc, text);
-        if !new.is_empty() {
+        let new = items(&cx.view.doc, &text.replace("\r\n", "\n").replace('\r', "\n"));
+        if new.contains(&Item::LineBreak) {
+            write_lines(canvas, cx, new);
+        } else if !new.is_empty() {
             write(canvas, cx, new, None);
         }
     }
