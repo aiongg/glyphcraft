@@ -85,9 +85,21 @@ Add to them rather than making a second one.
 | `shared/mine.rs` | what a person made, in this font or on this computer: `choice` for the control, `Texts` for the texts of a place |
 | `shared/scripts.rs` | the script of a letter by its Unicode property, the main script of a font, and the straight and round letter another one is judged by in its script (`beside` for a glyph, `plain_beside` for text), and the one its stems are measured by (`straight`). No script or language is a special case: ask here instead of naming one |
 | `cx.languages` (`shared/languages.rs`) | the languages the person chose for the font, by their keys; `None` until then |
+| `suggested` in `glyphs/data.rs` | the up to eight languages Glyphs shows until the person chooses. **The one place where languages are ranked by their speakers**; see below |
 | `shared/words.rs` | real words that hold a letter or a pair and that the font can set (`Words::holding`), words to read (`Words::text`), and the choice of the word list (`Words::picker`, for the options row). Automatic takes the languages the person chose for the font, else all it covers, in turn. Keep one `Words` in your struct and save its `choice` |
 | `cx.ink.letter(…)` | fills a letter at any size and keeps the fill |
 | `cx.section(…)` | a section of the right pane that folds |
+
+No language goes first: every list of them is in the order of what the font has, then by name. The suggestions of Glyphs
+are the one exception, decided by the owner; keep it.
+
+- **Reason.** The list has about 2,000 languages, and hundreds need only the letters a to z. By the common order the
+  eight places would go to the first names of the alphabet, whatever the font is for.
+- **Rule.** Only a language the font has or nearly has is suggested. Those with the most speakers come first, then the
+  ones nobody counted, by the common order. The variants of a language in one script share one place.
+- **Numbers.** `Language::speakers` is CLDR's count and includes those who use it as a second language. 0 means "not
+  counted", not "few".
+- **Limit.** The numbers order nothing else. Every language is in the full list and in its search.
 
 ## Who owns what
 
