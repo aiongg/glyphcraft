@@ -284,7 +284,7 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   `close_on_escape` after its body. In a body, `ui.ctx()` is the dialog's window: ask `windows::modal_open` whether a
   dialog waits, not egui's memory, and don't take `content_rect` for the size of the app. Close and Close Tab close the
   window that has the keyboard (`closes_window`); the other shortcuts reach the font. craft's own prompts (unsaved
-  changes, changed on disk, recovery, alerts) are layers in the main window.
+  changes, recovery, alerts) are layers in the main window.
 - **Control channel.** `control::dispatch(app, method, params)` looks the method up in
   `control::MODULES`. A method that changes the engine runs it through `GlyphCraftApp::run_now`,
   the path `drain` takes, and returns the command's result; `engine.execute` uses
@@ -313,6 +313,8 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   `settings_dir` (the snippets and the extension folders), `safe_mode` (`--safe-mode`) and `launch` (a file or
   `glyphcraft://show/` URL from the command line). `app/startup.rs` applies them once when the window opens and polls
   the extension folders each frame through `GlyphCraftApp::folder_poll`, which tests and the browser build leave unset.
+  `GlyphCraftApp::disk_watch` is left unset there in the same way: it looks at the files of the open documents on another
+  thread and says in a line that another program changed one (`shell/disk_watch.rs`).
 - **Closing.** `app/close.rs` keeps the question asked before unsaved work closes (the close box,
   `app.quit`, File › Close): one document at a time, then the window or the document closes.
   `dialogs/unsaved.rs` shows it; `window.closePrompt` answers it from the control channel.

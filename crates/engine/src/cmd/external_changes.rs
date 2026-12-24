@@ -17,12 +17,16 @@
 //! refusal the stamp stays as it was, so `file.save` refuses until `force: true`: saving would
 //! overwrite what the other program wrote.
 //!
-//! Watching ([`changed_on_disk`]) compares stamps only (file count, sizes, newest modification
-//! time) and reads no file. The shell calls it when its window regains focus; `file.changedOnDisk` answers with it.
+//! Watching compares stamps only (file count, sizes, newest modification time) and reads no file. [`changed_on_disk`]
+//! looks at every open document at once; `file.changedOnDisk` answers with it. A window looks again and again, so it
+//! takes [`looks`], which run on another thread ([`DiskLook::look`]) and hold back what may be no change of another
+//! program's.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use glyphcraft_model::{Font, Glyph, GlyphTable, Layer};
 use serde_json::{Value, json};
@@ -172,6 +176,74 @@ pub fn changed_on_disk(s: &Session) -> Vec<DiskChange> {
 pub fn changed_on_disk(s: &Session) -> Vec<DiskChange> {
     let _ = s;
     Vec::new()
+}
+
+/// How far the date of the files may be from the one they were read or saved with while nothing else differs.
+const DATE_SLACK: Duration = Duration::from_secs(2);
+
+/// A look at the files of one open document, to run on a thread of its own: a font can be thousands of files, on a drive
+/// that is slow or gone.
+#[derive(Clone, Debug)]
+pub struct DiskLook {
+    /// The document's id ([`crate::DocState::id`]).
+    pub doc: u64,
+    /// What its files looked like when they were last read or written here.
+    read: crate::io::Stamp,
+    files: Vec<PathBuf>,
+}
+
+/// What a [`DiskLook`] saw.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Seen {
+    /// The files are as they were read or written here.
+    Same,
+    /// Nothing can be said: they are gone, cannot all be looked at, or are being written right now.
+    Unknown,
+    Changed(DiskState),
+}
+
+/// The files of a document in a state another program gave them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiskState {
+    pub doc: u64,
+    /// The document's own file or folder.
+    pub file: PathBuf,
+    read: crate::io::Stamp,
+    now: crate::io::Stamp,
+}
+
+/// A look at each open document that was read from files or saved to them.
+pub fn looks(s: &Session) -> Vec<DiskLook> {
+    let look = |d: &DocState| Some(DiskLook { doc: d.id, read: d.stamp.clone()?, files: d.stamped_files() });
+    s.documents().iter().filter_map(look).filter(|look| !look.files.is_empty()).collect()
+}
+
+impl DiskLook {
+    /// Looks at the files; no file is read. Files that changed are looked at again after `settle`: while another
+    /// program writes them they say nothing.
+    pub fn look(&self, settle: Duration) -> Seen {
+        let Ok(now) = crate::io::stamp_whole(&self.files) else { return Seen::Unknown };
+        if now == self.read || now.same_but_date(&self.read, DATE_SLACK) {
+            return Seen::Same;
+        }
+        std::thread::sleep(settle);
+        match (crate::io::stamp_whole(&self.files), self.files.first()) {
+            (Ok(again), Some(file)) if again == now => Seen::Changed(DiskState { doc: self.doc, file: file.clone(), read: self.read.clone(), now }),
+            _ => Seen::Unknown,
+        }
+    }
+}
+
+impl DiskState {
+    /// Whether it still says something about the document: it is open, and was neither read again nor saved since.
+    pub fn applies(&self, s: &Session) -> bool {
+        s.documents().iter().any(|d| d.id == self.doc && d.stamp.as_ref() == Some(&self.read) && d.path.as_ref() == Some(&self.file))
+    }
+
+    /// Whether `other` is the same document with its files in the same state.
+    pub fn same_state(&self, other: &DiskState) -> bool {
+        self.doc == other.doc && self.now == other.now
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
