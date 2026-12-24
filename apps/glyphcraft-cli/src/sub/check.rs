@@ -110,7 +110,7 @@ const OUTLINES: &[OptSpec] = &{
     [
         OptSpec::switch("fix", false, "repair the reported problems; a font file also needs -o, --output-dir or --in-place").short('e'),
         OptSpec::switch("error-correction-mode", false, "the same as --fix"),
-        OptSpec::switch("overlap-checks", true, "run the overlap and tiny-contour tests"),
+        OptSpec::switch("overlap-checks", true, "run the overlap, path-direction and tiny-contour tests"),
         OptSpec::switch("basic-checks", true, "run the coincident-point, flat-curve and collinear-line tests"),
         OptSpec::value("min-area", "N", "25", "bounding-box area below which a contour of at most four nodes is tiny"),
         OptSpec::value("tolerance", "N", "0", "largest distance from a straight line, in units, for a flat curve or a collinear point"),
