@@ -142,6 +142,20 @@ the ranking by speakers are the owner's decision; keep them.
 - **Numbers.** `Language::speakers` is CLDR's count and includes those who use it as a second language. 0 means "not counted",
   not "few".
 
+### Many letters in Glyphs
+
+- **One pane for one and for many.** `glyphs/fields.rs` works out what letters share (`Common`, `room_of`) and holds the one
+  way each value is set. A new field of a letter goes there, so that it works for many letters too: `None` is a dash.
+- **The table** (`glyphs/table.rs`) is a third way to lay the same sections out: `Grid` gives the rows and draws those in view.
+  A new column is a value of `Col`, with the engine's name of it. Its order is worked out when a head is pressed or the
+  letters there are change, not when a value does: a row must not leave from under the cell one types in.
+- **What is typed in a cell** belongs to the letters it was begun for (`Writing::names`). The press that ends the typing may
+  already choose another letter.
+- **Rules** (`glyphs/rules.rs`) are the engine's `RuleTree`. They narrow whatever set shows (`Showing::rules`). Empty and
+  Changed since have no property of the engine and are kept as rules in its rule language.
+- **Sets together** (`Showing::also`): sets of one group of the left pane add up, groups narrow each other (`Set::group`).
+- **What looks at every letter** (sets that fill themselves, letters out of step) waits while a button of the pointer is down.
+
 ### Sets of letters
 
 - **Ready-made sets** come from the glyph data (`glyphData.glyphSets`), one per script marked as the one to begin with. They
