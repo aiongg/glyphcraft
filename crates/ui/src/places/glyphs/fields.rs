@@ -79,6 +79,18 @@ pub fn step(command: &str, params: Value) -> Value {
     json!({ "command": command, "params": params })
 }
 
+/// The step that sets `field` of `names` at `master`. Letters that hold the shape of one of them beside outlines of their
+/// own keep their drawing.
+fn set_step(field: Field, names: &[String], master: &str, value: Value) -> Value {
+    let mut params = json!({ "glyphs": names, "layer": master, "value": value });
+    if matches!(field, Field::Left | Field::Right)
+        && let Some(params) = params.as_object_mut()
+    {
+        params.insert("keepComposites".into(), true.into());
+    }
+    step(command_of(field), params)
+}
+
 pub fn batch(label: &str, steps: &[Value]) -> CommandRef {
     CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps }))
 }
@@ -145,7 +157,7 @@ fn followers(font: &Font, all: &Links, movers: &[Arc<str>], side: Side, masters:
         }
         let field = if side == Side::Left { "left" } else { "right" };
         for master in masters.iter().filter(|m| font.glyph(&name).is_some_and(|g| g.layer(m).is_some())) {
-            steps.push(step("spacing.updateMetricsKey", json!({ "glyph": &*name, "layer": master, "field": field })));
+            steps.push(step("spacing.updateMetricsKey", json!({ "glyph": &*name, "layer": master, "field": field, "keepComposites": true })));
         }
     }
 }
@@ -162,9 +174,7 @@ fn number_steps(cx: &PlaceCx<'_>, all: &Links, weight: &Weight, names: &[Arc<str
         let set: HashSet<Edge> = movers.iter().map(|n| (Arc::clone(n), side)).collect();
         movers.retain(|n| !goes_along(all, n, side, &set));
     }
-    let command = command_of(field);
-    let set =
-        |name: &str, master: &str, value: f64| step(command, json!({ "glyphs": [name], "layer": master, "value": (value * 100.0).round() / 100.0 }));
+    let set = |name: &str, master: &str, value: f64| set_step(field, &[name.to_string()], master, json!((value * 100.0).round() / 100.0));
     let mut steps = Vec::new();
     for name in &movers {
         let Some(glyph) = font.glyph(name) else { continue };
@@ -178,7 +188,7 @@ fn number_steps(cx: &PlaceCx<'_>, all: &Links, weight: &Weight, names: &[Arc<str
         }
     }
     if let (true, [master]) = (weight.drawn.is_some(), sources.as_slice()) {
-        steps.push(step(command, json!({ "glyphs": strings(&movers), "layer": master, "value": value })));
+        steps.push(set_step(field, &strings(&movers), master, json!(value)));
     } else {
         // A weight between drawings moves each drawing it is made of by as much.
         for name in &movers {
@@ -243,7 +253,7 @@ pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'
             for master in &masters {
                 let there: Vec<Arc<str>> = names.iter().filter(|n| font.glyph(n).is_some_and(|g| g.layer(master).is_some())).cloned().collect();
                 if !there.is_empty() {
-                    steps.push(step(command_of(field), json!({ "glyphs": strings(&there), "layer": master, "value": sum })));
+                    steps.push(set_step(field, &strings(&there), master, json!(sum)));
                 }
             }
             followers(font, &all, names, side, &masters, &mut steps);
