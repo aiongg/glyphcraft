@@ -919,6 +919,24 @@ fn rules_narrow_the_letters_and_are_kept_as_a_set_that_fills_itself() {
     assert_eq!((called(&mut t, "o.alt").len(), called(&mut t, "n").len()), (1, 0), "a new letter is in the set by itself");
 }
 
+/// The comparison of a rule is read whole: a long one has a row of its own, a short one stands beside the value.
+#[test]
+fn a_long_comparison_of_a_rule_stands_above_its_value() {
+    let mut t = glyphs();
+    press(&mut t, "Filter");
+    press(&mut t, "Add a rule");
+    let name = called(&mut t, "Name").remove(0);
+    click(&mut t, &name);
+    for (words, above) in [("is", false), ("does not contain", true)] {
+        press(&mut t, "Comparison");
+        let row = called(&mut t, words).remove(0);
+        click(&mut t, &row);
+        assert!(reads(&t, words), "{words}");
+        let (compare, value) = (rect(&mut t, "Comparison"), rect(&mut t, "Value"));
+        assert_eq!(compare.center().y + 10.0 < value.center().y, above, "{words}: {compare} and {value}");
+    }
+}
+
 #[test]
 fn a_letter_out_of_step_with_what_it_follows_is_listed_and_set_right() {
     let mut t = glyphs();
