@@ -330,6 +330,12 @@ the rows of that menu that do nothing here and are left out.
 while no letter is held, and in another line. In the line of the held letter a single click in the room of a letter
 lets go of the points; beside all lines a click deselects.
 
+**Below 120 px per em** on the screen (`AIM` in `outline/mod.rs`) the held letter is not open: it stays filled, with its
+field, a click selects a letter and a drag moves nothing. A press of a tool that draws zooms in to it.
+
+**Drawing in the background** (a layer of the group Background, or its outline) leaves the letter where it is, filled
+pale under the strokes one draws, which have the color the row has behind the letter (`layers::draws_behind`).
+
 **A chosen anchor** shows the outline of one mark, the one that stands there in the text or else a common one, and
 nothing while one drags. "Mark cloud" at the eye (`view.showMarkCloud`) shows all of them at once.
 
