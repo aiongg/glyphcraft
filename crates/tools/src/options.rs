@@ -26,6 +26,19 @@ pub enum Cut {
     Nodes,
 }
 
+/// The PostScript hint the Hint tool sets.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Hint {
+    /// A stem that lies, between two heights.
+    #[default]
+    Horizontal,
+    /// A stem that stands.
+    Vertical,
+    /// One edge, at a node.
+    Ghost,
+}
+
 /// The choices of the tools that have some.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -37,6 +50,7 @@ pub struct ToolOptions {
     /// The side or the diameter of the Eraser, in font units.
     pub eraser: f64,
     pub eraser_square: bool,
+    pub hint: Hint,
 }
 
 impl ToolOptions {
@@ -52,6 +66,6 @@ impl ToolOptions {
 
 impl Default for ToolOptions {
     fn default() -> Self {
-        Self { convert: Convert::Smooth, keep_shape: false, cut: Cut::Shape, eraser: 40.0, eraser_square: false }
+        Self { convert: Convert::Smooth, keep_shape: false, cut: Cut::Shape, eraser: 40.0, eraser_square: false, hint: Hint::Horizontal }
     }
 }
