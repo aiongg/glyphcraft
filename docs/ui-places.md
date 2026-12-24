@@ -93,24 +93,37 @@ Add to them rather than making a second one.
 | `shared/rulers.rs` | the rulers at the top and the left of a paper, in font units from the point you call zero. They know of no tool and no letter; `band` is their depth |
 | `shared/scripts.rs` | the script of a letter by its Unicode property, the main script of a font, and the straight and round letter another one is judged by in its script (`beside` for a glyph, `plain_beside` for text), and the one its stems are measured by (`straight`). No script or language is a special case: ask here instead of naming one |
 | `cx.languages` (`shared/languages.rs`) | the languages the person chose for the font, by their keys; `None` until then |
-| `suggested` in `glyphs/data.rs` | the up to eight languages Glyphs shows until the person chooses. **The one place where languages are ranked by their speakers**; see below |
+| `cx.language_list()` (`shared/language_list.rs`) | the one list of languages: the order, "More languages", the search; see below |
+| `suggested` in `glyphs/data.rs` | the up to eight languages Glyphs shows until the person chooses. See below |
 | `shared/words.rs` | real words that hold a letter or a pair and that the font can set (`Words::holding`), words to read (`Words::text`), and the choice of the word list (`Words::picker`, for the options row). Automatic takes the languages the person chose for the font, else all it covers, in turn. Keep one `Words` in your struct and save its `choice` |
 | `cx.ink.letter(…)` | fills a letter at any size and keeps the fill |
 | `cx.section(…)` | a section of the right pane that folds |
 
-No language goes first: every list of them is in the order of what the font has, then by name. The suggestions of Glyphs
-are the one exception, decided by the owner; keep it.
+### Lists of languages
 
-- **Reason.** The list has about 2,000 languages, and hundreds need only the letters a to z. By the common order the
-  eight places would go to the first names of the alphabet, whatever the font is for.
-- **Rule.** Only a language the font has or nearly has is suggested. Those with the most speakers come first, then the
-  ones nobody counted, by the common order. The variants of a language in one script share one place.
-- **Two places for the most letters.** After the first language of a script stand up to two that the font has in full and
-  that need more letters than the first, the ones with the most letters, a tie by speakers. By speakers alone a font with
-  every Czech letter would suggest English and Swahili, which it has too, and not Czech.
-- **Numbers.** `Language::speakers` is CLDR's count and includes those who use it as a second language. 0 means "not
-  counted", not "few".
-- **Limit.** The numbers order nothing else. Every language is in the full list and in its search.
+Every place that lists languages takes `cx.language_list()` (`shared/language_list.rs`) and keeps one `Finder`. The rule and
+the ranking by speakers are the owner's decision; keep them.
+
+- **Reason.** There are about 2,000 languages, and hundreds need only the letters a to z. By name the list begins with
+  languages few people look for, whatever the font is for.
+- **First** the languages the person used last (six, in any font whose scripts fit), the ones chosen for the font, and the
+  person's own. A pick is noted with `cx.languages.used(key)`; the list moves only the next time one comes to a place.
+- **Then the usual ones** of each script of the font, together by number of speakers: those with ten million or more. A
+  script with fewer than five of these shows the ones with a million, and with fewer than five of those all it has. The
+  variants of a language (Swahili, Congo Swahili) share one row, the plainest. No script or language is a special case.
+- **Then "More languages"** with all others by name, those in scripts the font lacks at the very end.
+- **The search** finds every language by its English name, its own name and its code. A place that has nothing to show for some
+  languages leaves them out and says how many of them a search found (`Row::LeftOut`).
+- **A script of the font** is one with a language the font has half the letters of, or the one it has the most letters of.
+  Greek signs among the symbols make no Greek font.
+- **Short lists** (the word lists, the languages a font's feature code names) hide nothing and only take the order
+  (`Listing::usual`).
+- **The left pane of Glyphs** shows the languages one follows, whose letters count as missing. Until the person chooses, the
+  font suggests up to eight (`suggested` in `glyphs/data.rs`): only languages whose letters are drawn or nearly are, by
+  speakers. After the first language of a script stand up to two that the font has in full and that need more letters: a
+  font with every Czech letter also has English and Swahili, but Czech says what it was drawn for.
+- **Numbers.** `Language::speakers` is CLDR's count and includes those who use it as a second language. 0 means "not counted",
+  not "few".
 
 ## Who owns what
 
