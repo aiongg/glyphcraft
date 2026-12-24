@@ -244,9 +244,11 @@ the ranking by speakers are the owner's decision; keep them.
 ## Known limits
 
 - **One way leads to drawing** (`PlaceCx::open_in_edit`). A place hands it what the person looked at (`Seen`): the letters in
-  the form they show in, the word, the features it is set with and the drawing; the held weight goes along by itself. Edit
-  puts the word, or several letters side by side, into the strip unless a text there has the word. Only a Draw that already
-  shows beside takes the letters itself. Escape leads back to a place that `returns` once nothing is selected and Select is on.
+  the form they show in, the word, the features it is set with, the drawing, and the tool Edit opens with; the held weight
+  goes along by itself. Edit puts the word, or several letters side by side, into the strip unless a text there has the word.
+  Only a Draw that already shows beside takes the letters itself.
+- **Escape in Edit leads back** to a place that `returns`, once nothing is selected, and only when something pressed there led
+  to Edit. Who came by the bar stays: Escape lets go of the selection, then of the letter.
 - **Only one Draw can be live.** Canvas, tools and text line read one `ViewState`. A second one needs camera, edited
   glyph, selection, tool and gesture in one value per slot.
   Beside Draw, another place has that `ViewState` only while its commands run (`frame::take_old_window`).
