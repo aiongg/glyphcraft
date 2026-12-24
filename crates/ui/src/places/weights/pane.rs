@@ -8,6 +8,7 @@ use craft::ui::runtime::env::Env;
 use egui::{Align2, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
+use super::again::{self, Again};
 use super::columns::{self, Source};
 use super::faults::{Fault, Kink, What};
 use super::{Weights, WeightsWords, edit, fill};
@@ -31,12 +32,15 @@ fn called(doc: &Doc, id: &str) -> String {
     weight.or_else(|| doc.font.master(id).ok().map(|m| doc.font.master_name(m).to_string())).unwrap_or_default()
 }
 
+/// [`called`], for a drawing between the weights too, which has no name of its own.
+fn named(words: &WeightsWords, doc: &Doc, id: &str) -> String {
+    Some(called(doc, id)).filter(|n| !n.is_empty()).unwrap_or_else(|| words.single.as_str().to_string())
+}
+
 /// The fault in words.
-fn tell(words: &WeightsWords, doc: &Doc, fault: &Fault) -> String {
-    let name = called(doc, &fault.layer);
-    // A drawing between the weights has no name of its own.
-    let name = if name.is_empty() { words.single.as_str().to_string() } else { name };
-    let other = called(doc, &fault.against);
+pub fn tell(words: &WeightsWords, doc: &Doc, fault: &Fault) -> String {
+    let name = named(words, doc, &fault.layer);
+    let other = named(words, doc, &fault.against);
     let say = |text: &str| fill(&fill(text, "weight", &name), "other", &other);
     match &fault.what {
         What::Points => say(words.fault_points.as_str()),
@@ -49,8 +53,7 @@ fn tell(words: &WeightsWords, doc: &Doc, fault: &Fault) -> String {
         What::Anchors(None) => say(words.fault_anchors.as_str()),
         What::Kink(kink) => {
             let (a, b) = &kink.between;
-            let named = |id: &str| Some(called(doc, id)).filter(|n| !n.is_empty()).unwrap_or_else(|| words.single.as_str().to_string());
-            let text = fill(&fill(words.fault_kink.as_str(), "weight", &named(a)), "other", &named(b));
+            let text = fill(&fill(words.fault_kink.as_str(), "weight", &named(words, doc, a)), "other", &named(words, doc, b));
             fill(&text, "angle", &number(kink.angle.round()))
         }
         What::Said(text) => text.clone(),
@@ -156,6 +159,8 @@ impl Weights {
                 cx.edit(command);
             }
             ui.add_space(gap::XS);
+        } else if fault.begins_again() {
+            self.begin_again(ui, cx, fault, words);
         }
         if let Some(kink) = kink {
             self.kink(ui, cx, kink, words);
@@ -167,6 +172,51 @@ impl Weights {
             let seen = Seen { layer: Some(layer.clone()), ..self.as_seen(cx) };
             cx.open_in_edit(seen);
         }
+    }
+
+    /// The button that begins the drawing again from the others. Where it would be a mere copy, that is said and asked
+    /// first.
+    fn begin_again(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, fault: &Fault, words: &WeightsWords) {
+        let doc = Rc::clone(&cx.view.doc);
+        let held = Arc::clone(&cx.focus.glyph);
+        let Some(glyph) = doc.font.glyph(&held) else { return };
+        let known = self.again.as_ref().filter(|(font, name, layer, _)| Arc::ptr_eq(font, &doc.font) && *name == held && *layer == fault.layer);
+        let how = match known {
+            Some((.., how)) => Rc::clone(how),
+            None => {
+                let how = Rc::new(again::of(&doc, glyph, &fault.layer));
+                self.again = Some((Arc::clone(&doc.font), Arc::clone(&held), fault.layer.clone(), Rc::clone(&how)));
+                how
+            }
+        };
+        let asked = self.asked.as_ref() == Some(&held);
+        let mut go = false;
+        match &*how {
+            Again::Copy { of, .. } if asked => {
+                let text = fill(&fill(words.copy_note.as_str(), "weight", &named(words, &doc, &fault.layer)), "other", &named(words, &doc, of));
+                paragraph(ui, &text, Look::of(ui).text);
+                ui.add_space(gap::S);
+                go = kit::button(ui, words.copy_go.as_str(), true, true).clicked();
+                ui.add_space(gap::XS);
+                if go || kit::button(ui, words.copy_leave.as_str(), true, true).clicked() {
+                    self.asked = None;
+                }
+            }
+            _ => {
+                self.asked = None;
+                if kit::button(ui, words.repair_again.as_str(), true, true).clicked() {
+                    match &*how {
+                        Again::Copy { .. } => self.asked = Some(held),
+                        Again::Follows(_) => go = true,
+                    }
+                }
+            }
+        }
+        if go {
+            self.finish(cx);
+            cx.edit(how.command(words.repair_again.as_str()));
+        }
+        ui.add_space(gap::XS);
     }
 
     /// What one can do about a point that breaks between the drawings.

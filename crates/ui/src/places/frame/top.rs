@@ -169,7 +169,7 @@ fn trailing(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let wide = window_width(ui);
     let doc = places.doc.clone();
     let (modified, can_undo, can_redo) = doc.as_ref().map_or((false, false, false), |d| (d.modified, d.can_undo, d.can_redo));
-    let changing = app.session.interaction().is_some();
+    let changing = app.session.interaction().is_some() || places.undoes();
     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = gap::XS;
         let save = kit::icon_button(ui, Icon::Save, words.save.as_str(), "Ctrl S", None, doc.is_some());
