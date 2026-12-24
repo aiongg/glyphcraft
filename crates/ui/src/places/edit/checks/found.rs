@@ -281,6 +281,18 @@ pub fn faults<'a>(kinds: impl IntoIterator<Item = &'a Arc<Kind>>) -> usize {
     kinds.into_iter().filter(|kind| kind.fault()).map(|kind| kind.count).sum()
 }
 
+/// [`faults`] without those `apart` is true of: it gets the check and, for a fault in a letter, the letter.
+pub fn faults_but<'a>(kinds: impl IntoIterator<Item = &'a Arc<Kind>>, apart: &impl Fn(&str, Option<&str>) -> bool) -> usize {
+    let left = |kind: &Arc<Kind>| {
+        if kind.letters.is_empty() {
+            return if apart(&kind.check, None) { 0 } else { kind.count };
+        }
+        let gone = kind.letters.iter().filter(|letter| !letter.ignored && apart(&kind.check, Some(&letter.name)));
+        kind.count.saturating_sub(gone.map(|letter| letter.count).sum())
+    };
+    kinds.into_iter().filter(|kind| kind.fault()).map(left).sum()
+}
+
 /// How many errors there are: the sum of the rows of the list that have the sign of one.
 pub fn errors<'a>(kinds: impl IntoIterator<Item = &'a Arc<Kind>>) -> usize {
     kinds.into_iter().filter(|kind| kind.worst == Severity::Fail).map(|kind| kind.count).sum()

@@ -164,8 +164,8 @@ pub enum State {
     Waiting,
     /// Some of it could not be looked at.
     Failed,
-    /// So many errors, as the list shows them.
-    Errors { font: usize, files: usize },
+    /// All of it is known.
+    Known,
 }
 
 /// What the list is about.
@@ -483,7 +483,7 @@ impl Checks {
         }
     }
 
-    /// How the font as it is now stands, and its files. A number only when nothing is left to look at, so that it stays.
+    /// How the font as it is now stands, and its files. Known only when nothing is left to look at, so that a number stays.
     pub fn state(&self, cx: &PlaceCx<'_>) -> State {
         let at = now(cx);
         if !self.whole.fresh(&at) || !self.files.fresh(&at) {
@@ -493,10 +493,19 @@ impl Checks {
         match (known(&self.whole, at.0), known(&self.files, at.0)) {
             (Some((_, whole)), Some((_, files))) => match (found::errors(&whole.kinds), found::errors(&files.kinds)) {
                 (0, 0) if !files.unmade.is_empty() => State::Failed,
-                (font, files) => State::Errors { font, files },
+                _ => State::Known,
             },
             _ => State::Failed,
         }
+    }
+
+    /// How many faults there are in the font and in its files, as the list counts them, without those `apart` is true of: it
+    /// gets the check and, for a fault in a letter, the letter. `None` while either was not looked at.
+    pub fn faults_but(&self, cx: &PlaceCx<'_>, apart: impl Fn(&str, Option<&str>) -> bool) -> Option<(usize, usize)> {
+        let id = cx.view.doc.id;
+        let (_, whole) = known(&self.whole, id)?;
+        let (_, files) = known(&self.files, id)?;
+        Some((found::faults_but(&whole.kinds, &apart), found::faults_but(&files.kinds, &apart)))
     }
 
     /// The letters without a drawing.
