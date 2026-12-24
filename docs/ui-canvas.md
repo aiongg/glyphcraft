@@ -10,16 +10,17 @@ it replaces them. The code is `crates/ui/src/places/edit/`; the contract of a pl
   have a weight and features of its own (`Own`): "every weight", "without and with".
 - **One letter is held** (`Canvas::held`), by what was typed (`Spot`), so it stays the same through edits and layout. It is
   the letter open for drawing, the one Space moves, and Kern's gap is the one before it as one reads (`Line::gap_of`).
-  `cx.focus` follows: its name, and the weight of its line.
+  `cx.focus` follows: its name, and the weight of its line. After Escape no letter is held (`Canvas::let_go`) until one is
+  pressed or asked for.
 - **A weight pressed in the row** goes to the text of the held letter. If its line has a weight of its own, the line of the
   pressed weight is held instead; without such a line, the held line goes there.
 - **The scales beside the row** take every text along to another width or slant (`At::find`): a text keeps how heavy it is.
 - **The strip** is the one text a pane offers, above the person's. They begin at height 0 of the canvas and the strip ends
   there, so an offer moves none of them; the view moves to show it and goes back on Close. The next offer replaces it.
-  Keep, or typing into it, makes it the person's first text.
+  Keep makes it the person's first text; typing begins one of their own beside it.
 - **Height lines** are all the font has for every letter, on every line of a text that shows them. Names stand at the left
   from 70 points on, on the first line and the held one.
-- **A text has a head** over its first line: size and weight, in the accent for the text one works in. The strip's has its
+- **A text has a head** over its first line: size and drawing (`Regular, 16 pt`: the weight, and the place on every other axis), in the accent for the text one works in. The strip's has its
   name, Keep and Close. A name of a height that would meet a head or another name is left out.
 - **The first look** (`Canvas::settle_in`). A font without texts shows a word of its own script, as large as the paper takes
   it, and a save leaves no trace of it until somebody writes (`Stack::made`). Texts somebody made keep their size. Either
@@ -197,10 +198,12 @@ In this order:
 3. The tools of the rail, V P N O R T S K H, in every tool that does not type. No tool takes these for something else.
 4. The tool (`Tool::key`). The other keys of the rail (`Button::late`: L, X, E and those with Shift) come after it, but
    before it while one draws. A plain key pressed again takes the other tool of a button that stands for two.
-5. Escape goes to Select, `/` to the search of the letters.
-6. The window: 1 to 9 for the weights, `\`, Escape, the keys of places.
+5. Escape goes to Select, then lets go of the chosen points, then of the letter (`Place::let_go`), and never leaves Edit.
+   `/` goes to the search of the letters.
+6. The window: 1 to 9 for the weights, `\`, the keys of places.
 
-A tool that types gets every key without Cmd or Ctrl, and what they write in `typed`. Escape leaves it. Kern types a pair
+A tool that types gets every key without Cmd or Ctrl, and what they write in `typed`. Escape leaves it. Combinations that
+have a command elsewhere, such as Cmd with an arrow, come to it when it names them in `Tool::claims`. Kern types a pair
 with Enter or `/`, since T is Text; Q, E, 0, G, A and X stay Kern's.
 
 ## Drawing
@@ -213,6 +216,12 @@ held hint or instruction, as it does with the curve of a point under Curve inter
 **What shows** is switched at the eye in the options row (`shows.rs`), by the commands of the View menu. The
 list stays open for several switches; a press elsewhere, Escape or another tool closes it. `IDLE_ROWS` are
 the rows of that menu that do nothing here and are left out.
+
+**Another letter** opens with a click on its black, or a double click in its room. A single click beside the held letter
+only lets go of its points.
+
+**A chosen mark place** shows the outline of one mark, the one that stands there in the text or else a common one, and
+nothing while one drags. "All marks there" at the eye (`view.showMarkCloud`) shows all of them at once.
 
 **A letter asked for** opens as itself: where the font's features take it apart or give it another form, the text offered
 for it shows its letters unshaped (`Text::plain`) until somebody writes in it.

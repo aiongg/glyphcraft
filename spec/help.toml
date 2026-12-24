@@ -292,6 +292,7 @@
 "view.showIndexes" = "Labels points, segments, paths, components and anchors with their numbers."
 "view.showCurveLength" = "Shows the length of every curve segment."
 "view.showCurvature" = "Shows how strongly each curve bends, and where the bend jumps at a smooth point."
+"view.showMarkCloud" = "Shows every mark that can stand at the selected mark place, not only one."
 "view.showDetailsAcrossGlyphs" = "Shows points and visual aids on all glyphs of the line, not only the one you edit."
 "view.lockOutline" = "Protects outlines from being changed by the mouse or keys while guides, anchors and metrics stay editable."
 "view.showMetricsBeam" = "Shows a horizontal line that measures the sidebearings at that height."
