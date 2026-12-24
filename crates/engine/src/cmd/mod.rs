@@ -161,6 +161,7 @@ mod node;
 mod numbers;
 mod palette;
 mod palette_dark;
+mod palette_set;
 pub(crate) mod paste_scale;
 mod path;
 mod pathops;
@@ -712,6 +713,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     reference_font::specs,
     palette::specs,
     palette_dark::specs,
+    palette_set::specs,
     color_layer::specs,
     attributes::specs,
     image::specs,

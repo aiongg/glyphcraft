@@ -1,17 +1,311 @@
-//! The panel Palettes (card C2): the colors of a color font.
+//! The panel Palettes (card C2): the colors of a color font. The palettes are the font's, or those of the weight one works at
+//! when it has its own. The one that is chosen here is the one the letters show.
 
-use egui::Ui;
+use std::cell::Cell;
+
+use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::Env;
+use egui::{Align2, Rect, Ui, pos2, vec2};
+use glyphcraft_engine::color::Rgba;
+use serde_json::json;
 
 use super::super::Edit;
+use super::super::color::{Scheme, popover};
 use super::super::frame::panels::{Body, PanelDef, Stands};
+use crate::canvas::color::swatch;
 use crate::places::PlaceCx;
+use crate::places::kit::panel::{self, Choice, HeadIcon, List, MenuRow, Row, Section, Segment, Turn, follow};
+use crate::places::kit::{self, Icon};
+use crate::places::tokens::{Look, font, part};
 
-pub const DEF: PanelDef = PanelDef::new("edit.palettes", |w| &w.edit_palettes, |w| &w.edit_palettes_for, "swatches", Stands::Dock, Body::Own(show));
+pub const DEF: PanelDef =
+    PanelDef::new("edit.palettes", |w| &w.edit_palettes, |w| &w.edit_palettes_for, "swatches", Stands::Dock, Body::Own(show)).menu(rows, picked);
+
+craft::ui::words! {
+    /// The words of the panel Palettes.
+    pub struct PalettesWords {
+        palette: "glyphcraftEditPalettes.palette" = "Palette";
+        /// A palette without a name of its own.
+        numbered: "glyphcraftEditPalettes.numbered" = "Palette {number}";
+        any: "glyphcraftEditPalettes.any" = "Any";
+        light: "glyphcraftEditPalettes.light" = "Light";
+        dark: "glyphcraftEditPalettes.dark" = "Dark";
+        /// A color without a name of its own.
+        color: "glyphcraftEditPalettes.color" = "Color";
+        edit_color: "glyphcraftEditPalettes.editColor" = "Edit Color";
+        /// What one can put into the list while it is empty.
+        colors: "glyphcraftEditPalettes.colors" = "Colors";
+        add_color: "glyphcraftEditPalettes.addColor" = "Add Color";
+        duplicate_palette: "glyphcraftEditPalettes.duplicatePalette" = "Duplicate Palette";
+        delete_color: "glyphcraftEditPalettes.deleteColor" = "Delete Color";
+        rename_palette: "glyphcraftEditPalettes.renamePalette" = "Rename Palette";
+        dark_palette: "glyphcraftEditPalettes.darkPalette" = "Generate Dark Palette";
+        delete_palette: "glyphcraftEditPalettes.deletePalette" = "Delete Palette";
+    }
+}
+
+/// The rows of the panel's menu.
+const RENAME: &str = "rename";
+const DARK: &str = "dark";
+const DELETE: &str = "delete";
 
 /// What the panel keeps from pass to pass.
 #[derive(Default)]
-pub struct State {}
+pub struct State {
+    /// The palettes of the last pass, for the panel's menu.
+    scheme: Option<Scheme>,
+    /// The row that is selected; one that was just added may still be on its way.
+    on: Option<usize>,
+    /// The row whose color is edited.
+    open: Option<usize>,
+    /// The palette that is renamed, and whether its field had the keyboard yet.
+    renaming: Option<(usize, bool)>,
+}
+
+/// The backgrounds a palette is meant for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ground {
+    Any,
+    Light,
+    Dark,
+}
+
+impl Ground {
+    /// As `colorPalette.setPalette` takes it.
+    fn id(self) -> &'static str {
+        match self {
+            Ground::Any => "any",
+            Ground::Light => "light",
+            Ground::Dark => "dark",
+        }
+    }
+
+    fn of(scheme: &Scheme) -> Ground {
+        match scheme.info.get(scheme.shown).map(|info| (info.light, info.dark)) {
+            Some((true, false)) => Ground::Light,
+            Some((false, true)) => Ground::Dark,
+            _ => Ground::Any,
+        }
+    }
+}
+
+/// What was done in the body.
+enum Act {
+    Show(usize),
+    Ground(Ground),
+    Rename(String),
+    /// The renaming is over without another name.
+    Keep,
+    On(usize),
+    Color(u16, Turn<Rgba>),
+}
+
+fn count(scheme: &Scheme) -> usize {
+    scheme.palettes.palettes().len()
+}
 
 fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    let _ = (edit, ui, cx);
+    let words = Env::of(ui).words::<PalettesWords>();
+    let scheme = edit.layers.color.palettes_here(cx, Look::of(ui));
+    let state = &mut edit.panels.palettes;
+    state.scheme.clone_from(&scheme);
+    let Some(scheme) = scheme else { return };
+    let lines = scheme.palettes.rows();
+    let on = state.on.filter(|row| *row < lines);
+    state.open = state.open.filter(|row| *row < lines);
+    state.renaming = state.renaming.filter(|(palette, _)| *palette == scheme.shown && *palette < count(&scheme));
+
+    let (acts, pressed) = panel::body_and_foot(
+        ui,
+        "edit.palettes",
+        |ui| {
+            let mut acts = Vec::new();
+            ui.add_space(part::M);
+            Section::bare(ui, "palettes.which", |ui| which(ui, &scheme, &mut state.renaming, &words, &mut acts));
+            Section::bare(ui, "palettes.colors", |ui| colors(ui, &scheme, (on, &mut state.open), &words, &mut acts));
+            acts
+        },
+        |ui| {
+            let left = vec![
+                HeadIcon::new("add", Icon::Plus, words.add_color.as_str()),
+                HeadIcon::new("copy", Icon::Copy, words.duplicate_palette.as_str()).off(count(&scheme) == 0),
+            ];
+            let right = vec![HeadIcon::new("delete", Icon::Trash, words.delete_color.as_str()).off(on.is_none())];
+            panel::foot(ui, left, right)
+        },
+    );
+
+    let shown = scheme.shown;
+    for act in acts {
+        match act {
+            Act::Show(palette) => edit.layers.color.show_palette(palette),
+            Act::Ground(ground) => {
+                // A window in dark colors begins with the first dark palette: another mark is not to change which one shows.
+                edit.layers.color.show_palette(shown);
+                cx.run("colorPalette.setPalette", scheme.params(json!({ "palette": shown, "background": ground.id() })));
+            }
+            Act::Rename(name) => {
+                state.renaming = None;
+                cx.run("colorPalette.setPalette", scheme.params(json!({ "palette": shown, "name": name })));
+            }
+            Act::Keep => state.renaming = None,
+            Act::On(row) => state.on = Some(row),
+            Act::Color(row, turn) => {
+                let set = |color: Rgba| scheme.params(json!({ "palette": shown, "index": row, "color": color.hex() }));
+                follow(cx, words.edit_color.as_str(), turn, |color| CommandRef::with_params("colorPalette.setColor", set(color)));
+            }
+        }
+    }
+    match pressed {
+        Some("add") => {
+            state.on = Some(lines);
+            cx.run("colorPalette.addColor", scheme.params(json!({ "color": swatch::first(lines).hex() })));
+        }
+        Some("copy") => {
+            edit.layers.color.show_palette(count(&scheme));
+            cx.run("colorPalette.addPalette", scheme.params(json!({ "copyFrom": shown })));
+        }
+        Some("delete") => {
+            if let Some(row) = on {
+                state.open = None;
+                cx.run("colorPalette.removeColor", scheme.params(json!({ "index": row })));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The name of the palette `nth`.
+fn name_of(scheme: &Scheme, nth: usize, words: &PalettesWords) -> String {
+    let own = scheme.info.get(nth).and_then(|info| info.name.clone());
+    own.unwrap_or_else(|| words.numbered.as_str().replace("{number}", &(nth + 1).to_string()))
+}
+
+/// The palette that shows, or the field for its new name, and the backgrounds it is for.
+fn which(ui: &mut Ui, scheme: &Scheme, renaming: &mut Option<(usize, bool)>, words: &PalettesWords, acts: &mut Vec<Act>) {
+    let none = count(scheme) == 0;
+    let rect = panel::one(ui);
+    if let Some((palette, held)) = renaming {
+        let id = ui.scope_id().with(("palettes.name", *palette));
+        let now = name_of(scheme, *palette, words);
+        let out = kit::typed(ui, rect, id, words.rename_palette.as_str(), &now, "", !*held);
+        let over = out.escaped || (*held && !out.has_focus) || (out.has_focus && kit::typing_ended(ui.ctx()));
+        *held |= out.has_focus;
+        if let Some(name) = out.entered {
+            acts.push(Act::Rename(name.trim().to_string()));
+        } else if over {
+            acts.push(Act::Keep);
+        }
+    } else {
+        let choices: Vec<Choice<usize>> = (0..count(scheme)).map(|nth| Choice::new(nth, name_of(scheme, nth, words))).collect();
+        let now = (!none).then_some(&scheme.shown);
+        if let Some(palette) = List::new(words.palette.as_str(), now, &choices).off(none).show(ui, rect) {
+            acts.push(Act::Show(palette));
+        }
+    }
+    let grounds = [(Ground::Any, &words.any), (Ground::Light, &words.light), (Ground::Dark, &words.dark)];
+    let grounds = grounds.map(|(ground, name)| Segment::words(ground, name.as_str()).off(none));
+    let rect = panel::one(ui);
+    if let Some(ground) = panel::segments(ui, rect, (!none).then(|| Ground::of(scheme)), &grounds) {
+        acts.push(Act::Ground(ground));
+    }
+}
+
+/// `#RRGGBB` without its sign, and how opaque a color is that lets something through.
+fn code(color: Rgba) -> String {
+    let code = format!("{:02X}{:02X}{:02X}", color.r, color.g, color.b);
+    if color.a == u8::MAX { code } else { format!("{code}  {:.0} %", f32::from(color.a) / f32::from(u8::MAX) * 100.0) }
+}
+
+/// The colors of the palette that shows. Only the rows one sees are drawn: a palette can have thousands.
+fn colors(ui: &mut Ui, scheme: &Scheme, (on, open): (Option<usize>, &mut Option<usize>), words: &PalettesWords, acts: &mut Vec<Act>) {
+    let colors = scheme.palettes.palette(scheme.shown).unwrap_or_default();
+    if colors.is_empty() {
+        panel::empty(ui, words.colors.as_str());
+        return;
+    }
+    let look = Look::of(ui);
+    let last = colors.len().saturating_sub(1).to_string();
+    let number = kit::lay(ui.painter(), &last, font(part::TEXT), look.quiet).size().x.max(part::L);
+    panel::list(ui, |ui| {
+        let (top, high, seen) = (ui.cursor().top(), part::row(), ui.clip_rect());
+        let above = colors.iter().enumerate().take_while(|(nth, _)| top + (*nth + 1) as f32 * high < seen.top()).count();
+        let shows = |nth: usize| top + nth as f32 * high <= seen.bottom();
+        ui.allocate_space(vec2(ui.available_width(), above as f32 * high));
+        let mut drawn = above;
+        for (nth, color) in colors.iter().enumerate().skip(above).take_while(|(nth, _)| shows(*nth)) {
+            drawn += 1;
+            color_row(ui, (nth, *color, number), scheme, (on, &mut *open), words, acts);
+        }
+        ui.allocate_space(vec2(ui.available_width(), colors.len().saturating_sub(drawn) as f32 * high));
+    });
+}
+
+/// One color: its number, in a column `number` wide, its swatch, its name and its code.
+fn color_row(
+    ui: &mut Ui,
+    (nth, color, number): (usize, Rgba, f32),
+    scheme: &Scheme,
+    (on, open): (Option<usize>, &mut Option<usize>),
+    words: &PalettesWords,
+    acts: &mut Vec<Act>,
+) {
+    let look = Look::of(ui);
+    let name = scheme.names.get(nth).cloned().flatten().unwrap_or_else(|| words.color.as_str().to_string());
+    let code = code(color);
+    let place = Cell::new(Rect::NOTHING);
+    let paint = |ui: &Ui, rect: Rect| {
+        place.set(rect);
+        kit::say(ui, rect.left_center(), Align2::LEFT_CENTER, &nth.to_string(), font(part::TEXT), look.quiet);
+    };
+    let row = Row::new(("palettes.color", nth), &name).quiet(&code).on(on == Some(nth)).paint(number + part::S + part::SWATCH, &paint);
+    if row.show(ui).1.is_some() {
+        acts.push(Act::On(nth));
+    }
+    let at = place.get();
+    let at = Rect::from_min_max(pos2(at.right() - part::SWATCH, at.top()), at.max);
+    let shade = swatch::shade(color);
+    let button = ui.push_id(("palettes.swatch", nth), |ui| panel::swatch(ui, at, words.edit_color.as_str(), shade, false)).inner;
+    if button.clicked() {
+        acts.push(Act::On(nth));
+        *open = (*open != Some(nth)).then_some(nth);
+    }
+    let Ok(row) = u16::try_from(nth) else { return };
+    if *open == Some(nth) {
+        let mut stays = true;
+        let turns = popover::of_row(ui, &button, &mut stays, row, color);
+        acts.extend(turns.into_iter().map(|turn| Act::Color(row, turn)));
+        if !stays {
+            *open = None;
+        }
+    }
+}
+
+/// The rows behind the three dots.
+fn rows(edit: &Edit, ui: &Ui) -> Vec<MenuRow> {
+    let words = Env::of(ui).words::<PalettesWords>();
+    let count = edit.panels.palettes.scheme.as_ref().map_or(0, count);
+    vec![
+        MenuRow::new(RENAME, words.rename_palette.as_str()).off(count == 0),
+        MenuRow::new(DARK, words.dark_palette.as_str()).off(count == 0),
+        MenuRow::new(DELETE, words.delete_palette.as_str()).off(count < 2),
+    ]
+}
+
+fn picked(edit: &mut Edit, row: &'static str, cx: &mut PlaceCx<'_>) {
+    let state = &mut edit.panels.palettes;
+    let Some(scheme) = &state.scheme else { return };
+    let shown = scheme.shown;
+    match row {
+        RENAME => state.renaming = Some((shown, false)),
+        DARK => {
+            edit.layers.color.show_palette(count(scheme));
+            cx.run("color.generateDarkPalette", scheme.params(json!({ "palette": shown })));
+        }
+        DELETE => {
+            edit.layers.color.show_palette(shown.saturating_sub(1));
+            cx.run("colorPalette.removePalette", scheme.params(json!({ "palette": shown })));
+        }
+        _ => {}
+    }
 }
