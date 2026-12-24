@@ -24,7 +24,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Included File",
             [],
             None,
-            "{include: string (a name from font.features.includedFiles), code: string (its whole text), version?: string (that of the text the change began from; when the file was changed on disk in between, writing it asks for force)} change the text of an included file, one undo step. The file is not written: previews, checks and exports read the changed text, and the document has unsaved changes until font.features.writeIncluded. The lines keep the ends they have in the file. Refused for a file that cannot be written → {include, changed: bool}",
+            "{include: string (a name from font.features.includedFiles), code: string (its whole text), version?: string (that of the text the change began from; when the file was changed on disk in between, writing it asks for force), document?: number (the session id of the document whose code includes it; default the active one)} change the text of an included file, one undo step. The file is not written: previews, checks and exports read the changed text, and the document has unsaved changes until font.features.writeIncluded. The lines keep the ends they have in the file. Refused for a file that cannot be written → {include, changed: bool (the text differs from the file)}",
             has_doc,
             set
         ),
@@ -33,7 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Write Included Files",
             [],
             None,
-            "{includes?: [string] (names of changed files; default all), force?: bool | [string] (the files to replace although they changed on disk since they were read here; true: any)} write the changed texts of included files to disk. Every file is checked first, so a refusal writes nothing → {written: [string], unwritten: [string]}",
+            "{includes?: [string] (names of changed files; default all), force?: bool | [string] (the files to replace although they changed on disk since they were read here; true: any)} write the changed texts of included files to disk. Every file is checked first, so a refusal writes nothing; when a file cannot be written all the same, the error names it and those that were written → {written: [string], unwritten: [string]}",
             has_doc,
             write
         )

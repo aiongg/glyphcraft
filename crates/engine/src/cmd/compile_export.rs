@@ -8,7 +8,7 @@ use base64::Engine as _;
 use glyphcraft_compile::{Flavour, Options};
 use serde_json::{Value, json};
 
-use super::compile::{self, Dest, Pick, Report, Request, Sink};
+use super::compile::{self, Dest, FontSource, Pick, Report, Request, Sink};
 use super::export_check::{self, Build};
 use super::export_settings::{self, Tab};
 use super::test_install::{self, Built};
@@ -124,7 +124,7 @@ fn export_static(s: &mut Session, p: &Value) -> Result<Value> {
     let subjects = [export_check::subject(s, doc, Build::Static { jobs: &jobs, req: &req })?];
     export_check::refuse_names(&subjects)?;
     let mut sink = Sink::new(&req.dest, true, s.export_outside())?;
-    compile::build(&doc.font, &doc.title, doc.path.as_deref(), s.glyph_data_of(doc)?, &jobs, &req, &mut sink, &mut report)
+    compile::build(&doc.font, FontSource::of(doc), s.glyph_data_of(doc)?, &jobs, &req, &mut sink, &mut report)
         .map_err(|e| export_check::refusal(&subjects, Some(e)))?;
     if report.fonts.is_empty() {
         return Err(compile::nothing_built(&report));
@@ -310,7 +310,7 @@ fn export_all(s: &mut Session, v: &Value) -> Result<Value> {
         let (_, sink) = sinks.get_mut(at).ok_or_else(|| EngineError::Internal("Export All lost a sink".into()))?;
         let mut report = Report { skipped: dropped.clone(), ..Report::default() };
         if !jobs.is_empty() {
-            compile::build(&doc.font, &doc.title, doc.path.as_deref(), s.glyph_data_of(doc)?, jobs, req, sink, &mut report)
+            compile::build(&doc.font, FontSource::of(doc), s.glyph_data_of(doc)?, jobs, req, sink, &mut report)
                 .map_err(|e| export_check::refusal(&subjects, Some(e)))?;
         }
         warnings.append(&mut report.warnings);

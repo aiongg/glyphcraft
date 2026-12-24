@@ -138,6 +138,8 @@ pub struct ViewState {
     pub changed_on_disk: Option<crate::dialogs::changed_on_disk::Asked>,
     /// The questions asked before a save that leaves data out and before opening a font collection.
     pub file_questions: file_questions::FileQuestions,
+    /// The texts typed in included feature files and not given to their documents yet, by the slot they are typed in.
+    pub typed_files: egui::IdMap<crate::places::features::included::Typed>,
     /// What the person's last export reported, and whether its window shows.
     pub export_results: export_results::ExportResults,
     /// What opening the documents reported, and whether the notice and the list show.
@@ -223,6 +225,7 @@ impl Default for ViewState {
             settings: Default::default(),
             changed_on_disk: None,
             file_questions: Default::default(),
+            typed_files: Default::default(),
             export_results: Default::default(),
             open_report: Default::default(),
             unsaved_shown: Default::default(),
@@ -616,6 +619,9 @@ impl GlyphCraftApp {
                 }
                 if ask_files && self.picks.ask(&self.host, &self.session, &command) {
                     return Ok(json!({ "picker": true }));
+                }
+                if origin == Origin::Person && matches!(command.id.as_str(), "file.save" | "file.saveAs") {
+                    crate::places::features::included::keep_typed(self);
                 }
                 if ask_files
                     && origin == Origin::Person

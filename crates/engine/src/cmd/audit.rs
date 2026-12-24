@@ -1254,11 +1254,7 @@ fn compile_sources(t: &mut Target, run: &Run, ex: &mut Examined) {
         return;
     }
     let path = |i: usize| t.fonts.get(i).and_then(|f| f.get("path")).and_then(Value::as_str).map(std::path::PathBuf::from);
-    let options = |s: &Src| {
-        let mut options = super::compile::source_options(path(s.font).as_deref());
-        options.include_texts = s.include_texts.clone();
-        options
-    };
+    let options = |s: &Src| super::compile::source_options(path(s.font).as_deref(), &s.include_texts);
     let sources: Vec<(Arc<Font>, glyphcraft_compile::Options)> = t.srcs.iter().filter(|s| s.source).map(|s| (s.model.clone(), options(s))).collect();
     for (font, options) in sources {
         let (instances, notes) = EngineServices::default().compile_all(&font, &options, &flavours);
