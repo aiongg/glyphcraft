@@ -11,7 +11,7 @@ use serde_json::json;
 use super::eye::Eye;
 use super::texts::{At, Own, RECORD, Stack, Text, followed};
 use crate::places::shared::rulers;
-use crate::places::testing::{chord, enter, font, found, go, kept, key, masters, press, rect, sides, steps, window};
+use crate::places::testing::{chord, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, sides, steps, window};
 use crate::testing::TestApp;
 
 fn items(text: &str) -> Vec<Item> {
@@ -448,8 +448,17 @@ fn a_font_shows_as_it_was_left() {
 fn texts_of_another_script_give_way_to_words_of_the_font() {
     let mut stack = Stack::default();
     let doc = crate::places::shared::doc::Doc::none();
+    let drawn = |text: &str, empty: &str| {
+        let codes = |text: &str| text.chars().map(u32::from).collect::<Vec<u32>>();
+        let mut s = crate::places::testing::font_of(&codes(text), &codes(empty));
+        crate::places::shared::doc::Doc::read(&mut s, None).unwrap()
+    };
+    for (doc, foreign) in [(drawn("Told", "hursay"), true), (drawn("", "Thursday"), false), (drawn("hursday", "T"), false)] {
+        stack.read(&json!({"texts": [{"text": "Thursday"}]}), &doc);
+        assert_eq!(stack.foreign(&doc), foreign, "letters without a drawing are lacking once some have one");
+    }
     stack.read(&json!({"texts": [{"text": "hamburg"}]}), &doc);
-    assert!(stack.foreign() && stack.made());
+    assert!(stack.foreign(&doc) && stack.made());
     stack.words(&json!({"texts": [{"text": "hamburg"}]}), &doc);
     assert!(!stack.made());
     let id = stack.mine()[0].id;
@@ -458,6 +467,32 @@ fn texts_of_another_script_give_way_to_words_of_the_font() {
     assert!(!stack.made() && stack.noted().is_none(), "a size that fits is no change of the person's");
     stack.look(id, |text| text.size = 90.0);
     assert!(stack.made());
+}
+
+/// The word a font is shown with is not among the texts a save writes, unless somebody wrote in it or it stands alone.
+#[test]
+fn a_word_nobody_wrote_is_not_kept_beside_a_text() {
+    let doc = crate::places::shared::doc::Doc::none();
+    let kept = |stack: &Stack| {
+        let texts = stack.noted().unwrap()["texts"].clone();
+        texts.as_array().unwrap().iter().map(|text| text["text"].as_str().unwrap().to_string()).collect::<Vec<String>>()
+    };
+    let mut stack = Stack::default();
+    stack.words(&json!({"texts": [{"text": "Thursday"}]}), &doc);
+    let id = stack.mine()[0].id;
+    stack.look(id, |text| text.size = 90.0);
+    assert_eq!(kept(&stack), ["Thursday"]);
+    stack.add(0, Text::new(items("Told"), At::default(), 120.0), None).unwrap();
+    assert_eq!(kept(&stack), ["Told"]);
+    let mut again = Stack::default();
+    again.read(&stack.saved(), &doc);
+    assert_eq!((again.mine().len(), again.mine()[0].given), (2, true), "going to another font and back loses nothing");
+    stack.write(id, 0, |text| {
+        let _ = text.replace(0..0, items("a"));
+    });
+    assert_eq!(kept(&stack), ["aThursday", "Told"]);
+    assert!(stack.undo(0));
+    assert_eq!(kept(&stack), ["Told"]);
 }
 
 #[test]
@@ -469,6 +504,57 @@ fn choosing_tools_changes_neither_the_texts_nor_the_font() {
     }
     assert_eq!((sides(&t, "n", 0), t.app.session.active().unwrap().history.undo.len()), before);
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], "edit");
+}
+
+/// A weight between two drawings shows with a drawing tool as with the others. Who draws on a letter there is offered a
+/// drawing of it, which opens; a second time it is the same one.
+#[test]
+fn a_weight_between_two_drawings_shows_and_offers_a_drawing() {
+    let drawn =
+        |t: &TestApp| t.app.session.font().unwrap().glyph("n").unwrap().layers.iter().filter(|l| !l.info.attrs.coordinates.is_empty()).count();
+    let weight = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.weight;
+    for tool in ["v", "p", "o"] {
+        let mut t = edit_of(with_text("n", 400.0));
+        let middle = on_screen(&t, 250.0, 250.0);
+        key(&mut t, tool, json!({}));
+        for _ in 0..2 {
+            key(&mut t, "2", json!({}));
+            t.frames(6);
+            assert_eq!(weight(&t), 1, "{tool}");
+            assert!(found(&mut t, "Draw Medium here").is_none(), "{tool}: only when one tries to draw");
+            click(&mut t, middle);
+            press(&mut t, "Draw Medium here");
+            t.frames(8);
+            assert_eq!(drawn(&t), 1, "{tool}");
+            assert_ne!(weight(&t), 1, "{tool}: it shows with the weight it belongs to");
+        }
+        assert!(draws_between(&t), "{tool}: the new drawing is the one on the canvas");
+    }
+}
+
+/// Whether today's canvas shows a drawing between two weights.
+fn draws_between(t: &TestApp) -> bool {
+    let font = t.app.session.font().unwrap();
+    let shown = crate::shell::masters::shown_layer(font, &t.app.view.layers, font.glyph("n").unwrap());
+    shown.is_some_and(|layer| !layer.info.attrs.coordinates.is_empty())
+}
+
+/// Space with a drag moves the view while a drawing tool is on, and nothing of the letter.
+#[test]
+fn space_moves_the_view_under_a_drawing_tool() {
+    for tool in ["v", "p", "o", "r"] {
+        let mut t = edit_of(with_text("hno", 300.0));
+        key(&mut t, tool, json!({}));
+        let (before, done) = (on_screen(&t, 50.0, 500.0), t.app.session.active().unwrap().history.undo.len());
+        for i in 1..=2 {
+            let from = on_screen(&t, 50.0, 500.0);
+            drag_with_space(&mut t, from, from + egui::vec2(40.0, 30.0));
+            let by = on_screen(&t, 50.0, 500.0) - before;
+            assert!((by - i as f32 * egui::vec2(40.0, 30.0)).length() < 1.0, "{tool}: {by:?}");
+        }
+        assert_eq!(t.app.session.active().unwrap().history.undo.len(), done, "{tool}");
+        assert_eq!(held(&t), "n");
+    }
 }
 
 #[test]

@@ -8,23 +8,25 @@ mod options;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::behavior::CanvasView;
 use craft::ui::runtime::env::{Env, Label};
-use egui::{Key, Order, PointerButton, Ui};
+use egui::{Align, Key, Layout, Order, PointerButton, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use self::options::{Hints, note_tool};
 use super::color::gaps;
+use super::eye::Eye;
 use super::hit::Hit;
 use super::texts::Spot;
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
-use super::{Canvas, EditWords};
+use super::{Canvas, EditWords, letter_area};
 use crate::app::catalog::SELECT_TOOL;
 use crate::canvas::hinting::INSTRUCTOR;
 use crate::places::draw::{Draw, select_tool, selects};
-use crate::places::kit::{Hint, Icon};
+use crate::places::kit::{self, Hint, Icon};
 use crate::places::shared::store::View;
 use crate::places::shared::weights::Weight;
-use crate::places::tokens::{Look, gap};
+use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{Place, PlaceCx, Press, inset};
 
 /// Letters can be drawn from this many points per em on the screen on: their points can still be told apart. Smaller
@@ -65,6 +67,8 @@ pub const DEF: ToolDef = ToolDef {
             hints: Hints::default(),
             lit: false,
             note: "annotationText",
+            tried: None,
+            left: None,
         })
     },
 };
@@ -109,6 +113,19 @@ struct Outline {
     lit: bool,
     /// The tool for notes that was on last.
     note: &'static str,
+    /// The letter and the weight between two drawings one tried to draw at.
+    tried: Option<(Arc<str>, usize)>,
+    /// How today's canvas was left in the last pass.
+    left: Option<Left>,
+}
+
+/// The view of today's canvas at the end of a pass, and what it was made from.
+struct Left {
+    held: Spot,
+    eye: Eye,
+    view: CanvasView,
+    /// Its hand or its zoom was on.
+    moves: bool,
 }
 
 /// The button that stands for a tool of today's canvas.
@@ -121,6 +138,16 @@ fn button_of(tool: &str) -> Option<&'static str> {
     }
     let named = BEHIND.iter().find(|(_, behind)| *behind == tool).map(|(button, _)| *button);
     named.or_else(|| selects(tool).then_some("select"))
+}
+
+/// Whether the weight one holds lies between two drawings and has none of its own.
+fn is_between(cx: &PlaceCx<'_>) -> bool {
+    cx.view.weight().is_some_and(|weight| weight.drawn.is_none())
+}
+
+/// Whether today's canvas moves its view with the pointer now: while Space or Ctrl+Space is held.
+fn moves(cx: &mut PlaceCx<'_>) -> bool {
+    matches!(cx.old_window().tools.toolbox.active_id(), "hand" | "zoom")
 }
 
 /// Whether the held letter has a drawing at the weight one holds. A font may leave a letter out of a weight it draws; then
@@ -169,10 +196,14 @@ impl Outline {
     }
 
     /// Points today's canvas at the held letter. `true` when it can be drawn where it stands in this pass. What says no for
-    /// longer than a pass: a character the font lacks, a letter no weight has a drawing of, and one too small to aim at.
+    /// longer than a pass: a character the font lacks, a letter no weight has a drawing of, one too small to aim at, and a
+    /// weight between two drawings.
     fn point(&mut self, ui: &Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>) -> bool {
         let Some((line, letter)) = canvas.held() else { return false };
         if letter.missing.is_some() || *cx.focus.glyph != *letter.name || line.view.weight != cx.focus.weight {
+            return false;
+        }
+        if is_between(cx) {
             return false;
         }
         let weight = cx.focus.weight;
@@ -191,6 +222,64 @@ impl Outline {
             ui.ctx().request_repaint();
         }
         shows
+    }
+
+    /// Takes over what the hand or the zoom of today's canvas did to its view: that arrives after the pass one dragged in.
+    fn take_view(&mut self, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let Some(left) = self.left.take() else { return };
+        let same = canvas.held_spot() == Some(left.held) && canvas.eye == left.eye;
+        if !same || !(left.moves || moves(cx)) {
+            return;
+        }
+        let app = cx.old_window();
+        let (view, top) = (app.view.canvas, app.models.canvas.glyph.as_ref().map(|g| g.ascender));
+        if view.zoom == left.view.zoom && view.center == left.view.center {
+            return;
+        }
+        let mut eye = canvas.eye;
+        if let (Some(top), Some((line, letter))) = (top, canvas.held()) {
+            eye.take_back(&view, line, letter, top);
+        }
+        canvas.eye = eye;
+    }
+
+    /// A press holds the letter, and comes near to one that is too small to draw. A letter that is small or has nothing
+    /// drawn is pressed anywhere in its room, others beside their black by a double click.
+    fn press(&self, pointer: &Pointer, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        if matches!(pointer.phase, Phase::Click | Phase::Double)
+            && let Some(hit) = &pointer.hit
+        {
+            let line = canvas.laid.lines.get(hit.line);
+            let empty = line.zip(hit.letter).and_then(|(line, at)| line.letters.get(at)).is_some_and(|letter| letter.drawn.bounds.is_none());
+            let small = line.is_some_and(|line| canvas.points(line) < AIM);
+            let Some(spot) = spot_at(hit, canvas, pointer.phase == Phase::Double || empty || small) else { return };
+            canvas.hold(spot, cx);
+            if canvas.held().is_some_and(|(line, _)| canvas.points(line) < AIM) {
+                canvas.approach();
+            }
+        }
+    }
+
+    /// Offers a drawing at a weight between two drawings, under the letter one tried to draw there.
+    fn offer_drawing(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let here = self.tried.as_ref().is_some_and(|(glyph, weight)| *glyph == cx.focus.glyph && *weight == cx.focus.weight);
+        let Some(weight) = cx.view.weight().filter(|weight| here && weight.drawn.is_none()).map(|weight| weight.name.clone()) else { return };
+        let Some((line, letter)) = canvas.held() else { return };
+        let area = letter_area(line, letter);
+        let foot = canvas.eye.to_screen(((area.x0 + area.x1) / 2.0, area.y1).into());
+        let words = word(ui, |w| &w.draw_here).replace("{weight}", &weight);
+        let wide = kit::lay(ui.painter(), &words, font(size::TEXT), Look::of(ui).text).size().x + 2.0 * gap::M;
+        let room = vec2(wide, size::control() + 2.0);
+        let desk = canvas.desk().shrink(gap::M);
+        let x = (foot.x - room.x / 2.0).min(desk.right() - room.x).max(desk.left());
+        let y = (foot.y + gap::S).min(desk.bottom() - room.y).max(desk.top());
+        let pressed = kit::part(ui, Rect::from_min_size(pos2(x, y), room), "draw here", Layout::left_to_right(Align::Center), |ui| {
+            kit::button(ui, &words, true, true).clicked()
+        });
+        if pressed {
+            self.tried = None;
+            canvas.layers.draw_between(ui, cx);
+        }
     }
 }
 
@@ -217,6 +306,7 @@ impl Tool for Outline {
         self.show_for("", cx);
         Place::settle(&mut self.draw);
         (self.button, self.seen, self.ready, self.waits) = (None, None, false, 0);
+        (self.tried, self.left) = (None, None);
     }
 
     fn button(&self) -> Option<&'static str> {
@@ -238,24 +328,17 @@ impl Tool for Outline {
                 self.show_for(button, cx);
             }
         }
+        self.take_view(canvas, cx);
         self.ready = self.point(ui, canvas, cx);
     }
 
-    /// Only while the canvas does not draw: a press holds the letter, and comes near to one that is too small to draw. A
-    /// letter that is small or has nothing drawn is pressed anywhere in its room, others beside their black by a double
-    /// click.
+    /// Only while the canvas does not draw. A press or a drag that stays with the held letter is a try to draw it.
     fn pointer(&mut self, _: &Ui, pointer: &Pointer, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        if matches!(pointer.phase, Phase::Click | Phase::Double)
-            && let Some(hit) = &pointer.hit
-        {
-            let line = canvas.laid.lines.get(hit.line);
-            let empty = line.zip(hit.letter).and_then(|(line, at)| line.letters.get(at)).is_some_and(|letter| letter.drawn.bounds.is_none());
-            let small = line.is_some_and(|line| canvas.points(line) < AIM);
-            let Some(spot) = spot_at(hit, canvas, pointer.phase == Phase::Double || empty || small) else { return };
-            canvas.hold(spot, cx);
-            if canvas.held().is_some_and(|(line, _)| canvas.points(line) < AIM) {
-                canvas.approach();
-            }
+        let held = canvas.held_spot();
+        self.press(pointer, canvas, cx);
+        let ends = matches!(pointer.phase, Phase::Click | Phase::Double | Phase::Drop);
+        if ends && held.is_some() && canvas.held_spot() == held && is_between(cx) {
+            self.tried = Some((Arc::clone(&cx.focus.glyph), cx.focus.weight));
         }
     }
 
@@ -271,6 +354,7 @@ impl Tool for Outline {
 
     fn over(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         if !self.ready {
+            self.offer_drawing(ui, canvas, cx);
             return;
         }
         let laid = Rc::clone(&canvas.laid);
@@ -301,6 +385,7 @@ impl Tool for Outline {
             canvas.eye.take_back(&after, line, letter, top);
             ui.ctx().request_repaint();
         }
+        self.left = Some(Left { held, eye: canvas.eye, view: after, moves: moves(cx) });
         // Another letter of any text opens with a click on it or a double click in its room, while one selects.
         let app = cx.old_window();
         if !selects(app.view.tool) {
