@@ -68,6 +68,10 @@ pub enum Icon {
     SmallFigures,
     /// Letters drawn as one.
     Joined,
+    /// One that stands alone though it could follow others.
+    Broken,
+    /// Something is missing.
+    Warning,
     /// The place on a letter where marks sit.
     Anchor,
     /// A letter with its mark.
@@ -131,6 +135,8 @@ impl Icon {
             Icon::SmallCaps => "small-caps",
             Icon::SmallFigures => "small-figures",
             Icon::Joined => "ligature",
+            Icon::Broken => "link-broken",
+            Icon::Warning => "warning",
             Icon::Anchor => "anchor",
             Icon::Marks => "marks",
             Icon::Language => "language",
@@ -206,6 +212,8 @@ mod tests {
             Icon::SmallCaps,
             Icon::SmallFigures,
             Icon::Joined,
+            Icon::Broken,
+            Icon::Warning,
             Icon::Anchor,
             Icon::Marks,
             Icon::Language,
