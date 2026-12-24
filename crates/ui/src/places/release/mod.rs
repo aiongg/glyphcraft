@@ -12,7 +12,7 @@
 //! | [`parts`] | what the pages are made of |
 //! | [`work`] | exports and checks on threads of their own |
 //!
-//! Drawing shows today's panel of the checks.
+//! Checks shows the list of the panel Checks of Edit ([`checks`]), with the faults of the files that would be written.
 
 use std::path::PathBuf;
 
@@ -20,10 +20,10 @@ use craft::ui::runtime::env::Env;
 use egui::{Key, Layout, Response, Ui};
 use serde_json::{Value, json};
 
+use super::edit::checks::{self, Checks};
 use super::kit::{self, Hint};
 use super::tokens::gap;
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, inset};
-use crate::shell::dock::PanelId;
 use names::Named;
 use parts::Stand;
 use work::Checked;
@@ -41,8 +41,11 @@ craft::ui::words! {
     pub struct ReleaseWords {
         /// The place's name in the bar.
         title: "glyphcraftRelease.title" = "Release";
-        drawing: "glyphcraftRelease.drawing" = "Drawing";
-        drawing_state: "glyphcraftRelease.drawingState" = "Look for mistakes in the letters";
+        checks: "glyphcraftRelease.checks" = "Checks";
+        /// How the checks stand; a number follows.
+        faults: "glyphcraftRelease.faults" = "Faults:";
+        no_faults: "glyphcraftRelease.noFaults" = "No faults";
+        looking: "glyphcraftRelease.looking" = "Being looked at";
         key_part: "glyphcraftRelease.keyPart" = "go through the parts";
         key_write: "glyphcraftRelease.keyWrite" = "write the files";
         compare: "glyphcraftRelease.compare" = "What changed…";
@@ -59,7 +62,7 @@ fn title(ui: &Ui) -> String {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Page {
     Letters,
-    Drawing,
+    Checks,
     Lines,
     Names,
     Credits,
@@ -68,13 +71,13 @@ enum Page {
 }
 
 impl Page {
-    const ALL: [Page; 6] = [Page::Letters, Page::Drawing, Page::Lines, Page::Names, Page::Credits, Page::Files];
+    const ALL: [Page; 6] = [Page::Letters, Page::Checks, Page::Lines, Page::Names, Page::Credits, Page::Files];
 
     /// Its name in saved setups and on the control channel.
     fn id(self) -> &'static str {
         match self {
             Page::Letters => "letters",
-            Page::Drawing => "drawing",
+            Page::Checks => "checks",
             Page::Lines => "lines",
             Page::Names => "names",
             Page::Credits => "credits",
@@ -121,6 +124,8 @@ pub struct Release {
     letters: letters::Letters,
     lines: lines::Measured,
     names: Checked<(u64, u64), Result<Vec<Named>, String>>,
+    /// The list of the panel Checks of Edit, with the faults of the files.
+    checks: Checks,
 }
 
 impl Release {
@@ -152,9 +157,14 @@ impl Release {
                 let words = env.words::<lines::LinesWords>();
                 (words.title.as_str().to_string(), lines::stand(cx, self.lines.last(), &words))
             }
-            Page::Drawing => {
+            Page::Checks => {
                 let words = env.words::<ReleaseWords>();
-                (words.drawing.as_str().to_string(), (words.drawing_state.as_str().to_string(), Stand::Unknown))
+                let stand = match self.checks.count(cx) {
+                    Some(0) => (words.no_faults.as_str().to_string(), Stand::Done),
+                    Some(count) => (format!("{} {count}", words.faults.as_str()), Stand::Open),
+                    None => (words.looking.as_str().to_string(), Stand::Unknown),
+                };
+                (words.checks.as_str().to_string(), stand)
             }
             Page::Names => {
                 let words = env.words::<names::NamesWords>();
@@ -200,12 +210,17 @@ impl Place for Release {
         self.files.poll(ui, cx);
         let now = (cx.view.doc.id, cx.view.doc.revision);
         self.names.keep(cx, ui.ctx(), &now, "release names", names::read);
+        if self.page != Page::Checks {
+            self.checks.keep(ui.ctx(), cx, false);
+        }
         match self.page {
             Page::Letters => self.letters.page(ui, cx),
             Page::Lines => lines::page(ui, cx, &mut self.lines),
-            Page::Drawing => {
+            Page::Checks => {
                 let room = ui.max_rect();
-                kit::part(ui, room, "release.checks", Layout::top_down(egui::Align::Min), |ui| cx.old_panel(ui, PanelId::FontAudit));
+                let wide = room.width().min(parts::WIDTH);
+                let room = egui::Rect::from_min_size(room.min, egui::vec2(wide, room.height()));
+                kit::part(ui, room, "release.checks", Layout::top_down(egui::Align::Min), |ui| self.checks.show(ui, cx, true));
             }
             Page::Names => names::page(ui, cx, self.named()),
             Page::Credits => credits::page(ui, cx, self.named()),
@@ -250,7 +265,11 @@ impl Place for Release {
         }
     }
 
-    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, _: &mut PlaceCx<'_>) {
+    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
+        if tag == checks::FIXED {
+            self.checks.answer(out, cx);
+            return;
+        }
         self.files.answer(tag, out);
     }
 

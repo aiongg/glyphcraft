@@ -7,6 +7,7 @@
 //! | [`eye`] | the view: the one way between the canvas and the screen |
 //! | [`hit`] | what a point is on |
 //! | [`tool`] | what a tool is, and the list of them |
+//! | [`checks`] | what is wrong in the font: the panel, and the sign at the held letter |
 //! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
 //! | [`frame`] | the dock around the canvas: the rail and the panels |
 //! | [`outline`], [`typing`], [`space`], [`kern`], [`hand`] | the tools |
@@ -14,6 +15,7 @@
 //! [`Canvas`] is what every tool works on, [`Edit`] the place: it lays the canvas out, paints it, and hands events to the
 //! tool that is on.
 
+pub mod checks;
 pub mod color;
 pub mod eye;
 pub mod frame;
@@ -714,6 +716,7 @@ pub struct Edit {
     pressed: Option<(Pos2, Option<Hit>)>,
     /// The Text tool was chosen by its key, which may have written that letter too.
     by_key: bool,
+    checks: checks::Checks,
 }
 
 impl Default for Edit {
@@ -732,6 +735,7 @@ impl Default for Edit {
             left: Vec::new(),
             pressed: None,
             by_key: false,
+            checks: checks::Checks::default(),
         }
     }
 }
@@ -1056,6 +1060,12 @@ impl Place for Edit {
         }
         self.heads(ui, cx);
         self.head(ui, cx);
+        self.checks.arrive(ui.ctx(), draws, cx);
+        if draws && let Some((line, letter)) = self.canvas.held() {
+            let area = letter_area(line, letter);
+            let corner = self.canvas.eye.to_screen((area.x1, area.y1).into());
+            self.checks.sign(ui, corner, self.canvas.desk(), cx);
+        }
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
@@ -1172,6 +1182,10 @@ impl Place for Edit {
     }
 
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
+        if tag == checks::FIXED {
+            self.checks.answer(out, cx);
+            return;
+        }
         self.tool(|tool, canvas| tool.answer(tag, out, canvas, cx));
     }
 

@@ -85,6 +85,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+pub use cmd::audit::AuditMemory;
 pub use cmd::{CommandInfo, CommandSpec, command_specs, find_command};
 pub use detached::Detached;
 use glyph_renames::GlyphRenames;
