@@ -506,7 +506,7 @@ impl Places {
     }
 
     /// The place Escape leads to from the one that has the keys, when it is not the letters.
-    fn back(&self) -> Option<&'static PlaceDef> {
+    pub(super) fn back(&self) -> Option<&'static PlaceDef> {
         let second = self.on_second && self.second.is_some();
         self.back.filter(|(slot, place)| *slot == second && self.active().place != *place).and_then(|(_, place)| def(place))
     }
