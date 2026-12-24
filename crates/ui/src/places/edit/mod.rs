@@ -2391,7 +2391,7 @@ impl Place for Edit {
     /// The texts are given only once they are somebody's.
     fn work(&self) -> Vec<(&'static str, Value)> {
         let mut work: Vec<(&'static str, Value)> = self.tools.iter().flat_map(|tool| tool.work()).collect();
-        if self.font.is_some() && (self.canvas.stack.made() || self.canvas.stack.strip().is_some()) {
+        if self.font.is_some() && self.canvas.stack.made() {
             work.push(("edit.texts", self.canvas.stack.kept()));
         }
         work.push(("edit.own", self.text_panel.own()));
