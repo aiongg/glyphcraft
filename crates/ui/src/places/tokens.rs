@@ -323,6 +323,10 @@ pub mod part {
     pub fn field() -> f32 {
         26.0 + grown()
     }
+    /// A field of `lines` lines.
+    pub fn long(lines: usize) -> f32 {
+        field() + lines.saturating_sub(1) as f32 * super::size::line(LINE)
+    }
     /// A row of a list, a row of the tree of layers, and the row of the words over a list.
     pub fn row() -> f32 {
         28.0 + grown()
@@ -364,6 +368,8 @@ pub mod part {
     pub const STRIP_LEAST: f32 = 26.0;
     pub const STRIP_GLYPH: f32 = 20.0;
 
+    /// A line of words in a field of several lines.
+    const LINE: f32 = 18.0;
     /// How far the slot and the icons of a head stand out over the margin.
     pub const OUT: f32 = 6.0;
     /// The square with the picture of what is selected.
