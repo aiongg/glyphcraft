@@ -57,8 +57,8 @@ fn a_color_layer_is_added_in_one_step_and_leaves_the_drawing() {
     press(&mut t, "Add color layer");
     let font = t.app.session.font().unwrap();
     let glyph = font.glyph("n").unwrap();
-    assert_eq!((glyph.layers.len(), steps(&t)), (before + 1, done + 1));
-    assert_eq!(glyph.layers.iter().filter(|l| l.info.attrs.color_palette.is_some()).count(), 1);
+    assert_eq!((glyph.layers.len(), steps(&t)), (before + 2, done + 1), "one in each weight");
+    assert_eq!(glyph.layers.iter().filter(|l| l.info.attrs.color_palette.is_some()).count(), 2);
     assert!(glyph.layer(&font.masters[0].id).unwrap().info.attrs.is_empty());
 }
 

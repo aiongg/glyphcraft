@@ -47,7 +47,7 @@ const DONE_BY: &[(PanelId, &str)] = &[
     (PanelId::KerningGroupsEditor, "Pairs: the page of the groups"),
     (PanelId::GlyphMetrics, "Properties with the tool Space"),
     (PanelId::Stroke, "Properties: its section"),
-    (PanelId::Attributes, "Properties: its section"),
+    (PanelId::Attributes, "Properties: Fill and Stroke, and its section"),
     (PanelId::SmartComponent, "Properties: its section"),
     (PanelId::AnchorContext, "Properties: its section"),
     (PanelId::Selections, "Properties: its section"),
@@ -85,13 +85,13 @@ fn properties_has_the_sections_of_what_is_selected() {
         t.frames(4);
     };
     let light = t.app.session.font().unwrap().masters[0].id.clone();
-    assert!(!section(&mut t, "Stroke") && !section(&mut t, "Anchor Context") && !section(&mut t, "Attributes"));
+    assert!(!section(&mut t, "Join and ends") && !section(&mut t, "Anchor Context") && !section(&mut t, "Attributes"));
     run(&mut t, "path.setStroke", json!({"glyph": "n", "layer": light, "shapes": [0], "width": 40}));
     chord(&mut t, "a");
     t.frames(3);
-    assert!(section(&mut t, "Stroke"));
+    assert!(section(&mut t, "Join and ends"));
     assert!(!section(&mut t, "Stroke Height"), "it begins folded");
-    press(&mut t, "Stroke");
+    press(&mut t, "Join and ends");
     assert!(section(&mut t, "Stroke Height"));
 
     assert!(!t.app.view.panel_shows(PanelId::Selections));

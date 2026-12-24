@@ -3,8 +3,8 @@
 //!
 //! | Section | While |
 //! |---|---|
-//! | Stroke | a path with a stroke is selected |
-//! | Attributes | a path of a layer with colors of its own is selected |
+//! | Join and ends | a path with a stroke is selected |
+//! | Attributes | a path of a layer with colors of its own is selected; its fill, stroke and stops are `edit::color`'s |
 //! | Smart Component | a smart component is selected |
 //! | Anchor Context | an anchor with a context is selected |
 //! | Selections | always |
@@ -15,6 +15,7 @@ use egui::{Ui, vec2};
 use crate::app::GlyphCraftApp;
 use crate::panels::{anchor_context, attributes, selections, smart_component, stroke};
 use crate::places::PlaceCx;
+use crate::places::edit::EditWords;
 use crate::places::tokens::gap;
 use crate::shell::dock::{PanelId, PanelWords};
 
@@ -27,8 +28,9 @@ pub fn show(ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let smart = !palette.smart.components.is_empty();
     let context = palette.anchor_context.anchor.is_some() && palette.anchor_context.targets.is_some();
     if stroked {
-        // Draw's own section has the width and the ends of a line.
-        cx.folded_section(ui, "stroke", words.stroke.as_str(), |ui, cx| {
+        // The width stands in Draw's own section, and beside the color on a layer with colors.
+        let head = Env::of(ui).words::<EditWords>();
+        cx.folded_section(ui, "join", head.join.as_str(), |ui, cx| {
             airy(ui);
             let GlyphCraftApp { models, sent, .. } = cx.old_window();
             stroke::body(ui, stroke::Props { model: &models.palette.stroke, sent });
@@ -38,7 +40,7 @@ pub fn show(ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         cx.section(ui, "attributes", words.attributes.as_str(), None, false, |ui, cx| {
             airy(ui);
             let GlyphCraftApp { models, sent, .. } = cx.old_window();
-            attributes::body(ui, attributes::Props { model: &models.color.attributes, sent });
+            attributes::rest(ui, attributes::Props { model: &models.color.attributes, sent });
         });
     }
     if smart {

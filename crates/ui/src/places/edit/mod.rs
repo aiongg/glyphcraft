@@ -7,12 +7,14 @@
 //! | [`eye`] | the view: the one way between the canvas and the screen |
 //! | [`hit`] | what a point is on |
 //! | [`tool`] | what a tool is, and the list of them |
+//! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
 //! | [`frame`] | the dock around the canvas: the rail and the panels |
 //! | [`outline`], [`typing`], [`space`], [`kern`], [`hand`] | the tools |
 //!
 //! [`Canvas`] is what every tool works on, [`Edit`] the place: it lays the canvas out, paints it, and hands events to the
 //! tool that is on.
 
+pub mod color;
 pub mod eye;
 pub mod frame;
 pub mod hand;
@@ -30,9 +32,10 @@ pub mod typing;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::behavior::kurbo::Rect as Area;
+use craft::behavior::kurbo::{Affine, Rect as Area};
 use craft::ui::runtime::env::Env;
 use egui::{Align2, Event, Id, Key, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Stroke, Ui, vec2};
+use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
 use glyphcraft_engine::{DocState, font_record};
 use glyphcraft_model::Font;
 use glyphcraft_textlayout::Item;
@@ -58,6 +61,7 @@ use super::tokens::{Look, font, gap, size};
 use super::{Place, PlaceCx, PlaceDef, Press};
 use crate::app::catalog::SELECT_TOOL;
 use crate::app::timing::time;
+use crate::canvas::color::swatch;
 use crate::canvas::text::TEXT_TOOL;
 
 craft::ui::words! {
@@ -82,12 +86,15 @@ craft::ui::words! {
         line_spacing: "glyphcraftEdit.lineSpacing" = "Line spacing";
         weight: "glyphcraftEdit.weight" = "Weight";
         height_lines: "glyphcraftEdit.heightLines" = "Height lines";
+        in_color: "glyphcraftEdit.inColor" = "In color";
         move_up: "glyphcraftEdit.moveUp" = "Move up";
         move_down: "glyphcraftEdit.moveDown" = "Move down";
         remove: "glyphcraftEdit.remove" = "Remove text";
         new_text: "glyphcraftEdit.newText" = "New text";
         no_number: "glyphcraftEdit.noNumber" = "Not a number";
         full: "glyphcraftEdit.full" = "No room for another text";
+        /// How the lines of a stroke meet and end, and where it lies.
+        join: "glyphcraftEdit.join" = "Join and ends";
     }
 }
 
@@ -135,6 +142,8 @@ pub struct Canvas {
     pub paper: Option<Id>,
     /// What the Layers panel and the drawing share.
     pub layers: layers::Layers,
+    /// Whether a text has letters with colors, as it was laid out.
+    colors: Option<(Rc<Laid>, TextId, bool)>,
 }
 
 impl Canvas {
@@ -442,13 +451,60 @@ impl Canvas {
         }
     }
 
+    /// Whether a letter of a text has colors.
+    pub fn colored(&mut self, id: TextId, cx: &PlaceCx<'_>) -> bool {
+        if let Some((laid, text, colored)) = &self.colors
+            && Rc::ptr_eq(laid, &self.laid)
+            && *text == id
+        {
+            return *colored;
+        }
+        let font = &cx.view.doc.font;
+        let has = |name: &str| font.glyph(name).is_some_and(|g| glyph_color(g) != GlyphColor::None);
+        let colored = self.laid.lines.iter().filter(|line| line.text == id).any(|line| line.letters.iter().any(|l| has(&l.name)));
+        self.colors = Some((Rc::clone(&self.laid), id, colored));
+        colored
+    }
+
+    /// Finds the colors of the letters that show.
+    fn find_colors(&mut self, look: &Look, cx: &mut PlaceCx<'_>) {
+        self.layers.color.begin(look, cx);
+        let laid = Rc::clone(&self.laid);
+        let assets = cx.old_window().session.assets();
+        let (left, right) = (self.eye.paper.left(), self.eye.paper.right());
+        for line in laid.lines.get(laid.seen(&self.eye)).unwrap_or_default() {
+            let Some(master) = line.view.weight().and_then(|w| w.drawn.as_deref()) else { continue };
+            if self.stack.get(line.text).is_some_and(|text| text.black) {
+                continue;
+            }
+            // A letter may reach out of its room by an em.
+            let em = line.view.em();
+            for letter in line.letters.iter().filter(|l| l.missing.is_none()) {
+                let stage = self.eye.stage(line, letter.x);
+                if stage.point(-em, 0.0).x <= right && stage.point(letter.drawn.width + em, 0.0).x >= left {
+                    self.layers.color.art().letter(&letter.name, master, assets.as_ref());
+                }
+            }
+        }
+    }
+
     /// The letters that show, without the one today's canvas draws (`skip`).
     fn paint_letters(&self, painter: &Painter, look: &Look, ink: &Ink, skip: Option<Spot>) {
         let skip = skip.and_then(|spot| self.laid.find(spot));
         let seen = self.laid.seen(&self.eye);
         for (l, line) in self.laid.lines.iter().enumerate().skip(seen.start).take(seen.len()) {
+            let black = self.stack.get(line.text).is_some_and(|text| text.black);
+            let master = line.view.weight().and_then(|w| w.drawn.as_deref()).filter(|_| !black);
             for (_, letter) in line.letters.iter().enumerate().filter(|(i, _)| skip != Some((l, *i))) {
                 let stage = self.eye.stage(line, letter.x);
+                if letter.missing.is_none()
+                    && let Some(art) = master.and_then(|master| self.layers.color.found(&letter.name, master))
+                {
+                    let (at, scale) = (stage.point(0.0, letter.y), f64::from(stage.scale));
+                    let to_screen = Affine::new([scale, 0.0, 0.0, -scale, f64::from(at.x), f64::from(at.y)]);
+                    crate::canvas::color::paint::draw(painter, art, to_screen, swatch::text(look.ink));
+                    continue;
+                }
                 match letter.missing {
                     None => ink.letter(painter, &letter.drawn, stage.point(0.0, letter.y), stage.scale, look.ink),
                     Some(c) => {
@@ -747,6 +803,7 @@ impl Place for Edit {
         if let Some(name) = self.canvas.follow(types, cx) {
             self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
         }
+        self.canvas.layers.color.pass(cx);
         self.tool(|tool, canvas| tool.pass(ui, canvas, cx));
         if let Some(button) = self.tool_on().and_then(|tool| tool.button()) {
             self.button = button;
@@ -768,6 +825,7 @@ impl Place for Edit {
         if let Some(tool) = self.tools.get(self.on).filter(|_| !space) {
             tool.under(&painter, look, &self.canvas);
         }
+        time("colors", || self.canvas.find_colors(look, cx));
         time("letters", || self.canvas.paint_letters(&painter, look, ink, open));
         if !space {
             self.tool(|tool, canvas| tool.over(ui, canvas, cx));

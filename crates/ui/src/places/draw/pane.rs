@@ -224,7 +224,8 @@ impl Draw {
 
     /// The canvas shows another drawing than the one of the held weight: what it is, and the way back.
     fn way_back(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, layer: &Layer, words: &DrawWords) {
-        if layer.is_master_layer() {
+        // Edit says on which color layer one draws.
+        if layer.is_master_layer() || (self.in_edit && glyphcraft_engine::color::layers::kind(layer).is_some()) {
             return;
         }
         let Some((name, master)) = cx.view.weight().and_then(|w| Some((w.name.clone(), w.drawn.clone()?))) else { return };
