@@ -200,8 +200,6 @@ the ranking by speakers are the owner's decision; keep them.
   came without a key the window knows. Figures are the weights; `+ / , .` keep their own work.
 - **A search field owns what is typed for it.** `kit::find` takes the typing that comes in the pass of the press on it or of
   the `/` that asks for it, before it holds the keyboard. Use it for every field of that kind.
-- **A letter opens in Edit** (`Glyphs::open_letters`). Several stand side by side in the strip: `glyphs`, a list of names, in
-  what Edit is opened at. Only a Draw that already shows beside Glyphs takes the letters itself.
 - **Search** (`Order::search`) finds the letters a text means: by sign, name, code point and Unicode name (`alef`, `ka`), and
   the forms of a letter. `Order::find` adds in groups of their own what is built with the best one ("Built with l", over
   several levels, whichever part comes first) and, among letters without case, what stands on the same part. Lists of
@@ -259,6 +257,10 @@ the ranking by speakers are the owner's decision; keep them.
 
 ## Known limits
 
+- **One way leads to drawing** (`PlaceCx::open_in_edit`). A place hands it what the person looked at (`Seen`): the letters in
+  the form they show in, the word, the features it is set with and the drawing; the held weight goes along by itself. Edit
+  puts the word, or several letters side by side, into the strip unless a text there has the word. Only a Draw that already
+  shows beside takes the letters itself. Escape leads back to a place that `returns` once nothing is selected and Select is on.
 - **Only one Draw can be live.** Canvas, tools and text line read one `ViewState`. A second one needs camera, edited
   glyph, selection, tool and gesture in one value per slot.
   Beside Draw, another place has that `ViewState` only while its commands run (`frame::take_old_window`).
