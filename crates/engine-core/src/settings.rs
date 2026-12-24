@@ -281,7 +281,7 @@ pub const SCREEN: &[ScreenDef] = &[
     screen(
         "user.keepGlyphNamesFromImportedFiles",
         "Keep Glyph Names from Imported Files",
-        "Off, the glyphs of an opened UFO, designspace or compiled font get nice names.",
+        "Off, the glyphs of an opened OTF or TTF get readable names. A UFO or designspace always keeps its own.",
         "Opening Other Formats",
         "userSettings",
     ),

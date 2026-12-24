@@ -526,7 +526,7 @@ fn derive_layer(
     if cv.abs() >= MIN_STEM_CHANGE && !shapes.is_empty() {
         let method = if top > bottom { WeightMethod::Lcg } else { WeightMethod::Cjk };
         let options = ChangeWeight { amount: cv, method, bottom, top, serif_height: 0.0, counters: CounterMode::Retain, cleanup: false, grid: step };
-        let out = sf::change_weight_within(&shapes, &options, work).map_err(|e| format!("the stem change failed: {e}"))?;
+        let out = sf::change_weight_within(&shapes, None, &options, work).map_err(|e| format!("the stem change failed: {e}"))?;
         if out.rebuilt {
             return Err("the stem change rebuilt the paths".into());
         }
@@ -552,7 +552,7 @@ fn derive_layer(
             fixed_heights: vec![bottom, top],
             grid: step,
         };
-        match sf::adjust_stems_within(&shapes, &options, work) {
+        match sf::adjust_stems_within(&shapes, None, &options, work) {
             Ok(out) => write_back(&mut layer, &slots, &out.contours)?,
             Err(e) => warnings.push(format!("layer `{}`: the horizontal stems were left as the weight change made them: {e}", src.id)),
         }
