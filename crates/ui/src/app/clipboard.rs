@@ -379,6 +379,7 @@ pub fn paste_msg(app: &mut GlyphCraftApp, text: &str, kind: PasteKind) -> Result
         params.insert("points".into(), json!(points.iter().map(|&(s, n)| [s, n]).collect::<Vec<_>>()));
     }
     params.insert("text".into(), json!(text));
+    params.insert("holes".into(), json!(true));
     command.params = Value::Object(params);
     Ok(Msg::Run(command))
 }
@@ -495,6 +496,7 @@ pub fn finish_pdf(app: &mut GlyphCraftApp) -> bool {
         _ => Map::new(),
     };
     params.insert(key.into(), value);
+    params.insert("holes".into(), json!(true));
     command.params = Value::Object(params);
     app.sent.push(Msg::Run(command));
     false

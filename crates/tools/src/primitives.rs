@@ -63,6 +63,7 @@ pub fn shape_params(start: Point, to: Point, mods: Modifiers) -> Option<Map<Stri
     m.insert("y".into(), json!(start.y));
     m.insert("width".into(), json!(w));
     m.insert("height".into(), json!(h));
+    m.insert("holes".into(), json!(true));
     if mods.alt {
         m.insert("fromCenter".into(), json!(true));
     }
@@ -160,7 +161,7 @@ impl Tool for PrimitiveTool {
                     }
                 } else {
                     let shape = if self.ellipse { "ellipse" } else { "rectangle" };
-                    let p = params(&press.base, json!({"x": press.start.x, "y": press.start.y, "shape": shape}));
+                    let p = params(&press.base, json!({"x": press.start.x, "y": press.start.y, "holes": true, "shape": shape}));
                     out.push(Action::Run { invocation: Invocation::new("dialog.primitiveMeasurements", p) });
                 }
                 self.press = None;

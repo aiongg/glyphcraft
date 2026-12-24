@@ -100,7 +100,7 @@ fn pkind(k: NodeKind) -> PKind {
     }
 }
 
-fn contour(path: &Path) -> Contour {
+pub(super) fn contour(path: &Path) -> Contour {
     Contour::new(
         path.closed,
         path.nodes.iter().map(|n: &Node| PNode { point: Point::new(n.x, n.y), kind: pkind(n.kind), smooth: n.smooth, tag: None }).collect(),

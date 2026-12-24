@@ -348,7 +348,7 @@ impl RapidTool {
 
 /// The invocation that adds the contour of `segs` as shape `shape`: `path.addPath`, then
 /// `path.setCurveTension` at the master's tension for the curve segments with a Tunni point for
-/// which `follow_master` holds.
+/// which `follow_master` holds. A closed one inside another becomes a hole (`holes`).
 fn commit(
     target: &Map<String, Value>,
     shape: usize,
@@ -379,14 +379,17 @@ fn commit(
         .collect();
     mark_smooth(&mut nodes, closed);
     let list: Vec<Value> = nodes.iter().map(node_value).collect();
-    let add = Invocation::new("path.addPath", params(target, json!({"closed": closed, "nodes": list})));
+    let add = |holes: bool| Invocation::new("path.addPath", params(target, json!({"closed": closed, "holes": holes, "nodes": list})));
     let master: Vec<[usize; 2]> =
         segs.iter().zip(&ends).enumerate().filter(|(i, (s, _))| s.tunni.is_some() && follow_master(*i)).map(|(_, (_, e))| [shape, *e]).collect();
     if master.is_empty() {
-        return Some(add);
+        return Some(add(closed));
     }
     let tension = Invocation::new("path.setCurveTension", params(target, json!({"segments": master})));
-    let steps: Vec<Value> = [add, tension].into_iter().map(|i| json!({"command": i.id, "params": i.params})).collect();
+    // Last, for the tensions name segments by their nodes, which a path that is turned round has elsewhere.
+    let hole = closed.then(|| Invocation::new("path.reverseContours", params(target, json!({"shapes": [shape], "holes": true}))));
+    let steps: Vec<Value> =
+        [Some(add(false)), Some(tension), hole].into_iter().flatten().map(|i| json!({"command": i.id, "params": i.params})).collect();
     Some(Invocation::new("command.batch", json!({"label": "Rapid", "steps": steps})))
 }
 
