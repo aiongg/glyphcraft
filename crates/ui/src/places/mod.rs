@@ -287,6 +287,14 @@ impl PlaceCx<'_> {
         self.app.session.execute(id, params).map_err(|e| e.to_string())
     }
 
+    /// Lays out short lines at one place on the axes, shaped as the font is now (`docs/engine-api.md` › Lines of text).
+    pub fn lines(
+        &mut self,
+        ask: &glyphcraft_engine::cmd::text_preview_lines::LinesAsk,
+    ) -> Result<glyphcraft_engine::cmd::text_preview_lines::Lines, String> {
+        glyphcraft_engine::cmd::text_preview_lines::lines(&mut self.app.session, ask).map_err(|e| e.to_string())
+    }
+
     /// Fires `command` the way a menu does: it may open its dialog, and it acts on the letter and weight one holds (in
     /// Glyphs on the letters selected there).
     pub fn fire(&mut self, command: CommandRef) {
