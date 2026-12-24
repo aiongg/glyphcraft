@@ -84,9 +84,13 @@ Which appearance is in use (`crates/ui/src/app/appearance.rs`):
 
 | Part | Light or dark |
 |---|---|
-| window chrome, panels, sidebars | the system's mode, through the theme |
-| Font View cells | the system's mode; light while `appearance.alwaysLightModeFontView` is on |
-| Edit View canvas | the system's mode, with that colour set; light, with the light set, while `appearance.alwaysLightModeEditView` is on |
+| window chrome, panels, sidebars | the mode chosen with the theme (`app.appearance`), by default the system's |
+| Font View cells | the window's mode; light while `appearance.alwaysLightModeFontView` is on |
+| Edit View canvas | the window's mode, with that colour set; light, with the light set, while `appearance.alwaysLightModeEditView` is on |
+
+The theme comes from the choice the apps of the family share (`crates/ui/src/app/suite.rs`). The canvas, the foreground
+stroke and the words of the Kerning window have the theme's colours until the person chooses one; a chosen colour stays
+under every theme. `appearance.resolve` does not know the theme and answers with the defaults of the settings.
 
 `settings.resetColors` is an engine command: it sets every `appearance.color.*` id back to its
 default and leaves the other Appearance settings as they are.

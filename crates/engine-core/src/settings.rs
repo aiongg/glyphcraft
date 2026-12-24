@@ -127,9 +127,6 @@ pub const GUIDE_OPACITY_KINDS: [(&str, &str); 5] = [
     ("hintBands", "appearance.guideOpacity.hintBands"),
 ];
 
-/// Whether the window is light, dark, or as the system is.
-pub const APPEARANCE_MODE: &str = "appearance.mode";
-
 /// Which kinds of line may take power-guide links: `local`, `global`, `metric` and `zone`,
 /// separated by commas.
 pub const POWER_GUIDE_KINDS: &str = "guides.powerGuideKinds";
@@ -196,7 +193,6 @@ pub const SETTINGS: &[SettingDef] = &[
     },
     SettingDef { id: "appearance.guideOpacity.zones", kind: Kind::Number { min: 0.0, max: 100.0 }, default: DefaultValue::Setting(GUIDE_OPACITY) },
     SettingDef { id: "appearance.handleSize", kind: Kind::Choice(&["small", "regular", "large"]), default: DefaultValue::Text("regular") },
-    SettingDef { id: APPEARANCE_MODE, kind: Kind::Choice(&["system", "light", "dark"]), default: DefaultValue::Text("system") },
     SettingDef { id: "appearance.newWindow", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "appearance.textViewWidth", kind: Kind::Number { min: 1.0, max: 100_000.0 }, default: DefaultValue::Number(10_000.0) },
     SettingDef { id: "editing.leverRatio", kind: Kind::Number { min: 1.0, max: 100.0 }, default: DefaultValue::Number(6.0) },
@@ -324,7 +320,6 @@ pub const SCREEN: &[ScreenDef] = &[
         .inert("GlyphCraft sends no crash reports."),
     screen("user.crashReportEmail", "Email", "The address sent with a crash report.", "Crash Reports", "userSettings")
         .inert("GlyphCraft sends no crash reports."),
-    screen(APPEARANCE_MODE, "Appearance", "System follows the light or dark mode of your computer.", "Window", "appearance"),
     screen(
         "appearance.newWindow",
         "New Window Design",

@@ -17,6 +17,7 @@ panels piece by piece, has its own contract: [`ui-places.md`](ui-places.md). The
 | `app/models/<area>.rs` | view models (`Tracked<T>`) and their `project` function, one file per area |
 | `app/files.rs` | commands whose path comes from a file picker (`PICKED`) |
 | `app/native_menu.rs` | the menu bar at the top of the Mac's screen, from the same tree, through craft's `menu::NativeMenu` |
+| `app/suite.rs` | the theme: the choice the apps of the family share, GlyphCraft's own look as the default, the colours for the canvas |
 | `dialogs/settings.rs`, `settings_rows.rs` | Settings (Preferences on Windows and Linux): the section list, and a control for each preference of the engine's table |
 | `shell/mod.rs` | the window: title bar with menus, options bar, status bar, tool rail, body |
 | `shell/dock.rs` | `PanelId`, panel titles, the default layout, `DockPanels::body` |
