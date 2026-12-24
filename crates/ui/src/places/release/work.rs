@@ -200,6 +200,11 @@ impl<K: Clone + PartialEq, R: Send + 'static> Checked<K, R> {
         self.known.as_ref().is_some_and(|(of, _)| of == key)
     }
 
+    /// How far the work on the next answer is, while there is any.
+    pub fn progress(&self) -> Option<Progress> {
+        self.job.as_ref().map(|(_, running)| running.desk.progress())
+    }
+
     /// The last answer, which may be the one to the question before.
     pub fn last(&self) -> Option<&R> {
         self.known().map(|(_, out)| out)

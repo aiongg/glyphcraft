@@ -59,10 +59,10 @@ pub fn specs() -> Vec<CommandSpec> {
             "iColor",
             [],
             None,
-            "{glyph: name, layer: id (not a master layer), size?: int 1 to 4096 pixels per em (default: the layer's size if it is an iColor layer, else 128)} make the layer an iColor layer, one bitmap at that size for the sbix table; any other color kind it had is replaced and it takes its master layer's width; a new size for an iColor layer scales its image as layer.setIColorSize does → {glyph, layer, master, kind: \"iColor\", label, size, width}",
+            "{glyph: name, layer: id (not a master layer), size?: int 1 to 4096 pixels per em (default: the layer's size if it is an iColor layer, else 128), add?: bool (default false), path?: string (its picture, as layer.setIColorImage takes it)} make the layer an iColor layer, one bitmap at that size for the sbix table; any other color kind it had is replaced and it takes its master layer's width; a new size for an iColor layer scales its image as layer.setIColorSize does. With `add`, `layer` may be any layer, also a master layer: it stays as it is, and a new iColor layer without outlines goes on top of its master's layers → {glyph, layer, master, kind: \"iColor\", label, size, width, image?: stored path}",
             has_doc,
             convert_to_icolor
-        )
+        ).files(const { &[FileParam::read("path").from_document()] })
         .targets(LAYER_TARGET)
         .context(ROW_CONTEXT),
         cmd!(
@@ -90,10 +90,10 @@ pub fn specs() -> Vec<CommandSpec> {
             "svg",
             [],
             None,
-            "{glyph: name, layer: id (not a master layer)} make the layer an svg layer, which holds one referenced SVG file for the SVG table; any other color kind it had is replaced and it takes its master layer's width → {glyph, layer, master, kind: \"svg\", label, width}",
+            "{glyph: name, layer: id (not a master layer), add?: bool (default false), path?: string (its artwork, as layer.setSvgImage takes it)} make the layer an svg layer, which holds one SVG file for the SVG table; any other color kind it had is replaced and it takes its master layer's width. With `add`, `layer` may be any layer, also a master layer: it stays as it is, and a new svg layer without outlines goes on top of its master's layers → {glyph, layer, master, kind: \"svg\", label, width, image?: stored path}",
             has_doc,
             convert_to_svg
-        )
+        ).files(const { &[FileParam::read("path").from_document()] })
         .targets(LAYER_TARGET)
         .context(ROW_CONTEXT),
         cmd!(
@@ -135,7 +135,7 @@ fn convert_to_palette(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("layer.convertToColorPalette", v)?;
     let index = palette_entry(&p)?;
     if p.bool_or("add", false)? {
-        return add_layer(s, &p, ColorLayerKind::Palette(index.unwrap_or(PaletteEntry::Index(0))));
+        return add_layer(s, &p, ColorLayerKind::Palette(index.unwrap_or(PaletteEntry::Index(0))), |_, _| Ok(()));
     }
     edit_color_layer(s, &p, "Color Palette", |layer, master| {
         let entry = match (index, layers::kind(layer)) {
@@ -148,8 +148,9 @@ fn convert_to_palette(s: &mut Session, v: &Value) -> Result<Value> {
     })
 }
 
-/// A new color layer of `kind` that paints a copy of the outlines of `layer`, as one undo step.
-fn add_layer(s: &mut Session, p: &Params, kind: ColorLayerKind) -> Result<Value> {
+/// A new color layer of `kind` on top of those of the master of `layer`, as one undo step. One that is drawn begins as a
+/// copy of `layer`, one that shows a file without outlines. `finish` gets the new layer last.
+fn add_layer(s: &mut Session, p: &Params, kind: ColorLayerKind, finish: impl FnOnce(&mut Layer, &MasterInfo) -> Result<()>) -> Result<Value> {
     let glyph = p.str("glyph")?.to_string();
     let from = p.str("layer")?.to_string();
     s.edit("Add Color Layer", |font: &mut Font| {
@@ -161,16 +162,17 @@ fn add_layer(s: &mut Session, p: &Params, kind: ColorLayerKind) -> Result<Value>
         }
         let source = g.layers.iter().find(|l| l.id == from).ok_or_else(|| p.bad(format!("glyph `{glyph}` has no layer `{from}`")))?;
         let master = g.layer(&source.master).ok_or_else(|| p.bad(format!("glyph `{glyph}` has no master layer for the master of `{from}`")))?;
-        let mut layer = source.clone();
+        let mut layer = match kind {
+            ColorLayerKind::Palette(_) | ColorLayerKind::FullColor => source.clone(),
+            ColorLayerKind::IColor(_) | ColorLayerKind::Svg => Layer::new(source.master.clone(), master.width),
+        };
         layer.id = super::layers::new_layer_id(&format!("{from}/color/{}", g.layers.len()), |id| g.layers.iter().any(|l| l.id == id))
             .ok_or_else(|| p.bad("no free layer id"))?;
         layer.info.name = None;
         layer.info.attrs = layers::with_kind(&LayerAttrs::default(), Some(kind));
         layer.width = master.width;
-        let mut out = layer_json(&layer, kind);
-        if let Some(o) = out.as_object_mut() {
-            o.insert("glyph".into(), json!(glyph));
-        }
+        finish(&mut layer, &MasterInfo::of(master, font))?;
+        let out = described(&glyph, &layer, kind);
         let mut gm = font.glyph_mut(&glyph)?;
         let at = gm.layers.iter().rposition(|l| l.master == layer.master).map_or(gm.layers.len(), |i| i + 1);
         gm.layers.insert(at, layer);
@@ -191,6 +193,14 @@ fn set_palette_index(s: &mut Session, v: &Value) -> Result<Value> {
 fn convert_to_icolor(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("layer.convertToIColor", v)?;
     let size = icolor_size(&p)?;
+    let picture = if given(&p, "path") { Some(bitmap_path(s, &p)?) } else { None };
+    if p.bool_or("add", false)? {
+        let size = size.unwrap_or(DEFAULT_ICOLOR_SIZE);
+        return add_layer(s, &p, ColorLayerKind::IColor(size), |layer, master| {
+            place_bitmap(layer, master, size, picture);
+            Ok(())
+        });
+    }
     edit_color_layer(s, &p, "iColor", |layer, master| {
         let size = match (size, layers::kind(layer)) {
             (Some(size), _) => size,
@@ -199,6 +209,7 @@ fn convert_to_icolor(s: &mut Session, v: &Value) -> Result<Value> {
         };
         resize_image(&p, layer, size)?;
         convert(layer, master, ColorLayerKind::IColor(size));
+        place_bitmap(layer, master, size, picture);
         Ok(())
     })
 }
@@ -235,7 +246,7 @@ fn resize_image(p: &Params, layer: &mut Layer, size: u16) -> Result<()> {
 
 fn set_icolor_image(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("layer.setIColorImage", v)?;
-    let path = file_path(s, &p, &BITMAP_EXTENSIONS, "an iColor layer takes a PNG, JPEG or TIFF file")?;
+    let path = bitmap_path(s, &p)?;
     edit_color_layer(s, &p, "Set iColor Image", |layer, master| {
         let kind = expect_kind(&p, layer, "an iColor layer", |k| matches!(k, ColorLayerKind::IColor(_)))?;
         let size = match kind {
@@ -249,28 +260,58 @@ fn set_icolor_image(s: &mut Session, v: &Value) -> Result<Value> {
                 )));
             }
         };
-        let origin = master.bounds.map_or(Point::ZERO, |r| Point::new(r.x0, r.y0));
-        let k = master.units_per_em / f64::from(size);
-        let transform = Transform::Decomposed { pos: (origin.x, origin.y), scale: (k, k), angle: 0.0, slant: (0.0, 0.0) };
-        layer.info.image = Some(Image { path: Some(path), transform, ..Image::default() });
+        place_bitmap(layer, master, size, Some(path));
         Ok(())
     })
 }
 
+fn bitmap_path(s: &Session, p: &Params) -> Result<String> {
+    file_path(s, p, &BITMAP_EXTENSIONS, "an iColor layer takes a PNG, JPEG or TIFF file")
+}
+
+/// Puts the bitmap at `path` on an iColor layer of `size`: its bottom-left corner at that of the master layer's paths,
+/// `size` pixels to the em. Without one the layer keeps the image it has.
+fn place_bitmap(layer: &mut Layer, master: &MasterInfo, size: u16, path: Option<String>) {
+    let Some(path) = path else { return };
+    let origin = master.bounds.map_or(Point::ZERO, |r| Point::new(r.x0, r.y0));
+    let k = master.units_per_em / f64::from(size.max(1));
+    let transform = Transform::Decomposed { pos: (origin.x, origin.y), scale: (k, k), angle: 0.0, slant: (0.0, 0.0) };
+    layer.info.image = Some(Image { path: Some(path), transform, ..Image::default() });
+}
+
+fn svg_path(s: &Session, p: &Params) -> Result<String> {
+    file_path(s, p, &SVG_EXTENSIONS, "an svg layer takes an SVG file")
+}
+
+/// Puts the SVG file at `path` on a layer; without one it keeps the image it has.
+fn place_svg(layer: &mut Layer, path: Option<String>) {
+    if path.is_some() {
+        layer.info.image = Some(Image { path, ..Image::default() });
+    }
+}
+
 fn convert_to_svg(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("layer.convertToSvg", v)?;
+    let artwork = if given(&p, "path") { Some(svg_path(s, &p)?) } else { None };
+    if p.bool_or("add", false)? {
+        return add_layer(s, &p, ColorLayerKind::Svg, |layer, _| {
+            place_svg(layer, artwork);
+            Ok(())
+        });
+    }
     edit_color_layer(s, &p, "svg", |layer, master| {
         convert(layer, master, ColorLayerKind::Svg);
+        place_svg(layer, artwork);
         Ok(())
     })
 }
 
 fn set_svg_image(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("layer.setSvgImage", v)?;
-    let path = file_path(s, &p, &SVG_EXTENSIONS, "an svg layer takes an SVG file")?;
+    let path = svg_path(s, &p)?;
     edit_color_layer(s, &p, "Set SVG Image", |layer, _| {
         expect_kind(&p, layer, "an svg layer", |k| matches!(k, ColorLayerKind::Svg))?;
-        layer.info.image = Some(Image { path: Some(path), ..Image::default() });
+        place_svg(layer, Some(path));
         Ok(())
     })
 }
@@ -278,7 +319,7 @@ fn set_svg_image(s: &mut Session, v: &Value) -> Result<Value> {
 fn convert_to_color(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("layer.convertToColor", v)?;
     if p.bool_or("add", false)? {
-        return add_layer(s, &p, ColorLayerKind::FullColor);
+        return add_layer(s, &p, ColorLayerKind::FullColor, |_, _| Ok(()));
     }
     edit_color_layer(s, &p, "Color", |layer, master| {
         convert(layer, master, ColorLayerKind::FullColor);
@@ -332,6 +373,12 @@ struct MasterInfo {
     units_per_em: f64,
 }
 
+impl MasterInfo {
+    fn of(master: &Layer, font: &Font) -> MasterInfo {
+        MasterInfo { width: master.width, bounds: path_bounds(master), units_per_em: f64::from(font.units_per_em) }
+    }
+}
+
 /// Runs `f` on layer `layer` of glyph `glyph` as one undo step, after the checks every colour
 /// layer command makes: the glyph exists and is not locked, the layer exists, is not a master
 /// layer, and its master layer exists. Returns the layer as [`layer_json`] describes it.
@@ -346,22 +393,27 @@ fn edit_color_layer(s: &mut Session, p: &Params, label: &str, f: impl FnOnce(&mu
             return Err(p.bad(format!("`{id}` is the master layer of `{glyph}`: only a layer that is not a master layer can be a color layer")));
         }
         let master = g.layer(&layer.master).ok_or_else(|| p.bad(format!("glyph `{glyph}` has no master layer for the master of `{id}`")))?;
-        let info = MasterInfo { width: master.width, bounds: path_bounds(master), units_per_em: f64::from(font.units_per_em) };
+        let info = MasterInfo::of(master, font);
         let mut gm = font.glyph_mut(&glyph)?;
         let layer = gm.layers.iter_mut().find(|l| l.id == id).ok_or_else(|| p.bad(format!("glyph `{glyph}` has no layer `{id}`")))?;
         f(layer, &info)?;
         let kind = layers::kind(layer).ok_or_else(|| p.bad(format!("layer `{id}` is not a color layer")))?;
-        let mut out = layer_json(layer, kind);
-        if let Some(o) = out.as_object_mut() {
-            o.insert("glyph".into(), json!(glyph));
-            if let Some(path) = layer.info.image.as_ref().and_then(|i| i.path.as_deref())
-                && matches!(kind, ColorLayerKind::IColor(_) | ColorLayerKind::Svg)
-            {
-                o.insert("image".into(), json!(path));
-            }
-        }
-        Ok(out)
+        Ok(described(&glyph, layer, kind))
     })
+}
+
+/// `layer` of `glyph` as [`layer_json`] describes it, with its glyph and the file it shows.
+fn described(glyph: &str, layer: &Layer, kind: ColorLayerKind) -> Value {
+    let mut out = layer_json(layer, kind);
+    if let Some(o) = out.as_object_mut() {
+        o.insert("glyph".into(), json!(glyph));
+        if let Some(path) = layer.info.image.as_ref().and_then(|i| i.path.as_deref())
+            && matches!(kind, ColorLayerKind::IColor(_) | ColorLayerKind::Svg)
+        {
+            o.insert("image".into(), json!(path));
+        }
+    }
+    out
 }
 
 /// Makes `layer` a colour layer of `kind` with its master layer's width.
@@ -392,6 +444,11 @@ fn palette_entry(p: &Params) -> Result<Option<PaletteEntry>> {
             Ok(Some(PaletteEntry::Index(n)))
         }
     }
+}
+
+/// Whether parameter `name` has a value.
+fn given(p: &Params, name: &str) -> bool {
+    p.get(name).is_some_and(|v| !v.is_null())
 }
 
 /// `size`: pixels per em, within [`ICOLOR_SIZES`].

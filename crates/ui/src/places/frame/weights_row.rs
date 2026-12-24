@@ -1,12 +1,13 @@
 //! The row of weights: the held letter at every weight, what the place says of it there, the axis below, and the scales
 //! of the other axes at the left ([`super::scales`]).
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Align2, Galley, Id, Painter, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 
-use super::{FrameWords, Places, scales};
+use super::{FrameWords, Places, blend, scales};
 use crate::app::GlyphCraftApp;
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{lay, press_on};
@@ -72,8 +73,9 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
     let look = Look::of(ui);
     let words = Env::of(ui).words::<FrameWords>();
     let (left, row) = scales::split(row, places);
+    let bad = blend::of(places, app, second);
     if let Some(left) = left {
-        scales::show(ui, left, places, app, second);
+        scales::show(ui, left, &bad, places, app, second);
     }
     let picked = places.with(app, second, |made, cx| {
         let count = cx.view.doc.weights.len();
@@ -101,7 +103,8 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
         let over = LETTERS - 1.0 - FOOT - if beside { line } else { 2.0 * line };
         let part = (over / FULL).clamp(0.2, 1.0);
         let mut picked = None;
-        for (i, weight) in cx.view.doc.weights.iter().enumerate().skip(first).take(fit) {
+        let weights = Rc::clone(&cx.view.doc.weights);
+        for (i, weight) in weights.iter().enumerate().skip(first).take(fit) {
             let view = cx.view.at(i);
             let on = i == cx.focus.weight;
             let left = inside.left() + (i - first) as f32 * column;
@@ -146,6 +149,9 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
             } else {
                 clip.galley(Align2::CENTER_CENTER.anchor_size(pos2(rect.center().x, y - line), name.size()).min, name, look.quiet);
                 clip.galley(Align2::CENTER_CENTER.anchor_size(pos2(rect.center().x, y), note.size()).min, note, look.text);
+            }
+            if let Some(bad) = bad.iter().find(|bad| weight.drawn.as_deref() == Some(bad.master.as_str())) {
+                blend::sign(ui, rect, cx.slot.with(("blend", i)), bad, &*made, cx);
             }
             if response.clicked() {
                 picked = Some(i);

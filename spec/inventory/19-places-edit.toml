@@ -29,7 +29,7 @@ status = "inferred"
 id = "places.edit.dock"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Panels stand around the canvas of Edit: the tools in a rail of one or more columns, the others docked left or right, floating as windows of the system, joined as tabs or collapsed to icons. The Window menu has a check row for each. A panel stays open when the tool changes, and Close pressed in a floating one closes that panel. With the rail closed the options row has the tools."
+summary = "Panels stand around the canvas of Edit: the tools in a rail of one or more columns, the others docked left or right, floating as windows of the system, joined as tabs or collapsed to icons. The Window menu has a check row for each. A panel stays open when the tool changes, and Close pressed in a floating one closes that panel. With the rail closed the options row has the tools. Related tools share a button, which shows the one that was on last; a right click or a long press opens the others."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
@@ -55,7 +55,7 @@ label = "Canvas Tool"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{tool: select|pen|pencil|shapes|measure|text|space|kern|hand}"
+params = "{tool: select|lasso|scale|rotate|pen|rapid|spiro|pencil|thickness|pixel|shapes|oval|knife|eraser|measure|note|hint|interpolate|text|space|kern|hand}"
 area = "ui-chrome"
 milestone = "M5"
 summary = "Chooses the tool of the canvas in Edit."
@@ -190,3 +190,11 @@ summary = "A font with drawings along further axes (width, slant, size) has a sh
 ref = "docs/ui-places.md"
 status = "inferred"
 guesses = ["All texts and both places beside each other stand at the same place on the further axes."]
+
+[[behavior]]
+id = "places.weights.sign"
+area = "interpolation"
+milestone = "M5"
+summary = "A weight whose drawing of the held letter does not blend with the others has a warning sign in the row of weights, and the dot of its width or slant on a scale beside the row has the warning color. A press on the sign holds that drawing, shows in the canvas which point goes with which over all drawings, and opens a menu with the repair, where nothing has to be drawn anew, Hide points, and Open in Weights."
+ref = "docs/ui-places.md"
+status = "inferred"

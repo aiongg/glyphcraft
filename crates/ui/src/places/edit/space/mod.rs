@@ -41,7 +41,7 @@ use crate::places::{PlaceCx, Press};
 
 pub const DEF: ToolDef = ToolDef {
     id: "space",
-    buttons: &[Button { id: "space", icon: Icon::Sides, key: Key::S, name: |ui| Env::of(ui).words::<EditWords>().space.as_str().to_string() }],
+    buttons: &[Button::new("space", Icon::Sides, Key::S, |ui| Env::of(ui).words::<EditWords>().space.as_str().to_string())],
     make: || Box::new(Space::default()),
 };
 

@@ -145,8 +145,9 @@ fn the_parts_are_reached_by_key_and_the_checks_show() {
     for _ in 0..4 {
         key(&mut t, "ArrowUp", json!({}));
     }
-    t.frames(4);
-    assert!(t.app.view.panel_shows(crate::shell::dock::PanelId::FontAudit), "Drawing lends the checks its room");
+    // The list has what the letters lack and what the files would.
+    wait(&mut t, "Names and files");
+    assert!(there(&mut t, "Font for"));
     key(&mut t, "ArrowDown", json!({}));
     assert!(there(&mut t, "Above"));
 }

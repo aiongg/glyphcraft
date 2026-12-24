@@ -6,13 +6,15 @@
 //! | [`paint`] | the color drawings of letters, kept while they stay the same |
 //! | [`popover`] | the colors one chooses from and the picker, at the swatch that was pressed |
 //! | [`fill`] | fill and stroke of the shapes on a full-color layer |
+//! | [`files`] | layers that show an SVG file or a picture |
 //!
 //! A color layer stands in every weight, or the font does not build. So adding, removing, moving and recoloring one goes to
 //! the layers at its place in every weight that has the same ones ([`Here::kin`]); [`gaps`] names the weights that
-//! lack some.
+//! lack some. Pictures from files do not blend, so a weight may lack them.
 //!
 //! Which layer one draws on is what the window's canvas shows ([`Here::shown`]). It ends with the letter and the weight.
 
+mod files;
 mod fill;
 pub mod paint;
 mod popover;
@@ -31,13 +33,15 @@ use glyphcraft_engine::color::{Palettes, Rgba};
 use glyphcraft_model::{Color, Font, Glyph, Layer, Master, PaletteEntry, Shape, ShapeAttrs};
 use serde_json::{Value, json};
 
-use self::paint::{Art, Setting};
+use self::files::Asked;
+use self::paint::{Art, Letters, Setting};
 use self::popover::{Pick, Turn};
 use super::layers::{batch, step};
 use crate::canvas::camera::Camera;
 use crate::canvas::color::{ColorArt, paint as canvas_paint, swatch};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, Icon};
+use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, gap, size};
 use crate::shell::masters;
 
@@ -47,6 +51,17 @@ craft::ui::words! {
         colors: "glyphcraftEditColor.colors" = "Color layers";
         add: "glyphcraftEditColor.add" = "Add color layer";
         add_full: "glyphcraftEditColor.addFull" = "Add full color";
+        add_svg: "glyphcraftEditColor.addSvg" = "Add SVG file";
+        add_picture: "glyphcraftEditColor.addPicture" = "Add picture";
+        /// Short for the two above, on their buttons.
+        short_svg: "glyphcraftEditColor.shortSvg" = "SVG";
+        short_picture: "glyphcraftEditColor.shortPicture" = "Picture";
+        choose_file: "glyphcraftEditColor.chooseFile" = "Choose file";
+        no_file: "glyphcraftEditColor.noFile" = "No file";
+        pictures: "glyphcraftEditColor.pictures" = "Pictures";
+        picture_size: "glyphcraftEditColor.pictureSize" = "Picture size";
+        pixels: "glyphcraftEditColor.pixels" = "px";
+        no_window: "glyphcraftEditColor.noWindow" = "No file window here";
         remove: "glyphcraftEditColor.remove" = "Remove color layer";
         move_layer: "glyphcraftEditColor.moveLayer" = "Move color layer";
         add_missing: "glyphcraftEditColor.addMissing" = "Add missing layers";
@@ -195,11 +210,22 @@ fn same_kind(a: &ColorLayerKind, b: &ColorLayerKind) -> bool {
     std::mem::discriminant(a) == std::mem::discriminant(b)
 }
 
-/// The color layers of a glyph that are drawn, not pictures from files.
+/// Whether a color layer is drawn, and not a picture from a file.
+fn is_drawn(kind: &ColorLayerKind) -> bool {
+    matches!(kind, ColorLayerKind::Palette(_) | ColorLayerKind::FullColor)
+}
+
+/// The color layers of a glyph that are drawn.
 fn drawn<'g>(glyph: &'g Glyph, master: &str) -> Vec<(&'g Layer, ColorLayerKind)> {
     let mut layers = kinds::color_layers(glyph, master);
-    layers.retain(|(_, kind)| matches!(kind, ColorLayerKind::Palette(_) | ColorLayerKind::FullColor));
+    layers.retain(|(_, kind)| is_drawn(kind));
     layers
+}
+
+/// The color layers of a glyph that a layer of `kind` is counted among: the drawn ones, or the pictures of its sort.
+fn sort_of<'g>(glyph: &'g Glyph, master: &str, kind: &ColorLayerKind) -> Vec<&'g Layer> {
+    let same = |other: &ColorLayerKind| if is_drawn(kind) { is_drawn(other) } else { same_kind(kind, other) };
+    kinds::color_layers(glyph, master).into_iter().filter(|(_, other)| same(other)).map(|(layer, _)| layer).collect()
 }
 
 /// Adds a color layer of `kind` to the weight `master` of the letter `name`, as a copy of its drawing.
@@ -244,16 +270,16 @@ impl Here {
         masters::shown_layer(&self.font, &cx.old_window().view.layers, &self.glyph)
     }
 
-    /// The weights with the same color layers as the held one, which comes first. Weights with palettes of their own go
+    /// The weights with the same drawn color layers as the held one, which comes first. Weights with palettes of their own go
     /// alone: the rows mean other colors there.
     fn in_step(&self) -> Vec<&str> {
         let mut out = vec![self.master.as_str()];
         if self.scheme.own.is_some() {
             return out;
         }
-        let here = self.layers();
+        let here = drawn(&self.glyph, &self.master);
         for m in self.font.masters.iter().filter(|m| m.id != self.master) {
-            let there = kinds::color_layers(&self.glyph, &m.id);
+            let there = drawn(&self.glyph, &m.id);
             let alike = there.len() == here.len() && there.iter().zip(&here).all(|((_, a), (_, b))| same_kind(a, b));
             if alike && self.glyph.layer(&m.id).is_some() && !has_own(&self.font, &m.id) {
                 out.push(&m.id);
@@ -264,8 +290,14 @@ impl Here {
 
     /// The color layer `layer` and those at its place in the other weights.
     pub fn kin(&self, layer: &str) -> Vec<&Layer> {
-        let Some(place) = self.layers().iter().position(|(l, _)| l.id == layer) else { return Vec::new() };
-        self.in_step().into_iter().filter_map(|m| kinds::color_layers(&self.glyph, m).get(place).map(|(l, _)| *l)).collect()
+        self.in_step().into_iter().filter_map(|master| self.twin(layer, master)).collect()
+    }
+
+    /// The color layer of the weight `master` at the place that `layer` has at the held one.
+    fn twin(&self, layer: &str, master: &str) -> Option<&Layer> {
+        let (_, kind) = self.layers().into_iter().find(|(l, _)| l.id == layer)?;
+        let place = sort_of(&self.glyph, &self.master, &kind).iter().position(|l| l.id == layer)?;
+        sort_of(&self.glyph, master, &kind).get(place).copied()
     }
 
     /// The first row of the palettes that no color layer of the letter paints in, or a new one with the step that makes it.
@@ -282,22 +314,19 @@ impl Here {
     /// Puts the color layer `moved` where it stands in `order`, the ids of the held weight's color layers with the one on top
     /// first, in every weight.
     pub fn reorder(&self, order: &[String], moved: &str) -> Vec<Value> {
-        let layers = self.layers();
-        let place = |id: &String| layers.iter().position(|(l, _)| l.id == *id);
-        let Some(from) = layers.iter().position(|(l, _)| l.id == moved) else { return Vec::new() };
-        let here = order.iter().position(|id| id == moved);
-        // The row under it is painted right before it.
-        let below = here.and_then(|i| order.get(i + 1)).and_then(place);
-        let above = here.and_then(|i| i.checked_sub(1)).and_then(|i| order.get(i)).and_then(place);
+        let Some(at) = order.iter().position(|id| id == moved) else { return Vec::new() };
+        // The row under it is painted right before it. Another weight may lack the picture that lies there.
+        let (above, below) = (order.get(..at).unwrap_or_default(), order.get(at + 1..).unwrap_or_default());
         let to = |master: &str| {
-            let there = kinds::color_layers(&self.glyph, master);
-            let id = |place: Option<usize>| there.get(place?).map(|(l, _)| l.id.as_str());
-            let moved = id(Some(from))?;
+            let moved = self.twin(moved, master)?.id.as_str();
             // `layers.reorder` counts among every drawing under the master one, versions too.
             let others = self.glyph.layers.iter().filter(|l| l.master == master && !l.is_master_layer() && l.id != moved);
             let others: Vec<&str> = others.map(|l| l.id.as_str()).collect();
-            let at = |id: Option<&str>| others.iter().position(|o| Some(*o) == id);
-            let to = at(id(below)).map(|i| i + 1).or_else(|| at(id(above)))?;
+            let place = |held: &String| {
+                let twin = self.twin(held, master)?;
+                others.iter().position(|o| *o == twin.id)
+            };
+            let to = below.iter().find_map(place).map(|i| i + 1).or_else(|| above.iter().rev().find_map(place))?;
             Some(step("layers.reorder", json!({ "glyph": &*self.name, "layer": moved, "toIndex": to })))
         };
         self.in_step().into_iter().filter_map(to).collect()
@@ -344,6 +373,17 @@ fn rows_of(layer: &Layer) -> Vec<u16> {
     out
 }
 
+/// What a new color layer is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum New {
+    /// A copy of the drawing in a color of the palettes.
+    Palette,
+    /// A copy of the drawing whose shapes have fills of their own.
+    Full,
+    Svg,
+    Picture,
+}
+
 /// The palettes of a weight as they were read.
 struct Read {
     font: Arc<Font>,
@@ -388,6 +428,10 @@ pub struct Colors {
     told: Option<(u64, Arc<str>, usize)>,
     /// The color layers from before one was added, and the passes left to wait for it.
     fresh: Option<(HashSet<String>, u8)>,
+    /// The file window that is open.
+    asked: Option<Asked>,
+    /// The stops of the gradient before the drag that changes them.
+    stops: Option<fill::Stops>,
     /// The popover that is open: where its swatch stands, and what it colors.
     open: Option<(&'static str, String)>,
     /// The text one works in is written in black.
@@ -399,7 +443,7 @@ pub struct Colors {
 
 impl Colors {
     /// Once in every pass, after the letter and the weight are known.
-    pub fn pass(&mut self, cx: &mut PlaceCx<'_>) {
+    pub fn pass(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         let at = (cx.view.doc.id, Arc::clone(&cx.focus.glyph), cx.focus.weight);
         if self.told.as_ref() != Some(&at) {
             let same_font = self.told.as_ref().is_some_and(|(doc, ..)| *doc == at.0);
@@ -412,6 +456,7 @@ impl Colors {
                 self.wish = None;
             }
         }
+        self.take_file(ui, cx);
         let Some((before, wait)) = self.fresh.take() else { return };
         let Some(master) = cx.view.weight().and_then(|w| w.drawn.clone()) else { return };
         let held = Arc::clone(&cx.focus.glyph);
@@ -433,17 +478,22 @@ impl Colors {
         let name = Arc::clone(&cx.focus.glyph);
         let glyph = Arc::clone(font.glyph(&name)?);
         glyph.layer(&master)?;
-        if !self.read.as_ref().is_some_and(|r| Arc::ptr_eq(&r.font, &font) && r.master == master) {
-            let palettes = Rc::new(palette::read(&font, Some(&master)).unwrap_or_default());
-            let info = palette::stored(&font, Some(&master)).ok().flatten().map(palette::palette_info).unwrap_or_default();
+        let scheme = self.scheme(&font, &master, look)?;
+        Some(Here { font, name, glyph, master, scheme })
+    }
+
+    /// The palettes that apply to the weight `master`.
+    fn scheme(&mut self, font: &Arc<Font>, master: &str, look: &Look) -> Option<Scheme> {
+        if !self.read.as_ref().is_some_and(|r| Arc::ptr_eq(&r.font, font) && r.master == master) {
+            let palettes = Rc::new(palette::read(font, Some(master)).unwrap_or_default());
+            let info = palette::stored(font, Some(master)).ok().flatten().map(palette::palette_info).unwrap_or_default();
             let dark = info.iter().position(|p| p.dark);
-            self.read = Some(Read { font: Arc::clone(&font), master: master.clone(), palettes, own: has_own(&font, &master), dark });
+            self.read = Some(Read { font: Arc::clone(font), master: master.to_string(), palettes, own: has_own(font, master), dark });
         }
         let read = self.read.as_ref()?;
         let last = read.palettes.palettes().len().saturating_sub(1);
         let shown = self.wish.or(read.dark.filter(|_| look.dark)).unwrap_or(0).min(last);
-        let scheme = Scheme { palettes: Rc::clone(&read.palettes), shown, own: read.own.then(|| master.clone()) };
-        Some(Here { font, name, glyph, master, scheme })
+        Some(Scheme { palettes: Rc::clone(&read.palettes), shown, own: read.own.then(|| master.to_string()) })
     }
 
     /// Whether a color layer is taken out of the picture.
@@ -459,19 +509,27 @@ impl Colors {
         }
     }
 
-    /// Adds a color layer as a copy of the drawing, in a color the letter does not use yet, and goes to it.
-    pub fn add(&mut self, here: &Here, full: bool, label: &str, cx: &mut PlaceCx<'_>) {
+    /// Adds a color layer and goes to it: a copy of the drawing, in a color the letter does not use yet or with fills of its
+    /// shapes, or a file once it is chosen.
+    pub fn add(&mut self, here: &Here, new: New, words: &ColorWords, cx: &mut PlaceCx<'_>) {
         let mut steps = Vec::new();
-        let kind = if full {
-            ColorLayerKind::FullColor
-        } else {
-            let Some((row, index)) = here.free_row() else { return };
-            steps.extend(row);
-            ColorLayerKind::Palette(PaletteEntry::Index(index))
+        let kind = match new {
+            New::Svg | New::Picture => return self.ask_new(here, new == New::Svg, words, cx),
+            New::Full => ColorLayerKind::FullColor,
+            New::Palette => {
+                let Some((row, index)) = here.free_row() else { return };
+                steps.extend(row);
+                ColorLayerKind::Palette(PaletteEntry::Index(index))
+            }
         };
         steps.extend(here.in_step().into_iter().filter_map(|m| copy(&here.name, m, &kind)));
+        self.expect(here);
+        batch(cx, words.add.as_str(), steps);
+    }
+
+    /// Goes to the color layer that comes next.
+    fn expect(&mut self, here: &Here) {
         self.fresh = Some((here.layers().iter().map(|(l, _)| l.id.clone()).collect(), WAIT));
-        batch(cx, label, steps);
     }
 
     /// Opens or closes the popover of a swatch.
@@ -655,7 +713,10 @@ impl Colors {
 
     /// Gets ready to paint the letters of the texts in this pass.
     pub fn begin(&mut self, look: &Look, cx: &PlaceCx<'_>) {
-        let palette = self.here(cx, look).map_or(self.wish.unwrap_or(0), |here| here.scheme.shown);
+        let font = Arc::clone(&cx.view.doc.font);
+        // Between two drawings the palettes of the nearer one apply.
+        let master = cx.view.weight().and_then(|w| w.nearest().map(str::to_string));
+        let palette = master.and_then(|m| self.scheme(&font, &m, look)).map_or(0, |scheme| scheme.shown);
         self.art.begin(cx.view.doc.id, &cx.view.doc.font, Setting { palette, ink: look.ink, dark: look.dark });
     }
 
@@ -664,9 +725,16 @@ impl Colors {
         &mut self.art
     }
 
-    /// The color drawing of a letter that [`Art::letter`] found in this pass.
-    pub fn found(&self, name: &str, master: &str) -> Option<&ColorArt> {
-        self.art.found(name, master)
+    /// The color drawings that were found at a weight in this pass.
+    pub fn letters(&self, weight: &Weight) -> Option<&Letters> {
+        self.art.at(weight)
+    }
+
+    /// What a color layer of the held letter draws by itself.
+    pub fn alone(&mut self, here: &Here, layer: &Layer, look: &Look, cx: &mut PlaceCx<'_>) -> Option<Arc<ColorArt>> {
+        self.begin(look, cx);
+        let assets = cx.old_window().session.assets();
+        self.art.alone(&here.glyph, &here.master, layer, assets.as_ref())
     }
 
     /// What is painted under the held letter while it is drawn: the colors in full on a color layer and while only the
@@ -697,16 +765,16 @@ fn end(left: &str, cx: &mut PlaceCx<'_>) {
     }
 }
 
-/// Makes a change with the hand on the picker: shown while it lasts, one undo step when it ends.
-fn follow(cx: &mut PlaceCx<'_>, label: &str, turn: Turn, command: impl Fn(Rgba) -> CommandRef) {
+/// Makes a change with the hand on a control: shown while it lasts, one undo step when it ends.
+fn follow<T>(cx: &mut PlaceCx<'_>, label: &str, turn: Turn<T>, command: impl Fn(T) -> CommandRef) {
     match turn {
         Turn::Begin => cx.begin(label),
-        Turn::To(c) => cx.preview(command(c)),
-        Turn::Done(c) => {
-            cx.preview(command(c));
+        Turn::To(to) => cx.preview(command(to)),
+        Turn::Done(to) => {
+            cx.preview(command(to));
             cx.commit();
         }
-        Turn::Put(c) => cx.edit(command(c)),
+        Turn::Put(to) => cx.edit(command(to)),
         Turn::Back => cx.cancel(),
     }
 }

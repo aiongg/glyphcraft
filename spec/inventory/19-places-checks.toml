@@ -1,0 +1,42 @@
+# Source: GlyphCraft's own window design (docs/ui-canvas.md); the reference has no counterpart.
+# Date:   2026-12-24
+
+[[behavior]]
+id = "places.edit.checks"
+area = "qa"
+milestone = "M5"
+summary = "The panel Checks lists what is wrong in the font by the place that repairs it: drawing, spacing, kerning, marks, features, weights, letters, names and files. In each place the worst kind stands first, with its letters or pairs as pictures. A press on a picture goes to that place with the letter held at the weight the fault is in, and selects the points of a fault of the drawing. The head has the set of checks the font keeps as its own, whether the list is about the font or the held letter, and one button for every repair that keeps the look of the letters, with their number."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.checksRepair"
+area = "qa"
+milestone = "M5"
+summary = "A kind of fault the engine can repair has Fix with the number of faults, and a letter has it on the right click; each is one undo step. A letter or a kind can be ignored. Ignored ones count nowhere, show pale on request, and can be taken back."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.checksBackground"
+area = "qa"
+milestone = "M5"
+summary = "The checks run away from the window on a copy of the font, once it stood still for half a second, and the layer checks examine only glyphs that changed or whose parts did. The whole font is checked while the list shows. Checks of the finished files run when asked for from the menu of the list, and in Release."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.checksSign"
+area = "qa"
+milestone = "M5"
+summary = "While one draws, a warning sign at the held letter counts its faults and warnings of drawing, spacing and marks, in the colour of the worst. A press opens Checks at this letter."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.release.checks"
+area = "qa"
+milestone = "M5"
+summary = "Release shows the same list as its page Checks, with the faults of the files that would be written, and the number of faults at the page's name."
+ref = "docs/ui-canvas.md"
+status = "inferred"

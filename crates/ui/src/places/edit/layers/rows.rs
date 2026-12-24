@@ -2,15 +2,18 @@
 
 use std::borrow::Cow;
 use std::rc::Rc;
+use std::sync::Arc;
 
+use craft::behavior::kurbo::Affine;
 use craft::behavior::{ColumnKey, ColumnWidth, DisplayOrder, EditEvent, GesturePhase, ItemSource, Selection};
 use craft::theme::Srgba;
 use craft::ui::contract::{Bind, CollectionEvent, ColumnSpec, Props as _, ReorderMove, ReorderRule, ShowCollection as _, ToggleColumn};
 use craft::ui::list::{List, ListRow, RowInk, ThumbSize, ToggleCell, TrailingFace, TrailingPart};
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::env::Label;
-use egui::{Color32, Response, Ui, pos2};
+use egui::{Color32, Pos2, Rect, Response, Ui, pos2};
 
+use crate::canvas::color::{ColorArt, paint, swatch};
 use crate::icons;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::store::Drawn;
@@ -29,6 +32,14 @@ pub struct Picture {
     pub color: Option<Color32>,
 }
 
+/// The picture of a row that has colors of its own, in place of its outline.
+#[derive(Clone)]
+pub struct Colored {
+    pub art: Arc<ColorArt>,
+    pub width: f64,
+    pub em: f64,
+}
+
 #[derive(Clone, Default)]
 pub struct Row {
     pub key: String,
@@ -36,6 +47,7 @@ pub struct Row {
     /// The quiet word at the end.
     pub note: String,
     pub picture: Option<Picture>,
+    pub colored: Option<Colored>,
     /// `None` for a row without an eye.
     pub eye: Option<bool>,
     pub lock: Option<bool>,
@@ -98,6 +110,12 @@ fn srgba(c: Color32) -> Srgba {
     Srgba::new(f32::from(r) / 255.0, f32::from(g) / 255.0, f32::from(b) / 255.0, f32::from(a) / 255.0)
 }
 
+/// Where the origin of a letter stands in its picture, and the points per font unit there.
+fn placed(rect: Rect, width: f64, em: f64) -> (Pos2, f32) {
+    let scale = rect.height() / (em.max(1.0) as f32 * 1.25);
+    (pos2(rect.center().x - width as f32 * scale / 2.0, rect.top() + rect.height() * 0.74), scale)
+}
+
 /// A list of `rows`, called `name`; `id` tells it from the other lists of the panel.
 pub fn list(ui: &mut Ui, ink: &Ink, id: &str, name: &str, rows: &[Row], current: Option<&str>, drags: bool) -> Vec<Act> {
     with_dots(ui, ink, id, name, rows, current, drags).0
@@ -157,12 +175,16 @@ pub fn with_dots(
             item = item.trailing_part(SWATCH, TrailingFace::Icon(IconSpec::swatch(srgba(color))), row.name.clone());
             dots.push((row.key.clone(), icx.part_opener(SWATCH.part())));
         }
-        if let Some(picture) = row.picture.clone() {
+        if let Some(colored) = row.colored.clone() {
             item = item.thumb(ThumbSize::Medium, move |cx, rect| {
-                let em = picture.em.max(1.0) as f32;
-                let scale = rect.height() / (em * 1.25);
-                let wide = picture.drawn.width as f32 * scale;
-                let origin = pos2(rect.center().x - wide / 2.0, rect.top() + rect.height() * 0.74);
+                let (origin, scale) = placed(rect, colored.width, colored.em);
+                let (x, y, scale) = (f64::from(origin.x), f64::from(origin.y), f64::from(scale));
+                let to_screen = Affine::new([scale, 0.0, 0.0, -scale, x, y]);
+                paint::draw(&cx.painter.with_clip_rect(rect), &colored.art, to_screen, swatch::text(cx.ink()));
+            });
+        } else if let Some(picture) = row.picture.clone() {
+            item = item.thumb(ThumbSize::Medium, move |cx, rect| {
+                let (origin, scale) = placed(rect, picture.drawn.width, picture.em);
                 let color = picture.color.unwrap_or_else(|| cx.ink());
                 ink.letter(&cx.painter.with_clip_rect(rect), &picture.drawn, origin, scale, color);
             });

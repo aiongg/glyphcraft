@@ -1,13 +1,21 @@
 //! Colors in Edit, driven the way a person does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use craft::host::{Host, Picked, ScriptedFiles};
+use egui::{Color32, Event, Modifiers, PointerButton, vec2};
 use glyphcraft_engine::color::layers::{self as kinds, ColorLayerKind};
 use glyphcraft_engine::color::palette;
 use glyphcraft_model::{Font, GradientKind, Layer, PaletteEntry, Shape, ShapeAttrs};
 use serde_json::json;
 
+use super::paint::{Art, Setting};
 use super::{gaps, rows_of};
-use crate::places::testing::{chord, element, go, key, press, started, steps};
+use crate::app::APP;
+use crate::places::shared::weights;
+use crate::places::testing::{chord, element, go, key, press, rect, started, steps};
 use crate::testing::TestApp;
 
 fn at(glyph: &str) -> TestApp {
@@ -169,4 +177,95 @@ fn a_shape_of_a_full_color_layer_gets_a_gradient_in_every_weight_and_a_color_bac
     for attrs in attrs(&t, "n") {
         assert!(attrs.gradient.is_none() && attrs.fill_color.is_some());
     }
+}
+
+/// The file windows that open from now on are answered with `answers`.
+fn answering(t: &mut TestApp, answers: Vec<Picked>) {
+    t.app.host = Arc::new(Host::builder(APP).files(Arc::new(ScriptedFiles::answering(answers))).build());
+}
+
+#[test]
+fn a_file_layer_comes_with_its_file_and_other_layers_stay_alike_without_it() {
+    let mut t = at("n");
+    press(&mut t, "Add color layer");
+    let file = PathBuf::from("/glyphcraft-test/n.svg");
+    answering(&mut t, vec![Picked::Cancelled, Picked::Paths(vec![file.clone()])]);
+    let done = steps(&t);
+    press(&mut t, "Add SVG file");
+    assert_eq!((steps(&t), layers(&t, "n")[0].len()), (done, 1), "a closed file window adds nothing");
+    press(&mut t, "Add SVG file");
+    t.frames(4);
+    assert_eq!(steps(&t), done + 1);
+    for weight in layers(&t, "n") {
+        assert_eq!(weight.iter().map(|(_, k)| *k).collect::<Vec<_>>(), [ColorLayerKind::Palette(PaletteEntry::Index(0)), ColorLayerKind::Svg]);
+        assert_eq!(weight[1].0.info.image.as_ref().unwrap().path.as_deref(), file.to_str());
+    }
+    assert_eq!(drawn_on(&t, "n"), Some(layers(&t, "n")[0][1].0.id.clone()));
+    // A weight without the file still has its drawn layers in step.
+    let bold = layers(&t, "n")[1][1].0.id.clone();
+    t.ok("engine.execute", json!({"command": "layers.delete", "params": {"glyphs": ["n"], "layers": [bold]}}));
+    t.frames(2);
+    choose(&mut t, "Drawing on", "Color 1");
+    press(&mut t, "Remove color layer");
+    assert_eq!(layers(&t, "n").map(|l| l.iter().map(|(_, k)| *k).collect::<Vec<_>>()), [vec![ColorLayerKind::Svg], vec![]]);
+}
+
+#[test]
+fn a_picture_gets_its_size_in_every_weight() {
+    let mut t = at("n");
+    answering(&mut t, vec![Picked::Paths(vec![PathBuf::from("/glyphcraft-test/n.png")])]);
+    press(&mut t, "Add picture");
+    t.frames(4);
+    crate::places::testing::enter(&mut t, "Picture size", "64");
+    assert!(layers(&t, "n").iter().all(|l| l.iter().map(|(_, k)| *k).eq([ColorLayerKind::IColor(64)])));
+}
+
+#[test]
+fn a_dragged_stop_changes_the_letter_before_it_is_let_go_and_is_one_step() {
+    let mut t = at("n");
+    press(&mut t, "Add full color");
+    chord(&mut t, "a");
+    t.frames(2);
+    choose(&mut t, "Kind of fill", "Linear");
+    let last = |t: &TestApp| attrs(t, "n").map(|a| a.gradient.unwrap().stops.iter().map(|s| s.offset).fold(0.0, f64::max));
+    let (before, done) = (last(&t), steps(&t));
+    let from = rect(&mut t, "Color stop 2").center();
+    let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    t.frame_with(vec![Event::PointerMoved(from)]);
+    t.frame_with(vec![button(from, true)]);
+    for part in 1..=6u8 {
+        t.frame_with(vec![Event::PointerMoved(from - vec2(8.0 * f32::from(part), 0.0))]);
+    }
+    t.frames(2);
+    let during = last(&t);
+    assert!(during.iter().zip(before).all(|(now, before)| *now < before), "{during:?} {before:?}");
+    t.frame_with(vec![button(from - vec2(48.0, 0.0), false)]);
+    t.frames(3);
+    assert_eq!((last(&t), steps(&t)), (during, done + 1));
+    chord(&mut t, "z");
+    assert_eq!(last(&t), before);
+}
+
+#[test]
+fn a_letter_between_two_drawings_has_its_colors_and_one_without_colors_none() {
+    let mut t = at("n");
+    press(&mut t, "Add color layer");
+    let font = Arc::clone(&t.app.session.doc().unwrap().font);
+    let (row, _) = weights::of(&font, None);
+    let medium = weights::Weight { location: vec![500.0], drawn: None, ..row[0].clone() };
+    let names: Vec<Arc<str>> = vec!["n".into(), "h".into()];
+    let assets = t.app.session.assets();
+    let mut art = Art::default();
+    let mut find = |t: &mut TestApp, font: &Arc<Font>| {
+        art.begin(1, font, Setting { palette: 0, ink: Color32::BLACK, dark: false });
+        art.between(&names, &medium.location, &mut t.app.session, assets.as_ref());
+        let letters = art.at(&medium).unwrap();
+        (letters.art("n").map(|a| a.key), letters.art("h").map(|a| a.key))
+    };
+    let first = find(&mut t, &font);
+    assert!(first.0.is_some() && first.1.is_none(), "{first:?}");
+    t.ok("engine.execute", json!({"command": "colorPalette.setColor", "params": {"palette": 0, "index": 0, "color": "#00AA55FF"}}));
+    let font = Arc::clone(&t.app.session.doc().unwrap().font);
+    let second = find(&mut t, &font);
+    assert!(second.0.is_some() && second.0 != first.0, "a new color is seen there too");
 }

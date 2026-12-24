@@ -1,5 +1,6 @@
 //! The icons of the new window, by what they say: each is a drawing of the app's set ([`crate::icons`]).
 
+use craft::ui::primitives::IconSpec;
 use egui::{Color32, Painter, Rect};
 
 use crate::icons;
@@ -80,10 +81,35 @@ pub enum Icon {
     Anchor,
     /// A letter with its mark.
     Marks,
+    Lasso,
+    Scale,
+    Rotate,
+    Rapid,
+    Spiro,
+    Pixel,
+    Rectangle,
+    Oval,
+    Knife,
+    Eraser,
+    Note,
+    NoteSelect,
+    NoteArrow,
+    NoteCircle,
+    Minus,
+    Hint,
+    /// Curves on the way from one weight to the next.
+    Curves,
     Language,
+    /// Written by the app and out of date.
+    Refresh,
 }
 
 impl Icon {
+    /// The icon for craft's rows and buttons.
+    pub fn spec(self) -> IconSpec<'static> {
+        IconSpec::svg(icons::id(self.name()))
+    }
+
     /// The name of its drawing in the set.
     fn name(self) -> &'static str {
         match self {
@@ -146,7 +172,25 @@ impl Icon {
             Icon::Broken => "link-broken",
             Icon::Anchor => "anchor",
             Icon::Marks => "marks",
+            Icon::Lasso => "tool-lasso",
+            Icon::Scale => "tool-scale",
+            Icon::Rotate => "tool-rotate",
+            Icon::Rapid => "tool-rapid",
+            Icon::Spiro => "tool-spiro",
+            Icon::Pixel => "tool-pixel",
+            Icon::Rectangle => "tool-rect",
+            Icon::Oval => "tool-ellipse",
+            Icon::Knife => "tool-knife",
+            Icon::Eraser => "tool-erase",
+            Icon::Note => "tool-note",
+            Icon::NoteSelect => "note-select",
+            Icon::NoteArrow => "note-arrow",
+            Icon::NoteCircle => "note-circle",
+            Icon::Minus => "minus",
+            Icon::Hint => "tool-hint",
+            Icon::Curves => "tool-hoi",
             Icon::Language => "language",
+            Icon::Refresh => "refresh",
         }
     }
 }
@@ -226,9 +270,27 @@ mod tests {
             Icon::Broken,
             Icon::Anchor,
             Icon::Marks,
+            Icon::Lasso,
+            Icon::Scale,
+            Icon::Rotate,
+            Icon::Rapid,
+            Icon::Spiro,
+            Icon::Pixel,
+            Icon::Rectangle,
+            Icon::Oval,
+            Icon::Knife,
+            Icon::Eraser,
+            Icon::Note,
+            Icon::NoteSelect,
+            Icon::NoteArrow,
+            Icon::NoteCircle,
+            Icon::Minus,
+            Icon::Hint,
+            Icon::Curves,
             Icon::Language,
+            Icon::Refresh,
         ];
-        assert_eq!(all.len(), Icon::Language as usize + 1);
+        assert_eq!(all.len(), Icon::Refresh as usize + 1);
         for icon in all {
             assert!(has_icon(&icons::id(icon.name())), "{icon:?}");
         }

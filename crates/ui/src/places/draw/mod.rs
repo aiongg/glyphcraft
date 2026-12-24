@@ -46,7 +46,7 @@ use super::kit::{self, Hint};
 use super::shared::letters::Letters;
 use super::shared::pan::{self, Move};
 use super::shared::store::View;
-use super::shared::weights::Weight;
+use super::shared::weights::{Scale, Weight};
 use super::tokens::{Look, font, size};
 use super::weights::stem::Stems;
 use super::{Place, PlaceCx, PlaceDef, Press};

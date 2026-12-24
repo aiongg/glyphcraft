@@ -39,6 +39,11 @@ pub fn layers(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     super::super::layers::show(ui, &mut edit.canvas, cx);
 }
 
+/// What is wrong in the font, by the place that repairs it.
+pub fn checks(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    edit.checks.show(ui, cx, false);
+}
+
 /// The styles, heights and axes of the font.
 pub fn styles(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     edit.styles.show(ui, cx);

@@ -7,6 +7,7 @@
 //! | [`eye`] | the view: the one way between the canvas and the screen |
 //! | [`hit`] | what a point is on |
 //! | [`tool`] | what a tool is, and the list of them |
+//! | [`checks`] | what is wrong in the font: the panel, and the sign at the held letter |
 //! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
 //! | [`frame`] | the dock around the canvas: the rail and the panels |
 //! | [`styles`] | the Styles panel: the styles, heights and axes of the font |
@@ -15,6 +16,7 @@
 //! [`Canvas`] is what every tool works on, [`Edit`] the place: it lays the canvas out, paints it, and hands events to the
 //! tool that is on.
 
+pub mod checks;
 pub mod color;
 pub mod eye;
 pub mod frame;
@@ -35,6 +37,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::behavior::kurbo::{Affine, Rect as Area};
+use craft::behavior::overlay::Side;
 use craft::ui::runtime::env::Env;
 use egui::{Align2, Event, Id, Key, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Stroke, Ui, Vec2, vec2};
 use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
@@ -44,6 +47,7 @@ use glyphcraft_textlayout::Item;
 use serde_json::{Map, Value, json};
 
 use self::eye::Eye;
+use self::frame::rail::{self, SLOTS};
 use self::hit::Hit;
 use self::lay::{Block, Laid, Letter, Line};
 use self::texts::{At, Offer, RECORD, SIZES, Spot, Stack, Text, TextId};
@@ -76,7 +80,22 @@ craft::ui::words! {
         select: "glyphcraftEdit.select" = "Select";
         pen: "glyphcraftEdit.pen" = "Pen";
         pencil: "glyphcraftEdit.pencil" = "Draw by hand";
-        shapes: "glyphcraftEdit.shapes" = "Rectangle, oval";
+        lasso: "glyphcraftEdit.lasso" = "Lasso";
+        scale: "glyphcraftEdit.scale" = "Scale";
+        rotate: "glyphcraftEdit.rotate" = "Rotate";
+        rapid: "glyphcraftEdit.rapid" = "Rapid";
+        spiro: "glyphcraftEdit.spiro" = "Spiro";
+        thickness: "glyphcraftEdit.thickness" = "Thickness";
+        pixel: "glyphcraftEdit.pixel" = "Pixel";
+        rectangle: "glyphcraftEdit.rectangle" = "Rectangle";
+        oval: "glyphcraftEdit.oval" = "Oval";
+        knife: "glyphcraftEdit.knife" = "Knife";
+        eraser: "glyphcraftEdit.eraser" = "Eraser";
+        note: "glyphcraftEdit.note" = "Note";
+        hint: "glyphcraftEdit.hint" = "Hint";
+        interpolate: "glyphcraftEdit.interpolate" = "Curve interpolation";
+        /// The button of the tools that have no button of their own.
+        more_tools: "glyphcraftEdit.moreTools" = "More tools";
         measure: "glyphcraftEdit.measure" = "Measure";
         text: "glyphcraftEdit.text" = "Text";
         space: "glyphcraftEdit.space" = "Space";
@@ -601,17 +620,21 @@ impl Canvas {
         let assets = cx.old_window().session.assets();
         let (left, right) = (self.eye.paper.left(), self.eye.paper.right());
         for line in laid.lines.get(laid.seen(&self.eye)).unwrap_or_default() {
-            let Some(master) = line.view.weight().and_then(|w| w.drawn.as_deref()) else { continue };
+            let Some(weight) = line.view.weight() else { continue };
             if self.stack.get(line.text).is_some_and(|text| text.black) {
                 continue;
             }
             // A letter may reach out of its room by an em.
             let em = line.view.em();
-            for letter in line.letters.iter().filter(|l| l.missing.is_none()) {
+            let shows = |letter: &&Letter| {
                 let stage = self.eye.stage(line, letter.x);
-                if stage.point(-em, 0.0).x <= right && stage.point(letter.drawn.width + em, 0.0).x >= left {
-                    self.layers.color.art().letter(&letter.name, master, assets.as_ref());
-                }
+                letter.missing.is_none() && stage.point(-em, 0.0).x <= right && stage.point(letter.drawn.width + em, 0.0).x >= left
+            };
+            let names: Vec<Arc<str>> = line.letters.iter().filter(shows).map(|l| Arc::clone(&l.name)).collect();
+            let art = self.layers.color.art();
+            match &weight.drawn {
+                Some(master) => names.iter().for_each(|name| art.letter(name, master, assets.as_ref())),
+                None => art.between(&names, &weight.location, &mut cx.old_window().session, assets.as_ref()),
             }
         }
     }
@@ -622,11 +645,11 @@ impl Canvas {
         let seen = self.laid.seen(&self.eye);
         for (l, line) in self.laid.lines.iter().enumerate().skip(seen.start).take(seen.len()) {
             let black = self.stack.get(line.text).is_some_and(|text| text.black);
-            let master = line.view.weight().and_then(|w| w.drawn.as_deref()).filter(|_| !black);
+            let colors = line.view.weight().filter(|_| !black).and_then(|weight| self.layers.color.letters(weight));
             for (_, letter) in line.letters.iter().enumerate().filter(|(i, _)| skip != Some((l, *i))) {
                 let stage = self.eye.stage(line, letter.x);
                 if letter.missing.is_none()
-                    && let Some(art) = master.and_then(|master| self.layers.color.found(&letter.name, master))
+                    && let Some(art) = colors.and_then(|colors| colors.art(&letter.name))
                 {
                     let (at, scale) = (stage.point(0.0, letter.y), f64::from(stage.scale));
                     let to_screen = Affine::new([scale, 0.0, 0.0, -scale, f64::from(at.x), f64::from(at.y)]);
@@ -682,6 +705,8 @@ pub struct Edit {
     /// The tool that is on, and its button.
     on: usize,
     button: &'static str,
+    /// The tools the buttons of the rail show: of each that stands for several, the one that was on last.
+    faces: Vec<&'static str>,
     letters: Letters,
     words: Words,
     styles: styles::Styles,
@@ -694,6 +719,7 @@ pub struct Edit {
     pressed: Option<(Pos2, Option<Hit>)>,
     /// The Text tool was chosen by its key, which may have written that letter too.
     by_key: bool,
+    checks: checks::Checks,
 }
 
 impl Default for Edit {
@@ -704,6 +730,7 @@ impl Default for Edit {
             tools: TOOLS.iter().map(|tool| (tool.make)()).collect(),
             on: 0,
             button,
+            faces: Vec::new(),
             letters: Letters::default(),
             words: Words::default(),
             styles: styles::Styles::default(),
@@ -712,6 +739,7 @@ impl Default for Edit {
             left: Vec::new(),
             pressed: None,
             by_key: false,
+            checks: checks::Checks::default(),
         }
     }
 }
@@ -727,6 +755,15 @@ impl Edit {
         self.tools.get(self.on).map(|tool| &**tool)
     }
 
+    /// `button` is on: the rail shows it.
+    fn turn_to(&mut self, button: &'static str) {
+        self.button = button;
+        if let Some(slot) = rail::slot_of(button).filter(|_| !self.faces.contains(&button)) {
+            self.faces.retain(|id| !slot.has(id));
+            self.faces.push(button);
+        }
+    }
+
     /// Chooses the tool behind a button.
     fn choose(&mut self, button: &'static str, cx: &mut PlaceCx<'_>) {
         let Some(at) = TOOLS.iter().position(|tool| tool.buttons.iter().any(|b| b.id == button)) else { return };
@@ -738,7 +775,8 @@ impl Edit {
             });
             self.pressed = None;
         }
-        (self.on, self.button) = (at, button);
+        self.on = at;
+        self.turn_to(button);
         self.tool(|tool, canvas| tool.take(button, canvas, cx));
     }
 
@@ -950,10 +988,12 @@ impl Place for Edit {
         ui.spacing_mut().item_spacing.x = 2.0;
         let mut chosen = None;
         let rail = frame::rail_shows(cx);
-        for button in TOOLS.iter().flat_map(|tool| tool.buttons).filter(|_| !rail) {
-            if kit::icon_button(ui, button.icon, &(button.name)(ui), button.key.name(), Some(button.id == self.button), true).clicked() {
-                chosen = Some(button.id);
-            }
+        for slot in SLOTS.iter().filter(|_| !rail) {
+            let face = slot.face(self);
+            let on = slot.has(self.button);
+            let keys = face.map(tool::Button::keys).unwrap_or_default();
+            let response = kit::icon_button(ui, slot.icon(face), &slot.name(ui, face), &keys, Some(on), true);
+            chosen = slot.pressed(ui, self, &response, Side::Below).or(chosen);
         }
         if let Some(button) = chosen {
             self.choose(button, cx);
@@ -989,13 +1029,13 @@ impl Place for Edit {
         if let Some(name) = self.canvas.follow(types, cx) {
             self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
         }
-        self.canvas.layers.color.pass(cx);
+        self.canvas.layers.color.pass(ui, cx);
         if self.canvas.settle_in(cx) {
             ui.ctx().request_repaint();
         }
         self.tool(|tool, canvas| tool.pass(ui, canvas, cx));
         if let Some(button) = self.tool_on().and_then(|tool| tool.button()) {
-            self.button = button;
+            self.turn_to(button);
         }
         let here = ui.ctx().memory(|m| m.focused()).is_none_or(|id| id == paper.id);
         if types && here && cx.active {
@@ -1024,6 +1064,12 @@ impl Place for Edit {
         }
         self.heads(ui, cx);
         self.head(ui, cx);
+        self.checks.arrive(ui.ctx(), draws, cx);
+        if draws && let Some((line, letter)) = self.canvas.held() {
+            let area = letter_area(line, letter);
+            let corner = self.canvas.eye.to_screen((area.x1, area.y1).into());
+            self.checks.sign(ui, corner, self.canvas.desk(), cx);
+        }
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
@@ -1061,15 +1107,18 @@ impl Place for Edit {
             return true;
         }
         let types = self.tool_on().is_some_and(|tool| tool.types());
-        let rail = TOOLS.iter().flat_map(|tool| tool.buttons).find(|b| b.key == press.key);
-        if let Some(button) = rail.filter(|_| !types && press.mods == Modifiers::NONE) {
-            if !press.repeat {
-                self.by_key = button.id == "text";
-                self.choose(button.id, cx);
-            }
+        let button = tool::keyed(press).filter(|_| !types);
+        let late = button.is_some_and(|b| b.late) && self.on != 0;
+        if (button.is_none() || late) && self.tool(|tool, canvas| tool.key(ui, press, canvas, cx)) == Some(true) {
             return true;
         }
-        if self.tool(|tool, canvas| tool.key(ui, press, canvas, cx)) == Some(true) {
+        if let Some(button) = button {
+            if !press.repeat {
+                self.by_key = button.id == "text";
+                // Pressed again it takes the other one of two.
+                let other = rail::slot_of(button.id).filter(|_| self.button == button.id).and_then(|slot| slot.other(button.id));
+                self.choose(other.unwrap_or(button.id), cx);
+            }
             return true;
         }
         match press.key {
@@ -1141,6 +1190,10 @@ impl Place for Edit {
     }
 
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
+        if tag == checks::FIXED {
+            self.checks.answer(out, cx);
+            return;
+        }
         if tag.starts_with(styles::TAG) {
             self.styles.answer(tag, out, cx);
             return;
@@ -1152,7 +1205,7 @@ impl Place for Edit {
         let made = self.font.is_some() && self.canvas.stack.made();
         let texts = if made { self.canvas.stack.saved() } else { self.kept.clone() };
         let tools: Map<String, Value> = TOOLS.iter().zip(&self.tools).map(|(def, tool)| (def.id.to_string(), tool.save())).collect();
-        json!({ "texts": texts, "tool": self.button, "tools": tools, "layers": self.canvas.layers.save(), "styles": self.styles.save() })
+        json!({ "texts": texts, "tool": self.button, "faces": self.faces, "tools": tools, "layers": self.canvas.layers.save(), "styles": self.styles.save() })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -1171,6 +1224,12 @@ impl Place for Edit {
         if let Some((def, button)) = state.get("tool").and_then(Value::as_str).and_then(tool::button) {
             self.on = TOOLS.iter().position(|t| t.id == def.id).unwrap_or_default();
             self.button = button.id;
+        }
+        let faces = state.get("faces").and_then(Value::as_array).into_iter().flatten();
+        for (_, button) in faces.filter_map(Value::as_str).filter_map(tool::button) {
+            if !self.faces.contains(&button.id) {
+                self.faces.push(button.id);
+            }
         }
     }
 

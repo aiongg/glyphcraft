@@ -22,6 +22,15 @@ const APART: f64 = 1e-6;
 /// named is where the font starts from.
 pub type Beside = BTreeMap<String, f64>;
 
+/// The place of a row along the axis `along` that goes through `location`.
+pub fn beside(font: &Font, along: Option<usize>, location: &[f64]) -> Beside {
+    let Some(origin) = axes::origin(font).or(font.masters.first()) else { return Beside::default() };
+    let others = font.axes.iter().enumerate().filter(|(i, _)| Some(*i) != along);
+    let at = others.map(|(i, axis)| (axis, axes::design_value(location, i), axes::design_value(&origin.location, i)));
+    // Where the font starts from is not named, so that the row stays there when that place moves.
+    at.filter(|(_, v, home)| v.is_finite() && (v - home).abs() >= APART).map(|(axis, v, _)| (axis.tag.clone(), v)).collect()
+}
+
 /// An axis beside the one of the row, which the drawings of the font go along.
 pub struct Scale {
     /// Its place among the font's axes.

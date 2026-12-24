@@ -7,13 +7,14 @@
 //! | Tunni lines | a dashed line joining the ends of a curve's handles and a dot where the lines through them meet, `tunni` |
 //! | tension | each handle's length as a share of the distance to that meeting point, beside the handle, `tension` |
 //! | curve length | the arc length beside the middle of each curve segment, `curve_length` |
+//! | curvature comb | teeth across each curve, `comb_tooth`, the line along their tips and a dot where the curvature jumps at a smooth node, `comb` |
 //! | indexes | nodes, segments, paths, components and anchors numbered in the colour of what they number |
 //! | metrics beam | a line across the canvas with the sidebearings measured on it, `beam` and `beam_label` |
 //! | Lock Outline | a framed badge in the canvas's top right corner, `lock_badge` |
 
 use egui::{Align2, Color32, Pos2, Rect, Shape, Stroke, StrokeKind};
 use glyphcraft_geom::Point;
-use glyphcraft_tools::aids::{Aid, AidSet, IndexKind, Indexes, layer_aids};
+use glyphcraft_tools::aids::{Aid, AidSet, IndexKind, Indexes, Step, Tooth, layer_aids};
 
 use super::tokens::OverlayTokens;
 use super::{Drawn, num};
@@ -55,7 +56,7 @@ pub fn aid_shapes(cx: &PaintCx<'_>) -> Drawn {
             components: sw.indexes.components,
             anchors: sw.indexes.anchors,
         },
-        comb: None,
+        comb: sw.curvature.then_some(None),
         beam: data.beam,
     };
     // A component's index sits at the centre of its outline; the canvas model keeps one mark per component.
@@ -80,7 +81,7 @@ pub fn aid_shapes(cx: &PaintCx<'_>) -> Drawn {
                 label(cx, &mut out, at, offset, text, color);
             }
             Aid::Beam { y, left, right } => beam(cx, &mut out, glyph.width, y, left.zip(right), &t),
-            Aid::Comb { .. } => {}
+            Aid::Comb { teeth, steps, .. } => comb(cx, &mut out, &teeth, &steps, &t),
         }
     }
     if sw.lock_outline {
@@ -103,6 +104,18 @@ fn tunni(cx: &PaintCx<'_>, out: &mut Drawn, from: Point, to: Point, point: Optio
     if let Some(p) = point.and_then(|p| screen(cx, p)) {
         out.shapes.push(Shape::circle_filled(p, cx.tokens.handle_radius, t.tunni));
     }
+}
+
+/// The comb of one path: a line along the tips of each segment's teeth.
+fn comb(cx: &PaintCx<'_>, out: &mut Drawn, teeth: &[Tooth], steps: &[Step], t: &OverlayTokens) {
+    let width = cx.tokens.handle_line_width;
+    for segment in teeth.chunk_by(|a, b| a.segment == b.segment) {
+        let ends: Vec<(Pos2, Pos2)> = segment.iter().filter_map(|tooth| Some((screen(cx, tooth.on)?, screen(cx, tooth.tip)?))).collect();
+        out.shapes.extend(ends.iter().map(|(on, tip)| Shape::line_segment([*on, *tip], Stroke::new(width, t.comb_tooth))));
+        out.shapes.push(Shape::line(ends.into_iter().map(|(_, tip)| tip).collect(), Stroke::new(width, t.comb)));
+    }
+    let jumps = steps.iter().filter_map(|step| screen(cx, step.at));
+    out.shapes.extend(jumps.map(|at| Shape::circle_filled(at, cx.tokens.handle_radius, t.comb)));
 }
 
 /// The beam at height `y` with the sidebearings measured where it meets the outline, each centred over its gap.

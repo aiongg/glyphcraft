@@ -35,14 +35,20 @@ it replaces them. The code is `crates/ui/src/places/edit/`; the contract of a pl
 - **The other colors stay around it**: in full while one draws on a color layer, pale under the black drawing. The eye in
   Layers takes a layer out of this picture only; the font keeps it.
 - **A color layer stands in every weight.** Adding, removing, moving and recoloring go to the layers at the same place in
-  every weight that has the same ones (`Here::kin`). `gaps` finds the weights that lack some: Layers names them, with a
-  press that adds them, and the row of weights writes them in the warning color.
+  every weight that has the same drawn ones (`Here::kin`). `gaps` finds the weights that lack some: Layers names them,
+  with a press that adds them, and the row of weights writes them in the warning color.
+- **A new color layer** is a copy of the drawing in a color of the palettes, a copy whose shapes have fills of their own, or
+  a file: SVG or a picture (`color/files.rs`). A file layer comes with its file; closing the file window adds nothing.
+  Files do not blend, so a weight may lack them. Layers shows each layer as it paints, and under the list the file of the
+  one that is on, with the size of a picture.
+- **A change is seen while it is made**: colors in the picker, and the stops of a gradient while one is dragged. It is one
+  undo step.
 - **A palette color is changed where it is used**, for everything painted in it. The chain counts the layers of the held
   weight that are; a press on it makes a color of its own.
 - **One palette shows**, on the held letter and in the texts. Until one is chosen it is the first one for dark backgrounds
   in a dark theme, else the first.
-- **Letters show their colors** at weights somebody drew. Between two drawings they are black. A text can be black
-  throughout (`Text::black`).
+- **Letters show their colors**, between two drawings as the engine blends their color layers (`Art::between`). A letter
+  whose color layers do not blend is black there. A text can be black throughout (`Text::black`).
 
 ### Texts are noted, not made
 
@@ -68,7 +74,7 @@ letter (its `x`): font units to the screen and back. Nothing else computes a pla
 
 ## Write a tool
 
-A folder in `edit/` with a `DEF`, a line in `TOOLS` (`tool.rs`), and `Tool`, whose methods say what they are for. Only
+A folder in `edit/` with a `DEF`, a line in `TOOLS` (`tool.rs`), its button in `SLOTS` (`frame/rail.rs`), and `Tool`, whose methods say what they are for. Only
 `pointer` is required.
 
 - **Hit.** `pointer.hit` has everything the point is on: line, letter and half, side, gap, height line, caret place. While
@@ -138,6 +144,13 @@ have is left out, and one the kept arrangement does not know takes its first pla
 **While a panel is dragged** nothing about the font is worked out for the panels: they rest until the button comes up
 (`Dock::moving`). Give the dock the same arrangement until it changed, since a clone has it read every panel again.
 
+**Checks** (`edit/checks/`) sorts the results of `audit.run` by the place that repairs them (`Repair::of`, by the group of
+the check). A run works on a copy of the font in a thread of its own (`Checked` in `release/work.rs`) and gives its
+`AuditMemory` to the next one, which examines only the glyphs that changed. The run that the engine keeps for commands and
+agents stays as it is, so Fix and Ignore name checks and letters, never result ids. While the list is closed only the held
+letter is checked, for the sign beside it (`Checks::sign`). Checks of the compiled files take long: they run from the
+menu of the list, and in Release, which shows the same list.
+
 Where the system has no windows for them (a browser, full screen), floating panels stand inside the main window. craft's
 dock has no bottom edge, so the row of weights is a part of the frame, which one can only hide.
 
@@ -146,8 +159,9 @@ dock has no bottom edge, so the row of weights is a part of the frame, which one
 In this order:
 
 1. Cmd or Ctrl with Z: the texts, if it is their turn.
-2. The rail, V P N O R T S K H, in every tool that does not type. No tool takes these for something else.
-3. The tool (`Tool::key`).
+2. The tools of the rail, V P N O R T S K H, in every tool that does not type. No tool takes these for something else.
+3. The tool (`Tool::key`). The other keys of the rail (`Button::late`: L, X, E and those with Shift) come after it, but
+   before it while one draws. A plain key pressed again takes the other tool of a button that stands for two.
 4. Escape goes to Select, `/` to the search of the letters.
 5. The window: 1 to 9 for the weights, `\`, Escape, the keys of places.
 
@@ -199,6 +213,7 @@ and `pair`.
 | Space | `edit/space/` |
 | Kern | `edit/kern/` |
 | Layers | `edit/layers/` |
+| Checks | `edit/checks/` |
 | The dock, its list of panels, the rail | `edit/frame/` |
 
 A tool that needs something of the core adds a method in a commit of its own and changes no signature.

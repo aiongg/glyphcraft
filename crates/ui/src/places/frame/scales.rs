@@ -6,7 +6,10 @@
 
 use egui::{Align2, CursorIcon, EventFilter, Id, Key, Layout, Modifiers, Rect, Role, ScrollArea, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 
+use glyphcraft_model::axes;
+
 use super::Places;
+use super::blend::Bad;
 use crate::app::GlyphCraftApp;
 use crate::places::kit::text::{lay_line, number};
 use crate::places::kit::{controls, part, say};
@@ -44,8 +47,8 @@ fn value(scale: &Scale, x: f32, (left, right): (f32, f32)) -> f64 {
     scale.round(low + (high - low) * part)
 }
 
-/// A scale. Returns where it was led to.
-fn one(ui: &mut Ui, id: Id, scale: &Scale) -> Option<f64> {
+/// A scale. At the places `bad` stands a drawing of the held letter that does not blend. Returns where it was led to.
+fn one(ui: &mut Ui, id: Id, scale: &Scale, bad: &[f64]) -> Option<f64> {
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), size::line(HEIGHT))).1.shrink2(vec2(gap::M, 0.0));
     let shown = number(scale.shown(scale.at).round());
@@ -66,7 +69,8 @@ fn one(ui: &mut Ui, id: Id, scale: &Scale) -> Option<f64> {
     let at = |v: f64| ends.0 + (ends.1 - ends.0) * ((v - low) / (high - low)) as f32;
     ui.painter().line_segment([pos2(ends.0, y), pos2(ends.1, y)], Stroke::new(3.0, look.track));
     for stop in &scale.stops {
-        ui.painter().circle_filled(pos2(at(*stop), y), 4.0, look.dot_drawn);
+        let warns = bad.iter().any(|v| (v - stop).abs() < 1e-6);
+        ui.painter().circle_filled(pos2(at(*stop), y), 4.0, if warns { look.warn } else { look.dot_drawn });
     }
     ui.painter().circle(pos2(at(scale.at), y), 6.0, look.paper, Stroke::new(2.0, look.hold));
     controls::focus_ring(ui, &response, area, look);
@@ -90,7 +94,7 @@ fn one(ui: &mut Ui, id: Id, scale: &Scale) -> Option<f64> {
 }
 
 /// The scales in `rect`, from top to bottom; more than it has room for scroll.
-pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, second: bool) {
+pub fn show(ui: &mut Ui, rect: Rect, bad: &[Bad], places: &mut Places, app: &mut GlyphCraftApp, second: bool) {
     let look = Look::of(ui);
     let slot = if second { places.second.as_ref().map(|s| s.id) } else { Some(places.first.id) };
     let held = places.with(app, second, |_, cx| cx.view.weight().map(|w| w.location.clone())).flatten();
@@ -101,7 +105,9 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             ui.add_space(gap::XS);
             for scale in doc.scales.iter() {
-                to = one(ui, slot.with(("scale", &scale.tag)), scale).map(|v| (scale.axis, v)).or(to);
+                let master = |bad: &Bad| doc.font.master(&bad.master).ok().map(|m| axes::design_value(&m.location, scale.axis));
+                let bad: Vec<f64> = bad.iter().filter_map(master).collect();
+                to = one(ui, slot.with(("scale", &scale.tag)), scale, &bad).map(|v| (scale.axis, v)).or(to);
             }
         });
     });
