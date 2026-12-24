@@ -100,7 +100,7 @@ impl Form {
         let words = Env::of(ui).words::<LineWords>();
         let icons = vec![
             HeadIcon::new("duplicate", Icon::Copy, words.duplicate.as_str()).key("Ctrl D"),
-            HeadIcon::new("delete", Icon::Trash, words.delete.as_str()).key("Delete").deletes(),
+            HeadIcon::new("delete", Icon::Trash, words.delete.as_str()).key("Delete"),
         ];
         match what(ui, Kind::Icon(Icon::Type), words.line.as_str(), "", icons) {
             Some("duplicate") => {

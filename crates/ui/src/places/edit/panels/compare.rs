@@ -467,8 +467,10 @@ impl State {
                     nth.into_iter().for_each(|nth| self.hold(nth, cx));
                 }
             }
-            // Held down it shows the other font alone; it does nothing by itself. There is nothing to delete.
-            Key::Space | Key::Delete | Key::Backspace => {}
+            // Held down it shows the other font alone; it does nothing by itself.
+            Key::Space => {}
+            // It comes only when the canvas was used last.
+            Key::Delete | Key::Backspace => return false,
             Key::T | Key::Enter if press.repeat => {}
             Key::T => self.take(None, cx),
             Key::Enter => {

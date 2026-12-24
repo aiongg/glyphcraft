@@ -121,7 +121,7 @@ fn panes(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, 
         ui.painter().rect_filled(left_rect, 0.0, look.pane);
         if !clean {
             places.with(app, second, |made, cx| {
-                used::part(ui, left_rect, Part { slot: cx.slot, place: cx.place, name: "left" }, |ui| {
+                used::part(ui, left_rect, Part { slot: cx.slot, place: cx.place, name: used::LEFT }, |ui| {
                     kit::part(ui, left_rect, (cx.slot, cx.place, "left"), Layout::top_down(Align::Min), |ui| time("left", || made.left(ui, cx)));
                 });
             });
@@ -137,7 +137,7 @@ fn panes(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, 
         ui.painter().rect_filled(right_rect, 0.0, look.pane);
         if !clean {
             places.with(app, second, |made, cx| {
-                used::part(ui, right_rect, Part { slot: cx.slot, place: cx.place, name: "right" }, |ui| {
+                used::part(ui, right_rect, Part { slot: cx.slot, place: cx.place, name: used::RIGHT }, |ui| {
                     kit::part(ui, right_rect, (cx.slot, cx.place, "right"), Layout::top_down(Align::Min), |ui| {
                         if panel.is_some() {
                             time("right", || made.right(ui, cx));
@@ -177,7 +177,6 @@ pub fn centre(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraft
         }
         ui.painter().rect_filled(row, 0.0, look.pane);
         ui.painter().hline(row.x_range(), row.top() + 0.5, look.rule());
-        used::passes(ui, row);
         if !clean {
             time("weights", || weights_row::show(ui, row, places, app, second));
         }
@@ -216,6 +215,10 @@ fn set_width(places: &mut Places, second: bool, left: bool, width: f32) {
 pub fn grip(ui: &Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, name: &str, cursor: CursorIcon) -> Option<Pos2> {
     let response = ui.interact(rect, Id::unique(("places.grip", id)), Sense::drag()).on_hover_cursor(cursor);
     response.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, name));
+    if response.is_pointer_button_down_on() {
+        // It lies over the parts at its sides.
+        used::passes(ui.ctx());
+    }
     if response.hovered() || response.dragged() {
         let look = Look::of(ui);
         let line = Stroke::new(2.0, look.hold);

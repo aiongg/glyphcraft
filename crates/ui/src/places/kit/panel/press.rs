@@ -171,7 +171,7 @@ impl<'a> IconButton<'a> {
     }
 
     /// Shows it in `rect` as the trash can of what is selected in this part of the window: Delete and Backspace press it too
-    /// while the part is the one used last ([`used`]). Whether it was pressed.
+    /// while the part is the one used last and something is picked in it ([`used::picks`]). Whether it was pressed.
     pub fn deletes(self, ui: &mut Ui, rect: Rect) -> bool {
         let clicked = self.show(ui, rect).clicked();
         clicked || (!self.off && used::takes(ui))

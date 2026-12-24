@@ -15,6 +15,7 @@ use super::pairs::Which;
 use super::reading;
 use super::values::{self, Held, Pair};
 use super::{Kern, KernToolWords, fill, locked, tell_between};
+use crate::places::edit::frame::panels::PAIRS;
 use crate::places::shared::store::View;
 use crate::places::{PlaceCx, Press};
 
@@ -214,13 +215,15 @@ impl Kern {
             return true;
         }
         if self.idle_shows() {
-            return self.idle_key(press, cx, &words);
+            return self.idle_key(ui, press, cx);
         }
         let Some(list) = self.list.shown.clone() else { return false };
         let rows = self.list.chosen.rows(&list);
         match press.key {
-            Key::ArrowUp => self.next_row(-1, press.mods.shift, canvas, cx),
-            Key::ArrowDown => self.next_row(1, press.mods.shift, canvas, cx),
+            Key::ArrowUp | Key::ArrowDown => {
+                self.next_row(if press.key == Key::ArrowUp { -1 } else { 1 }, press.mods.shift, canvas, cx);
+                cx.picks_in(ui.ctx(), PAIRS.id());
+            }
             Key::ArrowLeft | Key::ArrowRight => {
                 // The held pair is kerned as on the canvas, with what one chose there for its letters.
                 let held = self.target(canvas).is_some_and(|t| rows.len() == 1 && rows.first() == Some(&t.pair));
@@ -233,8 +236,9 @@ impl Kern {
                 }
             }
             // What follows does something once, however long the key is held.
-            Key::Delete | Key::Backspace | Key::Num0 | Key::Equals | Key::Enter if press.repeat => {}
-            Key::Delete | Key::Backspace => self.delete_rows(&rows, press.mods.alt, cx, &words),
+            Key::Num0 | Key::Equals | Key::Enter if press.repeat => {}
+            // It comes only when the canvas was used last, and is for the pair held there.
+            Key::Delete | Key::Backspace => return false,
             Key::Num0 => self.clear_many(&rows, cx, &words),
             Key::Equals | Key::Enter => {
                 self.finish(cx);

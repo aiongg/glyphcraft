@@ -63,7 +63,7 @@ use super::shared::order::{Flow, Order};
 use super::shared::scripts;
 use super::shared::words::Words;
 use super::tokens::{Look, part};
-use super::{Parts, Place, PlaceCx, PlaceDef, Press};
+use super::{Parts, Place, PlaceCx, PlaceDef, Press, used};
 use crate::app::models::font_features::{self, EntryRow, FeaturesModel};
 use crate::app::models::{ProjectCx, Stamp};
 use crate::shell::font_info_tabs::{EntryKey, EntryKind, FeaturesView};
@@ -443,8 +443,11 @@ impl Place for FeaturesPlace {
             Key::Delete | Key::Backspace if chosen && !press.repeat => self.rules.take_out(cx),
             Key::N if !press.repeat => self.make(cx),
             Key::C if !press.repeat => self.rules.code = !self.rules.code,
-            Key::ArrowUp => self.next(-1, cx, &Env::of(ui).words::<FeaturesWords>()),
-            Key::ArrowDown => self.next(1, cx, &Env::of(ui).words::<FeaturesWords>()),
+            Key::ArrowUp | Key::ArrowDown => {
+                let by = if press.key == Key::ArrowUp { -1 } else { 1 };
+                self.next(by, cx, &Env::of(ui).words::<FeaturesWords>());
+                cx.picks_in(ui.ctx(), used::LEFT);
+            }
             Key::F2 if !press.repeat => self.rename_chosen(cx),
             Key::Slash => self.look_for(),
             Key::Escape if self.pane.searching() => self.pane.find.clear(),

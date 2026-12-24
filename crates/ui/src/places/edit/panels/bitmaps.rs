@@ -146,7 +146,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
             actual_size(ui, cell, editor.actual_size.as_str());
         }
         let add = HeadIcon::new(ADD, Icon::Plus, words.add.as_str());
-        foot(ui, vec![add], vec![HeadIcon::new(DELETE, Icon::Trash, words.delete.as_str()).key("Del").off(now.is_none()).deletes()])
+        foot(ui, vec![add], vec![HeadIcon::new(DELETE, Icon::Trash, words.delete.as_str()).off(now.is_none())])
     };
     let (ask, pressed) = body_and_foot(ui, "edit.bitmaps", body, below);
 

@@ -84,6 +84,7 @@ craft::ui::words! {
         /// On a message that tells of letters to draw: goes to them in Edit.
         open: "glyphcraftFrame.open" = "Open";
         redo: "glyphcraftFrame.redo" = "Redo";
+        nothing_to_delete: "glyphcraftFrame.nothingToDelete" = "Nothing is selected to delete in the panel you used last";
         panes: "glyphcraftFrame.panes" = "Panes on or off";
         search: "glyphcraftFrame.search" = "Search";
         weights: "glyphcraftFrame.weights" = "Weights";
@@ -963,9 +964,20 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
         places.say(ui.input(|i| i.time), words);
     }
     places.ink.begin();
-    used::begin(ui.ctx(), places.active().id, places.active().place);
-    edit_frame::begin(&mut places, app);
     let searching = places.search.open;
+    let ran = app.sent.is_empty() && app.clipboard.request.is_none();
+    let now = used::Begin {
+        slot: places.active().id,
+        place: places.active().place,
+        font: app.session.active().map(|doc| doc.id),
+        waits: searching,
+        held: ran.then_some((&app.tools.selection, app.tools.image)),
+    };
+    if used::begin(ui.ctx(), &now) {
+        let words = Env::of(ui).words::<FrameWords>();
+        places.say(ui.input(|i| i.time), words.nothing_to_delete.as_str().to_string());
+    }
+    edit_frame::begin(&mut places, app);
     app.places = Some(places);
     panels::begin(app);
     if searching {
@@ -1147,7 +1159,7 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     // What came in the windows of floating panels and nothing there took is for the window too, and the key of the search
     // from every window one works beside.
     let mut floating = std::mem::take(&mut places.dock.keys);
-    floating.extend(crate::dialogs::windows::passed_on(&ctx));
+    floating.extend(crate::dialogs::windows::passed_on(&ctx).into_iter().map(|event| (event, false)));
     if places.search.open || crate::dialogs::windows::modal_open(&ctx) {
         return;
     }
@@ -1168,9 +1180,8 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let on_canvas = focus::document_focused(&ctx) || crate::canvas::text::text_mode(&app.view);
     let focused = ctx.memory(|m| m.focused()).filter(|id| !typing && !on_canvas && !kit::keeps_keys(&ctx, *id));
     let button = focused.and_then(|id| ctx.read_response(id)).filter(|response| response.sense.senses_click());
-    let floating = floating.into_iter().map(|event| (event, true));
-    let mut events = keys::unclaimed_events(&ctx).into_iter().map(|event| (event, false)).chain(floating).peekable();
-    while let Some((event, floats)) = events.next() {
+    let mut events = keys::unclaimed_events(&ctx).into_iter().map(|event| (event, true)).chain(floating).peekable();
+    while let Some((event, reaches)) = events.next() {
         let (key, repeat, modifiers) = match event {
             Event::Key { key, pressed: true, repeat, modifiers, .. } => (key, repeat, modifiers),
             // A control that has the keyboard, such as an open menu, may have read it.
@@ -1195,7 +1206,7 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         if panels::key(places, app, press) || info::window::key(places, press) {
             continue;
         }
-        if used::is_delete(key) && !is_for_middle(&ctx, places, press, floats) {
+        if used::is_delete(key) && !is_for_middle(&ctx, places, press, reaches) {
             continue;
         }
         let taken = places.with(app, second, |made, cx| made.key(ui, press, cx)).unwrap_or(false);
@@ -1211,18 +1222,18 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
 }
 
 /// Whether Delete goes on to the middle of the place. Used last was another part, that one's trash can gets it instead, once
-/// for a key that is held; with other keys held, during a drag and from the window of a panel one did not use it does nothing.
-/// Neither does it while a menu or popover is open, which is what one uses then.
-fn is_for_middle(ctx: &egui::Context, places: &Places, press: Press, floats: bool) -> bool {
-    if !overlay::open_popups(ctx).is_empty() {
+/// for a key that is held; with other keys held and during a drag it does nothing. Neither does it from a floating window
+/// without the part that was used last (`reaches` is false), nor while a menu or popover is open, which is what one uses then.
+fn is_for_middle(ctx: &egui::Context, places: &Places, press: Press, reaches: bool) -> bool {
+    if !reaches || !overlay::open_popups(ctx).is_empty() {
         return false;
     }
     let slot = places.active();
     if used::is_middle(ctx, slot.id, slot.place) {
-        return !floats;
+        return true;
     }
     if press.mods == Modifiers::NONE && !press.repeat && !ctx.input(|i| i.pointer.any_down()) {
-        used::give(ctx);
+        used::give(ctx, false);
     }
     false
 }
@@ -1476,6 +1487,9 @@ pub(super) fn fire(places: &mut Places, app: &mut GlyphCraftApp, command: Comman
         if places.with(app, second, |place, cx| place.undo(redo, cx)).unwrap_or(false) {
             return;
         }
+    }
+    if super::commands::by_place(places, app, &command) {
+        return;
     }
     run(places, app, command);
 }

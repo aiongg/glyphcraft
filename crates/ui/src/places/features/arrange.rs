@@ -17,7 +17,7 @@ use super::{FeaturesPlace, FeaturesWords, WISH, add};
 use crate::app::models::font_features::{EntryRow, FeaturesModel};
 use crate::places::kit::controls::shortcut;
 use crate::places::proof::effects;
-use crate::places::{Ask, PlaceCx};
+use crate::places::{Ask, PlaceCx, used};
 use crate::shell::font_info_tabs::{EntryKey, EntryKind, PASTE_ENTRIES, select_entries};
 
 craft::ui::words! {
@@ -340,6 +340,9 @@ impl FeaturesPlace {
                 let rows = if mods.shift { self.rows(model, cx, words) } else { Vec::new() };
                 let keys = chosen_after(&rows, self.chosen(model), &key, mods);
                 self.files.chosen = None;
+                if !keys.is_empty() {
+                    used::picks(ui.ctx());
+                }
                 cx.edit(select_entries(&keys));
                 to_paper(ui, cx);
             }

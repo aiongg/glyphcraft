@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use super::values;
 use super::{Kern, KernToolWords};
+use crate::places::edit::frame::panels::PAIRS;
 use crate::places::kit::panel::{self, MenuRow};
 use crate::places::kit::{self, press_on};
 use crate::places::shared::store::View;
@@ -73,17 +74,15 @@ impl Kern {
         }
     }
 
-    pub(super) fn idle_key(&mut self, press: Press, cx: &mut PlaceCx<'_>, words: &KernToolWords) -> bool {
+    pub(super) fn idle_key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         let list = self.idle_pairs(&cx.view);
         match press.key {
-            Key::ArrowUp => drop(self.list.idle.step(&list, -1, press.mods.shift)),
-            Key::ArrowDown => drop(self.list.idle.step(&list, 1, press.mods.shift)),
-            Key::Delete | Key::Backspace => {
-                if !press.repeat {
-                    let rows = self.list.idle.rows(&list);
-                    self.delete_idle(&rows, cx, words);
-                }
+            Key::ArrowUp | Key::ArrowDown => {
+                drop(self.list.idle.step(&list, if press.key == Key::ArrowUp { -1 } else { 1 }, press.mods.shift));
+                cx.picks_in(ui.ctx(), PAIRS.id());
             }
+            // It comes only when the canvas was used last.
+            Key::Delete | Key::Backspace => return false,
             Key::Escape => self.list.keys.leave(),
             Key::Num1 | Key::Num2 | Key::Num3 | Key::Num4 | Key::Num5 | Key::Num6 | Key::Num7 | Key::Num8 | Key::Num9 => return false,
             _ => {

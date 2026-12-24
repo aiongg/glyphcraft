@@ -101,7 +101,7 @@ impl Form {
             _ => Icon::HintV,
         };
         let title = if chosen.len() > 1 { &words.hints } else { &words.hint };
-        let delete = HeadIcon::new("delete", Icon::Trash, words.delete.as_str()).key("Delete").deletes();
+        let delete = HeadIcon::new("delete", Icon::Trash, words.delete.as_str()).key("Delete");
         if what(ui, Kind::Icon(icon), title.as_str(), "PostScript", vec![delete]).is_some() {
             cx.run("hint.ps.deleteHints", address(&hand.glyph, &hand.layer_id, json!({ "hints": chosen })));
         }

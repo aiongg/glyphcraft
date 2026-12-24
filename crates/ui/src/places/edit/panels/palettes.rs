@@ -17,6 +17,7 @@ use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, Choice, HeadIcon, List, MenuRow, Row, RowTurn, Section, Segment, Turn, follow};
 use crate::places::kit::{self, Icon};
 use crate::places::tokens::{Look, font, part};
+use crate::places::used;
 
 pub const DEF: PanelDef =
     PanelDef::new("edit.palettes", |w| &w.edit_palettes, |w| &w.edit_palettes_for, "swatches", Stands::Dock, Body::Own(show)).menu(rows, picked);
@@ -271,8 +272,10 @@ fn color_row(
     if turn.is_some() {
         acts.push(Act::On(nth));
     }
-    if turn == Some(RowTurn::Open) {
-        *open = Some(nth);
+    match turn {
+        Some(RowTurn::Press(_)) => used::picks(ui.ctx()),
+        Some(RowTurn::Open) => *open = Some(nth),
+        _ => {}
     }
     let at = place.get();
     let at = Rect::from_min_max(pos2(at.right() - part::SWATCH, at.top()), at.max);

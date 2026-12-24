@@ -2,6 +2,7 @@
 
 use craft::ui::runtime::commands::CommandRef;
 use craft_ext::ui::list::{EditCommand, deliver};
+use egui::Context;
 use serde_json::Value;
 
 use super::edit::layers::{Peek, differs_from_saved};
@@ -306,6 +307,7 @@ pub fn compares(command: &CommandRef) -> bool {
 }
 
 const DELETE: &str = "edit.delete";
+const SELECT_ALL: &str = "edit.selectAll";
 
 /// Runs `f` with the place that has the keys. `None` where there is none.
 fn at_keys<R>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut dyn super::Place, &mut super::PlaceCx<'_>) -> R) -> Option<R> {
@@ -358,21 +360,39 @@ fn edits_text(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
 
 /// Delete, by a key of the person's own, Search or a menu, goes where the key Delete goes ([`super::used`]): to the list that
 /// has the keyboard, else to the part of the window used last. `false` when it is for the canvas, or names what to delete.
-fn deletes_elsewhere(app: &GlyphCraftApp, command: &CommandRef) -> bool {
+/// The commands that say what they delete always do so on the canvas.
+fn deletes_elsewhere(ctx: &Context, places: &Places, command: &CommandRef) -> bool {
     let named = !command.params.is_null() && command.params.as_object().is_none_or(|params| !params.is_empty());
-    if named || !used::DELETES.contains(&command.id.as_str()) {
+    if named || command.id != DELETE {
         return false;
     }
-    let (Some(ctx), Some(places)) = (&app.window, &app.places) else { return false };
     let slot = places.active();
     if used::is_middle(ctx, slot.id, slot.place) {
-        return command.id == DELETE && deliver(ctx, EditCommand::Delete);
+        return deliver(ctx, EditCommand::Delete);
     }
-    // Only the canvas has the other ways to delete.
-    if command.id == DELETE {
-        used::give(ctx);
-    }
+    used::give(ctx, true);
     true
+}
+
+/// Whether `command`, which a key fired, came from Delete or Backspace with other keys held while something else than the
+/// canvas was used last. These keys are for the canvas alone; by a menu or Search the same command runs.
+pub fn deletes_aside(app: &GlyphCraftApp, command: &CommandRef) -> bool {
+    let (Some(ctx), Some(places)) = (&app.window, &app.places) else { return false };
+    let slot = places.active();
+    used::DELETES.contains(&command.id.as_str()) && used::delete_came(ctx) && !used::is_middle(ctx, slot.id, slot.place)
+}
+
+/// Hands Select All and Delete to the place that has the keys. `false` when the command is still to run.
+pub(super) fn by_place(places: &mut Places, app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
+    let ctx = app.window.clone();
+    if command.id == SELECT_ALL {
+        if let Some(ctx) = &ctx {
+            used::middle(ctx);
+        }
+        let second = places.on_second && places.second.is_some();
+        return places.with(app, second, |place, cx| place.select_all(cx)).unwrap_or(false);
+    }
+    ctx.is_some_and(|ctx| deletes_elsewhere(&ctx, places, command))
 }
 
 /// Hands Undo, Redo, Select All, Delete and what is about a text to the place that has the keys, and shows Compare for its menu
@@ -382,10 +402,12 @@ pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
         let redo = command.id == "edit.redo";
         return at_keys(app, |place, cx| place.undo(redo, cx)).unwrap_or(false);
     }
-    if command.id == "edit.selectAll" && app.places.is_some() {
-        return at_keys(app, |place, cx| place.select_all(cx)).unwrap_or(false);
-    }
-    if app.places.is_some() && (deletes_elsewhere(app, command) || edits_text(app, command)) {
+    let mut done = false;
+    let _ = with(app, |places, app| {
+        done = by_place(places, app, command);
+        Ok(())
+    });
+    if done || (app.places.is_some() && edits_text(app, command)) {
         return true;
     }
     if !compares(command) || app.places.is_none() {

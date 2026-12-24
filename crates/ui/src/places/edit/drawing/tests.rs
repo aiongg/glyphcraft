@@ -400,6 +400,9 @@ fn a_pulled_guide_is_selected_and_can_be_given_to_every_letter() {
     assert_eq!((guides(&t).len(), shared), (0, 1));
     press(&mut t, "This glyph");
     key(&mut t, "Delete", json!({}));
+    assert_eq!(guides(&t).len(), 1, "after a press in Properties the key is not for the canvas");
+    click(&mut t, to);
+    key(&mut t, "Delete", json!({}));
     assert_eq!((guides(&t).len(), t.app.session.font().unwrap().masters[0].guides.len()), (0, 0));
 }
 

@@ -69,7 +69,7 @@ use super::shared::line::Side;
 use super::shared::pan::{Move, Pan, Sizes};
 use super::shared::words::{Words, typed};
 use super::tokens::{gap, size};
-use super::{Parts, Place, PlaceCx, PlaceDef, Press};
+use super::{Parts, Place, PlaceCx, PlaceDef, Press, used};
 
 craft::ui::words! {
     /// The words of Weights.
@@ -479,7 +479,7 @@ impl Place for Weights {
         });
     }
 
-    fn key(&mut self, _: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+    fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         if press.mods.command || press.mods.ctrl || press.mods.alt {
             return false;
         }
@@ -490,7 +490,10 @@ impl Place for Weights {
         let by = if matches!(press.key, Key::ArrowRight | Key::ArrowDown) { 1 } else { -1 };
         let along = matches!(press.key, Key::ArrowLeft | Key::ArrowRight);
         match press.key {
-            Key::ArrowUp | Key::ArrowDown if lists => self.step_row(cx, by),
+            Key::ArrowUp | Key::ArrowDown if lists => {
+                self.step_row(cx, by);
+                cx.picks_in(ui.ctx(), used::LEFT);
+            }
             Key::ArrowLeft | Key::ArrowRight | Key::A | Key::Slash if lists => return false,
             Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown => {
                 if along == (self.mode == Mode::Letter) {

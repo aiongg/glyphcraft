@@ -20,6 +20,7 @@ use crate::places::kit::Icon;
 use crate::places::kit::panel::{self, Edge, IconButton, MenuRow, RowTurn, Strip, StripPick, Text};
 use crate::places::properties::Thing as Chosen;
 use crate::places::tokens::{Look, part};
+use crate::places::used;
 
 /// Most other masters a drawing is copied to, and most users of a glyph listed.
 const MASTERS: usize = 64;
@@ -128,6 +129,7 @@ impl Layers {
         if self.renaming.as_ref() != Some(&key) {
             self.renaming = None;
         }
+        self.shape = None;
         if keys.command {
             if let Some(at) = self.rows.iter().position(|k| *k == key) {
                 self.rows.remove(at);
@@ -155,6 +157,7 @@ impl Layers {
         };
         // The drawing and its shapes are lit by what is selected on the canvas.
         self.rows = if matches!(key, Key::Drawing | Key::Shape(..)) { Vec::new() } else { vec![key.clone()] };
+        self.shape = matches!(key, Key::Shape(..)).then(|| key.clone());
         match &key {
             Key::Drawing => {
                 edit_sketch(cx, false);
@@ -367,7 +370,7 @@ impl Layers {
             steps.push(step("layers.delete", json!({ "glyphs": [glyph.name], "layers": layers })));
         }
         self.rows.clear();
-        self.selected = None;
+        (self.selected, self.shape) = (None, None);
         batch(cx, "Delete Layer", steps);
     }
 
@@ -625,9 +628,12 @@ impl Layers {
             let font = Arc::clone(&cx.view.doc.font);
             self.lit(cx, &font, glyph, master)
         });
-        let can_delete = lit.iter().any(|k| !matches!(k, Key::Drawing | Key::Background));
+        let picked = self.picked(&lit);
+        let can_delete = |keys: &[Key]| keys.iter().any(|k| !matches!(k, Key::Drawing | Key::Background));
         let mut x = line.right() - part::S - side;
-        let trash = IconButton::new(Icon::Trash, "Delete Layer").key("Del").off(!can_delete).deletes(ui, square(x));
+        // The trash can takes what is lit, also by the canvas alone; the key only what one picked here.
+        let trash = IconButton::new(Icon::Trash, "Delete Layer").key("Del").off(!can_delete(&lit)).show(ui, square(x)).clicked();
+        let by_key = can_delete(&picked) && used::takes(ui);
         x -= side;
         let layer = IconButton::new(Icon::LayerAdd, "New Layer").off(none).show(ui, square(x));
         // A group is made of the rows of the background that are selected.
@@ -648,8 +654,8 @@ impl Layers {
         if layer.clicked() {
             self.new_layer(cx, glyph, master, words);
         }
-        if trash {
-            self.delete(ui, cx, glyph, master, &lit);
+        if trash || by_key {
+            self.delete(ui, cx, glyph, master, if trash { &lit } else { &picked });
         }
         if picture.clicked() {
             let on = shown(&font, cx, glyph).unwrap_or_else(|| master.to_string());

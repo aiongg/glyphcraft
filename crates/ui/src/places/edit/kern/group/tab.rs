@@ -14,6 +14,7 @@ use crate::places::kit::text::{lay, lay_in};
 use crate::places::kit::{self, Icon};
 use crate::places::properties::p28_groups::{Both, Pick};
 use crate::places::tokens::{Look, bold, part};
+use crate::places::used;
 
 /// The highest the members get under the list, and the height of the line with the name of their group.
 pub(super) const LOW: f32 = 170.0;
@@ -82,7 +83,12 @@ impl Page {
         }
         let (pick, dragged) = shown.inner;
         match pick {
-            Some(StripPick::Glyph(name)) => self.press(&name, ui.input(|i| i.modifiers), &names),
+            Some(StripPick::Glyph(name)) => {
+                self.press(&name, ui.input(|i| i.modifiers), &names);
+                if !self.glyphs.is_empty() {
+                    used::picks(ui.ctx());
+                }
+            }
             Some(StripPick::More) => act = Some(Act::Large),
             None => {}
         }

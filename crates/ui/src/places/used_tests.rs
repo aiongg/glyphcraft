@@ -1,12 +1,16 @@
 //! Delete and Backspace over the whole window: what is used last has them.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use std::sync::Arc;
+
 use craft::ui::runtime::commands::CommandRef;
-use egui::{Pos2, Rect, pos2};
+use egui::{PointerButton, Pos2, Rect, pos2, vec2};
+use glyphcraft_model::{Font, Shape};
 use glyphcraft_spacing::kerning::{Direction, KernIndex};
+use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
-use crate::places::testing::{go, key, masters, press, rect, reveal, started};
+use crate::places::testing::{choose, chord, drag, go, key, masters, press, rect, reveal, started};
 use crate::testing::TestApp;
 
 fn run(t: &mut TestApp, command: &str, params: Value) {
@@ -18,6 +22,14 @@ fn run(t: &mut TestApp, command: &str, params: Value) {
 fn called(t: &mut TestApp, name: &str) -> Vec<Value> {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name).cloned().collect()
+}
+
+/// Presses the first thing called exactly `name`.
+fn click_first(t: &mut TestApp, name: &str) {
+    let id = called(t, name).first().unwrap_or_else(|| panic!("no `{name}`"))["id"].clone();
+    reveal(t, &id);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
 }
 
 fn click(t: &mut TestApp, at: Pos2, mods: &[&str]) {
@@ -65,6 +77,46 @@ fn canvas(t: &TestApp) -> (Option<f64>, Vec<String>, usize) {
     (value, group, font.glyph("n").unwrap().layer(&id).unwrap().shapes.len())
 }
 
+/// Edit with the drawing of n.
+fn drawing() -> TestApp {
+    let mut t = started();
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    t
+}
+
+/// The font as it is now. It is another one after every change.
+fn font(t: &TestApp) -> Arc<Font> {
+    Arc::clone(&t.app.session.active().unwrap().font)
+}
+
+/// How many shapes n has in each master.
+fn shapes(t: &TestApp) -> Vec<usize> {
+    let ids = masters(&t.app.session);
+    ids.iter().map(|id| font(t).glyph("n").unwrap().layer(id).unwrap().shapes.len()).collect()
+}
+
+/// Selects on the canvas, as nobody did it with a press or a command: the first node of n, or `all` of its path.
+fn hold(t: &mut TestApp, all: bool) {
+    let count = match &font(t).glyph("n").unwrap().layers[0].shapes[0] {
+        Shape::Path(path) if all => path.nodes.len(),
+        _ => 1,
+    };
+    t.app.tools.selection = Selection::from_items((0..count).map(|node| Item::Point(0, node)));
+    t.frames(4);
+}
+
+/// A press in Layers that picks nothing.
+fn use_layers(t: &mut TestApp) {
+    let trash = rect(t, "Delete Layer").center();
+    click(t, trash, &[]);
+}
+
+fn lists(view: &str) -> TestApp {
+    let mut t = started();
+    go(&mut t, json!({"place": "weights", "glyph": "n", "view": view}));
+    t
+}
+
 /// A panel with something selected in it, and how much of that kind the font has.
 struct Row {
     name: &'static str,
@@ -73,17 +125,15 @@ struct Row {
     count: fn(&TestApp) -> usize,
 }
 
-const ROWS: [Row; 5] = [
+const ROWS: [Row; 6] = [
     Row { name: "a glyph of a kerning group", open: kerned, select: letter, count: |t| canvas(t).1.len() },
     Row {
         name: "a layer",
-        open: || {
-            let mut t = started();
-            go(&mut t, json!({"place": "edit", "glyph": "n"}));
-            t
+        open: drawing,
+        select: |t| {
+            press(t, "New Layer");
+            click_first(t, "Layer 1");
         },
-        // The new one is selected.
-        select: |t| press(t, "New Layer"),
         count: |t| t.app.session.font().unwrap().glyph("n").unwrap().layers.len(),
     },
     Row {
@@ -117,17 +167,15 @@ const ROWS: [Row; 5] = [
     },
     Row {
         name: "a master",
-        open: || {
-            let mut t = started();
-            go(&mut t, json!({"place": "weights", "glyph": "n", "view": "masters"}));
-            t
-        },
-        select: |t| {
-            // The row in the list at the left: it has a longer name in the middle.
-            let id = called(t, "Bold")[0]["id"].clone();
-            t.ok("ui.click", json!({"element": id}));
-            t.frames(4);
-        },
+        open: || lists("masters"),
+        // The row in the list at the left: it has a longer name in the middle.
+        select: |t| click_first(t, "Bold"),
+        count: |t| masters(&t.app.session).len(),
+    },
+    Row {
+        name: "a master one came to with the arrows",
+        open: || lists("masters"),
+        select: |t| key(t, "ArrowDown", json!({})),
         count: |t| masters(&t.app.session).len(),
     },
 ];
@@ -160,7 +208,7 @@ fn delete_takes_what_is_selected_in_the_panel_used_last() {
 #[test]
 fn delete_never_goes_from_a_panel_to_the_canvas() {
     let presses: [(&str, fn(&mut TestApp)); 4] = [
-        ("Kerning without a selected glyph", |_| {}),
+        ("a group, which is asked about", |_| {}),
         ("a tab of Kerning", |t| press(t, "Collisions")),
         ("a trash can that is off", |t| {
             let trash = rect(t, "Delete Layer").center();
@@ -240,4 +288,129 @@ fn backspace_takes_back_what_was_typed_after_a_press_in_a_panel() {
 fn written(t: &TestApp) -> Value {
     let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
     state["texts"]["texts"].clone()
+}
+
+/// What is always selected, or shows what the canvas has selected, stays after a press on something else in its panel.
+#[test]
+fn delete_takes_nothing_that_was_not_picked() {
+    let cases: [(&str, fn() -> TestApp, fn(&mut TestApp)); 6] = [
+        ("a style after a press on its tab", || lists("masters"), |t| click_first(t, "Styles")),
+        ("an axis after a press on its tab", || lists("masters"), |t| click_first(t, "Axes")),
+        (
+            "a master, picked before the tab in front was pressed",
+            || lists("masters"),
+            |t| {
+                click_first(t, "Bold");
+                // The place has the same name.
+                let line = |e: &Value| e["rect"][1].as_f64().unwrap();
+                let beside = line(&called(t, "Styles")[0]);
+                let tab = called(t, "Masters").into_iter().find(|e| (line(e) - beside).abs() < 4.0).unwrap();
+                t.ok("ui.click", json!({"element": tab["id"]}));
+                t.frames(4);
+            },
+        ),
+        (
+            "a bitmap size after a press beside it",
+            || {
+                let mut t = drawing();
+                run(&mut t, "bitmap.setStrikes", json!({"add": [{"ppem": 12}]}));
+                run(&mut t, "window.togglePanel", json!({"panel": "edit.bitmaps", "show": true}));
+                t.frames(4);
+                t
+            },
+            |t| press(t, "Redraw from Outline"),
+        ),
+        ("a path of which one node is selected, after a press on an eye", drawing, |t| {
+            hold(t, false);
+            click_first(t, "Hide Layer");
+        }),
+        ("a new layer nobody pressed", drawing, |t| press(t, "New Layer")),
+    ];
+    for (what, open, pressing) in cases {
+        let mut t = open();
+        pressing(&mut t);
+        let before = font(&t);
+        key(&mut t, "Delete", json!({}));
+        key(&mut t, "Backspace", json!({}));
+        t.app.fire(CommandRef::new("edit.delete"));
+        t.frames(4);
+        assert!(*before == *font(&t), "{what}");
+        assert!(t.app.dialogs.open.is_none(), "{what}: nothing is asked either");
+    }
+}
+
+/// The command says why it does nothing.
+#[test]
+fn the_command_delete_tells_when_nothing_is_picked() {
+    let mut t = drawing();
+    hold(&mut t, true);
+    use_layers(&mut t);
+    t.app.fire(CommandRef::new("edit.delete"));
+    t.frames(4);
+    assert_eq!(shapes(&t), [1, 1]);
+    assert!(t.frames.texts().iter().any(|run| run.text.starts_with("Nothing is selected to delete")));
+}
+
+/// A command that selects on the canvas uses it, whatever was picked in a panel before.
+#[test]
+fn select_all_after_a_press_in_layers_leaves_the_layer_to_the_canvas() {
+    let mut t = drawing();
+    choose(&mut t, "Add Color Layer", "Add Color Layer");
+    click_first(&mut t, "Color 1");
+    let layers = |t: &TestApp| font(t).glyph("n").unwrap().layers.iter().map(|l| (l.id.clone(), l.shapes.len())).collect::<Vec<_>>();
+    let (before, drawn) = (layers(&t), shapes(&t));
+    chord(&mut t, "a");
+    key(&mut t, "Delete", json!({}));
+    t.frames(2);
+    let after = layers(&t);
+    assert_eq!(after.iter().map(|l| &l.0).collect::<Vec<_>>(), before.iter().map(|l| &l.0).collect::<Vec<_>>(), "every layer stays");
+    assert_ne!(after, before, "the outlines of the color layer go");
+    assert_eq!(shapes(&t), drawn, "the black drawing stays");
+}
+
+/// A panel that is no longer drawn is not what was used last: it was closed, or one went to another place and came back.
+#[test]
+fn delete_is_the_canvas_s_once_the_panel_is_gone() {
+    let ways: [(&str, fn(&mut TestApp)); 2] = [
+        ("closed", |t| run(t, "window.togglePanel", json!({"panel": "edit.layers", "show": false}))),
+        ("another place", |t| {
+            go(t, json!({"place": "weights"}));
+            go(t, json!({"place": "edit", "glyph": "n"}));
+        }),
+    ];
+    for (what, leave) in ways {
+        let mut t = drawing();
+        use_layers(&mut t);
+        hold(&mut t, true);
+        key(&mut t, "Delete", json!({}));
+        assert_eq!(shapes(&t), [1, 1], "{what}: not yet");
+        leave(&mut t);
+        hold(&mut t, true);
+        key(&mut t, "Delete", json!({}));
+        t.frames(2);
+        assert_eq!(shapes(&t)[0], 0, "{what}");
+    }
+}
+
+/// What says by its name what it deletes runs from a menu or Search, whatever was used last.
+#[test]
+fn delete_in_all_masters_runs_after_a_press_in_a_panel() {
+    let mut t = drawing();
+    use_layers(&mut t);
+    hold(&mut t, true);
+    t.app.fire(CommandRef::new("edit.deleteInAllMasters"));
+    t.frames(4);
+    assert_eq!(shapes(&t), [0, 0]);
+}
+
+/// A dragged edge of a pane is neither the pane nor the middle.
+#[test]
+fn a_dragged_edge_leaves_what_was_picked() {
+    let mut t = lists("masters");
+    click_first(&mut t, "Bold");
+    let edge = rect(&mut t, "Width of the left pane").center();
+    drag(&mut t, PointerButton::Primary, edge, edge + vec2(20.0, 0.0));
+    key(&mut t, "Delete", json!({}));
+    t.frames(2);
+    assert_eq!(masters(&t.app.session).len(), 1);
 }

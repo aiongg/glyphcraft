@@ -17,6 +17,7 @@ use crate::places::kit::{self, Icon, icon};
 use crate::places::properties::p28_groups::{Both, Group, LEAD, Pick, draw_others, others, picture};
 use crate::places::shared::line::Side;
 use crate::places::tokens::{Look, part, size};
+use crate::places::used;
 
 /// How near the upper or the lower end of the list the pointer scrolls it while glyphs are dragged, and how far in a pass.
 const EDGE: f32 = 24.0;
@@ -155,14 +156,21 @@ impl Page {
             };
             frame(ui, &response, target);
             match turn {
-                Some(RowTurn::Press(mods)) => self.press_group(name, mods.command || mods.ctrl),
+                Some(RowTurn::Press(mods)) => {
+                    self.press_group(name, mods.command || mods.ctrl);
+                    used::picks(ui.ctx());
+                }
                 Some(RowTurn::Open) => act = Some(Act::Large),
                 _ => {}
             }
             let Some(group) = group else { return };
-            if response.secondary_clicked() && !self.chosen.contains(&group.name) {
-                self.choose(Some(group.name.clone()));
-                self.reveal = false;
+            if response.secondary_clicked() {
+                if !self.chosen.contains(&group.name) {
+                    self.choose(Some(group.name.clone()));
+                    self.reveal = false;
+                }
+                self.glyphs.clear();
+                used::picks(ui.ctx());
             }
             let rows = menu(words, self.chosen.len());
             if let Some(row) = panel::context_menu(ui, &response, words.group_menu.as_str(), &rows) {
@@ -181,6 +189,7 @@ impl Page {
                     self.choose(name.map(str::to_string));
                     self.reveal = false;
                 }
+                self.glyphs.clear();
             }
             Some(name) => {
                 self.glyphs.clear();
@@ -231,7 +240,9 @@ impl Page {
         self.begin(ui, &begins, all, cx, words);
         let shapes = IconButton::new(Icon::Similar, words.from_shapes.as_str()).show(ui, square(left + side)).clicked();
         let joins = IconButton::new(Icon::Join, words.join.as_str()).off(self.chosen.len() != 2).show(ui, square(right - side)).clicked();
-        let deletes = IconButton::new(Icon::Trash, words.delete.as_str()).off(self.chosen.is_empty()).show(ui, square(right)).clicked();
+        let trash = IconButton::new(Icon::Trash, words.delete.as_str()).key("Del").off(self.chosen.is_empty());
+        // With glyphs of the group selected, the key is for them.
+        let deletes = if self.glyphs.is_empty() { trash.deletes(ui, square(right)) } else { trash.show(ui, square(right)).clicked() };
         let act = shapes.then_some(Act::Shapes).or(joins.then_some(Act::Join));
         act.or(deletes.then_some(Act::Delete))
     }

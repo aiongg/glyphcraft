@@ -27,6 +27,7 @@ use crate::places::shared::doc::Doc;
 use crate::places::shared::scripts;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, part};
+use crate::places::used;
 
 craft::ui::words! {
     /// The words of the lists of the screen Masters.
@@ -385,7 +386,10 @@ impl Lists {
             }
             turn = match (did, &listed.pick) {
                 (Some(RowTurn::Icon(_)), Pick::Style(i)) => Some(Turn::Export(*i, !listed.exports)),
-                (Some(RowTurn::Press(_)), pick) => Some(Turn::Pick(pick.clone(), false)),
+                (Some(RowTurn::Press(_)), pick) => {
+                    used::picks(ui.ctx());
+                    Some(Turn::Pick(pick.clone(), false))
+                }
                 (Some(RowTurn::Open), pick) => Some(Turn::Pick(pick.clone(), true)),
                 _ => turn,
             };
@@ -406,7 +410,10 @@ impl Lists {
                 }
                 turn = match did {
                     Some(RowTurn::Icon(_)) => Some(Turn::Hidden(i, !axis.hidden)),
-                    Some(RowTurn::Press(_) | RowTurn::Open) => Some(Turn::Axis(i)),
+                    Some(RowTurn::Press(_) | RowTurn::Open) => {
+                        used::picks(ui.ctx());
+                        Some(Turn::Axis(i))
+                    }
                     _ => turn,
                 };
             }

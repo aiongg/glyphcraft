@@ -90,7 +90,7 @@ impl<'a> HeadIcon<'a> {
         HeadIcon { button: self.button.flies(), rows, ..self }
     }
 
-    /// It is the trash can of what is selected in the panel ([`IconButton::deletes`]).
+    /// It is the trash can of what one picks in the panel ([`IconButton::deletes`]).
     #[must_use]
     pub fn deletes(self) -> Self {
         HeadIcon { deletes: true, ..self }

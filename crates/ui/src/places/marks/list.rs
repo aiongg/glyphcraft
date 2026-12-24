@@ -17,6 +17,7 @@ use crate::places::kit::{self, Icon, say};
 use crate::places::shared::cell;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, bold, gap, part, size};
+use crate::places::used;
 
 /// How many base glyphs stand beside each other, and how high their row is.
 const ACROSS: usize = 5;
@@ -160,6 +161,7 @@ impl Marks {
         let (response, turn) = row.show(ui);
         if turn.is_some() {
             self.choose(mark, cx);
+            used::picks(ui.ctx());
         }
         let case = format!("{mark}.case");
         let has = mark.ends_with(".case") || cx.view.doc.font.glyph(&case).is_some();

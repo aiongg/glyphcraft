@@ -347,7 +347,7 @@ impl Draw {
             self.put_back(cx);
         }
         if cx.old_window().active_tool.take_delete() && !held_down && !covered {
-            used::give(ui.ctx());
+            used::give(ui.ctx(), false);
         }
         if works && active && !covered && (focused == self.canvas || focused == Some(paper)) {
             cx.uses_middle(ui.ctx());

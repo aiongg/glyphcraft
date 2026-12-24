@@ -31,7 +31,7 @@ use crate::places::kit::{self, Icon, press_on};
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, part};
-use crate::places::{PlaceCx, put};
+use crate::places::{PlaceCx, put, used};
 
 /// The height of a row, the size of its letters and the width of its field.
 const ROW: f32 = 36.0;
@@ -227,7 +227,10 @@ impl Kern {
         if response.clicked() {
             self.list.keys.take();
         }
-        let everywhere = Keys::everywhere(ui, response.id).then_some(Act::DeleteAll);
+        // Delete with other keys held is the list's own, and it too is only for pairs one picked in it.
+        let picked = used::picked(ui.ctx());
+        let given = given.into_iter().filter(|edit| picked || *edit != EditCommand::Delete).collect();
+        let everywhere = (Keys::everywhere(ui, response.id) && picked).then_some(Act::DeleteAll);
         (given, everywhere)
     }
 
@@ -252,7 +255,10 @@ impl Kern {
                 }
                 EditCommand::Paste => self.act(Act::Paste, cx, words),
                 EditCommand::Delete => self.act(Act::Delete, cx, words),
-                EditCommand::SelectAll => self.list.chosen.all(&list),
+                EditCommand::SelectAll => {
+                    self.list.chosen.all(&list);
+                    used::picks(ui.ctx());
+                }
                 _ => {}
             }
         }
@@ -268,6 +274,7 @@ impl Kern {
                 if self.list.chosen.press(list, &pair, ui.input(|i| i.modifiers)) {
                     self.show_pair(&pair, canvas, cx);
                 }
+                used::picks(ui.ctx());
             }
             Hand::Open(pair) => {
                 self.finish(cx);
@@ -278,6 +285,7 @@ impl Kern {
             Hand::Second(pair) => {
                 self.list.keys.take();
                 self.finish(cx);
+                used::picks(ui.ctx());
                 if !self.list.chosen.has(&pair) {
                     self.list.chosen.only(&pair);
                     self.show_pair(&pair, canvas, cx);
@@ -341,6 +349,7 @@ impl Kern {
             self.list.keys.take();
             if !deletes {
                 self.list.idle.press(&list, &pair, mods);
+                used::picks(ui.ctx());
             } else if !self.list.idle.has(&pair) {
                 self.list.idle.only(&pair);
             }
@@ -348,7 +357,10 @@ impl Kern {
         }
         for edit in given {
             match edit {
-                EditCommand::SelectAll => self.list.idle.all(&list),
+                EditCommand::SelectAll => {
+                    self.list.idle.all(&list);
+                    used::picks(ui.ctx());
+                }
                 EditCommand::Delete => act = Some(Act::DeleteAll),
                 _ => {}
             }

@@ -106,6 +106,8 @@ pub struct Layers {
     new: Option<special::New>,
     /// The rows that are selected, the one pressed first at the start. Empty: the drawing on the canvas is.
     rows: Vec<Key>,
+    /// The shape whose row was pressed last. The canvas selects it, so it is not among the rows.
+    shape: Option<Key>,
     /// The rows that are folded otherwise than they begin.
     turned: HashSet<Key>,
     renaming: Option<Key>,
@@ -146,6 +148,7 @@ impl Default for Layers {
             held: Arc::default(),
             new: None,
             rows: Vec::new(),
+            shape: None,
             turned: HashSet::new(),
             renaming: None,
             dragged: None,
@@ -175,6 +178,7 @@ impl Layers {
         self.held = Arc::clone(&cx.focus.glyph);
         self.behind.leave();
         self.rows.clear();
+        self.shape = None;
         self.turned.clear();
         (self.new, self.selected, self.renaming, self.dragged, self.users) = (None, None, None, None, None);
         if !first && cx.old_window().view.edit_background {

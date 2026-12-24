@@ -472,7 +472,13 @@ impl PlaceCx<'_> {
     /// A key went to the middle of this place, or what was pressed in a panel goes on there: Delete is the middle's now
     /// ([`used`]).
     pub fn uses_middle(&self, ctx: &egui::Context) {
-        used::middle(ctx, self.slot, self.place);
+        used::middle(ctx);
+    }
+
+    /// A key went along the rows of the pane or panel `name` of this place and picked one: Delete is for that row now
+    /// ([`used`]).
+    pub fn picks_in(&self, ctx: &egui::Context, name: &'static str) {
+        used::walks(ctx, used::Part { slot: self.slot, place: self.place, name });
     }
 
     /// Runs an engine command as one undo step, after this pass. A refusal shows at the bottom of the window.

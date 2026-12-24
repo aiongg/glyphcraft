@@ -627,6 +627,13 @@ impl GlyphCraftApp {
                     // Also when it failed before the question took it: the next answer may be somebody else's.
                     self.closing.from_window = None;
                 }
+                if origin == Origin::Person
+                    && result.is_ok()
+                    && crate::places::used::SELECTS.contains(&id.as_str())
+                    && let Some(ctx) = &self.window
+                {
+                    crate::places::used::middle(ctx);
+                }
                 if !only_reads(&id) {
                     let revision = self.session.active().map(|d| d.revision);
                     self.control.events.command(&id, result.as_ref().map(|_| ()).map_err(String::as_str), revision);
@@ -1077,6 +1084,9 @@ impl GlyphCraftApp {
     /// the status line.
     pub(crate) fn fire(&mut self, command: CommandRef) {
         crate::places::frame::outside_command(self);
+        if let Some(ctx) = &self.window {
+            crate::places::used::fired(ctx, (&self.tools.selection, self.tools.image));
+        }
         match self.fired(command) {
             Ok(Some(msg)) => self.sent.push(msg),
             Ok(None) => {}
@@ -1231,6 +1241,7 @@ impl GlyphCraftApp {
                 && !crate::places::frame::close_page::closes_page(self, &command, fired.source)
                 && !crate::places::frame::own_print::prints_page(self, &command, fired.source)
                 && !clipboard::to_focused_list(self, &command, by_key)
+                && !(by_key && crate::places::commands::deletes_aside(self, &command))
             {
                 self.fire(command);
             }

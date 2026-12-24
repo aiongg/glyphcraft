@@ -122,8 +122,8 @@ pub struct Dock {
     brought: Option<(PanelId, PanelId)>,
     /// Panels the person put behind another while their tool was on: no tool brings them to the front again.
     left: Vec<PanelId>,
-    /// Keys nothing took in the windows of floating panels.
-    pub keys: Vec<Event>,
+    /// Keys nothing took in the windows of floating panels, and whether the panel used last stands in the window.
+    pub keys: Vec<(Event, bool)>,
     /// A panel, a window or an edge is being dragged: nothing about the font changes until the button comes up.
     pub moving: bool,
 }
@@ -643,6 +643,7 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
     let hide = if places.window.bare || clean { HidePanels::All } else { clear.as_ref().map_or(HidePanels::None, HidePanels::Except) };
     let mut flyout = places.dock.flyout.filter(|panel| given.layout().opens_in_flyout(panel));
     let raise = places.dock.raise.take().filter(|panel| given.layout().floating.iter().any(|window| window.contains(panel)));
+    let workspace = Arc::clone(&given);
     let mut panels = Panels { places: &mut *places, app: &mut *app, parts, clean };
     let out = kit::part(ui, rect, "edit.dock", Layout::top_down(Align::Min), |ui| {
         let mut area = DockArea::new(words.dock.clone(), Bind::given(given), &specs, &mut panels, config());
@@ -656,18 +657,28 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
         };
         with_env(ui, bare, |ui| area.show(ui))
     });
-    used::between(ui, rect, places.first.id, places.first.place);
     let dock = &mut places.dock;
     dock.specs = Some(specs);
     dock.flyout = flyout;
     if let Some(picked) = out.picked {
         dock.picked(picked);
     }
-    dock.keys.extend(out.window_events.into_iter().flat_map(|window| window.events));
     let ctx = ui.ctx();
+    if !out.window_events.is_empty() {
+        let layout = workspace.layout();
+        let last = used::name(ctx).and_then(|name| layout.panels().into_iter().find(|panel| panel.id() == name));
+        for keys in out.window_events {
+            let window = layout.floating.iter().find(|window| window.contains(&keys.panel));
+            let reaches = window.zip(last).is_some_and(|(window, last)| window.contains(last));
+            dock.keys.extend(keys.events.into_iter().map(|event| (event, reaches)));
+        }
+    }
     let actions: Vec<Action<PanelId>> = out.actions.into_iter().chain(out.requested).collect();
     let dragged = drag::dragging::<PanelDrag>(ctx).is_some() || drag::dragging::<GroupDrag<PanelId>>(ctx).is_some();
     let sized = !actions.is_empty() && actions.iter().all(only_moves);
+    if sized {
+        used::passes(ctx);
+    }
     dock.moving = ctx.input(|i| i.pointer.primary_down()) && (dock.moving || dragged || sized);
     if let Some(error) = out.error {
         log::warn!("the panels of Edit cannot be shown: {error:?}");

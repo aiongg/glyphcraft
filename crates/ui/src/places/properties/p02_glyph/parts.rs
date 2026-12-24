@@ -19,6 +19,7 @@ use crate::places::edit::drawing::{DrawWords, build};
 use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, list};
 use crate::places::kit::{Icon, number};
 use crate::places::tokens::{part, size};
+use crate::places::used;
 
 /// The anchors the menu names.
 const ANCHORS: [&str; 6] = ["top", "bottom", "center", "ogonek", "topright", "_top"];
@@ -113,10 +114,13 @@ impl Parts {
         if let Some(nth) = picked {
             if on_canvas {
                 select(cx, Item::Shape(nth));
-                // The form that shows now has no trash can, and the canvas deletes what the row selected there.
+                // It is selected on the canvas, and one goes on there.
                 cx.uses_middle(ui.ctx());
             } else {
                 (self.component, self.anchor) = (if selected == Some(nth) { None } else { Some(nth) }, None);
+                if self.component.is_some() {
+                    used::picks(ui.ctx());
+                }
             }
         }
         match (pressed, selected) {
@@ -171,8 +175,12 @@ impl Parts {
         if let Some(name) = picked {
             if on_canvas {
                 select(cx, Item::Anchor(name));
+                cx.uses_middle(ui.ctx());
             } else {
                 (self.component, self.anchor) = (None, if self.anchor.as_ref() == Some(&name) { None } else { Some(name) });
+                if self.anchor.is_some() {
+                    used::picks(ui.ctx());
+                }
             }
         }
         match pressed {
