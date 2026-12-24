@@ -134,7 +134,8 @@ impl Kern {
         };
         if let Some(fresh) = self.typing {
             let field = Rect::from_center_size(at, vec2(84.0, 28.0));
-            let typed = kit::typed_number(ui, field, cx.slot.with("kern value at gap"), words.value.as_str(), &text, "", fresh);
+            let id = cx.slot.with(("kern value at gap", t.line, t.gap));
+            let typed = kit::typed_number(ui, field, id, words.value.as_str(), &text, "", fresh);
             if fresh {
                 self.typing = Some(!typed.has_focus);
             } else if !typed.has_focus {
