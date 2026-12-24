@@ -394,6 +394,13 @@ impl Outcome {
         }
     }
 
+    /// Forgets the test copies that are gone, whoever took them away. Answers false when none of them is left.
+    fn still_there(&mut self) -> bool {
+        let had = !self.installed.is_empty();
+        self.installed.retain(|path| path.exists());
+        !had || !self.installed.is_empty()
+    }
+
     fn take(&mut self, out: Result<Value, String>, desk: &Desk) {
         match out {
             Ok(reply) => self.read(&reply),
@@ -508,6 +515,8 @@ pub struct Files {
     by_hand: Option<ByHand>,
     /// How many test fonts were taken away just now.
     removed: Option<usize>,
+    /// When it was last looked whether the test fonts are still there, in the window's seconds.
+    looked: f64,
 }
 
 /// What [`by_hand`] found.
@@ -567,6 +576,12 @@ impl Files {
     pub fn poll(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         if let Some(n) = self.removed.take() {
             cx.say(Env::of(ui).words::<FilesWords>().removed.fill(&[("n", n.to_string().as_str())]));
+        }
+        // Another window, the menu or a file manager can take them away too.
+        let now = ui.input(|i| i.time);
+        if (now - self.looked).abs() >= LOOK {
+            self.looked = now;
+            self.tested.take_if(|last| !last.outcome.still_there());
         }
         if let Some((id, then_write)) = self.picking.take() {
             match cx.old_window().host.files().take_answer(id) {
@@ -715,8 +730,9 @@ impl Files {
             parts::note(ui, words.nothing.as_str());
         } else if let Some(why) = self.plan.failure() {
             parts::lines(ui, why, font(size::SMALL), look.bad);
-        } else if !fresh {
-            parts::note(ui, words.checking.as_str());
+        } else {
+            // The line is empty once the font is checked, so nothing below it moves.
+            parts::note(ui, if fresh { " " } else { words.checking.as_str() });
         }
         match &self.folder {
             Some(folder) => parts::note(ui, words.into.fill(&[("folder", &*folder.to_string_lossy())]).as_str()),
@@ -974,6 +990,7 @@ impl Files {
             && let Ok(reply) = out
         {
             self.removed = Some(list(reply, "removed").count());
+            self.tested.take_if(|last| !last.outcome.still_there());
         }
     }
 
@@ -1042,6 +1059,9 @@ pub fn exports_check(ui: &mut Ui, cx: &mut PlaceCx<'_>, index: usize) -> egui::R
     response
 }
 
+/// How often the page looks whether the test fonts are still there, in seconds.
+const LOOK: f64 = 1.0;
+
 /// What the page calls the command that takes the test fonts away.
 const REMOVED: &str = "release.removed";
 
@@ -1102,6 +1122,25 @@ mod tests {
         let mut out = Outcome::default();
         out.read(&json!({"fonts": [{"instance": "Regular"}], "installed": ["/fonts/GlyphCraftTest-1-Toldo.ttf"], "warnings": ["one"]}));
         assert_eq!((out.files.len(), out.installed.len(), out.warnings.len()), (0, 1, 1));
+    }
+
+    /// Taken away one by one: the page says "installed" as long as one is there. A test that failed keeps its message.
+    #[test]
+    fn the_page_says_installed_as_long_as_a_test_font_is_there() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-ui-tests-gone-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let both = ["Regular.ttf", "Bold.ttf"].map(|name| dir.join(name));
+        both.iter().for_each(|path| std::fs::write(path, "font").unwrap());
+        let mut out = Outcome { installed: both.to_vec(), ..Outcome::default() };
+        assert!(out.still_there());
+        std::fs::remove_file(&both[0]).unwrap();
+        assert!(out.still_there());
+        assert_eq!(out.installed, both[1..]);
+        std::fs::remove_file(&both[1]).unwrap();
+        assert!(!out.still_there());
+        let mut failed = Outcome { errors: vec!["why".into()], ..Outcome::default() };
+        assert!(failed.still_there());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
