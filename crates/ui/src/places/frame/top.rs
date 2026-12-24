@@ -1,13 +1,13 @@
-//! The bars at the top: the menus, and under them the row with the font's name, the places, save, undo and redo, the
-//! panes and search.
+//! The row with the font's name, the places, save, undo and redo, the panes and search. It stands under the menus
+//! ([`super::menu_bar`]), or is the window's title bar where the system has the menus.
 
 use craft::ui::contract::Pad;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use craft::ui::shell::{Frame, TitleBar};
+use craft::ui::shell::TitleBar;
 use egui::{Align, Align2, Id, Layout, Rect, Ui, Vec2, pos2, vec2};
 
-use super::{FrameWords, Places, fire, font_menu, menu_bar};
+use super::{FrameWords, Places, fire, font_menu};
 use crate::app::GlyphCraftApp;
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Icon, icon, press};
@@ -16,42 +16,51 @@ use crate::places::tokens::{Look, bold, font, gap, size};
 /// With more places than this a narrow bar gives up air and the word Search.
 const CROWDED: usize = 8;
 
-pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
-    // The two rows touch.
-    ui.spacing_mut().item_spacing.y = 0.0;
-    menu_bar::show(ui, places, app);
-    let mut row = TitleBar::new().edge_pad(Pad::None);
-    // Under the menus the row has none of the window's buttons and is as high as what it holds.
-    let under = menu_bar::drawn(app);
-    let high = if under { size::top() } else { size::control() };
-    if under {
-        row = row.frame(Frame::Native);
-    }
+/// The row as the window's title bar, with room for the system's buttons.
+pub fn title_bar(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     // Lent to both ends of the bar, which run one after the other.
     let state = std::cell::RefCell::new((places, app));
-    let _ = row.show_fitted(
+    let _ = TitleBar::new().edge_pad(Pad::None).show_fitted(
         ui,
         |ui, cx| {
             let (places, app) = &mut *state.borrow_mut();
-            whole_height(ui, cx.rect, high, "leading", |ui| leading(ui, places, app));
+            whole_height(ui, cx.rect, "leading", |ui| leading(ui, places, app));
         },
         |ui, cx| {
             let (places, app) = &mut *state.borrow_mut();
-            whole_height(ui, cx.rect, high, "trailing", |ui| trailing(ui, places, app));
+            whole_height(ui, cx.rect, "trailing", |ui| trailing(ui, places, app));
         },
     );
 }
 
-/// Lays one end of the bar out over the bar's whole height, and takes `high` of it from craft's region.
-fn whole_height(ui: &mut Ui, bar: Rect, high: f32, name: &str, add: impl FnOnce(&mut Ui)) {
+/// The row under the menus, in `bar`. Its end keeps its width, and the places are cut where it begins.
+pub fn row(ui: &mut Ui, bar: Rect, places: &mut Places, app: &mut GlyphCraftApp) {
+    let split = (bar.right() - places.top_end).max(bar.left());
+    let (start, end) = bar.split_left_right_at_x(split);
+    let _ = in_room(ui, start, "leading", |ui| leading(ui, places, app));
+    let used = in_room(ui, end, "trailing", |ui| trailing(ui, places, app));
+    if (used - places.top_end).abs() > 0.5 {
+        places.top_end = used;
+        ui.ctx().request_discard("the end of the row of the places has another width");
+        ui.ctx().request_repaint();
+    }
+}
+
+/// Lays one end of the title bar out over the bar's whole height; craft's region is only as high as a control.
+fn whole_height(ui: &mut Ui, bar: Rect, name: &str, add: impl FnOnce(&mut Ui)) {
     let left = ui.cursor().left();
-    let room = Rect::from_min_max(pos2(left, bar.top()), pos2(bar.right().max(left), bar.top() + size::top()));
+    let used = in_room(ui, Rect::from_min_max(pos2(left, bar.top()), pos2(bar.right().max(left), bar.bottom())), name, add);
+    ui.allocate_space(vec2(used, size::control()));
+}
+
+/// Lays `add` out from the left of `room`, over the height of the row; the width it took.
+fn in_room(ui: &mut Ui, room: Rect, name: &str, add: impl FnOnce(&mut Ui)) -> f32 {
+    let room = Rect::from_min_size(room.min, vec2(room.width(), size::top()));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(Layout::left_to_right(Align::Center)).id_salt(name));
     child.set_clip_rect(room);
     child.spacing_mut().item_spacing = Vec2::ZERO;
     add(&mut child);
-    let used = child.min_rect().width();
-    ui.allocate_space(vec2(used, high));
+    child.min_rect().width()
 }
 
 /// The font's name as a button.

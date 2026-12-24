@@ -90,13 +90,15 @@ pub fn own() -> Option<&'static Own> {
 }
 
 /// The sizes craft's controls have in the window with places, else craft's own. They stay the same under every theme.
-/// The title bar of the window with places is its row of menus where it draws `menus`, else the row of the places.
+/// The title bar of the window with places is its row of menus where it draws `menus`, with the row of the places in the
+/// slot of an options bar under it; else it is the row of the places.
 pub fn sizes(places: bool, menus: bool) -> Arc<AppSizes> {
     fn places_with(menus: bool) -> Arc<AppSizes> {
         let of = |interface: Size| {
             let sizes = Sizes::of(interface);
             serde_json::json!({
                 "size.bar.title": if menus { sizes.menus } else { sizes.top },
+                "size.bar.options": sizes.top,
                 "size.control.md": sizes.control,
                 "size.row.menu": sizes.control,
                 "typography.body.size": size::TEXT + sizes.words,

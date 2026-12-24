@@ -165,3 +165,29 @@ fn every_menu_can_be_reached_in_a_narrow_window() {
         }
     }
 }
+
+/// A control that runs twice in a pass acts twice at a click. egui tells of it in the window, in a test as in a build for
+/// development.
+#[test]
+fn no_control_runs_twice_in_a_pass() {
+    let mut twice = Vec::new();
+    for (width, native) in [(640.0, false), (1180.0, false), (640.0, true), (1180.0, true)] {
+        let mut t = started();
+        if native {
+            on_a_mac(&mut t);
+        }
+        t.frames.ctx.options_mut(|options| options.warn_on_id_clash = true);
+        t.frames.screen(vec2(width, 760.0));
+        for place in crate::places::PLACES {
+            go(&mut t, json!({"place": place.id}));
+            for _ in 0..4 {
+                t.frame();
+                if let Some(run) = t.frames.texts().iter().find(|run| run.text.contains("use of widget ID")) {
+                    twice.push(format!("{} at {width}, Mac: {native}: {} at {:?}", place.id, run.text, run.rect));
+                    break;
+                }
+            }
+        }
+    }
+    assert!(twice.is_empty(), "{twice:#?}");
+}
