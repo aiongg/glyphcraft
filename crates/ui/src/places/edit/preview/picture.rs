@@ -15,6 +15,9 @@ use super::fit::Fit;
 use super::page::UNIT;
 use crate::places::tokens::drawn_picture;
 
+/// The least room of the box of a letter without a picture, in ems.
+const NO_PICTURE: f64 = 0.3;
+
 /// How the page is shown.
 pub struct Sheet<'a> {
     pub laid: &'a Laid,
@@ -79,6 +82,10 @@ impl Sheet<'_> {
                     parts.colors.push(PlacedColor { at: [at.0, at.1], art: Arc::clone(art) });
                     continue;
                 }
+                if letter.drawn.lacks.is_some() {
+                    parts.ink.extend(Affine::translate(at) * lacking(letter.drawn.width.max(units * NO_PICTURE), units));
+                    continue;
+                }
                 let fitted = self.fit.and_then(|fit| fit.letter(line.view.weight, &letter.name, self.em.round().clamp(1.0, 400.0) as u16));
                 match fitted {
                     Some(path) => parts.ink.extend(Affine::translate(at) * Affine::scale(1.0 / scale) * path),
@@ -100,7 +107,7 @@ impl Sheet<'_> {
     }
 }
 
-/// An empty box for a character the font lacks.
+/// An empty box for a character the font lacks, or a letter without a picture at the weight.
 fn lacking(width: f64, em: f64) -> BezPath {
     let (side, line) = (em * 0.06, em * 0.03);
     let mut out = BezPath::new();

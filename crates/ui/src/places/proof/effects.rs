@@ -15,12 +15,13 @@ use glyphcraft_textlayout::shaping::FeatureSetting;
 use glyphcraft_textlayout::{Layout, Placed, PreviewShaper, Text, shape_line_with, tag};
 use serde_json::{Value, json};
 
+use super::lacking;
 use super::set::Setting;
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::ink::Ink;
-use crate::places::shared::order::Kind;
-use crate::places::shared::store::View;
+use crate::places::shared::order::{Flow, Kind, Order};
+use crate::places::shared::store::{Drawn, View};
 
 /// Features that are on unless one switches them off.
 pub const ON: [&str; 4] = ["calt", "clig", "kern", "liga"];
@@ -52,7 +53,14 @@ pub fn name(tag: &str) -> &str {
     glyphcraft_engine::features::registry::lookup(tag).map_or(tag, |t| t.name)
 }
 
-/// A few letters without a feature and with it. For kerning the pair it moves most, with nothing after it.
+/// What a feature is called in this font: the name it was given there, else [`name`].
+pub fn title(doc: &Doc, tag: &str) -> String {
+    let own = doc.font.features.features.iter().filter(|entry| entry.name == tag).filter_map(|entry| entry.labels.first());
+    let own = own.map(|label| label.value.trim()).find(|name| !name.is_empty());
+    own.unwrap_or_else(|| name(tag)).to_string()
+}
+
+/// A few letters without a feature and with it, in the order they are read. For kerning the pair it moves most, with nothing after it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sample {
     pub before: Vec<Arc<str>>,
@@ -86,6 +94,33 @@ pub struct Effects {
     tried: Option<Tried>,
     /// The letters the rules of a feature take, as words, for the code they were read from.
     letters: Option<(Arc<Features>, HashMap<String, String>)>,
+}
+
+impl Sample {
+    /// Whether its letters are read from right to left.
+    fn to_left(&self, order: &Order) -> bool {
+        self.before.iter().chain(&self.after).any(|name| order.flow(name) == Flow::ToLeft)
+    }
+
+    /// The letters of both sides, each as they stand from left to right.
+    pub fn standing(&self, order: &Order) -> [Vec<Arc<str>>; 2] {
+        let to_left = self.to_left(order);
+        [&self.before, &self.after].map(|names| standing(names, to_left, |name| order.flow(name)))
+    }
+}
+
+/// `names`, given in the order they are read, as they stand from left to right: the other way round in a text from right to
+/// left, in which figures and letters read from left to right keep their order.
+fn standing(names: &[Arc<str>], to_left: bool, flow: impl Fn(&str) -> Flow) -> Vec<Arc<str>> {
+    let mut out = names.to_vec();
+    if to_left {
+        out.reverse();
+        let onward = |name: &Arc<str>| flow(name) == Flow::ToRight;
+        for run in out.chunk_by_mut(|a, b| onward(a) && onward(b)) {
+            run.reverse();
+        }
+    }
+    out
 }
 
 impl Effects {
@@ -269,17 +304,27 @@ fn names(placed: &[Placed], at: Range<usize>) -> Vec<Arc<str>> {
     items.flat_map(|p| p.glyph.iter().chain(p.extra.iter().map(|(name, ..)| name))).take(SHOWN).cloned().collect()
 }
 
-/// How wide `names` stand beside each other, in points.
-pub fn width(view: &View, names: &[Arc<str>], scale: f32) -> f32 {
-    names.iter().map(|n| view.get(n).width as f32 * scale).sum()
+/// The room of a letter, in points; one without a picture has that of its sign.
+fn room(view: &View, letter: &Drawn, scale: f32) -> f32 {
+    let wide = letter.width as f32 * scale;
+    if letter.lacks.is_some() { lacking::width(wide, view.em() as f32 * scale) } else { wide }
 }
 
-/// Draws `names` beside each other from `x` on; returns where they end.
+/// How wide `names` stand beside each other, in points.
+pub fn width(view: &View, names: &[Arc<str>], scale: f32) -> f32 {
+    names.iter().map(|n| room(view, &view.get(n), scale)).sum()
+}
+
+/// Draws `names` beside each other from left to right, from `x` on; returns where they end.
 pub fn draw(painter: &Painter, view: &View, ink: &Ink, names: &[Arc<str>], (mut x, y): (f32, f32), scale: f32, colour: Color32) -> f32 {
     for name in names {
         let letter = view.get(name);
-        ink.letter(painter, &letter, pos2(x, y), scale, colour);
-        x += letter.width as f32 * scale;
+        if letter.lacks.is_some() {
+            lacking::sign(painter, (x, y), letter.width as f32 * scale, view.em() as f32 * scale, colour);
+        } else {
+            ink.letter(painter, &letter, pos2(x, y), scale, colour);
+        }
+        x += room(view, &letter, scale);
     }
     x
 }
@@ -302,5 +347,30 @@ mod tests {
         assert_eq!(names(&off, at.clone()).join(" "), "f f i");
         assert_eq!(names(&on, at).join(" "), "f_f_i");
         assert_eq!(changed(&off, &off), None);
+    }
+
+    /// Capitals are read from right to left here, small letters and figures from left to right.
+    #[test]
+    fn letters_read_from_right_to_left_stand_that_way() {
+        let flow = |name: &str| match name.chars().next() {
+            Some(c) if c.is_uppercase() => Flow::ToLeft,
+            Some(c) if c.is_alphanumeric() => Flow::ToRight,
+            _ => Flow::Either,
+        };
+        for (read, stands) in [
+            ("", ""),
+            ("f f i", "f f i"),
+            ("1 2", "1 2"),
+            ("A", "A"),
+            ("L A", "A L"),
+            ("S L A M", "M A L S"),
+            ("L - A", "A - L"),
+            ("L 1 2", "1 2 L"),
+            ("1 2 L", "L 1 2"),
+        ] {
+            let names: Vec<Arc<str>> = read.split_whitespace().map(Arc::from).collect();
+            let to_left = names.iter().any(|name| flow(name) == Flow::ToLeft);
+            assert_eq!(standing(&names, to_left, flow).join(" "), stands, "{read}");
+        }
     }
 }
