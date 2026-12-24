@@ -364,6 +364,9 @@ fn the_controls_of_transform_answer_the_pointer() {
         let at = rect(&mut t, name).center();
         assert_eq!(hint(&mut t, at).as_deref(), Some(name));
     }
+    // A number field has no hint; a drag on it changes the number, which its cursor says.
+    let field = rect(&mut t, "Horizontal Scale").center();
+    assert_eq!(hover(&mut t, field), egui::CursorIcon::ResizeHorizontal);
     // Two squares of nine points: the one of Transform stands lower.
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let tops: Vec<f64> = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Top").filter_map(|e| e["rect"][1].as_f64()).collect();
