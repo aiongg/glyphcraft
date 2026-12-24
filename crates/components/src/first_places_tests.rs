@@ -182,6 +182,42 @@ fn a_mark_stands_where_another_letter_of_the_same_parts_has_it() {
     }
 }
 
+/// One dot drawn for the letters with a dot above and for those with a dot below, as in many Arabic fonts: the letter that
+/// has it on the side of the mark is asked, whichever comes first, and only such letters say where it goes on a new base.
+/// The side is that of the mark's name, else that of its drawing.
+#[test]
+fn a_letter_with_the_mark_on_the_other_side_is_not_asked() {
+    let hah = Some((60.0, 0.0, 540.0, 340.0));
+    for (dot, drawn, above) in [
+        ("dotabove-ar", (0.0, 748.0, 136.0, 886.0), true),
+        ("dot", (0.0, 748.0, 136.0, 886.0), true),
+        ("dotbelow-ar", (0.0, -238.0, 136.0, -100.0), false),
+        ("dot", (0.0, -238.0, 136.0, -100.0), false),
+    ] {
+        // Where the dot stands above and below the letter, whatever height it is drawn at.
+        let (up, down) = ((224.0, 418.0 - drawn.1), (283.0, -183.0 - drawn.1));
+        for below_first in [true, false] {
+            let mut font = font(&[("hah-ar", hah, &[]), ("ain-ar", hah, &[]), (dot, Some(drawn), &[])]);
+            font.glyph_mut(dot).unwrap().info.category = Some("Mark".into());
+            let mut letters = [("khah", up), ("jeem", down)];
+            if below_first {
+                letters.reverse();
+            }
+            for (name, (x, y)) in letters {
+                stated(&mut font, name, &[("hah-ar", 0.0, 0.0), (dot, x, y)]);
+            }
+            build(&mut font, "new", &["hah-ar", dot]);
+            let (x, y) = if above { (224.0, 418.0) } else { (283.0, -183.0) };
+            assert_eq!(part(&font, "new", 1), (x, y, x + 136.0, y + 138.0), "{dot} {drawn:?} {below_first}");
+            // A letter of the same shape without one of its own: a dot the table knows goes to the same place.
+            if dot != "dot" {
+                build(&mut font, "other", &["ain-ar", dot]);
+                assert_eq!(part(&font, "other", 1), (x, y, x + 136.0, y + 138.0), "{dot} {below_first}");
+            }
+        }
+    }
+}
+
 /// Two marks on one letter: one of the other side has its place from its own letter, one of the same side stands on
 /// the first instead.
 #[test]
