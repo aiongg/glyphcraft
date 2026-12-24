@@ -139,6 +139,12 @@ impl Kern {
         cx.fire(CommandRef::with_params("kerning.loadPairList", json!({ "list": "pairs" })));
     }
 
+    /// Brings the panel in front with the groups, for a form of Properties.
+    pub fn show_groups(&mut self, cx: &mut PlaceCx<'_>) {
+        self.tab = Tab::Pairs;
+        self.show_tab(Tab::Groups, cx);
+    }
+
     /// Brings the panel and its tab `tab` in front; asked for once more, the pairs are in front again.
     pub(super) fn show_tab(&mut self, tab: Tab, cx: &mut PlaceCx<'_>) {
         if self.tab == tab && cx.old_window().view.panel_in_front(PAIRS) {
