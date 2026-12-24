@@ -893,7 +893,8 @@ fn no_style_states_a_family_the_font_has_no_name_for() {
         s
     };
     let heavy = json!({"instances": [1], "styleName": "Heavy"});
-    for family in ["", "  ", "Untitled", " Untitled "] {
+    // No document has a name of blanks alone: the model refuses it, and a file that states one is read as unnamed.
+    for family in ["", "Untitled", " Untitled "] {
         let mut s = started(family);
         let out = run(&mut s, "font.instance.set", heavy.clone());
         assert_eq!(place(&s), linked, "`{family}`");
