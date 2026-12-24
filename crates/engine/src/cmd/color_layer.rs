@@ -111,7 +111,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Color",
             [],
             None,
-            "{glyph: name, layer: id (not a master layer)} make the layer a full-color layer, on which each path carries its own fill, stroke or gradient; any other color kind it had is replaced and it takes its master layer's width → {glyph, layer, master, kind: \"fullColor\", label, width}",
+            "{glyph: name, layer: id (not a master layer), add?: bool (default false)} make the layer a full-color layer, on which each path carries its own fill, stroke or gradient; any other color kind it had is replaced and it takes its master layer's width. With `add`, `layer` may be any layer, also a master layer: it stays as it is, and a copy of it becomes a new full-color layer on top of its master's layers → {glyph, layer, master, kind: \"fullColor\", label, width}",
             has_doc,
             convert_to_color
         )
@@ -135,7 +135,7 @@ fn convert_to_palette(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("layer.convertToColorPalette", v)?;
     let index = palette_entry(&p)?;
     if p.bool_or("add", false)? {
-        return add_palette_layer(s, &p, index.unwrap_or(PaletteEntry::Index(0)));
+        return add_layer(s, &p, ColorLayerKind::Palette(index.unwrap_or(PaletteEntry::Index(0))));
     }
     edit_color_layer(s, &p, "Color Palette", |layer, master| {
         let entry = match (index, layers::kind(layer)) {
@@ -148,8 +148,8 @@ fn convert_to_palette(s: &mut Session, v: &Value) -> Result<Value> {
     })
 }
 
-/// A new color layer that paints a copy of the outlines of `layer`, as one undo step.
-fn add_palette_layer(s: &mut Session, p: &Params, entry: PaletteEntry) -> Result<Value> {
+/// A new color layer of `kind` that paints a copy of the outlines of `layer`, as one undo step.
+fn add_layer(s: &mut Session, p: &Params, kind: ColorLayerKind) -> Result<Value> {
     let glyph = p.str("glyph")?.to_string();
     let from = p.str("layer")?.to_string();
     s.edit("Add Color Layer", |font: &mut Font| {
@@ -165,9 +165,9 @@ fn add_palette_layer(s: &mut Session, p: &Params, entry: PaletteEntry) -> Result
         layer.id = super::layers::new_layer_id(&format!("{from}/color/{}", g.layers.len()), |id| g.layers.iter().any(|l| l.id == id))
             .ok_or_else(|| p.bad("no free layer id"))?;
         layer.info.name = None;
-        layer.info.attrs = layers::with_kind(&LayerAttrs::default(), Some(ColorLayerKind::Palette(entry)));
+        layer.info.attrs = layers::with_kind(&LayerAttrs::default(), Some(kind));
         layer.width = master.width;
-        let mut out = layer_json(&layer, ColorLayerKind::Palette(entry));
+        let mut out = layer_json(&layer, kind);
         if let Some(o) = out.as_object_mut() {
             o.insert("glyph".into(), json!(glyph));
         }
@@ -277,6 +277,9 @@ fn set_svg_image(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn convert_to_color(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("layer.convertToColor", v)?;
+    if p.bool_or("add", false)? {
+        return add_layer(s, &p, ColorLayerKind::FullColor);
+    }
     edit_color_layer(s, &p, "Color", |layer, master| {
         convert(layer, master, ColorLayerKind::FullColor);
         Ok(())
