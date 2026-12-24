@@ -292,6 +292,15 @@ fn fresh(t: &TestApp, pair: &Pair) -> State {
     seen.state(&view, pair)
 }
 
+/// The place goes with the arrangement it stood in; the pairs looked at there are in the font.
+#[test]
+fn another_arrangement_keeps_the_pairs_looked_at() {
+    let mut t = started();
+    key(&mut t, "ArrowDown", json!({}));
+    run(&mut t, "places.arrange", json!({"window": {}}));
+    assert_eq!(kept(&t, NOTE).as_str().unwrap_or_default().lines().count(), 1);
+}
+
 #[test]
 fn a_save_writes_the_pairs_looked_at_and_nothing_when_there_are_none() {
     let dir = std::env::temp_dir().join(format!("glyphcraft-ui-kern-seen-{}", std::process::id()));

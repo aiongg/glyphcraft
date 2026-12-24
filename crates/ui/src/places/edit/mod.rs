@@ -68,7 +68,7 @@ use self::eye::Eye;
 use self::frame::rail::{self, SLOTS};
 use self::hit::Hit;
 use self::lay::{Around, Block, Laid, Letter, Line};
-use self::texts::{At, LEADS, Offer, Own, RECORD, SIZES, Spot, Stack, Text, TextId};
+use self::texts::{At, Known, LEADS, Offer, Own, RECORD, SIZES, Spot, Stack, Text, TextId};
 use self::tool::{Phase, Pointer, TOOLS, Tool};
 use super::kit::text::{number, say_on};
 use super::kit::{self, Hint};
@@ -1168,7 +1168,10 @@ fn no_picture(line: &Line, letter: &Letter) -> bool {
 struct Left {
     font: u64,
     texts: Value,
-    /// No save has written them yet.
+    /// Those of them for the font to keep ([`Stack::kept`]), what it is known to hold, and whether the person changed
+    /// something ([`Stack::noted`]).
+    kept: Value,
+    known: Vec<Known>,
     changed: bool,
     /// They are somebody's ([`Stack::made`]).
     made: bool,
@@ -1339,7 +1342,8 @@ impl Edit {
                 let eye = self.canvas.before.map_or(self.canvas.eye, |(eye, _)| eye);
                 let place = |spot: Spot| Some((stack.mine().iter().position(|text| text.id == spot.text)?, spot));
                 let held = self.canvas.held.and_then(place).or_else(|| self.canvas.before.and_then(|(_, held)| held).and_then(place));
-                self.left.push(Left { font: before, texts, changed, made, eye, held });
+                let (kept, known) = (stack.kept(), stack.known.clone());
+                self.left.push(Left { font: before, texts, kept, known, changed, made, eye, held });
             }
         }
         self.font = Some(doc.id);
@@ -1350,7 +1354,7 @@ impl Edit {
             (Some(left), _) if left.made => canvas.stack.read(&left.texts, &doc),
             (Some(left), _) => canvas.stack.words(&left.texts, &doc),
             (None, Some(own)) => {
-                canvas.stack.read(own, &doc);
+                canvas.stack.read_own(own, &doc);
                 if canvas.stack.is_given() && canvas.stack.foreign(&doc) {
                     canvas.stack.read(&Value::Null, &doc);
                 }
@@ -1362,8 +1366,11 @@ impl Edit {
                 }
             }
         }
-        if left.as_ref().is_some_and(|left| left.changed) {
-            canvas.stack.unsaved();
+        if let Some(left) = &left {
+            canvas.stack.known.clone_from(&left.known);
+            if left.changed {
+                canvas.stack.unsaved();
+            }
         }
         canvas.fresh = left.is_none().then_some(Fresh { size: None, eye: None });
         if canvas.stack.mine().is_empty() {
@@ -2019,10 +2026,29 @@ impl Place for Edit {
 
     fn notes(&mut self, doc: &DocState) -> Vec<(&'static str, Value)> {
         let mut notes: Vec<(&'static str, Value)> = self.tools.iter_mut().flat_map(|tool| tool.notes(doc)).collect();
-        if self.font == Some(doc.id) {
-            notes.extend(self.canvas.stack.noted().map(|texts| (RECORD, texts)));
+        let (mine, known) = if self.font == Some(doc.id) {
+            (self.canvas.stack.noted(), &self.canvas.stack.known)
+        } else {
+            let Some(left) = self.left.iter().find(|left| left.font == doc.id) else { return notes };
+            (left.changed.then(|| left.kept.clone()), &left.known)
+        };
+        if let Some(mine) = mine {
+            let there = font_record::get(&doc.font, RECORD).map(|(_, texts)| texts).unwrap_or_default();
+            notes.push((RECORD, texts::joined(known, &mine, &there)));
         }
         notes
+    }
+
+    fn noted(&mut self, doc: u64, name: &str, before: &Value, now: &Value) {
+        if name != RECORD {
+            return;
+        }
+        if self.font == Some(doc) {
+            let mine = self.canvas.stack.kept();
+            texts::follow(&mut self.canvas.stack.known, &mine, before, now);
+        } else if let Some(left) = self.left.iter_mut().find(|left| left.font == doc) {
+            texts::follow(&mut left.known, &left.kept, before, now);
+        }
     }
 }
 

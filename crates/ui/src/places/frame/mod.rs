@@ -9,6 +9,7 @@
 //! | [`top`] | the top bar: the font and its menu, the places, save, undo, redo, panes, search |
 //! | [`pane_switches`] | the panes on and off, from the bar, the keys and the View menu |
 //! | [`slot`] | one place with its options row, panes and row of weights |
+//! | [`notes`] | what the places noted about the fonts, on its way into them |
 //! | [`weights_row`] | the row of weights and the axis under it |
 //! | [`blend`] | the sign at a weight whose drawing does not blend |
 //! | [`scales`] | the scales of the further axes beside that row |
@@ -23,6 +24,7 @@ pub mod blend;
 pub mod close_page;
 pub mod finds;
 pub mod font_menu;
+pub mod notes;
 pub mod other_words;
 pub mod own_print;
 pub mod pane_switches;
@@ -161,7 +163,9 @@ impl Slot {
     /// Takes over the places of `before` that go on as they are ([`Place::stays`]).
     fn keep(&mut self, before: &mut Slot) {
         for d in super::PLACES {
-            if let Some(place) = before.made.remove(d.id).filter(|place| place.stays()) {
+            if before.made.get(d.id).is_some_and(|place| place.stays())
+                && let Some(place) = before.made.remove(d.id)
+            {
                 self.made.insert(d.id, place);
             }
         }
@@ -203,6 +207,8 @@ pub struct Places {
     pub languages: Chosen,
     pub first: Slot,
     pub second: Option<Slot>,
+    /// Slots that went away and whose places may have noted something ([`notes`]).
+    leaving: Vec<Slot>,
     /// Which slot the keys go to: the second when `true`.
     pub on_second: bool,
     /// The font; without one the window shows Start.
@@ -270,6 +276,7 @@ impl Places {
         let mut places = Places {
             first: Slot::new(0, &window.first),
             second: window.second.as_ref().map(|s| Slot::new(1, s)),
+            leaving: Vec::new(),
             window,
             visits: Visits::read(&setups.places),
             met: Vec::new(),
@@ -382,12 +389,16 @@ impl Places {
         self.first.inherit(&kept);
         self.first.keep(&mut before);
         self.first.focus = focus.clone();
-        let beside = std::mem::replace(&mut self.second, window.second.as_ref().map(|s| Slot::new(n + 1, s)));
+        self.leave(before);
+        let mut beside = std::mem::replace(&mut self.second, window.second.as_ref().map(|s| Slot::new(n + 1, s)));
         if let Some(second) = &mut self.second {
-            if let Some(mut beside) = beside {
-                second.keep(&mut beside);
+            if let Some(beside) = &mut beside {
+                second.keep(beside);
             }
             second.focus = focus;
+        }
+        if let Some(beside) = beside {
+            self.leave(beside);
         }
         self.dock.take(window.dock.as_ref());
         self.window = window;
@@ -398,8 +409,10 @@ impl Places {
     /// Puts the place `id` beside the first one, or takes the second one away.
     pub fn beside(&mut self, place: Option<(&'static str, Beside)>) {
         self.on_second = false;
+        if let Some(gone) = self.second.take() {
+            self.leave(gone);
+        }
         let Some((id, beside)) = place else {
-            self.second = None;
             self.window.second = None;
             return;
         };
@@ -790,6 +803,8 @@ impl Places {
 pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     let Some(mut places) = app.places.take() else { return };
     let begun = timing::clock();
+    // Before a place reads the font.
+    places.give_left(app);
     let repaired = timing::time("repairs", || places.repairs.poll(app, ui));
     timing::time("read", || places.read(app));
     timing::time("renew", || places.store.renew(&mut app.session));
@@ -844,23 +859,6 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
         places.times.push_back(((b - a) * 1000.0) as f32);
         while places.times.len() > TIMES {
             places.times.pop_front();
-        }
-    }
-    app.places = Some(places);
-}
-
-/// Gives the active font what the places noted about it, before a save writes it.
-pub(crate) fn store_notes(app: &mut GlyphCraftApp) {
-    let Some(mut places) = app.places.take() else { return };
-    for slot in std::iter::once(&mut places.first).chain(places.second.as_mut()) {
-        for place in slot.made.values_mut() {
-            // Each place reads the font as the one before it left it: two of a kind add to each other's notes.
-            let notes = app.session.active().map(|doc| place.notes(doc)).unwrap_or_default();
-            for (name, value) in notes {
-                if let Err(error) = app.session.execute("font.record.note", &json!({ "name": name, "value": value })) {
-                    log::warn!("cannot keep `{name}` in the font: {error}");
-                }
-            }
         }
     }
     app.places = Some(places);

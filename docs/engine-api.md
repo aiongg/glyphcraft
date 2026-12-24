@@ -20,6 +20,7 @@ modules, macros), the event log and the running interaction.
 | `interaction()`, `interaction_start()` | the running interaction's label, and the font it began from |
 | `events(since) -> EventPage`, `clear_events()`, `record_error(text)`, `record_host_event(kind, data)` | the event log (see below) |
 | `inspect() -> Value` | the open documents: index, id, active, title, path, modified, revision, family name, glyph count, masters, the newest 100 undo and redo labels with their full counts, whether undo and redo are possible, view-only, format and collection face; also the running interaction, the open dialog and the open projects. `document.inspect` on the wire |
+| `note_in_document(id, name, &value) -> Result<bool>` | what `font.record.note` does, for a host that keeps notes of its own until a save: into any open document, also while an interaction runs (its snapshot has the note too), and left out of the journal and of a macro being recorded |
 | `documents()`, `active()`, `doc()`, `font()` | direct read access to the documents and the active font |
 | `settings()`, `settings_mut()` | the user settings (`crates/engine/src/settings.rs`); changing one through `settings.set` is a command |
 | `set_window_commands(list)` | hands over the host's own commands (view and window state) and fixed keys, once at start; without it the shortcut commands and `commands.search` use the table of `window_commands` |

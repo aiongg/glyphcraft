@@ -73,8 +73,14 @@ Words a font is shown with are nobody's (`Text::given`) until one writes in them
 somebody wrote.
 
 Typing, a size or a weight chosen to look at something must not mark a font as changed, nor stand between two undo steps
-of a drawing. So the texts are a note of the font (`edit.texts`, `font.record.note`): they travel with it from its next
-save. `Place::save` keeps them on this computer too, for fonts that have none.
+of a drawing. So the texts are a note of the font (`edit.texts`): the window puts them there before a save and before Edit,
+its side of the window or the window goes (`frame/notes.rs`), and they travel with the font from its next save. That holds
+for every open font one typed in, not only for the one that shows. `Place::save` keeps them on this computer too, for
+fonts that have none.
+
+Edit on both sides of the window can show one font. What the font holds then follows one rule (`texts::joined`), by what
+each side knows the font to hold (`Stack::known`): a text that is new or changed on either side is there, one that was
+taken out on one side and left alone on the other is not, and one changed on both sides is there twice.
 
 Words, new, moved, removed and kept texts have undo steps of the canvas; looks have none. `Stack` counts the font's undo
 steps at each of its own, so Undo takes back whatever happened last, in the texts or in the font.

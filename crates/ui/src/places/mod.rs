@@ -279,12 +279,20 @@ pub trait Place {
         let _ = state;
     }
 
-    /// What the place noted about the font by itself, such as what was looked at here, by its name in the font's record:
-    /// asked for before a save, which writes it (`font.record.note`). It is no undo step. A place that noted nothing
-    /// since the font opened gives nothing, so that a save leaves no trace of the window in the file.
+    /// What the place noted about the font `doc` by itself, such as what was looked at here, by its name in the font's
+    /// record. The window puts it there ([`frame::notes`]) before a command that can write the font, and before the place,
+    /// its side or the window goes. It asks for every open font, also one that shows nowhere now, and more than once for
+    /// the same notes. The value takes the place of the one `doc` has, which another place may have noted: join them. It
+    /// is no undo step. A place that noted nothing since the font opened gives nothing, so that a save leaves no trace of
+    /// the window in the file.
     fn notes(&mut self, doc: &DocState) -> Vec<(&'static str, Value)> {
         let _ = doc;
         Vec::new()
+    }
+
+    /// The font `doc` has `now` under `name` in the place of `before`, noted by this place or by another one of the window.
+    fn noted(&mut self, doc: u64, name: &str, before: &Value, now: &Value) {
+        let _ = (doc, name, before, now);
     }
 
     /// The place itself tells the app which letters and which master a command of the menus acts on; the window then does
@@ -300,7 +308,7 @@ pub trait Place {
     }
 
     /// This instance goes over into another arrangement as it is, instead of being made anew from what was saved: it holds
-    /// work, such as texts that wait for the font's next save, and steps to undo.
+    /// work, such as texts and the steps to undo them.
     fn stays(&self) -> bool {
         false
     }

@@ -664,8 +664,8 @@ impl GlyphCraftApp {
                 let mut params = if command.params.is_null() { json!({}) } else { command.params.clone() };
                 if matches!(command.id.as_str(), "file.save" | "file.saveAs") {
                     crate::shell::tabs::upkeep::store_display_strings(self);
-                    crate::places::frame::store_notes(self);
                 }
+                let refused = crate::places::frame::notes::before_command(self, &command.id, &params);
                 let in_places = origin == Origin::Person && self.catalog.in_places();
                 let first_name = if in_places { first_name::take(&mut self.session, &command.id, &params) } else { None };
                 let began = self.session.active().map(|d| d.revision);
@@ -757,6 +757,11 @@ impl GlyphCraftApp {
                 }
                 if let Some(name) = first_name {
                     self.status = first_name::says(&name);
+                }
+                if let Some(refused) = refused {
+                    // The command did its work, but what somebody typed is not in the font.
+                    self.status = refused;
+                    self.status_failed = true;
                 }
                 self.prune_font_view_selection();
                 Ok(reply)
