@@ -192,6 +192,12 @@ pub trait Place {
         false
     }
 
+    /// Undo or Redo was asked for. `true` when the place had a step of its own to take back, which comes before the font's.
+    fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (redo, cx);
+        false
+    }
+
     /// The window ended the change this place had open: it is an undo step now. Forget the drag or the run of presses
     /// behind it; a drag that goes on with the button held must not begin again.
     fn settle(&mut self) {}

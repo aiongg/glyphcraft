@@ -18,6 +18,7 @@ pub mod hit;
 pub mod kern;
 pub mod lay;
 pub mod outline;
+mod pane;
 pub mod space;
 pub mod texts;
 pub mod tool;
@@ -28,7 +29,7 @@ use std::sync::Arc;
 
 use craft::behavior::kurbo::Rect as Area;
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Key, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Stroke, Ui, vec2};
+use egui::{Align2, Event, Id, Key, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Stroke, Ui, vec2};
 use glyphcraft_engine::{DocState, font_record};
 use glyphcraft_model::Font;
 use glyphcraft_textlayout::Item;
@@ -45,12 +46,15 @@ use super::shared::doc::{Doc, MAX_TEXT};
 use super::shared::ink::Ink;
 use super::shared::letters::Letters;
 use super::shared::pan::{self, Move};
+use super::shared::rulers;
 use super::shared::scripts;
 use super::shared::store::View;
 use super::shared::weights::Weight;
 use super::shared::words::Words;
 use super::tokens::{Look, font, gap, size};
 use super::{Place, PlaceCx, PlaceDef, Press};
+use crate::app::catalog::SELECT_TOOL;
+use crate::canvas::text::TEXT_TOOL;
 
 craft::ui::words! {
     /// The words of Edit.
@@ -68,6 +72,18 @@ craft::ui::words! {
         space: "glyphcraftEdit.space" = "Space";
         kern: "glyphcraftEdit.kern" = "Kern";
         hand: "glyphcraftEdit.hand" = "Move the view";
+        new_line: "glyphcraftEdit.newLine" = "new line";
+        this_text: "glyphcraftEdit.thisText" = "This text";
+        size: "glyphcraftEdit.size" = "Size";
+        line_spacing: "glyphcraftEdit.lineSpacing" = "Line spacing";
+        weight: "glyphcraftEdit.weight" = "Weight";
+        height_lines: "glyphcraftEdit.heightLines" = "Height lines";
+        move_up: "glyphcraftEdit.moveUp" = "Move up";
+        move_down: "glyphcraftEdit.moveDown" = "Move down";
+        remove: "glyphcraftEdit.remove" = "Remove this text";
+        new_text: "glyphcraftEdit.newText" = "New text";
+        no_number: "glyphcraftEdit.noNumber" = "That is not a number this can have.";
+        full: "glyphcraftEdit.full" = "This canvas has no room for another text.";
     }
 }
 
@@ -109,6 +125,8 @@ pub struct Canvas {
     told: Option<(Arc<str>, usize)>,
     /// The view from before the strip came.
     before: Option<Eye>,
+    /// What has the keyboard while the paper does.
+    pub paper: Option<Id>,
 }
 
 impl Canvas {
@@ -239,6 +257,36 @@ impl Canvas {
         self.lay(cx);
     }
 
+    /// An empty text under the person's others, that looks like the one worked in. `None` when the canvas is full.
+    pub fn new_text(&mut self, cx: &mut PlaceCx<'_>) -> Option<TextId> {
+        let depth = depth(cx);
+        let text = self.like(Vec::new(), cx);
+        let id = self.stack.add(depth, text, None)?;
+        self.lay(cx);
+        if let Some(block) = self.laid.blocks.last() {
+            self.reveal(Area::new(0.0, block.top, 0.0, block.bottom));
+        }
+        Some(id)
+    }
+
+    /// Works in a text: holds its first letter.
+    pub fn hold_text(&mut self, id: TextId, cx: &mut PlaceCx<'_>) {
+        self.hold(Spot { text: id, item: 0, nth: 0 }, cx);
+    }
+
+    pub fn remove_text(&mut self, id: TextId, cx: &mut PlaceCx<'_>) {
+        let depth = depth(cx);
+        self.stack.remove(depth, id);
+        self.lay(cx);
+    }
+
+    /// Moves a text `by` places down.
+    pub fn shift_text(&mut self, id: TextId, by: isize, cx: &mut PlaceCx<'_>) {
+        let depth = depth(cx);
+        self.stack.shift(depth, id, by);
+        self.lay(cx);
+    }
+
     /// Takes back or does again a step of the texts, when it is their turn and not the font's.
     pub fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
         let depth = depth(cx);
@@ -315,7 +363,14 @@ impl Canvas {
                 let at = stage.point(0.0, height.y).y.round() + 0.5;
                 painter.hline(paper.x_range(), at, Stroke::new(1.0, look.hair));
                 if named && last.is_none_or(|last| (last - at).abs() >= NAMES_APART) {
-                    say_on(painter, Pos2::new(paper.left() + gap::S, at - 2.0), Align2::LEFT_BOTTOM, &height.name, font(size::CAPTION), look.quiet);
+                    say_on(
+                        painter,
+                        Pos2::new(paper.left() + rulers::band() + gap::S, at - 2.0),
+                        Align2::LEFT_BOTTOM,
+                        &height.name,
+                        font(size::CAPTION),
+                        look.quiet,
+                    );
                     last = Some(at);
                 }
             }
@@ -367,8 +422,12 @@ pub struct Edit {
     font: Option<u64>,
     /// The texts this computer keeps for fonts that have none.
     kept: Value,
+    /// The texts of other open fonts that no save has written yet.
+    left: Vec<(u64, Value)>,
     /// Where the button went down and what was there, until it comes up or the change behind it is an undo step.
     pressed: Option<(Pos2, Option<Hit>)>,
+    /// The Text tool was chosen by its key, which may have written that letter too.
+    by_key: bool,
 }
 
 impl Default for Edit {
@@ -383,7 +442,9 @@ impl Default for Edit {
             words: Words::default(),
             font: None,
             kept: Value::Null,
+            left: Vec::new(),
             pressed: None,
+            by_key: false,
         }
     }
 }
@@ -420,13 +481,21 @@ impl Edit {
         if self.font == Some(doc.id) {
             return;
         }
-        if self.font.is_some() {
+        if let Some(before) = self.font {
             self.kept = self.canvas.stack.saved();
+            if let Some(texts) = self.canvas.stack.noted() {
+                self.left.retain(|(id, _)| *id != before);
+                self.left.push((before, texts));
+            }
         }
         self.font = Some(doc.id);
         let own = font_record::get(&doc.font, RECORD).map(|(_, value)| value);
         let mut canvas = Canvas { eye: self.canvas.eye, ..Canvas::default() };
-        canvas.stack.read(own.as_ref().unwrap_or(&self.kept), &doc);
+        let left = self.left.iter().position(|(id, _)| *id == doc.id).map(|at| self.left.remove(at).1);
+        canvas.stack.read(left.as_ref().or(own.as_ref()).unwrap_or(&self.kept), &doc);
+        if left.is_some() {
+            canvas.stack.unsaved();
+        }
         if canvas.stack.mine().is_empty() {
             let word = self.words.first(cx);
             let text = canvas.like(doc.items(&word, MAX_TEXT), cx);
@@ -435,6 +504,16 @@ impl Edit {
         }
         (canvas.eye.zoom, canvas.eye.at) = (1.0, (-4.0 * AIR, -AIR).into());
         self.canvas = canvas;
+        // The tool takes hold of its letter, and today's canvas its drawing tool.
+        self.canvas.lay(cx);
+        let first = self.canvas.laid.lines.iter().find_map(|line| line.spot(line.letters.iter().position(Letter::stands)?));
+        let glyph = Arc::clone(&cx.focus.glyph);
+        if !self.canvas.go(&glyph, cx)
+            && let Some(first) = first
+        {
+            self.canvas.hold(first, cx);
+        }
+        self.choose(self.button, cx);
     }
 
     /// The wheel, a pinch and a drag with Space or the middle button move and zoom the view, whatever tool is on. `true`
@@ -495,6 +574,38 @@ impl Edit {
         });
     }
 
+    /// Hands what was written and pasted to a tool that types.
+    fn write(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
+        // The key that chose the Text tool writes nothing.
+        let chose = std::mem::take(&mut self.by_key) && ui.input(|i| i.events.iter().any(|e| matches!(e, Event::Key { key: Key::T, .. })));
+        for event in ui.input(|i| i.events.clone()) {
+            match event {
+                Event::Text(text) if !chose => {
+                    self.tool(|tool, canvas| tool.typed(&text, canvas, cx));
+                }
+                Event::Paste(text) => {
+                    self.tool(|tool, canvas| tool.typed(&text, canvas, cx));
+                }
+                Event::Copy | Event::Cut => {
+                    let cut = event == Event::Cut;
+                    if let Some(text) = self.tool(|tool, canvas| tool.copy(cut, canvas, cx)).flatten() {
+                        ui.ctx().copy_text(text);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The rulers in the units of the held line, counted from the held letter. While a letter is drawn they are those of
+    /// today's canvas, which guides are pulled from.
+    fn rulers(&self, ui: &Ui) {
+        let Some((line, letter)) = self.canvas.held() else { return };
+        let stage = self.canvas.eye.stage(line, letter.x);
+        let zero = stage.point(0.0, 0.0);
+        rulers::Rulers::new(self.canvas.eye.paper, (f64::from(zero.x), f64::from(zero.y)).into(), f64::from(stage.scale)).paint(ui);
+    }
+
     /// The head of the strip: what it shows, Keep and Close.
     fn head(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         let Some(name) = self.canvas.stack.strip().map(|offer| offer.name.clone()) else { return };
@@ -532,6 +643,8 @@ impl Place for Edit {
             self.choose(button, cx);
         }
         ui.add_space(gap::L);
+        pane::size_of(ui, &mut self.canvas);
+        ui.add_space(gap::L);
         self.tool(|tool, canvas| tool.options(ui, canvas, cx));
     }
 
@@ -548,14 +661,26 @@ impl Place for Edit {
     fn middle(&mut self, ui: &mut Ui, paper: &Response, cx: &mut PlaceCx<'_>) {
         self.begin(cx);
         self.canvas.eye.paper = ui.max_rect();
+        self.canvas.paper = Some(paper.id);
+        // Type text from a menu or Search is this place's Text tool; today's canvas goes on selecting under it.
+        if cx.old_window().view.tool == TEXT_TOOL {
+            cx.run(SELECT_TOOL, json!({ "tool": "select" }));
+            self.choose("text", cx);
+        }
         if let Some(name) = self.canvas.follow(cx) {
             self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
         }
         self.tool(|tool, canvas| tool.pass(ui, canvas, cx));
+        if let Some(button) = self.tool_on().and_then(|tool| tool.button()) {
+            self.button = button;
+        }
         let types = self.tool_on().is_some_and(|tool| tool.types());
         let here = ui.ctx().memory(|m| m.focused()).is_none_or(|id| id == paper.id);
-        let space = here && cx.active && !types && ui.input(|i| i.key_down(Key::Space));
+        if types && here && cx.active {
+            self.write(ui, cx);
+        }
         let draws = self.tool_on().is_some_and(|tool| tool.draws());
+        let space = here && cx.active && !types && !draws && ui.input(|i| i.key_down(Key::Space));
         if !draws && !self.look_around(ui, paper, space) {
             self.point(ui, paper, cx);
         }
@@ -571,11 +696,15 @@ impl Place for Edit {
         if !space {
             self.tool(|tool, canvas| tool.over(ui, canvas, cx));
         }
+        if !draws {
+            self.rulers(ui);
+        }
         self.head(ui, cx);
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         self.tool(|tool, canvas| tool.right(ui, canvas, cx));
+        pane::this_text(ui, &mut self.canvas, cx);
     }
 
     fn weight_note(&self, view: &View, _: &PlaceCx<'_>) -> String {
@@ -603,6 +732,7 @@ impl Place for Edit {
         let rail = TOOLS.iter().flat_map(|tool| tool.buttons).find(|b| b.key == press.key);
         if let Some(button) = rail.filter(|_| !types && press.mods == Modifiers::NONE) {
             if !press.repeat {
+                self.by_key = button.id == "text";
                 self.choose(button.id, cx);
             }
             return true;
@@ -647,6 +777,19 @@ impl Place for Edit {
             }
         }
         true
+    }
+
+    fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
+        self.canvas.undo(redo, cx)
+    }
+
+    /// Today's panels and menus act on the letter the drawing tools point the old window at.
+    fn uses_old_models(&self) -> bool {
+        true
+    }
+
+    fn points_itself(&self) -> bool {
+        self.tool_on().is_some_and(|tool| tool.draws())
     }
 
     fn settle(&mut self) {

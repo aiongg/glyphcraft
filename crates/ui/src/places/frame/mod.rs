@@ -557,7 +557,7 @@ impl Places {
         if other && self.first.place == start {
             let drawn = doc.font.glyphs.iter().any(|g| !g.unicodes.is_empty() && g.layers.iter().any(|l| !l.shapes.is_empty()));
             let before = self.before.take().filter(|id| drawn && *id != start);
-            self.first.show(before.unwrap_or(super::glyphs::DEF.id));
+            self.first.show(before.unwrap_or(if drawn { super::edit::DEF.id } else { super::glyphs::DEF.id }));
             self.old_models_due = true;
         }
         self.before = None;

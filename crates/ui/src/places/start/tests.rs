@@ -67,7 +67,7 @@ fn an_open_font_and_a_recent_file_are_listed_and_open() {
     go(&mut t, json!({"place": "start"}));
     assert_eq!(place(&mut t), json!("start"), "one can look at Start with a font open");
     key(&mut t, "Enter", json!({}));
-    assert_eq!((place(&mut t), fonts(&t)), (json!("glyphs"), 1), "the open font is the first of the list");
+    assert_eq!((place(&mut t), fonts(&t)), (json!("edit"), 1), "the open font is the first of the list");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -168,6 +168,16 @@ pub fn compares(command: &CommandRef) -> bool {
 
 /// Shows Compare for the menu row fired while the window with places shows. `false` for any other command or window.
 pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
+    if matches!(command.id.as_str(), "edit.undo" | "edit.redo") && app.places.is_some() {
+        let redo = command.id == "edit.redo";
+        let mut taken = false;
+        let _ = with(app, |places, app| {
+            let second = places.on_second && places.second.is_some();
+            taken = places.with(app, second, |place, cx| place.undo(redo, cx)).unwrap_or(false);
+            Ok(())
+        });
+        return taken;
+    }
     if !compares(command) || app.places.is_none() {
         return false;
     }

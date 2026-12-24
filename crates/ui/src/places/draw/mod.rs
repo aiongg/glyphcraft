@@ -26,6 +26,8 @@ mod sight;
 mod stems;
 mod word;
 
+pub use self::bar::{select_tool, selects};
+
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -332,55 +334,31 @@ impl Draw {
     }
 }
 
-impl Place for Draw {
-    fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        self.bar(ui, cx);
-    }
-
-    fn left(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        let held = Arc::clone(&cx.focus.glyph);
-        if let Some(name) = self.letters.show(ui, &cx.view, cx.ink, &held, None) {
-            cx.hold(&name);
-        }
-    }
-
-    fn middle(&mut self, ui: &mut Ui, paper: &Response, cx: &mut PlaceCx<'_>) {
+impl Draw {
+    /// The canvas of today with its tools, and over it the numbers, the stems and the rulers. `lent`: it stands inside a
+    /// text of Edit, which has painted the ground, the other letters and the height lines.
+    pub fn drawing(&mut self, ui: &mut Ui, paper: Id, cx: &mut PlaceCx<'_>, lent: bool) {
         let look = Look::of(ui);
-        let words = Env::of(ui).words::<DrawWords>();
         self.over = false;
-        let drawn = self.drawn_weight(ui, cx);
-        if !drawn || cx.view.doc.font.glyph(&cx.focus.glyph).is_none() {
-            let why = if drawn { words.no_letter.as_str() } else { words.nothing.as_str() };
-            kit::say(ui, ui.max_rect().center(), Align2::CENTER_CENTER, why, font(size::TEXT), look.quiet);
-            return;
-        }
-        self.follow(cx);
         let room = ui.max_rect();
-        let (doc, held, active) = (cx.view.doc.id, Arc::clone(&cx.focus.glyph), cx.active);
+        let active = cx.active;
         let focused = ui.ctx().memory(|m| m.focused());
-        let here = focused.is_none() || focused == self.canvas || focused == Some(paper.id);
+        let here = focused.is_none() || focused == self.canvas || focused == Some(paper);
         let app = cx.old_window();
         self.types = canvas::text::text_mode(&app.view);
         self.clean = here && active && !self.types && ui.input(|i| i.key_down(Key::Space));
-        if self.centre > 0 {
-            if sight::is_drawn(app, &held)
-                && let Some(glyph) = &app.models.canvas.glyph
-            {
-                sight::centre(&mut app.view.canvas, room, glyph, self.fitted != Some(doc));
-                self.fitted = Some(doc);
-                self.centre = 0;
-            } else {
-                self.centre -= 1;
-                ui.ctx().request_repaint();
-            }
-        }
         let ink = cx.ink;
         let things = if self.clean || self.types { Vec::new() } else { self.behind.things(cx, look) };
         let under = |painter: &Painter, camera: &Camera| behind::paint(&things, ink, painter, camera);
         let GlyphCraftApp { view, models, sent, active_tool, tools, overlays, .. } = cx.old_window();
-        let tokens = look::tokens(&models.canvas_tokens, look);
+        let mut tokens = look::tokens(&models.canvas_tokens, look);
+        if lent {
+            tokens.canvas = egui::Color32::TRANSPARENT;
+            tokens.master_canvas = None;
+        }
         let hinting = canvas::hinting::HintPaint { model: &models.hint_canvas, view: &view.hinting, tokens: &models.hint_tokens };
         let mut display = canvas::text::display(view);
+        display.metrics &= !lent;
         display.metrics_names = display.metrics;
         display.image &= self.behind.picture;
         if self.clean {
@@ -408,7 +386,7 @@ impl Place for Draw {
         if cx.old_window().active_tool.take_escape() {
             self.put_back(cx);
         }
-        if focused == Some(paper.id) {
+        if focused == Some(paper) {
             // The window gives the keyboard to the paper; in Draw the canvas on it reads the keys.
             let _ = focus::request(ui.ctx(), FocusTarget::Id(id));
         }
@@ -419,6 +397,90 @@ impl Place for Draw {
         if !(self.clean || self.types) {
             self.tell_locked(ui, room, cx);
         }
+    }
+
+    /// The drawing tools of Edit: the canvas shows the held letter alone.
+    pub fn lent() -> Draw {
+        let mut draw = Draw::default();
+        draw.word.around = Around::Nothing;
+        draw
+    }
+
+    /// The canvas shows the letter without a word around it.
+    pub fn stand_alone(&mut self) {
+        self.word.around = Around::Nothing;
+    }
+
+    /// Forgets what the canvas was last told to show: somebody else may have told it something since.
+    pub fn arrive(&mut self) {
+        self.told = None;
+        self.entry = None;
+        self.guide = None;
+        self.word.fresh = true;
+    }
+
+    /// Points the canvas at the held letter. `false` while there is no drawing of it to show in this pass.
+    pub fn point_at_held(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) -> bool {
+        let before = cx.focus.weight;
+        if !self.drawn_weight(ui, cx) || cx.focus.weight != before || cx.view.doc.font.glyph(&cx.focus.glyph).is_none() {
+            return false;
+        }
+        self.follow(cx);
+        self.centre = 0;
+        true
+    }
+
+    /// Whether a click at `at` is for the drawing on the canvas: on the letter, a point or anchor of it, or a thing that
+    /// stands on the paper.
+    pub fn takes_click(&self, app: &GlyphCraftApp, at: egui::Pos2) -> bool {
+        self.over || app.models.canvas.glyph.as_ref().is_some_and(|glyph| sight::touches(glyph, app, at))
+    }
+
+    /// How thick the strokes of a letter are, for the row of weights.
+    pub fn thickness(&self, view: &View, letter: &str) -> String {
+        self.thick.of(&view.get(letter), view.em()).map(|t| kit::number(t.round())).unwrap_or_default()
+    }
+}
+
+impl Place for Draw {
+    fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        self.bar(ui, cx);
+    }
+
+    fn left(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let held = Arc::clone(&cx.focus.glyph);
+        if let Some(name) = self.letters.show(ui, &cx.view, cx.ink, &held, None) {
+            cx.hold(&name);
+        }
+    }
+
+    fn middle(&mut self, ui: &mut Ui, paper: &Response, cx: &mut PlaceCx<'_>) {
+        let look = Look::of(ui);
+        let words = Env::of(ui).words::<DrawWords>();
+        self.over = false;
+        let drawn = self.drawn_weight(ui, cx);
+        if !drawn || cx.view.doc.font.glyph(&cx.focus.glyph).is_none() {
+            let why = if drawn { words.no_letter.as_str() } else { words.nothing.as_str() };
+            kit::say(ui, ui.max_rect().center(), Align2::CENTER_CENTER, why, font(size::TEXT), look.quiet);
+            return;
+        }
+        self.follow(cx);
+        let room = ui.max_rect();
+        let (doc, held) = (cx.view.doc.id, Arc::clone(&cx.focus.glyph));
+        if self.centre > 0 {
+            let app = cx.old_window();
+            if sight::is_drawn(app, &held)
+                && let Some(glyph) = &app.models.canvas.glyph
+            {
+                sight::centre(&mut app.view.canvas, room, glyph, self.fitted != Some(doc));
+                self.fitted = Some(doc);
+                self.centre = 0;
+            } else {
+                self.centre -= 1;
+                ui.ctx().request_repaint();
+            }
+        }
+        self.drawing(ui, paper.id, cx, false);
         if !self.over
             && let Some(item) = sight::neighbour(ui, room, cx.old_window())
         {
@@ -431,7 +493,7 @@ impl Place for Draw {
     }
 
     fn weight_note(&self, view: &View, cx: &PlaceCx<'_>) -> String {
-        self.thick.of(&view.get(&cx.focus.glyph), view.em()).map(|t| kit::number(t.round())).unwrap_or_default()
+        self.thickness(view, &cx.focus.glyph)
     }
 
     fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {

@@ -178,7 +178,7 @@ fn fonts(app: &GlyphCraftApp) -> Vec<Yours> {
 fn show(font: &Yours, cx: &mut PlaceCx<'_>) {
     match &font.command {
         Some(command) => cx.fire(command.clone()),
-        None => cx.go(super::glyphs::DEF.id, Value::Null),
+        None => cx.go(super::edit::DEF.id, Value::Null),
     }
 }
 
