@@ -137,17 +137,22 @@ spacing. At the left are a search over every field and the pages; a sign stands 
   the keyboard.
 - **Delete and Backspace are for what was used last** (`places/used.rs`): the middle of a place, one of its panes, or a panel
   of Edit, also in a window of its own. A press says which one it is. The options row and the tools are the middle's. The
-  menus, the row of weights, the edges one drags, popovers and dialogs change nothing. The canvas is used too by a command
-  that selects on it (`used::SELECTS`, and whatever a fired command leaves selected there); the keys of your place that work
-  on the middle, and a press in a panel that goes on there, say so with `cx.uses_middle`. A part that is no longer drawn is
-  forgotten, and the middle has the key. For the middle it comes to `Place::key`.
-  - In a pane or panel the key deletes only what the person picked there. Say with `used::picks(ui.ctx())` that a row was
-    pressed, and with `cx.picks_in` that a key went along the rows. The next press on anything else in the panel, a field
-    that is typed in and the deletion forget it. Don't call it for a row that is let go, for what is always selected or for
-    what only shows the selection of the canvas.
-  - Say which trash can the key presses: `HeadIcon::deletes`, or `IconButton::deletes` in place of `show`. Do so only where
-    the deletion can be undone or asks first. If the trash can also takes what was not picked, as in Layers, show it as usual
-    and ask `used::takes` for the key.
+  menus, the row of weights, the edges one drags, popovers and dialogs are no parts. The middle is used too by a command that
+  selects on the canvas or pastes there (`used::SELECTS`, `used::PASTES`), and by no other, whatever it leaves selected; the
+  keys of your place that work on the middle, and a press in a panel that goes on there, say so with `cx.uses_middle`. A part
+  that is no longer drawn is forgotten, and the middle has the key. For the middle it comes to `Place::key`.
+  - In a pane or panel the key deletes only the very thing the person picked there, while the panel shows it as selected. A
+    pick is a `used::Thing`: everything that names what the pressed row stands for (the id of a master or a layer, a color
+    with its palette; for several rows all of them). Say it with `used::picks(ui.ctx(), thing)` for a press on a row, once or
+    twice, and with `cx.picks_in` for a key that goes along the rows.
+  - The pick is gone after the next press anywhere, typing, any change of the font (a command, Undo, an agent), another glyph
+    or weight, and the deletion itself. Where the press itself leads to another glyph after some passes, as a pair does, say
+    `used::goes` until it is there. Don't pick for a row that is let go, for what is always selected or for what only shows
+    the selection of the canvas.
+  - Say which trash can the key presses, and what it deletes now: `HeadIcon::deletes(thing)`, or `IconButton::deletes` in
+    place of `show`. Do so only where the deletion can be undone or asks first. If the trash can also takes what was not
+    picked, as in Layers, show it as usual and ask `used::takes` for the key. A list that is given Delete itself asks
+    `used::takes_own`.
   - With nothing picked, or with a trash can that is off, the key does nothing and never goes on to the canvas; the command
     Delete says so. Don't read Delete in a panel yourself. A command that names what it deletes, as Delete in All Masters,
     always runs on the canvas from a menu or Search.
