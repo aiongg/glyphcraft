@@ -13,7 +13,8 @@
 //!   does not count, since the font did not put this mark on it.
 //! - [`ready_parts`] runs before a letter is built. Where the font says nothing of a mark, the mark gets its default
 //!   anchors when it has none to attach by, and the letter gets the ones it lacks when the mark attaches by one of them.
-//!   Anchors that are there stay as they are; a locked glyph and a part without a drawing are left alone.
+//!   Anchors that are there stay as they are; a locked glyph and a letter without a drawing are left alone. A mark without
+//!   a drawing gets those of its empty layer, so that it counts as a mark and takes no room beside its letter.
 //! - Nothing is given where that would move a part of another letter which a person or the font placed.
 //! - [`drawn_now`] and [`follow_drawings`] run after a command. A part of a built letter that had no drawing gets its
 //!   default anchors with the first closed outline or component. While it has these and no others, they follow each shape
@@ -127,7 +128,8 @@ pub fn ready_parts(font: &mut Font, data: &GlyphData, name: &str, parts: &[Strin
     for part in lacking {
         let Some(glyph) = font.glyph(part).filter(|g| !g.info.locked) else { continue };
         let mut some = false;
-        for layer in glyph.layers.iter().filter(|l| l.is_master_layer() && whole_shapes(l) > 0) {
+        let mark = is_mark(font, data, part);
+        for layer in glyph.layers.iter().filter(|l| l.is_master_layer() && (mark || whole_shapes(l) > 0)) {
             let Ok(anchors) = default_anchors(font, data, part, &layer.id) else { continue };
             if let Some(l) = next.glyph_mut(part)?.layer_mut(&layer.id).filter(|_| !anchors.is_empty()) {
                 l.anchors.extend(anchors);
@@ -589,7 +591,7 @@ pub fn follow_drawings(old: &Font, new: &Font, data: &GlyphData, drawn: &[Drawn]
             if has {
                 continue;
             }
-        } else if !fresh(old, data, name, id).is_some_and(|usual| same_places(&layer.anchors, &usual)) {
+        } else if !given_empty(old, data, name, id) && !fresh(old, data, name, id).is_some_and(|usual| same_places(&layer.anchors, &usual)) {
             continue;
         }
         let Some(anchors) = fresh(new, data, name, id).filter(|a| !a.is_empty() && !same_places(&layer.anchors, a)) else { continue };
@@ -602,13 +604,31 @@ pub fn follow_drawings(old: &Font, new: &Font, data: &GlyphData, drawn: &[Drawn]
     next
 }
 
-/// The default anchors of a layer as if it had none; `None` where its drawing cannot be read.
-fn fresh(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Option<Vec<Anchor>> {
+/// Whether a layer has nothing whole drawn and just the anchors [`ready_parts`] gave it while it was empty: the names and
+/// the heights are the same. Its width may have changed since, and an outline may be begun.
+fn given_empty(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> bool {
+    let Some(now) = font.glyph(glyph).and_then(|g| g.layer(layer)).filter(|l| whole_shapes(l) == 0) else { return false };
+    let Some(bare) = bared(font, glyph, layer, true) else { return false };
+    let usual = default_anchors(&bare, data, glyph, layer).unwrap_or_default();
+    let at: HashMap<&str, f64> = usual.iter().map(|a| (a.name.as_str(), a.y)).collect();
+    now.anchors.len() == usual.len() && now.anchors.iter().all(|a| at.get(a.name.as_str()).is_some_and(|y| (y - a.y).abs() < 1.0))
+}
+
+/// `font` with a layer that has no anchors, and with `empty` no shapes either.
+fn bared(font: &Font, glyph: &str, layer: &str, empty: bool) -> Option<Font> {
     let mut bare = font.clone();
     if let Some(l) = bare.glyph_mut(glyph).ok()?.layer_mut(layer) {
         l.anchors.clear();
+        if empty {
+            l.shapes.clear();
+        }
     }
-    default_anchors(&bare, data, glyph, layer).ok()
+    Some(bare)
+}
+
+/// The default anchors of a layer as if it had none; `None` where its drawing cannot be read.
+fn fresh(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Option<Vec<Anchor>> {
+    default_anchors(&bared(font, glyph, layer, false)?, data, glyph, layer).ok()
 }
 
 /// The same names at the same places, in whatever order.
