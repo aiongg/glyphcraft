@@ -198,7 +198,8 @@ fn a_mark_stands_on_its_glyph_at_the_stops_of_a_further_axis() {
         // Nobody draws this frame; egui wants to be told that its textures are not needed.
         paint.textures_delta.clear();
         let meshes = paint.shapes.iter().filter(|s| matches!(s.shape, egui::Shape::Mesh(_))).map(|s| s.shape.visual_bounding_rect());
-        let mut drawn: Vec<egui::Rect> = meshes.filter(|r| cell.contains(r.center())).collect();
+        // A smooth edge takes half a point outside the drawing on every side, which is much of a mark this small.
+        let mut drawn: Vec<egui::Rect> = meshes.filter(|r| cell.contains(r.center())).map(|r| r.shrink(0.5)).collect();
         drawn.sort_by(|a, b| a.top().total_cmp(&b.top()));
         let [mark, base] = drawn[..] else { panic!("{stop}: {drawn:?}") };
         // The mark is 80 units wide with its anchor in the middle; n begins 50 units from its origin.
