@@ -983,7 +983,7 @@ thread_local! {
 }
 
 /// Whether [`save_losses`] of `a` and `b` in `format` may differ, where the two fonts differ in nothing
-/// but their glyphs and their kerning. `false` is certain. It costs what the glyphs and the kerning of
+/// but their glyphs and their kerning, but for [`order_losses_may_differ`]. `false` is certain. It costs what the glyphs and the kerning of
 /// the two fonts cost, not a trial save of the font's information
 /// ([`glyphcraft_io_ufo::ufo::info_losses_may_differ`]).
 pub(crate) fn save_losses_may_differ(a: &Font, b: &Font, format: SaveFormat) -> bool {
@@ -995,6 +995,13 @@ pub(crate) fn save_losses_may_differ(a: &Font, b: &Font, format: SaveFormat) -> 
         || contents_losses(&a, format) != contents_losses(&b, format)
         || ufo_strike_losses(&a) != ufo_strike_losses(&b)
         || glyphcraft_io_ufo::ufo::info_losses_may_differ(&a, &b, files_from(format))
+}
+
+/// [`save_losses_may_differ`] for the loss of the UFOs' own glyph orders, which it leaves out: `a` and `b`
+/// are the fonts with all their glyphs.
+pub(crate) fn order_losses_may_differ(a: &Font, b: &Font, format: SaveFormat) -> bool {
+    let (a, b) = (crate::linked::unlinked(a), crate::linked::unlinked(b));
+    format == SaveFormat::Designspace && glyphcraft_io_ufo::ufo::order_losses_may_differ(&a, &b)
 }
 
 /// `font` as a save in `format` prepares it, for its loss report, and the losses of that.
@@ -1157,6 +1164,8 @@ pub(crate) fn prepare_save(font: &Font, path: &Path, format: SaveFormat) -> Resu
     let files_from = if format == SaveFormat::Designspace { FilesFrom::Designspace } else { FilesFrom::Single };
     let converted = if format.is_ufo() { ufo_images_as_png(font, files_from) } else { None };
     let font: &Font = converted.as_ref().unwrap_or(font);
+    let stated = if format.is_ufo() { crate::stated_placement::as_stated(font) } else { None };
+    let font: &Font = stated.as_ref().unwrap_or(font);
     let mut losses = loss_report(font, format);
     losses.extend(dropped.unwrap_or_default());
     let ufo = || -> Result<BTreeMap<String, Vec<u8>>> {

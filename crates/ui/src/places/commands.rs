@@ -26,7 +26,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Go to Place",
         menu: &[],
         shortcut: None,
-        params: "{place: start | glyphs | draw | space | kern | features | weights | proof | release, glyph?: name, side?: left | right, weight?: index in the row of weights, second?: bool (the place beside the first)} shows a place, at a letter",
+        params: "{place: start | glyphs | draw | space | kern | features | weights | proof | release, glyph?: name, side?: left | right, weight?: index in the row of weights, pair?: [name, name] (kern), page?: letters | drawing | lines | names | credits | files (release), folder?: where Release writes, second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     },
     UiCommand {
         id: "places.arrange",

@@ -162,7 +162,8 @@ add formats (`open.compiledFormats`).
   (`open.recordsGlyphOrder`).
 - Glyph names are converted to the built-in scheme unless the setting Keep Glyph Names from
   Imported Files is on (`open.appliesNamingScheme`). GlyphCraft does this for compiled fonts,
-  UFOs and designspaces, after reading the glyph data files beside the source:
+  after reading the glyph data files beside the font. A UFO or designspace keeps its names, so
+  that a save touches only edited glyphs; `keepGlyphNames: false` on `file.open` renames them too:
   - Only names the glyph data knows change (`uni0041` becomes `A`). A nice name that is already
     taken is not used.
   - Components, kerning, groups and the `glyphOrder` parameter follow; code points and places
@@ -173,6 +174,10 @@ add formats (`open.compiledFormats`).
     option keeps its names. The command line always keeps them.
 - Composite metrics are tied to their bases through automatic alignment unless the setting
   Disable Automatic Alignment for Imported Files is on (`open.alignsCompositeMetrics`).
+  GlyphCraft moves nothing on opening a UFO, designspace or compiled font: a composite that is
+  where alignment puts it (within half a unit) follows its bases, and one that alignment would
+  move or make wider gets its alignment turned off. A UFO gets that written with the first edit
+  of the composite itself, and what the setting switched on is not written.
 - TrueType: quadratic curves and components are kept as they are
   (`open.truetypeKeepsQuadratic`, `open.truetypeKeepsComponents`). Quadratic paths are editable
   but cannot be drawn new; Path › Convert › Convert to Cubic converts selected paths, layers or

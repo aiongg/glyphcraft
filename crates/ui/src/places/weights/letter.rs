@@ -102,7 +102,7 @@ impl Weights {
         let held = column.row == Some(cx.focus.weight);
         let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(*rect));
         if held {
-            painter.rect_filled(rect.shrink(4.0), size::RADIUS + 2.0, look.soft.gamma_multiply(0.45));
+            painter.rect_filled(rect.shrink(4.0), look.radius + 2.0, look.soft.gamma_multiply(0.45));
         }
         // The name, and where the letter comes from when it is no drawing of the row.
         let left = rect.left() + gap::L + 4.0;
@@ -220,7 +220,7 @@ impl Weights {
             }
             let response = press(ui, area, id.with("press"), &format!("{name} {text}"), true).on_hover_cursor(CursorIcon::Text);
             if response.hovered() {
-                ui.painter().rect_stroke(area, size::RADIUS_CHIP, look.control_edge(true), egui::StrokeKind::Inside);
+                ui.painter().rect_stroke(area, look.radius_chip, look.control_edge(true), egui::StrokeKind::Inside);
             }
             ui.painter().galley(area.min + vec2(5.0, (area.height() - galley.size().y) / 2.0), galley, look.text);
             if response.clicked() {

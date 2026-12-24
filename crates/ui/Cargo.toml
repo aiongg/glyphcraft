@@ -25,7 +25,7 @@ glyphcraft-craft-ext.workspace = true
 glyphcraft-host.workspace = true
 glyphcraft-io-pdf.workspace = true
 base64.workspace = true
-craft = { workspace = true, features = ["ui-app", "keymap", "menu", "tracked", "settings", "platform", "quit", "automation", "color-ui", "window"] }
+craft = { workspace = true, features = ["ui-app", "keymap", "menu", "tracked", "settings", "platform", "quit", "automation", "color-ui", "window", "theme-store"] }
 egui.workspace = true
 eframe.workspace = true
 serde.workspace = true

@@ -334,7 +334,7 @@ pub fn project(model: &mut Tracked<KerningWindowModel>, cx: &mut ProjectCx<'_>) 
     next.current = kerning.current.as_ref().and_then(|id| next.rows.walk(id));
     let edited = kerning.editing.as_ref().filter(|_| kerning.editing_in == Some(document));
     next.editing = edited.and_then(|(id, column)| Some((next.rows.walk(id)?, *column)));
-    let tokens = Tokens::from_settings(cx.session.settings(), cx.view.system_dark);
+    let tokens = Tokens::in_look(cx.session.settings(), cx.view.look(cx.view.system_dark));
     next.group_color = tokens.kerning_group_text.to_srgba_unmultiplied();
     next.glyph_color = tokens.kerning_glyph_text.to_srgba_unmultiplied();
     super::set(model, next);

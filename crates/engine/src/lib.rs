@@ -28,6 +28,7 @@ pub mod changes;
 pub mod cmd;
 pub mod color_drawing;
 pub mod crash_reports;
+mod detached;
 pub mod dialog;
 pub mod edit_tabs;
 pub mod events;
@@ -64,6 +65,7 @@ pub mod settings_text;
 pub mod shortcuts;
 pub mod slots;
 pub mod spacing_state;
+pub(crate) mod stated_placement;
 pub mod tabs;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
@@ -80,6 +82,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use cmd::{CommandInfo, CommandSpec, command_specs, find_command};
+pub use detached::Detached;
 use glyph_renames::GlyphRenames;
 pub use glyphcraft_color as color;
 pub use glyphcraft_compile as compile;

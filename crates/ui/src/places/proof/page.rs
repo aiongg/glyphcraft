@@ -240,24 +240,24 @@ impl Paper {
 impl Proof {
     /// The paragraphs of the page that shows.
     pub(super) fn blocks(&mut self, cx: &PlaceCx<'_>) -> Rc<Vec<Block>> {
-        let text = self.text(&cx.view.doc);
-        let order = &cx.view.doc.order;
+        let text = self.text(cx);
+        let words = self.words.text(cx);
         if let Some(made) = &self.made
             && made.page == self.page
             && made.text == text
-            && Rc::ptr_eq(&made.order, order)
+            && Rc::ptr_eq(&made.words, &words)
         {
             return Rc::clone(&made.blocks);
         }
         let blocks = Rc::new(match self.page {
             Page::Letters => {
                 let one = |(letter, line): (String, String)| Block { text: line, size: LETTER, wraps: false, note: letter };
-                texts::letters(&cx.view.doc).into_iter().map(one).collect()
+                texts::letters(cx, &mut self.words).into_iter().map(one).collect()
             }
             Page::Sizes => many(&text),
             _ => blocks(&text),
         });
-        self.made = Some(super::Made { page: self.page, text, order: Rc::clone(order), blocks: Rc::clone(&blocks) });
+        self.made = Some(super::Made { page: self.page, text, words, blocks: Rc::clone(&blocks) });
         blocks
     }
 

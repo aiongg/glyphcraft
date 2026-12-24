@@ -80,6 +80,7 @@ impl Weights {
         let found = cx.view.doc.weights.iter().position(|w| (axis.value(w) - v).abs() < APART);
         if let Some(i) = found {
             self.hold_next = None;
+            self.follow = true;
             cx.hold_weight(i);
         }
     }

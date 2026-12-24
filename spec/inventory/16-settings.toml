@@ -25,6 +25,20 @@ guesses = [
 ]
 
 [[command]]
+id = "app.appearance"
+label = "Choose Theme"
+menu = []
+shortcut = ""
+kind = "ui"
+params = "{theme?: name or id, mode?: \"system\"|\"light\"|\"dark\", contrast?: \"system\"|\"standard\"|\"high\", size?: \"compact\"|\"comfortable\", textSize?: \"tiny\"|\"small\"|\"medium\"|\"large\", motion?: \"system\"|\"full\"|\"reduced\", allApps?: bool, sameAsAllApps?: bool}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Chooses the theme and how it is drawn, for GlyphCraft or for every app of the family. Not in the reference, which follows the system."
+ref = "Settings › Appearance"
+status = "inferred"
+notes = "GlyphCraft (UI.24, crates/ui/src/app/suite.rs): the choice is the one of the family's Appearance group, kept with the other apps' in the suite folder. While Settings is open it is tried out there until OK or Cancel. GlyphCraft's own look is the default and is never written for the other apps."
+
+[[command]]
 id = "settings.get"
 label = "Get Setting"
 menu = []
@@ -326,19 +340,6 @@ guesses = [
 observe = [
   "With the system in dark mode, turn on Always use Light Mode for Font View and note what turns light beyond the view's content.",
 ]
-
-[[setting]]
-id = "appearance.mode"
-label = "Appearance"
-kind = "choice"
-section = "Appearance"
-values = "system | light | dark"
-area = "ui-chrome"
-milestone = "M5"
-summary = "Whether the window is drawn light, dark, or as the system is. Not in the reference, which follows the system."
-ref = "Settings › Appearance"
-status = "inferred"
-notes = "GlyphCraft (UI.24): system by default. The canvas and Font View follow the window, unless Always Light keeps them light."
 
 [[setting]]
 id = "appearance.newWindow"
@@ -844,7 +845,7 @@ milestone = "M14"
 summary = "When on, glyphs keep the names found in an opened file; when off, names are converted to the app's default naming scheme on import. Intended for round trips with other tools."
 ref = "Settings › User Settings"
 status = "handbook"
-notes = "GlyphCraft (M14.1): a live setting (settings.set, default off) with its checkbox in Settings › User Settings. Documented, not yet observed. With it on, file.open keeps the glyph names of a UFO, designspace or compiled font instead of renaming them to nice names (M1.9, open.appliesNamingScheme); the keepGlyphNames parameter of file.open overrides it for one file."
+notes = "GlyphCraft (M14.1): a live setting (settings.set, default off) with its checkbox in Settings › User Settings. Documented, not yet observed. With it on, file.open keeps the glyph names of a compiled font instead of renaming them to nice names; a UFO or designspace keeps them either way (M1.9, open.appliesNamingScheme); the keepGlyphNames parameter of file.open overrides it for one file."
 
 [[setting]]
 id = "user.disableAutomaticAlignmentForImportedFiles"

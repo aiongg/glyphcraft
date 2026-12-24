@@ -3,6 +3,7 @@
 //!
 //! | Module | Holds |
 //! |---|---|
+//! | [`add`] | the page that adds letters |
 //! | [`data`] | which letters a set shows, the states, the languages |
 //! | [`grid`] | the middle: letters in sections, laid out once, drawn where one looks |
 //! | [`left`] | the left pane: sets, states, languages |
@@ -12,6 +13,7 @@
 //! The menus of the app act on the letters selected in Font View. Glyphs writes its choice there and takes over what a
 //! command selects.
 
+pub mod add;
 pub mod data;
 pub mod grid;
 pub mod left;
@@ -69,6 +71,14 @@ craft::ui::words! {
         change_set: "glyphcraftGlyphs.changeSet" = "Change this set…";
         remove_set: "glyphcraftGlyphs.removeSet" = "Remove this set";
         unfollow: "glyphcraftGlyphs.unfollow" = "Don't follow";
+        // The page that adds letters.
+        add_field: "glyphcraftGlyphs.addField" = "A language, or the letters";
+        add_hint: "glyphcraftGlyphs.addHint" = "Choose a language, or type letters, names or codes such as U+1E00-1EFF.";
+        add_count: "glyphcraftGlyphs.addCount" = "Add {count}";
+        add_split: "glyphcraftGlyphs.addSplit" = "{made} from parts, {drawn} to draw";
+        all_there: "glyphcraftGlyphs.allThere" = "The font has them all.";
+        close: "glyphcraftGlyphs.close" = "Close";
+        follow: "glyphcraftGlyphs.follow" = "Follow this language";
         // The left pane.
         new_set: "glyphcraftGlyphs.newSet" = "New set…";
         state: "glyphcraftGlyphs.state" = "State";
@@ -78,6 +88,7 @@ craft::ui::words! {
         changed_on: "glyphcraftGlyphs.changedOn" = "Changed on {day}";
         off: "glyphcraftGlyphs.off" = "Not in the files";
         languages: "glyphcraftGlyphs.languages" = "Languages";
+        add_one: "glyphcraftGlyphs.addOne" = "Add one…";
         lack_count: "glyphcraftGlyphs.lackCount" = "{count} missing";
         // The right pane.
         name: "glyphcraftGlyphs.name" = "Name";
@@ -200,6 +211,8 @@ pub struct Glyphs {
     /// The menu of a right click is open here.
     menu: Option<Pos2>,
     pane: pane::Pane,
+    /// The page that adds letters, while it shows.
+    adding: Option<add::Adding>,
 }
 
 impl Default for Glyphs {
@@ -228,6 +241,7 @@ impl Default for Glyphs {
             focus_find: false,
             menu: None,
             pane: pane::Pane::default(),
+            adding: None,
         }
     }
 }
@@ -255,6 +269,7 @@ impl Glyphs {
     fn show_set(&mut self, set: Set, ui: &Ui) {
         self.show.set = set;
         self.show.find.clear();
+        self.adding = None;
         ui.ctx().request_repaint();
     }
 
@@ -416,6 +431,7 @@ impl Glyphs {
             self.show.set = Set::All;
         }
         self.seen = None;
+        self.adding = None;
         self.own_due = OWN_DUE;
     }
 
@@ -651,9 +667,7 @@ impl Place for Glyphs {
                 }
                 Set::Language(key) => {
                     if kit::button(ui, words.unfollow.as_str(), false, true).clicked() {
-                        let mut list = self.follows(cx);
-                        list.retain(|l| *l != key);
-                        self.followed = Some(list);
+                        self.set_followed(&key, false, cx);
                     }
                 }
                 _ => {}
@@ -666,7 +680,7 @@ impl Place for Glyphs {
             }
             ui.add_space(super::tokens::gap::S);
             if kit::button(ui, words.add.as_str(), false, true).clicked() {
-                cx.fire(CommandRef::new("glyph.addGlyphs"));
+                self.adding = Some(add::Adding::default());
             }
         });
     }
@@ -700,6 +714,10 @@ impl Place for Glyphs {
         self.lay(width, cx, &words, &kinds);
         self.follow(width, cx, &words, &kinds);
         self.enter_set(cx);
+        if self.adding.is_some() {
+            self.add_page(ui, cx, &words);
+            return;
+        }
         let style = self.style();
         let hits = self.grid.show(ui, canvas, cx, &style, &self.on, &words);
         self.act(hits, cx);
@@ -731,6 +749,14 @@ impl Place for Glyphs {
         if press.mods.command || press.mods.ctrl || press.mods.alt {
             return false;
         }
+        if self.adding.is_some() {
+            // The page has the keyboard until it closes.
+            if press.key == Key::Escape {
+                self.adding = None;
+                ui.ctx().request_repaint();
+            }
+            return true;
+        }
         match press.key {
             Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown | Key::PageUp | Key::PageDown | Key::Home | Key::End => {
                 let to = match self.grid.place_of(&self.lead) {
@@ -752,7 +778,7 @@ impl Place for Glyphs {
                 let names = self.real(cx);
                 self.pane.rename(&names);
             }
-            Key::Plus | Key::Insert => cx.fire(CommandRef::new("glyph.addGlyphs")),
+            Key::Plus | Key::Insert => self.adding = Some(add::Adding::default()),
             Key::Slash => self.focus_find = true,
             Key::Comma => self.zoom(1.0 / ZOOM),
             Key::Period => self.zoom(ZOOM),
@@ -842,3 +868,6 @@ impl Place for Glyphs {
         true
     }
 }
+
+#[cfg(test)]
+mod tests;

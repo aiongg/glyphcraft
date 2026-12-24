@@ -11,9 +11,13 @@
 //! | [`near`] | how near two letters come |
 //! | [`seen`] | the marks of the pairs one looked at |
 //! | [`words`] | words that hold a pair |
+//! | [`groups`] | joining and leaving a group with every pair kept |
+//! | [`group_page`] | the groups of the font as pictures, and the letters one picks to put together |
 //!
 //! It kerns from left to right. A pair of a right-to-left script is not shown with a value: the page says where to go.
 
+pub mod group_page;
+pub mod groups;
 pub mod list;
 pub mod near;
 pub mod pairs;
@@ -32,15 +36,17 @@ use glyphcraft_model::Font;
 use glyphcraft_textlayout::bidi::is_strong_rtl;
 use serde_json::{Value, json};
 
+use self::group_page::GroupPage;
 use self::near::{Kin, Near};
 use self::pairs::Pairs;
 use self::seen::Seen;
 use self::values::{Alone, Held, Pair};
-use self::words::Word;
+use self::words::Found;
 use super::kit::{self, Hint, Icon, number};
 use super::shared::line::Side;
 use super::shared::order::Kind;
 use super::shared::store::View;
+use super::shared::words::PICKER;
 use super::{Place, PlaceCx, PlaceDef, Press};
 
 craft::ui::words! {
@@ -52,6 +58,8 @@ craft::ui::words! {
         by_pair_tip: "glyphcraftKern.byPairTip" = "Pair by pair";
         own: "glyphcraftKern.own" = "My text";
         own_tip: "glyphcraftKern.ownTip" = "The gaps of a text of your own";
+        by_group: "glyphcraftKern.byGroup" = "Groups";
+        by_group_tip: "glyphcraftKern.byGroupTip" = "Which letters share their kerning";
         text: "glyphcraftKern.text" = "Text";
         size: "glyphcraftKern.size" = "Size of the letters";
         share: "glyphcraftKern.share" = "Show the letters that share this kerning";
@@ -94,6 +102,30 @@ craft::ui::words! {
         and_more: "glyphcraftKern.andMore" = "+{count}";
         sheet_title: "glyphcraftKern.sheetTitle" = "{count} pairs share this kerning";
         sheet_text: "glyphcraftKern.sheetText" = "Closest first. Red: they touch. A number: the pair has its own value.";
+        right_sides: "glyphcraftKern.rightSides" = "Right sides";
+        right_sides_tip: "glyphcraftKern.rightSidesTip" = "Groups for the first letter of a pair";
+        left_sides: "glyphcraftKern.leftSides" = "Left sides";
+        left_sides_tip: "glyphcraftKern.leftSidesTip" = "Groups for the second letter of a pair";
+        /// `{letter}` is a letter of the pair.
+        open_group: "glyphcraftKern.openGroup" = "Group of {letter}…";
+        /// The undo step.
+        groups: "glyphcraftKern.groups" = "Kerning groups";
+        /// `{name}` is the name of the group.
+        group: "glyphcraftKern.group" = "Group {name}";
+        name: "glyphcraftKern.name" = "Name of the group";
+        no_groups: "glyphcraftKern.noGroups" = "No groups on this side yet";
+        no_groups_text: "glyphcraftKern.noGroupsText" = "Letters in one group share their kerning.";
+        from_shapes: "glyphcraftKern.fromShapes" = "Make groups from the shapes";
+        shaped: "glyphcraftKern.shaped" = "{count} new groups, {letters} letters placed. Undo takes them back.";
+        shaped_none: "glyphcraftKern.shapedNone" = "No letters without a group look alike";
+        picked: "glyphcraftKern.picked" = "Picked letters";
+        pick: "glyphcraftKern.pick" = "Type letters to pick";
+        pick_text: "glyphcraftKern.pickText" = "Press letters below, or type them. Accented letters go with their letter.";
+        new_one: "glyphcraftKern.newOne" = "New group of this letter";
+        new_group: "glyphcraftKern.newGroup" = "New group of these {count}";
+        put_into: "glyphcraftKern.putInto" = "Put into group {name}";
+        take_out: "glyphcraftKern.takeOut" = "Take out of the group";
+        loose: "glyphcraftKern.loose" = "Without a group";
         rtl_title: "glyphcraftKern.rtlTitle" = "This place does not kern right-to-left letters yet";
         rtl_text: "glyphcraftKern.rtlText" = "The window with panels does. Your font stays open.";
         rtl_go: "glyphcraftKern.rtlGo" = "Kern there";
@@ -103,6 +135,9 @@ craft::ui::words! {
         key_only: "glyphcraftKern.keyOnly" = "only this letter";
         key_none: "glyphcraftKern.keyNone" = "no kerning";
         key_type: "glyphcraftKern.keyType" = "type a pair";
+        key_group: "glyphcraftKern.keyGroup" = "next group";
+        key_side: "glyphcraftKern.keySide" = "right sides, left sides";
+        key_back: "glyphcraftKern.keyBack" = "back to the pair";
         key_clean: "glyphcraftKern.keyClean" = "only letters";
     }
 }
@@ -132,6 +167,8 @@ pub enum Mode {
     Pairs,
     /// The gaps of my text.
     Own,
+    /// The groups of the font, in place of a pair.
+    Groups,
 }
 
 /// A change under way: shown on the paper, not yet an undo step.
@@ -203,7 +240,8 @@ pub struct Kern {
     glyph: Option<Arc<str>>,
     kin: Option<KinKept>,
     progress: Option<Progress>,
-    words: Option<(Pair, usize, Rc<Vec<Word>>)>,
+    words: Found,
+    groups: GroupPage,
 }
 
 impl Default for Kern {
@@ -231,7 +269,8 @@ impl Default for Kern {
             glyph: None,
             kin: None,
             progress: None,
-            words: None,
+            words: Found::default(),
+            groups: GroupPage::default(),
         }
     }
 }
@@ -497,12 +536,26 @@ impl Place for Kern {
     fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         self.sync(cx);
         let words = Env::of(ui).words::<KernWords>();
-        let choices = [(Mode::Pairs, words.by_pair.as_str(), words.by_pair_tip.as_str()), (Mode::Own, words.own.as_str(), words.own_tip.as_str())];
+        let choices = [
+            (Mode::Pairs, words.by_pair.as_str(), words.by_pair_tip.as_str()),
+            (Mode::Own, words.own.as_str(), words.own_tip.as_str()),
+            (Mode::Groups, words.by_group.as_str(), words.by_group_tip.as_str()),
+        ];
         if let Some(mode) = kit::segments(ui, self.mode, &choices) {
             self.finish(cx);
             self.mode = mode;
             self.typing = None;
             self.sheet = false;
+        }
+        if self.mode == Mode::Groups {
+            let sides = [
+                (Side::Left, words.right_sides.as_str(), words.right_sides_tip.as_str()),
+                (Side::Right, words.left_sides.as_str(), words.left_sides_tip.as_str()),
+            ];
+            if let Some(side) = kit::segments(ui, self.groups.side, &sides) {
+                self.groups.show(side);
+            }
+            return;
         }
         ui.spacing_mut().item_spacing.x = 2.0;
         if kit::icon_button(ui, Icon::Share, words.share.as_str(), "G", Some(self.share), true).clicked() {
@@ -517,7 +570,7 @@ impl Place for Kern {
         }
         if self.mode == Mode::Own {
             ui.add_space(super::tokens::gap::M);
-            let width = (ui.available_width() - 200.0).clamp(80.0, 320.0);
+            let width = (ui.available_width() - 200.0 - PICKER).clamp(80.0, 320.0);
             let rect = egui::Rect::from_min_size(egui::pos2(ui.cursor().left(), ui.max_rect().center().y - 14.0), egui::vec2(width, 28.0));
             kit::find(ui, rect, cx.slot.with("kern text"), words.text.as_str(), &mut self.own, false);
             ui.allocate_space(egui::vec2(width, 28.0));
@@ -525,6 +578,10 @@ impl Place for Kern {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let track = if ui.available_width() < 260.0 { 72.0 } else { 120.0 };
             kit::size_slider(ui, words.size.as_str(), &mut self.size, SIZES, track);
+            ui.add_space(super::tokens::gap::M);
+            if ui.available_width() >= PICKER {
+                self.words.lists.picker(ui, cx);
+            }
         });
     }
 
@@ -539,7 +596,10 @@ impl Place for Kern {
             let words = Env::of(ui).words::<KernWords>();
             cx.say(if count == 0 { words.valued_none.as_str().to_string() } else { fill(words.valued.as_str(), "count", &count.to_string()) });
         }
-        self.clean = here && cx.active && ui.input(|i| i.key_down(Key::Space)) && self.typing.is_none();
+        if let Some(proposal) = self.groups.shapes.take() {
+            self.make_shapes(&proposal, cx, &Env::of(ui).words::<KernWords>());
+        }
+        self.clean = here && self.mode != Mode::Groups && cx.active && ui.input(|i| i.key_down(Key::Space)) && self.typing.is_none();
         self.paper(ui, canvas, cx);
         // A run of presses ends by itself.
         if let Some(Change { how: How::Presses { at }, .. }) = &self.change {
@@ -553,7 +613,11 @@ impl Place for Kern {
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        self.pane(ui, cx);
+        if self.mode == Mode::Groups {
+            self.group_pane(ui, cx);
+        } else {
+            self.pane(ui, cx);
+        }
     }
 
     fn weight_note(&self, view: &View, _: &PlaceCx<'_>) -> String {
@@ -570,6 +634,14 @@ impl Place for Kern {
 
     fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
         let words = Env::of(ui).words::<KernWords>();
+        if self.mode == Mode::Groups {
+            return vec![
+                Hint::new("← →", words.key_group.as_str()),
+                Hint::new("Q E", words.key_side.as_str()),
+                Hint::new("T", words.key_type.as_str()),
+                Hint::new("Enter", words.key_back.as_str()),
+            ];
+        }
         let [_, shift, alt] = STEPS;
         let next = if self.mode == Mode::Own { &words.key_gap } else { &words.key_next };
         vec![
@@ -587,6 +659,9 @@ impl Place for Kern {
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         if press.mods.command || press.mods.ctrl {
             return false;
+        }
+        if self.mode == Mode::Groups {
+            return self.group_key(press, cx);
         }
         let words = Env::of(ui).words::<KernWords>();
         let closed = self.pair.as_ref().is_none_or(|p| right_to_left(&cx.view, p));
@@ -655,8 +730,17 @@ impl Place for Kern {
         self.drag = None;
     }
 
-    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, _: &mut PlaceCx<'_>) {
-        let Ok(out) = out else { return };
+    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
+        let out = match out {
+            Ok(out) => out,
+            Err(why) => {
+                cx.say(why.as_str());
+                return;
+            }
+        };
+        if tag == "shapes" {
+            self.groups.shapes = Some(out.clone());
+        }
         if tag == "first values" {
             let rows = out.get("pairs").and_then(Value::as_array);
             let set = rows.into_iter().flatten().filter(|row| row.get("result").and_then(Value::as_str) == Some("set"));
@@ -667,12 +751,23 @@ impl Place for Kern {
     }
 
     fn save(&self) -> Value {
-        let mode = if self.mode == Mode::Own { "own" } else { "pairs" };
-        json!({ "mode": mode, "own": self.own, "size": self.size, "share": self.share, "seen": self.seen.write() })
+        let mode = match self.mode {
+            Mode::Pairs => "pairs",
+            Mode::Own => "own",
+            Mode::Groups => "groups",
+        };
+        json!({ "words": self.words.lists.choice(), "mode": mode, "own": self.own, "size": self.size, "share": self.share, "seen": self.seen.write() })
     }
 
     fn restore(&mut self, state: &Value) {
-        self.mode = if state.get("mode").and_then(Value::as_str) == Some("own") { Mode::Own } else { Mode::Pairs };
+        self.mode = match state.get("mode").and_then(Value::as_str) {
+            Some("own") => Mode::Own,
+            Some("groups") => Mode::Groups,
+            _ => Mode::Pairs,
+        };
+        if let Some(list) = state.get("words").and_then(Value::as_str) {
+            self.words.lists.choose(list);
+        }
         if let Some(own) = state.get("own").and_then(Value::as_str) {
             self.own = own.chars().take(super::shared::doc::MAX_TEXT).collect();
         }

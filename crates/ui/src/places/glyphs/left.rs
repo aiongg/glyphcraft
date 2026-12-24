@@ -43,7 +43,7 @@ fn line(ui: &mut Ui, cx: &PlaceCx<'_>, id: impl std::hash::Hash + std::fmt::Debu
     let rect = Rect::from_min_max(pos2(room.left() + gap::S, room.top()), pos2(room.right() - gap::S, room.bottom()));
     let response = press_on(ui, rect, ui.scope_id().with(id), line.words, true, line.on);
     if line.on || response.hovered() {
-        ui.painter().rect_filled(rect, size::RADIUS_CHIP, if line.on { look.soft } else { look.hover });
+        ui.painter().rect_filled(rect, look.radius_chip, if line.on { look.soft } else { look.hover });
     }
     kit::controls::focus_ring(ui, &response, rect, look);
     let colour = if line.on { look.hold } else { look.text };
@@ -105,6 +105,7 @@ impl Glyphs {
         let typed = kit::find(ui, field, cx.slot.with("find"), kinds.find.as_str(), &mut self.show.find, self.focus_find);
         self.focus_find &= !typed.has_focus;
         if typed.entered.is_some() {
+            self.adding = None;
             ui.ctx().request_repaint();
         }
         ui.allocate_space(vec2(width, gap::M + 30.0 + gap::S));
@@ -212,9 +213,6 @@ impl Glyphs {
 
     fn languages(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
         let covers = Rc::clone(&self.known.covers);
-        if covers.is_empty() {
-            return;
-        }
         head(ui, words.languages.as_str());
         let mut go = None;
         for cover in covers.iter() {
@@ -227,8 +225,13 @@ impl Glyphs {
                 go = Some(set);
             }
         }
+        let row = Line { before: Before::Plus, words: words.add_one.as_str(), end: String::new(), on: false, part: None };
+        let add = line(ui, cx, "add one", &row).clicked();
         if let Some(set) = go {
             self.show_set(set, ui);
+        } else if add {
+            self.adding = Some(super::add::Adding::default());
+            ui.ctx().request_repaint();
         }
     }
 }

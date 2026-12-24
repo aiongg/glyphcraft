@@ -3,10 +3,10 @@
 
 use serde_json::json;
 
-use crate::places::testing::{element, enter, go, key, masters, sides, started, steps};
+use crate::places::testing::{element, enter, go, key, masters, said, sides, started, steps};
 use crate::testing::TestApp;
 
-/// The window in Weights at n, in a weight of the row: 0 is Light, 1 Medium (calculated), 2 Bold.
+/// The window in Weights at n, in a weight of the row: 0 is Regular, 1 Medium (calculated), 2 Bold.
 fn weights(weight: usize) -> TestApp {
     let mut t = started();
     go(&mut t, json!({"place": "weights", "glyph": "n", "weight": weight}));
@@ -34,7 +34,7 @@ fn a_number_under_a_drawing_changes_that_drawing_alone() {
     let (light, bold) = (sides(&t, "n", 0), sides(&t, "n", 1));
     enter(&mut t, "Width Bold", "600");
     assert_eq!((sides(&t, "n", 0), sides(&t, "n", 1)), (light, (bold.0, 600.0)));
-    enter(&mut t, "Left Light", "70");
+    enter(&mut t, "Left Regular", "70");
     assert_eq!((sides(&t, "n", 0).0, sides(&t, "n", 1).0), (70.0, bold.0));
     assert_eq!(sides(&t, "h", 0).0, 70.0, "h follows n");
     assert_eq!(steps(&t), 2);
@@ -45,7 +45,7 @@ fn a_change_can_go_to_every_drawing() {
     let mut t = weights(0);
     let (light, bold) = (sides(&t, "n", 0), sides(&t, "n", 1));
     key(&mut t, "A", json!({}));
-    enter(&mut t, "Left Light", &format!("{}", light.0 + 12.0));
+    enter(&mut t, "Left Regular", &format!("{}", light.0 + 12.0));
     assert_eq!((sides(&t, "n", 0).0, sides(&t, "n", 1).0), (light.0 + 12.0, bold.0 + 12.0));
     assert_eq!(steps(&t), 1);
 }
@@ -99,4 +99,115 @@ fn a_word_stands_in_every_weight_and_the_arrows_go_through_it() {
     key(&mut t, "ArrowDown", json!({}));
     let first = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
     assert_eq!((&first["glyph"], &first["weight"]), (&json!("o"), &json!(1)));
+}
+
+/// The window in the list of styles, at a weight of the row.
+fn styles(weight: usize) -> TestApp {
+    let mut t = weights(weight);
+    click(&mut t, "Styles");
+    t
+}
+
+fn drawings(t: &TestApp) -> Vec<(String, Vec<f64>)> {
+    t.app.session.font().unwrap().masters.iter().map(|m| (m.name.clone(), m.location.clone())).collect()
+}
+
+#[test]
+fn a_calculated_style_becomes_a_drawing_and_is_calculated_again() {
+    let mut t = styles(1);
+    click(&mut t, "Drawn");
+    assert_eq!(drawings(&t).last().unwrap(), &("Medium".to_string(), vec![500.0]));
+    click(&mut t, "Calculated");
+    assert_eq!(drawings(&t).len(), 2);
+    assert_eq!(t.app.session.font().unwrap().instances.len(), 1, "the style stays");
+    assert_eq!(steps(&t), 2);
+    // The font starts from Regular.
+    click(&mut t, "Style Regular");
+    click(&mut t, "Calculated");
+    assert_eq!((drawings(&t).len(), steps(&t)), (2, 2));
+    assert!(said(&mut t).to_string().contains("starts from this drawing"));
+}
+
+#[test]
+fn a_style_gets_a_name_a_number_and_a_place() {
+    let mut t = styles(1);
+    enter(&mut t, "Name of the style", "Middle");
+    enter(&mut t, "Weight number", "550");
+    enter(&mut t, "Place on the axis", "600");
+    let style = t.app.session.font().unwrap().instances[0].clone();
+    assert_eq!((style.name.as_str(), &style.location), ("Middle", &vec![600.0]));
+    assert_eq!(glyphcraft_model::axes::instance_class_value(&style, "wght"), 550.0);
+    // Not beyond the drawings, and not on one of them.
+    enter(&mut t, "Place on the axis", "950");
+    enter(&mut t, "Place on the axis", "900");
+    assert_eq!(t.app.session.font().unwrap().instances[0].location, vec![600.0]);
+    assert_eq!(steps(&t), 3);
+}
+
+#[test]
+fn the_bold_button_leads_to_the_style_chosen_for_it() {
+    let mut t = started();
+    let s = &mut t.app.session;
+    s.execute("font.instance.add", &json!({"styleName": "Strong", "axes": {"wght": 900}, "weightClass": 800})).unwrap();
+    let font = s.font().unwrap().clone();
+    assert_eq!(super::family::bold_of(&font, 0), None);
+    let link = super::family::set_bold(&font, 0, Some(1), "link").unwrap();
+    s.execute(&link.id, &link.params).unwrap();
+    let font = s.font().unwrap().clone();
+    assert_eq!(super::family::bold_of(&font, 0), Some(1));
+    assert_eq!((font.instances[1].is_bold, font.instances[1].link_style.as_deref()), (true, Some("Medium")));
+    // The link follows a new name, and goes again.
+    go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 1}));
+    click(&mut t, "Styles");
+    enter(&mut t, "Name of the style", "Middle");
+    let font = t.app.session.font().unwrap().clone();
+    assert_eq!(super::family::bold_of(&font, 0), Some(1));
+    let none = super::family::set_bold(&font, 0, None, "unlink").unwrap();
+    t.app.session.execute(&none.id, &none.params).unwrap();
+    assert_eq!(super::family::bold_of(t.app.session.font().unwrap(), 0), None);
+}
+
+#[test]
+fn a_font_with_one_weight_gets_a_second_one() {
+    let mut t = started();
+    for (command, params) in [
+        ("font.instance.remove", json!({"instances": [0]})),
+        ("font.master.remove", json!({"masters": [1]})),
+        ("font.axes.remove", json!({"axis": "wght"})),
+    ] {
+        t.app.session.execute(command, &params).unwrap();
+    }
+    let before = steps(&t);
+    go(&mut t, json!({"place": "weights", "glyph": "n"}));
+    click(&mut t, "Styles");
+    click(&mut t, "Heavier: Bold");
+    let font = t.app.session.font().unwrap().clone();
+    assert_eq!(font.axes.iter().map(|a| a.tag.as_str()).collect::<Vec<_>>(), ["wght"]);
+    assert_eq!((font.masters.len(), font.instances.len()), (2, 2));
+    assert_eq!(font.masters[1].name, "Bold");
+    assert!(font.masters[1].location[0] > font.masters[0].location[0]);
+    assert_ne!(sides(&t, "n", 0), sides(&t, "n", 1), "its strokes are thicker");
+    assert_eq!(steps(&t), before + 1);
+    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["weight"], json!(1), "the new weight is held");
+}
+
+#[test]
+fn a_weight_beyond_the_drawings_blends_with_them() {
+    let mut t = styles(0);
+    click(&mut t, "Add a weight");
+    click(&mut t, "Heavier");
+    let font = t.app.session.font().unwrap().clone();
+    assert_eq!((font.masters.len(), font.instances.len(), steps(&t)), (3, 2, 1));
+    assert!(font.masters[2].location[0] > 900.0);
+    let shapes = |glyph: &str| font.glyph(glyph).unwrap().layers.iter().map(|l| l.shapes.len()).collect::<Vec<_>>();
+    assert_eq!(shapes("n"), [1, 1, 1]);
+}
+
+#[test]
+fn the_weight_axis_goes_with_its_styles() {
+    let mut t = styles(1);
+    click(&mut t, "Take Weight out");
+    let font = t.app.session.font().unwrap();
+    assert_eq!((font.axes.len(), font.masters.len(), font.instances.len()), (0, 1, 0));
+    assert_eq!(steps(&t), 1);
 }

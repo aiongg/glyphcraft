@@ -1,11 +1,10 @@
 //! The texts of the pages. All of them are our own.
 
-use std::rc::Rc;
-
 use super::Page;
+use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::Kind;
-use crate::places::shared::everyday as words;
+use crate::places::shared::words::Words;
 
 /// Most characters a page takes.
 pub const MAX_TEXT: usize = 20_000;
@@ -14,8 +13,9 @@ const MAX_LETTERS: usize = 120;
 const WORDS_EACH: usize = 5;
 /// Most characters of a page made of the font's own characters.
 const OWN: usize = 400;
-/// A font that sets fewer words than this has a page of its characters.
+/// A font that sets fewer words than this has a page of its characters; most words of a page made of them.
 const WORDS_FROM: usize = 12;
+const WORDS_MOST: usize = 160;
 
 const STORY: &str = "Weather\nfrom Väderö\n\n\
     Yvonne Tall kept the tower for forty years and wrote down the wind every third hour.\n\n\
@@ -80,8 +80,8 @@ const STORIES: [(&str, &[std::ops::RangeInclusive<u32>]); 5] = [
     (ARABIC, &[0x600..=0x6FF, 0x750..=0x77F]),
 ];
 
-/// The text a page has at first, for this font.
-pub fn first(doc: &Doc, page: Page) -> String {
+/// The text a page has at first, for this font. `words` are the ones it can set.
+pub fn first(doc: &Doc, page: Page, words: &[String]) -> String {
     let text = match page {
         Page::Story => story(doc).to_string(),
         Page::Languages => LANGUAGES.into(),
@@ -89,7 +89,7 @@ pub fn first(doc: &Doc, page: Page) -> String {
         Page::Sizes => story(doc).split("\n\n").next().unwrap_or_default().replace('\n', " "),
         Page::Letters | Page::Own => return String::new(),
     };
-    if sets_most(doc, &text) { text } else { own(doc) }
+    if sets_most(doc, &text) { text } else { own(doc, words) }
 }
 
 /// The story in the script most of the font's letters belong to.
@@ -113,11 +113,10 @@ fn sets_most(doc: &Doc, text: &str) -> bool {
 }
 
 /// A page of what the font has: words of its letters, else the letters themselves.
-fn own(doc: &Doc) -> String {
-    let words = words::plain(doc);
+fn own(doc: &Doc, words: &[String]) -> String {
     if words.len() >= WORDS_FROM {
-        let head: Vec<&str> = words.iter().copied().take(2).collect();
-        return format!("{}\n\n{}", head.join(" "), words.join(" "));
+        let few = |count: usize| words.iter().take(count).map(String::as_str).collect::<Vec<_>>().join(" ");
+        return format!("{}\n\n{}", few(2), few(WORDS_MOST));
     }
     let marks = |k: Kind| matches!(k, Kind::Mark | Kind::Other);
     let codes = doc.order.entries.iter().filter(|e| !marks(e.kind)).filter_map(|e| e.code).filter_map(char::from_u32);
@@ -127,16 +126,14 @@ fn own(doc: &Doc) -> String {
 }
 
 /// Every letter of the alphabet and every figure with words it stands in: the letter, and the line beside it.
-pub fn letters(doc: &Doc) -> Vec<(String, String)> {
-    let order = Rc::clone(&doc.order);
-    let plain = order.entries.iter().filter(|e| matches!(e.kind, Kind::Upper | Kind::Lower | Kind::Letter | Kind::Figure));
+pub fn letters(cx: &PlaceCx<'_>, words: &mut Words) -> Vec<(String, String)> {
+    let plain = cx.view.doc.order.entries.iter().filter(|e| matches!(e.kind, Kind::Upper | Kind::Lower | Kind::Letter | Kind::Figure));
     plain
-        .filter_map(|e| Some((char::from_u32(e.code?)?, e.kind)))
+        .filter_map(|e| char::from_u32(e.code?))
         .take(MAX_LETTERS)
-        .map(|(c, kind)| {
-            let mut list = words::with(doc, c, Some(kind));
-            list.truncate(WORDS_EACH);
-            (c.to_string(), list.join("  "))
+        .map(|c| {
+            let list = words.holding(cx, &c.to_string());
+            (c.to_string(), list.iter().take(WORDS_EACH).map(String::as_str).collect::<Vec<_>>().join("  "))
         })
         .filter(|(_, line)| !line.is_empty())
         .collect()

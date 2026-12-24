@@ -1,21 +1,247 @@
-//! Release: not built yet (`docs/ui-places.md`, "Build a place").
+//! Release: finishing the font and getting files that install and work.
+//!
+//! At the left the parts of a release, each with a mark for how it stands; the middle shows the one that is chosen.
+//!
+//! | Module | Holds |
+//! |---|---|
+//! | [`files`] | what will be written, what stops it, writing it, what came of it |
+//! | [`letters`] | the languages the font can write, and the letters a few more need |
+//! | [`lines`] | the room of a line, and where letters are cut off |
+//! | [`names`] | the family, its styles, what menus show |
+//! | [`credits`] | the version, who made it, what others may do with it |
+//! | [`parts`] | what the pages are made of |
+//! | [`work`] | exports and checks on threads of their own |
+//!
+//! Drawing shows today's panel of the checks.
+
+use std::path::PathBuf;
 
 use craft::ui::runtime::env::Env;
-use egui::Ui;
+use egui::{Key, Layout, Response, Ui};
+use serde_json::{Value, json};
 
-use super::PlaceDef;
-use super::later::Later;
+use super::kit::{self, Hint};
+use super::tokens::gap;
+use super::{Parts, Place, PlaceCx, PlaceDef, Press, inset};
+use crate::shell::dock::PanelId;
+use names::Named;
+use parts::Stand;
+use work::Checked;
+
+mod credits;
+mod files;
+mod letters;
+mod lines;
+mod names;
+mod parts;
+mod work;
 
 craft::ui::words! {
     /// The words of Release.
     pub struct ReleaseWords {
         /// The place's name in the bar.
         title: "glyphcraftRelease.title" = "Release";
+        drawing: "glyphcraftRelease.drawing" = "Drawing";
+        drawing_state: "glyphcraftRelease.drawingState" = "Look for mistakes in the letters";
+        key_part: "glyphcraftRelease.keyPart" = "go through the parts";
+        key_write: "glyphcraftRelease.keyWrite" = "write the files";
     }
 }
 
-pub const DEF: PlaceDef = PlaceDef { id: "release", title, key: None, group: None, shows: |_| true, make: || Box::new(Later { title }) };
+pub const DEF: PlaceDef = PlaceDef { id: "release", title, key: None, group: None, shows: |_| true, make: || Box::new(Release::default()) };
 
 fn title(ui: &Ui) -> String {
     Env::of(ui).words::<ReleaseWords>().title.as_str().to_string()
 }
+
+/// The parts of a release, in the order one does them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Page {
+    Letters,
+    Drawing,
+    Lines,
+    Names,
+    Credits,
+    #[default]
+    Files,
+}
+
+impl Page {
+    const ALL: [Page; 6] = [Page::Letters, Page::Drawing, Page::Lines, Page::Names, Page::Credits, Page::Files];
+
+    /// Its name in saved setups and on the control channel.
+    fn id(self) -> &'static str {
+        match self {
+            Page::Letters => "letters",
+            Page::Drawing => "drawing",
+            Page::Lines => "lines",
+            Page::Names => "names",
+            Page::Credits => "credits",
+            Page::Files => "files",
+        }
+    }
+
+    fn of(id: &str) -> Option<Page> {
+        Page::ALL.into_iter().find(|p| p.id() == id)
+    }
+
+    /// The part `by` further down the list.
+    fn next(self, by: isize) -> Page {
+        let at = Page::ALL.iter().position(|p| *p == self).unwrap_or(0);
+        Page::ALL.get(at.saturating_add_signed(by)).copied().unwrap_or(self)
+    }
+}
+
+#[derive(Default)]
+pub struct Release {
+    page: Page,
+    /// The font the pages were last about.
+    doc: Option<u64>,
+    files: files::Files,
+    letters: letters::Letters,
+    lines: lines::Measured,
+    names: Checked<(u64, u64), Result<Vec<Named>, String>>,
+}
+
+impl Release {
+    /// Starts afresh when another font came.
+    fn enter(&mut self, cx: &mut PlaceCx<'_>) {
+        let id = cx.view.doc.id;
+        if self.doc != Some(id) {
+            self.doc = Some(id);
+            self.names = Checked::default();
+            self.lines = Checked::default();
+            self.letters = letters::Letters::default();
+            self.files.enter(cx);
+        }
+    }
+
+    fn named(&self) -> Option<&[Named]> {
+        self.names.last().and_then(|names| names.as_ref().ok()).map(Vec::as_slice)
+    }
+
+    /// The name of a page, how it stands, and that in words.
+    fn stand(&self, ui: &Ui, cx: &PlaceCx<'_>, page: Page) -> (String, String, Stand) {
+        let env = Env::of(ui);
+        let (name, (state, stand)) = match page {
+            Page::Letters => {
+                let words = env.words::<letters::LettersWords>();
+                (words.title.as_str().to_string(), self.letters.stand(&words))
+            }
+            Page::Lines => {
+                let words = env.words::<lines::LinesWords>();
+                (words.title.as_str().to_string(), lines::stand(cx, self.lines.last(), &words))
+            }
+            Page::Drawing => {
+                let words = env.words::<ReleaseWords>();
+                (words.drawing.as_str().to_string(), (words.drawing_state.as_str().to_string(), Stand::Unknown))
+            }
+            Page::Names => {
+                let words = env.words::<names::NamesWords>();
+                (words.title.as_str().to_string(), names::stand(cx, self.named(), &words))
+            }
+            Page::Credits => {
+                let words = env.words::<credits::CreditsWords>();
+                (words.title.as_str().to_string(), credits::stand(cx, &words))
+            }
+            Page::Files => {
+                let words = env.words::<files::FilesWords>();
+                (words.title.as_str().to_string(), self.files.stand(cx, &words))
+            }
+        };
+        (name, state, stand)
+    }
+}
+
+impl Place for Release {
+    fn parts(&self, _: &PlaceCx<'_>) -> Parts {
+        Parts { options: false, left: true, right: self.page == Page::Files, weights: false }
+    }
+
+    fn left(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        ui.add_space(gap::S);
+        inset(ui, gap::S, |ui| {
+            for page in Page::ALL {
+                let (name, state, stand) = self.stand(ui, cx, page);
+                if parts::part_row(ui, &name, &state, stand, self.page == page).clicked() {
+                    self.page = page;
+                }
+            }
+        });
+    }
+
+    fn middle(&mut self, ui: &mut Ui, _: &Response, cx: &mut PlaceCx<'_>) {
+        self.enter(cx);
+        self.files.poll(ui, cx);
+        let now = (cx.view.doc.id, cx.view.doc.revision);
+        self.names.keep(cx, ui.ctx(), &now, "release names", names::read);
+        match self.page {
+            Page::Letters => self.letters.page(ui, cx),
+            Page::Lines => lines::page(ui, cx, &mut self.lines),
+            Page::Drawing => {
+                let room = ui.max_rect();
+                kit::part(ui, room, "release.checks", Layout::top_down(egui::Align::Min), |ui| cx.old_panel(ui, PanelId::FontAudit));
+            }
+            Page::Names => names::page(ui, cx, self.named()),
+            Page::Credits => credits::page(ui, cx, self.named()),
+            Page::Files => self.files.page(ui, cx),
+        }
+    }
+
+    fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        self.files.right(ui, cx);
+    }
+
+    fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
+        let words = Env::of(ui).words::<ReleaseWords>();
+        let mut keys = vec![Hint::new("↑ ↓", words.key_part.as_str())];
+        if self.page == Page::Files {
+            keys.push(Hint::new("Enter", words.key_write.as_str()));
+        }
+        keys
+    }
+
+    fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        if !press.mods.is_none() {
+            return false;
+        }
+        match press.key {
+            Key::ArrowDown => self.page = self.page.next(1),
+            Key::ArrowUp => self.page = self.page.next(-1),
+            Key::Enter if self.page == Page::Files && !press.repeat => self.files.write(ui, cx),
+            _ => return false,
+        }
+        true
+    }
+
+    /// `page` is one of the parts of a release, `folder` where the files go.
+    fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
+        self.enter(cx);
+        if let Some(page) = at.get("page").and_then(Value::as_str).and_then(Page::of) {
+            self.page = page;
+        }
+        if let Some(folder) = at.get("folder").and_then(Value::as_str).map(PathBuf::from).filter(|f| f.is_absolute()) {
+            self.files.set_folder(folder);
+        }
+    }
+
+    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, _: &mut PlaceCx<'_>) {
+        self.files.answer(tag, out);
+    }
+
+    fn save(&self) -> Value {
+        json!({ "page": self.page.id(), "files": self.files.save() })
+    }
+
+    fn restore(&mut self, state: &Value) {
+        if let Some(page) = state.get("page").and_then(Value::as_str).and_then(Page::of) {
+            self.page = page;
+        }
+        if let Some(files) = state.get("files") {
+            self.files.restore(files);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

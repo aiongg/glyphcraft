@@ -102,6 +102,11 @@ impl Kern {
                 say(ui, pos2(rect.left() + gap::XS, rect.center().y), Align2::LEFT_CENTER, &quiet, font(size::CAPTION), look.quiet);
             }
         });
+        ui.add_space(gap::XS);
+        let group = fill(words.open_group.as_str(), "letter", &cx.view.doc.show(&own));
+        if ui.push_id(name, |ui| kit::button(ui, &group, false, true).clicked()).inner {
+            self.open_group(side, &own, cx);
+        }
         let picked = picked.filter(|n| *n != own)?;
         Some(if side == Side::Left { (picked, Arc::clone(&pair.1)) } else { (Arc::clone(&pair.0), picked) })
     }
@@ -115,7 +120,7 @@ fn extreme(ui: &mut Ui, cx: &PlaceCx<'_>, rect: Rect, kin: &Kin, title: &str, wo
     let name = format!("{title} {} {text}", show(&cx.view, &kin.pair));
     let response = press_on(ui, rect, ui.scope_id().with(("extreme", title)), &name, true, false);
     if response.hovered() {
-        ui.painter().rect_filled(rect.expand2(vec2(gap::XS, 0.0)), size::RADIUS, look.hover);
+        ui.painter().rect_filled(rect.expand2(vec2(gap::XS, 0.0)), look.radius, look.hover);
     }
     say(ui, pos2(rect.left(), rect.top() + 8.0), Align2::LEFT_CENTER, title, bold(size::SMALL), look.text);
     let colour = if touch { look.bad } else { look.quiet };
@@ -144,7 +149,7 @@ fn only_button(ui: &mut Ui, text: &str, key: &str, tip: &str, on: bool) -> bool 
     } else {
         look.paper
     };
-    ui.painter().rect(rect, size::RADIUS, fill, look.control_edge(on), egui::StrokeKind::Inside);
+    ui.painter().rect(rect, look.radius, fill, look.control_edge(on), egui::StrokeKind::Inside);
     kit::controls::focus_ring(ui, &response, rect, look);
     let at = Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + gap::S, rect.center().y), words.size()).min;
     let edge = rect.left() + 2.0 * gap::S + words.size().x;
@@ -171,7 +176,7 @@ fn own_values(ui: &mut Ui, cx: &PlaceCx<'_>, list: &[&Kin]) -> Option<Pair> {
         let name = format!("{} {text}", show(&cx.view, &kin.pair));
         let response = press_on(ui, rect, ui.scope_id().with(("own", i)), &name, true, false);
         if response.hovered() {
-            ui.painter().rect_filled(rect, size::RADIUS_CHIP, look.hover);
+            ui.painter().rect_filled(rect, look.radius_chip, look.hover);
         }
         let line = Line::of(&cx.view, &[&kin.pair.0, &kin.pair.1]);
         let scale = scale.min((width - 6.0).max(6.0) / line.width.max(1.0) as f32);

@@ -4,13 +4,16 @@
 //! A font dropped anywhere on the window opens (`app/open.rs`); New from Glyph Sets asks for scripts in today's dialog.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Key, Layout, Rect, Response, ScrollArea, Ui, pos2, vec2};
+use glyphcraft_model::{Font, axes};
 use serde_json::{Value, json};
 
 use super::kit::{self, Hint, say};
+use super::shared::store::Drawn;
 use super::tokens::{Look, bold, font, gap, size};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, inset};
 use crate::app::GlyphCraftApp;
@@ -51,14 +54,65 @@ pub const DEF: PlaceDef = PlaceDef {
     make: || Box::new(Start::default()),
 };
 
-const ROW: f32 = 60.0;
-/// The widest the list gets.
-const LIST: f32 = 860.0;
+/// A row with a word set in its font, and one with a name only.
+const ROW: f32 = 112.0;
+const SHORT: f32 = 60.0;
+/// The widest the list gets, and the part of it at the right where a font's name and folder stand.
+const LIST: f32 = 1050.0;
+const ABOUT: f32 = 0.32;
+/// The word an open font is shown by, the size of its letters, and how many of its first letters stand for it when it
+/// cannot write the word.
+const WORD: &str = "Handgloves";
+const LETTERS: f32 = 82.0;
+const FEW: usize = 6;
+/// The size of the name of a font that is not open.
+const NAME: f32 = 22.0;
 
 #[derive(Default)]
 pub struct Start {
     /// The row one chose with the arrows or a press.
     at: usize,
+    /// Bring it into view in the next pass.
+    reveal: bool,
+    /// The words of the open fonts, made once per change of a font.
+    words: Vec<(Arc<Font>, Option<Word>)>,
+}
+
+/// A word in a font of the list.
+struct Word {
+    /// The letters with their places, in font units.
+    letters: Vec<(Drawn, f64)>,
+    width: f64,
+    em: f64,
+}
+
+impl Word {
+    /// [`WORD`] in `font`, or its first few letters. `None` while hardly anything is drawn.
+    fn of(font: &Font) -> Option<Word> {
+        let master = &axes::origin(font).or(font.masters.first())?.id;
+        let drawn = |g: &glyphcraft_model::Glyph| Some(Drawn::of(font, g, master)).filter(|d| d.bounds.is_some());
+        let wanted: Vec<u32> = WORD.chars().map(u32::from).collect();
+        let mut found: Vec<Option<Drawn>> = wanted.iter().map(|_| None).collect();
+        let mut few = Vec::new();
+        for glyph in font.glyphs.iter().filter(|g| !g.unicodes.is_empty()) {
+            for (place, _) in found.iter_mut().zip(&wanted).filter(|(p, c)| p.is_none() && glyph.unicodes.contains(c)) {
+                *place = drawn(glyph);
+            }
+            if few.len() < FEW && glyph.layers.iter().any(|l| !l.shapes.is_empty()) {
+                few.extend(drawn(glyph));
+            }
+        }
+        let word: Vec<Drawn> = found.into_iter().flatten().collect();
+        let letters = if word.len() == wanted.len() { word } else { few };
+        let mut width = 0.0;
+        let place = |d: Drawn| {
+            let at = width;
+            width += d.width;
+            (d, at)
+        };
+        let letters: Vec<(Drawn, f64)> = letters.into_iter().map(place).collect();
+        (!letters.is_empty()).then(|| Word { letters, width, em: f64::from(font.units_per_em.max(1)) })
+    }
 }
 
 /// A font of the list.
@@ -66,7 +120,8 @@ struct Yours {
     name: String,
     /// Its folder; empty for a font that is in no file.
     folder: String,
-    open: bool,
+    /// The font, while it is open.
+    font: Option<Arc<Font>>,
     /// What shows it; `None` for the font the window already has.
     command: Option<CommandRef>,
 }
@@ -82,7 +137,7 @@ fn fonts(app: &GlyphCraftApp) -> Vec<Yours> {
         .map(|(index, d)| Yours {
             name: d.title.clone(),
             folder: d.path.as_deref().map(folder).unwrap_or_default(),
-            open: true,
+            font: Some(Arc::clone(&d.font)),
             command: (active != Some(d.id)).then(|| CommandRef::with_params("document.activate", json!({ "index": index }))),
         })
         .collect();
@@ -91,7 +146,7 @@ fn fonts(app: &GlyphCraftApp) -> Vec<Yours> {
     out.extend(closed.map(|path| Yours {
         name: path.file_name().map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy()).into_owned(),
         folder: folder(path),
-        open: false,
+        font: None,
         command: Some(CommandRef::with_params(OPEN_RECENT, json!({ "path": path.to_string_lossy() }))),
     }));
     out
@@ -109,7 +164,7 @@ fn main_button(ui: &mut Ui, words: &str) -> Response {
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL + gap::M)).1;
     let response = kit::press(ui, rect, ui.scope_id().with(("main", words)), words, true);
-    ui.painter().rect_filled(rect, size::RADIUS, look.hold);
+    ui.painter().rect_filled(rect, look.radius, look.hold);
     kit::controls::focus_ring(ui, &response, rect, look);
     say(ui, rect.center(), Align2::CENTER_CENTER, words, bold(size::TEXT), look.on_hold);
     response
@@ -123,24 +178,47 @@ fn note(ui: &mut Ui, words: &str) {
     ui.painter().galley(rect.min, galley, look.quiet);
 }
 
-fn row(ui: &mut Ui, words: &StartWords, nth: usize, yours: &Yours, on: bool) -> Response {
+/// A font of the list: a word in it, or its name when it is not open, and beside it what it is called and where it is.
+fn row(ui: &mut Ui, cx: &PlaceCx<'_>, words: &StartWords, nth: usize, yours: &Yours, word: Option<&Word>, on: bool) -> Response {
     let look = Look::of(ui);
-    let rect = ui.allocate_space(vec2(ui.available_width(), ROW)).1;
+    let rect = ui.allocate_space(vec2(ui.available_width(), if word.is_some() { ROW } else { SHORT })).1;
     let response = kit::press_on(ui, rect, ui.scope_id().with(("font", nth)), &yours.name, true, on);
     if on || response.hovered() {
-        ui.painter().rect_filled(rect, size::RADIUS_MENU, if on { look.soft } else { look.hover });
+        ui.painter().rect_filled(rect, look.radius_menu, if on { look.soft } else { look.band });
     }
     let (x, middle) = (rect.left() + gap::L, rect.center().y);
-    let end = if yours.open { words.now.as_str() } else { "" };
-    let end = say(ui, pos2(rect.right() - gap::L, middle), Align2::RIGHT_CENTER, end, font(size::SMALL), look.quiet);
-    let width = end.left() - x - gap::L;
+    let about = rect.right() - rect.width() * ABOUT;
+    let room = about - x - gap::XL;
+    let width = rect.right() - gap::L - about;
     let under = if yours.folder.is_empty() { words.not_saved.as_str() } else { yours.folder.as_str() };
-    kit::lay_line(ui, pos2(x, middle - 10.0), &yours.name, bold(size::TITLE), look.text, width);
-    kit::lay_line(ui, pos2(x, middle + 11.0), under, font(size::SMALL), look.quiet, width);
-    if on {
-        response.scroll_to_me(None);
+    if let Some(word) = word {
+        // A long word is set smaller, so that it fits.
+        let scale = (LETTERS / word.em as f32).min(room.max(1.0) / (word.width as f32).max(1.0));
+        let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
+        for (letter, at) in &word.letters {
+            cx.ink.letter(&clip, letter, pos2(x + *at as f32 * scale, middle + LETTERS * 0.24), scale, look.ink);
+        }
+        kit::lay_line(ui, pos2(about, middle - 20.0), &yours.name, bold(size::TITLE), look.text, width);
+        kit::lay_line(ui, pos2(about, middle), under, font(size::SMALL), look.quiet, width);
+        kit::lay_line(ui, pos2(about, middle + 20.0), words.now.as_str(), font(size::SMALL), look.quiet, width);
+    } else {
+        let end = if yours.font.is_some() { words.now.as_str() } else { "" };
+        kit::lay_line(ui, pos2(x, middle), &yours.name, font(NAME), look.text, room);
+        kit::lay_line(ui, pos2(about, if end.is_empty() { middle } else { middle - 10.0 }), under, font(size::SMALL), look.quiet, width);
+        kit::lay_line(ui, pos2(about, middle + 10.0), end, font(size::SMALL), look.quiet, width);
     }
     response
+}
+
+impl Start {
+    /// Brings the words in line with the open fonts.
+    fn set_words(&mut self, fonts: &[Yours]) {
+        let mut old = std::mem::take(&mut self.words);
+        for font in fonts.iter().filter_map(|f| f.font.as_ref()) {
+            let kept = old.iter().position(|(seen, _)| Arc::ptr_eq(seen, font)).map(|i| old.swap_remove(i));
+            self.words.push(kept.unwrap_or_else(|| (Arc::clone(font), Word::of(font))));
+        }
+    }
 }
 
 impl Place for Start {
@@ -167,6 +245,7 @@ impl Place for Start {
         let whole = ui.max_rect();
         let fonts = fonts(cx.old_window());
         self.at = self.at.min(fonts.len().saturating_sub(1));
+        self.set_words(&fonts);
         if fonts.is_empty() {
             let at = whole.center() - vec2(0.0, 40.0);
             let title = say(ui, at, Align2::CENTER_CENTER, words.none.as_str(), bold(size::TITLE), look.text);
@@ -179,7 +258,13 @@ impl Place for Start {
                     ui.spacing_mut().item_spacing = vec2(0.0, gap::XS);
                     ui.add_space(gap::M);
                     for (nth, yours) in fonts.iter().enumerate() {
-                        if row(ui, &words, nth, yours, nth == self.at).clicked() {
+                        let seen = yours.font.as_ref().and_then(|f| self.words.iter().find(|(w, _)| Arc::ptr_eq(w, f)));
+                        let word = seen.and_then(|(_, word)| word.as_ref());
+                        let response = row(ui, cx, &words, nth, yours, word, nth == self.at);
+                        if nth == self.at && std::mem::take(&mut self.reveal) {
+                            response.scroll_to_me(None);
+                        }
+                        if response.clicked() {
                             self.at = nth;
                             show(yours, cx);
                         }
@@ -190,7 +275,7 @@ impl Place for Start {
         }
         if ui.ctx().input(|i| !i.raw.hovered_files.is_empty()) {
             ui.painter().rect_filled(whole, 0.0, look.soft);
-            ui.painter().rect_stroke(whole.shrink(gap::M), size::RADIUS_MENU, egui::Stroke::new(2.0, look.hold), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(whole.shrink(gap::M), look.radius_menu, egui::Stroke::new(2.0, look.hold), egui::StrokeKind::Inside);
             say(ui, whole.center(), Align2::CENTER_CENTER, words.dropping.as_str(), bold(size::TITLE), look.text);
         }
     }
@@ -233,8 +318,10 @@ impl Place for Start {
             return false;
         }
         match press.key {
-            Key::ArrowDown => self.at = self.at.saturating_add(1),
-            Key::ArrowUp => self.at = self.at.saturating_sub(1),
+            Key::ArrowDown | Key::ArrowUp => {
+                self.at = if press.key == Key::ArrowDown { self.at.saturating_add(1) } else { self.at.saturating_sub(1) };
+                self.reveal = true;
+            }
             Key::Enter if !press.repeat => {
                 if let Some(yours) = fonts(cx.old_window()).get(self.at) {
                     show(yours, cx);

@@ -805,7 +805,7 @@ fn said(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftApp) 
         let foot = whole.bottom() - size::KEYS - gap::XL;
         let wide = galley.size() + vec2(32.0, 16.0);
         let rect = Rect::from_min_size(pos2(whole.center().x - wide.x / 2.0, foot - wide.y), wide);
-        ui.painter().rect_filled(rect, size::RADIUS_MENU, look.text);
+        ui.painter().rect_filled(rect, look.radius_menu, look.text);
         ui.painter().galley(rect.center() - galley.size() / 2.0, galley, look.paper);
         // Only what stays can be pressed; a passing word lets presses through.
         until.is_none() && kit::press(ui, rect, ui.scope_id().with("said"), words, true).clicked()

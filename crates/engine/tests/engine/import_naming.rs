@@ -1,6 +1,6 @@
-//! Nice names on import (M1.9): opening a UFO or a compiled font renames the glyphs the glyph
-//! data knows to their nice names, unless `keepGlyphNames`, the user setting or the font's Use
-//! Custom Naming option keeps the file's names; `file.exportUfo` with `productionNames` writes
+//! Nice names on import (M1.9): opening a compiled font renames the glyphs the glyph data knows to
+//! their nice names, unless `keepGlyphNames`, the user setting or the font's Use Custom Naming
+//! option keeps the file's names; a UFO keeps its names unless `keepGlyphNames` is false; `file.exportUfo` with `productionNames` writes
 //! production names and leaves the document's names alone.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
@@ -64,7 +64,7 @@ fn component_of(s: &Session, name: &str) -> String {
 }
 
 #[test]
-fn a_ufo_opens_with_nice_names_unless_the_names_are_kept() {
+fn a_ufo_opens_with_its_names_unless_nice_ones_are_asked_for() {
     let dir = temp("ufo");
     let mut source = Session::with_document();
     add_cyrillic(&mut source, ["uni0410", "uni0411", "uni04D2"], true);
@@ -72,7 +72,7 @@ fn a_ufo_opens_with_nice_names_unless_the_names_are_kept() {
     run(&mut source, "file.saveAs", json!({ "path": ufo }));
 
     let mut s = Session::new();
-    let r = run(&mut s, "file.open", json!({ "path": ufo }));
+    let r = run(&mut s, "file.open", json!({ "path": ufo, "keepGlyphNames": false }));
     assert_eq!(r["renamed"], json!(2), "{r}");
     assert!(has(&s, "A-cy") && has(&s, "Adieresis-cy") && !has(&s, "uni0410"), "uni0410 becomes A-cy");
     assert_eq!(component_of(&s, "Adieresis-cy"), "A-cy", "components follow the rename");
@@ -83,22 +83,16 @@ fn a_ufo_opens_with_nice_names_unless_the_names_are_kept() {
     assert!(!s.doc().unwrap().modified(), "renaming on opening is part of reading the file");
 
     let mut kept = Session::new();
-    let r = run(&mut kept, "file.open", json!({ "path": ufo, "keepGlyphNames": true }));
+    let r = run(&mut kept, "file.open", json!({ "path": ufo }));
     assert_eq!(r["renamed"], json!(0), "{r}");
     assert!(has(&kept, "uni0410") && has(&kept, "uni04D2"));
 
-    let mut setting = Session::new();
-    run(&mut setting, "settings.set", json!({ "id": "user.keepGlyphNamesFromImportedFiles", "value": true }));
-    let r = run(&mut setting, "file.open", json!({ "path": ufo }));
-    assert_eq!(r["renamed"], json!(0), "{r}");
-    assert!(has(&setting, "uni0410"));
-
-    // The font's own Use Custom Naming option keeps its names whatever the user setting says.
+    // The font's own Use Custom Naming option keeps its names whatever the open asks for.
     run(&mut source, "font.settings.set", json!({ "useCustomNaming": true }));
     let custom = dir.join("Custom.ufo");
     run(&mut source, "file.saveAs", json!({ "path": custom }));
     let mut own = Session::new();
-    let r = run(&mut own, "file.open", json!({ "path": custom }));
+    let r = run(&mut own, "file.open", json!({ "path": custom, "keepGlyphNames": false }));
     assert_eq!(r["renamed"], json!(0), "{r}");
     assert!(has(&own, "uni0410"));
     let _ = std::fs::remove_dir_all(&dir);
@@ -126,6 +120,11 @@ fn a_compiled_font_opens_with_nice_names() {
     let mut kept = Session::new();
     run(&mut kept, "file.open", json!({ "path": ttf, "keepGlyphNames": true }));
     assert!(has(&kept, "uni0410") && has(&kept, "uni0411"));
+
+    let mut setting = Session::new();
+    run(&mut setting, "settings.set", json!({ "id": "user.keepGlyphNamesFromImportedFiles", "value": true }));
+    run(&mut setting, "file.open", json!({ "path": ttf }));
+    assert!(has(&setting, "uni0410"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

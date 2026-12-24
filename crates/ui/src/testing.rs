@@ -83,7 +83,12 @@ impl TestApp {
     pub fn frame_with(&mut self, events: Vec<egui::Event>) -> &mut Self {
         let ctx = self.frames.ctx.clone();
         self.app.logic(&ctx);
-        self.frames.commands(self.app.command_input());
+        let mut input = self.app.frame_input();
+        // The theme is the app's; the sizes are craft's in both windows, which the positions the tests press count on.
+        input.root.sizes = crate::places::theme::sizes(false);
+        input.root.tooltips = true;
+        self.frames.root(input.root);
+        self.frames.commands(input.commands);
         let app = &mut self.app;
         self.frames.frame(events, |ui| app.ui(ui));
         self.app.output(take_output(&ctx));

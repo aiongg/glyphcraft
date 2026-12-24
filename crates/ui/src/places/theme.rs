@@ -1,20 +1,28 @@
-//! The look as a craft theme: craft's fields, menus and dialogs in the colours and sizes of [`super::tokens`].
+//! GlyphCraft's own look as a theme of the family, the default until the person chooses another (`app::suite`), and the
+//! sizes the window with places gives craft's fields, menus and dialogs.
+//!
+//! The theme pins what [`LIGHT`] and [`DARK`] say; craft derives the rest from its seeds. The colours craft has no token
+//! for are in `looks.rs`.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, OnceLock};
 
-use craft::theme::{ColorToken, ModePins, Pins, Rgba, ThemeDef, ThemeId, builtins};
-use craft::ui::runtime::env::RootEnv;
+use craft::theme::format::{to_file, write};
+use craft::theme::{
+    AppSizes, ColorToken, ModePins, ModeSeeds, Pins, RadiusSeed, Rgba, SeedOverrides, Seeds, ShapeSeed, Status, ThemeDef, ThemeId, builtins,
+};
+use craft::theme_store::ThemeRecord;
 
 use super::tokens::{DARK, LIGHT, Look, size};
 
 /// The id of the theme.
-const ID: &str = "glyphcraft.places";
+pub const ID: &str = "glyphcraft.theme";
 
 fn rgba(c: egui::Color32) -> Rgba {
     Rgba(c.to_srgba_unmultiplied())
 }
 
-fn pins(look: &Look) -> Pins {
+/// The tokens the theme fixes to `look`.
+pub fn pins(look: &Look) -> [(ColorToken, Rgba); 16] {
     use ColorToken as T;
     [
         (T::SurfaceBackground, look.frame),
@@ -34,35 +42,66 @@ fn pins(look: &Look) -> Pins {
         (T::LineDivider, look.line),
         (T::LineFocus, look.hold),
     ]
-    .into_iter()
     .map(|(token, colour)| (token, rgba(colour)))
-    .collect()
 }
 
-/// The theme, over craft's first built-in one.
-fn theme() -> Option<ThemeDef> {
-    let mut theme = builtins().first()?.clone();
-    theme.id = ThemeId::parse(ID).ok()?;
-    theme.pins = ModePins { light: pins(&LIGHT), dark: pins(&DARK) };
-    theme.apps.clear();
-    Some(theme)
+/// The seeds of `look`.
+fn seeds(look: &Look) -> Seeds {
+    let [warn, bad, good] = look.marks.map(rgba);
+    Seeds { neutral: rgba(look.quiet), accent: rgba(look.hold), status: Status { good, warn, bad, info: rgba(look.hold) } }
 }
 
-/// `root` with the look of the new window.
-pub fn dress(root: RootEnv) -> RootEnv {
-    let Some(theme) = theme() else { return root };
-    let mut root = root.library_theme(Arc::new(theme));
-    let sizes = serde_json::json!({ "all": {
-        "size.bar.title": size::TOP,
-        "size.control.md": size::CONTROL,
-        "size.row.menu": size::CONTROL,
-        "radius.control": size::RADIUS,
-        "radius.button": size::RADIUS,
-        "radius.surface": size::RADIUS_MENU,
-        "typography.body.size": size::TEXT,
-    }});
-    root.sizes = Arc::new(craft::theme::AppSizes::parse_or_default(sizes.to_string().as_bytes()));
-    root
+/// The theme.
+pub struct Own {
+    /// One `Arc` for good: craft finds the resolved tokens by it.
+    pub def: Arc<ThemeDef>,
+    /// The theme as a file of the library, for craft's list of themes.
+    pub record: ThemeRecord,
+}
+
+/// The theme, over craft's first built-in one. `None` when craft refuses it, which a test rules out; the window then
+/// shows the family's default.
+pub fn own() -> Option<&'static Own> {
+    static OWN: OnceLock<Option<Own>> = OnceLock::new();
+    OWN.get_or_init(|| {
+        let mut theme = builtins().first()?.clone();
+        theme.id = ThemeId::parse(ID).ok()?;
+        theme.name = "GlyphCraft".to_string();
+        theme.version = 1;
+        theme.based_on = None;
+        theme.author = None;
+        theme.description = Some("The look GlyphCraft comes with.".to_string());
+        theme.seeds = seeds(&LIGHT);
+        let dark = seeds(&DARK);
+        let status = Status { good: Some(dark.status.good), warn: Some(dark.status.warn), bad: Some(dark.status.bad), info: Some(dark.status.info) };
+        theme.mode_seeds =
+            ModeSeeds { light: SeedOverrides::default(), dark: SeedOverrides { neutral: Some(dark.neutral), accent: Some(dark.accent), status } };
+        theme.pins = ModePins { light: Pins::from_iter(pins(&LIGHT)), dark: Pins::from_iter(pins(&DARK)) };
+        theme.high_contrast = ModePins::default();
+        let radius =
+            RadiusSeed { control: Some(LIGHT.radius), button: Some(LIGHT.radius), surface: Some(LIGHT.radius_menu), ..RadiusSeed::default() };
+        theme.shape = Some(ShapeSeed { radius: Some(radius), radius_offset: None, edge: None, knob: None, wells: None });
+        theme.apps.clear();
+        let file = to_file(&theme).and_then(|file| write(&file));
+        let record = file.and_then(|text| ThemeRecord::parse(text.as_bytes())).map_err(|e| log::error!("GlyphCraft's theme: {e}")).ok()?;
+        Some(Own { def: Arc::new(theme), record })
+    })
+    .as_ref()
+}
+
+/// The sizes craft's controls have in the window with places, else craft's own. They stay the same under every theme.
+pub fn sizes(places: bool) -> Arc<AppSizes> {
+    static PLACES: LazyLock<Arc<AppSizes>> = LazyLock::new(|| {
+        let sizes = serde_json::json!({ "all": {
+            "size.bar.title": size::TOP,
+            "size.control.md": size::CONTROL,
+            "size.row.menu": size::CONTROL,
+            "typography.body.size": size::TEXT,
+        }});
+        Arc::new(AppSizes::parse_or_default(sizes.to_string().as_bytes()))
+    });
+    static PANELS: LazyLock<Arc<AppSizes>> = LazyLock::new(Arc::default);
+    Arc::clone(if places { &PLACES } else { &PANELS })
 }
 
 #[cfg(test)]
@@ -70,9 +109,12 @@ pub fn dress(root: RootEnv) -> RootEnv {
 mod tests {
     use super::*;
 
+    /// Craft takes the theme as a file, and the file holds the whole theme.
     #[test]
     fn the_theme_can_be_made() {
-        assert_eq!(theme().unwrap().id.as_str(), ID);
-        assert!(!dress(RootEnv::new()).sizes.is_empty(), "every size is one craft knows");
+        let own = own().unwrap();
+        assert_eq!(own.def.id.as_str(), ID);
+        assert_eq!(own.record.theme, *own.def);
+        assert!(!sizes(true).is_empty(), "every size is one craft knows");
     }
 }

@@ -1,36 +1,38 @@
 //! Which appearance each part of the window is drawn in (`appearance.colorsPerSystemAppearance`).
 //!
-//! The window is light, dark or as the system is, as the setting `appearance.mode` says; [`root`] is the one place that
-//! choice is set. Font View and Edit View content follow it too, unless Settings › Appearance › Always use Light Mode keeps them
+//! The window is light, dark or as the system is, as the theme's choice says (`app::suite`). Font View and Edit View
+//! content follow it too, unless Settings › Appearance › Always use Light Mode keeps them
 //! light under a dark window; then the view is shown in a light [`ThemeScope`] and the canvas takes the light colour
 //! set. The window chrome, panels and sidebars stay in the window's mode.
 
+use std::sync::Arc;
+
 use craft::theme::{Mode, ModeChoice};
 use craft::ui::runtime::env::{RootEnv, ThemeScope};
-use glyphcraft_engine::settings::{APPEARANCE_MODE, UserSettings};
+use glyphcraft_engine::settings::UserSettings;
+
+use super::suite::Looks;
+use crate::places::theme;
 
 /// Always use Light Mode for Font View.
 pub const FONT_VIEW_LIGHT: &str = "appearance.alwaysLightModeFontView";
 /// Always use Light Mode for Edit View.
 pub const EDIT_VIEW_LIGHT: &str = "appearance.alwaysLightModeEditView";
 
-/// Light, dark or the system's mode, as `settings` say.
-pub fn mode(settings: &UserSettings) -> ModeChoice {
-    match settings.get(APPEARANCE_MODE).ok().as_ref().and_then(|v| v.as_str()) {
-        Some("light") => ModeChoice::Light,
-        Some("dark") => ModeChoice::Dark,
-        _ => ModeChoice::System,
+/// The root of a window until its first frame: GlyphCraft's own look, light or dark as the system is.
+pub fn root() -> RootEnv {
+    let root = RootEnv::new().mode(ModeChoice::System);
+    match theme::own() {
+        Some(own) => root.library_theme(Arc::clone(&own.def)),
+        None => root,
     }
 }
 
-/// The root the window's theme resolves from.
-pub fn root(settings: &UserSettings) -> RootEnv {
-    RootEnv::new().mode(mode(settings))
-}
-
-/// Whether `root` resolves to the dark mode on `ctx`'s pass.
-pub fn system_dark(root: &RootEnv, ctx: &egui::Context) -> bool {
-    root.resolved(ctx).mode == Mode::Dark
+/// Whether `root` draws dark on `ctx`'s pass; `looks` are those of its theme. A theme that has only one of the two
+/// stays as it is in the other mode.
+pub fn system_dark(root: &RootEnv, ctx: &egui::Context, looks: &Looks) -> bool {
+    let [light, dark] = looks;
+    if root.resolved(ctx).mode == Mode::Dark { dark.dark } else { light.dark }
 }
 
 /// The appearance of the window and of the two document views.
@@ -88,6 +90,7 @@ mod tests {
     use super::*;
     use crate::app::{APP, GlyphCraftApp, Msg};
     use crate::canvas::tokens::Tokens;
+    use crate::places::tokens::{DARK, LIGHT};
 
     fn app() -> GlyphCraftApp {
         GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()))
@@ -103,8 +106,8 @@ mod tests {
     fn always_light_mode_for_edit_view_gives_the_light_canvas_under_a_dark_system() {
         let mut app = app();
         set(&mut app, "appearance.color.cornerNodes.dark", json!("#ff0000"));
-        let light = Tokens::from_settings(app.session.settings(), false);
-        let dark = Tokens::from_settings(app.session.settings(), true);
+        let light = Tokens::in_look(app.session.settings(), &LIGHT);
+        let dark = Tokens::in_look(app.session.settings(), &DARK);
         assert_ne!(light.canvas, dark.canvas, "the two sets have different canvas defaults");
         assert_eq!(app.models.canvas_tokens.canvas, light.canvas, "a light window draws the light set");
 

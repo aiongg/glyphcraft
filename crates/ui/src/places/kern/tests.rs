@@ -102,3 +102,49 @@ fn first_values_fill_what_is_missing_and_make_no_exceptions() {
     let own = font.kerning.ltr.0.iter().flat_map(|m| &m.firsts).any(|f| f.first == "n");
     assert!(!own, "n has no pair of its own");
 }
+
+fn click(t: &mut TestApp, name: &str) {
+    let id = element(t, name);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+}
+
+/// The kerning group of a letter's right side.
+fn right_group(t: &TestApp, glyph: &str) -> Option<String> {
+    t.app.session.font().unwrap().glyph(glyph).unwrap().kern_groups.right.clone()
+}
+
+#[test]
+fn picked_letters_become_a_group_with_the_first_ones_kerning_and_one_leaves_with_it() {
+    let mut t = started();
+    run(&mut t, "kerning.setPair", json!({"left": "n", "right": "o", "value": -30}));
+    run(&mut t, "kerning.setPair", json!({"left": "h", "right": "H", "value": 8}));
+    let before = steps(&t);
+    click(&mut t, "Groups");
+    enter(&mut t, "Type letters to pick", "nh");
+    click(&mut t, "New group of these 2");
+    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-30.0), Some(-30.0)));
+    assert_eq!((kern(&t, "h", "H", 0), kern(&t, "n", "H", 0)), (Some(8.0), None), "h keeps what only it had");
+    assert!(right_group(&t, "h").is_some() && right_group(&t, "h") == right_group(&t, "n"));
+    assert_eq!(steps(&t), before + 1);
+    enter(&mut t, "Type letters to pick", "h");
+    click(&mut t, "Take out of the group");
+    assert_eq!((kern(&t, "h", "o", 0), right_group(&t, "h")), (Some(-30.0), None));
+    assert_eq!(steps(&t), before + 2);
+    t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+    t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+    assert_eq!((kern(&t, "h", "o", 0), right_group(&t, "n")), (None, None));
+}
+
+#[test]
+fn groups_come_from_the_shapes_and_keep_the_pairs() {
+    let mut t = started();
+    run(&mut t, "kerning.setPair", json!({"left": "n", "right": "o", "value": -30}));
+    let before = steps(&t);
+    click(&mut t, "Groups");
+    click(&mut t, "Make groups from the shapes");
+    t.frames(4);
+    assert!(right_group(&t, "n").is_some() && right_group(&t, "h") == right_group(&t, "n"));
+    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-30.0), Some(-30.0)));
+    assert_eq!(steps(&t), before + 1);
+}

@@ -11,11 +11,11 @@ use crate::places::shared::store::View;
 use crate::places::shared::weights::Weight;
 use crate::places::space::links::{self, Links};
 
-fn step(command: &str, params: Value) -> Value {
+pub(super) fn step(command: &str, params: Value) -> Value {
     json!({ "command": command, "params": params })
 }
 
-fn batch(label: &str, steps: Vec<Value>) -> CommandRef {
+pub(super) fn batch(label: &str, steps: Vec<Value>) -> CommandRef {
     CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps }))
 }
 
