@@ -6,7 +6,7 @@ use craft::ui::testing::input::key_press;
 use egui::{Event, Key, Modifiers, PointerButton};
 use serde_json::{Value, json};
 
-use crate::places::testing::{go, press, rect, show, started, steps};
+use crate::places::testing::{choose, go, press, rect, show, started, steps};
 use crate::testing::TestApp;
 
 /// `text` as the keyboard sends it: each key with what it types.
@@ -48,12 +48,7 @@ fn shows(t: &mut TestApp, text: &str) -> bool {
 
 /// A color layer for n, with the window of its color open.
 fn color(t: &mut TestApp) {
-    press(t, "New layer");
-    let all = t.ok("ui.elements", json!({"limit": 1000}));
-    let mut rows = all["elements"].as_array().unwrap().iter().filter(|e| e["role"].as_str().is_some_and(|r| r.starts_with("menuItem")));
-    let row = rows.find(|e| e["label"] == "Add color layer").unwrap()["id"].clone();
-    t.ok("ui.click", json!({"element": row}));
-    t.frames(4);
+    choose(t, "Add Color Layer", "Add Color Layer");
     press(t, "Layer color");
 }
 
