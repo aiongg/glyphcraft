@@ -42,6 +42,7 @@ pub mod sidebar;
 pub mod startup;
 pub mod suite;
 pub(crate) mod targets;
+pub mod timing;
 pub mod tooltips;
 pub mod user_store;
 pub mod web_store;
@@ -490,11 +491,13 @@ impl GlyphCraftApp {
             self.control.events.error(error);
         }
         let taken = crate::places::frame::take_old_window(self);
-        for msg in std::mem::take(&mut self.sent) {
-            if let Err(error) = self.apply_msg(msg) {
-                failed.push(error);
+        timing::time("messages", || {
+            for msg in std::mem::take(&mut self.sent) {
+                if let Err(error) = self.apply_msg(msg) {
+                    failed.push(error);
+                }
             }
-        }
+        });
         crate::places::frame::give_back(self, taken);
         if let Some(last) = failed.pop() {
             self.status_failed = true;
@@ -503,17 +506,19 @@ impl GlyphCraftApp {
         crate::canvas::anchor_editor::drop_stale(self);
         // A shell command may have switched or closed the active document: its tab set shows before anything reads
         // the tabs, and again after a close the drain answered.
-        crate::shell::tabs::follow_document(self);
-        crate::canvas::text::sync_layer(self);
-        crate::canvas::tools::apply::sync(self);
-        crate::canvas::text::sync(self);
-        self.tools.refresh();
+        timing::time("sync", || {
+            crate::shell::tabs::follow_document(self);
+            crate::canvas::text::sync_layer(self);
+            crate::canvas::tools::apply::sync(self);
+            crate::canvas::text::sync(self);
+            self.tools.refresh();
+        });
         close::after_drain(self);
         crate::shell::tabs::follow_document(self);
         crate::canvas::text::sync_layer(self);
-        self.project();
+        timing::time("models", || self.project());
         crate::canvas::text::after_project(self);
-        crate::control::events::observe(self);
+        timing::time("events", || crate::control::events::observe(self));
     }
 
     /// Runs `msg` now, as `drain` would after the frame, and returns the command's result: what views posted
@@ -710,7 +715,7 @@ impl GlyphCraftApp {
                 crate::shell::commands::run(self, &command).map(|()| Value::Null)
             }
             Msg::Preview(step) => crate::canvas::tools::apply::preview(self, step).map(|()| Value::Null),
-            Msg::Tool(input) => crate::canvas::tools::apply::input(self, input).pop().map_or(Ok(Value::Null), Err),
+            Msg::Tool(input) => timing::time("tool", || crate::canvas::tools::apply::input(self, input)).pop().map_or(Ok(Value::Null), Err),
             Msg::View(ViewMsg::SelectTool(tool)) => {
                 let previous = self.view.tool;
                 self.apply_view(ViewMsg::SelectTool(tool))?;
@@ -735,7 +740,7 @@ impl GlyphCraftApp {
             _ if !self.change_open => Ok(()),
             Preview::Update(command) => {
                 let params = if command.params.is_null() { json!({}) } else { command.params };
-                self.session.preview(&command.id, &params).map(drop).map_err(|e| format!("{}: {e}", command.id))
+                timing::time("preview", || self.session.preview(&command.id, &params)).map(drop).map_err(|e| format!("{}: {e}", command.id))
             }
             Preview::Commit => self.end_change(),
             Preview::Cancel => {
@@ -787,7 +792,7 @@ impl GlyphCraftApp {
         crate::shell::compare_in_list::start(self);
         let stamp = Stamp::of(&self.session, self.view_revision);
         let mut cx = ProjectCx { session: &mut self.session, view: &self.view };
-        let projected = self.models.project(stamp, &mut cx);
+        let projected = timing::time("all", || self.models.project(stamp, &mut cx));
         self.models.project_indicators(projected, &mut cx);
         self.models.project_sweep(&mut cx);
         self.models.step_previews(&mut cx, &self.host);
@@ -807,19 +812,21 @@ impl GlyphCraftApp {
             ctx.request_repaint();
         }
         // Last: it takes the whole app, so `cx` must be done.
-        crate::canvas::overlays::refresh(self);
+        timing::time("overlays", || crate::canvas::overlays::refresh(self));
         crate::shell::extensions::refresh(self);
         crate::canvas::reporters::refresh(self);
         crate::canvas::reference_font::refresh(self);
         crate::canvas::images::cells::refresh(self);
         crate::canvas::images::cells::space_center(self);
-        shortcuts::refresh(self);
-        self.project_commands();
-        menus_dynamic::refresh(self);
-        document_menu::refresh(self);
-        menu_lists::refresh(self);
-        crate::shell::window::refresh_menu(self);
-        menu_states::refresh(self);
+        timing::time("menus", || {
+            shortcuts::refresh(self);
+            self.project_commands();
+            menus_dynamic::refresh(self);
+            document_menu::refresh(self);
+            menu_lists::refresh(self);
+            crate::shell::window::refresh_menu(self);
+            menu_states::refresh(self);
+        });
     }
 
     /// Asks the commands again whether they can run, once the engine moved. Not while a change is shown: it ends before a
@@ -1097,6 +1104,12 @@ impl ShellApp for GlyphCraftApp {
         if self.window.is_none() {
             self.window = Some(ctx.clone());
         }
+        if ctx.viewport_id() == egui::ViewportId::ROOT && ctx.current_pass_index() == 0 {
+            #[cfg(not(target_arch = "wasm32"))]
+            timing::frame(craft_ext::ui::shell::app::last_frame(ctx));
+            #[cfg(target_arch = "wasm32")]
+            timing::frame(None);
+        }
         native_menu::run_clicks(self, ctx);
         self.set_system_dark(appearance::system_dark(&self.root, ctx, &self.view.looks));
         models::text_preview::logic(&mut self.models.text_preview, ctx);
@@ -1117,7 +1130,7 @@ impl ShellApp for GlyphCraftApp {
         if clipboard::finish_pdf(self) {
             ctx.request_repaint_after(clipboard::READ_POLL);
         }
-        crate::control::drain(self);
+        timing::time("commands", || crate::control::drain(self));
         if let Some(mut hook) = self.frame_hook.take() {
             if let Some(after) = hook.frame(self) {
                 ctx.request_repaint_after(after);
@@ -1137,11 +1150,13 @@ impl ShellApp for GlyphCraftApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui) {
-        if self.places.is_some() {
-            crate::places::frame::show(self, ui);
-        } else {
-            crate::shell::show(self, ui);
-        }
+        timing::time("window", || {
+            if self.places.is_some() {
+                crate::places::frame::show(self, ui);
+            } else {
+                crate::shell::show(self, ui);
+            }
+        });
         if ui.ctx().viewport_id() == egui::ViewportId::ROOT {
             self.dialogs.modal = crate::dialogs::windows::note_modal(ui.ctx());
         }

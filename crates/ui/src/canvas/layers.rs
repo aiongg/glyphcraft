@@ -10,6 +10,7 @@ use super::{Display, color, hinting, overlays, paint, tools};
 use crate::app::models::canvas::{CanvasModel, EditedGlyph};
 use crate::app::models::compatibility::CompatibilityModel;
 use crate::app::models::text::TextModel;
+use crate::app::timing::time;
 
 /// What a paint layer reads.
 pub struct PaintCx<'a> {
@@ -118,7 +119,7 @@ pub const LAYERS: &[PaintLayer] = &[
 /// Paints every layer, and what the host puts `under` the letters right on the ground.
 pub fn paint(cx: &PaintCx<'_>, under: &dyn Fn(&Painter, &Camera)) {
     for layer in LAYERS {
-        (layer.paint)(cx);
+        time(layer.id, || (layer.paint)(cx));
         if layer.id == GROUND {
             under(cx.painter, &cx.camera);
         }

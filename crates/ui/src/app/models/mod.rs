@@ -57,6 +57,7 @@ use craft::ui::contract::Tracked;
 use glyphcraft_engine::Session;
 
 use super::ViewState;
+use super::timing::time;
 use crate::shell::axis_sweep::{AxisSweep, STEPS};
 
 /// Every view model the panels read.
@@ -210,8 +211,8 @@ impl Models {
             return false;
         }
         self.seen = Some(stamp);
-        glyph::project(&mut self.glyph_metrics, cx);
-        canvas::project(&mut self.canvas, &mut self.color_files, cx);
+        time("glyph", || glyph::project(&mut self.glyph_metrics, cx));
+        time("canvas", || canvas::project(&mut self.canvas, &mut self.color_files, cx));
         self.appearance = crate::app::appearance::Appearance::of(cx.session.settings(), cx.view.system_dark);
         let dark = self.appearance.edit_view_dark();
         self.canvas_tokens = crate::canvas::tokens::Tokens::in_look(cx.session.settings(), cx.view.look(dark));
@@ -222,38 +223,38 @@ impl Models {
             .and_then(|font| crate::shell::masters::current_master(font, &cx.view.layers))
             .and_then(|master| crate::canvas::tokens::master_background(master, dark));
         self.hint_tokens = crate::canvas::hinting::tokens::HintTokens::with_opacity(self.canvas_tokens.guide_opacity);
-        font_view::project(&mut self.font_view, &mut self.font_view_outlines, &mut self.color_files, cx);
-        tabs::project(&mut self.tabs, cx);
-        font_info::project(&mut self.font_info, cx);
-        glyph_sections::project_related(&mut self.related_glyphs, cx);
-        glyph_sections::project_measurements(&mut self.measurements, cx);
-        dimensions::project(&mut self.dimensions, cx);
-        glyph_sections::project_reference_font(&mut self.reference_font, cx);
-        kerning_review::project(&mut self.pairs_phrases, cx);
-        glyph_info::project(&mut self.glyph_info, &mut self.glyph_info_search, cx);
-        hinting::project(&mut self.hinting_waterfall, cx);
-        hint_canvas::project(&mut self.hint_canvas, &mut self.hint_cache, cx);
-        layers::project(&mut self.layers, cx);
-        layers::project_masters(&mut self.masters, cx);
-        kerning_window::project(&mut self.kerning_window, cx);
-        kerning_tools::project_preview(&mut self.kerning_pairs_preview, cx);
-        kerning_tools::project_groups(&mut self.kerning_groups_editor, cx);
-        sidebar::project(&mut self.sidebar, cx);
-        glyph_props::project_inspector(&mut self.inspector, cx);
-        glyph_props::project_selection_info(&mut self.selection_info, cx);
-        text::project(&mut self.text, &mut self.color_files, cx);
-        space_center::project(&mut self.space_center, &mut self.color_files, cx);
-        table_viewer::project(&mut self.table_viewer, cx);
-        compare::project_family(&mut self.compare_family, cx);
-        compare_list::project(&mut self.compare_list, cx);
-        font_audit::project(&mut self.font_audit, cx);
-        compatibility::project(&mut self.compatibility, cx);
-        text::project_features(&mut self.features, &self.text, cx);
-        self.project_previews(cx);
-        glyph_sources::project(&mut self.glyph_sources, cx);
+        time("font_view", || font_view::project(&mut self.font_view, &mut self.font_view_outlines, &mut self.color_files, cx));
+        time("tabs", || tabs::project(&mut self.tabs, cx));
+        time("font_info", || font_info::project(&mut self.font_info, cx));
+        time("glyph_sections.related", || glyph_sections::project_related(&mut self.related_glyphs, cx));
+        time("glyph_sections.measurements", || glyph_sections::project_measurements(&mut self.measurements, cx));
+        time("dimensions", || dimensions::project(&mut self.dimensions, cx));
+        time("glyph_sections.reference_font", || glyph_sections::project_reference_font(&mut self.reference_font, cx));
+        time("kerning_review", || kerning_review::project(&mut self.pairs_phrases, cx));
+        time("glyph_info", || glyph_info::project(&mut self.glyph_info, &mut self.glyph_info_search, cx));
+        time("hinting", || hinting::project(&mut self.hinting_waterfall, cx));
+        time("hint_canvas", || hint_canvas::project(&mut self.hint_canvas, &mut self.hint_cache, cx));
+        time("layers", || layers::project(&mut self.layers, cx));
+        time("layers.masters", || layers::project_masters(&mut self.masters, cx));
+        time("kerning_window", || kerning_window::project(&mut self.kerning_window, cx));
+        time("kerning_tools.preview", || kerning_tools::project_preview(&mut self.kerning_pairs_preview, cx));
+        time("kerning_tools.groups", || kerning_tools::project_groups(&mut self.kerning_groups_editor, cx));
+        time("sidebar", || sidebar::project(&mut self.sidebar, cx));
+        time("glyph_props.inspector", || glyph_props::project_inspector(&mut self.inspector, cx));
+        time("glyph_props.selection_info", || glyph_props::project_selection_info(&mut self.selection_info, cx));
+        time("text", || text::project(&mut self.text, &mut self.color_files, cx));
+        time("space_center", || space_center::project(&mut self.space_center, &mut self.color_files, cx));
+        time("table_viewer", || table_viewer::project(&mut self.table_viewer, cx));
+        time("compare.family", || compare::project_family(&mut self.compare_family, cx));
+        time("compare_list", || compare_list::project(&mut self.compare_list, cx));
+        time("font_audit", || font_audit::project(&mut self.font_audit, cx));
+        time("compatibility", || compatibility::project(&mut self.compatibility, cx));
+        time("text.features", || text::project_features(&mut self.features, &self.text, cx));
+        time("previews", || self.project_previews(cx));
+        time("glyph_sources", || glyph_sources::project(&mut self.glyph_sources, cx));
         self.swept = cx.view.preview.sweep.as_ref().map(AxisSweep::step);
-        shape_order::project(&mut self.shape_order, cx);
-        bitmap_editor::project(&mut self.bitmap_editor, cx);
+        time("shape_order", || shape_order::project(&mut self.shape_order, cx));
+        time("bitmap_editor", || bitmap_editor::project(&mut self.bitmap_editor, cx));
         true
     }
 

@@ -17,7 +17,7 @@ use craft::ui::runtime::motion;
 use craft::ui::shell::app::{AppSpec, ShellApp, native_options, restore_position_with_defaults};
 use craft::ui::shell::embed;
 use craft::window::restore::MAIN;
-use egui::Context;
+use egui::{Context, Id};
 
 /// The graphics adapter the window draws with, as the renderer reports it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -26,6 +26,15 @@ pub struct Adapter {
     pub backend: String,
     /// The GPU's or the software renderer's name.
     pub name: String,
+}
+
+/// Where [`last_frame`] is kept.
+const LAST_FRAME: &str = "craft_ext.shell.lastFrame";
+
+/// How long the window's thread worked on the frame before this one, painting too and waiting for the screen left out, in
+/// seconds; `None` in the first frames and without a desktop window.
+pub fn last_frame(ctx: &Context) -> Option<f32> {
+    ctx.data(|data| data.get_temp(Id::unique(LAST_FRAME)))
 }
 
 /// Opens the root window with `icon` and runs `make`'s app until it closes, as craft's `app::run` does, with the
@@ -56,7 +65,10 @@ impl<A: ShellApp> eframe::App for Driver<A> {
         });
     }
 
-    fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
+        if let Some(seconds) = frame.info().cpu_usage {
+            ctx.data_mut(|data| data.insert_temp(Id::unique(LAST_FRAME), seconds));
+        }
         self.app.logic(ctx);
         let now = motion::now();
         if let Some(due) = self.app.tick(now) {

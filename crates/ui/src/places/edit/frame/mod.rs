@@ -32,6 +32,7 @@ use serde_json::{Value, json};
 
 use self::panels::{Body, PANELS, PanelDef, Stands};
 use super::Edit;
+use crate::app::timing::time;
 use crate::app::{GlyphCraftApp, ViewState};
 use crate::dialogs::windows::modal_open;
 use crate::places::frame::{Places, slot};
@@ -440,7 +441,7 @@ impl DockPanels<PanelId> for Panels<'_> {
         }
         ui.painter().rect_filled(room, 0.0, Look::of(ui).pane);
         self.places.with(self.app, false, |made, cx| {
-            kit::part(ui, room, (cx.slot, def.id), Layout::top_down(Align::Min), |ui| made.panel(def.id, ui, cx));
+            kit::part(ui, room, (cx.slot, def.id), Layout::top_down(Align::Min), |ui| time(def.id, || made.panel(def.id, ui, cx)));
         });
         ui.allocate_rect(room, egui::Sense::hover());
     }

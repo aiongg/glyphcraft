@@ -18,6 +18,7 @@ use super::behind::related;
 use super::{Draw, DrawWords, stems};
 use crate::app::models::guide_box::GuideBox;
 use crate::app::models::palette::{InfoBoxModel, SelectionKind, StrokeModel, Targets};
+use crate::app::timing::time;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::{info_box, transformations};
 use crate::places::kit::{self, Chip, Icon, icon, number, press_on, say};
@@ -200,18 +201,18 @@ impl Draw {
         let shown = masters::shown_layer(&doc.font, &cx.old_window().view.layers, glyph);
         let Some(layer) = shown else { return };
         self.way_back(ui, cx, layer, &words);
-        self.thing(ui, cx, layer, &words);
-        self.lines(ui, cx, glyph, layer, &words);
-        self.parts(ui, cx, glyph, layer, &words);
-        self.anchors(ui, cx, layer, &words);
+        time("thing", || self.thing(ui, cx, layer, &words));
+        time("lines", || self.lines(ui, cx, glyph, layer, &words));
+        time("parts", || self.parts(ui, cx, glyph, layer, &words));
+        time("anchors", || self.anchors(ui, cx, layer, &words));
         if !self.in_edit {
-            self.versions(ui, cx, glyph, &words);
-            self.related(ui, cx, &words);
+            time("versions", || self.versions(ui, cx, glyph, &words));
+            time("related", || self.related(ui, cx, &words));
         }
-        self.changes_with(ui, cx, &words);
-        self.clean_up(ui, cx, glyph, layer, &words);
+        time("changes_with", || self.changes_with(ui, cx, &words));
+        time("clean_up", || self.clean_up(ui, cx, glyph, layer, &words));
         if !self.in_edit {
-            self.picture(ui, cx, layer, &words);
+            time("picture", || self.picture(ui, cx, layer, &words));
         }
         cx.section(ui, "transform", words.transform.as_str(), None, false, |ui, cx| {
             ui.spacing_mut().item_spacing = vec2(gap::S, gap::S);

@@ -17,6 +17,7 @@ use craft::ui::shell::CanvasPanel;
 use egui::{Event, Key, Ui, ViewportId};
 
 use crate::app::models::Models;
+use crate::app::timing::time;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::places::edit::frame::panels as own;
 use crate::{canvas, panels};
@@ -566,6 +567,10 @@ impl Parts<'_> {
 
     /// Shows `panel` over the whole of `ui`.
     fn body(&mut self, panel: &PanelId, ui: &mut Ui) {
+        time(panel.id(), || self.body_in(panel, ui));
+    }
+
+    fn body_in(&mut self, panel: &PanelId, ui: &mut Ui) {
         if !RETURN_TO_CANVAS.contains(panel) || ui.ctx().viewport_id() != ViewportId::ROOT {
             self.show(panel, ui);
             return;
@@ -617,7 +622,7 @@ impl DockPanels<PanelId> for Panels<'_> {
                                 panels::font_view::Props { model: &models.font_view, images: &models.cell_images, sent: &mut *sent },
                             );
                         } else {
-                            canvas::show(ui, &mut *canvas, &mut *sent);
+                            time("canvas", || canvas::show(ui, &mut *canvas, &mut *sent));
                         }
                     };
                     match scope.clone() {

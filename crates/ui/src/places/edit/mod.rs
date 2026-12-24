@@ -57,6 +57,7 @@ use super::shared::words::Words;
 use super::tokens::{Look, font, gap, size};
 use super::{Place, PlaceCx, PlaceDef, Press};
 use crate::app::catalog::SELECT_TOOL;
+use crate::app::timing::time;
 use crate::canvas::text::TEXT_TOOL;
 
 craft::ui::words! {
@@ -328,7 +329,7 @@ impl Canvas {
         if same && self.whole {
             return;
         }
-        let (laid, whole) = lay::lay(&self.stack, cx);
+        let (laid, whole) = time("text", || lay::lay(&self.stack, cx));
         // Letters between two drawings are made after the pass that asked for them.
         let made_later = laid.lines.iter().any(|line| line.view.weight().is_some_and(|w| w.drawn.is_none()));
         self.whole = whole && (same || !made_later);
@@ -702,7 +703,7 @@ impl Place for Edit {
         if let Some(tool) = self.tools.get(self.on).filter(|_| !space) {
             tool.under(&painter, look, &self.canvas);
         }
-        self.canvas.paint_letters(&painter, look, ink, open);
+        time("letters", || self.canvas.paint_letters(&painter, look, ink, open));
         if !space {
             self.tool(|tool, canvas| tool.over(ui, canvas, cx));
         }

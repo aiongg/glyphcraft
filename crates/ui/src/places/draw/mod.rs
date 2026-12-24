@@ -50,6 +50,7 @@ use super::shared::weights::Weight;
 use super::tokens::{Look, font, size};
 use super::weights::stem::Stems;
 use super::{Place, PlaceCx, PlaceDef, Press};
+use crate::app::timing::time;
 use crate::app::{GlyphCraftApp, Msg, ViewMsg};
 use crate::canvas;
 use crate::canvas::camera::Camera;
@@ -399,7 +400,7 @@ impl Draw {
             in_place: true,
             under: &under,
         };
-        let id = kit::part(ui, room, "canvas", Layout::top_down(egui::Align::Min), |ui| canvas::show(ui, &mut props, sent));
+        let id = kit::part(ui, room, "canvas", Layout::top_down(egui::Align::Min), |ui| time("canvas", || canvas::show(ui, &mut props, sent)));
         self.canvas = Some(id);
         if cx.old_window().active_tool.take_escape() {
             self.put_back(cx);
@@ -408,9 +409,9 @@ impl Draw {
             // The window gives the keyboard to the paper; in Draw the canvas on it reads the keys.
             let _ = focus::request(ui.ctx(), FocusTarget::Id(id));
         }
-        let edited = if self.clean || self.types { None } else { self.on_top(ui, room, cx) };
+        let edited = if self.clean || self.types { None } else { time("numbers", || self.on_top(ui, room, cx)) };
         if !self.clean {
-            self.over |= self.rulers(ui, room, cx, edited.as_ref());
+            self.over |= time("rulers", || self.rulers(ui, room, cx, edited.as_ref()));
         }
         if !(self.clean || self.types) {
             self.tell_locked(ui, room, cx);
