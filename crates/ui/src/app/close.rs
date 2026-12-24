@@ -172,6 +172,7 @@ pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     }
     if matches!(command.id.as_str(), "app.quit" | "file.close") {
         super::saving::finish(app);
+        crate::places::features::included::keep_typed(app);
     }
     match command.id.as_str() {
         "app.quit" => {
@@ -199,6 +200,7 @@ pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
 /// about each document.
 pub fn close_requested(app: &mut GlyphCraftApp) -> CloseDecision {
     super::saving::finish(app);
+    crate::places::features::included::keep_typed(app);
     let prompt = &app.closing;
     // Once every document is answered, only work changed since is asked about.
     let left: Vec<Item> = unsaved(&app.session).into_iter().filter(|i| !(prompt.approved && prompt.discarded.contains(i))).collect();
@@ -228,9 +230,9 @@ pub fn after_drain(app: &mut GlyphCraftApp) {
         if app.picks.waiting() || asking {
             return;
         }
-        let name = title(&app.session, item).unwrap_or_default();
+        let why = kept_open(&app.session, item);
         cancel(app);
-        app.status = format!("`{name}` was not saved, so nothing was closed");
+        app.status = why;
         return;
     }
     app.closing.saving = None;
@@ -390,7 +392,7 @@ fn answer(app: &mut GlyphCraftApp, answer: Answer, strict: bool) -> Result<(), S
                 }
                 Err(e) => {
                     cancel(app);
-                    return Err(format!("`{name}` was not saved, so nothing was closed: {e}"));
+                    return Err(e);
                 }
             }
         }
@@ -431,6 +433,16 @@ fn advance(app: &mut GlyphCraftApp, item: Item, answer: Answer) -> Result<(), St
     Ok(())
 }
 
+/// Why nothing is closed while `item` has unsaved changes. A save can write the font and leave the files it includes.
+fn kept_open(session: &Session, item: Item) -> String {
+    let name = title(session, item).unwrap_or_default();
+    let font_saved = matches!(item, Item::Font(id) if session.documents().iter().any(|d| d.id == id && !d.font_modified()));
+    if font_saved {
+        return format!("changes in the files that `{name}` includes were not written, so nothing was closed");
+    }
+    format!("`{name}` was not saved, so nothing was closed")
+}
+
 /// The command that gives `item` a file, when saving it needs the save picker.
 fn needs_file(session: &Session, item: Item) -> Option<&'static str> {
     match item {
@@ -440,22 +452,29 @@ fn needs_file(session: &Session, item: Item) -> Option<&'static str> {
 }
 
 /// Saves `item`, which has a file, as File › Save does; with `strict` given, as a command that gives it does. False:
-/// the save asks a question first (`app/file_questions.rs`).
+/// the save asks a question first (`app/file_questions.rs`). The error says why nothing is closed.
 fn save(app: &mut GlyphCraftApp, item: Item, strict: Option<bool>) -> Result<bool, String> {
     match item {
         Item::Font(id) => {
-            activate(app, id)?;
-            app.apply_msg(Msg::run("file.save", strict.map_or_else(|| json!({}), |strict| json!({ "strict": strict }))))?;
+            activate(app, id).map_err(|e| failed(app, item, &e))?;
+            let command = Msg::run("file.save", strict.map_or_else(|| json!({}), |strict| json!({ "strict": strict })));
+            app.apply_msg(command).map_err(|e| failed(app, item, &e))?;
             if app.view.file_questions.saving(id) {
                 return Ok(false);
             }
         }
-        Item::Project(id) => app.apply_msg(Msg::run("project.save", json!({ "project": id })))?,
+        Item::Project(id) => app.apply_msg(Msg::run("project.save", json!({ "project": id }))).map_err(|e| failed(app, item, &e))?,
     }
     if is_unsaved(&app.session, item) {
-        return Err("it still has unsaved changes".into());
+        return Err(kept_open(&app.session, item));
     }
     Ok(true)
+}
+
+/// Why nothing is closed after the save of `item` failed with `error`.
+fn failed(app: &GlyphCraftApp, item: Item, error: &str) -> String {
+    let name = title(&app.session, item).unwrap_or_default();
+    format!("`{name}` was not saved, so nothing was closed: {error}")
 }
 
 /// Asks the save picker for `item`'s file; the question waits for its answer ([`after_drain`]).

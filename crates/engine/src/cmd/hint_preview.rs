@@ -18,7 +18,7 @@ use glyphcraft_render::hinted::{HintedBitmap, HintedOutline, HintedRenderer, Int
 use serde_json::{Map, Value, json};
 use skrifa::{FontRef, MetadataProvider};
 
-use super::compile::{self, Container, Dest, Job, Pick, Report, Request, Sink};
+use super::compile::{self, Container, Dest, FontSource, Job, Pick, Report, Request, Sink};
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -98,7 +98,7 @@ pub(super) fn build(s: &Session, p: &Params, flavour: Flavour) -> Result<Built> 
     let mut sink = Sink::new(&req.dest, true, s.export_outside())?;
     let mut report = Report::default();
     let doc = s.doc()?;
-    compile::build(font, &doc.title, doc.path.as_deref(), s.glyph_data()?, std::slice::from_ref(&job), &req, &mut sink, &mut report)?;
+    compile::build(font, FontSource::of(doc), s.glyph_data()?, std::slice::from_ref(&job), &req, &mut sink, &mut report)?;
     if report.fonts.is_empty() {
         return Err(compile::nothing_built(&report));
     }

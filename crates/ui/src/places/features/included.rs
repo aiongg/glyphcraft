@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Align2, Color32, Layout, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::DocState;
@@ -49,10 +50,44 @@ pub struct Listed {
     pane: EntryPane,
 }
 
-/// A text as it is typed, and the version of the text it began from.
-struct Draft {
+/// A text as it is typed in a file, and not given to the file's document yet ([`ViewState::typed_files`]).
+///
+/// [`ViewState::typed_files`]: crate::app::ViewState::typed_files
+pub struct Typed {
+    document: u64,
+    file: String,
     code: String,
+    /// The version of the text it began from.
     version: String,
+}
+
+impl Typed {
+    /// Gives the text to its document, which need not be the one that shows.
+    fn command(&self) -> CommandRef {
+        let params = json!({ "document": self.document, "include": self.file, "code": self.code, "version": self.version });
+        CommandRef::with_params("font.features.setIncluded", params)
+    }
+}
+
+/// Takes the texts typed for the documents `of` says yes to: the commands that keep them. One of a closed document is gone.
+fn take_typed(app: &mut GlyphCraftApp, of: impl Fn(u64) -> bool) -> Vec<CommandRef> {
+    if app.view.typed_files.is_empty() {
+        return Vec::new();
+    }
+    let (taken, left): (Vec<_>, Vec<_>) = std::mem::take(&mut app.view.typed_files).into_iter().partition(|(_, typed)| of(typed.document));
+    app.view.typed_files = left.into_iter().collect();
+    let open = |id: u64| app.session.documents().iter().any(|doc| doc.id == id);
+    taken.iter().filter(|(_, typed)| open(typed.document)).map(|(_, typed)| typed.command()).collect()
+}
+
+/// Gives the documents what is typed in their included files, before a person's save or close looks at them.
+pub(crate) fn keep_typed(app: &mut GlyphCraftApp) {
+    for command in take_typed(app, |_| true) {
+        if let Err(error) = app.apply_msg(GlyphCraftApp::route(command)) {
+            app.status_failed = true;
+            app.status = error;
+        }
+    }
 }
 
 /// What the list was read from.
@@ -85,14 +120,17 @@ pub struct Included {
     stamp: Option<Stamp>,
     /// The name of the file whose text shows.
     pub open: Option<String>,
-    draft: Option<Draft>,
     /// The bytes of its text that are marked.
     mark: Option<(usize, usize)>,
 }
 
 impl Included {
-    /// Follows the document, and the disk when one comes back to the window.
-    pub fn follow(&mut self, app: &GlyphCraftApp) {
+    /// Follows the document, and the disk when one comes back to the window. What was typed for another document goes to
+    /// that one.
+    pub fn follow(&mut self, app: &mut GlyphCraftApp) {
+        let shows = app.session.active().map(|doc| doc.id);
+        let left = take_typed(app, |id| Some(id) != shows);
+        app.sent.extend(left.into_iter().map(GlyphCraftApp::route));
         let focused = app.window.as_ref().is_none_or(|ctx| ctx.input(|i| i.focused));
         let back = focused && !std::mem::replace(&mut self.focused, focused);
         let Some(doc) = app.session.active() else {
@@ -113,8 +151,9 @@ impl Included {
             self.stamp = None;
             if self.open.as_ref().is_some_and(|name| !self.list.iter().any(|l| l.file.name == *name)) {
                 self.open = None;
-                self.draft = None;
             }
+            let id = doc.id;
+            app.view.typed_files.retain(|_, typed| typed.document != id || self.list.iter().any(|l| l.file.name == typed.file));
         }
         let stamp = Stamp::of(&app.session, 0);
         if self.stamp != Some(stamp) {
@@ -209,9 +248,10 @@ impl FeaturesPlace {
     /// Shows no file any more. What was typed is kept.
     pub(super) fn leave_file(&mut self, cx: &mut PlaceCx<'_>) {
         self.included.mark = None;
-        let (Some(name), draft) = (self.included.open.take(), self.included.draft.take()) else { return };
-        if let Some(draft) = draft {
-            keep(&name, &draft.code, &draft.version, cx);
+        self.included.open = None;
+        let slot = cx.slot;
+        if let Some(typed) = cx.old_window().view.typed_files.remove(&slot) {
+            cx.edit(typed.command());
         }
     }
 
@@ -275,7 +315,8 @@ impl FeaturesPlace {
 
     /// The text of the open file, with what is wrong with it below. `false` while none is open.
     pub(super) fn file_text(&mut self, ui: &mut Ui, room: Rect, cx: &mut PlaceCx<'_>, words: &FeaturesWords) -> bool {
-        let Included { list, open, draft, mark, .. } = &mut self.included;
+        let Included { read, list, open, mark, .. } = &mut self.included;
+        let Some(document) = read.as_ref().map(|read| read.document) else { return false };
         let Some(listed) = open.as_ref().and_then(|name| list.iter_mut().find(|l| l.file.name == *name)) else { return false };
         let file_words = Env::of(ui).words::<FileWords>();
         let look = Look::of(ui);
@@ -297,7 +338,8 @@ impl FeaturesPlace {
         }
 
         let pane = &mut listed.pane;
-        pane.draft = draft.as_ref().map(|d| d.code.clone());
+        let slot = cx.slot;
+        pane.draft = cx.old_window().view.typed_files.get(&slot).map(|typed| typed.code.clone());
         // Those of the text before one typed say nothing about the text now.
         let known = pane.compiled && pane.draft.is_none();
         let problems: Vec<&DiagnosticModel> = pane.diagnostics.iter().filter(|_| known).take(PROBLEMS).collect();
@@ -308,18 +350,24 @@ impl FeaturesPlace {
             code_editor::view(ui, pane, room)
         });
         problem_lines(ui, &problems, editor.left_bottom(), editor.width(), words);
+        // It goes on from the text the last one began from, unless the document has that one by now.
+        let next = |code: String, before: Option<Typed>| {
+            let version = before.filter(|typed| typed.code != *file.code).map_or_else(|| file.version(), |typed| typed.version);
+            Typed { document, file: file.name.clone(), code, version }
+        };
         for msg in out.sent {
+            let typed_files = &mut cx.old_window().view.typed_files;
             match msg {
                 Msg::View(ViewMsg::FeatureDraft(Some(typed))) => {
-                    let version = draft.take().map_or_else(|| file.version(), |d| d.version);
-                    *draft = Some(Draft { code: typed.code, version });
+                    let typed = next(typed.code, typed_files.remove(&slot));
+                    typed_files.insert(slot, typed);
                     *mark = None;
                 }
-                Msg::View(ViewMsg::FeatureDraft(None)) => *draft = None,
+                Msg::View(ViewMsg::FeatureDraft(None)) => drop(typed_files.remove(&slot)),
                 Msg::Run(command) if command.id == "font.features.setCode" => {
                     if let Some(code) = command.params.get("code").and_then(serde_json::Value::as_str) {
-                        let version = draft.as_ref().map_or_else(|| file.version(), |d| d.version.clone());
-                        keep(&file.name, code, &version, cx);
+                        let typed = next(code.to_string(), typed_files.remove(&slot));
+                        cx.edit(typed.command());
                     }
                 }
                 // Names to complete, the find bar and previews of names are those of entries.
@@ -328,11 +376,6 @@ impl FeaturesPlace {
         }
         true
     }
-}
-
-/// Gives the file `name` the text `code`, which began from its text of `version`.
-fn keep(name: &str, code: &str, version: &str, cx: &mut PlaceCx<'_>) {
-    cx.run("font.features.setIncluded", json!({ "include": name, "code": code, "version": version }));
 }
 
 #[cfg(test)]

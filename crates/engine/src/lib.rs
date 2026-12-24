@@ -1349,6 +1349,7 @@ impl Session {
             self.depth -= 1;
             return r;
         }
+        self.docs.iter_mut().for_each(|doc| doc.includes.begin_command());
         // Snapshot for rollback. It copies pointers and labels, no glyph data, but it does walk
         // each document's history, so queries (which change nothing) skip it.
         let snapshot = spec.journal.then(|| {

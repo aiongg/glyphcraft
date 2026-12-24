@@ -52,9 +52,12 @@ The group Files of Features lists the files the code includes, also those a file
 editor (`features/included.rs`).
 
 - A changed text stays with the document, beside the font (`DocState::changed_includes`). Every compile reads it before the
-  disk, so the letters, Proof and the checks follow it. It is unsaved work, and a change is one step of the font's undo.
+  disk, so the letters, Proof, the checks and every export follow it. It is unsaved work, and a change is one step of the
+  font's undo. What is remembered of a file, and the rules for it, stand at the top of `include_files.rs`.
+- What is typed and not taken yet is kept beside the places (`ViewState::typed_files`) with its document, and given to that
+  document before a person's save or close and when another document shows.
 - Save asks: Write, Font Only (the texts stay unsaved) or Cancel (`app/file_questions.rs`). A file that changed on disk too is
-  named as such, and only Write replaces it.
+  named as such, and only Write replaces it. The files are checked before the font is saved and written after it.
 - A save into another folder takes the files along (`include_files::bring_along`): each to the place it has beside the font,
   with its text as changed here. It asks only about those that stay unwritten and those whose place a different file has. A
   file outside the font's folder stays where it is; the message after the save names it.

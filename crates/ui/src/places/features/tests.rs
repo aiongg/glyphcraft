@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use craft::ui::runtime::commands::CommandRef;
 use egui::{PointerButton, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Snippet;
@@ -364,6 +365,70 @@ fn the_text_of_an_included_file_is_changed_seen_at_work_and_written_when_the_ans
         assert_eq!(t.app.session.active().unwrap().modified(), changed, "{answer}");
     }
     assert_eq!(on_disk(), "# By hand\r\nfeature smcp { sub [n o] by [n.sc n.sc]; } smcp;\r\n");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Types `words` into the text of `caps.fea` and stays in the field, so only the window has them.
+fn type_in_file(t: &mut TestApp, words: &str) {
+    press(t, "Small Capitals smcp, from a file");
+    press(t, "Show that code");
+    let field = element(t, "Feature Code");
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(4);
+    t.ok("ui.text", json!({"text": words}));
+    t.frames(4);
+    assert!(!t.app.view.typed_files.is_empty());
+    assert!(t.app.session.documents().iter().all(|doc| !doc.modified()), "the document has no word of it yet");
+}
+
+/// Cmd+S while one types: the question comes, and Write writes what stands in the field.
+#[test]
+fn a_save_while_one_types_in_an_included_file_has_what_is_typed() {
+    let was = "# By hand\nfeature smcp { sub n by n.sc; } smcp;\n";
+    let (mut t, folder) = including("typing", was);
+    let on_disk = || std::fs::read_to_string(folder.join("caps.fea")).unwrap();
+    type_in_file(&mut t, "# typed");
+    t.app.sent.push(Msg::run("file.save", json!({})));
+    t.frames(4);
+    assert_eq!(on_disk(), was, "nothing is written before the answer");
+    let button = exact(&mut t, "Write");
+    t.ok("ui.click", json!({"element": button}));
+    t.frames(4);
+    assert!(on_disk().contains("# typed"), "{}", on_disk());
+    assert!(!t.app.session.active().unwrap().modified());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn what_is_typed_in_an_included_file_goes_to_its_own_document_when_another_one_shows() {
+    let (mut t, folder) = including("typing-new", "# By hand\nfeature smcp { sub n by n.sc; } smcp;\n");
+    let first = t.app.session.active().unwrap().id;
+    type_in_file(&mut t, "# typed");
+    t.app.sent.push(Msg::run("file.new", json!({})));
+    t.frames(4);
+    go(&mut t, json!({"place": "features"}));
+    assert_ne!(t.app.session.active().unwrap().id, first);
+    for doc in t.app.session.documents() {
+        let typed = doc.changed_includes().iter().any(|(_, text)| text.contains("# typed"));
+        assert_eq!(typed, doc.id == first, "{}", doc.title);
+    }
+    assert!(t.app.view.typed_files.is_empty());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Save in the close question, then Font Only: the font is saved, and the message says what still keeps it open.
+#[test]
+fn a_font_whose_included_files_were_not_written_stays_open_and_the_message_names_them() {
+    let (mut t, folder) = including("close", "feature smcp { sub n by n.sc; } smcp;\n");
+    run(&mut t, "font.features.setIncluded", json!({"include": "caps.fea", "code": "feature smcp { sub o by n.sc; } smcp;\n"}));
+    let app = &mut t.app;
+    assert!(crate::app::close::fired(app, &CommandRef::with_params("file.close", json!({}))));
+    app.closing.from_window = true;
+    app.sent.push(Msg::Shell(CommandRef::with_params("window.closePrompt", json!({"answer": "save"}))));
+    app.drain();
+    app.run_now(Msg::Shell(CommandRef::with_params("window.fileQuestion", json!({"answer": "fontOnly"}))), false).unwrap();
+    assert!(app.status.starts_with("changes in the files that `"), "{}", app.status);
+    assert!(!app.closing.is_open() && app.session.active().unwrap().modified());
     let _ = std::fs::remove_dir_all(&folder);
 }
 

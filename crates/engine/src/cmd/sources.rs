@@ -403,7 +403,7 @@ fn compare_glyphs(s: &mut Session, p: &Value) -> Result<Value> {
     let layout = if substitutions || positioning {
         let options = |r: &str, doc: Option<u64>| match doc {
             Some(id) => s.documents().iter().find(|d| d.id == id).map(super::compile::document_options).unwrap_or_default(),
-            None => super::compile::source_options(Some(std::path::Path::new(r))),
+            None => super::compile::source_options(Some(std::path::Path::new(r)), &Default::default()),
         };
         let (ra, rb) = (p.str("a")?, p.str("b")?);
         let side_a = compare_layout::Input { font: &a, options: options(ra, a_doc), file: compiled_file(ra, a_doc.is_some())? };
