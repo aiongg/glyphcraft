@@ -53,8 +53,6 @@ craft::ui::words! {
         empty: "glyphcraftConsole.empty" = "No commands run yet";
         /// The input line's name.
         input: "glyphcraftConsole.input" = "Command";
-        /// The input line's placeholder.
-        placeholder: "glyphcraftConsole.placeholder" = "Type a command name: the list completes it";
         /// The macro editor's name.
         editor: "glyphcraftConsole.editor" = "Macro";
         run_all: "glyphcraftConsole.runAll" = "Run All";
@@ -122,11 +120,12 @@ fn view(props: &mut Props<'_>, log_rows: u16, ui: &mut Ui) {
 }
 
 /// The input line with its completion, and the parameters doc of the command being typed under it.
-pub fn input_line(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, sent: &mut Vec<Msg>) {
+fn input_line(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, sent: &mut Vec<Msg>) {
     let completer = ConsoleCompleter { docs: Arc::clone(&model.docs), glyphs: Arc::clone(&model.glyphs), history: Arc::clone(&model.history) };
     let typed = TextField::new(words.input.clone(), Bind::given(model.input.clone()))
-        .placeholder(words.placeholder.clone())
+        .placeholder(words.input.clone())
         .mono()
+        .sizing(Sizing::FillWidth)
         .limit(MAX_LINE_BYTES)
         .submits()
         .complete(completer)

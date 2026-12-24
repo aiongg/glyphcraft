@@ -3,23 +3,18 @@
 
 use std::collections::VecDeque;
 
-use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::focus;
-use craft::ui::text::TextField;
-use egui::{Align, Color32, Layout, Rect, Response, Ui, vec2};
+use egui::{Align, Color32, Rect, Response, Ui, vec2};
 use serde_json::Value;
 
 use crate::app::plain_text;
-use crate::places::kit;
-use crate::places::kit::panel::{self, Button, Choice, List, Number, Text, Turn, follow};
+use crate::places::kit::panel::{self, Button, List, Number, Text, Turn, follow};
 use crate::places::tokens::{Look, font, part};
 use crate::places::{Ask, PlaceCx};
 
 /// Most characters a field over several lines takes.
 const LIMIT: usize = 20_000;
-/// The height of a line in such a field.
-const LINE: f32 = 18.0;
 /// How long the field one was led to stays marked, in seconds.
 const LIT: f64 = 1.6;
 
@@ -160,19 +155,10 @@ impl Fields {
         entered
     }
 
-    /// A row with `words` and a field for text over `rows` lines, called `name`, entered by leaving it.
-    pub fn long_row(&mut self, ui: &mut Ui, key: &str, (words, name): (&str, &str), text: &str, rows: usize) -> Option<String> {
-        let first = panel::row(ui, words);
-        let high = rows as f32 * LINE + part::M;
-        ui.allocate_space(vec2(ui.available_width(), (high - first.height() - ui.spacing().item_spacing.y).max(0.0)));
-        let rect = Rect::from_min_size(first.min, vec2(first.width(), high));
-        let entered = self.taking(ui, key, rect, |ui| {
-            kit::part(ui, rect, ("long", key), Layout::left_to_right(Align::Min), |ui| {
-                let field = TextField::new(name.to_string(), Bind::given(text.to_string())).limit(LIMIT).lines(rows);
-                let out = field.id_salt(("long", key)).sizing(Sizing::FillWidth).show(ui);
-                out.events.committed().filter(|entered| *entered != text).cloned()
-            })
-        });
+    /// [`Fields::text_row`] with a field over `lines` lines, entered by leaving it.
+    pub fn long_row(&mut self, ui: &mut Ui, key: &str, words: &str, field: Text<'_>, lines: usize) -> Option<String> {
+        let rect = panel::long_row(ui, words, lines);
+        let entered = self.text(ui, key, field.lines(lines).limit(LIMIT), rect);
         self.fault(ui, key);
         entered
     }
@@ -187,20 +173,13 @@ impl Fields {
         turn
     }
 
-    /// A row with `words` and a list called `name`. Gives the value that was picked.
-    pub fn list_row<T: Clone + PartialEq>(
-        &mut self,
-        ui: &mut Ui,
-        key: &str,
-        (words, name): (&str, &str),
-        now: Option<&T>,
-        choices: &[Choice<T>],
-    ) -> Option<T> {
+    /// A row with `words` and a list. Gives the value that was picked.
+    pub fn list_row<T: Clone + PartialEq>(&mut self, ui: &mut Ui, key: &str, words: &str, list: List<'_, T>) -> Option<T> {
         let rect = panel::row(ui, words);
         if self.reach(ui, key, rect) {
             self.found();
         }
-        let picked = List::new(name, now, choices).bad(self.is_refused(key)).show(ui, rect);
+        let picked = list.bad(self.is_refused(key)).show(ui, rect);
         self.fault(ui, key);
         picked
     }

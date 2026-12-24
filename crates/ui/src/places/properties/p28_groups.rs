@@ -16,9 +16,9 @@ use serde_json::{Value, json};
 use crate::places::PlaceCx;
 use crate::places::edit::kern::groups;
 use crate::places::glyphs::fields::same;
-use crate::places::kit::icon::{self, Icon};
+use crate::places::kit::Icon;
 use crate::places::kit::panel::{
-    Button, FindPick, HeadIcon, MIXED, Row, RowTurn, Section, Strip, StripPick, empty, find_list, long_list, over_list, row,
+    Button, FindPick, HeadIcon, MIXED, Row, RowTurn, Section, Strip, StripPick, empty, find_list, long_list, over_list, row, salted,
 };
 use crate::places::shared::cell::{self, Cell};
 use crate::places::shared::doc::Doc;
@@ -28,7 +28,7 @@ use crate::places::shared::store::View;
 use crate::places::tokens::{Look, part};
 
 /// How far two sides may differ to have the same shape, in parts of the em, by the measure of `kerning.similarGlyphs`.
-pub(crate) const ALIKE: f64 = 0.015;
+pub(crate) const ALIKE: f64 = glyphcraft_engine::cmd::GROUP_DIFFERENCE;
 /// The room of the glyph a group goes by, in a row of the list.
 pub(crate) const LEAD: f32 = 26.0;
 /// Up to so many members show without a number of the others; of a larger group one fewer does.
@@ -294,22 +294,20 @@ impl Groups {
             (_, Some(count)) => format!("{count} glyphs"),
         };
         let name = if side == Side::Left { "Group of the left side" } else { "Group of the right side" };
-        ui.push_id(("kerning group", side == Side::Left), |ui| {
-            let opener = Button::new(&words).show(ui, rect).on_hover_text(name);
-            let chevron = Rect::from_min_max(pos2(rect.right() - part::CHEVRON_ROOM, rect.top()), rect.max);
-            icon::paint(ui.painter(), chevron, Icon::Down, part::CHEVRON, Look::of(ui).quiet);
-            if let Some(lead) = group.and_then(Group::lead) {
+        let lead = group.and_then(Group::lead);
+        salted(ui, ("kerning group", side == Side::Left), |ui| {
+            let opener = Button::new(&words).list(if lead.is_some() { part::SIGN } else { 0.0 }).show(ui, rect).on_hover_text(name);
+            if let Some(lead) = lead {
                 let at = Rect::from_min_size(rect.min + vec2(part::INSET, 0.0), vec2(part::SIGN, rect.height()));
                 picture(ui, &cx.view, cx.ink, lead, (at, part::STRIP_GLYPH));
             }
             self.choose(ui, &opener, name, cx, (glyphs, side, now))
         })
-        .inner
     }
 
-    /// The members of the group the `glyphs` share on `side`, under its field that begins at `left`: four and the number of
-    /// the others, which shows them all. Gives the one that was pressed.
-    fn members(&mut self, ui: &mut Ui, left: f32, cx: &PlaceCx<'_>, glyphs: &[Arc<str>], side: Side) -> Option<Arc<str>> {
+    /// The members of the group the `glyphs` share on `side`, close under its `field`: four and the number of the others,
+    /// which shows them all. Gives the one that was pressed.
+    fn members(&mut self, ui: &mut Ui, field: Rect, cx: &PlaceCx<'_>, glyphs: &[Arc<str>], side: Side) -> Option<Arc<str>> {
         let all = self.all(cx);
         let groups = all.of(side);
         let now = same(glyphs.iter().map(|glyph| groups.of(glyph))).flatten()?;
@@ -320,8 +318,10 @@ impl Groups {
         };
         let whole = self.whole.iter().any(|(on, of)| *on == side && of == glyphs);
         let names: Vec<Arc<str>> = held.into_iter().chain(members.iter().filter(|member| Some(*member) != held)).cloned().collect();
-        let line = ui.allocate_space(vec2(ui.available_width(), 0.0)).1;
-        let line = Rect::from_min_max(pos2(left, line.top()), line.max);
+        // Nearer than the next row of the form stands. The row that is taken ends a gap above what comes next.
+        let next = ui.available_rect_before_wrap();
+        let taken = next.top() - ui.spacing().item_spacing.y;
+        let line = Rect::from_min_max(pos2(field.left(), field.bottom() + part::XS), pos2(next.right(), taken));
         let strip = Strip::new(("members", side == Side::Left), &names).on(held.map(|held| &**held));
         let strip = match (whole, names.len() > FEW) {
             (true, _) => strip.wrap(),
@@ -348,7 +348,7 @@ impl Groups {
                 if let Some(pick) = self.field(ui, rect, cx, glyphs, side) {
                     put(cx, glyphs, side, &pick);
                 }
-                if let Some(name) = self.members(ui, rect.left(), cx, glyphs, side) {
+                if let Some(name) = self.members(ui, rect, cx, glyphs, side) {
                     went = Some(Went::Glyph(name));
                 }
             }
@@ -357,10 +357,28 @@ impl Groups {
     }
 }
 
-/// The members of `group` beside the one it goes by, as a row names them; that one where it is alone.
+/// The members of `group` beside the one it goes by; that one where it is alone.
+fn beside(group: &Group) -> &[Arc<str>] {
+    match group.members.as_slice() {
+        [_, others @ ..] if !others.is_empty() => others,
+        all => all,
+    }
+}
+
+/// [`beside`] as the row of `group` is called.
 pub(crate) fn others(view: &View, group: &Group) -> String {
-    let others: Vec<String> = group.members.iter().skip(1).take(NAMED).map(|member| view.doc.show(member)).collect();
-    if others.is_empty() { group.lead().map(|lead| view.doc.show(lead)).unwrap_or_default() } else { others.join(" ") }
+    beside(group).iter().take(NAMED).map(|member| view.doc.show(member)).collect::<Vec<_>>().join(" ")
+}
+
+/// Draws [`beside`] in the row of `group`, in the font one edits.
+pub(crate) fn draw_others(ui: &Ui, view: &View, ink: &Ink, group: &Group, room: Rect) {
+    draw_row(ui, view, ink, beside(group).iter().map(|member| &**member), room);
+}
+
+/// Draws the glyphs `names` in `room` of a row, as many as fit.
+pub(crate) fn draw_row<'n>(ui: &Ui, view: &View, ink: &Ink, names: impl IntoIterator<Item = &'n str>, room: Rect) {
+    let look = Look::of(ui);
+    cell::row(ui.painter(), look, view, ink, names, (room, part::ROW_GLYPH), look.quiet);
 }
 
 /// A row of the list: the glyph the group goes by, the others and how many there are. Whether it was pressed.
@@ -369,7 +387,8 @@ fn group_row(ui: &mut Ui, view: &View, ink: &Ink, group: &Group, (at, on): (&'st
     let name = others(view, group);
     let count = group.members.len().to_string();
     let paint = |ui: &Ui, rect: Rect| picture(ui, view, ink, lead, (rect, part::STRIP_GLYPH));
-    let row = Row::new((at, &group.name), &name).paint(LEAD, &paint).quiet(&count).on(on).plain();
+    let drawn = |ui: &Ui, room: Rect| draw_others(ui, view, ink, group, room);
+    let row = Row::new((at, &group.name), &name).paint(LEAD, &paint).drawn(&drawn).quiet(&count).on(on).plain();
     matches!(row.show(ui).1, Some(RowTurn::Press(_) | RowTurn::Open))
 }
 

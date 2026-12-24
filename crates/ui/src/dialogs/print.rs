@@ -17,6 +17,9 @@
 //! | Save as PDF… | `{saveAs: true}`: the window asks for the file |
 //! | Done | `{close: true}` |
 //!
+//! Proof opens it with the page that shows there (`{layout: "placed", placed}`): lines, columns and styles are those of the
+//! screen, so of the choices above the layout and Color remain. Another layout drops the page.
+//!
 //! Print sends the job and keeps the dialog open for the spooler's answer.
 
 use std::sync::{Arc, Mutex};
@@ -57,6 +60,8 @@ craft::ui::words! {
         glyph_per_page: "glyphcraftPrint.glyphPerPage" = "One Glyph per Page";
         glyph_waterfall: "glyphcraftPrint.glyphWaterfall" = "Waterfall";
         sample_text: "glyphcraftPrint.sampleText" = "Sample Text";
+        /// The page that shows in Proof.
+        proof_page: "glyphcraftPrint.proofPage" = "Proof Page";
         style: "glyphcraftPrint.style" = "Style";
         paper: "glyphcraftPrint.paper" = "Paper";
         letter: "glyphcraftPrint.letter" = "US Letter";
@@ -122,7 +127,7 @@ const COMMANDS: &[UiCommand] = &[UiCommand {
     label: "Print…",
     menu: &["File"],
     shortcut: Some("Cmd+P"),
-    params: "{layout?: \"fontChart\"|\"glyphPerPage\"|\"glyphWaterfall\"|\"sampleText\" (default fontChart), glyphs?: [name]|\"selected\"|\"all\" (the Font View selection or every glyph; default every glyph for the chart and the sample text, else the selection), text?: string (the waterfall's and the sample's text; without it the glyphs' characters, else the proof's own sample), pointSize?: number (4 to 720, the sample text's size, default 24), runs?: [{text, size, features?: [tag, or -tag for off]}] (the sample text as runs of their own size, in place of text and pointSize; at most 256, dropped by a later layout or text), master?: id|name, instance?: name (default the default master), paper?: \"letter\"|\"a4\"|\"a3\", landscape?: bool, header?: bool (a title on each page, default true), color?: bool (letters with color layers in their colors, default true; one glyph per page stays an outline), output?: path, saveAs?: bool, close?: bool} opens the Print dialog on the active font's proof pages (font.proof with document), or changes the open dialog; what is left out stays as it was. output writes the pages as a PDF file instead; saveAs asks for that file in the window; close closes the dialog. The pages are made in the background: ui.inspect reports the dialog under `print`: {open, layout, glyphs, making (true until the pages are the ones asked for), pages, font, error}",
+    params: "{layout?: \"fontChart\"|\"glyphPerPage\"|\"glyphWaterfall\"|\"sampleText\"|\"placed\" (default fontChart), glyphs?: [name]|\"selected\"|\"all\" (the Font View selection or every glyph; default every glyph for the chart and the sample text, else the selection), text?: string (the waterfall's and the sample's text; without it the glyphs' characters, else the proof's own sample), pointSize?: number (4 to 720, the sample text's size, default 24), runs?: [{text, size, features?: [tag, or -tag for off]}] (the sample text as runs of their own size, in place of text and pointSize; at most 256, dropped by a later layout or text), placed?: {styles, sheets} (with the layout placed: pages that are set already, as font.proof takes them; they have their own styles, so of the other choices only paper, landscape and color apply; dropped by a later layout), master?: id|name, instance?: name (default the default master), paper?: \"letter\"|\"a4\"|\"a3\", landscape?: bool, header?: bool (a title on each page, default true), color?: bool (letters with color layers in their colors, default true; one glyph per page stays an outline), output?: path, saveAs?: bool, close?: bool} opens the Print dialog on the active font's proof pages (font.proof with document), or changes the open dialog; what is left out stays as it was. output writes the pages as a PDF file instead; saveAs asks for that file in the window; close closes the dialog. The pages are made in the background: ui.inspect reports the dialog under `print`: {open, layout, glyphs, making (true until the pages are the ones asked for), pages, font, error}",
 }];
 
 /// What the pages show.
@@ -137,9 +142,12 @@ pub enum PageLayout {
     GlyphWaterfall,
     /// A text.
     SampleText,
+    /// Pages that were set elsewhere: the page of Proof.
+    Placed,
 }
 
 impl PageLayout {
+    /// The layouts the dialog can turn to.
     const ALL: [PageLayout; 4] = [PageLayout::FontChart, PageLayout::GlyphPerPage, PageLayout::GlyphWaterfall, PageLayout::SampleText];
 
     /// Its name in the parameters.
@@ -149,6 +157,7 @@ impl PageLayout {
             PageLayout::GlyphPerPage => "glyphPerPage",
             PageLayout::GlyphWaterfall => "glyphWaterfall",
             PageLayout::SampleText => "sampleText",
+            PageLayout::Placed => "placed",
         }
     }
 
@@ -159,6 +168,7 @@ impl PageLayout {
             PageLayout::GlyphPerPage => "outline",
             PageLayout::GlyphWaterfall => "waterfall",
             PageLayout::SampleText => "text",
+            PageLayout::Placed => "placed",
         }
     }
 
@@ -168,6 +178,7 @@ impl PageLayout {
             PageLayout::GlyphPerPage => &words.glyph_per_page,
             PageLayout::GlyphWaterfall => &words.glyph_waterfall,
             PageLayout::SampleText => &words.sample_text,
+            PageLayout::Placed => &words.proof_page,
         }
     }
 
@@ -242,6 +253,8 @@ pub struct Setup {
     pub point_size: f64,
     /// The sample text as paragraphs of their own size and features, in place of `text` and `point_size`.
     pub runs: Vec<Run>,
+    /// The pages of the layout [`PageLayout::Placed`], as `font.proof` takes them.
+    pub placed: Option<Arc<Value>>,
     pub style: Style,
     pub paper: Paper,
     pub landscape: bool,
@@ -284,6 +297,7 @@ impl Default for Setup {
             text: String::new(),
             point_size: 24.0,
             runs: Vec::new(),
+            placed: None,
             style: Style::default(),
             paper: Paper::default(),
             landscape: false,
@@ -310,8 +324,18 @@ impl Setup {
     pub fn read(&mut self, params: &Value, selected: &[String]) -> Result<(), String> {
         let layout = text_of(params, "layout")?;
         if let Some(name) = layout {
-            let found = PageLayout::ALL.into_iter().find(|l| l.name() == name);
-            self.layout = found.ok_or("`layout` must be \"fontChart\", \"glyphPerPage\", \"glyphWaterfall\" or \"sampleText\"")?;
+            let found = PageLayout::ALL.into_iter().chain([PageLayout::Placed]).find(|l| l.name() == name);
+            self.layout = found.ok_or("`layout` must be \"fontChart\", \"glyphPerPage\", \"glyphWaterfall\", \"sampleText\" or \"placed\"")?;
+        }
+        if let Some(placed) = given(params, "placed") {
+            if self.layout != PageLayout::Placed {
+                return Err("`placed` goes with the layout \"placed\"".into());
+            }
+            self.placed = Some(Arc::new(placed.clone()));
+        } else if self.layout != PageLayout::Placed {
+            self.placed = None;
+        } else if self.placed.is_none() {
+            return Err("the layout \"placed\" needs `placed`, the pages".into());
         }
         let preferred = |layout: PageLayout| if layout.prefers_selection() { selected.to_vec() } else { Vec::new() };
         match given(params, "glyphs") {
@@ -385,8 +409,12 @@ impl Setup {
         p.insert("layout".into(), json!(self.layout.proof()));
         p.insert("format".into(), json!("pdf"));
         p.insert("pageSize".into(), json!(page));
-        p.insert("header".into(), json!(self.header));
         p.insert("color".into(), json!(self.color));
+        if let Some(placed) = self.placed.as_deref().filter(|_| self.layout == PageLayout::Placed) {
+            p.insert("placed".into(), placed.clone());
+            return p;
+        }
+        p.insert("header".into(), json!(self.header));
         match &self.style {
             Style::Default => {}
             Style::Master(m) => _ = p.insert("master".into(), json!(m)),
@@ -408,7 +436,7 @@ impl Setup {
         match self.layout {
             PageLayout::GlyphWaterfall => _ = p.insert("sizes".into(), json!(LADDER)),
             PageLayout::SampleText => _ = p.insert("size".into(), json!(self.point_size)),
-            PageLayout::FontChart | PageLayout::GlyphPerPage => {}
+            PageLayout::FontChart | PageLayout::GlyphPerPage | PageLayout::Placed => {}
         }
         p
     }
@@ -578,6 +606,10 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         setup.style = Style::default();
         setup.color = true;
         setup.runs.clear();
+        // Pages that were set for an earlier dialog are of no use to this one.
+        if setup.layout == PageLayout::Placed {
+            setup.layout = PageLayout::default();
+        }
         setup.glyphs = if setup.layout.prefers_selection() { selected.clone() } else { Vec::new() };
     }
     setup.read(params, &selected)?;
@@ -765,11 +797,19 @@ pub fn preview_view(ui: &mut Ui, m: &PrintModel, preview: &mut Preview) {
 pub fn setup_view(ui: &mut Ui, m: &PrintModel, text: &mut LateText, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<PrintWords>();
     let setup = &m.setup;
-    let layouts: Vec<Entry<PageLayout>> = PageLayout::ALL.into_iter().map(|l| Entry::new(l, l.label(&words).clone())).collect();
+    let placed = (setup.layout == PageLayout::Placed).then_some(PageLayout::Placed);
+    let layouts: Vec<Entry<PageLayout>> = placed.into_iter().chain(PageLayout::ALL).map(|l| Entry::new(l, l.label(&words).clone())).collect();
     let picked =
         labelled(ui, &words.layout, |ui| Select::new(words.layout.clone(), Bind::given(setup.layout), &layouts).show(ui).events.committed().copied());
     if let Some(layout) = picked.flatten().filter(|l| *l != setup.layout) {
         sent.push(post(json!({"layout": layout.name()})));
+    }
+    // An outline page shows how a letter is drawn, not its colors.
+    let color = (m.colors && setup.layout != PageLayout::GlyphPerPage).then_some((&words.color, setup.color, "color"));
+    // The styles, the paper and the glyphs of a page that is set already are chosen where it was set.
+    if placed.is_some() {
+        switches(ui, color, sent);
+        return;
     }
     let styles: Vec<Entry<usize>> = m.styles.iter().enumerate().map(|(i, (_, label))| Entry::new(i, label.clone())).collect();
     if let Some(now) = m.style() {
@@ -787,16 +827,8 @@ pub fn setup_view(ui: &mut Ui, m: &PrintModel, text: &mut LateText, sent: &mut V
     if let Some(paper) = picked.flatten().filter(|p| *p != setup.paper) {
         sent.push(post(json!({"paper": paper.name()})));
     }
-    // An outline page shows how a letter is drawn, not its colors.
-    let color = (m.colors && setup.layout != PageLayout::GlyphPerPage).then_some((&words.color, setup.color, "color"));
-    for (label, on, key) in [(&words.landscape, setup.landscape, "landscape"), (&words.header, setup.header, "header")].into_iter().chain(color) {
-        let out = Checkbox::new(Bind::given(on)).label(label.clone()).id_salt(("glyphcraftPrint", key)).show(ui);
-        if let Some(next) = out.events.committed().copied().filter(|next| *next != on) {
-            let mut p = Map::new();
-            p.insert(key.into(), json!(next));
-            sent.push(post(Value::Object(p)));
-        }
-    }
+    let page = [(&words.landscape, setup.landscape, "landscape"), (&words.header, setup.header, "header")];
+    switches(ui, page.into_iter().chain(color), sent);
     let only = !setup.glyphs.is_empty();
     let out = Checkbox::new(Bind::given(only)).label(words.selected_only.clone()).enabled(only || m.selected > 0).show(ui);
     if let Some(next) = out.events.committed().copied().filter(|next| *next != only) {
@@ -823,6 +855,18 @@ pub fn setup_view(ui: &mut Ui, m: &PrintModel, text: &mut LateText, sent: &mut V
             && POINT_SIZES.contains(&size)
         {
             sent.push(post(json!({"pointSize": size})));
+        }
+    }
+}
+
+/// Check boxes by their label, whether they are on, and the parameter each sets.
+fn switches<'w>(ui: &mut Ui, boxes: impl IntoIterator<Item = (&'w Label, bool, &'static str)>, sent: &mut Vec<Msg>) {
+    for (label, on, key) in boxes {
+        let out = Checkbox::new(Bind::given(on)).label(label.clone()).id_salt(("glyphcraftPrint", key)).show(ui);
+        if let Some(next) = out.events.committed().copied().filter(|next| *next != on) {
+            let mut p = Map::new();
+            p.insert(key.into(), json!(next));
+            sent.push(post(Value::Object(p)));
         }
     }
 }
@@ -1079,6 +1123,22 @@ mod tests {
 
     fn execute(app: &mut GlyphCraftApp, params: Value) -> Result<Value, String> {
         control::dispatch(app, "engine.execute", &json!({"command": ID, "params": params}))
+    }
+
+    /// Pages that are set already come with the layout for them, keep their place, and go with another layout.
+    #[test]
+    fn placed_pages_print_as_they_stand_until_another_layout_is_picked() {
+        let mut app = app();
+        assert!(execute(&mut app, json!({"layout": "placed"})).is_err(), "no pages");
+        let line = json!({"size": 20, "at": [50, 60], "glyphs": ["A"], "offsets": [0]});
+        let placed = json!({"styles": [{"master": app.session.font().unwrap().masters[0].id}], "sheets": [{"lines": [line]}, {}]});
+        assert!(execute(&mut app, json!({"placed": placed})).is_err(), "pages without their layout");
+        execute(&mut app, json!({"layout": "placed", "placed": placed, "paper": "a4"})).unwrap();
+        assert_eq!(app.printing.pages.as_ref().unwrap().count, 2);
+        execute(&mut app, json!({"color": false})).unwrap();
+        assert_eq!((app.printing.setup.layout, app.printing.pages.as_ref().unwrap().count), (PageLayout::Placed, 2));
+        execute(&mut app, json!({"layout": "fontChart"})).unwrap();
+        assert_eq!((app.printing.setup.placed.is_some(), &app.printing.error), (false, &None));
     }
 
     /// The command opens the dialog on the font's pages, changes them, and writes them as a PDF file.

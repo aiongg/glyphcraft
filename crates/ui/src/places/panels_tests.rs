@@ -7,6 +7,7 @@ use craft::ui::contract::{PlainData, Tracked};
 use egui::Rect;
 use serde_json::{Value, json};
 
+use super::edit::panels::kerning;
 use super::testing::{go, started};
 use super::{Place, PlaceCx};
 use crate::dialogs::closing_tests::app;
@@ -25,7 +26,6 @@ fn all() -> impl Iterator<Item = PanelId> {
 fn opens(panel: PanelId) -> Vec<(&'static str, Value)> {
     match panel {
         PanelId::FontInfo => vec![("font.info", json!({"tab": "exports"}))],
-        PanelId::KerningWindow => vec![("window.kerning", json!({}))],
         PanelId::SpaceCenter => vec![("window.spaceCenter", json!({}))],
         PanelId::TextPreview => vec![("window.textPreview", json!({}))],
         PanelId::CompareFonts => vec![("edit.compareFonts", json!({}))],
@@ -112,7 +112,8 @@ fn filled(t: &TestApp, panel: PanelId) -> bool {
 #[test]
 fn every_panel_opens_over_the_window_fills_and_closes() {
     let mut faults = Vec::new();
-    for panel in all() {
+    // Those of the kerning open Edit with its own.
+    for panel in all().filter(|panel| !kerning::DEF.replaces.contains(panel)) {
         let mut t = app(None, true);
         open(&mut t, panel);
         let Some((rect, inside)) = window(&mut t, panel) else {

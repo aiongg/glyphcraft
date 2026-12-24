@@ -235,5 +235,8 @@ fn told_fact(fact: &Fact, words: &CompareWords) -> Told {
     let show = |value: &Option<String>| value.clone().unwrap_or_else(|| "–".to_string());
     let (then, now) = (show(&fact.then), show(&fact.now));
     let tip = format!("{}  {then} \u{2192} {now}", fact.about.title(words));
+    if fact.about == About::Style {
+        return Told { name: words.style.as_str().to_string(), quiet: format!("{}: {}", fact.what, short(&now)), tip };
+    }
     Told { name: fact.what.clone(), quiet: short(&now), tip }
 }

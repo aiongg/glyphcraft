@@ -6,7 +6,7 @@ use glyphcraft_model::{Component, Instance, Node, NodeKind, Path, Shape};
 use serde_json::json;
 
 use crate::places::testing::{
-    chord, drag, drag_with_space, element, enter, go, hover, key, masters, pinch, rect, said, sides, started, steps, swipe, two_axes,
+    chord, drag, drag_with_space, element, enter, go, hover, key, masters, numbers, pinch, rect, said, sides, started, steps, swipe, two_axes,
 };
 use crate::testing::TestApp;
 
@@ -27,13 +27,21 @@ fn click(t: &mut TestApp, name: &str) {
 fn row(t: &mut TestApp, name: &str) -> Rect {
     let all = t.ok("ui.elements", json!({"limit": 1000}));
     let found = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == name).unwrap_or_else(|| panic!("no row {name}")).clone();
-    let at = |key: &str| found["rect"][key].as_f64().unwrap() as f32;
-    Rect::from_min_size(pos2(at("x"), at("y")), vec2(at("width"), at("height")))
+    let side = |i: usize| found["rect"][i].as_f64().unwrap() as f32;
+    Rect::from_min_max(pos2(side(0), side(1)), pos2(side(2), side(3)))
 }
 
 fn shows(t: &mut TestApp, name: &str) -> bool {
     let all = t.ok("ui.elements", json!({"limit": 1000}));
     all["elements"].as_array().unwrap().iter().any(|e| e["label"].as_str().is_some_and(|n| n.starts_with(name)))
+}
+
+/// Whether the panel Compatibility says that nothing is wrong, once it has looked at every glyph.
+fn no_problems(t: &mut TestApp) -> bool {
+    (0..60).any(|_| {
+        t.frames(1);
+        t.frames.texts().iter().any(|run| run.text == "No problems")
+    })
 }
 
 /// How many controls are called `name`, and nothing more.
@@ -139,7 +147,7 @@ fn a_path_that_begins_elsewhere_is_found_and_repaired() {
     fix(&mut t);
     assert_eq!(t.app.session.font().unwrap().glyph("o").unwrap().layers, good.layers);
     assert_eq!(steps(&t), before + 1);
-    assert!(shows(&mut t, "No problems"));
+    assert!(no_problems(&mut t));
 }
 
 /// Bold has the triangle beside the box first, in o and in h, and a shape more in n: that one has to be drawn. o is
@@ -452,10 +460,14 @@ fn a_calculated_style_becomes_a_master_and_is_calculated_again() {
     assert_eq!(drawings(&t).len(), 2);
     assert_eq!(t.app.session.font().unwrap().instances.len(), 1, "the style stays");
     assert_eq!(steps(&t), before + 2);
-    // The font starts from Regular.
+    let goes = |t: &mut TestApp| {
+        let all = t.ok("ui.elements", json!({"limit": 1000}));
+        all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Delete Master").unwrap()["enabled"] == true
+    };
+    click(&mut t, "Master Bold");
+    assert!(goes(&mut t));
     click(&mut t, "Master Regular");
-    click(&mut t, "Delete Master");
-    assert_eq!((drawings(&t).len(), steps(&t)), (2, before + 2));
+    assert!(!goes(&mut t), "the font starts from it");
 }
 
 /// The new master is what the two beside it blend to, and is the one that is selected.
@@ -505,6 +517,21 @@ fn a_copy_of_a_master_has_a_place_of_its_own() {
 }
 
 #[test]
+fn a_master_gets_another_name_in_its_row() {
+    let mut t = list("masters", 2);
+    let before = steps(&t);
+    pick(&mut t, "Panel Menu", "Rename Master");
+    t.frames(4);
+    // The field has the keyboard.
+    chord(&mut t, "a");
+    t.ok("ui.text", json!({"text": "Heavy"}));
+    key(&mut t, "Return", json!({}));
+    t.frames(3);
+    assert_eq!((drawings(&t)[1].0.as_str(), steps(&t)), ("Heavy", before + 1));
+    assert!(!shows(&mut t, "Rename Master"), "the row is back");
+}
+
+#[test]
 fn a_style_gets_a_name_a_class_and_a_place() {
     let mut t = list("styles", 1);
     let before = steps(&t);
@@ -536,6 +563,15 @@ fn a_style_stays_out_of_the_files_and_goes_to_another_place_in_the_list() {
     assert_eq!(steps(&t), before + 2);
     click(&mut t, "Delete Style");
     assert_eq!(styles(&t), [("Medium".to_string(), false)]);
+}
+
+/// The font calls its second axis Breadth.
+#[test]
+fn a_registered_axis_has_its_usual_name_in_the_location_of_a_master() {
+    let mut t = list("masters", 0);
+    t.app.session = two_axes();
+    t.frames(3);
+    assert_eq!((numbers(&mut t, "Weight").len(), numbers(&mut t, "Width").len()), (1, 1));
 }
 
 /// A press on the map selects, a drag only looks: neither changes the font.
@@ -720,7 +756,7 @@ fn a_point_that_breaks_between_the_drawings_is_found_and_smoothed() {
     assert_eq!(steps(&t), before, "somebody has to look at it");
     fix(&mut t);
     assert_eq!(steps(&t), before + 1);
-    assert!(shows(&mut t, "No problems"));
+    assert!(no_problems(&mut t));
 }
 
 #[test]

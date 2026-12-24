@@ -3,7 +3,7 @@
 //!
 //! | Command | Does |
 //! |---|---|
-//! | `window.kerning {open?, select?, direction?, edit?}` | shows or hides the Kerning window; `select` sets the selected rows, `direction` the writing direction it lists, `edit` the cell edited in place |
+//! | `window.kerning {open?, select?, direction?, edit?}` | shows or hides the Kerning window; `select` sets the selected rows, `direction` the writing direction it lists, `edit` the cell edited in place. The window with places opens Edit with its panel Kerning instead; what is asked of the list goes to the Kerning Table while that shows |
 //! | `kerning.filterPairs {term?, match?, kind?, side?, selectedGlyphsOnly?}` | sets the search term and options |
 //! | `kerning.resetFilter` | returns the search options to their defaults; the term stays |
 //! | `kerning.sortPairs {column, descending?}` | sorts the list by a column |
@@ -33,6 +33,7 @@ use super::commands::{Module, UiCommand};
 use super::dock::PanelId;
 use crate::app::GlyphCraftApp;
 use crate::app::models::kerning_window::AllRows;
+use crate::places::edit::frame::panels::PAIRS;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -534,6 +535,11 @@ fn window(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String>
             Some(Some((row_id(text("left")?, text("right")?), column)))
         }
     };
+    // The window with places has Edit's panel Kerning for this one. The table that opens from there asks for its rows here.
+    let of_list = direction.is_some() || all || select.is_some() || edit.is_some();
+    if app.places.is_some() && !(of_list && shows(app)) {
+        crate::places::commands::panel(app, PAIRS, Some(open))?;
+    }
     // A cell stays open only in the list it was opened in.
     if !open || direction.is_some() || all || select.is_some() {
         app.view.kerning.editing = None;
@@ -546,7 +552,9 @@ fn window(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String>
         app.view.kerning.direction = direction;
         app.view.kerning.all = None;
     }
-    crate::shell::dock::show_window(&mut app.view.workspace, PanelId::KerningWindow, open, app.view.canvas.rect);
+    if app.places.is_none() {
+        crate::shell::dock::show_window(&mut app.view.workspace, PanelId::KerningWindow, open, app.view.canvas.rect);
+    }
     if all {
         let kerning = &mut app.view.kerning;
         kerning.all = scope;

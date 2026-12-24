@@ -1,19 +1,21 @@
 //! The pages on the desk: their paragraphs, where each line stands on the paper, and what is drawn of them.
 //!
 //! A page is measured in points of the paper: sizes, columns and margins are those of the print. Only drawing knows how
-//! large the paper shows, so a zoom sets nothing again.
+//! large the paper shows, so a zoom sets nothing again, and [`printed`] gives the printer the same lines.
+
+mod printed;
 
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Color32, Id, Painter, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align2, Color32, Painter, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+use glyphcraft_engine::cmd::proof::MAX_PLACED_SHEETS;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_textlayout::WidthCache;
 use glyphcraft_textlayout::preview::{FALLBACK_RAISE, Source};
 use glyphcraft_textlayout::shaping::FeatureSetting;
-use serde_json::json;
 
 use super::lacking::{self, Lacking};
 use super::set::{self, Letter, Room, SetLine, Setting, sooner};
@@ -27,11 +29,8 @@ use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, part, size};
 use crate::places::{PlaceCx, Seen};
 
-/// How large the text of a page is beside the size one sets: the headline, a style, a language, a pair.
+/// How large the headline of a text is beside the size one sets.
 const HEAD: f32 = 2.4;
-const STYLE: f32 = 2.0;
-const LANGUAGE: f32 = 1.3;
-const PAIR: f32 = 1.7;
 /// The sizes of a waterfall, in points.
 const WATERFALL: [f32; 10] = [8.0, 9.0, 10.0, 12.0, 14.0, 18.0, 24.0, 36.0, 48.0, 72.0];
 /// Most characters of a headline; a longer first paragraph is text. And those of a line of the waterfall and of a style.
@@ -42,14 +41,15 @@ const STYLE_MOST: usize = 110;
 const NEAR: usize = 24;
 /// Most paragraphs of a page, and most sheets of paper.
 const MAX_BLOCKS: usize = 400;
-const MAX_SHEETS: usize = 500;
+const MAX_SHEETS: usize = MAX_PLACED_SHEETS;
 /// Most times a sample text is set again to fill the first sheet.
 const ROUNDS: usize = 60;
 
 /// The margin of the paper, and the gap between two columns, in points of the paper.
 const MARGIN: f32 = 34.0;
 const GAP: f32 = 19.0;
-/// The room for the name over a paragraph and for the size or the letter beside one, and how large both are written.
+/// The room for the name over a paragraph and for the size or the letter beside one, and how large both are written; what
+/// stands beside a line is no larger than the line is high.
 const TITLE: f32 = 12.0;
 const NOTE_ROOM: f32 = 24.0;
 const NOTE: f32 = 7.0;
@@ -59,9 +59,7 @@ const AFTER: f32 = 0.7;
 const MIDDLE: f32 = 0.3;
 const OVER: f32 = 0.85;
 const UNDER: f32 = 0.3;
-/// The glyph table: its columns beside two for each column of text, the glyph as a part of its cell, and the height of the
-/// cell in ems of the glyph.
-const CELLS: usize = 8;
+/// The glyph table: the glyph as a part of its cell, and the height of the cell in ems of the glyph.
 const CELL_GLYPH: f32 = 0.52;
 const CELL_LINE: f32 = 1.6;
 /// How far a line that does not wrap may go over the end of its room, in font units.
@@ -191,7 +189,8 @@ impl Flow {
         if block.wraps && self.y > MARGIN {
             self.go(AFTER * block.size, block.full);
         }
-        Piece { setting, block: Some(nth), size: block.size, lines, spots, note: block.note.clone(), title, cell: None }
+        let (note, note_size) = (block.note.clone(), NOTE.min(high));
+        Piece { setting, block: Some(nth), size: block.size, lines, spots, note, note_size, title, cell: None }
     }
 }
 
@@ -205,6 +204,8 @@ pub struct Piece {
     /// Where the lines stand, sheet after sheet. The last ones have no place where the paper ends.
     spots: Vec<Spot>,
     note: String,
+    /// How large that is written, in points.
+    note_size: f32,
     /// What stands above it, and the upper left corner of its room.
     title: Option<(String, Spot)>,
     /// The size of a cell of the glyph table: each line is a glyph in the middle of one.
@@ -267,6 +268,15 @@ impl Sheet {
         Sheet { key, pieces, pages: last + 1 }
     }
 
+    /// Whether the letter at `at` is a space between words, which leads nowhere.
+    fn is_gap(&self, at: Mark) -> bool {
+        let of = |piece: &Piece| {
+            let letter = piece.lines.get(at.line)?.letters.get(at.letter)?;
+            self.key.blocks.get(piece.block?)?.text.chars().nth(letter.item)
+        };
+        self.pieces.get(at.piece).and_then(of).is_some_and(char::is_whitespace)
+    }
+
     /// The word the letter at `at` stands in, and its place there.
     fn word_at(&self, at: Mark) -> Option<(String, usize)> {
         let piece = self.pieces.get(at.piece)?;
@@ -287,7 +297,8 @@ fn paragraphs(view: &View, key: &Key, old: Option<Sheet>) -> Vec<Piece> {
     }
     let features: Vec<FeatureSetting> = settings_of(&key.features);
     let em = view.em();
-    let mut flow = Flow::new(key.paper, key.columns);
+    let columns = whole_columns(view, key, &features);
+    let mut flow = Flow::new(key.paper, columns);
     let mut pieces = Vec::new();
     for (i, setting) in key.settings.iter().enumerate() {
         let cache = WidthCache::new();
@@ -300,7 +311,8 @@ fn paragraphs(view: &View, key: &Key, old: Option<Sheet>) -> Vec<Piece> {
                 let width = f64::from((flow.room(block.full) - beside).max(1.0)) * em / f64::from(block.size.max(1.0));
                 let mut lines = set::set(view, setting, &cache, &block.text, Room { width, wraps: block.wraps }, &features);
                 if !block.wraps {
-                    lines.iter_mut().for_each(|line| cut(line, width));
+                    let text: Vec<char> = block.text.chars().collect();
+                    lines.iter_mut().for_each(|line| cut(line, width, &text));
                 }
                 Rc::new(lines)
             });
@@ -333,14 +345,46 @@ fn fill(flow: &mut Flow, pieces: &mut Vec<Piece>, key: &Key) {
     }
 }
 
-/// Leaves out what goes over the end of a line's room.
-fn cut(line: &mut SetLine, width: f64) {
-    let all = line.letters.len();
-    line.letters.retain(|letter| letter.x > -SLACK && letter.x + letter.advance < width + SLACK);
-    if line.letters.len() < all {
-        let last = line.letters.iter().map(|letter| letter.item).max();
-        line.text = last.map_or_else(String::new, |last| line.text.chars().take(last.saturating_add(1)).collect());
+/// The columns of the page: fewer than one set where the first word of a line that does not wrap has no room in one.
+fn whole_columns(view: &View, key: &Key, features: &[FeatureSetting]) -> usize {
+    if key.columns < 2 {
+        return key.columns;
     }
+    let em = view.em();
+    let endless = Room { width: 0.0, wraps: false };
+    let mut need = 0.0_f64;
+    for setting in &key.settings {
+        let cache = WidthCache::new();
+        for block in key.blocks.iter().filter(|block| !block.wraps && !block.full) {
+            let beside = if block.note.is_empty() { 0.0 } else { f64::from(NOTE_ROOM) };
+            let first: Vec<&str> = block.text.lines().filter_map(|line| line.split_whitespace().next()).collect();
+            for line in set::set(view, setting, &cache, &first.join("\n"), endless, features) {
+                let (from, to) = line.span();
+                need = need.max(beside + (to - from) * f64::from(block.size) / em);
+            }
+        }
+    }
+    let fits = |columns: &usize| need <= f64::from(Flow::new(key.paper, *columns).wide);
+    (2..=key.columns).rev().find(fits).unwrap_or(1)
+}
+
+/// Leaves out the words of a line that go over the end of its room; of the first word only the letters that do. `text` is
+/// that of the paragraph.
+fn cut(line: &mut SetLine, width: f64, text: &[char]) {
+    let over = |letter: &Letter| letter.x <= -SLACK || letter.x + letter.advance >= width + SLACK;
+    let gap = |item: usize| text.get(item).is_none_or(|c| c.is_whitespace());
+    let Some(out) = line.letters.iter().filter(|letter| over(letter) && !gap(letter.item)).map(|letter| letter.item).min() else { return };
+    let first = line.letters.iter().map(|letter| letter.item).min().unwrap_or(out);
+    let word = (first..out).rev().take_while(|item| !gap(*item)).last().unwrap_or(out);
+    if (first..word).any(|item| !gap(item)) {
+        line.letters.retain(|letter| letter.item < word);
+    } else {
+        line.letters.retain(|letter| !over(letter));
+    }
+    let last = line.letters.iter().map(|letter| letter.item).max();
+    let end = if last.is_some_and(|last| last < word) { word } else { last.map_or(first, |last| last.saturating_add(1)) };
+    let kept: String = text.get(first..end).unwrap_or_default().iter().filter(|c| !c.is_control()).collect();
+    line.text = kept.trim_end().to_string();
 }
 
 /// The glyph table: every glyph of the font in a cell, in the order of Glyphs.
@@ -350,7 +394,7 @@ fn cells(view: &View, key: &Key) -> Vec<Piece> {
         return Vec::new();
     }
     let [wide, high] = key.paper;
-    let across = CELLS + 2 * key.columns;
+    let across = key.columns.max(1);
     let cell = (wide - 2.0 * MARGIN).max(1.0) / across as f32;
     let size = cell * CELL_GLYPH;
     let line = size * CELL_LINE;
@@ -364,7 +408,8 @@ fn cells(view: &View, key: &Key) -> Vec<Piece> {
         let letter = Letter { source: Source::Glyph(Arc::clone(&entry.name)), item: 0, x: 0.0, y: 0.0, advance: 0.0 };
         lines.push(SetLine { letters: vec![letter], text: view.doc.show(&entry.name) });
     }
-    vec![Piece { setting: 0, block: None, size, lines: Rc::new(lines), spots, note: String::new(), title: None, cell: Some([cell, line]) }]
+    let lines = Rc::new(lines);
+    vec![Piece { setting: 0, block: None, size, lines, spots, note: String::new(), note_size: NOTE, title: None, cell: Some([cell, line]) }]
 }
 
 /// The word around the character `at` of `text`, with a slash as Edit's texts write it, and the place of the character in it.
@@ -410,7 +455,7 @@ impl Proof {
         let key = MadeKey {
             page: self.page,
             wording: self.wording,
-            points: self.points,
+            points: self.points(),
             text,
             // Only the pairs follow the kerning of the held style.
             kerning: (self.page == Page::Kerning).then(|| (doc.id, doc.revision, master.to_string())),
@@ -421,7 +466,7 @@ impl Proof {
         {
             return Rc::clone(&made.blocks);
         }
-        let size = self.points as f32;
+        let size = self.points() as f32;
         let phrase = texts::phrase(&key.text, self.wording != Wording::Own);
         let set = |text: String, size: f32, full: bool| Block { text, size, full, wraps: true, ..Block::default() };
         let mut blocks = match self.page {
@@ -432,10 +477,11 @@ impl Proof {
             Page::Text => blocks(&key.text, size),
             Page::Sizes => waterfall(&texts::beginning(&phrase, LINE_MOST)),
             Page::Glyphs => Vec::new(),
-            Page::Styles => vec![set(texts::beginning(&phrase, STYLE_MOST), STYLE * size, true)],
-            Page::Kerning => vec![set(pairs::text(doc, &words, master), PAIR * size, false)],
+            Page::Styles => vec![set(texts::beginning(&phrase, STYLE_MOST), size, true)],
+            // Each pair has a line, and no line goes on in the next.
+            Page::Kerning => vec![Block { text: pairs::text(doc, &words, master), size, ..Block::default() }],
             Page::Languages => {
-                let one = |(id, text): (&str, &str)| Block { title: id.to_string(), ..set(text.to_string(), LANGUAGE * size, true) };
+                let one = |(id, text): (&str, &str)| Block { title: id.to_string(), ..set(text.to_string(), size, true) };
                 texts::spoken(&words).into_iter().map(one).collect()
             }
         };
@@ -464,12 +510,7 @@ impl Proof {
             blocks: self.blocks(cx),
             settings,
             paper: self.format.points(),
-            columns: match self.page {
-                Page::Text | Page::Glyphs => self.columns,
-                // Pairs are short.
-                Page::Kerning => 2 * self.columns,
-                Page::Sizes | Page::Styles | Page::Languages => 1,
-            },
+            columns: self.columns(),
             lead: (self.lead / 100.0) as f32,
             features: self.features.iter().map(|(t, on)| (t.clone(), *on)).collect(),
             left_out,
@@ -566,7 +607,8 @@ impl Proof {
                         painter.rect_stroke(area, 0.0, Stroke::new(1.0, paper.note.gamma_multiply(part::OFF)), StrokeKind::Middle);
                     }
                     if l == 0 && !piece.note.is_empty() {
-                        say_on(painter, start - vec2(NOTE_ROOM * px, 0.0), Align2::LEFT_BOTTOM, &piece.note, small.clone(), paper.note);
+                        let small = font((piece.note_size * px).max(1.0));
+                        say_on(painter, start - vec2(NOTE_ROOM * px, 0.0), Align2::LEFT_BOTTOM, &piece.note, small, paper.note);
                     }
                     for (i, letter) in line.letters.iter().enumerate() {
                         let mut x = start.x + letter.x as f32 * scale;
@@ -581,6 +623,7 @@ impl Proof {
                         let across = if piece.cell.is_some() { area.x_range() } else { (x..=x + wide).into() };
                         if pointer.is_some_and(|q| clip.contains(q) && area.y_range().contains(q.y) && across.contains(q.x))
                             && let Source::Glyph(name) = &letter.source
+                            && !sheet.is_gap(on)
                         {
                             under = Some((on, piece.setting, name.clone()));
                         }
@@ -641,37 +684,6 @@ impl Proof {
             cx.open_in_edit(seen);
         }
     }
-
-    /// The page as the Print dialog takes it, and whether all of it fits there.
-    pub(super) fn runs(&mut self, cx: &PlaceCx<'_>) -> (Vec<serde_json::Value>, bool) {
-        /// What the dialog takes, with room to spare.
-        const MAX_BYTES: usize = 15_000;
-        const MAX_PARAGRAPHS: usize = 120;
-        let blocks = self.blocks(cx);
-        let features: Vec<String> = self.features.iter().map(|(t, on)| if *on { t.clone() } else { format!("-{t}") }).collect();
-        // To a tenth of a point, in the sizes the dialog takes.
-        let points = |size: f32| ((f64::from(size) * 10.0).round() / 10.0).clamp(4.0, 720.0);
-        let space = cx.view.doc.letter(' ').is_some();
-        let sheet = self.sheet.as_ref().filter(|sheet| Rc::ptr_eq(&sheet.key.blocks, &blocks));
-        let pieces = sheet.map(|sheet| sheet.pieces.as_slice()).unwrap_or_default();
-        let (mut runs, mut bytes, mut whole) = (Vec::new(), 0usize, true);
-        for (i, block) in blocks.iter().enumerate() {
-            // Of a line that does not wrap, what shows of it.
-            let line = pieces.iter().find(|piece| !block.wraps && piece.block == Some(i)).and_then(|piece| piece.lines.first());
-            let text = line.map_or(block.text.as_str(), |line| line.text.as_str());
-            bytes = bytes.saturating_add(text.len() + 4);
-            if i >= MAX_PARAGRAPHS || bytes > MAX_BYTES {
-                whole = false;
-                break;
-            }
-            // Runs follow each other in a line: each ends its own, and a small empty line makes the gap.
-            runs.push(json!({ "text": format!("{text}\n"), "size": points(block.size), "features": features }));
-            if space && block.wraps {
-                runs.push(json!({ "text": " \n", "size": points(block.size * AFTER) }));
-            }
-        }
-        (runs, whole)
-    }
 }
 
 /// Draws a letter with its origin at `(x, y)`; one the font lacks in the window's own face.
@@ -694,11 +706,6 @@ fn draw(
     }
 }
 
-/// The id of the field one's own text is typed in.
-pub fn field(slot: Id) -> Id {
-    slot.with("proof text")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -711,6 +718,25 @@ mod tests {
         assert_eq!(sizes("Head\r\n\r\nText"), [head, text]);
         assert_eq!(sizes(&format!("{}\n\nb", "long ".repeat(30))), [text; 2], "a long first paragraph is no headline");
         assert!(blocks(" \n\n\n", 10.0).is_empty());
+    }
+
+    /// A line without room for all of its words ends with a whole one; a first word that is too long ends where the room does.
+    #[test]
+    fn a_line_is_cut_between_its_words() {
+        let text: Vec<char> = "ab cde".chars().collect();
+        let line = |x: &dyn Fn(usize) -> f64| SetLine {
+            letters: (0..text.len()).map(|item| Letter { source: Source::Fallback('x'), item, x: x(item), y: 0.0, advance: 10.0 }).collect(),
+            text: "ab cde".to_string(),
+        };
+        for (width, says) in [(60.0, "ab cde"), (45.0, "ab"), (20.0, "ab"), (15.0, "a")] {
+            let mut across = line(&|item| 10.0 * item as f64);
+            cut(&mut across, width, &text);
+            assert_eq!(across.text, says, "{width}");
+            // From right to left it ends at the left.
+            let mut back = line(&|item| width - 10.0 * (item + 1) as f64);
+            cut(&mut back, width, &text);
+            assert_eq!(back.text, says, "{width} from the right");
+        }
     }
 
     /// Lines go down a column, to the next column and to the next sheet; what goes over all columns begins under them.

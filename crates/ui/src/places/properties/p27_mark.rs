@@ -4,17 +4,20 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::{Rect, Ui};
+use egui::{Color32, Painter, Rect, Ui, pos2};
 
 use super::{Of, Thing};
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{self, Button, HeadIcon, Kind, Number, Section, Strip, StripPick, Turn};
 use crate::places::marks::cells;
 use crate::places::marks::edit::{self, Grab};
-use crate::places::marks::known::{Keeper, Known, live};
+use crate::places::marks::known::{Keeper, Known, compose_by, live};
 use crate::places::marks::ready::whole;
 use crate::places::marks::{MarksWords, every_master};
 use crate::places::shared::cell;
+use crate::places::shared::ink::Ink;
+use crate::places::shared::line::Stage;
+use crate::places::shared::store::View;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::Look;
 use crate::places::{PlaceCx, Seen};
@@ -57,15 +60,17 @@ impl Form {
         let shown = composed(&known, cx, &base, mark).unwrap_or_else(|| Arc::clone(&base));
         let (view, ink) = (&cx.view, cx.ink);
         let paint = |ui: &Ui, room: Rect| {
-            let look = Look::of(ui);
-            cell::fitted(ui.painter(), look, view, ink, &shown, (room, room.height() / view.em() as f32), look.ink);
+            let scale = room.height() * 0.75 / view.em() as f32;
+            let stands = cell::Cell { room, base: room.bottom() - room.height() * 0.2, scale };
+            put_together(ui.painter(), view, ink, &known, &weight, (&base, mark), stands, Look::of(ui).ink);
         };
         panel::what(ui, Kind::Paint(&paint), &shown, &at, Vec::new());
 
         self.anchor(ui, cx, &words, &known, &weight, "p27.base", &base, &at);
         self.anchor(ui, cx, &words, &known, &weight, "p27.mark", mark, &by);
 
-        // Every mark that sits on the glyph, shown as the glyph the two make where the font has it.
+        // Every mark that sits on the glyph, put together at the anchors and called by the glyph the two make, where the font
+        // has it.
         let (names, marks): (Vec<Arc<str>>, Vec<Arc<str>>) = cells::listed(&known)
             .iter()
             .map(|m| cells::form(&known, m, &base))
@@ -75,8 +80,16 @@ impl Form {
         if !names.is_empty() {
             let title = words.marks_section.as_str().replace("{glyph}", &base);
             let picked = &mut self.picked;
+            let on = composed(&known, cx, &base, mark).unwrap_or_else(|| Arc::clone(mark));
             Section::new("p27.marks", &title).show(ui, cx, |ui, cx| {
-                if let Some(StripPick::Glyph(name)) = Strip::new("p27.strip", &names).on(Some(&shown)).wrap().show(ui, &cx.view, cx.ink) {
+                let (view, ink) = (&cx.view, cx.ink);
+                let colour = Look::of(ui).ink;
+                let paint = |painter: &Painter, nth: usize, stands: cell::Cell| {
+                    if let Some(mark) = marks.get(nth) {
+                        put_together(painter, view, ink, &known, &weight, (&base, mark), stands, colour);
+                    }
+                };
+                if let Some(StripPick::Glyph(name)) = Strip::new("p27.strip", &names).on(Some(&on)).drawn(&base, &paint).wrap().show(ui, view, ink) {
                     *picked = names.iter().position(|n| *n == name).and_then(|i| marks.get(i)).cloned();
                 }
             });
@@ -157,6 +170,28 @@ impl Form {
         {
             cx.edit(command);
         }
+    }
+}
+
+/// `base` with `mark` where their anchors put it, as the grid of Marks draws the two, in the middle of the room.
+#[allow(clippy::too_many_arguments)]
+fn put_together(
+    painter: &Painter,
+    view: &View,
+    ink: &Ink,
+    known: &Known,
+    weight: &Weight,
+    (base, mark): (&Arc<str>, &Arc<str>),
+    at: cell::Cell,
+    colour: Color32,
+) {
+    let letter = view.get(base);
+    let stage = Stage { origin: pos2(at.room.center().x - letter.width as f32 * at.scale / 2.0, at.base), scale: at.scale };
+    ink.letter(painter, &letter, stage.origin, at.scale, colour);
+    let spots = |glyph: &str| live(&view.doc.font, &known.data, weight, glyph);
+    let names = [Arc::clone(base), Arc::clone(mark)];
+    if let Some(put) = compose_by(&names, &spots).and_then(|puts| puts.into_iter().nth(1)) {
+        ink.letter(painter, &view.get(&put.name), stage.point(put.dx, put.dy), at.scale, colour);
     }
 }
 

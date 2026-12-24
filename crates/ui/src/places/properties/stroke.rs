@@ -17,7 +17,9 @@ use super::nodes::every;
 use crate::app::models::palette::StrokeModel;
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
-use crate::places::kit::panel::{Button, Choice, HeadIcon, IconButton, List, Number, Section, Segment, Turn, follow, one, row, segments, switch};
+use crate::places::kit::panel::{
+    Button, Choice, HeadIcon, IconButton, List, Number, Section, Segment, Turn, follow, one, row, salted, segments, switch,
+};
 use crate::places::tokens::part;
 
 craft::ui::words! {
@@ -149,7 +151,7 @@ fn plain(ui: &mut Ui, cx: &mut PlaceCx<'_>, lines: &Lines<'_>, stroke: &StrokeMo
                 Segment::icon("square", Icon::CapSquare, words.square.as_str()),
             ];
             // Both rows have the same three.
-            let cap = ui.push_id(key, |ui| segments(ui, rect, now.as_deref(), &caps)).inner;
+            let cap = salted(ui, key, |ui| segments(ui, rect, now.as_deref(), &caps));
             if let Some(cap) = cap {
                 act = Some(lines.set(json!({ key: cap })));
             }

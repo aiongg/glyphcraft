@@ -67,9 +67,11 @@ const DEFAULT_STEP: f64 = 5.0;
 /// measure (`docs/plans/M13.md` § "M13.21c") the smallest differences from the sources' values among
 /// the shares that agree in sign in at least 80% of pairs of every master.
 const KERN_DEPTH_SHARE: f64 = 0.20;
-/// Clipping depth of Build Kerning Groups by default, as a share of the master's x-height. On the
-/// corpus measure shares from 10% to 50% did about equally well; 10% and 20% lead by little.
-const GROUP_DEPTH_SHARE: f64 = 0.20;
+/// Clipping depth of Build Kerning Groups and of the glyphs with a similar side by default, as a share of the master's
+/// x-height: past the serifs. At half of it a serif covers most of the depth, and H and X, or U and V, count as alike.
+pub const GROUP_DEPTH_SHARE: f64 = 0.40;
+/// How far the sides of two glyphs of one group may differ by default, as a share of the em.
+pub const GROUP_DIFFERENCE: f64 = 0.015;
 /// Largest `depthShare`, in x-heights.
 const MAX_DEPTH_SHARE: f64 = 10.0;
 /// Auto-kerning values are rounded to this many units by default.
@@ -109,7 +111,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Build Kerning Groups…",
             ["Font", "Kerning"],
             None,
-            "{maxDifference: units, glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master; the largest difference counts), side?: \"left\" | \"right\" | \"both\" (default both), replaceExisting?: bool (default false: glyphs that have a group on a side keep it), step?: units between profile samples (default 5), depth?: units each profile is clipped to, depthShare?: the same as a share of each master's x-height (give one of the two, default 0.2), apply?: bool (default false: only propose)} group glyphs whose side profiles match: per row, each profile's depth inward from its extreme (clipped); two glyphs differ by the root mean square of the depth differences over the band (rows inside the x-height or cap height where only one has ink count as the full depth). In glyph order each glyph joins the closest group whose members all differ from it by at most maxDifference, else starts one. Lowercase and capitals with figures are never mixed. Groups of two or more glyphs are named after their first member (with `.2`, `.3`… when that name is taken); a glyph left alone keeps what it has. Locked glyphs are skipped → {groups: {left?: [{name, glyphs}], right?: [{name, glyphs}]}, glyphs: [names changed], skipped: [{glyph, side?, reason}]}",
+            "{maxDifference?: units (default 1.5% of the em), glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master; the largest difference counts), side?: \"left\" | \"right\" | \"both\" (default both), replaceExisting?: bool (default false: glyphs that have a group on a side keep it), step?: units between profile samples (default 5), depth?: units each profile is clipped to, depthShare?: the same as a share of each master's x-height (give one of the two, default 0.4), apply?: bool (default false: only propose)} group glyphs whose side profiles match: per row, each profile's depth inward from its extreme (clipped); two glyphs differ by the root mean square of the depth differences over the band (rows inside the x-height or cap height where only one has ink count as the full depth). In glyph order each glyph joins the closest group whose members all differ from it by at most maxDifference, else starts one. Lowercase and capitals with figures are never mixed. Groups of two or more glyphs are named after their first member (with `.2`, `.3`… when that name is taken); a glyph left alone keeps what it has. Locked glyphs are skipped → {groups: {left?: [{name, glyphs}], right?: [{name, glyphs}]}, glyphs: [names changed], skipped: [{glyph, side?, reason}]}",
             has_doc,
             build_groups
         )
@@ -162,6 +164,11 @@ fn clipping(p: &Params, default: f64) -> Result<(Option<f64>, f64)> {
         return Err(p.bad("give `depth` or `depthShare`, not both"));
     }
     Ok((depth, share.unwrap_or(default)))
+}
+
+/// How far two sides may differ: `maxDifference` in units, else [`GROUP_DIFFERENCE`] of the em.
+fn allowed(p: &Params, font: &Font) -> Result<f64> {
+    Ok(opt_in(p, "maxDifference", 0.0..=MAX_COORDINATE)?.unwrap_or_else(|| GROUP_DIFFERENCE * f64::from(font.units_per_em)))
 }
 
 /// Capitals and figures use the cap-height band, the rest the x-height band.
@@ -843,6 +850,16 @@ impl Candidate {
     }
 }
 
+/// How far two rows differ: `a` with whether it lies in the core of the band, and `b`. `None` where nothing is compared:
+/// neither has ink, or only one has outside of the core.
+fn row_difference((a, core): (Option<f64>, bool), b: Option<f64>, depth: f64) -> Option<f64> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some((x - y).abs()),
+        (None, None) => None,
+        _ => core.then_some(depth),
+    }
+}
+
 /// The difference between two candidates: the root mean square of their depth differences,
 /// the largest over the masters.
 fn difference(a: &Candidate, b: &Candidate, depths: &[f64]) -> f64 {
@@ -850,13 +867,7 @@ fn difference(a: &Candidate, b: &Candidate, depths: &[f64]) -> f64 {
     for ((ra, rb), depth) in a.rows.iter().zip(&b.rows).zip(depths) {
         let mut sum = 0.0;
         let mut n = 0usize;
-        for ((da, core), (db, _)) in ra.iter().zip(rb) {
-            let d = match (da, db) {
-                (Some(x), Some(y)) => (x - y).abs(),
-                (None, None) => continue,
-                _ if *core => *depth,
-                _ => continue,
-            };
+        for d in ra.iter().zip(rb).filter_map(|(a, (b, _))| row_difference(*a, *b, *depth)) {
             sum += d * d;
             n += 1;
         }
@@ -882,7 +893,6 @@ pub(super) fn group_name(glyph: &str) -> String {
 
 fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("kerning.buildGroups", v)?;
-    let max_difference = opt_in(&p, "maxDifference", 0.0..=MAX_COORDINATE)?.ok_or_else(|| p.bad("`maxDifference` is required"))?;
     let sides: Vec<GroupSide> = match p.opt_str("side")? {
         None | Some("both") => vec![GroupSide::Left, GroupSide::Right],
         Some("left") => vec![GroupSide::Left],
@@ -895,6 +905,7 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
     let (depth, share) = clipping(&p, GROUP_DEPTH_SHARE)?;
     let data = s.glyph_data()?;
     let font = s.font()?;
+    let max_difference = allowed(&p, font)?;
     let mut names = match p.opt_glyphs("glyphs", font)? {
         Some(n) if n.is_empty() => return Err(p.bad("`glyphs` is empty")),
         Some(n) => n,

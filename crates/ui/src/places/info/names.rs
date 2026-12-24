@@ -25,6 +25,7 @@ craft::ui::words! {
         untitled: "glyphcraftInfoNames.untitled" = "Untitled";
         postscript: "glyphcraftInfoNames.postscript" = "PostScript name";
         language: "glyphcraftInfoNames.language" = "Language";
+        find_language: "glyphcraftInfoNames.findLanguage" = "Find Language";
         every_language: "glyphcraftInfoNames.everyLanguage" = "All languages";
         styles: "glyphcraftInfoNames.styles" = "Styles";
         style: template "glyphcraftInfoNames.style" = "Name of {style}";
@@ -212,9 +213,10 @@ fn family(ui: &mut Ui, cx: &mut PlaceCx<'_>, shown: &mut Shown, fields: &mut Fie
     let all = languages(&doc.font, |name| list.usual_name(name));
     let every = Choice::new(None, words.every_language.as_str());
     let choices: Vec<Choice<Option<String>>> =
-        std::iter::once(every).chain(all.into_iter().map(|(tag, name)| Choice::new(Some(tag.to_string()), name))).collect();
+        std::iter::once(every).chain(all.into_iter().map(|(tag, name)| Choice::new(Some(tag.to_string()), name).note(tag))).collect();
     let name = words.language.as_str();
-    if let Some(picked) = fields.list_row(ui, "language", (name, name), Some(&shown.language), &choices) {
+    let languages = List::new(name, Some(&shown.language), &choices).find(words.find_language.as_str());
+    if let Some(picked) = fields.list_row(ui, "language", name, languages) {
         shown.language = picked;
     }
 }
@@ -309,7 +311,9 @@ fn styles(ui: &mut Ui, cx: &mut PlaceCx<'_>, language: Option<&str>, fields: &mu
         let wrong = names.iter().find(|n| n.index == index).filter(|_| style.exports).and_then(|named| fault(named, words));
         if ui.is_rect_visible(row) {
             let (place, lists) = cells(row);
-            ui.push_id(("style", index), |ui| {
+            {
+                // `push_id` would take a row of its own.
+                let ui = &mut ui.new_child(egui::UiBuilder::new().id_salt(("style", index)).max_rect(row));
                 let title = words.style.fill(&[("style", style.name.as_str())]);
                 let (now, placeholder) = match language {
                     Some(tag) => (text_in(&style.properties, "styleNames", tag).unwrap_or_default(), style.name.as_str()),
@@ -341,7 +345,7 @@ fn styles(ui: &mut Ui, cx: &mut PlaceCx<'_>, language: Option<&str>, fields: &mu
                         fields.run(cx, &key, "font.instance.set", link(*which, index, style, &base));
                     }
                 }
-            });
+            }
         }
         if let Some(wrong) = &wrong {
             fields::lines(ui, wrong, look.bad);

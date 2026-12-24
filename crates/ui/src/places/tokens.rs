@@ -323,6 +323,10 @@ pub mod part {
     pub fn field() -> f32 {
         26.0 + grown()
     }
+    /// The room craft's field keeps before its text.
+    pub fn field_room() -> f32 {
+        SIZES.get().field_room
+    }
     /// A field of `lines` lines.
     pub fn long(lines: usize) -> f32 {
         field() + lines.saturating_sub(1) as f32 * super::size::line(LINE)
@@ -333,6 +337,10 @@ pub mod part {
     }
     pub fn layer() -> f32 {
         30.0 + grown()
+    }
+    /// The row of a font file, with a sample of it.
+    pub fn file() -> f32 {
+        46.0 + grown()
     }
     pub fn over_list() -> f32 {
         26.0 + grown()
@@ -367,6 +375,8 @@ pub mod part {
     }
     pub const STRIP_LEAST: f32 = 26.0;
     pub const STRIP_GLYPH: f32 = 20.0;
+    /// The glyphs a row of a list has in place of words.
+    pub const ROW_GLYPH: f32 = 14.0;
 
     /// A line of words in a field of several lines.
     const LINE: f32 = 18.0;
@@ -444,6 +454,8 @@ pub struct Sizes {
     pub row: f32,
     pub line: f32,
     pub words: f32,
+    /// The room craft's field keeps before its text.
+    pub field_room: f32,
 }
 
 impl Sizes {
@@ -460,6 +472,7 @@ impl Sizes {
         row: 0.0,
         line: 0.0,
         words: 0.0,
+        field_room: 6.0,
     };
 
     /// The row of the tabs over a panel.
@@ -485,6 +498,7 @@ impl Sizes {
             row: grown(|p| p.size.row.item),
             line: grown(|p| p.size.row.text),
             words: grown(|p| p.typography.body.size),
+            field_room: now.space.pad.control,
         }
     }
 }

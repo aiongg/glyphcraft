@@ -5,11 +5,12 @@ use std::sync::Arc;
 
 use craft_ext::ui::runtime::shown::passes;
 use egui::{
-    Align2, Color32, Id, Modifiers, Rect, Response, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Align2, Color32, Id, Modifiers, Painter, Rect, Response, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
+    pos2, vec2,
 };
 
 use super::super::controls::focus_ring;
-use super::super::field::{typed, typing_ended};
+use super::super::field::{Shape as FieldShape, typed_in, typing_ended};
 use super::super::icon::{self, Icon};
 use super::super::text::{lay, lay_in, lay_line, say};
 use super::super::{part as room, press_on};
@@ -66,6 +67,8 @@ pub struct Row<'a> {
     end: Option<(f32, Paint<'a>)>,
     icon: Option<Icon>,
     paint: Option<(f32, Paint<'a>)>,
+    drawn: Option<Paint<'a>>,
+    high: f32,
     icons: Vec<HeadIcon<'a>>,
     check: Option<Option<bool>>,
     sign: Option<(Icon, Color32, &'a str)>,
@@ -84,6 +87,8 @@ impl<'a> Row<'a> {
             end: None,
             icon: None,
             paint: None,
+            drawn: None,
+            high: part::row(),
             icons: Vec::new(),
             check: None,
             sign: None,
@@ -115,6 +120,18 @@ impl<'a> Row<'a> {
     #[must_use]
     pub fn paint(self, width: f32, paint: Paint<'a>) -> Self {
         Row { paint: Some((width, paint)), ..self }
+    }
+
+    /// What `paint` draws stands in place of the name, which is still what the row is called and says in its tooltip.
+    #[must_use]
+    pub fn drawn(self, paint: Paint<'a>) -> Self {
+        Row { drawn: Some(paint), ..self }
+    }
+
+    /// How high it is, for a row whose picture needs more than [`part::row`]. Not in a [`long_list`].
+    #[must_use]
+    pub fn high(self, high: f32) -> Self {
+        Row { high, ..self }
     }
 
     /// Icons at its right end, which show while the pointer is on the row or the row is selected.
@@ -160,7 +177,7 @@ impl<'a> Row<'a> {
     /// Shows it. The response is for a menu ([`super::context_menu`]) and for a drag.
     pub fn show(self, ui: &mut Ui) -> (Response, Option<RowTurn>) {
         let look = Look::of(ui);
-        let given = ui.allocate_space(vec2(ui.available_width(), part::row())).1;
+        let given = ui.allocate_space(vec2(ui.available_width(), self.high)).1;
         let rect = if self.plain { given } else { over_margins(ui, given) };
         let id = ui.scope_id().with(self.id);
         let response = pressable(ui, rect, id, self.name, (self.on, self.off, self.grip));
@@ -226,6 +243,10 @@ impl<'a> Row<'a> {
         if !self.quiet.is_empty() {
             let at = pos2(right - part::XS, middle);
             right = say(ui, at, Align2::RIGHT_CENTER, self.quiet, font(part::TEXT), faded(look.quiet, self.off)).left() - part::S;
+        }
+        if let Some(paint) = self.drawn {
+            paint(ui, Rect::from_min_max(pos2(left, rect.top()), pos2(right.max(left), rect.bottom())));
+            return (tip(ui, response, self.name, ""), turn);
         }
         let ink = faded(look.text, self.off);
         let laid = lay_in(ui.painter(), self.name, font(part::TEXT), ink, right - left);
@@ -603,7 +624,9 @@ fn rename(ui: &mut Ui, rect: Rect, name: &str) -> Option<LayerTurn> {
     let look = Look::of(ui);
     ui.painter().rect(at, part::SWATCH_CORNER, look.paper, Stroke::new(1.0, look.hold), StrokeKind::Inside);
     let clip = at.shrink(1.0);
-    let out = room(ui, clip, id.with("clip"), egui::Layout::default(), |ui| typed(ui, clip.expand(2.0), id.with("typed"), name, name, "", !held));
+    let out = room(ui, clip, id.with("clip"), egui::Layout::default(), |ui| {
+        typed_in(ui, clip.expand(2.0), id.with("typed"), (name, name, ""), !held, FieldShape::PANEL)
+    });
     ui.data_mut(|d| d.insert_temp(id, (pass, held || out.has_focus)));
     let entered = out.entered.map(|text| text.trim().to_string()).filter(|text| !text.is_empty() && text != name);
     let turn = match entered {
@@ -631,16 +654,22 @@ pub struct Strip<'a> {
     names: &'a [Arc<str>],
     on: Option<&'a str>,
     held: &'a [Arc<str>],
+    out: Option<&'a dyn Fn(&str) -> bool>,
+    told: Option<&'a dyn Fn(&str) -> String>,
     wrap: bool,
     most: usize,
+    drawn: Option<(&'a str, Drawing<'a>)>,
 }
+
+/// What paints one of a strip in place of its glyph: the number of the one, and where it stands.
+type Drawing<'a> = &'a dyn Fn(&Painter, usize, Cell);
 
 /// The most glyphs a strip draws in rows without [`Strip::most`].
 const STRIP_MOST: usize = 200;
 
 impl<'a> Strip<'a> {
     pub fn new(id: impl Hash + std::fmt::Debug, names: &'a [Arc<str>]) -> Strip<'a> {
-        Strip { id: Id::unique(("panel.strip", id)), names, on: None, held: &[], wrap: false, most: STRIP_MOST }
+        Strip { id: Id::unique(("panel.strip", id)), names, on: None, held: &[], out: None, told: None, wrap: false, most: STRIP_MOST, drawn: None }
     }
 
     /// The one that is selected.
@@ -655,6 +684,18 @@ impl<'a> Strip<'a> {
         Strip { held, ..self }
     }
 
+    /// The ones `out` says are left out: pale and struck through.
+    #[must_use]
+    pub fn out(self, out: &'a dyn Fn(&str) -> bool) -> Self {
+        Strip { out: Some(out), ..self }
+    }
+
+    /// The tooltip of a glyph, where it says more than its name.
+    #[must_use]
+    pub fn told(self, told: &'a dyn Fn(&str) -> String) -> Self {
+        Strip { told: Some(told), ..self }
+    }
+
     /// It takes as many rows as it needs.
     #[must_use]
     pub fn wrap(self) -> Self {
@@ -665,6 +706,12 @@ impl<'a> Strip<'a> {
     #[must_use]
     pub fn most(self, most: usize) -> Self {
         Strip { most, ..self }
+    }
+
+    /// `paint` draws each one, as wide as the glyph `like`; the names stay what the ones are called.
+    #[must_use]
+    pub fn drawn(self, like: &'a str, paint: Drawing<'a>) -> Self {
+        Strip { drawn: Some((like, paint)), ..self }
     }
 
     pub fn show(self, ui: &mut Ui, view: &View, ink: &Ink) -> Option<StripPick> {
@@ -692,7 +739,8 @@ impl<'a> Strip<'a> {
         let mut at = area.min;
         let mut cells: Vec<(&Arc<str>, Rect)> = Vec::new();
         for (nth, name) in self.names.iter().take(self.most).enumerate() {
-            let wide = cell::width(ui.painter(), look, view, name, part::STRIP_GLYPH, scale) + 2.0 * part::XS;
+            let like = self.drawn.map_or(&**name, |(like, _)| like);
+            let wide = cell::width(ui.painter(), look, view, like, part::STRIP_GLYPH, scale) + 2.0 * part::XS;
             let wide = wide.ceil().max(part::STRIP_LEAST).min(area.width());
             let last = nth + 1 == self.names.len();
             if self.wrap {
@@ -728,8 +776,17 @@ impl<'a> Strip<'a> {
             }
             focus_ring(ui, &response, rect, look);
             let base = rect.center().y + part::STRIP_GLYPH * 0.35;
-            cell::letter(ui.painter(), look, view, ink, name, Cell { room: rect.shrink(2.0), base, scale }, look.ink);
-            if tip(ui, response, name, "").clicked() {
+            let stands = Cell { room: rect.shrink(2.0), base, scale };
+            let out = self.out.is_some_and(|out| out(name));
+            match self.drawn {
+                Some((_, paint)) => paint(ui.painter(), nth, stands),
+                None => cell::letter(ui.painter(), look, view, ink, name, stands, if out { look.pale } else { look.ink }),
+            }
+            if out {
+                ui.painter().hline(rect.shrink(part::XS).x_range(), rect.center().y, Stroke::new(1.0, look.quiet));
+            }
+            let told = self.told.filter(|_| response.hovered()).map(|told| told(name));
+            if tip(ui, response, told.as_deref().unwrap_or(name), "").clicked() {
                 pick = Some(StripPick::Glyph(Arc::clone(name)));
             }
         }
@@ -755,7 +812,8 @@ pub fn empty(ui: &mut Ui, words: &str) {
     let line = over_margins(ui, line).shrink2(vec2(part::SIDE, 0.0));
     let laid = ui.painter().layout(words.to_string(), font(part::TEXT), look.quiet, line.width());
     let high = laid.size().y.max(part::row());
-    ui.allocate_space(vec2(ui.available_width(), high));
+    let response = ui.allocate_response(vec2(ui.available_width(), high), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, words));
     let rect = Rect::from_min_size(line.min, vec2(line.width(), high));
     ui.painter().galley(Align2::LEFT_CENTER.anchor_size(rect.left_center(), laid.size()).min, laid, look.quiet);
 }

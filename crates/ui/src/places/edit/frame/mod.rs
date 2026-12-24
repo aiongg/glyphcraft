@@ -63,13 +63,17 @@ craft::ui::words! {
 }
 
 /// The least width and height of a panel, and of the canvas.
-const LEAST: egui::Vec2 = vec2(*size::PANE.start(), 80.0);
+const LEAST: egui::Vec2 = vec2(part::LEAST, 80.0);
 const LEAST_CANVAS: egui::Vec2 = vec2(size::MIDDLE_MIN, 160.0);
 /// The height of a panel under another one, and the least it gives way to.
 const HEIGHT: f32 = 280.0;
 const LEAST_HEIGHT: f32 = 96.0;
+/// The parts of the height that Properties and Layers take of the column they share at first.
+const SHARES: [(PanelId, f32); 2] = [(panels::PROPERTIES, 0.58), (panels::LAYERS, 0.42)];
+/// The row with the arrow that craft's dock draws over a column.
+const ARROW_ROW: f32 = 8.0;
 /// How large a panel is that is pulled out of the dock.
-const FLOATS: egui::Vec2 = vec2(280.0, 420.0);
+const FLOATS: egui::Vec2 = vec2(part::WIDTH, 420.0);
 /// What the dock keeps for the three dots in the row of the tabs. They stand at its end, over the room the dock leaves there to
 /// drag all tabs together: one drags a panel by its tab and a column by the edge over it.
 const HEAD_SHARE: f32 = 0.02;
@@ -82,14 +86,14 @@ const MARGIN: egui::Vec2 = vec2(40.0, 40.0);
 /// How large a panel is over the canvas at first.
 fn floats(def: &PanelDef) -> egui::Vec2 {
     match (def.stands, def.body) {
-        (Stands::Window(_) | Stands::More(_), Body::Old(_)) => vec2(820.0, 520.0),
+        (Stands::Window(_) | Stands::More(_) | Stands::Asked, Body::Old(_)) => vec2(820.0, 520.0),
         _ => FLOATS,
     }
 }
 
 /// What is written with a kept arrangement. One of another version gives way to [`panels::default_workspace`]: before 2
-/// there was no column of icons, before 3 an icon opened several panels.
-const VERSION: u64 = 3;
+/// there was no column of icons, before 3 an icon opened several panels, before 4 the icons stood at the edge of the window.
+const VERSION: u64 = 4;
 
 /// The state of Edit's dock that is no arrangement of panels, and the arrangement while it is not in use.
 pub struct Dock {
@@ -145,6 +149,12 @@ impl Default for Dock {
 }
 
 impl Dock {
+    /// The panel that is open beside its icon.
+    #[cfg(test)]
+    pub fn beside_its_icon(&self) -> Option<PanelId> {
+        self.flyout
+    }
+
     /// Edit's arrangement, as of the last pass.
     fn workspace(&self) -> &Workspace<PanelId> {
         match (&self.next, &self.shown) {
@@ -261,7 +271,7 @@ fn open(workspace: &mut Workspace<PanelId>, panel: PanelId, area: Rect) {
         Stands::Right => beside(&[panels::LAYERS, panels::PROPERTIES]),
         Stands::Dock => panels::docked().chain([panels::LAYERS, panels::PROPERTIES]).find(|p| layout.contains(p)),
         Stands::Rail | Stands::Under => None,
-        Stands::Window(_) | Stands::More(_) | Stands::Narrow => {
+        Stands::Window(_) | Stands::More(_) | Stands::Narrow | Stands::Asked => {
             // It takes the room it is given, less a margin.
             let room = area.is_positive() && area.is_finite();
             let size = panels::def(panel.id()).map_or(FLOATS, floats) + MARGIN;
@@ -334,7 +344,8 @@ fn workspace_rows(places: &Places) -> Vec<Row> {
     rows
 }
 
-/// The rows of the Window menu: the workspaces, and a check row for each panel, the special ones in a menu of their own.
+/// The rows of the Window menu: the workspaces, and a check row for each panel but those another one opens, the special ones
+/// in a menu of their own.
 pub fn menu_rows(places: &Places) -> Vec<Row> {
     let words = PanelWords::english();
     let row = |def: &PanelDef| {
@@ -350,7 +361,7 @@ pub fn menu_rows(places: &Places) -> Vec<Row> {
         row.tooltip = Some((def.purpose)(&words).as_str().to_string());
         row
     };
-    workspace_rows(places).into_iter().chain(PANELS.iter().map(row)).collect()
+    workspace_rows(places).into_iter().chain(PANELS.iter().filter(|def| def.stands != Stands::Asked).map(row)).collect()
 }
 
 /// The commands with a row in the Window menu whose panel goes to one of [`menu_rows`].
@@ -435,6 +446,17 @@ fn redirect(dock: &mut Dock, workspace: &mut Workspace<PanelId>) -> bool {
 struct Specs {
     #[plain_data(assume = "the window's panel words are made once per language and only read")]
     words: Arc<PanelWords>,
+    /// How high the dock is, in whole points.
+    high: f32,
+}
+
+impl Specs {
+    /// The height `panel` asks for without its tabs: Properties and Layers share a column in the parts of [`SHARES`].
+    fn height(&self, panel: PanelId) -> f32 {
+        let share = SHARES.into_iter().find(|(id, _)| *id == panel).map(|(_, share)| share);
+        // The row with the arrow stands over every column.
+        share.map_or(HEIGHT, |share| ((self.high - ARROW_ROW) * share - part::tabs()).round().clamp(LEAST_HEIGHT, SizeLimits::BOUND))
+    }
 }
 
 impl PanelSpecs<PanelId> for Specs {
@@ -448,8 +470,9 @@ impl PanelSpecs<PanelId> for Specs {
         if def.stands == Stands::Rail {
             return spec.grid(rail::grid()).compact_window();
         }
+        let high = self.height(*panel);
         let spec = spec.limits(SizeLimits::at_least(LEAST)).float_size(floats(def));
-        let spec = spec.heights(DockHeights::new(HEIGHT).compact(LEAST_HEIGHT).fill(HEIGHT));
+        let spec = spec.heights(DockHeights::new(high).compact(LEAST_HEIGHT).fill(high));
         // Old panels take the room around their controls from the dock, Edit's own keep it themselves.
         if matches!(def.body, Body::Old(_)) { spec } else { spec.body_pad(Pad::None) }
     }
@@ -585,8 +608,9 @@ fn clear_of(layout: &craft::behavior::dock::Layout<PanelId>, room: Rect) -> Opti
 pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, parts: Parts, clean: bool) {
     let words = Env::of(ui).words::<PanelWords>();
     let Some(given) = places.dock.shown.as_ref().map(|(_, shown)| Arc::clone(shown)) else { return };
-    let held = places.dock.specs.take().filter(|specs| Arc::ptr_eq(&specs.words, &words));
-    let specs = held.unwrap_or_else(|| Tracked::new(Specs { words: Arc::clone(&words) }));
+    let high = rect.height().round();
+    let held = places.dock.specs.take().filter(|specs| Arc::ptr_eq(&specs.words, &words) && specs.high == high);
+    let specs = held.unwrap_or_else(|| Tracked::new(Specs { words: Arc::clone(&words), high }));
     if places.dock.moving && modal_open(ui.ctx()) {
         // The dialog takes the pointer: the panel stays where it was.
         drag::cancel(ui.ctx(), CancelReason::Dismissed);

@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use craft::behavior::kurbo::{BezPath, Rect, Shape as _};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::stroke::shown_outline;
-use glyphcraft_engine::interp_cache::SessionInterpExt as _;
+use glyphcraft_engine::interp_cache::{SessionInterpExt as _, unblended};
 use glyphcraft_model::{Font, Glyph, Shape, metric};
 
 use super::doc::Doc;
@@ -126,30 +126,6 @@ pub fn parts(font: &Font, glyph: &Arc<Glyph>, depth: usize, out: &mut Vec<Arc<Gl
             parts(font, part, depth + 1, out);
         }
     }
-}
-
-/// The first of `name` and its parts that `view` lacks although `font` has it: the engine leaves out what it can't blend.
-fn unblended(font: &Font, view: Option<&Font>, name: &Arc<str>) -> Option<Arc<str>> {
-    let Some((view, master)) = view.and_then(|view| Some((view, view.masters.first()?))) else { return Some(Arc::clone(name)) };
-    let mut seen: HashSet<Arc<str>> = HashSet::from([Arc::clone(name)]);
-    let mut open = vec![Arc::clone(name)];
-    while let Some(name) = open.pop() {
-        let Some(layer) = view.glyph(&name).and_then(|glyph| glyph.layer(&master.id)) else {
-            if font.glyph(&name).is_some() {
-                return Some(name);
-            }
-            continue;
-        };
-        for shape in &layer.shapes {
-            if let Shape::Component(c) = shape {
-                let part: Arc<str> = c.glyph.as_str().into();
-                if seen.insert(Arc::clone(&part)) {
-                    open.push(part);
-                }
-            }
-        }
-    }
-    None
 }
 
 fn masters_of(font: &Font) -> usize {

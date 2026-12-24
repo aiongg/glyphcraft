@@ -31,7 +31,7 @@ impl Kern {
         let target = self.target(canvas);
         let now = target.as_ref().map(|t| show(&t.view, &t.pair)).unwrap_or_default();
         let rect = bar::room(ui, PAIR);
-        if let Some(text) = Text::new(words.pair.as_str(), Some(&now)).show(ui, rect) {
+        if let Some(text) = Text::new(words.pair.as_str(), Some(&now)).key("Enter").show(ui, rect) {
             match within(&Reading::of(&cx.view, text.trim())).first() {
                 Some(pair) => self.go_to(pair, canvas, cx),
                 None => cx.say(words.no_such_pair.as_str()),
@@ -39,7 +39,7 @@ impl Kern {
         }
         let fixed = target.as_ref().is_none_or(|t| reads(&t.view, &t.pair).is_none() || locked(&t.view).is_some());
         let value = target.as_ref().map(|t| value(&t.view, &t.pair));
-        let turn = bar::number(ui, Number::new(words.kerning.as_str(), value).off(fixed), VALUE);
+        let turn = bar::number(ui, Number::new(words.kerning.as_str(), value).key("\u{2190} \u{2192}").off(fixed), VALUE);
         if let Some(pull) = turn.and_then(|turn| bar::pull(ui, cx.slot.with("kern bar"), value.unwrap_or(0.0), turn)) {
             match pull {
                 Pull::By(by) => self.move_by(by, How::Drag, canvas, cx, &words),

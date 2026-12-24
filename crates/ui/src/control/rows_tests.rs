@@ -4,6 +4,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use craft::behavior::dock::PanelState;
 use craft::host::{Host, ScriptedFiles};
 use craft::ui::runtime::commands::CommandRef;
 use serde_json::{Value, json};
@@ -11,6 +12,7 @@ use serde_json::{Value, json};
 use crate::app::{APP, Msg, ViewMsg, files, menu_alternates};
 use crate::dialogs::closing_tests::shows;
 use crate::places::testing::{font, go, steps, window};
+use crate::shell::dock::PanelId;
 use crate::testing::TestApp;
 
 /// Frames in which an opened dialog shows.
@@ -62,7 +64,12 @@ pub(super) fn lacks(error: &str) -> bool {
 
 /// What the row `item` does wrong. A window in which something opened is not used again.
 fn leads_nowhere(t: &mut TestApp, item: &Value) -> (Option<String>, bool) {
-    let place = |t: &TestApp| t.app.places.as_ref().map(|p| (p.first.place, p.search.open));
+    // The place that shows, Search, and the panels in front or open beside their icon.
+    let place = |t: &TestApp| {
+        let layout = t.app.view.workspace.layout();
+        let front: Vec<PanelId> = PanelId::ALL.iter().copied().filter(|p| layout.panel_state(p) == PanelState::Front).collect();
+        (t.app.places.as_ref().map(|p| (p.first.place, p.search.open, p.dock.beside_its_icon())), front)
+    };
     let (before, done) = (place(t), steps(t));
     t.app.status.clear();
     let mut params = json!({"command": item["command"]});

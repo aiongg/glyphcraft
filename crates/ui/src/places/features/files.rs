@@ -1,13 +1,20 @@
 //! Features that are no entry of the font: those in files its code includes, and those written in its shared code. The
 //! rules of a file are not read here, so these features are listed and shown at work, and changed where they are written.
 
+use std::collections::HashSet;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_engine::features::glyph_refs::{Kind, text, tokenize};
 use glyphcraft_model::Features;
+use glyphcraft_textlayout::preview::Source;
+use glyphcraft_textlayout::shaping::FeatureSetting;
+use glyphcraft_textlayout::{PreviewShaper, WidthCache};
 
-use super::FeaturesWords;
-use crate::places::proof::set::Setting;
+use super::{FeaturesPlace, FeaturesWords};
+use crate::places::PlaceCx;
+use crate::places::proof::set::{self, Room, Setting};
+use crate::places::shared::order::Kind as Sort;
 use crate::shell::font_info_tabs::{EntryKey, EntryKind};
 
 /// The longest code read for them.
@@ -135,6 +142,45 @@ fn listed(features: &Features, includes: Option<&EntryKey>, shared: &[Filed], wo
         }
     }
     out
+}
+
+/// Glyphs that fonts join, tried beside the font's own characters.
+const JOINED: &str = "fi fl ff ffi ffl fb fh fj fk ft tt ct st sp Th 1/2 1/4 3/4 1st 2nd 2a -> ";
+/// Most characters tried.
+const TRIED: usize = 3_000;
+
+/// The glyphs a feature that is no entry puts in the place of others, with what they were read from.
+pub struct Made {
+    tag: String,
+    document: (u64, u64),
+    shaper: Arc<PreviewShaper>,
+    glyphs: Rc<Vec<Arc<str>>>,
+}
+
+impl FeaturesPlace {
+    /// The glyphs that come out of the font's characters with the feature `tag` and not without it. Its rules are not read
+    /// here: what follows a language, or glyphs no character has, is not among them. Nothing while there is no preview font.
+    pub(super) fn made(&mut self, cx: &mut PlaceCx<'_>, tag: &str) -> Rc<Vec<Arc<str>>> {
+        let weight = cx.focus.weight;
+        let setting = self.shapers.of(cx, weight);
+        let document = (cx.view.doc.id, cx.view.doc.revision);
+        let Some((shaper, feature)) = setting.shaper().zip(glyphcraft_textlayout::tag(tag)) else { return Rc::default() };
+        if let Some(made) = self.made.as_ref().filter(|m| m.tag == tag && m.document == document && Arc::ptr_eq(&m.shaper, shaper)) {
+            return Rc::clone(&made.glyphs);
+        }
+        let codes = cx.view.doc.order.letters().filter(|e| e.kind != Sort::Mark).filter_map(|e| e.code).filter_map(char::from_u32);
+        let text: String = JOINED.chars().chain(codes.filter(|c| !c.is_control())).take(TRIED).collect();
+        let room = Room { width: 0.0, wraps: false };
+        let names = |on: bool| {
+            let lines = set::set(&cx.view, &setting, &WidthCache::new(), &text, room, &[FeatureSetting::global(feature, on)]);
+            let letters = lines.into_iter().flat_map(|line| line.letters);
+            letters.filter_map(|letter| if let Source::Glyph(name) = letter.source { Some(name) } else { None })
+        };
+        let mut known: HashSet<Arc<str>> = names(false).collect();
+        let glyphs: Rc<Vec<Arc<str>>> = Rc::new(names(true).filter(|name| known.insert(Arc::clone(name))).collect());
+        self.made = Some(Made { tag: tag.to_string(), document, shaper: Arc::clone(shaper), glyphs: Rc::clone(&glyphs) });
+        glyphs
+    }
 }
 
 /// What shared code without a name is called, by what it begins with.

@@ -15,7 +15,6 @@
 use std::sync::Arc;
 
 use craft::host::Host;
-use craft::ui::contract::tooltip::hovered_hint;
 use craft::ui::runtime::frame::take_output;
 use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::app::ShellApp;
@@ -38,8 +37,6 @@ const MAX_INPUT_FRAMES: usize = 64;
 pub struct TestApp {
     pub app: GlyphCraftApp,
     pub frames: Frames,
-    /// The hint of what the pointer rested on in the last frame. craft tells it only inside a pass.
-    pub hint: Option<String>,
     /// Stands before the window's input as in the desktop app, whose runner adds it before craft's runtime.
     gate: Gate,
     /// The interface runs from the right, as in Arabic.
@@ -77,7 +74,7 @@ impl TestApp {
     pub(crate) fn over(mut frames: Frames, app: GlyphCraftApp) -> TestApp {
         frames.screen(egui::vec2(SCREEN[0], SCREEN[1]));
         frames.host(Arc::clone(&app.host));
-        let mut test = TestApp { app, frames, hint: None, gate: Gate::default(), right_to_left: false };
+        let mut test = TestApp { app, frames, gate: Gate::default(), right_to_left: false };
         test.frame();
         test
     }
@@ -114,11 +111,8 @@ impl TestApp {
         }
         self.frames.root(input.root);
         self.frames.commands(input.commands);
-        let (app, hint) = (&mut self.app, &mut self.hint);
-        self.frames.frame(events, |ui| {
-            app.ui(ui);
-            *hint = hovered_hint(ui.ctx()).map(|text| text.to_string());
-        });
+        let app = &mut self.app;
+        self.frames.frame(events, |ui| app.ui(ui));
         self.app.output(take_output(&ctx));
     }
 

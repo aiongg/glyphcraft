@@ -274,6 +274,30 @@ ref = "docs/ui-canvas.md"
 status = "inferred"
 
 [[behavior]]
+id = "places.edit.pairsCompress"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Compress Kerning in the menu of the panel Kerning gives the kerning of single glyphs to their groups, in every weight, as one undo step, and says how many pairs there were before and are now. A pair whose value differs from that of the groups stays as an exception."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.pairsRenameGroup"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A right click on a pair of the panel Kerning has Rename Left Group and Rename Right Group, for the groups the pair has its kerning from. Each asks for the name and whether the group gets it everywhere or this pair alone points at it."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.kerningTable"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Kerning Table in the menu of the panel Kerning opens the list of pairs of the window with panels over the canvas. Its Writing Direction also lists the pairs of text set from top to bottom, which the panel does not have."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
 id = "places.edit.stylesHeights"
 area = "guides-metrics"
 milestone = "M5"
@@ -294,9 +318,54 @@ status = "inferred"
 id = "places.edit.layersKeys"
 area = "layers"
 milestone = "M5"
-summary = "While one draws, B shows and hides a related glyph behind the drawing, W the glyph in the styles, and U the glyph as it was last saved. Each does what the eye of its rows in the background of Layers does, names itself in the tooltip of these rows, and puts them there the first time. When there is nothing to show, the window says so."
+summary = "While one draws, B runs Show Similar Glyph, W Show Styles in Background and U Show Last Saved. The menu of the panel Layers has the three with a check mark and their key after Clear Background, and Search finds them. Each does what the eye of its rows in the background of Layers does, and the tooltip of these rows names its key. When there is nothing to show, the window says so."
 ref = "docs/ui-canvas.md"
 status = "inferred"
+
+[[command]]
+id = "places.showSimilarGlyph"
+label = "Show Similar Glyph"
+menu = []
+shortcut = "B"
+when = "editView"
+kind = "ui"
+params = "{}"
+area = "layers"
+milestone = "M5"
+summary = "Shows and hides a glyph with strokes like those of the held one behind the drawing in Edit, as the eye of its row in Layers does. The first time it adds that row. When the font has no such glyph, the window says so."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "places.showStyles"
+label = "Show Styles in Background"
+menu = []
+shortcut = "W"
+when = "editView"
+kind = "ui"
+params = "{}"
+area = "layers"
+milestone = "M5"
+summary = "Shows and hides the styles one added to the background in Edit, all together. While none is added it opens the list of Add Style to Background in the panel Layers; it never adds a style by itself. A font with one style, and an Edit without that list, say so."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "places.showLastSaved"
+label = "Show Last Saved"
+menu = []
+shortcut = "U"
+when = "editView"
+kind = "ui"
+params = "{}"
+area = "layers"
+milestone = "M5"
+summary = "Shows and hides the outline of the held glyph as it was last saved behind the drawing in Edit, as the eye of its row in Layers does. The first time it adds that row. Off while the glyph is as it was saved, and in a font that was never saved."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
 
 [[behavior]]
 id = "places.edit.groupBehind"

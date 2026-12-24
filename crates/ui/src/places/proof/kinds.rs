@@ -1,6 +1,8 @@
 //! What one chooses in Proof: the page, its text, the format and the color of the paper, and where a press on a letter
 //! leads.
 
+use std::ops::RangeInclusive;
+
 use craft::ui::runtime::env::Env;
 use egui::{Color32, Ui};
 
@@ -12,7 +14,7 @@ use crate::places::tokens::{DARK, LIGHT};
 const WARM: f32 = 0.12;
 
 /// The pages.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Page {
     #[default]
     Text,
@@ -60,8 +62,28 @@ impl Page {
         !matches!(self, Page::Sizes | Page::Glyphs)
     }
 
+    /// The size its text has until one sets another, in points. The lines of a page to compare are larger than those to read.
+    pub(super) fn usual_points(self) -> f64 {
+        match self {
+            Page::Text | Page::Sizes | Page::Glyphs => 12.0,
+            Page::Styles => 24.0,
+            Page::Kerning => 20.0,
+            Page::Languages => 16.0,
+        }
+    }
+
+    /// Its columns until one sets others, and how many it may have. The glyph table counts its cells.
+    pub(super) fn columns(self) -> (usize, RangeInclusive<usize>) {
+        match self {
+            Page::Text => (2, 1..=6),
+            Page::Glyphs => (12, 6..=24),
+            Page::Kerning => (4, 1..=12),
+            Page::Sizes | Page::Styles | Page::Languages => (1, 1..=1),
+        }
+    }
+
     pub(super) fn has_columns(self) -> bool {
-        matches!(self, Page::Text | Page::Glyphs | Page::Kerning)
+        self.columns().1 != (1..=1)
     }
 }
 

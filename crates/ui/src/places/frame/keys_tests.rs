@@ -30,7 +30,11 @@ fn let_go(key: Key) -> Event {
 
 /// A press on the field `name`.
 fn on(t: &mut TestApp, name: &str) -> Vec<Event> {
-    let pos = rect(t, name).center();
+    let at = rect(t, name).center();
+    press_at(at)
+}
+
+fn press_at(pos: egui::Pos2) -> Vec<Event> {
     let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
     vec![Event::PointerMoved(pos), button(true), button(false)]
 }
@@ -38,6 +42,12 @@ fn on(t: &mut TestApp, name: &str) -> Vec<Event> {
 /// What must stay: the steps of the font, the tool, the place.
 fn state(t: &TestApp) -> (usize, &'static str, &'static str) {
     (steps(t), t.app.view.tool, t.app.places.as_ref().unwrap().first.place)
+}
+
+/// Whether the field `name` shows exactly `text`: another one may show it too, such as the pair a search led to.
+fn holds(t: &mut TestApp, name: &str, text: &str) -> bool {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    all["elements"].as_array().unwrap().iter().any(|e| e["value"] == text && e["label"].as_str().is_some_and(|label| label.starts_with(name)))
 }
 
 /// Whether a field shows exactly `text`.
@@ -93,6 +103,31 @@ fn what_is_typed_into_a_field_at_once_is_the_fields() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// Enter in a number gives the keyboard back, in a panel and in the bottom row alike: the next press on the field chooses all
+/// of the number again.
+#[test]
+fn enter_in_a_number_ends_the_typing() {
+    for field in ["Zoom", "Left side"] {
+        let mut t = started();
+        go(&mut t, json!({"place": "edit", "glyph": "n"}));
+        t.frames(4);
+        // The tool Zoom has the same name.
+        let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": field}));
+        let side = |i: usize| all["elements"][0]["rect"][i].as_f64().unwrap() as f32;
+        let at = egui::pos2(side(0) + 20.0, (side(1) + side(3)) / 2.0);
+        for number in ["120", "90"] {
+            t.frame_with(press_at(at));
+            t.frames(4);
+            t.frame_with(typed(number));
+            t.frames(2);
+            assert!(holds(&mut t, field, number), "{field}: {number}");
+            t.frame_with(vec![alone(Key::Enter), let_go(Key::Enter)]);
+            t.frames(4);
+            assert!(!WindowHost::of(&t.frames.ctx).typing(), "{field}: {number}");
+        }
+    }
+}
+
 /// Escape puts back what is typed in a field, or empties a search. One that finds nothing to put back lets go of the field
 /// and does nothing else. The search of Glyphs gives the letters the keys as it is emptied.
 #[test]
@@ -128,7 +163,7 @@ fn escape_lets_go_of_a_field_with_nothing_to_put_back() {
                 t.frame_with(vec![alone(Key::Escape), let_go(Key::Escape)]);
                 t.frames(3);
             }
-            if typing(&t) || shows(&mut t, "ev") {
+            if typing(&t) || holds(&mut t, field, "ev") {
                 wrong.push(format!("{kind}, `{text}` typed: the field goes on"));
             }
             if state(&t) != before {

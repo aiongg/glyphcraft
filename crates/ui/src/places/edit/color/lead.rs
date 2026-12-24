@@ -89,7 +89,7 @@ impl Colors {
             cx.run("layers.select", json!({ "glyphs": [&*here.name], "layer": layer.id }));
             self.carry = Some(Carry { to: Some(layer.id.clone()), selection, wait: WAIT });
         }
-        self.open = Some(if matches!(kind, ColorLayerKind::FullColor) { ("shape", "fill".to_string()) } else { ("pane", layer.id.clone()) });
+        self.open = Some(if matches!(kind, ColorLayerKind::FullColor) { ("shape", "fill".to_string()) } else { ("options", layer.id.clone()) });
     }
 
     /// Selects the shapes on the color layer once the canvas shows it.

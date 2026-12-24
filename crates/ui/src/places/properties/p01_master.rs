@@ -12,9 +12,10 @@ use serde_json::{Value, json};
 
 use super::Of;
 use crate::places::kit::panel::{
-    Choice, HeadIcon, IconButton, Kind, List, MenuRow, Number, Row, Section, Text, context_menu, follow, list, one, row, what,
+    Choice, HeadIcon, IconButton, Kind, List, MenuRow, Number, Row, Section, Text, context_menu, follow, list, one, row, salted, what,
 };
 use crate::places::kit::{Icon, lay_line, number};
+use crate::places::shared::{axis_names, scripts};
 use crate::places::tokens::{Look, font, part};
 use crate::places::{PlaceCx, weights};
 
@@ -101,6 +102,8 @@ const LINGERS: u8 = 3;
 
 /// The two signs on the canvas that stand for a font.
 const SAMPLE: [char; 2] = ['A', 'a'];
+/// The size of the letter that stands for a master.
+const LETTER: f32 = 22.0;
 
 /// What a stem is called: its name, else its direction.
 pub(super) fn stem_name<'a>(def: &'a StemDef, words: &'a StemWords) -> &'a str {
@@ -375,13 +378,22 @@ fn in_edit(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, at: &At, words: &Mast
 
 /// The master called `name`, and its place on the axes.
 fn location(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, at: &At, name: &str, words: &MasterWords) {
-    let _ = what(ui, Kind::Icon(Icon::Weights), name, words.master.as_str(), Vec::new());
+    let letter = scripts::plain_letter(&cx.view.doc).map(|n| cx.view.get(&n));
+    let (ink, em) = (cx.ink, cx.view.em() as f32);
+    let paint = |ui: &Ui, rect: Rect| {
+        let Some(letter) = &letter else { return };
+        let scale = LETTER / em;
+        let origin = pos2(rect.center().x - letter.width as f32 * scale / 2.0, rect.center().y + LETTER * 0.26);
+        ink.letter(ui.painter(), letter, origin, scale, Look::of(ui).ink);
+    };
+    let _ = what(ui, Kind::Paint(&paint), name, words.master.as_str(), Vec::new());
     Section::new("master.location", words.location.as_str()).empty(font.axes.is_empty()).show(ui, cx, |ui, cx| {
         for (nth, axis) in font.axes.iter().enumerate() {
-            let room = row(ui, &axis.name);
+            let name = axis_names::called(ui, &axis.tag, &axis.name);
             let now = at.value(font, |m| glyphcraft_model::axes::design_value(&m.location, nth));
-            let field = Number::new(&axis.name, now).off(at.master.is_none());
-            if let Some(turn) = ui.push_id(("axis", nth), |ui| field.show(ui, room)).inner {
+            let room = row(ui, &name);
+            let field = Number::new(&name, now).off(at.master.is_none());
+            if let Some(turn) = salted(ui, ("axis", nth), |ui| field.show(ui, room)) {
                 let (master, tag) = (json!([{ "id": at.master }]), axis.tag.as_str());
                 follow(cx, words.moved.as_str(), turn, |v| {
                     CommandRef::with_params("font.master.set", json!({ "masters": master, "axes": { tag: v } }))

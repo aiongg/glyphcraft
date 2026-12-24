@@ -43,7 +43,7 @@ fn compare(t: &mut TestApp, mut params: Value) {
 
 /// The elements called exactly `name`, with where they stand.
 fn called(t: &mut TestApp, name: &str) -> Vec<(String, Rect)> {
-    let all = t.ok("ui.elements", json!({"limit": 3000}));
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
     let all = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name);
     let place = |e: &Value| {
         let [x0, y0, x1, y1]: [f32; 4] = serde_json::from_value(e["rect"].clone()).ok()?;
@@ -93,7 +93,8 @@ fn take(t: &mut TestApp) {
 fn menu(t: &mut TestApp, name: &str) {
     let (_, list) = called(t, "Changes").pop().expect("the list is there");
     let over = |at: &Rect| (list.left()..list.right() + 40.0).contains(&at.center().x) && at.bottom() < list.top();
-    let dots = called(t, "Panel Menu").into_iter().filter(|(_, at)| over(at)).max_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+    // The panels drawn before it can lie behind it.
+    let dots = called(t, "Panel Menu").into_iter().rfind(|(_, at)| over(at));
     click(t, &dots.expect("the panel has a menu").0);
     crate::places::testing::press(t, name);
 }
@@ -293,6 +294,31 @@ fn an_unchanged_font_is_compared_with_the_version_before_it_and_goes_back_to_it(
     wait(&mut t, "Spacing", 1);
     menu(&mut t, "Revert Font: ");
     until(&mut t, "n as it was", |t| width(t, "n", 0) == n);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A press on a row goes to the master the row names, where the glyph differs.
+#[test]
+fn a_row_shows_the_master_in_which_the_glyph_differs() {
+    let dir = folder("master");
+    let mut t = saved(&dir);
+    compare(&mut t, json!({"glyph": "o", "weight": 0, "with": "saved"}));
+    let bold = masters(&t.app.session)[1].clone();
+    t.app
+        .session
+        .edit("wider in Bold", |font| {
+            for layer in font.glyph_mut("n")?.layers.iter_mut().filter(|layer| layer.id == bold) {
+                layer.width += 40.0;
+            }
+            Ok(())
+        })
+        .unwrap();
+    wait(&mut t, "Spacing", 1);
+    let row = rows(&mut t, "Spacing").pop().unwrap();
+    click(&mut t, &row);
+    let places = t.app.places.as_ref().unwrap();
+    let held = &places.doc.as_ref().unwrap().weights[places.first.focus.weight];
+    assert_eq!((&*places.first.focus.glyph, held.drawn.as_deref()), ("n", Some(bold.as_str())));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

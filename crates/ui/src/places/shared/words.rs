@@ -1,7 +1,7 @@
 //! Real words to look at letters in: the word lists of the settings (`glyphcraft_engine::word_lists`), which of them a
 //! place uses, and the words that hold what one looks at.
 //!
-//! A place keeps one [`Words`], draws [`Words::picker`] in its options, asks [`Words::holding`] for a letter or a pair,
+//! A place keeps one [`Words`], draws [`Words::picker`] where one chooses a list, asks [`Words::holding`] for a letter or a pair,
 //! [`Words::text`] or [`Words::text_with`] for words to read and [`Words::drawn`] for those in drawn letters, and saves
 //! [`Words::choice`]. Where a person can type a text of their own, [`Words::first`] stands until they do.
 
@@ -9,10 +9,9 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::contract::Entry;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::Ui;
+use egui::{Rect, Ui};
 use glyphcraft_engine::settings::UserSettings;
 use glyphcraft_engine::word_lists::{WordList, lists};
 use glyphcraft_model::Font;
@@ -22,8 +21,9 @@ use super::doc::{Doc, MAX_TEXT};
 use super::language_list::key_of;
 use super::order::Order;
 use super::scripts::{is_drawn, is_joined_or_wide, main_of, plain_beside, plain_script_of, script_of, word_of};
+use crate::places::PlaceCx;
+use crate::places::kit::panel::{Choice, List};
 use crate::places::proof::texts::story_in;
-use crate::places::{PlaceCx, kit};
 
 /// The choice that takes the words from the languages the font can set.
 pub const AUTOMATIC: &str = "auto";
@@ -56,7 +56,6 @@ craft::ui::words! {
     /// The words of the picker.
     pub struct PickerWords {
         name: "glyphcraftWords.name" = "Words";
-        closed: "glyphcraftWords.closed" = "Words: {list}";
         automatic: "glyphcraftWords.automatic" = "Automatic";
         edit: "glyphcraftWords.edit" = "Edit Lists…";
     }
@@ -388,16 +387,12 @@ impl Words {
         words.into_iter().filter(|word| seen.insert(word.clone())).take(TEXT).collect()
     }
 
-    /// The choice of the list, `width` points wide: Automatic, the languages, the person's own lists, and the way to
-    /// where one edits them. Returns whether another list was chosen.
-    pub fn picker(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, width: f32) -> bool {
+    /// The choice of the list, in `rect`: Automatic, the languages, the person's own lists, and the way to where one edits
+    /// them. Returns whether another list was chosen.
+    pub fn picker(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, rect: Rect) -> bool {
         self.refresh(cx.app.session.settings(), &cx.view.doc, cx.languages.now());
         let words = Env::of(ui).words::<PickerWords>();
-        let entry = |id: &str, name: &str| {
-            let closed = words.closed.as_str().replace("{list}", name);
-            Entry::new(id.to_string(), name.to_string()).closed_label(closed)
-        };
-        let mut entries = vec![entry(AUTOMATIC, words.automatic.as_str()), Entry::separator()];
+        let mut choices = vec![Choice::new(AUTOMATIC.to_string(), words.automatic.as_str())];
         let now = self.chosen().map_or_else(|| AUTOMATIC.to_string(), |list| list.id.clone());
         let lists = self.read.as_ref().map(|read| read.lists.as_slice()).unwrap_or_default();
         // A language the font has no word of is no choice. The others stand as in every list of languages: the usual ones,
@@ -406,20 +401,10 @@ impl Words {
         let languages = lists.iter().filter(|list| list.built_in && (!list.words.is_empty() || list.id == now));
         let mut languages: Vec<(Option<usize>, &WordList)> = languages.map(|list| (order.usual(&list.id), list)).collect();
         languages.sort_by(|(a, x), (b, y)| (a.is_none(), a, &x.name).cmp(&(b.is_none(), b, &y.name)));
-        let usual = languages.iter().take_while(|(rank, _)| rank.is_some()).count();
-        for (i, (_, list)) in languages.into_iter().enumerate() {
-            if i == usual && i > 0 {
-                entries.push(Entry::separator());
-            }
-            entries.push(entry(&list.id, &list.name));
-        }
-        if lists.iter().any(|list| !list.built_in) {
-            entries.push(Entry::separator());
-            entries.extend(lists.iter().filter(|list| !list.built_in).map(|list| entry(&list.id, &list.name)));
-        }
-        entries.push(Entry::separator());
-        entries.push(Entry::new(EDIT.to_string(), words.edit.clone()));
-        let Some(picked) = kit::pick(ui, words.name.as_str(), &now, &entries, width) else { return false };
+        let own = lists.iter().filter(|list| !list.built_in);
+        choices.extend(languages.into_iter().map(|(_, list)| list).chain(own).map(|list| Choice::new(list.id.clone(), list.name.clone())));
+        choices.push(Choice::new(EDIT.to_string(), words.edit.as_str()));
+        let Some(picked) = List::new(words.name.as_str(), Some(&now), &choices).show(ui, rect) else { return false };
         if picked == EDIT {
             let mut at = json!({ "section": crate::dialogs::word_lists::SECTION });
             if let (Some(list), Some(at)) = (self.chosen(), at.as_object_mut()) {

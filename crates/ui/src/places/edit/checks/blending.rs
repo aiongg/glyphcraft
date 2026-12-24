@@ -21,17 +21,19 @@ pub const UNMATCHED: [&str; 3] = ["check.variations.nodeCount", "check.variation
 craft::ui::words! {
     /// The words of the button.
     pub struct BlendingWords {
-        /// With the number of letters it repairs.
-        fix: template "glyphcraftBlending.fix" = "Fix {n}";
+        /// With the number of glyphs it repairs.
+        fix: template "glyphcraftBlending.fix" = "Fix {n} Glyphs";
+        fix_one: "glyphcraftBlending.fixOne" = "Fix 1 Glyph";
         /// The step in the history.
         step: "glyphcraftBlending.step" = "Fix";
         tip: "glyphcraftBlending.tip" = "Puts the shapes and first nodes of these glyphs in the same order in all weights, so that they blend. No outline changes.";
     }
 }
 
-/// What the button says for `n` letters.
+/// What the button says for `n` glyphs.
 fn name(ui: &Ui, n: usize) -> String {
-    Env::of(ui).words::<BlendingWords>().fix.fill(&[("n", n.to_string().as_str())])
+    let words = Env::of(ui).words::<BlendingWords>();
+    if n == 1 { words.fix_one.as_str().to_string() } else { words.fix.fill(&[("n", n.to_string().as_str())]) }
 }
 
 /// The parameters of the `audit.fix` that repairs `letters`. No copy of a drawing is kept: none is drawn anew.

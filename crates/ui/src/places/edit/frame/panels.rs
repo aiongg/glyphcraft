@@ -6,7 +6,7 @@
 //! three that compare) opens as itself, in a window over the canvas.
 //!
 //! Nothing an old panel could do is lost: one whose replacement lacks a part of it is also the content of an entry in
-//! Window › More.
+//! Window › More, or of one that the menu of its replacement opens ([`Stands::Asked`]).
 
 use craft::behavior::Axis;
 use craft::behavior::dock::{Column, DockEdge, Group, Layout, Node, PanelState, Permissions, SplitSize, Workspace};
@@ -61,6 +61,8 @@ pub enum Stands {
     More(Option<&'static str>),
     /// Over the canvas and in the menu under More, as narrow as a docked panel.
     Narrow,
+    /// As [`Stands::Window`], without a row in the menu: another panel opens it.
+    Asked,
     /// Under the canvas. craft's dock has no bottom edge, so this is a part of the frame which one can only hide.
     Under,
 }
@@ -79,6 +81,8 @@ pub enum Body {
 pub const TOOLS: PanelId = PanelId::Own("edit.tools");
 pub const LETTERS: PanelId = PanelId::Own("edit.letters");
 pub const PAIRS: PanelId = PanelId::Own("edit.pairs");
+/// The list of pairs of the window with panels, for the kerning of text set from top to bottom, which Kerning has not.
+pub const TABLE: &str = "edit.kerningTable";
 pub const PROPERTIES: PanelId = PanelId::Own("edit.properties");
 pub const LAYERS: PanelId = PanelId::Own("edit.layers");
 pub const WEIGHTS: PanelId = PanelId::Own("edit.weights");
@@ -125,7 +129,7 @@ pub const PANELS: &[PanelDef] = &[
     PanelDef::new("edit.hinting", |w| &w.edit_hinting, |w| &w.edit_hinting_for, "tool-hint", Stands::More(None), Body::Old(&[PanelId::HintingWaterfall])),
     PanelDef::new("edit.audit", |w| &w.edit_audit, |w| &w.edit_audit_for, "view-list", Stands::More(None), Body::Old(&[PanelId::FontAudit])),
     PanelDef::new("edit.fontInfo", |w| &w.edit_font_info, |w| &w.edit_font_info_for, "settings", Stands::More(None), Body::Old(&[PanelId::FontInfo])),
-    PanelDef::new("edit.kerning", |w| &w.edit_kerning, |w| &w.edit_kerning_for, "kerning", Stands::More(None), Body::Old(&[PanelId::KerningWindow])),
+    PanelDef::new(TABLE, |w| &w.edit_kerning_table, |w| &w.edit_kerning_table_for, "kerning", Stands::Asked, Body::Old(&[PanelId::KerningWindow])),
     PanelDef::new("edit.pairLists", |w| &w.edit_pair_lists, |w| &w.edit_pair_lists_for, "kerning", Stands::Narrow, Body::Old(&[PanelId::PairsAndPhrases])),
     PanelDef::new("edit.info", |w| &w.edit_info, |w| &w.edit_info_for, "settings", Stands::Narrow, Body::Old(&[PanelId::InfoBox])),
     PanelDef::new("edit.names", |w| &w.edit_names, |w| &w.edit_names_for, "language", Stands::Narrow, Body::Old(&[PanelId::SelectionInfo])),
@@ -232,7 +236,8 @@ pub fn default_workspace() -> Workspace<PanelId> {
     let icons = Column::new(docked().map(group).collect()).with_width(size::RIGHT).with_iconic(true);
     let right = Column::new(vec![Group::new(vec![PROPERTIES], 0), Group::new(vec![LAYERS], 0)]).with_width(size::RIGHT);
     let canvas = Node::tabs(vec![PanelId::Document], 0);
-    let end = Node::dock(DockEdge::End, vec![icons, right]);
+    // Columns are named from the edge of the window inwards: the icons stand at the canvas, and their panels open over it.
+    let end = Node::dock(DockEdge::End, vec![right, icons]);
     // The dock takes the room its columns ask for; the sizes here are a first guess.
     let rest = Node::split(Axis::X, SplitSize::FixedSecond(size::RIGHT + part::ICONS), canvas, end);
     let start = Node::dock(DockEdge::Start, vec![rail, left]);

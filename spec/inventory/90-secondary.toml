@@ -4105,14 +4105,14 @@ label = "Print…"
 menu = ["File"]
 shortcut = "Cmd+P"
 kind = "ui"
-params = "{layout?: 'fontChart' | 'glyphPerPage' | 'glyphWaterfall' | 'sampleText', glyphs?: [name] | 'selected' | 'all', text?: string, pointSize?: number, runs?: [{text, size, features?: [tag]}], master?: id|name, instance?: name, paper?: 'letter' | 'a4' | 'a3', landscape?: bool, header?: bool, color?: bool, output?: path, saveAs?: bool, close?: bool}"
+params = "{layout?: 'fontChart' | 'glyphPerPage' | 'glyphWaterfall' | 'sampleText' | 'placed', glyphs?: [name] | 'selected' | 'all', text?: string, pointSize?: number, runs?: [{text, size, features?: [tag]}], placed?: {styles, sheets}, master?: id|name, instance?: name, paper?: 'letter' | 'a4' | 'a3', landscape?: bool, header?: bool, color?: bool, output?: path, saveAs?: bool, close?: bool}"
 area = "proofing"
 milestone = "M13"
-summary = "Menu front end to the proof generator (font.proof): makes a proof as PDF, to a file or the system printer, in one of four layouts: a chart of all glyphs, selected glyphs one per page at page size, selected glyphs at a ladder of sizes (reference: 72 down to 4 point), or styled sample text mixing fonts, sizes, scripts, languages and features per run."
+summary = "Menu front end to the proof generator (font.proof): makes a proof as PDF, to a file or the system printer, in one of four layouts, or a page as Proof has set it: a chart of all glyphs, selected glyphs one per page at page size, selected glyphs at a ladder of sizes (reference: 72 down to 4 point), or styled sample text mixing fonts, sizes, scripts, languages and features per run."
 ref = "FontForge dialogs › Display & Print Fonts; FontForge File menu › Print"
 status = "docs"
 origin = "fontforge"
-notes = "Built in M13.67: a dialog with a preview of each page, the layout, the master or static instance, the paper, and the suite's print panel (printer, copies, two-sided, grayscale; decision 0008). The pages are font.proof with document (palette, outline, waterfall and text), compiled in memory off the window's thread; Print sends the previewed bytes to the system's print queue on a worker thread and shows the queue's answer, Save as PDF… writes them to a file. In Proof the menu row and its key print the page that shows there. The browser build has no printers. The dialog's sample text is one font at one size, or runs of their own size and features when `runs` gives them (Proof's pages). The text layout of font.proof takes `runs` with their own size, features, language and font (an open document's title or a compiled font's path, at most 8 fonts, each at its default location; a document is compiled from its default master); the print dialog does not offer a font per run yet. Letters with color layers print in their colors, with the first palette on white paper, unless Color is off (Proof passes its own choice of Color or Black); one glyph per page stays an outline. The preview leaves out text, so the labels set in a standard PDF font are missing from it, not from the print."
+notes = "Built in M13.67: a dialog with a preview of each page, the layout, the master or static instance, the paper, and the suite's print panel (printer, copies, two-sided, grayscale; decision 0008). The pages are font.proof with document (palette, outline, waterfall and text), compiled in memory off the window's thread; Print sends the previewed bytes to the system's print queue on a worker thread and shows the queue's answer, Save as PDF… writes them to a file. In Proof the menu row and its key print the page that shows there. The browser build has no printers. The dialog's sample text is one font at one size, or runs of their own size and features when `runs` gives them. The layout `placed` prints pages that are set already, line by line, in any number of columns and styles: Proof sends the page that shows, so the paper has the same lines and columns as the screen; the color of the paper stays on the screen. The text layout of font.proof takes `runs` with their own size, features, language and font (an open document's title or a compiled font's path, at most 8 fonts, each at its default location; a document is compiled from its default master); the print dialog does not offer a font per run yet. Letters with color layers print in their colors, with the first palette on white paper, unless Color is off (Proof passes its own choice of Color or Black); one glyph per page stays an outline. The preview leaves out text, so the labels set in a standard PDF font are missing from it, not from the print."
 guesses = [
   "The ladder has 15 sizes from 72 to 4 points (72, 60, 48, 36, 30, 24, 18, 14, 12, 10, 9, 8, 7, 6, 4); the reference names its ends only.",
   "The waterfall and the one-glyph-per-page layouts take the Font View selection, or every glyph (the proof's own sample for the waterfall) when nothing is selected; the reference prints the selection.",
@@ -5001,7 +5001,7 @@ label = "Build Kerning Groups…"
 menu = ["Font", "Kerning"]
 shortcut = ""
 kind = "engine"
-params = "{glyphs?, masters?: [id], side?: 'left' | 'right' | 'both', maxDifference: number, replaceExisting?: bool, step?: number, depth?: number, depthShare?: number, apply?: bool}"
+params = "{glyphs?, masters?: [id], side?: 'left' | 'right' | 'both', maxDifference?: number, replaceExisting?: bool, step?: number, depth?: number, depthShare?: number, apply?: bool}"
 area = "spacing-kerning"
 milestone = "M13"
 summary = "Proposes kerning groups by comparing the side profiles of the given glyphs and putting glyphs in one group while their accumulated profile difference stays under the limit. Returns the proposal for review before it is applied."
@@ -5012,8 +5012,8 @@ notes = "Moved from M5 to M13 by the M5 plan, which the owner accepted (docs/pla
 guesses = [
   "The menu item's dialog stores the groups at once, as one undo step, for two or more glyphs selected in Font View, else for every letter and figure; the Kerning Groups Editor shows a proposal first.",
   "Progress and cancel: per side, one unit per glyph profile read and one per glyph grouped; a cancel stops and changes nothing. Our choice.",
-  "Two glyphs fall in one group while the root mean square of their side profiles' differences over the band stays under maxDifference; FontForge does not describe its grouping rule.",
-  "Each profile is compared as its depth inward from the side's extreme, clipped to `depth`, or to `depthShare` of the x-height (default 0.2; on the corpus measure, docs/plans/M13.md § \"M13.21c\", shares from 10% to 50% agree with the sources' groups about equally well); rows inside the x-height (cap height) where only one glyph has ink count as the full clipping depth, rows in the overshoot zones where only one has ink are left out. Over several masters the largest difference counts.",
+  "Two glyphs fall in one group while the root mean square of their side profiles' differences over the band stays under maxDifference (by default 1.5% of the em, our choice); FontForge does not describe its grouping rule.",
+  "Each profile is compared as its depth inward from the side's extreme, clipped to `depth`, or to `depthShare` of the x-height (default 0.4: past the serifs, which cover most of a depth of 0.2, where H and X count as alike; on the corpus measure, docs/plans/M13.md § \"M13.21c\", shares from 10% to 50% agree with the sources' groups about equally well); rows inside the x-height (cap height) where only one glyph has ink count as the full clipping depth, rows in the overshoot zones where only one has ink are left out. Over several masters the largest difference counts.",
   "Glyphs are taken in glyph order; each joins the group whose members all lie within maxDifference (the closest such group), else starts one, and lowercase never shares a group with capitals and figures.",
   "A group of two or more glyphs is named after its first member (`.2`, `.3`… when another glyph keeps that name); a glyph left alone gets no group and keeps what it has.",
   "Without `replaceExisting`, glyphs that have a group on a side keep it and are left out of that side; `apply` defaults to false, so the call proposes until told to apply.",
@@ -5032,14 +5032,14 @@ label = "List Glyphs with a Similar Side"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph, side: 'left' | 'right', maxDifference: number, glyphs?, masters?: [id], step?: number, depth?: number, depthShare?: number}"
+params = "{glyph, side: 'left' | 'right', maxDifference?: number, glyphs?, masters?: [id], step?: number, depth?: number, depthShare?: number, limit?: number}"
 area = "spacing-kerning"
 milestone = "M13"
 summary = "Query: the glyphs whose side has the shape of one glyph's, the most similar first, each with its kerning group on that side. It finds the group a glyph belongs in."
 ref = "Our design"
 status = "inferred"
 own = true
-notes = "The measure is that of kerning.buildGroups, with a depth of 0.4 x-heights by default: at 0.2 a serif covers most of the depth."
+notes = "The measure is that of kerning.buildGroups, with its defaults. With limit the answer also has the edge of each side and the heights where it differs, for a drawing of the members over each other."
 
 [[command]]
 id = "dialog.kerningGroupsEditor"

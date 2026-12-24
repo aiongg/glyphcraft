@@ -7,8 +7,9 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **A canvas is a stack of texts** from top to bottom. They never overlap. A text has lines (Return), a size, a line
   spacing (1 is the font's ascender to descender), a weight, height lines on or off, features, a language and a direction. A line can
   have a weight and features of its own (`Own`): "every weight", "without and with".
-- **One letter is held** (`Canvas::held`), by what was typed (`Spot`), so it stays the same through edits and layout. It is
-  the letter open for drawing, the one Space moves, and Kern's gap is the one before it as one reads (`Line::gap_of`).
+- **One letter is held** (`Canvas::held`), by what was typed (`Spot`), so it stays the same through edits and layout, also
+  when its character goes to another glyph or to none. It is the letter open for drawing, the one Space moves, and Kern's
+  gap is the one before it as one reads (`Line::gap_of`).
   `cx.focus` follows: its name, and the weight of its line. After Escape no letter is held (`Canvas::let_go`) until one is
   pressed or asked for.
 - **A weight pressed in the row** goes to the text of the held letter. If its line has a weight of its own, the line of the
@@ -166,7 +167,8 @@ The head of `edit/panels/mod.rs` says how to fill one.
 | `menu` | the rows behind the three dots at the end of the row of the tabs, over Collapse to Icons and Close Panel, and what a press on one does |
 
 Nothing a panel of that window could do is lost. One whose replacement lacks a part of it is also the content of an entry
-of its own in Window › More; the entry goes once the new panel does all of it.
+of its own in Window › More, or of one that the menu of the replacement opens; the entry goes once the new panel does all
+of it.
 
 **What is selected, in Properties** (`places/properties/`). Each kind of thing has a form, which `edit/panels/properties.rs`
 chooses: a node, a handle, a path, a component, an anchor, a guide, a hint, and with nothing selected the glyph or the master.
@@ -199,16 +201,23 @@ keeps the held letter, so the rows stay where they are while one tries several. 
 texts in the font and asks only for the rows in view. Auto Kern on a list of pairs from a file and
 lists of phrases are in Pairs & Phrases, under Window › More.
 
-**Kerning** (`edit/kern/panel.rs`) has three tabs. Its content is the Kerning tool's, whatever tool is on.
+**Kerning** (`edit/kern/panel.rs`) has three tabs. Its content is the Kerning tool's, whatever tool is on. `window.kerning`
+brings it in front, from any place, and so do the commands of the other two old panels of the kerning. The menu of the
+panel opens the Kerning Table, the list of the window with panels: it alone has the pairs of text set from top to bottom.
 
 - *Pairs* (`list.rs`): a search, which pairs and their order, and each pair with a field for its value and a check. The
   check is a mark one sets and takes away; a pair one leaves for another gets it too. A value typed or dragged at one of
-  several chosen pairs goes to all of them.
+  several chosen pairs goes to all of them. A right click also renames the group a pair has its kerning from, everywhere
+  or for this pair alone. The menu of the panel has what works on the whole kerning (`tidy.rs`).
 - *Groups* (`group/`): the glyphs without a group and the groups of a side of the glyphs, found by any member, and under
   them the glyphs of the chosen one. G brings it in front while Kerning is on. The large view (`group/large.rs`) lies over
   the canvas and has the same glyphs in a grid, with those of other groups whose side looks the same; the list beside it is
   the panel's. While it is open it has the keys (`Edit::large_groups`). Glyphs are dragged from both onto a row of the
   list, with their accented forms unless Alt is held. What becomes of their kerning is in `groups.rs` (`moved`).
+  *Overlay* draws the members over each other at the side they share, red where one differs by more than groups from
+  shapes allow, and *Pairs* has what the group is kerned with, its exceptions, and a field for every value.
+  Delete Group, Join Groups and Groups from Shapes are dialogs (`Kern::group_dialogs`). Each asks the engine what would
+  become of the font (`apply: false`) and changes nothing before its button is pressed.
 - *Collisions* (`sheet.rs`) draws the pairs that get the kerning of the held pair, the closest first and those that touch in
   red. Two letters whose groups are kerned well can still collide when one has an accent; this is where one sees it. A
   press holds the pair with Kerning on, and Properties makes an exception of it. A brings the tab in front. Of large groups
@@ -301,6 +310,14 @@ have a command elsewhere, such as Cmd with an arrow, come to it when it names th
 keys of the engine's spacing commands so; with a drawing tool Ctrl and an arrow move the selection by the font's step. Kern types a pair
 with Enter or `/`, since T is Text; Q, E, 0, G, A and X stay Kern's.
 
+B, W and U show and hide what one draws by (`layers/peek.rs`): a similar glyph, the styles one added, the glyph as it was last
+saved. The menu of the panel Layers has a row for each and Search a command (`places.showSimilarGlyph`, `places.showStyles`,
+`places.showLastSaved`); all of them ask `Layers::want`, and the next pass of Edit does it. While no style is added, W opens
+the list of Add Style to Background; it adds none by itself.
+
+While the canvas shows a layer to draw on, `Layers::glyph_under` gives the drawing of the glyph as a pale shape under everything
+else, and `look::on_layer` draws the layer as an outline in its own color (`layers::own_color`), which its picture in Layers has too.
+
 ## Drawing
 
 **Buttons and tools.** Every drawing tool is a button of `outline::DEF`, and stands for a tool of today's canvas
@@ -318,6 +335,11 @@ What a drawing tool reads from the bar is a field of `ToolOptions` (`tools/src/o
 `tool.options` without an undo step.
 Rapid Pen and Spiro Pen have the kinds of node first: a held key gives its own kind, and the bar shows it meanwhile.
 
+**With little room**, the em between 120 and 240 points high on the screen, nodes and anchors are smaller (`look::small`),
+only the handles of selected nodes show, and the name of an anchor only under the pointer or when it is selected.
+`hidden_handles` (`tools/src/apart.rs`) decides for the painter and for the tools (`Scene::hidden_handles`): what does not
+show can't be hit, and a marquee takes a hidden handle only with its node.
+
 **Held keys** are named nowhere on the canvas. A key a tool reads gets a row in `places/held_keys.rs`, which the Keyboard
 Shortcuts dialog lists under the name of the tool.
 The plain keys of a screen (`Place::key`) stand in the same file, in a group with the name of the screen.
@@ -326,8 +348,15 @@ The plain keys of a screen (`Place::key`) stand in the same file, in a group wit
 list stays open for several switches; a press elsewhere or Escape closes it. `IDLE_ROWS` are
 the rows of that menu that do nothing here and are left out.
 
-**Another letter** opens with a click on its black, or a double click in its room. A single click in the room of
-a letter lets go of the points; beside all lines it deselects.
+**Another letter** opens with a click on its black, or a double click in its room. One click in the room is enough
+while no letter is open, for one that is not drawn, and in another line. In the line of the held letter a single click in the room of a letter
+lets go of the points; beside all lines a click deselects.
+
+**Below 120 px per em** on the screen (`AIM` in `outline/mod.rs`) the held letter is not open: it stays filled, with its
+field, a click selects a letter and a drag moves nothing. A press of a tool that draws zooms in to it.
+
+**Drawing in the background** (a layer of the group Background, or its outline) leaves the letter where it is, filled
+pale under the strokes one draws, which have the color the row has behind the letter (`layers::draws_behind`).
 
 **A chosen anchor** shows the outline of one mark, the one that stands there in the text or else a common one, and
 nothing while one drags. "Mark cloud" at the eye (`view.showMarkCloud`) shows all of them at once.

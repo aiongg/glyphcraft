@@ -40,6 +40,11 @@ fn click(t: &mut TestApp, role: &str, name: &str) {
     t.frames(4);
 }
 
+/// The field `name` for a number is open for typing: what one pressed leads the keyboard there.
+fn has_keyboard(t: &mut TestApp, name: &str) -> bool {
+    control(t, "textInput", name)["focused"] == true
+}
+
 /// Picks `row` in the list `name`.
 fn pick(t: &mut TestApp, name: &str, row: &str) {
     click(t, "comboBox", name);
@@ -108,6 +113,32 @@ fn a_name_typed_in_the_window_is_one_step() {
     assert!(shows(&t));
 }
 
+/// Tab goes on to the next field, where nothing is typed yet: Undo takes the name back, and Redo brings it again. What is
+/// typed and not entered comes first.
+#[test]
+fn undo_in_the_window_is_the_fonts_after_tab() {
+    let mut t = open(json!({"page": "names"}));
+    let family = |t: &TestApp| t.app.session.font().unwrap().family_name.clone();
+    let name = family(&t);
+    click(&mut t, "textInput", "Family name");
+    chord(&mut t, "a");
+    t.ok("ui.text", json!({"text": "Harbor"}));
+    key(&mut t, "Tab", json!({}));
+    t.frames(4);
+    assert_eq!(family(&t), "Harbor");
+    t.ok("ui.text", json!({"text": "x"}));
+    t.frames(2);
+    chord(&mut t, "z");
+    t.frames(4);
+    assert_eq!(family(&t), "Harbor", "the letter goes first");
+    chord(&mut t, "z");
+    t.frames(4);
+    assert_eq!(family(&t), name);
+    key(&mut t, "z", json!({"cmd": true, "shift": true}));
+    t.frames(4);
+    assert_eq!((family(&t).as_str(), shows(&t)), ("Harbor", true));
+}
+
 /// What cannot be taken is said at its field, and changes nothing.
 #[test]
 fn a_wrong_number_is_said_at_its_field() {
@@ -163,7 +194,7 @@ fn a_parameter_is_added_to_a_style_by_name() {
     press(&mut t, "typoAscender");
     let value = |t: &TestApp| format!("{:?}", t.app.session.font().unwrap().instances[0].params.get("typoAscender"));
     assert_ne!(value(&t), "None");
-    click(&mut t, "spinButton", "typoAscender");
+    assert!(has_keyboard(&mut t, "typoAscender"));
     write(&mut t, "812");
     assert!(value(&t).contains("812"), "{}", value(&t));
     assert!(t.app.session.font().unwrap().info.params.get("typoAscender").is_none());
@@ -177,7 +208,7 @@ fn a_parameter_one_is_led_to_can_be_added() {
     let mut t = open(json!({"key": "typoAscender"}));
     press(&mut t, "Add typoAscender");
     assert!(t.app.session.font().unwrap().info.params.get("typoAscender").is_some());
-    control(&mut t, "spinButton", "typoAscender");
+    assert!(has_keyboard(&mut t, "typoAscender"));
 }
 
 #[test]
@@ -198,7 +229,7 @@ fn units_are_scaled_in_a_popover() {
     let mut t = open(json!({"page": "font"}));
     let before = steps(&t);
     press(&mut t, "Scale Font…");
-    click(&mut t, "spinButton", "New units per em");
+    assert!(has_keyboard(&mut t, "New units per em"));
     write(&mut t, "2000");
     click(&mut t, "button", "Scale");
     let font = t.app.session.font().unwrap();

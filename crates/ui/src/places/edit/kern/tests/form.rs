@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::{kern, run, started};
-use crate::places::testing::{font, found, key, press, steps};
+use crate::places::testing::{element, font, found, key, press, reveal, steps};
 use crate::testing::TestApp;
 
 /// Presses Exception in the section `glyph`: First glyph or Second glyph.
@@ -12,7 +12,7 @@ pub(super) fn exception(t: &mut TestApp, glyph: &str) {
     choose(t, glyph, "Exception");
 }
 
-/// Presses `how`, Group or Exception, in the section `glyph`.
+/// Presses `how`, Group or Exception, in the section `glyph`, scrolled into view.
 pub(super) fn choose(t: &mut TestApp, glyph: &str, how: &str) {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let all = all["elements"].as_array().unwrap();
@@ -20,6 +20,7 @@ pub(super) fn choose(t: &mut TestApp, glyph: &str, how: &str) {
     let head = all.iter().find(|e| e["label"] == glyph).unwrap_or_else(|| panic!("no `{glyph}`"));
     let under = all.iter().filter(|e| e["label"] == how && top(e) >= top(head));
     let id = under.min_by(|a, b| top(a).total_cmp(&top(b))).unwrap()["id"].clone();
+    reveal(t, &id);
     t.ok("ui.click", json!({"element": id}));
     t.frames(4);
 }
@@ -39,8 +40,10 @@ fn a_glyph_becomes_an_exception_and_goes_back_to_its_group() {
     exception(&mut t, "First glyph");
     key(&mut t, "ArrowLeft", json!({}));
     t.frames(60);
-    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-35.0), Some(-30.0)));
+    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-31.0), Some(-30.0)));
     let before = steps(&t);
+    let trash = json!(element(&mut t, "Delete Exception"));
+    reveal(&mut t, &trash);
     press(&mut t, "Delete Exception");
     assert_eq!((kern(&t, "n", "o", 0), steps(&t)), (Some(-30.0), before + 1));
 }
@@ -49,9 +52,10 @@ fn a_glyph_becomes_an_exception_and_goes_back_to_its_group() {
 #[test]
 fn a_line_with_the_pair_of_every_glyph_of_the_group() {
     let mut t = grouped();
+    // The state has no lines as long as nobody wrote any: the pair stands in a word the font is shown with.
     let lines = |t: &TestApp| {
         let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
-        state["texts"]["texts"].as_array().unwrap().iter().map(|text| text["text"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+        state["texts"]["texts"].as_array().into_iter().flatten().map(|text| text["text"].as_str().unwrap().to_string()).collect::<Vec<_>>()
     };
     let before = lines(&t);
     let undo = steps(&t);

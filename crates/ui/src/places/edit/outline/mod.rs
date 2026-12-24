@@ -29,8 +29,8 @@ use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, Press, inset, properties};
 
 /// Letters can be drawn from this many points per em on the screen on: their points can still be told apart. Smaller
-/// ones stay filled, and a press comes near to them.
-const AIM: f64 = 40.0;
+/// ones stay filled; a click selects one, and a press of a tool that draws comes near to it.
+const AIM: f64 = 120.0;
 /// How much of its color the field of the selected glyph has.
 const FIELD_TINT: f32 = 0.35;
 /// How many passes today's canvas may take to show another letter.
@@ -242,18 +242,15 @@ impl Outline {
         canvas.eye = eye;
     }
 
-    /// A press holds the letter, and comes near to one that is too small to draw. A letter that is small or has nothing
-    /// drawn is pressed anywhere in its room, others beside their black by a double click.
+    /// A press holds the letter, and with a tool that draws comes near to one that is too small for it. No letter is open here
+    /// and there are no points to let go of, so one is pressed anywhere in its room.
     fn press(&self, pointer: &Pointer, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         if matches!(pointer.phase, Phase::Click | Phase::Double)
             && let Some(hit) = &pointer.hit
         {
-            let line = canvas.laid.lines.get(hit.line);
-            let empty = line.zip(hit.letter).and_then(|(line, at)| line.letters.get(at)).is_some_and(|letter| letter.drawn.bounds.is_none());
-            let small = line.is_some_and(|line| canvas.points(line) < AIM);
-            let Some(spot) = spot_at(hit, canvas, pointer.phase == Phase::Double || empty || small) else { return };
+            let Some(spot) = spot_at(hit, canvas, true) else { return };
             canvas.hold(spot, cx);
-            if canvas.held().is_some_and(|(line, _)| canvas.points(line) < AIM) {
+            if self.button != Some("select") && canvas.held().is_some_and(|(line, _)| canvas.points(line) < AIM) {
                 canvas.approach();
             }
         }
@@ -282,9 +279,12 @@ impl Outline {
     }
 }
 
-/// The letter whose black a press was on; with `room` set also the one whose room it was in.
+/// The letter whose black a press was on. The one whose room it was in counts too with `room` set, when it has nothing drawn,
+/// and in another text than that of the held letter: elsewhere such a click lets go of the points.
 fn spot_at(hit: &Hit, canvas: &Canvas, room: bool) -> Option<Spot> {
     let line = canvas.laid.lines.get(hit.line)?;
+    let empty = hit.letter.and_then(|at| line.letters.get(at)).is_some_and(|letter| letter.drawn.bounds.is_none());
+    let room = room || empty || canvas.held_spot().is_some_and(|held| held.text != line.text);
     line.spot(line.ink_at(hit.x, hit.y).or(hit.letter.filter(|_| room))?)
 }
 
@@ -386,7 +386,7 @@ impl Tool for Outline {
             ui.ctx().request_repaint();
         }
         self.left = Some(Left { held, eye: canvas.eye, view: after, moves: moves(cx) });
-        // Another letter of any text opens with a click on it or a double click in its room, while one selects or hints.
+        // Another letter of any text opens with a click ([`spot_at`]), while one selects or hints.
         let app = cx.old_window();
         if !(selects(app.view.tool) || app.view.tool == glyphcraft_tools::hint::ID) {
             return;

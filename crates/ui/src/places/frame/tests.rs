@@ -33,7 +33,7 @@ fn an_open_change_shows_in_both_places_and_is_one_step() {
     t.frames(2);
     let before = steps(&t);
     assert_eq!(t.app.places.as_ref().unwrap().second.as_ref().unwrap().focus.glyph.as_ref(), "n");
-    key(&mut t, "ArrowLeft", json!({}));
+    key(&mut t, "ArrowRight", json!({}));
     let shown = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
         let doc = std::rc::Rc::clone(places.doc.as_ref().unwrap());
@@ -85,13 +85,23 @@ fn an_arrangement_is_kept_under_a_name_and_comes_back() {
     let mut t = window();
     go(&mut t, json!({"place": "edit", "second": true}));
     t.ok("engine.execute", json!({"command": "places.arrange", "params": {"saveAs": "Two"}}));
-    let two = t.ok("ui.inspect", json!({}))["places"]["window"].clone();
+    // Masters opens with its lists, whichever view was left.
+    let window = |t: &mut TestApp| {
+        let mut window = t.ok("ui.inspect", json!({}))["places"]["window"].clone();
+        for slot in ["first", "second"] {
+            if let Some(masters) = window.pointer_mut(&format!("/{slot}/states/weights")).and_then(Value::as_object_mut) {
+                masters.remove("view");
+            }
+        }
+        window
+    };
+    let two = window(&mut t);
     t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": {}}}));
     t.frames(2);
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["second"], Value::Null);
     t.ok("engine.execute", json!({"command": "places.arrange", "params": {"name": "Two"}}));
     t.frames(2);
-    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["window"], two);
+    assert_eq!(window(&mut t), two);
 }
 
 #[test]
@@ -186,9 +196,10 @@ fn after_the_font_menu_enter_opens_the_letter_and_no_menu() {
     }
 }
 
-/// Close closes the dialog that adds letters and not the font behind it; the next one is the font's.
+/// While the dialog that adds glyphs lies over the font, Close does nothing, as with every dialog in the main window; once the
+/// dialog is closed it is the font's.
 #[test]
-fn close_closes_the_dialog_that_adds_letters_before_the_font() {
+fn close_leaves_the_font_behind_a_dialog_alone() {
     let mut t = window();
     go(&mut t, json!({"place": "glyphs"}));
     let close = |t: &mut TestApp| {
@@ -205,7 +216,10 @@ fn close_closes_the_dialog_that_adds_letters_before_the_font() {
     };
     assert!(shows(&mut t));
     assert_eq!(close(&mut t), fonts);
-    assert!(!shows(&mut t) && !t.app.closing.is_open());
+    assert!(shows(&mut t) && !t.app.closing.is_open());
+    press(&mut t, "Cancel");
+    t.frames(3);
+    assert!(!shows(&mut t));
     assert!(close(&mut t) < fonts || t.app.closing.is_open());
 }
 
@@ -527,7 +541,7 @@ fn search_finds_everything_by_the_words_people_use() {
         ("ellipse", "Ellipse"),
         ("square", "Rectangle"),
         ("fstype", "Embedding"),
-        ("vendor url", "Web page of the publisher"),
+        ("vendor url", "Website"),
         ("openTypeOS2TypoAscender", "typoAscender"),
         ("dark mode", "Appearance"),
         ("line spacing", "Line spacing"),
@@ -573,6 +587,18 @@ fn search_puts_first_what_a_word_means() {
         key(&mut t, "Escape", json!({}));
         t.frames(3);
     }
+}
+
+/// The button under the lines of Edit is found by its name, and Return begins a line, from any place.
+#[test]
+fn search_adds_a_line_of_text() {
+    let mut t = started();
+    let names = answers(&mut t, "add line");
+    assert!(names.iter().any(|n| n == "Add Line"), "{names:?}");
+    key(&mut t, "Return", json!({}));
+    t.frames(4);
+    let first = &t.app.places.as_ref().unwrap().first;
+    assert_eq!((first.place, first.made["edit"].held_tool()), ("edit", "text"));
 }
 
 /// Return on a panel shows it in Edit.
@@ -774,8 +800,8 @@ fn backspace_and_the_arrows_in_a_field_leave_the_letters_alone() {
 /// Search finds a language by its own name and a set by its name, and Glyphs shows its letters.
 #[test]
 fn search_leads_to_the_letters_of_a_set_and_of_a_language() {
-    // Greek has none of the letters held before it; Czech has them, and its accented letters follow z.
-    for (typed, before, letter) in [("Ελληνικά", ["n", "h"], "Alpha"), ("Greek Core", ["n", "h"], "Alpha"), ("Čeština", ["z", "y"], "Aacute")]
+    // Greek has none of the letters held before it; Czech has them.
+    for (typed, before, name) in [("Ελληνικά", ["n", "h"], "Greek"), ("Greek Core", ["n", "h"], "Greek Core"), ("Čeština", ["z", "y"], "Czech")]
     {
         let mut t = started();
         // The second time Glyphs shows that list already, and the window holds a letter chosen elsewhere.
@@ -787,7 +813,7 @@ fn search_leads_to_the_letters_of_a_set_and_of_a_language() {
             key(&mut t, "Return", json!({}));
             t.frames(4);
             assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], json!("glyphs"), "{typed}");
-            element(&mut t, letter);
+            element(&mut t, &format!("Remove Filter: {name}"));
         }
     }
 }

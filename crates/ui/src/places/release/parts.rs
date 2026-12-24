@@ -1,9 +1,16 @@
 //! What the middle of Export, Compare and the checks have in common: words over several lines, the one filled button, a bar
 //! that says how far something is.
 
-use egui::{Align2, Color32, FontId, Rect, Response, Ui, vec2};
+use std::sync::Arc;
 
+use egui::{Align2, Color32, FontId, Rect, Response, Ui, pos2, vec2};
+
+use crate::places::PlaceCx;
 use crate::places::kit::{self, say};
+use crate::places::shared::doc::Doc;
+use crate::places::shared::line::{Line, Stage};
+use crate::places::shared::order::Kind;
+use crate::places::shared::scripts::{is_drawn, script_of};
 use crate::places::tokens::{Look, bold, font, gap, size};
 
 /// Words over as many lines as they need.
@@ -70,4 +77,32 @@ pub fn line(ui: &mut Ui, words: &str, end: &str) {
     let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
     let end = say(ui, rect.right_center(), Align2::RIGHT_CENTER, end, font(size::SMALL), look.quiet);
     kit::lay_line(ui, rect.left_center(), words, font(size::TEXT), look.text, end.left() - rect.left() - gap::S);
+}
+
+/// The glyphs that write `text`, when the font can: each character has a drawing or is a space, and they stand one after the
+/// other from the left, which letters that join or read from the right do not.
+pub fn own_letters(doc: &Doc, text: &str) -> Option<Vec<Arc<str>>> {
+    const PLAIN: [&str; 3] = ["Latin", "Greek", "Cyrillic"];
+    let plain = |c: char| script_of(c).is_none_or(|script| PLAIN.contains(&script));
+    let names = doc.letters(text);
+    if names.is_empty() || names.len() != text.chars().count() || !text.chars().all(plain) {
+        return None;
+    }
+    let blank = |name: &str| doc.order.entry(name).is_some_and(|entry| entry.kind == Kind::Blank);
+    let there = |name: &Arc<str>| blank(name) || doc.font.glyph(name).is_some_and(|glyph| is_drawn(glyph));
+    names.iter().all(there).then_some(names)
+}
+
+/// Draws `line` from the left of `room`, `size` points to the em, and smaller where it is wider than the room.
+pub fn set(ui: &Ui, cx: &PlaceCx<'_>, line: &Line, room: Rect, size: f32, colour: Color32) {
+    /// How far under the middle of the room the baseline lies, of the size.
+    const BASE: f32 = 0.3;
+    let (wide, em) = (line.width as f32, cx.view.em() as f32);
+    if !wide.is_finite() || wide <= 0.0 || !room.is_positive() {
+        return;
+    }
+    let scale = (size / em).min(room.width() / wide);
+    let origin = pos2(room.left(), room.center().y + em * scale * BASE);
+    let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(room.expand2(vec2(size / 4.0, 0.0))));
+    Stage { origin, scale }.draw(&painter, cx.ink, line, |_| colour);
 }

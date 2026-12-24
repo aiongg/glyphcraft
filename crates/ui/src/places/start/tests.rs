@@ -28,9 +28,14 @@ fn click(t: &mut TestApp, name: &str) {
 
 #[test]
 fn the_window_opens_at_start_and_a_new_font_leads_to_its_letters_and_add_glyphs() {
-    for way in ["New Font…", "N"] {
+    for (way, open) in [("New Font…", 0), ("N", 0), ("New Font…", 1), ("N", 1)] {
         let mut t = empty();
-        assert_eq!((place(&mut t), fonts(&t)), (json!("start"), 0));
+        if open == 1 {
+            t.app.session = crate::places::testing::font();
+            t.frames(3);
+            crate::places::testing::go(&mut t, json!({"place": "start"}));
+        }
+        assert_eq!((place(&mut t), fonts(&t)), (json!("start"), open));
         assert!(!t.app.view.start.open, "no Start Window over it");
         if way == "N" {
             key(&mut t, "n", json!({}))
@@ -38,14 +43,14 @@ fn the_window_opens_at_start_and_a_new_font_leads_to_its_letters_and_add_glyphs(
             click(&mut t, way)
         }
         t.frames(4);
-        assert_eq!((place(&mut t), fonts(&t)), (json!("glyphs"), 1), "{way}");
+        assert_eq!((place(&mut t), fonts(&t)), (json!("glyphs"), open + 1), "{way}, {open} open");
         let has = |t: &TestApp, code: char| t.app.session.font().unwrap().glyphs.iter().any(|g| g.unicodes.contains(&u32::from(code)));
-        assert_eq!((has(&t, 'A'), has(&t, 'ß')), (true, false), "{way}");
+        assert_eq!((has(&t, 'A'), has(&t, 'ß')), (true, false), "{way}, {open} open");
         // The dialog Add Glyphs is open over it, with the keyboard in its field.
         t.ok("ui.text", json!({"text": "ß"}));
         t.frames(4);
         click(&mut t, "Add 1 ");
-        assert!(has(&t, 'ß'), "{way}");
+        assert!(has(&t, 'ß'), "{way}, {open} open");
     }
 }
 

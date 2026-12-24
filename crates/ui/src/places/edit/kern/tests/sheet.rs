@@ -6,7 +6,7 @@ use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 use super::form::exception;
-use super::{held, kern, kern_by, started};
+use super::{held, kern, kern_by, run, started};
 use crate::places::edit::frame::panels::PAIRS;
 use crate::places::testing::{font, font_of, found, go, key, press};
 use crate::testing::TestApp;
@@ -67,15 +67,18 @@ fn a_letter_of_the_group_that_collides_is_red_and_counted() {
         press(&mut t, "Touching");
         // Kerned far enough apart nothing touches any more, and the panel follows.
         kern_by(&mut t, "800");
-        assert_eq!((touching(&mut t), found(&mut t, "No collisions").is_some()), (Vec::new(), true), "{collides}");
+        let free = t.frames.texts().iter().any(|run| run.text == "No collisions");
+        assert_eq!((touching(&mut t), free), (Vec::new(), true), "{collides}");
     }
 }
 
-/// A press holds the pair with Kern on, whatever tool was on, and Properties makes an exception of it.
+/// A press holds the pair with Kern on, whatever tool was on, and Properties makes an exception of it. With another tool
+/// the panel is there once one brings it in front.
 #[test]
 fn a_press_holds_the_pair_and_properties_make_an_exception() {
     let mut t = shown(latin(), "uni006E", "uni0069");
     go(&mut t, json!({"place": "edit", "tool": "select"}));
+    run(&mut t, "window.togglePanel", json!({"panel": PAIRS.id(), "show": true}));
     let id = cell(&mut t, "nî");
     t.ok("ui.click", json!({"element": id}));
     t.frames(6);
@@ -83,8 +86,8 @@ fn a_press_holds_the_pair_and_properties_make_an_exception() {
     assert_eq!(held(&mut t), "nî");
     exception(&mut t, "Second glyph");
     key(&mut t, "ArrowRight", json!({}));
-    key(&mut t, "Tab", json!({}));
-    assert_eq!((kern(&t, "uni006E", "uni00EE", 0), kern(&t, "uni006E", "uni0069", 0)), (Some(5.0), None));
+    key(&mut t, "ArrowDown", json!({}));
+    assert_eq!((kern(&t, "uni006E", "uni00EE", 0), kern(&t, "uni006E", "uni0069", 0)), (Some(1.0), None));
 }
 
 /// A brings the tab in front, and A once more the pairs.

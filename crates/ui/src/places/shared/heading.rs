@@ -81,9 +81,9 @@ mod tests {
     #[test]
     fn the_name_and_the_code_stand_clear_of_the_marks_in_the_narrowest_pane() {
         let mut t = started();
-        for place in ["weights", "glyphs"] {
+        for view in ["letter", "word"] {
             for width in [168.0, 232.0] {
-                go(&mut t, json!({"place": place, "glyph": "n"}));
+                go(&mut t, json!({"place": "weights", "glyph": "n", "view": view}));
                 let mut window = t.ok("ui.inspect", json!({}))["places"]["window"].clone();
                 window["first"]["right"] = json!({"open": true, "width": width});
                 t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": window}}));
@@ -94,11 +94,11 @@ mod tests {
                 let near = |text: &str| {
                     let runs = t.frames.texts();
                     let run = runs.iter().find(|r| r.text == text && r.rect.left() > pane && (r.rect.center().y - dots.center().y).abs() < 60.0);
-                    run.unwrap_or_else(|| panic!("no `{text}` in {place} at {width}")).rect
+                    run.unwrap_or_else(|| panic!("no `{text}` in {view} at {width}")).rect
                 };
                 let (name, code) = (near("n"), near("U+006E"));
-                assert!(name.right() <= code.left(), "{place} at {width}: {name:?} {code:?}");
-                assert!(!code.intersects(dots), "{place} at {width}: {code:?} {dots:?}");
+                assert!(name.right() <= code.left(), "{view} at {width}: {name:?} {code:?}");
+                assert!(!code.intersects(dots), "{view} at {width}: {code:?} {dots:?}");
             }
         }
     }

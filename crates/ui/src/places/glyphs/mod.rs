@@ -21,7 +21,7 @@
 
 pub mod add;
 pub mod data;
-mod dialog;
+pub(super) mod dialog;
 pub mod fields;
 pub mod forms;
 pub mod grid;
