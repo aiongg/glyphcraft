@@ -48,6 +48,7 @@ pub mod help;
 mod image_carry;
 pub mod interp_cache;
 pub mod io;
+pub mod joined_letters;
 pub(crate) mod linked;
 pub mod live_lines;
 pub mod log;

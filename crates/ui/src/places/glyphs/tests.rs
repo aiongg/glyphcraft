@@ -573,6 +573,140 @@ fn a_word_for_signs_finds_their_set_on_the_page_that_adds_letters() {
     assert!(('0'..='9').all(|c| t.app.session.font().unwrap().glyphs.iter().any(|g| g.unicodes == [u32::from(c)])));
 }
 
+/// Types `text` on the page that adds letters.
+fn wanted(t: &mut TestApp, text: &str) {
+    press(t, "Add letters…");
+    t.ok("ui.text", json!({ "text": text }));
+    t.frames(4);
+}
+
+/// The names of the letters that were not there `before`.
+fn new_since(t: &TestApp, before: &std::collections::BTreeMap<String, bool>) -> Vec<String> {
+    letters(t).into_keys().filter(|name| !before.contains_key(name)).collect()
+}
+
+/// The code of the features that lead to joined forms.
+fn joining_code(t: &TestApp) -> String {
+    let features = &t.app.session.font().unwrap().features.features;
+    features.iter().filter(|f| ["init", "medi", "fina"].contains(&f.name.as_str())).map(|f| f.code.as_str()).collect()
+}
+
+/// The font has nothing of these scripts, so all of it is to be drawn; what does not join comes alone.
+#[test]
+fn a_new_letter_brings_the_forms_its_joining_type_asks_for() {
+    for (typed, forms) in [
+        ("پ", vec!["fina", "init", "medi"]),
+        ("ر", vec!["fina"]),
+        ("ء", vec![]),
+        ("ܒ", vec!["fina", "init", "medi"]),
+        ("ߊ", vec!["fina", "init", "medi"]),
+        ("ᠠ", vec!["fina", "init", "medi"]),
+        ("ж", vec![]),
+    ] {
+        let mut t = glyphs();
+        let (before, count) = (letters(&t), steps(&t));
+        wanted(&mut t, typed);
+        assert!(reads(&t, "To be drawn"), "{typed}");
+        press(&mut t, &format!("Add {}", forms.len() + 1));
+        let new = new_since(&t, &before);
+        let base = new.first().unwrap().clone();
+        let all: Vec<String> = std::iter::once(base.clone()).chain(forms.iter().map(|f| format!("{base}.{f}"))).collect();
+        assert_eq!((&new, steps(&t)), (&all, count + 1), "{typed}");
+        let code = joining_code(&t);
+        assert!(all.iter().skip(1).all(|form| code.contains(&format!("sub {base} by {form};"))), "{typed}: rules lead there: {code}");
+        t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+        t.frames(3);
+        assert_eq!((letters(&t), joining_code(&t)), (before, String::new()), "{typed}");
+    }
+}
+
+/// A font with beh without its dots in every form, and the dots: peh is made of them. The names are the font's own kind, and
+/// features written by hand get the rules.
+#[test]
+fn a_new_letter_and_its_forms_are_built_from_the_fonts_own_parts() {
+    let parts = |t: &TestApp, name: &str| {
+        let font = t.app.session.font().unwrap();
+        let shapes = &font.glyph(name).unwrap_or_else(|| panic!("no {name}")).layers[0].shapes;
+        let part = |shape: &glyphcraft_model::Shape| match shape {
+            glyphcraft_model::Shape::Component(c) => Some(c.glyph.to_string()),
+            _ => None,
+        };
+        shapes.iter().filter_map(part).collect::<Vec<String>>()
+    };
+    for (names, dots, by_hand, called) in [
+        (["behDotless-ar", "behDotless-ar.init", "behDotless-ar.medi", "behDotless-ar.fina"], "threedotsdownbelow-ar", false, "peh-ar"),
+        (["uni066E", "uni066E.init", "uni066E.medi", "uni066E.fina"], "threedotsdownbelowar", true, "uni067E"),
+    ] {
+        let mut s = font_of(&[0x21], &[]);
+        s.execute("glyph.addGlyphs", &json!({"text": [names.join(" "), dots.to_string()].join(" "), "keepNames": true})).unwrap();
+        if by_hand {
+            for form in ["init", "medi", "fina"] {
+                let code = format!("sub uni066E by uni066E.{form};");
+                s.execute("font.features.addFeature", &json!({"tag": form, "code": code})).unwrap();
+            }
+        }
+        let mut t = glyphs();
+        t.app.session = s;
+        t.frames(4);
+        let before = letters(&t);
+        wanted(&mut t, "پ");
+        assert!(reads(&t, "Can be made from parts") && !reads(&t, "To be drawn"), "{called}");
+        press(&mut t, "Add 4");
+        assert_eq!(new_since(&t, &before), [called.to_string(), format!("{called}.fina"), format!("{called}.init"), format!("{called}.medi")]);
+        assert_eq!(t.app.session.font().unwrap().glyph(called).unwrap().unicodes, [0x67E]);
+        for (form, base) in ["", ".init", ".medi", ".fina"].into_iter().zip(names) {
+            assert_eq!(parts(&t, &format!("{called}{form}")), [base, dots], "{called}{form}");
+        }
+        let code = joining_code(&t);
+        assert!(["init", "medi", "fina"].iter().all(|f| code.contains(&format!("{called}.{f}"))), "{code}");
+        assert!(!by_hand || code.contains("sub uni066E by uni066E.init;"), "the rules of the person stay: {code}");
+    }
+}
+
+/// The rule names the letter and its parts, and the forms are those of the parts.
+#[test]
+fn a_letter_the_fonts_rules_put_together_comes_alone_under_the_name_of_the_rule() {
+    let mut s = font_of(&[0x628, 0x66E], &[]);
+    s.execute("glyph.newGlyph", &json!({"name": "dots"})).unwrap();
+    s.execute("font.features.addFeature", &json!({"tag": "ccmp", "code": "sub uni067E by uni066E dots;"})).unwrap();
+    let mut t = glyphs();
+    t.app.session = s;
+    t.frames(4);
+    let before = letters(&t);
+    wanted(&mut t, "پ");
+    assert!(reads(&t, "From parts, joined by a rule of the font"));
+    press(&mut t, "Add 1");
+    assert_eq!(new_since(&t, &before), ["uni067E"]);
+    let font = t.app.session.font().unwrap();
+    let made = font.glyph("uni067E").unwrap();
+    assert_eq!((made.unicodes.as_slice(), made.layers[0].shapes.len()), ([0x67E].as_slice(), 2));
+    assert_eq!(joining_code(&t), "", "no rule for forms that are not there");
+}
+
+/// Left out, a letter takes its forms with it.
+#[test]
+fn a_letter_that_is_left_out_leaves_its_forms_out() {
+    let mut t = glyphs();
+    wanted(&mut t, "پ ж");
+    press(&mut t, "peh-ar");
+    assert_eq!(adds(&mut t), Some((0, 1)));
+}
+
+#[test]
+fn ranges_and_the_set_of_capitals_add_whole_alphabets() {
+    let mut t = glyphs();
+    t.app.session = font_of(&[0x21], &[]);
+    t.frames(4);
+    wanted(&mut t, "A-Z 0-9");
+    press(&mut t, "Add 36");
+    let there = |t: &TestApp, c: char| t.app.session.font().unwrap().glyphs.iter().any(|g| g.unicodes == [u32::from(c)]);
+    assert!(('A'..='Z').chain('0'..='9').all(|c| there(&t, c)) && !there(&t, '-'));
+    wanted(&mut t, "lowercase");
+    press(&mut t, "Small letters");
+    press(&mut t, "Add 26");
+    assert!(('a'..='z').all(|c| there(&t, c)));
+}
+
 /// Only the letter called fi becomes a standard ligature, so it comes first; the joined name takes a press.
 #[test]
 fn a_joined_name_of_a_standard_ligature_proposes_the_letter_first() {

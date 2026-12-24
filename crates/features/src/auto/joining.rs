@@ -8,13 +8,19 @@
 //! when the font registers features under the script's own tag; with `DFLT` alone it treats the
 //! text as a script without joining and applies none of the positional features.
 
+use icu_properties::CodePointMapData;
+use icu_properties::props::JoiningType;
+
 use super::script_names::{NamedScript, named, script_among, script_tag, unnamed};
 use super::suffix::base_of;
 use super::{AutoContext, AutoGlyph};
 use crate::properties::{ScriptCode, sc};
 
 /// The name suffixes of the positional forms Update writes a feature for.
-const POSITIONAL_SUFFIXES: [&str; 6] = ["init", "medi", "med2", "fina", "fin2", "fin3"];
+pub const POSITIONAL_SUFFIXES: [&str; 6] = ["init", "medi", "med2", "fina", "fin2", "fin3"];
+
+/// The Syriac alaph, whose form depends on the letter before it.
+const ALAPH: u32 = 0x0710;
 
 const ARABIC: ScriptCode = sc(b"Arab");
 
@@ -33,6 +39,24 @@ static JOINING: [NamedScript; 13] = [
     unnamed(b"Rohg"),
     unnamed(b"Sogd"),
 ];
+
+/// The suffixes of the forms the letter `code` takes in a word besides the one that stands alone, by its joining type in
+/// Unicode; none for a letter that does not join, and for a mark.
+pub fn positional_forms(code: u32) -> &'static [&'static str] {
+    if code == ALAPH {
+        return &["med2", "fina", "fin2", "fin3"];
+    }
+    let joining = CodePointMapData::<JoiningType>::new().get32(code);
+    if joining == JoiningType::DualJoining {
+        &["init", "medi", "fina"]
+    } else if joining == JoiningType::RightJoining {
+        &["fina"]
+    } else if joining == JoiningType::LeftJoining {
+        &["init"]
+    } else {
+        &[]
+    }
+}
 
 /// The joining script `glyph` belongs to, if any ([`script_among`]).
 pub(super) fn joining_script(glyph: &AutoGlyph) -> Option<ScriptCode> {

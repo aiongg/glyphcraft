@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 
 use glyphcraft_model::Font;
 use glyphcraft_model::glyphdata::sets::{self, GlyphSet, Language, Sets};
-use glyphcraft_model::glyphdata::{Error, GlyphData, items, regions};
+use glyphcraft_model::glyphdata::{Error, GlyphData, items, regions, signs};
 
 /// The character every language that has figures or punctuation writes between its words.
 const SPACE: u32 = 0x20;
@@ -70,7 +70,9 @@ fn covers_of(sets: &Sets) -> HashMap<String, Covers> {
     };
     let all: Vec<(&GlyphSet, Vec<&Language>)> = sets.glyph_sets.iter().map(|set| (set, covered(set))).collect();
     let mut times: HashMap<(&str, &str), usize> = HashMap::new();
-    for language in all.iter().filter(|(set, _)| regions::languages_of(&set.id).is_none()).flat_map(|(_, l)| l) {
+    // Nor do the letters A to Z of one case say which languages a set is for.
+    let counts = |set: &GlyphSet| regions::languages_of(&set.id).is_none() && signs::also_called(&set.id).is_empty();
+    for language in all.iter().filter(|(set, _)| counts(set)).flat_map(|(_, l)| l) {
         *times.entry((&language.script, &language.id)).or_default() += 1;
     }
     let named = |(set, mut languages): (&GlyphSet, Vec<&Language>)| {

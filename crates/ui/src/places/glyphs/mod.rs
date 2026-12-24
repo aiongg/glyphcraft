@@ -8,6 +8,7 @@
 //! | [`forms`] | the joined forms a font has under names of its own |
 //! | [`fields`] | what one letter or many have in common, and the commands that change it for all of them |
 //! | [`grid`] | the middle: letters in sections, laid out once, drawn where one looks |
+//! | [`joins`] | how the font names letters that join, and which letters its rules put together from parts |
 //! | [`left`] | the left pane: letters by kind, states, sets, languages |
 //! | [`pane`] | the right pane: the chosen letter, or the chosen letters |
 //! | [`menu`] | the menu of a right click, and letters like one |
@@ -22,6 +23,7 @@ pub mod data;
 pub mod fields;
 pub mod forms;
 pub mod grid;
+pub mod joins;
 pub mod left;
 pub mod menu;
 pub mod pane;
@@ -59,6 +61,8 @@ craft::ui::words! {
         title: "glyphcraftGlyphs.title" = "Glyphs";
         // The grid.
         from_parts: "glyphcraftGlyphs.fromParts" = "Can be made from parts";
+        /// The same for letters that need no joined forms: a rule of the font puts them together from their parts.
+        by_rule: "glyphcraftGlyphs.byRule" = "From parts, joined by a rule of the font";
         to_draw: "glyphcraftGlyphs.toDraw" = "To be drawn";
         nothing_missing: "glyphcraftGlyphs.nothingMissing" = "Nothing is missing";
         some_of: "glyphcraftGlyphs.someOf" = "{has} of {of}";
@@ -94,7 +98,7 @@ craft::ui::words! {
         unfollow: "glyphcraftGlyphs.unfollow" = "Don't follow";
         // The page that adds letters.
         add_field: "glyphcraftGlyphs.addField" = "A set, a language, or the letters";
-        add_hint: "glyphcraftGlyphs.addHint" = "Choose a set or a language, or type letters, names or codes such as U+1E00-1EFF.";
+        add_hint: "glyphcraftGlyphs.addHint" = "Choose a set or a language, or type letters, names or ranges such as A-Z or U+1E00-1EFF.";
         add_count: "glyphcraftGlyphs.addCount" = "Add {count}";
         all_there: "glyphcraftGlyphs.allThere" = "The font has them all.";
         /// The same for letters that were typed.
@@ -431,28 +435,31 @@ impl Glyphs {
     }
 
     /// The missing letters shown now, when what shows is a list of letters a font should have.
-    fn lacking_now(&self) -> Plan {
+    fn lacking_now(&mut self, cx: &PlaceCx<'_>) -> Plan {
         let alone = self.show.find.trim().is_empty() && self.show.also.is_empty() && self.show.rules.is_none();
         let whole = alone && matches!(self.show.set, Set::Missing | Set::Language(_) | Set::Ready(_) | Set::Own(_));
         let lacks = self.grid.items().filter(|_| whole).filter_map(|item| match item {
             data::Item::Lacks(wish) => Some(Rc::clone(wish)),
             data::Item::Has(_) => None,
         });
-        Plan::of(lacks)
+        let lacks: Vec<Rc<Wish>> = lacks.collect();
+        // A ready-made set names the joined forms it has.
+        Plan::of(if matches!(self.show.set, Set::Ready(_)) { lacks } else { self.known.with_forms(cx, lacks) })
     }
 
     /// Adds letters in one step. `tag` says what happens once they are there: `"made"` chooses them, `"open"` opens the
     /// first.
     fn add_wishes(plan: &Plan, tag: &'static str, cx: &mut PlaceCx<'_>) {
         if !plan.wishes.is_empty() {
-            cx.ask(tag, "glyph.addGlyphs", json!({ "text": plan.text(), "onExisting": "keep" }));
+            let how = json!({ "text": plan.text(), "onExisting": "keep", "keepNames": plan.keeps_names(), "joins": true });
+            cx.ask(tag, "glyph.addGlyphs", how);
         }
     }
 
-    /// [`Glyphs::add_wishes`] by the names of the letters.
+    /// [`Glyphs::add_wishes`] by the names of the letters, each with its joined forms.
     fn add_names(&mut self, names: &[Arc<str>], tag: &'static str, cx: &mut PlaceCx<'_>) {
         let wishes: Vec<Rc<Wish>> = names.iter().filter_map(|n| self.wish(n, cx)).collect();
-        Self::add_wishes(&Plan::of(wishes), tag, cx);
+        Self::add_wishes(&Plan::of(self.known.with_forms(cx, wishes)), tag, cx);
     }
 
     /// Opens the chosen letters to be drawn. Letters the font lacks are added instead ([`Glyphs::says_adds`]); a single one
@@ -462,7 +469,7 @@ impl Glyphs {
         if names.is_empty() {
             let wishes = self.absent(cx);
             let tag = if matches!(wishes.as_slice(), [one] if !one.made) { "open" } else { "made" };
-            Self::add_wishes(&Plan::of(wishes), tag, cx);
+            Self::add_wishes(&Plan::of(self.known.with_forms(cx, wishes)), tag, cx);
             return;
         }
         self.open_letters(&names, cx);
@@ -489,11 +496,16 @@ impl Glyphs {
     fn say_added(&self, reply: &Value, cx: &mut PlaceCx<'_>) {
         let Some(words) = &self.words else { return };
         let added = reply.get("added").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-        match added {
-            [] => {}
-            [one] => cx.say_undo(fill(words.was_added.as_str(), "letter", one.as_str().unwrap_or_default())),
-            more => cx.say_undo(fill(words.were_added.as_str(), "count", &more.len().to_string())),
+        let mut line = match added {
+            [] => return,
+            [one] => fill(words.was_added.as_str(), "letter", one.as_str().unwrap_or_default()),
+            more => fill(words.were_added.as_str(), "count", &more.len().to_string()),
+        };
+        // Such as a feature that does not lead to the new joined forms.
+        if let Some(warning) = reply.get("warnings").and_then(Value::as_array).and_then(|l| l.first()).and_then(Value::as_str) {
+            line = format!("{line}. {warning}");
         }
+        cx.say_undo(line);
     }
 
     /// Opens letters of the font, several side by side.
@@ -618,7 +630,7 @@ impl Glyphs {
             if in_table { table.arrange(sections) } else { sections }
         });
         if anew {
-            self.plan = self.lacking_now();
+            self.plan = self.lacking_now(cx);
         }
     }
 
@@ -1318,8 +1330,10 @@ impl Place for Glyphs {
             "made" => self.say_added(reply, cx),
             "open" => {
                 self.say_added(reply, cx);
-                let added = reply.get("added").and_then(Value::as_array).and_then(|l| l.first()).and_then(Value::as_str);
-                if let Some(name) = added {
+                let added: Vec<&str> = reply.get("added").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+                // Of a letter and its joined forms the letter opens.
+                let is_form = |name: &&str| added.iter().any(|base| name.strip_prefix(base).is_some_and(|rest| rest.starts_with('.')));
+                if let Some(name) = added.iter().copied().find(|n| !is_form(n)) {
                     self.open_letters(&[name.into()], cx);
                 }
             }

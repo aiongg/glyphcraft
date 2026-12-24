@@ -71,9 +71,14 @@ impl ReadySet {
         self.script == SIGNS
     }
 
+    /// It is known by its characters, not by the languages it covers: signs, or the letters A to Z of one case.
+    pub fn is_plain(&self) -> bool {
+        self.is_signs() || !also_called(&self.id).is_empty()
+    }
+
     /// The line about it: the languages it covers, the number of them first, or its first signs.
     pub fn about(&self, words: &ReadyWords) -> String {
-        if self.is_signs() {
+        if self.is_plain() {
             let signs = self.letters.iter().filter_map(|l| l.code.and_then(char::from_u32));
             let mut line = signs.take(SHOWN).map(String::from).collect::<Vec<String>>().join(" ");
             if self.letters.len() > SHOWN {
@@ -297,6 +302,7 @@ mod tests {
         assert_eq!(about("greek-core"), "Greek");
         assert_eq!(about("latin-plus"), "Adds to the other sets");
         assert_eq!(about("signs-figures"), "0 1 2 3 4 5 6 7 8 9");
+        assert_eq!(about("latin-capitals"), "A B C D E F G H I J K L …");
         assert!(about("arabic-core").contains("with joined forms"), "{}", about("arabic-core"));
         assert!(!about("cyrillic-core").contains("joined"), "{}", about("cyrillic-core"));
     }
@@ -316,6 +322,9 @@ mod tests {
             ("math", "signs-mathematics"),
             ("fractions", "signs-fractions"),
             ("western europe", "latin-western-europe"),
+            ("capital", "latin-capitals"),
+            ("Uppercase", "latin-capitals"),
+            ("lowercase", "latin-small-letters"),
         ] {
             let found = rows(&sets, typed, false, &none, |_, _| false);
             assert!(found.iter().any(|r| matches!(r, SetRow::Set(at) if sets[*at].id == id)), "{typed}: {found:?}");
