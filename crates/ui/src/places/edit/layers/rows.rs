@@ -98,9 +98,20 @@ fn srgba(c: Color32) -> Srgba {
     Srgba::new(f32::from(r) / 255.0, f32::from(g) / 255.0, f32::from(b) / 255.0, f32::from(a) / 255.0)
 }
 
+/// What a list gave in a pass.
+pub struct Shown {
+    pub acts: Vec<Act>,
+    /// The dots that show, for what opens at one.
+    pub dots: Vec<(String, Response)>,
+    /// The list itself, for the menu of a row ([`craft::ui::menu::Menu::context`]).
+    pub list: Response,
+    /// The row whose menu is open, by a right click or the menu key.
+    pub menu: Option<String>,
+}
+
 /// A list of `rows`, called `name`; `id` tells it from the other lists of the panel.
 pub fn list(ui: &mut Ui, ink: &Ink, id: &str, name: &str, rows: &[Row], current: Option<&str>, drags: bool) -> Vec<Act> {
-    with_dots(ui, ink, id, name, rows, current, drags).0
+    show(ui, ink, id, name, rows, current, drags).acts
 }
 
 /// [`list`], and the dots that show, for what opens at one.
@@ -113,6 +124,12 @@ pub fn with_dots(
     current: Option<&str>,
     drags: bool,
 ) -> (Vec<Act>, Vec<(String, Response)>) {
+    let shown = show(ui, ink, id, name, rows, current, drags);
+    (shown.acts, shown.dots)
+}
+
+/// [`list`] with all it gave.
+pub fn show(ui: &mut Ui, ink: &Ink, id: &str, name: &str, rows: &[Row], current: Option<&str>, drags: bool) -> Shown {
     let source = Rows(rows);
     let mut columns = Vec::new();
     if rows.iter().any(|r| r.eye.is_some()) {
@@ -208,7 +225,7 @@ pub fn with_dots(
         }
         shown.push((key, dot.clone()));
     }
-    (acts, shown)
+    Shown { acts, dots: shown, list: out.response.clone(), menu: out.menu.as_ref().map(|request| request.key.clone()) }
 }
 
 /// `keys` after `moved`.

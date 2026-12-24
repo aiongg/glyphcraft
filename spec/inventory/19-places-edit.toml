@@ -225,3 +225,10 @@ guesses = [
     "A style whose place has a number of its own in the axis mappings takes the number along, with every calculated style at that place, unless a drawing lies there or the drag leads past another place.",
     "A tag typed here has exactly four characters.",
 ]
+
+id = "places.edit.layersAlternate"
+area = "layers"
+milestone = "M5"
+summary = "Layers in Edit adds an alternate from the held weight to the end of the axis, at the lowest weight up to it, with a drawing for every weight, and an in-between drawing at a calculated weight or in the middle to the next drawing. The one shown has From and To for each axis, or its place, in the numbers a user of the font sees; a change goes to the whole alternate as one undo step. A right click or the menu key on a drawing, the sketch or a saved version renames it, copies it to the sketch, a version or another weight, uses it as the drawing, turns a version into an alternate or in-between drawing and back, and deletes it. Versions of one name and drawings of one alternate change together in every weight."
+ref = "docs/ui-canvas.md"
+status = "inferred"
