@@ -1,27 +1,30 @@
-//! A rule drawn with the letters of the font: those before, what changes, those after, and what it becomes. Letters that
+//! A rule drawn with the glyphs of the font: those before, what changes, those after, and what it becomes. Glyphs that
 //! are read from right to left stand that way.
 
-use egui::{Align2, Color32, Painter, Pos2, Rect, Ui, pos2};
+use std::sync::Arc;
+
+use egui::{Align2, Color32, Painter, Rect, Ui, pos2};
 
 use super::book::{Does, Part, Rule, Set};
 use super::fill;
 use super::words::RuleWords;
 use crate::places::kit::lay_line;
 use crate::places::kit::text::say_on;
+use crate::places::proof::effects;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::store::View;
-use crate::places::tokens::{Look, font, gap, size};
+use crate::places::tokens::{Look, font, part, size};
 
 /// The size of the letters of a rule.
-pub const LETTERS: f32 = 30.0;
+const LETTERS: f32 = 24.0;
 /// Letters drawn of a set, and of a choice of forms.
 const FEW: usize = 3;
 const FORMS: usize = 6;
 /// Between two places of a rule, and between the letters of a set.
 const SPACE: f32 = 12.0;
 const CLOSE: f32 = 3.0;
-/// The room of the arrow.
-const ARROW: f32 = 28.0;
+/// How far the baseline lies under the middle of the room, in ems.
+const MIDDLE: f32 = 0.35;
 
 /// A set in the picture that can be opened.
 pub struct Zone {
@@ -88,67 +91,117 @@ impl Pen<'_> {
     }
 }
 
-/// Draws `rule` in `rect`; returns the sets one can open.
-pub fn rule(ui: &Ui, view: &View, ink: &Ink, rule: &Rule, rect: Rect, words: &RuleWords) -> Vec<Zone> {
-    let look = Look::of(ui);
-    let y = rect.center().y;
-    let mut zones = Vec::new();
-    match rule.does {
-        Does::Code => {
-            lay_line(ui, rect.left_center(), &rule.text, font(size::TEXT), look.quiet, rect.width());
-            return zones;
+/// What the drawing of a rule needs of the window.
+#[derive(Clone, Copy)]
+pub struct With<'a> {
+    pub view: &'a View,
+    pub ink: &'a Ink,
+    pub words: &'a RuleWords,
+}
+
+impl<'a> With<'a> {
+    fn pen(self, ui: &Ui, rect: Rect) -> Pen<'a> {
+        Pen {
+            painter: ui.painter().with_clip_rect(ui.clip_rect().intersect(rect)),
+            view: self.view,
+            ink: self.ink,
+            look: Look::of(ui),
+            size: LETTERS,
         }
-        Does::Runs => {
-            let says = fill(words.runs.as_str(), "name", rule.runs.as_deref().unwrap_or_default());
-            lay_line(ui, rect.left_center(), &says, font(size::TEXT), look.text, rect.width());
-            return zones;
-        }
-        _ => {}
     }
-    let pen = Pen { painter: ui.painter().with_clip_rect(ui.clip_rect().intersect(rect)), view, ink, look, size: LETTERS };
-    let to_left = rule.to_left(&view.doc.order);
-    let mut x = rect.left();
-    let mut draw = |part: Part, colour: Color32, few: usize, x: &mut f32| {
+
+    /// Draws what `rule` looks at from the left of `rect` on: what stands before, what changes, what stands after. Gives
+    /// where they end and the sets one can open.
+    pub fn takes(self, ui: &Ui, rule: &Rule, rect: Rect) -> (f32, Vec<Zone>) {
+        let look = Look::of(ui);
+        match rule.does {
+            Does::Code => {
+                lay_line(ui, rect.left_center(), &rule.text, font(part::TEXT), look.quiet, rect.width());
+                return (rect.right(), Vec::new());
+            }
+            Does::Runs => {
+                let says = fill(self.words.runs.as_str(), "name", rule.runs.as_deref().unwrap_or_default());
+                lay_line(ui, rect.left_center(), &says, font(part::TEXT), look.text, rect.width());
+                return (rect.right(), Vec::new());
+            }
+            _ => {}
+        }
+        let to_left = rule.to_left(&self.view.doc.order);
+        let mut parts = [(Part::Before, look.quiet), (Part::Input, look.ink), (Part::After, look.quiet)];
+        if to_left {
+            parts.reverse();
+        }
+        let pen = self.pen(ui, rect);
+        let (mut x, mut zones) = (rect.left(), Vec::new());
+        for (part, colour) in parts {
+            x = pen.part(rule, part, rect, (x, to_left), (FEW, colour), &mut zones);
+        }
+        (x, zones)
+    }
+
+    /// Draws what `rule` makes of them from the left of `rect` on.
+    pub fn gives(self, ui: &Ui, rule: &Rule, rect: Rect) -> Vec<Zone> {
+        let look = Look::of(ui);
+        let pen = self.pen(ui, rect);
+        let said = match rule.does {
+            Does::Not => self.words.stays.as_str(),
+            Does::Gone => self.words.goes.as_str(),
+            Does::Named => self.words.named.as_str(),
+            Does::Moves => rule.amounts.as_str(),
+            Does::Code | Does::Runs => return Vec::new(),
+            Does::Form | Does::Join | Does::Split | Does::Choice => {
+                let mut zones = Vec::new();
+                let few = if rule.does == Does::Choice { FORMS } else { FEW };
+                let to_left = rule.to_left(&self.view.doc.order);
+                pen.part(rule, Part::Results, rect, (rect.left(), to_left), (few, look.ink), &mut zones);
+                return zones;
+            }
+        };
+        pen.words(said, rect.left(), rect.center().y);
+        Vec::new()
+    }
+}
+
+impl Pen<'_> {
+    /// One part of `rule` from `x` on; gives where it ends.
+    fn part(
+        &self,
+        rule: &Rule,
+        part: Part,
+        rect: Rect,
+        (mut x, to_left): (f32, bool),
+        (few, colour): (usize, Color32),
+        zones: &mut Vec<Zone>,
+    ) -> f32 {
         let mut each: Vec<(usize, &Set)> = rule.part(part).iter().enumerate().collect();
         if to_left {
             each.reverse();
         }
         for (at, set) in each {
-            let from = *x;
-            *x += pen.set(set, (*x, y), few, colour);
+            let from = x;
+            x += self.set(set, (x, rect.center().y), few, colour);
             if set.class.is_some() || set.count > 1 {
-                let zone = Rect::from_min_max(pos2(from - CLOSE, rect.top() + gap::XS), pos2(*x + CLOSE, rect.bottom() - gap::XS));
+                let zone = Rect::from_min_max(pos2(from - CLOSE, rect.top()), pos2(x + CLOSE, rect.bottom()));
                 zones.push(Zone { rect: zone.intersect(rect), part, at });
             }
-            *x += SPACE;
+            x += SPACE;
         }
-    };
-    let mut parts = [(Part::Before, look.quiet), (Part::Input, look.ink), (Part::After, look.quiet)];
-    if to_left {
-        parts.reverse();
+        x
     }
-    for (part, colour) in parts {
-        draw(part, colour, FEW, &mut x);
+}
+
+/// The most glyphs of a picture in a list.
+const PICTURED: usize = 3;
+
+/// Draws the first of `names` in the middle of `rect`, `size` points per em or as small as they need to be.
+pub fn small(ui: &Ui, rect: Rect, (view, ink): (&View, &Ink), names: &[Arc<str>], size: f32, colour: Color32) {
+    if names.is_empty() || !ui.is_rect_visible(rect) {
+        return;
     }
-    let arrow = |x: &mut f32| {
-        say_on(&pen.painter, Pos2::new(*x + ARROW / 2.0 - SPACE / 2.0, y), Align2::CENTER_CENTER, "→", font(size::TEXT), look.quiet);
-        *x += ARROW;
-    };
-    let said = match rule.does {
-        Does::Not => Some(words.stays.as_str()),
-        Does::Gone => Some(words.goes.as_str()),
-        Does::Named => Some(words.named.as_str()),
-        Does::Moves => Some(rule.amounts.as_str()),
-        _ => None,
-    };
-    if !matches!(rule.does, Does::Not | Does::Moves) {
-        arrow(&mut x);
-    }
-    match said {
-        Some(said) => {
-            pen.words(said, x, y);
-        }
-        None => draw(Part::Results, look.hold, if rule.does == Does::Choice { FORMS } else { FEW }, &mut x),
-    }
-    zones
+    let names = names.get(..PICTURED).unwrap_or(names);
+    let em = view.em() as f32;
+    let full = effects::width(view, names, size / em);
+    let scale = size / em * (rect.width() / full.max(1.0)).min(1.0);
+    let x = rect.center().x - effects::width(view, names, scale) / 2.0;
+    effects::draw(ui.painter(), view, ink, names, (x, rect.center().y + MIDDLE * scale * em), scale, colour);
 }

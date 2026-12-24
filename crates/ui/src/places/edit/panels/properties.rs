@@ -25,6 +25,7 @@ pub const DEF: PanelDef =
         PanelId::SmartComponent,
         PanelId::AnchorContext,
         PanelId::Selections,
+        PanelId::Measurements,
     ]);
 
 /// What the panel keeps from pass to pass.

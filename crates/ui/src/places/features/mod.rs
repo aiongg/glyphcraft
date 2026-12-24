@@ -3,17 +3,20 @@
 //!
 //! | Module | Holds |
 //! |---|---|
-//! | [`list`] | the left pane: the features, shared code, lists of letters, and what the font is ready for |
+//! | [`list`] | the left pane: the features, what the font is ready for, lists of glyphs, shared code |
 //! | [`arrange`] | what one does with them: choosing, order, names, the menus of the pane |
-//! | [`line`] | the line of text without the chosen feature and with it |
-//! | [`code`] | the chosen entry: its name, its rules and its code beside each other, what is wrong with it |
+//! | [`suggest`] | the glyphs of the features the font is ready for |
+//! | [`line`] | the text without the chosen feature and with it |
+//! | [`code`] | the chosen entry: its rules or its code, what is wrong with it |
 //! | [`files`] | features that are no entries: in files the code includes, or in shared code |
 //! | [`book`] | the rules as the engine reads them, a page at a time |
-//! | [`rules`], [`picture`] | the list of rules, the chosen one with what one can do with it; how a rule is drawn |
-//! | [`draft`], [`maker`] | a rule one makes or changes: its letters, and the controls for them |
+//! | [`rules`], [`picture`] | the list of rules with what one can do with them; how a rule is drawn |
+//! | [`draft`], [`maker`] | a rule one makes or changes: its glyphs, and the controls for them |
 //! | [`trial`] | trying it on a copy of the font before it is kept |
 //! | [`due`] | which entries the app writes are out of date |
 //! | [`language`], [`words`] | the languages the code names; the words of the rules |
+//!
+//! The values of the chosen entry stand in Properties (`properties::p31_feature`).
 //!
 //! The code is the only store of the rules (`docs/spec/12-feature-code.md` § 14): what is made here is written into it.
 //!
@@ -32,6 +35,7 @@ pub mod list;
 pub mod maker;
 pub mod picture;
 pub mod rules;
+pub mod suggest;
 pub mod trial;
 pub mod words;
 
@@ -40,20 +44,25 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Key, Response, Ui, pos2, vec2};
+use egui::{Key, Rect, Response, Ui, pos2};
 use serde_json::{Value, json};
 
 use self::arrange::Pane;
 use self::files::Files;
 use self::line::Shown;
+use self::list::Counts;
 use self::rules::Rules;
-use super::kit;
+use self::suggest::Suggested;
+use self::trial::Trials;
+use super::kit::panel::{self, Choice, List, Number, Turn};
+use super::kit::{self, Icon};
 use super::proof::effects::Effects;
 use super::proof::set::Shapers;
+use super::properties::{Of, Properties, Thing, p31_feature};
 use super::shared::order::{Flow, Order};
 use super::shared::scripts;
 use super::shared::words::Words;
-use super::tokens::{Look, gap, size};
+use super::tokens::{Look, part};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
 use crate::app::models::font_features::{self, EntryRow, FeaturesModel};
 use crate::app::models::{ProjectCx, Stamp};
@@ -64,45 +73,30 @@ craft::ui::words! {
     pub struct FeaturesWords {
         /// The place's name in the bar.
         title: "glyphcraftFeatures.title" = "Features";
-        text: "glyphcraftFeaturesPlace.text" = "Type a text to try a feature on";
-        size: "glyphcraftFeaturesPlace.size" = "Size of the glyphs";
-        add: "glyphcraftFeaturesPlace.add" = "Add a feature";
-        in_font: "glyphcraftFeaturesPlace.inFont" = "In this font";
-        ready: "glyphcraftFeaturesPlace.ready" = "Ready for this font";
-        shared: "glyphcraftFeaturesPlace.shared" = "Shared code";
-        lists: "glyphcraftFeaturesPlace.lists" = "Lists of glyphs";
+        properties: "glyphcraftFeaturesPlace.properties" = "Properties";
+        text: "glyphcraftFeaturesPlace.text" = "Sample text";
+        size: "glyphcraftFeaturesPlace.size" = "Size";
+        weight: "glyphcraftFeaturesPlace.weight" = "Weight";
         /// Shared code without a name, by what it holds.
         unnamed: "glyphcraftFeaturesPlace.unnamed" = "Code without a name";
         unnamed_files: "glyphcraftFeaturesPlace.unnamedFiles" = "Included files";
         unnamed_languages: "glyphcraftFeaturesPlace.unnamedLanguages" = "Languages";
         /// Beside a feature that is no entry of the font.
-        in_file: "glyphcraftFeaturesPlace.inFile" = "from a file";
-        in_shared: "glyphcraftFeaturesPlace.inShared" = "in shared code";
-        file_says: "glyphcraftFeaturesPlace.fileSays" = "This feature works in the font and comes from a file its code includes. Its rules can't be shown or changed here: change them in that file.";
-        shared_says: "glyphcraftFeaturesPlace.sharedSays" = "This feature is written in the shared code of the font. Change it there.";
-        go_shared: "glyphcraftFeaturesPlace.goShared" = "Show that code";
-        /// The name of a feature's switch; `{feature}` is its name.
-        switch: "glyphcraftFeaturesPlace.switch" = "On or off: {feature}";
-        choose: "glyphcraftFeaturesPlace.choose" = "Choose a feature on the left, or add one";
-        /// Over the line of text while no feature is chosen.
-        plain: "glyphcraftFeaturesPlace.plain" = "As applications show it";
-        without: "glyphcraftFeaturesPlace.without" = "Without {feature}";
-        with: "glyphcraftFeaturesPlace.with" = "With {feature}";
-        /// `{count}` is more than one.
-        changes: "glyphcraftFeaturesPlace.changes" = "With {feature}: {count} glyphs change";
-        change: "glyphcraftFeaturesPlace.change" = "With {feature}: one glyph changes";
-        nothing: "glyphcraftFeaturesPlace.nothing" = "With {feature}: nothing changes in this text";
-        off: "glyphcraftFeaturesPlace.off" = "{feature} is switched off in this font";
-        /// Over the rules of Standard Ligatures: the letter `{joined}` is in it only under the name `{single}`.
-        by_name: "glyphcraftFeaturesPlace.byName" = "{joined} would be on by default as {single}";
-        rename: "glyphcraftFeaturesPlace.rename" = "Rename to {single}";
-        reading: "glyphcraftFeaturesPlace.reading" = "Reading the features…";
-        broken: "glyphcraftFeaturesPlace.broken" = "The code has an error: the glyphs follow the rules as they last worked";
-        /// Beside the name of code the app writes.
-        automatic: "glyphcraftFeaturesPlace.automatic" = "Written for you, and kept up to date";
-        by_hand: "glyphcraftFeaturesPlace.byHand" = "Write it yourself";
-        update: "glyphcraftFeaturesPlace.update" = "Bring up to date";
-        remove: "glyphcraftFeaturesPlace.remove" = "Remove";
+        in_file: "glyphcraftFeaturesPlace.inFile" = "In a file";
+        in_shared: "glyphcraftFeaturesPlace.inShared" = "In shared code";
+        go_shared: "glyphcraftFeaturesPlace.goShared" = "Show Shared Code";
+        choose: "glyphcraftFeaturesPlace.choose" = "No feature selected";
+        /// Before the text without the feature, and before the one with it.
+        off: "glyphcraftFeaturesPlace.off" = "Off";
+        on: "glyphcraftFeaturesPlace.on" = "On";
+        /// Over the rules of Standard Ligatures: the glyph `{joined}` is in it only under the name `{single}`.
+        rename: "glyphcraftFeaturesPlace.rename" = "Rename {joined} to {single}";
+        reading: "glyphcraftFeaturesPlace.reading" = "Reading features…";
+        broken: "glyphcraftFeaturesPlace.broken" = "Error in the code";
+        rules: "glyphcraftFeaturesPlace.rules" = "Rules";
+        code: "glyphcraftFeaturesPlace.code" = "Code";
+        /// The lock over rules the app writes.
+        by_hand: "glyphcraftFeaturesPlace.byHand" = "Turn Off Automatic Update";
         /// An error in the code; `{line}` is its line.
         problem: "glyphcraftFeaturesPlace.problem" = "Line {line}: {message}";
     }
@@ -114,8 +108,13 @@ fn title(ui: &Ui) -> String {
     Env::of(ui).words::<FeaturesWords>().title.as_str().to_string()
 }
 
-/// The sizes of the line, in points per em.
-const SIZES: std::ops::RangeInclusive<f32> = 24.0..=140.0;
+/// The sizes of the text, in points per em, and those one picks.
+const SIZES: std::ops::RangeInclusive<f32> = 8.0..=140.0;
+const COMMON: [f64; 5] = [16.0, 24.0, 44.0, 72.0, 96.0];
+/// The fields over the text: the widest its own field gets, the size and the weight.
+const TEXT_FIELD: f32 = 320.0;
+const SIZE_FIELD: f32 = 92.0;
+const WEIGHT_FIELD: f32 = 120.0;
 /// How many passes a wish for the keyboard lasts when its field does not show.
 const WISH: u8 = 6;
 
@@ -143,6 +142,8 @@ pub struct FeaturesPlace {
     /// The text one typed; without one the line shows words the chosen feature changes.
     text: String,
     size: f32,
+    /// The size as a drag of it began.
+    size_was: f32,
     /// The field of the text wants the keyboard: for so many passes.
     wish: u8,
     words: Words,
@@ -150,34 +151,49 @@ pub struct FeaturesPlace {
     effects: Effects,
     read: Option<Read>,
     ready: Option<Ready>,
+    /// The glyphs of those features.
+    suggested: Suggested,
     shown: Option<Shown>,
+    /// The font with the chosen feature, which is not exported.
+    woken: Trials,
     /// The document whose code was compiled for its errors.
     compiled: Option<u64>,
     /// The document and how many features it had: one more is the one just added.
     count: Option<(u64, usize)>,
     rules: Rules,
     files: Files,
+    /// How many glyphs the lists have.
+    counts: Counts,
     /// The left pane.
     pane: Pane,
+    /// The right pane: for a feature, and for the other entries.
+    properties: Properties,
+    entry_form: p31_feature::Form,
 }
 
 impl Default for FeaturesPlace {
     fn default() -> Self {
         FeaturesPlace {
             text: String::new(),
-            size: 64.0,
+            size: 44.0,
+            size_was: 44.0,
             wish: 0,
             words: Words::default(),
             shapers: Shapers::default(),
             effects: Effects::default(),
             read: None,
             ready: None,
+            suggested: Suggested::default(),
             shown: None,
+            woken: Trials::default(),
             compiled: None,
             count: None,
             rules: Rules::default(),
             files: Files::default(),
+            counts: Counts::default(),
             pane: Pane::default(),
+            properties: Properties::default(),
+            entry_form: p31_feature::Form::default(),
         }
     }
 }
@@ -282,23 +298,36 @@ fn add(cx: &mut PlaceCx<'_>) {
 
 impl Place for FeaturesPlace {
     fn parts(&self, _: &PlaceCx<'_>) -> Parts {
-        Parts { right: false, ..Parts::ALL }
+        Parts { weights: false, ..Parts::ALL }
     }
 
     fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<FeaturesWords>();
-        let width = (ui.available_width() - 200.0).clamp(80.0, 420.0);
-        let rect =
-            egui::Rect::from_min_size(pos2(ui.cursor().left(), ui.max_rect().center().y - size::control() / 2.0), vec2(width, size::control()));
-        let typed = kit::find(ui, rect, cx.slot.with("features text"), words.text.as_str(), &mut self.text, self.wish > 0);
+        let all = ui.available_rect_before_wrap();
+        let (top, bottom) = (all.center().y - part::field() / 2.0, all.center().y + part::field() / 2.0);
+        let field = |left: f32, right: f32| Rect::from_min_max(pos2(left, top), pos2(right.max(left), bottom));
+        let weight = field(all.right() - WEIGHT_FIELD, all.right());
+        let size = field(weight.left() - part::S - SIZE_FIELD, weight.left() - part::S);
+        let text = field(all.left(), (all.left() + TEXT_FIELD).min(size.left() - part::M));
+        let typed = kit::find(ui, text, cx.slot.with("features text"), words.text.as_str(), &mut self.text, self.wish > 0);
+        kit::tip(ui, "features.text", text, &format!("{}  T", words.text.as_str()));
         if typed.has_focus {
             self.wish = 0;
         }
-        ui.allocate_space(vec2(width, size::control()));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let track = if ui.available_width() < 170.0 { 72.0 } else { 120.0 };
-            kit::size_slider(ui, words.size.as_str(), &mut self.size, SIZES, track);
-        });
+        let range = f64::from(*SIZES.start())..=f64::from(*SIZES.end());
+        let number =
+            Number::new(words.size.as_str(), Some(f64::from(self.size))).icon(Icon::Size).unit("pt").common(&COMMON).range(range).decimals(0);
+        match number.show(ui, size) {
+            Some(Turn::Begin) => self.size_was = self.size,
+            Some(Turn::To(to) | Turn::Done(to) | Turn::Put(to)) => self.size = to as f32,
+            Some(Turn::Back) => self.size = self.size_was,
+            None => {}
+        }
+        let choices: Vec<Choice<usize>> = cx.view.doc.names.iter().enumerate().map(|(at, name)| Choice::new(at, name.clone())).collect();
+        let now = cx.focus.weight;
+        if let Some(to) = List::new(words.weight.as_str(), Some(&now), &choices).off(choices.len() < 2).show(ui, weight) {
+            cx.hold_weight(to);
+        }
     }
 
     fn left(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
@@ -316,13 +345,36 @@ impl Place for FeaturesPlace {
         }
         let paper = ui.max_rect();
         // Large letters leave the code half of the room.
-        let top = egui::Rect::from_min_max(paper.min, pos2(paper.right(), paper.center().y));
+        let top = Rect::from_min_max(paper.min, pos2(paper.right(), paper.center().y));
         let end = kit::part(ui, top, "line", egui::Layout::top_down(egui::Align::Min), |ui| self.line(ui, &model, cx));
         let below = end.min(top.bottom());
-        ui.painter().hline(paper.x_range(), below.round() + 0.5, Look::of(ui).rule());
-        self.entry(ui, &model, egui::Rect::from_min_max(pos2(paper.left(), below + 1.0), paper.max), cx);
+        ui.painter().hline(paper.x_range(), below.round() + 0.5, egui::Stroke::new(1.0, Look::of(ui).split));
+        self.entry(ui, &model, Rect::from_min_max(pos2(paper.left(), below + 1.0), paper.max), cx);
         if self.rules.waits() {
             ui.ctx().request_repaint();
+        }
+    }
+
+    fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<FeaturesWords>();
+        let model = self.model(cx);
+        panel::tabs(ui, cx.slot.with("features properties"), &[words.properties.as_str()], 0, ("", &[]));
+        let Some(entry) = model.entry.as_ref().filter(|_| self.files.chosen.is_none()) else { return };
+        if entry.key.kind == EntryKind::Feature {
+            self.properties.show_in_pane(ui, &mut Of::new(&Thing::Feature(entry.key.index)), cx);
+        } else {
+            panel::flow(ui, "p31_feature.entry", |ui| self.entry_form.entry(ui, &entry.key, cx));
+        }
+    }
+
+    /// `{script, language}` begins a rule for a language: Properties sends it.
+    fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
+        let tag = |key: &str| at.get(key).and_then(Value::as_str).map(str::to_string);
+        if let Some(language) = tag("script").zip(tag("language")) {
+            self.make(cx);
+            if let Some(draft) = &mut self.rules.draft {
+                draft.language = Some(language);
+            }
         }
     }
 
@@ -342,7 +394,8 @@ impl Place for FeaturesPlace {
                 _ => false,
             };
         }
-        let chosen = self.rules.chosen.is_some();
+        // Beside the code the arrows go from feature to feature.
+        let chosen = self.rules.chosen.is_some() && !self.rules.code;
         if chosen && press.mods.alt && matches!(press.key, Key::ArrowUp | Key::ArrowDown) {
             self.rules.move_by(press.key == Key::ArrowUp, cx);
             return true;
@@ -361,7 +414,7 @@ impl Place for FeaturesPlace {
         match press.key {
             Key::ArrowUp if chosen => self.rules.step(-1),
             Key::ArrowDown if chosen => self.rules.step(1),
-            Key::ArrowRight if !chosen && self.files.chosen.is_none() => self.rules.step(1),
+            Key::ArrowRight if !chosen && !self.rules.code && self.files.chosen.is_none() => self.rules.step(1),
             Key::ArrowLeft | Key::Escape if chosen => self.rules.chosen = None,
             Key::Enter if chosen && !press.repeat => self.rules.change(cx),
             Key::Delete | Key::Backspace if chosen && !press.repeat => self.rules.take_out(cx),
@@ -388,7 +441,7 @@ impl Place for FeaturesPlace {
     }
 
     fn save(&self) -> Value {
-        json!({ "size": self.size, "code": self.rules.code, "folded": self.pane.folded })
+        json!({ "size": self.size, "code": self.rules.code })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -397,9 +450,6 @@ impl Place for FeaturesPlace {
         }
         if let Some(code) = state.get("code").and_then(Value::as_bool) {
             self.rules.code = code;
-        }
-        if let Some(folded) = state.get("folded") {
-            self.pane.restore(folded);
         }
     }
 
@@ -417,9 +467,6 @@ impl Place for FeaturesPlace {
         true
     }
 }
-
-/// The margin of the paper.
-const SIDE: f32 = gap::XL;
 
 #[cfg(test)]
 mod tests;

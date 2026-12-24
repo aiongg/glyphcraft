@@ -1,10 +1,10 @@
-//! What one does with the entries of the left pane: choosing several, their order, their names, the menu of a right click
-//! and the menu of the pane.
+//! What one does with the entries of the left pane: choosing several, their order, their names, and the menu of a right
+//! click.
 
 use std::sync::Arc;
 
 use craft::ui::contract::overlay::Anchor;
-use craft::ui::contract::{Bind, Entry as Choice, Props as _, ShowContainer as _, Trigger};
+use craft::ui::contract::{Bind, Entry as Choice, Props as _, ShowContainer as _};
 use craft::ui::menu::{Menu, entry_rows};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::focus::{self, FocusTarget};
@@ -15,36 +15,48 @@ use super::due::{self, Due};
 use super::list::name_of;
 use super::{FeaturesPlace, FeaturesWords, WISH, add};
 use crate::app::models::font_features::{EntryRow, FeaturesModel};
-use crate::places::PlaceCx;
-use crate::places::kit::{self, Icon};
+use crate::places::kit::controls::shortcut;
 use crate::places::proof::effects;
+use crate::places::{Ask, PlaceCx};
 use crate::shell::font_info_tabs::{EntryKey, EntryKind, PASTE_ENTRIES, select_entries};
 
 craft::ui::words! {
     /// The words of the left pane.
     pub struct PaneWords {
-        find: "glyphcraftFeaturesPane.find" = "Find a feature";
+        suggested: "glyphcraftFeaturesPane.suggested" = "Suggested";
+        lists: "glyphcraftFeaturesPane.lists" = "Glyph lists";
+        shared: "glyphcraftFeaturesPane.shared" = "Shared code";
+        find: "glyphcraftFeaturesPane.find" = "Find Feature";
         nothing: "glyphcraftFeaturesPane.nothing" = "Nothing found";
         none: "glyphcraftFeaturesPane.none" = "No features";
-        reading: "glyphcraftFeaturesPane.reading" = "Reading…";
+        reading: "glyphcraftFeaturesPane.reading" = "Reading files…";
         not_read: "glyphcraftFeaturesPane.notRead" = "Files not read";
-        add_shared: "glyphcraftFeaturesPane.addShared" = "Add shared code";
-        add_list: "glyphcraftFeaturesPane.addList" = "Add a list";
+        add: "glyphcraftFeaturesPane.add" = "Add Feature…";
+        /// The plus of a suggested feature.
+        add_this: "glyphcraftFeaturesPane.addThis" = "Add Feature";
+        add_shared: "glyphcraftFeaturesPane.addShared" = "Add Shared Code";
+        add_list: "glyphcraftFeaturesPane.addList" = "Add Glyph List";
+        remove: "glyphcraftFeaturesPane.remove" = "Delete Feature";
+        exported: "glyphcraftFeaturesPane.exported" = "Exported";
+        not_exported: "glyphcraftFeaturesPane.notExported" = "Not exported";
+        /// The signs of a row.
+        wrong: "glyphcraftFeaturesPane.wrong" = "Error in the code";
+        outdated: "glyphcraftFeaturesPane.outdated" = "Out of date";
         /// The field over a name.
         name: "glyphcraftFeaturesPane.name" = "New name";
         /// The menu of the pane. Update changes and takes out what the app writes, and adds nothing.
-        more: "glyphcraftFeaturesPane.more" = "More";
-        update_all: "glyphcraftFeaturesPane.updateAll" = "Update all";
-        import: "glyphcraftFeaturesPane.import" = "Import…";
-        export: "glyphcraftFeaturesPane.export" = "Export…";
+        more: "glyphcraftFeaturesPane.more" = "Panel Menu";
+        update_all: "glyphcraftFeaturesPane.updateAll" = "Update All Features";
+        import: "glyphcraftFeaturesPane.import" = "Import Features…";
+        export: "glyphcraftFeaturesPane.export" = "Export Features…";
         /// The menu of a right click.
-        menu: "glyphcraftFeaturesPane.menu" = "Entry menu";
+        menu: "glyphcraftFeaturesPane.menu" = "Feature Menu";
         rename: "glyphcraftFeaturesPane.rename" = "Rename";
-        turn_off: "glyphcraftFeaturesPane.turnOff" = "Turn off";
-        turn_on: "glyphcraftFeaturesPane.turnOn" = "Turn on";
+        turn_off: "glyphcraftFeaturesPane.turnOff" = "Exclude from Export";
+        turn_on: "glyphcraftFeaturesPane.turnOn" = "Include in Export";
         update: "glyphcraftFeaturesPane.update" = "Update";
-        up: "glyphcraftFeaturesPane.up" = "Move up";
-        down: "glyphcraftFeaturesPane.down" = "Move down";
+        up: "glyphcraftFeaturesPane.up" = "Move Up";
+        down: "glyphcraftFeaturesPane.down" = "Move Down";
         copy: "glyphcraftFeaturesPane.copy" = "Copy";
         paste: "glyphcraftFeaturesPane.paste" = "Paste";
         delete: "glyphcraftFeaturesPane.delete" = "Delete";
@@ -52,9 +64,19 @@ craft::ui::words! {
 }
 
 /// The groups as they stand in the pane.
-pub const KINDS: [EntryKind; 3] = [EntryKind::Feature, EntryKind::Prefix, EntryKind::Class];
-/// What the group of the features one can add is called where the folded ones are kept.
-pub const READY: &str = "ready";
+pub const KINDS: [EntryKind; 3] = [EntryKind::Feature, EntryKind::Class, EntryKind::Prefix];
+/// What the section of the features one can add is called where the window keeps folded ones.
+pub const SUGGESTED: &str = "features.suggested";
+
+/// The same for the section of a group; the features have none and stay open.
+pub const fn section(kind: EntryKind) -> Option<&'static str> {
+    match kind {
+        EntryKind::Feature => None,
+        EntryKind::Class => Some("features.lists"),
+        EntryKind::Prefix => Some("features.shared"),
+    }
+}
+
 /// What the answer to a new entry is called.
 const ADDED: &str = "entry added";
 
@@ -80,8 +102,8 @@ pub struct Pane {
     pub find: String,
     /// The field of it wants the keyboard: for so many passes.
     pub wish: u8,
-    /// The groups that are folded, by their names.
-    pub folded: Vec<&'static str>,
+    /// The field shows.
+    pub finding: bool,
     pub due: Due,
     pub edit: Option<Edit>,
     pub drag: Option<Drag>,
@@ -96,26 +118,6 @@ pub struct Pane {
 impl Pane {
     pub fn searching(&self) -> bool {
         !self.find.trim().is_empty()
-    }
-
-    /// Whether the rows of a group show. A search looks into every group.
-    pub fn open(&self, group: &str) -> bool {
-        self.searching() || !self.folded.contains(&group)
-    }
-
-    pub fn fold(&mut self, group: &'static str) {
-        match self.folded.iter().position(|g| *g == group) {
-            Some(at) => {
-                self.folded.remove(at);
-            }
-            None => self.folded.push(group),
-        }
-    }
-
-    /// Folds the groups that were folded when the pane was kept.
-    pub fn restore(&mut self, folded: &Value) {
-        let kept: Vec<&str> = folded.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-        self.folded = KINDS.into_iter().map(EntryKind::name).chain([READY]).filter(|g| kept.contains(g)).collect();
     }
 
     /// Whether the search finds something called one of `names`. A list of letters is found with its @ too.
@@ -142,8 +144,10 @@ pub enum Act {
     Add(String),
     /// The plus of a group.
     New(EntryKind),
-    Fold(&'static str),
-    Update,
+    /// Takes the chosen entries out of the font.
+    Remove,
+    /// The row of the pane's menu.
+    More(&'static str),
     Rename(EntryKey),
     /// The field over a name got the keyboard, gave a name, or lost the keyboard.
     Typing,
@@ -167,15 +171,6 @@ enum Do {
     Copy,
     Paste,
     Delete,
-}
-
-/// What the menu of the pane does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum More {
-    Update,
-    Paste,
-    Import,
-    Export,
 }
 
 /// The order of `count` rows once those at `moved` stand together in front of the row now at `slot`; `None` when that is
@@ -217,7 +212,7 @@ pub fn chosen_after(rows: &[Row], chosen: &[EntryKey], key: &EntryKey, mods: Mod
     vec![key.clone()]
 }
 
-fn entries(keys: &[EntryKey]) -> Value {
+pub fn entries(keys: &[EntryKey]) -> Value {
     Value::Array(keys.iter().map(|k| Value::Object(k.params())).collect())
 }
 
@@ -229,7 +224,7 @@ impl FeaturesPlace {
     /// What can be chosen in the pane, from its top to its bottom.
     fn rows(&self, model: &FeaturesModel, cx: &PlaceCx<'_>, words: &FeaturesWords) -> Vec<Row> {
         let mut out = Vec::new();
-        for kind in KINDS.into_iter().filter(|k| self.pane.open(k.name())) {
+        for kind in KINDS.into_iter().filter(|k| self.pane.searching() || section(*k).is_none_or(|id| !(cx.folded)(id))) {
             for group in model.groups.iter().filter(|g| g.kind == kind) {
                 for (index, row) in group.entries.iter().enumerate() {
                     if self.finds_entry(kind, row, index, cx, words) {
@@ -313,12 +308,14 @@ impl FeaturesPlace {
     pub(super) fn rename_chosen(&mut self, cx: &mut PlaceCx<'_>) {
         let model = self.model(cx);
         if let Some(key) = self.chosen(&model).last().cloned() {
-            self.rename(key);
+            self.rename(key, cx);
         }
     }
 
-    fn rename(&mut self, key: EntryKey) {
-        self.pane.folded.retain(|g| *g != key.kind.name());
+    fn rename(&mut self, key: EntryKey, cx: &mut PlaceCx<'_>) {
+        if let Some(section) = section(key.kind).filter(|id| (cx.folded)(id)) {
+            cx.asks.push(Ask::Fold { section, folded: false });
+        }
         self.pane.reveal = Some(key.clone());
         self.pane.edit = Some(Edit { key, fresh: true });
     }
@@ -333,6 +330,7 @@ impl FeaturesPlace {
     /// Shows the field one looks for something with.
     pub(super) fn look_for(&mut self) {
         self.pane.wish = WISH;
+        self.pane.finding = true;
     }
 
     /// Does what was pressed in the pane.
@@ -356,9 +354,18 @@ impl FeaturesPlace {
             Act::New(EntryKind::Feature) => add(cx),
             Act::New(EntryKind::Prefix) => cx.ask(ADDED, "font.features.addPrefix", json!({})),
             Act::New(EntryKind::Class) => cx.ask(ADDED, "font.features.addClass", json!({})),
-            Act::Fold(group) => self.pane.fold(group),
-            Act::Update => cx.run(due::UPDATE, due::params()),
-            Act::Rename(key) => self.rename(key),
+            Act::Remove => {
+                let keys = self.chosen(model);
+                if !keys.is_empty() {
+                    cx.run("font.features.remove", json!({ "entries": entries(keys) }));
+                }
+            }
+            Act::More("import") => cx.fire(CommandRef::new("file.importFeatures")),
+            Act::More("export") => cx.fire(CommandRef::new("file.exportFeatures")),
+            Act::More("paste") => cx.edit(CommandRef::new(PASTE_ENTRIES)),
+            Act::More("find") => self.look_for(),
+            Act::More(_) => cx.run(due::UPDATE, due::params()),
+            Act::Rename(key) => self.rename(key, cx),
             Act::Typing => {
                 if let Some(edit) = &mut self.pane.edit {
                     edit.fresh = false;
@@ -406,9 +413,10 @@ impl FeaturesPlace {
             return;
         }
         let entry = |what: Do, text: &str| Choice::new(what, text.to_string());
+        let key = |keys: &str| shortcut(ui.ctx(), keys);
         let mut list = Vec::new();
         if keys.len() == 1 {
-            list.push(entry(Do::Rename, words.rename.as_str()));
+            list.push(entry(Do::Rename, words.rename.as_str()).shortcut("F2"));
         }
         let some_on = rows.iter().any(|r| !r.disabled);
         list.push(entry(Do::Off(some_on), if some_on { words.turn_off.as_str() } else { words.turn_on.as_str() }));
@@ -416,7 +424,11 @@ impl FeaturesPlace {
             list.push(entry(Do::Update, words.update.as_str()));
         }
         if one_kind(&keys).is_some() && !self.pane.searching() {
-            list.extend([Choice::separator(), entry(Do::Up, words.up.as_str()), entry(Do::Down, words.down.as_str())]);
+            list.extend([
+                Choice::separator(),
+                entry(Do::Up, words.up.as_str()).shortcut(key("Alt ↑")),
+                entry(Do::Down, words.down.as_str()).shortcut(key("Alt ↓")),
+            ]);
         }
         list.extend([Choice::separator(), entry(Do::Copy, words.copy.as_str()), entry(Do::Paste, words.paste.as_str())]);
         list.extend([Choice::separator(), entry(Do::Delete, words.delete.as_str())]);
@@ -433,7 +445,7 @@ impl FeaturesPlace {
         match picked {
             Some(Do::Rename) => {
                 if let Some(key) = keys.into_iter().next() {
-                    self.rename(key);
+                    self.rename(key, cx);
                 }
             }
             Some(Do::Off(off)) => cx.run("font.features.setDisabled", json!({ "entries": entries(&keys), "disabled": off })),
@@ -456,25 +468,6 @@ impl FeaturesPlace {
         }
     }
 
-    /// The button at the top with what concerns all of the code.
-    pub(super) fn more(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &PaneWords) {
-        let button = kit::icon_button(ui, Icon::Dots, words.more.as_str(), "", None, true);
-        let choices = [
-            Choice::new(More::Update, words.update_all.as_str().to_string()),
-            Choice::separator(),
-            Choice::new(More::Paste, words.paste.as_str().to_string()),
-            Choice::new(More::Import, words.import.as_str().to_string()),
-            Choice::new(More::Export, words.export.as_str().to_string()),
-        ];
-        match kit::picked(Menu::new(words.more.as_str().to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked, ui) {
-            Some(More::Update) => cx.run(due::UPDATE, due::params()),
-            Some(More::Paste) => cx.edit(CommandRef::new(PASTE_ENTRIES)),
-            Some(More::Import) => cx.fire(CommandRef::new("file.importFeatures")),
-            Some(More::Export) => cx.fire(CommandRef::new("file.exportFeatures")),
-            None => {}
-        }
-    }
-
     /// Takes the answer to a new entry: it is chosen and gets the field over its name. `false` when the answer is for
     /// something else.
     pub(super) fn pane_answer(&mut self, tag: &str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) -> bool {
@@ -484,7 +477,7 @@ impl FeaturesPlace {
         if let Some(key) = out.as_ref().ok().and_then(EntryKey::from_json) {
             self.pane.find.clear();
             self.choose(std::slice::from_ref(&key), cx);
-            self.rename(key);
+            self.rename(key, cx);
         }
         true
     }
