@@ -428,11 +428,11 @@ fn edit_instances(s: &mut Session, p: &Params, key: &str, label: &str, changes: 
                 links.relinked(inst, i);
             }
         }
+        let mut warnings = Vec::new();
         if let Some(links) = links.filter(|_| changes.style_name.is_some()) {
-            links.follow(font, if changes.link_style.is_some() { &targets } else { &[] });
+            warnings.extend(links.follow(font, if changes.link_style.is_some() { &targets } else { &[] }));
         }
         let font: &Font = font;
-        let mut warnings = Vec::new();
         for &i in &targets {
             let Some(inst) = font.instances.get(i) else { continue };
             if changes.style_name.is_some() {

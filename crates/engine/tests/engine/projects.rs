@@ -563,3 +563,18 @@ fn project_list_follows_opening_and_closing() {
     assert_eq!(run(&mut s, "project.list", json!({})), json!({"active": null, "projects": []}));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A project without a font has no family name to state in its instances.
+#[test]
+fn a_project_without_a_font_states_no_family_in_a_renamed_bold() {
+    let mut s = Session::new();
+    run(&mut s, "file.newProject", json!({}));
+    run(&mut s, "project.addInstance", json!({"styleName": "Regular"}));
+    run(&mut s, "project.addInstance", json!({"styleName": "Bold"}));
+    run(&mut s, "project.editInstance", json!({"instance": "Bold", "changes": {"isBold": true}}));
+    let edited = run(&mut s, "project.editInstance", json!({"instance": "Bold", "changes": {"styleName": "Heavy"}}));
+    assert!(edited["warnings"].to_string().contains("`Heavy` no longer exports"), "{edited}");
+    let heavy = &s.projects()[0].data.instances[1];
+    assert_eq!((heavy.name.as_str(), heavy.link_style.as_deref()), ("Heavy", Some("Regular")));
+    assert!(heavy.properties.get("styleMapFamilyNames").is_none());
+}

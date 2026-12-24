@@ -24,7 +24,7 @@ use glyphcraft_model::{Extra, Font, Localized, Param, Params, Properties, Proper
 use serde_json::{Value, json};
 
 use super::metric_defs::HintLists;
-use super::style_links::{StyleLinks, is_name};
+use super::style_links::{StyleLinks, is_name, with_warnings};
 use super::*;
 use crate::params::Params as Args;
 
@@ -71,7 +71,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Custom Parameter",
             [],
             None,
-            "{scope: \"font\"|\"master\"|\"instance\", targets?: id|name|index or a list, name: string, index?: integer (which of the rows called name, from 0; needed when there are several)} delete one row from each target, as one undo step; a name property that is not a row is removed from the properties → {scope, targets, name, property}",
+            "{scope: \"font\"|\"master\"|\"instance\", targets?: id|name|index or a list, name: string, index?: integer (which of the rows called name, from 0; needed when there are several)} delete one row from each target, as one undo step; a name property that is not a row is removed from the properties → {scope, targets, name, property, warnings?: [string]}",
             has_doc,
             remove
         ),
@@ -361,7 +361,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let prop_value = property.map(|localized| property_value(&p, name, localized, &value)).transpose()?;
     let indexes = targets(&p, s.font()?, scope, "targets")?;
-    s.edit("Add Custom Parameter", |font| {
+    let warnings = s.edit("Add Custom Parameter", |font| {
         let hints = HintLists::of(font);
         let links = is_name(spec.map_or(name, |s| s.name)).then(|| StyleLinks::of(font));
         for &i in &indexes {
@@ -389,11 +389,10 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
                 }
             }
         }
-        if let Some(links) = links {
-            links.follow(font, &[]);
-        }
+        let warnings = links.map(|links| links.follow(font, &[])).unwrap_or_default();
         // Get Hints From Master may name another master now.
-        hints.follow_main(&p, font)
+        hints.follow_main(&p, font)?;
+        Ok(warnings)
     })?;
     let font = s.font()?;
     let mut out = json!({
@@ -404,7 +403,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
         "value": prop_value.as_ref().map_or_else(|| fv::to_json(&value), property_json),
     });
     add_warnings(&mut out, font, spec, Some(&value));
-    Ok(out)
+    Ok(with_warnings(out, warnings))
 }
 
 /// The warnings of a stored value (a master or palette the font lacks), in `out` when there are
@@ -443,7 +442,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
     let index = p.opt_int("index", 0, i64::from(u32::MAX))?.and_then(|n| usize::try_from(n).ok());
     let indexes = targets(&p, s.font()?, scope, "targets")?;
     let mut property = false;
-    s.edit("Set Custom Parameter", |font| {
+    let warnings = s.edit("Set Custom Parameter", |font| {
         let hints = HintLists::of(font);
         let links = is_name(spec.map_or(name, |s| s.name)).then(|| StyleLinks::of(font));
         for &i in &indexes {
@@ -504,11 +503,10 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
                 param.disabled = !on;
             }
         }
-        if let Some(links) = links {
-            links.follow(font, &[]);
-        }
+        let warnings = links.map(|links| links.follow(font, &[])).unwrap_or_default();
         // Get Hints From Master may name another master now.
-        hints.follow_main(&p, font)
+        hints.follow_main(&p, font)?;
+        Ok(warnings)
     })?;
     let font = s.font()?;
     let mut out = json!({
@@ -526,7 +524,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     add_warnings(&mut out, font, spec, value.as_ref());
-    Ok(out)
+    Ok(with_warnings(out, warnings))
 }
 
 fn remove(s: &mut Session, p: &Value) -> Result<Value> {
@@ -536,7 +534,7 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
     let spec = catalog::lookup(name);
     let indexes = targets(&p, s.font()?, scope, "targets")?;
     let mut property = false;
-    s.edit("Remove Custom Parameter", |font| {
+    let warnings = s.edit("Remove Custom Parameter", |font| {
         let hints = HintLists::of(font);
         let links = is_name(spec.map_or(name, |s| s.name)).then(|| StyleLinks::of(font));
         for &i in &indexes {
@@ -555,17 +553,17 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
                 params.0.remove(row);
             }
         }
-        if let Some(links) = links {
-            links.follow(font, &[]);
-        }
+        let warnings = links.map(|links| links.follow(font, &[])).unwrap_or_default();
         // Get Hints From Master may name another master now.
-        hints.follow_main(&p, font)
+        hints.follow_main(&p, font)?;
+        Ok(warnings)
     })?;
     let font = s.font()?;
-    Ok(json!({
+    let out = json!({
         "scope": scope.name(),
         "targets": indexes.iter().map(|i| describe_target(font, scope, *i)).collect::<Vec<_>>(),
         "name": spec.map_or(name, |s| s.name),
         "property": property,
-    }))
+    });
+    Ok(with_warnings(out, warnings))
 }

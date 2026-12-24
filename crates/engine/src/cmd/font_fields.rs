@@ -15,7 +15,7 @@ use glyphcraft_model::plist::{Dict, Str, Value as PlistValue};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, Font, Localized, Param, Params as ParamList, Properties, Property, PropertyValue, StyleClass};
 use serde_json::{Value, json};
 
-use super::style_links::{StyleLinks, is_name};
+use super::style_links::{StyleLinks, is_name, with_warnings};
 use super::*;
 use crate::params::{Params, kind};
 
@@ -42,7 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Field",
             [],
             None,
-            "{scope: 'font'|'master'|'instance', targets?: [id|name|index] (required below the font), key: string, value?: string, language?: string} add a General field to each target as one undo step. A localizable field gets one entry in `language` (default dflt, the default language); its value defaults to the built-in value it overrides (familyNames the Family Name, styleNames the Style Name), else empty text. A target that already has the field refuses the whole command → {key, targets}",
+            "{scope: 'font'|'master'|'instance', targets?: [id|name|index] (required below the font), key: string, value?: string, language?: string} add a General field to each target as one undo step. A localizable field gets one entry in `language` (default dflt, the default language); its value defaults to the built-in value it overrides (familyNames the Family Name, styleNames the Style Name), else empty text. A target that already has the field refuses the whole command → {key, targets, warnings?: [string]}",
             has_doc,
             add_field
         ),
@@ -53,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 "Remove Field",
                 [],
                 Some("Cmd+Delete"),
-                "{scope: 'font'|'master'|'instance', targets?: [id|name|index] (required below the font), keys: [string]} remove added General fields from each target as one undo step; built-in fields (Family Name, Units per Em, Version, Creation Date, Style Name, Weight Class, Width Class, a master's name) cannot be removed, and a target without one of the fields refuses the whole command. Custom parameters are removed with font.customParameters.remove → {removed: [keys]}",
+                "{scope: 'font'|'master'|'instance', targets?: [id|name|index] (required below the font), keys: [string]} remove added General fields from each target as one undo step; built-in fields (Family Name, Units per Em, Version, Creation Date, Style Name, Weight Class, Width Class, a master's name) cannot be removed, and a target without one of the fields refuses the whole command. Custom parameters are removed with font.customParameters.remove → {removed: [keys], warnings?: [string]}",
                 has_doc,
                 remove_field
             )
@@ -63,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Localized Value",
             [],
             None,
-            "{scope: 'font'|'master'|'instance', target?: id|name|index or targets?: [id|name|index] (one of them required below the font), key: string, language: string, value?: string, from?: string, onlyMissing?: bool} add or change one language of a localizable field on each target as one undo step, adding the field where a target lacks it. language: dflt (the default) or a language-system tag the name table maps to a Windows language (DEU, FRA…). from: the text of that language moves to `language`, in its place; a target without it is left alone, and without `value` each target keeps its own text. onlyMissing: targets that have the language are left alone. `value` is required without `from` → {key, language, targets: [index] (the changed ones)}",
+            "{scope: 'font'|'master'|'instance', target?: id|name|index or targets?: [id|name|index] (one of them required below the font), key: string, language: string, value?: string, from?: string, onlyMissing?: bool} add or change one language of a localizable field on each target as one undo step, adding the field where a target lacks it. language: dflt (the default) or a language-system tag the name table maps to a Windows language (DEU, FRA…). from: the text of that language moves to `language`, in its place; a target without it is left alone, and without `value` each target keeps its own text. onlyMissing: targets that have the language are left alone. `value` is required without `from` → {key, language, targets: [index] (the changed ones), warnings?: [string]}",
             has_doc,
             set_localized
         ),
@@ -72,7 +72,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Localized Value",
             [],
             None,
-            "{scope: 'font'|'master'|'instance', target?: id|name|index or targets?: [id|name|index] (one of them required below the font), key: string, language: string} remove one language of a localizable field from each target as one undo step; removing its last language removes the field. Targets without it are left alone, and it is refused when none has it → {key, language, fieldRemoved: bool, targets: [index] (the changed ones)}",
+            "{scope: 'font'|'master'|'instance', target?: id|name|index or targets?: [id|name|index] (one of them required below the font), key: string, language: string} remove one language of a localizable field from each target as one undo step; removing its last language removes the field. Targets without it are left alone, and it is refused when none has it → {key, language, fieldRemoved: bool, targets: [index] (the changed ones), warnings?: [string]}",
             has_doc,
             remove_localized
         ),
@@ -90,7 +90,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste Rows",
             [],
             None,
-            "{scope: 'font'|'master'|'instance', targets?: [id|name|index] (required below the font), rows?: [row] | {glyphcraftRows, rows}, text?: string (either clipboard form), mode?: 'replace'|'append'|'skip' (default replace)} paste rows into each target as one undo step. replace: a field or a parameter the target has takes the pasted value, except a parameter that may repeat, which is appended; append: parameters are added after the others; skip: rows the target already has are left out. A field cannot repeat, so append replaces it. A parameter matches the target's row under any spelling of it; a name parameter (designers, familyNames…) is written as the name property, as font.customParameters.add does. A row the scope does not allow, and a row whose value fails its check, is skipped and listed with the reason; the other rows are pasted. A target already holding the most fields or parameters refuses the whole paste → {added, replaced, skipped: [{target?, key, reason}]}",
+            "{scope: 'font'|'master'|'instance', targets?: [id|name|index] (required below the font), rows?: [row] | {glyphcraftRows, rows}, text?: string (either clipboard form), mode?: 'replace'|'append'|'skip' (default replace)} paste rows into each target as one undo step. replace: a field or a parameter the target has takes the pasted value, except a parameter that may repeat, which is appended; append: parameters are added after the others; skip: rows the target already has are left out. A field cannot repeat, so append replaces it. A parameter matches the target's row under any spelling of it; a name parameter (designers, familyNames…) is written as the name property, as font.customParameters.add does. A row the scope does not allow, and a row whose value fails its check, is skipped and listed with the reason; the other rows are pasted. A target already holding the most fields or parameters refuses the whole paste → {added, replaced, skipped: [{target?, key, reason}], warnings?: [string]}",
             has_doc,
             paste_rows
         ),
@@ -99,7 +99,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Rows",
             [],
             None,
-            "{scope: 'font'|'master'|'instance', targets?: [id|name|index] (required below the font), rows: [{key: string, kind?: 'field'|'param', index?: integer}]} remove added fields and custom parameters from each target as one undo step; key is the row's as stored, index which of the rows of that key and kind, from 0. A target without a row keeps its others, a built-in field stays and is listed, and it is refused when no target has any of the rows → {removed: count, skipped: [{key, reason}]}",
+            "{scope: 'font'|'master'|'instance', targets?: [id|name|index] (required below the font), rows: [{key: string, kind?: 'field'|'param', index?: integer}]} remove added fields and custom parameters from each target as one undo step; key is the row's as stored, index which of the rows of that key and kind, from 0. A target without a row keeps its others, a built-in field stays and is listed, and it is refused when no target has any of the rows → {removed: count, skipped: [{key, reason}], warnings?: [string]}",
             has_doc,
             remove_rows
         ),
@@ -334,7 +334,7 @@ pub(super) fn set_field(
             return Err(format!("`{key}` must be {expected}, got {}", kind(other)));
         }
     };
-    write_property(font, scope, i, &stored, new_value)
+    write_property(font, scope, i, &stored, new_value, warnings)
 }
 
 /// The value of the localizable field `key` that `entries` (`[{language, value}]`) give, or why it is refused.
@@ -354,7 +354,14 @@ pub(super) fn localized_value(key: &str, entries: &[Value]) -> std::result::Resu
 
 /// Replaces the property `key` of one target in place, or appends it. A style name or a family name takes the
 /// style-linked families along.
-fn write_property(font: &mut Font, scope: Scope, i: usize, key: &str, value: PropertyValue) -> std::result::Result<(), String> {
+fn write_property(
+    font: &mut Font,
+    scope: Scope,
+    i: usize,
+    key: &str,
+    value: PropertyValue,
+    warnings: &mut Vec<String>,
+) -> std::result::Result<(), String> {
     let links = is_name(key).then(|| StyleLinks::of(font));
     let props = properties_mut(font, scope, i).ok_or_else(|| format!("there is no {} #{i}", scope.name()))?;
     match props.0.iter_mut().find(|p| p.key == key) {
@@ -362,7 +369,7 @@ fn write_property(font: &mut Font, scope: Scope, i: usize, key: &str, value: Pro
         None => props.0.push(Property { key: key.to_string(), value, extra: Extra::new() }),
     }
     if let Some(links) = links {
-        links.follow(font, &[]);
+        warnings.extend(links.follow(font, &[]));
     }
     Ok(())
 }
@@ -384,7 +391,7 @@ fn set_builtin(font: &mut Font, scope: Scope, i: usize, key: &str, text: &str, w
             warnings.extend(warn::family_name(name));
             let links = StyleLinks::of(font);
             font.family_name = name.to_string();
-            links.follow(font, &[]);
+            warnings.extend(links.follow(font, &[]));
         }
         (Scope::Font, "unitsPerEm") => {
             let upm = whole(text)?;
@@ -404,7 +411,7 @@ fn set_builtin(font: &mut Font, scope: Scope, i: usize, key: &str, text: &str, w
         (Scope::Instance, "name") => {
             let links = StyleLinks::of(font);
             Arc::make_mut(&mut font.instances).get_mut(i).ok_or_else(missing)?.name = text.trim().to_string();
-            links.follow(font, &[]);
+            warnings.extend(links.follow(font, &[]));
             let font: &Font = font;
             let inst = font.instances.get(i).ok_or_else(missing)?;
             warnings.extend(warn::style_name(font, inst));
@@ -489,7 +496,7 @@ fn add_field(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let language = language.unwrap_or_else(|| DEFAULT_LANGUAGE.to_string());
     let count = targets.len();
-    s.edit("Add Field", |font| {
+    let warnings = s.edit("Add Field", |font| {
         let links = is_name(spec.key).then(|| StyleLinks::of(font));
         for &i in &targets {
             let start = given.clone().unwrap_or_else(|| match fields::overrides(spec.key) {
@@ -515,12 +522,9 @@ fn add_field(s: &mut Session, p: &Value) -> Result<Value> {
             };
             props.0.push(Property { key: spec.key.to_string(), value, extra: Extra::new() });
         }
-        if let Some(links) = links {
-            links.follow(font, &[]);
-        }
-        Ok(())
+        Ok(links.map(|links| links.follow(font, &[])).unwrap_or_default())
     })?;
-    Ok(json!({ "key": spec.key, "targets": count }))
+    Ok(with_warnings(json!({ "key": spec.key, "targets": count }), warnings))
 }
 
 fn remove_field(s: &mut Session, p: &Value) -> Result<Value> {
@@ -540,7 +544,7 @@ fn remove_field(s: &mut Session, p: &Value) -> Result<Value> {
             return Err(p.bad(format!("`{}` is a built-in field and cannot be removed", f.key)));
         }
     }
-    s.edit("Remove Field", |font| {
+    let warnings = s.edit("Remove Field", |font| {
         let links = keys.iter().any(|key| is_name(fields::field(scope, key).map_or(*key, |f| f.key))).then(|| StyleLinks::of(font));
         for &i in &targets {
             for key in &keys {
@@ -551,12 +555,9 @@ fn remove_field(s: &mut Session, p: &Value) -> Result<Value> {
                 }
             }
         }
-        if let Some(links) = links {
-            links.follow(font, &[]);
-        }
-        Ok(())
+        Ok(links.map(|links| links.follow(font, &[])).unwrap_or_default())
     })?;
-    Ok(json!({ "removed": keys }))
+    Ok(with_warnings(json!({ "removed": keys }), warnings))
 }
 
 /// The targets of a localized edit: `target` names one, `targets` several.
@@ -653,13 +654,14 @@ fn set_localized(s: &mut Session, p: &Value) -> Result<Value> {
         }));
     };
     let changed: Vec<usize> = plan.iter().map(|(i, ..)| *i).collect();
-    s.edit("Set Localized Value", |font| {
+    let warnings = s.edit("Set Localized Value", |font| {
+        let mut warnings = Vec::new();
         for (i, stored, entries) in plan {
-            write_property(font, scope, i, &stored, PropertyValue::Localized(entries)).map_err(|m| p.bad(m))?;
+            write_property(font, scope, i, &stored, PropertyValue::Localized(entries), &mut warnings).map_err(|m| p.bad(m))?;
         }
-        Ok(())
+        Ok(warnings)
     })?;
-    Ok(json!({ "key": stored, "language": language, "targets": changed }))
+    Ok(with_warnings(json!({ "key": stored, "language": language, "targets": changed }), warnings))
 }
 
 /// The field `key` of one target without its `language`: the key it is stored under and the languages left.
@@ -698,7 +700,8 @@ fn remove_localized(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let field_removed = plan.iter().any(|(_, _, rest)| rest.is_empty());
     let changed: Vec<usize> = plan.iter().map(|(i, ..)| *i).collect();
-    s.edit("Remove Localized Value", |font| {
+    let warnings = s.edit("Remove Localized Value", |font| {
+        let mut warnings = Vec::new();
         let links = is_name(&stored).then(|| StyleLinks::of(font));
         for (i, stored, rest) in plan {
             if rest.is_empty() {
@@ -706,15 +709,15 @@ fn remove_localized(s: &mut Session, p: &Value) -> Result<Value> {
                     props.remove(&stored);
                 }
             } else {
-                write_property(font, scope, i, &stored, PropertyValue::Localized(rest)).map_err(|m| p.bad(m))?;
+                write_property(font, scope, i, &stored, PropertyValue::Localized(rest), &mut warnings).map_err(|m| p.bad(m))?;
             }
         }
         if let Some(links) = links {
-            links.follow(font, &[]);
+            warnings.extend(links.follow(font, &[]));
         }
-        Ok(())
+        Ok(warnings)
     })?;
-    Ok(json!({ "key": stored, "language": language, "fieldRemoved": field_removed, "targets": changed }))
+    Ok(with_warnings(json!({ "key": stored, "language": language, "fieldRemoved": field_removed, "targets": changed }), warnings))
 }
 
 /// One row as `rows` names it: the key as stored, and which of the rows of that key and kind, from 0.
@@ -802,7 +805,7 @@ fn remove_rows(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(p.bad(if wanted.is_empty() { "built-in fields cannot be removed".to_string() } else { "no target has the rows".to_string() }));
     }
     let removed: usize = plan.iter().map(|(_, f, q)| f.len().saturating_add(q.len())).sum();
-    s.edit("Remove Rows", |font| {
+    let warnings = s.edit("Remove Rows", |font| {
         let links = StyleLinks::of(font);
         for (i, field_places, param_places) in &plan {
             if !field_places.is_empty()
@@ -826,10 +829,9 @@ fn remove_rows(s: &mut Session, p: &Value) -> Result<Value> {
                 });
             }
         }
-        links.follow(font, &[]);
-        Ok(())
+        Ok(links.follow(font, &[]))
     })?;
-    Ok(json!({ "removed": removed, "skipped": skipped }))
+    Ok(with_warnings(json!({ "removed": removed, "skipped": skipped }), warnings))
 }
 
 // ---------- the row clipboard ----------
@@ -909,6 +911,7 @@ struct PasteReport {
     added: usize,
     replaced: usize,
     skipped: Vec<Value>,
+    warnings: Vec<String>,
 }
 
 impl PasteReport {
@@ -946,7 +949,7 @@ fn paste_rows(s: &mut Session, p: &Value) -> Result<Value> {
         }
         Ok(report)
     })?;
-    Ok(json!({ "added": report.added, "replaced": report.replaced, "skipped": report.skipped }))
+    Ok(with_warnings(json!({ "added": report.added, "replaced": report.replaced, "skipped": report.skipped }), report.warnings))
 }
 
 fn paste_row(font: &mut Font, scope: Scope, i: usize, row: &Row, mode: PasteMode, report: &mut PasteReport) -> std::result::Result<(), String> {
@@ -969,9 +972,8 @@ fn paste_row(font: &mut Font, scope: Scope, i: usize, row: &Row, mode: PasteMode
                         return Ok(());
                     }
                 };
-                let mut ignored = Vec::new();
                 // A built-in field checks its value before it writes anything.
-                match set_field(font, scope, i, spec.key, &json, &mut ignored) {
+                match set_field(font, scope, i, spec.key, &json, &mut report.warnings) {
                     Ok(()) => report.replaced += 1,
                     Err(reason) => report.skip(scope, i, &row.key, reason),
                 }
@@ -993,7 +995,7 @@ fn paste_row(font: &mut Font, scope: Scope, i: usize, row: &Row, mode: PasteMode
             if !present && props.0.len() >= glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE {
                 return Err(format!("the {} already has {} fields", scope.name(), glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE));
             }
-            write_property(font, scope, i, spec.key, value)?;
+            write_property(font, scope, i, spec.key, value, &mut report.warnings)?;
             if present {
                 report.replaced += 1;
             } else {
@@ -1027,7 +1029,7 @@ fn paste_row(font: &mut Font, scope: Scope, i: usize, row: &Row, mode: PasteMode
                     if !present && props.0.len() >= glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE {
                         return Err(format!("the {} already has {} fields", scope.name(), glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE));
                     }
-                    write_property(font, scope, i, spec.name, value)?;
+                    write_property(font, scope, i, spec.name, value, &mut report.warnings)?;
                     if present {
                         report.replaced += 1;
                     } else {
