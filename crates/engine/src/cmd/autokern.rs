@@ -866,7 +866,7 @@ fn difference(a: &Candidate, b: &Candidate, depths: &[f64]) -> f64 {
     worst
 }
 
-fn group_slot(groups: &mut KernGroups, side: GroupSide) -> &mut Option<String> {
+pub(super) fn group_slot(groups: &mut KernGroups, side: GroupSide) -> &mut Option<String> {
     match side {
         GroupSide::Left => &mut groups.left,
         GroupSide::Right => &mut groups.right,
@@ -876,7 +876,7 @@ fn group_slot(groups: &mut KernGroups, side: GroupSide) -> &mut Option<String> {
 }
 
 /// A group name made from a glyph name: characters a group name may not hold become `_`.
-fn group_name(glyph: &str) -> String {
+pub(super) fn group_name(glyph: &str) -> String {
     glyph.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-') { c } else { '_' }).collect()
 }
 

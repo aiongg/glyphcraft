@@ -133,6 +133,7 @@ mod kern_carry;
 mod kerning;
 mod kerning_batch_plan;
 mod kerning_context;
+mod kerning_group_edits;
 mod kerning_groups;
 mod kerning_maintain;
 mod kerning_views;
@@ -578,6 +579,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     kerning_context::specs,
     kerning_groups::specs,
     kerning_maintain::specs,
+    kerning_group_edits::specs,
     kerning_window::specs,
     kerning_batch_plan::specs,
     kerning_views::specs,

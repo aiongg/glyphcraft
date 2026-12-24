@@ -1,0 +1,58 @@
+# Source: GlyphCraft's own window design (docs/ui-canvas.md): the work on whole kerning groups.
+# Date:   2026-12-24
+
+[[command]]
+id = "kerning.deleteGroup"
+label = "Delete Kerning Group"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{side: left|right|top|bottom, group: name, keepKerning?: bool, apply?: bool} → {side, group, glyphs, masters: [{master, direction, pairs, written, exceptions}]}"
+area = "spacing-kerning"
+milestone = "M5"
+summary = "Deletes a kerning group in every master and direction. Its pairs become pairs of its glyphs, so that every two glyphs keep their kerning, or they are deleted with it. Pairs a glyph has by itself stay."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+guesses = [
+  "A pair of the group with another group becomes one pair for each glyph of the deleted group with the other group; a pair in which the deleted group stands on the second side becomes one for each of its glyphs too.",
+  "Contextual kerning is left as it is, since the syntax of its contexts is not read.",
+]
+
+[[command]]
+id = "kerning.joinGroups"
+label = "Join Kerning Groups"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{side: left|right|top|bottom, into: name, from: name, values?: into|from, partners?: [{partner, values: into|from, direction?}], keepOthers?: bool, apply?: bool} → {side, into, from, glyphs, differences: [{partner, direction, masters: [{master, into, from, value}]}], exceptions: [{master, direction, count}]}"
+area = "spacing-kerning"
+milestone = "M5"
+summary = "Puts the glyphs and the pairs of two kerning groups of one side into one, in every master and direction. Where the two have different values, one of them counts, for all partners or for each; the glyphs of the other group keep theirs as exceptions or take the one that counts."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+guesses = [
+  "No pair counts as 0. A group's value with a single glyph is that of its pair with the glyph, else of its pair with the glyph's group.",
+  "The choice for a partner holds in every master, so that a pair does not take one group's value in one master and the other's in the next.",
+  "Pairs that a glyph has by itself stay and keep counting, also where the other group had a pair that would come before them.",
+  "A master whose last pairs would become 0 keeps them as pairs of 0: without any pair it would take the values of the other masters in a variable font.",
+]
+
+[[command]]
+id = "kerning.newGroup"
+label = "New Kerning Group"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{side: left|right|top|bottom, glyphs: [names], group?: name, pairsOf?: name|null, apply?: bool} → {side, group, glyphs, pairsOf, emptied: [names], masters: [{master, direction, pairs, exceptions}]}"
+area = "spacing-kerning"
+milestone = "M5"
+summary = "Moves glyphs to a new kerning group with a copy of the pairs of the group they come from, in every master and direction, so that nothing moves until a value is changed. A group that loses its last glyph goes with its pairs."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+guesses = [
+  "Glyphs of several groups, or of none, begin a group without pairs unless the call names the group whose pairs it copies.",
+  "Without a name the group is called after its first glyph, with .2, .3 and so on when that is taken.",
+]
