@@ -216,8 +216,8 @@ impl Meter {
                 (low, was) = (middle, w);
             }
         }
-        let nearer = if (was - width).abs() <= (is - width).abs() { low } else { high };
-        let mut best = (nearer, if nearer == low { was } else { is });
+        let mut best = if (was - width).abs() <= (is - width).abs() { (low, was) } else { (high, is) };
+        let nearer = best.0;
         // The round place beside it that comes nearest.
         let mut off = f64::INFINITY;
         for round in [(nearer / step).floor() * step, (nearer / step).ceil() * step] {

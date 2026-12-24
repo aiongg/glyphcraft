@@ -3,8 +3,8 @@
 //! up by it (`cmd/weight_stems.rs`). For every stem of a drawing with its edges see `autometer.measure`.
 //!
 //! The outline is cut at several heights. At each the widest filled stretch counts, unless it is so wide that it is a
-//! bar or a whole letter; the number is the middle one of these. A letter without upright strokes (一) is measured the
-//! other way, from bottom to top.
+//! bar or a whole letter; the number is the middle one of these. A letter that has no upright strokes but bars (一) is
+//! measured the other way, from bottom to top.
 
 use glyphcraft_geom::{BezPath, PathEl, Point, Shape as _};
 
@@ -18,6 +18,8 @@ const TO: usize = 15;
 const PARTS: usize = 20;
 /// A stretch wider than this part of the em is a bar or a whole letter, not a stroke.
 const WIDEST: f64 = 0.28;
+/// A stretch as wide as this part of the letter is a bar.
+const BAR: f64 = 0.6;
 
 /// Which strokes of a letter are measured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,31 +32,62 @@ pub enum Strokes {
 
 /// The strokes that say how thick the letter is, with their width; `None` for one without strokes.
 pub fn usual(outline: &BezPath, em: f64) -> Option<(Strokes, f64)> {
-    let of = |strokes| width(outline, em, strokes).map(|w| (strokes, w));
-    of(Strokes::Upright).or_else(|| of(Strokes::Lying))
+    let cut = Cut::of(outline, Strokes::Upright)?;
+    if let Some(width) = cut.usual(em) {
+        return Some((Strokes::Upright, width));
+    }
+    // Uprights may be too wide to count, in a black letter. Its bars do not stand in for them.
+    if !cut.bars() {
+        return None;
+    }
+    width(outline, em, Strokes::Lying).map(|w| (Strokes::Lying, w))
 }
 
 /// The usual width of the letter's strokes of one kind, in font units.
 pub fn width(outline: &BezPath, em: f64, strokes: Strokes) -> Option<f64> {
-    if outline.elements().is_empty() || !em.is_finite() {
-        return None;
+    Cut::of(outline, strokes)?.usual(em)
+}
+
+/// The filled stretches of a letter at several heights, or from side to side for lying strokes.
+struct Cut {
+    stretches: Vec<Vec<f64>>,
+    /// How far the letter reaches along the stretches.
+    reach: f64,
+}
+
+impl Cut {
+    fn of(outline: &BezPath, strokes: Strokes) -> Option<Cut> {
+        if outline.elements().is_empty() {
+            return None;
+        }
+        let bounds = Some(outline.bounding_box()).filter(|b| b.is_finite())?;
+        let lines = lines(outline, strokes)?;
+        let (low, high, reach) = match strokes {
+            // What hangs below the baseline is left out, unless there is nothing else.
+            Strokes::Upright if bounds.y1 > 0.0 => (bounds.y0.max(0.0), bounds.y1, bounds.width()),
+            Strokes::Upright => (bounds.y0, bounds.y1, bounds.width()),
+            Strokes::Lying => (bounds.x0, bounds.x1, bounds.height()),
+        };
+        let at = |part: usize| low + (high - low) * part as f64 / PARTS as f64;
+        Some(Cut { stretches: (FROM..=TO).map(|part| stretches(&lines, at(part))).collect(), reach })
     }
-    let bounds = Some(outline.bounding_box()).filter(|b| b.is_finite())?;
-    let lines = lines(outline, strokes)?;
-    let (low, high) = match strokes {
-        // What hangs below the baseline is left out, unless there is nothing else.
-        Strokes::Upright if bounds.y1 > 0.0 => (bounds.y0.max(0.0), bounds.y1),
-        Strokes::Upright => (bounds.y0, bounds.y1),
-        Strokes::Lying => (bounds.x0, bounds.x1),
-    };
-    let limit = em * WIDEST;
-    let mut found: Vec<f64> = Vec::new();
-    for part in FROM..=TO {
-        let at = low + (high - low) * part as f64 / PARTS as f64;
-        found.extend(stretches(&lines, at).into_iter().filter(|w| *w > 0.0 && *w < limit).max_by(f64::total_cmp));
+
+    /// The middle one of the widest strokes.
+    fn usual(&self, em: f64) -> Option<f64> {
+        let limit = em * WIDEST;
+        middle(self.stretches.iter().filter_map(|row| row.iter().copied().filter(|w| *w > 0.0 && *w < limit).max_by(f64::total_cmp)).collect())
     }
-    found.sort_by(f64::total_cmp);
-    found.get(found.len() / 2).copied()
+
+    /// Whether the letter is nothing but bars, or bars with air between them.
+    fn bars(&self) -> bool {
+        let widest = middle(self.stretches.iter().filter_map(|row| row.iter().copied().max_by(f64::total_cmp)).collect());
+        widest.is_none_or(|w| w >= self.reach * BAR)
+    }
+}
+
+fn middle(mut values: Vec<f64>) -> Option<f64> {
+    values.sort_by(f64::total_cmp);
+    values.get(values.len() / 2).copied()
 }
 
 /// The outline as straight lines, turned on its side for lying strokes. `None` when it has too many.
@@ -136,6 +169,15 @@ mod tests {
     fn a_letter_of_lying_strokes_is_measured_from_bottom_to_top() {
         let one = rects(&[(40.0, 350.0, 960.0, 412.0)]);
         assert_eq!(usual(&one, 1000.0), Some((Strokes::Lying, 62.0)));
+        // Two bars, with nothing but air at the heights that are looked at.
+        let two = rects(&[(40.0, 0.0, 960.0, 70.0), (100.0, 700.0, 900.0, 770.0)]);
+        assert_eq!(usual(&two, 1000.0), Some((Strokes::Lying, 70.0)));
         assert_eq!(usual(&BezPath::new(), 1000.0), None);
+    }
+
+    #[test]
+    fn the_bar_of_a_black_letter_does_not_stand_in_for_its_stems() {
+        let h = rects(&[(0.0, 0.0, 300.0, 700.0), (600.0, 0.0, 900.0, 700.0), (300.0, 300.0, 600.0, 400.0)]);
+        assert_eq!(usual(&h, 1000.0), None);
     }
 }
