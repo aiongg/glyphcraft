@@ -32,7 +32,6 @@ pub mod drawing;
 pub mod eye;
 pub mod frame;
 pub mod hand;
-pub mod held_keys;
 pub mod hit;
 pub mod kern;
 mod label;
