@@ -141,6 +141,17 @@ fn a_feature_that_is_not_exported_shows_what_it_would_do() {
     assert!(comes(&mut t, "On: o o h"));
 }
 
+/// T gives the keyboard to the sample text, and the line follows the typing before anything is entered.
+#[test]
+fn the_line_follows_the_sample_text_as_it_is_typed() {
+    let mut t = feature("ss01", "sub n by o;");
+    key(&mut t, "T", json!({}));
+    t.frames(3);
+    t.ok("ui.text", json!({"text": "noh"}));
+    t.frames(3);
+    assert!(comes(&mut t, "On: o o h"));
+}
+
 /// The first press in the code puts the caret where it is, not after the last line.
 #[test]
 fn the_first_press_in_the_code_puts_the_caret_there() {

@@ -42,7 +42,6 @@ craft::ui::words! {
         /// Adds a master or a style at the place one looks at.
         here: "glyphcraftMastersScreen.here" = "Here: {name}";
         from_font: "glyphcraftMastersScreen.fromFont" = "Add Master from Font…";
-        copy_values: "glyphcraftMastersScreen.copyValues" = "Copy Values from Master…";
         duplicate: "glyphcraftMastersScreen.duplicate" = "Duplicate Master";
         /// What the copy of a master is called.
         copy_of: "glyphcraftMastersScreen.copyOf" = "{name} Copy";
@@ -528,7 +527,7 @@ impl Weights {
         let doc = &cx.view.doc;
         let mut rows = match self.lists.tab {
             Tab::Masters => {
-                vec![MenuRow::new("font", words.from_font.as_str()), MenuRow::new("values", words.copy_values.as_str()).off(true)]
+                vec![MenuRow::new("font", words.from_font.as_str())]
             }
             Tab::Styles => vec![
                 MenuRow::new("even", words.distribute.as_str()).off(!spreads(doc, listing)),
