@@ -1,4 +1,4 @@
-//! Edit menu: undo and redo, and the undo history as a query.
+//! Edit menu: undo and redo, the undo history as a query, and the command that empties it.
 
 use std::sync::Arc;
 
@@ -47,6 +47,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{document?: id, limit?: number = 100} → {document, steps: [{label, revision, saved, changes}], redo: [{label, revision, saved, changes}], undoCount, redoCount, savedAt}. `document` is a document's id; without it the active document. `steps` lists the undo steps newest first and `redo` the redo steps next first, each at most `limit` (at most 1,000). A step's `revision` is the document's revision while that step's font was current; `saved` is true for the step that holds the font as last saved (for a document never saved: as it was created). `changes` ({areas, glyphs, glyphsTruncated?, glyphOrder?}, at most 50 glyph names) is what the step's change did: for an undo step, between its font and the next newer one; for a redo step, what redoing it changes. `savedAt`: `current` when the document is unmodified, `undo:N` or `redo:N` (N counted from 0 in listing order) for the step that holds the saved font, null when no kept step holds it.",
             has_doc,
             history
+        ),
+        cmd!(
+            "edit.clearHistory",
+            "Clear History",
+            [],
+            None,
+            "{} drop the undo and redo steps of the active document. The font and its revision stay as they are, and the steps can't be brought back. It is no step of its own, and a batch or a macro can't hold it → {cleared: number of steps dropped}",
+            can_clear,
+            clear_history
         ),
         cmd!(query
             "document.changesSince",
@@ -214,6 +223,19 @@ fn history(s: &mut Session, p: &Value) -> Result<Value> {
         "redoCount": doc.history.redo.len(),
         "savedAt": saved_at(doc),
     }))
+}
+
+fn can_clear(s: &Session) -> std::result::Result<(), String> {
+    can_undo(s).or_else(|_| can_redo(s)).map_err(|_| "the history is empty".into())
+}
+
+fn clear_history(s: &mut Session, _: &Value) -> Result<Value> {
+    // A batch counts the steps made since it began.
+    if !s.batch_is_idle() {
+        return Err(EngineError::Disabled("edit.clearHistory".into(), "it cannot be part of a batch".into()));
+    }
+    let dropped = std::mem::take(&mut s.doc_mut()?.history);
+    Ok(json!({ "cleared": dropped.undo.len() + dropped.redo.len() }))
 }
 
 /// The font the document had at `revision`: the current one, or the one an undo or redo step keeps.
