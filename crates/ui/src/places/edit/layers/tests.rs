@@ -67,6 +67,12 @@ fn the_sign_of_a_component_row_lists_the_glyphs_that_use_the_base() {
     let mut t = at_n();
     t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": "n", "component": "o"}}));
     t.frames(4);
+    let named = |t: &mut TestApp| {
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "n").count()
+    };
+    let before = named(&mut t);
     press(&mut t, "Show Glyphs Using o");
-    assert!(found(&mut t, "Glyphs using o").is_some());
+    t.frames(4);
+    assert!(named(&mut t) > before, "n is listed under the tree");
 }
