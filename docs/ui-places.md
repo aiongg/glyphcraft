@@ -98,6 +98,9 @@ the pages; a mark stands at a page with something open.
   the whole of `ui`, so give it a room of its own with `kit::part`. It fills one pass after it first shows and needs no
   `uses_old_models`. In the right pane, which scrolls as a whole, it takes the height it has as a window. A dialog opens
   with `cx.fire(command)`. A view model asks `ViewState::panel_shows` whether its panel shows, never the layout.
+- **A field for a number** is `kit::typed_number`, never `kit::typed`: Up and Down move the number and give it as entered.
+  `Typed::stepped` says so: what closes after Enter stays open then, and where presses can be joined into one undo step,
+  join them.
 - **A panel nobody built into a place** opens in a window of its own from its command (the font menu, Search, `cx.fire`)
   and closes by its cross, Escape or Close. While your place lends the same panel room, the command opens no second one.
 - **If the engine lacks something, leave the control out** and note it.

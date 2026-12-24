@@ -93,6 +93,10 @@ A folder in `edit/` with a `DEF`, a line in `TOOLS` (`tool.rs`), its button in `
   held none of them is called.
 - **Panels.** `options`; `right`, the content of Properties while the tool is on; `left` of Kern, the panel Pairs; `keys`,
   and what the row of weights says.
+- **Letters between those of the texts**, which are no part of them, come from `canvas.surround` (Space: the letters one
+  compares with). Such a letter has no items (`Letter::is_around`) and no `Spot`. To find a letter of the text by its name
+  or the first one of a line, ask `Line::named` and `Line::first`. Take them away in `leave`.
+- **Numbers on the paper** say where they stand with `kit::text::take_room`, so that the names of the texts give way.
 - **Offer** a text with `canvas.offer(Offer { by, name, text, hold }, cx)`; `canvas.like(items, cx)` makes one that looks
   like the text at hand, `edit::item` an item. `bring` is where a letter from outside the texts comes to.
 
