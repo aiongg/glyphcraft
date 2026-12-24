@@ -21,6 +21,7 @@
 //! What several forms show (spacing, handles, position) stands in the file of the first of them as a `pub(super)` function.
 //! Another kind of thing is a variant of [`Thing`], a file, and a line in `forms!`.
 
+pub mod arrange;
 pub mod hand;
 pub mod p01_master;
 pub mod p02_glyph;
