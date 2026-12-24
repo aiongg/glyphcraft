@@ -681,6 +681,7 @@
 "colorPalette.setColor" = "Changes one color in one palette."
 "colorPalette.addPalette" = "Adds a new palette that starts as a copy of an existing one."
 "colorPalette.removePalette" = "Deletes one color palette. The last palette cannot be removed."
+"colorPalette.setPalette" = "Names a color palette and says whether it is for light or dark backgrounds."
 "path.addPath" = "Adds a path built from a list of points to the glyph."
 "transform.booleanUnion" = "Merges overlapping closed paths into one combined outline."
 "transform.booleanSubtract" = "Cuts the selected closed paths, or else the frontmost one, out of the others."

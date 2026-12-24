@@ -133,6 +133,23 @@ guesses = [
   "The last remaining palette cannot be removed; the command is refused. Settled by removing every palette in the reference's editor.",
 ]
 
+[[command]]
+id = "colorPalette.setPalette"
+label = "Set Palette"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{palette: int, name?: string, background?: \"any\" | \"light\" | \"dark\", master?: id}"
+area = "color"
+milestone = "M11"
+summary = "Names a palette and says which backgrounds it is meant for. Both are kept in the dictionary form of Color Palettes, into which a value in a list form is converted, and exported as the label and the type of the palette in CPAL version 1. An empty name takes the name away, and any the mark."
+ref = "Color Fonts › COLR/CPAL Fonts › Defining the Color Palette"
+status = "inferred"
+own = true
+guesses = [
+  "A palette for any background has no `backgroundStyle`, so its CPAL type stays 0; the reference's own way to set names and styles is not documented.",
+]
+
 # ───────────────────────────── Commands: colour layer types ─────────────────────────────
 observe = ["Palette font: in the Color Palettes editor remove every palette but one, then try to remove the last palette and its last colour; note whether either can be removed."]
 
