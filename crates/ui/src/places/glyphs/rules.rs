@@ -514,7 +514,7 @@ impl Glyphs {
             page.group(ui, &mut tree, 0);
             if let Some(why) = self.known.unread.clone().filter(|_| self.show.rules.is_some()) {
                 let look = Look::of(ui);
-                kit::sign(ui, Icon::Warning, "", words.unread.as_str(), look.warn).on_hover_text(why);
+                kit::sign(ui, Icon::Warning, words.unread.as_str(), words.filter.as_str(), look.warn).on_hover_text(why);
             }
             if tree.rules.is_empty() {
                 return;
@@ -554,7 +554,6 @@ impl Glyphs {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
 
     /// Every rule a press adds can be read by the engine and shows as what was picked, also after it was kept.
@@ -565,7 +564,7 @@ mod tests {
             for on in [true, false].into_iter().filter(|on| *on || what != About::Since) {
                 let tree = RuleTree { kind: GroupKind::All, rules: vec![RuleNode::Rule(rule(what, on, "2026-12-24"))] };
                 let again = RuleTree::from_json(&tree.to_json()).unwrap();
-                let RuleNode::Rule(read) = again.rules.first().unwrap() else { unreachable!() };
+                let Some(RuleNode::Rule(read)) = again.rules.first() else { panic!("{what:?} {on}") };
                 assert_eq!(about(read), what, "{what:?} {on}");
             }
         }

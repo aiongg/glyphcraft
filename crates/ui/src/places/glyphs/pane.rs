@@ -512,12 +512,8 @@ impl Glyphs {
         });
         self.tags(ui, cx, names, &common, words);
         cx.folded_section(ui, "glyphs.more", words.more_facts.as_str(), |ui, cx| {
-            let ways: Vec<(Option<usize>, String)> = DIRECTIONS
-                .iter()
-                .enumerate()
-                .map(|(i, d)| (Some(i), (*d).to_string()))
-                .chain([(None, words.by_code.as_str().to_string())])
-                .collect();
+            let ways: Vec<(Option<usize>, String)> =
+                DIRECTIONS.iter().enumerate().map(|(i, d)| (Some(i), (*d).to_string())).chain([(None, words.by_code.as_str().to_string())]).collect();
             let now = common.direction.as_ref().map(|d| DIRECTIONS.iter().position(|w| w == d));
             let rect = row(ui, words.direction.as_str());
             if let Some(way) = pick_of(ui, rect, words.direction.as_str(), now, &ways) {

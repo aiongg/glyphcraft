@@ -27,6 +27,8 @@ const HEAD: f32 = 40.0;
 const AFTER: f32 = 18.0;
 /// Below this size there is no room for words under a letter.
 const CAPTION_FROM: f32 = 44.0;
+/// The width of a row of the table for a drag over the rows: more than any table has.
+const WHOLE: f32 = 1.0e6;
 
 /// How the letters stand.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -137,8 +139,8 @@ pub enum Hit {
     Band(Vec<usize>, bool),
     /// A press on a cell of the table.
     Cell(usize, Col, How),
-    /// Typing in a cell ended: with a text when it differs, and where the keyboard goes.
-    Wrote(usize, Col, Option<String>, To),
+    /// Typing in a cell of this row ended: with a text when it differs, and where the keyboard goes.
+    Wrote(usize, Option<String>, To),
     /// The cell is written by a choice, in a menu at this point.
     Choices(Col, Pos2),
     /// A press on the head of a column, and a right click on the head.
@@ -166,6 +168,8 @@ pub struct Grid {
     laid: Option<Laid>,
     /// Bring this letter into view in the next pass.
     pub reveal: Option<Arc<str>>,
+    /// Bring the column of the table one stands on into view.
+    pub reveal_column: bool,
     /// Where a drag over the letters began, in the grid's own points, and whether it adds.
     band: Option<(Pos2, bool)>,
     /// How much of the grid was in view last.
@@ -250,12 +254,11 @@ impl Grid {
             let mut x = 0.0;
             for item in section.items {
                 let wide = match &item {
-                    _ if table => 0.0,
                     Item::Has(name) => width_of(&doc.font, name, measure) as f32 * scale,
                     Item::Lacks(_) => style.size * 0.4,
                 };
                 let wide = if table {
-                    room + 1.0
+                    WHOLE
                 } else if lines {
                     (wide + style.size * 0.1).clamp(4.0, room)
                 } else if wide > column * 0.98 {
@@ -271,7 +274,7 @@ impl Grid {
                     x = 0.0;
                 }
                 self.at.entry(Arc::clone(item.name())).or_insert(self.cells.len());
-                self.cells.push(Cell { item, x: SIDE + x, width: wide, row: self.rows.len() });
+                self.cells.push(Cell { item, x: if table { 0.0 } else { SIDE + x }, width: wide, row: self.rows.len() });
                 x += wide;
             }
             if self.cells.len() > from {
@@ -379,6 +382,14 @@ impl Grid {
                 ui.set_height(self.height);
             }
             self.seen = seen.height() - top;
+            if table
+                && std::mem::take(&mut self.reveal_column)
+                && let Some((from, to, covered)) = extra.table.span()
+                && (from - covered < seen.left() || to > seen.right())
+            {
+                let rect = Rect::from_min_max(origin + vec2(from - covered, seen.top()), origin + vec2(to, seen.bottom()));
+                ui.scroll_to_rect_animation(rect, None, egui::style::ScrollAnimation::none());
+            }
             if let Some((y, height)) = target
                 && (y < seen.top() + top + gap::S || y + height > seen.bottom())
             {
@@ -485,7 +496,19 @@ fn caption_of(view: &View, name: &str, caption: Caption) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn letter(ui: &Ui, cx: &PlaceCx<'_>, rect: Rect, i: usize, item: &Item, style: &Style, cap: f32, on: bool, stale: bool, words: &GlyphsWords, hits: &mut Vec<Hit>) {
+fn letter(
+    ui: &Ui,
+    cx: &PlaceCx<'_>,
+    rect: Rect,
+    i: usize,
+    item: &Item,
+    style: &Style,
+    cap: f32,
+    on: bool,
+    stale: bool,
+    words: &GlyphsWords,
+    hits: &mut Vec<Hit>,
+) {
     let look = Look::of(ui);
     let view = &cx.view;
     let response = ui.interact(rect, ui.scope_id().with(("letter", i)), Sense::click());

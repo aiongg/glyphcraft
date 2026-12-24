@@ -362,7 +362,7 @@ impl Change {
                 self.group = None;
             }
         }
-        if std::mem::take(&mut self.own_due) {
+        if std::mem::take(&mut self.own_due) || (!cx.changing() && self.known.own_is_stale(cx)) {
             self.known.read_own(cx);
         }
         if self.group.is_none() {

@@ -575,6 +575,8 @@ pub struct Known {
     pub own_drawn: Rc<Vec<usize>>,
     /// The letters with a side that no longer agrees with what it follows.
     pub stale: Rc<HashSet<Arc<str>>>,
+    /// The font they were looked up in.
+    linked: Option<Arc<Font>>,
     /// Why the rules that narrow the grid can't be read, while they can't.
     pub unread: Option<String>,
     /// What the rules of the own sets found, and in which font.
@@ -598,7 +600,6 @@ impl Known {
         let mut other = false;
         if !self.font.as_ref().is_some_and(|f| Arc::ptr_eq(f, &doc.font)) {
             self.facts = Rc::new(Facts::of(&doc));
-            self.stale = Rc::new(stale_in(cx));
             self.font = Some(Arc::clone(&doc.font));
             let drawn = drawn_in(&doc.font);
             let unnamed = doc.font.glyphs.iter().filter(|g| g.unicodes.is_empty() && is_drawn(g));
@@ -656,6 +657,20 @@ impl Known {
         self.covers = Rc::new(covers);
         self.missing = Rc::new(missing);
         self.epoch += 1;
+    }
+
+    /// Looks up which letters are out of step, when the font is another than last time.
+    pub fn check_links(&mut self, cx: &mut PlaceCx<'_>) {
+        let font = Arc::clone(&cx.view.doc.font);
+        if self.linked.as_ref().is_some_and(|f| Arc::ptr_eq(f, &font)) {
+            return;
+        }
+        self.linked = Some(font);
+        let stale = stale_in(cx);
+        if *self.stale != stale {
+            self.stale = Rc::new(stale);
+            self.epoch += 1;
+        }
     }
 
     /// The ready-made sets.

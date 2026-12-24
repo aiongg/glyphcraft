@@ -4,6 +4,7 @@
 //! The order a head gave stays while values change, so a row does not leave from under the cell one types in. Another
 //! press on a head, or other letters in the font, sorts again.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -203,9 +204,14 @@ pub enum To {
 #[derive(Clone, Debug)]
 pub struct Writing {
     col: Col,
+    /// The letter of the row, and all that get what is typed: a press on another letter chooses that one before the
+    /// field gives its text.
     name: Arc<str>,
+    names: Vec<Arc<str>>,
     /// The field does not have the keyboard yet.
     fresh: bool,
+    /// Where Tab goes once the field has given its text.
+    leaving: Cell<Option<To>>,
 }
 
 /// A choice in the menu of a cell.
@@ -404,6 +410,23 @@ impl Table {
         self.choice = None;
     }
 
+    /// The letter `from` is called `to` now: a cell of it that is written in goes along.
+    pub fn renamed(&mut self, from: &str, to: &str) {
+        if let Some(writing) = self.writing.as_mut().filter(|w| *w.name == *from) {
+            writing.name = to.into();
+            writing.names = vec![Arc::clone(&writing.name)];
+            writing.fresh = true;
+        }
+    }
+
+    /// Where the column one stands on begins and ends in a row, and how much of the row the pinned ones cover; `None`
+    /// for one of these.
+    pub fn span(&self) -> Option<(f32, f32, f32)> {
+        let covered: f32 = self.all().take(self.pinned()).map(|c| c.width() * larger()).sum();
+        let here = |(col, _, _, pinned): &(Col, f32, f32, bool)| *col == self.at && !pinned;
+        self.places(0.0, 0.0).into_iter().find(here).map(|(_, from, to, _)| (from, to, covered))
+    }
+
     /// The head, over the rows: `rect` is what one sees of it, `left` where the first column begins.
     pub fn head(&self, ui: &mut Ui, rect: Rect, left: f32, words: &GlyphsWords, hits: &mut Vec<Hit>) {
         let look = Look::of(ui);
@@ -555,21 +578,17 @@ impl Table {
         let name = format!("{} {}", writing.name, writing.col.words(words));
         let id = cx.slot.with(("table cell", writing.col, &writing.name));
         let typed = kit::typed(ui, cell.shrink2(vec2(1.0, 0.0)), id, &name, shown, "", writing.fresh);
+        if tab && !writing.fresh {
+            writing.leaving.set(Some(if back { To::Back } else { To::Next }));
+        }
         let to = match (writing.fresh, typed.has_focus) {
             (true, false) => return,
             (true, true) => To::Here,
             (false, _) if enter => To::Down,
-            (false, _) if tab => {
-                if back {
-                    To::Back
-                } else {
-                    To::Next
-                }
-            }
             (false, true) => return,
-            (false, false) => To::Away,
+            (false, false) => writing.leaving.take().unwrap_or(To::Away),
         };
-        hits.push(Hit::Wrote(i, writing.col, typed.entered, to));
+        hits.push(Hit::Wrote(i, typed.entered, to));
     }
 }
 
@@ -638,7 +657,7 @@ impl Glyphs {
     /// others they stay chosen, so that what is written goes to all; the letter itself chooses one.
     pub(super) fn press_cell(&mut self, i: usize, col: Col, how: How, cx: &mut PlaceCx<'_>) {
         let Some(name) = self.grid.item(i).map(|t| Arc::clone(t.name())) else { return };
-        self.table.stop();
+        self.table.choice = None;
         let plain = how == How::Alone && col != Col::Letter && self.on.contains(&name);
         let again = plain && self.table.at == col && self.lead == name;
         self.table.at = col;
@@ -665,29 +684,31 @@ impl Glyphs {
                 let on = names.iter().all(|n| font.glyph(n).is_some_and(|g| g.export));
                 self.set_export(!on, cx);
             }
-            Way::Text | Way::Choice => self.table.writing = Some(Writing { col, name: Arc::clone(&self.lead), fresh: true }),
+            Way::Text | Way::Choice => {
+                self.table.writing = Some(Writing { col, name: Arc::clone(&self.lead), names, fresh: true, leaving: Cell::new(None) });
+            }
         }
         true
     }
 
-    /// What was typed in a cell goes to every chosen letter, and the keyboard to the next cell: Enter goes down a row
-    /// while one letter is chosen, Tab goes along the row.
-    pub(super) fn wrote(&mut self, i: usize, col: Col, text: Option<String>, to: To, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
+    /// What was typed in a cell goes to every letter it was begun for, and the keyboard to the next cell: Enter goes down
+    /// a row while one letter is chosen, Tab goes along the row.
+    pub(super) fn wrote(&mut self, i: usize, text: Option<String>, to: To, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
         if to == To::Here {
             if let Some(writing) = &mut self.table.writing {
                 writing.fresh = false;
             }
             return;
         }
-        let names = self.real(cx);
-        self.table.stop();
+        let Some(Writing { col, names, .. }) = self.table.writing.take() else { return };
         if let Some(text) = text {
-            self.enter_cell(&names, col, &text, cx, words);
+            self.enter_cell(&names, col, &text, to, cx, words);
         }
         match to {
             To::Next | To::Back => {
                 if let Some(col) = self.table.beside(to == To::Next, names.len() > 1) {
                     self.table.at = col;
+                    self.grid.reveal_column = true;
                     self.write_cell(cx);
                 }
             }
@@ -702,9 +723,17 @@ impl Glyphs {
         }
     }
 
-    fn enter_cell(&mut self, names: &[Arc<str>], col: Col, text: &str, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
+    fn enter_cell(&mut self, names: &[Arc<str>], col: Col, text: &str, to: To, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
         match (col, names) {
-            (Col::Name, [name]) if !text.trim().is_empty() => cx.run("glyph.rename", json!({ "glyph": &**name, "newName": text.trim() })),
+            (Col::Name, [name]) if !text.trim().is_empty() => {
+                let params = json!({ "glyph": &**name, "newName": text.trim() });
+                if matches!(to, To::Next | To::Back) {
+                    // The answer has the next cell of the row find its letter.
+                    cx.ask("renamed", "glyph.rename", params);
+                } else {
+                    cx.run("glyph.rename", params);
+                }
+            }
             (Col::Name, _) => {}
             (Col::Code, [name]) => Self::recode(name, text, cx, words),
             (Col::Left, _) => fields::set_room(names, Field::Left, text, cx, words),
