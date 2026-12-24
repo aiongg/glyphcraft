@@ -205,8 +205,13 @@ Palettes, Checks, History and Batch Edit. An icon opens its panel over the canva
 Bitmaps and Tables stand in the Window menu, the older panels there under More. Kern brings Kerning to the front, and the
 next tool puts Glyphs back. Whoever goes back to Glyphs while Kern is on keeps them there, until they press Kerning
 themselves.
-Styles (`edit/styles/`) has three pages, Styles, Heights and Axes; `places.go {place: edit, styles: heights}` opens
-one.
+Masters, styles and axes have a screen of their own (`weights/`); `places.go {place: weights, view: axes}` opens one of its
+lists.
+
+**Features** (`edit/features/`) acts on the text of the held letter, or on the held line when that has features of its own.
+A tag as a pill switches the feature there, through `Stack::look`: no undo step, nothing in the font. The place Features has a
+switch with a knob, which turns the feature off in the font. A rule that is being made is tried on a copy of the font
+(`features/trial.rs`), and `Stack::show_trial` has one line shaped with that copy until the rule is kept.
 
 **Preview** (`edit/preview/`) shows the text of the held letter, or words of its own, through the same `lay` as the canvas,
 in a `Stack` of its own at one size: another size only scales the page, and a new text, font or line break lays it out

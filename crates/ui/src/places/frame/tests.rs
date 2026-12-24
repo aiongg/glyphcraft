@@ -548,7 +548,7 @@ fn search_puts_first_what_a_word_means() {
         ("sidebearing", "Spacing"),
         ("x-height", "Heights"),
         ("brace layer", "One glyph"),
-        ("master", "Weights"),
+        ("master", "Masters"),
         ("alternate", "Make an Alternate"),
         ("svg", "Outlines"),
         ("Illustrator", "Outlines"),

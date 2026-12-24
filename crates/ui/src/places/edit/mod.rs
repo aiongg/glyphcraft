@@ -12,10 +12,10 @@
 //! | [`undone`] | undo and redo bring what they change into view |
 //! | [`checks`] | what is wrong in the font: the panel, and the sign at the held letter |
 //! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
+//! | [`features`] | the panel Features: what the features of the font do in the text at hand |
 //! | [`shows`] | the eye: what shows on the canvas |
 //! | [`frame`] | the dock around the canvas: the rail, where the panels stand |
 //! | [`panels`] | the panels, a file for each |
-//! | [`styles`] | the Styles panel: the styles, heights and axes of the font |
 //! | [`words`] | the panel Text: words, samples and own texts for the canvas |
 //! | [`preview`] | the panel Preview: the text at hand small |
 //! | [`drawing`] | the canvas of the drawing tools, inside a text |
@@ -28,6 +28,7 @@ pub mod checks;
 pub mod color;
 pub mod drawing;
 pub mod eye;
+pub mod features;
 pub mod frame;
 pub mod hand;
 pub mod held;
@@ -43,7 +44,6 @@ pub mod panels;
 pub mod preview;
 pub mod shows;
 pub mod space;
-pub mod styles;
 pub mod texts;
 pub mod tool;
 pub mod typing;
@@ -58,6 +58,7 @@ use std::sync::Arc;
 use craft::behavior::kurbo::{Affine, Point, Rect as Area};
 use craft::behavior::overlay::Side;
 use craft::keymap::{Chord, Mods};
+use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::layers::ShapeIdx;
 use egui::{
@@ -79,6 +80,7 @@ use self::texts::{At, Known, LEADS, Offer, Own, RECORD, SIZES, Spot, Stack, Text
 use self::tool::{Phase, Pointer, TOOLS, Tool};
 use super::kit::text::{lay, say_on};
 use super::kit::{self, Hint};
+use super::properties::Thing;
 use super::proof::lacking;
 use super::shared::cell;
 use super::shared::doc::{Doc, MAX_TEXT};
@@ -1496,9 +1498,10 @@ pub struct Edit {
     shows: bool,
     letters: Letters,
     words: Words,
-    styles: styles::Styles,
     /// What the files of the panels keep.
     panels: panels::State,
+    /// The panel Features.
+    features: features::Features,
     /// The panel Text.
     text_panel: words::Panel,
     /// The panel Preview.
@@ -1530,8 +1533,8 @@ impl Default for Edit {
             shows: false,
             letters: Letters::default(),
             words: Words::default(),
-            styles: styles::Styles::default(),
             panels: panels::State::default(),
+            features: features::Features::default(),
             text_panel: words::Panel::default(),
             preview: preview::Preview::default(),
             font: None,
@@ -1828,7 +1831,12 @@ impl Edit {
             {
                 self.canvas.hold(spot, cx);
             }
-            self.styles.open_height(&height.name, cx);
+            // Properties has the heights of the master in use.
+            if Thing::Master.ready() {
+                cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": "edit.properties", "show": true })));
+            } else {
+                cx.go(super::weights::DEF.id, json!({ "height": height.name }));
+            }
         }
     }
 }
@@ -1875,6 +1883,7 @@ impl Place for Edit {
         if !rail {
             ui.add_space(gap::L);
         }
+        features::button(ui, &self.canvas, cx);
         shows::eye(ui, &mut self.shows, cx);
         ui.add_space(gap::L);
         self.tool(|tool, canvas| tool.options(ui, canvas, cx));
@@ -2158,9 +2167,6 @@ impl Place for Edit {
         if let Some(lead) = at.get("color").and_then(Value::as_str).and_then(color::Lead::of) {
             self.canvas.layers.color.lead_to(lead);
         }
-        if let Some(page) = at.get("styles").and_then(Value::as_str).and_then(styles::Page::of) {
-            self.styles.open(page, cx);
-        }
     }
 
     fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> bool {
@@ -2200,7 +2206,6 @@ impl Place for Edit {
 
     fn settle(&mut self) {
         self.pressed = None;
-        self.styles.settle();
         for tool in &mut self.tools {
             tool.settle();
         }
@@ -2215,8 +2220,8 @@ impl Place for Edit {
             self.checks.answer(out, cx);
             return;
         }
-        if tag.starts_with(styles::TAG) {
-            self.styles.answer(tag, out, cx);
+        if tag == features::KEPT {
+            self.features.answer(out, &mut self.canvas);
             return;
         }
         if tag == lacks::TAG {
@@ -2232,13 +2237,10 @@ impl Place for Edit {
 
     fn save(&self) -> Value {
         let tools: Map<String, Value> = TOOLS.iter().zip(&self.tools).map(|(def, tool)| (def.id.to_string(), tool.save())).collect();
-        json!({ "tool": self.button, "faces": self.faces, "tools": tools, "styles": self.styles.save(), "textPanel": self.text_panel.save(), "preview": self.preview.save() })
+        json!({ "tool": self.button, "faces": self.faces, "tools": tools, "textPanel": self.text_panel.save(), "preview": self.preview.save() })
     }
 
     fn restore(&mut self, state: &Value) {
-        if let Some(styles) = state.get("styles") {
-            self.styles.restore(styles);
-        }
         if let Some(panel) = state.get("textPanel") {
             self.text_panel.restore(panel);
         }

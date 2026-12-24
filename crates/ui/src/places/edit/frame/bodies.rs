@@ -58,9 +58,10 @@ pub fn checks(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     edit.checks.show(ui, cx, false);
 }
 
-/// The styles, heights and axes of the font.
-pub fn styles(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    edit.styles.show(ui, cx);
+/// What the features of the font do in the text at hand.
+pub fn features(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    let Edit { features, canvas, .. } = edit;
+    features.show(ui, canvas, cx);
 }
 
 /// The page of the tool that is on.

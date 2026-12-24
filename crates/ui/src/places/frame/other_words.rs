@@ -47,7 +47,7 @@ const TOOLS: &[(&str, &str)] = &[
 /// Words that mean one thing first, whatever else has them in its name: Search puts it before every equally good answer.
 const LEADS: &[(&str, &str)] = &[
     ("tool.space", "space center, spacing window, metrics window, sidebearing, sidebearings, side bearing, side bearings"),
-    ("edit.styles.heights", "x-height, cap height, ascender, descender, overshoot, alignment zones, blue zones"),
+    ("weights.heights", "x-height, cap height, ascender, descender, overshoot, alignment zones, blue zones"),
     ("edit.layers", "keep version, keep a version, saved version, saved versions, backup layer, new backup layer"),
     ("weights.letter", "brace layer, brace layers, intermediate layer"),
     ("place.weights", "master, masters"),
@@ -66,7 +66,7 @@ const PARTS: &[(&str, &str)] = &[
         "edit.layers.color",
         "color, colour, color font, colour font, fill color, two colors, multicolor, chromatic, emoji, palette, gradient, colr, cpal, sbix, svg",
     ),
-    ("edit.styles.axes", "axis, variable font, designspace, weight axis, width axis, italic axis, optical size, axis mapping, avar"),
+    ("weights.axes", "axis, variable font, designspace, weight axis, width axis, italic axis, optical size, axis mapping, avar"),
 ];
 
 /// Panels of Edit.
@@ -80,10 +80,7 @@ const PANELS: &[(&str, &str)] = &[
     ("edit.weights", "masters, instances, interpolation strip"),
     ("edit.transform", "transformations, rotate, flip, mirror, scale, skew, slant, align, distribute, pathfinder, boolean, fit curve, curvature"),
     ("edit.text", "sample strings, sample text, phrases, pangrams, words"),
-    (
-        "edit.styles",
-        "masters, instances, axes, metrics, x-height, cap height, ascender, descender, overshoot, alignment zones, blue zones, stems, italic angle",
-    ),
+    ("edit.features", "opentype panel, features panel, ligatures"),
     ("edit.usedIn", "related glyphs, components, parts, composites, references, uses"),
     ("edit.preview", "preview panel, waterfall, text preview, test string"),
     ("edit.palettes", "color palettes, colour palettes, cpal, swatches"),
