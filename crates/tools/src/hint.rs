@@ -285,7 +285,7 @@ mod tests {
     /// Drags from `from` to `to`, font units on a rectangle from 100 to 400 and from 0 to 700. What ran, and the last selection.
     fn drag(hint: Hint, from: (f64, f64), to: (f64, f64)) -> (Vec<Action>, Selection) {
         let mut layer = Layer::new("m01", 600.0);
-        layer.shapes.push(Shape::Path(Path::rect(100.0, 0.0, 300.0, 700.0)));
+        layer.shapes.push(Shape::Path(Path::rect(100.0, 0.0, 400.0, 700.0)));
         let mut scene = Scene::new("H", "m01", &layer);
         scene.ps_hints.shown = true;
         let settings = ToolSettings { options: ToolOptions { hint, ..ToolOptions::default() }, ..ToolSettings::default() };
