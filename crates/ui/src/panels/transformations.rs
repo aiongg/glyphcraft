@@ -62,9 +62,9 @@ craft::ui::words! {
         union: "glyphcraftTransform.union" = "Union";
         union_tip: "glyphcraftTransform.unionTip" = "Merge the closed paths";
         subtract: "glyphcraftTransform.subtract" = "Subtract";
-        subtract_tip: "glyphcraftTransform.subtractTip" = "Subtract the selected paths from the others";
+        subtract_tip: "glyphcraftTransform.subtractTip" = "Take the shape in front out of those behind it";
         intersect: "glyphcraftTransform.intersect" = "Intersect";
-        intersect_tip: "glyphcraftTransform.intersectTip" = "Keep where the selected paths overlap the others";
+        intersect_tip: "glyphcraftTransform.intersectTip" = "Keep where the shapes lie over each other";
         nothing: "glyphcraftTransform.nothing" = "Open a glyph to transform it";
         /// With Font View in front.
         nothing_selected: "glyphcraftTransform.nothingSelected" = "Select glyphs to transform them";
@@ -76,13 +76,38 @@ pub struct Props<'a> {
     pub sent: &'a mut Vec<Msg>,
 }
 
-/// The panel without a scroll area of its own, for a pane that scrolls as a whole.
+/// The panel without the shape buttons ([`combine`]) and without a scroll area of its own, for a pane that scrolls as a
+/// whole.
 pub fn body(ui: &mut Ui, mut props: Props<'_>) {
     view(&mut props, ui);
 }
 
 pub fn show(ui: &mut Ui, mut props: Props<'_>) {
-    super::widgets::scrolling(ui, |ui| view(&mut props, ui));
+    super::widgets::scrolling(ui, |ui| {
+        view(&mut props, ui);
+        combine(ui, Props { model: props.model, sent: &mut *props.sent });
+    });
+}
+
+/// Union, subtract and intersect.
+pub fn combine(ui: &mut Ui, props: Props<'_>) {
+    let words = Env::of(ui).words::<TransformWords>();
+    let m: &TransformModel = props.model;
+    let enabled = m.targets.is_some();
+    let _ = Row::new().show(ui, |ui, _| {
+        for (id, name, label, tip) in [
+            ("transform.booleanUnion", "pf-add", &words.union, &words.union_tip),
+            ("transform.booleanSubtract", "pf-subtract", &words.subtract, &words.subtract_tip),
+            ("transform.booleanIntersect", "pf-intersect", &words.intersect, &words.intersect_tip),
+        ] {
+            if icons::button(name).label(label.clone()).tooltip(tip.clone()).enabled(enabled).show(ui).clicked()
+                && enabled
+                && let Some(t) = &m.boolean
+            {
+                props.sent.push(t.run(id, json!({})));
+            }
+        }
+    });
 }
 
 /// An icon button named `label` that is enabled with `enabled`; whether it was pressed.
@@ -225,21 +250,6 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         ] {
             if icon(ui, name, label, enabled && m.align) {
                 press(sent, id, json!({}));
-            }
-        }
-    });
-
-    let _ = Row::new().show(ui, |ui, _| {
-        for (id, name, label, tip) in [
-            ("transform.booleanUnion", "pf-add", &words.union, &words.union_tip),
-            ("transform.booleanSubtract", "pf-subtract", &words.subtract, &words.subtract_tip),
-            ("transform.booleanIntersect", "pf-intersect", &words.intersect, &words.intersect_tip),
-        ] {
-            if icons::button(name).label(label.clone()).tooltip(tip.clone()).enabled(enabled).show(ui).clicked()
-                && enabled
-                && let Some(t) = &m.boolean
-            {
-                sent.push(t.run(id, json!({})));
             }
         }
     });

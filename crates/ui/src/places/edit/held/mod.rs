@@ -417,7 +417,9 @@ impl Held {
 /// weights.
 fn old(ui: &mut Ui, cx: &mut PlaceCx<'_>, here: &Here<'_>) {
     let info = here.info;
-    if info.image.is_none() && info.ps_hint.is_none() && info.tt.is_none() && info.hoi.is_none() {
+    // A point that moves straight between the weights has nothing to say; its tool bends the way.
+    let bent = info.hoi.as_ref().filter(|b| b.kind != "linear");
+    if info.image.is_none() && info.ps_hint.is_none() && info.tt.is_none() && bent.is_none() {
         return;
     }
     cx.section(ui, "heldMore", here.words.more.as_str(), None, false, |ui, cx| {
@@ -432,7 +434,7 @@ fn old(ui: &mut Ui, cx: &mut PlaceCx<'_>, here: &Here<'_>) {
         if let Some(b) = &info.ps_hint {
             info_box_ps_hint::view(ui, b, sent);
         }
-        if let Some(b) = &info.hoi {
+        if let Some(b) = bent {
             info_box_hoi::view(ui, b, None, sent);
         }
     });
