@@ -451,7 +451,9 @@ impl Places {
         let at = led.as_ref().unwrap_or(at);
         self.languages.renew();
         let from = slot.place;
-        if def(place).is_none_or(|d| d.group != super::space::DEF.group) {
+        let edits = place == super::edit::DEF.id;
+        if (edits && from != place) || def(place).is_none_or(|d| d.group != super::space::DEF.group) {
+            // Edit leads back only from what was pressed in a place ([`Ask::Go`]).
             self.back = None;
         } else if slot.made.get(from).is_some_and(|p| p.returns()) {
             self.back = Some((second, from));
@@ -464,6 +466,12 @@ impl Places {
             }
             made.open(at, cx);
         });
+    }
+
+    /// Whether Escape can lead back to `place` in a slot.
+    fn returns_to(&self, second: bool, place: &str) -> bool {
+        let slot = if second { self.second.as_ref() } else { Some(&self.first) };
+        slot.and_then(|slot| slot.made.get(place)).is_some_and(|made| made.returns())
     }
 
     /// The place Escape leads to from the one that has the keys, when it is not the letters.
@@ -624,6 +632,9 @@ impl Places {
                         self.on_second = !second;
                     }
                     self.go(app, second != beside, to, &at);
+                    if to == super::edit::DEF.id && to != place && !beside && self.returns_to(second, place) {
+                        self.back = Some((second, place));
+                    }
                 }
                 Ask::Stand(location) => self.stand(app, second, &location),
                 Ask::Say(words) => {

@@ -1,5 +1,5 @@
-//! Proof: a page of real text in the font, to read and to print. A press on a letter leads to Space or Draw with that letter,
-//! and Escape comes back to the same spot.
+//! Proof: a page of real text in the font, to read and to print. A press on a letter leads to Edit with that letter, to
+//! draw it or to space it, and Escape comes back to the same spot.
 //!
 //! | Module | Holds |
 //! |---|---|
@@ -47,7 +47,7 @@ craft::ui::words! {
         all: "glyphcraftProof.all" = "Every weight";
         black: "glyphcraftProof.black" = "Black";
         color: "glyphcraftProof.color" = "Color";
-        /// Before the names of the places a press on a letter leads to.
+        /// Before Edit and its tool Space: where a press on a letter leads.
         opens: "glyphcraftProof.opens" = "A click opens";
         size: "glyphcraftProof.size" = "Size of the text";
         print: "glyphcraftProof.print" = "Print or PDF…";
@@ -74,7 +74,7 @@ craft::ui::words! {
         nothing: "glyphcraftProof.nothing" = "Nothing to show here";
         cut: "glyphcraftProof.cut" = "Only the first part of the page is printed: it is longer than the Print dialog takes";
         key_click: "glyphcraftProof.keyClick" = "Click";
-        /// `{place}` is Space or Draw.
+        /// `{place}` is Edit, or its tool Space.
         key_open: "glyphcraftProof.keyOpen" = "open the letter in {place}";
         key_type: "glyphcraftProof.keyType" = "type";
         key_page: "glyphcraftProof.keyPage" = "page";
@@ -138,26 +138,31 @@ impl Page {
     }
 }
 
-/// Where a press on a letter leads.
+/// Where a press on a letter leads: to Edit, with Select or with its Space tool.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum To {
     #[default]
-    Space,
     Edit,
+    Space,
 }
 
 impl To {
     fn id(self) -> &'static str {
         match self {
-            To::Space => super::space::DEF.id,
-            To::Edit => super::edit::DEF.id,
+            To::Edit => "edit",
+            To::Space => "space",
         }
+    }
+
+    /// The button of Edit's tool, for [`super::Seen::tool`].
+    fn tool(self) -> Option<&'static str> {
+        (self == To::Space).then_some("space")
     }
 
     fn title(self, ui: &Ui) -> String {
         match self {
-            To::Space => (super::space::DEF.title)(ui),
             To::Edit => (super::edit::DEF.title)(ui),
+            To::Space => Env::of(ui).words::<super::edit::EditWords>().space.as_str().to_string(),
         }
     }
 }
@@ -335,8 +340,8 @@ impl Place for Proof {
             let rect = ui.allocate_space(vec2(label.size().x, size::control())).1;
             ui.painter().galley(Align2::LEFT_CENTER.anchor_size(rect.left_center(), label.size()).min, label, look.quiet);
         }
-        let (space, edit) = (To::Space.title(ui), To::Edit.title(ui));
-        if let Some(to) = kit::segments(ui, self.to, &[(To::Space, space.as_str(), ""), (To::Edit, edit.as_str(), "")]) {
+        let (edit, space) = (To::Edit.title(ui), To::Space.title(ui));
+        if let Some(to) = kit::segments(ui, self.to, &[(To::Edit, edit.as_str(), ""), (To::Space, space.as_str(), "")]) {
             self.to = to;
         }
         let mut print = false;
@@ -411,7 +416,7 @@ impl Place for Proof {
             "turned": self.turned,
             "every": self.every,
             "black": self.colors.black,
-            "opens": self.to.id(),
+            "leadsTo": self.to.id(),
             "words": self.words.choice(),
             "features": self.features,
         })
@@ -432,11 +437,8 @@ impl Place for Proof {
         self.turned = flag("turned").unwrap_or(self.turned);
         self.every = flag("every").unwrap_or(self.every);
         self.colors.black = flag("black").unwrap_or(self.colors.black);
-        match state.get("opens").and_then(Value::as_str) {
-            // Setups of older versions name Draw.
-            Some(id) if id == To::Edit.id() || id == super::draw::DEF.id => self.to = To::Edit,
-            Some(id) if id == To::Space.id() => self.to = To::Space,
-            _ => {}
+        if let Some(to) = [To::Edit, To::Space].into_iter().find(|to| state.get("leadsTo").and_then(Value::as_str) == Some(to.id())) {
+            self.to = to;
         }
         if let Some(features) = state.get("features").and_then(Value::as_object) {
             let read = features.iter().filter(|(tag, _)| tag.len() == 4 && tag.is_ascii()).filter_map(|(tag, on)| Some((tag.clone(), on.as_bool()?)));

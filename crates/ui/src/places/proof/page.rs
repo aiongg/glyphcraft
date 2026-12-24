@@ -10,7 +10,7 @@ use glyphcraft_textlayout::shaping::FeatureSetting;
 use serde_json::json;
 
 use super::set::{self, Letter, Room, SetLine, Setting, sooner};
-use super::{Page, Proof, ProofWords, To, colors, texts};
+use super::{Page, Proof, ProofWords, colors, texts};
 use crate::places::kit::{number, say};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::pan;
@@ -401,13 +401,10 @@ impl Proof {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         if canvas.clicked() {
             let features = sheet.key.features.iter().map(|(tag, on)| if *on { tag.clone() } else { format!("-{tag}") }).collect();
-            let seen = Seen { word: sheet.word_at(mark), features, ..Seen::letter(&name) };
+            let seen = Seen { word: sheet.word_at(mark), features, tool: self.to.tool(), ..Seen::letter(&name) };
             self.mark = Some(mark);
             cx.hold_weight(weight);
-            match self.to {
-                To::Space => cx.go(self.to.id(), json!({ "glyph": &*name })),
-                To::Edit => cx.open_in_edit(seen),
-            }
+            cx.open_in_edit(seen);
         }
     }
 
