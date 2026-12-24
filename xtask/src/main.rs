@@ -78,6 +78,7 @@ commands:
   glyphsets [--fetch] [--generate]
                   --fetch downloads the pinned Unicode CLDR locale files and Google Fonts glyph sets into
                   data-sources/glyphsets/ (git-ignored); --generate rebuilds crates/glyphdata/data/sets.bin
+                  from them and xtask/languages.toml, the languages of our own
   roundtrip [--mode plist|model|native|stable] [--kind glyphs|glyphspackage|ufo|ufoz|designspace] [--out DIR] [-v]
                   read every corpus source and write it back; count byte-identical results
                   (stable: our own output read and written again; --out keeps what is written)

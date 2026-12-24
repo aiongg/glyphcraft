@@ -44,6 +44,8 @@ The licence text of each bundled third-party file sits next to it, and the file 
     (https://github.com/googlefonts/lang, Apache License 2.0), whose exemplar characters are
     adapted from Unicode CLDR (Unicode License v3, LICENSE-CLDR.txt).
 
+  The languages of xtask/languages.toml in the same file are GlyphCraft's own work.
+
 Rust dependencies (kurbo, write-fonts, read-fonts, skrifa, egui, eframe, serde, …) are fetched
 through crates.io under their own permissive licences (MIT and/or Apache-2.0 for the ones named
 here; their own dependencies also include BSD, ISC, Zlib, Unicode-3.0 and, on Windows, BSL-1.0 for
