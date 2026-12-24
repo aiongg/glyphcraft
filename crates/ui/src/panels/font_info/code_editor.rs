@@ -244,8 +244,8 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
     if let Some(found) = &entry.find {
         find_action(ui, &out.response, entry, found, shown, action, &mut sent);
     }
-    follow_selection(ui, &out.response, entry, shown, &mut sent);
-    follow_mark(ui, &out.response, shown, mark);
+    let moved = follow_selection(ui, &out.response, entry, shown, &mut sent);
+    follow_mark(ui, &out.response, shown, mark, moved);
     let selection = out.last_selection(ui.ctx()).and_then(|s| s.within(entry.code.chars().count()));
     if let Some(text) = out.events.committed()
         && !entry.automatic
@@ -261,8 +261,9 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
     CodeOut { sent, selection }
 }
 
-/// Scrolls to a mark that was not there in the last pass.
-fn follow_mark(ui: &mut Ui, field: &Response, shown: &str, mark: Option<(usize, usize)>) {
+/// Scrolls to a mark that was not there in the last pass, unless the code has `scrolled` in this one: a pass takes one
+/// [`reveal_rect`], and where the caret went comes first.
+fn follow_mark(ui: &mut Ui, field: &Response, shown: &str, mark: Option<(usize, usize)>, scrolled: bool) {
     let seen_id = field.id.with("glyphcraftFeatureCode.seenMark");
     if ui.ctx().data(|d| d.get_temp::<Option<(usize, usize)>>(seen_id)).flatten() == mark {
         return;
@@ -273,21 +274,21 @@ fn follow_mark(ui: &mut Ui, field: &Response, shown: &str, mark: Option<(usize, 
         return;
     };
     ui.ctx().data_mut(|d| d.insert_temp(seen_id, mark));
-    if let Some((start, _)) = mark {
+    if let Some((start, _)) = mark.filter(|_| !scrolled) {
         let at = CCursor::new(chars_before(shown, start));
         reveal_rect(ui, galley.pos_from_cursor(at).translate(pos.to_vec2()));
     }
 }
 
 /// Selects the place the sidebar's error icon jumped to, and keeps the caret in view: when the selection moved since the
-/// last pass, by typing, the arrow keys, Next, Previous or a jump, the code scrolls to it.
-fn follow_selection(ui: &mut Ui, field: &Response, entry: &EntryPane, shown: &str, sent: &mut Vec<Msg>) {
+/// last pass, by typing, the arrow keys, Next, Previous or a jump, the code scrolls to it. Returns whether it did.
+fn follow_selection(ui: &mut Ui, field: &Response, entry: &EntryPane, shown: &str, sent: &mut Vec<Msg>) -> bool {
     let Some((pos, galley)) = field_layout(ui, field) else {
         // A jump waits for a pass in which the field's text has a layout.
         if entry.jump.is_some() {
             ui.ctx().request_repaint();
         }
-        return;
+        return false;
     };
     let ctx = ui.ctx().clone();
     if let Some((start, end)) = entry.jump {
@@ -305,11 +306,11 @@ fn follow_selection(ui: &mut Ui, field: &Response, entry: &EntryPane, shown: &st
         ctx.data_mut(|d| d.insert_temp(seen_id, now));
     }
     let moved = before.is_some_and(|b| b != now) || entry.jump.is_some();
-    if let Some(s) = now.filter(|_| moved) {
-        // A jump shows where the error starts, a moving caret itself.
-        let at = if entry.jump.is_some() { s.range().start } else { s.caret };
-        reveal_rect(ui, galley.pos_from_cursor(CCursor::new(at)).translate(pos.to_vec2()));
-    }
+    let Some(s) = now.filter(|_| moved) else { return false };
+    // A jump shows where the error starts, a moving caret itself.
+    let at = if entry.jump.is_some() { s.range().start } else { s.caret };
+    reveal_rect(ui, galley.pos_from_cursor(CCursor::new(at)).translate(pos.to_vec2()));
+    true
 }
 
 /// A change of the code field's text the editor makes in the next pass: the field selects `replace` in this pass,
