@@ -54,6 +54,7 @@ pub mod geometry;
 pub mod guide_drag;
 pub mod hand;
 pub mod handles;
+pub mod hint;
 pub mod hint_drag;
 pub mod hit;
 pub mod hoi;
