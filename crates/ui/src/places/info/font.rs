@@ -1,34 +1,42 @@
-//! The page Font: units and grid, how far the arrows go, how names and parts behave, and the version of the file.
+//! The page Font (card I1): units and grid, how names and components behave, how far the arrows go, and the version of the
+//! file.
 
-use craft::ui::contract::Entry;
+use std::ops::RangeInclusive;
+
+use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, Label};
 use egui::{Rect, Ui, vec2};
+use glyphcraft_engine::fontinfo::UPM_RANGE;
 use serde_json::{Map, Value, json};
 
+use super::fields::{self, Fields};
 use crate::app::models::font_exports::sentence;
 use crate::app::models::font_info::{FieldWarning, field_warnings};
 use crate::panels::font_info::param_value::number_json;
-use crate::places::release::parts::{self, Field, Fields};
-use crate::places::tokens::{Look, font, gap, size};
-use crate::places::{PlaceCx, kit, weights};
+use crate::places::PlaceCx;
+use crate::places::kit::panel::{self, Button, Choice, Number, Section, Turn};
+use crate::places::tokens::{Look, part};
 
 craft::ui::words! {
     /// The words of the page Font.
     pub struct FontPageWords {
-        title: "glyphcraftInfoFont.title" = "Font";
-        units: "glyphcraftInfoFont.units" = "Units";
-        scale: "glyphcraftInfoFont.scale" = "Scale glyphs to";
-        wrong: "glyphcraftInfoFont.wrong" = "A number";
-        grid: "glyphcraftInfoFont.grid" = "Grid";
+        units_and_grid: "glyphcraftInfoFont.unitsAndGrid" = "Units and grid";
+        units: "glyphcraftInfoFont.units" = "Units per em";
+        grid: "glyphcraftInfoFont.grid" = "Grid step";
         subdivision: "glyphcraftInfoFont.subdivision" = "Subdivision";
-        shift: "glyphcraftInfoFont.shift" = "Arrow with Shift";
-        command: "glyphcraftInfoFont.command" = "Arrow with Cmd";
-        ctrl: "glyphcraftInfoFont.ctrl" = "Arrow with Ctrl";
-        letters: "glyphcraftInfoFont.letters" = "Glyphs";
-        own_names: "glyphcraftInfoFont.ownNames" = "Own glyph names";
-        by_hand: "glyphcraftInfoFont.byHand" = "Components placed by hand";
-        alternates: "glyphcraftInfoFont.alternates" = "Alternates beside base glyph";
-        file: "glyphcraftInfoFont.file" = "File";
+        scale: "glyphcraftInfoFont.scale" = "Scale Font…";
+        new_units: "glyphcraftInfoFont.newUnits" = "New units per em";
+        scale_now: "glyphcraftInfoFont.scaleNow" = "Scale";
+        wrong: "glyphcraftInfoFont.wrong" = "A number";
+        behavior: "glyphcraftInfoFont.behavior" = "Behavior";
+        own_names: "glyphcraftInfoFont.ownNames" = "Keep custom glyph names";
+        align: "glyphcraftInfoFont.align" = "Align components automatically";
+        alternates: "glyphcraftInfoFont.alternates" = "Keep alternates beside base glyph";
+        arrows: "glyphcraftInfoFont.arrows" = "Arrow keys";
+        shift: "glyphcraftInfoFont.shift" = "With Shift";
+        command: "glyphcraftInfoFont.command" = "With Cmd";
+        ctrl: "glyphcraftInfoFont.ctrl" = "With Ctrl";
+        file: "glyphcraftInfoFont.file" = "Files";
         format: "glyphcraftInfoFont.format" = "File format";
         format_2: "glyphcraftInfoFont.format2" = "Version 2";
         format_3: "glyphcraftInfoFont.format3" = "Version 3";
@@ -36,15 +44,29 @@ craft::ui::words! {
         kind: "glyphcraftInfoFont.kind" = "Font type";
         kind_default: "glyphcraftInfoFont.kindDefault" = "Default";
         kind_variable: "glyphcraftInfoFont.kindVariable" = "Variable";
-        axes: "glyphcraftInfoFont.axes" = "Axes…";
-        heights: "glyphcraftInfoFont.heights" = "Heights…";
     }
 }
 
-/// The units, which leave the letters as they are.
+/// The units, which leave the glyphs as they are.
 const UNITS: &str = "unitsPerEm";
-/// The field that scales the letters to other units.
+/// The button that scales the glyphs to other units.
 pub const SCALE: &str = "scaleToUnitsPerEm";
+const GRID: &str = "gridSpacing";
+const SUBDIVISION: &str = "gridSubdivision";
+const SHIFT: &str = "keyboardIncrementShift";
+const COMMAND: &str = "keyboardIncrementCmd";
+const OWN_NAMES: &str = "useCustomNaming";
+const BY_HAND: &str = "disableAutomaticAlignment";
+const ALTERNATES: &str = "keepAlternatesNextToBase";
+const FORMAT: &str = "fileFormatVersion";
+const KIND: &str = "fontType";
+
+/// The units most fonts have.
+const COMMON: [f64; 4] = [1000.0, 1024.0, 2000.0, 2048.0];
+/// The most a grid step, an arrow and a subdivision take, and the least an arrow does.
+const FAR: f64 = 10_000.0;
+const FINEST: f64 = 1000.0;
+const NEAR: f64 = 0.001;
 
 /// What the page knows of the font, for one revision of it.
 #[derive(Default)]
@@ -53,18 +75,20 @@ pub struct Settings {
     /// The answer of `font.settings.get`.
     values: Value,
     warnings: Vec<FieldWarning>,
+    /// The units Scale Font is to give while it is open, and what they were before a drag.
+    scale: Option<(f64, f64)>,
 }
 
-/// A typed number.
-fn number(text: &str) -> Option<f64> {
-    text.trim().replace(',', ".").parse().ok().filter(|n: &f64| n.is_finite())
-}
-
-/// Changes one setting.
-fn set(fields: &mut Fields, cx: &mut PlaceCx<'_>, key: &str, value: Value) {
+/// The command that changes one setting.
+fn set(key: &str, value: Value) -> CommandRef {
     let mut params = Map::new();
     params.insert(key.to_string(), value);
-    fields.run(cx, key, "font.settings.set", Value::Object(params));
+    CommandRef::with_params("font.settings.set", Value::Object(params))
+}
+
+/// The field for a number of units per em.
+fn units_field(name: &str, units: f64) -> Number<'_> {
+    Number::new(name, Some(units)).common(&COMMON).decimals(0).range(f64::from(*UPM_RANGE.start())..=f64::from(*UPM_RANGE.end()))
 }
 
 impl Settings {
@@ -80,93 +104,114 @@ impl Settings {
     pub fn page(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, fields: &mut Fields) {
         self.read(cx);
         let words = Env::of(ui).words::<FontPageWords>();
-        parts::page(ui, words.title.as_str(), |ui| {
-            ui.add_space(gap::S);
+        fields.unfold(cx, "info.units", &[UNITS, SCALE, GRID, SUBDIVISION]);
+        Section::new("info.units", words.units_and_grid.as_str()).show(ui, cx, |ui, cx| {
             self.units(ui, cx, fields, &words);
+            self.number(ui, cx, fields, (GRID, &words.grid), (0.0..=FAR, 3), &words);
+            self.number(ui, cx, fields, (SUBDIVISION, &words.subdivision), (1.0..=FINEST, 0), &words);
+            self.scale(ui, cx, fields, &words);
+        });
+        fields.unfold(cx, "info.behavior", &[OWN_NAMES, BY_HAND, ALTERNATES]);
+        Section::new("info.behavior", words.behavior.as_str()).show(ui, cx, |ui, cx| {
+            // The font states that components are placed by hand; the switch says the opposite.
+            let switches = [(OWN_NAMES, &words.own_names, true), (BY_HAND, &words.align, false), (ALTERNATES, &words.alternates, true)];
+            for (key, name, as_stated) in switches {
+                let stated = self.values.get(key).and_then(Value::as_bool).unwrap_or(false);
+                if let Some(on) = fields.switch(ui, key, name.as_str(), stated == as_stated) {
+                    let command = set(key, json!(on == as_stated));
+                    fields.run(cx, key, &command.id, command.params);
+                }
+            }
+        });
+        fields.unfold(cx, "info.arrows", &[SHIFT, COMMAND]);
+        Section::new("info.arrows", words.arrows.as_str()).show(ui, cx, |ui, cx| {
             let command = if cfg!(target_os = "macos") { &words.command } else { &words.ctrl };
-            let numbers = [
-                ("gridSpacing", &words.grid),
-                ("gridSubdivision", &words.subdivision),
-                ("keyboardIncrementShift", &words.shift),
-                ("keyboardIncrementCmd", command),
+            self.number(ui, cx, fields, (SHIFT, &words.shift), (NEAR..=FAR, 3), &words);
+            self.number(ui, cx, fields, (COMMAND, command), (NEAR..=FAR, 3), &words);
+        });
+        fields.unfold(cx, "info.file", &[FORMAT, KIND]);
+        Section::new("info.file", words.file.as_str()).show(ui, cx, |ui, cx| {
+            let format = self.values.get(FORMAT).and_then(Value::as_i64).unwrap_or(3);
+            let formats =
+                [Choice::new(2_i64, words.format_2.as_str()), Choice::new(3, words.format_3.as_str()), Choice::new(4, words.format_4.as_str())];
+            let name = words.format.as_str();
+            if let Some(picked) = fields.list_row(ui, FORMAT, (name, name), Some(&format), &formats) {
+                fields.run(cx, FORMAT, "font.settings.set", json!({ FORMAT: picked }));
+            }
+            let kind = self.values.get(KIND).and_then(Value::as_str).unwrap_or("default").to_string();
+            let kinds = [
+                Choice::new("default".to_string(), words.kind_default.as_str()),
+                Choice::new("variable".to_string(), words.kind_variable.as_str()),
             ];
-            for (key, title) in numbers {
-                let now = self.values.get(key).and_then(Value::as_f64).map(|n| n.to_string()).unwrap_or_default();
-                let shown = Field { key, title: title.as_str(), text: &now, placeholder: "" };
-                match parts::number_field(ui, cx, fields, &shown).map(|text| number(&text)) {
-                    Some(Some(n)) => set(fields, cx, key, number_json(n)),
-                    Some(None) => fields.refuse(key, words.wrong.as_str()),
-                    None => {}
-                }
-            }
-            parts::head(ui, words.letters.as_str());
-            let flags: [(&str, &Label); 3] = [
-                ("useCustomNaming", &words.own_names),
-                ("disableAutomaticAlignment", &words.by_hand),
-                ("keepAlternatesNextToBase", &words.alternates),
-            ];
-            for (key, title) in flags {
-                let on = self.values.get(key).and_then(Value::as_bool).unwrap_or(false);
-                let room = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), size::control()));
-                if fields.reach(ui, key, room) {
-                    fields.found();
-                }
-                if kit::switch(ui, title.as_str(), on) {
-                    set(fields, cx, key, json!(!on));
-                }
-                fields.fault(ui, key);
-            }
-            ui.add_space(gap::S);
-            parts::beside(ui, "elsewhere", |ui| {
-                for (title, view) in [(&words.axes, "axes"), (&words.heights, "masters")] {
-                    if kit::button(ui, title.as_str(), false, true).clicked() {
-                        cx.go(weights::DEF.id, json!({ "view": view }));
-                    }
-                }
-            });
-            parts::head(ui, words.file.as_str());
-            let format = self.values.get("fileFormatVersion").and_then(Value::as_i64).unwrap_or(3);
-            let formats = [Entry::new(2_i64, words.format_2.clone()), Entry::new(3, words.format_3.clone()), Entry::new(4, words.format_4.clone())];
-            if let Some(picked) = parts::choice(ui, fields, ("fileFormatVersion", words.format.as_str()), &format, &formats) {
-                set(fields, cx, "fileFormatVersion", json!(picked));
-            }
-            let kind = self.values.get("fontType").and_then(Value::as_str).unwrap_or("default").to_string();
-            let kinds =
-                [Entry::new("default".to_string(), words.kind_default.clone()), Entry::new("variable".to_string(), words.kind_variable.clone())];
-            if let Some(picked) = parts::choice(ui, fields, ("fontType", words.kind.as_str()), &kind, &kinds) {
-                set(fields, cx, "fontType", json!(picked));
+            let name = words.kind.as_str();
+            if let Some(picked) = fields.list_row(ui, KIND, (name, name), Some(&kind), &kinds) {
+                fields.run(cx, KIND, "font.settings.set", json!({ KIND: picked }));
             }
         });
     }
 
-    /// The units, and the field that scales the letters along with them.
+    /// The units, with what the engine says against them.
     fn units(&self, ui: &mut Ui, cx: &mut PlaceCx<'_>, fields: &mut Fields, words: &FontPageWords) {
-        let now = cx.view.doc.font.units_per_em.to_string();
-        let shown = [
-            (Field { key: UNITS, title: words.units.as_str(), text: &now, placeholder: "" }, "font.info.set"),
-            (Field { key: SCALE, title: words.scale.as_str(), text: "", placeholder: &now }, "font.info.scaleToUnitsPerEm"),
-        ];
-        for (field, command) in shown {
-            match parts::field(ui, cx, fields, &field).map(|text| number(&text)) {
-                Some(Some(n)) if field.key == UNITS => fields.run(cx, UNITS, command, json!({ "values": { "unitsPerEm": number_json(n) } })),
-                Some(Some(n)) => fields.run(cx, SCALE, command, json!({ "unitsPerEm": number_json(n) })),
-                Some(None) => fields.refuse(field.key, words.wrong.as_str()),
-                None => {}
-            }
-            for warning in self.warnings.iter().filter(|warning| warning.field == field.key) {
-                ui.add_space(gap::XS);
-                parts::lines(ui, &sentence(&warning.message), font(size::SMALL), Look::of(ui).warn);
-            }
+        let name = words.units.as_str();
+        let rect = panel::row(ui, name);
+        let now = f64::from(cx.view.doc.font.units_per_em);
+        if let Some(turn) = fields.number(ui, UNITS, units_field(name, now), rect, words.wrong.as_str()) {
+            let command = |to: f64| CommandRef::with_params("font.info.set", json!({ "values": { UNITS: number_json(to) } }));
+            fields.turn(cx, UNITS, name, turn, command);
+        }
+        fields.fault(ui, UNITS);
+        for warning in self.warnings.iter().filter(|warning| warning.field == UNITS) {
+            fields::lines(ui, &sentence(&warning.message), Look::of(ui).warn);
         }
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::number;
+    /// A row for the setting `key`, a number in `range` with so many decimals.
+    fn number(
+        &self,
+        ui: &mut Ui,
+        cx: &mut PlaceCx<'_>,
+        fields: &mut Fields,
+        (key, name): (&'static str, &Label),
+        (range, decimals): (RangeInclusive<f64>, usize),
+        words: &FontPageWords,
+    ) {
+        let name = name.as_str();
+        let rect = panel::row(ui, name);
+        let number = Number::new(name, self.values.get(key).and_then(Value::as_f64)).range(range).decimals(decimals);
+        if let Some(turn) = fields.number(ui, key, number, rect, words.wrong.as_str()) {
+            fields.turn(cx, key, name, turn, |to| set(key, number_json(to)));
+        }
+        fields.fault(ui, key);
+    }
 
-    #[test]
-    fn a_number_is_typed_with_a_point_or_a_comma() {
-        assert_eq!(["1000", " 0.5", "2,5", "", "x", "inf"].map(number), [Some(1000.0), Some(0.5), Some(2.5), None, None, None]);
+    /// The button that scales the glyphs along with the units, and the popover that asks for the units.
+    fn scale(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, fields: &mut Fields, words: &FontPageWords) {
+        let rect = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), part::field()));
+        if fields.reach(ui, SCALE, rect) {
+            fields.found();
+        }
+        let opener = fields::button(ui, Button::new(words.scale.as_str()));
+        let now = f64::from(cx.view.doc.font.units_per_em);
+        let (mut to, mut before) = self.scale.unwrap_or((now, now));
+        let pressed = panel::popover(ui, &opener, words.scale.as_str(), part::POPOVER, |ui| {
+            let rect = panel::row(ui, words.units.as_str());
+            match units_field(words.new_units.as_str(), to).show(ui, rect) {
+                Some(Turn::Begin) => before = to,
+                Some(Turn::Back) => to = before,
+                Some(Turn::To(units) | Turn::Done(units) | Turn::Put(units)) => to = units,
+                None => {}
+            }
+            let rect = panel::one(ui);
+            Button::new(words.scale_now.as_str()).main().show(ui, rect).clicked()
+        });
+        self.scale = pressed.is_some().then_some((to, before));
+        if pressed == Some(true) {
+            panel::shut(ui, &opener);
+            self.scale = None;
+            if to != now {
+                fields.run(cx, SCALE, "font.info.scaleToUnitsPerEm", json!({ "unitsPerEm": number_json(to) }));
+            }
+        }
+        fields.fault(ui, SCALE);
     }
 }
