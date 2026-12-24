@@ -81,7 +81,7 @@ pub fn aid_shapes(cx: &PaintCx<'_>) -> Drawn {
                 label(cx, &mut out, at, offset, text, color);
             }
             Aid::Beam { y, left, right } => beam(cx, &mut out, glyph.width, y, left.zip(right), &t),
-            Aid::Comb { teeth, steps, .. } => comb(cx, &mut out, &teeth, &steps, &t),
+            Aid::Comb { teeth, steps, .. } => comb(cx, &mut out, &teeth, &steps, &t, (glyph.ascender - glyph.descender) * LONGEST_TOOTH),
         }
     }
     if sw.lock_outline {
@@ -106,11 +106,22 @@ fn tunni(cx: &PaintCx<'_>, out: &mut Drawn, from: Point, to: Point, point: Optio
     }
 }
 
+/// The longest tooth of the comb, as a part of the height from the descender to the ascender: at a tight corner of a few
+/// units it would reach across the canvas and hide the letter.
+const LONGEST_TOOTH: f64 = 0.12;
+
+/// The tip of the tooth from `on` to `tip`, no further away than `longest`.
+pub(super) fn tooth_end(on: Point, tip: Point, longest: f64) -> Point {
+    let length = (tip - on).hypot();
+    if length > longest && longest > 0.0 { on + (tip - on) * (longest / length) } else { tip }
+}
+
 /// The comb of one path: a line along the tips of each segment's teeth.
-fn comb(cx: &PaintCx<'_>, out: &mut Drawn, teeth: &[Tooth], steps: &[Step], t: &OverlayTokens) {
+fn comb(cx: &PaintCx<'_>, out: &mut Drawn, teeth: &[Tooth], steps: &[Step], t: &OverlayTokens, longest: f64) {
     let width = cx.tokens.handle_line_width;
     for segment in teeth.chunk_by(|a, b| a.segment == b.segment) {
-        let ends: Vec<(Pos2, Pos2)> = segment.iter().filter_map(|tooth| Some((screen(cx, tooth.on)?, screen(cx, tooth.tip)?))).collect();
+        let ends: Vec<(Pos2, Pos2)> =
+            segment.iter().filter_map(|tooth| Some((screen(cx, tooth.on)?, screen(cx, tooth_end(tooth.on, tooth.tip, longest))?))).collect();
         out.shapes.extend(ends.iter().map(|(on, tip)| Shape::line_segment([*on, *tip], Stroke::new(width, t.comb_tooth))));
         out.shapes.push(Shape::line(ends.into_iter().map(|(_, tip)| tip).collect(), Stroke::new(width, t.comb)));
     }

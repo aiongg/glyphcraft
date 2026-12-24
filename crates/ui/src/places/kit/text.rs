@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Align2, Color32, Context, FontFamily, FontId, Galley, Id, Painter, Pos2, Rect, Ui, vec2};
+use egui::{Align2, Color32, Context, FontFamily, FontId, Galley, Id, Painter, Pos2, Rect, Ui, Vec2, vec2};
 
 use crate::places::tokens::gap;
 
@@ -75,12 +75,21 @@ pub fn take_room(ctx: &Context, slot: Id, rect: Rect) {
 }
 
 /// `rect` moved to the right until it covers none of the numbers on the paper of `slot`.
-pub fn beside(ctx: &Context, slot: Id, mut rect: Rect) -> Rect {
+pub fn beside(ctx: &Context, slot: Id, rect: Rect) -> Rect {
+    give_way(ctx, slot, rect, |rect, over| vec2(over.right() + gap::S - rect.left(), 0.0))
+}
+
+/// `rect` moved up until it covers none of the numbers on the paper of `slot`.
+pub fn above(ctx: &Context, slot: Id, rect: Rect) -> Rect {
+    give_way(ctx, slot, rect, |rect, over| vec2(0.0, over.top() - gap::XS - rect.bottom()))
+}
+
+fn give_way(ctx: &Context, slot: Id, mut rect: Rect, by: impl Fn(Rect, Rect) -> Vec2) -> Rect {
     let pass = ctx.cumulative_pass_nr();
     let taken = ctx.data(|d| d.get_temp::<(u64, Vec<Rect>)>(rooms(slot))).filter(|(at, _)| *at == pass).map(|(_, taken)| taken).unwrap_or_default();
     for _ in 0..taken.len() {
         let Some(over) = taken.iter().find(|over| over.intersects(rect)) else { break };
-        rect = rect.translate(vec2(over.right() + gap::S - rect.left(), 0.0));
+        rect = rect.translate(by(rect, *over));
     }
     rect
 }

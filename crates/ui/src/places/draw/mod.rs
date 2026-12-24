@@ -347,7 +347,8 @@ impl Draw {
             self.stems(ui, cx, &edited, &camera, free);
         }
         if cx.old_window().view.display.info {
-            self.numbers(ui, room, cx, &edited, &camera, free && !edited.beside);
+            // They are typed in whatever tool is on.
+            self.numbers(ui, room, cx, &edited, &camera, !edited.beside);
         }
         Some(edited)
     }

@@ -181,7 +181,8 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   `canvas/reference_font.rs`: its `refresh` (after `overlays::refresh`) builds the outline when the font, the glyph or
   the fields changed, into `OverlayData::reference`, which the `referenceFont` layer paints. Reporter module
   drawings are read the same way (`canvas/reporters.rs`) and paint as `reportersBack` and `reportersFront`. A text note is
-  typed in a field over its box (`canvas/annotation_editor.rs`).
+  typed in a field over its box (`canvas/annotation_editor.rs`): Cmd+Return, Escape and a click outside keep the text,
+  that click does nothing else, and a note without text goes.
   Placed images are `canvas/images/`: `images::refresh` (after `drain`) decodes their files through `ImageFiles`
   (large ones on the host's jobs) into `ToolView::images`, which the `images` and `imageSelection` layers paint; the
   image's press, drags and keys come before the toolbox's, and whether it is selected is `Tools::image`.

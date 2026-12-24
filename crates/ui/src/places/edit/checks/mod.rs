@@ -475,6 +475,8 @@ impl Checks {
             return;
         }
         let rect = Rect::from_center_size(inner.clamp(pos2(corner.x - size.x / 2.0, corner.y - size.y / 2.0)), size);
+        // The numbers under the letter stand at the same corner.
+        let rect = kit::text::above(ui.ctx(), cx.slot, rect);
         let response = kit::press(ui, rect, cx.slot.with("checks.sign"), &format!("{}: {text}", words.faults.as_str()), true);
         ui.painter().rect(rect, look.radius, look.paper, look.control_edge(response.hovered()), StrokeKind::Inside);
         kit::controls::focus_ring(ui, &response, rect, look);

@@ -120,6 +120,8 @@ craft::ui::words! {
         kern: "glyphcraftEdit.kern" = "Kern";
         hand: "glyphcraftEdit.hand" = "Move the view";
         new_line: "glyphcraftEdit.newLine" = "new line";
+        /// What Ctrl+Enter does in the field of a note.
+        done: "glyphcraftEdit.done" = "done";
         this_text: "glyphcraftEdit.thisText" = "This text";
         size: "glyphcraftEdit.size" = "Size";
         line_spacing: "glyphcraftEdit.lineSpacing" = "Line spacing";
@@ -1333,8 +1335,12 @@ impl Place for Edit {
     }
 
     fn keys(&self, ui: &Ui, cx: &PlaceCx<'_>) -> Vec<Hint> {
-        let mut keys = self.tool_on().map(|tool| tool.keys(ui, &self.canvas, cx)).unwrap_or_default();
         let words = Env::of(ui).words::<EditWords>();
+        // A note is typed.
+        if cx.app.overlays.note.is_some() {
+            return vec![Hint::new("Enter", words.new_line.as_str()), Hint::new("Ctrl Enter", words.done.as_str())];
+        }
+        let mut keys = self.tool_on().map(|tool| tool.keys(ui, &self.canvas, cx)).unwrap_or_default();
         let escape = if self.on != 0 { Some(&words.select) } else { self.canvas.held.map(|_| &words.let_go) };
         if let Some(does) = escape.filter(|_| keys.iter().all(|hint| hint.keys != "Esc")) {
             keys.push(Hint::new("Esc", does.as_str()));
