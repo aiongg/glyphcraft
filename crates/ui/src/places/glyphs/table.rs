@@ -24,7 +24,7 @@ use super::pane::{DIRECTIONS, KindOf};
 use super::{Glyphs, GlyphsWords};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, Icon, icon, number, press, say};
-use crate::places::shared::cell::{pale, stands};
+use crate::places::shared::cell::{Cell, pale, stand, stands};
 use crate::places::shared::letters::{LetterWords, mark_of};
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Order;
@@ -627,9 +627,8 @@ fn picture(ui: &Ui, cx: &PlaceCx<'_>, cell: Rect, item: &Item, style: &Style, ex
             if stands(&cx.view, name) {
                 let drawn = cx.view.get(name);
                 let scale = letter / (cx.view.em() as f32 * 1.14);
-                // A wide letter is drawn smaller, so that it fits.
-                let scale = scale * ((cell.width() - gap::S) / (drawn.width as f32 * scale).max(1.0)).min(1.0);
-                let at = pos2(cell.center().x - drawn.width as f32 * scale / 2.0, cell.top() + letter * 0.76);
+                let room = cell.shrink2(vec2(gap::S / 2.0, 1.0));
+                let (at, scale) = stand(&drawn, Cell { room, base: cell.top() + letter * 0.76, scale }, 1.0);
                 cx.ink.letter(&inside, &drawn, at, scale, if exports { look.ink } else { look.between });
             } else {
                 pale(&inside, look, &cx.view, name, cell.shrink(2.0));

@@ -281,11 +281,8 @@ impl Glyphs {
         let rect = paper(ui);
         let drawn = cx.view.get(name);
         let scale = LARGE / (cx.view.em() as f32 * 1.14);
-        // A wide letter is drawn smaller, so that it fits.
-        let fits = (rect.width() - 2.0 * gap::L) / (drawn.width as f32 * scale).max(1.0);
-        let scale = scale * fits.min(1.0);
         if drawn.bounds.is_some() {
-            let at = pos2(rect.center().x - drawn.width as f32 * scale / 2.0, rect.top() + BASE);
+            let (at, scale) = cell::stand(&drawn, cell::Cell { room: rect.shrink(gap::L), base: rect.top() + BASE, scale }, gap::S);
             cx.ink.letter(&ui.painter().with_clip_rect(ui.clip_rect().intersect(rect)), &drawn, at, scale, look.ink);
         } else if cell::is_blank(&cx.view, name) {
             cell::blank(ui.painter(), look, &cx.view, name, rect.shrink(gap::L), false);
