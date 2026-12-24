@@ -208,11 +208,6 @@ themselves.
 Styles (`edit/styles/`) has three pages, Styles, Heights and Axes; `places.go {place: edit, styles: heights}` opens
 one.
 
-**Features** (`edit/features/`) acts on the text of the held letter, or on the held line when that has features of its own.
-A tag as a pill switches the feature there, through `Stack::look`: no undo step, nothing in the font. The place Features has a
-switch with a knob, which turns the feature off in the font. A rule that is being made is tried on a copy of the font
-(`features/trial.rs`), and `Stack::show_trial` has one line shaped with that copy until the rule is kept.
-
 **Preview** (`edit/preview/`) shows the text of the held letter, or words of its own, through the same `lay` as the canvas,
 in a `Stack` of its own at one size: another size only scales the page, and a new text, font or line break lays it out
 again. The picture is a texture kept until what it shows changes. As pixels, the letters come from a small font of those
