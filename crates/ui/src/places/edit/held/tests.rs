@@ -6,7 +6,7 @@ use glyphcraft_model::{Layer, Path, Shape};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
-use crate::places::testing::{go, masters, started, steps};
+use crate::places::testing::{go, key, masters, started, steps};
 use crate::testing::TestApp;
 
 /// Edit at n, a box from (50, 0) to (450, 500) in both weights, in a window high enough for the whole of Properties.
@@ -215,6 +215,28 @@ fn a_part_is_scaled_and_reset() {
     assert_eq!(form(&t, 1), bold);
     tap(&mut t, "Reset");
     assert_eq!(form(&t, 0), plain);
+}
+
+/// Another part in its place, and none, in both weights, as a new part comes into both.
+#[test]
+fn a_part_is_changed_and_deleted_in_both_weights() {
+    let mut t = edit();
+    t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": "n", "component": "o", "allMasters": true}}));
+    t.frames(4);
+    let parts = |t: &TestApp| {
+        let base = |s: &Shape| if let Shape::Component(c) = s { Some(c.glyph.clone()) } else { None };
+        [0, 1].map(|w| layer(t, w).shapes.iter().filter_map(base).collect::<Vec<_>>())
+    };
+    let before = steps(&t);
+    let params = json!({"purpose": "baseGlyph", "glyph": "n", "layer": masters(&t.app.session)[0], "components": [1], "query": "h", "select": "h", "pick": true});
+    t.ok("engine.execute", json!({"command": "editView.chooseGlyph", "params": params}));
+    t.frames(4);
+    assert_eq!((parts(&t), steps(&t)), ([vec!["h".to_string()], vec!["h".to_string()]], before + 1));
+    hold(&mut t, [Item::Shape(1)]);
+    key(&mut t, "Delete", json!({}));
+    t.frames(2);
+    assert_eq!((parts(&t), steps(&t)), ([vec![], vec![]], before + 2));
+    assert!([0, 1].iter().all(|w| layer(&t, *w).shapes.len() == 1) && t.app.tools.selection.is_empty());
 }
 
 #[test]
