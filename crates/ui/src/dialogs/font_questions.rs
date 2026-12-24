@@ -73,7 +73,7 @@ pub const SPECS: &[DialogSpec] = &[
 craft::ui::words! {
     /// The words of these dialogs outside their fields.
     pub struct QuestionWords {
-        no_versions: "glyphcraftQuestions.noVersions" = "Browse Versions: no earlier version of this file is kept. Turn on Use Versions in Settings, and each save keeps one.";
+        no_versions: "glyphcraftQuestions.noVersions" = "Browse Versions: no earlier version of this file is kept. Turn on Use Versions in the General section of the settings, and each save keeps one.";
         /// The name a stored selection is offered, before a number.
         selection: "glyphcraftQuestions.selection" = "Selection";
         /// After the number of groups of left and of right sides.
