@@ -75,13 +75,13 @@ fn the_arrows_and_a_typed_value_go_to_every_chosen_pair() {
     key(&mut t, "ArrowLeft", json!({}));
     key(&mut t, "ArrowLeft", json!({}));
     row(&mut t, "Ho ", json!({"cmd": true}));
-    assert_eq!(values(&t, 0), [Some(-20.0), Some(-30.0), Some(-30.0)], "each as far from where it was");
+    assert_eq!(values(&t, 0), [Some(-12.0), Some(-22.0), Some(-30.0)], "each as far from where it was");
     assert_eq!(steps(&t), before + 1);
     value_of(&mut t, "Ho ", "-45");
     assert_eq!(values(&t, 0), [Some(-45.0); 3]);
     t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
     t.frames(3);
-    assert_eq!(values(&t, 0), [Some(-20.0), Some(-30.0), Some(-30.0)]);
+    assert_eq!(values(&t, 0), [Some(-12.0), Some(-22.0), Some(-30.0)]);
     assert_eq!(values(&t, 1), [None; 3], "only at the held weight");
 }
 

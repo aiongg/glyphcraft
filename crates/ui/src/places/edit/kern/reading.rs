@@ -105,7 +105,7 @@ fn within(ranges: &[(u32, u32)], c: char) -> bool {
 }
 
 /// Whether a joined form is joined to the letter before it and to the one after it; `None` for any other name.
-fn form(name: &str) -> Option<(bool, bool)> {
+pub(super) fn form(name: &str) -> Option<(bool, bool)> {
     name.split('.').skip(1).find_map(|part| match part {
         "init" => Some((false, true)),
         "medi" => Some((true, true)),

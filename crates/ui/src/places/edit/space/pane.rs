@@ -30,10 +30,13 @@ pub(super) fn options(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
     let links = tool.links(cx);
     // The Control key, also on a Mac, where a shortcut's "Ctrl" reads as Command.
     let left_keys = if ui.ctx().os().is_mac() { "\u{2303}\u{2190}\u{2192}" } else { "Ctrl \u{2190} \u{2192}" };
+    // The plain arrows move the chosen side.
+    let keys = |side: Side, other: &'static str| if tool.side == side { "\u{2190} \u{2192}" } else { other };
+    let (left_keys, right_keys) = (keys(Side::Left, left_keys), keys(Side::Right, ""));
     for (what, sign, name, key) in [
         (Typing::Side(Side::Left), Icon::SideLeft, words.left_bearing.as_str(), left_keys),
         (Typing::Width, Icon::Advance, words.advance.as_str(), ""),
-        (Typing::Side(Side::Right), Icon::SideRight, words.right_bearing.as_str(), "\u{2190} \u{2192}"),
+        (Typing::Side(Side::Right), Icon::SideRight, words.right_bearing.as_str(), right_keys),
     ] {
         let (now, reads) = match (&one, what) {
             (None, _) => (None, String::new()),

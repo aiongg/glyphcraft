@@ -107,8 +107,10 @@ craft::ui::words! {
     }
 }
 
-/// How far one press moves a side, in thousandths of the em: plain, with Shift, with Alt.
-const STEPS: [f64; 3] = [1.0, 5.0, 0.5];
+/// How far one press moves a side, in units: plain, and with Shift.
+const STEPS: [f64; 2] = [1.0, 10.0];
+/// How much of the width of a letter, at its left and at its right, a press takes for that side.
+const GRIP: f64 = 0.35;
 /// The keys of the engine's spacing commands that have a use elsewhere: the canvas keeps them. Off the Mac Ctrl is Cmd, and
 /// Home and End stand for the right side and for the drawing.
 const SIDE_KEYS: &[Chord] = &[
@@ -137,9 +139,10 @@ fn fill(text: &str, name: &str, value: &str) -> String {
     text.replace(&format!("{{{name}}}"), value)
 }
 
-/// A step in units: at least one.
-fn units(part: f64, em: f64) -> f64 {
-    (part * em / 1000.0).round().max(1.0)
+/// Which way a side gets more room, with 1.0 for the right: what the pointer has goes along with it. A line that is read
+/// from right to left keeps its right end where it is.
+fn wider(to_left: bool) -> f64 {
+    if to_left { -1.0 } else { 1.0 }
 }
 
 pub fn side_of(letter: &Drawn, side: Side) -> f64 {
@@ -237,16 +240,29 @@ fn held(canvas: &Canvas) -> Option<Held> {
     })
 }
 
-/// The line, the letter and the side that a press at `pointer` takes: a side within reach, else that of the half it is on.
-/// On the line between two letters the held one goes first: its number and its colour stand there.
-fn side_under(pointer: &Pointer, canvas: &Canvas) -> Option<(usize, usize, Side)> {
-    if let Some(own) = own_side(pointer, canvas) {
-        return Some(own);
+/// What a press takes.
+#[derive(Clone, Copy)]
+struct Grip {
+    /// The line, the letter in it, and the side.
+    at: (usize, usize, Side),
+    /// The pointer is on the outer part of the letter, where a drag moves the side.
+    outer: bool,
+}
+
+/// What a press at `pointer` takes: the letter there and the side of the half it is on, beside all letters a side within
+/// reach. On the line between two letters the held one goes first: its number and its colour stand there.
+fn grip(pointer: &Pointer, canvas: &Canvas) -> Option<Grip> {
+    if let Some(at) = own_side(pointer, canvas) {
+        return Some(Grip { at, outer: true });
     }
     let hit = pointer.hit.as_ref()?;
-    let (letter, side) = hit.side.or_else(|| hit.letter.map(|i| (i, hit.half)))?;
-    canvas.laid.lines.get(hit.line)?.letters.get(letter).filter(|letter| !letter.is_around())?;
-    Some((hit.line, letter, side))
+    let letters = &canvas.laid.lines.get(hit.line)?.letters;
+    let under = hit.letter.and_then(|i| Some((i, letters.get(i)?))).filter(|(_, letter)| !letter.is_around());
+    let Some((i, letter)) = under else {
+        return hit.side.map(|(i, side)| Grip { at: (hit.line, i, side), outer: true });
+    };
+    let part = (hit.x - letter.x) / letter.drawn.width;
+    Some(Grip { at: (hit.line, i, hit.half), outer: !(GRIP..=1.0 - GRIP).contains(&part) })
 }
 
 /// The side of the held letter whose line the pointer is on, if it can be moved.
@@ -261,18 +277,12 @@ fn own_side(pointer: &Pointer, canvas: &Canvas) -> Option<(usize, usize, Side)> 
     (off * line.scale * canvas.eye.zoom <= ON_LINE && moves(canvas, own, true)).then_some(own)
 }
 
-/// Whether the pointer is on the held letter, away from its sides, where a drag moves the drawing inside the width. A
-/// letter that joins its neighbours counts with `joined`.
-fn on_drawing(pointer: &Pointer, canvas: &Canvas, joined: bool) -> bool {
-    let Some(hit) = pointer.hit.as_ref().filter(|hit| hit.side.is_none()) else { return false };
-    let Some((at, i)) = canvas.held_spot().and_then(|spot| canvas.laid.find(spot)) else { return false };
-    let here = hit.line == at && hit.letter == Some(i);
-    here && [Side::Left, Side::Right].into_iter().all(|side| moves(canvas, (at, i, side), joined))
-}
-
-/// Whether the pointer has a side in reach, which a drag moves.
-fn on_side(pointer: &Pointer) -> bool {
-    pointer.hit.as_ref().is_some_and(|hit| hit.side.is_some())
+/// Whether `grip` is the middle of the held letter, where a drag moves the drawing inside the width. A letter that joins its
+/// neighbours counts with `joined`.
+fn on_drawing(grip: Grip, canvas: &Canvas, joined: bool) -> bool {
+    let (line, i, _) = grip.at;
+    let held = canvas.held_spot().and_then(|spot| canvas.laid.find(spot)) == Some((line, i));
+    held && !grip.outer && [Side::Left, Side::Right].into_iter().all(|side| moves(canvas, (line, i, side), joined))
 }
 
 /// Whether the side can be moved there. One that joins the next letter counts with `joined`.
@@ -333,6 +343,8 @@ struct Drag {
     every: bool,
     /// Points on the screen per font unit.
     scale: f64,
+    /// The letter is read from right to left.
+    to_left: bool,
 }
 
 /// A number one types into.
@@ -820,26 +832,28 @@ impl Tool for Space {
                     }
                     return;
                 }
-                let Some((at, letter, side)) = side_under(pointer, canvas) else { return };
+                let Some(grip) = grip(pointer, canvas) else { return };
+                let (at, letter, side) = grip.at;
                 let Some(line) = laid.lines.get(at) else { return };
                 let Some(spot) = line.spot(letter) else { return };
                 self.side = side;
                 // The drawing moves once its letter is held, so that a press that takes a letter never does more. A joined
                 // side is moved on purpose only: with Alt, which means every weight.
                 let every = pointer.mods.alt;
-                let what = if on_side(pointer) {
-                    moves(canvas, (at, letter, side), every).then_some(What::Side(side))
+                let what = if grip.outer {
+                    moves(canvas, grip.at, every).then_some(What::Side(side))
                 } else {
-                    on_drawing(pointer, canvas, every).then_some(What::Drawing)
+                    on_drawing(grip, canvas, every).then_some(What::Drawing)
                 };
                 canvas.hold(spot, cx);
-                self.drag = what.map(|what| Drag { what, every, scale: line.scale * canvas.eye.zoom });
+                let to_left = line.letters.get(letter).is_some_and(|letter| letter.to_left);
+                self.drag = what.map(|what| Drag { what, every, scale: line.scale * canvas.eye.zoom, to_left });
             }
             Phase::Drag if self.level.drag.is_some() => self.level.pull(pointer.at, canvas),
             Phase::Drag => {
                 let Some(drag) = self.drag else { return };
-                let sign = if drag.what == What::Side(Side::Left) { -1.0 } else { 1.0 };
-                let delta = (f64::from(pointer.at.x - pointer.from.x) / drag.scale * sign).round();
+                let way = if drag.what == What::Drawing { 1.0 } else { wider(drag.to_left) };
+                let delta = (f64::from(pointer.at.x - pointer.from.x) / drag.scale * way).round();
                 let was = self.change.as_ref().map_or(0.0, |c| c.delta);
                 if delta.is_finite() && delta != was {
                     let words = Env::of(ui).words::<SpaceToolWords>();
@@ -860,7 +874,7 @@ impl Tool for Space {
                 }
             }
             Phase::Hover if self.level.under(pointer.at, canvas).is_some() => {}
-            Phase::Hover => self.ghost = side_under(pointer, canvas).filter(|at| moves(canvas, *at, true)),
+            Phase::Hover => self.ghost = grip(pointer, canvas).map(|grip| grip.at).filter(|at| moves(canvas, *at, true)),
         }
     }
 
@@ -871,11 +885,11 @@ impl Tool for Space {
         if self.drag.is_none() && self.low_at(pointer.at).is_some() {
             return CursorIcon::Text;
         }
-        let over = || side_under(pointer, canvas).is_some_and(|at| moves(canvas, at, pointer.mods.alt));
-        let drawing = self.drag.map_or_else(|| on_drawing(pointer, canvas, pointer.mods.alt), |drag| drag.what == What::Drawing);
+        let (over, every) = (grip(pointer, canvas), pointer.mods.alt);
+        let drawing = self.drag.map_or_else(|| over.is_some_and(|grip| on_drawing(grip, canvas, every)), |drag| drag.what == What::Drawing);
         if drawing {
             CursorIcon::Move
-        } else if self.drag.is_some() || (on_side(pointer) && over()) {
+        } else if self.drag.is_some() || over.is_some_and(|grip| grip.outer && moves(canvas, grip.at, every)) {
             CursorIcon::ResizeHorizontal
         } else {
             CursorIcon::Default
@@ -898,28 +912,20 @@ impl Tool for Space {
         }
         match press.key {
             Key::ArrowLeft | Key::ArrowRight => {
-                let way = if press.key == Key::ArrowRight { 1.0 } else { -1.0 };
-                let sign = if self.side == Side::Left { -1.0 } else { 1.0 };
-                let [plain, shift, alt] = STEPS;
-                let part = if press.mods.shift {
-                    shift
-                } else if press.mods.alt {
-                    alt
-                } else {
-                    plain
-                };
+                let way = wider(canvas.held().is_some_and(|(_, letter)| letter.to_left));
+                let way = if press.key == Key::ArrowRight { way } else { -way };
+                let [plain, shift] = STEPS;
                 if !self.refuses(What::Side(self.side), canvas, cx, &words) {
-                    self.press_by(self.side, way * sign * units(part, cx.view.em()), canvas, cx, &words);
+                    self.press_by(self.side, way * if press.mods.shift { shift } else { plain }, canvas, cx, &words);
                 }
             }
-            Key::ArrowUp => self.next(-1, canvas, cx),
-            Key::ArrowDown => self.next(1, canvas, cx),
-            // A field that is typed into goes on by itself.
-            Key::Tab if self.typing.is_some() => {}
-            Key::Tab => {
+            Key::ArrowUp | Key::ArrowDown => {
                 self.finish(cx);
                 self.side = self.side.other();
             }
+            // A field that is typed into goes on by itself.
+            Key::Tab if self.typing.is_some() => {}
+            Key::Tab => self.next(if press.mods.shift { -1 } else { 1 }, canvas, cx),
             Key::Equals => {
                 self.finish(cx);
                 let empty = canvas.held().is_some_and(|(_, letter)| letter.drawn.bounds.is_none());

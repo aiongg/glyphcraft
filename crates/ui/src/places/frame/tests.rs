@@ -33,7 +33,7 @@ fn an_open_change_shows_in_both_places_and_is_one_step() {
     t.frames(2);
     let before = steps(&t);
     assert_eq!(t.app.places.as_ref().unwrap().second.as_ref().unwrap().focus.glyph.as_ref(), "n");
-    key(&mut t, "ArrowLeft", json!({}));
+    key(&mut t, "ArrowRight", json!({}));
     let shown = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
         let doc = std::rc::Rc::clone(places.doc.as_ref().unwrap());

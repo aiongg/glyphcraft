@@ -141,7 +141,7 @@ impl Kern {
         let [first, second] = order.map(|side| values::letter(&t.pair, side));
         let icons = vec![
             HeadIcon::new("previous", Icon::ChevronUp, words.previous_pair.as_str()).key("↑"),
-            HeadIcon::new("next", Icon::Down, words.next_pair.as_str()).key("↓ Tab"),
+            HeadIcon::new("next", Icon::Down, words.next_pair.as_str()).key("↓"),
         ];
         let ink = cx.ink;
         let paint = |ui: &Ui, rect: Rect| draw_pair(ui, &t.view, ink, &t.pair, (rect, part::STRIP_GLYPH, true), Look::of(ui).ink);

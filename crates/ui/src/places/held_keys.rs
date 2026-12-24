@@ -80,15 +80,15 @@ craft::ui::words! {
         open_file: "glyphcraftScreenKeys.openFile" = "Open a file";
         kern: "glyphcraftScreenKeys.kern" = "Closer or wider";
         large_step: "glyphcraftScreenKeys.largeStep" = "Larger step";
-        small_step: "glyphcraftScreenKeys.smallStep" = "Smaller step";
         next_pair: "glyphcraftScreenKeys.nextPair" = "Next pair";
-        group_left: "glyphcraftScreenKeys.groupLeft" = "Next in the left group";
-        group_right: "glyphcraftScreenKeys.groupRight" = "Next in the right group";
+        /// It takes the place of that glyph of the pair.
+        second_member: "glyphcraftScreenKeys.secondMember" = "Next group member, second glyph";
+        first_member: "glyphcraftScreenKeys.firstMember" = "Next group member, first glyph";
         no_kerning: "glyphcraftScreenKeys.noKerning" = "No kerning";
         type_value: "glyphcraftScreenKeys.typeValue" = "Type the value";
         type_pair: "glyphcraftScreenKeys.typePair" = "Type a pair";
         groups: "glyphcraftScreenKeys.groups" = "All groups";
-        preview: "glyphcraftScreenKeys.preview" = "Preview";
+        collisions: "glyphcraftScreenKeys.collisions" = "Collisions";
         move_side: "glyphcraftScreenKeys.moveSide" = "Move the side";
         other_side: "glyphcraftScreenKeys.otherSide" = "Other side";
         next_glyph: "glyphcraftScreenKeys.nextGlyph" = "Next glyph";
@@ -162,15 +162,14 @@ const SCREENS: &[Screen] = &[
         keys: &[
             ("\u{2190} \u{2192}", |w| &w.kern),
             ("Shift \u{2190} \u{2192}", |w| &w.large_step),
-            ("Alt \u{2190} \u{2192}", |w| &w.small_step),
-            ("Tab", |w| &w.next_pair),
-            ("Alt \u{2191} \u{2193}", |w| &w.group_left),
-            ("Shift Alt \u{2191} \u{2193}", |w| &w.group_right),
+            ("\u{2191} \u{2193}", |w| &w.next_pair),
+            ("Tab", |w| &w.second_member),
+            ("Shift Tab", |w| &w.first_member),
             ("Del", |w| &w.no_kerning),
             ("=", |w| &w.type_value),
             ("Enter", |w| &w.type_pair),
             ("G", |w| &w.groups),
-            ("A", |w| &w.preview),
+            ("A", |w| &w.collisions),
         ],
     },
     Screen {
@@ -178,9 +177,8 @@ const SCREENS: &[Screen] = &[
         keys: &[
             ("\u{2190} \u{2192}", |w| &w.move_side),
             ("Shift \u{2190} \u{2192}", |w| &w.large_step),
-            ("Alt \u{2190} \u{2192}", |w| &w.small_step),
-            ("Tab", |w| &w.other_side),
-            ("\u{2191} \u{2193}", |w| &w.next_glyph),
+            ("\u{2191} \u{2193}", |w| &w.other_side),
+            ("Tab", |w| &w.next_glyph),
             ("=", |w| &w.type_value),
             (ALT_DRAG, |w| &w.every_master),
         ],

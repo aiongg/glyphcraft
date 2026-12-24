@@ -40,7 +40,7 @@ fn a_glyph_becomes_an_exception_and_goes_back_to_its_group() {
     exception(&mut t, "First glyph");
     key(&mut t, "ArrowLeft", json!({}));
     t.frames(60);
-    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-35.0), Some(-30.0)));
+    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-31.0), Some(-30.0)));
     let before = steps(&t);
     let trash = json!(element(&mut t, "Delete Exception"));
     reveal(&mut t, &trash);

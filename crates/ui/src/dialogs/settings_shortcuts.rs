@@ -440,6 +440,8 @@ mod tests {
         assert_eq!(groups, ["Edit", "Glyphs", "Start", "Kerning", "Spacing", "Masters", "Features", "Proof", "Export", "Compare"]);
         assert!(rows.iter().all(|row| !row.label.is_empty() && !row.keys.is_empty()));
         assert!(rows.iter().any(|row| row.group == "Kerning" && row.keys == "G" && row.label == "All groups"));
+        let does = |group: &str, keys: &str| rows.iter().find(|row| row.group == group && row.keys == keys).map(|row| row.label.as_str());
+        assert_eq!((does("Kerning", "Tab"), does("Spacing", "Tab")), (Some("Next group member, second glyph"), Some("Next glyph")));
     }
 
     /// Cancel puts the set back as it was when the dialog opened, in the settings too: the edits went there as they were

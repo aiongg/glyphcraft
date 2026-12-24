@@ -86,8 +86,8 @@ fn a_press_holds_the_pair_and_properties_make_an_exception() {
     assert_eq!(held(&mut t), "nî");
     exception(&mut t, "Second glyph");
     key(&mut t, "ArrowRight", json!({}));
-    key(&mut t, "Tab", json!({}));
-    assert_eq!((kern(&t, "uni006E", "uni00EE", 0), kern(&t, "uni006E", "uni0069", 0)), (Some(5.0), None));
+    key(&mut t, "ArrowDown", json!({}));
+    assert_eq!((kern(&t, "uni006E", "uni00EE", 0), kern(&t, "uni006E", "uni0069", 0)), (Some(1.0), None));
 }
 
 /// A brings the tab in front, and A once more the pairs.

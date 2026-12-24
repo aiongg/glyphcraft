@@ -195,8 +195,10 @@ craft::ui::words! {
     }
 }
 
-/// How far one press moves, in units: plain, with Shift, with Alt.
-const STEPS: [f64; 3] = [5.0, 20.0, 1.0];
+/// How far one press moves, in units: plain, and with Shift.
+const STEPS: [f64; 2] = [1.0, 10.0];
+/// A gap that is dragged takes the values that are multiples of this, in units.
+const DRAG: f64 = 2.0;
 /// How long after the last press a run of presses is one undo step, in seconds.
 const RUN: f64 = 0.7;
 /// Most drawings that are named beside a value.
@@ -338,6 +340,22 @@ struct Change {
     how: How,
 }
 
+/// The pointer has a gap.
+#[derive(Clone, Copy)]
+struct Drag {
+    /// Points on the screen per font unit.
+    scale: f64,
+    /// The pair is read from right to left.
+    to_left: bool,
+    /// The value at the press.
+    from: f64,
+}
+
+/// How far a gap with the value `from` goes when it is dragged by `by` units: to the nearest multiple of [`DRAG`].
+fn in_steps(from: f64, by: f64) -> f64 {
+    if by.abs() < 1.0 { 0.0 } else { ((from + by) / DRAG).round() * DRAG - from }
+}
+
 /// The number that was typed for a value.
 fn number_of(text: &str) -> Option<f64> {
     let text = text.trim().replace(['\u{2212}', '–'], "-");
@@ -370,8 +388,7 @@ pub struct Kern {
     /// As `change`, for several pairs of the list.
     many: Option<many::Many>,
     turning: Option<Turning>,
-    /// Points on the screen per unit where the drag of a gap began, and whether the pair is read from right to left.
-    drag: Option<(f64, bool)>,
+    drag: Option<Drag>,
     /// The gap a press would take, by its line: set by the pointer in each pass it rests on the canvas.
     ghost: Option<(usize, usize)>,
     /// Only the held gap has its value under it.
@@ -459,8 +476,9 @@ impl Kern {
     fn hold_gap(&mut self, at: usize, gap: usize, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let laid = Rc::clone(&canvas.laid);
         let Some(line) = laid.lines.get(at) else { return };
-        let (Some(beside), Some(pair)) = (line.gaps.get(gap), pair_of(line, gap)) else { return };
-        let (Some(a), Some(b)) = (line.spot(beside.left), line.spot(beside.right)) else { return };
+        if pair_of(line, gap).is_none() {
+            return;
+        }
         let before = self.target(canvas);
         if before.as_ref().is_none_or(|t| (t.line, t.gap) != (at, gap)) {
             self.finish(cx);
@@ -469,6 +487,13 @@ impl Kern {
                 self.seen.mark(&before.view, &before.pair);
             }
         }
+        self.keep_gap(line, gap, canvas, cx);
+    }
+
+    /// The gap `gap` of a line is the held one from now on.
+    fn keep_gap(&mut self, line: &Line, gap: usize, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let (Some(beside), Some(pair)) = (line.gaps.get(gap), pair_of(line, gap)) else { return };
+        let (Some(a), Some(b)) = (line.spot(beside.left), line.spot(beside.right)) else { return };
         self.pick = Some((a, b));
         self.asked = None;
         canvas.hold(if to_left(&line.view, &pair) { a } else { b }, cx);
@@ -722,20 +747,38 @@ impl Kern {
         canvas.offer(Offer { by: "kern", name: show(&cx.view, &asked.pair), text, hold: Some(asked.at + 1) }, cx);
     }
 
-    /// Goes to the pair with the next letter of the group in place of the one at `side`, or of the other one where that one
-    /// has no group. After the last letter comes the first.
-    fn member(&mut self, side: Side, forward: bool, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+    /// Puts the next letter of the group in the place of the held pair's letter at `side`, in the text. After the last letter
+    /// comes the first.
+    fn member(&mut self, side: Side, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.finish(cx);
         let Some(t) = self.target(canvas) else { return };
         let reach = self.reach(&t);
-        let Some(side) = [side, side.other()].into_iter().find(|side| reach.at(*side).shared()) else { return };
         let own = values::letter(&t.pair, side);
         let place = |name: &Arc<str>| t.view.doc.order.at.get(name).copied().unwrap_or(usize::MAX);
         let mut names: Vec<&Arc<str>> = reach.at(side).all.iter().map(|(name, _)| name).collect();
         names.sort_by_key(|name| (place(name), Arc::clone(name)));
         let Some(at) = names.iter().position(|name| *name == own) else { return };
-        let to = if forward { at + 1 } else { at + names.len() - 1 };
-        if let Some(name) = names.iter().cycle().nth(to) {
-            self.go_to(&reach::with(&t.pair, side, name), canvas, cx);
+        // Letters that join are typed as their letters, so that the text joins them.
+        let typed = |name: &Arc<str>| -> Arc<str> {
+            let plain = reading::plain(name);
+            if reading::form(name).is_some() && t.view.doc.font.glyph(plain).is_some() { plain.into() } else { Arc::clone(name) }
+        };
+        let now = typed(own);
+        let Some(new) = names.iter().cycle().skip(at + 1).take(names.len()).map(|name| typed(name)).find(|name| *name != now) else { return };
+
+        let laid = Rc::clone(&canvas.laid);
+        let Some(line) = laid.lines.get(t.line) else { return };
+        let beside = |gap: &Gap| if side == Side::Left { gap.left } else { gap.right };
+        let Some(spot) = line.gaps.get(t.gap).and_then(|gap| line.spot(beside(gap))) else { return };
+        let Some(spot) = canvas.put(spot, &new, cx) else { return };
+        self.fresh();
+        self.seen.mark(&t.view, &t.pair);
+        let laid = Rc::clone(&canvas.laid);
+        let Some((at, letter)) = laid.find(spot) else { return };
+        let Some(line) = laid.lines.get(at) else { return };
+        match line.gaps.iter().position(|gap| beside(gap) == letter) {
+            Some(gap) => self.keep_gap(line, gap, canvas, cx),
+            None => canvas.hold(spot, cx),
         }
     }
 
@@ -756,14 +799,8 @@ impl Kern {
     }
 
     fn step(press: Press) -> f64 {
-        let [plain, shift, alt] = STEPS;
-        if press.mods.shift {
-            shift
-        } else if press.mods.alt {
-            alt
-        } else {
-            plain
-        }
+        let [plain, shift] = STEPS;
+        if press.mods.shift { shift } else { plain }
     }
 }
 
@@ -808,14 +845,15 @@ impl Tool for Kern {
                 self.finish(cx);
                 self.hold_gap(at, gap, canvas, cx);
                 if let Some(pair) = pair_of(line, gap).filter(|_| free(line, gap)) {
-                    self.drag = Some((line.scale * canvas.eye.zoom, to_left(&line.view, &pair)));
+                    let (to_left, from) = (to_left(&line.view, &pair), value(&line.view, &pair));
+                    self.drag = Some(Drag { scale: line.scale * canvas.eye.zoom, to_left, from });
                 }
             }
             Phase::Drag => {
-                let Some((points, turned)) = self.drag else { return };
+                let Some(drag) = self.drag else { return };
                 // The second letter goes with the pointer.
-                let right = (f64::from(pointer.at.x - pointer.from.x) / points).round();
-                let delta = if turned { -right } else { right };
+                let right = f64::from(pointer.at.x - pointer.from.x) / drag.scale;
+                let delta = in_steps(drag.from, if drag.to_left { -right } else { right });
                 if delta.is_finite() && delta != self.change.as_ref().map_or(0.0, |c| c.delta) {
                     self.move_by(delta, How::Drag, canvas, cx, &words);
                 }
@@ -854,13 +892,14 @@ impl Tool for Kern {
                 let way = if (press.key == Key::ArrowRight) != to_left(&t.view, &t.pair) { 1.0 } else { -1.0 };
                 self.press_by(way * Self::step(press), canvas, cx, &words);
             }
-            // With Shift that of the right letter.
-            Key::ArrowUp | Key::ArrowDown if press.mods.alt => {
-                self.member(if press.mods.shift { Side::Right } else { Side::Left }, press.key == Key::ArrowDown, canvas, cx);
-            }
             Key::ArrowUp => self.next(-1, canvas, cx),
             Key::ArrowDown => self.next(1, canvas, cx),
-            Key::Tab => self.next(if press.mods.shift { -1 } else { 1 }, canvas, cx),
+            // The second glyph as one reads, with Shift the first.
+            Key::Tab => {
+                let Some(t) = target else { return true };
+                let second = if to_left(&t.view, &t.pair) { Side::Left } else { Side::Right };
+                self.member(if press.mods.shift { second.other() } else { second }, canvas, cx);
+            }
             Key::Escape if self.changing() => self.cancel(cx),
             // What follows does something once, however long the key is held.
             Key::Q | Key::E | Key::A | Key::Num0 | Key::G | Key::X | Key::Slash | Key::Enter | Key::Equals | Key::Delete | Key::Backspace

@@ -29,31 +29,64 @@ fn opened(glyph: &str) -> TestApp {
 
 /// Ends a run of arrow presses, leaving the held side as it was.
 fn run_over(t: &mut TestApp) {
-    key(t, "Tab", json!({}));
-    key(t, "Tab", json!({}));
+    key(t, "ArrowDown", json!({}));
+    key(t, "ArrowDown", json!({}));
 }
 
 fn weight(master: &str) -> Weight {
     Weight { name: "Light".into(), location: vec![100.0], drawn: Some(master.into()), along: 0.0, blend: vec![(master.into(), 1.0)] }
 }
 
-/// The arrows move the held side the way they point, the letters that follow go along, a run is one step.
+/// Right gives the held side more room, the letters that follow go along, a run is one step.
 #[test]
 fn arrows_move_the_held_side_and_its_followers() {
     let mut t = opened("n");
     let before = steps(&t);
     let (n, h) = (sides(&t, "n", 0), sides(&t, "h", 0));
-    key(&mut t, "ArrowLeft", json!({}));
-    key(&mut t, "ArrowLeft", json!({}));
+    key(&mut t, "ArrowRight", json!({}));
+    key(&mut t, "ArrowRight", json!({}));
     run_over(&mut t);
     assert_eq!(sides(&t, "n", 0), (n.0 + 2.0, n.1 + 2.0));
     assert_eq!(sides(&t, "h", 0).0, h.0 + 2.0);
     assert_eq!(steps(&t), before + 1);
-    key(&mut t, "Tab", json!({}));
+    key(&mut t, "ArrowDown", json!({}));
     key(&mut t, "ArrowRight", json!({}));
     chord(&mut t, "z");
     chord(&mut t, "z");
     assert_eq!((sides(&t, "n", 0), sides(&t, "h", 0)), (n, h));
+}
+
+/// Up and Down go from one side to the other, Shift takes ten units, and Tab goes on to the next letter, with Shift back.
+#[test]
+fn the_keys_reach_both_sides_of_every_letter() {
+    let mut t = opened("h");
+    // Chosen after another letter it stands between those one compares with: n n o n.
+    go(&mut t, json!({"place": "edit", "glyph": "o"}));
+    let o = sides(&t, "o", 0);
+    key(&mut t, "ArrowRight", json!({"shift": true}));
+    key(&mut t, "ArrowDown", json!({}));
+    key(&mut t, "ArrowLeft", json!({}));
+    key(&mut t, "ArrowUp", json!({}));
+    key(&mut t, "ArrowLeft", json!({}));
+    run_over(&mut t);
+    assert_eq!(sides(&t, "o", 0), (o.0 + 9.0, o.1 + 8.0));
+    key(&mut t, "Tab", json!({}));
+    assert!(found(&mut t, "Left of n").is_some());
+    key(&mut t, "Tab", json!({"shift": true}));
+    assert!(found(&mut t, "Left of o").is_some());
+}
+
+/// In a line that is read from right to left the drawing goes left when its side gets more room, so Left does that.
+#[test]
+fn a_letter_read_from_right_to_left_gets_more_room_with_left() {
+    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
+    t.app.session = font_of(&[0x5D0, 0x5D1], &[]);
+    t.frames(2);
+    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "uni05D0"}));
+    let left = sides(&t, "uni05D0", 0).0;
+    key(&mut t, "ArrowLeft", json!({}));
+    run_over(&mut t);
+    assert_eq!(sides(&t, "uni05D0", 0).0, left + 1.0);
 }
 
 /// Held is a letter that follows: the two change together.
@@ -61,7 +94,7 @@ fn arrows_move_the_held_side_and_its_followers() {
 fn a_letter_that_follows_moves_with_the_one_it_follows() {
     let mut t = opened("h");
     let (n, h) = (sides(&t, "n", 0), sides(&t, "h", 0));
-    key(&mut t, "ArrowLeft", json!({}));
+    key(&mut t, "ArrowRight", json!({}));
     run_over(&mut t);
     assert_eq!((sides(&t, "n", 0).0, sides(&t, "h", 0).0), (n.0 + 1.0, h.0 + 1.0));
 }
@@ -110,12 +143,12 @@ fn a_dragged_side_is_one_step() {
     let mut t = opened("n");
     let from = close_up(&mut t, "Left of n");
     let (before, n) = (steps(&t), sides(&t, "n", 0));
-    drag(&mut t, PointerButton::Primary, from, pos2(from.x - 40.0, from.y));
+    drag(&mut t, PointerButton::Primary, from, pos2(from.x + 40.0, from.y));
     let wider = sides(&t, "n", 0);
     assert!(wider.0 > n.0 && wider.1 - n.1 == wider.0 - n.0, "{n:?} {wider:?}");
     assert_eq!(steps(&t), before + 1);
     let from = pos2(rect(&mut t, "Left of n").left(), from.y);
-    drag(&mut t, PointerButton::Primary, from, pos2(-500.0, -500.0));
+    drag(&mut t, PointerButton::Primary, from, pos2(from.x + 40.0, -500.0));
     assert!(sides(&t, "n", 0).0 > wider.0);
     assert_eq!(steps(&t), before + 2);
     chord(&mut t, "z");
@@ -235,14 +268,14 @@ fn a_letter_made_of_parts_takes_a_typed_number_and_goes_on_with_its_base() {
 #[test]
 fn a_change_between_the_drawings_names_them() {
     let mut t = opened("o");
-    key(&mut t, "ArrowLeft", json!({}));
+    key(&mut t, "ArrowRight", json!({}));
     assert!(!said(&mut t).to_string().contains("Changed in"), "at a drawn weight");
     run_over(&mut t);
     key(&mut t, "2", json!({}));
     for how in ["arrow", "typed"] {
         let before = [0, 1].map(|master| sides(&t, "o", master).0);
         if how == "arrow" {
-            key(&mut t, "ArrowLeft", json!({}));
+            key(&mut t, "ArrowRight", json!({}));
         } else {
             enter(&mut t, "Left of ", "80");
         }
@@ -288,7 +321,7 @@ fn a_monospaced_letter_keeps_its_width() {
     for (weight, moved) in [("1", [1.0, 0.0]), ("2", [1.0, 1.0]), ("3", [0.0, 1.0])] {
         key(&mut t, weight, json!({}));
         let before = [0, 1].map(|master| sides(&t, "uni0061", master));
-        key(&mut t, "ArrowLeft", json!({}));
+        key(&mut t, "ArrowRight", json!({}));
         run_over(&mut t);
         for master in [0, 1] {
             let (left, width) = before[master];
@@ -307,20 +340,44 @@ fn close_up(t: &mut TestApp, name: &str) -> Pos2 {
     pos2(number.left(), number.top() - 40.0)
 }
 
+/// The point at `part` of the width of the held letter, over its numbers, and how wide it stands there.
+fn inside(t: &mut TestApp, letter: &str, part: f32) -> (Pos2, f32) {
+    let [left, right] = ["Left", "Right"].map(|side| rect(t, &format!("{side} of {letter}")));
+    let wide = right.right() - left.left();
+    (pos2(left.left() + part * wide, left.top() - 40.0), wide)
+}
+
+/// The outer thirds of a letter move its sides, and what is under the pointer goes along; the middle moves the drawing.
+#[test]
+fn a_drag_takes_the_side_it_begins_at() {
+    let mut t = opened("o");
+    close_up(&mut t, "Left of o");
+    let (o, before) = (sides(&t, "o", 0), steps(&t));
+    for (part, left, width) in [(0.25, true, true), (0.5, true, false), (0.75, false, true)] {
+        let (from, _) = inside(&mut t, "o", part);
+        drag(&mut t, PointerButton::Primary, from, pos2(from.x + 30.0, from.y));
+        let now = sides(&t, "o", 0);
+        assert_eq!((now.0 > o.0, now.1 > o.1, steps(&t)), (left, width, before + 1), "at {part}: {o:?} {now:?}");
+        chord(&mut t, "z");
+        t.frames(3);
+        assert_eq!(sides(&t, "o", 0), o);
+    }
+}
+
 /// The drawing of the held letter moves inside its width; a press that only takes a letter moves nothing.
 #[test]
 fn a_drag_on_the_held_letter_moves_its_drawing_inside_the_width() {
     let mut t = opened("o");
-    let edge = close_up(&mut t, "Left of o");
+    close_up(&mut t, "Left of o");
     let (before, n, o) = (steps(&t), sides(&t, "n", 0), sides(&t, "o", 0));
-    let from = pos2(edge.x + 90.0, edge.y);
+    let (from, wide) = inside(&mut t, "o", 0.5);
     drag(&mut t, PointerButton::Primary, from, pos2(from.x + 40.0, from.y));
     let moved = sides(&t, "o", 0);
     assert!(moved.0 > o.0 && moved.1 == o.1, "{o:?} {moved:?}");
     assert_eq!(steps(&t), before + 1);
     chord(&mut t, "z");
     assert_eq!(sides(&t, "o", 0), o);
-    let from = pos2(edge.x - 90.0, edge.y);
+    let from = pos2(from.x - wide, from.y);
     drag(&mut t, PointerButton::Primary, from, pos2(from.x + 40.0, from.y));
     assert_eq!(sides(&t, "n", 0), n);
     assert!(found(&mut t, "Left of n").is_some(), "the press held it");
@@ -333,7 +390,7 @@ fn a_drag_with_alt_goes_to_every_weight() {
     let before = [0, 1].map(|master| sides(&t, "o", master));
     let done = steps(&t);
     t.frames.hold(Modifiers::ALT);
-    drag(&mut t, PointerButton::Primary, from, pos2(from.x - 40.0, from.y));
+    drag(&mut t, PointerButton::Primary, from, pos2(from.x + 40.0, from.y));
     t.frames.hold(Modifiers::NONE);
     t.frames(2);
     let by = [0, 1].map(|master| sides(&t, "o", master).0 - before[master].0);
@@ -521,7 +578,7 @@ fn a_change_goes_to_the_weight_of_the_line() {
     let mut t = opened("o");
     let (light, bold) = (sides(&t, "o", 0), sides(&t, "o", 1));
     key(&mut t, "3", json!({}));
-    key(&mut t, "ArrowLeft", json!({}));
+    key(&mut t, "ArrowRight", json!({}));
     run_over(&mut t);
     assert_eq!((sides(&t, "o", 0), sides(&t, "o", 1).0), (light, bold.0 + 1.0));
 }
@@ -532,8 +589,13 @@ fn the_pointer_shows_which_side_moves() {
     let mut t = opened("n");
     let edge = close_up(&mut t, "Left of n");
     assert_eq!(hover(&mut t, edge), CursorIcon::ResizeHorizontal);
-    assert_eq!(hover(&mut t, pos2(edge.x + 60.0, edge.y)), CursorIcon::Move, "the drawing of the held letter");
-    assert_eq!(hover(&mut t, pos2(edge.x - 60.0, edge.y)), CursorIcon::Default, "inside another letter");
+    let (middle, wide) = inside(&mut t, "n", 0.5);
+    let at = |part: f32| pos2(middle.x + part * wide, middle.y);
+    assert_eq!(hover(&mut t, at(0.0)), CursorIcon::Move, "the drawing of the held letter");
+    assert_eq!(hover(&mut t, at(-1.0)), CursorIcon::Default, "the middle of another letter");
+    for part in [-0.75, -0.25, 0.25] {
+        assert_eq!(hover(&mut t, at(part)), CursorIcon::ResizeHorizontal, "the outer part of a letter, at {part}");
+    }
     let mut s = font_of(&[0x61, 0x6E, 0x6F], &[]);
     s.execute("glyph.newGlyph", &json!({"name": "a.alt"})).unwrap();
     s.execute("glyph.addComponent", &json!({"glyph": "a.alt", "component": "uni0061"})).unwrap();
@@ -688,7 +750,7 @@ fn at_the_h(texts: Value) -> TestApp {
 fn the_keys_of_the_spacing_commands_work_on_the_held_letter() {
     let mut t = opened("o");
     let (o, before) = (sides(&t, "o", 0), steps(&t));
-    key(&mut t, "Tab", json!({}));
+    key(&mut t, "ArrowDown", json!({}));
     key(&mut t, "ArrowLeft", json!({"cmd": true}));
     key(&mut t, "ArrowLeft", json!({"cmd": true, "shift": true}));
     key(&mut t, "ArrowRight", json!({"cmd": true}));
@@ -702,8 +764,8 @@ fn the_keys_of_the_spacing_commands_work_on_the_held_letter() {
     assert_eq!(steps(&t), before + 3);
 }
 
-/// The letters between the letters of a text take room on its lines and are no part of it: nothing holds them, the arrows
-/// pass over them, and the text stays as it was typed.
+/// The letters between the letters of a text take room on its lines and are no part of it: nothing holds them, Tab
+/// passes over them, and the text stays as it was typed.
 #[test]
 fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
     let mut t = at_the_h_of_oho(100);
@@ -716,10 +778,10 @@ fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
     };
     // From the first o to the h. The o comes into view when it is held, which moves the h as well.
     let apart = |t: &mut TestApp| {
-        key(t, "ArrowUp", json!({}));
+        key(t, "Tab", json!({"shift": true}));
         assert_eq!(held(t), "o", "{}", text(t));
         let o = middle(t, "o");
-        key(t, "ArrowDown", json!({}));
+        key(t, "Tab", json!({}));
         middle(t, "h") - o
     };
     let (near, typed) = (apart(&mut t), text(&mut t));
@@ -731,10 +793,10 @@ fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
     let n = pos2(middle(&mut t, "h") - near, rect(&mut t, "Left of h").top() - 30.0);
     drag(&mut t, PointerButton::Primary, n, pos2(n.x + 1.0, n.y));
     assert_eq!(held(&t), "h", "a press on the n holds nothing");
-    key(&mut t, "ArrowDown", json!({}));
+    key(&mut t, "Tab", json!({}));
     assert_eq!(held(&t), "o");
     assert_eq!(text(&mut t), typed);
-    key(&mut t, "ArrowUp", json!({}));
+    key(&mut t, "Tab", json!({"shift": true}));
     let after = element(&mut t, "Glyph after");
     t.ok("ui.click", json!({"element": after}));
     t.frames(3);
@@ -767,12 +829,12 @@ fn both_rooms_stand_under_every_letter_of_the_line_in_use() {
 fn a_small_number_is_typed_into_at_a_click() {
     // They show from the start.
     let mut t = at_the_h_of_oho(300);
-    key(&mut t, "ArrowUp", json!({}));
+    key(&mut t, "Tab", json!({"shift": true}));
     let number = rect(&mut t, "Left of o");
     // It stands there too while another letter is held.
     let place = pos2(number.left() + 6.0, number.bottom() - 6.0);
     for (count, value) in [(1, 70.0), (2, 55.0)] {
-        key(&mut t, "ArrowDown", json!({}));
+        key(&mut t, "Tab", json!({}));
         assert!(found(&mut t, "Left of h").is_some());
         assert_eq!(hover(&mut t, place), CursorIcon::Text);
         t.ok("ui.click", json!({"x": place.x, "y": place.y, "count": count}));
@@ -823,7 +885,7 @@ fn undo_during_a_run_of_arrows_takes_that_run_back() {
     let mut t = opened("n");
     let (n, before) = (sides(&t, "n", 0), steps(&t));
     for by_menu in [true, false] {
-        key(&mut t, "ArrowLeft", json!({}));
+        key(&mut t, "ArrowRight", json!({}));
         assert_eq!(sides(&t, "n", 0).0, n.0 + 1.0);
         if by_menu {
             t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
@@ -844,7 +906,7 @@ fn a_command_during_a_drag_keeps_what_was_dragged_and_the_drag_ends() {
     let button = |pos, pressed| egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
     t.frame_with(vec![egui::Event::PointerMoved(at(0.0))]);
     t.frame_with(vec![button(at(0.0), true)]);
-    for dx in [-8.0, -16.0, -24.0] {
+    for dx in [8.0, 16.0, 24.0] {
         t.frame_with(vec![egui::Event::PointerMoved(at(dx))]);
     }
     t.frames(2);
@@ -852,10 +914,10 @@ fn a_command_during_a_drag_keeps_what_was_dragged_and_the_drag_ends() {
     assert!(dragged > n, "the drag shows: {n} {dragged}");
     t.ok("engine.execute", json!({"command": "glyph.setColorLabel", "params": {"glyphs": ["o"], "color": 1}}));
     assert_eq!(steps(&t), before + 2, "the drag and the command");
-    for dx in [-32.0, -40.0] {
+    for dx in [32.0, 40.0] {
         t.frame_with(vec![egui::Event::PointerMoved(at(dx))]);
     }
-    t.frame_with(vec![button(at(-40.0), false)]);
+    t.frame_with(vec![button(at(40.0), false)]);
     t.frames(2);
     assert_eq!((sides(&t, "n", 0).0, steps(&t)), (dragged, before + 2));
 }
