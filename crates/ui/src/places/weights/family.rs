@@ -1,5 +1,5 @@
 //! The styles of the font: the ones it exports and the ones that are drawn, joined by their place on the axes, and the
-//! commands that name, move, link, draw and remove them.
+//! commands that name them, link the bold ones, and take an axis out.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -8,11 +8,10 @@ use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_model::{Font, Instance, Master, axes};
 use serde_json::{Value, json};
 
-use super::axis::{self, APART};
+use super::axis::APART;
 use super::edit::{batch, step};
 use super::{WeightsWords, fill};
 use crate::places::PlaceCx;
-use crate::places::kit::number;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::weights::Weight;
 
@@ -60,36 +59,13 @@ impl Kept {
     }
 }
 
-/// Why a style stays as it is.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Stays {
-    /// The font starts from its drawing.
-    Start,
-    /// It has no drawing on either side.
-    End,
-    /// Another style is at the place.
-    Taken,
-    /// The place is not between the drawings, which end here.
-    Beyond(f64, f64),
-}
-
-impl Stays {
-    pub fn text(self, words: &WeightsWords) -> String {
-        match self {
-            Stays::Start => words.start_stays.as_str().to_string(),
-            Stays::End => words.end_stays.as_str().to_string(),
-            Stays::Taken => words.place_taken.as_str().to_string(),
-            Stays::Beyond(low, high) => fill(&fill(words.place_beyond.as_str(), "low", &number(low)), "high", &number(high)),
-        }
-    }
-}
-
 /// The name a style is shown by.
 pub fn name_of(instance: &Instance) -> &str {
     if instance.name.is_empty() { instance.properties.value("styleNames").unwrap_or_default() } else { &instance.name }
 }
 
-fn full(font: &Font, location: &[f64]) -> Vec<f64> {
+/// A place with a value on every axis.
+pub fn full(font: &Font, location: &[f64]) -> Vec<f64> {
     (0..font.axes.len()).map(|i| axes::design_value(location, i)).collect()
 }
 
@@ -148,12 +124,6 @@ impl Family {
     pub fn in_line(&self, a: &Style, b: &Style) -> bool {
         let pairs = a.weight.location.iter().zip(&b.weight.location).enumerate();
         pairs.filter(|(i, _)| Some(*i) != self.along).all(|(_, (a, b))| (a - b).abs() < APART)
-    }
-
-    /// The outermost drawings of a style's line, itself left out.
-    pub fn ends(&self, style: &Style) -> Option<(f64, f64)> {
-        let others = self.styles.iter().filter(|s| s.weight.drawn.is_some() && s.weight.drawn != style.weight.drawn && self.in_line(s, style));
-        others.map(|s| self.value(s)).fold(None, |ends, v| Some(ends.map_or((v, v), |(low, high): (f64, f64)| (low.min(v), high.max(v)))))
     }
 
     /// Whether another style lies at `v` of the style's line.
@@ -218,168 +188,58 @@ pub fn bold_of(font: &Font, index: usize) -> Option<usize> {
     font.instances.iter().enumerate().find(is).map(|(i, _)| i)
 }
 
-/// What the Bold button of a style gives, and what it can give.
-pub struct BoldButton {
-    /// The style, by its place among the font's instances.
-    pub index: usize,
-    pub now: Option<usize>,
-    /// The heavier styles of its line, with their names.
-    pub offers: Vec<(usize, String)>,
+/// The style that `index` is the bold of.
+pub fn base_of(font: &Font, index: usize) -> Option<usize> {
+    font.instances.get(index).filter(|own| own.is_bold)?;
+    let mut others = font.instances.iter().enumerate().filter(|(i, other)| *i != index && other.kind.is_none() && !other.is_bold);
+    others.find(|(i, _)| bold_of(font, *i) == Some(index)).map(|(i, _)| i)
 }
 
-/// `None` for a style that is a bold one itself, and for a drawing no style is made of.
-pub fn bold_button(font: &Font, family: &Family, style: &Style) -> Option<BoldButton> {
-    let index = style.instance.filter(|i| font.instances.get(*i).is_some_and(|own| !own.is_bold))?;
-    let now = bold_of(font, index);
-    let heavier = |s: &&Style| family.in_line(s, style) && s.class > style.class;
-    let mut offered: Vec<usize> = family.styles.iter().filter(heavier).filter_map(|s| s.instance).collect();
-    offered.extend(now.filter(|n| !offered.contains(n)));
-    let offers = offered.into_iter().filter_map(|i| Some((i, name_of(font.instances.get(i)?).to_string()))).collect();
-    Some(BoldButton { index, now, offers })
+/// The styles `index` can be the bold of: the lighter ones that differ from it in nothing else.
+pub fn lighter(font: &Font, index: usize) -> Vec<usize> {
+    let Some(own) = font.instances.get(index) else { return Vec::new() };
+    let along = font.axes.iter().position(|a| a.tag == "wght").unwrap_or(0);
+    let class = |of: &Instance| axes::instance_class_value(of, "wght");
+    let in_line = |other: &Instance| {
+        let (a, b) = (full(font, &own.location), full(font, &other.location));
+        a.iter().zip(&b).enumerate().all(|(i, (a, b))| i == along || (a - b).abs() < APART)
+    };
+    let is =
+        |other: &Instance| other.kind.is_none() && !other.is_bold && other.is_italic == own.is_italic && class(other) < class(own) && in_line(other);
+    font.instances.iter().enumerate().filter(|(i, other)| *i != index && is(other)).map(|(i, _)| i).collect()
 }
 
-/// Has the Bold button of `index` give the style `bold`, or nothing.
-pub fn set_bold(font: &Font, index: usize, bold: Option<usize>, label: &str) -> Option<CommandRef> {
+/// Has the style `index` be the bold of the style `of`, or of none. `None` when it is that already.
+pub fn set_base(font: &Font, index: usize, of: Option<usize>, label: &str) -> Option<CommandRef> {
     let own = font.instances.get(index)?;
-    let before = bold_of(font, index);
-    if before == bold {
+    let Some(of) = of else {
+        let plain = step("font.instance.setStyleLinking", json!({ "instances": instance_ref(index), "isBold": false }));
+        return own.is_bold.then(|| batch(label, vec![plain]));
+    };
+    if base_of(font, index) == Some(of) {
         return None;
     }
     let mut steps = Vec::new();
-    if let Some(old) = before {
+    if let Some(old) = bold_of(font, of).filter(|old| *old != index) {
         steps.push(step("font.instance.setStyleLinking", json!({ "instances": instance_ref(old), "isBold": false })));
     }
-    if let Some(new) = bold {
-        steps.push(step("font.instance.setStyleLinking", json!({ "instances": instance_ref(new), "isBold": true, "linkStyle": base(own) })));
-    }
+    let link = base(font.instances.get(of)?);
+    steps.push(step("font.instance.setStyleLinking", json!({ "instances": instance_ref(index), "isBold": true, "linkStyle": link })));
     Some(batch(label, steps))
 }
 
-/// Calls a style `name`, with its drawing and the styles linked to it.
-pub fn rename(font: &Font, style: &Style, name: &str, label: &str) -> CommandRef {
-    let old = style.weight.name.as_str();
-    let mut steps = Vec::new();
-    if let Some(i) = style.instance {
-        steps.push(step("font.instance.set", json!({ "instances": instance_ref(i), "styleName": name })));
-    }
-    if let Some(master) = style.weight.drawn.as_ref().and_then(|id| font.master(id).ok())
-        && (style.instance.is_none() || font.master_name(master) == old)
-    {
-        steps.push(step("font.master.set", json!({ "masters": [{ "id": master.id }], "name": name })));
-    }
+/// Calls the style `index` `name`, and has the styles linked to it follow.
+pub fn rename(font: &Font, index: usize, name: &str, label: &str) -> CommandRef {
+    let old = font.instances.get(index).map(name_of).unwrap_or_default();
+    let mut steps = vec![step("font.instance.set", json!({ "instances": instance_ref(index), "styleName": name }))];
     // A second style of the old name keeps the links.
     let alone = font.instances.iter().filter(|i| name_of(i) == old).count() == 1;
-    if style.instance.is_some() && alone && !old.is_empty() {
-        for (i, _) in font.instances.iter().enumerate().filter(|(_, other)| other.link_style.as_deref() == Some(old)) {
+    if alone && !old.is_empty() {
+        for (i, _) in font.instances.iter().enumerate().filter(|(i, other)| *i != index && other.link_style.as_deref() == Some(old)) {
             steps.push(step("font.instance.setStyleLinking", json!({ "instances": instance_ref(i), "linkStyle": name })));
         }
     }
     batch(label, steps)
-}
-
-/// Moves a style, and its drawing, to `v` on the axis `index` with the tag `tag`, unless it has to stay. A calculated
-/// style lies between the drawings.
-pub fn place(doc: &Doc, family: &Family, style: &Style, (index, tag): (usize, &str), v: f64, label: &str) -> Result<CommandRef, Stays> {
-    let font = &doc.font;
-    let to = moved(style, index, v);
-    if family.styles.iter().any(|s| s != style && same(&s.weight.location, &to)) {
-        return Err(Stays::Taken);
-    }
-    if style.weight.drawn.is_none() {
-        let ends = if family.along == Some(index) { family.ends(style) } else { ends_on(font, index) };
-        if let Some((low, high)) = ends.filter(|(low, high)| high - low > APART && (v < *low || v > *high)) {
-            return Err(Stays::Beyond(low, high));
-        }
-    }
-    Ok(move_to(font, family, style, (index, tag), v, label))
-}
-
-/// The place of `style` with `v` on the axis `index`.
-pub fn moved(style: &Style, index: usize, v: f64) -> Vec<f64> {
-    let mut to = style.weight.location.clone();
-    if let Some(slot) = to.get_mut(index) {
-        *slot = v;
-    }
-    to
-}
-
-/// The outermost drawings of the font on the axis `index`.
-fn ends_on(font: &Font, index: usize) -> Option<(f64, f64)> {
-    let values = font.masters.iter().map(|m| axes::design_value(&m.location, index));
-    values.fold(None, |ends, v| Some(ends.map_or((v, v), |(low, high): (f64, f64)| (low.min(v), high.max(v)))))
-}
-
-/// A calculated style with a point of its own in the numbers of the axis its line runs along takes the point along, so
-/// that it keeps its number.
-pub fn move_to(font: &Font, family: &Family, style: &Style, (index, tag): (usize, &str), v: f64, label: &str) -> CommandRef {
-    let from = family.value(style);
-    let numbered = family.along == Some(index)
-        && axes::mapping_parameter(font, tag).is_some_and(|points| points.iter().any(|(_, at)| (at - from).abs() < APART));
-    if numbered && style.weight.drawn.is_none() && style.instance.is_some() {
-        return batch(label, vec![step("font.instance.setPlaces", json!({ "axis": tag, "moves": [{ "from": from, "to": v }] }))]);
-    }
-    let mut steps = Vec::new();
-    if let Some(i) = style.instance {
-        steps.push(step("font.instance.set", json!({ "instances": instance_ref(i), "axes": { tag: v } })));
-    }
-    if let Some(id) = &style.weight.drawn {
-        steps.push(step("font.master.set", json!({ "masters": [{ "id": id }], "axes": { tag: v } })));
-    }
-    batch(label, steps)
-}
-
-/// Gives a style a drawing of its own, or has it be calculated from the others, unless it has to stay.
-pub fn set_drawn(doc: &Doc, family: &Family, style: &Style, drawn: bool, label: &str) -> Result<Option<CommandRef>, Stays> {
-    if drawn {
-        let instance = style.instance.map(|i| json!({ "instance": { "index": i } }));
-        return Ok(instance.map(|params| CommandRef::with_params("font.instance.toMaster", params)));
-    }
-    if doc.is_origin(&style.weight) {
-        return Err(Stays::Start);
-    }
-    let at = family.value(style);
-    let inside = family.ends(style).is_some_and(|(low, high)| at > low + APART && at < high - APART);
-    if inside { Ok(calculate(doc, style, label)) } else { Err(Stays::End) }
-}
-
-/// Has a drawn style be calculated from the others.
-fn calculate(doc: &Doc, style: &Style, label: &str) -> Option<CommandRef> {
-    let id = style.weight.drawn.as_ref()?;
-    let mut steps = Vec::new();
-    if style.instance.is_none() {
-        let class = style.class.round().clamp(1.0, 1000.0);
-        steps.push(step(
-            "font.instance.add",
-            json!({ "styleName": style.weight.name, "axes": axis::location(doc, &style.weight), "weightClass": class }),
-        ));
-    }
-    steps.push(step("font.master.remove", json!({ "masters": [{ "id": id }] })));
-    Some(batch(label, steps))
-}
-
-/// Whether a style is one of several made from one drawing, in a font without axes, and not the one the drawing stands for.
-fn shares(family: &Family, style: &Style) -> bool {
-    family.along.is_none() && style.row.is_none()
-}
-
-/// Whether a style can go: the drawing the font starts from cannot.
-pub fn can_go(doc: &Doc, family: &Family, style: &Style) -> bool {
-    shares(family, style) || !doc.is_origin(&style.weight)
-}
-
-/// Takes a style out of the font, with its drawing, unless it has to stay.
-pub fn take_out(doc: &Doc, family: &Family, style: &Style, label: &str) -> Result<CommandRef, Stays> {
-    if !can_go(doc, family, style) {
-        return Err(Stays::Start);
-    }
-    let mut steps = Vec::new();
-    if let Some(i) = style.instance {
-        steps.push(step("font.instance.remove", json!({ "instances": instance_ref(i) })));
-    }
-    if let Some(id) = style.weight.drawn.as_ref().filter(|_| !shares(family, style)) {
-        steps.push(step("font.master.remove", json!({ "masters": [{ "id": id }] })));
-    }
-    Ok(batch(label, steps))
 }
 
 /// Most weights that are named when their drawings go.
@@ -434,18 +294,4 @@ pub fn take_axis_out(doc: &Doc, index: usize, label: &str) -> Option<CommandRef>
     }
     steps.push(step("font.axes.remove", json!({ "axis": index })));
     Some(batch(label, steps))
-}
-
-/// Where the drawings of axis `index` end, in the numbers a user of the font sees.
-pub fn ends_of(font: &Font, index: usize) -> String {
-    let map = axes::mapping(font, index);
-    let values = font.masters.iter().map(|m| map.to_user(axes::design_value(&m.location, index))).filter(|v| v.is_finite());
-    let (low, high) = values.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), v| (low.min(v), high.max(v)));
-    if low > high {
-        String::new()
-    } else if high - low < APART {
-        number(low.round())
-    } else {
-        format!("{} – {}", number(low.round()), number(high.round()))
-    }
 }

@@ -125,6 +125,20 @@ pub fn script_name(tag: &str) -> Option<&'static str> {
     padded(tag).and_then(glyphcraft_audit::data::tags::script_name)
 }
 
+/// The OpenType tag of the language called `name` in the registry, whatever its case: Turkish is `TRK`.
+pub fn language_tag(name: &str) -> Option<String> {
+    glyphcraft_audit::data::tags::language_tag(name).map(unpadded)
+}
+
+/// The OpenType tag of the script called `name` in the registry, whatever its case: Latin is `latn`.
+pub fn script_tag(name: &str) -> Option<String> {
+    glyphcraft_audit::data::tags::script_tag(name).map(unpadded)
+}
+
+fn unpadded(tag: [u8; 4]) -> String {
+    String::from_utf8_lossy(&tag).trim_end().to_string()
+}
+
 /// `tag` with spaces up to four bytes, as a font stores it.
 fn padded(tag: &str) -> Option<[u8; 4]> {
     let mut out = *b"    ";

@@ -41,28 +41,28 @@ fn a_field_stands_on_one_page_and_parameters_keep_their_names() {
 
 /// What the buttons of the page Font lead to shows in the window under Font Info, which closes.
 #[test]
-fn heights_and_axes_close_the_window_and_show_in_edit() {
-    for (button, page) in [("Heights…", "Heights"), ("Axes…", "Axes")] {
+fn heights_and_axes_close_the_window_and_show_with_the_masters() {
+    for (button, row) in [("Heights…", "Master Regular"), ("Axes…", "Style Medium")] {
         let mut t = open(json!({"page": "font"}));
         assert!(shows(&t));
         press(&mut t, button);
         t.frames(3);
         assert!(!shows(&t), "{button}");
-        assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
-        assert!(found(&mut t, page).is_some(), "{page}");
+        assert_eq!(t.app.places.as_ref().unwrap().first.place, "weights");
+        assert!(found(&mut t, row).is_some(), "{row}");
     }
 }
 
 /// What stands with the drawings is found from Font Info too, first and by the words of other apps; the window closes for it.
 #[test]
 fn what_font_info_does_not_hold_is_found_from_its_search() {
-    for (typed, page) in [("x-height", "Heights"), ("cap height", "Heights"), ("axis", "Axes")] {
+    for (typed, row) in [("x-height", "Master Regular"), ("cap height", "Master Regular"), ("axis", "Style Medium")] {
         let mut t = open(json!({}));
         enter(&mut t, "Search all fields", typed);
         t.frames(3);
         assert!(!shows(&t), "{typed}");
-        assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
-        assert!(found(&mut t, page).is_some(), "{typed}");
+        assert_eq!(t.app.places.as_ref().unwrap().first.place, "weights");
+        assert!(found(&mut t, row).is_some(), "{typed}");
     }
     let mut t = open(json!({}));
     enter(&mut t, "Search all fields", "master");

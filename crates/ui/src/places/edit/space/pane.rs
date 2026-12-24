@@ -1,5 +1,5 @@
-//! The options row and the page of the right pane. The page works from about 200 points of width and with nothing
-//! held; the options row holds what one needs when the pane is closed.
+//! The options bar and the page of the right pane. The page works from about 200 points of width and with nothing
+//! held; the options bar holds what one needs when the pane is closed.
 
 use std::sync::Arc;
 

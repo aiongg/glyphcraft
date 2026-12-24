@@ -1,122 +1,104 @@
 //! The words of the rules in Features, and how the engine's reasons are said.
 
-use super::book::Stuck;
+use super::book::{Does, Rule};
 use super::draft::{Lack, What};
 use super::fill;
 
 craft::ui::words! {
     /// The words of the rules.
     pub struct RuleWords {
-        /// The list of rules, as assistive technology names it.
-        rules: "glyphcraftRules.rules" = "Rules";
-        make: "glyphcraftRules.make" = "Make a rule";
-        empty: "glyphcraftRules.empty" = "No rules yet. Make the first one: choose what it does and type the glyphs.";
-        empty_shared: "glyphcraftRules.emptyShared" = "No rules here";
-        code: "glyphcraftRules.code" = "Code";
-        code_tip: "glyphcraftRules.codeTip" = "Show the rules as code beside the pictures";
-        /// Beside the head: `{count}` is a number.
-        count: "glyphcraftRules.count" = "{count} rules";
-        cut: "glyphcraftRules.cut" = "The font has more rules than are shown";
-        apps_name: "glyphcraftRules.appsName" = "The name apps show";
+        make: "glyphcraftRules.make" = "Add Rule";
+        empty_shared: "glyphcraftRules.emptyShared" = "No rules";
+        cut: "glyphcraftRules.cut" = "More rules in the code";
 
         // What a rule does.
-        what: "glyphcraftRules.what" = "What the rule does";
-        form: "glyphcraftRules.form" = "Another form";
-        join: "glyphcraftRules.join" = "Several glyphs become one";
-        split: "glyphcraftRules.split" = "One becomes several";
-        choice: "glyphcraftRules.choice" = "A choice of forms";
-        beside: "glyphcraftRules.beside" = "Only beside certain glyphs";
-        not: "glyphcraftRules.not" = "Not here";
+        what: "glyphcraftRules.what" = "Kind of rule";
+        form: "glyphcraftRules.form" = "Replace Glyph";
+        join: "glyphcraftRules.join" = "Join Glyphs";
+        split: "glyphcraftRules.split" = "Split Glyph";
+        choice: "glyphcraftRules.choice" = "Choice of Glyphs";
+        beside: "glyphcraftRules.beside" = "Replace in Context";
+        not: "glyphcraftRules.not" = "Keep in Context";
+        gone: "glyphcraftRules.goneKind" = "Remove Glyph";
+        pair: "glyphcraftRules.pair" = "Kerning pair";
+        mark: "glyphcraftRules.mark" = "Place Mark";
+        moves: "glyphcraftRules.moves" = "Move Glyph";
+        run: "glyphcraftRules.run" = "Run Lookup";
+        written: "glyphcraftRules.written" = "Code";
 
         // The places of a rule.
-        before: "glyphcraftRules.before" = "After any of these";
-        before_more: "glyphcraftRules.beforeMore" = "And before that";
+        before: "glyphcraftRules.before" = "Before";
+        before_more: "glyphcraftRules.beforeMore" = "Further before";
         letters: "glyphcraftRules.letters" = "Glyphs";
-        any_letters: "glyphcraftRules.anyLetters" = "Any of these glyphs";
-        stay: "glyphcraftRules.stay" = "These stay as they are";
-        after: "glyphcraftRules.after" = "Before any of these";
-        after_more: "glyphcraftRules.afterMore" = "And after that";
-        becomes: "glyphcraftRules.becomes" = "Become";
-        one_of: "glyphcraftRules.oneOf" = "One of these";
-        more_beside: "glyphcraftRules.moreBeside" = "One more glyph further on";
+        stay: "glyphcraftRules.stay" = "Unchanged";
+        after: "glyphcraftRules.after" = "After";
+        after_more: "glyphcraftRules.afterMore" = "Further after";
+        becomes: "glyphcraftRules.becomes" = "Result";
+        one_of: "glyphcraftRules.oneOf" = "Choices";
+        more_beside: "glyphcraftRules.moreBeside" = "Add Glyph";
         clear: "glyphcraftRules.clear" = "Clear";
-        type_tip: "glyphcraftRules.typeTip" = "Type characters, or press glyphs below. f_i or /name is a glyph by its name, @name a list of glyphs";
+        type_tip: "glyphcraftRules.typeTip" = "Characters, /name, @list";
 
         // Ways to finish it.
-        endings: "glyphcraftRules.endings" = "Every glyph with a form ending in…";
-        offers: "glyphcraftRules.offers" = "In this font";
+        endings: "glyphcraftRules.endings" = "All glyphs with ending";
+        offers: "glyphcraftRules.offers" = "Suggested";
         /// Before the other way to read what one typed: a letter by its name, or a row of letters.
         either: "glyphcraftRules.either" = "Or";
-        joined_forms: "glyphcraftRules.joinedForms" = "Their forms in a word too";
-        everywhere: "glyphcraftRules.everywhere" = "For every language";
-        language: "glyphcraftRules.language" = "For which language";
+        joined_forms: "glyphcraftRules.joinedForms" = "Add Positional Forms";
+        everywhere: "glyphcraftRules.everywhere" = "All languages";
+        language: "glyphcraftRules.language" = "Language";
         /// Every language of a script; `{script}` is its name.
-        all_of: "glyphcraftRules.allOf" = "{script}, every language";
-        only_for: "glyphcraftRules.onlyFor" = "only {language}";
-        in_language: "glyphcraftRules.inLanguage" = "{line}, in {language}";
-        keep: "glyphcraftRules.keep" = "Keep the rule";
-        keep_take: "glyphcraftRules.keepTake" = "Take over and keep";
+        all_of: "glyphcraftRules.allOf" = "{script}";
+        keep: "glyphcraftRules.keep" = "Add Rule";
+        keep_change: "glyphcraftRules.keepChange" = "Change Rule";
         cancel: "glyphcraftRules.cancel" = "Cancel";
-        trying: "glyphcraftRules.trying" = "Trying it…";
-        works: "glyphcraftRules.works" = "It works: see the line above";
+        trying: "glyphcraftRules.trying" = "Checking…";
 
         // A chosen rule.
-        change: "glyphcraftRules.change" = "Change…";
-        take_out: "glyphcraftRules.takeOut" = "Take out";
-        earlier: "glyphcraftRules.earlier" = "Run earlier";
-        later: "glyphcraftRules.later" = "Run later";
-        order_tip: "glyphcraftRules.orderTip" = "Of two rules for the same glyph the earlier one acts";
-        take_over: "glyphcraftRules.takeOver" = "Take over";
-        open_shared: "glyphcraftRules.openShared" = "Go to its code";
-        stays: "glyphcraftRules.stays" = "stays";
-        goes: "glyphcraftRules.goes" = "goes away";
+        menu: "glyphcraftRules.menu" = "Rule Menu";
+        change: "glyphcraftRules.change" = "Edit Rule";
+        take_out: "glyphcraftRules.takeOut" = "Delete Rule";
+        earlier: "glyphcraftRules.earlier" = "Move Up";
+        later: "glyphcraftRules.later" = "Move Down";
+        show_code: "glyphcraftRules.showCode" = "Show in Code";
+        take_over: "glyphcraftRules.takeOver" = "Turn Off Automatic Update";
+        open_shared: "glyphcraftRules.openShared" = "Show Shared Code";
+        go_kerning: "glyphcraftRules.goKerning" = "Edit Kerning";
+        go_marks: "glyphcraftRules.goMarks" = "Edit Marks";
+        stays: "glyphcraftRules.stays" = "unchanged";
+        goes: "glyphcraftRules.goes" = "removed";
         /// `{name}` is the name of shared rules.
-        runs: "glyphcraftRules.runs" = "Runs the shared rules “{name}”";
-        named: "glyphcraftRules.named" = "by shared rules";
-        in_lookup: "glyphcraftRules.inLookup" = "in “{name}”";
-        with_condition: "glyphcraftRules.withCondition" = "in some weights";
-        with_flags: "glyphcraftRules.withFlags" = "looks past some glyphs";
+        runs: "glyphcraftRules.runs" = "{name}";
+        named: "glyphcraftRules.named" = "by lookup";
+        in_lookup: "glyphcraftRules.inLookup" = "Lookup {name}";
+        with_condition: "glyphcraftRules.withCondition" = "Part of an axis";
+        with_flags: "glyphcraftRules.withFlags" = "Skips glyphs";
 
-        // Why a rule can't be changed here.
-        generated: "glyphcraftRules.generated" = "This feature is written for you. Take it over to change it: it is then yours, and no longer brought up to date by itself.";
-        stuck_moves: "glyphcraftRules.stuckMoves" = "This rule moves glyphs or their space: change it in the code.";
-        stuck_named: "glyphcraftRules.stuckNamed" = "Rules with a name of their own do the change here: change those, or the code.";
-        stuck_runs: "glyphcraftRules.stuckRuns" = "This line runs other rules: change those.";
-        stuck_several: "glyphcraftRules.stuckSeveral" = "This rule lists several exceptions: change it in the code.";
-        stuck_code: "glyphcraftRules.stuckCode" = "This part can only be shown as code: change it there.";
-        stuck_set: "glyphcraftRules.stuckSet" = "A list in this rule can't be read whole: change it in the code.";
+        /// Why a rule can't be changed here.
+        stuck: "glyphcraftRules.stuck" = "Editable only in the code";
+        stuck_set: "glyphcraftRules.stuckSet" = "Glyph list not readable";
+        /// Keeping the rule does this to a feature the app writes.
+        generated: "glyphcraftRules.generated" = "Turns off automatic update";
 
         // What is missing.
-        lack_letters: "glyphcraftRules.lackLetters" = "Type the glyphs the rule is for";
-        lack_two: "glyphcraftRules.lackTwo" = "Type the glyphs that join, two or more";
-        lack_result: "glyphcraftRules.lackResult" = "Choose what they become";
-        lack_parts: "glyphcraftRules.lackParts" = "Type the glyphs it becomes, two or more";
-        lack_one: "glyphcraftRules.lackOne" = "Several glyphs become one: name just one glyph here";
-        lack_beside: "glyphcraftRules.lackBeside" = "Type a glyph that stands before or after";
+        lack_letters: "glyphcraftRules.lackLetters" = "Glyphs missing";
+        lack_two: "glyphcraftRules.lackTwo" = "Two or more glyphs needed";
+        lack_result: "glyphcraftRules.lackResult" = "Result missing";
+        lack_parts: "glyphcraftRules.lackParts" = "Two or more glyphs needed in the result";
+        lack_one: "glyphcraftRules.lackOne" = "Only one glyph in the result";
+        lack_beside: "glyphcraftRules.lackBeside" = "Glyph before or after missing";
         /// `{from}` letters and `{to}` forms.
-        lack_count: "glyphcraftRules.lackCount" = "Glyphs: {from}, forms: {to}. Give each glyph its form, in the same order";
+        lack_count: "glyphcraftRules.lackCount" = "Glyphs: {from}, results: {to}";
         /// `{letter}` is not in the font.
-        lack_unknown: "glyphcraftRules.lackUnknown" = "This font has no {letter}";
-        lack_same: "glyphcraftRules.lackSame" = "Nothing is changed yet";
+        lack_unknown: "glyphcraftRules.lackUnknown" = "Not in the font: {letter}";
 
         // What the engine refuses.
-        gone: "glyphcraftRules.gone" = "The rule was changed or taken out meanwhile. Choose it again.";
-        no_move: "glyphcraftRules.noMove" = "These two rules hold for different languages or stand in different parts of the code, so they can't change places.";
-        comment: "glyphcraftRules.comment" = "There is a note inside this rule, which would be lost: change it in the code.";
+        was_changed: "glyphcraftRules.gone" = "Rule changed or deleted meanwhile";
+        no_move: "glyphcraftRules.noMove" = "Different languages or lookups";
+        comment: "glyphcraftRules.comment" = "Comment inside the rule";
         /// `{why}` is what the compiler says.
-        no_compile: "glyphcraftRules.noCompile" = "The rule does not work with the rest of the font: {why}. Change its glyphs, or look at the code.";
+        no_compile: "glyphcraftRules.noCompile" = "Error in the code: {why}";
         no_change: "glyphcraftRules.noChange" = "Not possible: {why}";
-        /// Before a warning of the engine.
-        warning: "glyphcraftRules.warning" = "Look at this: {why}";
-
-        key_rule: "glyphcraftRules.keyRule" = "rule";
-        key_make: "glyphcraftRules.keyMake" = "make a rule";
-        key_change: "glyphcraftRules.keyChange" = "change";
-        key_out: "glyphcraftRules.keyOut" = "take out";
-        key_order: "glyphcraftRules.keyOrder" = "earlier, later";
-        key_code: "glyphcraftRules.keyCode" = "code";
-        key_keep: "glyphcraftRules.keyKeep" = "keep the rule";
-        key_back: "glyphcraftRules.keyBack" = "back";
     }
 }
 
@@ -136,13 +118,22 @@ impl RuleWords {
         }
     }
 
-    pub fn stuck(&self, why: Stuck) -> &str {
-        match why {
-            Stuck::Moves => self.stuck_moves.as_str(),
-            Stuck::Named => self.stuck_named.as_str(),
-            Stuck::Runs => self.stuck_runs.as_str(),
-            Stuck::Several => self.stuck_several.as_str(),
-            Stuck::Code => self.stuck_code.as_str(),
+    /// What `rule` of the feature `tag` does.
+    pub fn does(&self, rule: &Rule, tag: &str) -> &str {
+        let beside = !rule.before.is_empty() || !rule.after.is_empty();
+        match rule.does {
+            Does::Form | Does::Join | Does::Split | Does::Choice if beside => self.beside.as_str(),
+            Does::Form => self.form.as_str(),
+            Does::Join => self.join.as_str(),
+            Does::Split => self.split.as_str(),
+            Does::Choice => self.choice.as_str(),
+            Does::Gone => self.gone.as_str(),
+            Does::Not => self.not.as_str(),
+            Does::Moves if tag == "kern" => self.pair.as_str(),
+            Does::Moves if matches!(tag, "mark" | "mkmk" | "abvm" | "blwm") => self.mark.as_str(),
+            Does::Moves => self.moves.as_str(),
+            Does::Named | Does::Runs => self.run.as_str(),
+            Does::Code => self.written.as_str(),
         }
     }
 
@@ -156,16 +147,16 @@ impl RuleWords {
             Lack::Beside => self.lack_beside.as_str().to_string(),
             Lack::Count(from, to) => fill(&fill(self.lack_count.as_str(), "from", &from.to_string()), "to", &to.to_string()),
             Lack::Unknown(letter) => fill(self.lack_unknown.as_str(), "letter", letter),
-            Lack::Same => self.lack_same.as_str().to_string(),
+            Lack::Same => String::new(),
         }
     }
 
-    /// A refusal of the engine in the words of the window, with what one can do.
+    /// A refusal of the engine in the words of the window.
     pub fn refusal(&self, message: &str) -> String {
         // The message begins with the command that refuses.
         let said = message.split_once(": ").filter(|(command, _)| command.starts_with("font.features.")).map_or(message, |(_, said)| said);
         if said.contains("there is no rule `") || said.contains("no longer where it was read") {
-            return self.gone.as_str().to_string();
+            return self.was_changed.as_str().to_string();
         }
         if said.contains("is written by the app") {
             return self.generated.as_str().to_string();
@@ -192,8 +183,8 @@ mod tests {
     fn a_refusal_says_why_without_the_command() {
         let words = RuleWords::default();
         let said = words.refusal("font.features.addRule: the rule `sub a by b;` does not compile: glyph `b` is not in the font. Nothing was changed");
-        assert!(said.contains("glyph `b` is not in the font. Change"), "{said}");
+        assert!(said.ends_with("glyph `b` is not in the font"), "{said}");
         assert!(!said.contains("addRule") && !said.contains("Nothing was changed"), "{said}");
-        assert_eq!(words.refusal("font.features.setRule: there is no rule `x`: it was changed"), words.gone.as_str());
+        assert_eq!(words.refusal("font.features.setRule: there is no rule `x`: it was changed"), words.was_changed.as_str());
     }
 }
