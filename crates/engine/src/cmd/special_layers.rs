@@ -665,10 +665,13 @@ fn others_of(
 const LEAST_PART: f64 = 1e-6;
 
 /// What `layers.reInterpolate` makes a drawing from.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Begins {
-    /// Several of the glyph's other drawings.
+    /// Several of the glyph's other drawings, which the place lies between.
     Blend,
+    /// Several of them, which do not reach the place: they are carried on in a straight line. The layer ids, each with its
+    /// part, of which some are less than nothing.
+    Beyond(Vec<(String, f64)>),
     /// One of them, a layer id: the others do not reach the place, as with the Bold of a font that has a Regular beside it
     /// and nothing else.
     Copy(String),
@@ -692,11 +695,13 @@ pub fn begins_from(font: &Font, glyph: &Glyph, id: &str) -> Begins {
         return Begins::Nothing;
     }
     let Ok((_, weights)) = interpolate_drawn(font, &others, &location, &interp_options(font)) else { return Begins::Not };
-    let mut parts = weights.into_iter().filter(|(_, part)| part.abs() > LEAST_PART);
-    match (parts.next(), parts.next()) {
-        (Some((one, _)), None) => Begins::Copy(one),
-        _ => Begins::Blend,
+    let mut parts: Vec<(String, f64)> = weights.into_iter().filter(|(_, part)| part.abs() > LEAST_PART).collect();
+    if parts.len() == 1
+        && let Some((one, _)) = parts.pop()
+    {
+        return Begins::Copy(one);
     }
+    if parts.iter().any(|(_, part)| *part < 0.0) { Begins::Beyond(parts) } else { Begins::Blend }
 }
 
 /// Whether `layer` holds components elsewhere than automatic alignment would put them, so that a drawing copied from it

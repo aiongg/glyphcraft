@@ -109,6 +109,7 @@ pub fn build(
     }
     let mut values = fields::initial_values(&fields, &given)?;
     let targets: Map<String, Value> = given.iter().filter(|(k, _)| !values.contains_key(*k)).map(|(k, v)| (k.clone(), v.clone())).collect();
+    super::filters::first_values(session, spec.command, &given, &targets, &mut values);
     if !given.contains_key("master")
         && let Some(master) = master
         && let Some(field) = fields.iter().find(|f| f.key == "master")
