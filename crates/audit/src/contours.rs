@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use glyphcraft_geom::{BezPath, PathEl, Point, Rect, Shape as _};
+use glyphcraft_model::node_width::path_stroke;
 use glyphcraft_model::{NodeKind, Shape};
 
 use crate::contour::{
@@ -65,9 +66,9 @@ fn shared_run(a: Point, b: Point, c: Point, d: Point) -> Option<Point> {
 }
 
 /// Contours that cross each other or themselves, contours of two shapes that overlap with an edge
-/// of each on one line (two bars of one height), and contours inside another one that runs the
-/// same way. Components take part as their outlines; their own contours are not compared with
-/// each other. A decoded variable TrueType font is skipped: it keeps its overlaps on purpose, as
+/// of each on one line (two bars of one height). A contour inside another that crosses nothing is
+/// no overlap: when both run the same way, [`path_direction`] reports it. Components take part as
+/// their outlines; their own contours are not compared with each other. A decoded variable TrueType font is skipped: it keeps its overlaps on purpose, as
 /// merged contours would not interpolate.
 pub(crate) fn overlap(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut Sink) {
     if input.ctx.glyf_outlines && input.ctx.variable {
@@ -76,7 +77,7 @@ pub(crate) fn overlap(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut Sink) {
     }
     let mut edges: Vec<Edge> = Vec::new();
     let mut contour_id = 0usize;
-    for c in input.finite().filter(|c| c.closed()) {
+    for c in input.finite().filter(|c| c.fills()) {
         contour_id += 1;
         for seg in c.segs.iter().filter(|s| s.is_valid()) {
             for w in seg.polyline().windows(2) {
@@ -152,30 +153,6 @@ pub(crate) fn overlap(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut Sink) {
             (format!("Shapes {a} and {b} overlap along an edge they share.", a = Nth(a), b = Nth(b)), vec![a, b])
         };
         sink.push(Hit::new("crossing", message).shapes(shapes).at(x));
-    }
-    let regions = regions(&input.contours);
-    if regions.len() > MAX_NESTING_CONTOURS {
-        sink.skip(format!("the layer has more than {MAX_NESTING_CONTOURS} closed paths, so none was tested for lying inside another"));
-        return;
-    }
-    let mut work = MAX_NESTING_WORK;
-    let nested = nesting(&regions, &mut work);
-    if work == 0 {
-        sink.skip(TOO_MUCH_NESTING);
-        return;
-    }
-    for (inner, (_, parent)) in regions.iter().zip(nested) {
-        let Some(outer) = parent.and_then(|j| regions.get(j)) else { continue };
-        if (outer.area > 0.0) == (inner.area > 0.0) {
-            sink.push(
-                Hit::new(
-                    "nested-same-direction",
-                    format!("Path {} lies inside path {} and runs the same way, so the two overlap.", Nth(inner.shape), Nth(outer.shape)),
-                )
-                .shapes(vec![outer.shape, inner.shape])
-                .bounds(inner.bbox),
-            );
-        }
     }
 }
 
@@ -318,9 +295,9 @@ pub(crate) fn path_direction(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut 
     }
 }
 
-/// An open path.
+/// An open path that draws nothing. One with a thickness is a line and is meant to be open.
 pub(crate) fn open_path(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut Sink) {
-    for c in input.contours.iter().filter(|c| !c.closed()) {
+    for c in input.contours.iter().filter(|c| !c.closed() && path_stroke(c.path).is_none()) {
         let n = c.path.nodes.len();
         let mut ends = Vec::new();
         if n > 0 {
