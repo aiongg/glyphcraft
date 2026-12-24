@@ -5032,14 +5032,14 @@ label = "List Glyphs with a Similar Side"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph, side: 'left' | 'right', maxDifference: number, glyphs?, masters?: [id], step?: number, depth?: number, depthShare?: number}"
+params = "{glyph, side: 'left' | 'right', maxDifference: number, glyphs?, masters?: [id], step?: number, depth?: number, depthShare?: number, limit?: number}"
 area = "spacing-kerning"
 milestone = "M13"
 summary = "Query: the glyphs whose side has the shape of one glyph's, the most similar first, each with its kerning group on that side. It finds the group a glyph belongs in."
 ref = "Our design"
 status = "inferred"
 own = true
-notes = "The measure is that of kerning.buildGroups, with a depth of 0.4 x-heights by default: at 0.2 a serif covers most of the depth."
+notes = "The measure is that of kerning.buildGroups, with a depth of 0.4 x-heights by default: at 0.2 a serif covers most of the depth. With limit the answer also has the edge of each side and the heights where it differs, for a drawing of the members over each other."
 
 [[command]]
 id = "dialog.kerningGroupsEditor"

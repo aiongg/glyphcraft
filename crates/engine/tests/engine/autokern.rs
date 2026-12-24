@@ -225,6 +225,26 @@ fn similar_sides_come_nearest_first_with_their_groups() {
     refused(&mut s, "kerning.similarGlyphs", json!({"glyph": "o", "side": "left"}));
 }
 
+/// A foot at the bottom of a stem differs only there, whatever the rest of the glyph is.
+#[test]
+fn similar_sides_tell_where_they_differ() {
+    let mut s = Session::with_document();
+    draw(&mut s, "n", &[rect(60.0, 0.0, 140.0, 500.0)], 500.0);
+    draw(&mut s, "u", &[rect(30.0, 0.0, 140.0, 100.0), rect(90.0, 0.0, 400.0, 500.0)], 500.0);
+    draw(&mut s, "r", &[rect(100.0, 0.0, 300.0, 500.0)], 400.0);
+    let params = json!({"glyph": "n", "side": "left", "maxDifference": 1000, "glyphs": ["u", "r"], "limit": 10});
+    let out = run(&mut s, "kerning.similarGlyphs", params);
+    assert_eq!(out["masters"][0]["edge"], 60.0, "{out}");
+    let of = |name: &str| out["glyphs"].as_array().unwrap().iter().find(|row| row["glyph"] == name).unwrap()["masters"][0].clone();
+    let foot = of("u");
+    assert_eq!(foot["edge"], 30.0);
+    let heights = foot["beyond"].as_array().unwrap();
+    // Over the foot the stem lies 60 units further in.
+    assert_eq!(heights.len(), 1, "{foot}");
+    assert!((heights[0][0].as_f64().unwrap() - 100.0).abs() <= 5.0 && heights[0][1].as_f64().unwrap() >= 495.0, "{foot}");
+    assert_eq!((&of("r")["edge"], &of("r")["beyond"]), (&json!(100.0), &json!([])));
+}
+
 /// A serif reaches the extreme of a stem and of a diagonal alike. The depth has to go beyond the
 /// serif for the two to be told apart, as the window asks for it: 0.4 of the x-height, and at most
 /// 1.5% of the em between two glyphs of a group.
