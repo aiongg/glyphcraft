@@ -411,3 +411,28 @@ summary = "While a group is changed, the joined forms of its letters whose side 
 ref = "docs/ui-canvas.md"
 status = "inferred"
 guesses = ["Joined forms are offered and do not join their letter's group by themselves."]
+
+[[behavior]]
+id = "places.edit.between"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A press on a weight between two drawings shows the texts there, whatever tool is on. With a drawing tool a press or a drag on the held letter offers a drawing of it at that weight, named by it (Draw Medium here); it is added as an in-between drawing, one undo step, and opens with the weight it belongs to. One that is there already opens."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+guesses = ["A weight that is drawn, but not in the held letter, gives way to the nearest one the letter is drawn at."]
+
+[[behavior]]
+id = "places.edit.firstWord"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A font without texts of its own is shown with a word in its main script whose letters are all drawn; while nothing is drawn, any of its words. A script without a list of words has one word of its own, and without a word the first drawn letters stand side by side, ligatures and wide forms left out. The word is not saved with the font once there is a text somebody wrote."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.zoom"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Zoom In and Zoom Out in Edit go to the held letter. Zoom to letter (Cmd+0) fits the held letter into the canvas, and pressed again shows all texts. A letter picked in the list with a drawing tool on comes into view, large enough to draw on. A drag with Space moves the view under every tool but Text."
+ref = "docs/ui-canvas.md"
+status = "inferred"

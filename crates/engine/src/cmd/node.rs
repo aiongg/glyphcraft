@@ -25,7 +25,7 @@ use serde_json::{Map, Value, json};
 pub use self::matching::{LayerMatch, layer_match};
 pub(super) use self::matching::{Plan, undo_label};
 use self::moving::Mode;
-pub(super) use self::ops::{close as close_open_path, coincide, join as join_open_paths, keep_tangents, segments_of_handles};
+pub(super) use self::ops::{close as close_open_path, coincide, join as join_open_paths, keep_tangents, reversed, segments_of_handles};
 use super::common::{grid, locked_entry, report_locked};
 use super::*;
 use crate::params::{GuideScope, Params, ResolvedTargets, TargetKind as K, Targets};
@@ -190,7 +190,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reverse Contours",
             ["Path"],
             Some("Cmd+Ctrl+Alt+R"),
-            "{glyphs: [names] | glyph: name, layer?: id (default the first master's), side?, shapes?: [index], points?: [[shape, node]] (with one glyph: these paths, and the paths of these nodes; default every path), matchLayers?: bool} reverses the direction of the paths; a closed path keeps its start node. `matchLayers: true` makes the same edit on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step; a master or intermediate layer that differs is left alone and listed in `skipped`, and an edit one of them cannot take is refused. A locked `glyph` is refused; a locked one in `glyphs` is listed in `skipped` → {reversed: count (on the layer named), selection?, matched?: [{glyph, layer}], skipped?: [{glyph, layer?, reason}]}",
+            "{glyphs: [names] | glyph: name, layer?: id (default the first master's), side?, shapes?: [index], points?: [[shape, node]] (with one glyph: these paths, and the paths of these nodes; default every path), holes?: bool = false, matchLayers?: bool} reverses the direction of the paths; a closed path keeps its start node. `holes: true` reverses only those of the named paths that lie wholly inside another closed path, cross none and run the same way as the smallest one around them, so that they become holes, or are filled inside a hole. `matchLayers: true` makes the same edit on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step; a master or intermediate layer that differs is left alone and listed in `skipped`, and an edit one of them cannot take is refused. A locked `glyph` is refused; a locked one in `glyphs` is listed in `skipped` → {reversed: count (on the layer named), selection?, matched?: [{glyph, layer}], skipped?: [{glyph, layer?, reason}]}",
             has_doc,
             reverse_contours
         )
@@ -233,7 +233,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Rectangle",
             [],
             None,
-            "{glyph: name, layer?: id, side?, x: number, y: number, width: number, height: number (not 0), fromCenter?: bool} appends a closed rectangle with its corner (or with fromCenter its center) at (x, y), counter-clockwise from the bottom left, corners rounded to the grid. A locked glyph refuses it → {shape: index, selection}",
+            "{glyph: name, layer?: id, side?, x: number, y: number, width: number, height: number (not 0), fromCenter?: bool, holes?: bool = false} appends a closed rectangle with its corner (or with fromCenter its center) at (x, y), counter-clockwise from the bottom left, corners rounded to the grid; with holes it runs against the closed path it lies wholly inside, so that it is a hole there, or filled inside a hole. A locked glyph refuses it → {shape: index, selection}",
             has_doc,
             add_rectangle
         )
@@ -243,7 +243,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Ellipse",
             [],
             None,
-            "{glyph: name, layer?: id, side?, x: number, y: number, width: number, height: number (not 0), fromCenter?: bool, curve?: \"cubic\" | \"quadratic\" (default: as the layer's own curves, else the font's)} appends a closed ellipse in the box from (x, y) (or centered there), four smooth nodes at its extremes, counter-clockwise from the bottom, points rounded to the grid; on a layer that draws quadratic each quarter is fitted as a quadratic spline within one unit → {shape: index, selection}",
+            "{glyph: name, layer?: id, side?, x: number, y: number, width: number, height: number (not 0), fromCenter?: bool, curve?: \"cubic\" | \"quadratic\" (default: as the layer's own curves, else the font's), holes?: bool = false (as path.addRectangle)} appends a closed ellipse in the box from (x, y) (or centered there), four smooth nodes at its extremes, counter-clockwise from the bottom, points rounded to the grid; on a layer that draws quadratic each quarter is fitted as a quadratic spline within one unit → {shape: index, selection}",
             has_doc,
             add_ellipse
         )
@@ -1207,13 +1207,24 @@ fn listed_targets(p: &Params, v: &Value, command: &'static str, names: &[String]
 fn reverse_contours(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.reverseContours", v)?;
     let (list, locked) = glyph_targets(s, &p, v, "path.reverseContours")?;
+    let holes = p.bool_or("holes", false)?;
+    if holes && list.iter().any(|t| named_shapes(t).is_empty()) {
+        return Err(p.bad("with `holes` give the paths in `shapes` (or `points` on them)"));
+    }
     let (count, plans) = s.edit("Reverse Contours", |font| {
         let mut count = 0;
         let mut plans = Vec::new();
         for t in &list {
             let plan = Plan::of(font, &p, t)?;
             // The paths named, or those the named points are on.
-            let shapes: Vec<usize> = named_shapes(t).into_iter().collect();
+            let mut shapes: Vec<usize> = named_shapes(t).into_iter().collect();
+            if holes {
+                shapes = super::holes::to_turn(t.resolve(font)?.parts.shapes, &shapes);
+                if shapes.is_empty() {
+                    plans.extend(plan);
+                    continue;
+                }
+            }
             let reversed = t.edit_layer(font, |layer| {
                 if layer.parts(t.side).shapes.is_empty() {
                     return Ok(0);
@@ -1368,6 +1379,7 @@ fn add_primitive(s: &mut Session, v: &Value, command: &'static str, is_ellipse: 
         (t.layer_id(font)?, grid(font))
     };
     let curve = super::path::curve_param(&p)?;
+    let holes = p.bool_or("holes", false)?;
     let font_quadratic = s.font()?.draws_quadratic();
     let path = if is_ellipse {
         ellipse(x0, y0, x1, y1, step)
@@ -1391,7 +1403,11 @@ fn add_primitive(s: &mut Session, v: &Value, command: &'static str, is_ellipse: 
             let shapes = l.parts_mut(t.side).shapes;
             let path = super::path::follow_curve_type(shapes, font_quadratic, curve, path, step);
             shapes.push(Shape::Path(path));
-            Ok(shapes.len() - 1)
+            let index = shapes.len() - 1;
+            if holes {
+                super::holes::turn(shapes, &[index]);
+            }
+            Ok(index)
         })
     })?;
     t.shapes = vec![index];

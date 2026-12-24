@@ -124,6 +124,8 @@ craft::ui::words! {
         new_line: "glyphcraftEdit.newLine" = "new line";
         /// What Ctrl+Enter does in the field of a note.
         done: "glyphcraftEdit.done" = "done";
+        /// Gives the held letter a drawing at a weight that lies between two drawings.
+        draw_here: "glyphcraftEdit.drawHere" = "Draw {weight} here";
         this_text: "glyphcraftEdit.thisText" = "This text";
         size: "glyphcraftEdit.size" = "Size";
         /// The hint of the number over a text.
@@ -1087,7 +1089,7 @@ impl Edit {
             let stack = &self.canvas.stack;
             let (texts, made, changed) = (stack.saved(), stack.made(), stack.noted().is_some());
             if made {
-                self.kept = texts.clone();
+                self.kept = stack.kept();
             }
             let open: Vec<u64> = cx.old_window().session.documents().iter().map(|doc| doc.id).collect();
             self.left.retain(|left| left.font != before && open.contains(&left.font));
@@ -1104,10 +1106,15 @@ impl Edit {
         match (&left, &own) {
             (Some(left), _) if left.made => canvas.stack.read(&left.texts, &doc),
             (Some(left), _) => canvas.stack.words(&left.texts, &doc),
-            (None, Some(own)) => canvas.stack.read(own, &doc),
+            (None, Some(own)) => {
+                canvas.stack.read(own, &doc);
+                if canvas.stack.is_given() && canvas.stack.foreign(&doc) {
+                    canvas.stack.read(&Value::Null, &doc);
+                }
+            }
             (None, None) => {
                 canvas.stack.read(&self.kept, &doc);
-                if canvas.stack.foreign() {
+                if canvas.stack.foreign(&doc) {
                     canvas.stack.read(&Value::Null, &doc);
                 }
             }
@@ -1409,6 +1416,7 @@ impl Place for Edit {
             });
             ui.ctx().request_repaint();
         }
+        self.canvas.layers.pass(ui, cx);
         self.canvas.layers.color.pass(ui, cx);
         if self.canvas.settle_in(cx) {
             ui.ctx().request_repaint();
@@ -1674,7 +1682,7 @@ impl Place for Edit {
 
     fn save(&self) -> Value {
         let made = self.font.is_some() && self.canvas.stack.made();
-        let texts = if made { self.canvas.stack.saved() } else { self.kept.clone() };
+        let texts = if made { self.canvas.stack.kept() } else { self.kept.clone() };
         let tools: Map<String, Value> = TOOLS.iter().zip(&self.tools).map(|(def, tool)| (def.id.to_string(), tool.save())).collect();
         json!({ "texts": texts, "tool": self.button, "faces": self.faces, "tools": tools, "layers": self.canvas.layers.save(), "styles": self.styles.save(), "textPanel": self.text_panel.save(), "preview": self.preview.save() })
     }

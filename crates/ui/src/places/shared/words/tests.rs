@@ -164,7 +164,16 @@ fn the_first_text_is_a_varied_word_of_the_main_script_or_its_drawn_letters() {
         assert!(varied(&text) >= 7 && text.chars().all(|c| letters.contains(c)), "{from}: {text}");
         assert!(!languages_of(&text).is_empty() && (from == "en" || !text.is_ascii()), "{from}: {text}");
     }
-    for (letters, text) in [("HnohO", "hno"), ("BAC", "ABC"), ("กขคงabc", "กขคง"), ("קחסר", "קחסר"), ("", "")] {
+    for (letters, text) in [
+        ("HnohO", "hno"),
+        ("BAC", "ABC"),
+        ("กขคงabc", "กขคง"),
+        ("קחסר", "קחסר"),
+        ("\u{5F0}\u{5F1}קחסר\u{FB21}", "קחסר"),
+        ("אבגדהולםמש", "שלום"),
+        ("Tdlob", "bdlo"),
+        ("", ""),
+    ] {
         let (s, doc) = only(letters);
         assert_eq!(begins(&mut Words::default(), &s, &doc, None), text, "{letters}");
     }

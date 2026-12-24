@@ -30,6 +30,31 @@ const PLAIN: [Plain; 7] = [
 const ALONG: [&str; 3] = ["Latin", "Greek", "Cyrillic"];
 const ALPHABET: usize = 20;
 
+/// A word for each script that has no list of words, in the letters every font for it has.
+const WORDS: [(&str, &str); 21] = [
+    ("Hebrew", "שלום"),
+    ("Arabic", "سلام"),
+    ("Armenian", "բարեւ"),
+    ("Georgian", "ქართული"),
+    ("Ethiopic", "ሰላም"),
+    ("Devanagari", "नमस्ते"),
+    ("Bengali", "বাংলা"),
+    ("Gurmukhi", "ਪੰਜਾਬੀ"),
+    ("Gujarati", "ગુજરાતી"),
+    ("Tamil", "தமிழ்"),
+    ("Telugu", "తెలుగు"),
+    ("Kannada", "ಕನ್ನಡ"),
+    ("Malayalam", "മലയാളം"),
+    ("Sinhala", "සිංහල"),
+    ("Thai", "ภาษาไทย"),
+    ("Lao", "ລາວ"),
+    ("Khmer", "ខ្មែរ"),
+    ("Myanmar", "မြန်မာ"),
+    ("Hangul", "한글"),
+    ("Hiragana", "ひらがな"),
+    ("Katakana", "カタカナ"),
+];
+
 fn data() -> Option<&'static GlyphData> {
     static DATA: OnceLock<Option<GlyphData>> = OnceLock::new();
     DATA.get_or_init(|| GlyphData::new().ok()).as_ref()
@@ -54,6 +79,17 @@ pub fn letter_name(c: char) -> Option<(String, Option<(bool, bool)>)> {
 /// The same for a letter that is not another one with an accent.
 pub fn plain_script_of(c: char) -> Option<&'static str> {
     script_of(c).filter(|_| data().is_some_and(|d| d.canonical_decomposition(u32::from(c)).is_none()))
+}
+
+/// A word of `script`, where no list has words of it.
+pub fn word_of(script: &str) -> Option<&'static str> {
+    WORDS.iter().find(|(s, _)| *s == script).map(|(_, word)| *word)
+}
+
+/// Whether `c` is two letters in one or a letter drawn wide to fill a line: a letter of the alphabet it is not.
+pub fn is_joined_or_wide(c: char) -> bool {
+    let name = data().and_then(|d| d.unicode_name(u32::from(c))).unwrap_or_default().to_uppercase();
+    name.split(' ').any(|word| matches!(word, "LIGATURE" | "WIDE"))
 }
 
 /// Whether some layer of `glyph` has something in it.

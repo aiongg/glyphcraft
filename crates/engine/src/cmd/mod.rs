@@ -116,6 +116,7 @@ mod hint_tt_more;
 mod hoi;
 mod hoi_describe;
 mod hold_parts;
+mod holes;
 mod image;
 mod import_naming;
 mod info_edit_row;

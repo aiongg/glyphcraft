@@ -378,6 +378,7 @@ impl Placing {
                 steps.push(step("path.addPath", &self.base, json!({"closed": false, "nodes": nodes, "curve": curve_name(quadratic)})));
                 steps.push(step("path.connectNodes", &self.base, json!({"points": [[d.shape, d.count.saturating_sub(1)], [m, 0]]})));
                 steps.push(step("path.closeOpenPaths", &self.base, json!({"shapes": [d.shape]})));
+                steps.push(step("path.reverseContours", &self.base, json!({"shapes": [d.shape], "holes": true})));
                 batch("Close Path", steps)
             }
             Kind::Join { d, end, other } => {
