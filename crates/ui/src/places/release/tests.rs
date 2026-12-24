@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use craft::host::{Host, Picked, ScriptedFiles};
+use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::file_access::AutomationRoots;
 use serde_json::json;
 
@@ -111,7 +112,8 @@ fn a_pressed_button_writes_inside_the_automation_roots() {
     let (dir, root) = (folder("beyond"), folder("root"));
     let mut t = page("names");
     enter(&mut t, "Family name", "Harbor");
-    t.app.run_now(Msg::run("places.go", json!({"place": "release", "page": "files", "folder": dir})), false).unwrap();
+    let there = CommandRef::with_params("places.go", json!({"place": "release", "page": "files", "folder": dir}));
+    t.app.run_now(Msg::Shell(there), false).unwrap();
     t.frames(3);
     t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
     wait(&mut t, "Write 3 files");
