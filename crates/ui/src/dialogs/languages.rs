@@ -308,7 +308,7 @@ mod tests {
         let edit = Msg::run("settings.setLanguage", json!({"language": "own-1", "letters": ["a", "ng"]}));
         assert_eq!(*posted.borrow(), vec![edit.clone(), Msg::run("settings.addLanguage", json!({}))]);
         app.run_now(edit, false).unwrap();
-        app.run_now(Msg::run("settings.setLanguage", json!({"language": "own-1", "name": "Házi"})), false).unwrap();
+        app.run_now(Msg::run("settings.setLanguage", json!({"language": "own-1", "name": "Zömöri"})), false).unwrap();
 
         let languages = LanguagesModel::of(&app, SECTION).languages;
         let found = |typed: &str| -> Vec<String> {
@@ -316,7 +316,7 @@ mod tests {
             found.refresh(&languages, typed);
             found.places.iter().filter_map(|at| languages.get(*at)).map(|l| l.id.clone()).collect()
         };
-        assert_eq!(found("hazi"), ["own-1"]);
+        assert_eq!(found("zomori"), ["own-1"]);
         assert!(found("deutsch").contains(&"de".to_string()) && found("ελλην").contains(&"el".to_string()));
         assert!(found("vi").contains(&"vi".to_string()) && found("  ").len() == languages.len());
     }
