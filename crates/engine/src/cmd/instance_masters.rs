@@ -194,20 +194,28 @@ fn add_for_each_master(s: &mut Session, v: &Value) -> Result<Value> {
     let mut made = Vec::with_capacity(indices.len());
     let mut added = Vec::with_capacity(indices.len());
     let mut warnings = Vec::new();
-    for (n, &i) in indices.iter().enumerate() {
+    for &i in &indices {
         let m = font.masters.get(i).ok_or_else(|| p.bad(format!("there is no master #{i}")))?;
         let name = if m.name.trim().is_empty() { m.id.clone() } else { m.name.clone() };
         let location: Vec<f64> = (0..axis_count).map(|a| design_value(&m.location, a)).collect();
         if font.instances.iter().any(|inst| !is_variable_setting(inst) && target::instance_name(inst) == name) {
             warnings.push(format!("another instance is already called `{name}`"));
         }
-        made.push(json!({"index": font.instances.len() + n, "name": name, "master": m.id}));
+        made.push((name.clone(), m.id.clone()));
         added.push(Instance { name, location, ..Instance::default() });
     }
-    s.edit("Add Instance for Each Master", |font| {
-        Arc::make_mut(&mut font.instances).extend(added);
-        Ok(())
+    let places = s.edit("Add Instance for Each Master", |font| {
+        let mut places: Vec<usize> = Vec::with_capacity(added.len());
+        for inst in added {
+            let at = super::instances::place_in_order(font, &inst.location);
+            // One that goes before others moves them on.
+            places.iter_mut().filter(|place| **place >= at).for_each(|place| *place = place.saturating_add(1));
+            Arc::make_mut(&mut font.instances).insert(at, inst);
+            places.push(at);
+        }
+        Ok(places)
     })?;
+    let made: Vec<Value> = made.iter().zip(places).map(|((name, id), at)| json!({"index": at, "name": name, "master": id})).collect();
     Ok(json!({"instances": made, "warnings": warnings}))
 }
 
