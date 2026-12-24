@@ -166,6 +166,8 @@ layers.delete
 layers.rename
 layers.reorder
 layers.useAsMaster
+layers.addDrawingLayer
+layers.setDrawingGroup
 layers.rows
 layers.rowMenu
 layers.menuAction
