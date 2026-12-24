@@ -704,6 +704,7 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
         app.dialogs.open = None;
         return Ok(asked);
     }
+    crate::places::frame::notes::before_command(app, &command, &params);
     match app.session.execute(&command, &params) {
         Ok(result) => {
             if let Some((id, values)) = kept {

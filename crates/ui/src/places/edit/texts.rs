@@ -9,8 +9,9 @@
 //! | size, line spacing, weight, height lines, features, direction | [`Stack::look`] | none |
 //! | an offer comes, is replaced, goes | [`Stack::offer`], [`Stack::close`] | none |
 //!
-//! None of them changes the font: looking at a font leaves it unmodified. A save writes the texts into it
-//! ([`Stack::noted`]).
+//! None of them changes the font: looking at a font leaves it unmodified. The window notes the texts in it before a save
+//! and before the canvas goes ([`Stack::noted`]). Another canvas may show the same font: [`joined`] is the one rule for
+//! what the font holds then.
 
 use std::collections::BTreeMap;
 use std::ops::{Range, RangeInclusive};
@@ -328,6 +329,65 @@ impl Trial {
     }
 }
 
+/// A text the font held when this canvas read it, or that this canvas noted in it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Known {
+    /// As the font holds it.
+    there: Value,
+    /// As [`Text::saved`] gives it while nobody changed it here.
+    here: Value,
+    /// Another canvas took it out of the font.
+    gone: bool,
+}
+
+fn list(value: &Value) -> &[Value] {
+    value.get("texts").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
+}
+
+/// The texts for a font to hold that holds `there`, from a canvas that has `mine` ([`Stack::kept`]) and knew `known`:
+///
+/// - what is new or changed here;
+/// - what is as it was here, unless another canvas took it out or changed it;
+/// - what the font has besides, which another canvas noted.
+///
+/// So a text that was changed on two canvases is there twice, and one that was taken out on one of them and left alone on
+/// the other is gone. The order is the one here. A word nobody wrote goes beside a text somebody did.
+pub fn joined(known: &[Known], mine: &Value, there: &Value) -> Value {
+    let here = |text: &Value| match known.iter().find(|known| known.here == *text) {
+        Some(known) => (!known.gone).then(|| known.there.clone()),
+        None => Some(text.clone()),
+    };
+    let mut texts: Vec<Value> = list(mine).iter().filter_map(here).collect();
+    for text in list(there) {
+        if !known.iter().any(|known| known.there == *text) && !texts.contains(text) {
+            texts.push(text.clone());
+        }
+    }
+    let written = |text: &Value| text.get("given").and_then(Value::as_bool) != Some(true);
+    if texts.iter().any(written) {
+        texts.retain(written);
+    }
+    json!({ "texts": texts })
+}
+
+/// Brings `known` up to date for a canvas that has `mine`, after a canvas noted `now` in a font that held `before`.
+pub fn follow(known: &mut Vec<Known>, mine: &Value, before: &Value, now: &Value) {
+    let (mine, before, now) = (list(mine), list(before), list(now));
+    for text in known.iter_mut() {
+        if now.contains(&text.there) {
+            text.gone = false;
+        } else if before.contains(&text.there) {
+            text.gone = true;
+        }
+    }
+    known.retain(|text| !text.gone || mine.contains(&text.here));
+    for text in mine.iter().filter(|text| now.contains(text)) {
+        if !known.iter().any(|known| known.here == *text) {
+            known.push(Known { there: text.clone(), here: text.clone(), gone: false });
+        }
+    }
+}
+
 /// The person's texts before a step, and how many undo steps the font had then.
 struct Step {
     texts: Vec<Rc<Text>>,
@@ -348,6 +408,8 @@ pub struct Stack {
     changed: bool,
     /// The texts are words the font is shown with until somebody writes ([`Stack::words`]).
     words: bool,
+    /// What the font is known to hold ([`joined`]).
+    pub known: Vec<Known>,
     trial: Option<Trial>,
     /// Moves with every change of what shows.
     pub revision: u64,
@@ -576,7 +638,8 @@ impl Stack {
         json!({ "texts": texts.collect::<Vec<_>>() })
     }
 
-    /// [`Stack::kept`] when the person changed something since the texts were read, for [`crate::places::Place::notes`].
+    /// [`Stack::kept`] when the person changed something since the texts were read, for [`crate::places::Place::notes`]:
+    /// also after the font took them, for it takes the same texts once.
     pub fn noted(&self) -> Option<Value> {
         self.changed.then(|| self.kept())
     }
@@ -618,24 +681,36 @@ impl Stack {
             offer.text.size = to;
         }
         for text in self.mine.iter_mut().filter(|text| text.size == from) {
+            let before = text.saved();
             Rc::make_mut(text).size = to;
+            for known in self.known.iter_mut().filter(|known| known.here == before) {
+                known.here = text.saved();
+            }
         }
         self.revision += 1;
     }
 
-    /// The texts differ from what the font has: the next save writes them.
+    /// The person changed the texts before they were read: they are noted in the font.
     pub fn unsaved(&mut self) {
         self.changed = true;
     }
 
     /// Takes texts as [`Stack::saved`] gives them: at the first pass over a font. The value is untrusted.
     pub fn read(&mut self, value: &Value, doc: &Doc) {
-        *self = Stack { made: self.made, revision: self.revision + 1, ..Stack::default() };
+        *self = Stack { made: self.made, revision: self.revision + 1, known: std::mem::take(&mut self.known), ..Stack::default() };
         for value in value.get("texts").and_then(Value::as_array).into_iter().flatten().take(MAX_TEXTS) {
             if let Some(mut text) = Text::read(value, doc, MAX_LETTERS.saturating_sub(self.letters())) {
                 text.id = self.name();
                 self.mine.push(Rc::new(text));
             }
         }
+    }
+
+    /// Takes the texts the font itself holds.
+    pub fn read_own(&mut self, value: &Value, doc: &Doc) {
+        self.read(value, doc);
+        // Those with words are the ones that were read, in this order.
+        let there = list(value).iter().filter(|text| text.get("text").is_some_and(Value::is_string));
+        self.known = there.zip(&self.mine).map(|(there, text)| Known { there: there.clone(), here: text.saved(), gone: false }).collect();
     }
 }

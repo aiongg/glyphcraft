@@ -85,6 +85,7 @@ pub fn switch(app: &mut GlyphCraftApp, on: bool) {
         app.places = Some(places);
     } else {
         frame::outside_command(app);
+        frame::notes::give(app);
         if let Some(places) = app.places.take() {
             frame::panels::leave(&places, &mut app.view);
             app.kept_places = Some(places.stored_value());
@@ -295,6 +296,7 @@ pub fn every_weight(app: &mut GlyphCraftApp, glyph: Option<&str>) -> Result<(), 
 fn with(app: &mut GlyphCraftApp, f: impl FnOnce(&mut Places, &mut GlyphCraftApp) -> Result<(), String>) -> Result<(), String> {
     let mut places = app.places.take().ok_or("the window with places is not shown (window.newWindow)")?;
     let out = f(&mut places, app);
+    places.give_left(app);
     app.places = Some(places);
     out
 }

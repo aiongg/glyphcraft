@@ -660,7 +660,9 @@ fn run_set(app: &mut GlyphCraftApp, st: &ActionsState) -> Result<Value, String> 
     let layers = scope_layers(app, st.scope, st.layers, &glyphs)?;
     let mut set = set_macro(st);
     set.insert("title".into(), json!(st.set_title()));
-    app.session.execute("script.run", &json!({"macro": set, "glyphs": glyphs, "layers": layers})).map_err(|e| e.to_string())
+    let params = json!({"macro": set, "glyphs": glyphs, "layers": layers});
+    crate::places::frame::notes::before_command(app, "script.run", &params);
+    app.session.execute("script.run", &params).map_err(|e| e.to_string())
 }
 
 /// Writes the action set: as `name`.fcmacro in the Macros folder, or to `path`.
