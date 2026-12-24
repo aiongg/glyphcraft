@@ -596,6 +596,8 @@ segment with the Draw tool and `Alt` at the end of a Knife drag run it directly.
 
 Rule (`paths.directionConvention`): outer contours counter-clockwise, enclosed ones clockwise.
 
+- A closed path drawn or pasted wholly inside another becomes a hole in it, and is filled inside a hole
+  (`paths.insideIsHole`, our choice). Only the new path turns.
 - `path.makeNodeFirst` (node context menu): choose the start node of a closed path.
 - `path.reverseContours` (Path menu; context menu "Reverse Selected Contours" / "Reverse All
   Contours"): reverse every selected path; with no selection, every path on the layer.

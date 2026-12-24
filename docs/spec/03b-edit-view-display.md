@@ -475,6 +475,8 @@ gives no sizes):
   Selection.
 - A note's position is the top-left corner of its box; its handle is the box's top-right
   corner. The text wraps to the box width; the box grows with the text.
+- While a note is typed, Enter begins a line. Escape, Cmd+Enter and a click elsewhere end it and keep the text; that
+  click begins no other note. A note without text goes.
 - An arrow's position is its tip. Its angle runs counter-clockwise from the x axis and points
   from the tip to the tail; the tail is its handle. An arrow is 48 points long on screen at
   every zoom.
