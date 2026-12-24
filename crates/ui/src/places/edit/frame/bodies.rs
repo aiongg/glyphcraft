@@ -10,9 +10,8 @@ use serde_json::{Value, json};
 use super::super::Edit;
 use super::super::tool::TOOLS;
 use super::EditPanelWords;
-use super::panels::PanelDef;
 use crate::places::kit;
-use crate::places::tokens::{Look, font, gap, size};
+use crate::places::tokens::gap;
 use crate::places::{Place, PlaceCx, def, inset};
 
 /// Most steps the history lists in each direction.
@@ -88,17 +87,12 @@ pub fn history(_: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     }
 }
 
-/// A panel whose content is a place: what it is for, and the button that goes there.
-pub fn opens(ui: &mut Ui, panel: &PanelDef, place: &'static str, cx: &mut PlaceCx<'_>) {
+/// A panel whose content is a place: the button that goes there.
+pub fn opens(ui: &mut Ui, place: &'static str, cx: &mut PlaceCx<'_>) {
     let words = Env::of(ui).words::<EditPanelWords>();
     let Some(title) = def(place).map(|def| (def.title)(ui)) else { return };
     inset(ui, gap::L, |ui| {
         ui.add_space(gap::L);
-        let look = Look::of(ui);
-        let galley = ui.painter().layout(panel.purpose.to_string(), font(size::TEXT), look.quiet, ui.available_width().max(40.0));
-        let rect = ui.allocate_exact_size(galley.size(), egui::Sense::hover()).0;
-        ui.painter().galley(rect.min, galley, look.quiet);
-        ui.add_space(gap::M);
         if kit::button(ui, &words.go_to.as_str().replace("{place}", &title), true, true).clicked() {
             cx.go(place, Value::Null);
         }

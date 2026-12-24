@@ -205,7 +205,7 @@ fn a_version_is_kept_and_taken_back_in_every_weight() {
     enter_in_pane(&mut t, "X", "90");
     assert_ne!(points(&t, "n"), drawn);
     press(&mut t, "Version 1");
-    press(&mut t, "Go back to it");
+    press(&mut t, "Use this version");
     assert_eq!(points(&t, "n"), drawn);
     assert_eq!(layers(&t), 4, "what it was is a version now");
 }
@@ -216,7 +216,7 @@ fn a_letter_is_mirrored_and_moved_as_a_whole() {
     enter_in_pane(&mut t, "Y", "25");
     assert!(points(&t, "h").iter().all(|(_, y)| *y == 25.0 || *y == 525.0));
     let before = steps(&t);
-    press(&mut t, "Mirror left to right");
+    press(&mut t, "Mirror across");
     assert_eq!(steps(&t), before + 1);
 }
 
@@ -225,8 +225,8 @@ fn a_path_becomes_a_hole_and_a_line_in_every_weight() {
     let mut t = high("n");
     let corner = on_screen(&t, 50.0, 0.0);
     click(&mut t, corner);
-    press(&mut t, "Cut out of the letter");
-    press(&mut t, "Give it a thickness");
+    press(&mut t, "Cut out");
+    press(&mut t, "Add thickness");
     let font = t.app.session.font().unwrap();
     for layer in &font.glyph("n").unwrap().layers {
         let Some(Shape::Path(path)) = layer.shapes.first() else { panic!("no path at {}", layer.id) };
