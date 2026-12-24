@@ -14,11 +14,16 @@
 //! them. Their undo and the other shortcuts of the app reach the font as from the main window. Close and Close Tab are
 //! the exception: they close the window that has the keyboard ([`closes_window`]).
 //!
+//! A window that opens, or takes the size of its content just after, stands wholly on its screen ([`keep_on_screen`]).
+//! Afterwards the person may push it over the edge.
+//!
 //! Places are kept where the main window's is (`window.json`, handed over by [`keep_places`]).
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use craft::behavior::placement::Placement;
+use craft::host::target::WindowState;
 use craft::ui::contract::{BodyCx, SaveKey};
 use craft::ui::dialog::Dialog;
 use craft::ui::runtime::commands::{CommandRef, FireSource};
@@ -39,6 +44,9 @@ const CLOSE_TAB: &str = "view.closeTab";
 const PANEL_MIN: Vec2 = vec2(200.0, 140.0);
 /// Where a tool window's corner stands in the main window at first, as shares of its width and height.
 const TOOL_CORNER: Vec2 = vec2(0.24, 0.16);
+
+/// How long after it opened a window is moved onto the screen when it grows, in seconds.
+const SETTLES: f64 = 1.5;
 
 type Places = Arc<Mutex<Store>>;
 
@@ -197,6 +205,45 @@ pub fn closes_window(app: &GlyphCraftApp, command: &CommandRef, source: FireSour
         }
     }
     app.dialogs.modal
+}
+
+/// Each window beside the main one: when it opened, and the size it was last looked at with.
+type Opened = HashMap<ViewportId, (f64, Vec2)>;
+
+/// After the main window's pass: brings the windows that just opened wholly onto their screen, so that the cross of each
+/// is in reach. Nothing is known of the size of a window's content before it shows.
+pub fn keep_on_screen(ctx: &Context) {
+    let host = WindowHost::of(ctx);
+    if !host.positions_reported() {
+        return;
+    }
+    let id = Id::unique("glyphcraft.windowsOpened");
+    let last: Opened = ctx.data(|data| data.get_temp(id)).unwrap_or_default();
+    let (now, open) = ctx.input(|i| (i.time, i.raw.viewports.keys().copied().filter(|id| *id != ViewportId::ROOT).collect::<Vec<_>>()));
+    let mut seen = Opened::new();
+    for window in open {
+        let Some(facts) = host.facts(window) else { continue };
+        let outer = facts.outer.unwrap_or(facts.inner);
+        let (since, size) = last.get(&window).copied().unwrap_or((now, Vec2::ZERO));
+        seen.insert(window, (since, outer.size()));
+        if facts.state != WindowState::Normal || now - since > SETTLES || size == outer.size() {
+            continue;
+        }
+        let screen = host.monitor_of(window).or_else(|| host.monitor_of(ViewportId::ROOT)).zip(facts.scale);
+        if let Some(to) = screen.and_then(|(screen, scale)| onto(outer, screen.work_points_at(scale))) {
+            host.set_outer(window, to);
+        }
+    }
+    ctx.data_mut(|data| data.insert_temp(id, seen));
+}
+
+/// Where a window at `outer` goes to stand wholly on `screen`, no larger than it; `None` when it does already.
+fn onto(outer: Rect, screen: Rect) -> Option<Rect> {
+    if screen.expand(1.0).contains_rect(outer) {
+        return None;
+    }
+    let size = outer.size().min(screen.size());
+    Some(Rect::from_min_size(outer.min.clamp(screen.min, screen.max - size), size))
 }
 
 /// After the main window's pass: notes whether a dialog waits for an answer, in whichever window it stands.
