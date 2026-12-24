@@ -165,7 +165,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Sync Style Linking",
             [],
             None,
-            "{dryRun?: bool = false} sets the style linking of each static instance from its style name: Bold, Italic and Bold Italic are linked to Regular with their Bold and Italic flags; Regular has neither flag and no link; another style with the word Italic is the italic of the style without that word, and keeps a Bold flag set by hand; the other styles are left as they are. A link is made only to a static instance the font exports; without one the instance keeps the link it has. The compiler derives fsSelection, macStyle and the subfamily name from these settings. One undo step → {changed: [{scope: \"instance\", target, field: \"isBold\"|\"isItalic\"|\"linkStyle\", old, new}], dryRun}",
+            "{dryRun?: bool = false} sets the style linking of each static instance from its style name: Bold, Italic and Bold Italic are linked to Regular with their Bold and Italic flags; Regular has neither flag and no link; a style named after another one with the word Bold added, such as Bold Condensed beside Condensed, is the bold of that one; another style with the word Italic is the italic of the style without that word, and keeps a Bold flag set by hand; the other styles are left as they are. A link is made only to a static instance the font exports; without one the instance keeps the link it has. The compiler derives fsSelection, macStyle and the subfamily name from these settings. One undo step → {changed: [{scope: \"instance\", target, field: \"isBold\"|\"isItalic\"|\"linkStyle\", old, new}], dryRun}",
             has_doc,
             sync_style_linking
         ),
@@ -514,10 +514,13 @@ fn recommended_link(name: &str, inst: &Instance, styles: &[&str]) -> Option<(boo
     let base = words.iter().filter(|w| **w != "Italic").copied().collect::<Vec<_>>().join(" ");
     let kept = || inst.link_style.clone().filter(|l| !l.is_empty());
     let link_to = |style: &str| styles.contains(&style).then(|| style.to_string()).or_else(kept);
+    // `Bold Condensed` is the bold of `Condensed`; `Extra Bold` is one only of a style called `Extra`.
+    let lighter = words.iter().filter(|w| !matches!(**w, "Bold" | "Italic")).copied().collect::<Vec<_>>().join(" ");
     match (base.as_str(), italic) {
         ("Regular", false) => Some((false, false, None)),
         ("Bold", _) => Some((true, italic, link_to("Regular"))),
         ("" | "Regular", true) => Some((false, true, link_to("Regular"))),
+        _ if words.contains(&"Bold") && styles.contains(&lighter.as_str()) => Some((true, italic, Some(lighter))),
         (_, true) if inst.is_bold => Some((true, true, kept())),
         (other, true) => Some((false, true, link_to(other))),
         _ => None,
@@ -1013,6 +1016,10 @@ mod tests {
         assert_eq!(recommended_link("Medium Italic", &plain, &styles), Some((false, true, Some("Medium".into()))));
         assert_eq!(recommended_link("Regular", &plain, &styles), Some((false, false, None)));
         assert_eq!(recommended_link("Medium", &plain, &styles), None, "other styles keep their settings");
+        let wide = ["Regular", "Bold", "Condensed", "Bold Condensed", "Extra Bold"];
+        assert_eq!(recommended_link("Bold Condensed", &plain, &wide), Some((true, false, Some("Condensed".into()))));
+        assert_eq!(recommended_link("Condensed Bold Italic", &plain, &wide), Some((true, true, Some("Condensed".into()))));
+        assert_eq!(recommended_link("Extra Bold", &plain, &wide), None, "it is the bold of nothing");
         let hand = Instance { is_bold: true, link_style: Some("Light Italic".into()), ..Instance::default() };
         assert_eq!(recommended_link("Semibold Italic", &hand, &styles), Some((true, true, Some("Light Italic".into()))));
     }

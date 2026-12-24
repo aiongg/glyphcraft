@@ -14,7 +14,7 @@ use glyphcraft_engine::cmd::variation_tools::merge_fonts;
 use glyphcraft_interp::designspace::Designspace;
 use glyphcraft_interp::doc_rules::document_rules;
 use glyphcraft_interp::params::{AxisLocationEntry, set_axis_location, set_axis_mappings};
-use glyphcraft_model::axes::master_user_value;
+use glyphcraft_model::axes::{instance_class_value, master_user_value};
 use glyphcraft_model::plist::{Number, Str, Value as Plist};
 use glyphcraft_model::{Axis, AxisRule, Component, Family, Font, Glyph, GlyphTable, Instance, Layer, LocationLabel, Params, Path, Shape, Target};
 use serde_json::{Value, json};
@@ -260,6 +260,27 @@ fn add_variation_copies_a_master_onto_a_new_axis_in_one_undo_step() {
     );
     assert!(e.contains("commands[0]"), "{e}");
     refused(&mut s, "font.addVariation", json!({"axis": "wdth", "location": 0}));
+}
+
+/// The others go to the usual place of the axis, and the copy is a style like them.
+#[test]
+fn add_variation_places_the_other_masters_and_makes_the_copy_a_style() {
+    let mut s = session(two_masters(40.0, 160.0));
+    run(&mut s, "font.instance.add", json!({"styleName": "Regular", "axes": {"wght": 40}, "weightClass": 350}));
+    let undo = s.doc().unwrap().history.undo.len();
+    let wdth = json!({"axis": {"tag": "wdth", "name": "Width"}, "start": 100, "location": 75, "name": "Condensed", "style": true});
+    run(&mut s, "font.addVariation", wdth.clone());
+    let f = s.font().unwrap();
+    assert_eq!(f.masters.iter().map(|m| m.location[1]).collect::<Vec<_>>(), [100.0, 75.0, 100.0]);
+    let styles: Vec<_> = f.instances.iter().map(|i| (i.name.as_str(), i.location.clone(), instance_class_value(i, "wght"))).collect();
+    assert_eq!(styles, [("Regular", vec![40.0, 100.0], 350.0), ("Condensed", vec![40.0, 75.0], 350.0)]);
+    assert_eq!(instance_class_value(&f.instances[1], "wdth"), 75.0);
+    assert_eq!(s.doc().unwrap().history.undo.len(), undo + 1);
+
+    // A font without styles writes every master: with one for the copy alone the others would be left out.
+    let mut s = session(two_masters(40.0, 160.0));
+    run(&mut s, "font.addVariation", wdth);
+    assert_eq!(s.font().unwrap().instances.len(), 3);
 }
 
 /// The external coordinates of the masters on the axis `i`, in master order.
