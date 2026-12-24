@@ -39,7 +39,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Zoom to Active Layer",
         &["View"],
         Some("Cmd+0"),
-        "{} fit the descender-to-ascender span of the edited glyph in the window; in the window with places, back to the usual view of the place that has the keys",
+        "{} fit the descender-to-ascender span of the edited glyph in the window; in the window with places, back to the usual view of the place that has the keys; in Edit the held letter, and all texts when it fills the canvas already",
     ),
     window(
         "view.zoomToActualSize",
