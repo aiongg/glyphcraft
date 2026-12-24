@@ -391,6 +391,7 @@ fn location(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, at: &At, name: &str,
         for (nth, axis) in font.axes.iter().enumerate() {
             let name = axis_names::called(ui, &axis.tag, &axis.name);
             let now = at.value(font, |m| glyphcraft_model::axes::design_value(&m.location, nth));
+            let room = row(ui, &name);
             let field = Number::new(&name, now).off(at.master.is_none());
             if let Some(turn) = salted(ui, ("axis", nth), |ui| field.show(ui, room)) {
                 let (master, tag) = (json!([{ "id": at.master }]), axis.tag.as_str());
