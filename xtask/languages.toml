@@ -1,0 +1,51 @@
+# Languages of our own, for those the sources of glyphsets.toml have no letters for.
+#
+# `cargo xtask glyphsets --generate` reads this file after CLDR and the Google Fonts language data and puts the
+# entries into crates/glyphdata/data/sets.bin beside theirs. A source that has a language with the same id wins, and
+# the generator then says that the entry here can go; it also names the languages a source has under another id for the
+# same language and script.
+#
+# The letters are facts taken from public descriptions of the spelling, named in `source` and in docs/references.md;
+# no text, table or list is copied (docs/clean-room.md). Write the lowercase letters: the generator adds the capitals.
+#
+#   id           language tag (BCP 47), the same as that of the word list in crates/engine-core/data/words if there is one
+#   name         English name
+#   own_name     its name in the language itself
+#   script       script id of the glyph database (latin)
+#   letters      between spaces; a letter of several characters stands as it is written, composed as far as Unicode can (NFC)
+#   digraphs     letters written with several others (optional)
+#   marks        marks that go on any letter; those of the letters above are found by themselves (optional)
+#   extra        letters used now and then, in the same form (optional)
+#   figures, punctuation   the signs between spaces (optional)
+#   source       the descriptions the letters come from
+#
+# How many people use a language comes from CLDR alone: a count for the language in this script, or none.
+
+[[language]]
+id = "nan-Latn-pehoeji"
+name = "Taiwanese (Pe̍h-ōe-jī)"
+own_name = "Tâi-gí"
+script = "latin"
+# Five marks for the tones, on the six vowels and on m and n, which can stand for a whole syllable (n before g). The
+# vertical line above (U+030D) marks syllables that end in a stop, the dot above right (U+0358) makes a vowel of its own
+# out of o, and the raised n (U+207F) says that a vowel is nasal.
+letters = """
+a á à â ā a̍
+e é è ê ē e̍
+i í ì î ī i̍
+o ó ò ô ō o̍
+o͘ ó͘ ò͘ ô͘ ō͘ o̍͘
+u ú ù û ū u̍
+m ḿ m̂ m̄ m̍
+n ń ǹ n̂ n̄ n̍
+b c g h j k l p s t ⁿ
+"""
+digraphs = "ch chh kh ng ph th"
+# m with a grave is part of the system but stands in no common word; the rest are for foreign names.
+extra = "m̀ d f q r v w x y z"
+figures = "0 1 2 3 4 5 6 7 8 9"
+punctuation = "- , . ; : ! ? ( ) ' \""
+source = [
+    "Alvin Lin, Writing Taiwanese, Sino-Platonic Papers 89 (1999), the summary of church romanization at its end: consonants, vowels, tone marks",
+    "ISO/IEC JTC1/SC2/WG2 N2507 = L2/02-348 (2002), a proposal for Unicode: which letters carry which marks, the dot above right, the raised n",
+]

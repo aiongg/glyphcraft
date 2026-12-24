@@ -30,11 +30,8 @@ fn every_list_holds_the_letters_of_its_language_and_no_others() {
     for list in built_in() {
         assert!((60..=120).contains(&list.words.len()), "{}: {} words", list.name, list.words.len());
         assert_eq!(list.words.iter().collect::<BTreeSet<_>>().len(), list.words.len(), "{}: a word stands twice", list.name);
-        // The language data has no Taiwanese in Latin letters.
-        let Some(language) = languages.iter().find(|l| l.id == list.id) else {
-            assert_eq!(list.id, "nan-Latn-pehoeji");
-            continue;
-        };
+        let language = languages.iter().find(|l| l.id == list.id);
+        let language = language.unwrap_or_else(|| panic!("{}: the language data has no {} (xtask/languages.toml)", list.name, list.id));
         let letters: BTreeSet<char> = language.characters.iter().filter_map(|c| char::from_u32(*c)).collect();
         for word in &list.words {
             let foreign: String = word.chars().filter(|c| !letters.contains(c) && !['-', '\u{2019}'].contains(c)).collect();
