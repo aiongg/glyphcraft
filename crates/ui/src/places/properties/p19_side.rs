@@ -223,10 +223,11 @@ impl Form {
                 }
                 None => one(ui),
             };
-            (done.turn, done.text) = Number::new(title, Some(here.now)).icon(icon).off(!kind.takes(*side)).show_text(ui, rect);
+            (done.turn, done.text) =
+                Number::new(title, Some(here.now)).key("\u{2190} \u{2192}").icon(icon).off(!kind.takes(*side)).show_text(ui, rect);
             let rect = one(ui);
             let sign = if linked { Icon::Chain } else { Icon::Unchain };
-            done.link = List::new(words.link.as_str(), Some(&now), &choices).icon(sign).off(*kind != Kind::Free).show(ui, rect);
+            done.link = List::new(words.link.as_str(), Some(&now), &choices).key("=").icon(sign).off(*kind != Kind::Free).show(ui, rect);
             done
         });
 

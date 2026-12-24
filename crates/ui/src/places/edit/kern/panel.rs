@@ -85,8 +85,8 @@ impl Kern {
             let line = panel::one(ui).shrink2(egui::vec2(part::SIDE, 0.0));
             let tabs = [
                 Segment::words(Tab::Pairs, words.pairs.as_str()),
-                Segment::words(Tab::Groups, words.groups_tab.as_str()),
-                Segment::words(Tab::Collisions, words.collisions.as_str()),
+                Segment::words(Tab::Groups, words.groups_tab.as_str()).key("G"),
+                Segment::words(Tab::Collisions, words.collisions.as_str()).key("A"),
             ];
             if let Some(tab) = panel::segments(ui, line, Some(self.tab), &tabs) {
                 self.finish(cx);
