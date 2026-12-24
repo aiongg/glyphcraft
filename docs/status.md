@@ -6,6 +6,13 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
 
 ## State of the tree
 
+- **UI.22 (cheap edits in UFO and designspace fonts): built.** The warning about what the file cannot hold
+  (`crates/engine/src/cmd/format_warnings.rs`) is worked out from the glyphs and the kerning a command changed. In Newsreader
+  (designspace, 9 masters, release build) a one-glyph edit or a kerning pair takes 2 to 3 ms, against 320 to 390 ms for a
+  comparison of the whole reports. Still about 270 to 290 ms there: an edit that does lose something (its warning is worded from the
+  whole fonts) and an edit of font-level data (masters, global guides, font info), both through the trial save in
+  `crates/io-ufo/src/ownkeys.rs` (`carried`). In a font of 22,000 glyphs a new glyph or a global guide takes about 220 ms in any
+  format; why is not looked into.
 - **The window (UI.1 to UI.14, on craft-libs 8f2543c): the technical base for a redesign.** The owner wants a design pass
   over the whole window before outside users see it. What was built is in `ROADMAP.md`, Shipped so far.
   - Rules the code keeps: a dialog closes with Escape, its × and its cancel button (module doc of
