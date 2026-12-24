@@ -478,8 +478,8 @@ ref = "Edit View › Draw Tool"
 status = "handbook"
 notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 22:56–23:12 and 29:57–30:03: clicks place corner nodes joined by straight segments, a drag places a node with two handles and a curved segment, and a click on the first node closes the path, which then fills. Not shown: the Alt, Cmd and Space drag variants, opening a closed path at a node, Shift+click on a segment. At 22:57 a click on another path's segment starts the new line there; whether that also inserts a node into the clicked path is not visible (03a open question 3). GlyphCraft follows the handbook for the gestures not shown (documented, not yet observed)."
 guesses = [
-  "A click on a segment places the new node on the segment and leaves the clicked path alone (03a question 3).",
-  "Shift+click on a segment inserts at an extremum or inflection even while drawing.",
+  "A click on a segment adds a node to the clicked path at that place, in the window with places in every weight; while a path is being drawn, the click places its next node on the segment and leaves the clicked path alone (03a question 3).",
+  "Shift+click on a segment inserts at an extremum or inflection even while drawing; a segment that has neither takes a plain click.",
   "A click on an open end continues that path, and while drawing joins the two paths.",
   "A missing handle of a curved segment lies a third of the way from its node to the other handle.",
   "Shift keeps nodes and handles to 45° steps (03a question 4).",

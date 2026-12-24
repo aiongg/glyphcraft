@@ -208,7 +208,7 @@ In this order:
 3. The tools of the rail, V P N O R T S K H, in every tool that does not type. No tool takes these for something else.
 4. The tool (`Tool::key`). The other keys of the rail (`Button::late`: L, X, E and those with Shift) come after it, but
    before it while one draws. A plain key pressed again takes the other tool of a button that stands for two.
-5. Escape goes to Select, then lets go of the chosen points, then of the letter (`Place::let_go`), and never leaves Edit.
+5. Escape goes to Select, then lets go of the chosen points, closes the strip, and lets go of the letter (`Place::let_go`), and never leaves Edit.
    `/` goes to the search of the letters.
 6. The window: 1 to 9 for the weights, `\`, the keys of places.
 
@@ -235,6 +235,9 @@ nothing while one drags. "All marks there" at the eye (`view.showMarkCloud`) sho
 
 **A letter asked for** opens as itself: where the font's features take it apart or give it another form, the text offered
 for it shows its letters unshaped (`Text::plain`) until somebody writes in it.
+
+**Every weight of a letter** (Show All Masters, `Canvas::offer_weights`) is an offered text too: one line for each weight of
+the row that has a drawing, with the weight's name behind it. The person's texts stay.
 
 
 Today's canvas reads the app's one `ViewState`: a camera, a letter, a master, a text, a tool, a selection. Edit lends it
