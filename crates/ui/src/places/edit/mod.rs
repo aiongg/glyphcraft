@@ -1160,13 +1160,22 @@ impl Canvas {
         }
     }
 
-    /// A letter that is not drawn yet: its sign, pale, as in the lists of letters, and the sides of the held one. They
-    /// show where the drawing goes and are no part of it.
+    /// A letter that is not drawn yet: its sign, pale, as in the lists of letters, or its number or name where the window's
+    /// font has no sign for it, and the sides of the held one. They show where the drawing goes and are no part of it.
     fn paint_undrawn(&self, painter: &Painter, look: &Look, (line, letter): (&Line, &Letter), stage: &Stage, held: bool) {
         let width = letter.drawn.width;
         if let Some(sign) = cell::sign(&line.view.doc, &letter.name) {
             let (foot, size) = (stage.point(width / 2.0, 0.0), cell::sign_size(&line.view, &sign, stage.scale));
             cell::put_sign(painter, &sign, foot, size, f32::INFINITY, look.pale);
+        } else if !no_picture(line, letter)
+            && !cell::is_blank(&line.view, &letter.name)
+            && let Some(told) = cell::told(&line.view.doc, &letter.name)
+        {
+            // Within the room of the letter. One without a width has that of a character the font lacks.
+            let em = line.view.em() as f32 * stage.scale;
+            let most = if width > 0.0 { width as f32 * stage.scale } else { em / 2.0 };
+            let size = cell::sign_size(&line.view, &told, stage.scale);
+            cell::put_sign(painter, &told, stage.point(width / 2.0, 0.0), size, most, look.pale);
         }
         if held {
             let y = |y: f64| self.eye.to_screen((0.0, y).into()).y;

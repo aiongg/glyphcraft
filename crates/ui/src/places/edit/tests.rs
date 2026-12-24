@@ -1835,3 +1835,32 @@ fn letters_the_font_lacks_are_added_from_the_text() {
         assert_eq!(written(&t), [text], "the text is as it was typed");
     }
 }
+
+/// Every letter of a text that is there and not drawn is told of: by its sign, by the number of a character the window's
+/// font does not have, or by its name when it has no character. A space stays empty.
+#[test]
+fn a_letter_that_is_not_drawn_is_told_of_in_the_text() {
+    // The glyph, its character, how it is written in the text, and what stands there.
+    for (name, code, text, told) in [
+        ("p", Some("0070"), "p", Some("p")),
+        ("acutecomb", Some("0301"), "\u{301}", Some("U+0301")),
+        ("dotaboverightcomb", Some("0358"), "\u{358}", Some("U+0358")),
+        ("n.alt", None, "/n.alt ", Some("n.alt")),
+        ("space", Some("0020"), " ", None),
+    ] {
+        let mut s = font();
+        if s.font().unwrap().glyph(name).is_none() {
+            s.execute("glyph.newGlyph", &json!({"name": name})).unwrap();
+        }
+        if let Some(code) = code {
+            s.execute("glyph.setUnicodes", &json!({"glyphs": [name], "unicodes": [code]})).unwrap();
+        }
+        let mut t = edit_of(noted(s, &format!("n{text}h"), 100.0));
+        t.frames.screen(vec2(1440.0, 900.0));
+        t.frames(6);
+        let paper = Rect::from_min_max(pos2(290.0, 110.0), pos2(1180.0, 740.0));
+        let there = crate::places::testing::written(&t, paper);
+        let wanted = told.unwrap_or("U+0020");
+        assert_eq!(there.iter().any(|run| run == wanted), told.is_some(), "{name}: {there:?}");
+    }
+}
