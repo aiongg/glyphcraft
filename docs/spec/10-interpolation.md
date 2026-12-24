@@ -61,6 +61,10 @@ Rules:
   non-linear is an export-time mapping (section 10).
 - Internal and external coordinates coincide unless Axis Location or Axis Mappings is present
   (`axes.internalVersusExternal`).
+- A designspace states a range for each axis, in external values. A master an edit puts outside it
+  widens it, in the same undo step; so does a static instance the masters reach. The range never
+  gets smaller, its default stays, and opening or saving a document does not change it
+  (`font.master.setAxisLocation`; our choice).
 
 Adding an axis gives every master, instance, virtual master and special layer a slot for it. The
 chapter does not say which value existing objects receive.

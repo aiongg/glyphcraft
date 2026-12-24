@@ -784,7 +784,9 @@ impl Session {
     /// Changes the active font as one undo step. `f` edits a private copy (glyphs it does not
     /// touch stay shared with the snapshot). The copy replaces the font only if `f` succeeds and
     /// the result passes the model's checks, so a failed edit leaves nothing behind. An edit that
-    /// leaves the font as it was makes no undo step and does not count as a change. Inside
+    /// leaves the font as it was makes no undo step and does not count as a change. A stated axis
+    /// range takes in the masters and instances the edit put outside it
+    /// (`glyphcraft_model::axes::widen_stated_ranges`), in the same step. Inside
     /// `command.batch` the step is not pushed: the batch makes one step of all its edits.
     pub fn edit<T>(&mut self, label: &str, f: impl FnOnce(&mut Font) -> Result<T>) -> Result<T> {
         self.edit_renaming(label, |font, _| f(font))
@@ -804,6 +806,7 @@ impl Session {
         let mut renames = Vec::new();
         let out = f(&mut next, &mut renames)?;
         cmd::color_layers_follow_master(&mut next, &doc.font);
+        glyphcraft_model::axes::widen_stated_ranges(&mut next, &doc.font);
         if next.same_as(&doc.font) {
             return Ok(out);
         }
