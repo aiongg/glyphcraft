@@ -1673,17 +1673,15 @@ fn the_eye_turns_things_on_the_canvas_on_and_off() {
     assert!(open(&mut t));
 }
 
-/// The buttons at the right end are those of every tool. The grid is a setting of the font and comes back as wide as it was.
+/// The buttons at the right end are those of every tool. Snap to Grid is off, as the grid is a setting of the font.
 #[test]
 fn the_bar_ends_with_the_same_buttons_for_every_tool() {
     let mut t = edit();
     t.ok("engine.execute", json!({"command": "font.settings.set", "params": {"gridSpacing": 5}}));
     t.frames(2);
-    let grid = |t: &TestApp| t.app.session.font().unwrap().info.settings.grid_length;
-    press(&mut t, "Snap to Grid");
-    assert_eq!(grid(&t), Some(0.0));
-    press(&mut t, "Snap to Grid");
-    assert_eq!(grid(&t), Some(5.0));
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let grid = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Snap to Grid").expect("the button");
+    assert_eq!(grid["enabled"], false, "it would change the font");
     let at = rect(&mut t, "Snap to Outlines");
     press(&mut t, "Snap to Outlines");
     assert!(!t.app.tools.options.snap);
