@@ -746,3 +746,19 @@ fn a_combination_follows_anchors_given_elsewhere() {
     assert_eq!(found(&mut t, "Add anchor"), None);
     element(&mut t, "All marks above");
 }
+
+/// H has its place for the marks of capitals: the acute that does not sit there does not ask for another one, its form for
+/// capitals is named. A letter without any place is asked for the usual one, not for the first by name.
+#[test]
+fn a_capital_with_a_place_for_capital_marks_is_asked_for_no_other() {
+    let mut t = window();
+    give(&mut t, "H", "UCtop", 300.0, 700.0);
+    mark(&mut t, "acutecomb", "_top", 100.0, 500.0);
+    give(&mut t, "acutecomb", "_mid", 100.0, 300.0);
+    mark(&mut t, "acutecomb.case", "_UCtop", 100.0, 700.0);
+    go(&mut t, json!({"place": "marks"}));
+    let (_, known) = known(&t);
+    let lack = |letter: &str| known.lack(&letter.into(), &"acutecomb".into()).map(|(g, s)| format!("{g} {s}"));
+    assert_eq!((lack("H"), lack("o").as_deref()), (None, Some("o top")));
+    assert_eq!((known.form_for("H", "acutecomb").as_deref(), known.form_for("o", "acutecomb")), (Some("acutecomb.case"), None));
+}

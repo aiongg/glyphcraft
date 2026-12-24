@@ -86,13 +86,16 @@ impl Marks {
     }
 
     /// The mark has nowhere to sit: which anchor is missing on what, and the way to give it. When none is, the features leave
-    /// the two out.
+    /// out the two, or the form of the mark that sits on the letter.
     pub(super) fn no_place(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, known: &Known, loose: Option<(Arc<str>, Arc<str>)>, words: &MarksWords) {
         let lack = loose.as_ref().and_then(|(letter, mark)| known.lack(letter, mark));
         let (mut give, mut features) = (false, false);
         inset(ui, gap::L, |ui| {
             let Some((glyph, spot)) = &lack else {
-                let pair = loose.as_ref().map(|(letter, mark)| format!("{} + {}", self.name(known, letter, cx), self.name(known, mark, cx)));
+                let pair = loose.as_ref().map(|(letter, mark)| {
+                    let form = known.form_for(letter, mark);
+                    format!("{} + {}", self.name(known, letter, cx), form.as_ref().unwrap_or(mark))
+                });
                 fact(ui, Icon::Warning, words.no_rule.as_str(), "");
                 note(ui, &pair.unwrap_or_default());
                 features = kit::button(ui, words.to_features.as_str(), true, true).clicked();
@@ -182,7 +185,7 @@ impl Marks {
             if let Some(name) = &there {
                 fact(ui, Icon::Joined, name, "");
                 draw = kit::button(ui, words.draw.as_str(), true, true).clicked();
-            } else if ready.is_some() && shape.state == State::Sits {
+            } else if ready.is_some() && matches!(shape.state, State::Sits | State::Loose) {
                 build = kit::button(ui, words.build_one.as_str(), true, true).clicked();
             }
         });

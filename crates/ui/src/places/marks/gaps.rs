@@ -184,6 +184,8 @@ fn lacking_in(known: &Known, shape: &Shape, letter: &Arc<str>, mark: &Arc<str>) 
         // Worn by the letter itself: another of its drawings lacks the place. Else the font shows the letter as
         // something that has it.
         Some(Some(wearer)) => (wearer == letter).then(|| Arc::clone(letter)),
+        // A form of the mark sits there: the font lacks a rule, not a place.
+        Some(None) if known.form_for(letter, mark).is_some() => None,
         // The place goes to the glyph that shows, which may be the letter without its dots.
         Some(None) => shape.letter(known).filter(|shown| *shown == letter || known.lack(shown, mark).is_some()).cloned(),
         // Letter and mark are one drawing, which says nothing of the other marks.

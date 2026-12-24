@@ -97,7 +97,7 @@ fn advance(font: &Font, weight: &Weight, name: &str) -> f64 {
 }
 
 /// The name of a glyph without its forms: `uni0650` for `uni0650.small`.
-fn stem(name: &str) -> &str {
+pub(super) fn stem(name: &str) -> &str {
     name.split_once('.').map_or(name, |(stem, _)| if stem.is_empty() { name } else { stem })
 }
 

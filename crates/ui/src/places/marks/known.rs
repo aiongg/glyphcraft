@@ -20,6 +20,7 @@ use glyphcraft_model::glyphdata::{GeneralCategory, GlyphData, SubCategory};
 use glyphcraft_model::{Font, Shape};
 
 use super::ready::{apart, general, pictures_marks};
+use super::shaped::stem;
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::{Entry, Kind, Order};
@@ -445,7 +446,8 @@ impl Known {
     }
 
     /// Why the mark `mark` does not sit on `letter`: the glyph that lacks a place in one of its drawings, and which. `None`
-    /// when both have one in all.
+    /// when both have one in all, or when a form of the mark sits there ([`Known::form_for`]). Of several places the letter
+    /// could get, it is one the letter has in some drawing, else a usual one for it, else the one most marks sit at.
     pub fn lack(&self, letter: &Arc<str>, mark: &Arc<str>) -> Option<(Arc<str>, Arc<str>)> {
         let mut own: Vec<Arc<str>> = self.places(mark).into_iter().filter(|n| n.len() > 1 && n.starts_with('_')).collect();
         own.sort();
@@ -462,8 +464,22 @@ impl Known {
         if let Some((own, _)) = pairs.iter().find(|(_, at)| on.contains(*at)) {
             return Some((Arc::clone(mark), (*own).clone()));
         }
-        let (_, at) = pairs.iter().find(|(_, at)| some.contains(*at)).or_else(|| pairs.first())?;
+        if self.form_for(letter, mark).is_some() {
+            return None;
+        }
+        let usual = default_anchor_names(&self.font, &self.data, letter);
+        let sitting = |own: &str| self.marks.iter().filter(|m| self.places(m).contains(own)).count();
+        let rank = |(own, at): &&(&Arc<str>, &str)| (some.contains(*at), usual.iter().any(|u| *u == **at), sitting(own));
+        let (_, at) = pairs.iter().rev().max_by_key(rank)?;
         Some((Arc::clone(letter), Arc::from(*at)))
+    }
+
+    /// The form of `mark` that has a place on `letter`, as `acutecomb.case` on E. Where the mark itself has none, the font
+    /// lacks a rule that takes the form instead.
+    pub fn form_for(&self, letter: &str, mark: &str) -> Option<Arc<str>> {
+        let on = self.everywhere(letter);
+        let sits = |m: &str| self.everywhere(m).iter().filter_map(|n| n.strip_prefix('_')).any(|at| on.contains(at));
+        self.marks.iter().find(|m| ***m != *mark && stem(m) == stem(mark) && sits(m)).cloned()
     }
 
     /// The script a glyph belongs to; `None` for what every script uses.
