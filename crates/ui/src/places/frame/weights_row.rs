@@ -174,7 +174,13 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
             let near = |i: &usize| (at(spread(*i)) - p.x).abs();
             picked = (first..first + fit).min_by(|a, b| near(a).total_cmp(&near(b)));
         }
-        ui.data_mut(|d| if axis.dragged() { d.insert_temp(axis_id, first) } else { d.remove::<usize>(axis_id) });
+        ui.data_mut(|d| {
+            if axis.dragged() {
+                d.insert_temp(axis_id, first);
+            } else {
+                d.remove::<usize>(axis_id);
+            }
+        });
         picked
     });
     if let Some(Some(weight)) = picked {
