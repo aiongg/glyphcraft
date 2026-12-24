@@ -9,6 +9,7 @@
 //! private-use code point of plane 15 or 16, kept in [`PreviewFont::private_use`] beside the
 //! font, not in its `cmap`; `glyphcraft_shaping` reads them from there.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -139,26 +140,50 @@ pub fn layout_fonts_with(font: &Font, master: &str, options: &Options) -> Result
 }
 
 /// The glyphs of one master or instance after the export's glyph stages, and its compiled layout tables.
-struct Stages {
-    resolved: Resolved,
-    glyphs: Vec<ResolvedGlyph>,
-    glyph_order: Vec<String>,
-    layout: LayoutTables,
+pub(crate) struct Stages {
+    pub resolved: Resolved,
+    pub glyphs: Vec<ResolvedGlyph>,
+    pub glyph_order: Vec<String>,
+    pub layout: LayoutTables,
+    pub edits: crate::export_params::ExportEdits,
+    /// The source's filters changed its glyphs.
+    pub source_filtered: bool,
+}
+
+/// The glyphs of `font` (its source filters applied) at `target` as the export has them before their
+/// final order, with the font they come from.
+pub(crate) struct Prepared<'a> {
+    pub source: Cow<'a, Font>,
+    pub resolved: Resolved,
+    pub glyphs: Vec<ResolvedGlyph>,
+    pub edits: crate::export_params::ExportEdits,
+    pub options: Options,
+}
+
+impl<'a> Prepared<'a> {
+    pub fn new(font: &'a Font, target: &Target, options: &Options, warnings: &mut Vec<String>) -> Result<Self, CompileError> {
+        let (source, prepared) = crate::sources_at(font, target, options, warnings)?;
+        let mut resolved = crate::drawing::resolve(&prepared, target)?;
+        let options = crate::with_instance_feature_axes(options, font, target).into_owned();
+        crate::fill_glyph_data(&mut resolved, &options, warnings);
+        crate::info::expand_tokens(Some(&*source), &mut resolved, warnings);
+        let edits = crate::export_params::apply(Some(&*source), &mut resolved, warnings)?;
+        let glyphs = crate::preflight::run(std::mem::take(&mut resolved.glyphs), warnings)?;
+        Ok(Self { source, resolved, glyphs, edits, options })
+    }
 }
 
 impl Stages {
     fn run(font: &Font, target: &Target, options: &Options, gpos: bool) -> Result<Self, CompileError> {
+        Self::run_with(font, target, options, LayoutOptions { regenerate_automatic: false, gpos, ..Default::default() })
+    }
+
+    pub(crate) fn run_with(font: &Font, target: &Target, options: &Options, layout_options: LayoutOptions) -> Result<Self, CompileError> {
         font.check()?;
         let mut warnings = Vec::new();
         let filtered = crate::source_filters::apply(font, &mut warnings)?;
-        let font: &Font = &filtered;
-        let (source, prepared) = crate::sources_at(font, target, options, &mut warnings)?;
-        let mut resolved = crate::drawing::resolve(&prepared, target)?;
-        let options = crate::with_instance_feature_axes(options, font, target);
-        crate::fill_glyph_data(&mut resolved, &options, &mut warnings);
-        crate::info::expand_tokens(Some(&*source), &mut resolved, &mut warnings);
-        let edits = crate::export_params::apply(Some(&*source), &mut resolved, &mut warnings)?;
-        let glyphs = crate::preflight::run(std::mem::take(&mut resolved.glyphs), &mut warnings)?;
+        let source_filtered = matches!(filtered, Cow::Owned(_));
+        let Prepared { source, resolved, glyphs, edits, options } = Prepared::new(&filtered, target, options, &mut warnings)?;
         let glyphs = crate::order::final_order(glyphs, &resolved, crate::Flavour::TrueType, &mut warnings)?;
         crate::preflight::check_cmap(&glyphs)?;
         let data = crate::compile_glyph_data(&options);
@@ -174,15 +199,14 @@ impl Stages {
             variable: None,
             feature_axes: options.feature_axes.as_ref(),
         };
-        let layout_options = LayoutOptions { regenerate_automatic: false, gpos, ..Default::default() };
         let layout = crate::layout::build(&input, &layout_options, &mut warnings)?;
         let sources = edits.source_names();
         let glyph_order = glyphs.iter().map(|g| sources.get(g.name.as_str()).map_or_else(|| g.name.clone(), |s| (*s).to_string())).collect();
-        Ok(Self { resolved, glyphs, glyph_order, layout })
+        Ok(Self { resolved, glyphs, glyph_order, layout, edits, source_filtered })
     }
 
     /// The preview font of `kind`. A `GsubOnly` font lists its `GSUB` features only.
-    fn font(&self, master: &str, kind: PreviewKind) -> Result<PreviewFont, CompileError> {
+    pub(crate) fn font(&self, master: &str, kind: PreviewKind) -> Result<PreviewFont, CompileError> {
         let (bytes, private_use) = tables(&self.resolved, &self.glyphs, kind, &self.layout)?;
         let features = self
             .layout

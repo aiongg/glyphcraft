@@ -48,6 +48,7 @@ mod image_carry;
 pub mod interp_cache;
 pub mod io;
 pub(crate) mod linked;
+pub mod live_lines;
 pub mod log;
 pub mod macros;
 pub mod menu_layout;

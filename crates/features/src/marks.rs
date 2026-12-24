@@ -593,6 +593,13 @@ fn read_anchors(req: &MarkRequest, budget: &mut Budget, warnings: &mut Vec<Strin
     Ok(out)
 }
 
+/// Each glyph's anchors on the master as the writer reads them: what they are and their rounded places.
+pub(crate) fn points(req: &MarkRequest) -> Result<Vec<Vec<(AnchorKind, Point16)>>, FeatureError> {
+    let mut read = read_anchors(req, &mut Budget::new(req.limits.work), &mut Vec::new())?;
+    let glyphs = (0u16..).take(req.input.glyphs.len()).map(|i| read.remove(&GlyphId16::new(i)).unwrap_or_default());
+    Ok(glyphs.map(|list| list.into_iter().map(|a| (a.kind.clone(), a.point())).collect()).collect())
+}
+
 fn kind_index(kind: &AnchorKind) -> Option<usize> {
     match kind {
         AnchorKind::Ligature { index, .. } | AnchorKind::ComponentMarker(index) | AnchorKind::Caret(index) | AnchorKind::VCaret(index) => {

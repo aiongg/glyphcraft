@@ -45,14 +45,20 @@ pub(crate) fn glyphs<'a>(
     sources: &std::collections::HashMap<&'a str, &'a str>,
     gdef: Option<&BTreeMap<GlyphId16, GlyphClass>>,
 ) -> Vec<KernGlyph<'a>> {
-    order
-        .iter()
-        .enumerate()
-        .map(|(i, g)| {
+    glyphs_at(order.iter().enumerate().map(|(i, g)| (u16::try_from(i).ok(), g)), sources, gdef)
+}
+
+/// [`glyphs`] of a few glyphs, each with its glyph id.
+pub(crate) fn glyphs_at<'a>(
+    glyphs: impl Iterator<Item = (Option<u16>, &'a ResolvedGlyph)>,
+    sources: &std::collections::HashMap<&'a str, &'a str>,
+    gdef: Option<&BTreeMap<GlyphId16, GlyphClass>>,
+) -> Vec<KernGlyph<'a>> {
+    glyphs
+        .map(|(id, g)| {
             let mark = match gdef {
                 Some(classes) => {
-                    let gid = u16::try_from(i).ok().map(GlyphId16::new);
-                    let is_mark = gid.and_then(|gid| classes.get(&gid)) == Some(&GlyphClass::Mark);
+                    let is_mark = id.map(GlyphId16::new).and_then(|gid| classes.get(&gid)) == Some(&GlyphClass::Mark);
                     is_mark.then(|| spacing(g))
                 }
                 None => mark(g),

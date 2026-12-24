@@ -88,6 +88,22 @@ pub struct LayoutOptions {
     /// ([`glyphcraft_fea::CompileRequest::debug_lookups`]). The generated kerning and mark
     /// lookups are part of the compile, so their indexes are the table's; they have no place.
     pub debug_lookups: bool,
+    /// Keep what the generated lookups were made from ([`LiveInputs`]), for a font that is kept
+    /// current ([`crate::live`]). Needs `debug_lookups`.
+    pub keep_inputs: bool,
+}
+
+/// What the generated lookups of a compile were made from.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct LiveInputs {
+    pub generated: glyphcraft_fea::GeneratedLookups,
+    pub kern_scripts: Option<glyphcraft_features::KernScripts>,
+    pub kern_tags: glyphcraft_features::KernTags,
+    pub mark_tags: glyphcraft_features::marks::MarkTags,
+    /// The glyph classes of the code's `table GDEF` block.
+    pub gdef_classes: Option<std::collections::BTreeMap<glyphcraft_fea::GlyphId16, glyphcraft_fea::GlyphClass>>,
+    /// Some positions stand in feature code made from the drawings: contextual marks, optical bounds.
+    pub written_as_code: bool,
 }
 
 impl Default for LayoutOptions {
@@ -99,6 +115,7 @@ impl Default for LayoutOptions {
             lookup_per_rule_type: false,
             revision: glyphcraft_fea::RevisionRule::default(),
             debug_lookups: false,
+            keep_inputs: false,
         }
     }
 }
@@ -119,6 +136,7 @@ pub struct LayoutTables {
     pub debg: Option<Vec<u8>>,
     /// The assembled feature code ([`LayoutTables::assembled_code`]).
     pub(crate) code: Option<String>,
+    pub(crate) inputs: Option<Box<LiveInputs>>,
 }
 
 impl LayoutTables {
@@ -288,6 +306,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         }
         None => Vec::new(),
     };
+    let has_optical = !optical.is_empty();
     // The masters of a designspace may have feature files of their own.
     let own_code = input.font.and_then(|font| {
         let code = match input.variable {
@@ -422,6 +441,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     // Step 4: the implicit features.
     let mut generated_lookups = glyphcraft_fea::GeneratedLookups::default();
     let mut contextual = None;
+    let mut kept = None;
     if opts.implicit {
         let index = input.font.map(KernIndex::new);
         let sources = input.edits.source_names();
@@ -475,6 +495,13 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         let implicit = generated(&ImplicitRequest { kern: kern_request.as_ref(), marks: Some(&mark_request), variable });
         warnings.extend(implicit.warnings);
         generated_lookups = implicit.lookups;
+        if opts.keep_inputs
+            && let Some(font) = input.font
+        {
+            let one_lookup = flag(resolved, KEEP_KERNING_IN_ONE_LOOKUP);
+            let kern_tags = crate::kern::tags(font, &resolved.master, &declared, one_lookup, &mut Vec::new());
+            kept = Some((kern_tags, mark_request.tags, implicit.kern_scripts));
+        }
         generated_lookups.axes = input.variable.map(|v| v.layout.axes().to_vec()).unwrap_or_default();
         generated_lookups.append = append.iter().map(|t| glyphcraft_fea::Tag::new(&tag_bytes(t))).collect();
     }
@@ -555,5 +582,15 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         }
         debug.to_debg(&|file: &str| file.to_string())
     });
-    Ok(LayoutTables { compiled, diagnostics, declared, debg, code })
+    let inputs = kept.map(|(kern_tags, mark_tags, kern_scripts)| {
+        Box::new(LiveInputs {
+            generated: generated_lookups,
+            kern_scripts,
+            kern_tags,
+            mark_tags,
+            gdef_classes: first.gdef_classes.clone(),
+            written_as_code: contextual.is_some() || has_optical,
+        })
+    });
+    Ok(LayoutTables { compiled, diagnostics, declared, debg, code, inputs })
 }
