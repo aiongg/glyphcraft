@@ -242,6 +242,13 @@ fn kerning_remove_pairs_by_rule_by_size_and_class_value() {
     assert_eq!(removed, [("T", "e")]);
     assert_eq!(kern(&s, "T", "o"), Some(-50.0));
 
+    // Limited to pairs as they are stored: A V stays although it is small too.
+    let mut s = rule_font();
+    let out = run(&mut s, "kerning.removePairsByRule", json!({"smallerThan": 100, "pairs": [["@T", "@o"], ["A", "W"]]}));
+    assert_eq!(out["removed"].as_array().map(Vec::len), Some(2), "{out}");
+    assert_eq!((kern(&s, "A", "W"), kern(&s, "A", "V"), kern(&s, "T", "o")), (None, Some(-5.0), Some(-50.0)));
+    refused(&mut s, "kerning.removePairsByRule", json!({"smallerThan": 5, "pairs": []}));
+
     refused(&mut s, "kerning.removePairsByRule", json!({}));
     refused(&mut s, "kerning.removePairsByRule", json!({"smallerThan": -1}));
     refused(&mut s, "kerning.removePairsByRule", json!({"smallerThan": 5, "glyphs": []}));

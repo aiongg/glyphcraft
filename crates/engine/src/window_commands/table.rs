@@ -577,21 +577,21 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Auto Kern…",
         &["Font", "Kerning"],
         None,
-        "{} ask where the pairs come from (the Kerning window's selected rows, the Font View selection with itself or a typed list, the Pairs & Phrases list, every stored pair) and the options of kerning.autoKern; Preview lists what it would store, Apply stores the ticked rows in one undo step",
+        "{pairs?: [[left, right]], direction?: \"ltr\"|\"rtl\", master?: id} ask where the pairs come from (`pairs`, chosen at first when given, the Kerning window's selected rows, the Font View selection with itself or a typed list, the Pairs & Phrases list, every stored pair) and the options of kerning.autoKern; Preview lists what it would store, Apply stores the ticked rows in one undo step",
     ),
     window(
         "dialog.kernToDistance",
         "Kern to Distance…",
         &["Font", "Kerning"],
         None,
-        "{} ask for the pairs, as dialog.autoKern does, and the distance; Preview lists what kerning.kernToDistance would store, Apply stores the ticked rows in one undo step",
+        "{pairs?: [[left, right]], direction?: \"ltr\"|\"rtl\", master?: id} ask for the pairs, as dialog.autoKern does, and the distance; Preview lists what kerning.kernToDistance would store, Apply stores the ticked rows in one undo step",
     ),
     window(
         "dialog.removeKerningPairs",
         "Remove Pairs…",
         &["Font", "Kerning"],
         None,
-        "{} ask for the rules of kerning.removePairsByRule; Preview lists and counts the pairs, Apply deletes them",
+        "{pairs?: [[left, right]], direction?: \"ltr\"|\"rtl\", master?: id} ask for the rules of kerning.removePairsByRule, for `pairs` alone when given; Preview lists and counts the pairs, Apply deletes them",
     ),
     window(
         "dialog.verticalKerning",
@@ -790,7 +790,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "File Question",
         &[],
         None,
-        "{answer?: \"proceed\" | \"fontOnly\" | \"cancel\", faces?: [number], smartComponents?: \"components\" | \"outlines\"} the question a person's Save, Save As, Export UFO or File › Open… of a font collection asked before running. With answer, answers it as its buttons do: proceed saves although the format leaves data out (smartComponents draws smart components as outlines in a UFO, or keeps them), opens the collection members faces lists, by index, or writes the included files and then the font; fontOnly saves the font and leaves the included files unsaved; cancel does nothing. Refused when no question is open. ui.inspect reports it as fileQuestion: {open, kind: \"losses\" | \"collection\" | \"includes\" | null, command, document?, format?, losses?: [{what, entries, details}], smartComponents?: number, file?, members?: [{index, family, style, postscriptName, glyphs}], includes?: [{include, conflict}], waiting: number}",
+        "{answer?: \"proceed\" | \"cancel\", faces?: [number], smartComponents?: \"components\" | \"outlines\"} the question a person's Save, Save As, Export UFO or File › Open… of a font collection asked before running. With answer, answers it as its buttons do: proceed saves although the format leaves data out (smartComponents draws smart components as outlines in a UFO, or keeps them), or opens the collection members faces lists, by index; cancel does nothing. Refused when no question is open. ui.inspect reports it as fileQuestion: {open, kind: \"losses\" | \"collection\" | null, command, document?, format?, losses?: [{what, entries, details}], smartComponents?: number, file?, members?: [{index, family, style, postscriptName, glyphs}], waiting: number}",
     ),
     window(
         "file.openReport",

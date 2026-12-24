@@ -1,5 +1,5 @@
 //! Generate Dark Palette (M13.65): a palette for dark backgrounds derived from an existing one
-//! ([`glyphcraft_color::dark`]: OKLab lightness inverted, hue and alpha kept), appended to the
+//! ([`glyphcraft_color::dark`]: dark colours lightened, hue and alpha kept), appended to the
 //! palettes, named and marked for dark backgrounds so that `CPAL` version 1 flags it.
 //!
 //! Rows: `color.generateDarkPalette`, `color.palette.multiplePalettes`.
@@ -25,7 +25,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Generate Dark Palette",
         ["Font"],
         None,
-        "{palette?: number (default: 0), master?: id} append a palette for dark backgrounds derived from palette `palette`: each color's lightness inverted in OKLab, its hue and alpha kept (a color that would fall outside sRGB loses chroma, not hue). The new palette is named after its source with \" Dark\" added (\"Dark\" when the source has no name) and marked for dark backgrounds, which CPAL version 1 writes as its palette type; the Color Palettes value takes the dictionary form that records this. With `master`, that master's own palettes (made from the font's when it has none). Refused when there are no palettes → {palette: the new palette's number, palettes: count, rows, name, colors: [\"#RRGGBBAA\"]}",
+        "{palette?: number (default: 0), master?: id} append a palette for dark backgrounds derived from palette `palette`: each color stands out from dark paper (#17191B) at least as much as it did from white; one that already does stays as it is, a darker one gets lighter, up to white, with its hue and alpha kept (a color that would fall outside sRGB loses chroma, not hue). The new palette is named after its source with \" Dark\" added (\"Dark\" when the source has no name) and marked for dark backgrounds, which CPAL version 1 writes as its palette type; the Color Palettes value takes the dictionary form that records this. With `master`, that master's own palettes (made from the font's when it has none). Refused when there are no palettes → {palette: the new palette's number, palettes: count, rows, name, colors: [\"#RRGGBBAA\"]}",
         has_doc,
         generate_dark_palette
     )]
