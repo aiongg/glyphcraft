@@ -126,6 +126,9 @@ const POINTS: &[&str] = &["ui.click", "ui.drag", "ui.move", "ui.wheel"];
 /// a command, and the command runs in the frame after.
 pub(crate) const SETTLES: u64 = 4;
 
+/// Most drains for messages that post further messages.
+const MOST_DRAINS: usize = 8;
+
 /// A hidden or minimized window draws no frames. There it has settled after as many passes without one, and this long.
 const UNDRAWN: Duration = Duration::from_millis(250);
 
@@ -151,8 +154,12 @@ struct Moment {
 impl Moment {
     /// Whether what began now has settled by `now`.
     fn settled(self, now: Moment) -> bool {
-        let passed = now.undrawn.saturating_sub(self.undrawn) >= SETTLES && now.at.saturating_duration_since(self.at) >= UNDRAWN;
-        passed || now.frame.saturating_sub(self.frame) >= SETTLES
+        self.undrawn_until(now) || now.frame.saturating_sub(self.frame) >= SETTLES
+    }
+
+    /// Whether the window went without frames for so long by `now` that it must be hidden.
+    fn undrawn_until(self, now: Moment) -> bool {
+        now.undrawn.saturating_sub(self.undrawn) >= SETTLES && now.at.saturating_duration_since(self.at) >= UNDRAWN
     }
 }
 
@@ -179,8 +186,8 @@ pub struct Control {
     /// When a request and the person last acted.
     request_at: Option<Moment>,
     person_at: Option<Moment>,
-    /// The frame of the last pass, and the passes that drew no frame.
-    last_frame: u64,
+    /// The first pass after the last frame, and the passes that drew no frame.
+    drawn: Option<Moment>,
     undrawn: u64,
     /// The person's acts counted so far ([`gate::acts`]).
     acts: u64,
@@ -396,11 +403,12 @@ pub fn method_names() -> Vec<&'static str> {
 /// answers the requests that arrived.
 pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     app.control.window = Some(WindowHost::of(ctx));
-    let frame = frame(app);
-    if frame == app.control.last_frame {
+    let now = now(app);
+    if app.control.drawn.is_some_and(|drawn| drawn.frame == now.frame) {
         app.control.undrawn = app.control.undrawn.saturating_add(1);
+    } else {
+        app.control.drawn = Some(now);
     }
-    app.control.last_frame = frame;
     #[cfg(not(target_arch = "wasm32"))]
     server::logic(app, ctx);
 }
@@ -424,19 +432,17 @@ fn now(app: &GlyphCraftApp) -> Moment {
     Moment { frame: frame(app), undrawn: app.control.undrawn, at: motion::now() }
 }
 
-/// Whether a request for `method` changes nothing, in the session, in the window or on disk.
+/// Whether a request for `method` changes nothing in the session or the window, so that nothing follows from it later. Some
+/// queries write the files they are given, inside the roots and before they answer.
 fn only_reads(method: &str, params: &Value) -> bool {
     READS.contains(&method) || method == "engine.execute" && engine::command_id(method, params).is_ok_and(crate::app::only_reads)
 }
 
 /// A request for `method` begins. Unless it only reads, what happens from now on is the request's.
 fn request_acts(app: &mut GlyphCraftApp, method: &str, params: &Value) {
-    if READS.contains(&method) {
-        return;
-    }
-    if !app.sent.is_empty() && !app.control.scope().is_request() {
-        // What the person pressed before it is theirs.
-        Scope::PERSON.run(|| app.drain_frame());
+    // What the person pressed before it is theirs. A request that reads may run what waits too: `ui.menu.list` does.
+    if !app.control.scope().is_request() {
+        run_sent(app, &Scope::PERSON);
     }
     if only_reads(method, params) {
         return;
@@ -444,6 +450,36 @@ fn request_acts(app: &mut GlyphCraftApp, method: &str, params: &Value) {
     let now = now(app);
     let control = &mut app.control;
     (control.by, control.request_at, control.person_waits) = (By::Request, Some(now), false);
+}
+
+/// Runs what was posted, and what that posts, in `scope`. Answers whether nothing is left.
+fn run_sent(app: &mut GlyphCraftApp, scope: &Scope) -> bool {
+    for _ in 0..MOST_DRAINS {
+        if app.sent.is_empty() {
+            return true;
+        }
+        scope.run(|| app.drain_frame());
+    }
+    app.sent.is_empty()
+}
+
+/// Drops the window input of a request that a hidden window does not carry, once the person waits for its end. Answers
+/// whether there was any.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+fn drop_input(app: &mut GlyphCraftApp) -> bool {
+    note(app);
+    let now = now(app);
+    let control = &mut app.control;
+    if control.roots.is_none() || !control.person_waits || !control.drawn.is_some_and(|drawn| drawn.undrawn_until(now)) {
+        return false;
+    }
+    let Some(host) = &control.window else { return false };
+    if control.input != Input::InFlight && host.injected_idle() {
+        return false;
+    }
+    host.cancel_injected();
+    (control.input, control.queued_in) = (Input::Idle, None);
+    true
 }
 
 /// Sees who acted since it was last asked.
@@ -492,24 +528,24 @@ pub(crate) fn fired(app: &mut GlyphCraftApp, fired: Vec<Fired>, take: fn(&mut Gl
         app.control.scope().run(|| take(app, fired));
         return;
     }
-    let keys = app.control.keys;
+    let (keys, scope) = (app.control.keys, app.control.scope());
     let (persons, rest): (Vec<Fired>, Vec<Fired>) = fired.into_iter().partition(|fired| match fired.source {
         FireSource::Key => !keys,
         FireSource::Menu => chosen.contains(&fired.command),
         _ => false,
     });
-    app.control.scope().run(|| take(app, rest));
+    scope.run(|| take(app, rest));
     if persons.is_empty() {
         return;
     }
-    if !app.sent.is_empty() {
-        app.control.scope().run(|| app.drain_frame());
-    }
     person_acts(app);
-    Scope::PERSON.run(|| {
-        take(app, persons);
-        app.drain_frame();
-    });
+    if !run_sent(app, &scope) {
+        // What is left of the request's would run as the person's.
+        scope.run(|| take(app, persons));
+        return;
+    }
+    Scope::PERSON.run(|| take(app, persons));
+    run_sent(app, &Scope::PERSON);
 }
 
 /// Whether a request may run now: not while something the person did a moment ago is still on its way through the window,

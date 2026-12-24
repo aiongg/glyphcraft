@@ -146,9 +146,13 @@ fn a_font_outside_the_roots_is_written_by_the_person_only() {
 
 /// Whether the font at `file` holds the change of [`changed`].
 fn written(file: &Path) -> bool {
+    holds(file, "changed")
+}
+
+fn holds(file: &Path, glyph: &str) -> bool {
     let mut read = glyphcraft_engine::Session::default();
     read.execute("file.open", &json!({"path": file})).unwrap();
-    read.font().unwrap().glyph("changed").is_some()
+    read.font().unwrap().glyph(glyph).is_some()
 }
 
 /// "Apply to All" saves the fonts left for the one who ticked it, also when the person answered a file window in between.
@@ -217,6 +221,73 @@ fn a_save_of_the_persons_is_theirs_beside_a_request() {
     }
 }
 
+/// A save the person asked for is theirs when a request that reads comes before it runs.
+#[test]
+fn a_save_of_the_persons_is_theirs_before_a_request_that_reads() {
+    let folders = Folders::new("before");
+    let file = folders.outside("Mine.glyphcraft");
+    let mut t = changed(&folders, &file);
+    t.by_person();
+    for (at, method) in super::READS.iter().enumerate() {
+        let glyph = format!("before{at}");
+        t.app.run_now(Msg::run("glyph.newGlyph", json!({"name": glyph})), false).unwrap();
+        t.app.sent.push(Msg::run("file.save", json!({})));
+        super::handle(&mut t.app, &json!({"method": method, "params": {}}));
+        t.frames(12);
+        assert!(holds(&file, &glyph), "{method}: {}", t.app.status);
+    }
+    // The same over TCP: the request is there before the pass that would run the save.
+    t.app.run_now(Msg::run("glyph.newGlyph", json!({"name": "listed"})), false).unwrap();
+    let addr = listens(&mut t);
+    let list = ask(addr, json!({"method": "ui.menu.list"}));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    t.app.sent.push(Msg::run("file.save", json!({})));
+    for _ in 0..500 {
+        t.frame();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        if list.is_finished() {
+            break;
+        }
+    }
+    assert_eq!(list.join().unwrap()["ok"], true);
+    t.frames(12);
+    assert!(holds(&file, "listed"), "{}", t.app.status);
+}
+
+/// The address the app of `t` listens at.
+fn listens(t: &mut TestApp) -> std::net::SocketAddr {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let ctx = t.frames.ctx.clone();
+    t.app.control.listen(listener, &ctx).unwrap()
+}
+
+/// Sends `request` over a connection of its own; the thread ends with the reply.
+fn ask(addr: std::net::SocketAddr, request: Value) -> std::thread::JoinHandle<Value> {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    std::thread::spawn(move || {
+        let mut stream = std::net::TcpStream::connect(addr).unwrap();
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(20))).unwrap();
+        writeln!(stream, "{request}").unwrap();
+        let mut reply = String::new();
+        BufReader::new(stream).read_line(&mut reply).unwrap();
+        serde_json::from_str::<Value>(&reply).unwrap()
+    })
+}
+
+/// Passes of a hidden window, in each of which the person presses when `pressing`, until `done` or for some seconds.
+fn undrawn_until(t: &mut TestApp, pressing: bool, done: impl Fn(&TestApp) -> bool) {
+    for _ in 0..2_000 {
+        if done(&*t) {
+            break;
+        }
+        if pressing {
+            gate::acted(&t.frames.ctx);
+        }
+        undrawn(t, 1);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
 /// `passes` of a window that is hidden or minimized: `logic` runs, and nothing is drawn.
 fn undrawn(t: &mut TestApp, passes: usize) {
     let ctx = t.frames.ctx.clone();
@@ -250,44 +321,47 @@ fn a_hidden_window_settles() {
 /// does more as soon as they stop.
 #[test]
 fn requests_that_read_do_not_wait_for_the_person() {
-    use std::io::{BufRead as _, BufReader, Write as _};
     let folders = Folders::new("reads");
     let mut t = TestApp::new();
     folders.confine(&mut t);
-    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let ctx = t.frames.ctx.clone();
-    let addr = t.app.control.listen(listener, &ctx).unwrap();
-    let ask = |request: Value| {
-        std::thread::spawn(move || {
-            let mut stream = std::net::TcpStream::connect(addr).unwrap();
-            stream.set_read_timeout(Some(std::time::Duration::from_secs(20))).unwrap();
-            writeln!(stream, "{request}").unwrap();
-            let mut reply = String::new();
-            BufReader::new(stream).read_line(&mut reply).unwrap();
-            serde_json::from_str::<Value>(&reply).unwrap()
-        })
-    };
-    gate::acted(&ctx);
-    undrawn(&mut t, 1);
-    let acts = ask(json!({"method": "engine.execute", "params": {"command": "glyph.newGlyph", "params": {"name": "asked"}}}));
-    let reads = ask(json!({"method": "app.state"}));
-    let runs = |t: &mut TestApp, until: &std::thread::JoinHandle<Value>, pressing: bool| {
-        for _ in 0..2_000 {
-            if until.is_finished() {
-                break;
-            }
-            if pressing {
-                gate::acted(&ctx);
-            }
-            undrawn(t, 1);
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-    };
-    runs(&mut t, &reads, true);
+    let addr = listens(&mut t);
+    let held = |t: &TestApp| t.app.control.server.as_ref().unwrap().held.len();
+    let acts = ask(addr, json!({"method": "engine.execute", "params": {"command": "glyph.newGlyph", "params": {"name": "asked"}}}));
+    undrawn_until(&mut t, true, |t| held(t) == 1);
+    assert_eq!(held(&t), 1, "it arrived and waits");
+    let reads = ask(addr, json!({"method": "app.state"}));
+    undrawn_until(&mut t, true, |_| reads.is_finished());
     assert_eq!(reads.join().unwrap()["ok"], true);
-    assert!(!acts.is_finished(), "the person is still pressing");
-    runs(&mut t, &acts, false);
+    assert_eq!(held(&t), 1, "the person is still pressing");
+    undrawn_until(&mut t, false, |_| acts.is_finished());
     assert_eq!(acts.join().unwrap()["ok"], true);
+}
+
+/// Over TCP: a drag that a hidden window cannot go on with is dropped when the person acts, so nothing waits for its end.
+#[test]
+fn a_hidden_window_drops_the_input_the_person_waits_for() {
+    let folders = Folders::new("dropped");
+    let mut t = TestApp::new();
+    folders.confine(&mut t);
+    let addr = listens(&mut t);
+    let drag = ask(addr, json!({"method": "ui.drag", "params": {"x": 5, "y": 5, "toX": 60, "toY": 5, "steps": 50}}));
+    for _ in 0..500 {
+        t.frame();
+        if t.app.control.input == super::Input::InFlight {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(t.app.control.input, super::Input::InFlight);
+    gate::acted(&t.frames.ctx);
+    undrawn_until(&mut t, false, |_| drag.is_finished());
+    let reply = drag.join().unwrap();
+    assert!(reply["error"].as_str().is_some_and(|error| error.contains("input cancelled")), "{reply}");
+    undrawn_until(&mut t, false, |t| t.app.control.by == super::By::Person);
+    assert!(!confined(&mut t), "the person acted last");
+    let after = ask(addr, json!({"method": "engine.execute", "params": {"command": "glyph.newGlyph", "params": {"name": "asked"}}}));
+    undrawn_until(&mut t, false, |_| after.is_finished());
+    assert_eq!(after.join().unwrap()["ok"], true);
 }
 
 /// The person chooses the place in a file window, whoever opened it.
