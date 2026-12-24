@@ -217,6 +217,52 @@ fn record_macro_starts_with_a_check_mark_and_saves_under_a_name() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A macro recorded on A, run from the Script menu with B and C chosen, changes B and C. A macro that names its letter
+/// says which one it changed, and one with nothing to work on says that.
+#[test]
+fn a_recorded_macro_acts_on_the_chosen_letters_from_the_menu() {
+    let mut app = app();
+    let dir = temp("chosen");
+    app.session.extensions_mut().macros_dir = Some(dir.clone());
+    for name in ["A", "B", "C"] {
+        app.session.execute("path.addRectangle", &json!({"glyph": name, "x": 150, "y": 0, "width": 70, "height": 300})).unwrap();
+        app.session.execute("path.addRectangle", &json!({"glyph": name, "x": 220, "y": 0, "width": 200, "height": 60})).unwrap();
+    }
+    app.drain();
+    app.fire(CommandRef::new("script.recordMacro"));
+    app.drain();
+    app.fire(CommandRef::new("transform.mirrorHorizontal"));
+    app.drain();
+    choose(&mut app, "script.recordMacro");
+    set(&mut app, "name", json!("Turn"));
+    confirm(&mut app);
+
+    let row = rows(&app, "script.run").remove(0);
+    let before = font(&app);
+    font_view(&mut app, json!(["B", "C"]));
+    app.fire(row.command.clone());
+    app.drain();
+    let now = font(&app);
+    assert_eq!(before.glyph("A"), now.glyph("A"), "the letter it was recorded on stays");
+    for name in ["B", "C"] {
+        assert_ne!(before.glyph(name), now.glyph(name), "{name}: {}", app.status);
+    }
+
+    font_view(&mut app, json!([]));
+    app.fire(row.command);
+    app.drain();
+    let said = crate::app::plain_text::status(&app.status).into_owned();
+    assert_eq!(said, "Turn: nothing is chosen: choose letters first");
+    assert_eq!(font(&app), now);
+
+    let old = json!({"title": "Old", "steps": [{"command": "transform.mirrorHorizontal", "params": {"glyph": "A"}}]});
+    font_view(&mut app, json!(["B"]));
+    app.fire(CommandRef::with_params("script.run", json!({ "macro": old })));
+    app.drain();
+    assert_eq!(app.status, "Old: A changed");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn construction_rules_build_glyphs_and_the_status_line_names_a_bad_rule() {
     let mut app = app();

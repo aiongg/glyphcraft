@@ -1136,6 +1136,24 @@ pub fn outside_command(app: &mut GlyphCraftApp) {
     app.places = Some(places);
 }
 
+/// `read` with the old window at the letter and weight one holds (a macro being recorded reads the choice from it).
+/// What the places have under way goes on, and Draw beside the place that has the keys gets the old window back.
+pub(crate) fn at_held<R>(app: &mut GlyphCraftApp, read: impl FnOnce(&GlyphCraftApp) -> R) -> R {
+    let Some(mut places) = app.places.take() else { return read(app) };
+    let before = old_window(app);
+    places.point(app);
+    let now = old_window(app);
+    let moved = now != before;
+    places.old_models_due |= moved;
+    let beside_draw = places.active().place != super::draw::DEF.id && places.other(places.on_second) == Some(super::draw::DEF.id);
+    app.places = Some(places);
+    let out = read(app);
+    if moved && beside_draw {
+        give_back(app, Some(now));
+    }
+    out
+}
+
 /// The menu rows are read without a menu that opens (`ui.menu.list`): brings them up to date with the letter and the
 /// panes that show. A change under way goes on.
 pub fn menus_read(app: &mut GlyphCraftApp) {

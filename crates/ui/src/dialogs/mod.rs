@@ -59,7 +59,6 @@ pub mod guide_scope;
 mod hint_tools;
 mod host;
 pub mod import;
-pub mod include_question;
 pub mod interp;
 pub mod kerning_audit;
 pub mod kerning_batch;
@@ -135,7 +134,6 @@ pub const MODULES: &[Module] = &[
     settings::run,
     settings_shortcuts::run,
     changed_on_disk::run,
-    include_question::run,
     loss_question::run,
     collection_members::run,
     open_report::run,

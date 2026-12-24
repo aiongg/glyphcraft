@@ -18,6 +18,8 @@ pub enum Kind {
     Figure,
     Punctuation,
     Symbol,
+    /// Nothing is drawn for it: a space, a joiner, a sign that steers a text. It has a width all the same.
+    Blank,
     UpperAccented,
     LowerAccented,
     Alternate,
@@ -26,13 +28,14 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 11] = [
+    pub const ALL: [Kind; 12] = [
         Kind::Upper,
         Kind::Lower,
         Kind::Letter,
         Kind::Figure,
         Kind::Punctuation,
         Kind::Symbol,
+        Kind::Blank,
         Kind::UpperAccented,
         Kind::LowerAccented,
         Kind::Alternate,
@@ -48,6 +51,18 @@ impl Kind {
             other => other,
         }
     }
+}
+
+/// Whether nothing is to be drawn for a character: spaces, joiners and the signs that steer a text.
+pub fn blank(code: u32) -> bool {
+    let steers = matches!(code, 0xAD | 0x61C | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x206F | 0xFEFF | 0xE0000..=0xE007F);
+    steers || char::from_u32(code).is_some_and(|c| c.is_whitespace() || c.is_control())
+}
+
+/// The kind of a glyph that the glyph data counts among the separators. With the spaces and joiners stand signs there that
+/// are drawn, such as the Arabic number sign.
+pub fn separator(code: Option<u32>) -> Kind {
+    if code.is_none_or(blank) { Kind::Blank } else { Kind::Symbol }
 }
 
 /// Which way a letter is read.
@@ -190,21 +205,21 @@ fn components(glyph: &Glyph) -> impl Iterator<Item = &str> {
     })
 }
 
-fn kind_of(glyph: &Glyph, props: &PropsCache, accented: bool) -> Option<Kind> {
+fn kind_of(glyph: &Glyph, props: &PropsCache, accented: bool) -> Kind {
     if glyph.name.starts_with('.') && glyph.unicodes.is_empty() {
-        return Some(Kind::Other);
+        return Kind::Other;
     }
-    let Some(p) = props.get(glyph) else { return Some(Kind::Other) };
+    let Some(p) = props.get(glyph) else { return Kind::Other };
     let is = |prop: &glyphcraft_model::Prop, value: &str| prop.value.as_deref() == Some(value);
     let code = glyph.unicodes.first().copied().and_then(char::from_u32);
-    if is(&p.category, "Separator") {
-        return None;
+    if is(&p.category, "Separator") || is(&p.category, "Space") {
+        return separator(glyph.unicodes.first().copied());
     }
     if is(&p.category, "Mark") {
-        return Some(Kind::Mark);
+        return Kind::Mark;
     }
     if glyph.name.contains('.') {
-        return Some(Kind::Alternate);
+        return Kind::Alternate;
     }
     // The glyph data and the font say most of it; a letter newer than the data goes by its character. Phonetic letters
     // that have no other case are neither large nor small.
@@ -213,7 +228,7 @@ fn kind_of(glyph: &Glyph, props: &PropsCache, accented: bool) -> Option<Kind> {
     let upper = is(&p.case, "upper") || by_code(|c| c.is_uppercase() && !c.to_lowercase().eq([c]));
     let lower = is(&p.case, "lower") || by_code(|c| c.is_lowercase() && !c.to_uppercase().eq([c]));
     let letter = p.category.value.is_none() && code.is_some_and(char::is_alphabetic);
-    Some(match p.category.value.as_deref().or(letter.then_some("Letter")) {
+    match p.category.value.as_deref().or(letter.then_some("Letter")) {
         Some("Letter") if upper => {
             if accented {
                 Kind::UpperAccented
@@ -233,16 +248,21 @@ fn kind_of(glyph: &Glyph, props: &PropsCache, accented: bool) -> Option<Kind> {
         Some("Punctuation") => Kind::Punctuation,
         Some("Symbol") => Kind::Symbol,
         _ => Kind::Other,
-    })
+    }
 }
 
 impl Order {
     /// Every kind in the order this font's letters stand in, those it has no letter of among them.
-    pub fn kinds(&self) -> [Kind; 11] {
+    pub fn kinds(&self) -> [Kind; 12] {
         let mut kinds = Kind::ALL;
         let first = self.sections.first().map(|(kind, _)| *kind);
         kinds.sort_by_key(|kind| (first != Some(Kind::Letter) || *kind != Kind::Letter, *kind));
         kinds
+    }
+
+    /// The entries for which something is drawn.
+    pub fn letters(&self) -> impl Iterator<Item = &Entry> {
+        self.entries.iter().filter(|e| e.kind != Kind::Blank)
     }
 
     /// Whether `glyph` would stand where `old` does: nothing the order reads differs.
@@ -268,9 +288,10 @@ impl Order {
             // A letter made of another one is accented when it has a mark: u turned from n is a letter of its own.
             let composed = || code.and_then(|c| data?.canonical_decomposition(c)).is_some_and(|to| to.len() > 1);
             let accented = base.is_some() && (parts(glyph).skip(1).any(is_mark) || composed());
-            let Some(kind) = kind_of(glyph, props, accented) else { continue };
+            let kind = kind_of(glyph, props, accented);
             let plain = code.is_some_and(|c| c < 128);
-            let flow = flow_of(font, glyph, base);
+            // The codes of some joiners lie among the letters of a script.
+            let flow = if kind == Kind::Blank { Flow::Either } else { flow_of(font, glyph, base) };
             entries.push((kind, !plain, i, Entry { name: glyph.name.as_str().into(), kind, base: base.unwrap_or(&glyph.name).into(), code, flow }));
         }
         let many = |kind: Kind| entries.iter().filter(|(k, ..)| *k == kind).count();
@@ -489,6 +510,21 @@ mod tests {
             assert_eq!(found(text), [name], "{text}");
         }
         assert!(found("letter").is_empty());
+    }
+
+    /// Every glyph of the font is in the lists. The code of the last one here lies among the Arabic letters.
+    #[test]
+    fn spaces_and_joiners_are_listed_and_found_by_name_and_by_code() {
+        let codes = [0x61, 0xA0, 0x20, 0x2009, 0x200D, 0xFEFF];
+        let doc = Doc::read(&mut font_of(&codes, &[]), None).unwrap();
+        let order = &doc.order;
+        let blanks: Vec<&str> = order.entries.iter().filter(|e| e.kind == Kind::Blank).map(|e| &*e.name).collect();
+        assert_eq!(blanks, ["uni0020", "uni00A0", "uni2009", "uni200D", "uniFEFF"]);
+        assert_eq!((order.entries.len(), order.letters().count(), order.to_left), (codes.len(), 1, false));
+        for text in ["space", "0020", "U+0020", "uni0020"] {
+            assert_eq!(order.search(text, 1).first().map(|at| &*order.entries[*at].name), Some("uni0020"), "{text}");
+        }
+        assert_eq!(doc.show("uni200D"), "uni200D", "a sign that shows nothing goes by its name");
     }
 
     /// Whichever part comes first, and also through a part of a part and beside an outline.

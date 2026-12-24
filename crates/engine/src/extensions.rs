@@ -129,6 +129,8 @@ pub struct MacroRun {
     pub bytes_left: usize,
     /// Bytes of step results it may still copy into later steps.
     pub result_bytes_left: usize,
+    /// What is chosen, as the outermost run was told; a macro it runs works on the same.
+    pub chosen: Option<Value>,
     /// The macros read so far: by the name a step gave (`name:` and the name) and by their path
     /// in the Macros folder (`folder:` and the path).
     pub loaded: HashMap<String, LoadedMacro>,
@@ -141,6 +143,7 @@ impl Default for MacroRun {
             values_left: MAX_RESOLVED_VALUES,
             bytes_left: MAX_MACRO_RUN_BYTES,
             result_bytes_left: MAX_REFERENCED_BYTES,
+            chosen: None,
             loaded: HashMap::new(),
         }
     }
@@ -198,9 +201,9 @@ pub fn shown_reporters(settings: &crate::settings::UserSettings) -> Vec<String> 
 /// What `script.rerunLast` runs again.
 #[derive(Clone, Debug)]
 pub enum LastRun {
-    /// A macro: its path in the Macros folder or its file (`None` for one given inline) and the
-    /// arguments it ran with.
-    Macro { path: Option<String>, m: Box<Macro>, args: Value },
+    /// A macro: its path in the Macros folder or its file (`None` for one given inline), the
+    /// arguments it ran with and what was chosen then (`chosen` of `script.run`).
+    Macro { path: Option<String>, m: Box<Macro>, args: Value, chosen: Option<Value> },
     /// A script module: the parameters `script.run` took.
     Module(Value),
 }
@@ -218,6 +221,9 @@ pub struct ExtensionState {
     pub last_run: Option<LastRun>,
     /// The macro being recorded (`script.recordMacro`).
     pub recording: Option<Recording>,
+    /// What the person has chosen now, as `chosen` of `script.run` takes it. The host keeps it up to date while a macro
+    /// is recorded, so that a target that is the choice is recorded as such; `None` records names.
+    pub choice: Option<Value>,
     /// The macros of the Macros folder that could be read, by their path in `macros`.
     pub macro_files: BTreeMap<String, Macro>,
     /// SHA-256 of each macro file of `macro_files` read from the folder or installed, lowercase
@@ -289,8 +295,9 @@ impl ExtensionState {
 
     /// The hook `Session::execute` calls after every top-level command it runs (not previews):
     /// logs it, and hands a successful font-changing command (`journal`) other than undo and redo
-    /// to the recording.
-    pub fn after_command(&mut self, command: &str, params: &Value, journal: bool, result: &crate::Result<Value>) {
+    /// to the recording. `marked`: its parameters with `$chosen` for what was chosen as it ran
+    /// (`cmd::macro_chosen::mark`).
+    pub fn after_command(&mut self, command: &str, params: &Value, journal: bool, result: &crate::Result<Value>, marked: Option<Value>) {
         let logged = without_session_params(command, params);
         let logged = without_index_passwords(command, logged.as_ref());
         let shown = result.as_ref().map(|r| without_index_passwords(command, r));
@@ -304,14 +311,20 @@ impl ExtensionState {
             // what ran last.
             if matches!(command, "script.rerunLast" | "script.repeatLastAction") {
                 match &self.last_run {
-                    Some(LastRun::Macro { m, args, .. }) => {
-                        recording.record("script.run", &serde_json::json!({ "macro": m.to_json(), "args": args }))
+                    Some(LastRun::Macro { m, args, chosen, .. }) => {
+                        let mut run = serde_json::json!({ "macro": m.to_json(), "args": args });
+                        // What was chosen for this run is chosen anew when the recording runs.
+                        let now = marked.as_ref().and_then(|marked| marked.get("chosen")).or(chosen.as_ref());
+                        if let (Some(now), Value::Object(run)) = (now, &mut run) {
+                            run.insert("chosen".into(), now.clone());
+                        }
+                        recording.record("script.run", &run)
                     }
                     Some(LastRun::Module(params)) => recording.record("script.run", params),
                     None => {}
                 }
             } else {
-                recording.record(command, params);
+                recording.record(command, marked.as_ref().unwrap_or(params));
             }
         }
     }

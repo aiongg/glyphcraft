@@ -3,6 +3,7 @@
 //! | What | Function | On first opening | Between openings |
 //! |---|---|---|---|
 //! | a form or another dialog that is answered first | [`form`], [`dialog`] | over the middle of the main window, at the size of its content | its place |
+//! | a dialog around a long list | [`listing`] | over the middle of the main window, at the size the caller says | its place and size |
 //! | a question with a few buttons | [`question`] | as a form, at a fixed size | nothing: it comes up over the font each time |
 //! | a dialog one works beside | [`tool`] | over the main window | its place and size |
 //! | a panel of the window with places | [`panel`] | where the caller says | its place and size |
@@ -42,6 +43,8 @@ const CLOSE_TAB: &str = "view.closeTab";
 
 /// The least a panel's window may be made, in points.
 const PANEL_MIN: Vec2 = vec2(200.0, 140.0);
+/// The least the window of a list may be made, in points.
+const LISTING_MIN: Vec2 = vec2(360.0, 280.0);
 /// Where a tool window's corner stands in the main window at first, as shares of its width and height.
 const TOOL_CORNER: Vec2 = vec2(0.24, 0.16);
 
@@ -77,6 +80,17 @@ pub fn form<'a>(ui: &Ui, name: &str) -> Box<dyn FnOnce(Dialog<'a>) -> Dialog<'a>
 /// its place is kept under.
 pub fn dialog<'a>(ui: &Ui, name: &str, dialog: Dialog<'a>) -> Dialog<'a> {
     form(ui, name)(dialog)
+}
+
+/// A dialog around a list of any length, which is answered before the work goes on: it opens at `size`, inside the main
+/// window too, and one can enlarge it.
+pub fn listing<'a>(ui: &Ui, name: &str, size: Vec2) -> Box<dyn FnOnce(Dialog<'a>) -> Dialog<'a> + 'a> {
+    let sized = move |dialog: Dialog<'a>| dialog.resizable(true).overlay(move |overlay| overlay.size(size).min_size(LISTING_MIN));
+    if !opens(ui) {
+        return Box::new(sized);
+    }
+    let key = prepare(ui.ctx(), name, None, true);
+    Box::new(move |dialog| sized(dialog).remember(key).viewport())
 }
 
 /// A short question in a window of its own.

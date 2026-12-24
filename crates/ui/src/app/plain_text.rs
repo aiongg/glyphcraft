@@ -9,16 +9,17 @@ fn label_of(id: &str) -> Option<&'static str> {
     label.map(|label| label.trim_end_matches('…'))
 }
 
-/// The label of the command whose id `text` starts with, and the rest of `text`; `None` when it starts with none.
-fn split(text: &str) -> Option<(&'static str, &str)> {
+/// The label of the command whose id `text` starts with, and the rest of `text`. No label when it starts with none, and
+/// for a command whose menu row has the name of what it runs (`(script name)`): the rest then says which.
+fn split(text: &str) -> (Option<&'static str>, &str) {
     let mut label = None;
     let mut rest = text;
     while let Some((id, after)) = rest.split_once(": ") {
         let Some(known) = label_of(id) else { break };
-        label = Some(known);
+        label = Some(known).filter(|label| !label.starts_with('('));
         rest = after;
     }
-    label.map(|label| (label, rest))
+    (label, rest)
 }
 
 /// What stands for a command the app does not have.
@@ -61,7 +62,7 @@ fn names_no_command(text: &str) -> bool {
 
 /// `text` for the status line: `path.makeArc: …` reads `Make Arc: …`. No id of a command is left in it.
 pub fn status(text: &str) -> Cow<'_, str> {
-    let (label, rest) = split(text).map_or((None, text), |(label, rest)| (Some(label), rest));
+    let (label, rest) = split(text);
     if names_no_command(rest) {
         return Cow::Borrowed(NOT_HERE);
     }
@@ -73,7 +74,7 @@ pub fn status(text: &str) -> Cow<'_, str> {
 
 /// `text` for a dialog of the command that failed: without the command.
 pub fn message(text: &str) -> Cow<'_, str> {
-    let rest = split(text).map_or(text, |(_, rest)| rest);
+    let (_, rest) = split(text);
     if names_no_command(rest) { Cow::Borrowed(NOT_HERE) } else { named(rest) }
 }
 
@@ -86,6 +87,8 @@ mod tests {
         assert_eq!(status("path.insertNodeAt: path.insertNodeAt: no"), "Insert Node at Coordinate: no");
         assert_eq!(message("path.insertNodeAt: the segment does not reach x = 5"), "the segment does not reach x = 5");
         assert_eq!(status("Saved: a.glyphs"), "Saved: a.glyphs");
+        let nothing = "Mirror: nothing is chosen: choose letters first";
+        assert_eq!(status(&format!("script.run: script.run: {nothing}")), nothing, "a macro has its own name");
     }
 
     /// No message shows the id of a command, neither one the app has nor one it lacks; other names stay as they are.

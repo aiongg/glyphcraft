@@ -34,6 +34,18 @@ fn a_side_that_follows_another_moves_as_far_as_the_presses_say() {
     assert_eq!((sides(&t, "h", 0).0, sides(&t, "n", 0)), (h.0 + 7.0, n));
 }
 
+/// The letter held in a place is the choice of a macro being recorded, though the window behind shows another one.
+#[test]
+fn a_side_moved_while_a_macro_is_recorded_is_the_side_of_the_chosen_letter() {
+    let mut t = window();
+    t.ok("ui.menu.invoke", json!({"command": "script.recordMacro"}));
+    go(&mut t, json!({"place": "space", "glyph": "o"}));
+    enter(&mut t, "Left side 40", "70");
+    let recording = t.app.session.extensions().recording.clone().unwrap();
+    let steps = recording.steps[0].params["steps"].as_array().unwrap();
+    assert!(!steps.is_empty() && steps.iter().all(|step| step["params"]["glyphs"] == json!({"$chosen": "glyphs"})), "{:?}", recording.steps);
+}
+
 #[test]
 fn undo_during_a_run_of_arrows_takes_that_run_back() {
     let mut t = window();

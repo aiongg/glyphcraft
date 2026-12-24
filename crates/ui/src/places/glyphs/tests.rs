@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::data::{Cover, covers_of, drawn_in, suggested};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::letters::mark_of;
-use crate::places::testing::{characters, element, enter, font_of, found, go, keep, kept, key, press, rect, sides, started, steps, written};
+use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, rect, sides, started, steps, written};
 use crate::testing::TestApp;
 
 /// The window in Glyphs, at n. The grid has the letters A to Z, then a to z.
@@ -40,6 +40,12 @@ fn click(t: &mut TestApp, id: &str) {
     t.frames(3);
 }
 
+/// Whether a text painted in the last pass is `text`. The titles over the letters and the name of Edit's strip are painted
+/// and are no controls.
+fn reads(t: &TestApp, text: &str) -> bool {
+    t.frames.texts().iter().any(|run| run.text == text)
+}
+
 fn has(t: &TestApp, name: &str) -> bool {
     t.app.session.font().unwrap().glyph(name).is_some()
 }
@@ -60,11 +66,27 @@ fn several_chosen_letters_open_side_by_side_in_edit() {
     let mut t = glyphs();
     key(&mut t, "h", json!({}));
     key(&mut t, "ArrowRight", json!({"shift": true}));
-    key(&mut t, "Enter", json!({}));
-    t.frames(4);
+    assert_eq!(chosen(&t), ["h", "i"]);
+    t.ok("ui.key", json!({"key": "Enter"}));
+    // What is held here and in the old window after each pass, for the message.
+    let mut passes = Vec::new();
+    for _ in 0..6 {
+        t.frame();
+        let slot = &t.app.places.as_ref().unwrap().first;
+        let old = &t.app.view;
+        let strip = reads(&t, "h i");
+        passes.push((
+            slot.place,
+            slot.focus.glyph.to_string(),
+            strip,
+            old.tabs.font_view_shows(),
+            old.glyph.clone(),
+            old.text.current().map(str::to_string),
+        ));
+    }
     let now = first(&mut t);
-    assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("edit"), json!("h")));
-    assert!(found(&mut t, "h i").is_some(), "the strip has both");
+    assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("edit"), json!("h")), "{passes:?}");
+    assert!(reads(&t, "h i"), "the strip has both: {passes:?}");
 }
 
 #[test]
@@ -881,20 +903,49 @@ fn what_is_built_with_a_letter_is_found_under_a_title_of_its_own() {
         }
     }
     t.frames(4);
-    assert!(found(&mut t, "Built with").is_none());
+    assert!(!reads(&t, "Built with n"));
     let field = element(&mut t, "Find a letter");
     t.ok("ui.click", json!({"element": field}));
     t.ok("ui.text", json!({"text": "n"}));
     t.frames(4);
-    assert!(found(&mut t, "Built with n").is_some());
+    assert!(reads(&t, "Built with n"));
+    // The right pane has b and d as well, further to the right.
     let mut place = |name: &str| {
-        let id = called(&mut t, name).pop().unwrap_or_else(|| panic!("no {name}"));
+        let id = called(&mut t, name).into_iter().next().unwrap_or_else(|| panic!("no {name}"));
         let all = t.ok("ui.elements", json!({"limit": 2000}));
         all["elements"].as_array().unwrap().iter().find(|e| e["id"] == json!(id)).unwrap()["rect"][1].as_f64().unwrap()
     };
     let (n, b, d) = (place("n"), place("b"), place("d"));
     assert!(n < b && b == d, "{n} {b} {d}");
     assert!(called(&mut t, "o").is_empty());
+}
+
+/// The space of a new font stands among the letters, and the width between words is set there.
+#[test]
+fn the_space_is_listed_and_found_and_its_width_is_set() {
+    let mut t = glyphs();
+    let row = called(&mut t, "Spaces").remove(0);
+    click(&mut t, &row);
+    assert_eq!((called(&mut t, "space").len(), called(&mut t, "n").len()), (1, 0));
+    for text in ["0020", "space"] {
+        let row = called(&mut t, "All letters").remove(0);
+        click(&mut t, &row);
+        let field = element(&mut t, "Find a letter");
+        click(&mut t, &field);
+        t.ok("ui.text", json!({"text": text}));
+        t.frames(4);
+        assert_eq!((called(&mut t, "space").len(), called(&mut t, "n").len()), (1, 0), "{text}");
+    }
+    let space = called(&mut t, "space").remove(0);
+    click(&mut t, &space);
+    assert_eq!(chosen(&t), ["space"]);
+    let (before, bold) = (steps(&t), sides(&t, "space", 1).1);
+    let width = called(&mut t, "Width").remove(0);
+    click(&mut t, &width);
+    t.ok("ui.text", json!({"text": "310"}));
+    key(&mut t, "Return", json!({}));
+    t.frames(3);
+    assert_eq!((sides(&t, "space", 0).1, sides(&t, "space", 1).1, steps(&t)), (310.0, bold, before + 1));
 }
 
 #[test]

@@ -74,7 +74,6 @@ mod features_entries;
 pub mod features_expand;
 mod features_find;
 mod features_highlight;
-mod features_included;
 mod features_io;
 mod features_rules;
 mod features_rules_edit;
@@ -294,6 +293,7 @@ mod glyph_outlines;
 mod hint_view;
 mod kerning_audit;
 pub mod layer_display;
+pub(crate) mod macro_chosen;
 pub mod math_base;
 pub mod measurements;
 pub(crate) mod metrics_files;
@@ -332,11 +332,10 @@ mod view_switches;
 use serde::Serialize;
 use serde_json::Value;
 
-pub(crate) use self::file::{keep_file_notes, of_active};
+pub(crate) use self::file::keep_file_notes;
 pub use self::file_params::{FileAccess, FileForm, FileParam};
 pub use self::image::file_pixel_size;
 pub use self::registry::{CommandTable, Hooks, Install, SlotInit};
-pub(crate) use self::shared::source_feature_dir;
 pub(crate) use self::text_preview_fonts::note_export;
 use crate::params::TargetKind;
 use crate::{Result, Session};
@@ -654,7 +653,6 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     variation_sequences::specs,
     features_compile::specs,
     features_check::specs,
-    features_included::specs,
     smart::specs,
     rules_schema::specs,
     actions_plan::specs,
