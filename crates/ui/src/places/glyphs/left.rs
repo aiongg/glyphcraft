@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
+use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Align, Align2, Color32, Key, Layout, Rect, Response, ScrollArea, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::language_list::folded;
 
@@ -136,6 +137,7 @@ fn head(ui: &mut Ui, words: &str) {
 
 impl Glyphs {
     pub(super) fn sets(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        self.left_showed = true;
         let words = Env::of(ui).words::<GlyphsWords>();
         let kinds = Env::of(ui).words::<LetterWords>();
         let width = ui.available_width();
@@ -152,6 +154,13 @@ impl Glyphs {
         let enter = ui.input(|i| i.key_pressed(Key::Enter));
         let typed = kit::find(ui, field, cx.slot.with("find"), kinds.find.as_str(), &mut self.show.find, self.focus_find);
         self.focus_find &= !typed.has_focus;
+        if typed.has_focus {
+            self.run = None;
+        }
+        if typed.escaped {
+            // It is empty now, and the letters have the keys again.
+            let _ = focus::request(ui.ctx(), FocusTarget::Id(cx.slot.with("canvas")));
+        }
         if typed.entered.is_some() {
             self.adding = None;
             ui.ctx().request_repaint();
