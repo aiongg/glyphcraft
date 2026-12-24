@@ -6,6 +6,9 @@
 //! | [`letter`] | the middle as one letter: a column per drawing with its points and numbers |
 //! | [`word`] | the middle as a word: a row per weight |
 //! | [`columns`] | which columns there are, and where each letter comes from |
+//! | [`styles`] | the middle and the pane as the list of styles, with the axes |
+//! | [`family`] | which styles there are, and the commands on them |
+//! | [`add`] | adding a weight |
 //! | [`between`] | any place between the drawings: the slider, and making the place a style |
 //! | [`pane`] | the right pane |
 //! | [`faults`] | the letters that do not blend, with what puts them right |
@@ -14,15 +17,18 @@
 //! | [`stem`] | how thick a letter is |
 //! | [`names`] | the usual names of weights |
 
+pub mod add;
 pub mod axis;
 pub mod between;
 pub mod columns;
 pub mod edit;
+pub mod family;
 pub mod faults;
 pub mod letter;
 pub mod names;
 pub mod pane;
 pub mod stem;
+pub mod styles;
 pub mod word;
 
 use std::rc::Rc;
@@ -34,8 +40,10 @@ use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use self::columns::Column;
+use self::family::Family;
 use self::faults::Faults;
 use self::stem::Stems;
+use self::styles::{ADDED, Chosen};
 use super::kit::{self, Hint, number, press, say};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
@@ -105,6 +113,43 @@ craft::ui::words! {
         repair_order: "glyphcraftWeights.repairOrder" = "Take the same order";
         repair_again: "glyphcraftWeights.repairAgain" = "Begin again from the other weights";
         open_draw: "glyphcraftWeights.openDraw" = "Open it in Draw";
+        styles: "glyphcraftWeights.styles" = "Styles";
+        add_weight: "glyphcraftWeights.addWeight" = "Add a weight";
+        heavier: "glyphcraftWeights.heavier" = "Heavier: {name}";
+        lighter: "glyphcraftWeights.lighter" = "Lighter: {name}";
+        in_between: "glyphcraftWeights.inBetween" = "In between: {name}";
+        /// The undo step of a weight that is added.
+        add_step: "glyphcraftWeights.addStep" = "Add {name}";
+        too_many: "glyphcraftWeights.tooMany" = "A second weight can be begun here for up to {count} letters";
+        one_weight: "glyphcraftWeights.oneWeight" = "This font has one drawing. A second one makes every weight between them.";
+        /// What a row of the list of styles is called for those who hear it.
+        style_row: "glyphcraftWeights.styleRow" = "Style {name}";
+        /// The undo step of a change to a style.
+        style_step: "glyphcraftWeights.styleStep" = "Change {name}";
+        style_name: "glyphcraftWeights.styleName" = "Name of the style";
+        style_number: "glyphcraftWeights.styleNumber" = "Weight number";
+        style_place: "glyphcraftWeights.stylePlace" = "Place on the axis";
+        number_range: "glyphcraftWeights.numberRange" = "The weight number is from 1 to 1000";
+        place_taken: "glyphcraftWeights.placeTaken" = "Another style is at this place";
+        place_beyond: "glyphcraftWeights.placeBeyond" = "A calculated style lies between the drawings, from {low} to {high}";
+        calculated_choice: "glyphcraftWeights.calculatedChoice" = "Calculated";
+        calculated_tip: "glyphcraftWeights.calculatedTip" = "From the drawings beside it";
+        drawn_choice: "glyphcraftWeights.drawnChoice" = "Drawn";
+        drawn_tip: "glyphcraftWeights.drawnTip" = "A drawing of its own, begun from the calculated one";
+        start_stays: "glyphcraftWeights.startStays" = "The font starts from this drawing, so it stays";
+        end_stays: "glyphcraftWeights.endStays" = "It has no drawing on either side to be calculated from";
+        bold_button: "glyphcraftWeights.boldButton" = "Bold button";
+        bold_nothing: "glyphcraftWeights.boldNothing" = "Nothing";
+        /// In the row of a style: what the Bold button of an app gives.
+        bold_gives: "glyphcraftWeights.boldGives" = "Bold: {name}";
+        take_out: "glyphcraftWeights.takeOut" = "Take {name} out";
+        axes: "glyphcraftWeights.axes" = "Axes";
+        axis_name: "glyphcraftWeights.axisName" = "Name of the axis";
+        axis_out: "glyphcraftWeights.axisOut" = "Take {axis} out, with its styles";
+        add_axis: "glyphcraftWeights.addAxis" = "Add an axis…";
+        axis_points: "glyphcraftWeights.axisPoints" = "Numbers along the axis…";
+        all_details: "glyphcraftWeights.allDetails" = "Every detail of the styles…";
+        key_style: "glyphcraftWeights.keyStyle" = "style";
         key_weight: "glyphcraftWeights.keyWeight" = "weight";
         key_letter: "glyphcraftWeights.keyLetter" = "letter";
         key_repair: "glyphcraftWeights.keyRepair" = "next to repair";
@@ -129,6 +174,8 @@ pub enum Mode {
     #[default]
     Letter,
     Word,
+    /// The list of styles.
+    Styles,
 }
 
 /// Which weights stand beside each other.
@@ -189,6 +236,10 @@ pub struct Weights {
     drag: Option<Drag>,
     change: Option<Change>,
     links: Option<(Arc<Font>, Rc<Links>)>,
+    family: Option<(Arc<Font>, Rc<Family>)>,
+    chosen: Option<Chosen>,
+    /// The list of styles scrolls to the chosen one.
+    follow: bool,
     faults: Faults,
     stems: Stems,
 }
@@ -208,6 +259,9 @@ impl Default for Weights {
             drag: None,
             change: None,
             links: None,
+            family: None,
+            chosen: None,
+            follow: false,
             faults: Faults::default(),
             stems: Stems::default(),
         }
@@ -269,13 +323,14 @@ impl Weights {
 impl Place for Weights {
     fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<WeightsWords>();
-        let modes = [(Mode::Letter, words.letter.as_str(), ""), (Mode::Word, words.word.as_str(), "")];
+        let modes = [(Mode::Letter, words.letter.as_str(), ""), (Mode::Word, words.word.as_str(), ""), (Mode::Styles, words.styles.as_str(), "")];
         if let Some(mode) = kit::segments(ui, self.mode, &modes) {
             self.finish(cx);
             self.mode = mode;
         }
         let weights = &cx.view.doc.weights;
         let drawn = weights.iter().filter(|w| w.drawn.is_some()).count();
+        let single = weights.len() < 2;
         let axes = !cx.view.doc.font.axes.is_empty();
         let mut shows: Vec<(Show, &str, &str)> = vec![(Show::Drawings, words.drawings.as_str(), words.drawings_tip.as_str())];
         if weights.len() > drawn && self.mode == Mode::Letter {
@@ -285,7 +340,7 @@ impl Place for Weights {
             // A word stands in every weight anyway.
             shows = vec![(Show::Every, words.every.as_str(), "")];
         }
-        if drawn > 1 && axes {
+        if drawn > 1 && axes && !self.shows_styles() {
             shows.push((Show::Between, words.between.as_str(), words.between_tip.as_str()));
         }
         // What this view does not offer reads as its first choice.
@@ -299,8 +354,11 @@ impl Place for Weights {
         if now == Show::Between {
             self.place_controls(ui, cx, &words);
         }
+        if self.shows_styles() || single {
+            self.add_button(ui, cx, &words);
+        }
         self.repair_button(ui, cx, &words);
-        if self.mode == Mode::Word {
+        if self.mode != Mode::Letter {
             let width = (ui.available_width() - gap::S).clamp(80.0, 260.0);
             let rect = ui.allocate_space(vec2(width, size::CONTROL)).1;
             let mut text = self.text.clone();
@@ -325,11 +383,20 @@ impl Place for Weights {
         match self.mode {
             Mode::Letter => self.one_letter(ui, canvas, cx),
             Mode::Word => self.one_word(ui, canvas, cx),
+            Mode::Styles => {
+                let words = Env::of(ui).words::<WeightsWords>();
+                self.styles(ui, cx, &words);
+            }
         }
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        self.pane(ui, cx);
+        if self.shows_styles() {
+            let words = Env::of(ui).words::<WeightsWords>();
+            self.styles_pane(ui, cx, &words);
+        } else {
+            self.pane(ui, cx);
+        }
     }
 
     fn weight_note(&self, view: &View, cx: &PlaceCx<'_>) -> String {
@@ -338,6 +405,9 @@ impl Place for Weights {
 
     fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
         let words = Env::of(ui).words::<WeightsWords>();
+        if self.shows_styles() {
+            return vec![Hint::new("↑ ↓", words.key_style.as_str()), Hint::new("D", words.key_draw.as_str())];
+        }
         let (across, down) = if self.mode == Mode::Word {
             (words.key_letter.as_str(), words.key_weight.as_str())
         } else {
@@ -358,6 +428,7 @@ impl Place for Weights {
         let by = if matches!(press.key, Key::ArrowRight | Key::ArrowDown) { 1 } else { -1 };
         let along = matches!(press.key, Key::ArrowLeft | Key::ArrowRight);
         match press.key {
+            Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown if self.shows_styles() => self.step_style(cx, by),
             Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown => {
                 if along == (self.mode == Mode::Letter) {
                     self.finish(cx);
@@ -394,6 +465,7 @@ impl Place for Weights {
         match at.get("view").and_then(Value::as_str) {
             Some("letter") => self.mode = Mode::Letter,
             Some("word") => self.mode = Mode::Word,
+            Some("styles") => self.mode = Mode::Styles,
             _ => {}
         }
         self.typing = None;
@@ -404,10 +476,17 @@ impl Place for Weights {
         self.drag = None;
     }
 
+    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, _: &mut PlaceCx<'_>) {
+        if tag == ADDED && out.is_err() {
+            self.hold_next = None;
+        }
+    }
+
     fn save(&self) -> Value {
         let mode = match self.mode {
             Mode::Letter => "letter",
             Mode::Word => "word",
+            Mode::Styles => "styles",
         };
         let show = match self.show {
             Show::Drawings => "drawings",
@@ -419,7 +498,11 @@ impl Place for Weights {
 
     fn restore(&mut self, state: &Value) {
         let word = |key: &str| state.get(key).and_then(Value::as_str);
-        self.mode = if word("view") == Some("word") { Mode::Word } else { Mode::Letter };
+        self.mode = match word("view") {
+            Some("word") => Mode::Word,
+            Some("styles") => Mode::Styles,
+            _ => Mode::Letter,
+        };
         self.show = match word("show") {
             Some("every") => Show::Every,
             Some("between") => Show::Between,
