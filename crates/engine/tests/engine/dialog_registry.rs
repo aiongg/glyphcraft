@@ -125,6 +125,7 @@ const WINDOW_DIALOGS: &[(&str, Answer)] = &[
     ("sample_strings.rs", Query("settings.listSampleStrings")),
     ("settings.rs", Query("settings.schema")),
     ("settings_appearance.rs", Query("settings.schema")),
+    ("settings_look.rs", Query("settings.schema")),
     ("settings_shortcuts.rs", Query("settings.listShortcuts")),
     ("settings_text.rs", Query("settings.exportText")),
     ("shape_order.rs", Dialogs(&["dialog.shapeOrder"])),
