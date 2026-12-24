@@ -28,7 +28,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Go to Place",
         menu: &[],
         shortcut: None,
-        params: "{place: start | glyphs | edit | marks | features | weights | compare | proof | release, glyph?: name, side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), letters | text | kerning | more (compare), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (compare), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        params: "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     },
     UiCommand {
         id: "places.arrange",
@@ -108,6 +108,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         "places.go" => {
             let id = string(p, "place")?.ok_or("`place` is required")?;
             let place = super::def(moved::place(id)).ok_or("there is no such place")?.id;
+            let panel = moved::panel(id);
             // A tool that is named goes before the one of a place that moved.
             let with_tool = moved::tool(id).filter(|_| p.get("tool").is_none()).map(|tool| {
                 let mut p = p.clone();
@@ -148,7 +149,10 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
                     places.weight(app, second, usize::try_from(weight).unwrap_or(usize::MAX))?;
                 }
                 places.go(app, second, place, p);
-                Ok(())
+                match panel {
+                    Some(panel) => super::edit::frame::show_panel(places, app, panel, Some(true)),
+                    None => Ok(()),
+                }
             })
         }
         "places.arrange" if p.is_null() || p.as_object().is_some_and(serde_json::Map::is_empty) => {
@@ -239,10 +243,10 @@ pub fn search(app: &mut GlyphCraftApp) -> Result<(), String> {
     })
 }
 
-/// The menu row that compares the font with a file, which the window with places answers with Compare.
+/// The menu row that compares the font with a file, which the window with places answers with the panel Compare.
 const COMPARE: &str = "document.compareWithFile";
 
-/// Whether `command`, fired without parameters, leads to the place Compare in the window with places.
+/// Whether `command`, fired without parameters, leads to the panel Compare in the window with places.
 pub fn compares(command: &CommandRef) -> bool {
     command.id == COMPARE && (command.params.is_null() || command.params.as_object().is_some_and(serde_json::Map::is_empty))
 }
@@ -272,12 +276,7 @@ pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     if !compares(command) || app.places.is_none() {
         return false;
     }
-    if let Err(error) = with(app, |places, app| {
-        places.read(app);
-        let second = places.on_second && places.second.is_some();
-        places.go(app, second, super::compare::DEF.id, &Value::Null);
-        Ok(())
-    }) {
+    if let Err(error) = panel(app, super::edit::panels::compare::DEF.panel(), Some(true)) {
         app.status = error;
     }
     true
