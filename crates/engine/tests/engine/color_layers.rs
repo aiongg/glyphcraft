@@ -254,3 +254,17 @@ fn converting_an_icolor_layer_to_another_size_rescales_its_image() {
     run(&mut s, "layer.convertToIColor", json!({"glyph": "E", "layer": "x1"}));
     assert_eq!(scale(&s), at(7.8125), "the size is kept without `size`");
 }
+
+#[test]
+fn a_full_color_layer_is_added_as_a_copy_and_leaves_the_layer_it_copies() {
+    let mut s = session();
+    let before = font(&s);
+    let r = run(&mut s, "layer.convertToColor", json!({"glyph": "E", "layer": "m01", "add": true}));
+    let new = layer(&s, "E", r["layer"].as_str().unwrap());
+    assert_eq!((r["kind"].as_str(), new.info.attrs.full_color, new.master.as_str(), new.width), (Some("fullColor"), true, "m01", 600.0));
+    assert_eq!(new.shapes.len(), 2);
+    assert!(layer(&s, "E", "m01").info.attrs.is_empty());
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(font(&s), before);
+    fails(&mut s, "layer.convertToColor", json!({"glyph": "E", "layer": "m01"}), "master layer");
+}
