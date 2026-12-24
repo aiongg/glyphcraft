@@ -5,7 +5,7 @@ use glyphcraft_engine::imagery::{Rgba8, to_png};
 use serde_json::json;
 
 use super::Layers;
-use crate::places::testing::{chord, enter, go, press, started, steps};
+use crate::places::testing::{chord, enter, found, go, press, started, steps};
 use crate::testing::TestApp;
 
 fn at_n() -> TestApp {
@@ -98,7 +98,7 @@ fn a_lost_picture_is_said_only_at_its_own_letter() {
     // The drawings of both letters have the same layer id, and the font stays as it is between them.
     for (letter, lost) in [("o", 0), ("n", 1), ("o", 0)] {
         go(&mut t, json!({"place": "edit", "glyph": letter}));
-        assert_eq!(named(&mut t, "File missing: File missing"), lost, "{letter}");
+        assert_eq!(usize::from(found(&mut t, "File missing").is_some()), lost, "{letter}");
         assert_eq!(named(&mut t, "Trace to outlines"), 1 - lost, "{letter}");
     }
     std::fs::remove_dir_all(&dir).unwrap();
