@@ -39,7 +39,7 @@ impl Space {
     fn set(&mut self, cx: &PlaceCx<'_>) -> Set {
         let held = Arc::clone(&cx.focus.glyph);
         if self.text == Text::Own {
-            let own = self.my_text(&cx.view.doc.font);
+            let own = self.my_text(cx);
             let mut names = cx.view.doc.letters(&own);
             if names.is_empty() {
                 names.push(Arc::clone(&held));
