@@ -299,7 +299,12 @@ impl View {
     /// The kerning between two letters that stand side by side, `left` being the left one. Letters read from right to
     /// left have the kerning of that direction.
     pub fn kern(&self, left: &str, right: &str) -> f64 {
-        let (Some(index), Some(weight)) = (&self.doc.kerning, self.weight()) else { return 0.0 };
+        self.weight().map_or(0.0, |weight| self.kern_at(weight, left, right))
+    }
+
+    /// [`View::kern`] at a place that need not stand in the row.
+    pub fn kern_at(&self, weight: &Weight, left: &str, right: &str) -> f64 {
+        let Some(index) = &self.doc.kerning else { return 0.0 };
         let Some(reads) = self.doc.order.reads(left, right) else { return 0.0 };
         let of = |master: &str| index.lookup(reads.direction, master, reads.first, reads.second).ok().flatten().map_or(0.0, |a| a.value);
         weight.blend.iter().map(|(master, part)| of(master) * part).sum()

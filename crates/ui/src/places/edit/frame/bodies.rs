@@ -1,7 +1,6 @@
 //! What the panels of Edit show that are its own. Each fills the room it gets, at any width from 168 points, whatever
 //! tool is on and with nothing held.
 
-use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{ScrollArea, Ui, Vec2};
@@ -13,15 +12,6 @@ use super::EditPanelWords;
 use crate::places::kit;
 use crate::places::tokens::gap;
 use crate::places::{Place, PlaceCx, def, inset};
-
-/// The font's letters. A press puts one on the canvas, by the tool that is on.
-pub fn letters(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    let held = Arc::clone(&cx.focus.glyph);
-    let note = edit.letter_note();
-    if let Some(name) = edit.letters.show(ui, &cx.view, cx.ink, &held, note) {
-        edit.tool(|tool, canvas| tool.pick(&name, canvas, cx));
-    }
-}
 
 /// The pairs, which are Kern's whatever tool is on.
 pub fn pairs(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {

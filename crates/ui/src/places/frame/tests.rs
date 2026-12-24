@@ -756,7 +756,7 @@ fn backspace_and_the_arrows_in_a_field_leave_the_letters_alone() {
     let mut t = started();
     go(&mut t, json!({"place": "glyphs", "glyph": "o"}));
     let before = steps(&t);
-    let id = element(&mut t, "Find a glyph");
+    let id = element(&mut t, "Find glyph");
     t.ok("ui.click", json!({"element": id}));
     t.frames(3);
     t.ok("ui.text", json!({"text": "o"}));

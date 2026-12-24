@@ -538,6 +538,15 @@ impl PlaceCx<'_> {
         }
     }
 
+    /// The masters a weight at `location`, a place on every axis in design units, is made of, with their parts. Empty where
+    /// the masters give none.
+    pub fn blend(&mut self, location: &[f64]) -> Vec<(String, f64)> {
+        use glyphcraft_engine::interp::{InterpOptions, Location, instance::master_weights};
+        use glyphcraft_engine::interp_cache::SessionInterpExt as _;
+        let Ok(space) = self.app.session.designspace() else { return Vec::new() };
+        master_weights(&space, &Location(location.to_vec()), &InterpOptions::default()).unwrap_or_default()
+    }
+
     /// Seconds since the window opened.
     pub fn now(&self) -> f64 {
         self.app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time))
