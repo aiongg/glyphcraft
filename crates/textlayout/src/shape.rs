@@ -150,11 +150,9 @@ impl PreviewShaper {
         kept.push_back((key, Arc::clone(shaped)));
     }
 
-    /// Whether the font positions glyphs, but none of a Hebrew text: a shaper passes over the whole `GPOS` there
-    /// unless the table names the script, where other scripts take what it has for every script.
-    pub fn leaves_hebrew_out(&self) -> bool {
-        let scripts = self.font.position_scripts();
-        !scripts.is_empty() && !scripts.contains(&Tag::new(b"hebr"))
+    /// The language system a text of `scripts` goes without attached marks for ([`ShapingFont::without_marks`]).
+    pub fn without_marks(&self, scripts: &[Tag], language: Option<Tag>) -> Option<(Tag, Tag)> {
+        self.font.without_marks(scripts, language)
     }
 
     /// The glyph id of a glyph of the preview font.

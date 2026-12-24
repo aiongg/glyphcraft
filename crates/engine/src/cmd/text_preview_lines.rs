@@ -5,9 +5,10 @@
 //! The shaping is `glyphcraft_textlayout::strings`'. The font a line is shaped with is the document's as it is now
 //! (`crate::live_lines`): substitutions, kerning, marks and advances of the place asked for.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
+use glyphcraft_features::evaluate::script_tags;
 use glyphcraft_model::{Font, GlyphTable};
 use glyphcraft_textlayout::shaping::{FeatureSetting, Tag};
 use glyphcraft_textlayout::strings::{self, AnchorAt, Held, Look, MAX_STRING_ITEMS, Reach, Shown, StringGlyph, StringLine};
@@ -119,17 +120,30 @@ impl<'a> Shape<'a> {
         Ok(Shape { ask, font, units_per_em, language })
     }
 
-    /// What to say when Hebrew marks have places on their letters, and the font leaves them out for want of a language
-    /// system.
-    fn hebrew_left_out(&self, shaper: &PreviewShaper, lines: &[StringLine], dress: &Dress) -> Option<String> {
-        let hebrew = |name: &&Arc<str>| {
+    /// What to say when marks have places on their letters, and the font has its features for marks in other language
+    /// systems than the text's.
+    fn marks_left_out(&self, shaper: &PreviewShaper, lines: &[StringLine], dress: &Dress) -> Option<String> {
+        let asked = self.ask.script.filter(|script| *script != Tag::new(b"DFLT"));
+        let of_glyph = |name: &Arc<str>| -> Vec<Tag> {
             let codes = self.font.glyphs.get(name).map(|g| g.unicodes.as_slice()).unwrap_or_default();
-            codes.iter().any(|c| matches!(c, 0x0590..=0x05FF | 0xFB1D..=0xFB4F))
+            codes.first().map(|c| script_tags(*c)).unwrap_or_default()
         };
-        let unheld = lines.iter().any(|l| strings::unheld(l, &|name| dress.anchors(name)).iter().any(hebrew));
-        (unheld && shaper.leaves_hebrew_out()).then(|| {
-            "Hebrew marks are not put on their letters, nor will they be in the font: its feature code has no `languagesystem hebr dflt;`".to_string()
-        })
+        // A script has at most two tags: a character with more is one that several scripts share.
+        let of_one_script = |tags: &Vec<Tag>| (1..=2).contains(&tags.len());
+        let mut scripts: BTreeSet<Vec<Tag>> = BTreeSet::new();
+        for (base, mark) in lines.iter().flat_map(|l| strings::unheld(l, &|name| dress.anchors(name))) {
+            let tags = match asked {
+                Some(script) => Some(vec![script]),
+                None => Some(of_glyph(base)).filter(of_one_script).or_else(|| Some(of_glyph(mark)).filter(of_one_script)),
+            };
+            scripts.extend(tags);
+        }
+        let (script, language) = scripts.iter().find_map(|tags| shaper.without_marks(tags, self.ask.language))?;
+        let (script, language) = (script.to_string(), language.to_string());
+        let system = format!("{} {}", script.trim_end(), language.trim_end());
+        Some(format!(
+            "Marks are not put on their letters: the font has its features for marks, but not for the language system `{system}`. Feature code lists it with `languagesystem {system};`"
+        ))
     }
 
     fn lines(&self, shaper: &PreviewShaper) -> Vec<StringLine> {
@@ -155,7 +169,7 @@ impl<'a> Shape<'a> {
         for line in &mut lines {
             strings::hold(line, &|name| dress.anchors(name));
         }
-        let message = lines.iter().find_map(|l| l.error.clone()).or_else(|| self.hebrew_left_out(&shaper, &lines, &dress));
+        let message = lines.iter().find_map(|l| l.error.clone()).or_else(|| self.marks_left_out(&shaper, &lines, &dress));
         Ok(Lines { units_per_em, shaped: true, message, lines })
     }
 }
@@ -168,7 +182,7 @@ fn gids_of(lines: &[StringLine], shaper: &PreviewShaper) -> Vec<u16> {
 /// The glyphs a text of many lines shows, each line read by itself.
 pub(super) fn glyphs_of_text(font: &Font, shaper: &PreviewShaper, text: &str, rtl: Option<bool>, features: &[FeatureSetting]) -> Vec<u16> {
     let look = Look { shaper, language: None, features, advance: &|_| None, units_per_em: 1.0 };
-    let mut gids = std::collections::BTreeSet::new();
+    let mut gids = BTreeSet::new();
     for line in text.split(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']) {
         let reach = reaches(font, shaper, &LineText::Text(line.to_string()));
         for part in reach.chunks(MAX_STRING_ITEMS) {
