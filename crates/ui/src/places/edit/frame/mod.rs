@@ -51,9 +51,6 @@ use crate::shell::kept_layout;
 craft::ui::words! {
     /// The words of Edit's panels.
     pub struct EditPanelWords {
-        /// A step of the history that was taken back.
-        undone: "glyphcraftEditPanel.undone" = "undone";
-        opened: "glyphcraftEditPanel.opened" = "Opened";
         /// `{place}` is the place it goes to.
         go_to: "glyphcraftEditPanel.goTo" = "Open {place}";
         save_workspace: "glyphcraftEditPanel.saveWorkspace" = "Save Workspace…";

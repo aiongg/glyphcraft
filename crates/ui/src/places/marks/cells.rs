@@ -52,6 +52,8 @@ pub struct Cell {
     pub at: Arc<str>,
     /// The base glyph has no such anchor, though its kin do.
     pub missing: bool,
+    /// It has the anchor at this weight and lacks it in another drawing.
+    pub partly: bool,
 }
 
 /// The form of `mark` that goes on `base`: the one for capitals on a capital, where the font has it.
@@ -79,12 +81,15 @@ pub fn sits_at(known: &Known, mark: &str) -> Vec<Arc<str>> {
     out
 }
 
+/// The names of glyphs.
+type Names = Arc<HashSet<Arc<str>>>;
+
 /// The base glyphs that lack an anchor, worked out once for each anchor and script.
 #[derive(Default)]
-pub struct Lacking(HashMap<(Arc<str>, Option<String>), Arc<HashSet<Arc<str>>>>);
+pub struct Lacking(HashMap<(Arc<str>, Option<String>), Names>);
 
 impl Lacking {
-    pub fn at(&mut self, known: &Known, at: &Arc<str>, script: Option<&String>) -> Arc<HashSet<Arc<str>>> {
+    pub fn at(&mut self, known: &Known, at: &Arc<str>, script: Option<&String>) -> Names {
         let key = (Arc::clone(at), script.cloned());
         Arc::clone(self.0.entry(key).or_insert_with(|| Arc::new(known.lacking(at, script).into_iter().collect())))
     }
@@ -105,10 +110,11 @@ fn cell(known: &Known, weight: &Weight, lacking: &mut Lacking, base: &Arc<str>, 
     }
     let names = [Arc::clone(base), Arc::clone(&used)];
     if let Some(on) = known.compose(weight, &names).and_then(|puts| puts.into_iter().nth(1)).and_then(|put| put.on) {
-        return for_marks(&on.at).then(|| Cell { base: Arc::clone(base), mark: used, at: on.at, missing: false });
+        let partly = lacking.at(known, &on.at, script.as_ref()).contains(base);
+        return for_marks(&on.at).then(|| Cell { base: Arc::clone(base), mark: used, at: on.at, missing: false, partly });
     }
     let at = sits_at(known, &used).into_iter().find(|at| lacking.at(known, at, script.as_ref()).contains(base))?;
-    Some(Cell { base: Arc::clone(base), mark: used, at, missing: true })
+    Some(Cell { base: Arc::clone(base), mark: used, at, missing: true, partly: false })
 }
 
 /// Whether marks may stand on `name`: a letter, or a mark that carries another one.
@@ -126,7 +132,7 @@ pub fn build(known: &Known, weight: &Weight, lacking: &mut Lacking, by: By, chos
                     continue;
                 }
                 let Some(cell) = cell(known, weight, lacking, &e.name, chosen) else { continue };
-                if only_missing && !cell.missing {
+                if only_missing && !(cell.missing || cell.partly) {
                     continue;
                 }
                 let head = Head::of(known, &e.name);
@@ -140,7 +146,7 @@ pub fn build(known: &Known, weight: &Weight, lacking: &mut Lacking, by: By, chos
             let mut groups: BTreeMap<(bool, bool, Arc<str>), Vec<Cell>> = BTreeMap::new();
             for mark in listed(known).iter().filter(|m| *m != chosen && stem(m) != &**chosen) {
                 let Some(cell) = cell(known, weight, lacking, chosen, mark) else { continue };
-                if only_missing && !cell.missing {
+                if only_missing && !(cell.missing || cell.partly) {
                     continue;
                 }
                 let key = (&*cell.at != "top", &*cell.at != "bottom", Arc::clone(&cell.at));

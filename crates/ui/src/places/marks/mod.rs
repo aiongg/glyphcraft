@@ -24,6 +24,7 @@ pub mod ready;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::keymap::{Chord, Key as CKey, Mods};
 use craft::ui::runtime::env::Env;
 use egui::{Key, Response, Ui, vec2};
 use serde_json::{Value, json};
@@ -102,6 +103,8 @@ const MOVE_ANCHOR: &str = "Move Anchor";
 const SIZES: std::ops::RangeInclusive<f32> = 24.0..=240.0;
 const SIZE: f32 = 72.0;
 const COMMON: [f64; 5] = [36.0, 48.0, 72.0, 96.0, 144.0];
+/// The key of Set Default Anchors, which here goes to all glyphs and not to the held one.
+const CLAIMS: &[Chord] = &[Chord::new(Mods::CMD, CKey::U)];
 /// How far an arrow moves an anchor with Shift.
 const FAR: f64 = 10.0;
 
@@ -418,6 +421,11 @@ impl Place for Marks {
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         if press.mods.command || press.mods.ctrl {
+            let anchors = press.key == Key::U && !press.mods.shift && !press.mods.alt;
+            if anchors && let Some(known) = self.known(cx) {
+                self.set_anchors(&known, cx);
+                return true;
+            }
             return false;
         }
         let words = Env::of(ui).words::<MarksWords>();
@@ -451,6 +459,10 @@ impl Place for Marks {
             }
             _ => false,
         }
+    }
+
+    fn claims(&self) -> &'static [Chord] {
+        CLAIMS
     }
 
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {

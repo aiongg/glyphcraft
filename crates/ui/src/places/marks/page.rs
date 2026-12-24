@@ -216,7 +216,7 @@ impl Marks {
                 self.anchor(ui, canvas, cx, words, known, one, (stage.point(spot.x, spot.y), *weight_at, scale, on));
             }
         }
-        if one.missing {
+        if one.missing || one.partly {
             let at = Rect::from_min_size(pos2(rect.right() - 2.0 * REACH - gap::XS, rect.top() + gap::XS), vec2(2.0 * REACH, 2.0 * REACH));
             let plus = ui.push_id(id, |ui| IconButton::new(Icon::Plus, words.give_one.as_str()).show(ui, at)).inner;
             if plus.clicked() {
@@ -250,11 +250,12 @@ impl Marks {
         let (face, edge) = if on { (look.hold, look.hold) } else { (look.paper, red) };
         let points = vec![at - vec2(0.0, DIAMOND), at + vec2(DIAMOND, 0.0), at + vec2(0.0, DIAMOND), at - vec2(DIAMOND, 0.0)];
         ui.painter().add(Painted::convex_polygon(points, face, Stroke::new(1.3, edge)));
-        if response.clicked() || response.drag_started() {
+        let dragged = response.drag_started_by(egui::PointerButton::Primary);
+        if response.clicked() || dragged {
             self.select(&one.base, &one.mark, cx);
             canvas.request_focus();
         }
-        if response.drag_started()
+        if dragged
             && let Some(from) = ui.input(|i| i.pointer.press_origin())
             && let Some(weight) = cx.view.doc.weights.get(weight_at).cloned()
             && let Some(grab) = Grab::of(known, &cx.view.doc.font, &weight, &one.base, &one.at)
