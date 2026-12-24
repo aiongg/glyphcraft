@@ -182,6 +182,58 @@ fn a_mark_stands_where_another_letter_of_the_same_parts_has_it() {
     }
 }
 
+/// Whether every part of `glyph` follows its anchors.
+fn follows(font: &Font, glyph: &str) -> bool {
+    let layer = font.glyph(glyph).unwrap().layer(MASTER).unwrap();
+    layer.shapes.iter().all(|s| matches!(s, Shape::Component(c) if c.info.alignment == Alignment::Default))
+}
+
+/// A mark the font places without an anchor goes, on a letter that lacks it, as far from the letter's other marks as on the
+/// letters that have both. An anchor `top` the letter has for other marks says nothing of it, and what was built before
+/// changes nothing.
+#[test]
+fn a_mark_stands_beside_the_other_marks_as_on_the_letters_that_have_both() {
+    let (dot, two) = ("dotabove-ar", "twodotshorizontalabove-ar");
+    let ways: [&[(&str, &str)]; 3] = [&[("new", "reh-ar")], &[("first", "ain-ar"), ("new", "reh-ar")], &[("new", "reh-ar"), ("last", "ain-ar")]];
+    for way in ways {
+        let mut font = font(&[
+            ("reh-ar", Some((-20.0, -204.0, 421.0, 341.0)), &[("top", 229.0, -25.0)]),
+            ("hah-ar", Some((68.0, -287.0, 619.0, 381.0)), &[]),
+            ("ain-ar", Some((73.0, -286.0, 629.0, 464.0)), &[]),
+            (dot, Some((0.0, 748.0, 136.0, 886.0)), &[]),
+            (two, Some((0.0, 748.0, 277.0, 891.0)), &[]),
+        ]);
+        for mark in [dot, two] {
+            font.glyph_mut(mark).unwrap().info.category = Some("Mark".into());
+        }
+        stated(&mut font, "khah", &[("hah-ar", 0.0, 0.0), (dot, 268.0, -305.0)]);
+        stated(&mut font, "hahtwo", &[("hah-ar", 0.0, 0.0), (two, 198.0, -315.0)]);
+        stated(&mut font, "rehtwo", &[("reh-ar", 0.0, 0.0), (two, 61.0, -360.0)]);
+        for (name, base) in way {
+            assert!(build(&mut font, name, &[base, dot]).is_empty(), "{way:?}");
+        }
+        // At 61 + 268 - 198 and -360 - 305 + 315.
+        assert_eq!(part(&font, "new", 1), (131.0, 398.0, 267.0, 536.0), "{way:?}");
+    }
+}
+
+/// A letter of the same two parts is asked before the anchors of the parts. One that has the mark where they put it leaves
+/// it to them, and the letter that is built is not asked about itself.
+#[test]
+fn a_letter_of_the_same_parts_counts_more_than_the_anchors() {
+    for (other, at, there, by_anchors) in [("zain", 131.0, 131.0, false), ("zain", 160.4, 160.0, true), ("new", 131.0, 160.0, true)] {
+        let mut font = font(&[
+            ("reh-ar", Some((-20.0, -204.0, 421.0, 341.0)), &[("top", 228.0, 398.0)]),
+            ("dotabove-ar", Some((0.0, 748.0, 136.0, 886.0)), &[("_top", 68.0, 748.0)]),
+        ]);
+        font.glyph_mut("dotabove-ar").unwrap().info.category = Some("Mark".into());
+        stated(&mut font, other, &[("reh-ar", 0.0, 0.0), ("dotabove-ar", at, -350.0)]);
+        assert!(build(&mut font, "new", &["reh-ar", "dotabove-ar"]).is_empty());
+        assert_eq!(part(&font, "new", 1), (there, 398.0, there + 136.0, 536.0), "{other} {at}");
+        assert_eq!(follows(&font, "new"), by_anchors, "{other} {at}");
+    }
+}
+
 /// One dot drawn for the letters with a dot above and for those with a dot below, as in many Arabic fonts: the letter that
 /// has it on the side of the mark is asked, whichever comes first, and only such letters say where it goes on a new base.
 /// The side is that of the mark's name, else that of its drawing.
@@ -247,7 +299,7 @@ fn a_mark_on_a_new_base_stands_as_in_the_letters_that_have_it() {
     let mut font = font(&[("o", Some(O), &[]), ("n", Some((60.0, 0.0, 340.0, 500.0)), &[]), ("dotaccentcomb", Some((0.0, 695.0, 80.0, 775.0)), &[])]);
     stated(&mut font, "odotaccent", &[("o", 0.0, 0.0), ("dotaccentcomb", 260.0, -105.0)]);
     let before = font.glyph("odotaccent").cloned();
-    assert_eq!(build(&mut font, "ndotaccent", &["n", "dotaccentcomb"]), strings(&["dotaccentcomb", "n"]));
+    assert!(build(&mut font, "ndotaccent", &["n", "dotaccentcomb"]).is_empty());
     // 90 above the x-height on o; the middle on both.
     assert_eq!(part(&font, "ndotaccent", 1), (160.0, 590.0, 240.0, 670.0));
     assert_eq!(font.glyph("odotaccent").cloned(), before);

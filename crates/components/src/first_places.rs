@@ -2,15 +2,18 @@
 //! those of Set Anchors ([`crate::default_anchors`]), so that the mark stands where it was drawn.
 //!
 //! Contract:
-//! - Where a mark meets no anchor of what stands before it, a letter of the font made of the same two parts says the place:
-//!   [`as_in_other_letters`] puts the mark there. Fonts that were opened hold most of their marks this way. It does not
-//!   serve a mark that follows another one of its side on the same letter, which the other letter knows nothing of. A
-//!   letter that has the mark on the other side is not asked: one dot may be drawn for the letters with a dot above and
-//!   for those with a dot below, and the mark's name, or else its drawing, says which is meant.
-//! - [`ready_parts`] runs before a letter is built. Where no letter says the place, the mark gets its default anchors when
-//!   it has none to attach by, and the letter gets the ones it lacks when the mark attaches by one of them. The attaching
-//!   anchor goes where the letters built with the mark have it, over the usual places of their bases. Anchors that are
-//!   there stay as they are; a locked glyph and a part without a drawing are left alone.
+//! - A letter of the font made of the same two parts says where the mark goes, also against anchors that would put it
+//!   elsewhere: [`as_in_other_letters`] puts it there. Fonts that were opened hold most of their marks this way. The letter
+//!   being built is asked only where no anchor holds the mark. A letter that has the mark on the other side is not asked:
+//!   one dot may be drawn for the letters with a dot above and for those with a dot below, and the mark's name, or else its
+//!   drawing, says which is meant. Nor does a letter say anything about a mark that follows another one of its side.
+//! - A mark without an attaching anchor that the font places in other letters gets none, whatever is built first. Its place
+//!   comes from the other marks on the letter: two marks stand as far apart on one letter as on the next. Where that says
+//!   nothing, it stands as far from the usual place of the anchor as in the letters that have it. An anchor the letter has
+//!   does not count, since the font did not put this mark on it.
+//! - [`ready_parts`] runs before a letter is built. Where the font says nothing of a mark, the mark gets its default
+//!   anchors when it has none to attach by, and the letter gets the ones it lacks when the mark attaches by one of them.
+//!   Anchors that are there stay as they are; a locked glyph and a part without a drawing are left alone.
 //! - Nothing is given where that would move a part of another letter which a person or the font placed.
 //! - [`drawn_now`] and [`follow_drawings`] run after a command. A part of a built letter that had no drawing gets its
 //!   default anchors with the first closed outline or component. While it has these and no others, they follow each shape
@@ -18,7 +21,7 @@
 //! - Both act on master layers only. A layer whose drawing cannot be read, such as one with a part the font lacks, is left
 //!   as it is: no command and no letter fails for want of an anchor.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_geom::{Point, Rect, Shape as _};
@@ -33,6 +36,10 @@ use crate::{AnchorCache, ComponentIndex, ComponentsError, MAX_LAYER_COMPONENTS, 
 
 /// How many letters built with a mark are asked where it sits.
 const MAX_ASKED: usize = 64;
+/// How many answers are enough where each should be the same.
+const ENOUGH: usize = 9;
+/// How far a letter may have a mark from where the anchors put it and still agree with them: files round.
+const AGREES: f64 = 1.0;
 
 /// How many closed outlines and components `layer` has.
 fn whole_shapes(layer: &Layer) -> usize {
@@ -83,17 +90,17 @@ pub fn ready_parts(font: &mut Font, data: &GlyphData, name: &str, parts: &[Strin
     if !marks.contains(&true) {
         return Ok(Vec::new());
     }
-    let said = said_places(font, data, name, parts, &marks);
+    let plans = plans(font, data, name, parts, &marks);
     for master in font.masters.iter() {
         // The letter the next mark stands on, and the anchors it and its marks offer.
         let (mut base, mut offered): (&str, Vec<String>) = ("", Vec::new());
-        for ((part, mark), said) in parts.iter().zip(&marks).zip(&said) {
+        for ((part, mark), plan) in parts.iter().zip(&marks).zip(&plans) {
             let mut own = names(font, data, part, &master.id);
             if !mark {
                 (base, offered) = (part.as_str(), own);
                 continue;
             }
-            if said.is_some() {
+            if !matches!(plan, Plan::Anchors) {
                 own.extend(default_anchor_names(font, data, part));
                 offered.extend(own.into_iter().filter(|n| target(n).is_none()));
                 continue;
@@ -120,12 +127,7 @@ pub fn ready_parts(font: &mut Font, data: &GlyphData, name: &str, parts: &[Strin
         let Some(glyph) = font.glyph(part).filter(|g| !g.info.locked) else { continue };
         let mut some = false;
         for layer in glyph.layers.iter().filter(|l| l.is_master_layer() && whole_shapes(l) > 0) {
-            let Ok(mut anchors) = default_anchors(font, data, part, &layer.id) else { continue };
-            if let Some(a) = anchors.iter_mut().find(|a| target(&a.name).is_some())
-                && let Some(at) = held_in_letters(font, data, part, &layer.id, &a.name)
-            {
-                (a.x, a.y) = (at.x, at.y);
-            }
+            let Ok(anchors) = default_anchors(font, data, part, &layer.id) else { continue };
             if let Some(l) = next.glyph_mut(part)?.layer_mut(&layer.id).filter(|_| !anchors.is_empty()) {
                 l.anchors.extend(anchors);
                 some = true;
@@ -234,31 +236,153 @@ fn placed(font: &Font, glyph: &Glyph, layer: &Layer, at: usize, cache: &mut Anch
     !now.attachments.iter().any(|a| a.shape == at) && over_an_earlier(font, layer, at)
 }
 
-/// Where the letters of the font made of `base` and `mark` alone have the mark, from the first that places it on the side
-/// `side` in every master. The letter `name`, which is being built, is asked last.
-fn said_place(font: &Font, name: &str, base: &str, mark: &str, side: Option<&str>) -> Option<Said> {
-    let first = font.masters.first()?;
-    let alike = |g: &&Arc<Glyph>| g.layer(&first.id).is_some_and(|l| pair(l, base, mark).is_some());
-    let mut cache = AnchorCache::new();
-    let mut of = |glyph: &Glyph| -> Option<Said> {
-        font.masters
-            .iter()
-            .map(|master| {
-                let layer = glyph.layer(&master.id)?;
-                let (at, place) = pair(layer, base, mark)?;
-                let there = side.is_none_or(|side| on_side(font, layer, at, side)) && placed(font, glyph, layer, at, &mut cache);
-                there.then(|| (master.id.clone(), place))
-            })
-            .collect()
+/// Where `glyph` has the mark `mark` from `base`, if it is made of the two alone and places the mark on the side `side` in
+/// every master.
+fn said_in(font: &Font, glyph: &Glyph, base: &str, mark: &str, side: Option<&str>, cache: &mut AnchorCache) -> Option<Said> {
+    let in_master = |id: &String| {
+        let layer = glyph.layer(id)?;
+        let (at, place) = pair(layer, base, mark)?;
+        let there = side.is_none_or(|side| on_side(font, layer, at, side)) && placed(font, glyph, layer, at, cache);
+        there.then(|| (id.clone(), place))
     };
-    let others = font.glyphs.iter().filter(|g| g.name != name).filter(alike).take(MAX_ASKED).find_map(|g| of(g.as_ref()));
-    others.or_else(|| of(font.glyph(name)?))
+    font.masters.iter().map(|m| &m.id).map(in_master).collect()
 }
 
-/// For each of `parts` of the letter `name`, the place another letter gives it ([`said_place`]), for the marks that meet no
-/// anchor in one master or more. A mark that follows another one of its side on the same letter gets none.
-fn said_places(font: &Font, data: &GlyphData, name: &str, parts: &[String], marks: &[bool]) -> Vec<Option<Said>> {
-    let mut out: Vec<Option<Said>> = Vec::with_capacity(parts.len());
+/// The middle of `points`, each coordinate by itself.
+fn middle(points: &[Point]) -> Option<Point> {
+    let of = |coordinate: fn(&Point) -> f64| {
+        let mut all: Vec<f64> = points.iter().map(coordinate).filter(|v| v.is_finite()).collect();
+        all.sort_by(f64::total_cmp);
+        all.get(all.len() / 2).copied()
+    };
+    Some(Point::new(of(|p| p.x)?.round(), of(|p| p.y)?.round()))
+}
+
+/// The letters of a font made of two components, and where they have their marks.
+struct Letters<'f> {
+    font: &'f Font,
+    data: &'f GlyphData,
+    /// By the names of the two, in both orders.
+    pairs: BTreeMap<(&'f str, &'f str), Vec<&'f Glyph>>,
+    said: HashMap<(&'f str, &'f str), Option<Said>>,
+    sides: HashMap<&'f str, Option<String>>,
+    cache: AnchorCache,
+}
+
+impl<'f> Letters<'f> {
+    /// Those of `font` but `name`, the letter that is being built.
+    fn new(font: &'f Font, data: &'f GlyphData, name: &str) -> Self {
+        let mut pairs: BTreeMap<(&'f str, &'f str), Vec<&'f Glyph>> = BTreeMap::new();
+        let first = font.masters.first().map_or("", |m| m.id.as_str());
+        for glyph in font.glyphs.iter().filter(|g| g.name != name) {
+            if let Some([Shape::Component(a), Shape::Component(b)]) = glyph.layer(first).map(|l| l.shapes.as_slice()) {
+                pairs.entry((a.glyph.as_str(), b.glyph.as_str())).or_default().push(glyph.as_ref());
+                pairs.entry((b.glyph.as_str(), a.glyph.as_str())).or_default().push(glyph.as_ref());
+            }
+        }
+        Self { font, data, pairs, said: HashMap::new(), sides: HashMap::new(), cache: AnchorCache::new() }
+    }
+
+    fn side(&mut self, mark: &'f str) -> Option<String> {
+        let (font, data) = (self.font, self.data);
+        self.sides.entry(mark).or_insert_with(|| side_of(font, data, mark)).clone()
+    }
+
+    /// Where the font has `mark` on `base`, from the first letter that says it.
+    fn said(&mut self, base: &'f str, mark: &'f str) -> Option<Said> {
+        if let Some(known) = self.said.get(&(base, mark)) {
+            return known.clone();
+        }
+        let side = self.side(mark);
+        let letters = self.pairs.get(&(base, mark)).map(Vec::as_slice).unwrap_or_default();
+        let (font, cache) = (self.font, &mut self.cache);
+        let found = letters.iter().take(MAX_ASKED).find_map(|glyph| said_in(font, glyph, base, mark, side.as_deref(), cache));
+        self.said.insert((base, mark), found.clone());
+        found
+    }
+
+    /// The letters that `mark` stands on, without marks made of marks.
+    fn under(&self, mark: &str) -> Vec<&'f str> {
+        let on = self.pairs.keys().filter(|(_, m)| *m == mark).map(|(base, _)| *base);
+        on.filter(|base| !is_mark(self.font, self.data, base)).take(MAX_ASKED).collect()
+    }
+
+    /// Where `mark` goes on `base` by the other marks of its side there: as far from each as on a letter that has both.
+    fn by_other_marks(&mut self, base: &'f str, mark: &'f str) -> Option<Said> {
+        let side = Some(self.side(mark)?);
+        let others = self.pairs.keys().filter(|(on, other)| *on == base && *other != mark).map(|(_, other)| *other);
+        let others: Vec<&'f str> = others.filter(|other| is_mark(self.font, self.data, other)).take(MAX_ASKED).collect();
+        let under = self.under(mark);
+        let mut found: Vec<Said> = Vec::new();
+        for other in others {
+            if self.side(other) != side {
+                continue;
+            }
+            let Some(here) = self.said(base, other) else { continue };
+            for on in under.iter().copied().filter(|on| *on != base) {
+                let (Some(own), Some(others)) = (self.said(on, mark), self.said(on, other)) else { continue };
+                let place = |(master, at): (&String, &Point)| {
+                    let (own, other) = (own.get(master)?, others.get(master)?);
+                    Some((master.clone(), Point::new(at.x + own.x - other.x, at.y + own.y - other.y)))
+                };
+                found.extend(here.iter().map(place).collect::<Option<Said>>());
+                if found.len() >= ENOUGH {
+                    return self.middles(&found);
+                }
+            }
+        }
+        self.middles(&found)
+    }
+
+    /// Where on `mark` an anchor for `side` would be, going by the letters built with it: each has it on the usual place
+    /// of its base.
+    fn attaching(&mut self, mark: &'f str, side: &str) -> Option<Said> {
+        let mut found: Vec<Said> = Vec::new();
+        for base in self.under(mark) {
+            let Some(said) = self.said(base, mark) else { continue };
+            let place = |(master, at): (&String, &Point)| {
+                let (x, y) = usual_place(self.font, self.data, base, master, side)?;
+                Some((master.clone(), Point::new(x - at.x, y - at.y)))
+            };
+            found.extend(said.iter().map(place).collect::<Option<Said>>());
+        }
+        self.middles(&found)
+    }
+
+    /// The [`middle`] of `all` in each master.
+    fn middles(&self, all: &[Said]) -> Option<Said> {
+        let of = |id: &String| {
+            let points: Vec<Point> = all.iter().filter_map(|said| said.get(id).copied()).collect();
+            middle(&points).map(|p| (id.clone(), p))
+        };
+        self.font.masters.iter().map(|m| of(&m.id)).collect()
+    }
+}
+
+/// How a mark of a new letter gets its place.
+enum Plan {
+    /// By the anchors of the parts, which may have to be given first; also for a part that is no mark.
+    Anchors,
+    /// So far from its letter.
+    At(Said),
+    /// With this point of it on the usual place for a side, that of the letter or of the last mark there.
+    On(String, Said),
+}
+
+/// Whether the anchors of `base` and `mark` put the mark where `said` has it. Also when they do not meet on the base itself.
+fn agrees(font: &Font, data: &GlyphData, base: &str, mark: &str, said: &Said) -> bool {
+    said.iter().all(|(master, at)| {
+        let of = |glyph: &str| effective_anchors_with(font, Some(data), glyph, master).unwrap_or_default();
+        let (on, own) = (of(base), of(mark));
+        let held = own.iter().find_map(|a| on.iter().find(|o| target(&a.name) == Some(o.name.as_str())).map(|o| (o.x - a.x, o.y - a.y)));
+        held.is_none_or(|(x, y)| (x - at.x).abs() <= AGREES && (y - at.y).abs() <= AGREES)
+    })
+}
+
+/// How each of `parts` of the letter `name` gets its place; see the module doc.
+fn plans(font: &Font, data: &GlyphData, name: &str, parts: &[String], marks: &[bool]) -> Vec<Plan> {
+    let mut letters = Letters::new(font, data, name);
+    let mut out: Vec<Plan> = Vec::with_capacity(parts.len());
     // The letter the next mark stands on, the sides that are taken, and the anchors on offer in each master.
     let mut base = "";
     let mut taken: Vec<Option<String>> = Vec::new();
@@ -267,15 +391,34 @@ fn said_places(font: &Font, data: &GlyphData, name: &str, parts: &[String], mark
         let own: Vec<Vec<String>> = font.masters.iter().map(|m| names(font, data, part, &m.id)).collect();
         if !mark {
             (base, taken, offered) = (part.as_str(), Vec::new(), own);
-            out.push(None);
+            out.push(Plan::Anchors);
             continue;
         }
+        let usual = default_anchor_names(font, data, part);
         let meets = |(own, on): (&Vec<String>, &Vec<String>)| own.iter().filter_map(|n| target(n)).any(|at| on.iter().any(|o| o == at));
         let held = own.iter().zip(&offered).all(meets);
-        let side = side_of(font, data, part);
-        let free = side.is_some() && !taken.iter().any(|t| t.is_none() || *t == side);
-        let alone = taken.is_empty();
-        out.push(if !held && (alone || free) { said_place(font, name, base, part, side.as_deref()) } else { None });
+        let lacks = own.iter().any(|own| !own.iter().any(|n| target(n).is_some()) || attaches_otherwise(own, &usual).is_some());
+        let side = letters.side(part);
+        let first = taken.is_empty() || (side.is_some() && !taken.iter().any(|t| t.is_none() || *t == side));
+        let said = if first { letters.said(base, part) } else { None };
+        out.push(match said {
+            Some(said) if !held || !agrees(font, data, base, part, &said) => Plan::At(said),
+            _ if held => Plan::Anchors,
+            _ => {
+                let itself = font.glyph(name).filter(|_| first);
+                let mut at = itself.and_then(|g| said_in(font, g, base, part, side.as_deref(), &mut AnchorCache::new())).map(Plan::At);
+                if at.is_none() && first && lacks {
+                    at = letters.by_other_marks(base, part).map(Plan::At);
+                }
+                if at.is_none()
+                    && lacks
+                    && let Some(side) = &side
+                {
+                    at = letters.attaching(part, side).map(|own| Plan::On(side.clone(), own));
+                }
+                at.unwrap_or(Plan::Anchors)
+            }
+        });
         taken.push(side);
         for (on, own) in offered.iter_mut().zip(own) {
             on.extend(own.into_iter().filter(|n| target(n).is_none()));
@@ -284,8 +427,7 @@ fn said_places(font: &Font, data: &GlyphData, name: &str, parts: &[String], mark
     out
 }
 
-/// `glyph`, just built from `parts` and aligned, with the marks that meet no anchor where another letter of the font has
-/// them ([`said_places`]). Where alignment would move them again, the layer keeps its components in place, as the letters
+/// `glyph`, just built from `parts` and aligned, with the marks where the other letters of the font have them ([`plans`]). Where alignment would move them again, the layer keeps its components in place, as the letters
 /// of an opened font do.
 pub(crate) fn as_in_other_letters(
     font: &Font,
@@ -297,8 +439,8 @@ pub(crate) fn as_in_other_letters(
     if !marks.contains(&true) {
         return Ok(glyph);
     }
-    let said = said_places(font, data, &glyph.name, parts, marks);
-    if said.iter().all(Option::is_none) {
+    let plans = plans(font, data, &glyph.name, parts, marks);
+    if plans.iter().all(|plan| matches!(plan, Plan::Anchors)) {
         return Ok(glyph);
     }
     let mut cache = AnchorCache::new();
@@ -312,10 +454,12 @@ pub(crate) fn as_in_other_letters(
         let mut shapes = Vec::with_capacity(parts.len());
         let mut base = Point::ZERO;
         let mut offered: HashMap<String, Point> = HashMap::new();
-        for ((part, mark), said) in parts.iter().zip(marks).zip(&said) {
+        // The parts since the last base, it among them, and where they stand.
+        let mut below: Vec<(&str, Point)> = Vec::new();
+        for ((part, mark), plan) in parts.iter().zip(marks).zip(&plans) {
             let has = effective_anchors_with(font, Some(data), part, &master.id).unwrap_or_default();
             let mut anchors: Vec<(String, Point)> = has.into_iter().map(|a| (a.name, Point::new(a.x, a.y))).collect();
-            if said.is_some() {
+            if !matches!(plan, Plan::Anchors) {
                 // What the next mark of its side stands on.
                 let usual = default_anchors(font, data, part, &master.id).unwrap_or_default();
                 let lacks = |a: &Anchor| target(&a.name).is_none() && !anchors.iter().any(|(name, _)| *name == a.name);
@@ -324,10 +468,16 @@ pub(crate) fn as_in_other_letters(
             }
             let at = if *mark {
                 let held = || anchors.iter().find_map(|(name, a)| offered.get(target(name)?).map(|on| Point::new(on.x - a.x, on.y - a.y)));
-                let at = match said.as_ref().and_then(|s| s.get(&master.id)) {
-                    Some(from) => Point::new(base.x + from.x, base.y + from.y),
-                    None => held().unwrap_or(base),
+                let at = match plan {
+                    Plan::At(said) => said.get(&master.id).map(|from| Point::new(base.x + from.x, base.y + from.y)),
+                    Plan::On(side, own) => own.get(&master.id).and_then(|own| {
+                        let on = usual_spot(font, data, &below, side, &master.id)?;
+                        Some(Point::new(on.x - own.x, on.y - own.y))
+                    }),
+                    Plan::Anchors => held(),
                 };
+                let at = at.unwrap_or(base);
+                below.push((part.as_str(), at));
                 shapes.push(Shape::Component(Component::new(part.as_str(), at.x, at.y)));
                 at
             } else {
@@ -335,6 +485,7 @@ pub(crate) fn as_in_other_letters(
                 let [.., x, y] = c.affine().as_coeffs();
                 base = Point::new(x, y);
                 offered.clear();
+                below = vec![(part.as_str(), base)];
                 shapes.push(Shape::Component(c.clone()));
                 base
             };
@@ -357,36 +508,18 @@ pub(crate) fn as_in_other_letters(
     Ok(glyph)
 }
 
-/// Where the anchor `name`, by which the mark `mark` attaches, lies on its layer of `master` going by the letters built
-/// with the mark alone on that side: each has it on its base's anchor of that name, or on the usual place of one. The
-/// middle of what they say; `None` when there is no such letter.
-fn held_in_letters(font: &Font, data: &GlyphData, mark: &str, master: &str, name: &str) -> Option<Point> {
-    let at = target(name)?;
-    let mut cache = AnchorCache::new();
-    let (mut xs, mut ys) = (Vec::new(), Vec::new());
-    for glyph in font.glyphs.iter() {
-        let Some(layer) = glyph.layer(master) else { continue };
-        let [Shape::Component(a), Shape::Component(b)] = layer.shapes.as_slice() else { continue };
-        let base = if a.glyph == mark { &b.glyph } else { &a.glyph };
-        let Some((i, from)) = pair(layer, base, mark).filter(|_| base != mark) else { continue };
-        if !on_side(font, layer, i, at) || !placed(font, glyph, layer, i, &mut cache) {
-            continue;
-        }
-        let own = effective_anchors_with(font, Some(data), base, master).unwrap_or_default();
-        let Some((x, y)) = own.iter().find(|a| a.name == at).map(|a| (a.x, a.y)).or_else(|| usual_place(font, data, base, master, at)) else {
-            continue;
-        };
-        xs.push(x - from.x);
-        ys.push(y - from.y);
-        if xs.len() >= MAX_ASKED {
-            break;
-        }
-    }
-    let middle = |mut v: Vec<f64>| {
-        v.sort_by(f64::total_cmp);
-        v.get(v.len() / 2).copied().filter(|v| v.is_finite())
-    };
-    Some(Point::new(middle(xs)?.round(), middle(ys)?.round()))
+/// Where the next mark of the side `side` goes over `below`, a letter and the marks it has: on the last mark of that side,
+/// else on the usual place of the letter.
+fn usual_spot(font: &Font, data: &GlyphData, below: &[(&str, Point)], side: &str, master: &str) -> Option<Point> {
+    let (letter, marks) = below.split_first()?;
+    let last = marks.iter().rfind(|(mark, _)| side_of(font, data, mark).as_deref() == Some(side));
+    let (on, at) = last.unwrap_or(letter);
+    let own = last.and_then(|(mark, _)| {
+        let all = effective_anchors_with(font, Some(data), mark, master).ok()?;
+        all.iter().find(|a| a.name == side).map(|a| (a.x, a.y))
+    });
+    let (x, y) = own.or_else(|| usual_place(font, data, on, master, side))?;
+    Some(Point::new(at.x + x, at.y + y))
 }
 
 /// Whether a letter other than `name` that uses one of `given` has a part which a person or the font placed ([`placed`]),
