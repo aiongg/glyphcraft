@@ -14,7 +14,7 @@ use super::super::color::{Scheme, popover};
 use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::canvas::color::swatch;
 use crate::places::PlaceCx;
-use crate::places::kit::panel::{self, Choice, HeadIcon, List, MenuRow, Row, Section, Segment, Turn, follow};
+use crate::places::kit::panel::{self, Button, Choice, HeadIcon, List, MenuRow, Row, Section, Segment, Turn, follow};
 use crate::places::kit::{self, Icon};
 use crate::places::tokens::{Look, font, part};
 
@@ -25,6 +25,7 @@ craft::ui::words! {
     /// The words of the panel Palettes.
     pub struct PalettesWords {
         palette: "glyphcraftEditPalettes.palette" = "Palette";
+        new_palette: "glyphcraftEditPalettes.newPalette" = "New Palette";
         /// A palette without a name of its own.
         numbered: "glyphcraftEditPalettes.numbered" = "Palette {number}";
         any: "glyphcraftEditPalettes.any" = "Any";
@@ -115,15 +116,22 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     state.open = state.open.filter(|row| *row < lines);
     state.renaming = state.renaming.filter(|(palette, _)| *palette == scheme.shown && *palette < count(&scheme));
 
-    let (acts, pressed) = panel::body_and_foot(
+    let ((acts, first), pressed) = panel::body_and_foot(
         ui,
         "edit.palettes",
         |ui| {
             let mut acts = Vec::new();
             ui.add_space(part::M);
+            if count(&scheme) == 0 {
+                let first = Section::bare(ui, "palettes.none", |ui| {
+                    let rect = panel::one(ui);
+                    Button::new(words.new_palette.as_str()).show(ui, rect).clicked()
+                });
+                return (acts, first);
+            }
             Section::bare(ui, "palettes.which", |ui| which(ui, &scheme, &mut state.renaming, &words, &mut acts));
             Section::bare(ui, "palettes.colors", |ui| colors(ui, &scheme, (on, &mut state.open), &words, &mut acts));
-            acts
+            (acts, false)
         },
         |ui| {
             let left = vec![
@@ -156,7 +164,8 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
             }
         }
     }
-    match pressed {
+    // The first color makes the first palette.
+    match pressed.or(first.then_some("add")) {
         Some("add") => {
             state.on = Some(lines);
             cx.run("colorPalette.addColor", scheme.params(json!({ "color": swatch::first(lines).hex() })));
@@ -183,7 +192,6 @@ fn name_of(scheme: &Scheme, nth: usize, words: &PalettesWords) -> String {
 
 /// The palette that shows, or the field for its new name, and the backgrounds it is for.
 fn which(ui: &mut Ui, scheme: &Scheme, renaming: &mut Option<(usize, bool)>, words: &PalettesWords, acts: &mut Vec<Act>) {
-    let none = count(scheme) == 0;
     let rect = panel::one(ui);
     if let Some((palette, held)) = renaming {
         let id = ui.scope_id().with(("palettes.name", *palette));
@@ -198,15 +206,14 @@ fn which(ui: &mut Ui, scheme: &Scheme, renaming: &mut Option<(usize, bool)>, wor
         }
     } else {
         let choices: Vec<Choice<usize>> = (0..count(scheme)).map(|nth| Choice::new(nth, name_of(scheme, nth, words))).collect();
-        let now = (!none).then_some(&scheme.shown);
-        if let Some(palette) = List::new(words.palette.as_str(), now, &choices).off(none).show(ui, rect) {
+        if let Some(palette) = List::new(words.palette.as_str(), Some(&scheme.shown), &choices).show(ui, rect) {
             acts.push(Act::Show(palette));
         }
     }
     let grounds = [(Ground::Any, &words.any), (Ground::Light, &words.light), (Ground::Dark, &words.dark)];
-    let grounds = grounds.map(|(ground, name)| Segment::words(ground, name.as_str()).off(none));
+    let grounds = grounds.map(|(ground, name)| Segment::words(ground, name.as_str()));
     let rect = panel::one(ui);
-    if let Some(ground) = panel::segments(ui, rect, (!none).then(|| Ground::of(scheme)), &grounds) {
+    if let Some(ground) = panel::segments(ui, rect, Some(Ground::of(scheme)), &grounds) {
         acts.push(Act::Ground(ground));
     }
 }
