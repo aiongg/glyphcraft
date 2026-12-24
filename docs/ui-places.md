@@ -7,10 +7,9 @@ same everywhere. The code is in `crates/ui/src/places/`. Start it with `glyphcra
 A font opens in the place its file showed last (`arrange::Visits`), the first time in Edit, and in Glyphs while none of its
 letters is drawn. Going from one open font to another leaves the place.
 
-The bar begins with Start, Glyphs, Edit, Marks, Features, Weights, Proof and Export (its id is `release`). Change is reached from Search and
-Glyphs, and stands in the bar when one adds it there. Compare is reached from Search, the menu of Export and the menu row Compare
-and Merge Version…. The commands of the menus are
-in the menu bar and in Search (Ctrl K).
+The bar begins with Start, Glyphs, Edit, Marks, Features, Weights, Proof and Export (its id is `release`).
+Compare is reached from Search, the menu of Export and the menu row Compare and Merge Version…. The commands of the menus
+are in the menu bar and in Search (Ctrl K).
 
 The menu bar (`frame/menu_bar.rs`) is a row of its own at the very top, over the row of the places, on Windows, Linux and in
 the browser; on the Mac the menus are at the top of the screen (`app/native_menu.rs`) and the window has no such row. F10
@@ -264,7 +263,7 @@ the ranking by speakers are the owner's decision; keep them.
   the font is not made for, only the letters of that script count, not the figures and signs it shares with others.
 - **"Missing for languages"** counts what the followed languages lack, and shows once there is such a language.
 - **Spaces and joiners** are letters of the lists (`Kind::Blank` in `shared/order.rs`), with a bracket drawn by
-  `shared/cell.rs`. What looks at shapes goes through `Order::letters`, which leaves them out: All letters in Change, the
+  `shared/cell.rs`. What looks at shapes goes through `Order::letters`, which leaves them out: All glyphs in Batch Edit, the
   effects of Proof. The lists of letters without a kerning group leave them out too.
 - **A new letter that joins** brings the forms Unicode's joining type asks for (`engine::joined_letters`): initial, medial and
   final, only a final one for a letter such as reh, none for hamza. It holds for typed letters, languages and lists of one's
