@@ -620,6 +620,10 @@ impl GlyphCraftApp {
         let result = self.apply_now(msg, ask_files, origin);
         match command {
             Some(id) => {
+                if id == close::ANSWER {
+                    // Also when it failed before the question took it: the next answer may be somebody else's.
+                    self.closing.from_window = None;
+                }
                 if !only_reads(&id) {
                     let revision = self.session.active().map(|d| d.revision);
                     self.control.events.command(&id, result.as_ref().map(|_| ()).map_err(String::as_str), revision);

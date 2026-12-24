@@ -98,7 +98,7 @@ pub struct Server {
     pub addr: SocketAddr,
     requests: Receiver<Incoming>,
     /// Requests that wait until what the person did has settled, oldest first.
-    held: VecDeque<Incoming>,
+    pub(super) held: VecDeque<Incoming>,
     /// Settles replies and takes screenshots; the requests come through `requests`.
     channel: ControlChannel,
     /// Replies waiting for their window input to run: where each goes and what it says.
@@ -315,6 +315,11 @@ pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     server.channel.captures.note_windows(&host, None);
     let finished = server.channel.captures.drain(motion::now(), None);
     screenshot::finish(finished);
+    if super::drop_input(app) {
+        for (to, _) in server.after_input.drain(..) {
+            let _ = to.send(json!({"ok": false, "error": INPUT_CANCELLED}));
+        }
+    }
     let all = super::may_answer(app);
     answer_elements(app, &mut server, all);
     let mut answered = 0;

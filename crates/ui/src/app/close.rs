@@ -24,6 +24,9 @@ use crate::shell::params;
 /// The documents an error message names before it says how many more there are.
 const NAMED_IN_ERRORS: usize = 5;
 
+/// The command that answers the question.
+pub const ANSWER: &str = "window.closePrompt";
+
 pub const COMMANDS: &[UiCommand] = &[
     UiCommand {
         id: "app.quit",
@@ -571,6 +574,16 @@ mod tests {
         answer(&mut app, "cancel").unwrap();
         assert!(!app.closing.is_open() && !app.closing.take_close_window());
         assert_eq!(app.session.documents().len(), 2, "nothing was closed");
+    }
+
+    /// Whose button was pressed holds for that one answer, also when it fails.
+    #[test]
+    fn an_answer_that_fails_leaves_nothing_for_the_next() {
+        let mut app = app_with_two_edited_fonts();
+        let _ = app.close_requested();
+        app.closing.from_window = Some(super::Scope::PERSON);
+        answer(&mut app, "perhaps").unwrap_err();
+        assert!(app.closing.from_window.is_none());
     }
 
     /// `app.quit` refuses unsaved work unless told to discard it; File › Close fired on a modified document asks.

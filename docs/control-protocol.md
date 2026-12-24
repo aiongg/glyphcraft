@@ -82,10 +82,13 @@ as a user, or in a container, that can reach only those files.
   the person began goes on as theirs while requests are carried. While a root is set, a request that arrives
   right after a press of the person's waits until that press has taken effect: a few frames, or about a
   quarter of a second in a window that is hidden or minimized, and longer while they go on typing.
-  Requests that only read do not wait. The other way round, a mouse press within a few frames of a
-  request, or while its window input runs, counts as the request's: a save it asks for may be refused,
-  and works when pressed again. A shortcut of the person's is theirs also then, except right after a
-  request that typed keys or held a modifier key.
+  Requests that only read do not wait. The other way round, what the person does within a few frames
+  of a request, or while its window input runs, counts as the request's: a save asked for with a button
+  or in a menu of the window may be refused, and works when asked for again. A shortcut of the person's,
+  and a choice in the Mac's menu bar, is theirs also then; a shortcut not right after a request that
+  typed keys or held a modifier key. A window that is hidden cannot go on with the window input of a
+  request: when the person acts meanwhile, what is left of it is dropped after about a quarter of a
+  second, and the request fails with `input cancelled`.
 - One thing is confined for the person too while a root is set, because a request can read it in the
   window: what the window works out by itself, such as previews, placed pictures, the check of feature
   code, what stops the files in Release and the results in Checks. Linked files and included feature
