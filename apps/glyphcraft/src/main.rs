@@ -58,7 +58,8 @@ USAGE:
                    inside the write root (also --flag=DIR, or GLYPHCRAFT_AUTOMATION_READ_ROOT and
                    GLYPHCRAFT_AUTOMATION_WRITE_ROOT; a flag replaces its variable). Each must be an
                    existing folder; a root left out grants none of its access. What you do in the
-                   window is not confined. Without --control they are ignored.
+                   window is not confined, except for what Release and Checks work out by
+                   themselves. Without --control they are ignored.
                    The roots do not yet guard against everything a request can click in the
                    window: don't rely on them against a client you don't trust.
   -h, --help       this text

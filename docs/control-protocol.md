@@ -80,7 +80,9 @@ trust: run the app as a user, or in a container, that can reach only those files
   an agent clicks is confined too. Exports, test installs and comparisons that Release and Compare
   start in those frames stay confined on their own threads.
 - The person at the keyboard is not confined: files opened from the command line or a file dialog,
-  and everything done with the mouse and keyboard, work as usual, also while a request is carried.
+  and everything done with the mouse and keyboard, work as usual. A save or another file command
+  that is pressed in the moment a request arrives can be refused as outside the roots: nothing is
+  written then, the window says so, and it works when pressed again.
   One thing is confined for the person too, because a request can read it in the window: what the
   places of the new window work out by themselves, such as what stops the files in Release and the
   results in Checks. Linked files and included feature code outside the read root count as missing
