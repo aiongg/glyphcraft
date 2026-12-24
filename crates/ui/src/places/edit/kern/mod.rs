@@ -4,6 +4,7 @@
 //! |---|---|
 //! | [`paint`] | the bands of the gaps, the marks, the value at the held gap |
 //! | [`pane`] | the options row and the pair in the panel Properties |
+//! | [`reach`] | how many letters the value of the held pair goes to |
 //! | [`members`] | changing a group, and what that does to the kerning |
 //! | [`groups_page`] | every group with the groups it is kerned with |
 //! | [`list`] | the panel Pairs |
@@ -16,6 +17,7 @@ pub mod list;
 pub mod members;
 pub mod paint;
 pub mod pane;
+pub mod reach;
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -24,9 +26,10 @@ use craft::behavior::kurbo::Rect as Area;
 use craft::ui::runtime::env::Env;
 use egui::{CursorIcon, Key, Painter, Ui};
 use glyphcraft_engine::DocState;
+use glyphcraft_spacing::metrics_source;
 use serde_json::{Value, json};
 
-use super::lay::Line;
+use super::lay::{Gap, Line};
 use super::texts::{Offer, Spot};
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, item};
@@ -55,80 +58,68 @@ craft::ui::words! {
         value: "glyphcraftEditKern.value" = "Kerning value";
         closer: "glyphcraftEditKern.closer" = "Closer";
         wider: "glyphcraftEditKern.wider" = "Wider";
-        /// `{letter}` is a letter of the pair.
-        only: "glyphcraftEditKern.only" = "Only this {letter}";
-        back: "glyphcraftEditKern.back" = "{letter} with its group";
-        /// Under the value of a gap where a letter has a value of its own.
-        own: "glyphcraftEditKern.own" = "only {letter}";
+        /// What a press on the sign under a letter does, and the undo step of the second one. `{letter}` is that letter.
+        only: "glyphcraftEditKern.only" = "Kern {letter} alone";
+        back: "glyphcraftEditKern.back" = "Kern {letter} with group";
         /// The undo step. `{pair}` is the pair, such as Vo.
         kern_of: "glyphcraftEditKern.kernOf" = "Kern {pair}";
-        /// `{first}` and `{second}` count letters.
-        at_once: "glyphcraftEditKern.atOnce" = "This kerns {first} × {second} letters at once";
-        /// `{first}` and `{second}` count the letters of the two groups.
-        count: "glyphcraftEditKern.count" = "{first} × {second} letters";
-        only_pair: "glyphcraftEditKern.onlyPair" = "This kerns only this pair";
-        with: "glyphcraftEditKern.with" = "with";
-        pick_gap: "glyphcraftEditKern.pickGap" = "Click a gap between two letters, or pick a pair.";
+        /// The names of signs, for tooltips and screen readers. The first is on the sign for feature code.
+        open_rule: "glyphcraftEditKern.openRule" = "Open rule in Features";
         /// Between a figure and a letter read from right to left.
-        turns: "glyphcraftEditKern.turns" = "Not kerned: text turns around here";
-        /// `{units}` is what feature code adds to the gap.
-        by_code: "glyphcraftEditKern.byCode" = "Feature code moves this gap by {units}. Change it in Features.";
-        by_code_short: "glyphcraftEditKern.byCodeShort" = "features {units}";
-        off: "glyphcraftEditKern.off" = "Kerning is off in this text.";
-        touch: "glyphcraftEditKern.touch" = "They touch";
-        change_group: "glyphcraftEditKern.changeGroup" = "Change the group";
-        type_letters: "glyphcraftEditKern.typeLetters" = "Type letters to add";
-        loose: "glyphcraftEditKern.loose" = "Without a group";
-        take_out_hint: "glyphcraftEditKern.takeOutHint" = "Press a letter of the group to take it out.";
+        turns: "glyphcraftEditKern.turns" = "Text direction changes";
+        /// The weight has the kerning of the weight `{weight}`.
+        locked: "glyphcraftEditKern.locked" = "Kerning of {weight}";
+        off: "glyphcraftEditKern.off" = "Kerning off";
+        touch: "glyphcraftEditKern.touch" = "Touching";
+        moves: "glyphcraftEditKern.moves" = "Letters in the group";
+        kerns: "glyphcraftEditKern.kerns" = "Pairs that change";
+        /// `{letter}` is the letter whose group it is.
+        change_group: "glyphcraftEditKern.changeGroup" = "{letter}: change group";
+        type_letters: "glyphcraftEditKern.typeLetters" = "Add letters";
+        loose: "glyphcraftEditKern.loose" = "No group";
         add: "glyphcraftEditKern.add" = "Add {letters}";
         take_out: "glyphcraftEditKern.takeOut" = "Take out {letters}";
-        move_only: "glyphcraftEditKern.moveOnly" = "Move only these";
-        join_whole: "glyphcraftEditKern.joinWhole" = "Join the whole groups";
+        join_whole: "glyphcraftEditKern.joinWhole" = "Whole group";
         cancel: "glyphcraftEditKern.cancel" = "Cancel";
-        /// `{count}` pairs get another value.
-        changes: "glyphcraftEditKern.changes" = "{count} pairs change at this weight.";
-        changes_none: "glyphcraftEditKern.changesNone" = "No value changes.";
-        keeps: "glyphcraftEditKern.keeps" = "A letter taken out keeps its kerning, as pairs of its own.";
-        takes: "glyphcraftEditKern.takes" = "Added letters take the group's kerning. What only they had, they keep.";
         /// The undo step.
         groups: "glyphcraftEditKern.groups" = "Kerning groups";
         all_groups: "glyphcraftEditKern.allGroups" = "All groups";
-        back_to_pair: "glyphcraftEditKern.backToPair" = "Back to the pair";
-        right_sides: "glyphcraftEditKern.rightSides" = "Right sides";
-        right_sides_tip: "glyphcraftEditKern.rightSidesTip" = "Groups for the letter at the left of a gap";
-        left_sides: "glyphcraftEditKern.leftSides" = "Left sides";
-        left_sides_tip: "glyphcraftEditKern.leftSidesTip" = "Groups for the letter at the right of a gap";
-        find_group: "glyphcraftEditKern.findGroup" = "Find a group or letter";
-        name: "glyphcraftEditKern.name" = "Name of the group";
+        back_to_pair: "glyphcraftEditKern.backToPair" = "Back to pair";
+        right_short: "glyphcraftEditKern.rightShort" = "Right";
+        right_sides: "glyphcraftEditKern.rightSides" = "Right sides of letters";
+        left_short: "glyphcraftEditKern.leftShort" = "Left";
+        left_sides: "glyphcraftEditKern.leftSides" = "Left sides of letters";
+        find_group: "glyphcraftEditKern.findGroup" = "Find a group";
+        name: "glyphcraftEditKern.name" = "Group name";
         kerned_with: "glyphcraftEditKern.kernedWith" = "Kerned with";
-        kerned_with_none: "glyphcraftEditKern.kernedWithNone" = "Not kerned yet";
-        dissolve: "glyphcraftEditKern.dissolve" = "Dissolve the group";
-        no_groups: "glyphcraftEditKern.noGroups" = "No groups on this side yet";
+        /// `{group}` is the name of a group.
+        dissolve: "glyphcraftEditKern.dissolve" = "Dissolve {group}";
+        no_groups: "glyphcraftEditKern.noGroups" = "No groups";
         from_shapes: "glyphcraftEditKern.fromShapes" = "Groups from shapes";
         /// `{count}` new groups, `{letters}` letters.
-        shaped: "glyphcraftEditKern.shaped" = "{count} new groups, {letters} letters placed. Undo takes them back.";
-        shaped_none: "glyphcraftEditKern.shapedNone" = "No letters without a group look alike";
-        find: "glyphcraftEditKern.find" = "Type a pair or more";
+        shaped: "glyphcraftEditKern.shaped" = "New groups: {count}, letters: {letters}";
+        shaped_none: "glyphcraftEditKern.shapedNone" = "No new groups";
+        find: "glyphcraftEditKern.find" = "Type a pair";
         which: "glyphcraftEditKern.which" = "Which pairs";
         common: "glyphcraftEditKern.common" = "Common pairs";
         common_hebrew: "glyphcraftEditKern.commonHebrew" = "Common Hebrew pairs";
         common_arabic: "glyphcraftEditKern.commonArabic" = "Common Arabic pairs";
-        all: "glyphcraftEditKern.all" = "Every pair in the font";
+        all: "glyphcraftEditKern.all" = "All pairs";
         sort: "glyphcraftEditKern.sort" = "Order";
-        sort_list: "glyphcraftEditKern.sortList" = "In the order of the list";
-        sort_unseen: "glyphcraftEditKern.sortUnseen" = "Not looked at yet";
+        sort_list: "glyphcraftEditKern.sortList" = "List order";
+        sort_unseen: "glyphcraftEditKern.sortUnseen" = "Unseen first";
         sort_value: "glyphcraftEditKern.sortValue" = "By value";
         sort_tight: "glyphcraftEditKern.sortTight" = "Closest first";
         sort_uneven: "glyphcraftEditKern.sortUneven" = "Uneven across weights";
-        looked: "glyphcraftEditKern.looked" = "{seen} of {count} looked at";
-        no_pairs: "glyphcraftEditKern.noPairs" = "No pairs here";
-        more: "glyphcraftEditKern.more" = "More for this list";
-        first_values: "glyphcraftEditKern.firstValues" = "First values where there are none";
+        looked: "glyphcraftEditKern.looked" = "Looked at";
+        no_pairs: "glyphcraftEditKern.noPairs" = "No pairs";
+        more: "glyphcraftEditKern.more" = "More";
+        first_values: "glyphcraftEditKern.firstValues" = "First values";
         auto: "glyphcraftEditKern.auto" = "Automatic kerning…";
-        distance: "glyphcraftEditKern.distance" = "Kern to a distance…";
+        distance: "glyphcraftEditKern.distance" = "Kern to distance…";
         remove: "glyphcraftEditKern.remove" = "Remove kerning…";
-        valued: "glyphcraftEditKern.valued" = "First values for {count} pairs. Undo takes them back.";
-        valued_none: "glyphcraftEditKern.valuedNone" = "Every pair of this list has its value";
+        valued: "glyphcraftEditKern.valued" = "First values: {count}";
+        valued_none: "glyphcraftEditKern.valuedNone" = "No new values";
         key_move: "glyphcraftEditKern.keyMove" = "closer, wider";
         key_move_left: "glyphcraftEditKern.keyMoveLeft" = "wider, closer";
         key_gap: "glyphcraftEditKern.keyGap" = "next gap";
@@ -183,12 +174,38 @@ fn pair_of(line: &Line, gap: usize) -> Option<Pair> {
     Some((Arc::clone(&line.letters.get(gap.left)?.name), Arc::clone(&line.letters.get(gap.right)?.name)))
 }
 
-/// The gap nearest to `x` units within `reach` units.
+/// The gap a press at `x` units takes: from the middle of the letter before a gap to the middle of the one after it is that
+/// gap's room. Beside the first and the last of those rooms a gap is taken within `reach` units.
 fn gap_at(line: &Line, x: f64, reach: f64) -> Option<usize> {
-    let far = |from: f64, to: f64| (from.min(to) - x).max(x - from.max(to)).max(0.0);
-    let all = line.gaps.iter().enumerate().map(|(i, g)| (far(g.from, g.to), ((g.from + g.to) / 2.0 - x).abs(), i));
-    let near = all.filter(|(d, ..)| *d <= reach).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
-    near.map(|(.., i)| i)
+    let middle = |i: usize| line.letters.get(i).map(|l| l.x + l.drawn.width / 2.0);
+    let from_centre = |g: &Gap| ((g.from + g.to) / 2.0 - x).abs();
+    let holds = |g: &Gap| middle(g.left).zip(middle(g.right)).is_some_and(|(a, b)| a.min(b) <= x && x <= a.max(b));
+    let inside = line.gaps.iter().enumerate().filter(|(_, g)| holds(g)).min_by(|a, b| from_centre(a.1).total_cmp(&from_centre(b.1)));
+    if let Some((i, _)) = inside {
+        return Some(i);
+    }
+    let far = |g: &Gap| (g.from.min(g.to) - x).max(x - g.from.max(g.to)).max(0.0);
+    let near = line.gaps.iter().enumerate().filter(|(_, g)| far(g) <= reach);
+    near.min_by(|a, b| far(a.1).total_cmp(&far(b.1)).then(from_centre(a.1).total_cmp(&from_centre(b.1)))).map(|(i, _)| i)
+}
+
+/// The line and the gap that a press at `pointer` takes.
+fn gap_under(pointer: &Pointer, canvas: &Canvas) -> Option<(usize, usize)> {
+    let hit = pointer.hit.as_ref()?;
+    let line = canvas.laid.lines.get(hit.line)?;
+    Some((hit.line, gap_at(line, hit.x, REACH / (line.scale * canvas.eye.zoom))?))
+}
+
+/// The weight whose kerning the weight of `view` has instead of its own: there it cannot be changed.
+fn locked(view: &View) -> Option<String> {
+    let font = &view.doc.font;
+    let mut sources = view.weight()?.sources().filter_map(|id| metrics_source(font, id).filter(|m| m.id != id));
+    sources.next().map(|m| m.name.clone())
+}
+
+/// Whether the gap of a line can be kerned there.
+fn free(line: &Line, gap: usize) -> bool {
+    pair_of(line, gap).is_some_and(|p| reading::reads(&line.view, &p).is_some()) && locked(&line.view).is_none()
 }
 
 /// The room of a gap on the canvas.
@@ -237,6 +254,8 @@ pub struct Kern {
     change: Option<Change>,
     /// Points on the screen per unit where the drag of a gap began, and whether the pair is read from right to left.
     drag: Option<(f64, bool)>,
+    /// The gap a press would take, by its line: set by the pointer in each pass it rests on the canvas.
+    ghost: Option<(usize, usize)>,
     /// The value is being typed at the gap; `true` until its field has the keyboard.
     typing: Option<bool>,
     /// The field of the panel Pairs wants the keyboard.
@@ -247,6 +266,7 @@ pub struct Kern {
     words: Found,
     list: list::List,
     editing: Option<members::Editing>,
+    reach: Option<Rc<reach::Reach>>,
     page: groups_page::Page,
     /// Replies to act on in the next pass: the groups the engine found, and how many pairs got a first value.
     shapes: Option<Value>,
@@ -490,6 +510,7 @@ impl Tool for Kern {
     }
 
     fn pass(&mut self, ui: &Ui, _: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.ghost = None;
         self.seen.follow(&cx.view.doc.font);
         if self.shapes.is_some() || self.valued.is_some() {
             self.answered(cx, &Env::of(ui).words::<KernToolWords>());
@@ -508,15 +529,13 @@ impl Tool for Kern {
         let words = Env::of(ui).words::<KernToolWords>();
         match pointer.phase {
             Phase::Press => {
-                let Some(hit) = &pointer.hit else { return };
+                let Some((at, gap)) = gap_under(pointer, canvas) else { return };
                 let laid = Rc::clone(&canvas.laid);
-                let Some(line) = laid.lines.get(hit.line) else { return };
-                let points = line.scale * canvas.eye.zoom;
-                let Some(gap) = gap_at(line, hit.x, REACH / points) else { return };
+                let Some(line) = laid.lines.get(at) else { return };
                 self.finish(cx);
-                self.hold_gap(hit.line, gap, canvas, cx);
-                if let Some(pair) = pair_of(line, gap).filter(|p| reading::reads(&line.view, p).is_some()) {
-                    self.drag = Some((points, to_left(&line.view, &pair)));
+                self.hold_gap(at, gap, canvas, cx);
+                if let Some(pair) = pair_of(line, gap).filter(|_| free(line, gap)) {
+                    self.drag = Some((line.scale * canvas.eye.zoom, to_left(&line.view, &pair)));
                 }
             }
             Phase::Drag => {
@@ -533,15 +552,15 @@ impl Tool for Kern {
                     self.finish(cx);
                 }
             }
-            Phase::Hover => {}
+            Phase::Hover => {
+                let free = |at: &(usize, usize)| canvas.laid.lines.get(at.0).is_some_and(|line| free(line, at.1));
+                self.ghost = gap_under(pointer, canvas).filter(free);
+            }
         }
     }
 
     fn cursor(&self, pointer: &Pointer, canvas: &Canvas) -> CursorIcon {
-        let over = pointer.hit.as_ref().is_some_and(|hit| {
-            let line = canvas.laid.lines.get(hit.line);
-            line.is_some_and(|line| gap_at(line, hit.x, REACH / (line.scale * canvas.eye.zoom)).is_some())
-        });
+        let over = gap_under(pointer, canvas).is_some_and(|(at, gap)| canvas.laid.lines.get(at).is_some_and(|line| free(line, gap)));
         if self.drag.is_some() || over { CursorIcon::ResizeHorizontal } else { CursorIcon::Default }
     }
 
@@ -551,7 +570,7 @@ impl Tool for Kern {
         }
         let words = Env::of(ui).words::<KernToolWords>();
         let target = self.target(canvas);
-        let open = target.as_ref().is_some_and(|t| reading::reads(&t.view, &t.pair).is_some());
+        let open = target.as_ref().is_some_and(|t| reading::reads(&t.view, &t.pair).is_some() && locked(&t.view).is_none());
         match press.key {
             Key::ArrowLeft | Key::ArrowRight => {
                 let Some(t) = target else { return false };

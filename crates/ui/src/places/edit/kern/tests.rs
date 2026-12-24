@@ -1,13 +1,16 @@
 //! The Kern tool, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
-use egui::{PointerButton, pos2};
+use egui::{CursorIcon, PointerButton, pos2};
 use glyphcraft_engine::Session;
+use glyphcraft_model::Param;
+use glyphcraft_model::plist::Value as Plist;
+use glyphcraft_spacing::LINK_WITH_FIRST_MASTER;
 use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex};
 use serde_json::{Value, json};
 
 use super::members::merge;
-use crate::places::testing::{drag, element, enter, font, font_of, go, key, masters, press, rect, steps};
+use crate::places::testing::{drag, element, enter, font, font_of, found, go, hover, key, masters, press, rect, steps};
 use crate::testing::TestApp;
 
 /// What applies between two letters in a drawing, the one read first first.
@@ -81,11 +84,94 @@ fn a_group_shares_the_value_until_one_letter_kerns_alone_and_comes_back() {
     let mut t = started(font(), "n", "o");
     run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h"], "group": "n"}));
     key(&mut t, "ArrowLeft", json!({}));
-    press(&mut t, "Only this n");
+    press(&mut t, "Kern n alone");
     key(&mut t, "ArrowLeft", json!({}));
     assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-10.0), Some(-5.0)));
-    press(&mut t, "n with its group");
+    press(&mut t, "Kern n with group");
     assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-5.0), Some(-5.0)));
+}
+
+/// The number is that of the letters the value goes to: one with a value of its own is not among them.
+#[test]
+fn the_sign_counts_the_letters_that_move_together() {
+    let mut t = started(font(), "n", "o");
+    assert!(found(&mut t, "Kern n ").is_none(), "no group, no sign");
+    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n"], "group": "n"}));
+    assert!(found(&mut t, "Kern n ").is_none(), "nothing else is in the group");
+    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h", "H"], "group": "n"}));
+    assert!(found(&mut t, "Kern n alone, 3").is_some());
+    assert!(found(&mut t, "Kern o ").is_none());
+    press(&mut t, "Kern n alone");
+    key(&mut t, "ArrowLeft", json!({}));
+    key(&mut t, "Tab", json!({}));
+    go(&mut t, json!({"place": "edit", "tool": "kern", "pair": ["h", "o"]}));
+    assert!(found(&mut t, "Kern h alone, 2").is_some(), "n has a value of its own");
+    go(&mut t, json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}));
+    assert!(found(&mut t, "Kern n with group, 1").is_some());
+}
+
+/// The first letter of a pair read from right to left stands at the right, with its sign and its group under it.
+#[test]
+fn both_groups_stand_under_their_letters_from_right_to_left_too() {
+    let mut s = font_of(&[0x5E8, 0x5D0, 0x5D3, 0x5D1], &[]);
+    s.execute("kerning.setLeftGroup", &json!({"glyphs": ["uni05E8", "uni05D3"], "group": "resh"})).unwrap();
+    s.execute("kerning.setRightGroup", &json!({"glyphs": ["uni05D0", "uni05D1"], "group": "alef"})).unwrap();
+    let mut t = started(s, "uni05E8", "uni05D0");
+    let (resh, alef) = (rect(&mut t, "Kern \u{5E8} alone, 2"), rect(&mut t, "Kern \u{5D0} alone, 2"));
+    assert!(alef.right() < resh.left(), "{alef:?} {resh:?}");
+    let (resh, alef) = (rect(&mut t, "\u{5E8}: change group"), rect(&mut t, "\u{5D0}: change group"));
+    assert!(alef.right() < resh.left(), "{alef:?} {resh:?}");
+    let mut t = started(font(), "n", "o");
+    assert!(rect(&mut t, "n: change group").right() < rect(&mut t, "o: change group").left());
+}
+
+/// Over the whole of a line the pointer shows that a press takes a gap, and the press takes the nearest one.
+#[test]
+fn the_pointer_takes_the_gap_between_the_middles_of_two_letters() {
+    let mut t = started(font(), "n", "o");
+    let held = rect(&mut t, "0 at the gap").center();
+    let over = |x: f32| pos2(x, held.y - 40.0);
+    for off in [-20.0, -10.0, 0.0, 10.0, 20.0] {
+        assert_eq!(hover(&mut t, over(held.x + off)), CursorIcon::ResizeHorizontal, "{off}");
+    }
+    // Far enough to be nearer to the next gap, on the side where there is one.
+    let mut taken = Vec::new();
+    for off in [80.0, -80.0] {
+        go(&mut t, json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}));
+        let from = rect(&mut t, "0 at the gap").center().x;
+        let at = over(from + off);
+        if hover(&mut t, at) == CursorIcon::ResizeHorizontal {
+            drag(&mut t, PointerButton::Primary, at, at);
+            let now = rect(&mut t, "0 at the gap").center().x;
+            assert!((now - at.x).abs() < off.abs(), "{from} {} {now}", at.x);
+            taken.push(now);
+        }
+    }
+    assert!(!taken.is_empty());
+}
+
+/// A weight that has the kerning of another one says so and offers nothing to press.
+#[test]
+fn kerning_of_another_weight_is_locked() {
+    let mut s = font();
+    s.edit("link", |font| {
+        let masters = std::sync::Arc::make_mut(&mut font.masters);
+        masters[1].params.0.push(Param::new(LINK_WITH_FIRST_MASTER, Plist::Bool(true)));
+        Ok(())
+    })
+    .unwrap();
+    let mut t = started(s, "n", "o");
+    let gap = rect(&mut t, "0 at the gap").center();
+    let at = pos2(gap.x, gap.y - 40.0);
+    assert_eq!(hover(&mut t, at), CursorIcon::ResizeHorizontal);
+    let before = steps(&t);
+    key(&mut t, "3", json!({}));
+    let gap = rect(&mut t, "0 at the gap").center();
+    assert_eq!(hover(&mut t, pos2(gap.x, gap.y - 40.0)), CursorIcon::Default);
+    assert!(found(&mut t, "Kerning of ").is_some() && found(&mut t, "Closer").is_none());
+    key(&mut t, "ArrowLeft", json!({}));
+    key(&mut t, "0", json!({}));
+    assert_eq!(steps(&t), before);
 }
 
 #[test]
@@ -93,8 +179,8 @@ fn a_letter_added_from_the_pane_takes_the_groups_kerning() {
     let mut t = started(font(), "n", "o");
     run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n"], "group": "n"}));
     run(&mut t, "kerning.setPair", json!({"left": "@n", "right": "o", "value": -30}));
-    press(&mut t, "Change the group");
-    enter(&mut t, "Type letters to add", "h");
+    press(&mut t, "n: change group");
+    enter(&mut t, "Add letters", "h");
     assert_eq!(kern(&t, "h", "o", 0), None, "nothing before the button");
     press(&mut t, "Add h");
     assert_eq!(kern(&t, "h", "o", 0), Some(-30.0));

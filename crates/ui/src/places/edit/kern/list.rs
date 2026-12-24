@@ -8,13 +8,13 @@ use craft::ui::contract::{Entry as Choice, Trigger};
 use craft::ui::menu::Menu;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Align, Align2, Layout, Rect, Ui, pos2, vec2};
+use egui::{Align, Align2, Layout, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use super::super::texts::Offer;
 use super::super::{Canvas, item};
-use super::{Kern, KernToolWords, fill, show, signed, value};
+use super::{Kern, KernToolWords, show, signed, value};
 use crate::places::kern::pairs::{Sort, Which, place, scripts};
 use crate::places::kern::reading::{self, Reading, Script, to_left};
 use crate::places::kern::seen::State;
@@ -191,8 +191,11 @@ impl Kern {
         };
         let row = ui.allocate_space(vec2(ui.available_width(), 26.0)).1;
         let button = Rect::from_min_max(pos2(row.right() - gap::XS - size::icon_button(), row.top()), pos2(row.right() - gap::XS, row.bottom()));
-        let text = fill(&fill(words.looked.as_str(), "seen", &seen.to_string()), "count", &list.len().to_string());
-        kit::lay_line(ui, pos2(row.left() + gap::M, row.center().y), &text, font(size::SMALL), look.quiet, button.left() - row.left() - gap::M);
+        let text = format!("{seen} / {}", list.len());
+        let count = kit::mark(ui, pos2(row.left() + gap::M, row.center().y), Icon::Seen, &text, look.quiet);
+        let response = ui.interact(count, cx.slot.with("kern looked at"), Sense::hover());
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{}: {text}", words.looked.as_str())));
+        response.on_hover_text(words.looked.as_str());
         let mut act = None;
         kit::part(ui, button, "kern more", Layout::left_to_right(Align::Center), |ui| {
             let response = kit::icon_button(ui, Icon::Dots, words.more.as_str(), "", None, true);

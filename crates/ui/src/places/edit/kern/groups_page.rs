@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::{Ui, vec2};
+use egui::{Align, Layout, Rect, Ui, pos2, vec2};
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side as Stored, facing};
 use serde_json::{Value, json};
@@ -17,7 +17,7 @@ use crate::places::kern::group_page::GroupPage;
 use crate::places::kern::groups::{Groups, from_shapes};
 use crate::places::kern::reading::measured;
 use crate::places::kern::values;
-use crate::places::kit::{self, Chip};
+use crate::places::kit::{self, Chip, Icon};
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Kind;
 use crate::places::shared::store::View;
@@ -107,13 +107,18 @@ impl Kern {
         let mut shapes = false;
         inset(ui, gap::M, |ui| {
             ui.add_space(gap::M);
-            if kit::button(ui, words.back_to_pair.as_str(), true, true).clicked() {
-                self.page.open = false;
-            }
+            let head = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
+            let close = Rect::from_min_max(pos2(head.right() - size::icon_button(), head.top()), head.max);
+            kit::lay_line(ui, head.left_center(), words.all_groups.as_str(), bold(size::TEXT), look.text, close.left() - head.left());
+            kit::part(ui, close, "back", Layout::left_to_right(Align::Center), |ui| {
+                if kit::icon_button(ui, Icon::Close, words.back_to_pair.as_str(), "G", None, true).clicked() {
+                    self.page.open = false;
+                }
+            });
             ui.add_space(gap::S);
             let choices = [
-                (Side::Left, words.right_sides.as_str(), words.right_sides_tip.as_str()),
-                (Side::Right, words.left_sides.as_str(), words.left_sides_tip.as_str()),
+                (Side::Left, words.right_short.as_str(), words.right_sides.as_str()),
+                (Side::Right, words.left_short.as_str(), words.left_sides.as_str()),
             ];
             if let Some(side) = kit::segments(ui, side, &choices) {
                 self.page.groups.show(side);
@@ -132,21 +137,31 @@ impl Kern {
             for card in matches.iter().take(CARDS) {
                 ui.add_space(gap::L);
                 ui.push_id(("card", &card.name), |ui| {
-                    let rect = ui.allocate_space(vec2(ui.available_width(), 30.0)).1;
+                    let row = ui.allocate_space(vec2(ui.available_width(), 30.0)).1;
+                    let close = Rect::from_min_max(pos2(row.right() - size::icon_button(), row.top()), row.max);
+                    let count = card.letters.len().to_string();
+                    let count_wide = kit::mark_width(ui, &count);
+                    let field = Rect::from_min_max(row.min, pos2((close.left() - count_wide - 2.0 * gap::S).max(row.left() + 24.0), row.bottom()));
                     let id = cx.slot.with(("kern group name", &card.name));
-                    if let Some(to) = kit::typed(ui, rect, id, words.name.as_str(), &card.name, "", false).entered {
+                    if let Some(to) = kit::typed(ui, field, id, words.name.as_str(), &card.name, "", false).entered {
                         rename = Some((card.name.clone(), to));
                     }
+                    kit::mark(ui, pos2(field.right() + gap::S, row.center().y), Icon::Chain, &count, look.quiet);
+                    kit::part(ui, close, "dissolve", Layout::left_to_right(Align::Center), |ui| {
+                        let name = fill(words.dissolve.as_str(), "group", &card.name);
+                        if kit::icon_button(ui, Icon::Close, &name, "", None, true).clicked() {
+                            dissolve = Some(card.letters.clone());
+                        }
+                    });
                     ui.add_space(gap::XS);
                     let chips: Vec<Chip> = card.letters.iter().take(LETTERS).map(|n| Chip { name: Arc::clone(n), ..Chip::default() }).collect();
                     let more = card.letters.len().saturating_sub(LETTERS);
                     let pressed = kit::chips(ui, "letters", &cx.view, cx.ink, &chips, 24.0, |_| {});
                     if more > 0 {
-                        wrapped(ui, &format!("+{more}"), font(size::CAPTION), look.quiet);
+                        wrapped(ui, &format!("… {more}"), font(size::CAPTION), look.quiet);
                     }
                     let with = kerned.with.get(&card.name).map(Vec::as_slice).unwrap_or_default();
-                    let title = if with.is_empty() { &words.kerned_with_none } else { &words.kerned_with };
-                    wrapped(ui, title.as_str(), bold(size::SMALL), look.text);
+                    kit::sign(ui, Icon::Kerning, &with.len().to_string(), words.kerned_with.as_str(), look.quiet);
                     let mut partner = None;
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = vec2(gap::XS, gap::XS);
@@ -159,21 +174,18 @@ impl Kern {
                         }
                     });
                     if with.len() > PARTNERS {
-                        wrapped(ui, &format!("+{}", with.len() - PARTNERS), font(size::CAPTION), look.quiet);
+                        wrapped(ui, &format!("… {}", with.len() - PARTNERS), font(size::CAPTION), look.quiet);
                     }
                     let other = partner.as_ref().or(with.first()).and_then(|p| letter_of(&cx.view, facing_side, p));
                     let first = pressed.clone().or_else(|| partner.as_ref().and_then(|_| card.letters.first().cloned()));
                     if let (Some(own), Some(other)) = (first, other) {
                         offer = Some(if side == Side::Left { (own, other) } else { (other, own) });
                     }
-                    if kit::button(ui, words.dissolve.as_str(), true, true).clicked() {
-                        dissolve = Some(card.letters.clone());
-                    }
                 });
             }
             if matches.len() > CARDS {
                 ui.add_space(gap::S);
-                wrapped(ui, &format!("+{}", matches.len() - CARDS), font(size::SMALL), look.quiet);
+                wrapped(ui, &format!("… {}", matches.len() - CARDS), font(size::SMALL), look.quiet);
             }
             ui.add_space(gap::L);
             shapes = kit::button(ui, words.from_shapes.as_str(), true, true).clicked();

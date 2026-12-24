@@ -1,5 +1,5 @@
-//! Changing a group: letters come in, go out, or two groups become one, with what that does to the kerning said before it
-//! happens. The change is tried on a copy of the font, and the values before and after are compared.
+//! Changing a group: letters come in, go out, or two groups become one, with how many letters and values that
+//! changes shown before it happens. The change is tried on a copy of the font, and the values before and after are compared.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -16,7 +16,7 @@ use super::{Kern, KernToolWords, Target, call, fill, show, signed};
 use crate::places::PlaceCx;
 use crate::places::kern::groups::{Groups, Join, with_forms};
 use crate::places::kern::values::{self, Pair};
-use crate::places::kit::{self, Chip};
+use crate::places::kit::{self, Chip, Icon};
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Kind;
 use crate::places::shared::store::View;
@@ -44,12 +44,19 @@ impl Editing {
     pub fn new(side: Side) -> Editing {
         Editing { side, add: Vec::new(), out: Vec::new(), whole: false, plan: None }
     }
+
+    /// Whether the letter `name` is picked to go out of the group.
+    pub fn leaves(&self, name: &str) -> bool {
+        self.out.iter().any(|n| **n == *name)
+    }
 }
 
 /// What the picked letters do, worked out once for them and the font.
 struct Plan {
     of: (Arc<Font>, usize, Vec<Arc<str>>, Vec<Arc<str>>, bool),
     command: Option<CommandRef>,
+    /// How many letters the group has before and after.
+    size: (usize, usize),
     changes: usize,
     named: Vec<String>,
 }
@@ -194,7 +201,7 @@ fn command(view: &View, side: Side, letter: &Arc<str>, editing: &Editing, label:
 }
 
 impl Kern {
-    /// Under the letters of a group: pick letters to add, or one of its own to take out, read what happens, do it.
+    /// Under the letters of a group: pick letters to add, or one of its own to take out, see how far it reaches, do it.
     pub(super) fn change_group(
         &mut self,
         ui: &mut Ui,
@@ -255,41 +262,29 @@ impl Kern {
                 editing.out.clear();
             }
         }
-        if editing.add.is_empty() && editing.out.is_empty() {
-            if group.is_some() {
-                ui.add_space(gap::XS);
-                wrapped(ui, words.take_out_hint.as_str(), font(size::SMALL), look.quiet);
-            }
-        } else {
+        if !(editing.add.is_empty() && editing.out.is_empty()) {
             let font_now = Arc::clone(&t.view.doc.font);
             let of = (font_now, t.view.weight, editing.add.clone(), editing.out.clone(), editing.whole);
             let same = |p: &Plan| Arc::ptr_eq(&p.of.0, &of.0) && p.of.1 == of.1 && p.of.2 == of.2 && p.of.3 == of.3 && p.of.4 == of.4;
             if !editing.plan.as_ref().is_some_and(same) {
                 let (command, letters) = command(&t.view, side, &letter, &editing, words.groups.as_str());
                 let (changes, named) = command.as_ref().map_or((0, Vec::new()), |c| effect(&t.view, side, &letters, c));
-                editing.plan = Some(Plan { of, command, changes, named });
+                let now: BTreeSet<Arc<str>> = values::members(&t.view, &t.pair, side).into_iter().collect();
+                let moved: BTreeSet<Arc<str>> = letters.into_iter().collect();
+                let after = if editing.out.is_empty() { now.union(&moved).count() } else { now.difference(&moved).count() };
+                editing.plan = Some(Plan { of, command, size: (now.len(), after), changes, named });
             }
             ui.add_space(gap::S);
             let other = editing.add.iter().any(|n| group_in(&t.view, facing, n).is_some());
-            if other && group.is_some() {
-                let choices = [(false, words.move_only.as_str()), (true, words.join_whole.as_str())];
-                for (whole, text) in choices {
-                    let mark = if editing.whole == whole { format!("{text}  ✓") } else { text.to_string() };
-                    if kit::button(ui, &mark, true, true).clicked() {
-                        editing.whole = whole;
-                    }
-                    ui.add_space(gap::XS);
-                }
+            // Off, only the picked letters come over from their group.
+            if other && group.is_some() && kit::switch(ui, words.join_whole.as_str(), editing.whole) {
+                editing.whole = !editing.whole;
             }
-            let rule = if editing.out.is_empty() { &words.takes } else { &words.keeps };
-            wrapped(ui, rule.as_str(), font(size::SMALL), look.quiet);
             if let Some(plan) = &editing.plan {
-                let count = if plan.changes == 0 {
-                    words.changes_none.as_str().to_string()
-                } else {
-                    fill(words.changes.as_str(), "count", &plan.changes.to_string())
-                };
-                wrapped(ui, &count, font(size::SMALL), look.text);
+                ui.horizontal_wrapped(|ui| {
+                    kit::sign(ui, Icon::Chain, &format!("{} → {}", plan.size.0, plan.size.1), words.moves.as_str(), look.text);
+                    kit::sign(ui, Icon::Kerning, &plan.changes.to_string(), words.kerns.as_str(), look.text);
+                });
                 for line in &plan.named {
                     wrapped(ui, line, font(size::SMALL), look.quiet);
                 }
