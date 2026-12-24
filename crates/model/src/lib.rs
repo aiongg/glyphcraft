@@ -144,7 +144,9 @@ pub enum ModelError {
     BadUnitsPerEm(u32),
     #[error("glyph `{glyph}`: {message}")]
     BadOutline { glyph: String, message: String },
-    #[error("the font would hold more than {MAX_GLYPHS} glyphs")]
+    #[error(
+        "the font would hold more than 65,535 glyphs, the most a font can have: leave glyphs out, or divide them over two sources and export two fonts"
+    )]
     TooManyGlyphs,
     #[error("glyph `{0}`: components nest too deeply or refer to themselves")]
     ComponentCycle(String),
