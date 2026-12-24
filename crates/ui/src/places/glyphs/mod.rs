@@ -129,6 +129,7 @@ craft::ui::words! {
         like_none: "glyphcraftGlyphs.likeNone" = "No other letter is like {letter} in this";
         letters: "glyphcraftGlyphs.letters" = "{count} letters";
         open_line: "glyphcraftGlyphs.openLine" = "Open them in one line";
+        change_them: "glyphcraftGlyphs.changeThem" = "Change them…";
         make_set: "glyphcraftGlyphs.makeSet" = "Make a set of them…";
         replace_names: "glyphcraftGlyphs.replaceNames" = "Change their names…";
         take_in: "glyphcraftGlyphs.takeIn" = "Put into the files";
@@ -378,6 +379,12 @@ impl Glyphs {
         if !names.is_empty() {
             cx.run("glyph.setExport", json!({ "glyphs": strings(&names), "export": export }));
         }
+    }
+
+    /// Opens the chosen letters in Change.
+    fn change(&self, cx: &mut PlaceCx<'_>) {
+        let names = strings(&self.real(cx));
+        cx.go(super::change::DEF.id, json!({ "names": names }));
     }
 
     fn make_set(&mut self, cx: &mut PlaceCx<'_>) {

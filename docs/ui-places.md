@@ -4,7 +4,8 @@ A *place* is one kind of work on the font (Draw, Space, Kern …). It fills the 
 same everywhere. The code is in `crates/ui/src/places/`. Start it with `glyphcraft --new-window`, the setting
 `appearance.newWindow`, or the shell command `window.newWindow {on}`; the window with panels is the default.
 
-The first cut has Start, Glyphs, Draw, Space, Kern, Weights, Features, Proof and Release. The commands of the menus stay
+The first cut has Start, Glyphs, Draw, Space, Kern, Weights, Features, Proof and Release. Change is reached from Search and
+Glyphs, and stands in the bar when one adds it there. The commands of the menus stay
 reachable through the font menu and Search (Ctrl K). The font menu (`frame/font_menu.rs`, F10) holds every menu as a
 submenu; on the Mac, where they are at the top of the screen (`app/native_menu.rs`), it holds the open fonts and File.
 
