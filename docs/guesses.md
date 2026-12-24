@@ -80,7 +80,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `document.setDisplayStrings` | M0 | inferred | yes | Setting display strings is not an undo step and does not mark an unmodified document modified, as the stored tab texts are view state the reference app saves with the file; the window's edited mark after typing in a tab of the reference app settles it. |
 | `commands.resolveTargets` | M3 | inferred | yes | The refusal wording is ours, the one the window shows. |
 | `commands.resolveTargets` | M3 | inferred | yes | A text item's layer is passed by the caller; an item that names a layer its glyph lacks acts on the current master. |
-| `commands.resolveTargets` | M3 | inferred | yes | From Font View a filter run gets the current master's layer as `layers`, as from the text selection; a macro gets `layers` only from the edit view. |
+| `commands.resolveTargets` | M3 | inferred | yes | From Font View a filter run gets the current master's layer as `layers`, as from the text selection. |
 | `commands.resolveTargets` | M3 | inferred | yes | The canvas hint and Instructor targets (selected hints, instructions) are not part of it; the edit view gives only the selection's object lists. |
 | `file.pickerRequest` | M1 | inferred | yes | Save of a compiled font offers a native file, not a compiled one: Save never writes a compiled font. |
 | `file.pickerRequest` | M1 | inferred | yes | The Link Font and export destination pickers are titled `Link Font` and `Export Destination`; no source names them. |
@@ -2879,6 +2879,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `view.showReporter` | M13 | inferred | yes | A reporter that fails is not run again until its layer, scale or module changes, and its error is written at the top left of the canvas; the reference's handling of a failing reporter is not documented. |
 | `view.showReporter` | M13 | inferred | yes | Reporters run with their default parameters; there is no form for reporter parameters. |
 | `script.recordMacro` | M13 | inferred | yes | In the window, Record Macro is one row: it starts a recording and then has a check mark; chosen again it asks for a name and saves the macro, discards the recording or goes on recording. |
+| `script.recordMacro` | M13 | inferred | yes | One of several chosen letters keeps its name when a command changed it alone, and so does a letter the recorded steps make. Our own choice: the reference has no recorder. |
 | `script.recordMacro` | M13 | inferred | yes | A recording also stops taking steps once their parameters reach 64 MiB as JSON, and says so as for the step limit. Our own limit: the reference has no recorder. |
 | `menus.dynamicRows` | M10 | inferred | yes | At most 512 rows are listed per section; the rest are left out. |
 | `pluginManager.scriptsLoadWithoutRelaunch` (behavior) | M13 | inferred | – | Folders are checked by comparing file names, sizes and modification times when the window regains focus and every 5 seconds, rather than with an operating-system file watcher, so the same code works on every platform; a reference behaviour is not involved. |

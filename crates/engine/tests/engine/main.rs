@@ -250,6 +250,7 @@ mod loss_report;
 mod m6_end_to_end;
 mod m7_end_to_end;
 mod m9_end_to_end;
+mod macro_chosen;
 mod macros;
 mod makeotf_expected;
 mod masters;

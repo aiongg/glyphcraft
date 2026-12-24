@@ -108,6 +108,58 @@ pub(crate) fn text_selection(font: &glyphcraft_engine::model::Font, view: &ViewS
     groups
 }
 
+/// What the person has chosen, in the keys of `commands.resolveTargets`: what a macro started here works on (`chosen` of
+/// `script.run`), and what a recording writes as chosen instead of by name (`ExtensionState::choice`).
+pub(crate) fn choice(app: &GlyphCraftApp) -> Value {
+    let view = &app.view;
+    let font_view = view.tabs.font_view_shows();
+    let mut out = Map::new();
+    let Ok(font) = app.session.font() else { return json!({ "front": "fontView" }) };
+    let groups = chosen_glyphs(font, view);
+    let front = match (font_view, groups.is_empty()) {
+        (true, _) => "fontView",
+        (false, true) => "editView",
+        (false, false) => "text",
+    };
+    out.insert("front".into(), json!(front));
+    if !groups.is_empty() {
+        let named = |group: &GlyphLayers| group.glyphs.iter().map(|name| json!({ "glyph": name, "layer": group.layer })).collect::<Vec<Value>>();
+        out.insert("glyphs".into(), Value::Array(groups.iter().flat_map(named).collect()));
+    }
+    if let Some(master) = masters::current_master_id(font, &view.layers) {
+        out.insert("master".into(), json!(master));
+    }
+    // The glyph behind Font View is not a target.
+    let edited = view.glyph.as_deref().filter(|_| !font_view).and_then(|name| font.glyph(name));
+    if let Some(glyph) = edited {
+        out.insert("editedGlyph".into(), json!(glyph.name));
+        if let Some(layer) = masters::shown_layer(font, &view.layers, glyph) {
+            out.insert("layer".into(), json!(layer.id));
+        }
+        out.insert("side".into(), json!(if view.edit_background { "background" } else { "foreground" }));
+        if !app.tools.selection.is_empty()
+            && let Ok(selection) = serde_json::to_value(&app.tools.selection)
+        {
+            out.insert("selection".into(), selection);
+        }
+        if crate::canvas::images::is_selected(app) {
+            out.insert("image".into(), json!(true));
+        }
+    }
+    Value::Object(out)
+}
+
+/// Tells a recording what is chosen before a command runs, so that it records a target that is the choice as such.
+/// `person`: the command is the person's; one from the control channel names its targets, which stay names.
+pub(crate) fn note_choice(app: &mut GlyphCraftApp, person: bool) {
+    let recording = app.session.extensions().recording.is_some();
+    if !recording && app.session.extensions().choice.is_none() {
+        return;
+    }
+    let now = (recording && person).then(|| crate::places::frame::at_held(app, choice));
+    app.session.extensions_mut().choice = now;
+}
+
 /// Whether `spec` acts on every glyph it is given: its targets include `glyphs`, or it runs once per glyph.
 pub(crate) fn takes_glyphs(spec: &CommandSpec) -> bool {
     spec.targets.contains(&TargetKind::Glyphs) || PER_GLYPH.contains(&spec.id)

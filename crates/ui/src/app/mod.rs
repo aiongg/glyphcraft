@@ -613,6 +613,9 @@ impl GlyphCraftApp {
         if self.change_open && ends_change(&msg) {
             self.end_change()?;
         }
+        if !matches!(msg, Msg::View(_)) {
+            targets::note_choice(self, origin == Origin::Person);
+        }
         match msg {
             Msg::Change(step) => self.change(step).map(|()| Value::Null),
             Msg::Ask(question) => {
@@ -1183,6 +1186,10 @@ impl ShellApp for GlyphCraftApp {
             ctx.request_repaint_after(clipboard::READ_POLL);
         }
         timing::time("commands", || crate::control::drain(self));
+        // Dialogs run some commands without a message.
+        if self.session.extensions().recording.is_some() {
+            self.session.extensions_mut().choice = Some(targets::choice(self));
+        }
         if let Some(mut hook) = self.frame_hook.take() {
             if let Some(after) = hook.frame(self) {
                 ctx.request_repaint_after(after);
