@@ -24,6 +24,7 @@ use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, Path, Shape};
 use serde_json::{Map, Value, json};
 
+use self::gathered::Raw;
 use self::guard::{Guard, Harm, Seen};
 use super::audit_config_file;
 use super::audit_services::EngineServices;
@@ -143,6 +144,7 @@ const NO_RUN: &str = "no audit has run on this document since it was opened: run
 mod cache;
 mod file_runs;
 mod font_steps;
+mod gathered;
 mod guard;
 mod ink;
 #[path = "audit_listing.rs"]
@@ -649,12 +651,9 @@ struct Places {
     layers: HashMap<(String, String), (usize, String)>,
 }
 
-/// Findings before the result cap, ignore list and sorting, with the index of their font.
-type Raw = Vec<(usize, Finding)>;
-
 /// Runs the layer, glyph and source checks of `run` on `font`, the font at `fi` in the target.
-fn examine_font(font: &Font, fi: usize, run: &Run, facts: &audit::run::Facts, ex: &mut Examined, raw: &mut Raw, places: &mut HashMap<usize, Places>) {
-    let layer_checks = start_font(font, fi, run, facts, ex, places);
+fn examine_font(font: &Font, fi: usize, run: &Run, facts: &audit::run::Facts, ex: &mut Examined, raw: &mut Raw) {
+    let layer_checks = start_font(font, fi, run, facts, ex, raw);
     let chosen = layers_of(font, run);
     examine_layers(&AuditContext::new(font).with_glyf_outlines(facts.glyf_outlines), fi, run, &layer_checks, &chosen, ex, raw);
     if work::cancelled() {
@@ -665,14 +664,7 @@ fn examine_font(font: &Font, fi: usize, run: &Run, facts: &audit::run::Facts, ex
 
 /// Before a font's layers: records where its glyphs and layers sort and returns the layer checks whose
 /// preconditions hold, counting the others as skipped.
-fn start_font(
-    font: &Font,
-    fi: usize,
-    run: &Run,
-    facts: &audit::run::Facts,
-    ex: &mut Examined,
-    places: &mut HashMap<usize, Places>,
-) -> Vec<&'static CheckSpec> {
+fn start_font(font: &Font, fi: usize, run: &Run, facts: &audit::run::Facts, ex: &mut Examined, raw: &mut Raw) -> Vec<&'static CheckSpec> {
     let mut layer_checks = Vec::new();
     for &c in run.checks.iter().filter(|c| c.scope == CheckScope::Layer) {
         match audit::run::unmet(c, facts, None) {
@@ -681,7 +673,7 @@ fn start_font(
         }
     }
     // Every layer, not only those the layer checks examine: a glyph check's finding names one too.
-    let place = places.entry(fi).or_default();
+    let place = raw.places.entry(fi).or_default();
     for (i, g) in font.glyphs.as_arcs().iter().enumerate() {
         place.glyphs.insert(g.name.clone(), i);
         for (li, l) in g.layers.iter().enumerate() {
@@ -721,6 +713,7 @@ fn examine_layers(
                 ex.cache.record(font, g, &layer.id, &report);
             }
             ex.tally.absorb(layer_checks, Arc::unwrap_or_clone(report));
+            raw.take(fi, &mut ex.tally.findings, run);
             work::advance(1, "layers");
         }
     }
@@ -731,11 +724,11 @@ fn examine_layers(
                 return;
             }
             run.modules.run_layer(font, g, layer, &mut ex.modules, &mut ex.tally.findings);
+            raw.take(fi, &mut ex.tally.findings, run);
             work::advance(1, "check modules");
         }
         ex.tally.truncated = ex.tally.truncated.saturating_add(std::mem::take(&mut ex.modules.truncated));
     }
-    raw.extend(ex.tally.findings.drain(..).map(|f| (fi, f)));
 }
 
 /// Runs the glyph and source checks of `run` on `font`.
@@ -748,7 +741,7 @@ fn examine_rest(font: &Font, fi: usize, run: &Run, facts: &audit::run::Facts, ex
         run.modules.run_source(font, &mut ex.modules, &mut ex.tally.findings);
         ex.tally.truncated = ex.tally.truncated.saturating_add(std::mem::take(&mut ex.modules.truncated));
     }
-    raw.extend(ex.tally.findings.drain(..).map(|f| (fi, f)));
+    raw.take(fi, &mut ex.tally.findings, run);
 }
 
 /// The audit context of the compiled font `b`, called `id`, with the target source's project values.
@@ -800,7 +793,7 @@ fn examine_binaries(
     }
     for (ctx, b) in ctxs.iter().zip(&at) {
         audit::run::run_binary(ctx, &b.reads.select(&run.checks), &run.config, facts, &mut ex.tally);
-        raw.extend(ex.tally.findings.drain(..).map(|f| (b.font, f)));
+        raw.take(b.font, &mut ex.tally.findings, run);
     }
     if at.iter().all(|b| b.reads == Reads::Every) {
         audit::run::run_family(&ctxs, &services, &run.checks, &run.config, facts, &mut ex.tally);
@@ -819,14 +812,14 @@ fn examine_binaries(
             audit::run::run_family(&members, &services, &checks, &run.config, facts, &mut ex.tally);
         }
     }
-    raw.extend(ex.tally.findings.drain(..).map(|f| (usize::MAX, f)));
+    raw.take(usize::MAX, &mut ex.tally.findings, run);
     // A check module reads each instance once, as TrueType.
     let fonts: Vec<crate::extensions::ModuleFont<'_>> = bins
         .iter()
         .filter(|b| b.reads != Reads::Cff)
         .map(|b| crate::extensions::ModuleFont { font: b.font, id: ids.get(b.font).map_or("", String::as_str), bytes: &b.bytes, face: b.face })
         .collect();
-    run.modules.run_fonts(&fonts, &mut ex.modules, raw);
+    raw.take_from(run, |held| run.modules.run_fonts(&fonts, &mut ex.modules, held));
     ex.tally.truncated = ex.tally.truncated.saturating_add(std::mem::take(&mut ex.modules.truncated));
 }
 
@@ -840,93 +833,20 @@ fn hit_of(f: Finding, font: usize, place: Option<&Places>) -> Hit {
     Hit { finding: f, font, glyph, layer, master, ignored: false }
 }
 
-/// Applies the profile's severity overrides, `minSeverity`, the master filter and the list of
-/// `ignored` results, then (with `cap`) the result cap per font to what is left, and sorts the
-/// results: by severity, group, check id, font, glyph order and layer order. The summary of a
-/// check over the cap stands for results the filters kept, so no filter drops it.
-fn finish(raw: Raw, run: &Run, places: &HashMap<usize, Places>, ignored: &[prof::IgnoreEntry], cap: bool, ex: &mut Examined) {
-    let mut per_font: BTreeMap<usize, Vec<Finding>> = BTreeMap::new();
-    for (fi, f) in raw {
-        per_font.entry(fi).or_default().push(f);
-    }
-    let ignore = (!ignored.is_empty()).then(|| prof::IgnoreIndex::new(ignored));
-    let mut hits = Vec::new();
-    for (fi, findings) in per_font {
-        let place = places.get(&fi);
-        let (mut listed, mut hidden) = (Vec::new(), Vec::new());
-        for mut f in findings {
-            if let Some(severity) = run.resolved.module_severity(f.check) {
-                f.severity = severity;
-            } else if run.resolved.overrides.iter().any(|o| o.check == f.check)
-                && let Some(spec) = audit::find(f.check)
-            {
-                f.severity = run.resolved.severity(spec, f.code);
-            }
-            if f.severity > run.min_severity {
-                continue;
-            }
-            let hit = hit_of(f, fi, place);
-            if run.masters.as_ref().is_some_and(|set| !on_masters(&hit, set)) {
-                continue;
-            }
-            if ignore.as_ref().is_some_and(|ignore| is_ignored(ignore, &hit.finding, &hit.master)) {
-                hidden.push(Hit { ignored: true, ..hit });
-            } else {
-                listed.push(hit.finding);
-            }
-        }
-        let listed = if cap { audit::collapse(listed, run.max_results) } else { listed };
-        hits.extend(listed.into_iter().map(|f| hit_of(f, fi, place)));
-        hits.extend(hidden);
-    }
-    hits.sort_by(|a, b| {
-        (a.finding.severity, group_of(a.finding.check), a.finding.check, a.font, a.glyph, a.layer).cmp(&(
-            b.finding.severity,
-            group_of(b.finding.check),
-            b.finding.check,
-            b.font,
-            b.glyph,
-            b.layer,
-        ))
-    });
-    if cap && hits.len() > MAX_REPORTED {
-        ex.tally.truncated = ex.tally.truncated.saturating_add(hits.len() - MAX_REPORTED);
-        hits.truncate(MAX_REPORTED);
-    }
-    ex.hits = hits;
-}
-
-/// Does the hit belong to the masters in `set`? One that compares masters needs all of them there,
-/// one on a master or on a layer of it that master; one that names no master belongs to any.
-fn on_masters(hit: &Hit, set: &HashSet<String>) -> bool {
-    let compared = &hit.finding.location.masters;
-    if compared.is_empty() { hit.master.is_empty() || set.contains(&hit.master) } else { compared.iter().all(|m| set.contains(m)) }
-}
-
-/// Is `f` on the ignore list? An entry matches the check, the glyph (none for a result without
-/// one), the master and the location keys it holds.
-fn is_ignored(ignore: &prof::IgnoreIndex<'_>, f: &Finding, master: &str) -> bool {
-    let Ok(Value::Object(loc)) = serde_json::to_value(&f.location) else { return false };
-    let location = super::audit_profiles::result_location(&loc);
-    let glyph = (!f.location.glyph.is_empty()).then_some(f.location.glyph.as_str());
-    let master = (!master.is_empty()).then_some(master);
-    ignore.is_ignored(f.check, glyph, master, &location)
-}
-
 /// Runs the layer checks of `run` on the open document only: what `audit.fix` repairs and
 /// re-checks. Results on the document's ignore list are marked. It stops early when the work is
 /// cancelled: the caller asks and drops the result.
 fn examine(font: &Font, run: &Run, cap: bool) -> Examined {
     let mut ex = Examined::default();
-    let (mut raw, mut places) = (Raw::new(), HashMap::new());
+    let mut raw = Raw::new(&DocumentSettings::read(font).0.ignored, cap);
     let facts = audit::run::Facts { source: true, variable: font.masters.len() > 1, network: run.network, ..Default::default() };
     let layer_run = Run {
         checks: run.checks.iter().copied().filter(|c| c.scope == CheckScope::Layer).collect(),
         modules: crate::extensions::ModuleChecks::default(),
         ..run.clone()
     };
-    examine_font(font, 0, &layer_run, &facts, &mut ex, &mut raw, &mut places);
-    finish(raw, run, &places, &DocumentSettings::read(font).0.ignored, cap, &mut ex);
+    examine_font(font, 0, &layer_run, &facts, &mut ex, &mut raw);
+    raw.finish(run, &mut ex);
     ex
 }
 
@@ -1303,7 +1223,7 @@ fn examine_target(t: &mut Target, run: &Run, cap: bool) -> Examined {
     work::plan(STAGES);
     compile_sources(t, run, &mut ex);
     work::advance(1, "compiling");
-    let (mut raw, mut places) = (Raw::new(), HashMap::new());
+    let mut raw = Raw::new(&t.settings.ignored, cap);
     let values = t.settings.values.keys().cloned().collect();
     let facts = |src: &Src| audit::run::Facts {
         source: src.source,
@@ -1316,7 +1236,7 @@ fn examine_target(t: &mut Target, run: &Run, cap: bool) -> Examined {
         if work::cancelled() {
             return ex;
         }
-        examine_font(&src.model, src.font, run, &facts(src), &mut ex, &mut raw, &mut places);
+        examine_font(&src.model, src.font, run, &facts(src), &mut ex, &mut raw);
     }
     work::advance(1, "source checks");
     if work::cancelled() {
@@ -1325,7 +1245,7 @@ fn examine_target(t: &mut Target, run: &Run, cap: bool) -> Examined {
     let base = audit::run::Facts { network: run.network, values: values.clone(), ..Default::default() };
     examine_binaries(&t.bins, &t.ids(), &t.settings.values, run, &base, &mut ex, &mut raw, t.beside());
     work::advance(1, "binary checks");
-    finish(raw, run, &places, &t.settings.ignored, cap, &mut ex);
+    raw.finish(run, &mut ex);
     t.notes.append(&mut ex.tally.notes);
     ex
 }
