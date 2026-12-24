@@ -13,8 +13,8 @@
 //! | [`forms`] | the values of the other rows in Properties |
 //! | [`fills`] | how the paths of a full-color layer are painted |
 //!
-//! Nothing here depends on the tool that is on. [`show`] is the panel's content; [`Layers::behind`] and [`paint`] put
-//! what stands behind under the drawing.
+//! Nothing here depends on the tool that is on. [`show`] is the panel's content; [`Layers::behind`], [`Layers::glyph_under`]
+//! and [`paint`] put what stands behind under the drawing.
 
 mod act;
 pub(super) mod behind;
@@ -32,7 +32,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Shape, Stroke, Ui};
+use egui::{Color32, Shape, Stroke, Ui};
 use glyphcraft_engine::cmd::is_drawing_layer;
 use glyphcraft_model::{Font, Glyph, Layer};
 use serde_json::{Value, json};
@@ -235,16 +235,22 @@ impl Layers {
         let layers = glyph.layers.iter().filter(|l| l.master == master && is_drawing_layer(l));
         for layer in layers.filter(|l| self.background && l.id != shown && !self.hidden.contains(&l.id)) {
             if let Some(drawn) = self.behind.outline(&font, &held, &layer.id) {
-                things.push(Thing::line(drawn, Stroke::new(1.25, look.good)));
+                things.push(Thing::line(drawn, Stroke::new(1.25, own_color(look))));
             }
         }
-        // While one draws on a layer, the drawing of the glyph stays in sight.
-        if glyph.layers.iter().any(|l| l.id == shown && is_drawing_layer(l))
-            && let Some(drawn) = self.behind.outline(&font, &held, &master)
-        {
-            things.push(Thing::line(drawn, Stroke::new(1.25, look.pale)));
-        }
         things
+    }
+
+    /// The drawing of the held glyph, pale, while the canvas shows a layer to draw on in its place, for [`paint`] under
+    /// everything else.
+    pub fn glyph_under(&mut self, cx: &mut PlaceCx<'_>, look: &Look) -> Option<Thing> {
+        let font = Arc::clone(&cx.view.doc.font);
+        let held = Arc::clone(&cx.focus.glyph);
+        let glyph = font.glyph(&held)?;
+        let on = shown(&font, cx, glyph)?;
+        let layer = glyph.layers.iter().find(|l| l.id == on && is_drawing_layer(l))?;
+        let drawn = self.behind.outline(&font, &held, &layer.master)?;
+        Some(Thing::filled(drawn, look.pale))
     }
 
     /// Whether the glyph's picture is to be painted.
@@ -320,6 +326,12 @@ pub(super) fn is_version(layer: &Layer) -> bool {
 
 pub(super) fn is_special(layer: &Layer) -> bool {
     !layer.is_master_layer() && (!layer.info.attrs.coordinates.is_empty() || !layer.info.attrs.axis_rules.is_empty())
+}
+
+/// The color of the layers to draw on, on the canvas and in the tree.
+pub(super) fn own_color(look: &Look) -> Color32 {
+    let [_, _, color] = look.marks;
+    color
 }
 
 pub(super) fn name_of(layer: &Layer) -> &str {

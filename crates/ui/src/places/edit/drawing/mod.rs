@@ -261,8 +261,11 @@ impl Draw {
         let colors = layers.color.held(look, self.clean, cx);
         let shows = (layers.picture_shows(), layers.sketch_shows());
         let chosen = if self.clean || self.types { Vec::new() } else { layers.behind(cx, look) };
+        // The canvas shows a layer to draw on: the glyph itself stays in sight under it, whatever tool is on.
+        let glyph = layers.glyph_under(cx, look);
         let under = |painter: &Painter, camera: &Camera| {
             painter.extend(below.take());
+            layers::paint(glyph.as_slice(), ink, painter, camera);
             layers::paint(&chosen, ink, painter, camera);
             if let Some(colors) = &colors {
                 colors.paint(painter, camera);
@@ -274,6 +277,9 @@ impl Draw {
         // The tint of a letter that is open would lie over its color.
         if let Some(hollow) = tokens.hollow.as_mut().filter(|_| colors.as_ref().is_some_and(|c| c.on)) {
             hollow.glyph = egui::Color32::TRANSPARENT;
+        }
+        if glyph.is_some() {
+            look::on_layer(&mut tokens, look);
         }
         // The Hint tool must not look like Select.
         let hints_only = view.tool == glyphcraft_tools::hint::ID && !self.clean;

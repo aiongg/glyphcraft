@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use craft::host::{Host, Picked, ScriptedFiles};
-use egui::{PointerButton, Rect, pos2, vec2};
+use egui::epaint::ColorMode;
+use egui::{Color32, PointerButton, Rect, pos2, vec2};
 use glyphcraft_engine::cmd::{drawing_group, is_drawing_layer};
 use glyphcraft_engine::color::layers::{ColorLayerKind, kind};
 use glyphcraft_engine::imagery::{self, Rgba8};
@@ -14,9 +15,10 @@ use serde_json::{Value, json};
 
 use super::special::version_name;
 use super::tree::locked;
-use super::{Layers, is_version, name_of};
+use super::{Layers, is_version, name_of, own_color};
 use crate::app::APP;
 use crate::places::testing::{chord, drag, every_row_works, found, go, key, press, said, started, steps, two_axes};
+use crate::places::tokens::{DARK, LIGHT as LOOK, Look};
 use crate::testing::TestApp;
 
 fn at_n() -> TestApp {
@@ -149,17 +151,107 @@ fn versions_kept_in_one_minute_are_told_apart() {
 
 #[test]
 fn the_sign_of_a_component_row_lists_the_glyphs_that_use_the_base() {
-    let mut t = at_n();
+    let mut t = at(LIGHT);
     t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": "n", "component": "o"}}));
     t.frames(4);
-    let named = |t: &mut TestApp| {
-        let all = t.ok("ui.elements", json!({"limit": 2000}));
-        all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "n").count()
-    };
+    // The sign shows on the row that is selected.
+    choose(&mut t, "o");
+    let named = |t: &mut TestApp| elements(t).iter().filter(|e| e["label"] == "n").count();
     let before = named(&mut t);
-    press(&mut t, "Show Glyphs Using o");
-    t.frames(4);
+    sign(&mut t, "o", "Show Glyphs Using o");
     assert!(named(&mut t) > before, "n is listed under the tree");
+}
+
+/// The meshes of one color that a frame paints: where each stands.
+fn painted_in(t: &mut TestApp, color: Color32) -> Vec<Rect> {
+    let paint = paint(t);
+    let of = |s: &egui::Shape| matches!(s, egui::Shape::Mesh(m) if m.vertices.iter().any(|v| v.color == color));
+    paint.into_iter().filter(of).map(|s| s.visual_bounding_rect()).collect()
+}
+
+/// What a frame paints.
+fn paint(t: &mut TestApp) -> Vec<egui::Shape> {
+    t.frames.record_paint();
+    t.frame();
+    let mut paint = t.frames.take_paint().unwrap();
+    // Nobody draws this frame; egui wants to be told that its textures are not needed.
+    paint.textures_delta.clear();
+    paint.shapes.into_iter().map(|s| s.shape).collect()
+}
+
+fn look(t: &TestApp) -> &'static Look {
+    if t.frames.ctx.global_style().visuals.dark_mode { &DARK } else { &LOOK }
+}
+
+#[test]
+fn under_a_layer_to_draw_on_the_glyph_stays_as_a_pale_shape_and_the_layer_has_a_color_of_its_own() {
+    let mut t = at(LIGHT);
+    let look = look(&t);
+    // Left of the panels at the right: the small pictures of Layers are pale, too.
+    let pale = |t: &mut TestApp| painted_in(t, look.pale).iter().filter(|at| at.right() < 1100.0).count();
+    let before = pale(&mut t);
+    press(&mut t, "New Layer");
+    t.frames(6);
+    assert_eq!(pale(&mut t), before + 1, "the glyph, under a layer with nothing in it yet");
+
+    let layer = layers(&t).into_iter().find(is_drawing_layer).unwrap().id;
+    let params = json!({"glyph": "n", "layer": layer, "x": 0, "y": 0, "width": 50, "height": 50});
+    t.ok("engine.execute", json!({"command": "path.addRectangle", "params": params}));
+    t.frames(4);
+    let own = ColorMode::Solid(own_color(look));
+    let lines = |t: &mut TestApp| paint(t).iter().filter(|s| matches!(s, egui::Shape::Path(p) if p.stroke.color == own)).count();
+    assert!(pale(&mut t) == before + 1 && lines(&mut t) > 0);
+
+    choose(&mut t, "n");
+    assert_eq!(pale(&mut t), before, "the drawing itself is on the canvas again");
+}
+
+#[test]
+fn the_picture_of_a_path_shows_it_in_the_whole_glyph() {
+    let mut t = at(LIGHT);
+    let params = json!({"glyph": "n", "x": 50, "y": 550, "width": 200, "height": 200});
+    t.ok("engine.execute", json!({"command": "path.addRectangle", "params": params}));
+    t.frames(4);
+    let line = row(&mut t, "Path 2");
+    let look = look(&t);
+    let [whole, path] = [look.pale, look.ink].map(|color| {
+        let found = painted_in(&mut t, color).into_iter().find(|at| line.contains_rect(*at));
+        found.unwrap_or_else(|| panic!("nothing in {color:?}"))
+    });
+    assert!(whole.height() > 2.0 * path.height() && whole.contains(path.center()), "{path:?} in {whole:?}");
+}
+
+#[test]
+fn the_field_that_finds_a_glyph_is_as_wide_as_its_popover() {
+    let mut t = at(LIGHT);
+    let fields =
+        |t: &mut TestApp| -> Vec<Rect> { elements(t).iter().filter(|e| e["label"] == "Find glyph" && e["role"] != "label").map(place).collect() };
+    let before = fields(&mut t);
+    tap(&mut t, "Add Glyph to Background");
+    let new: Vec<Rect> = fields(&mut t).into_iter().filter(|at| !before.contains(at)).collect();
+    assert!(new.len() == 1 && new[0].width() > 250.0, "{new:?}");
+}
+
+#[test]
+fn without_a_drawing_every_button_of_the_bottom_row_is_off() {
+    let mut t = at(LIGHT);
+    press(&mut t, "New Layer");
+    t.frames(6);
+    choose(&mut t, "Layer 1");
+    let names = [
+        "Add Glyph to Background",
+        "Add Style to Background",
+        "Add Picture to Background",
+        "Add Color Layer",
+        "New Version",
+        "New Group",
+        "New Layer",
+        "Delete Layer",
+    ];
+    let works = |t: &mut TestApp| names.map(|name| control(t, name, false)["enabled"] == true);
+    assert_eq!(works(&mut t), [true; 8]);
+    go(&mut t, json!({"place": "edit", "glyph": "n", "weight": MEDIUM}));
+    assert_eq!(works(&mut t), [false; 8]);
 }
 
 #[test]
@@ -321,12 +413,13 @@ fn place(e: &Value) -> Rect {
     Rect::from_min_max(pos2(side(0), side(1)), pos2(side(2), side(3)))
 }
 
-/// The row `name` of the tree, one with an eye.
+/// The row `name` of the tree, one with an eye or a lock.
 fn row(t: &mut TestApp, name: &str) -> Rect {
     let all = elements(t);
-    let eyes: Vec<Rect> = all.iter().filter(|e| e["label"] == "Hide Layer" || e["label"] == "Show Layer").map(place).collect();
+    let is_sign = |e: &&Value| ["Hide Layer", "Show Layer", "Lock Layer", "Unlock Layer"].iter().any(|sign| e["label"] == *sign);
+    let signs: Vec<Rect> = all.iter().filter(is_sign).map(place).collect();
     let named = all.iter().filter(|e| e["label"] == name).map(place);
-    let rows = named.filter(|r| eyes.iter().any(|eye| r.y_range().contains(eye.center().y)));
+    let rows = named.filter(|r| signs.iter().any(|sign| r.y_range().contains(sign.center().y)));
     rows.max_by(|a, b| a.width().total_cmp(&b.width())).unwrap_or_else(|| panic!("no row `{name}` in {all:?}"))
 }
 

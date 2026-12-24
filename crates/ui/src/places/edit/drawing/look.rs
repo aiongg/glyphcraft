@@ -6,6 +6,7 @@ use glyphcraft_engine::settings::UserSettings;
 
 use crate::canvas::hinting::tokens::HintTokens;
 use crate::canvas::tokens::{Hollow, Tokens};
+use crate::places::edit::layers;
 use crate::places::tokens::{Look, size};
 
 /// `from`, the canvas's tokens, with the colours and weights of the window. `rulers`: they show.
@@ -117,6 +118,16 @@ pub fn hint_tokens(from: &HintTokens, look: &Look) -> HintTokens {
         ps_marker: look.hold,
         ps_warning: look.bad,
         ..*from
+    }
+}
+
+/// A layer to draw on, as an outline in its own color: the letter lies under it as a pale shape.
+pub fn on_layer(t: &mut Tokens, look: &Look) {
+    let own = layers::own_color(look);
+    t.outline = own;
+    (t.component_aligned, t.component_manual, t.component_shiftable) = (own, own, own);
+    if let Some(hollow) = &mut t.hollow {
+        hollow.glyph = Color32::TRANSPARENT;
     }
 }
 

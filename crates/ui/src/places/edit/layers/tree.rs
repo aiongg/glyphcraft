@@ -10,7 +10,7 @@ use glyphcraft_engine::cmd::{drawing_group, is_drawing_layer};
 use glyphcraft_model::{Font, Glyph, Layer, Shape, fc_keys};
 
 use super::special::{self, Reach};
-use super::{Layers, PaneWords, behind, is_special, is_version, name_of, peek, shown};
+use super::{Layers, PaneWords, behind, is_special, is_version, name_of, own_color, peek, shown};
 use crate::places::PlaceCx;
 use crate::places::edit::color::{ColorWords, Paint, gaps, name_of as color_name};
 use crate::places::kit::Icon;
@@ -51,6 +51,11 @@ pub(super) enum Key {
 pub(super) enum Thumb {
     Icon(Icon),
     Drawn(Rc<Drawn>, Option<Color32>),
+    /// A path in the drawing it belongs to.
+    Path {
+        path: Rc<Drawn>,
+        whole: Rc<Drawn>,
+    },
     None,
 }
 
@@ -159,8 +164,9 @@ impl Layers {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn shapes(&mut self, out: &mut Vec<Item>, cx: &PlaceCx<'_>, font: &Font, glyph: &Arc<Glyph>, layer: &Layer, words: &PaneWords) {
+    fn shapes(&mut self, out: &mut Vec<Item>, cx: &PlaceCx<'_>, font: &Arc<Font>, glyph: &Arc<Glyph>, layer: &Layer, words: &PaneWords) {
         let pictures = self.pictures.of(font, glyph, layer);
+        let whole = self.behind.outline(font, &glyph.name, &layer.id);
         let mut paths = 0;
         for (i, shape) in layer.shapes.iter().take(SHAPES).enumerate() {
             let (name, locked, renames) = match shape {
@@ -180,7 +186,11 @@ impl Layers {
             if let Shape::Component(c) = shape {
                 item.sign = Some(("users", Icon::Grid, format!("Show Glyphs Using {}", cx.view.doc.show(&c.glyph))));
             }
-            item.thumb = pictures.drawn.get(i).map_or(Thumb::None, |d| Thumb::Drawn(Rc::clone(d), None));
+            item.thumb = match (pictures.drawn.get(i), &whole) {
+                (Some(path), Some(whole)) if matches!(shape, Shape::Path(_)) => Thumb::Path { path: Rc::clone(path), whole: Rc::clone(whole) },
+                (Some(drawn), _) => Thumb::Drawn(Rc::clone(drawn), None),
+                _ => Thumb::None,
+            };
             out.push(item);
         }
     }
@@ -298,7 +308,7 @@ impl Layers {
             item.eye = Some(!self.hidden.contains(&layer.id));
             item.lock = locked(layer);
             item.renames = true;
-            item.thumb = self.behind.outline(font, &held, &layer.id).map_or(Thumb::None, |d| Thumb::Drawn(d, Some(look.good)));
+            item.thumb = self.behind.outline(font, &held, &layer.id).map_or(Thumb::None, |d| Thumb::Drawn(d, Some(own_color(look))));
             inside.push((drawing_group(layer).map(str::to_string), item));
         }
         let kin = peek::kin(cx);
@@ -412,11 +422,16 @@ impl Layers {
                 let edge = self.dragged.as_ref().zip(pointer).filter(|(_, at)| rect.contains(*at)).and_then(|(from, at)| {
                     super::act::lands(from, &item.key, Edge::at(rect, at.y, matches!(item.key, Key::Background | Key::Group(_))))
                 });
+                let letter = |ui: &Ui, rect: Rect, drawn: &Drawn, color: Color32| {
+                    let scale = rect.height() / (em.max(1.0) * 1.25);
+                    let origin = pos2(rect.center().x - drawn.width as f32 * scale / 2.0, rect.top() + rect.height() * 0.74);
+                    ink.letter(&ui.painter().with_clip_rect(rect), drawn, origin, scale, color);
+                };
                 let paint = |ui: &Ui, rect: Rect| match &item.thumb {
-                    Thumb::Drawn(drawn, color) => {
-                        let scale = rect.height() / (em.max(1.0) * 1.25);
-                        let origin = pos2(rect.center().x - drawn.width as f32 * scale / 2.0, rect.top() + rect.height() * 0.74);
-                        ink.letter(&ui.painter().with_clip_rect(rect), drawn, origin, scale, color.unwrap_or_else(|| Look::of(ui).ink));
+                    Thumb::Drawn(drawn, color) => letter(ui, rect, drawn, color.unwrap_or_else(|| Look::of(ui).ink)),
+                    Thumb::Path { path, whole } => {
+                        letter(ui, rect, whole, Look::of(ui).pale);
+                        letter(ui, rect, path, Look::of(ui).ink);
                     }
                     Thumb::Icon(icon) => {
                         crate::places::kit::icon::paint(ui.painter(), rect, *icon, crate::places::tokens::size::icon(), Look::of(ui).icon)
