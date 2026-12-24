@@ -312,6 +312,16 @@ fn a_small_window_has_room_for_the_canvas() {
     }
 }
 
+/// The preview goes with the text one works on, which is in the middle of the canvas: it opens under it.
+#[test]
+fn the_preview_opens_under_the_middle_of_the_canvas() {
+    let (preview, area) = (PanelId::Own("edit.preview"), Rect::from_min_size(pos2(290.0, 130.0), vec2(890.0, 620.0)));
+    let mut workspace = panels::default_workspace();
+    open(&mut workspace, preview, area);
+    let rect = workspace.layout().floating.iter().find(|window| window.contains(&preview)).unwrap().rect;
+    assert!(area.contains_rect(rect) && rect.top() > area.center().y, "{rect:?} in {area:?}");
+}
+
 /// A floating panel is a window of the system; Close pressed in it closes the panel and not the font.
 #[test]
 fn close_in_a_floating_panel_closes_the_panel() {
