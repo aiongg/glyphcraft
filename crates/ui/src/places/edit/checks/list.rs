@@ -253,6 +253,7 @@ impl Checks {
         for act in acts {
             self.act(act, cx);
         }
+        self.land(ui.ctx(), cx);
     }
 
     /// What the font is for, the menu, whether the list is about the font or the held letter, and the button that repairs
@@ -284,10 +285,11 @@ impl Checks {
                     say(ui, pos2(at.right() - gap::XS, at.center().y), Align2::RIGHT_CENTER, &part, font(size::SMALL), look.quiet);
                 }
             });
-            // Pale while the font has changed since: the number may be another one soon.
+            // Pale and without a number while the font has changed since: it may be another one soon.
             if let Some((tried, ready)) = self.tried(cx) {
                 ui.add_space(gap::S);
-                if kit::button(ui, &format!("{} {}", words.fix_all.as_str(), tried.fewer), true, ready).clicked() {
+                let name = if ready { format!("{} {}", words.fix_all.as_str(), tried.fewer) } else { words.fix_all.as_str().to_string() };
+                if kit::button(ui, &name, true, ready).clicked() {
                     acts.push(Act::FixAll(tried.clone()));
                 }
             }

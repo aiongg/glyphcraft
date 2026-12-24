@@ -227,6 +227,9 @@ impl Features {
             Some(Act::Defaults) => hand.set(canvas, Vec::new()),
             Some(Act::Make) => {
                 let glyph = std::sync::Arc::clone(&cx.focus.glyph);
+                if canvas.stack.strip().is_some_and(|offer| offer.by == list::BY) {
+                    canvas.close(cx);
+                }
                 self.make = Some(Make::of(&cx.view.doc, &glyph));
             }
             Some(Act::Open(key)) => {
@@ -256,7 +259,7 @@ impl Features {
         let tags: Vec<String> = self.listed(cx).into_iter().filter(|one| !one.off).map(|one| one.tag).collect();
         let text = canvas.text().map(characters).unwrap_or_default();
         let view = cx.view.clone();
-        if self.effects.step(&view, &self.setting, &text, &tags) {
+        if self.effects.step(&view, &self.setting, &text, &tags) || self.effects.by_rules(cx) {
             ui.ctx().request_repaint();
         }
     }

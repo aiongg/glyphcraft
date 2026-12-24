@@ -1,4 +1,4 @@
-//! Dragging a component that automatic alignment sets beside the others: the drag frees it and moves it, in one undo
+//! Moving a component that automatic alignment sets beside the others: a drag or an arrow key frees it and moves it, in one undo
 //! step (`components.autoAlignedCannotMove`).
 //!
 //! A component an anchor holds stays with that anchor, and one that is alone on its layer keeps giving it its width:
@@ -14,18 +14,18 @@ use crate::output::Invocation;
 use crate::scene::Scene;
 use crate::selection::Selection;
 
-/// What a drag frees.
+/// What a drag or an arrow key frees.
 #[derive(Clone, Debug)]
 pub(crate) struct Freed {
     /// The shapes it takes out of automatic alignment.
     pub shapes: BTreeSet<usize>,
-    /// What the drag moves: the selection without the components that anchors hold, which follow what holds them.
+    /// What is moved: the selection without the components that anchors hold, which follow what holds them.
     pub moves: Selection,
     steps: Vec<Value>,
 }
 
 impl Freed {
-    /// What dragging `selection` frees, with `every` also on the other layers of the glyph that hold the same shapes;
+    /// What moving `selection` frees, with `every` also on the other layers of the glyph that hold the same shapes;
     /// `None` when that is nothing.
     pub fn of(scene: &Scene, selection: &Selection, every: bool) -> Option<Self> {
         if scene.side != LayerSide::Foreground || selection.shapes.is_empty() {

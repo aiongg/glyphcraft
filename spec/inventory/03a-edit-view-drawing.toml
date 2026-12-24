@@ -1522,16 +1522,17 @@ label = "Lock Info Box Proportions"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{locked?: bool}"
+params = "{locked?: bool, image?: bool}"
 area = "drawing"
 milestone = "M3"
-summary = "The lock between the width and height fields of the Info box. Closed, editing either scales the selection in both directions by the same factor; open, only in the edited one."
+summary = "The lock between the width and height fields of the Info box. Closed, editing either scales the selection in both directions by the same factor; open, only in the edited one. A placed image has a lock of its own (`image`)."
 ref = "Edit View › Scaling & Rotating"
 status = "inferred"
 notes = "The handbook describes the lock; the command id and label are ours. The Info box draws it as a closed or open lock icon between the fields, its label as tooltip and accessible name. The command and its state are the engine's; the window keeps its own copy."
 guesses = [
   "The lock starts open; the handbook gives no default.",
   "The lock is an icon without a caption, as the kerning locks of the Info box are.",
+  "The lock of a placed image is another one and starts closed: a scan is rarely meant to be stretched.",
 ]
 [[behavior]]
 id = "numberFields.arrowKeyStepping"

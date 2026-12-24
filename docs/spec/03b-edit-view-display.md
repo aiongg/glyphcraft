@@ -65,7 +65,7 @@ tab text and start editing it). Offset edits do nothing while the component is a
 - The selection part sits at the foot of the canvas, centred, and shows only while something
   is selected; the glyph part is M5.
 - The reference point starts at bottom left. The lock between width and height
-  (`infoBox.setSizeLock`) starts open.
+  (`infoBox.setSizeLock`) starts open; that of a placed image is a lock of its own and starts closed.
 - Width and height edits run `selection.setBoxSize`, which scales about the reference point with
   `transform.scale`; with the lock closed the other side follows. A handle's dX, dY and length run
   `selection.setHandleVector`, which places the handle relative to its node through

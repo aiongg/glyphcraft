@@ -51,7 +51,9 @@ fn get_returns_what_set_wrote_and_a_refused_change_keeps_it() {
     assert_eq!((&settings(&mut s)["origin"]["mode"], &settings(&mut s)["origin"]["point"]), (&json!("box"), &Value::Null));
     run(&mut s, "infoBox.setReferencePoint", json!({"point": "topRight"}));
     run(&mut s, "infoBox.setSizeLock", json!({}));
-    assert_eq!(options(&mut s)["infoBox"], json!({"referencePoint": "topRight", "sizeLocked": true}));
+    assert_eq!(options(&mut s)["infoBox"], json!({"referencePoint": "topRight", "sizeLocked": true, "imageSizeLocked": true}));
+    run(&mut s, "infoBox.setSizeLock", json!({"image": true}));
+    assert_eq!(options(&mut s)["infoBox"], json!({"referencePoint": "topRight", "sizeLocked": true, "imageSizeLocked": false}));
     assert_eq!(s.doc().unwrap().history.undo.len(), steps);
 }
 

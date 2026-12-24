@@ -323,7 +323,7 @@ pub fn project(models: &mut PaletteModels, cx: &mut ProjectCx<'_>, tools: &Tools
         if cx.view.edit_background {
             targets.insert("side".into(), Value::from("background"));
         }
-        super::image_box::image_box(cx.session, &targets)
+        super::image_box::image_box(cx.session, &targets, cx.view.palette.image_size_locked)
     });
     super::set(&mut models.info_box, info);
     let transform = transform(cx, edit.as_ref());
