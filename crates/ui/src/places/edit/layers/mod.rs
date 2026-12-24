@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Ui, pos2, vec2};
+use egui::{Shape, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 pub use self::behind::{Thing, paint};
@@ -108,6 +108,8 @@ pub struct Layers {
     own: own::Own,
     /// What is kept about colors.
     pub color: Colors,
+    /// What Edit painted in this pass that stands under the drawing.
+    pub below: Vec<Shape>,
 }
 
 impl Default for Layers {
@@ -119,6 +121,7 @@ impl Default for Layers {
             held: Arc::default(),
             own: own::Own::default(),
             color: Colors::default(),
+            below: Vec::new(),
         }
     }
 }

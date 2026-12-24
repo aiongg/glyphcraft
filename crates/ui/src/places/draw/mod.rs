@@ -28,6 +28,7 @@ mod word;
 
 pub use self::bar::{select_tool, selects};
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -345,7 +346,7 @@ impl Draw {
 
 impl Draw {
     /// The canvas of today with its tools, and over it the numbers, the stems and the rulers. `lent`: it stands inside a
-    /// text of Edit, which has painted the ground, the other letters and the height lines.
+    /// text of Edit. The canvas is opaque: what Edit painted (the other letters, the height lines) comes in [`Layers::below`].
     pub fn drawing(&mut self, ui: &mut Ui, paper: Id, cx: &mut PlaceCx<'_>, edit: Option<&mut Layers>) {
         let lent = edit.is_some();
         let look = Look::of(ui);
@@ -363,7 +364,9 @@ impl Draw {
         let mut shows = (true, true);
         let mut chosen = Vec::new();
         let mut colors = None;
+        let below = RefCell::new(Vec::new());
         if let Some(layers) = edit {
+            below.replace(std::mem::take(&mut layers.below));
             colors = layers.color.held(look, self.clean, cx);
             shows = (layers.picture_shows(), layers.sketch_shows());
             if !(self.clean || self.types) {
@@ -371,6 +374,7 @@ impl Draw {
             }
         }
         let under = |painter: &Painter, camera: &Camera| {
+            painter.extend(below.take());
             behind::paint(&things, ink, painter, camera);
             layers::paint(&chosen, ink, painter, camera);
             if let Some(colors) = &colors {
@@ -380,7 +384,6 @@ impl Draw {
         let GlyphCraftApp { view, models, sent, active_tool, tools, overlays, .. } = cx.old_window();
         let mut tokens = look::tokens(&models.canvas_tokens, look);
         if lent {
-            tokens.canvas = egui::Color32::TRANSPARENT;
             tokens.master_canvas = None;
             // The tint of a letter that is open would lie over its color.
             if let Some(hollow) = tokens.hollow.as_mut().filter(|_| colors.as_ref().is_some_and(|c| c.on)) {
