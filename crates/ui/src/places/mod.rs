@@ -116,6 +116,8 @@ pub struct Press {
     pub key: Key,
     pub mods: Modifiers,
     pub repeat: bool,
+    /// The character it typed.
+    pub text: Option<char>,
 }
 
 /// A place: one instance per slot of the window. Every method has a default, so a place says only what it has.
@@ -190,9 +192,11 @@ pub trait Place {
         false
     }
 
-    /// A sign was typed on a key that has no name: no [`Place::key`] comes for it.
-    fn sign(&mut self, sign: char, cx: &mut PlaceCx<'_>) {
-        let _ = (sign, cx);
+    /// A character was typed with no key the window knows, such as a letter with AltGr or one of another keyboard. `true`
+    /// when it was for this place.
+    fn typed(&mut self, ui: &Ui, typed: char, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (ui, typed, cx);
+        false
     }
 
     /// The window opens the place at a thing: a letter, or a value only this place understands (`PlaceCx::open`).
