@@ -661,7 +661,7 @@ mod tests {
     /// What two sides have of one place, and what is kept of it.
     #[test]
     fn two_sides_are_joined_or_the_last_change_counts() {
-        let slots = [Id::new("first"), Id::new("second")];
+        let slots = [Id::unique("first"), Id::unique("second")];
         let given = |name: &str, sides: [Value; 2]| -> Vec<Given> {
             let part = PARTS.iter().find(|part| part.name == name).unwrap();
             let one = |(slot, value): (Id, Value)| Given { slot, place: "edit", part, value: Some(value).filter(|v| !empty(v)) };
