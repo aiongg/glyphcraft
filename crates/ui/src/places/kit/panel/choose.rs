@@ -3,15 +3,15 @@
 use craft::ui::contract::{Entry, Trigger};
 use craft::ui::menu::Menu;
 use craft_ext::ui::runtime::shown::passes;
-use egui::{Align2, Color32, Id, Key, Layout, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
+use egui::{Align2, Color32, CursorIcon, Id, Key, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
 
 use super::super::controls::{focus_ring, shortcut};
 use super::super::field::{Shape, Typed, picked, typed_in, typed_live};
 use super::super::icon::{self, Icon};
 use super::super::text::{lay_in, say};
-use super::super::{part as room, press, press_on};
+use super::super::{press, press_on};
 use super::popover::find_list_at;
-use super::{FindPick, HELD_EDGE, MIXED, Row, faded, field_frame, tip};
+use super::{FindPick, MIXED, PATIENCE, Row, bare_field, faded, field_frame, tip};
 use crate::places::tokens::{AS_IT_IS, Look, bold, font, part, size};
 
 /// One of the values of a [`List`].
@@ -238,7 +238,7 @@ pub struct Text<'a> {
 impl<'a> Text<'a> {
     /// A field called `name` that holds `text`; `None` while the things selected differ.
     pub fn new(name: &'a str, text: Option<&'a str>) -> Text<'a> {
-        Text { name, key: "", text, placeholder: "", choices: &[], icon: None, off: false, bad: false, take: false, shape: Shape::default() }
+        Text { name, key: "", text, placeholder: "", choices: &[], icon: None, off: false, bad: false, take: false, shape: Shape::PANEL }
     }
 
     #[must_use]
@@ -301,7 +301,9 @@ impl<'a> Text<'a> {
     /// Shows it in `rect`. Gives the text once it is entered or picked, when it is another one.
     pub fn show(self, ui: &mut Ui, rect: Rect) -> Option<String> {
         let dash = if self.text.is_none() { MIXED } else { self.placeholder };
-        let field = |ui: &mut Ui, at: Rect, id: Id| typed_in(ui, at, id, (self.name, self.text.unwrap_or_default(), dash), self.take, self.shape);
+        let field = |ui: &mut Ui, at: Rect, id: Id, take: bool| {
+            typed_in(ui, at, id, (self.name, self.text.unwrap_or_default(), dash), self.take || take, self.shape)
+        };
         let (out, chosen) = self.framed(ui, rect, dash, field);
         chosen.or(out.entered).filter(|text| Some(text.as_str()) != self.text)
     }
@@ -311,7 +313,8 @@ impl<'a> Text<'a> {
     pub fn live(self, ui: &mut Ui, rect: Rect, text: &mut String) -> Typed {
         let before = text.clone();
         let now = Text { text: Some(&before), ..self };
-        let field = |ui: &mut Ui, at: Rect, id: Id| typed_live(ui, at, id, (self.name, self.placeholder), text, self.take, self.shape);
+        let field =
+            |ui: &mut Ui, at: Rect, id: Id, take: bool| typed_live(ui, at, id, (self.name, self.placeholder), text, self.take || take, self.shape);
         let (mut out, chosen) = now.framed(ui, rect, self.placeholder, field);
         if let Some(chosen) = chosen.filter(|chosen| *chosen != before) {
             text.clone_from(&chosen);
@@ -320,8 +323,9 @@ impl<'a> Text<'a> {
         out
     }
 
-    /// The frame, the sign and the chevron around the room that `field` fills, and what was picked behind the chevron.
-    fn framed(self, ui: &mut Ui, rect: Rect, dash: &str, field: impl FnOnce(&mut Ui, Rect, Id) -> Typed) -> (Typed, Option<String>) {
+    /// The frame, the sign and the chevron around the room that `field` fills, and what was picked behind the chevron. `field` is told
+    /// when a press beside the text asks for the keyboard.
+    fn framed(self, ui: &mut Ui, rect: Rect, dash: &str, field: impl FnOnce(&mut Ui, Rect, Id, bool) -> Typed) -> (Typed, Option<String>) {
         let look = Look::of(ui);
         let id = ui.scope_id().with(("panel.text", self.name));
         let quiet = faded(look.quiet, self.off);
@@ -336,6 +340,7 @@ impl<'a> Text<'a> {
         if !self.choices.is_empty() {
             inner.max.x = chevron(ui, rect, quiet).left().max(inner.left());
         }
+        let left = inner.left() + if self.icon.is_some() { part::S } else { part::INSET };
         if self.off {
             let response = ui.interact(rect, id, Sense::hover());
             response.widget_info(|| WidgetInfo::labeled(Role::TextInput, false, self.name));
@@ -343,7 +348,6 @@ impl<'a> Text<'a> {
                 Some(text) => (text, faded(look.text, true)),
                 None => (dash, quiet),
             };
-            let left = inner.left() + if self.icon.is_some() { part::S } else { part::INSET };
             if self.shape.lines > 1 {
                 let laid = ui.painter().layout(words.to_string(), font(part::TEXT), ink, inner.right() - part::INSET - left);
                 ui.painter().with_clip_rect(ui.clip_rect().intersect(rect.shrink(1.0))).galley(pos2(left, rect.top() + part::S), laid, ink);
@@ -354,9 +358,16 @@ impl<'a> Text<'a> {
             tip(ui, response, self.name, self.key);
             return (Typed::default(), None);
         }
-        // craft's field with its own frame out of sight, as in `Number`.
-        let clip = inner.shrink(HELD_EDGE);
-        let out = room(ui, clip, id.with("clip"), Layout::default(), |ui| field(ui, clip.expand(HELD_EDGE + 1.0), id.with("typed")));
+        // The sign and the room before the text belong to the field: a press there opens it too.
+        let (asks, pass) = (id.with("asks"), passes(ui.ctx()));
+        if ui.interact(rect, id.with("edge"), Sense::CLICK).on_hover_cursor(CursorIcon::Text).clicked() {
+            ui.data_mut(|d| d.insert_temp(asks, pass));
+        }
+        let take = !held && ui.data(|d| d.get_temp::<u64>(asks)).is_some_and(|asked| pass.saturating_sub(asked) <= PATIENCE);
+        let out = bare_field(ui, inner, left, id.with("clip"), |ui, at| field(ui, at, id.with("typed"), take));
+        if out.has_focus {
+            ui.data_mut(|d| d.remove::<u64>(asks));
+        }
         if out.has_focus != held {
             ui.data_mut(|d| d.insert_temp(id, out.has_focus));
             ui.ctx().request_repaint();
