@@ -7,6 +7,7 @@
 //! | [`behind`] | letters and pictures behind the drawing |
 //! | [`color`] | the list of color layers; the colors themselves are in `edit/color` |
 //! | [`rows`] | the rows of the lists |
+//! | [`take`] | taking a version back: the whole letter, or the chosen points |
 //! | [`special`] | adding alternate and in-between drawings, where they apply, the menu of a row |
 //!
 //! Nothing here depends on the tool that is on. [`show`] is the panel's content; [`Layers::behind`] and [`paint`] put
@@ -17,6 +18,7 @@ mod color;
 mod own;
 mod rows;
 mod special;
+mod take;
 
 use std::sync::Arc;
 
@@ -58,7 +60,11 @@ craft::ui::words! {
         unnamed: "glyphcraftCanvasLayers.unnamed" = "No name";
         all: "glyphcraftCanvasLayers.all" = "All {count}";
         fewer: "glyphcraftCanvasLayers.fewer" = "Fewer";
-        bring_back: "glyphcraftCanvasLayers.bringBack" = "Use this version";
+        /// Takes the whole letter from a version, in every weight.
+        use_letter: "glyphcraftCanvasLayers.useLetter" = "Use for the letter";
+        /// Takes only the chosen points from a version.
+        use_points: "glyphcraftCanvasLayers.usePoints" = "Use for {count} points";
+        use_point: "glyphcraftCanvasLayers.usePoint" = "Use for 1 point";
         remove_version: "glyphcraftCanvasLayers.removeVersion" = "Delete version";
         between: "glyphcraftCanvasLayers.between" = "In-between: {where}";
         alternate: "glyphcraftCanvasLayers.alternate" = "Alternate: {where}";
@@ -75,7 +81,6 @@ craft::ui::words! {
         rename: "glyphcraftCanvasLayers.rename" = "Rename";
         copy_to: "glyphcraftCanvasLayers.copyTo" = "Copy to";
         to_drawing: "glyphcraftCanvasLayers.toDrawing" = "Drawing";
-        use_it: "glyphcraftCanvasLayers.useIt" = "Use as drawing";
         turn_into: "glyphcraftCanvasLayers.turnInto" = "Turn into";
         to_alternate: "glyphcraftCanvasLayers.toAlternate" = "Alternate";
         to_between: "glyphcraftCanvasLayers.toBetween" = "In-between";
@@ -202,8 +207,9 @@ impl Layers {
         }
         egui::ScrollArea::vertical().id_salt(cx.slot.with("layers")).auto_shrink([false, false]).show(ui, |ui| {
             let room = ui.available_rect_before_wrap();
-            self.letter(ui, cx, &words);
-            self.new_layer(ui, room, cx);
+            let reaches = special::reaches(&cx.view.doc.font);
+            self.letter(ui, cx, &reaches, &words);
+            self.new_layer(ui, room, cx, &reaches, &words);
             self.colors(ui, cx);
             self.versions(ui, cx, &words);
             // Over the shapes, which can be many.
