@@ -403,7 +403,7 @@ impl Kern {
             Key::Q => self.groups.show(Side::Left),
             Key::E => self.groups.show(Side::Right),
             Key::Escape if !self.groups.picked.is_empty() => self.groups.picked.clear(),
-            Key::Escape => self.mode = Mode::Pairs,
+            Key::Enter => self.mode = Mode::Pairs,
             Key::T | Key::Slash if !press.repeat => self.ask_find = true,
             _ => return false,
         }

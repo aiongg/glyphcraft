@@ -639,7 +639,7 @@ impl Place for Kern {
                 Hint::new("← →", words.key_group.as_str()),
                 Hint::new("Q E", words.key_side.as_str()),
                 Hint::new("T", words.key_type.as_str()),
-                Hint::new("Esc", words.key_back.as_str()),
+                Hint::new("Enter", words.key_back.as_str()),
             ];
         }
         let [_, shift, alt] = STEPS;
