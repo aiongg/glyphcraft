@@ -214,8 +214,8 @@ impl Preview {
     /// Writes the picture that was made to the file that was chosen for it.
     pub fn write(&mut self, path: &Path, cx: &mut PlaceCx<'_>) {
         let Some((picture, failed)) = self.made.take() else { return };
-        if let Err(why) = std::fs::write(path, picture) {
-            cx.say(failed.replace("{why}", &why.to_string()));
+        if let Err(why) = glyphcraft_engine::file_access::write(path, &picture) {
+            cx.say(failed.replace("{why}", &why));
         }
     }
 

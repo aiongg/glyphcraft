@@ -33,7 +33,7 @@ craft::ui::words! {
         reset: "glyphcraftAxisForm.reset" = "Reset";
         /// The two numbers of the point that is selected: in the finished font, and on the axis of the masters.
         in_apps: "glyphcraftAxisForm.inApps" = "Value in apps";
-        in_design: "glyphcraftAxisForm.inDesign" = "Design value";
+        in_design: "glyphcraftAxisForm.designValue" = "Design value";
         delete_point: "glyphcraftAxisForm.deletePoint" = "Delete Point";
         /// The undo steps.
         change_range: "glyphcraftAxisForm.changeRange" = "Change Axis Range";
