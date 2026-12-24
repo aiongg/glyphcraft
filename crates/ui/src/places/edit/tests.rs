@@ -1005,6 +1005,16 @@ fn all_masters_stand_over_the_word_which_stays() {
     let focus = t.app.places.as_ref().unwrap().first.focus.clone();
     assert_eq!(named(&t), had.map(|count| count + 1), "each line has its name");
     assert_eq!((&*focus.glyph, focus.weight), ("o", 0));
+
+    // The numbers of the held letter end above the line of the next weight.
+    let numbers = rect(&mut t, "Width");
+    let paper = t.app.view.canvas.rect;
+    let bold = t.frames.texts().iter().find(|run| run.text == "Bold" && paper.contains(run.rect.center())).unwrap().rect;
+    let up = |t: &TestApp, y: f64| on_screen(t, 0.0, 0.0).y - on_screen(t, 0.0, y).y;
+    let ascender = t.app.models.canvas.glyph.as_ref().unwrap().ascender;
+    // The name of a weight stands a quarter of the em over its baseline.
+    let next = bold.center().y + up(&t, 250.0) - up(&t, ascender);
+    assert!(numbers.bottom() <= next, "{numbers:?} {next}");
     press(&mut t, "Close");
     assert_eq!((written(&t), held(&t)), (vec!["noh".to_string()], "o".to_string()));
     let bad = json!({"command": "edit.showAllMasters", "params": {"glyph": "nothing"}});

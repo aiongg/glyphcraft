@@ -3982,7 +3982,7 @@ summary = "Restores the selected glyphs to their state in the saved source file,
 ref = "FontForge File menu › Revert Glyph"
 status = "docs"
 origin = "fontforge"
-notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft restores from the copy of the file it last read or wrote, not from a fresh read of the disk; changes made on disk by another program are file.reviewExternalChanges' work. A locked glyph whose layers or metrics keys the saved file would change is skipped and listed in `skipped`."
+notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft restores from the copy of the file it last read or wrote, not from a fresh read of the disk; changes made on disk by another program are file.reviewExternalChanges' work. A locked glyph whose layers or metrics keys the saved file would change is skipped and listed in `skipped`. A component that the saved file has elsewhere than alignment would put it goes back to its place there."
 guesses = [
   "Without glyphs, every glyph that differs from the saved file is reverted; glyphs added since the save are left alone and naming one is refused. Reverting a glyph added since the save in the secondary reference would settle it.",
   "With layers, a layer added since the save is removed and a deleted one is put back. The secondary reference reverts whole glyphs only, so nothing there settles it.",
@@ -5717,7 +5717,7 @@ summary = "Shows the External Changes window for the open documents whose files 
 ref = "RoboFont reference › External Changes window"
 status = "docs"
 origin = "robofont"
-notes = "Our shell command for the dialog.externalChanges window, so the menu, shortcuts and agents can open and answer it; the work is file.reviewExternalChanges. selectFont shows another listed font's items and tick ticks or unticks items by key, so every click in the window is a command a script can make too. With font, the list of that document opens at once. takeIn takes every change of document font without the window; where the document's own unsaved edits changed the same things, it opens the list instead."
+notes = "Our shell command for the dialog.externalChanges window, so the menu, shortcuts and agents can open and answer it; the work is file.reviewExternalChanges. selectFont shows another listed font's items and tick ticks or unticks items by key, so every click in the window is a command a script can make too. With font, the list of that document opens at once. takeIn takes every change of document font without the window; where the document's own unsaved edits changed the same things, it opens the list instead. Reject All is an answer, after which io.watchSourceOnDisk does not tell of that state again; close, which Escape and the cross post, is none, and its line stays."
 
 [[command]]
 id = "file.reviewExternalChanges"

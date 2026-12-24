@@ -19,6 +19,7 @@ use super::metric_defs::HintLists;
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
+use crate::stated_placement::Copies;
 
 /// The 25 built-in master icons: a lowercase n at five weights and five widths. The normal width
 /// is spelled by the weight alone, the others `Weight_Width`, as source files store them.
@@ -646,8 +647,10 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 /// Copies every layer tied to `original` in every glyph and ties the copies to `copy`: the master
-/// layer becomes the copy's master layer, the special layers get new ids.
+/// layer becomes the copy's master layer, the special layers get new ids. Components stay where the
+/// original has them.
 fn copy_layers(font: &mut Font, original: &str, copy: &str) -> Result<()> {
+    let mut copies = Copies::new(font, font);
     for gi in 0..font.glyphs.len() {
         let has = font.glyphs.as_arcs().get(gi).is_some_and(|g| g.layers.iter().any(|l| l.master == original));
         if !has {
@@ -655,7 +658,9 @@ fn copy_layers(font: &mut Font, original: &str, copy: &str) -> Result<()> {
         }
         let Some(mut g) = font.glyphs.get_mut_at(gi) else { continue };
         let tied: Vec<Layer> = g.layers.iter().filter(|l| l.master == original).cloned().collect();
-        for mut l in tied {
+        for of in &tied {
+            let mut l = of.clone();
+            copies.place(&g.name, [of], &mut l);
             if l.is_master_layer() {
                 l.id = copy.to_string();
             } else {

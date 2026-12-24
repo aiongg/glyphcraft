@@ -28,8 +28,8 @@
 //! - Anchors are worked out in layer order, so `anchor:` sees earlier anchors' new positions.
 //!   Locked anchors and locked glyphs are left alone.
 //! - [`follow_changes`] is the engine hook: automatic layers ([`crate::auto_layer`]), then the
-//!   expressions of the glyphs that changed (every glyph when the masters, metric definitions,
-//!   numbers or font settings changed), then automatic alignment ([`crate::metrics::realign`]),
+//!   expressions of the glyphs that changed (every glyph when a value an expression may name
+//!   changed for a master or the font), then automatic alignment ([`crate::metrics::realign`]),
 //!   then once more the expressions of the glyphs alignment changed and the alignment that
 //!   follows from them. Failures there are not reported; the commands that set expressions
 //!   report them. The glyphs that changed are found once per call. A font where no glyph has
@@ -38,7 +38,7 @@
 //!   new one from that and the glyphs that changed.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_geom::expr::Expr;
@@ -46,7 +46,7 @@ use glyphcraft_geom::{grid_step, round_to_grid};
 use glyphcraft_model::fc_keys::ANCHOR_EXPRESSIONS;
 use glyphcraft_model::guide_follow::{Holder, placed};
 use glyphcraft_model::plist::{Dict, Str, Value};
-use glyphcraft_model::{Anchor, Font, Glyph, GlyphTable, Layer, MAX_COORDINATE, Master, Metrics, metric};
+use glyphcraft_model::{Anchor, Font, Glyph, GlyphTable, Guide, Layer, MAX_COORDINATE, Master, MetricValue, Metrics, metric};
 
 use crate::ComponentsError;
 
@@ -271,12 +271,18 @@ fn evaluate_names(mut font: Font, glyphs: &[String]) -> (Font, Vec<ExprFailure>,
     (font, failures, moved_names)
 }
 
-/// Whether something every expression may read changed between `a` and `b`.
+/// Whether something every expression may read ([`lookup`]) changed between `a` and `b`: of a master its metrics, numbers
+/// and guides, of the font info the grid and the parameters.
 fn inputs_changed(a: &Font, b: &Font) -> bool {
-    (!Arc::ptr_eq(&a.masters, &b.masters) && a.masters != b.masters)
+    type Named<'a> = (&'a [MetricValue], &'a [f64], &'a [Guide]);
+    fn read(f: &Font) -> BTreeMap<&str, Named<'_>> {
+        f.masters.iter().map(|m| (m.id.as_str(), (m.metric_values.as_slice(), m.number_values.as_slice(), m.guides.as_slice()))).collect()
+    }
+    let grid = |f: &Font| (f.info.settings.grid_length, f.info.settings.grid_sub_division);
+    (!Arc::ptr_eq(&a.masters, &b.masters) && read(a) != read(b))
         || (!Arc::ptr_eq(&a.metrics, &b.metrics) && a.metrics != b.metrics)
         || (!Arc::ptr_eq(&a.numbers, &b.numbers) && a.numbers != b.numbers)
-        || (!Arc::ptr_eq(&a.info, &b.info) && a.info != b.info)
+        || (!Arc::ptr_eq(&a.info, &b.info) && (grid(a) != grid(b) || a.info.params != b.info.params))
         || a.units_per_em != b.units_per_em
 }
 

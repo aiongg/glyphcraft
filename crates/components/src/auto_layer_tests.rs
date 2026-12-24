@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::fc_keys::ANCHOR_EXPRESSIONS;
 use glyphcraft_model::plist::{Dict, Str, Value};
-use glyphcraft_model::{Anchor, Font, Glyph, GlyphTable, Layer, Shape, metric};
+use glyphcraft_model::{Anchor, Component, Font, Glyph, GlyphTable, Layer, Shape, metric};
 
 use crate::auto_layer::{AutoRecipe, parse_auto_recipe, set_layer_recipe};
 use crate::expressions::{AnchorExpressions, anchor_expressions, evaluate_glyphs, follow_changes, set_anchor_expressions};
@@ -162,4 +162,37 @@ fn an_expression_that_cannot_be_worked_out_keeps_the_anchor_and_is_reported() {
     let (after, failures) = evaluate_glyphs(hostile, &["n".to_string()]);
     assert_eq!(anchor(&after, "n", "top"), (10.0, 20.0));
     assert_eq!(failures.len(), 2);
+}
+
+/// A mark on an anchor that an expression ties to the x-height follows a change of it, on that master, and a composite
+/// placed by hand on another anchor stays. Values no expression names move no anchor.
+#[test]
+fn a_mark_follows_the_x_height_its_anchor_is_tied_to() {
+    let composite = |name: &str, base: &str| {
+        let mut g = glyph(name, 600.0, &[]);
+        g.layers[0].shapes = [base, "acutecomb"].map(|part| Shape::Component(Component::new(part, 0.0, 0.0))).to_vec();
+        g
+    };
+    let base = font(vec![
+        glyph("n", 600.0, &[("top", 0.0, 0.0)]),
+        glyph("H", 600.0, &[("top", 300.0, 700.0)]),
+        glyph("acutecomb", 0.0, &[("_top", 0.0, 500.0)]),
+        composite("nacute", "n"),
+        composite("Hacute", "H"),
+    ]);
+    let set = with_expressions(&base, "n", "top", Some("width/2"), Some("xHeight+20"));
+    let f = follow_changes(&base, set).unwrap();
+    let mark = |f: &Font, name: &str| (components(f, name)[1].1, components(f, name)[1].2);
+    assert_eq!((mark(&f, "nacute"), mark(&f, "Hacute")), ((300.0, 20.0), (0.0, 0.0)));
+
+    let mut taller = f.clone();
+    taller.set_metric_pos(M, metric::X_HEIGHT, 540.0).unwrap();
+    let taller = follow_changes(&f, taller).unwrap();
+    assert_eq!((mark(&taller, "nacute"), mark(&taller, "Hacute")), ((300.0, 60.0), (0.0, 0.0)));
+
+    // An anchor that stands elsewhere than its expression says, as a file may have it.
+    let stale = edit(&taller, "n", |l| l.anchors[0].y = 1.0);
+    let mut named = stale.clone();
+    Arc::make_mut(&mut named.masters)[0].name = "Other".into();
+    assert_eq!(anchor(&follow_changes(&stale, named).unwrap(), "n", "top"), (300.0, 1.0));
 }
