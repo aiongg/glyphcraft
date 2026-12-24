@@ -529,8 +529,8 @@ fn tags(p: &Params, key: &str) -> Result<Vec<Tag>> {
     Ok(out)
 }
 
-/// The glyphs `names` keep: themselves, `.notdef`, and every glyph their components reach in any
-/// layer. Each name must be a glyph of `font`.
+/// The glyphs `names` keep: themselves, `.notdef`, and every glyph their components reach in a
+/// layer that is not a backup. Each name must be a glyph of `font`.
 fn closure(p: &Params, font: &Font, names: &[String]) -> Result<HashSet<String>> {
     let mut keep: HashSet<String> = HashSet::new();
     let mut todo: Vec<&str> = Vec::new();
@@ -549,7 +549,7 @@ fn closure(p: &Params, font: &Font, names: &[String]) -> Result<HashSet<String>>
             continue;
         }
         let Some(glyph) = font.glyph(name) else { continue };
-        for layer in &glyph.layers {
+        for layer in glyph.layers.iter().filter(|l| !l.is_backup_layer()) {
             for shape in &layer.shapes {
                 if let Shape::Component(c) = shape {
                     steps = steps.saturating_add(1);

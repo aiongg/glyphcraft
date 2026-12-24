@@ -335,6 +335,7 @@ const VIEW: &[Entry] = &[
     Menu("Nodes", &[Row("view.showNodesInForeground"), Row("view.showNodesInBackground"), Row("view.showExtraNodes"), Line, Row("view.showIndexes")]),
     Row("view.showMetrics"),
     Row("view.showGuides"),
+    Row("view.showRulers"),
     Row("view.showAnchors"),
     Row("view.showHints"),
     Row("view.showInfo"),
@@ -429,7 +430,8 @@ const WINDOW: &[Entry] = &[
     Row("window.startWindow"),
 ];
 
-const HELP: &[Entry] = &[Row("app.commandPalette"), Line, Row("app.info"), Row("app.loadExtensions"), Line, Row("app.about")];
+const HELP: &[Entry] =
+    &[Row("app.commandPalette"), Row("settings.editShortcuts"), Line, Row("app.info"), Row("app.loadExtensions"), Line, Row("app.about")];
 
 /// What stands at one place of the arranged menu bar.
 #[derive(Clone, Debug, PartialEq, Eq)]

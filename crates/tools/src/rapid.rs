@@ -3,9 +3,9 @@
 //!
 //! | Gesture | Result |
 //! |---|---|
-//! | click | adds a node of the latched sub-mode ([`RapidTool::set_mode`]); with none latched, a smooth curve node |
-//! | Alt+click | adds a corner node, when no sub-mode is latched |
-//! | Cmd+Alt+click | adds a tangent node, when no sub-mode is latched |
+//! | click | adds a node of the kind chosen in the options bar ([`crate::ToolOptions::rapid`]), at first a smooth curve node |
+//! | Alt+click | adds a corner node, whatever is chosen |
+//! | Cmd+Alt+click | adds a tangent node, whatever is chosen |
 //! | drag a node, or drag right after adding one | moves it; the handles follow |
 //! | drag a tension point | sets how tight that one segment is; a click on it returns it to the default |
 //! | click the first node | closes the contour and adds it |
@@ -32,13 +32,15 @@ use std::f64::consts::SQRT_2;
 
 use glyphcraft_geom::{BezPath, PathEl, Point, Vec2, flatten};
 use glyphcraft_model::{Node, NodeKind};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::draw::params;
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
-use crate::tool::{Context, Tool};
+use crate::stroked::{self, curved, stroked};
+use crate::tool::{Context, Tool, ToolSettings};
 
 /// The tension used when nothing else gives one, in percent (the engine's default too).
 pub const DEFAULT_TENSION: f64 = 55.0;
@@ -56,14 +58,27 @@ pub(crate) const PREVIEW_TOLERANCE: f64 = 0.5;
 const MAX_PREVIEW_LINES: usize = 20_000;
 
 /// The kind of node a click adds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum RapidMode {
     /// A smooth node between curves.
+    #[default]
     Curve,
     /// A sharp node; segments between corners are straight.
     Corner,
     /// A smooth node between a straight segment and a curve.
     Tangent,
+}
+
+impl RapidMode {
+    /// The kind a click adds while `mods` are down, with this one chosen: a key wins for as long as it is held.
+    pub fn held(self, mods: Modifiers) -> RapidMode {
+        match (mods.cmd, mods.shift, mods.alt) {
+            (true, false, true) => RapidMode::Tangent,
+            (false, false, true) => RapidMode::Corner,
+            _ => self,
+        }
+    }
 }
 
 /// One segment of the contour being drawn.
@@ -190,6 +205,11 @@ pub(crate) fn bez_of(segments: &[RapidSegment], closed: bool) -> BezPath {
 
 /// `path` as preview lines.
 pub(crate) fn preview_lines(path: &BezPath) -> Vec<Overlay> {
+    lines(path, OverlayKind::DrawPreview)
+}
+
+/// `path` as lines of the kind `kind`.
+pub(crate) fn lines(path: &BezPath, kind: OverlayKind) -> Vec<Overlay> {
     let mut out = Vec::new();
     let (mut last, mut start) = (Point::ZERO, Point::ZERO);
     flatten(path.iter(), PREVIEW_TOLERANCE, |el| {
@@ -203,7 +223,7 @@ pub(crate) fn preview_lines(path: &BezPath) -> Vec<Overlay> {
             PathEl::QuadTo(_, p) | PathEl::CurveTo(_, _, p) => p,
         };
         if out.len() < MAX_PREVIEW_LINES {
-            out.push(Overlay::Line { kind: OverlayKind::DrawPreview, from: last, to });
+            out.push(Overlay::Line { kind, from: last, to });
         }
         last = to;
     });
@@ -248,14 +268,18 @@ pub struct RapidTool {
     nodes: Vec<(Point, RapidMode)>,
     /// The tension of each segment set by dragging its tension point, by its first node.
     tensions: Vec<Option<f64>>,
-    latched: Option<RapidMode>,
     default_tension: f64,
     held: Option<Held>,
     /// The command target and the number of shapes of the layer, from the last event.
     target: Map<String, Value>,
     shapes: usize,
+    /// The settings of the last pointer event.
+    settings: ToolSettings,
     /// The layer's new curves are quadratic, from the last event.
     quadratic: bool,
+    /// Where the pointer rests while a click there would add a node, and the segment that would lead to it.
+    hover: Option<Point>,
+    next: Option<RapidSegment>,
 }
 
 impl Default for RapidTool {
@@ -263,26 +287,19 @@ impl Default for RapidTool {
         Self {
             nodes: Vec::new(),
             tensions: Vec::new(),
-            latched: None,
             default_tension: DEFAULT_TENSION,
             held: None,
             target: Map::new(),
+            settings: ToolSettings::default(),
             shapes: 0,
             quadratic: false,
+            hover: None,
+            next: None,
         }
     }
 }
 
 impl RapidTool {
-    /// Latches the kind of node a plain click adds; `None` returns to modifier keys.
-    pub fn set_mode(&mut self, mode: Option<RapidMode>) {
-        self.latched = mode;
-    }
-
-    pub fn mode(&self) -> Option<RapidMode> {
-        self.latched
-    }
-
     /// The tension the preview draws with: the master's `curveTension` parameter. Values outside
     /// 1 to 100 percent use [`DEFAULT_TENSION`].
     pub fn set_default_tension(&mut self, tension: f64) {
@@ -303,15 +320,13 @@ impl RapidTool {
         segments(&self.nodes, closed, |i| self.tensions.get(i).copied().flatten().unwrap_or(self.default_tension))
     }
 
-    fn mode_for(&self, m: Modifiers) -> RapidMode {
-        if let Some(mode) = self.latched {
-            return mode;
-        }
-        match (m.cmd, m.alt) {
-            (true, true) => RapidMode::Tangent,
-            (false, true) => RapidMode::Corner,
-            _ => RapidMode::Curve,
-        }
+    /// Works out the segment to a node of the kind `mode` at the pointer.
+    fn aim(&mut self, mode: RapidMode) {
+        self.next = self.hover.filter(|_| !self.nodes.is_empty()).and_then(|at| {
+            let mut nodes = self.nodes.clone();
+            nodes.push((at, mode));
+            segments(&nodes, false, |i| self.tensions.get(i).copied().flatten().unwrap_or(self.default_tension)).pop()
+        });
     }
 
     fn press_at(&self, cx: &Context<'_>, p: Point) -> Option<Press> {
@@ -332,7 +347,7 @@ impl RapidTool {
     fn finish(&mut self, closed: bool) -> Output {
         let nodes = std::mem::take(&mut self.nodes);
         let tensions = std::mem::take(&mut self.tensions);
-        self.held = None;
+        (self.held, self.hover, self.next) = (None, None, None);
         let enough = if closed { nodes.len() >= 3 } else { nodes.len() >= 2 };
         if !enough {
             return Output::handled();
@@ -340,7 +355,10 @@ impl RapidTool {
         let tension_of = |i: usize| tensions.get(i).copied().flatten();
         let segs = segments(&nodes, closed, |i| tension_of(i).unwrap_or(self.default_tension));
         match commit(&self.target, self.shapes, &segs, closed, |i| !self.quadratic && tension_of(i).is_none()) {
-            Some(invocation) => Output::with(Action::Run { invocation }),
+            Some(invocation) => {
+                let add = curved(invocation, &self.settings);
+                Output::with(Action::Run { invocation: stroked(add, &self.target, self.shapes, stroked::pen(&self.settings)) })
+            }
             None => Output::handled(),
         }
     }
@@ -424,8 +442,12 @@ impl Tool for RapidTool {
         }
         self.target = cx.scene.target();
         self.shapes = cx.scene.layer.shapes.len();
-        self.quadratic = cx.scene.draws_quadratic();
+        self.quadratic = cx.settings.options.quadratic.unwrap_or_else(|| cx.scene.draws_quadratic());
+        self.settings = cx.settings;
         self.set_default_tension(cx.settings.curve_tension);
+        let adds = ev.kind == PointerKind::Move && !cx.scene.locked && self.press_at(cx, ev.pos).is_none();
+        self.hover = Some(ev.pos).filter(|_| adds);
+        self.aim(cx.settings.options.rapid.held(ev.mods));
         match ev.kind {
             PointerKind::Down => {
                 if cx.scene.locked {
@@ -434,7 +456,7 @@ impl Tool for RapidTool {
                 let press = match self.press_at(cx, ev.pos) {
                     Some(press) => press,
                     None if self.nodes.len() < MAX_RAPID_NODES => {
-                        self.nodes.push((ev.pos, self.mode_for(ev.mods)));
+                        self.nodes.push((ev.pos, cx.settings.options.rapid.held(ev.mods)));
                         if self.nodes.len() >= 2 {
                             self.tensions.push(None);
                         }
@@ -492,12 +514,18 @@ impl Tool for RapidTool {
         match ev.key {
             Key::Escape | Key::Return => self.finish(false),
             Key::Backspace | Key::Delete if self.held.is_none() => {
+                self.next = None;
                 self.nodes.pop();
                 self.tensions.truncate(self.nodes.len().saturating_sub(1));
                 Output::handled()
             }
             _ => Output::default(),
         }
+    }
+
+    fn modifiers(&mut self, cx: &Context<'_>, mods: Modifiers) -> Output {
+        self.aim(cx.settings.options.rapid.held(mods));
+        Output::default()
     }
 
     /// Leaving the tool adds the contour drawn so far.
@@ -518,6 +546,9 @@ impl Tool for RapidTool {
     fn overlays(&self) -> Vec<Overlay> {
         let segs = self.segments(false);
         let mut out = preview_lines(&bez_of(&segs, false));
+        if let Some(next) = &self.next {
+            out.extend(lines(&bez_of(std::slice::from_ref(next), false), OverlayKind::DrawNext));
+        }
         for s in &segs {
             if let Some(p) = s.tension_point() {
                 out.push(Overlay::Marker { kind: OverlayKind::SnapTarget, at: p });
@@ -622,6 +653,46 @@ mod tests {
         // path.addPath makes other nodes of the curves, so no segment can be named after it.
         let inv = run(&click(&mut tool, &layer, 300.0, 0.0, Modifiers::NONE));
         assert_eq!((inv.id.as_str(), inv.params["nodes"].as_array().map(Vec::len)), ("path.addPath", Some(12)));
+    }
+
+    #[test]
+    fn the_chosen_kind_holds_until_a_key_is_held() {
+        let kinds = [Modifiers::NONE, Modifiers::ALT, Modifiers::CMD.with_alt(), Modifiers::SHIFT].map(|mods| RapidMode::Corner.held(mods));
+        assert_eq!(kinds, [RapidMode::Corner, RapidMode::Corner, RapidMode::Tangent, RapidMode::Corner]);
+        assert_eq!(RapidMode::Tangent.held(Modifiers::ALT), RapidMode::Corner);
+        let layer = layer();
+        let (scene, selection) = (Scene::new("A", "m01", &layer), Selection::new());
+        let mut settings = ToolSettings::default();
+        settings.options.rapid = RapidMode::Tangent;
+        let cx = Context { scene: &scene, view: View::default(), selection: &selection, settings };
+        let mut tool = RapidTool::default();
+        for (x, mods) in [(300.0, Modifiers::NONE), (500.0, Modifiers::ALT), (700.0, Modifiers::NONE)] {
+            tool.pointer(&cx, &PointerEvent::new(PointerKind::Down, x, 0.0, mods));
+            tool.pointer(&cx, &PointerEvent::new(PointerKind::Up, x, 0.0, mods));
+        }
+        let kinds: Vec<RapidMode> = tool.nodes().iter().map(|(_, kind)| *kind).collect();
+        assert_eq!(kinds, [RapidMode::Tangent, RapidMode::Corner, RapidMode::Tangent]);
+    }
+
+    /// The dashed line leads to the pointer in the form of the node a click would add, and follows a key at once.
+    #[test]
+    fn the_line_to_the_pointer_has_the_form_of_the_next_node() {
+        let layer = layer();
+        let (scene, selection) = (Scene::new("A", "m01", &layer), Selection::new());
+        let cx = Context { scene: &scene, view: View::default(), selection: &selection, settings: ToolSettings::default() };
+        let mut tool = RapidTool::default();
+        click(&mut tool, &layer, 300.0, 0.0, Modifiers::ALT);
+        click(&mut tool, &layer, 400.0, 100.0, Modifiers::ALT);
+        let next = |tool: &RapidTool| tool.overlays().iter().filter(|o| matches!(o, Overlay::Line { kind: OverlayKind::DrawNext, .. })).count();
+        assert_eq!(next(&tool), 0, "the pointer rests on the last node");
+        tool.pointer(&cx, &PointerEvent::new(PointerKind::Move, 500.0, 0.0, Modifiers::NONE));
+        assert!(next(&tool) > 1, "a curve");
+        tool.modifiers(&cx, Modifiers::ALT);
+        assert_eq!(next(&tool), 1, "a line between two corners");
+        tool.modifiers(&cx, Modifiers::NONE);
+        assert!(next(&tool) > 1, "the chosen kind again");
+        key(&mut tool, &layer, Key::Return);
+        assert_eq!(next(&tool), 0);
     }
 
     #[test]

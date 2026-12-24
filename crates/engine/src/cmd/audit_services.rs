@@ -13,7 +13,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use glyphcraft_audit::run::MAX_SOURCE_INSTANCES;
 use glyphcraft_audit::services::{
@@ -23,10 +23,11 @@ use glyphcraft_audit::services::{
 use glyphcraft_audit::{AuditServices, CompatibilityReport, SourceMap, Unavailable};
 use glyphcraft_compile::Flavour;
 use glyphcraft_compile::var::VariableOptions;
+use glyphcraft_components::own_names::OwnNames;
 use glyphcraft_components::{AnchorCache, align, default_anchors, propagate};
 use glyphcraft_features::auto::{AutoContext, refresh};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, Glyph, Layer, Target};
+use glyphcraft_model::{Font, Glyph, GlyphTable, Layer, Target};
 use glyphcraft_tables::outlines::{OutlineAction, OutlineOptions};
 use serde_json::{Map, Value, json};
 
@@ -53,6 +54,8 @@ pub struct EngineServices {
     data: Option<Arc<GlyphData>>,
     /// The folder a relative shaping test path starts from.
     base: Option<std::path::PathBuf>,
+    /// The names of the anchors in the font examined last, with its glyphs as they were.
+    own_names: Arc<Mutex<Option<(GlyphTable, Arc<OwnNames>)>>>,
 }
 
 fn unavailable(e: impl std::fmt::Display) -> Unavailable {
@@ -186,9 +189,11 @@ impl AuditServices for EngineServices {
         })
     }
 
-    fn default_anchors(&self, font: &Font, glyph: &str) -> std::result::Result<Vec<String>, Unavailable> {
+    fn default_anchors(&self, font: &Font, glyph: &str, layer: &str, here: &[String]) -> std::result::Result<Vec<String>, Unavailable> {
         let data = self.glyph_data()?;
-        Ok(default_anchors::default_anchor_names(font, &data, glyph))
+        let own = self.own_names(font, &data);
+        let here: Vec<&str> = here.iter().map(String::as_str).collect();
+        Ok(default_anchors::font_anchor_names(font, &data, &own, glyph, layer, &here))
     }
 
     fn effective_anchors(&self, font: &Font, glyph: &str, layer: &str) -> std::result::Result<Vec<String>, Unavailable> {
@@ -390,13 +395,13 @@ fn shaping_test_files(base: Option<&std::path::Path>, path: &str) -> std::result
 impl EngineServices {
     /// The services for a font whose glyph data is `data`.
     pub fn with_glyph_data(data: Option<Arc<GlyphData>>) -> Self {
-        EngineServices { data, base: None }
+        EngineServices { data, ..EngineServices::default() }
     }
 
     /// The services for a run whose first source or font is the file `path`.
     pub fn beside(path: Option<&str>) -> Self {
         let base = path.and_then(|p| std::path::Path::new(p).parent()).map(|p| if p.as_os_str().is_empty() { ".".into() } else { p.to_path_buf() });
-        EngineServices { data: None, base }
+        EngineServices { base, ..EngineServices::default() }
     }
 
     fn glyph_data(&self) -> std::result::Result<Arc<GlyphData>, Unavailable> {
@@ -404,6 +409,19 @@ impl EngineServices {
             Some(data) => Ok(data.clone()),
             None => crate::glyph_data::builtin().map_err(unavailable),
         }
+    }
+
+    /// How `font` names the places of its marks; read once for the font.
+    fn own_names(&self, font: &Font, data: &GlyphData) -> Arc<OwnNames> {
+        let mut last = self.own_names.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((glyphs, own)) = last.as_ref()
+            && std::ptr::eq(glyphs.as_arcs(), font.glyphs.as_arcs())
+        {
+            return Arc::clone(own);
+        }
+        let own = Arc::new(OwnNames::of(font, data));
+        *last = Some((font.glyphs.clone(), Arc::clone(&own)));
+        own
     }
 
     /// Compiles each exporting static instance of `font`, the source at `path` (the default master when it has none),

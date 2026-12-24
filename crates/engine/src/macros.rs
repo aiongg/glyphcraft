@@ -131,17 +131,18 @@ pub const COMMAND_ALIASES: &[(&str, &str)] = &[("element.copyTransformation", "c
 /// Renamed parameters, `(command, old name, new name)`; a step's params are renamed before it runs.
 pub const PARAM_ALIASES: &[(&str, &str, &str)] = &[];
 
-/// Commands a macro cannot run as a step: undo and redo act on history outside the macro's own
+/// Commands a macro cannot run as a step: undo, redo and clearing act on history outside the macro's own
 /// undo step, a recording is not part of an edit, re-running the last macro would make the
 /// macro depend on what ran before it, and only the user allows a script its commands.
 pub const NOT_STEPS: &[&str] =
-    &["edit.undo", "edit.redo", "script.recordMacro", "script.rerunLast", "script.repeatLastAction", "script.allowCommands"];
+    &["edit.undo", "edit.redo", "edit.clearHistory", "script.recordMacro", "script.rerunLast", "script.repeatLastAction", "script.allowCommands"];
 
 /// Commands a recording leaves out: they change the history, the recording, the macro list, the
 /// folder or a permission, not the font.
 const NOT_RECORDED: &[&str] = &[
     "edit.undo",
     "edit.redo",
+    "edit.clearHistory",
     "script.recordMacro",
     "script.saveActionSet",
     "script.openScriptsFolder",
