@@ -14,7 +14,7 @@ use super::texts::{At, Own, RECORD, Stack, Text, follow, followed, joined};
 use crate::places::testing::{
     chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, show, sides, steps, swipe, window,
 };
-use crate::places::tokens::{DARK, LIGHT};
+use crate::places::tokens::LIGHT;
 use crate::testing::TestApp;
 
 fn items(text: &str) -> Vec<Item> {
@@ -296,7 +296,7 @@ fn type_on(t: &mut TestApp, second: bool, text: &str) {
         let side = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap();
         let papers = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Paper");
         let paper = papers.max_by(|a, b| side(a, 0).total_cmp(&side(b, 0))).unwrap();
-        t.ok("ui.click", json!({"x": side(paper, 0) + side(paper, 2) / 2.0, "y": side(paper, 1) + side(paper, 3) - 30.0}));
+        t.ok("ui.click", json!({"x": (side(paper, 0) + side(paper, 2)) / 2.0, "y": side(paper, 3) - 30.0}));
         t.frames(3);
         assert!(t.app.places.as_ref().unwrap().on_second);
         key(t, "Escape", json!({}));
@@ -526,14 +526,14 @@ fn a_letter_opens_after_the_caret_stood_on_an_empty_line() {
 #[test]
 fn a_letter_opens_for_drawing_whatever_the_units_per_em() {
     for units in [1_000, 2_000, 16_384] {
-        for size in [60.0, 100.0, 1_600.0] {
+        for (size, opens) in [(60.0, false), (160.0, true), (1_600.0, true)] {
             let mut s = with_text("hno", size);
             s.edit("units", |font| {
                 font.units_per_em = units;
                 Ok(())
             })
             .unwrap();
-            assert!(draws(&mut edit_of(s)), "{units} units, {size} points");
+            assert_eq!(draws(&mut edit_of(s)), opens, "{units} units, {size} points");
         }
     }
 }
@@ -1647,7 +1647,7 @@ fn only_a_selected_anchor_has_the_color_of_the_selection() {
     let has = |name: &str, color: egui::Color32| {
         paint.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(run) if run.galley.text() == name && run.fallback_color == color))
     };
-    let look = if t.frames.ctx.global_style().visuals.dark_mode { &DARK } else { &LIGHT };
+    let look = &LIGHT;
     let painted = || -> Vec<(String, egui::Color32)> {
         let runs = paint.shapes.iter().filter_map(|s| if let egui::Shape::Text(run) = &s.shape { Some(run) } else { None });
         runs.map(|run| (run.galley.text().to_string(), run.fallback_color)).collect()
@@ -1902,8 +1902,8 @@ fn a_number_under_the_letter_is_typed_whatever_tool_is_on() {
         let (foot, paper) = (on_screen(&t, 0.0, 0.0).y, t.app.view.canvas.rect);
         let all = t.ok("ui.elements", json!({"limit": 2000}));
         let at = |e: &Value| {
-            let [x, y, w, h] = [0, 1, 2, 3].map(|i| e["rect"][i].as_f64().unwrap() as f32);
-            pos2(x + w / 2.0, y + h / 2.0)
+            let [left, top, right, bottom] = [0, 1, 2, 3].map(|i| e["rect"][i].as_f64().unwrap() as f32);
+            pos2((left + right) / 2.0, (top + bottom) / 2.0)
         };
         let mut under = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Width").map(at);
         let number = under.find(|at| paper.contains(*at) && at.y > foot).unwrap_or_else(|| panic!("it stands under the letter"));

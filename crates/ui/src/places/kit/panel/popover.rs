@@ -3,6 +3,7 @@
 use craft::ui::contract::{Bind, LeastWidth, Props as _, ShowContainer as _, Sizing};
 use craft::ui::layout_components::Stack;
 use craft::ui::popover::Popover;
+use craft::ui::runtime::windows::WindowHost;
 use egui::{Id, Key, Modifiers, Rect, Response, ScrollArea, Ui, pos2, vec2};
 
 use super::super::field::{end_typing, find as search};
@@ -31,10 +32,13 @@ pub fn popover<R>(ui: &mut Ui, opener: &Response, name: &str, width: f32, mut ad
     let key = open_key(opener);
     let was = ui.data(|d| d.get_temp::<bool>(key)).unwrap_or(false);
     let mut open = was != opener.clicked();
-    // While the canvas has the keyboard the popover hears no Escape: it is taken here. A field in the popover keeps its own.
-    if open && !ui.ctx().egui_wants_keyboard_input() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+    // Escape is the open popover's, whatever has the keyboard: passed on, it would also close the glyph on the canvas. A
+    // field one types in hears it first.
+    let escape = |ui: &Ui| ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+    if open && !WindowHost::of(ui.ctx()).typing() && escape(ui) {
         open = false;
     }
+    let shows = open;
     // The rows stand in a body of this width: in one as wide as its content a field is as wide as its text, not as its frame.
     let wide = Sizing::RoleWidth(LeastWidth::Points(width.round() as u16));
     let out = if open {
@@ -57,6 +61,9 @@ pub fn popover<R>(ui: &mut Ui, opener: &Response, name: &str, width: f32, mut ad
     } else {
         None
     };
+    if shows && !open {
+        escape(ui);
+    }
     // `add` may have closed it by `shut`.
     ui.data_mut(|d| {
         if !open {

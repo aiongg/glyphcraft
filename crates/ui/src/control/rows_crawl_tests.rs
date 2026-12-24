@@ -101,6 +101,10 @@ fn leads_nowhere(t: &mut TestApp, what: &Control) -> Option<String> {
     }
     let said = said(t);
     let words = format!("{} {said}", t.app.status);
+    // What a command answers with may lead on: a new font to Glyphs, and there to a dialog.
+    if openings(t) == dialogs {
+        t.frames(SETTLE);
+    }
     // A dialog asks for its folder itself, without `picks`.
     let opened = openings(t) != dialogs || t.app.picks.waiting() || t.app.host.files().pending_pick().is_some();
     if lacks(&words) {
