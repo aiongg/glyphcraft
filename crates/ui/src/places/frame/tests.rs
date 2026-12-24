@@ -482,7 +482,8 @@ fn backspace_and_the_arrows_in_a_field_leave_the_letters_alone() {
 #[test]
 fn search_leads_to_the_letters_of_a_set_and_of_a_language() {
     // Greek has none of the letters held before it; Czech has them, and its accented letters follow z.
-    for (typed, before, letter) in [("Ελληνικά", ["n", "h"], "Alpha"), ("Greek Core", ["n", "h"], "Alpha"), ("Čeština", ["z", "y"], "Aacute")] {
+    for (typed, before, letter) in [("Ελληνικά", ["n", "h"], "Alpha"), ("Greek Core", ["n", "h"], "Alpha"), ("Čeština", ["z", "y"], "Aacute")]
+    {
         let mut t = started();
         // The second time Glyphs shows that list already, and the window holds a letter chosen elsewhere.
         for held in before {
