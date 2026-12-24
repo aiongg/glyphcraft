@@ -1,8 +1,8 @@
 //! The field for a number, and the slider with its field.
 //!
 //! At rest a field is a face one drags to change the number, everywhere the same way. A click or Tab opens it for typing:
-//! then it is craft's own field, with its caret, selection, input method and edit menu. Enter, Tab or a press elsewhere
-//! enter what is typed, Escape gives it up.
+//! then it is craft's own field, with its caret, selection, input method and edit menu. Enter, Tab, a press
+//! elsewhere with either button and going on in another window of the app enter what is typed, Escape gives it up.
 
 use std::ops::RangeInclusive;
 
@@ -473,7 +473,7 @@ impl<'a> Slider<'a> {
     fn share(&self, value: f64) -> f64 {
         let (low, high) = self.number.range;
         let share = if self.log && low > 0.0 { (value / low).ln() / (high / low).ln() } else { (value - low) / (high - low) };
-        if share.is_finite() { share.max(0.0).min(1.0) } else { 0.0 }
+        if share.is_finite() { share.clamp(0.0, 1.0) } else { 0.0 }
     }
 
     /// The value at `share` of the track.
@@ -521,7 +521,7 @@ impl<'a> Slider<'a> {
         let mut shown = number.value;
         let mut turn = None;
         let at = response.interact_pointer_pos().filter(|_| to > from);
-        let there = at.map(|at| self.at(f64::from((at.x - from) / (to - from)).max(0.0).min(1.0)));
+        let there = at.map(|at| self.at(f64::from((at.x - from) / (to - from)).clamp(0.0, 1.0)));
         if response.dragged() && ui.input(|i| i.key_pressed(Key::Escape)) {
             ui.ctx().stop_dragging();
             turn = Some(Turn::Back);

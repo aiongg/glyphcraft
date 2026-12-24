@@ -7,8 +7,9 @@ use serde_json::{Value, json};
 
 use super::texts::RECORD;
 use crate::places::frame::work::whole;
-use crate::places::testing::{chord, drag, element, font, found, go, masters, rect, sides, steps};
+use crate::places::testing::{choose, chord, drag, element, font, found, go, key, masters, numbers, rect, sides, steps};
 use crate::testing::TestApp;
+use crate::testing::native::NativeApp;
 
 /// Edit over the test font with `texts`, at `at`, in a window high enough for the whole of Properties.
 fn opened(texts: Value, at: Value) -> TestApp {
@@ -272,4 +273,185 @@ fn a_number_typed_over_a_line_is_entered_by_a_press_over_another() {
         drag(&mut t, PointerButton::Primary, center(&over[to]), center(&over[to]));
         assert_eq!(text_sizes(&t), sizes, "from {from} to {to}");
     }
+}
+
+/// How one leaves a field. The presses are on another row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Way {
+    /// The button goes down and up in one batch of events, as from a trackpad.
+    Tap,
+    /// Down in one pass and up in the next.
+    Press,
+    DoubleTap,
+    RightClick,
+    Tab,
+    Enter,
+    Escape,
+}
+
+impl Way {
+    const ALL: [Way; 7] = [Way::Tap, Way::Press, Way::DoubleTap, Way::RightClick, Way::Tab, Way::Enter, Way::Escape];
+
+    /// Leaves the field, by a row at `at`.
+    fn go(self, t: &mut TestApp, at: Pos2) {
+        let button = |button, pressed| Event::PointerButton { pos: at, button, pressed, modifiers: Modifiers::NONE };
+        let main = |pressed| button(PointerButton::Primary, pressed);
+        let passes = match self {
+            Way::Tap => vec![vec![main(true), main(false)]],
+            Way::Press => vec![vec![main(true)], vec![main(false)]],
+            Way::DoubleTap => vec![vec![main(true), main(false), main(true), main(false)]],
+            Way::RightClick => vec![vec![button(PointerButton::Secondary, true), button(PointerButton::Secondary, false)]],
+            Way::Tab => return key(t, "Tab", json!({})),
+            Way::Enter => return key(t, "Return", json!({})),
+            Way::Escape => return key(t, "Escape", json!({})),
+        };
+        t.frame_with(vec![Event::PointerMoved(at)]);
+        for events in passes {
+            t.frame_with(events);
+        }
+        t.frames(6);
+    }
+
+    /// Whether it holds the thing of the row. A double tap may lead on from there.
+    fn holds(self) -> bool {
+        matches!(self, Way::Tap | Way::Press | Way::RightClick)
+    }
+}
+
+/// A field of the first of two things, and the row of the other one.
+struct Field {
+    name: &'static str,
+    open: fn() -> TestApp,
+    field: fn(&mut TestApp) -> String,
+    typed: &'static str,
+    row: fn(&mut TestApp) -> Pos2,
+    /// What the field shows, of both.
+    values: fn(&TestApp) -> [Value; 2],
+    /// What the first one has once it is entered; `None`: it cannot be entered.
+    then: Option<Value>,
+    /// The name of the thing that is held.
+    held: fn(&mut TestApp) -> String,
+}
+
+/// n and o and o and n, both kerned by -30: a field that goes over from one to the other shows the same number, and so
+/// keeps what is typed in it.
+fn kerned_alike() -> TestApp {
+    let mut t = kern();
+    t.ok("engine.execute", json!({"command": "kerning.setPair", "params": {"left": "o", "right": "n", "value": -30}}));
+    t.frames(3);
+    choose(&mut t, "Which pairs", "All pairs");
+    t
+}
+
+fn both_kerns(t: &TestApp) -> [Value; 2] {
+    kerns(t).map(Value::from)
+}
+
+fn glyphs() -> TestApp {
+    opened(json!([{"text": "no", "size": 100}]), json!({"place": "glyphs", "glyph": "n"}))
+}
+
+/// The names of the glyphs of n and o.
+fn glyph_names(t: &TestApp) -> [Value; 2] {
+    let font = t.app.session.font().unwrap();
+    [0x6e, 0x6f].map(|code| font.glyphs.iter().find(|glyph| glyph.unicodes.contains(&code)).map_or(Value::Null, |glyph| json!(glyph.name.as_str())))
+}
+
+/// The element with this role and exactly this name.
+fn called(t: &mut TestApp, role: &str, name: &str) -> Value {
+    let all = t.ok("ui.elements", json!({"role": role, "prefix": name}));
+    let found = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == name && e["rect"].is_array());
+    found.unwrap_or_else(|| panic!("no {role} `{name}` in {all}")).clone()
+}
+
+fn id(e: &Value) -> String {
+    e["id"].as_str().unwrap().to_string()
+}
+
+fn value(t: &mut TestApp, name: &str) -> String {
+    called(t, "textInput", name)["value"].as_str().unwrap_or_default().to_string()
+}
+
+/// Whatever way one leaves a field, what was typed is entered for the thing it was typed for, or given up: never for the row
+/// one goes to.
+#[test]
+fn what_is_typed_is_never_entered_for_the_row_one_goes_to() {
+    let pair = |name, field: fn(&mut TestApp) -> String, typed, then: Option<f64>| Field {
+        name,
+        open: kerned_alike,
+        field,
+        typed,
+        row: |t| rect(t, "on ").left_center() + vec2(24.0, 0.0),
+        values: both_kerns,
+        then: then.map(Value::from),
+        held: |t| value(t, "Pair"),
+    };
+    let table = [
+        pair("a pair in Properties", |t| in_properties(t, "Kerning"), "50", Some(50.0)),
+        pair("a pair in the options bar", |t| numbers(t, "Kerning").remove(0), "50", Some(50.0)),
+        pair("the value at a gap", |t| element(t, "\u{2212}30 at the gap"), "50", Some(50.0)),
+        pair("no number", |t| in_properties(t, "Kerning"), "?", None),
+        Field {
+            name: "the name of a glyph",
+            open: glyphs,
+            field: |t| id(&called(t, "textInput", "Name")),
+            typed: "en",
+            row: |t| center(&called(t, "button", "o")),
+            values: glyph_names,
+            then: Some(json!("en")),
+            held: |t| value(t, "Name"),
+        },
+    ];
+    for case in table {
+        for way in Way::ALL {
+            let what = format!("{}, {way:?}", case.name);
+            let mut t = (case.open)();
+            let (before, done, held, row) = ((case.values)(&t), steps(&t), (case.held)(&mut t), (case.row)(&mut t));
+            let field = (case.field)(&mut t);
+            type_only(&mut t, &field, case.typed);
+            assert_eq!((case.values)(&t), before, "{what}: nothing is entered yet");
+            way.go(&mut t, row);
+            let entered = case.then.clone().filter(|_| way != Way::Escape);
+            let [first, other] = before.clone();
+            assert_eq!((case.values)(&t), [entered.clone().unwrap_or(first), other], "{what}");
+            assert_eq!(steps(&t), done + usize::from(entered.is_some()), "{what}");
+            if way.holds() {
+                let now = (case.held)(&mut t);
+                assert!(now != held && now != case.typed, "{what}: `{now}` is held");
+            }
+            if entered.is_some() {
+                t.app.session.execute("edit.undo", &json!({})).unwrap();
+                t.frames(3);
+                assert_eq!((case.values)(&t), before, "{what}: one step");
+            }
+        }
+    }
+}
+
+/// A row may stand in a panel in a window of its own. What was typed in the main window is entered as the keyboard goes there,
+/// before a row is chosen.
+#[test]
+fn what_is_typed_is_entered_as_one_goes_to_another_window() {
+    let mut t = NativeApp::places();
+    t.app.session = font();
+    t.frames(3);
+    t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit", "tool": "kern", "pair": ["n", "o"]}}));
+    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.tables"}}));
+    t.frames(4);
+    let kern = |t: &NativeApp| {
+        let light = masters(&t.app.session)[0].clone();
+        KernIndex::new(t.app.session.font().unwrap()).lookup(Direction::Ltr, &light, "n", "o").unwrap().map(|found| found.value)
+    };
+    let window = t.windows()[0];
+    let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Kerning"}));
+    let field = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Kerning" && e["visible"] == true);
+    let field = field.unwrap_or_else(|| panic!("no field in {all}"))["id"].clone();
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(4);
+    t.focus(egui::ViewportId::ROOT);
+    t.ok("ui.text", json!({"text": "-40"}));
+    assert_eq!(kern(&t), None, "nothing is entered yet");
+    t.focus(window);
+    t.frames(2);
+    assert_eq!(kern(&t), Some(-40.0));
 }
