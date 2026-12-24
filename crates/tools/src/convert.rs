@@ -22,7 +22,7 @@ use crate::node_facts::owner;
 use crate::options::Convert;
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
 use crate::scene::Scene;
-use crate::selection::{Item, Selection};
+use crate::selection::Selection;
 use crate::tool::{Context, Tool};
 
 /// Handles shorter than this, in font units, count as none.

@@ -11,10 +11,10 @@ use craft::ui::runtime::env::{Env, Label};
 use egui::{Pos2, Rect, Response, ScrollArea, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2};
 
 use super::super::tool::{self, Button};
-use super::super::{Edit, EditWords};
+use super::super::Edit;
 use crate::places::PlaceCx;
 use crate::places::kit::controls::{focus_ring, shortcut};
-use crate::places::kit::{self, Icon, icon};
+use crate::places::kit::{self, icon};
 use crate::places::tokens::{Look, gap};
 
 /// A button of the rail and the tools it stands for.
