@@ -37,7 +37,7 @@ pub fn aids(cx: &PaintCx<'_>) {
 
 pub fn aid_shapes(cx: &PaintCx<'_>) -> Drawn {
     let mut out = Drawn::default();
-    let t = OverlayTokens::standard();
+    let t = cx.tokens.overlays;
     let data = cx.overlays.data;
     if let Some(ghost) = &data.ghost {
         out.shapes.extend(crate::canvas::paint::outline_shapes(cx, ghost, Stroke::new(t.ghost_width, t.ghost)));
@@ -122,7 +122,7 @@ fn beam(cx: &PaintCx<'_>, out: &mut Drawn, width: f64, y: f64, sides: Option<(f6
 
 /// One label beside the font point `p`. Labels off the canvas are skipped.
 fn label(cx: &PaintCx<'_>, out: &mut Drawn, p: Point, offset: Offset, text: String, color: Color32) {
-    let t = OverlayTokens::standard();
+    let t = cx.tokens.overlays;
     let Some(at) = screen(cx, p) else { return };
     if !cx.rect.expand(t.aid_label_size * 4.0).contains(at) {
         return;

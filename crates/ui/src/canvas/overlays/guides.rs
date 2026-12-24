@@ -29,7 +29,6 @@ use serde_json::Value;
 
 use glyphcraft_engine::cmd::guide::{MAX_GRID_LINES, MAX_MEASURED_GUIDES, grid_steps as steps};
 
-use super::tokens::OverlayTokens;
 use super::{Drawn, num};
 use crate::canvas::layers::PaintCx;
 use crate::canvas::tools::Target;
@@ -224,7 +223,7 @@ pub fn grid_shapes(cx: &PaintCx<'_>) -> Drawn {
     let mut out = Drawn::default();
     let Some(lines) = &cx.overlays.data.lines else { return out };
     let Some([x0, y0, x1, y1]) = visible(cx) else { return out };
-    let t = OverlayTokens::standard();
+    let t = cx.tokens.overlays;
     let scale = cx.camera.scale();
     let segment = |a: Option<Pos2>, b: Option<Pos2>, stroke: Stroke, out: &mut Drawn| {
         if let (Some(a), Some(b)) = (a, b) {
@@ -373,7 +372,7 @@ pub fn guide_shapes(cx: &PaintCx<'_>) -> Drawn {
     if !cx.display.guides {
         return out;
     }
-    let t = OverlayTokens::standard();
+    let t = cx.tokens.overlays;
     let data = cx.overlays.data;
     let local = glyph.layer.info.guides.iter().enumerate().map(|(index, g)| (GuideRef { scope: GuideScope::Local, index }, g));
     let global = data
@@ -417,7 +416,7 @@ pub fn guide_shapes(cx: &PaintCx<'_>) -> Drawn {
 }
 
 fn crossings(cx: &PaintCx<'_>, ruler: &Ruler, color: Color32, out: &mut Drawn) {
-    let t = OverlayTokens::standard();
+    let t = cx.tokens.overlays;
     let points: Vec<Option<Pos2>> = ruler.crossings.iter().map(|[x, y]| screen(cx, *x, *y)).collect();
     for p in points.iter().flatten() {
         out.shapes.push(Shape::circle_filled(*p, t.measure_crossing_radius, color));
@@ -436,7 +435,7 @@ pub fn measurement(cx: &PaintCx<'_>) {
 
 pub fn measurement_shapes(cx: &PaintCx<'_>) -> Drawn {
     let mut out = Drawn::default();
-    let t = OverlayTokens::standard();
+    let t = cx.tokens.overlays;
     let data = cx.overlays.data;
     if let Some(coords) = &data.coordinates {
         let overlap = Stroke::new(cx.tokens.outline_width, t.measure_overlap);

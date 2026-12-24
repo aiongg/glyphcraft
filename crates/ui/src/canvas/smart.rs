@@ -14,7 +14,6 @@ use glyphcraft_tools::Selection;
 use super::layers::PaintCx;
 use super::paint::screen;
 use super::tools::edit_target;
-use super::tools::tokens::ToolTokens;
 use crate::app::ViewState;
 
 /// Brings `cache` up to date with the edited layer and `selection`.
@@ -31,7 +30,7 @@ pub fn paint(cx: &PaintCx<'_>) {
 }
 
 pub fn shapes(cx: &PaintCx<'_>) -> Vec<Paint> {
-    let color = ToolTokens::standard().smart_handle;
+    let color = cx.tokens.tools.smart_handle;
     let radius = cx.tokens.anchor_size / 2.0;
     cx.tools.marks.handles.iter().filter_map(|p| screen(cx, [p.x, p.y])).map(|at| Paint::circle_filled(at, radius, color)).collect()
 }

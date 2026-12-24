@@ -11,7 +11,6 @@ use glyphcraft_engine::model::Font;
 use glyphcraft_geom::{Point, Vec2};
 use serde_json::Value;
 
-use super::tokens::OverlayTokens;
 use super::{Drawn, num};
 use crate::canvas::layers::PaintCx;
 use crate::canvas::tools::Target;
@@ -64,7 +63,7 @@ pub fn autometer(cx: &PaintCx<'_>) {
 
 pub fn meter_shapes(cx: &PaintCx<'_>) -> Drawn {
     let mut out = Drawn::default();
-    let t = OverlayTokens::standard();
+    let t = cx.tokens.overlays;
     let data = cx.overlays.data;
     let sw = &data.switches;
     if let Some(found) = &data.meter {

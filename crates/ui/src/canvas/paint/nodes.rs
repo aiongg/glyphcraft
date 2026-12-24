@@ -12,14 +12,18 @@
 //! | two neighbouring nodes at one place | circle around them, `duplicate_node` |
 //! | where paths cross (Show Nodes › Extra Nodes) | small hollow circle, `extra_node` |
 //!
+//! Under `Tokens::hollow` nodes and handles are marks with an edge instead, and the start of a path and the metric lines
+//! under a node have no mark.
+//!
 //! Node, handle and mark sizes follow `appearance.handleSize` through the tokens.
 
-use egui::{Color32, Pos2, Rect, Shape, Stroke, Vec2};
+use egui::epaint::{CircleShape, RectShape};
+use egui::{Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 use glyphcraft_engine::model::{Layer, Path, Shape as ModelShape};
 use glyphcraft_geom::{NodeType, segments};
 
 use super::super::layers::PaintCx;
-use super::super::tokens::Tokens;
+use super::super::tokens::{Hollow, Tokens};
 use super::screen;
 use crate::app::models::canvas::EditedGlyph;
 
@@ -81,6 +85,12 @@ pub fn layer_shapes(cx: &PaintCx<'_>, layer: &Layer, metrics: &Metrics) -> Vec<S
             if !(at.x.is_finite() && at.y.is_finite()) {
                 continue;
             }
+            if let Some(mark) = &t.hollow {
+                let (list, shape) =
+                    if node.on_curve() { (&mut nodes, hollow_node(at, node.smooth, t, mark)) } else { (&mut handles, hollow_handle(at, t, mark)) };
+                list.push(shape);
+                continue;
+            }
             if !node.on_curve() {
                 handles.push(Shape::circle_filled(at, t.handle_radius, t.node_handle));
                 continue;
@@ -129,6 +139,27 @@ fn node_mark(at: Pos2, smooth: bool, t: &Tokens) -> Shape {
     } else {
         Shape::rect_filled(Rect::from_center_size(at, Vec2::splat(t.node_size)), 0.0, t.node_corner)
     }
+}
+
+/// A node as a mark with an edge.
+fn hollow_node(at: Pos2, smooth: bool, t: &Tokens, mark: &Hollow) -> Shape {
+    let edge = Stroke::new(mark.node_width, mark.node);
+    if smooth {
+        CircleShape { center: at, radius: t.smooth_node_radius, fill: mark.inside, stroke: edge }.into()
+    } else {
+        RectShape::new(Rect::from_center_size(at, Vec2::splat(t.node_size)), 0.0, mark.inside, edge, StrokeKind::Middle).into()
+    }
+}
+
+fn hollow_handle(at: Pos2, t: &Tokens, mark: &Hollow) -> Shape {
+    let stroke = Stroke::new(mark.handle_width, mark.handle);
+    CircleShape { center: at, radius: t.handle_radius, fill: mark.inside, stroke }.into()
+}
+
+/// The mark of a selected node or handle where marks have an edge.
+pub fn selected(at: Pos2, on_curve: bool, smooth: bool, t: &Tokens, mark: &Hollow) -> Shape {
+    let full = Hollow { inside: t.tools.selection, node: t.tools.selection, handle: t.tools.selection, ..*mark };
+    if on_curve { hollow_node(at, smooth, t, &full) } else { hollow_handle(at, t, &full) }
 }
 
 /// A filled triangle pointing along `d` (a unit vector), centred on `at`.

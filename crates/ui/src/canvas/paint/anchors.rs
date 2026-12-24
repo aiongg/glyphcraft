@@ -6,6 +6,7 @@
 //! | inside an alignment zone | square, `anchor` |
 //! | elsewhere | circle, `anchor` |
 //! | name starting with `_` | the same shape hollow |
+//! | any, under `Tokens::hollow` | diamond with an edge, `anchor`; filled when selected |
 //! | selected | a ring in the tools' `selection` and the anchor's name (`anchors.selection`) |
 
 use egui::{Align2, Color32, FontId, Rect, Shape, Stroke, StrokeKind, Vec2};
@@ -14,7 +15,6 @@ use glyphcraft_engine::model::Anchor;
 use super::super::layers::PaintCx;
 use super::nodes::Metrics;
 use super::screen;
-use crate::canvas::tools::tokens::ToolTokens;
 
 /// How close, in font units, an anchor must be to a metric line to count as on it.
 const ON_LINE: f64 = 1e-6;
@@ -52,15 +52,20 @@ pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
     let t = cx.tokens;
     let metrics = Metrics::of(glyph);
     let half = t.anchor_size / 2.0;
-    let tool = ToolTokens::standard();
+    let tool = cx.tokens.tools;
     let mut names = 0usize;
     let mut out = Vec::new();
     for anchor in glyph.layer.anchors.iter().take(MAX_DRAWN_ANCHORS) {
         let Some(at) = screen(cx, [anchor.x, anchor.y]) else { continue };
+        let picked = cx.tools.selection.anchors.contains(&anchor.name);
+        if let Some(mark) = &t.hollow {
+            let points = vec![at + Vec2::new(0.0, -half), at + Vec2::new(half, 0.0), at + Vec2::new(0.0, half), at + Vec2::new(-half, 0.0)];
+            out.push(Shape::convex_polygon(points, if picked { t.anchor } else { mark.inside }, Stroke::new(mark.node_width, t.anchor)));
+        }
         let hollow = anchor.name.starts_with('_');
         let stroke = Stroke::new(t.handle_line_width * 2.0, t.anchor);
         let fill = if hollow { Color32::TRANSPARENT } else { t.anchor };
-        out.push(match (marker(anchor, &metrics), hollow) {
+        let solid = match (marker(anchor, &metrics), hollow) {
             (Marker::Diamond, _) => {
                 let points = vec![at + Vec2::new(0.0, -half), at + Vec2::new(half, 0.0), at + Vec2::new(0.0, half), at + Vec2::new(-half, 0.0)];
                 Shape::convex_polygon(points, fill, if hollow { stroke } else { Stroke::NONE })
@@ -71,11 +76,16 @@ pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
             }
             (Marker::Circle, false) => Shape::circle_filled(at, half * 0.9, fill),
             (Marker::Circle, true) => Shape::circle_stroke(at, half * 0.9, stroke),
-        });
-        if !cx.tools.selection.anchors.contains(&anchor.name) {
+        };
+        if t.hollow.is_none() {
+            out.push(solid);
+        }
+        if !picked {
             continue;
         }
-        out.push(Shape::circle_stroke(at, tool.selection_ring_radius, Stroke::new(tool.selection_width, tool.selection)));
+        if t.hollow.is_none() {
+            out.push(Shape::circle_stroke(at, tool.selection_ring_radius, Stroke::new(tool.selection_width, tool.selection)));
+        }
         if names < MAX_DRAWN_NAMES {
             names += 1;
             let name: String = anchor.name.chars().take(MAX_NAME_CHARS).collect();

@@ -163,7 +163,7 @@ pub fn highlights(cx: &PaintCx<'_>) {
 pub fn highlight_shapes(cx: &PaintCx<'_>) -> Drawn {
     let mut out = Drawn::default();
     let Some(glyph) = cx.glyph() else { return out };
-    let t = OverlayTokens::standard();
+    let t = cx.tokens.overlays;
     for m in shown(cx) {
         let c = color(&t, m.severity);
         let faded = c.gamma_multiply(t.audit_highlight_alpha);
@@ -233,7 +233,7 @@ fn clearance(p: Pos2, w: &[Pos2]) -> f32 {
 /// spot. The badge takes the first place around the spot, up-right first, that keeps clear of the outline and of
 /// earlier badges; when none does, it sits up-right and moves right off earlier badges.
 pub fn badges(cx: &PaintCx<'_>, layer: &Layer, markers: &[Marker]) -> Vec<Option<(Pos2, Pos2)>> {
-    let t = OverlayTokens::standard();
+    let t = cx.tokens.overlays;
     let (radius, offset) = (t.audit_badge_radius, t.audit_badge_offset);
     let mut outline: Vec<(Rect, Vec<Pos2>)> = Vec::new();
     for shape in &layer.shapes {
@@ -284,7 +284,7 @@ pub fn markers(cx: &PaintCx<'_>) {
 pub fn marker_shapes(cx: &PaintCx<'_>) -> Drawn {
     let mut out = Drawn::default();
     let Some(glyph) = cx.glyph() else { return out };
-    let t = OverlayTokens::standard();
+    let t = cx.tokens.overlays;
     let list = shown(cx);
     for m in list {
         let c = color(&t, m.severity);

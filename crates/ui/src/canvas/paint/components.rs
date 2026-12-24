@@ -21,7 +21,6 @@ use egui::{Align2, Color32, FontId, Shape, Stroke};
 use super::super::layers::PaintCx;
 use super::{fill_shapes, outline_shapes, screen};
 use crate::app::models::canvas::{ComponentMark, Placeholder, State};
-use crate::canvas::tools::tokens::ToolTokens;
 
 /// Most outline elements the light fills of one glyph's components cover; components past it show their outline alone.
 /// Filling takes time in proportion to it, every frame.
@@ -68,7 +67,7 @@ fn state_color(cx: &PaintCx<'_>, state: State) -> Color32 {
 
 fn stroke(cx: &PaintCx<'_>, mark: &ComponentMark, selected: bool) -> Stroke {
     if selected {
-        Stroke::new(cx.tokens.component_selected_width, ToolTokens::standard().selection)
+        Stroke::new(cx.tokens.component_selected_width, cx.tokens.tools.selection)
     } else {
         Stroke::new(cx.tokens.component_outline_width, state_color(cx, mark.state))
     }

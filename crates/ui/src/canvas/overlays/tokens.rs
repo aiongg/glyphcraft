@@ -4,7 +4,7 @@
 use egui::Color32;
 
 /// The colours and sizes of the canvas overlays.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OverlayTokens {
     /// Local and global guides without a colour of their own.
     pub guide_local: Color32,

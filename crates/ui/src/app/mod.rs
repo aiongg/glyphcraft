@@ -808,7 +808,7 @@ impl GlyphCraftApp {
     /// The commands and keys of a frame.
     pub(crate) fn command_input(&self) -> craft::ui::runtime::commands::CommandInput {
         let commands = self.catalog.input();
-        if self.places.as_ref().is_some_and(|places| places.plays_plain_keys()) {
+        if self.places.is_some() {
             // Plain keys are the places' own; the old window's tool keys stay silent.
             return commands.played_keys(craft::ui::runtime::commands::PlayedKeys::new(|_, _| true));
         }

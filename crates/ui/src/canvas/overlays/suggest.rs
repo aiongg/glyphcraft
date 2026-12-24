@@ -18,7 +18,7 @@ use glyphcraft_tools::suggestions::{Suggest, Switches, distance_outlines};
 
 use crate::app::{GlyphCraftApp, ViewState};
 use crate::canvas::layers::PaintCx;
-use crate::canvas::tools::{self, tokens::ToolTokens};
+use crate::canvas::tools;
 
 /// How far from the pointer, in screen points, Suggest Distance draws its outlines.
 pub const OUTLINE_REACH: f64 = 120.0;
@@ -59,7 +59,7 @@ pub fn paint(cx: &PaintCx<'_>) {
 }
 
 pub fn outline_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
-    let t = ToolTokens::standard();
+    let t = cx.tokens.tools;
     let stroke = Stroke::new(t.snap_line_width, t.snap_line);
     let mut out = Vec::new();
     for line in &cx.overlays.data.suggest_outlines {
