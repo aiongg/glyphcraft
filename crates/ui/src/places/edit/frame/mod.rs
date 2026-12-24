@@ -82,7 +82,7 @@ const MARGIN: egui::Vec2 = vec2(40.0, 40.0);
 /// How large a panel is over the canvas at first.
 fn floats(def: &PanelDef) -> egui::Vec2 {
     match (def.stands, def.body) {
-        (Stands::Window(_) | Stands::More(_), Body::Old(_)) => vec2(820.0, 520.0),
+        (Stands::Window(_) | Stands::More(_) | Stands::Asked, Body::Old(_)) => vec2(820.0, 520.0),
         _ => FLOATS,
     }
 }
@@ -261,7 +261,7 @@ fn open(workspace: &mut Workspace<PanelId>, panel: PanelId, area: Rect) {
         Stands::Right => beside(&[panels::LAYERS, panels::PROPERTIES]),
         Stands::Dock => panels::docked().chain([panels::LAYERS, panels::PROPERTIES]).find(|p| layout.contains(p)),
         Stands::Rail | Stands::Under => None,
-        Stands::Window(_) | Stands::More(_) | Stands::Narrow => {
+        Stands::Window(_) | Stands::More(_) | Stands::Narrow | Stands::Asked => {
             // It takes the room it is given, less a margin.
             let room = area.is_positive() && area.is_finite();
             let size = panels::def(panel.id()).map_or(FLOATS, floats) + MARGIN;
@@ -334,7 +334,8 @@ fn workspace_rows(places: &Places) -> Vec<Row> {
     rows
 }
 
-/// The rows of the Window menu: the workspaces, and a check row for each panel, the special ones in a menu of their own.
+/// The rows of the Window menu: the workspaces, and a check row for each panel but those another one opens, the special ones
+/// in a menu of their own.
 pub fn menu_rows(places: &Places) -> Vec<Row> {
     let words = PanelWords::english();
     let row = |def: &PanelDef| {
@@ -350,7 +351,7 @@ pub fn menu_rows(places: &Places) -> Vec<Row> {
         row.tooltip = Some((def.purpose)(&words).as_str().to_string());
         row
     };
-    workspace_rows(places).into_iter().chain(PANELS.iter().map(row)).collect()
+    workspace_rows(places).into_iter().chain(PANELS.iter().filter(|def| def.stands != Stands::Asked).map(row)).collect()
 }
 
 /// The commands with a row in the Window menu whose panel goes to one of [`menu_rows`].

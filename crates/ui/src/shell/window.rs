@@ -83,6 +83,9 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             let id = command.params.get("panel").and_then(|p| p.as_str()).ok_or("`panel` is required")?;
             let panel = PanelId::from_id(id).ok_or_else(|| format!("no panel `{id}`"))?;
             let show = super::params::flag(&command.params, "show")?;
+            // What the old kerning panels did is in Edit's, from every place.
+            let kerning = &crate::places::edit::panels::kerning::DEF;
+            let panel = if app.places.is_some() && kerning.replaces.contains(&panel) { kerning.panel() } else { panel };
             if let PanelId::Own(_) = panel {
                 return crate::places::commands::panel(app, panel, show);
             }

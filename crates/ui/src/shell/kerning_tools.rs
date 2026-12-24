@@ -5,6 +5,8 @@
 //! | `window.kerningPairsPreview {open?, master?, glyph?, sort?, size?, select?, jump?}` | shows or hides the preview and sets its options |
 //! | `dialog.kerningGroupsEditor {open?, side?, group?, view?, propose?, apply?}` | shows or hides the editor, sets its side, group and view, proposes groups and applies the proposal |
 //!
+//! The window with places opens Edit with its panel Kerning for both.
+//!
 //! What each panel lists is its projection's (`app::models::kerning_tools`). Every parameter is read and checked
 //! before anything changes, so a refused command changes nothing.
 
@@ -20,6 +22,7 @@ use super::commands::{Module, UiCommand};
 use super::dock::PanelId;
 use super::params::{flag, quoted, string};
 use crate::app::GlyphCraftApp;
+use crate::places::edit::frame::panels::PAIRS;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -247,6 +250,15 @@ fn named(p: &Value, key: &str, what: &str, has: impl Fn(&str) -> bool) -> Result
     }
 }
 
+/// Shows or hides `panel`, or in the window with places the panel of Edit that has its work.
+fn show(app: &mut GlyphCraftApp, panel: PanelId, open: bool) -> Result<(), String> {
+    if app.places.is_some() {
+        return crate::places::commands::panel(app, PAIRS, Some(open));
+    }
+    crate::shell::dock::show_window(&mut app.view.workspace, panel, open, app.view.canvas.rect);
+    Ok(())
+}
+
 fn preview(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let open = flag(p, "open")?.unwrap_or(true);
     let font = app.session.font().map_err(|e| e.to_string())?;
@@ -273,7 +285,7 @@ fn preview(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         }
         None => None,
     };
-    crate::shell::dock::show_window(&mut app.view.workspace, PanelId::KerningPairsPreview, open, app.view.canvas.rect);
+    show(app, PanelId::KerningPairsPreview, open)?;
     let pv = &mut app.view.kerning_tools.preview;
     if !open {
         pv.opened_with = None;
@@ -366,7 +378,7 @@ fn groups_editor(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         let reply = app.session.execute("kerning.buildGroups", &Value::Object(params.clone())).map_err(|e| e.to_string())?;
         app.view.kerning_tools.groups.proposal = Some(Proposal { params: params.clone(), document, reply });
     }
-    crate::shell::dock::show_window(&mut app.view.workspace, PanelId::KerningGroupsEditor, open, app.view.canvas.rect);
+    show(app, PanelId::KerningGroupsEditor, open)?;
     let st = &mut app.view.kerning_tools.groups;
     if propose == Some(None) {
         st.proposal = None;

@@ -167,7 +167,8 @@ The head of `edit/panels/mod.rs` says how to fill one.
 | `menu` | the rows behind the three dots at the end of the row of the tabs, over Collapse to Icons and Close Panel, and what a press on one does |
 
 Nothing a panel of that window could do is lost. One whose replacement lacks a part of it is also the content of an entry
-of its own in Window › More; the entry goes once the new panel does all of it.
+of its own in Window › More, or of one that the menu of the replacement opens; the entry goes once the new panel does all
+of it.
 
 **What is selected, in Properties** (`places/properties/`). Each kind of thing has a form, which `edit/panels/properties.rs`
 chooses: a node, a handle, a path, a component, an anchor, a guide, a hint, and with nothing selected the glyph or the master.
@@ -201,7 +202,8 @@ texts in the font and asks only for the rows in view. Auto Kern on a list of pai
 lists of phrases are in Pairs & Phrases, under Window › More.
 
 **Kerning** (`edit/kern/panel.rs`) has three tabs. Its content is the Kerning tool's, whatever tool is on. `window.kerning`
-brings it in front, from any place.
+brings it in front, from any place, and so do the commands of the other two old panels of the kerning. The menu of the
+panel opens the Kerning Table, the list of the window with panels: it alone has the pairs of text set from top to bottom.
 
 - *Pairs* (`list.rs`): a search, which pairs and their order, and each pair with a field for its value and a check. The
   check is a mark one sets and takes away; a pair one leaves for another gets it too. A value typed or dragged at one of

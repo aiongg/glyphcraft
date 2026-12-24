@@ -142,18 +142,58 @@ fn a_panel_opened_in_another_place_opens_edit_with_it() {
     assert_eq!(state(&t, panels::LETTERS), PanelState::Hidden, "the panels are Edit's");
 }
 
-/// The command that opened the old list of pairs, with its shortcut, brings the panel Kerning in front from any place.
+/// The commands that opened the old panels of the kerning, with their shortcuts, bring the panel Kerning in front from any
+/// place.
 #[test]
-fn the_kerning_command_brings_the_panel_kerning_in_front() {
-    let mut t = started();
-    for _ in 0..2 {
-        t.ok("engine.execute", json!({"command": "window.kerning", "params": {}}));
-        t.frames(3);
-        assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
-        assert_eq!(state(&t, panels::PAIRS), PanelState::Front);
-        assert_eq!(state(&t, PanelId::KerningWindow), PanelState::Hidden);
+fn the_kerning_commands_bring_the_panel_kerning_in_front() {
+    let shows = |panel: PanelId| json!({"panel": panel.id(), "show": true});
+    for (command, params, old) in [
+        ("window.kerning", json!({}), PanelId::KerningWindow),
+        ("window.kerningPairsPreview", json!({}), PanelId::KerningPairsPreview),
+        ("dialog.kerningGroupsEditor", json!({"side": "right"}), PanelId::KerningGroupsEditor),
+        ("window.togglePanel", shows(PanelId::KerningWindow), PanelId::KerningWindow),
+    ] {
+        let mut t = started();
+        go(&mut t, json!({"place": "weights"}));
+        for _ in 0..2 {
+            t.ok("engine.execute", json!({"command": command, "params": params}));
+            t.frames(3);
+            assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit", "{command}");
+            assert_eq!(state(&t, panels::PAIRS), PanelState::Front, "{command}");
+            assert_eq!(state(&t, old), PanelState::Hidden, "{command}");
+        }
+        assert!(!is_open(&t, panels::TABLE), "{command}");
     }
-    assert!(panels::def("edit.kerning").is_none(), "one panel of the name in the menu");
+}
+
+/// The kerning of text set from top to bottom is in the table alone, which opens from the menu of the panel Kerning and
+/// keeps the panel as it is.
+#[test]
+fn the_kerning_table_opens_from_the_panel_kerning() {
+    let mut t = edit();
+    t.ok("engine.execute", json!({"command": "kerning.setPair", "params": {"left": "n", "right": "o", "value": -30, "direction": "vertical"}}));
+    key(&mut t, "K", json!({}));
+    t.frames(3);
+    let names: Vec<String> = menu_rows(t.app.places.as_ref().unwrap()).into_iter().map(|row| row.label).collect();
+    assert!(names.iter().any(|name| name == "Kerning") && !names.iter().any(|name| name == "Kerning Table"), "{names:?}");
+
+    // Of the menus of the panels at the left, that of the upper one.
+    let all = t.ok("ui.elements", json!({"limit": 2000}))["elements"].as_array().cloned().unwrap();
+    let at = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap();
+    let menus = all.iter().filter(|e| e["label"] == "Panel Menu" && e["rect"].is_array() && at(e, 0) < 400.0);
+    let menu = menus.min_by(|a, b| at(a, 1).total_cmp(&at(b, 1))).unwrap()["id"].clone();
+    t.ok("ui.click", json!({"element": menu}));
+    t.frames(4);
+    press(&mut t, "Kerning Table…");
+    t.frames(4);
+    assert!(is_open(&t, panels::TABLE) && t.app.view.panel_shows(PanelId::KerningWindow));
+
+    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.letters", "show": true}}));
+    t.ok("engine.execute", json!({"command": "window.kerning", "params": {"direction": "vertical", "select": [{"left": "n", "right": "o"}]}}));
+    t.frames(3);
+    assert_eq!((t.app.models.kerning_window.rows.len(), t.app.models.kerning_window.selected.len()), (1, 1));
+    assert!(is_open(&t, panels::TABLE));
+    assert_eq!(state(&t, panels::LETTERS), PanelState::Front, "a row of the table does not bring the panel in front");
 }
 
 /// One command goes to Edit from another place and opens a panel there, as the buttons of Font Info do.

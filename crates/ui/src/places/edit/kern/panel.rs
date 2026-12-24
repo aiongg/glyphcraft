@@ -6,7 +6,7 @@ use egui::{Align, Layout, Rect, Ui, pos2};
 use serde_json::json;
 
 use super::super::Canvas;
-use super::super::frame::panels::PAIRS;
+use super::super::frame::panels::{PAIRS, TABLE};
 use super::group::{shapes, tab as groups_tab};
 use super::pairs::Which;
 use super::tidy::{Clean, Part, Take};
@@ -21,6 +21,13 @@ use crate::places::shared::line::{Line, Side, Stage};
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, part};
 
+craft::ui::words! {
+    /// The words of the panel's menu that no part of the tool has.
+    pub struct KernPanelWords {
+        table: "glyphcraftKernPanel.table" = "Kerning Table…";
+    }
+}
+
 /// The tabs of the panel.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -32,7 +39,8 @@ pub enum Tab {
 
 /// The rows behind the three dots.
 pub fn rows(ui: &Ui) -> Vec<MenuRow> {
-    let words = Env::of(ui).words::<KernToolWords>();
+    let env = Env::of(ui);
+    let (words, own) = (env.words::<KernToolWords>(), env.words::<KernPanelWords>());
     vec![
         MenuRow::new("auto", words.kern_auto.as_str()),
         MenuRow::new("clean", words.clean.as_str()),
@@ -42,6 +50,8 @@ pub fn rows(ui: &Ui) -> Vec<MenuRow> {
         MenuRow::new("take", words.take.as_str()),
         MenuRow::new("list", words.open_list.as_str()),
         MenuRow::new("shapes", words.shape_groups.as_str()),
+        MenuRow::Line,
+        MenuRow::new("table", own.table.as_str()),
     ]
 }
 
@@ -133,6 +143,10 @@ impl Kern {
                 self.list.keys.take();
             }
             "list" => self.open_pair_list(cx),
+            "table" => {
+                self.finish(cx);
+                cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": TABLE, "show": true })));
+            }
             _ => {}
         }
     }
