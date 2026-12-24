@@ -1185,13 +1185,32 @@ fn gives_back(ctx: &egui::Context, places: &Places) {
     }
 }
 
+/// A key or a text that nothing took.
+struct Came {
+    event: Event,
+    /// Whether Delete goes on to what was used last from the window it came in.
+    reaches: bool,
+    /// As in [`Press::handed`].
+    handed: bool,
+}
+
+/// Whether a text without a key goes to the place. A control that has the keyboard, such as an open menu, may have read it;
+/// for a caret on the canvas it is left over all the same, as the letters with their keys are.
+fn is_for_place(ctx: &egui::Context, places: &Places) -> bool {
+    let slot = places.active();
+    let caret = || slot.made.get(slot.place).is_some_and(|made| made.takes_text());
+    let covered = || used::menu_open(ctx) || (places.info.open && places.info.front);
+    focus::document_focused(ctx) || !focus::has_any(ctx) || (caret() && !covered())
+}
+
 /// The keys that nothing took: the place's first, then the window's.
 fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let ctx = ui.ctx().clone();
-    // What came in the windows of floating panels and nothing there took is for the window too, and the key of the search
-    // from every window one works beside.
+    // What came in the windows of floating panels and nothing there took is for the window too, and the keys of the search
+    // and of Undo and Redo from every window one works beside.
     let mut floating = std::mem::take(&mut places.dock.keys);
     floating.extend(crate::dialogs::windows::passed_on(&ctx).into_iter().map(|event| (event, false)));
+    let floating = floating.into_iter().map(|(event, reaches)| Came { event, reaches, handed: true });
     if places.search.open || crate::dialogs::windows::modal_open(&ctx) {
         return;
     }
@@ -1285,13 +1304,16 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
         return;
     }
     // The menus' own undo is off until there is a step; a change still open, and what a place takes back itself, goes all
-    // the same.
-    let open = app.session.interaction().is_some() || places.undoes();
-    if press.mods.command && press.key == Key::Z && !press.mods.shift && !press.mods.alt && open {
+    // the same. A step of the font comes here when a window beside the font has the keyboard: craft keeps the app's
+    // commands from a button or a list there.
+    let refused = |id: &str, can: fn(&Doc) -> bool| places.doc.as_ref().is_some_and(|doc| can(doc)) && app.catalog.custom().get(id).is_none();
+    let undoes = app.session.interaction().is_some() || places.undoes() || refused("edit.undo", |doc| doc.can_undo);
+    let redoes = places.redoes() || refused("edit.redo", |doc| doc.can_redo);
+    if press.mods.command && press.key == Key::Z && !press.mods.shift && !press.mods.alt && undoes {
         fire(places, app, CommandRef::new("edit.undo"));
         return;
     }
-    if press.mods.command && press.key == Key::Z && press.mods.shift && !press.mods.alt && places.redoes() {
+    if press.mods.command && press.key == Key::Z && press.mods.shift && !press.mods.alt && redoes {
         fire(places, app, CommandRef::new("edit.redo"));
         return;
     }
