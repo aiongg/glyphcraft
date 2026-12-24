@@ -715,12 +715,12 @@ fn examine_layers(
             if work::cancelled() {
                 return;
             }
-            let kept = cached.and_then(|c| c.reports(ctx, g)).and_then(|r| r.iter().find(|(id, _)| *id == layer.id)).map(|(_, r)| r.clone());
-            let report = kept.unwrap_or_else(|| audit::audit_layer(ctx, g, layer, layer_checks, &run.config));
+            let kept = cached.and_then(|c| c.reports(ctx, g)).and_then(|r| r.iter().find(|(id, _)| *id == layer.id)).map(|(_, r)| Arc::clone(r));
+            let report = kept.unwrap_or_else(|| Arc::new(audit::audit_layer(ctx, g, layer, layer_checks, &run.config)));
             if keeps {
                 ex.cache.record(font, g, &layer.id, &report);
             }
-            ex.tally.absorb(layer_checks, report);
+            ex.tally.absorb(layer_checks, Arc::unwrap_or_clone(report));
             work::advance(1, "layers");
         }
     }
