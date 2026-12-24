@@ -1,0 +1,12 @@
+name: Catalan
+own: Català
+code: ca
+
+abella acció aigua aire any arbre arròs autobús avió avui Àfrica ànec àvia Barcelona blau bosc
+botiga bressol cafè camí cançó Catalunya cel cinc clau col·legi cotxe cuina dia dijous dolç església
+estiu examen Èpsilon família festa finestra flor força formatge full gat germà got groc guix hivern
+home hort illa intel·ligent jardí joc jove juliol kiwi llavor llàpis llengües lliçó llum març mà mel
+mirall món muntanya música nas neu nit núvol ocell oli oració ou òliba paper peix pingüí platja
+pluja poble pont quadre quatre quilo raïm rellotge riu roig sabata sal setmana sopa sucre taronja
+taxi teulada té tomàquet torre tren ull ungla únic vaixell València veïna verd vida vuit web xai
+xarxa xocolata yoga zebra zero

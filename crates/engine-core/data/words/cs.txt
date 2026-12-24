@@ -1,0 +1,11 @@
+name: Czech
+own: Čeština
+code: cs
+
+auto babička banán bříza chléb citron cukr čaj čáp Čechy čtyři deset dešť déšť dítě dlaň dům dveře
+dýně ekonom fialka film garáž guma had hrad hruška hvězda inkoust jazyk jezero jídlo kachna káva
+kniha koláč koně kráva kůň květina kytara lampa les léto list loď maso máslo med měsíc mléko motýl
+móda mrkev myš nádraží nebe nos nůž obraz oheň okno orel ořech ovoce papír pět pivo píseň pondělí
+Praha příroda pták Quito růže ryba rýže ředkev Říp síť skříň slunce sníh srpen stůl sůl sýr šest
+štěstí Šumava švestka taxi Tábor teď teplý trh tři ťuhýk ucho ulice únor ústa úterý večer víno vlak
+Vltava vůz watt web yoga zajíc zámek zelený zima zub Žatec žába život žlutý

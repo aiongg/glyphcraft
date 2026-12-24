@@ -1,0 +1,12 @@
+name: Spanish
+own: Español
+code: es
+
+abeja agua ahora ajo algodón amarillo amigo año arroz avión ayer azul azúcar águila árbol Ávila baño
+barco blanco bosque brújula café camión casa Cádiz cigüeña ciudad corazón cuchara cueva dibujo día
+dulce enero escuela español estrella examen familia flor fresa fuego gato guitarra hermano hielo
+hoja huevo invierno isla jabón jardín jirafa joven jueves kilo kiwi lápiz leche libro llave lluvia
+luna luz madera martes mesa montaña mujer música naranja niño noche nube ñandú océano ojo oro otoño
+oveja pan papel pájaro perro pez pingüino piña playa pueblo puente queso quince ratón reloj río rojo
+sábado señor sol taza té tijera Toledo torre tren uña uva último vaca Valencia ventana verde viaje
+viento web yate yegua yogur zapato zorro

@@ -1,0 +1,11 @@
+name: Danish
+own: Dansk
+code: da
+
+Aarhus aften appelsin april arbejde åben ål Ålborg barn båd bjerg blå bog brev bro by bær børn
+camping cykel dag drage due dyr dør efterår elefant en faktisk får fisk fjord fløde forår fugl fyrre
+gade gås glas grøn guld hav håndværk hest himmel hjørne høj is jakke jord jul juni kaffe kalv kirke
+klokke kniv kop kvarter køkken lys læbe løve mad måne mælk møbel nat nål nord næse nøgle ord ost
+park pige plads pære quiz radise råd regn saks skib skov smør sne sommer spejl sukker syv sæbe sø
+tavle taxa tårn torv træ Tyskland tænder uge ur vand våd Vejle vind væg web weekend yoghurt yver
+zebra zoo æg Ærø øje øl øre Ørsted øst

@@ -1,0 +1,11 @@
+name: German
+own: Deutsch
+code: de
+
+Abend Affe Apfel Auge außen Äpfel Ärmel Bäcker Bäume Brücke Büro Computer Dach Dorf draußen drei
+Ecke eins Ende Fenster Feuer fließen Frühling Fuß fünf Garten gelb Gemüse Gewitter Größe grün Grüße
+Hafen Handtuch heiß Himmel Hügel Igel immer Insel Jäger jeder jung Kaffee Käfig Käse Kirche Klavier
+Köln kurz Lampe Löffel Löwe Mädchen Mühle Nacht Nuss oben Ofen Osten Öfen Öl Pfeffer Pferd Qualle
+Quelle quer Rathaus Regen Sahne Schiff Schlüssel schön Spaß Stadt Straße süß Tafel Tasche Taxi
+Teppich Tisch Töpfe Tür Typ Ufer Uhr über Übung Vater vier Vogel voll Wasser weiß Welle Wien Wolke
+Würfel Xylophon Yacht Zeitung Zucker Zürich zwei Zwiebel zwölf

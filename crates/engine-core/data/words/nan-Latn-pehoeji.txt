@@ -1,0 +1,11 @@
+name: Taiwanese (Pe̍h-ōe-jī)
+own: Tâi-gí
+code: nan-Latn-pehoeji
+
+a-bú a-má a-ḿ ah ài àm-sî âng bah bān bé bí bí-hún bîn-á-chài bô cha-bó͘ cha̍p chheh chhit chhiú-ńg
+chhiū-á chhù chúi chûn ē-po͘ gín-á goe̍h-niû góa gōa-kháu gō͘ gû hái ha̍k-hāu hiaⁿ-tī hî hoe hong
+hóe-chhia hó͘ hô͘ hō͘ hûn i-seng iûⁿ ì-sù í-á jī ji̍t-thâu Ka-gī kam-á kám-siā káu ke-nn̄g keng-chio
+khí khòaⁿ khùn kiâⁿ kin-á-ji̍t kiô Ko-hiông kóng lâng lāu-jia̍t lāu-su la̍k lí-hó lô͘ lō͘ lo̍h-hō͘
+mī mn̂g m̄-sī niau nn̄g ǹg-bāng n̂g ô-á ông-lâi ōe o͘ pah pêng-iú pe̍h Pe̍h-ōe-jī phang phīⁿ saⁿ
+sè-hàn si-koe siá sì sǹg soaⁿ Tâi-gí Tâi-lâm Tâi-oân Tâi-pak Tâi-tiong tāi-chì tāu-hū tāu-iû tê
+thâu-mn̂g thiⁿ thn̂g thò͘-á to-siā toh-á tōng-bu̍t ū

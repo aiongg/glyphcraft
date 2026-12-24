@@ -1,0 +1,11 @@
+name: Estonian
+own: Eesti
+code: et
+
+aasta aed aken august auto avar äär äike ämber buss Calgary disain ema emme esmaspäev filmid foto
+garaaž hall häll heli hobune hunt ilm isa jalg jää jäätis järv jõgi jõhvikas juust kaev käsi kevad
+kirsi klaas koer kott köök kuusk küla küüs laps leht leib liiv lõvi lumi maja mägi mänd mets müür
+nädal näpp nool nööp nuga oks õhk õis õlu õun öö ööbik paat päev pilv pliiats poiss porgand põld
+pühapäev Quito raba räim redel riik roheline roos rõõm rukis sada seen sipelgas sool sõber suhkur
+suvi süda šokolaad tamm Tartu täht tee Texas torn tõde töö tuba tuul tüdruk udu uks uni uus üheksa
+üks ümbrik vana värav vesi vihm võileib Võru võti Washington zooloogia želee

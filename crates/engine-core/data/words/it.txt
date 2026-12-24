@@ -1,0 +1,13 @@
+name: Italian
+own: Italiano
+code: it
+
+acqua albero amico anatra anello aquila arancia autunno azzurro bacio barca bicchiere bosco
+bottiglia caffè calza castello cavallo chiave chiesa cielo città coltello così cucchiaio cuore dolce
+domani duomo elefante erba estate famiglia farfalla festa Firenze fiume foglia forchetta formaggio
+fragola fuoco gatto gelato ghiaccio giardino già giovedì hotel inverno isola jazz kiwi lago lampada
+libro luce lunedì lupo maggio mare mela mercato montagna musica nave neve notte nuvola occhio oggi
+olio ombra orologio pane perché perciò piede più pizza ponte porta primavera quadro qualità quando
+ragazzo re rosso sabbia scala scuola sedia settembre sogno sole specchio spiaggia strada taxi tazza
+tetto Torino torre treno università uovo uva Venezia verde Verona vino virtù voce volpe web yogurt
+zaino zero zucchero

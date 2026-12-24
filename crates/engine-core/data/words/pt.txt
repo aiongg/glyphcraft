@@ -1,0 +1,12 @@
+name: Portuguese
+own: Português
+code: pt
+
+abelha ações açúcar agulha alho amanhã amigo ano avião avó avô azul àquela às água árvore bola bom
+branco cachorro café calça céu chá chuva cidade coelho dezembro dia doce duzentos escola escritório
+exame Évora família feijão festa flor fogo força garfo gato gelo girafa hobby hoje hotel ilha
+inverno irmã irmão jardim jovem julho kiwi laranja lâmpada lã leão lição limões Lisboa livro lua luz
+maçã março mãe mesa mês montanha mulher música nariz navio neve noite nuvem oito olho ouro ovo
+ônibus papel pássaro pão pé pêssego Portugal praça praia quatro queijo quinze rainha raposa relógio
+rio rua saúde sexta sol tarde táxi tempo três trovão uva último vaca vento viagem você vovô web
+xadrez xícara zebra zero

@@ -1,0 +1,12 @@
+name: Latvian
+own: Latviešu
+code: lv
+
+akmens alus asins atslēga auto avots ābols āda bērzs bite brālis bumba burkāns cepure ciems cukurs
+Čehija četri čiekurs dārzs debesis divi draugs durvis dzintars egle ezers ēdiens Ēģipte fabrika
+filma galds garša govs grāmata gulbis ģērbt ģitāra hokejs iela ilgs istaba īkšķis īss jumts jūlijs
+jūra kafija kāpa kleita koks krēsls kuģis ķēde ķieģelis laiva lampa lācis ledus lietus logs lūpa
+ļoti mašīna māja māsa mežs mēness mūzika nakts nauda ņemt odziņa ogle ola osta ozols pelēks pilsēta
+pīle poga puķe pūce Rīga rīts roka rudens rūķis sēne siers skola sniegs soma stāsts suns svece
+šķēres šokolāde tase tauriņš telts tēvs tirgus trepes uguns upe ūdens ūsa varavīksne vārds
+velosipēds Ventspils vējš Vidzeme zābaks zelts zirgs zvaigzne žagars žurnāls

@@ -1,0 +1,11 @@
+name: Turkish
+own: Türkçe
+code: tr
+
+ada ağaç akşam altı Antalya arı aslan ay bavul beyaz buz büyük bıçak cam ceviz cuma çarşı çay çiçek
+çocuk Çorum dağ defter dokuz dört düğme ekmek elma erik ev eylül fare fil fırın gazete gece göl göz
+güneş hafta harf horoz iğne iki incir ipek Isparta İstanbul İzmir jandarma jilet kahve kedi kitap
+köprü kuş kırmızı kış lamba limon mayıs mektup mutfak müzik nar nehir nisan oda okul ot otobüs oyun
+Ödemiş ödev öğrenci örümcek pazar peynir piyano radyo resim rüya saat sabah sevgi soğan su süt sıcak
+şapka şeker şemsiye Şile tavuk tepe top Trabzon tuz uçurtma uyku uzun üç ülke Ürgüp üzüm Van vazo
+vişne Yalova yaprak yelken yol yüz yıldız zeytin zil zürafa ılık ıslak ışık

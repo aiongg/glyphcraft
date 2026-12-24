@@ -1,0 +1,11 @@
+name: Hungarian
+own: Magyar
+code: hu
+
+ablak alma apa autó ágy állat barack béka bíró bőr búza cipő csütörtök cukor dió doboz domb dzseki
+egér erdő eső ezüst édes étel falu fekete fény fiú folyó föld füzet fű gyertya gyöngy Győr hattyú
+három hétfő híd hó hősök hűvös idő iskola ital írás játék jég juh kabát kávé kefe kenyér kéz kígyó
+könyv kő kút láb levél loccsan lyuk madár május medve méz mókus munka nap név nő nyár nyolc olló
+orvos óra Ózd öröm öt öv Őrség őszi őz Pécs pohár pók puha rák reggel repülő régi sárga só sötét
+szombat tavasz tányér tej Tisza tíz torony tó tükör tű unoka utca Újpest újság úszó út ünnep üveg
+űrhajó vaj Vác víz vörös zászló zöld zsiráf

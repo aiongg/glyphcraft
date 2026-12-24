@@ -1,0 +1,11 @@
+name: Icelandic
+own: Íslenska
+code: is
+
+afi amma auga Ásbyrgi ávöxtur barn bátur bíll bláber blóm borð bók bréf brú bær dagur dyr dýr eitt
+eldur epli exi eyja ég fáni fífill fjörður foss fólk fætur gata gler gólf gras hafið hestur himinn
+hjarta hljóð hnífur höfn hönd hús hvítur inni ís Ísland jól jökull júní kaka kirkja klukka kona
+köttur kýr lamb ljón lykill lækur maður máni mjólk morgunn mús nafn nef norður nótt nýr orð ostur ós
+óskir Öræfi öxi öxl páfugl peysa pottur rauður regn rós rúm sjór skip skór sól stóll sumar svartur
+sykur sæng tölva tré tröll tveir ugla ull úlfur úr vatn vetur vika Vík vor vængur yfir ylur ýsa æska
+ævintýri Æðey þak Þingvellir þoka þorp þrír þumall þú

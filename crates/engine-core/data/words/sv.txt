@@ -1,0 +1,11 @@
+name: Swedish
+own: Svenska
+code: sv
+
+afton apelsin april arbete ask ägg älg ängel äpple åka ål Åre åtta barn båt björn blå blomma bok
+bröllop choklad cykel dag djur docka dörr elva en färg fågel fem fisk fjäder flygplan fönster fyra
+gård glas gräs gul hav häst himmel hjärta höst hus idé is jacka jord jul kaffe kniv korg kök kung
+kväll kyrka lampa lejon ljus löv mat måne många mjölk moln natt näsa norr nöt nyckel ord ost ö öga
+öppen Örebro park päron penna pojke quiz raket regn ring ros röd sax sju skärgård skog sköldpadda
+snö socker sött svamp taxi tåg te tjugo torn träd tråd två ugn ull under upp Uppsala uv Värmland vår
+vit voilà webb yta yxa zebra zoo
