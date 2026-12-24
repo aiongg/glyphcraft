@@ -500,3 +500,17 @@ fn a_sign_at_a_weight_that_does_not_blend_shows_the_points_and_leads_to_the_repa
     press(&mut t, "Open in Weights");
     assert_eq!(t.app.places.as_ref().unwrap().first.place, "weights");
 }
+
+/// The narrow Bold one holds is drawn for another width from now on: the row goes there with it, and nowhere else.
+#[test]
+fn the_row_goes_along_when_the_held_drawing_moves_to_another_width() {
+    let mut t = started();
+    t.app.session = crate::places::testing::two_axes();
+    t.frames(3);
+    go(&mut t, json!({"place": "edit", "glyph": "n", "axes": {"wdth": 75}, "weight": 1}));
+    t.ok("engine.execute", json!({"command": "font.master.set", "params": {"masters": [{"id": "m04"}], "axes": {"wdth": 60}}}));
+    t.frames(3);
+    let places = t.app.places.as_ref().unwrap();
+    let held = &places.doc.as_ref().unwrap().weights[places.first.focus.weight];
+    assert_eq!((held.drawn.as_deref(), held.location.as_slice()), (Some("m04"), [900.0, 60.0].as_slice()));
+}

@@ -31,6 +31,7 @@ pub mod weights_row;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use craft::ui::contract::BodyCx;
 use craft::ui::runtime::commands::CommandRef;
@@ -52,7 +53,7 @@ use super::shared::languages::Chosen;
 use super::shared::pan::Move;
 use super::shared::scripts::first_letter;
 use super::shared::store::{Store, View};
-use super::shared::weights::{Beside, nearest_along};
+use super::shared::weights::{self, Beside, nearest_along};
 use super::tokens::{Look, font, gap, size};
 use super::{Ask, Focus, Parts, Place, PlaceCx, PlaceDef, Press, Question, def};
 use crate::app::{GlyphCraftApp, Msg, Preview, timing};
@@ -310,8 +311,7 @@ impl Places {
     pub fn stand(&mut self, app: &mut GlyphCraftApp, second: bool, location: &[f64]) {
         let Some(doc) = &self.doc else { return };
         let Some(along) = doc.along.filter(|_| location.iter().all(|v| v.is_finite())) else { return };
-        let others = doc.font.axes.iter().enumerate().filter(|(i, _)| *i != along);
-        let beside: Beside = others.map(|(i, axis)| (axis.tag.clone(), axes::design_value(location, i))).collect();
+        let beside = doc.beside(location);
         let v = axes::design_value(location, along);
         self.settle(app);
         if beside != self.beside {
@@ -663,10 +663,26 @@ impl Places {
         }
     }
 
+    /// Where the row is to stand when the drawing one holds moved on the other axes since the last pass.
+    fn moved(&self, app: &GlyphCraftApp) -> Option<Beside> {
+        let old = self.doc.as_ref()?;
+        let font = &app.session.active()?.font;
+        if Arc::ptr_eq(&old.font.masters, &font.masters) || !Arc::ptr_eq(&old.font.axes, &font.axes) {
+            return None;
+        }
+        let id = old.weights.get(self.active().focus.weight)?.drawn.as_ref()?;
+        let (was, now) = (old.font.master(id).ok()?, font.master(id).ok()?);
+        let elsewhere = |i: usize| Some(i) != old.along && (axes::design_value(&was.location, i) - axes::design_value(&now.location, i)).abs() > 1e-6;
+        (0..font.axes.len()).any(elsewhere).then(|| weights::beside(font, old.along, &now.location))
+    }
+
     /// Reads the font again when it changed, and keeps the held letter and weight inside it.
     pub fn read(&mut self, app: &mut GlyphCraftApp) {
         if self.doc.as_ref().map(|d| d.id) != app.session.active().map(|d| d.id) {
             self.beside.clear();
+        } else if let Some(moved) = self.moved(app) {
+            // The drawing one holds went to another width: the row goes along.
+            self.beside = moved;
         }
         let doc = Doc::read_at(&mut app.session, self.doc.as_ref(), &self.beside);
         if let (Some(doc), Some(window)) = (&doc, &app.window) {
@@ -692,7 +708,8 @@ impl Places {
             {
                 // The row changed: the weight one holds keeps being held, wherever it stands now.
                 let as_heavy = if doc.stands_as(old) { None } else { held.across(&doc.weights, doc.along) };
-                slot.focus.weight = as_heavy.or_else(|| held.again(&doc.weights)).unwrap_or(doc.start);
+                let drawn = doc.weights.iter().position(|w| w.drawn.is_some() && w.drawn == held.drawn);
+                slot.focus.weight = drawn.or(as_heavy).or_else(|| held.again(&doc.weights)).unwrap_or(doc.start);
             }
             slot.focus.weight = slot.focus.weight.min(doc.weights.len().saturating_sub(1));
             if doc.font.glyph(&slot.focus.glyph).is_none() {
