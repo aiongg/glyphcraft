@@ -268,6 +268,7 @@ fn fields(ui: &mut Ui, model: &LanguagesModel, language: &Entry, words: &Languag
         sent.push(Msg::run("settings.setLanguage", params));
     };
     let letters = letters_of(language);
+    let letters_text = letters.iter().map(String::as_str).collect::<Vec<_>>().join(" ");
     let _ = FieldGroup::new(words.languages.clone()).id_salt("language fields").show(ui, |ui, _| {
         let name = line(ui, &words.name, &language.name, ("language name", id));
         if let Some(name) = name.filter(|name| !name.trim().is_empty() && name.trim() != language.name) {
@@ -288,7 +289,7 @@ fn fields(ui: &mut Ui, model: &LanguagesModel, language: &Entry, words: &Languag
         }
         let mut typed = None;
         Field::new(words.letters.clone()).help(Help::Text(words.letters_help.clone())).show(ui, |ui, _| {
-            let field = TextField::new(words.letters.clone(), Bind::given(letters.join(" "))).lines(LINES).limit(MAX_TEXT);
+            let field = TextField::new(words.letters.clone(), Bind::given(letters_text.clone())).lines(LINES).limit(MAX_TEXT);
             typed = field.id_salt(("language letters", id)).sizing(Sizing::FillWidth).show(ui).events.committed().cloned();
         });
         if let Some(typed) = typed.map(|typed| read_letters(&typed, &letters)).filter(|typed| *typed != letters) {
