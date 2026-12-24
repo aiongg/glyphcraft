@@ -885,7 +885,8 @@ fn body(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     window_keys(ui, places, app);
     timing::time("keys", || key_line(ui, line, places, app));
     search::show(ui, places, app);
-    said::show(ui, whole, places, app);
+    let foot = said::show(ui, whole, places, app);
+    crate::shell::disk_watch::show(ui, whole, foot, app);
 }
 
 /// The room of the two places.

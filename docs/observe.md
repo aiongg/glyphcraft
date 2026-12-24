@@ -32,7 +32,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1858 rows to check: 3694 guesses and 1252 observe steps.**
+**1858 rows to check: 3696 guesses and 1252 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
@@ -6515,7 +6515,9 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Import Outlines with an EPS that uses `arc` and one that contains text: note whether each is refused, skipped or converted.
 - [ ] `io.watchSourceOnDisk` (behavior, M13, docs): While a file-per-glyph source is open, the application watches it for modification…
   - Guess: Every source with a file is watched, single-file sources (.glyphs, .glyphcraft, .designspace) and compiled fonts included, not only file-per-glyph sources; the manual names UFOs only.
-  - Guess: A file that is only touched (same content) refreshes the stamp without a prompt; touching an open UFO in the reference settles it.
+  - Guess: A file that is only touched (same content) is told as changed, since no file is read to tell; Review, Take In and Save find nothing different and refresh the stamp. Touching an open UFO in the reference settles whether it says anything.
+  - Guess: The change is told in a line, not in a prompt, and once for each state of the files; the manual describes a window that opens.
+  - Guess: Take In opens the list when the document's unsaved edits and the file changed the same item, so that no work is replaced unseen; the reference has no such short way.
   - Guess: A document whose file was deleted on disk raises no prompt; the next save writes the file again. Deleting an open UFO in the reference settles it.
 - [ ] `file.exportWithProfiles` (M13, docs, live): Export Fonts As…
   - Guess: Without `fonts` the active document is exported, not every open one; the reference's Export Fonts As dialog would settle the default.

@@ -2,7 +2,8 @@
 //! it takes to read, or with the next press or key. Only a fault the person has to act on stays, with a cross. "Saving…"
 //! stands from before a save until it is done (`app::saving`).
 //!
-//! It stands above the row of weights, whose names and scale one works with.
+//! It stands above the row of weights, whose names and scale one works with. The line about a file another program
+//! changed (`shell::disk_watch`) stands above it.
 
 use craft::ui::runtime::env::Env;
 use egui::{Event, Id, Rect, Ui, pos2, vec2};
@@ -63,8 +64,12 @@ impl Said {
     }
 }
 
-/// Shows it in the window `whole`.
-pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftApp) {
+/// Shows it in the window `whole`. Returns how far down what stands above it may reach.
+pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftApp) -> f32 {
+    // A row of weights that ends higher up belongs to a place above another one: this line does not reach it.
+    let line = whole.bottom() - size::keys();
+    let row = places.weights_row.filter(|row| row.bottom() >= line - 1.0);
+    let foot = row.map_or(line, |row| row.top()) - gap::L;
     let saves = places.said.as_ref().is_some_and(|said| said.goes == Goes::WithSave);
     if app.held.waits() && !saves {
         let words = Env::of(ui).words::<FrameWords>().saving.as_str().to_string();
@@ -72,7 +77,7 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
     } else if saves && !app.held.waits() {
         places.said = None;
     }
-    let Some(said) = &places.said else { return };
+    let Some(said) = &places.said else { return foot };
     let stays = said.goes == Goes::ByCross;
     let (now, acted) = ui.ctx().input(|i| {
         let acts = |event: &Event| matches!(event, Event::PointerButton { pressed: true, .. } | Event::Key { pressed: true, .. });
@@ -81,16 +86,14 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
     let look = Look::of(ui);
     let close = Env::of(ui).words::<FrameWords>().dismiss.as_str().to_string();
     let area = egui::Area::new(Id::unique("places.said")).order(egui::Order::Tooltip).fixed_pos(whole.min).fade_in(said.goes != Goes::WithSave);
+    let mut top = foot;
     let pressed = area.show(ui.ctx(), |ui| {
         let cross = if stays { CROSS } else { 0.0 };
         let room = (whole.width() - 2.0 * gap::XL).min(WIDEST);
         let galley = ui.painter().layout(said.words.clone(), font(size::TEXT), look.paper, room - 32.0 - cross);
-        // A row of weights that ends higher up belongs to a place above another one: this line does not reach it.
-        let line = whole.bottom() - size::keys();
-        let row = places.weights_row.filter(|row| row.bottom() >= line - 1.0);
-        let foot = row.map_or(line, |row| row.top()) - gap::L;
         let wide = galley.size() + vec2(32.0 + cross, 16.0);
         let rect = Rect::from_min_size(pos2(whole.center().x - wide.x / 2.0, foot - wide.y), wide);
+        top = rect.top() - gap::S;
         ui.painter().rect_filled(rect, look.radius_menu, look.text);
         let text = Rect::from_min_max(rect.min, pos2(rect.right() - cross, rect.bottom()));
         ui.painter().galley(text.center() - galley.size() / 2.0, galley, look.paper);
@@ -113,6 +116,7 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
         let left = said.lasts() - (now - said.since);
         ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left.max(0.02)));
     }
+    top
 }
 
 #[cfg(test)]

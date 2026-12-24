@@ -298,7 +298,7 @@ fn modules(dir: &Path) -> Vec<Row> {
         row("craft: unsaved changes", |t| {
             let _ = crate::app::close::fired(&mut t.app, &CommandRef::with_params("file.close", json!({})));
         }),
-        row("craft: changed on disk", |t| t.app.view.changed_on_disk = Some(Default::default())),
+        row("ChangedOnDiskDialog", |t| t.app.view.changed_on_disk = Some(Default::default())),
         row("craft: a device asks for the preview", |t| {
             t.app.view.settings.noticed.clear();
             let _ = t.app.session.sharing_mut().ask("192.168.1.20", &[]);
@@ -606,10 +606,10 @@ fn ok_does_its_job_and_a_closed_dialog_opens_again() {
 }
 
 /// A save refused because another program changed the file, answered in each way, while a device waits for the preview:
-/// each of the two questions gets its own answer.
+/// each of the two questions gets its own answer, and no text for programmers shows beside it.
 #[test]
 fn the_changed_on_disk_question_and_the_device_notice_each_get_their_answer() {
-    for button in ["Replace", "Save As…", "Cancel"] {
+    for button in ["Review…", "Replace", "Save As…", "Cancel"] {
         let dir = std::env::temp_dir().join(format!("glyphcraft-ui-changed-{}-{}", button.len(), std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -632,13 +632,20 @@ fn the_changed_on_disk_question_and_the_device_notice_each_get_their_answer() {
         send(&mut t, Msg::run("file.save", json!({})));
         t.frames(SETTLE);
         assert!(shows(&t), "the save asks: {}", t.app.status);
+        assert!(!t.app.status.contains("changed on disk"), "the question says it: {}", t.app.status);
         assert!(t.app.session.sharing_mut().ask("192.168.1.20", &[]));
         t.frames(SETTLE);
         press(&mut t, button);
         assert_eq!(width(&path), if button == "Replace" { 777.0 } else { 1234.0 }, "{button}: {}", t.app.status);
         assert_eq!(elsewhere.exists(), button == "Save As…", "{button}: {}", t.app.status);
-        assert_eq!(t.app.session.active().unwrap().modified(), button == "Cancel", "{button}: {}", t.app.status);
+        assert_eq!(t.app.session.active().unwrap().modified(), matches!(button, "Cancel" | "Review…"), "{button}: {}", t.app.status);
         assert_eq!(t.app.view.changed_on_disk, None, "{button}");
+        let external = &t.app.view.extensions.external;
+        assert_eq!((external.open, external.reviewing), (button == "Review…", button == "Review…"), "{button}");
+        if external.open {
+            assert!(!external.lines.is_empty(), "the other program's change is listed");
+            press(&mut t, "Reject All");
+        }
 
         assert!(shows(&t), "{button}: the device is asked about next");
         press(&mut t, "Accept");
