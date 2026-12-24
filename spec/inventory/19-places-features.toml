@@ -6,7 +6,7 @@
 id = "places.features.list"
 area = "ui-chrome"
 milestone = "M5"
-summary = "The left pane of Features lists every feature of the font with its name, its tag, a few letters it changes and a switch, then shared code and lists of letters, each under a title that folds them, then the features the font has the shapes for and does not have, each added with one press. While nothing is chosen the first feature is, also in a font with shared code before it."
+summary = "The left pane of Features lists every feature of the font with its name, its tag, a few letters it changes and a switch, then shared code and lists of letters, each under a title that folds them, then the features the font has the shapes for and does not have, each added with one press. While nothing is chosen the first feature is, also in a font with shared code before it. A name the row has no room for is in its hint. Escape with nothing open stays in Features."
 ref = "docs/ui-places.md"
 status = "inferred"
 
@@ -31,7 +31,7 @@ status = "inferred"
 id = "places.features.make"
 area = "ui-chrome"
 milestone = "M5"
-summary = "A rule is made by choosing what it does (another form, several letters become one, one becomes several, a choice of forms, only beside certain letters, not here) and typing its letters or pressing them in the grid. The place offers ways to finish it with letters the font has, by their names, and a rule for every letter with a form of one ending. Letters that join are typed plainly and stand in the rule with the form they have beside each other. The line shows the rule at work before it is kept; keeping it is one undo step."
+summary = "A rule is made by choosing what it does (another form, several letters become one, one becomes several, a choice of forms, only beside certain letters, not here) and typing its letters or pressing them in the grid. The place offers ways to finish it with letters the font has, by their names, and a rule for every letter with a form of one ending. Letters that join are typed plainly and stand in the rule with the form they have beside each other. The line shows the rule at work before it is kept; keeping it is one undo step. Choosing what it does gives the first empty field the keyboard. A word is the name of a letter where it joins names or has an ending (f_i, a.alt) and wherever several letters become one; one that could be letters too is offered in the other reading. When the font has f_i or f_l and no fi or fl, Standard Ligatures says that the letter would be on by default under the name of its character and renames it with one press: the references follow, and the features the app writes are brought up to date in the same step."
 ref = "docs/ui-places.md"
 status = "inferred"
 guesses = ["The rule is tried on a copy of the font a quarter of a second after the last change of it.", "Forms are offered for names that continue the letter's name behind a dot, joined letters for names built of the parts with or without underscores."]

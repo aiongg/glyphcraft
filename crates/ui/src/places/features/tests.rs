@@ -415,3 +415,57 @@ fn a_right_click_turns_several_off_at_once_and_the_search_finds_by_any_name() {
         assert_eq!(rows.into_iter().filter(|(_, n)| *n > 0).map(|(row, _)| row).collect::<Vec<_>>(), [found], "{text}");
     }
 }
+
+/// The window in Features with letters that join and an empty Standard Ligatures.
+fn ligatures() -> TestApp {
+    let mut t = started();
+    for (name, code) in [("f", Some("0066")), ("i", Some("0069")), ("underscore", Some("005F")), ("f_i", None)] {
+        add_letter(&mut t.app.session, name, code);
+    }
+    run(&mut t, "font.features.addFeature", json!({"tag": "liga", "code": ""}));
+    go(&mut t, json!({"place": "features"}));
+    t
+}
+
+#[test]
+fn a_feature_typed_by_its_tag_is_the_one_that_is_added() {
+    let mut t = started();
+    go(&mut t, json!({"place": "features"}));
+    press(&mut t, "Add a feature");
+    enter(&mut t, "Search features", "liga");
+    t.frames(3);
+    let names: Vec<String> = t.app.session.font().unwrap().features.features.iter().map(|f| f.name.clone()).collect();
+    assert_eq!(names, ["liga"]);
+}
+
+/// The kind of rule gives its first field the keyboard, and a letter is typed there by its name.
+#[test]
+fn a_ligature_is_made_by_typing_its_letters_and_its_name() {
+    let mut t = ligatures();
+    press(&mut t, "Make a rule");
+    press(&mut t, "Several letters become one");
+    t.ok("ui.text", json!({"text": "fi"}));
+    t.frames(3);
+    set(&mut t, TO, "f_i");
+    press(&mut t, "Keep the rule");
+    assert!(code(&t).contains("sub f i by f_i;"), "{}", code(&t));
+}
+
+#[test]
+fn a_joined_letter_gets_the_name_standard_ligatures_go_by_in_one_step() {
+    let mut t = ligatures();
+    let before = steps(&t);
+    press(&mut t, "Rename to fi");
+    let font = t.app.session.font().unwrap();
+    assert!(font.glyph("fi").is_some() && font.glyph("f_i").is_none());
+    let liga = &font.features.features[0];
+    assert!(liga.automatic && liga.code.contains("sub f i by fi;"), "{}", liga.code);
+    assert_eq!((steps(&t), count(&mut t, "Rename to")), (before + 1, 0));
+}
+
+#[test]
+fn escape_with_nothing_open_stays_in_features() {
+    let mut t = feature("ss01", "sub n by o;");
+    key(&mut t, "Escape", json!({}));
+    assert!(comes(&mut t, "Make a rule"));
+}

@@ -1,10 +1,13 @@
 //! The chosen entry: its name, its rules as pictures and as code beside each other, what is wrong with it. A chosen rule
 //! is marked in the code, and the caret in the code chooses the rule it stands in.
 
+use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Align2, Layout, Rect, Ui, pos2, vec2};
+use glyphcraft_model::Features;
 use serde_json::{Value, json};
 
+use super::due;
 use super::files::{Filed, unnamed};
 use super::line::title_of;
 use super::rules::paragraph;
@@ -13,10 +16,12 @@ use super::{FeaturesPlace, FeaturesWords, SIDE, fill};
 use crate::app::models::font_features::{DiagnosticModel, EntryPane, FeaturesModel};
 use crate::panels::font_info::code_editor::{self, Room};
 use crate::places::PlaceCx;
+use crate::places::glyphs::data::STANDARD;
 use crate::places::kit::{self, lay_line, say};
 use crate::places::proof::effects;
+use crate::places::shared::doc::Doc;
 use crate::places::tokens::{Look, bold, font, gap, size};
-use crate::shell::font_info_tabs::{EntryKind, select_entries};
+use crate::shell::font_info_tabs::{EntryKey, EntryKind, select_entries};
 
 /// The width of the switch that shows the code.
 const CODE: f32 = 56.0;
@@ -62,6 +67,15 @@ impl FeaturesPlace {
         if entry.stylistic_set {
             let row = Rect::from_min_max(pos2(inside.left(), top), pos2(inside.right(), top + NAME));
             apps_name(ui, entry, row, cx, &rule_words);
+            top = row.bottom();
+        }
+        for (joined, single) in misnamed(&cx.view.doc, entry) {
+            let row = Rect::from_min_max(pos2(inside.left(), top), pos2(inside.right(), top + NAME));
+            if rename_row(ui, row, (joined, single.as_str()), &words) {
+                self.rules.cancel();
+                let command = renamed(&cx.view.doc.font.features, &entry.key, (joined, single.as_str()), &words);
+                cx.edit(command);
+            }
             top = row.bottom();
         }
 
@@ -219,6 +233,48 @@ impl FeaturesPlace {
             cx.run("font.features.updateEntry", Value::Object(key.params()));
         }
     }
+}
+
+/// The joined letters that Standard Ligatures would have under the name of their character, each with that name: the font
+/// has them as `f_i` and has no `fi`, and the code of `entry` does not use them.
+fn misnamed(doc: &Doc, entry: &EntryPane) -> Vec<(&'static str, String)> {
+    if entry.key.kind != EntryKind::Feature || entry.key.name != "liga" {
+        return Vec::new();
+    }
+    let used = |name: &str| entry.code.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '-'))).any(|word| word == name);
+    let single = |(joined, sign): &(&'static str, char)| {
+        let single = joined.replace('_', "");
+        let taken = doc.font.glyph(&single).is_some() || doc.letter(*sign).is_some_and(|name| **name != **joined);
+        (doc.font.glyph(joined).is_some() && !taken && !used(*joined)).then_some((*joined, single))
+    };
+    STANDARD.iter().filter_map(single).collect()
+}
+
+/// Says under which name `joined` would be on by itself, with the button that gives it that name; whether it was pressed.
+fn rename_row(ui: &mut Ui, row: Rect, (joined, single): (&str, &str), words: &FeaturesWords) -> bool {
+    let with = |text: &str| fill(&fill(text, "joined", joined), "single", single);
+    kit::part(ui, row, ("rename", joined), Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = gap::M;
+        let pressed = kit::button(ui, &with(words.rename.as_str()), false, true).clicked();
+        let room = ui.available_rect_before_wrap();
+        lay_line(ui, room.left_center(), &with(words.by_name.as_str()), font(size::TEXT), Look::of(ui).quiet, room.width());
+        pressed
+    })
+}
+
+/// Gives the letter `joined` the name `single` and brings what the app writes up to date, in one step. Standard Ligatures
+/// without code of its own is written by the app from then on.
+fn renamed(features: &Features, liga: &EntryKey, (joined, single): (&str, &str), words: &FeaturesWords) -> CommandRef {
+    let step = |command: &str, params: Value| json!({ "command": command, "params": params });
+    let mut steps = vec![step("glyph.rename", json!({ "glyph": joined, "newName": single, "updateFeatureCode": true }))];
+    let empty = liga.snippet(features).is_some_and(|entry| !entry.automatic && entry.code.trim().is_empty());
+    if empty {
+        steps.push(step("font.features.setAutomatic", liga.with(&[("automatic", json!(true))])));
+    }
+    if empty || features.prefixes.iter().chain(&features.classes).chain(&features.features).any(|entry| entry.automatic) {
+        steps.push(step(due::UPDATE, due::params()));
+    }
+    CommandRef::with_params("command.batch", json!({ "label": fill(words.rename.as_str(), "single", single), "steps": steps }))
 }
 
 /// The name of a stylistic set in the menus of apps: a field for the one every language falls back on.

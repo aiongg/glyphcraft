@@ -44,6 +44,8 @@ const CHIP: f32 = 30.0;
 /// Letters drawn of a slot, and languages listed.
 const FEW: usize = 4;
 const LANGUAGES: usize = 80;
+/// How many passes a slot is given the keyboard for.
+const WISH: u8 = 6;
 /// Most numbered sets a font can have.
 const SETS: usize = 20;
 
@@ -71,6 +73,8 @@ pub struct Make {
     offered: Option<(Vec<Item>, String)>,
     /// A slot had the keyboard in the last pass.
     typing: bool,
+    /// The slot that is to have the keyboard, and for how many passes more.
+    wish: Option<((Part, usize), u8)>,
 }
 
 impl Make {
@@ -89,6 +93,7 @@ impl Make {
             refused: None,
             offered: None,
             typing: false,
+            wish: None,
         }
     }
 
@@ -139,6 +144,10 @@ impl Make {
             for at in 0..self.draft.slots(part).len() {
                 typing |= self.slot(ui, part, at, cx, words);
             }
+        }
+        self.wish = self.wish.and_then(|(slot, left)| Some((slot, left.checked_sub(1)?)));
+        if self.wish.is_some() {
+            ui.ctx().request_repaint();
         }
         let enter = ui.input(|i| i.key_pressed(Key::Enter)) && (typing || self.typing);
         self.typing = typing;
@@ -192,7 +201,7 @@ impl Make {
         }
         let Some(want) = want else {
             let says = match lack {
-                Some(Lack::Result | Lack::Parts) => words.lacks_form.as_str().to_string(),
+                Some(Lack::Result | Lack::Parts | Lack::One) => words.lacks_form.as_str().to_string(),
                 Some(Lack::Beside) => words.lacks_beside.as_str().to_string(),
                 Some(Lack::Count(from, to)) => format!("{from} → {to}"),
                 Some(Lack::Unknown(letter)) => fill(words.lacks_glyph.as_str(), "letter", letter),
@@ -227,6 +236,7 @@ impl Make {
         let width = ui.available_width();
         if let Some((what, beside)) = kit::pick(ui, words.kind.as_str(), &now, &kinds, width) {
             self.draft.turn(what, beside);
+            self.wish = self.draft.free().map(|slot| (slot, WISH));
         }
     }
 
@@ -240,6 +250,7 @@ impl Make {
             Part::Results => words.becomes.as_str(),
         };
         let to_left = self.draft.to_left;
+        let take = self.wish.is_some_and(|(slot, _)| slot == (part, at));
         let Some(slot) = self.draft.slots_mut(part).get_mut(at) else { return false };
         let wide = ui.available_width();
         let top = ui.allocate_space(vec2(wide, size::line(CAPTION))).1;
@@ -255,10 +266,19 @@ impl Make {
             kit::icon::paint(ui.painter(), end, Icon::Close, size::icon(), look.icon);
             clear = response.on_hover_text(words.clear.as_str()).clicked();
         } else {
-            has = kit::find(ui, field, cx.slot.with(("edit rule", part, at)), caption, &mut slot.text, false).has_focus;
+            has = kit::find(ui, field, cx.slot.with(("edit rule", part, at)), caption, &mut slot.text, take).has_focus;
+            if has && take {
+                self.wish = None;
+            }
         }
         if clear {
-            *slot = Slot { run: slot.run, ..Slot::default() };
+            *slot = Slot { run: slot.run, one: slot.one, ..Slot::default() };
+        }
+        if let Some(other) = slot.other_reading(&cx.view.doc) {
+            let either = Env::of(ui).words::<RuleWords>().either.as_str().to_string();
+            if ui.push_id(("other reading", part, at), |ui| kit::button(ui, &format!("{either} {}", other.says), false, true)).inner.clicked() {
+                slot.text = other.text;
+            }
         }
         let shown = slot.shown(&cx.view.doc);
         if !shown.is_empty() {
@@ -292,9 +312,8 @@ impl Make {
         ui.add_space(gap::XS);
         let picked = kit::chips(ui, "forms", &cx.view, cx.ink, &chips, CHIP, |_| {});
         if let Some(offer) = picked.and_then(|name| offers.into_iter().find(|offer| offer.results.first() == Some(&name))) {
-            let run = self.draft.what == What::Split;
             self.told = tag_of_ending(&offer.label);
-            self.draft.results = vec![Slot::of(doc, &offer.results, run)];
+            self.draft.take(doc, &offer.results);
         }
     }
 
