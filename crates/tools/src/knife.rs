@@ -1,20 +1,32 @@
 //! The Knife tool (`E`, sharing its toolbar button with Erase): drag a straight line across
-//! outlines to cut them along it (`docs/spec/03a-edit-view-drawing.md` § 12). While the drag
-//! goes on the canvas draws the line; on release the tool runs `path.cutWithLine` once, which is
-//! one undo step, or with `Alt` held `path.cutWithLineInAllMasters`. A press that does not move past
-//! the drag threshold cuts nothing.
+//! outlines to cut them along it (`docs/spec/03a-edit-view-drawing.md` § 12). While the drag goes on the canvas draws the
+//! line with a dot at every crossing; the release is one undo step. A line that crosses nothing, and a press that does not
+//! move past the drag threshold, change nothing. With `Alt` held every master is cut.
+//!
+//! | The options bar says | A closed path crossed twice, an open one | A closed path crossed once |
+//! |---|---|---|
+//! | Cut Shape | `path.cutWithLine`: two shapes | `path.openAtLine`: opens there |
+//! | Open Path | `path.openAtLine` at every crossing | the same |
+//! | Add Nodes | `path.addNodesAtLine` at every crossing | the same |
 //!
 //! Locked paths, and paths outside the path focus, are left out of the cut: the pointer tools
 //! leave them alone.
 
-use glyphcraft_geom::Point;
+use glyphcraft_geom::{Point, line_crossings};
 use glyphcraft_model::Shape;
 use serde_json::{Value, json};
 
 use crate::event::{Key, KeyEvent, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
+use crate::options::Cut;
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
+use crate::scene::Scene;
 use crate::tool::{Context, Tool};
+
+/// Most crossings of one path, and most dots.
+const MOST: usize = 1000;
+/// Crossings of a path nearer to each other than this, in font units, are one.
+const SAME_PLACE: f64 = 0.5;
 
 #[derive(Clone, Copy, Debug)]
 struct Press {
@@ -27,6 +39,8 @@ struct Press {
 #[derive(Clone, Debug, Default)]
 pub struct KnifeTool {
     press: Option<Press>,
+    /// Where the line crosses paths.
+    dots: Vec<Point>,
 }
 
 impl Tool for KnifeTool {
@@ -40,6 +54,7 @@ impl Tool for KnifeTool {
         }
         match ev.kind {
             PointerKind::Down => {
+                self.dots.clear();
                 self.press = Some(Press { start: ev.pos, current: ev.pos, dragged: false });
                 Output::handled()
             }
@@ -49,11 +64,15 @@ impl Tool for KnifeTool {
                 if dist(cx.view.to_screen(p.start), cx.view.to_screen(ev.pos)) >= cx.settings.drag_threshold {
                     p.dragged = true;
                 }
+                if p.dragged {
+                    self.dots = Crossed::of(cx.scene, p.start, p.current).at;
+                }
                 Output::handled()
             }
             PointerKind::Up => {
+                self.dots.clear();
                 let Some(p) = self.press.take() else { return Output::default() };
-                if !p.dragged || p.start == ev.pos || cx.scene.locked {
+                if !p.dragged || p.start == ev.pos {
                     return Output::handled();
                 }
                 match cut(cx, p.start, ev.pos, ev.mods.alt) {
@@ -76,6 +95,7 @@ impl Tool for KnifeTool {
 
     fn cancel(&mut self) -> Output {
         self.press = None;
+        self.dots.clear();
         Output::default()
     }
 
@@ -85,37 +105,101 @@ impl Tool for KnifeTool {
 
     fn overlays(&self) -> Vec<Overlay> {
         match self.press {
-            Some(p) if p.dragged => vec![Overlay::Line { kind: OverlayKind::KnifeLine, from: p.start, to: p.current }],
+            Some(p) if p.dragged => {
+                let line = Overlay::Line { kind: OverlayKind::KnifeLine, from: p.start, to: p.current };
+                [line].into_iter().chain(self.dots.iter().map(|&at| Overlay::Marker { kind: OverlayKind::NewNode, at })).collect()
+            }
             _ => Vec::new(),
         }
     }
 }
 
-/// `path.cutWithLine` from `from` to `to` on the scene's layer, with `all` in all masters. When some paths are locked or
-/// outside the focus, `shapes` names the others; `None` when no path may be cut.
+/// Where a line crosses the paths of a layer that may be cut.
+#[derive(Clone, Debug, Default)]
+struct Crossed {
+    /// The paths that fall into pieces, and the closed ones that are crossed once.
+    through: Vec<usize>,
+    once: Vec<usize>,
+    at: Vec<Point>,
+    /// The paths that may be cut, when some may not.
+    usable: Option<Vec<usize>>,
+}
+
+impl Crossed {
+    fn of(scene: &Scene, from: Point, to: Point) -> Self {
+        let mut out = Self::default();
+        if scene.locked {
+            return out;
+        }
+        let mut usable = Vec::new();
+        let mut left_out = false;
+        for (i, shape) in scene.layer.shapes.iter().enumerate() {
+            let Shape::Path(path) = shape else { continue };
+            if path.info.locked || !scene.shape_editable(i) {
+                left_out = true;
+                continue;
+            }
+            usable.push(i);
+            let mut own: Vec<Point> = Vec::new();
+            for crossing in line_crossings(&path.segments(), from, to, MOST) {
+                // A node on the line is the end of one segment and the start of the next.
+                if own.iter().all(|p| dist(*p, crossing.at) > SAME_PLACE) {
+                    own.push(crossing.at);
+                }
+            }
+            match own.len() {
+                0 => continue,
+                1 if path.closed => out.once.push(i),
+                _ => out.through.push(i),
+            }
+            let room = MOST.saturating_sub(out.at.len());
+            out.at.extend(own.into_iter().take(room));
+        }
+        out.usable = left_out.then_some(usable);
+        out
+    }
+}
+
+/// What the line from `from` to `to` does as the options bar says, with `all` in every master; `None` when it crosses
+/// nothing that may be cut.
 fn cut(cx: &Context<'_>, from: Point, to: Point, all: bool) -> Option<Invocation> {
-    let scene = cx.scene;
-    let paths: Vec<(usize, bool)> = scene
-        .layer
-        .shapes
-        .iter()
-        .enumerate()
-        .filter_map(|(i, shape)| match shape {
-            Shape::Path(path) => Some((i, !path.info.locked && scene.focus.as_ref().is_none_or(|f| f.contains(&i)))),
-            _ => None,
-        })
-        .collect();
-    let usable: Vec<usize> = paths.iter().filter(|(_, ok)| *ok).map(|(i, _)| *i).collect();
-    if usable.is_empty() {
+    let crossed = Crossed::of(cx.scene, from, to);
+    if crossed.at.is_empty() {
         return None;
     }
-    let mut params = scene.target();
-    params.insert("from".into(), json!([from.x, from.y]));
-    params.insert("to".into(), json!([to.x, to.y]));
-    if usable.len() < paths.len() {
-        params.insert("shapes".into(), json!(usable));
-    }
-    Some(Invocation::new(if all { "path.cutWithLineInAllMasters" } else { "path.cutWithLine" }, Value::Object(params)))
+    let line = |shapes: Option<&Vec<usize>>| {
+        let mut params = cx.scene.target();
+        params.insert("from".into(), json!([from.x, from.y]));
+        params.insert("to".into(), json!([to.x, to.y]));
+        if let Some(shapes) = shapes {
+            params.insert("shapes".into(), json!(shapes));
+        }
+        params
+    };
+    // These two take every master as a parameter, the cut through a shape is a command of its own.
+    let at_line = |id: &str, shapes: Option<&Vec<usize>>| {
+        let mut params = line(shapes);
+        if all {
+            params.insert("matchLayers".into(), json!(true));
+        }
+        Invocation::new(id, Value::Object(params))
+    };
+    let through = |shapes: Option<&Vec<usize>>| {
+        Invocation::new(if all { "path.cutWithLineInAllMasters" } else { "path.cutWithLine" }, Value::Object(line(shapes)))
+    };
+    let usable = crossed.usable.as_ref();
+    Some(match cx.settings.options.cut {
+        Cut::Open => at_line("path.openAtLine", usable),
+        Cut::Nodes => at_line("path.addNodesAtLine", usable),
+        Cut::Shape if crossed.once.is_empty() => through(usable),
+        Cut::Shape if crossed.through.is_empty() => at_line("path.openAtLine", usable),
+        Cut::Shape => {
+            // A path that opens at one place stays one path, so the places of the others hold.
+            let steps = [at_line("path.openAtLine", Some(&crossed.once)), through(Some(&crossed.through))];
+            let steps = steps.map(|step| json!({"command": step.id, "params": step.params}));
+            Invocation::new("command.batch", json!({"label": "Cut", "steps": steps}))
+        }
+    })
 }
 
 #[cfg(test)]
@@ -152,7 +236,13 @@ mod tests {
         let mut knife = KnifeTool::default();
         assert!(pointer(&mut knife, &layer, PointerKind::Down, 50.0, -20.0).actions.is_empty());
         assert!(pointer(&mut knife, &layer, PointerKind::Drag, 50.0, 40.0).actions.is_empty());
-        assert_eq!(knife.overlays(), vec![Overlay::Line { kind: OverlayKind::KnifeLine, from: Point::new(50.0, -20.0), to: Point::new(50.0, 40.0) }]);
+        let line = Overlay::Line { kind: OverlayKind::KnifeLine, from: Point::new(50.0, -20.0), to: Point::new(50.0, 40.0) };
+        let shown = knife.overlays();
+        assert_eq!((shown.len(), shown.first()), (2, Some(&line)));
+        assert!(
+            matches!(shown.last(), Some(Overlay::Marker { kind: OverlayKind::NewNode, at }) if dist(*at, Point::new(50.0, 0.0)) < 1e-6),
+            "{shown:?}"
+        );
         let out = pointer(&mut knife, &layer, PointerKind::Up, 50.0, 120.0);
         let expected = json!({"glyph": "A", "layer": "m01", "from": [50.0, -20.0], "to": [50.0, 120.0], "shapes": [0]});
         assert_eq!(out.actions, vec![Action::Run { invocation: Invocation::new("path.cutWithLine", expected) }], "the locked path is left out");
@@ -162,6 +252,37 @@ mod tests {
         pointer(&mut knife, &layer, PointerKind::Drag, 50.0, 40.0);
         let out = pointer_with(&mut knife, &layer, PointerKind::Up, 50.0, 120.0, Modifiers { alt: true, ..Modifiers::NONE });
         assert!(matches!(&out.actions[..], [Action::Run { invocation }] if invocation.id == "path.cutWithLineInAllMasters"), "Alt: {out:?}");
+    }
+
+    /// What a drag from the first point to the second runs.
+    fn ran(layer: &Layer, cut: Cut, from: (f64, f64), to: (f64, f64)) -> Option<Invocation> {
+        let scene = Scene::new("A", "m01", layer);
+        let selection = Selection::new();
+        let options = crate::ToolOptions { cut, ..Default::default() };
+        let cx =
+            Context { scene: &scene, view: View::default(), selection: &selection, settings: ToolSettings { options, ..ToolSettings::default() } };
+        let mut knife = KnifeTool::default();
+        knife.pointer(&cx, &PointerEvent::new(PointerKind::Down, from.0, from.1, Modifiers::NONE));
+        knife.pointer(&cx, &PointerEvent::new(PointerKind::Drag, to.0, to.1, Modifiers::NONE));
+        let out = knife.pointer(&cx, &PointerEvent::new(PointerKind::Up, to.0, to.1, Modifiers::NONE));
+        out.actions.into_iter().find_map(|a| if let Action::Run { invocation } = a { Some(invocation) } else { None })
+    }
+
+    #[test]
+    fn the_bar_says_what_a_crossing_does_and_a_path_crossed_once_opens() {
+        let mut layer = Layer::new("m01", 600.0);
+        layer.shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
+        layer.shapes.push(Shape::Path(Path::rect(200.0, 0.0, 300.0, 100.0)));
+        let id = |cut: Cut, to: f64| ran(&layer, cut, (-20.0, 50.0), (to, 50.0)).map(|i| i.id);
+        assert_eq!(id(Cut::Shape, 120.0).as_deref(), Some("path.cutWithLine"));
+        assert_eq!(id(Cut::Shape, 50.0).as_deref(), Some("path.openAtLine"));
+        assert_eq!(id(Cut::Open, 120.0).as_deref(), Some("path.openAtLine"));
+        assert_eq!(id(Cut::Nodes, 50.0).as_deref(), Some("path.addNodesAtLine"));
+        assert_eq!(id(Cut::Shape, -5.0), None, "nothing is crossed");
+        // Through the first shape and into the second.
+        let both = ran(&layer, Cut::Shape, (-20.0, 50.0), (250.0, 50.0)).map(|i| i.params);
+        let shapes = |at: &str| both.as_ref().and_then(|p| p.pointer(at)).cloned();
+        assert_eq!((shapes("/steps/0/params/shapes"), shapes("/steps/1/params/shapes")), (Some(json!([1])), Some(json!([0]))));
     }
 
     #[test]

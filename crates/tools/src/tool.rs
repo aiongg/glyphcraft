@@ -53,6 +53,8 @@ pub struct ToolSettings {
     /// Where the canvas has rulers: a guide dragged by its line moves instead of turning, and one dragged back onto
     /// its ruler is taken out.
     pub rulers: Option<Rulers>,
+    /// What the options bar sets for the tool.
+    pub options: crate::options::ToolOptions,
 }
 
 /// The inner edges of the rulers at the left and at the top of the canvas, in screen points.
@@ -89,6 +91,7 @@ impl Default for ToolSettings {
             event_time: None,
             drag_follows: false,
             rulers: None,
+            options: Default::default(),
         }
     }
 }
@@ -179,6 +182,7 @@ pub const TOOLS: &[ToolInfo] = &[
     ToolInfo { id: "select", label: "Select", shortcut: "V", group: "select" },
     ToolInfo { id: "lasso", label: "Lasso Select", shortcut: "V", group: "select" },
     ToolInfo { id: crate::all_layers::ID, label: "Select All Layers", shortcut: "V", group: "select" },
+    ToolInfo { id: "convert", label: "Convert Node", shortcut: "", group: "" },
     ToolInfo { id: "draw", label: "Draw", shortcut: "P", group: "" },
     ToolInfo { id: "pencil", label: "Pencil", shortcut: "B", group: "pencil" },
     ToolInfo { id: "pixel", label: "Pixel", shortcut: "X", group: "pencil" },
@@ -215,6 +219,7 @@ pub fn make_tool(id: &str) -> Option<Box<dyn Tool>> {
         "text" => Box::new(crate::text::TextTool),
         "hand" => Box::new(HandTool::default()),
         "zoom" => Box::new(ZoomTool::default()),
+        "convert" => Box::new(crate::convert::ConvertTool::default()),
         "draw" => Box::new(DrawTool::default()),
         "pencil" => Box::new(PencilTool::default()),
         "pixel" => Box::new(crate::pixel::PixelTool::default()),
