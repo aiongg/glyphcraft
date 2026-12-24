@@ -213,6 +213,7 @@ impl Checks {
         self.plain = Some(Env::of(ui).words::<PlainWords>());
         self.keep(ui.ctx(), cx, files);
         let (key, list) = self.list(cx);
+        self.attempt_alone(ui.ctx(), cx, &key, &list);
         let laid = (ui.available_width(), key);
         if self.laid.as_ref() != Some(&laid) {
             self.heights.clear();
@@ -351,11 +352,11 @@ impl Checks {
         }
         ui.push_id(("fault", &key), |ui| {
             self.kind(ui, words, row, acts);
-            if row.fixable > 0 && row.kind.left_alone() && self.tried(cx).is_some() {
+            if let Some(why) = self.left_out(row, words, cx) {
                 let look = Look::of(ui);
                 let left = size::icon() + gap::S;
                 let wide = ui.available_width();
-                let galley = ui.painter().layout(words.left_alone.as_str().to_string(), font(size::SMALL), look.quiet, wide - left);
+                let galley = ui.painter().layout(why.to_string(), font(size::SMALL), look.quiet, wide - left);
                 let rect = ui.allocate_space(vec2(wide, galley.size().y + gap::XS)).1;
                 ui.painter().galley(rect.min + vec2(left, 0.0), galley, look.quiet);
             }
@@ -381,9 +382,9 @@ impl Checks {
         }
         kit::controls::focus_ring(ui, &response, rect, look);
         let mut right = rect.right() - gap::XS;
-        if row.fixable > 0 {
-            let text =
-                if blending::UNMATCHED.contains(&kind.check.as_str()) { blending::name(ui, row.fixable) } else { words.fix.as_str().to_string() };
+        let fixable = self.fixable(row);
+        if fixable > 0 {
+            let text = if blending::UNMATCHED.contains(&kind.check.as_str()) { blending::name(ui, fixable) } else { words.fix.as_str().to_string() };
             let wide = lay(ui.painter(), &text, bold(size::SMALL), look.hold).size().x + 2.0 * gap::S;
             let at = Rect::from_min_max(pos2(right - wide, rect.top() + 2.0), pos2(right, rect.bottom() - 2.0));
             let fix = kit::press(ui, at, ui.scope_id().with("fix"), &format!("{text}, {label}"), ready);
@@ -407,7 +408,7 @@ impl Checks {
         let text = if row.ignored() || !ready { look.pale } else { look.text };
         kit::text::lay_line(ui, pos2(left, rect.center().y), label, font(size::TEXT), text, right - left);
         let mut choices = Vec::new();
-        if row.fixable > 0 && ready {
+        if fixable > 0 && ready {
             choices.push(Entry::new(Pick::FixAll, words.fix.as_str().to_string()));
         }
         if row.count > 0 {
@@ -468,7 +469,10 @@ impl Checks {
             let mut choices = vec![Entry::new(Pick::Go, words.go.as_str().to_string())];
             // A repair and an entry of the ignored name a letter; of pairs they take the whole kind.
             let single = kind.about == About::Letters;
-            if single && letter.fixable > 0 && !gone {
+            let repaired = self
+                .alone(kind)
+                .is_none_or(|(alone, _)| alone.font.is_some() && alone.letters.as_ref().is_none_or(|letters| letters.contains(&*letter.name)));
+            if single && letter.fixable > 0 && repaired && !gone {
                 choices.push(Entry::new(Pick::Fix, words.fix.as_str().to_string()));
             }
             if single {

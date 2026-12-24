@@ -59,7 +59,7 @@ craft::ui::words! {
         kern_groups: "glyphcraftFaults.kernGroups" = "Letters in two kerning groups";
         kern_groups_do: "glyphcraftFaults.kernGroupsDo" = "Only one of the groups counts for the letter. Take it out of the other.";
         code: "glyphcraftFaults.code" = "Feature code names a missing letter";
-        code_do: "glyphcraftFaults.codeDo" = "The features can't be made, so no file can be written. Add the letter, or take its name out of the code.";
+        code_do: "glyphcraftFaults.codeDo" = "The features can't be made, so no file can be written. Add the letter, or take its name out of the code. Press to see the place.";
     }
 }
 

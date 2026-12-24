@@ -11,6 +11,7 @@ use serde_json::json;
 
 use crate::places::testing::{element, found, go, press, rect, started, steps};
 use crate::shell::dock::PanelId;
+use crate::shell::font_info_tabs::{EntryKey, EntryKind};
 use crate::testing::TestApp;
 
 /// A path that is open is left out of the files.
@@ -202,4 +203,25 @@ fn what_makes_no_file_wrong_has_no_sign_and_waits_in_a_folded_group() {
     assert!(found(&mut t, "Fix all").is_none(), "and nothing for Fix all, although the point could be taken out");
     press(&mut t, "Details");
     assert!(wait(&mut t, |t| found(t, &format!("{DETAIL}: 2")).is_some()));
+}
+
+/// Features opens at the entry with the fault, though another one was chosen there last, and its code shows the place.
+#[test]
+fn a_missing_letter_in_the_code_leads_to_its_line() {
+    let mut t = started();
+    for (tag, code) in [("ss01", "sub n by o;"), ("ss02", "sub h by o;\nsub n by nope;")] {
+        t.ok("engine.execute", json!({"command": "font.features.addFeature", "params": {"tag": tag, "code": code}}));
+    }
+    let index = |t: &TestApp, tag: &str| t.app.session.font().unwrap().features.features.iter().position(|e| e.name == tag).unwrap();
+    let key = |t: &TestApp, tag: &str| EntryKey { kind: EntryKind::Feature, name: tag.into(), index: index(t, tag) };
+    t.app.view.font_info.features.selected = vec![key(&t, "ss01")];
+    go(&mut t, json!({"place": "edit", "glyph": "n", "tool": "select"}));
+    open(&mut t);
+    assert!(wait(&mut t, |t| found(t, "Feature code names a missing letter").is_some()));
+    press(&mut t, "Feature code names a missing letter");
+    t.frames(8);
+    assert_eq!(t.app.places.as_ref().unwrap().first.place, "features");
+    let view = &t.app.view.font_info.features;
+    assert_eq!(view.selected, [key(&t, "ss02")]);
+    assert!(view.jump.is_none(), "the code showed and took the place");
 }

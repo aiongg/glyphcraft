@@ -254,16 +254,18 @@ pub struct SourceFileIssue {
     pub message: String,
 }
 
-/// A glyph the source's feature code names that the compiled font will not have.
+/// A glyph the source's feature code names and the compiler refuses, because the font will not have it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UndefinedFeatureGlyph {
     pub glyph: String,
     /// `prefix`, `class` or `feature`.
     pub kind: &'static str,
-    /// The entry's name.
+    /// The entry's name, and its place in its group.
     pub entry: String,
-    /// The line of the entry's code, from 1: where the entry first names it.
+    pub index: usize,
+    /// The line of the entry's code, from 1, and the bytes: where the entry first names it.
     pub line: usize,
+    pub span: std::ops::Range<usize>,
     /// The source has the glyph, but it does not export.
     pub not_exported: bool,
 }
@@ -387,8 +389,8 @@ pub trait AuditServices {
         }))
     }
 
-    /// The glyphs the enabled feature code of `font` names that do not exist or do not export,
-    /// once for each name and entry. Unavailable when part of the code cannot be read.
+    /// The glyphs the enabled feature code of `font` names and the compiler refuses, because they do not exist or do not
+    /// export, once for each name and entry. Unavailable when part of the code cannot be read.
     fn undefined_feature_glyphs(&self, font: &Font) -> Result<Vec<UndefinedFeatureGlyph>, Unavailable> {
         let _ = font;
         Err(Unavailable::new("the feature code cannot be read here"))
