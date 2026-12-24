@@ -276,6 +276,8 @@ held hint or instruction, as it does with the curve of a point under Curve inter
 
 **The options bar** (`edit/bar.rs`) has the options of the tool at the left, which scroll sideways in a narrow window, and
 at the right the same five buttons for every tool: Edit All Masters, Show Stems, Snap to Grid, Snap to Outlines, the eye.
+They are settings of the window. Snap to Grid is off: every command rounds to the grid of the font (`common::grid`), which
+is set in Font Info.
 A tool writes its part in `Tool::options` with the parts of `bar.rs`; those of the drawing tools are in `outline/bars.rs`.
 What a drawing tool reads from the bar is a field of `ToolOptions` (`tools/src/options.rs`), set by the command
 `tool.options` without an undo step.
