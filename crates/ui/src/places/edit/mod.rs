@@ -1878,7 +1878,7 @@ impl Place for Edit {
         let escape = if self.leads_back(cx) {
             // The window says so.
             None
-        } else if self.on != 0 || self.button != "select" || cx.way_back().is_some() {
+        } else if self.button != "select" {
             Some(&words.select)
         } else if self.canvas.stack.strip().is_some() && cx.app.tools.selection.is_empty() {
             Some(&words.close)
@@ -1927,14 +1927,6 @@ impl Place for Edit {
             return true;
         }
         match press.key {
-            Key::Escape if self.leads_back(cx) => false,
-            Key::Escape if self.on != 0 || cx.way_back().is_some() => {
-                self.late = true;
-                if let Some(button) = TOOLS.first().and_then(|tool| tool.buttons.first()) {
-                    self.choose(button.id, cx);
-                }
-                true
-            }
             Key::Escape => self.let_go(cx),
             Key::Slash if !types && press.mods == Modifiers::NONE => {
                 self.letters.focus_find = true;
@@ -1949,9 +1941,15 @@ impl Place for Edit {
     }
 
     fn let_go(&mut self, cx: &mut PlaceCx<'_>) -> bool {
-        // The canvas hears Escape before [`Place::key`] does.
+        // Escape comes here from the canvas, which hears it first, and from [`Place::key`]. [`Place::keys`] says what it does.
         if self.leads_back(cx) {
             return false;
+        }
+        // Also where the canvas selects with the tool, as with Lasso, or shows no letter to draw.
+        if self.button != "select" {
+            self.late = true;
+            self.choose("select", cx);
+            return true;
         }
         let selection = &mut cx.old_window().tools.selection;
         if !selection.is_empty() {

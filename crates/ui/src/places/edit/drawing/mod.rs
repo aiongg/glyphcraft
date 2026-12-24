@@ -44,7 +44,7 @@ use self::numbers::{Edited, Typing};
 use super::held::Held;
 use super::layers::{self, Layers};
 use crate::app::timing::time;
-use crate::app::{GlyphCraftApp, Msg, ViewMsg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas;
 use crate::canvas::camera::Camera;
 use crate::canvas::text;
@@ -511,26 +511,15 @@ fn show_alone(cx: &mut PlaceCx<'_>, held: &str) {
 /// and then goes back to the place that led here, else to all letters. Edit without such a place stays, and lets go of the
 /// letter.
 pub fn escape(app: &mut GlyphCraftApp) -> Result<(), String> {
-    let (mut second, mut hints) = (false, false);
+    let mut second = false;
     if let Some(mut places) = app.places.take() {
         let press = Press { key: Key::Escape, mods: Modifiers::NONE, repeat: false, text: None };
         let closed = crate::places::frame::panels::key(&mut places, app, press);
         second = places.on_second && places.second.is_some();
-        let slot = places.active();
-        hints = slot.place == super::DEF.id && slot.made.get(slot.place).is_some_and(|made| made.held_tool() == "hint");
         app.places = Some(places);
         if closed {
             return Ok(());
         }
-    }
-    if !peeks::selects(app.view.tool) {
-        let tool = peeks::select_tool(app.view.display.match_when_editing);
-        return app.apply_msg(Msg::View(ViewMsg::SelectTool(tool)));
-    }
-    // Under the PostScript hints of Edit the canvas selects: that tool is put down like the others.
-    if hints {
-        let go = json!({ "place": super::DEF.id, "second": second, "tool": "select" });
-        return app.apply_msg(Msg::Shell(CommandRef::with_params("places.go", go)));
     }
     let mut to = crate::places::glyphs::DEF.id;
     if let Some(mut places) = app.places.take() {
