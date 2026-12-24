@@ -36,13 +36,12 @@ use egui::{Align2, Id, Key, Layout, Modifiers, Painter, Rect, Response, Ui};
 use glyphcraft_tools::Selection;
 use serde_json::{Value, json};
 
-pub use self::rules::BAND as RULER;
-
 use self::behind::Behind;
 use self::numbers::{Edited, Typing};
 use self::word::{Around, Word};
 use super::kit::{self, Hint};
 use super::shared::letters::Letters;
+use super::shared::pan::{self, Move};
 use super::shared::store::View;
 use super::shared::weights::Weight;
 use super::tokens::{Look, font, size};
@@ -311,20 +310,20 @@ impl Draw {
 }
 
 impl Draw {
-    /// What stands on the paper over the canvas: the rulers, the numbers and the thickness of the strokes. They can be
-    /// pressed while a Select tool is on; the other tools draw there.
-    fn on_top(&mut self, ui: &mut Ui, room: Rect, cx: &mut PlaceCx<'_>) {
+    /// What stands at the letter over the canvas: the numbers and the thickness of the strokes. They can be pressed while a
+    /// Select tool is on; the other tools draw there. Returns what they say.
+    fn on_top(&mut self, ui: &mut Ui, room: Rect, cx: &mut PlaceCx<'_>) -> Option<Edited> {
         let em = cx.view.em();
         let app = cx.old_window();
         let free = bar::selects(app.view.tool);
-        let Some(top) = app.models.canvas.glyph.as_ref().map(|g| g.ascender) else { return };
+        let top = app.models.canvas.glyph.as_ref().map(|g| g.ascender)?;
         let camera = Camera::new(app.view.canvas, top);
-        let Some(edited) = Edited::of(app, em) else { return };
+        let edited = Edited::of(app, em)?;
         if self.stems {
             self.stems(ui, cx, &edited, &camera, free);
         }
         self.numbers(ui, room, cx, &edited, &camera, free && !edited.beside);
-        self.over |= self.rulers(ui, room, cx, &edited, &camera);
+        Some(edited)
     }
 }
 
@@ -405,8 +404,11 @@ impl Place for Draw {
             // The window gives the keyboard to the paper; in Draw the canvas on it reads the keys.
             let _ = focus::request(ui.ctx(), FocusTarget::Id(id));
         }
+        let edited = if self.clean || self.types { None } else { self.on_top(ui, room, cx) };
+        if !self.clean {
+            self.over |= self.rulers(ui, room, cx, edited.as_ref());
+        }
         if !(self.clean || self.types) {
-            self.on_top(ui, room, cx);
             self.tell_locked(ui, room, cx);
         }
         if !self.over
@@ -429,6 +431,7 @@ impl Place for Draw {
         if self.types {
             return vec![Hint::new(words.key_type.as_str(), words.key_type_does.as_str()), Hint::new("Esc", words.key_draw.as_str())];
         }
+        let hand = Hint::new(Env::of(ui).words::<pan::PanWords>().drag.as_str(), words.hand.as_str());
         vec![
             Hint::new("\u{2190} \u{2192} \u{2191} \u{2193}", words.key_nudge.as_str()),
             Hint::new("Shift", "\u{d7}10"),
@@ -436,6 +439,7 @@ impl Place for Draw {
             Hint::new("M B W U", words.key_behind.as_str()),
             Hint::new(words.key_more_keys.as_str(), words.key_more.as_str()),
             Hint::new("Space", words.key_clean.as_str()),
+            hand,
             Hint::new("S", words.key_space.as_str()),
             Hint::new("K", words.key_kern.as_str()),
         ]
@@ -480,6 +484,15 @@ impl Place for Draw {
             cx.hold_weight(weight);
         }
         self.at_layer = Some((held, layer.to_string()));
+    }
+
+    /// The usual view is the letter in the middle, as large as the paper has room for; the canvas zooms by itself.
+    fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> bool {
+        if what == Move::Back {
+            self.fitted = None;
+            self.centre = WAIT;
+        }
+        what == Move::Back
     }
 
     fn settle(&mut self) {

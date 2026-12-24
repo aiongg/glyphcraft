@@ -1,0 +1,18 @@
+# Source: GlyphCraft's own window design (docs/ui-places.md); the reference has no counterpart.
+# Date:   2026-12-24
+
+[[behavior]]
+id = "places.pan"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The letters of Draw, Marks and Weights move and zoom alike: two fingers or the wheel move them, Shift with the wheel sideways; a pinch, and the wheel with Cmd, Ctrl or Alt, zoom at the pointer; a drag with Space, with the hand tool (H) or with the middle button moves them and changes nothing. The view stays through edits, another weight and another letter, some of the letters always stays on the paper, and Cmd+0 goes back to the usual view. Numbers and handles go along."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.pages"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Proof, and the lists in the middle of Glyphs, Marks, Weights and Change, scroll as pages do: with two fingers, the wheel, and Page Up and Page Down. In Proof a pinch, the wheel with Cmd or Ctrl, and the zoom commands change the size of the page."
+ref = "docs/ui-places.md"
+status = "inferred"

@@ -7,8 +7,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_engine::cmd::font_view::{FONT_FILTERS, font_filters};
+use glyphcraft_engine::language_list::Entry;
 use glyphcraft_engine::settings::Reserved;
-use glyphcraft_glyphquery::{Filter, LanguageSet, default_filters};
+use glyphcraft_glyphquery::{Filter, default_filters};
 use glyphcraft_model::{Font, FontInfo};
 use serde_json::{Value, json};
 
@@ -26,6 +27,8 @@ use crate::places::shared::scripts::is_drawn;
 pub const MAX_WISHES: usize = 500;
 /// Most languages suggested in the left pane until the person chooses.
 pub const SUGGESTED: usize = 8;
+/// How many of them, in each script, stand there for having the most letters.
+const RICHEST: usize = 2;
 /// A language the font nearly has lacks at most one letter in this many.
 const NEARLY: usize = 6;
 /// Most letters a search shows.
@@ -183,6 +186,8 @@ impl Facts {
 pub struct Cover {
     pub key: String,
     pub name: String,
+    /// How many people use it; 0 when nobody counted them.
+    pub speakers: u32,
     pub all: Vec<u32>,
     pub lack: Vec<u32>,
     /// How many of them are not drawn: not in the font, or empty there.
@@ -190,16 +195,23 @@ pub struct Cover {
 }
 
 /// How a language is named in what is kept: `latin/de`.
-pub fn key_of(set: &LanguageSet) -> String {
-    format!("{}/{}", set.script, set.id)
+pub fn key_of(language: &Entry) -> String {
+    format!("{}/{}", language.script, language.id)
 }
 
-fn cover(doc: &Doc, set: &LanguageSet, drawn: &HashSet<u32>) -> Cover {
+/// The language of a key without its script, region and variant: `latin/sw-KE` is `sw`. One the person added stands for
+/// itself.
+fn language_of(key: &str) -> &str {
+    let id = key.split_once('/').map_or(key, |(_, id)| id);
+    if id.starts_with("own-") { id } else { id.split('-').next().unwrap_or(id) }
+}
+
+fn cover(doc: &Doc, language: &Entry, drawn: &HashSet<u32>) -> Cover {
     let writes = |c: &u32| char::from_u32(*c).is_some_and(|c| !c.is_whitespace() && !c.is_control());
-    let all: Vec<u32> = set.characters.iter().copied().filter(writes).collect();
+    let all: Vec<u32> = language.characters.iter().copied().filter(writes).collect();
     let lack = all.iter().copied().filter(|c| char::from_u32(*c).is_none_or(|c| doc.letter(c).is_none())).collect();
     let undrawn = all.iter().filter(|c| !drawn.contains(c)).count();
-    Cover { key: key_of(set), name: set.name.clone(), all, lack, undrawn }
+    Cover { key: key_of(language), name: language.name.clone(), speakers: language.speakers, all, lack, undrawn }
 }
 
 /// The code points of the letters with something in them. A new font has letters, all of them empty.
@@ -207,9 +219,9 @@ pub fn drawn_in(font: &Font) -> HashSet<u32> {
     font.glyphs.iter().filter(|g| is_drawn(g)).flat_map(|g| g.unicodes.iter().copied()).collect()
 }
 
-/// What the font has of each of `sets`: the languages it nearly has first, the ones it has last.
-pub fn covers_of(doc: &Doc, sets: &[LanguageSet], drawn: &HashSet<u32>) -> Vec<Cover> {
-    let mut every: Vec<Cover> = sets.iter().map(|l| cover(doc, l, drawn)).filter(|c| !c.all.is_empty()).collect();
+/// What the font has of each of `languages`: those it nearly has first, the ones it has last.
+pub fn covers_of(doc: &Doc, languages: &[Entry], drawn: &HashSet<u32>) -> Vec<Cover> {
+    let mut every: Vec<Cover> = languages.iter().map(|l| cover(doc, l, drawn)).filter(|c| !c.all.is_empty()).collect();
     let place = |c: &Cover| match c.undrawn {
         0 => (2, 0),
         few if few.saturating_mul(2) < c.all.len() => (0, few),
@@ -229,22 +241,57 @@ struct Script<'a> {
 }
 
 impl<'a> Script<'a> {
-    /// One the font has, one it nearly has, and so on; the rest of the longer list ends it.
+    /// The language the font has that most people use, the [`RICHEST`] with more letters than that one, then one the font
+    /// nearly has, one it has, and so on; the rest of the longer list ends it.
     fn in_turn(mut self) -> Vec<&'a Cover> {
-        self.full.sort_by(|a, b| b.all.len().cmp(&a.all.len()).then_with(|| a.name.cmp(&b.name)));
-        self.near.sort_by(|a, b| a.undrawn.cmp(&b.undrawn).then_with(|| a.name.cmp(&b.name)));
-        let turns = self.full.len().max(self.near.len());
-        (0..turns).flat_map(|i| [self.full.get(i).copied(), self.near.get(i).copied()]).flatten().collect()
+        let more = |a: &Cover, b: &Cover| b.speakers.cmp(&a.speakers);
+        self.full.sort_by(|a, b| more(a, b).then_with(|| b.all.len().cmp(&a.all.len())).then_with(|| a.name.cmp(&b.name)));
+        self.near.sort_by(|a, b| more(a, b).then_with(|| a.undrawn.cmp(&b.undrawn)).then_with(|| a.name.cmp(&b.name)));
+        let first = self.full.first().map_or(0, |c| c.all.len());
+        let mut rich: Vec<&Cover> = self.full.iter().copied().filter(|c| c.all.len() > first).collect();
+        // Of those with as many letters the one with more speakers stays before the other.
+        rich.sort_by_key(|c| Reverse(c.all.len()));
+        rich.truncate(RICHEST);
+        self.full.retain(|c| rich.iter().all(|r| r.key != c.key));
+        let (mut full, mut near) = (self.full.into_iter(), self.near.into_iter());
+        let mut out: Vec<&Cover> = full.next().into_iter().chain(rich).collect();
+        loop {
+            let before = out.len();
+            out.extend(near.next());
+            out.extend(full.next());
+            if out.len() == before {
+                return out;
+            }
+        }
     }
 }
 
-/// The languages shown until the person chooses, by their keys. Only what is drawn counts, by one rule for every script:
-/// the languages the font has, those with the most letters first since they say the most about it, and the ones it nearly
-/// has, those that lack the least first. Both take turns, and so do the scripts.
+/// The languages shown until the person chooses, by their keys, by one rule for all of them. Only a language the font has
+/// or nearly has can stand here, by what is drawn. Those with the most speakers come first, then the ones nobody
+/// counted: of the ones the font has those with the most letters, of the others those that lack the least. Both kinds
+/// take turns, and so do the scripts. The variants of a language in one script share one place.
+///
+/// After the first language of a script stand the [`RICHEST`] the font has in full that need the most letters, if they
+/// need more than the first: a font with every Czech letter also has English and Swahili, but it is Czech that says what
+/// the font was drawn for.
+///
+/// Nowhere else does the number of speakers count: every list of languages goes by what the font has, then by name.
+/// Here that order fails. Hundreds of languages need only the letters a to z, so the eight places would go to the first
+/// names of the alphabet.
 pub fn suggested(every: &[Cover]) -> Vec<String> {
-    let mut scripts: BTreeMap<&str, Script<'_>> = BTreeMap::new();
+    // Of the variants the font has, else nearly has, the plainest stands for the language.
+    let variant = |c: &Cover| (c.undrawn > 0, c.key.matches('-').count(), Reverse(c.all.len()), c.undrawn);
+    let mut languages: BTreeMap<(&str, &str), &Cover> = BTreeMap::new();
     for cover in every.iter().filter(|c| c.undrawn < c.all.len() && c.undrawn.saturating_mul(NEARLY) <= c.all.len()) {
-        let script = scripts.entry(cover.key.split('/').next().unwrap_or_default()).or_default();
+        let script = cover.key.split('/').next().unwrap_or_default();
+        let stands = languages.entry((script, language_of(&cover.key))).or_insert(cover);
+        if variant(cover) < variant(stands) {
+            *stands = cover;
+        }
+    }
+    let mut scripts: BTreeMap<&str, Script<'_>> = BTreeMap::new();
+    for ((script, _), cover) in languages {
+        let script = scripts.entry(script).or_default();
         script.drawn = script.drawn.max(cover.all.len() - cover.undrawn);
         if cover.undrawn == 0 { script.full.push(cover) } else { script.near.push(cover) }
     }
@@ -320,7 +367,7 @@ pub struct Known {
     font: Option<Arc<Font>>,
     order: Option<Rc<Order>>,
     /// The languages there are. The person can add some, so they may change while the font does not.
-    sets: Option<Arc<Vec<LanguageSet>>>,
+    sets: Option<Arc<Vec<Entry>>>,
     /// The code points that are drawn.
     drawn: HashSet<u32>,
     /// The languages shown, by their keys.
@@ -364,7 +411,7 @@ impl Known {
             self.names.clear();
             self.order = Some(Rc::clone(&doc.order));
         }
-        let sets = cx.old_window().session.language_sets().ok();
+        let sets = cx.old_window().session.languages().ok();
         if self.sets.as_ref().map(Arc::as_ptr) != sets.as_ref().map(Arc::as_ptr) {
             other = true;
             self.sets = sets.clone();

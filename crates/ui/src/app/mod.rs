@@ -961,7 +961,7 @@ impl GlyphCraftApp {
     pub(crate) fn fired(&mut self, command: CommandRef) -> Result<Option<Msg>, String> {
         let command = catalog::own_command(command);
         // Quit and Close with unsaved work, and New from Glyph Sets from the menu, ask first.
-        if close::fired(self, &command) || crate::shell::start::fired(self, &command) {
+        if close::fired(self, &command) || crate::shell::start::fired(self, &command) || crate::places::commands::fired(self, &command) {
             return Ok(None);
         }
         let msg = match GlyphCraftApp::route(command) {
@@ -1045,7 +1045,8 @@ fn tool_slots() -> Vec<ToolSlot<&'static str>> {
 impl ShellApp for GlyphCraftApp {
     fn frame_input(&mut self) -> FrameInput {
         native_menu::poll(self);
-        let root = self.root.clone().tooltips(self.tooltips.show);
+        // In the window with places the paper moves under the pointer, also while a number in a pane has the keyboard.
+        let root = self.root.clone().tooltips(self.tooltips.show).pointer_scoped_field_wheel(self.places.is_some());
         let mut input = FrameInput::new(root).host(Arc::clone(&self.host)).commands(self.command_input());
         self.follow_theme(&mut input);
         input

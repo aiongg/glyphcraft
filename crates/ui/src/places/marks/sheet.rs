@@ -22,6 +22,7 @@ use super::shaped::{Laid, Shape, Shapes, State};
 use super::{Marks, MarksWords, Mode, fill, table};
 use crate::places::kit::{self, press_on, say};
 use crate::places::shared::order::{Kind, Order};
+use crate::places::shared::pan;
 use crate::places::shared::words::Words;
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, Press, inset};
@@ -451,6 +452,7 @@ impl Marks {
         let start = kit::part(ui, body, "marks sheet", Layout::top_down(Align::Min), |ui| {
             let area = egui::ScrollArea::both().id_salt("marks cells").auto_shrink([false, false]);
             let out = area.show_viewport(ui, |ui, seen| {
+                pan::pages(ui, cx);
                 let origin = ui.max_rect().min;
                 ui.set_width(grid.columns.len() as f32 * cell.x + gap::L);
                 ui.set_height(grid.rows.len() as f32 * cell.y + gap::L);

@@ -40,13 +40,13 @@ fn an_open_change_shows_in_both_places_and_is_one_step() {
 }
 
 #[test]
-fn a_font_with_one_drawing_has_no_place_for_weights() {
+fn a_font_with_one_drawing_can_get_a_second_one_in_weights() {
     let ids = |t: &TestApp| t.app.places.as_ref().unwrap().shown().map(|d| d.id).collect::<Vec<_>>();
     assert!(ids(&window()).contains(&"weights"));
     let mut t = TestApp::new();
     t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
     t.frames(2);
-    assert!(!ids(&t).contains(&"weights"));
+    assert!(ids(&t).contains(&"weights"));
 }
 
 #[test]
@@ -149,7 +149,7 @@ fn a_place_asks_the_engine_and_gets_its_answer() {
 
 /// Whether a row called `name` shows.
 fn row_shows(t: &mut TestApp, name: &str) -> bool {
-    let all = t.ok("ui.elements", json!({"limit": 5000}));
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
     all["elements"].as_array().unwrap().iter().any(|e| e["label"].as_str().is_some_and(|label| label.starts_with(name)))
 }
 

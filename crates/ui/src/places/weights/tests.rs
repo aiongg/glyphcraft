@@ -1,10 +1,13 @@
 //! Weights, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+use egui::{CursorIcon, PointerButton, pos2, vec2};
 use glyphcraft_model::{Node, NodeKind, Path, Shape};
 use serde_json::json;
 
-use crate::places::testing::{element, enter, go, key, masters, said, sides, started, steps};
+use crate::places::testing::{
+    chord, drag, drag_with_space, element, enter, go, hover, key, masters, pinch, rect, said, sides, started, steps, swipe,
+};
 use crate::testing::TestApp;
 
 /// The window in Weights at n, in a weight of the row: 0 is Regular, 1 Medium (calculated), 2 Bold.
@@ -33,22 +36,24 @@ fn layers(t: &TestApp, glyph: &str) -> usize {
 fn a_number_under_a_drawing_changes_that_drawing_alone() {
     let mut t = weights(0);
     let (light, bold) = (sides(&t, "n", 0), sides(&t, "n", 1));
+    let before = steps(&t);
     enter(&mut t, "Width Bold", "600");
     assert_eq!((sides(&t, "n", 0), sides(&t, "n", 1)), (light, (bold.0, 600.0)));
     enter(&mut t, "Left Regular", "70");
     assert_eq!((sides(&t, "n", 0).0, sides(&t, "n", 1).0), (70.0, bold.0));
     assert_eq!(sides(&t, "h", 0).0, 70.0, "h follows n");
-    assert_eq!(steps(&t), 2);
+    assert_eq!(steps(&t), before + 2);
 }
 
 #[test]
 fn a_change_can_go_to_every_drawing() {
     let mut t = weights(0);
     let (light, bold) = (sides(&t, "n", 0), sides(&t, "n", 1));
+    let before = steps(&t);
     key(&mut t, "A", json!({}));
     enter(&mut t, "Left Regular", &format!("{}", light.0 + 12.0));
     assert_eq!((sides(&t, "n", 0).0, sides(&t, "n", 1).0), (light.0 + 12.0, bold.0 + 12.0));
-    assert_eq!(steps(&t), 1);
+    assert_eq!(steps(&t), before + 1);
 }
 
 #[test]
@@ -102,6 +107,19 @@ fn a_word_stands_in_every_weight_and_the_arrows_go_through_it() {
     assert_eq!((&first["glyph"], &first["weight"]), (&json!("o"), &json!(1)));
 }
 
+#[test]
+fn a_letter_that_is_not_in_the_word_leaves_it_as_it_is() {
+    let mut t = weights(0);
+    click(&mut t, "A word");
+    go(&mut t, json!({"place": "weights", "glyph": "H", "weight": 0}));
+    let mut held = |arrow: &str| {
+        key(&mut t, arrow, json!({}));
+        t.ok("ui.inspect", json!({}))["places"]["first"]["glyph"].clone()
+    };
+    // The word is h, n and o. One was at n, and H took no place in it.
+    assert_eq!(["ArrowRight", "ArrowRight", "ArrowLeft", "ArrowLeft"].map(|arrow| held(arrow)), [json!("n"), json!("o"), json!("n"), json!("h")]);
+}
+
 /// The window in the list of styles, at a weight of the row.
 fn styles(weight: usize) -> TestApp {
     let mut t = weights(weight);
@@ -116,22 +134,24 @@ fn drawings(t: &TestApp) -> Vec<(String, Vec<f64>)> {
 #[test]
 fn a_calculated_style_becomes_a_drawing_and_is_calculated_again() {
     let mut t = styles(1);
+    let before = steps(&t);
     click(&mut t, "Drawn");
     assert_eq!(drawings(&t).last().unwrap(), &("Medium".to_string(), vec![500.0]));
     click(&mut t, "Calculated");
     assert_eq!(drawings(&t).len(), 2);
     assert_eq!(t.app.session.font().unwrap().instances.len(), 1, "the style stays");
-    assert_eq!(steps(&t), 2);
+    assert_eq!(steps(&t), before + 2);
     // The font starts from Regular.
     click(&mut t, "Style Regular");
     click(&mut t, "Calculated");
-    assert_eq!((drawings(&t).len(), steps(&t)), (2, 2));
+    assert_eq!((drawings(&t).len(), steps(&t)), (2, before + 2));
     assert!(said(&mut t).to_string().contains("starts from this drawing"));
 }
 
 #[test]
 fn a_style_gets_a_name_a_number_and_a_place() {
     let mut t = styles(1);
+    let before = steps(&t);
     enter(&mut t, "Name of the style", "Middle");
     enter(&mut t, "Weight number", "550");
     enter(&mut t, "Place on the axis", "600");
@@ -142,7 +162,7 @@ fn a_style_gets_a_name_a_number_and_a_place() {
     enter(&mut t, "Place on the axis", "950");
     enter(&mut t, "Place on the axis", "900");
     assert_eq!(t.app.session.font().unwrap().instances[0].location, vec![600.0]);
-    assert_eq!(steps(&t), 3);
+    assert_eq!(steps(&t), before + 3);
 }
 
 /// The list of styles at Medium, with an l whose stem is 40 units wide in Regular and 200 in Bold.
@@ -268,10 +288,11 @@ fn a_font_with_one_weight_gets_a_second_one() {
 #[test]
 fn a_weight_beyond_the_drawings_blends_with_them() {
     let mut t = styles(0);
+    let before = steps(&t);
     click(&mut t, "Add a weight");
     click(&mut t, "Heavier");
     let font = t.app.session.font().unwrap().clone();
-    assert_eq!((font.masters.len(), font.instances.len(), steps(&t)), (3, 2, 1));
+    assert_eq!((font.masters.len(), font.instances.len(), steps(&t)), (3, 2, before + 1));
     assert!(font.masters[2].location[0] > 900.0);
     let shapes = |glyph: &str| font.glyph(glyph).unwrap().layers.iter().map(|l| l.shapes.len()).collect::<Vec<_>>();
     assert_eq!(shapes("n"), [1, 1, 1]);
@@ -280,8 +301,63 @@ fn a_weight_beyond_the_drawings_blends_with_them() {
 #[test]
 fn the_weight_axis_goes_with_its_styles() {
     let mut t = styles(1);
+    let before = steps(&t);
     click(&mut t, "Take Weight out");
     let font = t.app.session.font().unwrap();
     assert_eq!((font.axes.len(), font.masters.len(), font.instances.len()), (0, 1, 0));
-    assert_eq!(steps(&t), 1);
+    assert_eq!(steps(&t), before + 1);
+}
+
+#[test]
+fn the_columns_move_and_zoom_together_and_a_side_is_taken_where_it_is_now() {
+    let mut t = weights(0);
+    let (before, left) = (steps(&t), sides(&t, "n", 0).0);
+    let paper = rect(&mut t, "Paper");
+    // The left side of the first column, by the pointer that says one can take it; seven points around it do.
+    let mut side = pos2(paper.left() + 12.0, paper.center().y);
+    while hover(&mut t, side) != CursorIcon::ResizeHorizontal {
+        side.x += 3.0;
+        assert!(side.x < paper.center().x, "no side on {paper:?}");
+    }
+    side.x += 6.0;
+
+    let by = vec2(30.0, 20.0);
+    swipe(&mut t, side, by);
+    assert_eq!((hover(&mut t, side), hover(&mut t, side + by)), (CursorIcon::Default, CursorIcon::ResizeHorizontal));
+    pinch(&mut t, side + by, 1.5);
+    assert_eq!(hover(&mut t, side + by), CursorIcon::ResizeHorizontal, "the point under the pointer stays");
+    drag_with_space(&mut t, side + by, side + by + vec2(40.0, 0.0));
+    assert_eq!(hover(&mut t, side + by + vec2(40.0, 0.0)), CursorIcon::ResizeHorizontal);
+    chord(&mut t, "0");
+    assert_eq!(hover(&mut t, side), CursorIcon::ResizeHorizontal, "back at the usual view");
+    assert_eq!((steps(&t), sides(&t, "n", 0).0), (before, left));
+
+    swipe(&mut t, side, by);
+    drag(&mut t, PointerButton::Primary, side + by, side + by - vec2(20.0, 0.0));
+    assert!(sides(&t, "n", 0).0 > left, "{} {left}", sides(&t, "n", 0).0);
+    assert_eq!(steps(&t), before + 1);
+}
+
+#[test]
+fn a_click_in_a_word_that_was_moved_takes_the_letter_under_the_pointer() {
+    let mut t = weights(0);
+    click(&mut t, "A word");
+    let paper = rect(&mut t, "Paper");
+    let held = |t: &mut TestApp, x: f32| {
+        t.ok("ui.click", json!({"x": x, "y": paper.top() + 60.0}));
+        t.frames(3);
+        t.ok("ui.inspect", json!({}))["places"]["first"]["glyph"].as_str().unwrap().to_string()
+    };
+    // The word is h, n and o, behind the name of the weight.
+    let mut x = paper.left() + 155.0;
+    assert_eq!(held(&mut t, x), "h");
+    while held(&mut t, x) == "h" {
+        x += 6.0;
+    }
+    let before = steps(&t);
+    x += 6.0;
+    swipe(&mut t, pos2(x, paper.top() + 60.0), vec2(40.0, 0.0));
+    assert_eq!((held(&mut t, x), held(&mut t, x + 40.0)), ("h".to_string(), "n".to_string()));
+    chord(&mut t, "0");
+    assert_eq!((held(&mut t, x), steps(&t)), ("n".to_string(), before));
 }

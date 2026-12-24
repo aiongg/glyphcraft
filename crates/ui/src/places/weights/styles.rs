@@ -19,6 +19,7 @@ use super::{Mode, Weights, WeightsWords, fill};
 use crate::places::kit::icon::Icon;
 use crate::places::kit::{self, number, press_on, say};
 use crate::places::shared::line::{Line, Side, Stage};
+use crate::places::shared::pan;
 use crate::places::shared::scripts;
 use crate::places::space::links::{self, Entered};
 use crate::places::tokens::{Look, bold, font, gap, size};
@@ -175,6 +176,7 @@ impl Weights {
         let mut adds: Option<Which> = None;
         kit::part(ui, paper, "styles", Layout::top_down(Align::Min), |ui| {
             ScrollArea::vertical().id_salt("styles").auto_shrink([false, false]).show(ui, |ui| {
+                pan::pages(ui, cx);
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
                 ui.add_space(gap::S);
                 let mut before: Option<&Style> = None;

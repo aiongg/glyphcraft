@@ -16,6 +16,7 @@
 
 pub mod change;
 pub mod commands;
+pub mod compare;
 pub mod draw;
 pub mod features;
 pub mod frame;
@@ -48,11 +49,24 @@ use shared::doc::Facts;
 use shared::ink::Ink;
 use shared::languages::Chosen;
 use shared::line::Cluster;
+use shared::pan::Move;
 use shared::store::View;
 
 /// The places, in the order of the bar.
-pub const PLACES: &[PlaceDef] =
-    &[start::DEF, glyphs::DEF, draw::DEF, space::DEF, kern::DEF, marks::DEF, features::DEF, weights::DEF, change::DEF, proof::DEF, release::DEF];
+pub const PLACES: &[PlaceDef] = &[
+    start::DEF,
+    glyphs::DEF,
+    draw::DEF,
+    space::DEF,
+    kern::DEF,
+    marks::DEF,
+    features::DEF,
+    weights::DEF,
+    change::DEF,
+    compare::DEF,
+    proof::DEF,
+    release::DEF,
+];
 
 /// What the window knows of a place before it is made.
 pub struct PlaceDef {
@@ -167,6 +181,12 @@ pub trait Place {
 
     /// Everything around the letters goes away while this is true.
     fn clean(&self) -> bool {
+        false
+    }
+
+    /// Zoom In, Zoom Out and the other view commands of the menu. `true` when the place took it.
+    fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (what, cx);
         false
     }
 

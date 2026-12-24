@@ -63,7 +63,7 @@ fn settings(session: &Session, font: &Font, app: &GlyphCraftApp) -> ToolSettings
 
 /// The inner edges of the rulers Draw has at two sides of the canvas; the window with panels has none.
 fn rulers(app: &GlyphCraftApp) -> Option<Rulers> {
-    let edge = app.view.canvas.rect.min + egui::Vec2::splat(crate::places::draw::RULER);
+    let edge = app.view.canvas.rect.min + egui::Vec2::splat(crate::places::shared::rulers::band());
     (app.places.is_some() && edge.is_finite()).then(|| Rulers { left: f64::from(edge.x), top: f64::from(edge.y) })
 }
 

@@ -1,0 +1,225 @@
+//! Compare, driven the way a person or an agent does.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use crate::places::testing::{element, enter, go, key, masters, press, sides, started, steps};
+use crate::testing::TestApp;
+
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-compare-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// The window over the small font, saved as `Mine` in `dir`.
+fn saved(dir: &std::path::Path) -> TestApp {
+    let mut t = started();
+    t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": dir.join("Mine.glyphcraft")}}));
+    t.frames(2);
+    t
+}
+
+fn there(t: &mut TestApp, name: &str) -> bool {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    all["elements"].as_array().unwrap().iter().any(|e| e["label"].as_str().is_some_and(|n| n.starts_with(name)))
+}
+
+/// Runs frames until an element called `name` is there; the work is done on another thread.
+fn wait(t: &mut TestApp, name: &str) {
+    for _ in 0..600 {
+        if there(t, name) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+        t.frames(2);
+    }
+    element(t, name);
+}
+
+/// Runs frames until `done` holds.
+fn until(t: &mut TestApp, done: impl Fn(&TestApp) -> bool) {
+    for _ in 0..600 {
+        if done(t) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+        t.frames(2);
+    }
+    assert!(done(t), "it never happened");
+}
+
+/// Makes `glyph` wider at both weights.
+fn widen(t: &mut TestApp, glyph: &str, by: f64) {
+    t.app
+        .session
+        .edit("wider", |font| {
+            for layer in &mut font.glyph_mut(glyph)?.layers {
+                layer.width += by;
+            }
+            Ok(())
+        })
+        .unwrap();
+}
+
+fn compare(t: &mut TestApp, mut params: Value) {
+    params["place"] = json!("compare");
+    go(t, params);
+}
+
+fn width(t: &TestApp, glyph: &str, master: usize) -> f64 {
+    sides(t, glyph, master).1
+}
+
+#[test]
+fn a_changed_letter_goes_back_to_the_saved_one_at_every_weight_as_one_step() {
+    let dir = folder("saved");
+    let mut t = saved(&dir);
+    let (n, bold) = (width(&t, "n", 0), width(&t, "n", 1));
+    widen(&mut t, "n", 40.0);
+    widen(&mut t, "o", 25.0);
+    let before = steps(&t);
+    compare(&mut t, json!({"glyph": "n"}));
+    wait(&mut t, "Letters 2");
+    wait(&mut t, "Go back to this");
+    assert_eq!((width(&t, "n", 0), steps(&t)), (n + 40.0, before), "looking changes nothing");
+    key(&mut t, "t", json!({}));
+    until(&mut t, |t| width(t, "n", 0) == n);
+    assert_eq!((width(&t, "n", 1), steps(&t)), (bold, before + 1));
+    wait(&mut t, "Letters 1");
+    // The next one is held already, and goes back at one weight alone.
+    let o = (width(&t, "o", 0), width(&t, "o", 1));
+    press(&mut t, "Only at ");
+    until(&mut t, |t| (width(t, "o", 0), width(t, "o", 1)) != o);
+    let now = (width(&t, "o", 0), width(&t, "o", 1));
+    assert!(now == (o.0 - 25.0, o.1) || now == (o.0, o.1 - 25.0), "{now:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_letter_that_is_gone_comes_back_from_another_file_which_stays_as_it_is() {
+    let dir = folder("file");
+    let mut t = saved(&dir);
+    let file = dir.join("Other.glyphcraft");
+    std::fs::copy(dir.join("Mine.glyphcraft"), &file).unwrap();
+    let kept = std::fs::read(&file).unwrap();
+    t.app.session.edit("one less", |font| Ok(drop(font.glyphs.remove("H")))).unwrap();
+    compare(&mut t, json!({"path": file}));
+    wait(&mut t, "Take this letter");
+    press(&mut t, "Take this letter");
+    until(&mut t, |t| t.app.session.font().unwrap().glyph("H").is_some());
+    wait(&mut t, "Letters");
+    assert!(masters(&t.app.session).iter().all(|m| t.app.session.font().unwrap().glyph("H").unwrap().layer(m).is_some()));
+    assert_eq!(std::fs::read(&file).unwrap(), kept);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_pair_goes_back_to_its_kerning() {
+    let dir = folder("pairs");
+    let mut t = started();
+    let ids = masters(&t.app.session);
+    let set = |t: &mut TestApp, value: f64| {
+        t.app
+            .session
+            .edit("kern", |font| {
+                for id in &ids {
+                    Arc::make_mut(&mut font.kerning).ltr.set(id, "n", "o", value);
+                }
+                Ok(())
+            })
+            .unwrap();
+    };
+    set(&mut t, -20.0);
+    t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": dir.join("Mine.glyphcraft")}}));
+    set(&mut t, -55.0);
+    let before = steps(&t);
+    compare(&mut t, json!({"page": "kerning"}));
+    wait(&mut t, "Kerning 1");
+    key(&mut t, "t", json!({}));
+    let value = |t: &TestApp, id: &str| t.app.session.font().unwrap().kerning.ltr.get(id, "n", "o");
+    until(&mut t, |t| value(t, &ids[0]) == Some(-20.0));
+    assert_eq!((value(&t, &ids[1]), steps(&t)), (Some(-20.0), before + 1));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_unchanged_font_is_compared_with_the_version_before_it() {
+    let dir = folder("versions");
+    let mut t = started();
+    t.app.session.set_versions_dir(Some(dir.join("Versions")));
+    t.app.session.settings_mut().set(super::VERSIONS, json!(true)).unwrap();
+    t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": dir.join("Mine.glyphcraft")}}));
+    let n = width(&t, "n", 0);
+    widen(&mut t, "n", 40.0);
+    t.ok("engine.execute", json!({"command": "file.save", "params": {}}));
+    t.frames(2);
+    compare(&mut t, json!({}));
+    wait(&mut t, "Letters 1");
+    press(&mut t, "Go back to all of it");
+    until(&mut t, |t| width(t, "n", 0) == n);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn every_page_shows_with_and_without_differences_and_while_the_font_changes() {
+    let dir = folder("pages");
+    let mut t = saved(&dir);
+    for changed in [false, true] {
+        if changed {
+            widen(&mut t, "n", 40.0);
+            t.app
+                .session
+                .edit("a name", |font| {
+                    font.family_name = "Harbor".into();
+                    Ok(())
+                })
+                .unwrap();
+        }
+        for page in ["letters", "text", "kerning", "more"] {
+            compare(&mut t, json!({"page": page, "with": "saved"}));
+            wait(&mut t, if changed { "Letters 1" } else { "Letters" });
+            for name in ["ArrowDown", "Tab", "ArrowUp", "ArrowRight", "Tab"] {
+                key(&mut t, name, json!({}));
+            }
+            t.frames(4);
+        }
+    }
+    compare(&mut t, json!({"page": "text"}));
+    enter(&mut t, "Type a text", "no on");
+    t.frames(6);
+    // The held letter goes while it is compared.
+    compare(&mut t, json!({"page": "letters", "glyph": "n"}));
+    t.app.session.edit("one less", |font| Ok(drop(font.glyphs.remove("n")))).unwrap();
+    t.frames(4);
+    wait(&mut t, "Bring it back");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_file_that_cannot_be_read_says_so() {
+    let dir = folder("bad");
+    let file = dir.join("Bad.otf");
+    std::fs::write(&file, b"no font").unwrap();
+    let mut t = started();
+    compare(&mut t, json!({"path": file}));
+    wait(&mut t, "Compare again");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn what_is_kept_comes_back_and_odd_values_are_left_alone() {
+    let mut place = super::Compare::default();
+    let state = json!({"page": "kerning", "way": "beside", "size": 1e9, "files": ["relative.otf", 7, "/a/b.otf"], "words": "de"});
+    crate::places::Place::restore(&mut place, &state);
+    crate::places::Place::restore(&mut place, &json!({"page": "no such", "way": 3, "size": "large"}));
+    let kept = crate::places::Place::save(&place);
+    assert_eq!((&kept["page"], &kept["way"], &kept["size"]), (&json!("kerning"), &json!("beside"), &json!(240.0)));
+    if cfg!(unix) {
+        assert_eq!(kept["files"], json!(["/a/b.otf"]));
+    }
+}

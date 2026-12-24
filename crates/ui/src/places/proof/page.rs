@@ -14,6 +14,7 @@ use super::{Page, Proof, ProofWords, texts};
 use crate::places::PlaceCx;
 use crate::places::kit::{number, say};
 use crate::places::shared::ink::Ink;
+use crate::places::shared::pan;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, bold, font, size};
 
@@ -306,6 +307,7 @@ impl Proof {
         let slot = cx.slot;
         let ink = cx.ink;
         egui::ScrollArea::vertical().id_salt(("proof", self.page.id())).auto_shrink([false, false]).show_viewport(ui, |ui, seen| {
+            pan::pages(ui, cx);
             let top = ui.max_rect().top();
             ui.set_height(sheet.height);
             for (p, piece) in sheet.pieces.iter().enumerate() {

@@ -32,7 +32,7 @@ use craft::behavior::CanvasView;
 use craft::behavior::CursorIcon;
 use craft::behavior::kurbo::Size;
 use craft::keymap::Mods;
-use craft::ui::canvas::{Canvas, CanvasTool, NavigationOptions, NoTool, ToolHost, canvas_space, tool_pass};
+use craft::ui::canvas::{Canvas, CanvasTool, NavigationOptions, NoTool, ToolHost, WheelScheme, canvas_space, tool_pass};
 use craft::ui::contract::{Bind, ShowContainer as _, Tracked};
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::NudgeMods;
@@ -188,6 +188,15 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) -> eg
     // The view scrolls freely: the document is the edited glyph alone, and the text around it reaches past it.
     let mut navigation = NavigationOptions::default();
     navigation.overscroll = true;
+    if props.in_place {
+        // The wheel moves the letters here as in the other places: as far, and sideways with Shift. A zoom keeps the point
+        // under the pointer, also over a neighbour of the edited letter.
+        navigation.zoom_at_pointer_off_document = true;
+        navigation.wheel_line = ui.ctx().options(|o| o.input_options.line_scroll_speed);
+        if ui.input(|i| i.modifiers.shift_only()) {
+            navigation.wheel = WheelScheme::Acrobat;
+        }
+    }
     let mut canvas = Canvas::new(words.document.clone()).view(Bind::bound(&mut *props.view)).navigation(navigation).body_nudges(ARROWS);
     if let Some(size) = document {
         canvas = canvas.document(size);

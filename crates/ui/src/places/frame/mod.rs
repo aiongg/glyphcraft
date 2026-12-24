@@ -41,6 +41,7 @@ use super::kit::{self, Hint};
 use super::shared::doc::Doc;
 use super::shared::ink::Ink;
 use super::shared::languages::Chosen;
+use super::shared::pan::Move;
 use super::shared::scripts::first_letter;
 use super::shared::store::{Store, View};
 use super::tokens::{Look, font, gap, size};
@@ -873,6 +874,17 @@ pub fn outside_command(app: &mut GlyphCraftApp) {
     app.places = Some(places);
 }
 
+/// Hands a view command of the menus to the place that has the keys. `false` when it is for the canvas: in the window
+/// with panels, and in Draw as far as Draw leaves it.
+pub fn view(app: &mut GlyphCraftApp, what: Move) -> bool {
+    let Some(mut places) = app.places.take() else { return false };
+    let second = places.on_second && places.second.is_some();
+    let taken = places.with(app, second, |made, cx| made.view(what, cx)).unwrap_or(false);
+    let draws = places.active().place == super::draw::DEF.id;
+    app.places = Some(places);
+    taken || !draws
+}
+
 /// The key `places` of `ui.inspect`, while the window with places shows.
 pub fn inspect(app: &GlyphCraftApp, state: &mut serde_json::Map<String, Value>) {
     if let Some(places) = &app.places {
@@ -916,6 +928,11 @@ pub(super) fn point(app: &mut GlyphCraftApp, glyph: &str, master: Option<&str>) 
 pub(super) fn fire(places: &mut Places, app: &mut GlyphCraftApp, command: CommandRef) {
     // The state is lent out for the pass, so `outside_command` does not see it.
     places.settle(app);
+    if super::commands::compares(&command) {
+        let second = places.on_second && places.second.is_some();
+        places.go(app, second, super::compare::DEF.id, &Value::Null);
+        return;
+    }
     places.point(app);
     places.old_models_due = true;
     app.fire(command);

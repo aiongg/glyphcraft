@@ -44,6 +44,7 @@ use super::kit::{self, Hint, number};
 use super::shared::letters::Letters;
 use super::shared::line::{Cluster, Side};
 use super::shared::order::Kind;
+use super::shared::pan::{self, Move, Pan, Sizes};
 use super::shared::store::View;
 use super::shared::weights::Weight;
 use super::space::links::{self, Entered};
@@ -222,6 +223,7 @@ const STEPS: [f64; 3] = [5.0, 20.0, 1.0];
 const RUN: f64 = 0.7;
 /// The sizes of the letter, in points per em.
 const SIZES: std::ops::RangeInclusive<f32> = 160.0..=1200.0;
+const SIZE: f32 = 440.0;
 
 /// What the middle shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -273,6 +275,7 @@ pub struct Marks {
     only: Option<Arc<str>>,
     pub reach: Reach,
     pub size: f32,
+    pan: Pan,
     clean: bool,
     letters: Letters,
     keeper: Keeper,
@@ -299,7 +302,8 @@ impl Default for Marks {
             spot: None,
             only: None,
             reach: Reach::default(),
-            size: 440.0,
+            size: SIZE,
+            pan: Pan::default(),
             clean: false,
             letters: Letters::default(),
             keeper: Keeper::default(),
@@ -534,7 +538,11 @@ impl Place for Marks {
         self.clean = here && self.mode == Mode::Spots && cx.active && ui.input(|i| i.key_down(Key::Space)) && self.typing.is_none();
         match self.mode {
             Mode::Sheet => self.combinations_sheet(ui, cx, &words),
-            Mode::Spots => self.paper(ui, canvas, cx, &words),
+            Mode::Spots => {
+                let sizes = Sizes { range: SIZES, usual: SIZE, actual: cx.view.em() as f32 };
+                self.pan.read(ui, canvas, self.clean, &mut self.size, &sizes);
+                self.paper(ui, canvas, cx, &words);
+            }
             Mode::Table => self.marks_table(ui, cx, &words),
         }
         // A run of presses ends by itself.
@@ -586,11 +594,9 @@ impl Place for Marks {
         if cx.view.doc.weights.len() > 1 {
             keys.push(Hint::new("E", words.key_every.as_str()));
         }
-        keys.extend([
-            Hint::new("/", words.key_find.as_str()),
-            Hint::new("Space", words.key_clean.as_str()),
-            Hint::new("D", words.key_draw_place.as_str()),
-        ]);
+        keys.extend([Hint::new("/", words.key_find.as_str()), Hint::new("Space", words.key_clean.as_str())]);
+        keys.extend(pan::hints(ui, self.pan.moved()));
+        keys.push(Hint::new("D", words.key_draw_place.as_str()));
         if self.back {
             keys.insert(0, Hint::new("Esc", words.key_back.as_str()));
         }
@@ -606,6 +612,9 @@ impl Place for Marks {
         }
         if self.mode == Mode::Sheet {
             return self.sheet_key(press, cx);
+        }
+        if self.pan.key(press) {
+            return true;
         }
         let words = Env::of(ui).words::<MarksWords>();
         match press.key {
@@ -681,6 +690,14 @@ impl Place for Marks {
 
     fn clean(&self) -> bool {
         self.clean
+    }
+
+    fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> bool {
+        let spots = self.mode == Mode::Spots;
+        if spots {
+            self.pan.ask(what);
+        }
+        spots
     }
 
     fn settle(&mut self) {
