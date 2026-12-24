@@ -188,7 +188,7 @@ How each row is known. `handbook` and `docs` come from public documentation, `in
 | `path.deleteAndBreakInAllMasters` | Delete and Break in All Masters | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
 | `path.toggleNodeTypeInAllMasters` | Toggle Node Type in All Masters | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
 | `path.convertSegmentToCurveInAllMasters` | Convert Segment to Curve in All Masters | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
-| `path.insertNodeInAllMasters` | Insert Node in All Masters | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
+| `path.insertNodeInAllMasters` | Add Node in All Masters | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
 | `path.connectNodesInAllMasters` | Connect Nodes in All Masters | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
 | `path.closeOpenPathsInAllMasters` | Close Open Paths in All Masters | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
 | `path.openCornerInAllMasters` | Open Corner in All Masters | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
@@ -209,7 +209,7 @@ How each row is known. `handbook` and `docs` come from public documentation, `in
 | `path.addExtremes` | Add Extremes | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
 | `path.forceExtremes` | Force Extremes | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
 | `path.addInflections` | Add Inflections | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
-| `path.insertNode` | Insert Node | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
+| `path.insertNode` | Add Node | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
 | `path.focusOnSelectedPath` | Focus on Selected Path | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
 | `path.clearFocusOnPaths` | Clear Focus on Paths | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
 | `path.lockPath` | Lock Path | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
