@@ -163,6 +163,13 @@ impl EventLog {
         self.push("error", json!({"message": clip(message)}));
     }
 
+    /// The saved font of `doc` was replaced without a save: the next look records none.
+    pub(crate) fn same_save(&mut self, doc: &DocState) {
+        if let Some(seen) = self.documents.iter_mut().find(|seen| seen.id == doc.id) {
+            seen.saved = Arc::downgrade(&doc.saved);
+        }
+    }
+
     /// Compares `docs` with what it saw last and records each document closed, opened and saved (a new saved font
     /// or a new path), in that order, then a change of the active document (`active`, a position in `docs`) and the
     /// documents whose Edit View tabs changed.

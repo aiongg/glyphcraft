@@ -17,7 +17,7 @@
 
 use crate::Session;
 use crate::settings::Reserved;
-use glyphcraft_glyphquery::{Filter, RuleTree, default_filters, filter_at};
+use glyphcraft_glyphquery::{Filter, RuleTree, default_filters};
 use serde_json::{Map, Value, json};
 
 use super::common::{self, tidy};
@@ -80,18 +80,14 @@ fn stored(s: &Session) -> Vec<Filter> {
 
 /// The stored filter at the sidebar path `filter` (`filters/Folder/Name`); `kind` names the filter kind in the message.
 fn stored_filter(s: &Session, filter: &Value, kind: &str) -> Result<Filter, String> {
-    let mut path = path_of(filter).ok_or_else(|| format!("`filter` is the path of a {kind} filter, such as filters/Name"))?;
-    let shown = path.join("/");
-    if path.len() > 1 && path.first().is_some_and(|p| p == "filters") {
-        path.remove(0);
-    }
-    let items = stored(s);
-    filter_at(&items, &path).cloned().map_err(|_| format!("there is no filter `{shown}`"))
+    let path = path_of(filter).ok_or_else(|| format!("`filter` is the path of a {kind} filter, such as filters/Name"))?;
+    crate::cmd::font_view::filter_named(s, &path).ok_or_else(|| format!("there is no filter `{}`", path.join("/")))
 }
 
-/// `base`, or `base 2`, `base 3`…: the first name no top-level filter has.
+/// `base`, or `base 2`, `base 3`…: the first name no top-level filter of the settings or the font has.
 fn unique_filter_name(s: &Session, base: &str) -> String {
-    let taken: Vec<String> = stored(s).iter().map(|f| f.name().to_string()).collect();
+    let of_font = s.font().map(crate::cmd::font_view::font_filters).unwrap_or_default();
+    let taken: Vec<String> = stored(s).iter().chain(&of_font).map(|f| f.name().to_string()).collect();
     unique_name(&taken, base)
 }
 
