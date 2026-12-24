@@ -586,7 +586,8 @@ impl StackDialog for GlyphPicker {
         }
         match (out.accepted, out.closed) {
             (Some(accepted), _) => {
-                intent.highlight = picked(&accepted).or_else(|| shown.selected.clone());
+                // Text typed in the pass of Return has results of its own, whose first is the one that is meant.
+                intent.highlight = if intent.query.is_some() { None } else { picked(&accepted).or_else(|| shown.selected.clone()) };
                 Some(DialogResult::Ok(std::mem::take(intent)))
             }
             (None, Some(_)) => Some(DialogResult::Cancel),
@@ -608,6 +609,12 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     match answer {
         Some(DialogResult::Ok(intent)) => {
             follow(app, &mut st, intent);
+            if st.selected.is_none() {
+                // Nothing matches what was typed: the picker comes back with it.
+                app.view.components.picker = Some(st);
+                app.view_changed();
+                return;
+            }
             match st.pick() {
                 Ok(msg) => app.sent.push(msg),
                 Err(e) => app.status = e,
@@ -658,6 +665,35 @@ mod tests {
     use serde_json::json;
 
     use crate::app::{APP, GlyphCraftApp, Msg};
+    use crate::testing::TestApp;
+
+    /// Return right after the last letter takes what that text finds, not the row that was lit for the text before.
+    #[test]
+    fn a_quick_return_takes_the_result_of_what_was_typed() {
+        use egui::{Event, Key, Modifiers};
+
+        let mut session = crate::places::testing::font();
+        for name in ["abcz", "abc"] {
+            session.execute("glyph.newGlyph", &json!({ "name": name })).expect("a new glyph");
+        }
+        let mut t = TestApp::with(session);
+        let params = json!({"purpose": "addComponent", "glyph": "n", "query": "ab"});
+        t.ok("engine.execute", json!({"command": super::COMMAND, "params": params}));
+        t.frames(4);
+        assert_eq!(t.app.view.components.picker.as_ref().and_then(|p| p.selected.clone()).as_deref(), Some("abcz"));
+        let field = crate::places::testing::element(&mut t, "Search");
+        t.ok("ui.click", json!({ "element": field }));
+        t.frames(3);
+        let key = |key| Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+        t.frame_with(vec![key(Key::End)]);
+        t.frame_with(vec![Event::Text("c".into()), key(Key::Enter)]);
+        t.frames(4);
+        let font = t.app.session.font().expect("a font");
+        let layer = font.glyph("n").and_then(|g| g.layers.first()).expect("a layer");
+        let parts =
+            layer.shapes.iter().filter_map(|s| if let glyphcraft_engine::model::Shape::Component(c) = s { Some(c.glyph.as_str()) } else { None });
+        assert_eq!(parts.collect::<Vec<_>>(), ["abc"]);
+    }
 
     /// The picker searches as the query changes and a pick posts the purpose's command with the highlighted glyph.
     #[test]
