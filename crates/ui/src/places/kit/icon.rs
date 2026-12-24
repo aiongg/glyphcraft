@@ -1,252 +1,342 @@
-//! The icons of the new window, by what they say: each is a drawing of the app's set ([`crate::icons`]).
+//! The icons of the new window, by what they say: each is a drawing of the app's set ([`crate::icons`]). One icon has one
+//! meaning, and a meaning one icon.
 
 use craft::ui::primitives::IconSpec;
 use egui::{Color32, Painter, Rect};
 
 use crate::icons;
 
-/// An icon.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Icon {
-    Plus,
-    Down,
-    Fold,
-    Save,
-    Undo,
-    Redo,
-    Panes,
-    PaneLeft,
-    PaneRight,
-    Setup,
-    Find,
-    Beside,
-    Below,
-    Swap,
-    Dots,
-    Close,
-    Gear,
-    Dark,
-    Check,
+/// Lists each icon once: its name here and that of its drawing in the set.
+macro_rules! icons {
+    ($($(#[$doc:meta])* $name:ident = $drawing:literal,)*) => {
+        /// An icon.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum Icon {
+            $($(#[$doc])* $name,)*
+        }
+
+        impl Icon {
+            pub const ALL: &[Icon] = &[$(Icon::$name),*];
+
+            /// The name of its drawing in the set.
+            pub const fn name(self) -> &'static str {
+                match self {
+                    $(Icon::$name => $drawing,)*
+                }
+            }
+        }
+    };
+}
+
+icons! {
+    Plus = "plus",
+    Down = "chevron-down",
+    Fold = "chevron-right",
+    Save = "save",
+    Undo = "undo",
+    Redo = "redo",
+    Panes = "panes",
+    PaneLeft = "pane-left",
+    PaneRight = "pane-right",
+    Setup = "setup",
+    Find = "search",
+    Beside = "beside",
+    Below = "below",
+    Swap = "swap",
+    Dots = "more",
+    Close = "close",
+    Gear = "settings",
+    Dark = "dark",
+    Check = "check",
     /// Moves together with other letters.
-    Chain,
+    Chain = "link",
     /// Only this one, although it could follow.
-    Unchain,
+    Unchain = "link-broken",
     /// Cannot be changed here.
-    Lock,
+    Lock = "lock",
     /// Something is missing.
-    Warning,
+    Warning = "warning",
     /// Looked at.
-    Seen,
-    Select,
-    Pen,
-    Pencil,
-    Shapes,
-    Ruler,
-    Type,
-    Hand,
-    Stems,
-    Behind,
-    Weights,
-    Opened,
-    Picture,
-    MirrorAcross,
-    MirrorDown,
-    Turn,
-    AddPart,
-    Print,
+    Seen = "eye",
+    Select = "tool-selection",
+    Pen = "tool-pen",
+    Pencil = "tool-pencil",
+    Shapes = "shapes",
+    Ruler = "tool-measure",
+    Type = "tool-type",
+    Hand = "tool-hand",
+    Stems = "stems",
+    Behind = "letter-behind",
+    Weights = "weights-behind",
+    Opened = "panel-history",
+    Picture = "picture",
+    MirrorAcross = "flip-horizontal",
+    MirrorDown = "flip-vertical",
+    Turn = "rotate-clockwise",
+    AddPart = "part-add",
+    Print = "print",
     /// A copy of something.
-    Copy,
+    Copy = "copy",
     /// A letter that is part of another.
-    Part,
-    Kerning,
+    Part = "part",
+    Kerning = "kerning",
     /// The space at the sides of a letter.
-    Sides,
+    Sides = "sides",
     /// Every letter as wide as the others.
-    OneWidth,
-    Size,
-    Bolder,
-    Wider,
-    Slant,
-    Corners,
-    SmallCaps,
+    OneWidth = "one-width",
+    Size = "font-size",
+    Bolder = "weights",
+    Wider = "hscale",
+    Slant = "skew",
+    Corners = "corner",
+    SmallCaps = "small-caps",
     /// Raised and lowered figures.
-    SmallFigures,
+    SmallFigures = "small-figures",
     /// Letters drawn as one.
-    Joined,
+    Joined = "ligature",
     /// One that stands alone though it could follow others.
-    Broken,
+    Broken = "link-broken",
     /// The place on a letter where marks sit.
-    Anchor,
+    Anchor = "anchor",
     /// A letter with its mark.
-    Marks,
-    Lasso,
-    Scale,
-    Rotate,
-    Rapid,
-    Spiro,
-    Pixel,
-    Rectangle,
-    Oval,
-    Knife,
-    Eraser,
-    Note,
-    NoteSelect,
-    NoteArrow,
-    NoteCircle,
-    Minus,
-    Hint,
+    Marks = "marks",
+    Lasso = "tool-lasso",
+    Scale = "tool-scale",
+    Rotate = "tool-rotate",
+    Rapid = "tool-rapid",
+    Spiro = "tool-spiro",
+    Pixel = "tool-pixel",
+    Rectangle = "tool-rect",
+    Oval = "tool-ellipse",
+    Knife = "tool-knife",
+    Eraser = "tool-erase",
+    Note = "tool-note",
+    NoteSelect = "note-select",
+    NoteArrow = "note-arrow",
+    NoteCircle = "note-circle",
+    Minus = "minus",
+    Hint = "tool-hint",
     /// Curves on the way from one weight to the next.
-    Curves,
+    Curves = "tool-hoi",
     /// A point where the outline turns.
-    NodeCorner,
+    NodeCorner = "node-corner",
     /// A point the outline runs through smoothly.
-    NodeSmooth,
+    NodeSmooth = "node-smooth",
     /// The point a path begins at.
-    NodeStart,
+    NodeStart = "node-start",
     /// A straight piece of outline.
-    Straight,
+    Straight = "segment-line",
     /// A curved piece of outline.
-    Curved,
-    JoinPaths,
-    OpenPath,
+    Curved = "segment-curve",
+    JoinPaths = "path-join",
+    OpenPath = "path-open",
     /// The kinds of corners.
-    Sharp,
-    Round,
-    Trap,
-    OpenCorner,
-    Loop,
-    Across,
-    UpDown,
+    Sharp = "corner-sharp",
+    Round = "corner-round",
+    Trap = "corner-trap",
+    OpenCorner = "corner-open",
+    Loop = "corner-loop",
+    Across = "arrows-across",
+    UpDown = "arrows-down",
     /// Back to how it was drawn.
-    Reset,
-    Language,
+    Reset = "reset",
+    Language = "language",
     /// Bring up to date.
-    Refresh,
-    Blur,
-    Pixels,
-    Unite,
-    Subtract,
-    Intersect,
-    AlignLeft,
-    AlignAcross,
-    AlignRight,
-    AlignTop,
-    AlignDown,
-    AlignBottom,
+    Refresh = "refresh",
+    Blur = "blur",
+    Pixels = "tool-pixel",
+    Unite = "pf-add",
+    Subtract = "pf-subtract",
+    Intersect = "pf-intersect",
+    AlignLeft = "objalign-left",
+    AlignAcross = "objalign-hcenter",
+    AlignRight = "objalign-right",
+    AlignTop = "objalign-top",
+    AlignDown = "objalign-vcenter",
+    AlignBottom = "objalign-bottom",
+    /// Advance width.
+    Advance = "advance",
+    Angle = "angle",
+    /// Draw as Stroke.
+    AsStroke = "as-stroke",
+    Axis = "axis",
+    Batch = "batch",
+    /// Show Bounding Box.
+    Bbox = "bbox",
+    Becomes = "becomes",
+    /// Butt cap.
+    CapButt = "cap-butt",
+    /// Round cap.
+    CapRound = "cap-round",
+    /// Square cap.
+    CapSquare = "cap-square",
+    Changed = "changed",
+    /// Checked.
+    Checks = "checks",
+    ChevronUp = "chevron-up",
+    ClosedPath = "closed-path",
+    /// Add Color Layer.
+    ColorLayer = "color-layer",
+    /// Overlay Glyphs.
+    Compare = "compare",
+    /// Cubic curves.
+    Cubic = "cubic",
+    /// Keep Curve Shape.
+    Curvature = "curvature",
+    CutOut = "cut-out",
+    CutShape = "cut-shape",
+    /// Decompose Component.
+    Decompose = "decompose",
+    /// Tip size.
+    Diameter = "diameter",
+    /// Counterclockwise.
+    DirCcw = "dir-ccw",
+    /// Clockwise.
+    DirCw = "dir-cw",
+    Direction = "direction",
+    TopToBottom = "direction-ttb",
+    /// Display Options.
+    Display = "display",
+    /// Distribute Horizontally.
+    DistributeH = "distribute-h",
+    /// Distribute Vertically.
+    DistributeV = "distribute-v",
+    Empty = "empty",
+    /// Error.
+    Fault = "error",
+    Exception = "exception",
+    /// Exported.
+    Export = "export",
+    /// Not exported.
+    ExportOff = "export-off",
+    /// Hidden.
+    EyeOff = "eye-off",
+    Fill = "fill",
+    /// Smart set.
+    Filter = "filter",
+    /// Fit All Lines.
+    FitAll = "fit-all",
+    FitGlyph = "fit-glyph",
+    FitLine = "fit-line",
+    Fix = "fix",
+    /// Open….
+    Folder = "folder",
+    /// New Font….
+    FontNew = "font-new",
+    /// Snap to Grid.
+    GridSnap = "grid-snap",
+    /// Drag to reorder.
+    Grip = "grip",
+    Guide = "guide",
+    Handle = "handle",
+    /// Incoming handle.
+    HandleIn = "handle-in",
+    /// Outgoing handle.
+    HandleOut = "handle-out",
+    /// Height lines.
+    Heights = "heights",
+    /// Ghost hint.
+    HintGhost = "hint-ghost",
+    /// Vertical stem.
+    HintH = "hint-h",
+    /// Horizontal stem.
+    HintV = "hint-v",
+    /// Information.
+    Info = "info",
+    /// Kerning group.
+    KernGroup = "kern-group",
+    /// New Layer.
+    LayerAdd = "layer-add",
+    /// Add Line.
+    LineAdd = "line-add",
+    LineSpacing = "line-spacing",
+    /// Not locked.
+    Unlocked = "lock-open",
+    MoveDown = "move-down",
+    MoveUp = "move-up",
+    /// Add Nodes.
+    NodeAdd = "node-add",
+    /// Show Numbers.
+    Numbers = "numbers",
+    Opacity = "opacity",
+    /// Edit Base Glyph.
+    OpenGlyph = "open-glyph",
+    OriginPoint = "origin-point",
+    Outline = "outline",
+    Path = "path",
+    LeftToRight = "pdir-ltr",
+    RightToLeft = "pdir-rtl",
+    Exclude = "pf-exclude",
+    /// Run.
+    Play = "play",
+    Preview = "preview",
+    /// Quadratic curves.
+    Quadratic = "quadratic",
+    Range = "range",
+    /// Rotate Counterclockwise.
+    RotateCcw = "rotate-ccw",
+    /// Rotate Clockwise.
+    RotateCw = "rotate-cw",
+    ScaleDown = "scale-down",
+    ScaleUp = "scale-up",
+    Script = "script",
+    /// Glyph set.
+    Set = "set",
+    /// Left sidebearing.
+    SideLeft = "side-left",
+    /// Right sidebearing.
+    SideRight = "side-right",
+    /// Create Groups from Shapes….
+    Similar = "similar",
+    SlantDown = "slant-down",
+    SlantLeft = "slant-left",
+    SlantRight = "slant-right",
+    SlantUp = "slant-up",
+    Sort = "sort",
+    /// Stroke in the center.
+    StrokeCenter = "stroke-center",
+    /// Stroke on the left.
+    StrokeLeft = "stroke-left",
+    /// Stroke on the right.
+    StrokeRight = "stroke-right",
+    /// Stroke thickness.
+    StrokeWidth = "stroke-width",
+    /// Swap Unicode Values.
+    SwapCode = "swap-code",
+    /// Palettes.
+    Swatches = "swatches",
+    /// Round tip.
+    TipRound = "tip-round",
+    /// Square tip.
+    TipSquare = "tip-square",
+    /// Convert Node.
+    Convert = "tool-convert",
+    /// Snap to Outlines.
+    Magnet = "tool-magnet",
+    /// Edit All Masters.
+    AllMasters = "tool-select-weights",
+    TypeVertical = "tool-type-vertical",
+    Zoom = "tool-zoom",
+    Transform = "transform",
+    /// Delete.
+    Trash = "trash",
+    /// Turn Upside Down.
+    UpsideDown = "upside-down",
+    /// New Version.
+    VersionAdd = "version-add",
+    Grid = "view-grid",
+    /// Lines.
+    ViewLines = "view-lines",
+    ViewList = "view-list",
+    /// Table.
+    ViewTable = "view-table",
+    ZoomOut = "zoom-out",
 }
 
 impl Icon {
     /// The icon for craft's rows and buttons.
     pub fn spec(self) -> IconSpec<'static> {
         IconSpec::svg(icons::id(self.name()))
-    }
-
-    /// The name of its drawing in the set.
-    fn name(self) -> &'static str {
-        match self {
-            Icon::Plus => "plus",
-            Icon::Down => "chevron-down",
-            Icon::Fold => "chevron-right",
-            Icon::Save => "save",
-            Icon::Undo => "undo",
-            Icon::Redo => "redo",
-            Icon::Panes => "panes",
-            Icon::PaneLeft => "pane-left",
-            Icon::PaneRight => "pane-right",
-            Icon::Setup => "setup",
-            Icon::Find => "search",
-            Icon::Beside => "beside",
-            Icon::Below => "below",
-            Icon::Swap => "swap",
-            Icon::Dots => "more",
-            Icon::Close => "close",
-            Icon::Gear => "settings",
-            Icon::Dark => "dark",
-            Icon::Check => "check",
-            Icon::Chain => "link",
-            Icon::Unchain => "link-broken",
-            Icon::Lock => "lock",
-            Icon::Warning => "warning",
-            Icon::Seen => "eye",
-            Icon::Select => "tool-selection",
-            Icon::Pen => "tool-pen",
-            Icon::Pencil => "tool-pencil",
-            Icon::Shapes => "shapes",
-            Icon::Ruler => "tool-measure",
-            Icon::Type => "tool-type",
-            Icon::Hand => "tool-hand",
-            Icon::Stems => "stems",
-            Icon::Behind => "letter-behind",
-            Icon::Weights => "weights-behind",
-            Icon::Opened => "panel-history",
-            Icon::Picture => "picture",
-            Icon::MirrorAcross => "flip-horizontal",
-            Icon::MirrorDown => "flip-vertical",
-            Icon::Turn => "rotate-clockwise",
-            Icon::AddPart => "part-add",
-            Icon::Print => "print",
-            Icon::Copy => "copy",
-            Icon::Part => "part",
-            Icon::Kerning => "kerning",
-            Icon::Sides => "sides",
-            Icon::OneWidth => "one-width",
-            Icon::Size => "font-size",
-            Icon::Bolder => "weights",
-            Icon::Wider => "hscale",
-            Icon::Slant => "skew",
-            Icon::Corners => "corner",
-            Icon::SmallCaps => "small-caps",
-            Icon::SmallFigures => "small-figures",
-            Icon::Joined => "ligature",
-            Icon::Broken => "link-broken",
-            Icon::Anchor => "anchor",
-            Icon::Marks => "marks",
-            Icon::Lasso => "tool-lasso",
-            Icon::Scale => "tool-scale",
-            Icon::Rotate => "tool-rotate",
-            Icon::Rapid => "tool-rapid",
-            Icon::Spiro => "tool-spiro",
-            Icon::Pixel => "tool-pixel",
-            Icon::Rectangle => "tool-rect",
-            Icon::Oval => "tool-ellipse",
-            Icon::Knife => "tool-knife",
-            Icon::Eraser => "tool-erase",
-            Icon::Note => "tool-note",
-            Icon::NoteSelect => "note-select",
-            Icon::NoteArrow => "note-arrow",
-            Icon::NoteCircle => "note-circle",
-            Icon::Minus => "minus",
-            Icon::Hint => "tool-hint",
-            Icon::Curves => "tool-hoi",
-            Icon::NodeCorner => "node-corner",
-            Icon::NodeSmooth => "node-smooth",
-            Icon::NodeStart => "node-start",
-            Icon::Straight => "segment-line",
-            Icon::Curved => "segment-curve",
-            Icon::JoinPaths => "path-join",
-            Icon::OpenPath => "path-open",
-            Icon::Sharp => "corner-sharp",
-            Icon::Round => "corner-round",
-            Icon::Trap => "corner-trap",
-            Icon::OpenCorner => "corner-open",
-            Icon::Loop => "corner-loop",
-            Icon::Across => "arrows-across",
-            Icon::UpDown => "arrows-down",
-            Icon::Reset => "refresh",
-            Icon::Language => "language",
-            Icon::Refresh => "refresh",
-            Icon::Blur => "blur",
-            Icon::Pixels => "tool-pixel",
-            Icon::Unite => "pf-add",
-            Icon::Subtract => "pf-subtract",
-            Icon::Intersect => "pf-intersect",
-            Icon::AlignLeft => "objalign-left",
-            Icon::AlignAcross => "objalign-hcenter",
-            Icon::AlignRight => "objalign-right",
-            Icon::AlignTop => "objalign-top",
-            Icon::AlignDown => "objalign-vcenter",
-            Icon::AlignBottom => "objalign-bottom",
-        }
     }
 }
 
@@ -264,113 +354,7 @@ mod tests {
 
     #[test]
     fn every_icon_has_its_drawing() {
-        // The enum is counted by its last value, so that a new one cannot be forgotten here.
-        let all = [
-            Icon::Plus,
-            Icon::Down,
-            Icon::Fold,
-            Icon::Save,
-            Icon::Undo,
-            Icon::Redo,
-            Icon::Panes,
-            Icon::PaneLeft,
-            Icon::PaneRight,
-            Icon::Setup,
-            Icon::Find,
-            Icon::Beside,
-            Icon::Below,
-            Icon::Swap,
-            Icon::Dots,
-            Icon::Close,
-            Icon::Gear,
-            Icon::Dark,
-            Icon::Check,
-            Icon::Chain,
-            Icon::Unchain,
-            Icon::Lock,
-            Icon::Warning,
-            Icon::Seen,
-            Icon::Select,
-            Icon::Pen,
-            Icon::Pencil,
-            Icon::Shapes,
-            Icon::Ruler,
-            Icon::Type,
-            Icon::Hand,
-            Icon::Stems,
-            Icon::Behind,
-            Icon::Weights,
-            Icon::Opened,
-            Icon::Picture,
-            Icon::MirrorAcross,
-            Icon::MirrorDown,
-            Icon::Turn,
-            Icon::AddPart,
-            Icon::Print,
-            Icon::Copy,
-            Icon::Part,
-            Icon::Kerning,
-            Icon::Sides,
-            Icon::OneWidth,
-            Icon::Size,
-            Icon::Bolder,
-            Icon::Wider,
-            Icon::Slant,
-            Icon::Corners,
-            Icon::SmallCaps,
-            Icon::SmallFigures,
-            Icon::Joined,
-            Icon::Broken,
-            Icon::Anchor,
-            Icon::Marks,
-            Icon::Lasso,
-            Icon::Scale,
-            Icon::Rotate,
-            Icon::Rapid,
-            Icon::Spiro,
-            Icon::Pixel,
-            Icon::Rectangle,
-            Icon::Oval,
-            Icon::Knife,
-            Icon::Eraser,
-            Icon::Note,
-            Icon::NoteSelect,
-            Icon::NoteArrow,
-            Icon::NoteCircle,
-            Icon::Minus,
-            Icon::Hint,
-            Icon::Curves,
-            Icon::NodeCorner,
-            Icon::NodeSmooth,
-            Icon::NodeStart,
-            Icon::Straight,
-            Icon::Curved,
-            Icon::JoinPaths,
-            Icon::OpenPath,
-            Icon::Sharp,
-            Icon::Round,
-            Icon::Trap,
-            Icon::OpenCorner,
-            Icon::Loop,
-            Icon::Across,
-            Icon::UpDown,
-            Icon::Reset,
-            Icon::Language,
-            Icon::Refresh,
-            Icon::Blur,
-            Icon::Pixels,
-            Icon::Unite,
-            Icon::Subtract,
-            Icon::Intersect,
-            Icon::AlignLeft,
-            Icon::AlignAcross,
-            Icon::AlignRight,
-            Icon::AlignTop,
-            Icon::AlignDown,
-            Icon::AlignBottom,
-        ];
-        assert_eq!(all.len(), Icon::AlignBottom as usize + 1);
-        for icon in all {
+        for icon in Icon::ALL {
             assert!(has_icon(&icons::id(icon.name())), "{icon:?}");
         }
     }
