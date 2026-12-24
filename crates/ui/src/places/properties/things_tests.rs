@@ -1,0 +1,301 @@
+//! Components, anchors, guides, hints and the values of a master, changed in Properties the way a person does.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+use egui::vec2;
+use glyphcraft_engine::components::expressions::anchor_expressions;
+use glyphcraft_model::{Alignment, Component, Layer, Shape, metric};
+use glyphcraft_tools::selection::{GuideRef, GuideScope};
+use glyphcraft_tools::{Item, Selection};
+use serde_json::{Value, json};
+
+use crate::places::testing::{drag, found, go, key, masters, press, reveal, started, steps};
+use crate::testing::TestApp;
+
+/// Edit at `glyph`, in a window high enough for the whole of Properties.
+fn edit(glyph: &str) -> TestApp {
+    let mut t = started();
+    go(&mut t, json!({"place": "edit", "glyph": glyph}));
+    t.frames.screen(vec2(1440.0, 2400.0));
+    t.frames(6);
+    t
+}
+
+fn run(t: &mut TestApp, id: &str, params: Value) {
+    t.ok("engine.execute", json!({"command": id, "params": params}));
+    t.frames(4);
+}
+
+/// Runs a command on n in both masters.
+fn both(t: &mut TestApp, id: &str, params: &Value) {
+    for master in masters(&t.app.session) {
+        let mut params = params.clone();
+        params["glyph"] = json!("n");
+        params["layer"] = json!(master);
+        run(t, id, params);
+    }
+}
+
+fn layer<'t>(t: &'t TestApp, glyph: &str, master: usize) -> &'t Layer {
+    let font = t.app.session.font().unwrap();
+    font.glyph(glyph).unwrap().layer(&font.masters[master].id).unwrap()
+}
+
+fn hold(t: &mut TestApp, items: impl IntoIterator<Item = Item>) {
+    t.app.tools.selection = Selection::from_items(items);
+    t.frames(4);
+}
+
+/// The highest control named `name` in the panels at the right, scrolled to where it shows; `role` asks for one kind.
+fn control(t: &mut TestApp, name: &str, role: Option<&str>) -> Value {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let at = |e: &Value, side: usize| e["rect"][side].as_f64().unwrap_or(f64::MIN);
+    let kind = |e: &Value| match role {
+        Some(role) => e["role"] == role,
+        None => !["spinButton", "slider", "label", "textInput"].iter().any(|role| e["role"] == *role),
+    };
+    let fits = |e: &&Value| e["label"] == name && at(e, 0) > 1100.0 && kind(e);
+    let found = all["elements"].as_array().unwrap().iter().filter(fits).min_by(|a, b| at(a, 1).total_cmp(&at(b, 1)));
+    let id = found.unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].clone();
+    reveal(t, &id);
+    id
+}
+
+fn tap(t: &mut TestApp, name: &str) {
+    let id = control(t, name, None);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(6);
+}
+
+fn type_in(t: &mut TestApp, name: &str, role: &str, text: &str) {
+    let id = control(t, name, Some(role));
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+    if role == "textInput" {
+        t.ok("ui.key", json!({"key": "a", "cmd": true}));
+    }
+    t.ok("ui.text", json!({"text": text}));
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(6);
+}
+
+fn enter(t: &mut TestApp, name: &str, text: &str) {
+    type_in(t, name, "spinButton", text);
+}
+
+fn every_master(t: &mut TestApp, on: bool) {
+    run(t, "edit.toggleMatchWhenEditing", json!({"on": on}));
+}
+
+fn component<'t>(t: &'t TestApp, glyph: &str, master: usize, shape: usize) -> &'t Component {
+    let Shape::Component(c) = &layer(t, glyph, master).shapes[shape] else { panic!("no component") };
+    c
+}
+
+/// Width and height of a component, in percent.
+fn scales(t: &TestApp, master: usize) -> (f64, f64) {
+    let k = component(t, "n", master, 1).affine().as_coeffs();
+    ((k[0] * 100.0).round(), (k[3] * 100.0).round())
+}
+
+/// n with a component o in both masters, which is selected.
+fn with_component() -> TestApp {
+    let mut t = edit("n");
+    run(&mut t, "glyph.addComponent", json!({"glyph": "n", "component": "o", "allMasters": true}));
+    hold(&mut t, [Item::Shape(1)]);
+    t
+}
+
+#[test]
+fn a_component_keeps_its_proportions_until_the_chain_is_open() {
+    let mut t = with_component();
+    let before = steps(&t);
+    enter(&mut t, "Horizontal scale", "50");
+    assert_eq!((scales(&t, 0), scales(&t, 1), steps(&t)), ((50.0, 50.0), (100.0, 100.0), before + 1));
+    tap(&mut t, "Keep proportions");
+    enter(&mut t, "Vertical scale", "80");
+    assert_eq!(scales(&t, 0), (50.0, 80.0));
+
+    tap(&mut t, "Panel Menu");
+    press(&mut t, "Reset Scale and Rotation");
+    assert_eq!((scales(&t, 0), steps(&t)), ((100.0, 100.0), before + 3));
+
+    every_master(&mut t, true);
+    hold(&mut t, [Item::Shape(1)]);
+    enter(&mut t, "Horizontal scale", "50");
+    assert_eq!([scales(&t, 0).0, scales(&t, 1).0], [50.0, 50.0]);
+}
+
+/// A component beside another is aligned; off, it is placed by hand in the master, or in all of them.
+#[test]
+fn automatic_alignment_is_a_switch_that_reaches_the_masters_it_is_to() {
+    for every in [false, true] {
+        let mut t = edit("n");
+        run(&mut t, "glyph.newGlyph", json!({"name": "pair"}));
+        for part in ["n", "o"] {
+            run(&mut t, "glyph.addComponent", json!({"glyph": "pair", "component": part, "allMasters": true}));
+        }
+        go(&mut t, json!({"place": "edit", "glyph": "pair"}));
+        t.frames(6);
+        every_master(&mut t, every);
+        hold(&mut t, [Item::Shape(1)]);
+        let by_hand = |t: &TestApp| [0, 1].map(|master| component(t, "pair", master, 1).info.alignment == Alignment::Disabled);
+        let before = steps(&t);
+        tap(&mut t, "Automatic alignment");
+        assert_eq!((by_hand(&t), steps(&t)), ([true, every], before + 1));
+        tap(&mut t, "Automatic alignment");
+        assert_eq!((by_hand(&t), steps(&t)), ([false, false], before + 2));
+    }
+}
+
+#[test]
+fn a_component_leads_to_its_glyph_to_all_that_use_it_and_to_its_outline() {
+    let mut t = with_component();
+    tap(&mut t, "Decompose Component");
+    assert!(layer(&t, "n", 0).shapes.iter().all(|shape| matches!(shape, Shape::Path(_))));
+
+    let mut t = with_component();
+    tap(&mut t, "Edit Base Glyph");
+    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["glyph"], json!("o"));
+
+    let mut t = with_component();
+    tap(&mut t, "Show Glyphs Using o");
+    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], json!("glyphs"));
+    assert!(found(&mut t, "Glyphs using o").is_some());
+}
+
+/// The master's own anchor gets another name, or that of every master; it stays selected.
+#[test]
+fn an_anchor_is_renamed_and_follows_a_formula_until_a_number_is_typed() {
+    let names = |t: &TestApp| [0, 1].map(|master| layer(t, "n", master).anchors[0].name.clone());
+    for (every, other) in [(false, "top"), (true, "ogonek")] {
+        let mut t = edit("n");
+        both(&mut t, "anchor.add", &json!({"name": "top", "x": 200, "y": 500}));
+        every_master(&mut t, every);
+        hold(&mut t, [Item::Anchor("top".into())]);
+        type_in(&mut t, "Anchor name", "textInput", "ogonek");
+        assert_eq!(names(&t), ["ogonek", other]);
+        assert_eq!(t.app.tools.selection, Selection::from_items([Item::Anchor("ogonek".into())]));
+    }
+
+    let mut t = edit("n");
+    both(&mut t, "anchor.add", &json!({"name": "top", "x": 200, "y": 500}));
+    every_master(&mut t, false);
+    hold(&mut t, [Item::Anchor("top".into())]);
+    enter(&mut t, "Horizontal position", "= width/2");
+    let anchor = layer(&t, "n", 0).anchors[0].clone();
+    assert!(anchor_expressions(&anchor).is_some() && (anchor.x - layer(&t, "n", 0).width / 2.0).abs() <= 0.5, "{anchor:?}");
+    let before = steps(&t);
+    enter(&mut t, "Horizontal position", "120");
+    let anchor = layer(&t, "n", 0).anchors[0].clone();
+    assert_eq!((anchor.x, steps(&t)), (120.0, before + 1));
+    assert!(anchor_expressions(&anchor).is_none_or(|e| e.x.is_none()), "a number ends the formula");
+    assert_eq!(layer(&t, "n", 1).anchors[0].x, 200.0);
+}
+
+/// The trash can and the key Delete take an anchor away, in the master or in all of them.
+#[test]
+fn an_anchor_is_deleted_from_properties_and_with_the_key() {
+    let count = |t: &TestApp| [0, 1].map(|master| layer(t, "n", master).anchors.len());
+    for (every, left) in [(false, [0, 1]), (true, [0, 0])] {
+        let mut t = edit("n");
+        both(&mut t, "anchor.add", &json!({"name": "top", "x": 200, "y": 500}));
+        every_master(&mut t, every);
+        hold(&mut t, [Item::Anchor("top".into())]);
+        let before = steps(&t);
+        tap(&mut t, "Delete Anchor");
+        assert_eq!((count(&t), steps(&t)), (left, before + 1));
+        assert!(t.app.tools.selection.is_empty());
+    }
+    let mut t = edit("n");
+    both(&mut t, "anchor.add", &json!({"name": "top", "x": 200, "y": 500}));
+    every_master(&mut t, false);
+    hold(&mut t, [Item::Anchor("top".into())]);
+    key(&mut t, "Delete", json!({}));
+    t.frames(2);
+    assert_eq!(count(&t), [0, 1]);
+}
+
+/// A press on a mark shows that one at the anchor, a second press the usual one again.
+#[test]
+fn a_mark_is_chosen_to_show_at_the_anchor() {
+    let mut t = edit("n");
+    both(&mut t, "anchor.add", &json!({"name": "top", "x": 200, "y": 500}));
+    let master = masters(&t.app.session)[0].clone();
+    for name in ["gravecomb", "acutecomb"] {
+        run(&mut t, "glyph.newGlyph", json!({"name": name}));
+        run(&mut t, "path.addRectangle", json!({"glyph": name, "layer": master, "x": 150, "y": 520, "width": 100, "height": 80}));
+        run(&mut t, "anchor.add", json!({"glyph": name, "layer": master, "name": "_top", "x": 200, "y": 520}));
+    }
+    hold(&mut t, [Item::Anchor("top".into())]);
+    tap(&mut t, "acutecomb");
+    assert_eq!(t.app.tools.cloud.chosen.as_deref(), Some("acutecomb"));
+    assert_eq!(t.app.tools.view.cloud.parts.len(), 1);
+    tap(&mut t, "acutecomb");
+    assert_eq!(t.app.tools.cloud.chosen, None);
+    tap(&mut t, "Show all marks");
+    assert!(t.app.session.view_switches().mark_cloud);
+}
+
+#[test]
+fn a_guide_is_moved_turned_named_and_shown_in_all_glyphs() {
+    let mut t = edit("n");
+    let master = masters(&t.app.session)[0].clone();
+    run(&mut t, "guide.add", json!({"glyph": "n", "layer": master, "x": 0, "y": 200}));
+    hold(&mut t, [Item::Guide(GuideRef { scope: GuideScope::Local, index: 0 })]);
+    let before = steps(&t);
+    enter(&mut t, "Vertical position", "426");
+    tap(&mut t, "Rotate 90°");
+    type_in(&mut t, "Name", "textInput", "middle");
+    let guide = layer(&t, "n", 0).guides[0].clone();
+    assert_eq!((guide.y, guide.angle.rem_euclid(180.0), guide.name.as_deref()), (426.0, 90.0, Some("middle")));
+    assert_eq!(steps(&t), before + 3);
+    tap(&mut t, "All glyphs");
+    assert_eq!((layer(&t, "n", 0).guides.len(), t.app.session.font().unwrap().masters[0].guides.len()), (0, 1));
+    hold(&mut t, [Item::Guide(GuideRef { scope: GuideScope::Global, index: 0 })]);
+    tap(&mut t, "Delete Guide");
+    assert!(t.app.session.font().unwrap().masters[0].guides.is_empty());
+}
+
+/// A stem hint takes a width, becomes a ghost hint and comes back.
+#[test]
+fn a_hint_takes_its_values_and_becomes_a_ghost() {
+    let mut t = edit("n");
+    let master = masters(&t.app.session)[0].clone();
+    run(&mut t, "view.showHints", json!({"on": true}));
+    run(&mut t, "hint.ps.addHorizontalHint", json!({"glyph": "n", "layer": master, "origin": 0, "size": 40}));
+    hold(&mut t, [Item::Hint(0)]);
+    let shown = |t: &TestApp| t.app.models.palette.info_box.ps_hint.clone().unwrap();
+    enter(&mut t, "Stem", "62");
+    assert_eq!((shown(&t).origin, shown(&t).size), (Some(0.0), Some(62.0)));
+    tap(&mut t, "Ghost hint");
+    assert_eq!(shown(&t).size, None);
+    tap(&mut t, "Horizontal stem");
+    assert!(shown(&t).size.is_some());
+    tap(&mut t, "Delete Hint");
+    assert!(layer(&t, "n", 0).info.hints.is_empty());
+}
+
+/// With nothing selected: a height and its overshoot are those of the master in use, and a drag is one step.
+#[test]
+fn the_values_of_the_master_in_use() {
+    let mut t = edit("n");
+    for _ in 0..2 {
+        key(&mut t, "Escape", json!({}));
+    }
+    t.frames(4);
+    let height = |t: &TestApp, master: usize| {
+        let font = t.app.session.font().unwrap();
+        let at = font.metrics.iter().position(|def| def.is_plain(metric::X_HEIGHT)).unwrap();
+        let value = font.masters[master].metric_values[at];
+        (value.pos, value.over)
+    };
+    let (other, before) = (height(&t, 1), steps(&t));
+    enter(&mut t, "x-height", "480");
+    enter(&mut t, "x-height: overshoot", "12");
+    assert_eq!((height(&t, 0), height(&t, 1), steps(&t)), ((480.0, 12.0), other, before + 2));
+    let id = control(&mut t, "x-height", Some("spinButton"));
+    let at = crate::control::shown_at(&t.app, &id).unwrap();
+    drag(&mut t, egui::PointerButton::Primary, at, at + vec2(15.0, 0.0));
+    assert!(height(&t, 0).0 > 480.0);
+    assert_eq!(steps(&t), before + 3);
+}

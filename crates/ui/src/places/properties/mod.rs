@@ -58,6 +58,8 @@ pub mod p29_style;
 pub mod p30_axis;
 pub mod p31_feature;
 mod shapes;
+#[cfg(test)]
+mod things_tests;
 
 use std::sync::Arc;
 
@@ -241,6 +243,22 @@ impl Properties {
     pub fn settle(&mut self) {
         self.p04_corner.settle();
         self.p05_smooth.settle();
+    }
+
+    /// The rows of `thing` behind the three dots of the panel.
+    pub fn menu(&self, thing: &Thing, ui: &Ui) -> Vec<panel::MenuRow> {
+        match thing {
+            Thing::Component => self.p11_component.menu.rows(ui),
+            Thing::Smart => self.p12_smart.menu.rows(ui),
+            _ => Vec::new(),
+        }
+    }
+
+    /// One of the rows of [`Properties::menu`] was picked.
+    pub fn picked(id: &str, of: &Of<'_>, cx: &mut PlaceCx<'_>) {
+        if matches!(of.thing, Thing::Component | Thing::Smart) {
+            p11_component::picked(id, of, cx);
+        }
     }
 
     /// Shows the form of `of.thing` over the room of `ui`, scrolling. `false`, and nothing shown, while the form is not
