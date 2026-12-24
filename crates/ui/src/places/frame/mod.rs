@@ -16,8 +16,8 @@
 //! out what the place asked for after it.
 
 pub mod arrange;
-pub mod panels;
 pub mod font_menu;
+pub mod panels;
 pub mod search;
 pub mod setup;
 pub mod slot;
@@ -293,7 +293,10 @@ impl Places {
         let facts = self.doc.as_ref().map(|d| d.facts.clone()).unwrap_or_default();
         let start = super::start::DEF.id;
         let some = self.doc.is_some();
-        super::PLACES.iter().filter(move |d| some || d.id == start).filter(move |d| self.window.shown.get(d.id).copied().unwrap_or_else(|| (d.shows)(&facts)))
+        super::PLACES
+            .iter()
+            .filter(move |d| some || d.id == start)
+            .filter(move |d| self.window.shown.get(d.id).copied().unwrap_or_else(|| (d.shows)(&facts)))
     }
 
     /// Whether the app's old view models must follow the font now.
