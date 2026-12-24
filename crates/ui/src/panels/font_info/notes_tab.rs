@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use craft::theme::{Rgba, Srgba};
-use craft::ui::contract::{Bind, Show as _};
+use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::runtime::env::Env;
 use craft::ui::text::TextField;
 use craft_ext::ui::text::{Highlight, HighlightText as _};
@@ -30,7 +30,8 @@ const MAX_SPANS: usize = 10_000;
 
 pub fn view(ui: &mut Ui, note: &str, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<NotesWords>();
-    let field = TextField::new(words.note.clone(), Bind::given(note.to_string())).lines(NOTE_LINES).placeholder(words.hint.clone());
+    let field = TextField::new(words.note.clone(), Bind::given(note.to_string())).lines(NOTE_LINES).sizing(Sizing::FillWidth);
+    let field = field.placeholder(words.hint.clone());
     let out = field.show(ui);
     let env = Env::of(ui);
     let color = |c: Rgba| Color32::from(Srgba::from(c));

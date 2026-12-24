@@ -60,6 +60,8 @@ const FEW: usize = 6;
 const ROW: f32 = 26.0;
 const WIDTH: f32 = 480.0;
 const TOP: f32 = 88.0;
+/// Most answers under one head beside other heads.
+const EACH: usize = 6;
 /// The room around the field.
 const AROUND: f32 = 10.0;
 
@@ -158,6 +160,7 @@ impl Group {
     fn of(goal: &Goal) -> Group {
         match goal {
             Goal::Place(id, at) if *id == edit::DEF.id && at.get("tool").is_some() => Group::Tools,
+            Goal::Place(id, at) if *id == edit::DEF.id && at.get("line").is_some() => Group::Commands,
             Goal::Place(..) => Group::Places,
             Goal::Letter(_) => Group::Letters,
             Goal::Set(_) => Group::Sets,
@@ -197,6 +200,9 @@ fn drawing(goal: &Goal) -> Option<&'static str> {
             if let Some(tool) = at.get("tool").and_then(Value::as_str) {
                 return TOOLS.iter().flat_map(|def| def.buttons).find(|button| button.id == tool).map(|button| button.icon.name());
             }
+            if at.get("line").is_some() {
+                return Some(Icon::LineAdd.name());
+            }
             match *id {
                 "start" => Icon::FontNew,
                 "glyphs" => Icon::Grid,
@@ -221,7 +227,8 @@ fn drawing(goal: &Goal) -> Option<&'static str> {
     Some(icon.name())
 }
 
-/// The answers under the heads of their groups. The group with the best answer comes first, and in a group the best one.
+/// The answers under the heads of their groups, a few under each where there are several. The group with the best answer
+/// comes first, then the commands, and in a group the best one.
 fn grouped(mut found: Vec<Answer>) -> Vec<Answer> {
     let mut order: Vec<Group> = Vec::new();
     for answer in &found {
@@ -230,7 +237,23 @@ fn grouped(mut found: Vec<Answer>) -> Vec<Answer> {
             order.push(group);
         }
     }
+    if let Some(commands) = order.iter().skip(1).position(|group| *group == Group::Commands) {
+        // `position` counts from the second one.
+        if let Some(some) = order.get_mut(1..=commands + 1) {
+            some.rotate_right(1);
+        }
+    }
     found.sort_by_key(|answer| order.iter().position(|group| *group == Group::of(&answer.goal)));
+    if order.len() > 1 {
+        let (mut before, mut many) = (None, 0_usize);
+        found.retain(|answer| {
+            let group = Some(Group::of(&answer.goal));
+            many = if group == before { many + 1 } else { 1 };
+            before = group;
+            // A letter is looked for among those with its name.
+            many <= if group == Some(Group::Letters) { LETTERS } else { EACH }
+        });
+    }
     found
 }
 
@@ -549,7 +572,7 @@ fn sheet_ground(ui: &Ui, rect: Rect) {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {
     use craft::ui::runtime::commands::CommandRef;
     use serde_json::{Value, json};
@@ -570,6 +593,12 @@ mod tests {
         ]);
         let names: Vec<&str> = found.iter().map(|answer| answer.words.as_str()).collect();
         assert_eq!(names, ["Add Line", "Add Guide", "Line spacing", "underscore", "Edit", "Line"]);
+        let many = (0..20).map(|n| answer(&format!("Command {n}"), Goal::Command(CommandRef::new(format!("a.{n}")))));
+        let mut crowd = vec![answer("Edit", Goal::Place("edit", Value::Null)), answer("lines", Goal::Letter("lines".into()))];
+        crowd.extend(many);
+        let shown = grouped(crowd);
+        let groups: Vec<Group> = shown.iter().map(|answer| Group::of(&answer.goal)).collect();
+        assert_eq!((shown.len(), groups[0], groups[1], groups.last()), (8, Group::Places, Group::Commands, Some(&Group::Letters)));
         let heads: Vec<Group> = lines(&found).into_iter().filter_map(|line| if let Line::Head(group) = line { Some(group) } else { None }).collect();
         assert_eq!(heads, [Group::Commands, Group::Settings, Group::Letters, Group::Places, Group::Tools]);
         assert_eq!(lines(&found).len(), found.len() + heads.len());

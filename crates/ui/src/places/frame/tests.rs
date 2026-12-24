@@ -589,6 +589,18 @@ fn search_puts_first_what_a_word_means() {
     }
 }
 
+/// The button under the lines of Edit is found by its name, and Return begins a line, from any place.
+#[test]
+fn search_adds_a_line_of_text() {
+    let mut t = started();
+    let names = answers(&mut t, "add line");
+    assert!(names.iter().any(|n| n == "Add Line"), "{names:?}");
+    key(&mut t, "Return", json!({}));
+    t.frames(4);
+    let first = &t.app.places.as_ref().unwrap().first;
+    assert_eq!((first.place, first.made["edit"].held_tool()), ("edit", "text"));
+}
+
 /// Return on a panel shows it in Edit.
 #[test]
 fn search_opens_a_panel() {

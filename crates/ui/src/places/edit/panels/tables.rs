@@ -182,14 +182,16 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     }
 }
 
-/// The tables of the file, and those only the second file has.
+/// The tables of the file by their names, and those only the second file has.
 fn tags(ui: &mut Ui, words: &TableViewerWords, model: &TableViewerModel) -> Option<Value> {
     let look = Look::of(ui);
     let mut pressed = None;
+    let mut tables: Vec<&TableItem> = model.tables.iter().collect();
+    tables.sort_by_cached_key(|table| table.tag.to_lowercase());
     bare_scroll(ui);
-    ScrollArea::vertical().id_salt("tables.tags").auto_shrink([false, false]).show_rows(ui, part::row(), model.tables.len(), |ui, seen| {
+    ScrollArea::vertical().id_salt("tables.tags").auto_shrink([false, false]).show_rows(ui, part::row(), tables.len(), |ui, seen| {
         inset(ui, part::SIDE, |ui| {
-            for table in model.tables.iter().skip(seen.start).take(seen.len()) {
+            for table in tables.iter().skip(seen.start).take(seen.len()) {
                 let status = status_text(words, table);
                 let mut row = Row::new(table.tag.as_str(), table.tag.trim_end()).on(table.tag == model.table);
                 match (&table.error, table.status.as_deref()) {

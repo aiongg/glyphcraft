@@ -297,6 +297,31 @@ fn an_unchanged_font_is_compared_with_the_version_before_it_and_goes_back_to_it(
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A press on a row goes to the master the row names, where the glyph differs.
+#[test]
+fn a_row_shows_the_master_in_which_the_glyph_differs() {
+    let dir = folder("master");
+    let mut t = saved(&dir);
+    compare(&mut t, json!({"glyph": "o", "weight": 0, "with": "saved"}));
+    let bold = masters(&t.app.session)[1].clone();
+    t.app
+        .session
+        .edit("wider in Bold", |font| {
+            for layer in font.glyph_mut("n")?.layers.iter_mut().filter(|layer| layer.id == bold) {
+                layer.width += 40.0;
+            }
+            Ok(())
+        })
+        .unwrap();
+    wait(&mut t, "Spacing", 1);
+    let row = rows(&mut t, "Spacing").pop().unwrap();
+    click(&mut t, &row);
+    let places = t.app.places.as_ref().unwrap();
+    let held = &places.doc.as_ref().unwrap().weights[places.first.focus.weight];
+    assert_eq!((&*places.first.focus.glyph, held.drawn.as_deref()), ("n", Some(bold.as_str())));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Every kind of change shows, over the canvas too, while the font changes and the glyph one holds goes.
 #[test]
 fn the_list_and_the_overlay_follow_the_font() {

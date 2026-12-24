@@ -4,9 +4,12 @@
 
 use std::collections::BTreeMap;
 
+use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Align, FontFamily, FontId, Key, Layout, Rect, Role, ScrollArea, Sense, Shape, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use craft::ui::runtime::focus::{self, FocusRequest};
+use craft::ui::text::TextField;
+use egui::{Align, FontFamily, FontId, Key, Layout, Modifiers, Rect, Role, ScrollArea, Sense, Shape, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_engine::extensions::MacroEntry;
 use glyphcraft_engine::log::{LogEntry, LogKind};
 use glyphcraft_engine::macros::Macro;
@@ -14,13 +17,16 @@ use serde_json::{Value, json};
 
 use super::super::Edit;
 use super::super::frame::panels::{Body, PanelDef, Stands};
+use crate::app::console::{CONSOLE_COMMAND, MAX_LINE_BYTES, Suggestion, complete};
 use crate::app::menus_dynamic::runs_macro;
 use crate::app::models::console::ConsoleModel;
 use crate::app::notices::notice;
 use crate::app::{GlyphCraftApp, Msg};
-use crate::panels::command_console::{ConsoleWords, editor_field, input_line};
+use crate::panels::command_console::{ConsoleWords, editor_field};
 use crate::panels::font_info::code_editor::paint_numbers;
-use crate::places::kit::panel::{Button, HeadIcon, IconButton, MenuRow, Row, RowTurn, Text, body_and_foot, empty, long_list, one, popover, shut};
+use crate::places::kit::panel::{
+    Button, HeadIcon, IconButton, MenuRow, Row, RowTurn, Text, body_and_foot, empty, list, long_list, one, popover, shut,
+};
 use crate::places::kit::{self, Icon, bare_scroll, lay_line};
 use crate::places::tokens::{Look, font, part, size};
 use crate::places::{PlaceCx, inset};
@@ -78,6 +84,9 @@ const LOGGED: std::ops::RangeInclusive<usize> = 1..=8;
 const LINE: f32 = 20.0;
 const KEPT: usize = 500;
 const DRAWN: usize = 400;
+/// Most suggestions under the command line, and how many passes the line waits for the keyboard after one was taken.
+const SUGGESTED: usize = 6;
+const WAITS: u8 = 6;
 
 /// What the panel keeps from pass to pass.
 #[derive(Default)]
@@ -102,6 +111,21 @@ pub struct State {
     read: Option<(u64, u64)>,
     /// The lines the last selection in the text touches.
     lines: Option<(usize, usize)>,
+    line: CommandLine,
+}
+
+/// The line that runs one command. What it can go on with stands under it in the panel: a list in a window of its own would
+/// take the keyboard from it.
+#[derive(Default)]
+struct CommandLine {
+    /// It had the keyboard in the last pass.
+    held: bool,
+    /// The suggestions show: it has the keyboard, or one of them is being pressed.
+    open: bool,
+    /// The one the arrows went to.
+    at: Option<usize>,
+    /// The text it gets, with the caret after it, once it has the keyboard, and for how many passes it waits.
+    put: Option<(String, u8)>,
 }
 
 /// What was done in the panel.
@@ -329,12 +353,13 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let mut lines = None;
     let entries = &app.session.extensions().macros;
     let mut name = std::mem::take(&mut state.name);
+    let mut line = std::mem::take(&mut state.line);
     let body = |ui: &mut Ui| {
         let act = inset(ui, part::SIDE, |ui| scripts(ui, &words, state, entries));
         lines = code(ui, &console, model, &state.on, &mut sent);
         inset(ui, part::SIDE, |ui| {
             ui.add_space(part::M);
-            input_line(ui, &console, model, &mut sent);
+            line.show(ui, &console, model, &mut sent);
             ui.add_space(part::M);
         });
         log(ui, &state.log);
@@ -342,6 +367,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     };
     let (act, pressed) = body_and_foot(ui, "edit.scripts", body, |ui| below(ui, &words, state, &mut name));
     state.name = name;
+    state.line = line;
     state.lines = lines;
     app.sent.extend(sent);
 
@@ -404,6 +430,93 @@ fn scripts(ui: &mut Ui, words: &ScriptWords, state: &State, entries: &[MacroEntr
         }
     });
     act
+}
+
+/// The text of the command line with `suggestion` in place of what is being typed at its end.
+fn with(input: &str, start: usize, suggestion: &Suggestion) -> Option<String> {
+    Some(format!("{}{}", input.get(..start)?, suggestion.insert()?))
+}
+
+impl CommandLine {
+    fn show(&mut self, ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, sent: &mut Vec<Msg>) {
+        let send = |params: Value| Msg::Shell(CommandRef::with_params(CONSOLE_COMMAND, params));
+        let found = complete(&model.docs, &model.glyphs, &model.history, &model.input);
+        // What is typed whole has nothing to go on with.
+        let new = |item: &&Suggestion| model.input.get(found.start..) != Some(item.text.as_str());
+        let items: Vec<&Suggestion> = if self.open { found.items.iter().filter(new).take(SUGGESTED).collect() } else { Vec::new() };
+        self.at = self.at.filter(|at| *at < items.len());
+        // Before the field, which would keep them.
+        let last = items.len().saturating_sub(1);
+        let hit = |key: Key, on: bool| on && ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
+        if hit(Key::ArrowDown, !items.is_empty()) {
+            self.at = Some(self.at.map_or(0, |at| (at + 1).min(last)));
+        }
+        if hit(Key::ArrowUp, self.at.is_some()) {
+            self.at = self.at.and_then(|at| at.checked_sub(1));
+        }
+        let mut taken = if hit(Key::Enter, self.at.is_some()) { self.at } else { None };
+
+        let mut field = TextField::new(words.input.clone(), Bind::given(model.input.clone()))
+            .placeholder(words.input.clone())
+            .mono()
+            .sizing(Sizing::FillWidth)
+            .limit(MAX_LINE_BYTES)
+            .submits();
+        if let Some((text, waits)) = self.put.take() {
+            if self.held {
+                field = field.select_all(true).replace_selection(text);
+            } else {
+                field = field.request_focus(FocusRequest::Take);
+                self.put = waits.checked_sub(1).map(|waits| (text, waits));
+            }
+            ui.ctx().request_repaint();
+        }
+        let out = field.show(ui);
+        let text = out.events.value().cloned();
+        if out.submitted {
+            let line = text.unwrap_or_else(|| model.input.clone());
+            if !line.trim().is_empty() {
+                sent.push(send(json!({ "line": line })));
+            }
+        } else if let Some(text) = text.filter(|text| *text != model.input) {
+            self.at = None;
+            sent.push(send(json!({ "input": text })));
+        }
+        // Tab takes the first one.
+        if out.left_by_tab == Some(true) && !items.is_empty() && !model.input.trim().is_empty() {
+            taken = Some(self.at.unwrap_or(0));
+        }
+        self.held = out.response.has_focus() || focus::has(ui.ctx(), out.response.id);
+        let pressing = self.open && ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
+        if !items.is_empty() {
+            ui.add_space(part::XS);
+            let face = |item: &Suggestion| item.text.chars().take(DRAWN).collect::<String>();
+            list(ui, |ui| {
+                for (nth, item) in items.iter().enumerate() {
+                    if Row::new(("suggestion", nth), &face(item)).on(self.at == Some(nth)).show(ui).1.is_some() {
+                        taken = Some(nth);
+                    }
+                }
+            });
+        } else if let Some(doc) = &model.doc {
+            // What the command takes, on one line; all of it is in the tooltip.
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::line(LINE))).1;
+            let response = ui.interact(rect, ui.scope_id().with("command doc"), Sense::hover());
+            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, doc.as_str()));
+            lay_line(ui, rect.left_center(), doc, font(size::SMALL), Look::of(ui).quiet, rect.width());
+            response.on_hover_text(doc.as_str());
+        }
+        if let Some(text) = taken.and_then(|nth| items.get(nth)).and_then(|item| with(&model.input, found.start, item)) {
+            sent.push(send(json!({ "input": text })));
+            self.put = Some((text, WAITS));
+            self.at = None;
+            ui.ctx().request_repaint();
+        }
+        let open = self.held || pressing;
+        if std::mem::replace(&mut self.open, open) != open {
+            ui.ctx().request_repaint();
+        }
+    }
 }
 
 /// The face of the text and of the log.
@@ -581,6 +694,41 @@ mod tests {
         t.ok("engine.execute", json!({"command": "window.macroPanel", "params": {"line": line}}));
         t.frames(3);
         assert!(found(&mut t, line).is_some());
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// The command line takes every letter while the panel suggests how to go on, and a press on a suggestion or Tab puts it
+    /// in, with the caret after it.
+    #[test]
+    fn the_command_line_keeps_the_keyboard_while_it_suggests() {
+        let (mut t, folder) = panel("line");
+        let input = |t: &TestApp| t.app.view.commands.console.input.clone();
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let line = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Command").unwrap()["id"].clone();
+        t.ok("ui.click", json!({"element": line}));
+        t.frames(3);
+        for c in "spacing.setWid".chars() {
+            t.ok("ui.text", json!({"text": c.to_string()}));
+            t.frames(2);
+        }
+        assert_eq!(input(&t), "spacing.setWid");
+        press(&mut t, "spacing.setWidth");
+        t.frames(8);
+        assert_eq!(input(&t), "spacing.setWidth ");
+        t.ok("ui.text", json!({"text": "{}"}));
+        t.frames(3);
+        assert_eq!(input(&t), "spacing.setWidth {}");
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// Why a script could not run stands under its text.
+    #[test]
+    fn the_log_says_why_a_script_did_not_run() {
+        let (mut t, folder) = panel("error");
+        write(&mut t, "no.such {}");
+        press(&mut t, "Run Script");
+        t.frames(3);
+        assert!(found(&mut t, "line 1").is_some());
         let _ = std::fs::remove_dir_all(folder);
     }
 

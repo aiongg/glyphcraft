@@ -371,10 +371,14 @@ impl State {
         at.map(|nth| self.compare.before(nth, cx, words)).unwrap_or_default()
     }
 
-    /// Holds the glyph of a change on the canvas.
-    fn hold(&mut self, item: &Item, cx: &mut PlaceCx<'_>) {
-        if let Item::Glyph { name, here: true, .. } = item {
-            cx.hold(name);
+    /// Holds the glyph of the change at `nth` on the canvas, at the master the row names when it is the same at the held one.
+    fn hold(&mut self, nth: usize, cx: &mut PlaceCx<'_>) {
+        let lead = self.compare.answer(cx).and_then(|answer| self.compare.leads(answer, nth, cx));
+        if let Some(Lead::Glyph { name, master }) = lead {
+            if let Some(id) = master {
+                cx.hold_drawing(&id);
+            }
+            cx.hold(&name);
             self.glyph = Some(Arc::clone(&cx.focus.glyph));
         }
     }
@@ -404,7 +408,7 @@ impl State {
         if let Act::Press(_, mods) = act {
             self.keys.take();
             if self.chosen.press(items, item, mods) {
-                self.hold(item, cx);
+                self.hold(nth, cx);
             }
             return;
         }
@@ -459,7 +463,8 @@ impl State {
             Key::ArrowUp | Key::ArrowDown => {
                 let by = if press.key == Key::ArrowUp { -1 } else { 1 };
                 if let Some(item) = self.chosen.step(&items, by, press.mods.shift).filter(|_| !press.mods.shift) {
-                    self.hold(&item, cx);
+                    let nth = items.iter().position(|other| *other == item);
+                    nth.into_iter().for_each(|nth| self.hold(nth, cx));
                 }
             }
             // Held down it shows the other font alone; it does nothing by itself.

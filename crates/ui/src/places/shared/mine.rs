@@ -9,7 +9,7 @@
 //! | out of the font | the computer's shows again; it takes over the font's when it has none |
 //!
 //! [`Texts`] holds the texts of a place that way. Sets of letters are filters, which the engine keeps on both shelves
-//! (`fontView.addListFilter`). [`choice`] is the control for both. What a place notes by itself is no such thing: see
+//! (`fontView.addListFilter`). [`choice`] and [`Texts::choice`] are the controls. What a place notes by itself is no such thing: see
 //! [`crate::places::Place::notes`]. Lists for all fonts, such as the word lists, stay on the computer alone.
 
 use std::sync::Arc;
@@ -22,6 +22,7 @@ use glyphcraft_engine::font_record;
 use glyphcraft_model::{Font, FontInfo};
 use serde_json::{Map, Value, json};
 
+use crate::places::kit::panel::{self, Choice, List};
 use crate::places::{PlaceCx, kit};
 
 /// The width of [`choice`], in points.
@@ -167,12 +168,15 @@ impl Texts {
         cx.edit(together(label, json!([{ "command": id, "params": params }])));
     }
 
-    /// The choice of the shelf for the text `key`, which reads `shown` now. Returns the text the computer takes over: it
-    /// had none, as `mine` says.
+    /// A list over the width of a panel with the shelf for the text `key`, which reads `shown` now. Returns the text the
+    /// computer takes over: it had none, as `mine` says.
     pub fn choice(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, key: &str, shown: &str, mine: bool) -> Option<String> {
         let font = Arc::clone(&cx.view.doc.font);
         let now = self.shelf(&font, key);
-        let to = choice(ui, now)?;
+        let words = Env::of(ui).words::<MineWords>();
+        let choices = [Choice::new(Shelf::Font, words.font.as_str()), Choice::new(Shelf::Computer, words.computer.as_str())];
+        let rect = panel::one(ui);
+        let to = List::new(words.name.as_str(), Some(&now), &choices).show(ui, rect)?;
         let label = label(ui, to);
         self.keep(cx, key, (to == Shelf::Font).then_some(shown), &label);
         (to == Shelf::Computer && !mine).then(|| shown.to_string())

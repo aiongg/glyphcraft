@@ -145,6 +145,9 @@ craft::ui::words! {
     }
 }
 
+/// What leads here as `line` to begin a new line of text.
+pub const NEW_LINE: &str = "new";
+
 pub const DEF: PlaceDef = PlaceDef {
     id: "edit",
     title: |ui| Env::of(ui).words::<EditWords>().title.as_str().to_string(),
@@ -2160,6 +2163,9 @@ impl Place for Edit {
         }
         if let Some(what) = at.get("checks").and_then(Value::as_str) {
             self.checks.turn_to(what, cx);
+        }
+        if at.get("line").and_then(Value::as_str) == Some(NEW_LINE) {
+            self.start_line(cx);
         }
         if ["with", "path"].iter().any(|key| at.get(*key).is_some_and(Value::is_string)) {
             self.panels.compare.open(at, cx);
