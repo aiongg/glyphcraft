@@ -11,6 +11,7 @@
 //! | [`rules`], [`picture`] | the list of rules, the chosen one with what one can do with it; how a rule is drawn |
 //! | [`draft`], [`maker`] | a rule one makes or changes: its letters, and the controls for them |
 //! | [`trial`] | trying it on a copy of the font before it is kept |
+//! | [`due`] | which entries the app writes are out of date |
 //! | [`language`], [`words`] | the languages the code names; the words of the rules |
 //!
 //! The code is the only store of the rules (`docs/spec/12-feature-code.md` § 14): what is made here is written into it.
@@ -21,6 +22,7 @@
 pub mod book;
 pub mod code;
 pub mod draft;
+pub mod due;
 pub mod files;
 pub mod language;
 pub mod line;
