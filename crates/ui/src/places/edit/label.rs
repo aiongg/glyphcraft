@@ -10,11 +10,12 @@ use std::rc::Rc;
 use craft::ui::contract::{Entry, Trigger};
 use craft::ui::menu::Menu;
 use craft::ui::runtime::env::Env;
+use craft::ui::runtime::windows::WindowHost;
 use egui::{Align, Align2, Color32, CursorIcon, Id, Layout, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
 
 use super::lay::Block;
 use super::texts::{At, LEADS, SIZES, TextId};
-use super::{Edit, EditWords, typing};
+use super::{Edit, EditWords, Waits, typing};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::Number;
 use crate::places::kit::text::{beside, lay_in};
@@ -129,7 +130,10 @@ impl Edit {
         }
         act = self.add_line(ui, laid.blocks.last(), cx).or(act);
         if let Some(act) = act {
-            self.act(ui, act, cx);
+            match act {
+                Act::Use(id) if WindowHost::of(ui.ctx()).typing() => self.waits.push(Waits::Line(id)),
+                act => self.act(ui, act, cx),
+            }
             ui.ctx().request_repaint();
         }
     }

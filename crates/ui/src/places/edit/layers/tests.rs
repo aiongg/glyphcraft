@@ -70,6 +70,16 @@ fn tap(t: &mut TestApp, name: &str) {
     t.frames(6);
 }
 
+/// A press on a row that is no drawing takes the selection off the nodes, so that Delete is not for them.
+#[test]
+fn a_press_on_the_row_of_the_background_leaves_no_nodes_selected() {
+    let mut t = at(LIGHT);
+    t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0)]);
+    t.frames(2);
+    tap(&mut t, "Background");
+    assert!(t.app.tools.selection.is_empty());
+}
+
 /// Types a number into a field of Properties.
 fn set(t: &mut TestApp, name: &str, text: &str) {
     let id = control(t, name, true)["id"].clone();

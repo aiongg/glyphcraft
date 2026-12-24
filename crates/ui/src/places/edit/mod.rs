@@ -60,6 +60,7 @@ use craft::behavior::kurbo::{Affine, Point, Rect as Area};
 use craft::behavior::overlay::Side;
 use craft::keymap::{Chord, Mods};
 use craft::ui::runtime::env::Env;
+use craft::ui::runtime::windows::WindowHost;
 use egui::layers::ShapeIdx;
 use egui::{Align2, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
@@ -1473,6 +1474,15 @@ fn depth(cx: &mut PlaceCx<'_>) -> usize {
     cx.old_window().session.active().map_or(0, |doc| doc.history.undo.len())
 }
 
+/// What a press did while a field had the keyboard. It waits until every field was drawn once more for what is held, and
+/// has entered there what was typed ([`Place::after`]).
+enum Waits {
+    /// For the tool.
+    Pointer(Pointer),
+    /// A line comes into use.
+    Line(TextId),
+}
+
 /// The place.
 pub struct Edit {
     canvas: Canvas,
@@ -1498,6 +1508,8 @@ pub struct Edit {
     left: Vec<Left>,
     /// Where the button went down and what was there, until it comes up or the change behind it is an undo step.
     pressed: Option<(Pos2, Option<Hit>)>,
+    /// Empty between two passes.
+    waits: Vec<Waits>,
     /// A key of this pass changed the tool. What the keys after it write comes with them ([`Press::text`]), as
     /// [`Edit::write`] is over by then. On a slow computer several keys come in one pass.
     late: bool,
@@ -1525,6 +1537,7 @@ impl Default for Edit {
             font: None,
             left: Vec::new(),
             pressed: None,
+            waits: Vec::new(),
             late: false,
             checks: checks::Checks::default(),
             lacks: lacks::Lacks::default(),
@@ -1577,6 +1590,7 @@ impl Edit {
                 tool.leave(canvas, cx);
             });
             self.pressed = None;
+            self.waits.clear();
         }
         self.on = at;
         self.turn_to(button);
@@ -1706,16 +1720,29 @@ impl Edit {
         pulls || (space && self.pressed.is_none())
     }
 
-    /// Tells the tool what the pointer does.
+    /// Works out what the pointer does, for the tool.
     fn point(&mut self, ui: &Ui, paper: &Response, cx: &mut PlaceCx<'_>) {
         let (at, down, any_down, mods) = ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_pressed(), i.pointer.any_down(), i.modifiers));
         let Some(at) = at else { return };
         let here = || Hit::of(&self.canvas.laid, &self.canvas.eye, at);
-        let (phase, from, hit) = if down && paper.is_pointer_button_down_on() {
-            let hit = here();
-            self.pressed = Some((at, hit.clone()));
-            (Phase::Press, at, hit)
-        } else if let Some((from, hit)) = self.pressed.clone() {
+        // A tap goes down and comes up in one pass.
+        let tap = down && !any_down && paper.clicked();
+        if tap || (down && paper.is_pointer_button_down_on()) {
+            let press = Pointer { phase: Phase::Press, at, from: at, mods, hit: here() };
+            let phase = if paper.double_clicked() { Phase::Double } else { Phase::Click };
+            let up = tap.then(|| Pointer { phase, ..press.clone() });
+            // The caret of a tool that types is no field: a press there acts at once.
+            let waits = WindowHost::of(ui.ctx()).typing();
+            for pointer in std::iter::once(press).chain(up) {
+                if waits {
+                    self.waits.push(Waits::Pointer(pointer));
+                } else {
+                    self.tell(ui, pointer, cx);
+                }
+            }
+            return;
+        }
+        let (phase, from, hit) = if let Some((from, hit)) = self.pressed.clone() {
             let phase = if paper.drag_stopped_by(PointerButton::Primary) {
                 Phase::Drop
             } else if paper.dragged_by(PointerButton::Primary) {
@@ -1730,15 +1757,23 @@ impl Edit {
                 }
                 return;
             };
-            if phase != Phase::Drag {
-                self.pressed = None;
-            }
             (phase, from, hit)
         } else if paper.hovered() && !any_down {
             (Phase::Hover, at, here())
         } else {
             return;
         };
+        self.tell(ui, Pointer { phase, at, from, mods, hit }, cx);
+    }
+
+    /// Tells the tool what the pointer did.
+    fn tell(&mut self, ui: &Ui, pointer: Pointer, cx: &mut PlaceCx<'_>) {
+        let Pointer { phase, at, .. } = pointer;
+        match phase {
+            Phase::Press => self.pressed = Some((at, pointer.hit.clone())),
+            Phase::Drop | Phase::Click | Phase::Double => self.pressed = None,
+            Phase::Hover | Phase::Drag => {}
+        }
         // A click beside the letters selects the line, one beside all lines deselects. A tool that types does it as the
         // button goes down.
         let hand = matches!(self.button, "hand" | "zoom");
@@ -1747,7 +1782,6 @@ impl Edit {
             self.canvas.click_beside(at, cx);
             return;
         }
-        let pointer = Pointer { phase, at, from, mods, hit };
         self.tool(|tool, canvas| {
             ui.ctx().set_cursor_icon(tool.cursor(&pointer, canvas));
             tool.pointer(ui, &pointer, canvas, cx);
@@ -1883,6 +1917,7 @@ impl Place for Edit {
 
     fn middle(&mut self, ui: &mut Ui, paper: &Response, cx: &mut PlaceCx<'_>) {
         self.late = false;
+        self.waits.clear();
         self.begin(cx);
         self.panels.batch.batch.tend(ui, cx);
         if let Some(kern) = frame::bodies::kern(&mut self.tools) {
@@ -1994,6 +2029,22 @@ impl Place for Edit {
 
     fn panel_head(&mut self, id: &'static str, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         self.show_panel_head(id, ui, cx);
+    }
+
+    fn after(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
+        let waited = std::mem::take(&mut self.waits);
+        if waited.is_empty() {
+            return;
+        }
+        for what in waited {
+            match what {
+                Waits::Pointer(pointer) => self.tell(ui, pointer, cx),
+                Waits::Line(id) => {
+                    self.canvas.adopt(id, cx);
+                }
+            }
+        }
+        ui.ctx().request_repaint();
     }
 
     fn held_tool(&self) -> &'static str {
@@ -2356,5 +2407,7 @@ impl Place for Edit {
     }
 }
 
+#[cfg(test)]
+mod press_tests;
 #[cfg(test)]
 mod tests;
