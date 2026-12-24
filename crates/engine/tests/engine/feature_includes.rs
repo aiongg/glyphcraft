@@ -97,3 +97,88 @@ fn an_include_outside_the_folder_that_may_be_read_is_neither_shown_nor_written()
     assert_eq!(std::fs::read_to_string(&secret).unwrap(), "sub a by b; # secret\n");
     std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
 }
+
+#[test]
+fn a_save_into_another_folder_takes_the_files_along_as_changed() {
+    let (mut s, dir) = including("includes-along", "parts/all.fea");
+    let to = dir.parent().unwrap().join("moved");
+    let _ = std::fs::remove_dir_all(&to);
+    std::fs::create_dir_all(&to).unwrap();
+    std::fs::create_dir_all(dir.join("parts")).unwrap();
+    std::fs::write(dir.join("parts/all.fea"), "include(../rules.fea);\r\n").unwrap();
+    run(&mut s, "font.features.setIncluded", json!({"include": "rules.fea", "code": "sub b by a;\n"}));
+    let params = json!({"path": to.join("Font.glyphcraft")});
+    let asked = run(&mut s, "file.questions", json!({"command": "file.saveAs", "params": params}));
+    assert_eq!(asked["questions"], json!([]), "nothing is in the way");
+    let reply = run(&mut s, "file.saveAs", params);
+    assert_eq!(reply["includedFilesBrought"], json!(["parts/all.fea", "rules.fea"]), "{reply}");
+    assert!(reply.get("warnings").is_none() && reply.get("includedFilesUnsaved").is_none(), "{reply}");
+    let read = |path: PathBuf| std::fs::read_to_string(path).unwrap();
+    assert_eq!((read(to.join("parts/all.fea")), read(to.join("rules.fea"))), ("include(../rules.fea);\r\n".into(), "sub b by a;\r\n".into()));
+    assert_eq!(read(dir.join("rules.fea")), "sub a by b;\r\n", "the old file stays as it was");
+    assert!(!s.active().unwrap().modified());
+    assert_eq!(run(&mut s, "font.features.compile", json!({}))["ok"], json!(true));
+    // Undo goes on with the new file.
+    run(&mut s, "edit.undo", json!({}));
+    let file = listed(&mut s, "rules.fea");
+    assert_eq!((&file["changed"], &file["code"]), (&json!(true), &json!("sub a by b;\n")), "{file}");
+    std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn an_include_outside_the_fonts_folder_stays_and_is_named_after_a_save_elsewhere() {
+    let (mut s, dir) = including("includes-stay", "../shared.fea");
+    let base = dir.parent().unwrap().to_path_buf();
+    std::fs::write(base.join("shared.fea"), "sub a by b;\n").unwrap();
+    let to = base.join("far/away");
+    std::fs::create_dir_all(&to).unwrap();
+    let reply = run(&mut s, "file.saveAs", json!({"path": to.join("Font.glyphcraft")}));
+    assert_eq!(reply["includedFilesLeft"][0]["include"], "../shared.fea", "{reply}");
+    assert!(reply["warnings"][0].as_str().unwrap().contains("../shared.fea"), "{reply}");
+    assert!(to.join("Font.glyphcraft").exists() && !base.join("far/shared.fea").exists());
+    // From a folder beside the first the code finds the same file.
+    let (mut s, _) = including("includes-stay", "../shared.fea");
+    std::fs::create_dir_all(base.join("beside")).unwrap();
+    let reply = run(&mut s, "file.saveAs", json!({"path": base.join("beside/Font.glyphcraft")}));
+    assert!(reply.get("includedFilesLeft").is_none(), "{reply}");
+    std::fs::remove_dir_all(&base).unwrap();
+}
+
+#[test]
+fn a_different_file_in_the_way_is_replaced_only_when_the_answer_says_so() {
+    for replace in [false, true] {
+        let (mut s, dir) = including("includes-taken", "rules.fea");
+        let to = dir.parent().unwrap().join("taken");
+        std::fs::create_dir_all(&to).unwrap();
+        std::fs::write(to.join("rules.fea"), "# theirs\n").unwrap();
+        run(&mut s, "font.features.setIncluded", json!({"include": "rules.fea", "code": "sub b by a;\n"}));
+        let params = json!({"path": to.join("Font.glyphcraft")});
+        let asked = run(&mut s, "file.questions", json!({"command": "file.saveAs", "params": params}));
+        let question = &asked["questions"][0];
+        assert_eq!(question["includes"], json!([{"include": "rules.fea", "conflict": false, "taken": true}]), "{asked}");
+        let reply = run(&mut s, "file.saveAs", if replace { question["answers"][0]["params"].clone() } else { params });
+        let there = std::fs::read_to_string(to.join("rules.fea")).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("rules.fea")).unwrap(), "sub a by b;\r\n");
+        if replace {
+            assert_eq!((there.as_str(), s.active().unwrap().modified()), ("sub b by a;\r\n", false), "{reply}");
+        } else {
+            assert_eq!((there.as_str(), &reply["includedFilesUnsaved"]), ("# theirs\n", &json!(["rules.fea"])), "{reply}");
+            let file = listed(&mut s, "rules.fea");
+            assert_eq!((&file["code"], &file["conflict"]), (&json!("sub b by a;\n"), &json!(true)), "the change stays, unsaved");
+        }
+        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    }
+}
+
+#[test]
+fn files_that_include_each_other_go_along_once() {
+    let (mut s, dir) = including("includes-loop", "rules.fea");
+    std::fs::write(dir.join("rules.fea"), "include(more.fea);\n").unwrap();
+    std::fs::write(dir.join("more.fea"), "include(rules.fea);\n").unwrap();
+    let to = dir.parent().unwrap().join("moved");
+    std::fs::create_dir_all(&to).unwrap();
+    let reply = run(&mut s, "file.saveAs", json!({"path": to.join("Font.glyphcraft")}));
+    assert_eq!(reply["includedFilesBrought"], json!(["rules.fea", "more.fea"]), "{reply}");
+    assert!(to.join("more.fea").exists());
+    std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+}
