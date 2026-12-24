@@ -438,7 +438,6 @@ impl Tool for Outline {
                     ui.horizontal(|ui| canvas.layers.color.drawn_on(ui, "pane", cx));
                 });
             }
-            canvas.layers.color.place(ui, cx);
             canvas.layers.color.fill(ui, cx);
             // In a font without color the way to it stands under what one needs all day.
             let any = canvas.layers.color.any(ui, cx);
@@ -453,8 +452,8 @@ impl Tool for Outline {
         }
     }
 
-    fn key(&mut self, ui: &Ui, press: Press, _: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
-        self.ready && !matches!(press.key, Key::Slash | Key::Escape) && self.draw.key(ui, press, cx)
+    fn key(&mut self, ui: &Ui, press: Press, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
+        self.ready && !matches!(press.key, Key::Slash | Key::Escape) && self.draw.key(ui, press, &mut canvas.layers, cx)
     }
 
     fn settle(&mut self) {

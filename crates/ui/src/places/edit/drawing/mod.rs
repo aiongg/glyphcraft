@@ -9,12 +9,10 @@
 //! | [`numbers`] | the sides and the width under the letter |
 //! | [`stems`] | how thick the strokes are, at the strokes |
 //! | [`build`] | what an empty letter can be built from |
-//! | [`behind`] | what stands behind the letter: a related one, other weights, the letter as it was |
 //! | [`rules`] | the rulers, and pulling guides out of them |
 //! | [`stays`] | why a part does not move, at the pointer |
 //! | [`pane`] | the right pane |
 
-mod behind;
 mod build;
 mod look;
 mod numbers;
@@ -39,7 +37,6 @@ use glyphcraft_tools::Selection;
 use glyphcraft_tools::options::Measures;
 use serde_json::{Value, json};
 
-use self::behind::Behind;
 use self::numbers::{Edited, Typing};
 use super::held::Held;
 use super::layers::{self, Layers};
@@ -60,6 +57,7 @@ craft::ui::words! {
         transform: "glyphcraftDraw.transform" = "Transform";
         same_as_saved: "glyphcraftDraw.sameAsSaved" = "Same as saved";
         no_related: "glyphcraftDraw.noRelated" = "No related glyph";
+        no_styles: "glyphcraftDraw.noStyles" = "No other style";
         left: "glyphcraftDraw.left" = "Left side";
         right: "glyphcraftDraw.right" = "Right side";
         width: "glyphcraftDraw.width" = "Width";
@@ -157,7 +155,6 @@ pub struct Draw {
     canvas: Option<Id>,
     /// The thickness of the strokes shows.
     stems: bool,
-    behind: Behind,
     /// What the sections of what is held keep.
     held: Held,
     /// A number on the paper is a field; `true` until it has the keyboard.
@@ -192,7 +189,6 @@ impl Default for Draw {
             types: false,
             canvas: None,
             stems: true,
-            behind: Behind::default(),
             held: Held::default(),
             entry: None,
             tabbed: None,
@@ -244,9 +240,6 @@ impl Draw {
         let arrives = app.view.tabs.font_view_shows() || !stands;
         if arrives {
             crate::places::frame::point(app, &want.1, want.2.as_deref());
-            if self.told.as_ref().is_none_or(|told| told.1 != want.1) {
-                self.behind.leave();
-            }
             self.entry = None;
             self.told = Some(want);
         }
@@ -299,7 +292,6 @@ impl Draw {
         self.types = canvas::text::text_mode(&app.view);
         self.clean = here && active && !self.types && ui.input(|i| i.key_down(Key::Space));
         let ink = cx.ink;
-        let things = if self.clean || self.types { Vec::new() } else { self.behind.things(cx, look) };
         // The Layers panel says what else stands behind, and what of the letter shows.
         let below = RefCell::new(std::mem::take(&mut layers.below));
         let colors = layers.color.held(look, self.clean, cx);
@@ -307,7 +299,6 @@ impl Draw {
         let chosen = if self.clean || self.types { Vec::new() } else { layers.behind(cx, look) };
         let under = |painter: &Painter, camera: &Camera| {
             painter.extend(below.take());
-            behind::paint(&things, ink, painter, camera);
             layers::paint(&chosen, ink, painter, camera);
             if let Some(colors) = &colors {
                 colors.paint(painter, camera);
@@ -331,7 +322,7 @@ impl Draw {
         // Edit paints the lines of the heights, and the colors in the palette that is chosen there.
         (display.metrics, display.metrics_names, display.color) = (false, false, false);
         display.fill_preview &= colors.is_none();
-        display.image &= self.behind.picture && shows.0;
+        display.image &= shows.0;
         display.background &= shows.1;
         // The numbers of the held points stand in the pane: the ruler tells those of its line only.
         display.coordinates = false;
@@ -405,7 +396,7 @@ impl Draw {
     }
 
     /// The canvas takes its keys first: arrows, Tab, Space, Enter, Escape and the deletes. The letters come here.
-    pub fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+    pub fn key(&mut self, ui: &Ui, press: Press, layers: &mut Layers, cx: &mut PlaceCx<'_>) -> bool {
         if press.mods != Modifiers::NONE {
             return self.every_key(press, cx);
         }
@@ -414,7 +405,7 @@ impl Draw {
             _ if self.guide.is_some() => {}
             Key::Home => cx.run("editView.previousGlyph", json!({})),
             Key::End => cx.run("editView.nextGlyph", json!({})),
-            key => return !press.repeat && self.bar_key(ui, key, cx),
+            key => return !press.repeat && self.bar_key(ui, key, layers, cx),
         }
         true
     }

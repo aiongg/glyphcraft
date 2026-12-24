@@ -291,6 +291,14 @@ ref = "docs/ui-canvas.md"
 status = "inferred"
 
 [[behavior]]
+id = "places.edit.layersKeys"
+area = "layers"
+milestone = "M5"
+summary = "While one draws, B shows and hides a related glyph behind the drawing, W the glyph in the styles, and U the glyph as it was last saved. Each does what the eye of its rows in the background of Layers does, names itself in the tooltip of these rows, and puts them there the first time. When there is nothing to show, the window says so."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
 id = "places.edit.groupBehind"
 area = "ui-chrome"
 milestone = "M5"

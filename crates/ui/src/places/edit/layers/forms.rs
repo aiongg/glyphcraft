@@ -22,6 +22,8 @@ use crate::places::tokens::{Look, part};
 const CURRENT: &str = "Current Style";
 /// Most swatches of a palette shown.
 const SWATCHES: usize = 32;
+/// The thickest stroke a path takes (the limit of the command).
+const THICKEST: f64 = 10_000.0;
 
 impl Layers {
     /// Card P15.
@@ -51,7 +53,7 @@ impl Layers {
             let turn = Number::new("Rotation", number("rotation")).unit("\u{b0}").off(locked).show(ui, angle);
             (x, y, s, turn, lock)
         });
-        let (x, y, s, turn, lock) = turned.0;
+        let (x, y, s, turn, lock) = turned;
         let set = |key: &str, v: f64| {
             let mut params = on.clone();
             if let Some(o) = params.as_object_mut() {
@@ -85,7 +87,7 @@ impl Layers {
         let pressed = Section::bare(ui, "picture.do", |ui| {
             panel::buttons(ui, &[Button::new("Trace Image\u{2026}"), Button::new("Crop Picture").off(true), Button::new("Replace Picture\u{2026}")])
         });
-        match pressed.0 {
+        match pressed {
             Some(0) => cx.run("glyph.autotraceImage", json!({ "glyphs": [&*held], "layer": layer })),
             Some(2) => cx.fire(CommandRef::with_params("glyph.addImage", json!({ "glyphs": [&*held], "layer": layer }))),
             _ => {}
@@ -194,7 +196,7 @@ impl Layers {
         };
         let locked = here.glyph.info.locked;
         let file = matches!(kind, ColorLayerKind::Svg | ColorLayerKind::IColor(_));
-        let (mut to, mut pressed, mut more, mut angle, mut opacity) = (None, None, None, None, None);
+        let (mut to, mut pressed, mut more, mut angle, mut opacity, mut thickness) = (None, None, None, None, None, None);
         if !file {
             Section::new("color.fill", "Fill").show(ui, cx, |ui, _| {
                 // A layer in a color of the palettes has that one color, and gradients belong to paths.
@@ -245,11 +247,18 @@ impl Layers {
                 let number = Number::new("Opacity", share.map(|share| (share * 100.0).round())).unit("%").range(0.0..=100.0).decimals(0);
                 opacity = Slider::new(number.off(fills.is_none() || locked)).usual(100.0, "Reset").show(ui);
             });
+            Section::new("color.stroke", "Stroke").shut().show(ui, cx, |ui, _| {
+                let field = panel::row(ui, "Thickness");
+                let now = fills.as_ref().map_or(Some(0.0), Fills::thickness);
+                let number = Number::new("Thickness", now).icon(Icon::StrokeWidth).range(0.0..=THICKEST);
+                thickness = number.off(fills.is_none() || locked).show(ui, field);
+            });
         }
         // The file of a picture or an SVG layer.
         if let Some((layer, kind @ (ColorLayerKind::Svg | ColorLayerKind::IColor(_)))) = layers.iter().find(|(l, _)| l.id == id) {
             let shows = self.color.alone(&here, layer, look, cx).is_some();
             Section::bare(ui, "color.file", |ui| self.color.file(ui, &here, layer, kind, shows, cx));
+            self.color.place(ui, &here, layer, kind, cx);
         }
         // Masters that lack color layers another one has.
         for gap in gaps(&here.font, &here.glyph) {
@@ -281,6 +290,9 @@ impl Layers {
             }
             if let Some(turn) = opacity {
                 self.repaint(&here, id, "Change Opacity", turn, cx, |fills, to| fills.fade(to / 100.0));
+            }
+            if let Some(turn) = thickness {
+                self.repaint(&here, id, "Change Stroke", turn, cx, |fills, to| fills.thicken(to));
             }
             return;
         }

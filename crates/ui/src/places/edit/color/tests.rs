@@ -511,29 +511,3 @@ fn a_row_shows_the_layer_of_its_own_letter() {
     assert_eq!(n.0, o.0);
     assert_ne!(n.1, o.1);
 }
-
-/// An SVG file comes in as high as the letters of each weight and is moved and sized in Properties, its sides in proportion.
-#[test]
-fn an_svg_file_is_fitted_to_the_letters_and_has_its_place_in_properties() {
-    let mut t = at("n");
-    let file = std::env::temp_dir().join(format!("glyphcraft-edit-color-{}.svg", std::process::id()));
-    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 20"><rect width="10" height="20" fill="#f00"/></svg>"##;
-    std::fs::write(&file, svg).unwrap();
-    answering(&mut t, vec![Picked::Paths(vec![file.clone()])]);
-    choose(&mut t, "New layer", "Add SVG…");
-    t.frames(4);
-    let top = |t: &TestApp, m: usize| font(t).metric_pos(&font(t).masters[m], "ascender", 800.0);
-    let placed = |t: &TestApp| {
-        layers(t, "n").map(|l| {
-            let by = l[0].0.info.image.as_ref().unwrap().transform.affine().as_coeffs();
-            [by[0], by[3], by[4], by[5]].map(|v| (v * 1000.0).round() / 1000.0)
-        })
-    };
-    let k = |t: &TestApp, m: usize| (top(t, m) / 20.0 * 1000.0).round() / 1000.0;
-    assert_eq!(placed(&t), [0, 1].map(|m| [k(&t, m), k(&t, m), 0.0, 0.0]));
-    let done = steps(&t);
-    enter(&mut t, "SVG Y", "-50");
-    enter(&mut t, "SVG H", "400");
-    assert_eq!((placed(&t), steps(&t)), ([[20.0, 20.0, 0.0, -50.0]; 2], done + 2));
-    let _ = std::fs::remove_file(file);
-}

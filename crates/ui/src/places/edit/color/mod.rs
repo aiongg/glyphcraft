@@ -61,11 +61,6 @@ craft::ui::words! {
         add_svg: "glyphcraftEditColor.addSvg" = "Add SVG…";
         add_picture: "glyphcraftEditColor.addPicture" = "Add picture…";
         new_layer: "glyphcraftEditColor.newLayer" = "New layer";
-        /// The place of a file's picture, from the origin of the letter, and its size.
-        file_x: "glyphcraftEditColor.fileX" = "X";
-        file_y: "glyphcraftEditColor.fileY" = "Y";
-        file_width: "glyphcraftEditColor.fileWidth" = "W";
-        file_height: "glyphcraftEditColor.fileHeight" = "H";
         choose_file: "glyphcraftEditColor.chooseFile" = "Choose file";
         no_file: "glyphcraftEditColor.noFile" = "No file";
         /// The kinds of files, in the file window.

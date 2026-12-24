@@ -13,7 +13,6 @@ use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_tools::{Item, Selection, guide_drag};
 use serde_json::{Value, json};
 
-use super::behind::related;
 use super::{Draw, DrawWords, build};
 use crate::app::models::guide_box::GuideBox;
 use crate::app::timing::time;
@@ -32,11 +31,10 @@ use crate::places::{PlaceCx, inset};
 use crate::shell::every_weight::{self, EveryWeightWords};
 use crate::shell::masters;
 
-/// Most letters, parts, anchors and related letters.
+/// Most letters, parts and anchors.
 const USERS: usize = 28;
 const PARTS: usize = 24;
 const ANCHORS: usize = 32;
-const RELATED: usize = 3;
 /// Most points of one kind of fault that are selected at once.
 const FAULTY: usize = 2_000;
 /// Longest name of a guide, in characters.
@@ -427,16 +425,6 @@ impl Draw {
         });
     }
 
-    /// The letters whose strokes are like those of the held one.
-    pub(super) fn kin(cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
-        let doc = &cx.view.doc;
-        let entry = doc.order.entry(&cx.focus.glyph);
-        // An accented letter is judged by its letter.
-        let base = entry.and_then(|e| doc.order.entry(&e.base)).or(entry);
-        let Some(c) = base.and_then(|e| e.code).and_then(char::from_u32) else { return Vec::new() };
-        related(c).filter_map(|c| doc.letter(c)).filter(|n| cx.view.get(n).width > 0.0).take(RELATED).cloned().collect()
-    }
-
     /// The letters made with this one.
     fn changes_with(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &DrawWords) {
         let held = Arc::clone(&cx.focus.glyph);
@@ -519,10 +507,4 @@ pub fn add_part(cx: &mut PlaceCx<'_>, words: &DrawWords) {
     let held = Arc::clone(&cx.focus.glyph);
     let params = json!({ "purpose": "addComponentAllMasters", "glyph": &*held, "title": words.add_part.as_str() });
     cx.fire(CommandRef::with_params("editView.chooseGlyph", params));
-}
-
-/// Asks for a picture and puts it under the drawing `layer` of the held letter.
-pub fn choose_picture(cx: &mut PlaceCx<'_>, layer: &str) {
-    let held = Arc::clone(&cx.focus.glyph);
-    cx.fire(CommandRef::with_params("glyph.addImage", json!({ "glyphs": [&*held], "layer": layer })));
 }
