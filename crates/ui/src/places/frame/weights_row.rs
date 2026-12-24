@@ -332,13 +332,16 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
         }
         let most = column - ROOM / 2.0;
         let words = if named || stop.short.is_empty() { stop.name.as_str() } else { stop.short.as_str() };
-        if words != stop.name || widths.get(i).is_some_and(|name| *name > most) {
+        let drawn = stop.weight.and_then(|weight| view.doc.weights.get(weight)).and_then(|w| w.drawn.as_deref());
+        let key = drawn.and_then(|id| view.doc.font.masters.iter().position(|m| m.id == id)).filter(|nth| *nth < 9);
+        if let Some(nth) = key {
+            response = response.on_hover_text(format!("{called} {}", shortcut(ui.ctx(), &format!("Ctrl {}", nth + 1))));
+        } else if words != stop.name || widths.get(i).is_some_and(|name| *name > most) {
             response = response.on_hover_text(&called);
         }
         let name = lay_in(&clip, words, face.clone(), if on { look.hold } else { look.quiet }, most);
         let at = pos2(cell.center().x, cell.bottom() - FOOT - line / 2.0);
         clip.galley(Align2::CENTER_CENTER.anchor_size(at, name.size()).min, name, look.quiet);
-        let drawn = stop.weight.and_then(|weight| view.doc.weights.get(weight)).and_then(|w| w.drawn.as_deref());
         if let Some(bad) = bad.iter().find(|bad| drawn == Some(bad.master.as_str())) {
             blend::sign(ui, cell, cx.slot.with(("blend", i)), bad, made, cx);
         }

@@ -9,6 +9,7 @@
 //! | [`label`] | the label over each line: its fields, moving, copying and deleting it, and Add Line under the last one |
 //! | [`zoom`] | the zoom in percent and what to fit, in the row at the bottom of the window |
 //! | [`tool`] | what a tool is, and the list of them |
+//! | [`again`] | the way back to the glyph one let go of |
 //! | [`lacks`] | the characters of a text that the font lacks, and the buttons that add them |
 //! | [`undone`] | undo and redo bring what they change into view |
 //! | [`checks`] | what is wrong in the font: the panel, and the sign at the held letter |
@@ -25,6 +26,7 @@
 //! [`Canvas`] is what every tool works on, [`Edit`] the place: it lays the canvas out, paints it, and hands events to the
 //! tool that is on.
 
+mod again;
 mod bar;
 pub mod checks;
 pub mod color;
@@ -302,6 +304,8 @@ pub struct Canvas {
     /// How deep the rulers at the left and the top of the paper are; 0 while they don't show.
     edge: f32,
     held: Option<Spot>,
+    /// The letter that was held last ([`Canvas::select_again`]).
+    was: Option<Spot>,
     /// The text of the letter one let go of: it stays the one in use, until a click beside all of them.
     last: Option<TextId>,
     /// The line one selected as a whole ([`Canvas::whole_line`]).
@@ -573,7 +577,7 @@ impl Canvas {
 
     /// Holds a letter. The window goes to it and to the weight of its line; that ends a change that is open for another.
     pub fn hold(&mut self, spot: Spot, cx: &mut PlaceCx<'_>) {
-        (self.held, self.chosen) = (Some(spot), None);
+        (self.held, self.was, self.chosen) = (Some(spot), Some(spot), None);
         let Some((name, weight)) = self.held().map(|(line, letter)| (Arc::clone(&letter.name), line.view.weight)) else { return };
         if !name.is_empty() {
             cx.hold(&name);
@@ -1584,8 +1588,10 @@ impl Canvas {
             let colors = line.view.weight().filter(|_| !black).and_then(|weight| self.layers.color.letters(weight));
             for (i, letter) in line.letters.iter().enumerate() {
                 let stage = self.eye.stage(line, letter.x);
+                // A letter whose drawings don't match shows as the nearest master has it.
+                let near = if matches!(letter.drawn.lacks, Some(Lacks::Blend(_))) { line.view.nearest(&letter.name) } else { None };
                 if letter.missing.is_none() && letter.drawn.bounds.is_none() && !cell::stands(&line.view, &letter.name) {
-                    self.paint_undrawn(painter, look, (line, letter), &stage, held == Some((l, i)));
+                    self.paint_undrawn(painter, look, (line, letter), &stage, (held == Some((l, i)), near.is_some()));
                 }
                 if skip == Some((l, i)) {
                     continue;
@@ -1596,6 +1602,10 @@ impl Canvas {
                     let (at, scale) = (stage.point(0.0, letter.y), f64::from(stage.scale));
                     let to_screen = Affine::new([scale, 0.0, 0.0, -scale, f64::from(at.x), f64::from(at.y)]);
                     crate::canvas::color::paint::draw(painter, art, to_screen, swatch::text(look.ink));
+                    continue;
+                }
+                if let Some(near) = near {
+                    ink.letter(painter, &near, stage.point(0.0, letter.y), stage.scale, look.pale);
                     continue;
                 }
                 if no_picture(line, letter) {
@@ -1618,13 +1628,15 @@ impl Canvas {
     }
 
     /// A letter that is not drawn yet: its sign, pale, as in the lists of letters, or its number or name where the window's
-    /// font has no sign for it, and the sides of the held one. They show where the drawing goes and are no part of it.
-    fn paint_undrawn(&self, painter: &Painter, look: &Look, (line, letter): (&Line, &Letter), stage: &Stage, held: bool) {
+    /// font has no sign for it, and the sides of the held one. They show where the drawing goes and are no part of it. Of one that
+    /// shows as the nearest master has it (`near`) only the sides.
+    fn paint_undrawn(&self, painter: &Painter, look: &Look, (line, letter): (&Line, &Letter), stage: &Stage, (held, near): (bool, bool)) {
         let width = letter.drawn.width;
-        if let Some(sign) = cell::sign(&line.view.doc, &letter.name) {
+        if let Some(sign) = cell::sign(&line.view.doc, &letter.name).filter(|_| !near) {
             let (foot, size) = (stage.point(width / 2.0, 0.0), cell::sign_size(&line.view, &sign, stage.scale));
             cell::put_sign(painter, &sign, foot, size, f32::INFINITY, look.pale);
-        } else if !no_picture(line, letter)
+        } else if !near
+            && !no_picture(line, letter)
             && !cell::is_blank(&line.view, &letter.name)
             && let Some(told) = cell::told(&line.view.doc, &letter.name)
         {
@@ -1737,6 +1749,8 @@ pub struct Edit {
     /// The tool that is on, and its button.
     on: usize,
     button: &'static str,
+    /// The button of the pass before: another one may select the last glyph again ([`again`]).
+    before: &'static str,
     /// The button another place opened Edit with.
     led_to: Option<&'static str>,
     /// The tools the buttons of the rail show: of each that stands for several, the one that was on last.
@@ -1773,6 +1787,7 @@ impl Default for Edit {
             tools: TOOLS.iter().map(|tool| (tool.make)()).collect(),
             on: 0,
             button,
+            before: button,
             led_to: None,
             faces: Vec::new(),
             letters: Letters::default(),
@@ -2257,6 +2272,10 @@ impl Place for Edit {
         if let Some(button) = self.tool_on().and_then(|tool| tool.button()) {
             self.turn_to(button);
         }
+        // By a key, the rail, the menu or a command.
+        if std::mem::replace(&mut self.before, self.button) != self.button && again::draws(self.button) {
+            self.canvas.select_again(cx);
+        }
         let focused = ui.ctx().memory(|m| m.focused());
         let here = focused.is_none_or(|id| id == paper.id);
         // What is typed in a dialog is not for the text behind it, wherever the keyboard is.
@@ -2416,6 +2435,10 @@ impl Place for Edit {
         }
         match press.key {
             Key::Escape => self.let_go(cx),
+            Key::Enter if !types && press.mods == Modifiers::NONE && self.canvas.select_again(cx) => {
+                cx.uses_middle(ui.ctx());
+                true
+            }
             Key::Slash if !types && press.mods == Modifiers::NONE => {
                 self.letters.focus_find = true;
                 true

@@ -836,7 +836,7 @@ fn a_change_of_the_look_leaves_what_one_has_in_hand_in_place() {
             match change {
                 "larger" => slide(&mut t, 60.0),
                 "smaller" => slide(&mut t, -40.0),
-                _ => key(&mut t, "3", json!({})),
+                _ => chord(&mut t, "2"),
             }
             t.frames(6);
             match hand {
@@ -1373,7 +1373,7 @@ fn a_weight_between_two_drawings_shows_and_offers_a_drawing() {
         let middle = on_screen(&t, 250.0, 250.0);
         key(&mut t, tool, json!({}));
         for _ in 0..2 {
-            key(&mut t, "2", json!({}));
+            go(&mut t, json!({"place": "edit", "weight": 1}));
             t.frames(6);
             assert_eq!(weight(&t), 1, "{tool}");
             assert!(found(&mut t, "Draw Medium here").is_none(), "{tool}: only when one tries to draw");
@@ -1418,7 +1418,7 @@ fn a_weight_of_the_row_goes_to_the_text_one_works_in() {
     key(&mut t, "t", json!({}));
     t.ok("ui.text", json!({"text": "o"}));
     key(&mut t, "Escape", json!({}));
-    key(&mut t, "3", json!({}));
+    chord(&mut t, "2");
     t.frames(4);
     assert!(saved(&mut t, "weight").contains("Bold"));
 }

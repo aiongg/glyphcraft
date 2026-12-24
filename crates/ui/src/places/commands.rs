@@ -308,6 +308,7 @@ pub fn compares(command: &CommandRef) -> bool {
 
 const DELETE: &str = "edit.delete";
 const SELECT_ALL: &str = "edit.selectAll";
+const SELECT_MASTER: &str = "view.selectMaster";
 
 /// Runs `f` with the place that has the keys. `None` where there is none.
 fn at_keys<R>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut dyn super::Place, &mut super::PlaceCx<'_>) -> R) -> Option<R> {
@@ -382,7 +383,7 @@ pub fn deletes_aside(app: &GlyphCraftApp, command: &CommandRef) -> bool {
     used::DELETES.contains(&command.id.as_str()) && used::delete_came(ctx) && !used::is_middle(ctx, slot.id, slot.place)
 }
 
-/// Hands Select All and Delete to the place that has the keys. `false` when the command is still to run.
+/// Hands Select All, Delete and another master to the place that has the keys. `false` when the command is still to run.
 pub(super) fn by_place(places: &mut Places, app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     let ctx = app.window.clone();
     if command.id == SELECT_ALL {
@@ -392,10 +393,26 @@ pub(super) fn by_place(places: &mut Places, app: &mut GlyphCraftApp, command: &C
         let second = places.on_second && places.second.is_some();
         return places.with(app, second, |place, cx| place.select_all(cx)).unwrap_or(false);
     }
+    if command.id == SELECT_MASTER
+        && let Some(master) = asked_master(app, command)
+    {
+        let second = places.on_second && places.second.is_some();
+        return places.with(app, second, |_, cx| cx.hold_drawing(&master)).is_some();
+    }
     ctx.is_some_and(|ctx| deletes_elsewhere(&ctx, places, command))
 }
 
-/// Hands Undo, Redo, Select All, Delete and what is about a text to the place that has the keys, and shows Compare for its menu
+/// The id of the master `view.selectMaster` names, by its place in the font, its id or its name.
+fn asked_master(app: &GlyphCraftApp, command: &CommandRef) -> Option<String> {
+    let font = app.session.font().ok()?;
+    let master = match command.params.get("master")? {
+        Value::String(name) => font.masters.iter().find(|m| m.id == *name).or_else(|| font.masters.iter().find(|m| m.name == *name)),
+        place => font.masters.get(usize::try_from(place.as_u64()?).ok()?),
+    };
+    master.map(|m| m.id.clone())
+}
+
+/// Hands Undo, Redo, Select All, Delete, another master and what is about a text to the place that has the keys, and shows Compare for its menu
 /// row. `false` when the command is still to run.
 pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     if matches!(command.id.as_str(), "edit.undo" | "edit.redo") && app.places.is_some() {

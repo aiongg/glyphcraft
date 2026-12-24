@@ -26,7 +26,7 @@ mod special;
 mod take;
 mod tree;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -42,8 +42,8 @@ pub use self::behind::{Thing, paint};
 pub use self::peek::{Peek, differs_from_saved};
 pub use self::special::TAG;
 use self::tree::Key;
-use super::Canvas;
 use super::color::Colors;
+use super::{Canvas, again};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::Turn;
 use crate::places::kit::{Icon, panel};
@@ -286,7 +286,8 @@ impl Layers {
         }
     }
 
-    fn ui(&mut self, ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>) {
+    /// Whether one wants the glyph back that was selected last.
+    fn ui(&mut self, ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>) -> bool {
         self.follow(cx);
         let words = Env::of(ui).words::<PaneWords>();
         let font = Arc::clone(&cx.view.doc.font);
@@ -303,6 +304,8 @@ impl Layers {
             _ => {}
         }
         self.peeks = self.peeks(cx);
+        let last = canvas.last_glyph(cx);
+        let back = Cell::new(false);
         // The tree and the row under it take turns with the panel.
         let both = RefCell::new((self, cx));
         panel::body_and_foot(
@@ -312,6 +315,9 @@ impl Layers {
                 let (layers, cx) = &mut *both.borrow_mut();
                 if between && panel::Section::bare(ui, "layers.between", |ui| wide(ui, Icon::Plus, words.add_between.as_str())) {
                     layers.add_special(ui, cx, "between", &words);
+                }
+                if let Some(last) = &last {
+                    back.set(again::panel(ui, last, cx));
                 }
                 let Some((glyph, master)) = &here else { return };
                 layers.tree(ui, cx, &font, glyph, master, &reaches, &words);
@@ -328,8 +334,11 @@ impl Layers {
 /// The content of the panel.
 pub fn show(ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
     let mut layers = std::mem::take(&mut canvas.layers);
-    layers.ui(ui, canvas, cx);
+    let back = layers.ui(ui, canvas, cx);
     canvas.layers = layers;
+    if back {
+        canvas.select_again(cx);
+    }
 }
 
 /// A kept copy of a drawing.

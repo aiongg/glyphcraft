@@ -306,12 +306,12 @@ In this order:
    for the place that led here, once nothing is selected. All of it is in `Edit::let_go`: the canvas hears Escape before
    `Place::key`, and both ask there.
    `/` goes to the search of the letters.
-6. The window: 1 to 9 for the weights, `\`, the keys of places.
+6. The window: `\`, the keys of places. Digits alone do nothing; Ctrl 1 to 9 hold a master (`view.selectMaster`), in every place.
 
 A tool that types gets every key without Cmd or Ctrl, and what they write in `typed`. Escape leaves it. Combinations that
 have a command elsewhere, such as Cmd with an arrow, come to it when it names them in `Tool::claims`. Space names the
 keys of the engine's spacing commands so; with a drawing tool Ctrl and an arrow move the selection by the font's step. Kern types a pair
-with Enter or `/`, since T is Text; Q, E, 0, G, A and X stay Kern's.
+with Enter or `/`, since T is Text; Q, E, G, A and X stay Kern's.
 
 B, W and U show and hide what one draws by (`layers/peek.rs`): a similar glyph, the styles one added, the glyph as it was last
 saved. The menu of the panel Layers has a row for each and Search a command (`places.showSimilarGlyph`, `places.showStyles`,

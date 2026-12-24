@@ -1279,10 +1279,6 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
             let to = places.back().unwrap_or(&super::glyphs::DEF);
             places.go(app, second, to.id, &Value::Null);
         }
-        key if number_key(key).is_some() => {
-            // A number past the last weight does nothing.
-            let _ = places.weight(app, second, number_key(key).unwrap_or_default());
-        }
         key => {
             let to = places.shown().find(|d| d.key == Some(key)).map(|d| d.id);
             if let Some(to) = to {
@@ -1297,11 +1293,6 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
             }
         }
     }
-}
-
-/// The place in the row of weights a number key stands for.
-fn number_key(key: Key) -> Option<usize> {
-    [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9].iter().position(|k| *k == key)
 }
 
 /// Whether the row at the bottom is there, and whether it is the second place's: the one with the keyboard comes first.
