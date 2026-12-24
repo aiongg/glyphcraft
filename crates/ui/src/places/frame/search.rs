@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use super::Places;
 use crate::app::GlyphCraftApp;
+use crate::places::edit::tool::TOOLS;
 use crate::places::glyphs::data::own_of;
 use crate::places::kit::{self, lay_line, say};
 use crate::places::shared::language_list::key_of;
@@ -24,6 +25,7 @@ craft::ui::words! {
         field: "glyphcraftSearch.field" = "Go to a place, a letter or a command";
         place: "glyphcraftSearch.place" = "Place";
         letter: "glyphcraftSearch.letter" = "Letter";
+        tool: "glyphcraftSearch.tool" = "Tool";
         setup: "glyphcraftSearch.setup" = "Workspace";
         nothing: "glyphcraftSearch.nothing" = "Nothing found";
     }
@@ -57,6 +59,8 @@ impl Search {
 #[derive(Clone)]
 enum Goal {
     Place(&'static str),
+    /// A tool of Edit, by its button.
+    Tool(&'static str),
     /// One of the ready changes of Change.
     Change(crate::places::change::recipe::Ready),
     Letter(std::sync::Arc<str>),
@@ -164,6 +168,12 @@ fn answers(ui: &Ui, places: &Places, app: &GlyphCraftApp, words: &SearchWords, l
         return out.into_iter().map(|(_, a)| a).collect();
     }
     if places.doc.is_some() {
+        for button in TOOLS.iter().flat_map(|tool| tool.buttons) {
+            let title = (button.name)(ui);
+            if let Some(r) = rank(&title, &text) {
+                out.push((r, Answer { words: title, end: words.tool.as_str().into(), goal: Goal::Tool(button.id) }));
+            }
+        }
         let names = Env::of(ui).words::<crate::places::change::ChangeWords>();
         for ready in crate::places::change::recipe::Ready::all() {
             let title = ready.title(&names);
@@ -282,6 +292,7 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         let second = places.on_second && places.second.is_some();
         match goal {
             Goal::Place(id) => places.go(app, second, id, &Value::Null),
+            Goal::Tool(id) => places.go(app, second, crate::places::edit::DEF.id, &json!({ "tool": id })),
             Goal::Change(ready) => places.go(app, second, crate::places::change::DEF.id, &json!({ "ready": ready.id() })),
             Goal::Letter(name) => {
                 let place = places.active().place;

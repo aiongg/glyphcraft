@@ -9,12 +9,7 @@ use crate::places::kit::Icon;
 
 pub const DEF: ToolDef = ToolDef {
     id: "hand",
-    buttons: &[Button {
-        id: "hand",
-        icon: Icon::Hand,
-        key: Key::H,
-        name: |ui| craft::ui::runtime::env::Env::of(ui).words::<EditWords>().hand.as_str().to_string(),
-    }],
+    buttons: &[Button::new("hand", Icon::Hand, Key::H, |ui| craft::ui::runtime::env::Env::of(ui).words::<EditWords>().hand.as_str().to_string())],
     make: || Box::new(Hand::default()),
 };
 

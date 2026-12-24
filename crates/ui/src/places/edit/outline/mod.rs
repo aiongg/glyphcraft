@@ -1,12 +1,13 @@
-//! Select, Pen, Pencil, shapes and Measure: the held letter open on today's canvas, inside its text (`docs/ui-canvas.md` ›
-//! Drawing). The canvas, its tools and the pane are those of [`Draw`]; this lends them the view of the text.
+//! The tools that draw, cut, measure, hint and take notes: the held letter open on today's canvas, inside its text
+//! (`docs/ui-canvas.md` › Drawing). The canvas, its tools and the pane are those of [`Draw`]; this lends them the view of
+//! the text.
 
 mod more;
 
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, Label};
 use egui::{Key, Order, Ui};
 use serde_json::{Value, json};
 
@@ -32,14 +33,52 @@ const WAIT: u8 = 8;
 pub const DEF: ToolDef = ToolDef {
     id: "outline",
     buttons: &[
-        Button { id: "select", icon: Icon::Select, key: Key::V, name: |ui| Env::of(ui).words::<EditWords>().select.as_str().to_string() },
-        Button { id: "pen", icon: Icon::Pen, key: Key::P, name: |ui| Env::of(ui).words::<EditWords>().pen.as_str().to_string() },
-        Button { id: "pencil", icon: Icon::Pencil, key: Key::N, name: |ui| Env::of(ui).words::<EditWords>().pencil.as_str().to_string() },
-        Button { id: "shapes", icon: Icon::Shapes, key: Key::O, name: |ui| Env::of(ui).words::<EditWords>().shapes.as_str().to_string() },
-        Button { id: "measure", icon: Icon::Ruler, key: Key::R, name: |ui| Env::of(ui).words::<EditWords>().measure.as_str().to_string() },
+        Button::new("select", Icon::Select, Key::V, |ui| word(ui, |w| &w.select)),
+        Button::new("lasso", Icon::Lasso, Key::L, |ui| word(ui, |w| &w.lasso)).late(),
+        Button::new("scale", Icon::Scale, Key::S, |ui| word(ui, |w| &w.scale)).shifted(),
+        Button::new("rotate", Icon::Rotate, Key::R, |ui| word(ui, |w| &w.rotate)).shifted(),
+        Button::new("pen", Icon::Pen, Key::P, |ui| word(ui, |w| &w.pen)),
+        Button::new("rapid", Icon::Rapid, Key::P, |ui| word(ui, |w| &w.rapid)).shifted(),
+        Button::new("spiro", Icon::Spiro, Key::C, |ui| word(ui, |w| &w.spiro)).shifted(),
+        Button::new("pencil", Icon::Pencil, Key::N, |ui| word(ui, |w| &w.pencil)),
+        Button::new("thickness", Icon::Stems, Key::T, |ui| word(ui, |w| &w.thickness)).shifted(),
+        Button::new("pixel", Icon::Pixel, Key::X, |ui| word(ui, |w| &w.pixel)).late(),
+        Button::new("shapes", Icon::Rectangle, Key::O, |ui| word(ui, |w| &w.rectangle)),
+        Button::new("oval", Icon::Oval, Key::O, |ui| word(ui, |w| &w.oval)).shifted(),
+        Button::new("knife", Icon::Knife, Key::E, |ui| word(ui, |w| &w.knife)).late(),
+        Button::new("eraser", Icon::Eraser, Key::E, |ui| word(ui, |w| &w.eraser)).shifted(),
+        Button::new("measure", Icon::Ruler, Key::R, |ui| word(ui, |w| &w.measure)),
+        Button::new("note", Icon::Note, Key::N, |ui| word(ui, |w| &w.note)).shifted(),
+        Button::new("hint", Icon::Hint, Key::H, |ui| word(ui, |w| &w.hint)).shifted(),
+        Button::new("interpolate", Icon::Curves, Key::I, |ui| word(ui, |w| &w.interpolate)).shifted(),
     ],
     make: || Box::new(Outline { draw: Draw::lent(), button: None, seen: None, ready: false, waits: 0 }),
 };
+
+fn word(ui: &Ui, pick: fn(&EditWords) -> &Label) -> String {
+    pick(&Env::of(ui).words::<EditWords>()).as_str().to_string()
+}
+
+/// The tools of today's canvas behind the buttons. Select has none here: its tool goes by the weights a change is for.
+const BEHIND: &[(&str, &str)] = &[
+    ("lasso", "lasso"),
+    ("scale", "scale"),
+    ("rotate", "rotate"),
+    ("pen", "draw"),
+    ("rapid", "rapid"),
+    ("spiro", "spiro"),
+    ("pencil", "pencil"),
+    ("thickness", "thickness"),
+    ("pixel", "pixel"),
+    ("shapes", "rectangle"),
+    ("oval", "ellipse"),
+    ("knife", "knife"),
+    ("eraser", "erase"),
+    ("measure", "measurement"),
+    ("note", "annotationText"),
+    ("hint", "trueTypeInstructor"),
+    ("interpolate", "higherOrderInterpolation"),
+];
 
 /// The drawing tools.
 struct Outline {
@@ -56,14 +95,11 @@ struct Outline {
 
 /// The button that stands for a tool of today's canvas.
 fn button_of(tool: &str) -> Option<&'static str> {
-    match tool {
-        _ if selects(tool) => Some("select"),
-        "draw" => Some("pen"),
-        "pencil" => Some("pencil"),
-        "rectangle" | "ellipse" => Some("shapes"),
-        "measurement" => Some("measure"),
-        _ => None,
+    if tool.starts_with("annotation") {
+        return Some("note");
     }
+    let named = BEHIND.iter().find(|(_, behind)| *behind == tool).map(|(button, _)| *button);
+    named.or_else(|| selects(tool).then_some("select"))
 }
 
 /// Whether the held letter has a drawing at the weight one holds. A font may leave a letter out of a weight it draws; then
@@ -128,15 +164,7 @@ impl Tool for Outline {
     fn take(&mut self, button: &'static str, _: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let view = &cx.old_window().view;
         let (now, every) = (view.tool, view.display.match_when_editing);
-        let tool = match button {
-            "pen" => "draw",
-            "pencil" => "pencil",
-            // A second press gives the oval.
-            "shapes" if self.button == Some("shapes") && now == "rectangle" => "ellipse",
-            "shapes" => "rectangle",
-            "measure" => "measurement",
-            _ => select_tool(every),
-        };
+        let tool = BEHIND.iter().find(|(id, _)| *id == button).map_or_else(|| select_tool(every), |(_, tool)| *tool);
         if self.button.is_none() {
             self.draw.arrive();
         }
