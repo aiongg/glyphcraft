@@ -255,7 +255,8 @@ pub(crate) fn finalize_kerning(
         add_vertical(&mut kerns, lookup, vertical, code, char_map);
     }
     let KernSplitContext { glyph_scripts, bidi_glyphs, .. } = split_ctx;
-    kerns.scripts = Some(KernScripts { glyph_scripts, bidi_glyphs, lookups: homes });
+    // Whether a rule is left out for its direction depends on every glyph of its classes, so a few of them do not tell.
+    kerns.scripts = (skipped.ambiguous_direction == 0).then_some(KernScripts { glyph_scripts, bidi_glyphs, lookups: homes });
     Ok(kerns)
 }
 

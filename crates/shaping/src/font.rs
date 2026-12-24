@@ -33,7 +33,7 @@ pub struct ShapingFont {
     font: harfrust::Font,
     /// Code point to glyph id, for glyphs reached through private-use code points; sorted by
     /// code point, one entry per code point.
-    private_use: Vec<(u32, u16)>,
+    private_use: Arc<[(u32, u16)]>,
     /// Least recently used first; at most [`MAX_PLANS`].
     plans: Mutex<Vec<(PlanKey, Arc<ShapePlan>)>>,
 }
@@ -67,14 +67,23 @@ impl ShapingFont {
         if private_use.len() > MAX_PRIVATE_USE {
             return Err(ShapeError::TooManyPrivateUse { limit: MAX_PRIVATE_USE });
         }
+        let mut map = private_use.to_vec();
+        map.sort_by_key(|(cp, _)| *cp);
+        map.dedup_by_key(|(cp, _)| *cp);
+        Self::read(bytes, Arc::from(map))
+    }
+
+    /// Another state of this font, with the same glyphs: `bytes` with this font's private-use code points.
+    pub fn with_bytes(&self, bytes: Arc<[u8]>) -> Result<Self, ShapeError> {
+        Self::read(bytes, Arc::clone(&self.private_use))
+    }
+
+    fn read(bytes: Arc<[u8]>, private_use: Arc<[(u32, u16)]>) -> Result<Self, ShapeError> {
         read_fonts::FontRef::new(&bytes).map_err(|e| ShapeError::Font(e.to_string()))?;
         let shared: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(Arc::clone(&bytes));
         let font = harfrust::Font::new(read_fonts::model::Blob::Shared(shared), 0)
             .ok_or_else(|| ShapeError::Font("the data holds no font in a supported format".into()))?;
-        let mut map = private_use.to_vec();
-        map.sort_by_key(|(cp, _)| *cp);
-        map.dedup_by_key(|(cp, _)| *cp);
-        Ok(Self { bytes, font, private_use: map, plans: Mutex::new(Vec::new()) })
+        Ok(Self { bytes, font, private_use, plans: Mutex::new(Vec::new()) })
     }
 
     /// The same font at a location of its design space, axis tag to user-space value. Axes the
@@ -89,7 +98,7 @@ impl ShapingFont {
             .map(|(tag, value)| read_fonts::model::Variation::new(*tag, *value))
             .collect();
         let font = self.font.instance_builder().variations(variations).build();
-        Self { bytes: Arc::clone(&self.bytes), font, private_use: self.private_use.clone(), plans: Mutex::new(Vec::new()) }
+        Self { bytes: Arc::clone(&self.bytes), font, private_use: Arc::clone(&self.private_use), plans: Mutex::new(Vec::new()) }
     }
 
     pub fn bytes(&self) -> &[u8] {

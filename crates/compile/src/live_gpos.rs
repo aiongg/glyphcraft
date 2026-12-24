@@ -276,7 +276,8 @@ pub(crate) fn subtables(parts: &[(&str, GeneratedRules)]) -> Option<Subtables> {
                 let GeneratedRules::MarkToBase { marks, .. } = rules else { continue };
                 for (gid, a) in marks {
                     classes.insert(*class);
-                    b.insert_mark(id(*gid), class, anchor(a)).ok()?;
+                    // A mark already in the lookup keeps its first anchor, as in the full build.
+                    let _ = b.insert_mark(id(*gid), class, anchor(a));
                 }
             }
             let mut any = false;
@@ -296,7 +297,8 @@ pub(crate) fn subtables(parts: &[(&str, GeneratedRules)]) -> Option<Subtables> {
                 let GeneratedRules::MarkToLigature { marks, .. } = rules else { continue };
                 for (gid, a) in marks {
                     classes.insert(*class);
-                    b.insert_mark(id(*gid), class, anchor(a)).ok()?;
+                    // A mark already in the lookup keeps its first anchor, as in the full build.
+                    let _ = b.insert_mark(id(*gid), class, anchor(a));
                 }
             }
             let mut any = false;
@@ -316,7 +318,7 @@ pub(crate) fn subtables(parts: &[(&str, GeneratedRules)]) -> Option<Subtables> {
                 let GeneratedRules::MarkToMark { marks, .. } = rules else { continue };
                 for (gid, a) in marks {
                     classes.insert(*class);
-                    b.insert_mark1(id(*gid), class, anchor(a)).ok()?;
+                    let _ = b.insert_mark1(id(*gid), class, anchor(a));
                 }
             }
             let mut any = false;
