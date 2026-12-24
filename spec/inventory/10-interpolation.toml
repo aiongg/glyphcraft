@@ -121,7 +121,7 @@ milestone = "M9"
 summary = "Masters should be placed so that the wanted region of the designspace lies between them. One axis needs two masters (e.g. Light 300, Bold 700); a third in between (Regular 400) refines the transition."
 ref = "Interpolation › Setting up Masters › Axes Coordinates"
 status = "handbook"
-notes = "Font Info › Masters names what is missing under its designspace map (an axis without a range, an origin no variable font can start from); the list is ours (crates/interp/src/problems.rs)."
+notes = "Font Info › Masters names what is missing under its designspace map (an axis without a range, an origin from which masters lie only on two axes at once); the list is ours (crates/interp/src/problems.rs)."
 
 [[behavior]]
 id = "masters.minimalSetup"
@@ -130,7 +130,7 @@ milestone = "M9"
 summary = "The smallest valid setup is one origin master plus one master per axis, where each non-origin master differs from the origin on exactly one axis. Take Weight and Width with three masters, Thin Narrow (200, 60), Thin (200, 100) and Black (900, 100): Thin can serve as origin, whereas Black cannot, since it lies away from Thin Narrow on both axes."
 ref = "Interpolation › Setting up Masters › Minimal Multiple Masters Setup"
 status = "handbook"
-notes = "Font Info › Masters names what is missing under its designspace map (an axis without a range, an origin no variable font can start from); the list is ours (crates/interp/src/problems.rs)."
+notes = "Font Info › Masters names what is missing under its designspace map (an axis without a range, an origin from which masters lie only on two axes at once); the list is ours (crates/interp/src/problems.rs)."
 
 [[behavior]]
 id = "masters.originAutomaticForStatic"
@@ -140,7 +140,7 @@ summary = "The origin master is a designer's choice only for variable fonts. Whe
 ref = "Interpolation › Setting up Masters › Minimal Multiple Masters Setup"
 status = "handbook"
 guesses = [
-  "Static instances use the same variation model as the variable font, anchored at the variable origin. Where no variable font can start from that origin (`masters.minimalSetup`), static instances, previews and interpolateGlyph anchor the model at the first master one can start from, else at the origin itself; a glyph that master lacks is interpolated from the variable origin, whose glyphs make the instance; names, parameters and everything else that does not interpolate still come from the variable origin, and the export report names both masters. Settle by comparing instances of an irregular two-axis setup in the reference app (docs/plans/M9.md § 8).",
+  "Static instances use the same variation model as the variable font, anchored at the variable origin. Where masters lie on a side of that origin but none differs from it on that axis alone (`masters.minimalSetup`), static instances, previews and interpolateGlyph anchor the model at the first master without such a gap, else at the origin itself; a glyph that master lacks is interpolated from the variable origin, whose glyphs make the instance; names, parameters and everything else that does not interpolate still come from the variable origin, and the export report names both masters. Settle by comparing instances of an irregular two-axis setup in the reference app (docs/plans/M9.md § 8).",
 ]
 observe = [
   "In F3 (irregular two axes), export the instance at (650, 60) with Font Type Default, then Variable: note whether the outlines differ, which shows whether a static export picks its origin automatically.",
@@ -1582,7 +1582,7 @@ ref = "Interpolation › Variable Font Options › Variable Font Origin"
 status = "handbook"
 notes = "Documented, not yet observed."
 guesses = [
-  "The check asks, for each side of the origin an axis range reaches, for a master or virtual master that differs from the origin on that axis alone, and virtual masters count; settle by exporting the handbook's three-master example with Black as the origin.",
+  "A variable font is built from any origin. Where masters or virtual masters lie on one side of the origin on an axis and none of them differs from it on that axis alone, the export warns that nothing changes along the axis by itself; fontc and fontmake build such fonts without a word. A side with no master at all is no gap: the axis ends there and changes nothing. Where an axis goes on past its last master, the export says from which value on the letters go back to the origin's. Settle by exporting the handbook's three-master example with Black as the origin.",
 ]
 
 [[behavior]]

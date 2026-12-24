@@ -308,24 +308,24 @@ impl Designspace {
 
     /// The designspace static interpolation uses at the design `location`
     /// (`masters.originAutomaticForStatic`): [`Designspace::for_discrete`], except that where the
-    /// declared origin cannot start a variable font ([`Designspace::check_variable_origin`]) the
-    /// model is anchored at the first master that can, if there is one. The second value is then
+    /// declared origin leaves a gap ([`Designspace::origin_gap`]) the model is anchored at the first
+    /// master that leaves none, if there is one. The second value is then
     /// the id of the declared origin, which stays the source of everything that does not
     /// interpolate.
     pub fn for_static(font: &Font, location: &[f64]) -> Result<(Designspace, Option<String>), InterpError> {
         let declared = Designspace::for_discrete(font, location)?;
-        if declared.check_variable_origin().is_ok() {
+        if declared.origin_gap().is_none() {
             return Ok((declared, None));
         }
-        let Some(anchor) = declared.masters().iter().find(|m| declared.unreached_from(&m.location.0, true).is_none()).map(|m| m.index) else {
+        let Some(anchor) = declared.masters().iter().find(|m| declared.unreached_from(&m.location.0).is_none()).map(|m| m.index) else {
             return Ok((declared, None));
         };
         let mut anchored = Designspace::with_origin(font, anchor)?;
         if has_discrete_axes(font) {
             anchored.restrict(font, &discrete_limits(font, location)?)?;
         }
-        // An axis mapping can give the new origin another range, which it may not span either.
-        if anchored.check_variable_origin().is_err() {
+        // A virtual master takes the origin's value on the axes it leaves out, so it can stand elsewhere now.
+        if anchored.origin_gap().is_some() {
             return Ok((declared, None));
         }
         let id = declared.origin().map(|m| m.id.clone());

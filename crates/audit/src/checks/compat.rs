@@ -644,6 +644,7 @@ pub(crate) const SETUP_CODES: &[&str] = &[
     "axis-mapping-ignored",
     "axis-mapping-falls",
     "origin-not-minimal",
+    "axis-past-masters",
     "master-not-exported",
     "unknown-disabled-master",
 ];

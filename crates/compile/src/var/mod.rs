@@ -631,7 +631,6 @@ pub fn feature_layout(font: &Font) -> Result<(String, VarLayout), CompileError> 
     if !designspace.axes().iter().any(|a| a.external.minimum < a.external.maximum) || source_count(&designspace) < 2 {
         return Err(CompileError::Table { table: "fvar", message: "a variable font needs two masters and an axis with a range".into() });
     }
-    designspace.check_variable_origin()?;
     let origin = designspace.origin().cloned().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
     let axes: Vec<Tag> = VarAxes::from_designspace(&designspace)?.axes.into_iter().map(|a| a.tag).collect();
     let mut masters = vec![VarMaster { id: origin.id.clone(), location: vec![0.0; axes.len()] }];
@@ -658,7 +657,8 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     let font = setting_font(&filtered, setting);
     let font: &Font = &font;
     let designspace = variable_designspace(font, setting)?;
-    notes.extend(designspace.warnings().iter().cloned());
+    notes.extend(designspace.warnings().iter().cloned().chain(designspace.origin_gap()));
+    notes.extend(designspace.past_masters(font).into_iter().map(|(_, warning)| warning));
     let cross_axis = avar::cross_axis_mappings(font, &designspace, &mut notes);
     // Layers left out of interpolation are no sources of their glyph; where another glyph draws
     // it at that master, its interpolated drawing stands in.
@@ -1033,7 +1033,9 @@ pub(crate) fn variable_designspace(font: &Font, setting: Option<usize>) -> Resul
     if !designspace.axes().iter().any(|a| a.external.minimum < a.external.maximum) || source_count(&designspace) < 2 {
         return Err(CompileError::Table { table: "fvar", message: "a variable font needs two masters and an axis with a range".into() });
     }
-    designspace.check_variable_origin()?;
+    if designspace.origin().is_none() {
+        return Err(glyphcraft_interp::InterpError::BadMasterSetup("the font has no masters".into()).into());
+    }
     Ok(designspace)
 }
 
