@@ -270,7 +270,11 @@ pub fn refresh(app: &mut GlyphCraftApp) {
             let key = (base.clone(), from, to);
             if fresh || app.overlays.ruler.as_ref() != Some(&key) {
                 let params = with(&target_params(&base.target), &[("from", json!([from.x, from.y])), ("to", json!([to.x, to.y]))]);
-                app.overlays.data.ruler = query(&mut app.session, "measure.ruler", params).map(|v| (from, to, guides::Ruler::read(&v)));
+                let sides = app.tools.options.measure == glyphcraft_tools::options::Measures::Sides;
+                app.overlays.data.ruler = query(&mut app.session, "measure.ruler", params).map(|v| {
+                    let ruler = guides::Ruler::read(&v);
+                    (from, to, if sides { ruler.with_ends([from.x, from.y], [to.x, to.y]) } else { ruler })
+                });
                 app.overlays.ruler = Some(key);
             }
         }

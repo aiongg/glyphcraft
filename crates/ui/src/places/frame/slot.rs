@@ -62,7 +62,8 @@ fn guest_head(ui: &mut Ui, head: Rect, places: &mut Places, app: &mut GlyphCraft
     let words = Env::of(ui).words::<FrameWords>();
     ui.painter().rect_filled(head, 0.0, look.frame);
     let now = places.second.as_ref().map_or("", |s| s.place);
-    let choices: Vec<_> = places.shown().map(|d| craft::ui::contract::Entry::new(d.id, (d.title)(ui))).collect();
+    let choices: Vec<_> =
+        super::super::PLACES.iter().filter(|d| d.shows || d.id == now).map(|d| craft::ui::contract::Entry::new(d.id, (d.title)(ui))).collect();
     let inside = head.shrink2(vec2(gap::S, 0.0));
     let mut go = None;
     let mut close = false;

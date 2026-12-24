@@ -298,38 +298,6 @@ fn switch_row(ui: &mut Ui, words: &str, on: bool) -> Response {
     response
 }
 
-/// A key and what it does, in the line at the bottom.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Hint {
-    pub keys: String,
-    pub does: String,
-}
-
-impl Hint {
-    pub fn new(keys: impl Into<String>, does: impl Into<String>) -> Hint {
-        Hint { keys: keys.into(), does: does.into() }
-    }
-}
-
-/// Draws a key and what it does; `false`, and nothing drawn, where the line has no room left for all of it.
-pub fn key_hint(ui: &mut Ui, hint: &Hint) -> bool {
-    let look = Look::of(ui);
-    let keys = lay(ui.painter(), &hint.keys, font(size::CAPTION), look.quiet);
-    let does = lay(ui.painter(), &hint.does, font(size::SMALL), look.quiet);
-    let cap = keys.size().x + 10.0;
-    let wide = cap + 6.0 + does.size().x;
-    if wide > ui.available_width() {
-        return false;
-    }
-    let rect = room(ui, wide, size::keys() - 1.0);
-    let at = Rect::from_min_size(pos2(rect.left(), rect.center().y - 8.5), vec2(cap, 17.0));
-    ui.painter().rect(at, gap::XS, look.paper, look.control_edge(false), egui::StrokeKind::Inside);
-    ui.painter().galley(Align2::CENTER_CENTER.anchor_size(at.center(), keys.size()).min, keys, look.quiet);
-    let words = Align2::LEFT_CENTER.anchor_size(pos2(at.right() + 6.0, rect.center().y), does.size()).min;
-    ui.painter().galley(words, does, look.quiet);
-    true
-}
-
 #[cfg(test)]
 mod tests {
     use super::mac_shortcut;

@@ -36,7 +36,7 @@ use self::looks::Looks;
 use self::recipe::{Pair, Pairs, Ready, Recipe};
 use self::run::{Fault, Order};
 use super::glyphs::data::Known;
-use super::kit::{self, Hint};
+use super::kit;
 use super::release::parts::main_button;
 use super::release::work::{Desk, Running};
 use super::shared::letters::LetterWords;
@@ -48,7 +48,7 @@ craft::ui::words! {
     /// The words of Change.
     pub struct ChangeWords {
         /// The place's name in the bar.
-        title: "glyphcraftChange.title" = "Change";
+        title: "glyphcraftChange.title" = "Batch Edit";
         // Which letters.
         which: "glyphcraftChange.which" = "Which glyphs";
         all: "glyphcraftChange.all" = "All glyphs";
@@ -157,10 +157,6 @@ craft::ui::words! {
         leave_out: "glyphcraftChange.leaveOut" = "Leave it out";
         take_in: "glyphcraftChange.takeIn" = "Take it in";
         in_edit: "glyphcraftChange.inEdit" = "Open in Edit";
-        key_walk: "glyphcraftChange.keyWalk" = "go through the glyphs";
-        key_out: "glyphcraftChange.keyOut" = "leave out or take in";
-        key_next: "glyphcraftChange.keyNext" = "next to look at";
-        key_draw: "glyphcraftChange.keyDraw" = "draw";
     }
 }
 
@@ -168,7 +164,7 @@ pub const DEF: PlaceDef = PlaceDef {
     id: "change",
     title: |ui| Env::of(ui).words::<ChangeWords>().title.as_str().to_string(),
     key: None,
-    // The bar has no room for it by itself: Search, Glyphs and the list of places lead here.
+    // The panel Batch Edit and Glyphs lead here.
     shows: false,
     make: || Box::new(Change::default()),
 };
@@ -765,19 +761,6 @@ impl Place for Change {
             }
         }
         if some.is_empty() { vec![Arc::clone(&cx.focus.glyph)] } else { some }
-    }
-
-    fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
-        let words = Env::of(ui).words::<ChangeWords>();
-        let mut keys = vec![Hint::new("← ↑ → ↓", words.key_walk.as_str())];
-        if self.done.is_none() {
-            keys.push(Hint::new("X", words.key_out.as_str()));
-        }
-        if !self.faults().is_empty() {
-            keys.push(Hint::new("Tab", words.key_next.as_str()));
-        }
-        keys.push(Hint::new("Enter", words.key_draw.as_str()));
-        keys
     }
 
     fn key(&mut self, _: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {

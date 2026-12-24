@@ -12,9 +12,7 @@ const PLACES: &[(&str, &str)] = &[
     ("place.edit", "edit view, glyph window, glyph editor, canvas, draw, draw letters, outline"),
     ("place.marks", "anchors, mark places, accent places, diacritic places, diacritics, accents, mark positioning, mark to base, vowel signs"),
     ("place.features", "opentype, opentype features, ligatures, substitution, positioning, gsub, gpos, fea, stylistic sets, alternates"),
-    ("place.weights", "masters, interpolation, variable font, designspace, axes, instances, multiple master, compatibility"),
-    ("place.change", "batch, transform many, small caps, bold, slant, italic, scale, filters"),
-    ("place.compare", "diff, merge, differences, versions, what changed"),
+    ("place.weights", "weights, interpolation, variable font, designspace, axes, instances, multiple master, compatibility"),
     ("place.proof", "specimen, test text, waterfall, print, proofing, text sample"),
     ("place.release", "release, generate fonts, build, otf, ttf, webfont, woff, finish"),
 ];
@@ -49,8 +47,10 @@ const LEADS: &[(&str, &str)] = &[
     ("tool.space", "space center, spacing window, metrics window, sidebearing, sidebearings, side bearing, side bearings"),
     ("edit.styles.heights", "x-height, cap height, ascender, descender, overshoot, alignment zones, blue zones"),
     ("edit.layers", "keep version, keep a version, saved version, saved versions, backup layer, new backup layer"),
+    ("edit.batch", "change"),
     ("weights.letter", "brace layer, brace layers, intermediate layer"),
-    ("place.weights", "master, masters"),
+    ("place.weights", "master, weights"),
+    ("place.release", "release"),
     ("glyph.makeAlternate", "alternate, alternates"),
     ("file.importOutlines", "svg, illustrator, adobe illustrator, artwork, logo, import svg, svg import"), // brand-ok: typed, never shown
 ];
@@ -88,8 +88,8 @@ const PANELS: &[(&str, &str)] = &[
     ("edit.usedIn", "related glyphs, components, parts, composites, references, uses"),
     ("edit.preview", "preview panel, waterfall, text preview, test string"),
     ("edit.palettes", "color palettes, colour palettes, cpal, swatches"),
-    ("edit.batch", "batch edit, change many glyphs, actions, recipe"),
-    ("edit.compare", "compare fonts, compare versions, difference, diff"),
+    ("edit.batch", "change, change many glyphs, actions, recipe, transform many, small caps, bold, slant, italic, scale, filters"),
+    ("edit.compare", "compare fonts, compare versions, differences, diff, merge, versions, what changed"),
     ("edit.checks", "font audit, validation, test, qa, errors, problems, lint"),
     ("edit.marks", "anchors panel, mark places, diacritics, mark cloud"),
     ("edit.history", "undo list, undo history, steps"),

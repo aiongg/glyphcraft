@@ -6,7 +6,7 @@
 //! | Change | Through | Undo |
 //! |---|---|---|
 //! | words, a new, moved or removed text | [`Stack::write`], [`Stack::add`], [`Stack::shift`], [`Stack::remove`], [`Stack::keep`] | a step of the canvas |
-//! | one text becomes two, two become one | [`Stack::split`], [`Stack::join`] | a step of the canvas |
+//! | one text becomes several, two become one | [`Stack::split`], [`Stack::part`], [`Stack::join`] | a step of the canvas |
 //! | size and line spacing at the label | [`Stack::measure`] | a step of the canvas, a whole drag one |
 //! | an empty text goes when one leaves it | [`Stack::sweep`] | none |
 //! | weight, height lines, features, direction | [`Stack::look`] | none |
@@ -212,6 +212,17 @@ impl Text {
             }
         }
         true
+    }
+
+    /// The items `range` as a text that looks the same. Its first row keeps what it had of its own.
+    fn cut(&self, range: Range<usize>) -> Text {
+        let mut text = Text { given: false, ..self.clone() };
+        let own = text.own.get(&text.row_of(range.start)).cloned();
+        let _ = text.replace(range.end..text.items.len(), Vec::new());
+        let _ = text.replace(0..range.start, Vec::new());
+        text.own.remove(&0);
+        text.own.extend(own.map(|own| (0, own)));
+        text
     }
 
     /// As the record and [`Stack::saved`] hold it.
@@ -633,20 +644,48 @@ impl Stack {
             self.mine.insert(at, Rc::new(empty));
             return Some(new);
         }
-        let mut over = Text { given: false, ..text };
-        let mut under = Text { id: new, ..over.clone() };
-        // The first line of the lower one keeps what it had of its own as a line of the whole.
-        let own = under.own.get(&under.row_of(chosen.end)).cloned();
-        let _ = under.replace(0..chosen.end, Vec::new());
-        under.own.remove(&0);
-        under.own.extend(own.map(|own| (0, own)));
+        let mut under = Text { id: new, ..text.cut(chosen.end..len) };
         under.items.set_cursor(0);
-        let _ = over.replace(chosen.start..len, Vec::new());
+        let over = text.cut(0..chosen.start);
         if let Some(slot) = self.mine.get_mut(at) {
             *slot = Rc::new(over);
         }
         self.mine.insert(at + 1, Rc::new(under));
         Some(new)
+    }
+
+    /// Makes a line of its own of each row that the line breaks among the items `new` of a text begin, in the step that wrote
+    /// them. The caret stands behind `new` and stays there. Empty rows between others are left out, and what the canvas has no
+    /// room for stays as rows of the last line. Returns the line with the caret.
+    pub fn part(&mut self, id: TextId, new: Range<usize>) -> Option<TextId> {
+        let at = self.mine.iter().position(|text| text.id == id)?;
+        let text = Text::clone(self.mine.get(at)?);
+        let (len, room) = (text.items.len(), MAX_TEXTS.saturating_sub(self.mine.len()));
+        let behind = len.checked_sub(new.end)?;
+        let items = text.items.items();
+        let mut rows: Vec<Range<usize>> = Vec::new();
+        let mut from = 0;
+        for i in new.filter(|i| items.get(*i) == Some(&Item::LineBreak)) {
+            if rows.len() >= room {
+                break;
+            }
+            if i > from {
+                rows.push(from..i);
+            }
+            from = i + 1;
+        }
+        rows.push(from..len);
+        let mut lines: Vec<Rc<Text>> = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id = if lines.is_empty() { id } else { self.name() };
+            let mut line = Text { id, ..text.cut(row) };
+            line.items.set_cursor(line.items.len().saturating_sub(behind));
+            lines.push(Rc::new(line));
+        }
+        let last = lines.last()?.id;
+        self.mine.splice(at..=at, lines);
+        self.revision += 1;
+        Some(last)
     }
 
     /// Puts what stands in a text behind the one over it, which keeps its look. Returns that one, with the caret where the two

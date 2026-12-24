@@ -21,7 +21,6 @@ use egui::{Key, Response, Ui};
 use serde_json::{Value, json};
 
 use super::edit::checks::{Checks, State};
-use super::kit::Hint;
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
 use names::Named;
 use parts::{Fields, Stand};
@@ -40,7 +39,6 @@ craft::ui::words! {
     pub struct ReleaseWords {
         /// Its name in the bar and over its panel.
         title: "glyphcraftRelease.title" = "Export";
-        key_export: "glyphcraftRelease.keyExport" = "export the files";
     }
 }
 
@@ -156,10 +154,6 @@ impl Place for Release {
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let errors = self.errors(cx);
         self.files.right(ui, cx, &title(ui), errors);
-    }
-
-    fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
-        vec![Hint::new("Enter", Env::of(ui).words::<ReleaseWords>().key_export.as_str())]
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {

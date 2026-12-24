@@ -2,7 +2,7 @@
 //! (`docs/ui-canvas.md` › Drawing). The canvas, its tools and the pane are those of [`Draw`]; this lends them the view of
 //! the text.
 
-mod keys;
+mod bars;
 mod more;
 mod options;
 
@@ -14,6 +14,7 @@ use craft::ui::runtime::env::{Env, Label};
 use egui::{Align, Key, Layout, Order, PointerButton, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
+use self::bars::Pick;
 use self::options::{Hints, note_tool};
 use super::color::gaps;
 use super::eye::Eye;
@@ -24,7 +25,7 @@ use super::{Canvas, EditWords, letter_area};
 use crate::app::catalog::SELECT_TOOL;
 use crate::canvas::hinting::INSTRUCTOR;
 use crate::places::edit::drawing::{Draw, select_tool, selects};
-use crate::places::kit::{self, Hint, Icon};
+use crate::places::kit::{self, Icon};
 use crate::places::shared::store::View;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, gap, size};
@@ -388,7 +389,7 @@ impl Tool for Outline {
             (i.pointer.interact_pos().filter(|_| clicked), i.pointer.button_double_clicked(PointerButton::Primary))
         });
         let at = at.filter(|at| paper.contains(*at) && ui.ctx().layer_id_at(*at).is_none_or(|l| l.order == Order::Background));
-        let Some(at) = at.filter(|at| !self.draw.takes_click(app, *at)) else { return };
+        let Some(at) = at.filter(|at| !canvas.is_covered(*at) && !self.draw.takes_click(app, *at)) else { return };
         if canvas.is_beside(at) {
             canvas.click_beside(at, cx);
         } else if let Some(hit) = Hit::of(&laid, &canvas.eye, at)
@@ -399,23 +400,22 @@ impl Tool for Outline {
     }
 
     fn options(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        match self.button {
-            Some("note") => options::notes(ui, cx),
-            Some("pixel") => options::grid(ui, cx),
-            Some("interpolate") => options::axis(ui, cx),
-            Some("hint") => {
-                if let Some(kind) = options::hints(ui, self.hints, cx) {
-                    self.hints = kind;
-                    self.take("hint", canvas, cx);
-                }
-                return;
+        let Some(button) = self.button else { return };
+        match bars::show(ui, button, self.hints, cx) {
+            Some(Pick::Button(other)) => self.take(other, canvas, cx),
+            Some(Pick::Hints(hints)) => {
+                self.hints = hints;
+                self.take("hint", canvas, cx);
             }
-            _ => {}
+            None => {}
         }
         if self.ready {
             canvas.layers.color.drawn_on(ui, "options", cx);
-            self.draw.peeks(ui, cx);
         }
+    }
+
+    fn stems(&mut self) -> Option<&mut bool> {
+        Some(self.draw.stems_shown())
     }
 
     fn right(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
@@ -442,16 +442,6 @@ impl Tool for Outline {
             }
             more::show(ui, cx);
         }
-    }
-
-    fn keys(&self, ui: &Ui, _: &Canvas, cx: &PlaceCx<'_>) -> Vec<Hint> {
-        if !self.ready {
-            return Vec::new();
-        }
-        // The keys that move nodes move PostScript hints.
-        let selects = self.button == Some("hint") && self.hints == Hints::PostScript;
-        let button = self.button.filter(|_| !selects).unwrap_or("select");
-        self.draw.keys(ui, keys::of(ui, button, cx.app.tools.toolbox.open()), cx)
     }
 
     fn key(&mut self, ui: &Ui, press: Press, _: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {

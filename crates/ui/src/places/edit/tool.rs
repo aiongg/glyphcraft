@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use super::Canvas;
 use super::hit::Hit;
-use crate::places::kit::{Hint, Icon};
+use crate::places::kit::Icon;
 use crate::places::properties::Thing;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::store::View;
@@ -211,7 +211,12 @@ pub trait Tool {
         let _ = (ui, canvas, cx);
     }
 
-    /// Its part of the row with the rail, from the left.
+    /// Whether the thickness of the strokes shows, for a tool that can show it.
+    fn stems(&mut self) -> Option<&mut bool> {
+        None
+    }
+
+    /// Its part of the options bar, from the left ([`super::bar`]).
     fn options(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let _ = (ui, canvas, cx);
     }
@@ -230,12 +235,6 @@ pub trait Tool {
     /// Its page of the right pane, inside a scroll area. Sections go through [`PlaceCx::section`].
     fn right(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let _ = (ui, canvas, cx);
-    }
-
-    /// Its keys, for the line at the bottom.
-    fn keys(&self, ui: &Ui, canvas: &Canvas, cx: &PlaceCx<'_>) -> Vec<Hint> {
-        let _ = (ui, canvas, cx);
-        Vec::new()
     }
 
     /// The letter `name` was chosen outside the texts: in the list, by search or by another place. Hold it where a text has

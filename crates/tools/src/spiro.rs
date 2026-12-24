@@ -27,7 +27,8 @@ use crate::geometry::{dist, finite};
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
 use crate::pencil::nodes_of;
 use crate::rapid::{node_value, preview_lines};
-use crate::tool::{Context, Tool};
+use crate::stroked::{self, curved, stroked};
+use crate::tool::{Context, Tool, ToolSettings};
 
 /// How near the added cubics stay to the spiral, in font units.
 pub const TOLERANCE: f64 = 0.25;
@@ -51,6 +52,9 @@ pub struct SpiroTool {
     curve: Option<BezPath>,
     /// The command target, from the last event.
     target: Map<String, Value>,
+    /// The shapes of the layer, and the settings, at the last pointer event.
+    shapes: usize,
+    settings: ToolSettings,
 }
 
 impl SpiroTool {
@@ -102,7 +106,10 @@ impl SpiroTool {
         self.points.clear();
         self.curve = None;
         match invocation {
-            Some(invocation) => Output::with(Action::Run { invocation }),
+            Some(invocation) => {
+                let add = curved(invocation, &self.settings);
+                Output::with(Action::Run { invocation: stroked(add, &self.target, self.shapes, stroked::pen(&self.settings)) })
+            }
             None => Output::handled(),
         }
     }
@@ -128,6 +135,7 @@ impl Tool for SpiroTool {
             return Output::default();
         }
         self.target = cx.scene.target();
+        (self.shapes, self.settings) = (cx.scene.layer.shapes.len(), cx.settings);
         match ev.kind {
             PointerKind::Down => {
                 if cx.scene.locked {

@@ -7,6 +7,7 @@
 //! (`dialog.open {command: "path.addEllipse"}`). The click is the shape's bottom-left corner, as in `path.addRectangle`
 //! and `path.addEllipse` without `fromCenter`.
 
+use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_model::MAX_COORDINATE;
 use serde_json::{Map, Value};
 
@@ -43,6 +44,15 @@ pub fn for_click(params: &Value) -> Option<(DialogSpec, Map<String, Value>)> {
         _ => RECTANGLE,
     };
     Some((dialog, m))
+}
+
+/// The command that puts a shape of this size where the click was, without asking.
+pub fn sized(params: &Value, width: f64, height: f64) -> Option<CommandRef> {
+    let mut m = params.as_object()?.clone();
+    let ellipse = m.remove("shape").is_some_and(|shape| shape == "ellipse");
+    m.insert("width".into(), width.into());
+    m.insert("height".into(), height.into());
+    Some(CommandRef::with_params(if ellipse { "path.addEllipse" } else { "path.addRectangle" }, Value::Object(m)))
 }
 
 /// Opens the dialog the Primitives tool's click asks for.

@@ -48,7 +48,7 @@ use super::texts::Offer;
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, item};
 use crate::canvas::text::input;
-use crate::places::kit::{self, Hint, Icon, number};
+use crate::places::kit::{self, Icon, number};
 use crate::places::properties::Thing;
 use crate::places::shared::doc::{Doc, MAX_TEXT};
 use crate::places::shared::line::Side;
@@ -75,8 +75,6 @@ craft::ui::words! {
         left: "glyphcraftEditSpace.left" = "Left side";
         right: "glyphcraftEditSpace.right" = "Right side";
         width: "glyphcraftEditSpace.width" = "Width";
-        left_short: "glyphcraftEditSpace.leftShort" = "Left";
-        right_short: "glyphcraftEditSpace.rightShort" = "Right";
         left_of: "glyphcraftEditSpace.leftOf" = "Left of {letter}";
         right_of: "glyphcraftEditSpace.rightOf" = "Right of {letter}";
         width_of: "glyphcraftEditSpace.widthOf" = "Width of {letter}";
@@ -120,15 +118,16 @@ craft::ui::words! {
         released: "glyphcraftEditSpace.released" = "{letter} on its own";
         unknown: "glyphcraftEditSpace.unknown" = "No such glyph";
         /// The switch of the small numbers under all letters.
-        numbers: "glyphcraftEditSpace.numbers" = "Numbers under glyphs";
-        /// The choice of the letters that stand before and after every letter of the texts, what it reads while there are none,
-        /// and its row for none.
-        between: "glyphcraftEditSpace.between" = "Glyphs between";
-        between_off: "glyphcraftEditSpace.betweenOff" = "Between";
-        between_none: "glyphcraftEditSpace.betweenNone" = "None";
+        numbers: "glyphcraftEditSpace.numbers" = "Show Numbers";
+        /// The letters that stand before and after every one.
+        glyph_before: "glyphcraftEditSpace.glyphBefore" = "Glyph before";
+        glyph_after: "glyphcraftEditSpace.glyphAfter" = "Glyph after";
+        left_bearing: "glyphcraftEditSpace.leftSidebearing" = "Left sidebearing";
+        advance: "glyphcraftEditSpace.advanceWidth" = "Advance width";
+        right_bearing: "glyphcraftEditSpace.rightSidebearing" = "Right sidebearing";
         /// The switch of the line that measures at a height, the field for that height, and the two numbers of the held
         /// letter on it.
-        at_height: "glyphcraftEditSpace.atHeight" = "Space at a height";
+        at_height: "glyphcraftEditSpace.atHeight" = "Measure at Height";
         height: "glyphcraftEditSpace.height" = "Height";
         left_at: "glyphcraftEditSpace.leftAt" = "At {height}, left of {letter}";
         right_at: "glyphcraftEditSpace.rightAt" = "At {height}, right of {letter}";
@@ -137,18 +136,10 @@ craft::ui::words! {
         set_to: "glyphcraftEditSpace.setTo" = "Set to {value}";
         /// Beside the held letter while a drag changes all its drawings; and what the keys for it do.
         every_weight: "glyphcraftEditSpace.everyWeight" = "every weight";
-        alt_drag: "glyphcraftEditSpace.altDrag" = "Alt + drag";
         loops: "glyphcraftEditSpace.loops" = "It follows this one already";
         /// Said of a sum with letters in it that no side can follow.
         kept: "glyphcraftEditSpace.kept" = "Kept as a number: {value}";
         cannot: "glyphcraftEditSpace.cannot" = "This side is locked";
-        key_move: "glyphcraftEditSpace.keyMove" = "move this side";
-        key_other: "glyphcraftEditSpace.keyOther" = "other side";
-        key_left: "glyphcraftEditSpace.keyLeft" = "left side";
-        /// While a number is typed.
-        key_number: "glyphcraftEditSpace.keyNumber" = "next number";
-        key_next: "glyphcraftEditSpace.keyNext" = "next glyph";
-        key_follow: "glyphcraftEditSpace.keyFollow" = "follow a glyph";
     }
 }
 
@@ -172,8 +163,6 @@ const SIDE_KEYS: &[Chord] = &[
 ];
 const CMD_SHIFT: Mods = Mods { shift: true, ..Mods::CMD };
 const ALT_SHIFT: Mods = Mods { shift: true, ..Mods::ALT };
-/// Arrows with the Control key, as the line with the keys writes them.
-const CONTROL_ARROWS: &str = if cfg!(target_os = "macos") { "\u{2303} \u{2190} \u{2192}" } else { "Ctrl \u{2190} \u{2192}" };
 /// How long after the last press a run of presses is one undo step.
 const RUN: f64 = 0.7;
 /// Most words offered in the strip.
@@ -1165,24 +1154,6 @@ impl Tool for Space {
             return;
         }
         self.line(name, canvas, cx);
-    }
-
-    fn keys(&self, ui: &Ui, _: &Canvas, cx: &PlaceCx<'_>) -> Vec<Hint> {
-        let words = Env::of(ui).words::<SpaceToolWords>();
-        if self.typing.is_some() {
-            return vec![Hint::new("Tab", words.key_number.as_str()), Hint::new("↑ ↓", "1"), Hint::new("Shift ↑ ↓", "10")];
-        }
-        let step = |by: usize| number(STEPS.get(by).map_or(1.0, |part| units(*part, cx.view.em())));
-        vec![
-            Hint::new("← →", words.key_move.as_str()),
-            Hint::new("Tab", words.key_other.as_str()),
-            Hint::new("↑ ↓", words.key_next.as_str()),
-            Hint::new("=", words.key_follow.as_str()),
-            Hint::new("Shift", step(1)),
-            Hint::new("Alt", step(2)),
-            Hint::new(CONTROL_ARROWS, words.key_left.as_str()),
-            Hint::new(words.alt_drag.as_str(), words.every_weight.as_str()),
-        ]
     }
 
     fn weight_note(&self, view: &View, canvas: &Canvas) -> String {
