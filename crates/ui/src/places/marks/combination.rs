@@ -14,7 +14,7 @@ use super::known::{Known, live};
 use super::pane::note;
 use super::ready::whole;
 use super::shaped::{Hold, Laid, State};
-use super::sheet::called;
+use super::sheet::shown;
 use super::{Marks, MarksWords, Mode, edit, fill, table};
 use crate::places::kit::{self, number};
 use crate::places::shared::line::Cluster;
@@ -78,7 +78,7 @@ impl Marks {
         inset(ui, gap::L, |ui| {
             ui.add_space(gap::M);
             let rect = ui.allocate_space(vec2(ui.available_width(), 22.0)).1;
-            kit::text::lay_line(ui, rect.left_center(), &called(&signs), bold(size::TITLE), look.text, rect.width());
+            kit::text::lay_line(ui, rect.left_center(), &shown(&signs, &known, &cx.view.doc), bold(size::TITLE), look.text, rect.width());
             let codes: Vec<String> = signs.iter().filter_map(|s| s.code).map(|c| format!("U+{c:04X}")).collect();
             note(ui, &codes.join(" + "));
         });
