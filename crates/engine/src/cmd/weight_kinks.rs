@@ -37,7 +37,9 @@ const APART: f64 = 1e-6;
 /// A point turning by no more than this is smooth, in degrees.
 const SMOOTH: f64 = 4.0;
 /// A kink turns by at least this much more than the point does in the drawings, in degrees.
-const TURN: f64 = 3.0;
+const TURN: f64 = 6.0;
+/// What a repair may leave of a turn, in the same way: well under what counts as a kink.
+const REST: f64 = 3.0;
 /// The point of a kink stands out by at least this part of the em.
 const STANDS_OUT: f64 = 0.001;
 /// Places between two drawings that are looked at.
@@ -159,8 +161,8 @@ impl Contour {
         turn(u, v)
     }
 
-    /// Where the node kinks most, if it is smooth in every drawing.
-    fn kink(&self, points: &[Vec<Point>], pairs: &[(usize, usize)], em: f64, node: usize) -> Option<((usize, usize), f64, f64, f64)> {
+    /// Where the node kinks most, by at least `least` degrees more than in the drawings, if it is smooth in every one.
+    fn kink(&self, points: &[Vec<Point>], pairs: &[(usize, usize)], em: f64, node: usize, least: f64) -> Option<((usize, usize), f64, f64, f64)> {
         let ways: Vec<(Vec2, Vec2)> = points.iter().map(|p| self.ways(p, node)).collect::<Option<_>>()?;
         let turns: Vec<f64> = ways.iter().map(|(u, v)| turn(*u, *v).filter(|a| *a <= SMOOTH)).collect::<Option<_>>()?;
         let mut worst: Option<((usize, usize), f64, f64, f64)> = None;
@@ -172,7 +174,7 @@ impl Contour {
                 let (u, v) = (a.0.lerp(b.0, part), a.1.lerp(b.1, part));
                 let Some(angle) = turn(u, v) else { continue };
                 let deviation = u.cross(v).abs() / (u + v).hypot().max(APART);
-                if angle >= own + TURN && deviation >= em * STANDS_OUT && worst.is_none_or(|w| angle > w.2) {
+                if angle >= own + least && deviation >= em * STANDS_OUT && worst.is_none_or(|w| angle > w.2) {
                     worst = Some((*pair, part, angle, deviation));
                 }
             }
@@ -240,7 +242,7 @@ impl Contour {
 
     /// Whether the nodes around `node` are as smooth after a change as before it, and none kinks that did not.
     fn holds(&self, after: &[Vec<Point>], pairs: &[(usize, usize)], em: f64, node: usize) -> bool {
-        if self.kink(after, pairs, em, node).is_some() {
+        if self.kink(after, pairs, em, node, REST).is_some() {
             return false;
         }
         let reach = isize::try_from(BESIDE).unwrap_or(1);
@@ -251,7 +253,7 @@ impl Contour {
                 (Some(_), None) => false,
                 _ => true,
             });
-            straight && (self.kink(&self.points, pairs, em, i).is_some() || self.kink(after, pairs, em, i).is_none())
+            straight && (self.kink(&self.points, pairs, em, i, REST).is_some() || self.kink(after, pairs, em, i, REST).is_none())
         })
     }
 
@@ -364,7 +366,7 @@ impl Drawings {
         let mut out = Vec::new();
         for (index, contour) in self.contours.iter().enumerate() {
             for node in 0..contour.kinds.len() {
-                let Some((pair, part, angle, deviation)) = contour.kink(&contour.points, &self.pairs, em, node) else { continue };
+                let Some((pair, part, angle, deviation)) = contour.kink(&contour.points, &self.pairs, em, node, TURN) else { continue };
                 let at = |drawing: usize| contour.points.get(drawing).and_then(|p| p.get(node)).copied();
                 let Some((a, b)) = at(pair.0).zip(at(pair.1)) else { continue };
                 out.push(Kink { contour: index, node, pair, part, point: a.lerp(b, part), angle, deviation });
@@ -480,7 +482,7 @@ fn repair_kinks(s: &mut Session, v: &Value) -> Result<Value> {
         crate::work::check()?;
         let Some(contour) = drawings.contours.get_mut(index) else { continue };
         // The repair of a node beside it may have put this one right.
-        if contour.kink(&contour.points, &drawings.pairs, em, node).is_none() {
+        if contour.kink(&contour.points, &drawings.pairs, em, node, TURN).is_none() {
             repaired.push(json!({ "shape": contour.shape, "node": node, "moved": 0.0 }));
             continue;
         }
