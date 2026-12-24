@@ -11,7 +11,7 @@ use egui::{Align2, Rect, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_textlayout::Item;
 
 use super::{EditFeaturesWords, Features, Hand, fill, is_on, turned};
-use crate::places::edit::texts::{Offer, Own, SIZES, Text};
+use crate::places::edit::texts::{Offer, Own, SIZES, Spot, Text};
 use crate::places::edit::{Canvas, item, lay};
 use crate::places::kit::{self, Icon, lay_line, press_on, say};
 use crate::places::proof::effects::{self, Sample};
@@ -100,12 +100,22 @@ pub fn twice(canvas: &Canvas, cx: &PlaceCx<'_>, hand: &Hand, line: Vec<Item>, ta
     text
 }
 
-/// The line of `text` that holds the item `at`, or the words around it when that is long.
-fn around(text: &Text, at: usize, len: usize) -> Vec<Item> {
+/// Whether a line that begins at the edge of the paper shows the item `at` of `text`, at the size the text has.
+fn in_view(canvas: &Canvas, text: &Text, at: usize) -> bool {
+    let found = canvas.laid.find(Spot { text: text.id, item: at, nth: 0 });
+    let Some(line) = found.and_then(|(line, _)| canvas.laid.lines.get(line)) else { return true };
+    let Some(letter) = found.and_then(|(_, letter)| line.letters.get(letter)) else { return true };
+    let far = if line.to_left { line.width - letter.x } else { letter.x + letter.drawn.width };
+    far * line.scale <= f64::from(canvas.desk().width()) / canvas.eye.zoom
+}
+
+/// The line of `text` that holds the `len` items from `at`, or the words around them when the line is long or they would
+/// be out of view in it.
+fn around(canvas: &Canvas, text: &Text, at: usize, len: usize) -> Vec<Item> {
     let all = text.items.items();
     let row = text.rows().into_iter().find(|row| row.contains(&at)).unwrap_or(0..0);
     let space = |i: &usize| matches!(all.get(*i), Some(Item::Missing(' ') | Item::Glyph { typed: Some(' '), .. }));
-    let words = if row.len() <= LONGEST {
+    let words = if row.len() <= LONGEST && in_view(canvas, text, at + len.saturating_sub(1)) {
         row
     } else {
         let from = (row.start..at).rev().find(space).map_or(row.start, |i| i + 1);
@@ -283,12 +293,12 @@ impl Features {
         let doc = Rc::clone(&cx.view.doc);
         if let Some(sample) = sample {
             if let Some((text, at)) = canvas.text().and_then(|text| Some((text, place(text, &sample.before)?))) {
-                return around(text, at, sample.before.len());
+                return around(canvas, text, at, sample.before.len());
             }
             return self.words_with(&sample.before, cx);
         }
         let held = canvas.held_spot();
-        let here = canvas.text().map(|text| around(text, held.filter(|spot| spot.text == text.id).map_or(0, |spot| spot.item), 1));
+        let here = canvas.text().map(|text| around(canvas, text, held.filter(|spot| spot.text == text.id).map_or(0, |spot| spot.item), 1));
         here.filter(|line| !line.is_empty()).unwrap_or_else(|| typed(&doc, &self.words.first(cx)))
     }
 
