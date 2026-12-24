@@ -1,11 +1,12 @@
 //! Proof, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+use craft::ui::runtime::commands::CommandRef;
 use serde_json::json;
 
 use crate::dialogs::print::{PageLayout, Paper, Style};
 use crate::places::testing::{
-    choose, chord, element, found, go, keep, kept, key, masters, pinch, press, rect, sides, started, steps, swipe, typed_at_the_start,
+    choose, chord, element, found, go, keep, kept, key, masters, pinch, press, rect, said, sides, started, steps, swipe, typed_at_the_start,
 };
 use crate::testing::TestApp;
 
@@ -539,6 +540,29 @@ fn a_removed_text_follows_undo_and_redo() {
             if let Some(shown) = in_font.or(*on_computer) {
                 assert_eq!(lines(&mut t, shown).len(), 1, "{font:?} {own:?} {done:?}");
             }
+        }
+    }
+}
+
+/// Undo of Remove Text says that it set aside what was typed since, and how long Redo has it: not after a new text.
+#[test]
+fn undo_says_that_it_set_a_text_aside() {
+    for typed in [false, true] {
+        let mut t = started();
+        go(&mut t, json!({"place": "proof"}));
+        write(&mut t, "hon");
+        press(&mut t, "Remove Text");
+        if typed {
+            write(&mut t, "noh");
+        }
+        press(&mut t, "Undo");
+        let says = said(&mut t).as_str().is_some_and(|said| said.starts_with("The text you typed since is set aside"));
+        assert_eq!((says, lines(&mut t, "hon").len()), (typed, 1));
+        if typed {
+            write(&mut t, "ooo");
+            t.app.fire(CommandRef::new("edit.redo"));
+            t.frames(3);
+            assert_eq!((lines(&mut t, "ooo").len(), lines(&mut t, "noh").len()), (1, 0));
         }
     }
 }

@@ -83,6 +83,8 @@ craft::ui::words! {
         text_field: "glyphcraftProof.textField" = "Text of the page";
         remove: "glyphcraftProof.remove" = "Remove Text";
         removed: "glyphcraftProof.removed" = "The text is gone. Undo brings it back.";
+        /// After Undo brought back a removed text over the one that was typed since.
+        aside: "glyphcraftProof.aside" = "The text you typed since is set aside. Redo brings it back, as long as nothing else is changed.";
         /// After a text went out of the font, where this computer has another one in its place.
         other_shows: "glyphcraftProof.otherShows" = "Your other text, kept on this computer, shows now";
         page: "glyphcraftProof.page" = "Page";
@@ -179,7 +181,8 @@ const KEPT: [&str; 5] = [OWN, "story", "languages", "capitals", "sizes"];
 const MOST_REMOVED: usize = 20;
 
 /// A text Remove Text took from this computer. Undo puts it back and Redo takes it again, whatever was typed or done since.
-/// What was typed in its place meanwhile changes places with it, so neither is lost.
+/// What was typed in its place meanwhile is set aside by Undo, which says so, and is there again with Redo. It has no other
+/// way back: with a new text or another Remove Text nothing is left to redo, and it is gone.
 struct Removed {
     key: &'static str,
     text: String,
@@ -236,10 +239,11 @@ fn same_step(a: Option<&Arc<str>>, b: Option<&Arc<str>>) -> bool {
 }
 
 impl Removed {
-    /// Undo: the text stands on this computer again.
-    fn put_back(&mut self, own: &mut BTreeMap<String, String>) {
+    /// Undo: the text stands on this computer again. Whether another one with words in it is set aside for it.
+    fn put_back(&mut self, own: &mut BTreeMap<String, String>) -> bool {
         self.other = own.insert(self.key.to_string(), self.text.clone());
         self.gone = false;
+        self.other.as_ref().is_some_and(|other| *other != self.text && !other.trim().is_empty())
     }
 
     /// Redo: it goes again, unless another one was typed over it since.
@@ -303,6 +307,8 @@ pub struct Proof {
     /// Whether Undo and Redo are about one of them now, whatever the font has to undo or to redo.
     undoes: bool,
     redoes: bool,
+    /// Undo set a text aside since the last pass.
+    aside: bool,
     /// The list the words come from.
     words: Words,
     samples: Option<Samples>,
@@ -348,6 +354,7 @@ impl Default for Proof {
             removed: Vec::new(),
             undoes: false,
             redoes: false,
+            aside: false,
             words: Words::default(),
             samples: None,
             zoom: 1.0,
@@ -477,7 +484,7 @@ impl Proof {
     /// font has it back, and gone while the font's is.
     fn follow_removed(&mut self, cx: &mut PlaceCx<'_>) {
         let now = Point::now(cx);
-        let Proof { removed, own, kept, mine, .. } = self;
+        let Proof { removed, own, kept, mine, aside, .. } = self;
         if let Some(doc) = cx.old_window().session.active().filter(|_| !removed.is_empty()) {
             for one in removed.iter_mut() {
                 let By::Font { doc: of, before, step } = &mut one.by else { continue };
@@ -492,7 +499,7 @@ impl Proof {
                 let undone = !among(&doc.history.undo) && among(&doc.history.redo);
                 let made = among(&doc.history.undo);
                 if undone && one.gone {
-                    one.put_back(own);
+                    *aside |= one.put_back(own);
                     *mine = Some(one.key);
                 } else if made && !one.gone {
                     one.take(own);
@@ -598,6 +605,9 @@ impl Place for Proof {
     fn middle(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
         self.wish = self.wish.saturating_sub(1);
         self.follow_removed(cx);
+        if std::mem::take(&mut self.aside) {
+            cx.say(Env::of(ui).words::<ProofWords>().aside.as_str());
+        }
         if let Some(by) = pan::pinch(ui, canvas.rect) {
             self.zoom = (self.zoom * by).clamp(*ZOOM.start(), *ZOOM.end());
         }
@@ -642,7 +652,7 @@ impl Place for Proof {
         if redo {
             one.take(&mut self.own);
         } else {
-            one.put_back(&mut self.own);
+            self.aside |= one.put_back(&mut self.own);
         }
         one.by = By::Proof(now);
         self.mine = Some(if self.own.contains_key(one.key) { one.key } else { OWN });
