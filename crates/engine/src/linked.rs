@@ -42,6 +42,7 @@ use glyphcraft_model::plist::{Str, Value};
 use glyphcraft_model::{Font, Glyph, Layer, MAX_GLYPHS, UserData};
 
 use crate::Result;
+use crate::stated_placement::Copies;
 
 const IMPORT_FONT: &str = "Import Font";
 const IMPORT_MASTER: &str = "Import Master";
@@ -403,10 +404,16 @@ fn link_master(font: &mut Font, linked: &Font, which: Option<&str>, source: &str
     mark(&mut master.user_data, source);
     Arc::make_mut(&mut font.masters).push(master);
 
+    let mut copies = Copies::new(linked, font);
+    let mut copy = |name: &str, of: &Layer| {
+        let mut l = moved(of, &src.id, &id);
+        copies.place(name, [of], &mut l);
+        l
+    };
     for i in 0..font.glyphs.len() {
         let Some(name) = font.glyphs.as_arcs().get(i).map(|g| g.name.clone()) else { continue };
         let Some(from) = linked.glyphs.get(&name) else { continue };
-        let layers: Vec<Layer> = from.layers.iter().filter(|l| l.master == src.id).map(|l| moved(l, &src.id, &id)).collect();
+        let layers: Vec<Layer> = from.layers.iter().filter(|l| l.master == src.id).map(|l| copy(&name, l)).collect();
         if layers.is_empty() {
             continue;
         }

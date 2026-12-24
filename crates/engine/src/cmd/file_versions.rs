@@ -64,6 +64,7 @@ fn revert_to(s: &mut Session, v: &Value) -> Result<Value> {
     let bytes = crate::versions::read(dir, id).map_err(|e| p.bad(e))?;
     let (font, warnings) = glyphcraft_format::load_reporting(&bytes).map_err(|e| p.bad(format!("the version cannot be read: {e}")))?;
     let glyphs = font.glyphs.len();
+    let before = Arc::clone(&s.doc()?.font);
     s.edit("Revert To Version", |f| {
         // The document keeps the format its file has.
         let format = f.source.clone();
@@ -71,6 +72,8 @@ fn revert_to(s: &mut Session, v: &Value) -> Result<Value> {
         f.source = format;
         Ok(())
     })?;
+    let (doc, after) = (s.doc()?.id, Arc::clone(&s.doc()?.font));
+    s.note_file(doc, before, after);
     Ok(json!({"version": id, "glyphs": glyphs, "warnings": warnings}))
 }
 
@@ -113,7 +116,7 @@ fn renames_to_saved(doc: &crate::DocState) -> Vec<glyphcraft_model::Renamed> {
 
 fn revert_to_saved(s: &mut Session, v: &Value) -> Result<Value> {
     let _ = Params::new("file.revertToSaved", v)?;
-    let saved = Arc::clone(&s.doc()?.saved);
+    let (doc, before, saved) = (s.doc()?.id, Arc::clone(&s.doc()?.font), Arc::clone(&s.doc()?.saved));
     let glyphs = saved.glyphs.len();
     let renamed = renames_to_saved(s.doc()?);
     s.edit_renaming("Revert to Saved", |f, renames| {
@@ -122,6 +125,7 @@ fn revert_to_saved(s: &mut Session, v: &Value) -> Result<Value> {
         Ok(())
     })?;
     // The same font as the saved one, so the document counts as unchanged.
-    s.doc_mut()?.font = saved;
+    s.doc_mut()?.font = Arc::clone(&saved);
+    s.note_file(doc, before, saved);
     Ok(json!({"glyphs": glyphs}))
 }
