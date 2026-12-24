@@ -589,5 +589,10 @@ crates/tables/data/east_asian.bin holds the character tables of CPython's East A
 License Version 2, Copyright (c) 2001 Python Software Foundation; All Rights Reserved), and
 crates/tables/src/ttx/core/east_asian.rs the additions of fontTools' `encodings/codecs.py` (MIT License) to them.
 
+The icons in assets/icons that mean the same in DesignCraft (https://github.com/storytold/designcraft) are taken from it at
+commit 7676a8180a (MIT License or Apache License 2.0, the DesignCraft contributors); ASSETS.md says which. The letters in
+some icons are outlines of Inter 4.001 (https://github.com/rsms/inter), SIL Open Font License 1.1, Copyright (c) The Inter
+Project Authors.
+
 Product names mentioned in the documentation are trademarks of their owners and are used only to
 identify the products GlyphCraft is compared with or interoperates with.
