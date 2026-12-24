@@ -97,7 +97,7 @@ fn remove_glyphs_names_the_glyphs_built_from_them() {
                     for at in 0..12 {
                         let name = format!("A.alternate.with.a.long.name.{at}");
                         font.add_glyph(&name, Vec::new(), 600.0)?;
-                        font.glyph_mut(&name)?.layer_mut("m01").ok_or("no layer")?.shapes = vec![Shape::Component(Component::new("A", 0.0, 0.0))];
+                        font.glyph_mut(&name)?.layer_mut("m01").unwrap().shapes = vec![Shape::Component(Component::new("A", 0.0, 0.0))];
                         font.glyph_mut(&name)?.info.metrics_keys.left = Some("=A".into());
                     }
                     Ok(())
