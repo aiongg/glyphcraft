@@ -48,8 +48,8 @@ craft::ui::words! {
         unique: "glyphcraftReleaseCredits.unique" = "Unique name";
         from_all: "glyphcraftReleaseCredits.fromAll" = "from the version, the maker's code and the name";
         more: "glyphcraftReleaseCredits.more" = "All fields…";
-        state_open: "glyphcraftReleaseCredits.stateOpen" = "Missing: {what}";
-        state_done: "glyphcraftReleaseCredits.stateDone" = "Version {version}";
+        state_open: template "glyphcraftReleaseCredits.stateOpen" = "Missing: {what}";
+        state_done: template "glyphcraftReleaseCredits.stateDone" = "Version {version}";
     }
 }
 
@@ -86,9 +86,9 @@ pub fn stand(cx: &PlaceCx<'_>, words: &CreditsWords) -> (String, Stand) {
         .map(|(_, name)| name.as_str())
         .collect();
     if missing.is_empty() {
-        (words.state_done.fill(&[("version", version(cx).as_str())]).to_string(), Stand::Done)
+        (words.state_done.fill(&[("version", version(cx).as_str())]), Stand::Done)
     } else {
-        (words.state_open.fill(&[("what", missing.join(", ").as_str())]).to_string(), Stand::Open)
+        (words.state_open.fill(&[("what", missing.join(", ").as_str())]), Stand::Open)
     }
 }
 

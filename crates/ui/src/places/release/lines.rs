@@ -25,17 +25,17 @@ craft::ui::words! {
     /// The words of the page Line spacing.
     pub struct LinesWords {
         title: "glyphcraftReleaseLines.title" = "Line spacing";
-        about: "glyphcraftReleaseLines.about" = "The room every line takes, in units of the font. The size of the letters is {em}.";
+        about: template "glyphcraftReleaseLines.about" = "The room every line takes, in units of the font. The size of the letters is {em}.";
         above: "glyphcraftReleaseLines.above" = "Above";
         below: "glyphcraftReleaseLines.below" = "Below";
         extra: "glyphcraftReleaseLines.extra" = "Between lines";
-        total: "glyphcraftReleaseLines.total" = "A line is {n} × the size";
+        total: template "glyphcraftReleaseLines.total" = "A line is {n} × the size";
         wrong: "glyphcraftReleaseLines.wrong" = "A number from 0 to 16000, please.";
         cut: "glyphcraftReleaseLines.cut" = "Where Windows cuts";
         cut_about: "glyphcraftReleaseLines.cutAbout" = "Programs on Windows show nothing beyond these two lines.";
         top: "glyphcraftReleaseLines.top" = "Highest";
         bottom: "glyphcraftReleaseLines.bottom" = "Lowest";
-        reach: "glyphcraftReleaseLines.reach" = "Your letters reach from {low} to {high}.";
+        reach: template "glyphcraftReleaseLines.reach" = "Your letters reach from {low} to {high}.";
         measuring: "glyphcraftReleaseLines.measuring" = "Measuring the letters…";
         cut_off: "glyphcraftReleaseLines.cutOff" = "These letters are cut off:";
         make_room: "glyphcraftReleaseLines.makeRoom" = "Make room for every letter";
@@ -44,9 +44,9 @@ craft::ui::words! {
         same: "glyphcraftReleaseLines.same" = "Same lines everywhere";
         own: "glyphcraftReleaseLines.own" = "Some styles have lines of their own, among their parameters in Font Info. They keep them.";
         step: "glyphcraftReleaseLines.step" = "Line Spacing";
-        state: "glyphcraftReleaseLines.state" = "{n} × the size";
+        state: template "glyphcraftReleaseLines.state" = "{n} × the size";
         state_differ: "glyphcraftReleaseLines.stateDiffer" = "Not the same everywhere";
-        state_cut: "glyphcraftReleaseLines.stateCut" = "Letters cut off: {n}";
+        state_cut: template "glyphcraftReleaseLines.stateCut" = "Letters cut off: {n}";
     }
 }
 
@@ -196,9 +196,9 @@ pub fn stand(cx: &PlaceCx<'_>, reach: Option<&Reach>, words: &LinesWords) -> (St
     }
     let cut = reach.map_or(0, |r| r.cut(&now.lines).len());
     if cut > 0 {
-        return (words.state_cut.fill(&[("n", cut.to_string().as_str())]).to_string(), Stand::Open);
+        return (words.state_cut.fill(&[("n", cut.to_string().as_str())]), Stand::Open);
     }
-    let times = words.state.fill(&[("n", times(cx, &now.lines).as_str())]).to_string();
+    let times = words.state.fill(&[("n", times(cx, &now.lines).as_str())]);
     (times, if reach.is_some() { Stand::Done } else { Stand::Unknown })
 }
 
@@ -237,7 +237,7 @@ pub fn page(ui: &mut Ui, cx: &mut PlaceCx<'_>, measured: &mut Measured) {
         let look = Look::of(ui);
         let mut lines = now.lines;
         let mut write = false;
-        parts::note(ui, words.about.fill(&[("em", number(cx.view.em()).as_str())]).to_string().as_str());
+        parts::note(ui, words.about.fill(&[("em", number(cx.view.em()).as_str())]).as_str());
         ui.add_space(gap::M);
         picture(ui, cx, &lines);
         ui.add_space(gap::M);
@@ -248,7 +248,7 @@ pub fn page(ui: &mut Ui, cx: &mut PlaceCx<'_>, measured: &mut Measured) {
             &words,
         );
         ui.add_space(gap::S);
-        parts::note(ui, words.total.fill(&[("n", times(cx, &now.lines).as_str())]).to_string().as_str());
+        parts::note(ui, words.total.fill(&[("n", times(cx, &now.lines).as_str())]).as_str());
         for (wrong, why) in [(!now.alike, &words.differ), (!now.even, &words.uneven)] {
             if wrong {
                 ui.add_space(gap::S);
@@ -277,7 +277,7 @@ pub fn page(ui: &mut Ui, cx: &mut PlaceCx<'_>, measured: &mut Measured) {
             return;
         };
         let (high, low) = (number(reach.high().ceil()), number(-reach.low().ceil()));
-        parts::note(ui, words.reach.fill(&[("low", low.as_str()), ("high", high.as_str())]).to_string().as_str());
+        parts::note(ui, words.reach.fill(&[("low", low.as_str()), ("high", high.as_str())]).as_str());
         let cut = reach.cut(&now.lines);
         if !cut.is_empty() {
             ui.add_space(gap::M);

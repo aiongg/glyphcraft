@@ -77,7 +77,7 @@ fn letters_that_do_not_match_are_named_and_can_be_matched() {
     t.app
         .session
         .edit("a corner less", |font| {
-            let o = font.glyph_mut("o")?;
+            let mut o = font.glyph_mut("o")?;
             if let Some(glyphcraft_model::Shape::Path(path)) = o.layers.get_mut(1).and_then(|l| l.shapes.first_mut()) {
                 path.nodes.pop();
             }

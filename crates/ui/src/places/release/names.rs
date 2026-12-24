@@ -21,19 +21,19 @@ craft::ui::words! {
         untitled: "glyphcraftReleaseNames.untitled" = "Untitled";
         styles: "glyphcraftReleaseNames.styles" = "Styles";
         styles_about: "glyphcraftReleaseNames.stylesAbout" = "One font for each. The name stands beside the family name in the menu.";
-        style: "glyphcraftReleaseNames.style" = "Name of {style}";
-        menu: "glyphcraftReleaseNames.menu" = "In menus: {family}, {style}";
-        office: "glyphcraftReleaseNames.office" = "In programs with only four styles: {family}, {style}";
+        style: template "glyphcraftReleaseNames.style" = "Name of {style}";
+        menu: template "glyphcraftReleaseNames.menu" = "In menus: {family}, {style}";
+        office: template "glyphcraftReleaseNames.office" = "In programs with only four styles: {family}, {style}";
         off: "glyphcraftReleaseNames.off" = "Not exported";
         no_styles: "glyphcraftReleaseNames.noStyles" = "The font has no styles yet, so one file is made of its first drawing.";
         add_styles: "glyphcraftReleaseNames.addStyles" = "Add a style for each drawn weight";
         link: "glyphcraftReleaseNames.link" = "Link Bold and Italic";
         link_about: "glyphcraftReleaseNames.linkAbout" = "Makes the buttons B and I of other programs find the Bold and the Italic.";
         more: "glyphcraftReleaseNames.more" = "More about the styles…";
-        shares_file: "glyphcraftReleaseNames.sharesFile" = "Another style makes a file of the same name: {name}";
-        shares_name: "glyphcraftReleaseNames.sharesName" = "Another style has the same name inside the file: {name}";
-        shares_menu: "glyphcraftReleaseNames.sharesMenu" = "Another style takes the same place in menus: {name}";
-        state_open: "glyphcraftReleaseNames.stateOpen" = "Names to look at: {n}";
+        shares_file: template "glyphcraftReleaseNames.sharesFile" = "Another style makes a file of the same name: {name}";
+        shares_name: template "glyphcraftReleaseNames.sharesName" = "Another style has the same name inside the file: {name}";
+        shares_menu: template "glyphcraftReleaseNames.sharesMenu" = "Another style takes the same place in menus: {name}";
+        state_open: template "glyphcraftReleaseNames.stateOpen" = "Names to look at: {n}";
         state_unnamed: "glyphcraftReleaseNames.stateUnnamed" = "The family has no name yet";
     }
 }
@@ -100,7 +100,7 @@ pub fn stand(cx: &PlaceCx<'_>, names: Option<&[Named]>, words: &NamesWords) -> (
     }
     let open = names.unwrap_or_default().iter().filter(|n| !n.shares.is_empty() || n.error.is_some()).count();
     if open > 0 {
-        return (words.state_open.fill(&[("n", open.to_string().as_str())]).to_string(), Stand::Open);
+        return (words.state_open.fill(&[("n", open.to_string().as_str())]), Stand::Open);
     }
     (family.clone(), if names.is_some() { Stand::Done } else { Stand::Unknown })
 }
@@ -156,7 +156,7 @@ fn styles(ui: &mut Ui, cx: &mut PlaceCx<'_>, names: &[Named], words: &NamesWords
         }
         let wide = (row.width() * 0.36).min(240.0);
         let place = Rect::from_min_size(row.min + vec2(0.0, gap::S), vec2(wide, size::CONTROL));
-        let title = words.style.fill(&[("style", style.name.as_str())]).to_string();
+        let title = words.style.fill(&[("style", style.name.as_str())]);
         let typed = kit::typed(ui, place, cx.slot.with(("release.style", index)), &title, &style.name, "", false);
         if let Some(name) = typed.entered {
             cx.run("font.instance.set", json!({ "instances": [index], "styleName": name.trim() }));
@@ -169,7 +169,7 @@ fn styles(ui: &mut Ui, cx: &mut PlaceCx<'_>, names: &[Named], words: &NamesWords
             continue;
         }
         let Some(named) = names.iter().find(|n| n.index == index) else { continue };
-        let menu = words.menu.fill(&[("family", named.menu.0.as_str()), ("style", named.menu.1.as_str())]).to_string();
+        let menu = words.menu.fill(&[("family", named.menu.0.as_str()), ("style", named.menu.1.as_str())]);
         kit::lay_line(ui, pos2(x, first), &menu, font(size::SMALL), look.text, width);
         let fault = named.error.clone().or_else(|| {
             let (field, name) = named.shares.first()?;
@@ -178,12 +178,12 @@ fn styles(ui: &mut Ui, cx: &mut PlaceCx<'_>, names: &[Named], words: &NamesWords
                 "postscriptName" => &words.shares_name,
                 _ => &words.shares_menu,
             };
-            Some(words.fill(&[("name", name.as_str())]).to_string())
+            Some(words.fill(&[("name", name.as_str())]))
         });
         if let Some(fault) = fault {
             kit::lay_line(ui, pos2(x, second), &fault, bold(size::SMALL), look.warn, width);
         } else if named.menu != named.office && !named.whole {
-            let office = words.office.fill(&[("family", named.office.0.as_str()), ("style", named.office.1.as_str())]).to_string();
+            let office = words.office.fill(&[("family", named.office.0.as_str()), ("style", named.office.1.as_str())]);
             kit::lay_line(ui, pos2(x, second), &office, font(size::SMALL), look.quiet, width);
         }
     }

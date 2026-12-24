@@ -17,20 +17,20 @@ craft::ui::words! {
     /// The words of the page Letters.
     pub struct LettersWords {
         title: "glyphcraftReleaseLetters.title" = "Letters";
-        about: "glyphcraftReleaseLetters.about" = "The font has {n} letters and signs.";
+        about: template "glyphcraftReleaseLetters.about" = "The font has {n} letters and signs.";
         empty: "glyphcraftReleaseLetters.empty" = "Still empty";
         empty_about: "glyphcraftReleaseLetters.emptyAbout" = "These letters have no drawing. People who type them see a blank. Press one to draw it.";
-        state_empty: "glyphcraftReleaseLetters.stateEmpty" = "Still empty: {n}";
+        state_empty: template "glyphcraftReleaseLetters.stateEmpty" = "Still empty: {n}";
         counting: "glyphcraftReleaseLetters.counting" = "Looking which languages it can write…";
         writes: "glyphcraftReleaseLetters.writes" = "Languages it can write";
         nearly: "glyphcraftReleaseLetters.nearly" = "Nearly there";
         nearly_about: "glyphcraftReleaseLetters.nearlyAbout" = "A few letters are missing. Press a language to see which.";
-        lacks: "glyphcraftReleaseLetters.lacks" = "{n} missing";
+        lacks: template "glyphcraftReleaseLetters.lacks" = "{n} missing";
         none: "glyphcraftReleaseLetters.none" = "No language is complete yet.";
         add: "glyphcraftReleaseLetters.add" = "Add these letters";
         add_about: "glyphcraftReleaseLetters.addAbout" = "Letters with accents are put together from their parts where the font has them. The others are added empty, for you to draw.";
-        more: "glyphcraftReleaseLetters.more" = "and {n} more";
-        state: "glyphcraftReleaseLetters.state" = "Languages: {n}";
+        more: template "glyphcraftReleaseLetters.more" = "and {n} more";
+        state: template "glyphcraftReleaseLetters.state" = "Languages: {n}";
         state_unknown: "glyphcraftReleaseLetters.stateUnknown" = "Which languages it can write";
     }
 }
@@ -114,10 +114,10 @@ impl Letters {
 
     pub fn stand(&self, words: &LettersWords) -> (String, Stand) {
         match self.languages() {
-            Some(l) if !l.empty.is_empty() => (words.state_empty.fill(&[("n", l.empty.len().to_string().as_str())]).to_string(), Stand::Open),
+            Some(l) if !l.empty.is_empty() => (words.state_empty.fill(&[("n", l.empty.len().to_string().as_str())]), Stand::Open),
             Some(l) => {
                 let stand = if l.writes.is_empty() { Stand::Open } else { Stand::Done };
-                (words.state.fill(&[("n", l.writes.len().to_string().as_str())]).to_string(), stand)
+                (words.state.fill(&[("n", l.writes.len().to_string().as_str())]), stand)
             }
             None => (words.state_unknown.as_str().to_string(), Stand::Unknown),
         }
@@ -130,7 +130,7 @@ impl Letters {
         parts::page(ui, words.title.as_str(), |ui| {
             let look = Look::of(ui);
             let count = cx.view.doc.font.glyphs.iter().filter(|g| g.export).count();
-            parts::note(ui, words.about.fill(&[("n", count.to_string().as_str())]).to_string().as_str());
+            parts::note(ui, words.about.fill(&[("n", count.to_string().as_str())]).as_str());
             let Some(languages) = self.known.last().and_then(|l| l.as_ref().ok()) else {
                 ui.add_space(gap::S);
                 match self.known.last() {
@@ -163,7 +163,7 @@ impl Letters {
                 let mut pressed = None;
                 for language in languages.nearly.iter().take(NEARLY) {
                     let open = self.open.as_ref().filter(|o| o.0 == language.entry);
-                    let lacks = words.lacks.fill(&[("n", language.lacks.to_string().as_str())]).to_string();
+                    let lacks = words.lacks.fill(&[("n", language.lacks.to_string().as_str())]);
                     let icon = if open.is_some() { Icon::Down } else { Icon::Fold };
                     if kit::row(ui, Some(icon), &language.name, &lacks, open.is_some()).clicked() {
                         pressed = Some(if open.is_some() { None } else { Some(language.clone()) });
@@ -203,7 +203,7 @@ fn names(reply: &Value) -> Vec<String> {
 
 fn more(ui: &mut Ui, count: usize, shown: usize, words: &LettersWords) {
     if count > shown {
-        parts::note(ui, words.more.fill(&[("n", (count - shown).to_string().as_str())]).to_string().as_str());
+        parts::note(ui, words.more.fill(&[("n", (count - shown).to_string().as_str())]).as_str());
     }
 }
 

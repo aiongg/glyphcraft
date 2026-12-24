@@ -2,7 +2,6 @@
 
 use std::rc::Rc;
 
-use craft::ui::runtime::env::Env;
 use egui::{Rect, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use serde_json::json;
 

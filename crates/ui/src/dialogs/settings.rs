@@ -438,7 +438,7 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
                 app.sent.append(&mut edits);
                 json!({ "open": false })
             }
-            DialogResult::Cancel => json!({ "cancel": true }),
+            _ => json!({ "cancel": true }),
         };
         app.sent.push(shell("app.settings", close));
     } else if !app.view.settings.open {

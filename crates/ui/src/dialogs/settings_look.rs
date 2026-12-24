@@ -6,7 +6,7 @@
 
 use craft::theme::variant::Tone;
 use craft::theme_store::{AppearanceAction, AppearanceDraft, SuiteView};
-use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
+use craft::ui::contract::{Bind, Show as _, ShowContainer as _};
 use craft::ui::form::FieldGroup;
 use craft::ui::notices::{Notice, NoticeAction, NoticeLayout};
 use craft::ui::patterns::preferences::appearance::AppearanceGroup;

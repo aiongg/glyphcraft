@@ -25,27 +25,27 @@ craft::ui::words! {
     /// The words of the page Files.
     pub struct FilesWords {
         title: "glyphcraftReleaseFiles.title" = "Files";
-        write: "glyphcraftReleaseFiles.write" = "Write {n} files";
+        write: template "glyphcraftReleaseFiles.write" = "Write {n} files";
         write_one: "glyphcraftReleaseFiles.writeOne" = "Write the file";
-        write_rest: "glyphcraftReleaseFiles.writeRest" = "Write the {n} that work";
-        into: "glyphcraftReleaseFiles.into" = "Into {folder}";
+        write_rest: template "glyphcraftReleaseFiles.writeRest" = "Write the {n} that work";
+        into: template "glyphcraftReleaseFiles.into" = "Into {folder}";
         no_folder: "glyphcraftReleaseFiles.noFolder" = "You choose the folder when you write them.";
         choose: "glyphcraftReleaseFiles.choose" = "Choose a folder…";
         folder_title: "glyphcraftReleaseFiles.folderTitle" = "Folder for the font files";
         no_window: "glyphcraftReleaseFiles.noWindow" = "This system shows no window to choose a folder. All settings has a field for it.";
-        there: "glyphcraftReleaseFiles.there" = "{n} of them are in that folder already and will be replaced.";
+        there: template "glyphcraftReleaseFiles.there" = "{n} of them are in that folder already and will be replaced.";
         checking: "glyphcraftReleaseFiles.checking" = "Checking the font…";
         nothing: "glyphcraftReleaseFiles.nothing" = "Choose at least one format at the right.";
         list: "glyphcraftReleaseFiles.list" = "What will be written";
         list_note: "glyphcraftReleaseFiles.listNote" = "The names come from the family and the styles. Change them in Names.";
-        more: "glyphcraftReleaseFiles.more" = "and {n} more";
-        left_out: "glyphcraftReleaseFiles.leftOut" = "Not among them: {styles}";
+        more: template "glyphcraftReleaseFiles.more" = "and {n} more";
+        left_out: template "glyphcraftReleaseFiles.leftOut" = "Not among them: {styles}";
         stops: "glyphcraftReleaseFiles.stops" = "What stops it";
         blend: "glyphcraftReleaseFiles.blend" = "The outlines of these letters do not match from weight to weight, so the styles between the drawings cannot be made, nor all weights in one file. Press a letter to draw it.";
         match_points: "glyphcraftReleaseFiles.matchPoints" = "Match their points";
         match_note: "glyphcraftReleaseFiles.matchNote" = "Starts every outline at its lowest point and puts the outlines in one order, in all weights. This settles most of them, and you can undo it.";
         writing: "glyphcraftReleaseFiles.writing" = "Writing the files";
-        writing_what: "glyphcraftReleaseFiles.writingWhat" = "Writing the files: {what}";
+        writing_what: template "glyphcraftReleaseFiles.writingWhat" = "Writing the files: {what}";
         go_on: "glyphcraftReleaseFiles.goOn" = "A large font takes a few minutes. You can go on working: the files get the font as it was when you pressed the button.";
         stop: "glyphcraftReleaseFiles.stop" = "Stop";
         written: "glyphcraftReleaseFiles.written" = "Written";
@@ -65,13 +65,13 @@ craft::ui::words! {
         install: "glyphcraftReleaseFiles.install" = "Install a test";
         remove: "glyphcraftReleaseFiles.remove" = "Remove the tests";
         installed: "glyphcraftReleaseFiles.installed" = "Installed as a test";
-        removed: "glyphcraftReleaseFiles.removed" = "Test fonts removed: {n}";
+        removed: template "glyphcraftReleaseFiles.removed" = "Test fonts removed: {n}";
         settings: "glyphcraftReleaseFiles.settings" = "All settings…";
         browser: "glyphcraftReleaseFiles.browser" = "In the browser, files are written one by one from All settings.";
         state_writing: "glyphcraftReleaseFiles.stateWriting" = "Being written";
-        state_written: "glyphcraftReleaseFiles.stateWritten" = "Files written: {n}";
-        state_stops: "glyphcraftReleaseFiles.stateStops" = "To settle first: {n}";
-        state_ready: "glyphcraftReleaseFiles.stateReady" = "Files to write: {n}";
+        state_written: template "glyphcraftReleaseFiles.stateWritten" = "Files written: {n}";
+        state_stops: template "glyphcraftReleaseFiles.stateStops" = "To settle first: {n}";
+        state_ready: template "glyphcraftReleaseFiles.stateReady" = "Files to write: {n}";
         state_none: "glyphcraftReleaseFiles.stateNone" = "Nothing written yet";
     }
 }
@@ -437,7 +437,7 @@ impl Files {
     /// Takes what came since the last pass: a chosen folder, files that were written.
     pub fn poll(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         if let Some(n) = self.removed.take() {
-            cx.say(Env::of(ui).words::<FilesWords>().removed.fill(&[("n", n.to_string().as_str())]).to_string());
+            cx.say(Env::of(ui).words::<FilesWords>().removed.fill(&[("n", n.to_string().as_str())]));
         }
         if let Some((id, then_write)) = self.picking.take() {
             match cx.old_window().host.files().take_answer(id) {
@@ -513,11 +513,11 @@ impl Files {
             && !last.outcome.files.is_empty()
         {
             let stand = if last.outcome.left_out.is_empty() && !last.outcome.stopped { Stand::Done } else { Stand::Open };
-            return (words.state_written.fill(&[("n", n(last.outcome.files.len()).as_str())]).to_string(), stand);
+            return (words.state_written.fill(&[("n", n(last.outcome.files.len()).as_str())]), stand);
         }
         match self.plan.last() {
-            Some(plan) if plan.count() > 0 => (words.state_stops.fill(&[("n", n(plan.count()).as_str())]).to_string(), Stand::Open),
-            Some(plan) if !plan.files.is_empty() => (words.state_ready.fill(&[("n", n(plan.files.len()).as_str())]).to_string(), Stand::Unknown),
+            Some(plan) if plan.count() > 0 => (words.state_stops.fill(&[("n", n(plan.count()).as_str())]), Stand::Open),
+            Some(plan) if !plan.files.is_empty() => (words.state_ready.fill(&[("n", n(plan.files.len()).as_str())]), Stand::Unknown),
             _ => (words.state_none.as_str().to_string(), Stand::Unknown),
         }
     }
@@ -553,8 +553,8 @@ impl Files {
         let n = count.to_string();
         let button = match count {
             1 if !stopped => words.write_one.as_str().to_string(),
-            _ if stopped => words.write_rest.fill(&[("n", n.as_str())]).to_string(),
-            _ => words.write.fill(&[("n", n.as_str())]).to_string(),
+            _ if stopped => words.write_rest.fill(&[("n", n.as_str())]),
+            _ => words.write.fill(&[("n", n.as_str())]),
         };
         let (mut write, mut choose) = (false, false);
         parts::beside(ui, "write", |ui| {
@@ -571,11 +571,11 @@ impl Files {
             parts::note(ui, words.checking.as_str());
         }
         match &self.folder {
-            Some(folder) => parts::note(ui, words.into.fill(&[("folder", &*folder.to_string_lossy())]).to_string().as_str()),
+            Some(folder) => parts::note(ui, words.into.fill(&[("folder", &*folder.to_string_lossy())]).as_str()),
             None => parts::note(ui, words.no_folder.as_str()),
         }
         if there > 0 {
-            parts::note(ui, words.there.fill(&[("n", there.to_string().as_str())]).to_string().as_str());
+            parts::note(ui, words.there.fill(&[("n", there.to_string().as_str())]).as_str());
         }
         if write {
             self.write(ui, cx);
@@ -610,7 +610,7 @@ impl Files {
         }
         and_more(ui, out.files.len(), SHOWN, words);
         if !out.left_out.is_empty() {
-            parts::note(ui, words.left_out.fill(&[("styles", out.left_out.join(", ").as_str())]).to_string().as_str());
+            parts::note(ui, words.left_out.fill(&[("styles", out.left_out.join(", ").as_str())]).as_str());
         }
         if let Some(first) = out.files.first()
             && cx.old_window().opener.can_reveal()
@@ -681,7 +681,7 @@ impl Files {
         }
         and_more(ui, plan.files.len(), SHOWN, words);
         if !plan.left_out.is_empty() {
-            parts::note(ui, words.left_out.fill(&[("styles", plan.left_out.join(", ").as_str())]).to_string().as_str());
+            parts::note(ui, words.left_out.fill(&[("styles", plan.left_out.join(", ").as_str())]).as_str());
         }
     }
 
@@ -763,7 +763,7 @@ const REMOVED: &str = "release.removed";
 
 fn and_more(ui: &mut Ui, count: usize, shown: usize, words: &FilesWords) {
     if count > shown {
-        parts::note(ui, words.more.fill(&[("n", (count - shown).to_string().as_str())]).to_string().as_str());
+        parts::note(ui, words.more.fill(&[("n", (count - shown).to_string().as_str())]).as_str());
     }
 }
 
@@ -772,7 +772,7 @@ fn progress(ui: &mut Ui, running: &Running<Outcome>, words: &FilesWords) {
     let now = running.desk.progress();
     ui.add_space(gap::L);
     let said =
-        if now.what.is_empty() { words.writing.as_str().to_string() } else { words.writing_what.fill(&[("what", now.what.as_str())]).to_string() };
+        if now.what.is_empty() { words.writing.as_str().to_string() } else { words.writing_what.fill(&[("what", now.what.as_str())]) };
     parts::lines(ui, &said, bold(size::TEXT), Look::of(ui).text);
     ui.add_space(gap::S);
     parts::bar(ui, words.writing.as_str(), now.part());

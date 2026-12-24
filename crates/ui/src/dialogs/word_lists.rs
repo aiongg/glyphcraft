@@ -32,7 +32,7 @@ use crate::app::{GlyphCraftApp, Msg};
 /// The section's id in `app.settings {section}`.
 pub const SECTION: &str = "wordLists";
 /// Rows of the list of lists that show at once.
-const LIST_ROWS: usize = 7;
+const LIST_ROWS: u16 = 7;
 /// Lines of the field with the words.
 const LINES: usize = 6;
 /// Most characters the field with the words takes.
