@@ -10,6 +10,7 @@ use glyphcraft_spacing::{self as spacing, Entry, Field, Scope, WIDTH_RANGE};
 use serde_json::{Map, Value, json};
 
 use super::common::in_range;
+use super::hold_parts::hold_parts;
 use super::shared::{shift_layer, shift_with_right_edge};
 use super::*;
 use crate::params::{Params, TargetKind};
@@ -21,10 +22,10 @@ const MAX_AMOUNT: f64 = 32_767.0;
 /// it takes `amount`.
 macro_rules! nudge_spec {
     ($id:literal, $label:literal, $sc:literal, $what:literal, true, $run:expr) => {
-        nudge_spec!(@spec $id, $label, $sc, $run, concat!("{glyphs: [names], layer?: layer id (default: the first master), amount?: units (default 1), vertical?: bool (default false)} ", $what, ". Metrics keys stay and may then be out of sync; locked glyphs are skipped, and so are glyphs aligned automatically on that layer, as alignment sets their metrics; a master that takes its metrics from another is refused. With `vertical: true` (top-to-bottom text) the left-sidebearing shortcuts act on the top sidebearing, the right-sidebearing ones on the bottom sidebearing, and the shifts move the outline up (left) or down (right) inside the vertical width by moving the vertical origin; the horizontal metrics stay and automatic alignment does not apply → {glyphs: [names moved], layer, widths: {glyph: width}, verticalWidths?: {glyph: vertical width} (with `vertical`), skipped: [names]}"))
+        nudge_spec!(@spec $id, $label, $sc, $run, concat!("{glyphs: [names], layer?: layer id (default: the first master), amount?: units (default 1), vertical?: bool (default false), keepComposites?: bool (default false)} ", $what, ". With `keepComposites`, components placed by hand that show the glyph are moved back by as much, so that the glyphs holding them keep their drawing. Metrics keys stay and may then be out of sync; locked glyphs are skipped, and so are glyphs aligned automatically on that layer, as alignment sets their metrics; a master that takes its metrics from another is refused. With `vertical: true` (top-to-bottom text) the left-sidebearing shortcuts act on the top sidebearing, the right-sidebearing ones on the bottom sidebearing, and the shifts move the outline up (left) or down (right) inside the vertical width by moving the vertical origin; the horizontal metrics stay and automatic alignment does not apply → {glyphs: [names moved], layer, widths: {glyph: width}, verticalWidths?: {glyph: vertical width} (with `vertical`), skipped: [names]}"))
     };
     ($id:literal, $label:literal, $sc:literal, $what:literal, false, $run:expr) => {
-        nudge_spec!(@spec $id, $label, $sc, $run, concat!("{glyphs: [names], layer?: layer id (default: the first master), vertical?: bool (default false)} ", $what, ". Metrics keys stay and may then be out of sync; locked glyphs are skipped, and so are glyphs aligned automatically on that layer, as alignment sets their metrics; a master that takes its metrics from another is refused. With `vertical: true` (top-to-bottom text) the left-sidebearing shortcuts act on the top sidebearing, the right-sidebearing ones on the bottom sidebearing, and the shifts move the outline up (left) or down (right) inside the vertical width by moving the vertical origin; the horizontal metrics stay and automatic alignment does not apply → {glyphs: [names moved], layer, widths: {glyph: width}, verticalWidths?: {glyph: vertical width} (with `vertical`), skipped: [names]}"))
+        nudge_spec!(@spec $id, $label, $sc, $run, concat!("{glyphs: [names], layer?: layer id (default: the first master), vertical?: bool (default false), keepComposites?: bool (default false)} ", $what, ". With `keepComposites`, components placed by hand that show the glyph are moved back by as much, so that the glyphs holding them keep their drawing. Metrics keys stay and may then be out of sync; locked glyphs are skipped, and so are glyphs aligned automatically on that layer, as alignment sets their metrics; a master that takes its metrics from another is refused. With `vertical: true` (top-to-bottom text) the left-sidebearing shortcuts act on the top sidebearing, the right-sidebearing ones on the bottom sidebearing, and the shifts move the outline up (left) or down (right) inside the vertical width by moving the vertical origin; the horizontal metrics stay and automatic alignment does not apply → {glyphs: [names moved], layer, widths: {glyph: width}, verticalWidths?: {glyph: vertical width} (with `vertical`), skipped: [names]}"))
     };
     (@spec $id:literal, $label:literal, $sc:literal, $run:expr, $params:expr) => {
         CommandSpec {
@@ -53,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Left Sidebearing",
             [],
             None,
-            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key, beam?: height} set the left sidebearing of each glyph's layer. With `beam`, a number is the distance from the left edge to where the outline first meets the horizontal line at that height (the metrics beam), and layers the line misses are skipped. A number moves the layer's outlines, components, anchors, guides and background sideways and changes the width by the same amount, and removes the key the field holds. A key (`n`, `=n`, `=h+8`, `=|n`, `=|`, `=64`, `=H@200`, `==u` for this layer only) is stored and applied at once. Empty layers and locked glyphs are skipped. On a layer aligned automatically the field takes only an offset, `=+N` or `=-N` (`==+N` for this layer only), which alignment adds to the derived value; `=+0` removes it; a number or another key is refused → {glyphs: [names changed], layer, values: {glyph: left sidebearing}, key?: text as shown, skipped: [names]}",
+            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key, beam?: height, keepComposites?: bool (default false)} set the left sidebearing of each glyph's layer. With `keepComposites`, components placed by hand that show the glyph are moved back by as much, so that the glyphs holding them keep their drawing. With `beam`, a number is the distance from the left edge to where the outline first meets the horizontal line at that height (the metrics beam), and layers the line misses are skipped. A number moves the layer's outlines, components, anchors, guides and background sideways and changes the width by the same amount, and removes the key the field holds. A key (`n`, `=n`, `=h+8`, `=|n`, `=|`, `=64`, `=H@200`, `==u` for this layer only) is stored and applied at once. Empty layers and locked glyphs are skipped. On a layer aligned automatically the field takes only an offset, `=+N` or `=-N` (`==+N` for this layer only), which alignment adds to the derived value; `=+0` removes it; a number or another key is refused → {glyphs: [names changed], layer, values: {glyph: left sidebearing}, key?: text as shown, skipped: [names]}",
             has_doc,
             set_left
         )
@@ -63,7 +64,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Right Sidebearing",
             [],
             None,
-            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key, beam?: height} set the right sidebearing of each glyph's layer. With `beam`, a number is the distance from where the outline last meets the horizontal line at that height (the metrics beam) to the right edge, and layers the line misses are skipped. A number changes the width and removes the key the field holds; a key (`n`, `=n`, `=o-10`, `=|n`, `=|`, `=64`, `==u` for this layer only) is stored and applied at once. Empty layers and locked glyphs are skipped. On a layer aligned automatically the field takes only an offset, `=+N` or `=-N` (`==+N` for this layer only), which alignment adds to the derived value; `=+0` removes it; a number or another key is refused → {glyphs: [names changed], layer, values: {glyph: right sidebearing}, key?: text as shown, skipped: [names]}",
+            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key, beam?: height, keepComposites?: bool (default false)} set the right sidebearing of each glyph's layer. `keepComposites` counts where the key centers the outline in the width: components placed by hand that show the glyph are then moved back by as much. With `beam`, a number is the distance from where the outline last meets the horizontal line at that height (the metrics beam) to the right edge, and layers the line misses are skipped. A number changes the width and removes the key the field holds; a key (`n`, `=n`, `=o-10`, `=|n`, `=|`, `=64`, `==u` for this layer only) is stored and applied at once. Empty layers and locked glyphs are skipped. On a layer aligned automatically the field takes only an offset, `=+N` or `=-N` (`==+N` for this layer only), which alignment adds to the derived value; `=+0` removes it; a number or another key is refused → {glyphs: [names changed], layer, values: {glyph: right sidebearing}, key?: text as shown, skipped: [names]}",
             has_doc,
             set_right
         )
@@ -159,6 +160,7 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
         check_value(&p, field, n)?;
     }
     let beam = beam_height(&p, field, &entry)?;
+    let keep = p.bool_or("keepComposites", false)?;
     let key = match &entry {
         Entry::Key(k) => Some(k),
         Entry::Number(_) => None,
@@ -210,6 +212,11 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
             let l = g.layers.iter_mut().find(|l| l.id == layer).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer}`")))?;
             let done = if centres { move_in_width(l, field, target - current, both) } else { apply(l, field, target - current, vertical, both) };
             done.map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+            let moved = match field {
+                Field::Left => target - current,
+                Field::Right if centres => current - target,
+                _ => 0.0,
+            };
             match key {
                 // A number replaces the key the field shows, wherever it is stored.
                 None => match shown {
@@ -227,6 +234,10 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
                         *slot(&mut g.info.metrics_keys, field) = Some(k.stored());
                     }
                 },
+            }
+            drop(gm);
+            if keep {
+                hold_parts(font, name, &layer, moved).map_err(|e| p.bad(e))?;
             }
             values.insert(name.clone(), json!(target));
             changed.push(name.clone());
@@ -475,6 +486,7 @@ fn nudge(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Nudge,
     }
     let d = sign * amount;
     let vertical = p.bool_or("vertical", false)?;
+    let keep = p.bool_or("keepComposites", false)?;
     let mut widths = Map::new();
     let mut vertical_widths = Map::new();
     let mut moved_glyphs = Vec::new();
@@ -517,6 +529,10 @@ fn nudge(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Nudge,
             moved.map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
             widths.insert(name.clone(), json!(l.width));
             moved_glyphs.push(name.clone());
+            drop(g);
+            if keep && !matches!(edge, Nudge::Right) {
+                hold_parts(font, name, &layer, d).map_err(|e| p.bad(e))?;
+            }
         }
         Ok(())
     })?;

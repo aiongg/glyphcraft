@@ -29,7 +29,7 @@ use crate::params::{MAX_TARGETS, Params, TargetKind, Targets};
 
 pub use glyphcraft_compile::components_opt::{CornerCache, OpenCorners};
 pub use glyphcraft_compile::drawing::{
-    CAP_AXIS_KEY, MASK_MODE_KEY, cap_axis, format_version, layer_outline, mask_mode, shapes_outline, stroke_style,
+    CAP_AXIS_KEY, MASK_MODE_KEY, cap_axis, format_version, layer_outline, mask_mode, shapes_outline, shown_layer_outline, shown_outline, stroke_style,
 };
 
 /// The keys `path.setStroke` reads besides the target.
