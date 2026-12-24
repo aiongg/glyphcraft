@@ -185,7 +185,7 @@ fn a_dialog_of_the_menu_is_opened_for_the_chosen_pairs() {
     run(&mut t, "kerning.setPair", json!({"left": "@H", "right": "o", "value": -40}));
     row(&mut t, "no ", json!({}));
     row(&mut t, "Ho ", json!({"cmd": true}));
-    more(&mut t, "Remove kerning…");
+    more(&mut t, "Remove Pairs…");
     assert!(found(&mut t, "Only Chosen Pairs").is_some());
     enter(&mut t, "Smaller Than", "100");
     press(&mut t, "Preview");

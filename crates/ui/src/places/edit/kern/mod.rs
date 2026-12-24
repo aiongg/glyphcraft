@@ -168,8 +168,8 @@ craft::ui::words! {
         /// The switch for the letters that move along, pale behind the held pair.
         behind: "glyphcraftEditKern.behind" = "Groups behind";
         first_values: "glyphcraftEditKern.firstValues" = "First values";
-        auto: "glyphcraftEditKern.auto" = "Automatic kerning…";
-        distance: "glyphcraftEditKern.distance" = "Kern to distance…";
+        auto: "glyphcraftEditKern.auto" = "Auto Kern…";
+        distance: "glyphcraftEditKern.distance" = "Kern to Distance…";
         take: "glyphcraftEditKern.take" = "Take kerning…";
         /// The drawing kerning is taken from, the button, which names the drawing it goes into, and the undo step.
         take_from: "glyphcraftEditKern.takeFrom" = "Take kerning from";
@@ -184,7 +184,7 @@ craft::ui::words! {
         covered: "glyphcraftEditKern.covered" = "Same as group";
         clean_up: "glyphcraftEditKern.cleanUp" = "Clean up {count}";
         clean_label: "glyphcraftEditKern.cleanLabel" = "Clean up kerning";
-        remove: "glyphcraftEditKern.remove" = "Remove kerning…";
+        remove: "glyphcraftEditKern.remove" = "Remove Pairs…";
         valued: "glyphcraftEditKern.valued" = "First values: {count}";
         valued_none: "glyphcraftEditKern.valuedNone" = "No new values";
         /// `{weights}` are the names of the drawings beside a weight that is none of them: a change goes to all of these.
