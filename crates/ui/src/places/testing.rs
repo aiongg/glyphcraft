@@ -279,21 +279,6 @@ pub fn wheel(t: &mut TestApp, at: Pos2, lines: f32, held: Modifiers) {
     t.frames(2);
 }
 
-/// Turns the wheel in the panel with the tab `panel` until the first element whose name starts with `name` shows whole.
-pub fn scroll_to(t: &mut TestApp, name: &str, panel: &str) {
-    for _ in 0..40 {
-        let all = t.ok("ui.elements", json!({"limit": 2000}));
-        let shown = all["elements"].as_array().unwrap().iter().find(|e| e["label"].as_str().is_some_and(|n| n.starts_with(name)));
-        if shown.unwrap_or_else(|| panic!("no `{name}` in {all}"))["visible"] == true {
-            return;
-        }
-        let (at, tab) = (rect(t, name), rect(t, panel));
-        let inside = pos2(at.center().x, tab.bottom() + 60.0);
-        wheel(t, inside, if at.top() > inside.y { -3.0 } else { 3.0 }, Modifiers::NONE);
-    }
-    panic!("`{name}` does not come into view");
-}
-
 /// Turns the wheel over the list or the panel the element `id` stands in until it shows.
 pub fn reveal(t: &mut TestApp, id: &Value) {
     let side = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap_or(f64::NAN) as f32;
@@ -315,6 +300,21 @@ pub fn reveal(t: &mut TestApp, id: &Value) {
         let lines = if side(target, 1) > side(near, 1) { -2.0 } else { 2.0 };
         wheel(t, rest, lines, Modifiers::NONE);
     }
+}
+
+/// Turns the wheel in the panel with the tab `panel` until the first element whose name starts with `name` shows whole.
+pub fn scroll_to(t: &mut TestApp, name: &str, panel: &str) {
+    for _ in 0..40 {
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let shown = all["elements"].as_array().unwrap().iter().find(|e| e["label"].as_str().is_some_and(|n| n.starts_with(name)));
+        if shown.unwrap_or_else(|| panic!("no `{name}` in {all}"))["visible"] == true {
+            return;
+        }
+        let (at, tab) = (rect(t, name), rect(t, panel));
+        let inside = pos2(at.center().x, tab.bottom() + 60.0);
+        wheel(t, inside, if at.top() > inside.y { -3.0 } else { 3.0 }, Modifiers::NONE);
+    }
+    panic!("`{name}` does not come into view");
 }
 
 /// A pinch on a trackpad with the pointer at `at`, which makes things `by` times as large.

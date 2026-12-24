@@ -224,6 +224,8 @@ pub const DEF: PlaceDef = PlaceDef {
 
 /// How much one press of a key changes the size.
 const ZOOM: f32 = 1.2;
+/// A sign typed over the letters less than this many seconds after another one goes on with it, to a name or a word.
+const GOES_ON: f64 = 1.0;
 /// How many passes the own sets are read again for after something may have changed them: the command that changes them
 /// runs after the pass that sent it.
 const OWN_DUE: u8 = 3;
@@ -266,6 +268,10 @@ pub struct Glyphs {
     own_due: u8,
     dialog: bool,
     focus_find: bool,
+    /// The left pane with the search field showed in the last pass.
+    left_showed: bool,
+    /// What was typed over the letters and when its last sign came, while another sign may go on with it.
+    run: Option<(f64, String)>,
     /// The menu of a right click is open here.
     menu: Option<Pos2>,
     pane: pane::Pane,
@@ -305,6 +311,8 @@ impl Default for Glyphs {
             own_due: OWN_DUE,
             dialog: false,
             focus_find: false,
+            left_showed: false,
+            run: None,
             menu: None,
             pane: pane::Pane::default(),
             adding: None,
@@ -723,6 +731,26 @@ impl Glyphs {
         }
     }
 
+    /// Takes the sign `c`, typed over the letters at the time `now`. Alone it jumps to its letter. One that comes soon after
+    /// another makes a name or a word of them: they go into the search field, which takes what follows. Without the left
+    /// pane there is no field, and the letters are narrowed all the same.
+    fn sign(&mut self, c: char, now: f64, cx: &mut PlaceCx<'_>) {
+        let mut run = self.goes_on(now).unwrap_or_default();
+        run.push(c);
+        if run.chars().nth(1).is_some() {
+            self.show.find.clone_from(&run);
+            self.focus_find = true;
+        } else {
+            self.jump(c, cx);
+        }
+        self.run = Some((now, run));
+    }
+
+    /// Takes what was typed so far when a sign at the time `now` still goes on with it.
+    fn goes_on(&mut self, now: f64) -> Option<String> {
+        self.run.take().filter(|(then, _)| now - then < GOES_ON).map(|(_, run)| run)
+    }
+
     /// Goes to the letter for `c`, or shows it pale so it can be added.
     fn jump(&mut self, c: char, cx: &mut PlaceCx<'_>) {
         match cx.view.doc.letter(c).cloned() {
@@ -764,6 +792,16 @@ fn sign_of(press: Press) -> Option<char> {
 /// Whether typing `c` over the grid finds it. The figures are the weights and the backslash the panes.
 fn findable(c: char) -> bool {
     !(c.is_whitespace() || c.is_control() || c.is_ascii_digit() || c == '\\')
+}
+
+/// Whether `key` does nothing by itself: Shift and its like come as keys too.
+fn modifies(key: Key) -> bool {
+    matches!(key, Key::ShiftLeft | Key::ShiftRight | Key::ControlLeft | Key::ControlRight | Key::AltLeft | Key::AltRight)
+}
+
+/// Whether `c` goes on with a name or a word that is being typed. The figures do; `+`, `/` and `,` keep their own work.
+fn goes_in_name(c: char) -> bool {
+    c.is_ascii_digit() || (findable(c) && !matches!(c, '+' | '/' | ','))
 }
 
 /// The button that adds letters says what comes out: so many built from parts, and so many empty.
@@ -984,6 +1022,11 @@ impl Place for Glyphs {
     }
 
     fn middle(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
+        // A field that does not show would take the keyboard whenever its pane comes back.
+        self.focus_find &= std::mem::take(&mut self.left_showed);
+        if ui.input(|i| i.pointer.any_pressed()) {
+            self.run = None;
+        }
         let words = Env::of(ui).words::<GlyphsWords>();
         let kinds = Env::of(ui).words::<LetterWords>();
         self.begin(cx);
@@ -1053,9 +1096,14 @@ impl Place for Glyphs {
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        if modifies(press.key) {
+            // On its way to the next sign of a name.
+            return false;
+        }
         // Option and AltGr write signs: what is typed with them counts, unless it is the key's own letter.
         let sign = press.text.is_some_and(|c| !c.is_ascii_alphanumeric());
         if press.mods.command || ((press.mods.ctrl || press.mods.alt) && !sign) {
+            self.run = None;
             return false;
         }
         // Shift makes other signs of the keys that zoom, add and search.
@@ -1066,6 +1114,16 @@ impl Place for Glyphs {
                 self.adding = None;
                 ui.ctx().request_repaint();
             }
+            return true;
+        }
+        let now = ui.input(|i| i.time);
+        if !press.repeat
+            && let Some(run) = self.goes_on(now)
+            && let Some(c) = press.text.or_else(|| sign_of(press)).filter(|c| goes_in_name(*c))
+        {
+            self.run = Some((now, run));
+            self.sign(c, now, cx);
+            ui.ctx().request_repaint();
             return true;
         }
         let in_table = self.way == Way::Table;
@@ -1114,7 +1172,9 @@ impl Place for Glyphs {
                 self.choose_one(&lead, cx);
             }
             _ => match sign_of(press) {
-                Some(c) => self.jump(c, cx),
+                // A held key stays at its letter.
+                Some(_) if press.repeat => {}
+                Some(c) => self.sign(c, now, cx),
                 None => return false,
             },
         }
@@ -1123,9 +1183,12 @@ impl Place for Glyphs {
     }
 
     fn typed(&mut self, ui: &Ui, typed: char, cx: &mut PlaceCx<'_>) -> bool {
-        let finds = self.adding.is_none() && findable(typed);
+        let now = ui.input(|i| i.time);
+        let run = self.goes_on(now);
+        let finds = self.adding.is_none() && if run.is_some() { goes_in_name(typed) } else { findable(typed) };
         if finds {
-            self.jump(typed, cx);
+            self.run = run.map(|run| (now, run));
+            self.sign(typed, now, cx);
             ui.ctx().request_repaint();
         }
         finds

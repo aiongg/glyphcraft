@@ -416,7 +416,7 @@ pub fn with_code(files: &VirtualFiles, code: &str) -> Result<VirtualFiles, Diagn
     if let Some(check) = files.include_check() {
         out = out.with_include_check(check.clone());
     }
-    Ok(out)
+    Ok(out.with_include_texts(files.include_texts().clone()))
 }
 
 // ---------------------------------------------------------------------------------------------

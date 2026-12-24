@@ -346,8 +346,15 @@ fn include_names(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// Adds the modification time and length of each file the code includes from `dir` to
-/// `hasher`, following the includes of included files. An include is looked up both in `dir`
+/// Where included files are read from.
+pub(crate) struct Includes<'a> {
+    pub dir: Option<&'a std::path::Path>,
+    /// The texts that stand for files changed in the document and not written yet.
+    pub texts: &'a glyphcraft_fea::IncludeTexts,
+}
+
+/// Adds the modification time and length of each file the code includes from `dir`, or the text
+/// that stands for it, to `hasher`, following the includes of included files. An include is looked up both in `dir`
 /// and next to the file that names it, and may climb out of `dir`; an absolute path, and a file
 /// the files' [`glyphcraft_fea::IncludeCheck`] refuses, are skipped, as the compiler refuses them.
 /// Returns `false` when there were more files or bytes than [`MAX_KEYED_INCLUDES`] and
@@ -376,6 +383,16 @@ fn hash_included_files(files: &glyphcraft_fea::VirtualFiles, dir: &std::path::Pa
                 }
                 candidate.hash(hasher);
                 let allowed = |real: &std::path::Path| files.include_check().is_none_or(|check| (check.0)(real).is_ok());
+                if let Some((real, text)) = files.text_for(&candidate).filter(|(real, _)| allowed(real)) {
+                    text.hash(hasher);
+                    read_bytes = read_bytes.saturating_add(text.len());
+                    if read_bytes > MAX_KEYED_INCLUDE_BYTES {
+                        return false;
+                    }
+                    texts.push(Arc::clone(&text));
+                    pending.push((parent(&real), text));
+                    continue;
+                }
                 let Some(real) = candidate.canonicalize().ok().filter(|real| allowed(real)) else {
                     // A refused file is skipped for a later candidate, but when it is the only
                     // one, whether it exists decides the compiler's message.
@@ -417,16 +434,17 @@ fn hash_included_files(files: &glyphcraft_fea::VirtualFiles, dir: &std::path::Pa
     true
 }
 
-/// The files the feature code of `font` includes from `dir`, read now, for a build that is kept while they stay as they
+/// The files the feature code of `font` includes, read now, for a build that is kept while they stay as they
 /// are; `None` when there are more of them than [`hash_included_files`] follows.
-pub(crate) fn included(font: &Font, dir: Option<&std::path::Path>) -> Option<Included> {
+pub(crate) fn included(font: &Font, from: &Includes<'_>) -> Option<Included> {
     let code: Vec<&str> = feature_code(font).filter(|code| include_names(code).next().is_some()).collect();
     // Without a folder the compiler refuses the code, whatever is on disk.
-    let Some(dir) = dir.filter(|_| !code.is_empty()) else { return Some(Included::default()) };
+    let Some(dir) = from.dir.filter(|_| !code.is_empty()) else { return Some(Included::default()) };
     let mut files = glyphcraft_fea::VirtualFiles::new("features.fea", &code.join("\n")).ok()?;
     if let Some(check) = crate::file_access::include_check() {
         files = files.with_include_check(check);
     }
+    files = files.with_include_texts(from.texts.clone());
     let (mut hasher, mut texts) = (DefaultHasher::new(), Vec::new());
     hash_included_files(&files, dir, &mut hasher, &mut texts).then(|| Included { key: hasher.finish(), code: texts })
 }
@@ -493,17 +511,19 @@ pub(crate) fn prepare(
     font: &Font,
     features: &Features,
     master: &str,
-    include_dir: Option<&std::path::Path>,
+    from: &Includes<'_>,
     values: &MasterValues,
 ) -> std::result::Result<Prepared, FeatureError> {
     let assembly = assemble(font, features, &Target::Master(master.to_string()), values)?;
     let mut files = assembly.files;
+    let include_dir = from.dir;
     if let Some(dir) = include_dir {
         files = files.with_include_dir(dir.to_path_buf());
     }
     if let Some(check) = crate::file_access::include_check() {
         files = files.with_include_check(check);
     }
+    files = files.with_include_texts(from.texts.clone());
     let mut hasher = DefaultHasher::new();
     master.hash(&mut hasher);
     include_dir.hash(&mut hasher);
@@ -550,7 +570,8 @@ pub(crate) fn input_hash(s: &Session, doc: &crate::DocState, master: &str) -> Op
     let data = s.glyph_data_of(doc).ok()?;
     let font = doc.font.as_ref();
     let values = glyphcraft_compile::token_values(font, &data, master).ok()?;
-    let prepared = prepare(font, &font.features, master, include_dir.as_deref(), &values).ok()?;
+    let from = Includes { dir: include_dir.as_deref(), texts: doc.changed_includes() };
+    let prepared = prepare(font, &font.features, master, &from, &values).ok()?;
     prepared.keyed.then_some((prepared.hash, prepared.code_hash))
 }
 
@@ -676,12 +697,13 @@ fn compile_state(
         // The folder an export reads includes from; none outside the automation read root.
         feature_dir: cx.include_dir.clone(),
         include_check: crate::file_access::include_check(),
+        include_texts: cx.include_texts.clone(),
         ..glyphcraft_compile::Options::default()
     };
 
     let mut cached = false;
     let mut preview_message = None;
-    let mut state = match prepare(font, &font.features, master, cx.include_dir.as_deref(), &values) {
+    let mut state = match prepare(font, &font.features, master, &cx.includes(), &values) {
         Err(FeatureError::Code(diagnostics)) => FeatureState { revision, master: master.to_string(), diagnostics, ..FeatureState::default() },
         Err(e @ (FeatureError::NotYetImplemented(_) | FeatureError::Unsupported(_))) => return Err(feature_error(p, e)),
         Err(other) => {
@@ -769,7 +791,7 @@ pub(super) fn counts(state: &FeatureState) -> (usize, usize) {
 // ── Diagnostics as data ─────────────────────────────────────────────────────────────────────────
 
 /// (line, column) from 1 of each of `offsets` in `code`, columns in characters, in one pass.
-pub(super) fn positions(code: &str, offsets: &[usize]) -> Vec<(usize, usize)> {
+pub(crate) fn positions(code: &str, offsets: &[usize]) -> Vec<(usize, usize)> {
     let mut order: Vec<usize> = (0..offsets.len()).collect();
     order.sort_by_key(|&k| offsets.get(k).copied().unwrap_or(0));
     let mut out = vec![(1usize, 1usize); offsets.len()];

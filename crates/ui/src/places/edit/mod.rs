@@ -328,6 +328,25 @@ impl Canvas {
         true
     }
 
+    /// Holds the letter `name` where a text has the word `items` with it at `item`.
+    fn go_in_word(&mut self, name: &str, items: &[Item], item: usize, cx: &mut PlaceCx<'_>) -> bool {
+        if items.is_empty() {
+            return false;
+        }
+        let laid = Rc::clone(&self.laid);
+        let found = self.stack.texts().find_map(|text| {
+            let from = text.items.items().windows(items.len()).position(|some| some == items)?;
+            let spot = Spot { text: text.id, item: from + item, nth: 0 };
+            let (line, letter) = laid.find(spot)?;
+            let line = laid.lines.get(line)?;
+            (&*line.letters.get(letter)?.name == name).then(|| (spot, line.area()))
+        });
+        let Some((spot, area)) = found else { return false };
+        self.hold(spot, cx);
+        self.reveal(area);
+        true
+    }
+
     fn reveal_held(&mut self) {
         if let Some(area) = self.held().map(|(line, letter)| letter_area(line, letter)) {
             self.reveal(area);
@@ -357,25 +376,6 @@ impl Canvas {
         });
         let same = |eye: &Eye| (eye.zoom / self.eye.zoom - 1.0).abs() < 1e-3 && (eye.at - self.eye.at).hypot() * eye.zoom < 1.0;
         eye.filter(|eye| eye.at.x.is_finite() && eye.at.y.is_finite() && !same(eye)).unwrap_or_else(|| self.home(true))
-    }
-
-    /// Holds the letter `name` where a text has the word `items` with it at `item`.
-    fn go_in_word(&mut self, name: &str, items: &[Item], item: usize, cx: &mut PlaceCx<'_>) -> bool {
-        if items.is_empty() {
-            return false;
-        }
-        let laid = Rc::clone(&self.laid);
-        let found = self.stack.texts().find_map(|text| {
-            let from = text.items.items().windows(items.len()).position(|some| some == items)?;
-            let spot = Spot { text: text.id, item: from + item, nth: 0 };
-            let (line, letter) = laid.find(spot)?;
-            let line = laid.lines.get(line)?;
-            (&*line.letters.get(letter)?.name == name).then(|| (spot, line.area()))
-        });
-        let Some((spot, area)) = found else { return false };
-        self.hold(spot, cx);
-        self.reveal(area);
-        true
     }
 
     /// Puts letters around every letter of the person's texts, or takes them away. They show and are measured with the lines
