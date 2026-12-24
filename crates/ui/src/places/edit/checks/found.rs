@@ -27,6 +27,10 @@ const MAX_PROFILES: usize = 256;
 /// How long the buttons of single kinds are tried after a change of the font, in seconds. The kinds that were not reached
 /// keep theirs.
 const TRIAL: f64 = 8.0;
+/// Most letters a single kind is tried with, and most letters of a font whose faults of the whole font are tried: a call
+/// of the engine is not cut short by [`TRIAL`], and one for ten thousands of letters takes minutes.
+const TRIED_LETTERS: usize = 300;
+const TRIED_FONT: usize = 5_000;
 /// Most times Fix all repairs and looks again: a repair can bring up what another check has to say.
 const ROUNDS: usize = 6;
 
@@ -344,13 +348,14 @@ pub struct Alone {
 }
 
 /// Tries the button of each of `rows`, a kind with the letters that show, on the font `session` holds. The first ones
-/// matter most: it ends after [`TRIAL`].
+/// matter most: it ends after [`TRIAL`]. Those that would take long are left out, see [`quick`].
 pub fn try_alone(session: &mut Session, desk: &Desk, rows: &[(Arc<Kind>, Vec<usize>)]) -> Result<Vec<Alone>, String> {
     let font = |session: &Session| session.doc().map(|doc| Arc::clone(&doc.font)).map_err(|e| e.to_string());
     let start = font(session)?;
     let began = timing::clock();
     let mut out = Vec::new();
-    for (kind, letters) in rows {
+    let glyphs = start.glyphs.len();
+    for (kind, letters) in rows.iter().filter(|(kind, letters)| quick(kind, letters.len(), glyphs)) {
         if timing::clock().zip(began).is_some_and(|(now, began)| now - began > TRIAL) {
             break;
         }
@@ -370,6 +375,11 @@ pub fn try_alone(session: &mut Session, desk: &Desk, rows: &[(Arc<Kind>, Vec<usi
             .map_err(|e| e.to_string())?;
     }
     Ok(out)
+}
+
+/// Whether a trial of `kind` with so many of its `letters` in a font of so many `glyphs` is soon over.
+fn quick(kind: &Kind, letters: usize, glyphs: usize) -> bool {
+    if kind.about == About::Letters { letters <= TRIED_LETTERS } else { glyphs <= TRIED_FONT }
 }
 
 fn applied(reply: &Value) -> impl Iterator<Item = &Value> {
@@ -665,6 +675,8 @@ mod tests {
         let kinds = kinds(Some(&results), &checks, Writing::default(), &HashSet::new(), 90);
         assert_eq!((kinds.len(), kinds[0].count, kinds[0].grade), (1, 2, Grade::Stop));
         assert_eq!(kinds[0].letters.iter().map(|l| (&*l.name, l.count)).collect::<Vec<_>>(), [("j", 1), ("thorn", 1)]);
+        assert!(quick(&kinds[0], 2, 65_000), "two letters of a Chinese font");
+        assert!(!quick(&kinds[0], 9_000, 65_000));
     }
 
     /// Three checks name a letter without a drawing, one of them all such letters at once. What stops the files stays.
