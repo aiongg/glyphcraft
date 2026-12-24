@@ -271,6 +271,20 @@ fn the_history_lists_steps_newest_first_and_undo_takes_several() {
 }
 
 #[test]
+fn clearing_the_history_keeps_the_font_and_drops_what_can_be_undone_and_redone() {
+    let mut s = three_paths();
+    run(&mut s, "edit.undo", json!({}));
+    let (font, revision) = (Arc::clone(&s.doc().unwrap().font), s.doc().unwrap().revision);
+    let refused = s.execute("command.batch", &json!({"steps": [{"command": "edit.clearHistory"}]})).unwrap_err();
+    assert!(refused.to_string().contains("part of a batch"), "{refused}");
+    assert_eq!(run(&mut s, "edit.clearHistory", json!({}))["cleared"], 3);
+    let doc = s.doc().unwrap();
+    assert!(Arc::ptr_eq(&doc.font, &font) && doc.revision == revision && doc.modified());
+    assert!(doc.history.undo.is_empty() && doc.history.redo.is_empty());
+    assert!(s.execute("edit.undo", &json!({})).is_err() && s.execute("edit.clearHistory", &json!({})).is_err());
+}
+
+#[test]
 fn the_history_says_which_step_holds_the_saved_font() {
     let mut s = three_paths();
     assert_eq!(run(&mut s, "edit.history", json!({}))["savedAt"], "undo:2", "a new document counts as saved as it was created");
