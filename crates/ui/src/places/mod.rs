@@ -285,7 +285,8 @@ pub trait Place {
         false
     }
 
-    /// Escape in Edit, Draw, Space and Kern comes back here when one went there from here.
+    /// Escape in Draw, Space and Kern comes back here when one went there from here, and in Edit when something pressed here
+    /// led there. Who went to Edit by the bar stays there.
     fn returns(&self) -> bool {
         false
     }
@@ -321,6 +322,8 @@ pub struct Seen {
     pub features: Vec<String>,
     /// The id of the drawing, where the held weight does not say it.
     pub layer: Option<String>,
+    /// The button of the tool Edit opens with; `None`: Select.
+    pub tool: Option<&'static str>,
 }
 
 impl Seen {
@@ -494,11 +497,11 @@ impl PlaceCx<'_> {
     }
 
     /// Opens letters to be drawn, as they were seen: every place that leads to drawing goes through here. That is Edit; a
-    /// Draw that already shows beside takes them itself.
+    /// Draw that already shows beside takes them itself, unless they are for another tool of Edit.
     pub fn open_in_edit(&mut self, seen: Seen) {
         let Some(first) = seen.letters.first() else { return };
-        let draws = self.other == Some(draw::DEF.id);
-        let mut at = json!({ "glyph": &**first, "weight": self.focus.weight, "tool": "select" });
+        let draws = seen.tool.is_none() && self.other == Some(draw::DEF.id);
+        let mut at = json!({ "glyph": &**first, "weight": self.focus.weight, "tool": seen.tool.unwrap_or("select") });
         if seen.letters.len() > 1 {
             let names: Vec<String> = seen.letters.iter().map(|name| name.to_string()).collect();
             if draws && let Err(error) = crate::shell::tabs::edit_glyphs(self.app, &names) {

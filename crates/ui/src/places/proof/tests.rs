@@ -36,36 +36,28 @@ fn the_first_press_in_the_text_puts_the_caret_there() {
     assert!(text.chars().count() > 5 && text.starts_with('~'), "{text}");
 }
 
-/// Job 160: read, see a letter that sticks out, change it, read on.
+/// Job 160: read, see a letter that sticks out, change it, read on. The page leads to Edit, at the weight one pressed, or to
+/// its Space tool, and stands where it did after Escape.
 #[test]
-fn a_press_on_a_letter_opens_it_in_space_and_escape_comes_back_to_the_text() {
-    let mut t = started();
-    go(&mut t, json!({"place": "proof"}));
-    write(&mut t, "ooo\n\nhon");
-    // The line's middle is its middle letter.
-    let line = lines(&mut t, "ooo").remove(0);
-    t.ok("ui.click", json!({"element": line}));
-    t.frames(3);
-    assert_eq!(shown(&t), ("space", "o".to_string()));
-    key(&mut t, "Escape", json!({}));
-    assert_eq!(shown(&t).0, "proof");
-    assert_eq!((lines(&mut t, "ooo").len(), lines(&mut t, "hon").len()), (1, 1));
-}
-
-/// The page leads to Edit as well, at the weight one pressed, and stands where it did after Escape.
-#[test]
-fn a_press_on_a_letter_can_open_it_in_edit() {
+fn a_press_on_a_letter_opens_it_in_edit_and_escape_comes_back_to_the_text() {
     let mut t = started();
     go(&mut t, json!({"place": "proof", "weight": 2}));
-    let first = &mut t.app.places.as_mut().unwrap().first;
-    first.made.get_mut("proof").unwrap().restore(&json!({"opens": "draw"}));
     write(&mut t, "ooo\n\nhon");
-    let line = lines(&mut t, "ooo").remove(0);
-    t.ok("ui.click", json!({"element": line}));
-    t.frames(6);
-    assert_eq!((shown(&t), t.app.places.as_ref().unwrap().first.focus.weight), (("edit", "o".to_string()), 2));
-    key(&mut t, "Escape", json!({}));
-    assert_eq!((shown(&t).0, lines(&mut t, "hon").len()), ("proof", 1));
+    for (choice, tool) in [("edit", "select"), ("space", "space")] {
+        let first = &mut t.app.places.as_mut().unwrap().first;
+        first.made.get_mut("proof").unwrap().restore(&json!({"leadsTo": choice}));
+        t.frames(3);
+        // The line's middle is its middle letter.
+        let line = lines(&mut t, "ooo").remove(0);
+        t.ok("ui.click", json!({"element": line}));
+        t.frames(6);
+        let first = &t.app.places.as_ref().unwrap().first;
+        assert_eq!((shown(&t), first.focus.weight, first.made["edit"].held_tool()), (("edit", "o".to_string()), 2, tool));
+        key(&mut t, "Escape", json!({}));
+        t.frames(3);
+        assert_eq!(shown(&t).0, "proof");
+        assert_eq!((lines(&mut t, "ooo").len(), lines(&mut t, "hon").len()), (1, 1));
+    }
 }
 
 #[test]

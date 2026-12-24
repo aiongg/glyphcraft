@@ -908,6 +908,8 @@ pub struct Edit {
     /// The tool that is on, and its button.
     on: usize,
     button: &'static str,
+    /// The button another place opened Edit with.
+    led_to: Option<&'static str>,
     /// The tools the buttons of the rail show: of each that stands for several, the one that was on last.
     faces: Vec<&'static str>,
     /// The switches of the eye stand open.
@@ -943,6 +945,7 @@ impl Default for Edit {
             tools: TOOLS.iter().map(|tool| (tool.make)()).collect(),
             on: 0,
             button,
+            led_to: None,
             faces: Vec::new(),
             shows: false,
             letters: Letters::default(),
@@ -1072,6 +1075,12 @@ impl Edit {
         if let Some(left) = left {
             self.canvas.eye = Eye { paper: self.canvas.eye.paper, ..left.eye };
         }
+    }
+
+    /// Whether Escape leads back to the place one came from: with Select, and with the tool one was led to. From another
+    /// tool it goes to Select first.
+    fn leads_back(&self, cx: &PlaceCx<'_>) -> bool {
+        cx.way_back().is_some() && (self.button == "select" || self.led_to == Some(self.button))
     }
 
     /// Holds the letter another place showed in a word: where a text has that word with the letter in that form, else in the
@@ -1400,12 +1409,13 @@ impl Place for Edit {
     fn keys(&self, ui: &Ui, cx: &PlaceCx<'_>) -> Vec<Hint> {
         let mut keys = self.tool_on().map(|tool| tool.keys(ui, &self.canvas, cx)).unwrap_or_default();
         let words = Env::of(ui).words::<EditWords>();
-        let leaves = cx.way_back().is_some();
-        let escape = if self.on != 0 || (leaves && self.button != "select") {
+        let escape = if self.leads_back(cx) {
+            // The window says so.
+            None
+        } else if self.on != 0 || cx.way_back().is_some() {
             Some(&words.select)
         } else {
-            // Without work here it leads back, which the window says.
-            self.canvas.held.filter(|_| !leaves).map(|_| &words.let_go)
+            self.canvas.held.map(|_| &words.let_go)
         };
         if let Some(does) = escape.filter(|_| keys.iter().all(|hint| hint.keys != "Esc")) {
             keys.push(Hint::new("Esc", does.as_str()));
@@ -1438,19 +1448,12 @@ impl Place for Edit {
             return true;
         }
         match press.key {
-            Key::Escape if self.on != 0 => {
+            Key::Escape if self.leads_back(cx) => false,
+            Key::Escape if self.on != 0 || cx.way_back().is_some() => {
                 if let Some(button) = TOOLS.first().and_then(|tool| tool.buttons.first()) {
                     self.choose(button.id, cx);
                 }
                 true
-            }
-            // From another tool it takes two: Select first, then back.
-            Key::Escape if cx.way_back().is_some() => {
-                let selects = self.button == "select";
-                if !selects {
-                    self.choose("select", cx);
-                }
-                !selects
             }
             Key::Escape => self.let_go(cx),
             Key::Slash if !types && press.mods == Modifiers::NONE => {
@@ -1486,8 +1489,9 @@ impl Place for Edit {
         let chosen = (scripts::first_letter(&cx.view.doc).as_ref() != Some(&before)).then_some(before);
         self.begin(cx);
         self.canvas.lay(cx);
-        if let Some((_, button)) = at.get("tool").and_then(Value::as_str).and_then(tool::button) {
-            self.choose(button.id, cx);
+        self.led_to = at.get("tool").and_then(Value::as_str).and_then(tool::button).map(|(_, button)| button.id);
+        if let Some(button) = self.led_to {
+            self.choose(button, cx);
         }
         // A font that shows here for the first time began with a letter of its text: the one asked for is brought.
         let asked = at.get("glyph").and_then(Value::as_str).map(Arc::<str>::from).or(chosen);
