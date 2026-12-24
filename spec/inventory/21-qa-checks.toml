@@ -3889,7 +3889,7 @@ guesses = [
   "An outline fix on a composite glyph only reports unless `safeOnly` is false (21-qa question 4).",
   "The fixes of M12 run in the three stages and the order of docs/spec/21-qa.md § 5 › Fix calls (glyph data, then layers, then kerning, feature code and hints); no reference tool fixes all of these, so a case where the order changes the result would settle it.",
   "On a family of files, syncFamilyValues takes the widest vertical metrics and the underline values of the font the check compares the others with, as the source fix does with masters; a reference fixer's output on such a family would settle it.",
-  "alignHandles turns both handles onto the line that bisects their two directions, keeping their lengths; a type designer's review of fixed kinks would settle whether one handle should stay put instead.",
+  "alignHandles leaves a handle that is exactly level or upright where it is and turns the other one onto its line; two slanted handles both turn onto the line that bisects their directions, keeping their lengths. A type designer's review of fixed kinks would settle whether one of two slanted handles should stay put instead.",
   "setGdefClasses makes a glyph that must not be a mark a Symbol when the glyph database classes it as a mark; a review of the fixed glyphs' categories would settle it.",
   "cleanKerning leaves a tabular glyph that is kerned through a group shared with other glyphs in the report, because removing the group pair would change their kerning; an exception pair of zero is the other choice, which a review of fixed fonts would settle.",
   "A copy of a designspace is refused, because it would name the UFOs of the original; checkoutlinesufo -o writes one UFO and has no such case.",
