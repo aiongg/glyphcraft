@@ -1,0 +1,211 @@
+//! The list of pairs: the common ones or every one the font has, in the order asked for, or those a few typed letters
+//! ask for.
+
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use glyphcraft_spacing::kerning::{Direction, KernIndex, Side as Stored};
+
+use super::near::Near;
+use super::seen::{Seen, State};
+use super::values::{Pair, group_side, row};
+use crate::places::shared::doc::Doc;
+use crate::places::shared::line::Side;
+use crate::places::shared::order::Order;
+use crate::places::shared::store::View;
+
+/// Pairs of Latin letters in the order one meets them.
+const COMMON: &str = "AV AT AW AY Av Aw Ay FA LT LV LY PA RT RV RW RY TA Ta Te To Tr Tu Tw Ty VA Va Ve Vo Vu WA Wa We \
+    Wo YA Ya Ye Yo Yu Yp av aw ay ev ew ey ov ow oy ox rv ra ro re rg va ve vo wa we wo ya ye yo ka ke ko fa fe fo ff fi \
+    ft tt ty AC AG AO AQ CA DA DV DY OA OV OX OY KO KC XO LO P. T. V. W. Y. r. v. w. y. f. L\u{2019} A\u{2019} \
+    \u{2019}s \u{201C}A f\u{201D} T- -T V- Y- 17 11 71 74 T: T; V\u{e4} T\u{f6} T\u{ef} Y\u{f6} f\u{ef}";
+/// Most pairs in a list, and most of them that are measured to put them in order.
+const MAX_PAIRS: usize = 200_000;
+const MEASURED: usize = 5_000;
+
+/// Which pairs the list has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Which {
+    #[default]
+    Common,
+    All,
+}
+
+/// The order they stand in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Sort {
+    #[default]
+    List,
+    /// Without the ones looked at.
+    Unseen,
+    /// The closest letters first.
+    Tight,
+    /// Those whose values differ most from weight to weight first.
+    Uneven,
+}
+
+/// What the list was made for.
+#[derive(Clone, Debug, PartialEq)]
+struct Made {
+    which: Which,
+    sort: Sort,
+    find: String,
+    letters: usize,
+    kerning: usize,
+}
+
+/// The list's state.
+#[derive(Default)]
+pub struct Pairs {
+    pub which: Which,
+    pub sort: Sort,
+    pub find: String,
+    list: Rc<Vec<Pair>>,
+    made: Option<Made>,
+}
+
+impl Pairs {
+    /// The pairs shown now. While a change is open the list stays as it is.
+    pub fn list(&mut self, view: &View, near: &Near, seen: &Seen, changing: bool) -> Rc<Vec<Pair>> {
+        let doc = &view.doc;
+        // Pairs that come and go show in the list of every pair; an order by measure is made once.
+        let follows = self.which == Which::All && self.sort == Sort::List;
+        let old = self.made.as_ref().map_or(0, |m| m.kerning);
+        let kerning = match &doc.kerning {
+            Some(_) if follows && changing => old,
+            Some(index) if follows => Arc::as_ptr(index) as usize,
+            _ => 0,
+        };
+        let made = Made { which: self.which, sort: self.sort, find: self.find.trim().to_string(), letters: Rc::as_ptr(&doc.order) as usize, kerning };
+        if self.made.as_ref() != Some(&made) {
+            self.list = Rc::new(self.make(view, near, seen, &made.find));
+            self.made = Some(made);
+        }
+        Rc::clone(&self.list)
+    }
+
+    fn make(&self, view: &View, near: &Near, seen: &Seen, find: &str) -> Vec<Pair> {
+        let doc = &view.doc;
+        if !find.is_empty() {
+            let letters = doc.letters(find);
+            return match letters.as_slice() {
+                [] => Vec::new(),
+                [one] => with(doc, one, common(doc).into_iter().chain(stored(view))),
+                _ => within(&letters),
+            };
+        }
+        let list = match self.which {
+            Which::Common => common(doc),
+            Which::All => stored(view),
+        };
+        let start = view.at(doc.start);
+        match self.sort {
+            Sort::List => list,
+            Sort::Unseen => list.into_iter().filter(|p| seen.state(view, p) != State::Seen).collect(),
+            Sort::Tight => {
+                let gap = |p: &Pair| near.gap(&start.get(&p.0), &start.get(&p.1), start.kern(&p.0, &p.1), start.em()).unwrap_or(f64::MAX);
+                sorted(list, gap)
+            }
+            Sort::Uneven => sorted(list, |p| -uneven(view, p)),
+        }
+    }
+}
+
+/// The place of `pair` in `list`.
+pub fn place(list: &[Pair], pair: &Pair) -> Option<usize> {
+    list.iter().position(|p| p == pair)
+}
+
+/// The first of `list` that has the letter `glyph`, at its left if there is one.
+pub fn holding(list: &[Pair], glyph: &str) -> Option<Pair> {
+    list.iter().find(|p| *p.0 == *glyph).or_else(|| list.iter().find(|p| *p.1 == *glyph)).cloned()
+}
+
+/// The smallest of `measure` first; what is over the limit follows as it was.
+fn sorted(list: Vec<Pair>, measure: impl Fn(&Pair) -> f64) -> Vec<Pair> {
+    let mut list = list.into_iter();
+    let mut keyed: Vec<(f64, Pair)> = list.by_ref().take(MEASURED).map(|p| (measure(&p), p)).collect();
+    keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
+    keyed.into_iter().map(|(_, p)| p).chain(list).collect()
+}
+
+/// How far the values of a pair lie from a straight line over the weights.
+fn uneven(view: &View, pair: &Pair) -> f64 {
+    let row = row(view, pair);
+    let along = |i: usize| view.doc.weights.get(i).map_or(0.0, |w| f64::from(w.along));
+    let (Some(&(i0, a)), Some(&(i1, b))) = (row.first(), row.last()) else { return 0.0 };
+    let (x0, x1) = (along(i0), along(i1));
+    if row.len() < 3 || x1 - x0 < 1e-9 {
+        return (a - b).abs();
+    }
+    row.iter().map(|(i, v)| (v - (a + (b - a) * (along(*i) - x0) / (x1 - x0))).abs()).fold(0.0, f64::max)
+}
+
+fn common(doc: &Doc) -> Vec<Pair> {
+    let of = |text: &str| {
+        let letters = doc.letters(text);
+        match letters.as_slice() {
+            [a, b] => Some((Arc::clone(a), Arc::clone(b))),
+            _ => None,
+        }
+    };
+    COMMON.split_whitespace().filter_map(of).collect()
+}
+
+/// Every two letters that follow each other.
+fn within(letters: &[Arc<str>]) -> Vec<Pair> {
+    let mut seen = HashSet::new();
+    let pairs = letters.iter().zip(letters.iter().skip(1)).map(|(a, b)| (Arc::clone(a), Arc::clone(b)));
+    pairs.filter(|p| seen.insert(p.clone())).collect()
+}
+
+/// The pairs that have `glyph`, or a letter it is made from, on one side.
+fn with(doc: &Doc, glyph: &Arc<str>, pairs: impl Iterator<Item = Pair>) -> Vec<Pair> {
+    let base = doc.order.entry(glyph).map(|e| Arc::clone(&e.base));
+    let is = |n: &Arc<str>| n == glyph || Some(n) == base.as_ref();
+    let mut seen = HashSet::new();
+    let put = |n: Arc<str>| if Some(&n) == base.as_ref() { Arc::clone(glyph) } else { n };
+    let found = pairs.filter(|(a, b)| is(a) || is(b)).map(|(a, b)| (put(a), put(b)));
+    found.filter(|p| seen.insert(p.clone())).collect()
+}
+
+/// Every pair the drawings of the row have, in the order of the letters. A group stands there with one letter.
+fn stored(view: &View) -> Vec<Pair> {
+    let Some(index) = &view.doc.kerning else { return Vec::new() };
+    let order = &view.doc.order;
+    let mut heads: HashMap<(bool, String), Option<usize>> = HashMap::new();
+    let mut found: HashSet<(usize, usize)> = HashSet::new();
+    for master in view.doc.weights.iter().filter_map(|w| w.drawn.as_deref()) {
+        let Ok(table) = index.table(Direction::Ltr, master) else { continue };
+        for (first, second, _) in table.pairs() {
+            if found.len() >= MAX_PAIRS {
+                break;
+            }
+            let left = head(index, order, &mut heads, first, Side::Left);
+            let right = head(index, order, &mut heads, second, Side::Right);
+            if let (Some(left), Some(right)) = (left, right) {
+                found.insert((left, right));
+            }
+        }
+    }
+    let mut found: Vec<(usize, usize)> = found.into_iter().collect();
+    found.sort_unstable();
+    let name = |i: usize| order.entries.get(i).map(|e| Arc::clone(&e.name));
+    found.into_iter().filter_map(|(l, r)| Some((name(l)?, name(r)?))).collect()
+}
+
+/// The place of the letter that stands for a stored side: the letter, or the one its group is named after, or the
+/// group's first.
+fn head(index: &KernIndex, order: &Order, heads: &mut HashMap<(bool, String), Option<usize>>, stored: &str, side: Side) -> Option<usize> {
+    let group = match Stored::from_stored(stored) {
+        Stored::Glyph(name) => return order.at.get(name.as_str()).copied(),
+        Stored::Group(group) => group,
+    };
+    let make = || {
+        let members = || index.members(group_side(side), &group);
+        let named = members().find(|n| *n == group.as_str()).and_then(|n| order.at.get(n).copied());
+        named.or_else(|| members().filter_map(|n| order.at.get(n).copied()).min())
+    };
+    *heads.entry((side == Side::Left, group.clone())).or_insert_with(make)
+}

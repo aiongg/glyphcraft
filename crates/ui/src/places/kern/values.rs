@@ -1,0 +1,244 @@
+//! What a pair's value is, who shares it, and the commands that change it.
+//!
+//! A pair has one value per drawing. It belongs to the groups of both letters, or to one letter alone on the side where
+//! the font has a pair of its own for it (the engine's locks). A weight between two drawings changes every drawing it
+//! is made of by as much.
+
+use std::sync::Arc;
+
+use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex, Lock, Locks, locked_pair, locks};
+use glyphcraft_spacing::metrics_source;
+use serde_json::{Value, json};
+
+use crate::places::shared::line::Side;
+use crate::places::shared::store::View;
+
+/// Two letters that follow each other from left to right.
+pub type Pair = (Arc<str>, Arc<str>);
+
+/// The largest value a pair can have.
+const LARGEST: f64 = 10_000.0;
+/// How far a value may lie off the ones beside it in the row of weights, in parts of the em.
+const OFF: f64 = 0.025;
+
+/// The sides on which a pair is kerned for its one letter, without the group.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Alone {
+    pub left: bool,
+    pub right: bool,
+}
+
+impl Alone {
+    pub fn has(self, side: Side) -> bool {
+        if side == Side::Left { self.left } else { self.right }
+    }
+
+    pub fn set(&mut self, side: Side, on: bool) {
+        if side == Side::Left {
+            self.left = on;
+        } else {
+            self.right = on;
+        }
+    }
+
+    pub fn or(self, other: Alone) -> Alone {
+        Alone { left: self.left || other.left, right: self.right || other.right }
+    }
+}
+
+/// The letter of a pair on one side.
+pub fn letter(pair: &Pair, side: Side) -> &Arc<str> {
+    if side == Side::Left { &pair.0 } else { &pair.1 }
+}
+
+/// The side of the letter that faces the gap: the first letter has its right side there.
+pub fn group_side(side: Side) -> GroupSide {
+    if side == Side::Left { GroupSide::Right } else { GroupSide::Left }
+}
+
+/// The group a letter of the pair shares its kerning with.
+pub fn group<'i>(index: &'i KernIndex, pair: &Pair, side: Side) -> Option<&'i str> {
+    index.group(letter(pair, side), group_side(side))
+}
+
+/// The letters that share the kerning of one letter of the pair, that letter first, then in the order of the list.
+pub fn members(view: &View, pair: &Pair, side: Side) -> Vec<Arc<str>> {
+    let own = letter(pair, side);
+    let mut out = vec![Arc::clone(own)];
+    let Some(index) = &view.doc.kerning else { return out };
+    if let Some(group) = group(index, pair, side) {
+        let order = &view.doc.order;
+        let mut others: Vec<(usize, Arc<str>)> = index
+            .members(group_side(side), group)
+            .filter(|n| **n != **own)
+            .map(|n| (order.at.get(n).copied().unwrap_or(usize::MAX), Arc::from(n)))
+            .collect();
+        others.sort();
+        out.extend(others.into_iter().map(|(_, n)| n));
+    }
+    out
+}
+
+/// The locks of the pair in one drawing.
+fn locks_at(index: &KernIndex, master: &str, pair: &Pair) -> Option<Locks> {
+    locks(index, Direction::Ltr, master, &pair.0, &pair.1).ok()
+}
+
+/// The sides on which the font has a value of its own for the letter, at the held weight.
+pub fn alone(view: &View, pair: &Pair) -> Alone {
+    let locks = view.doc.kerning.as_ref().zip(view.weight().and_then(|w| w.nearest())).and_then(|(index, m)| locks_at(index, m, pair));
+    locks.map_or(Alone::default(), |l| Alone { left: l.first == Lock::Open, right: l.second == Lock::Open })
+}
+
+/// What a change writes in one drawing: the two sides as commands spell them, and the value before it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Held {
+    master: String,
+    left: String,
+    right: String,
+    value: f64,
+    /// A pair applies there now.
+    stored: bool,
+    /// Neither side is on its own: without this pair nothing applies.
+    whole: bool,
+}
+
+/// Where a change of the pair goes at the held weight, with `only` the sides that kern alone from now on. The change
+/// states values, so it is read once, before the first of them is shown.
+pub fn hold(view: &View, pair: &Pair, only: Alone) -> Vec<Held> {
+    let (Some(index), Some(weight)) = (&view.doc.kerning, view.weight()) else { return Vec::new() };
+    let of = |master: &str| {
+        let mut locks = locks_at(index, master, pair)?;
+        for (lock, on) in [(&mut locks.first, only.left), (&mut locks.second, only.right)] {
+            if on && *lock == Lock::Closed {
+                *lock = Lock::Open;
+            }
+        }
+        let applied = index.lookup(Direction::Ltr, master, &pair.0, &pair.1).ok()?;
+        let (left, right) = locked_pair(index, Direction::Ltr, &pair.0, &pair.1, locks);
+        Some(Held {
+            master: master.to_string(),
+            left: left.command(),
+            right: right.command(),
+            value: applied.as_ref().map_or(0.0, |a| a.value),
+            stored: applied.is_some(),
+            whole: locks.first != Lock::Open && locks.second != Lock::Open,
+        })
+    };
+    weight.sources().filter_map(of).collect()
+}
+
+fn step(command: &str, params: Value) -> Value {
+    json!({ "command": command, "params": params })
+}
+
+pub fn batch(label: &str, steps: Vec<Value>) -> CommandRef {
+    CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps }))
+}
+
+/// The pair `delta` units wider than it was.
+pub fn change(held: &[Held], delta: f64, label: &str) -> CommandRef {
+    let set = |h: &Held| {
+        let value = (h.value + delta).round().clamp(-LARGEST, LARGEST);
+        step("kerning.setPair", json!({ "left": h.left, "right": h.right, "value": value, "master": h.master }))
+    };
+    batch(label, held.iter().map(set).collect())
+}
+
+/// The pair without a value: it goes, and a letter on its own gets 0. `None` when there is nothing to take away.
+pub fn clear(held: &[Held], label: &str) -> Option<CommandRef> {
+    let one = |h: &Held| {
+        let mut params = json!({ "left": h.left, "right": h.right, "master": h.master });
+        if h.whole {
+            return h.stored.then(|| step("kerning.removePair", params));
+        }
+        if let Some(params) = params.as_object_mut() {
+            params.insert("value".into(), json!(0));
+        }
+        Some(step("kerning.setPair", params))
+    };
+    let steps: Vec<Value> = held.iter().filter_map(one).collect();
+    (!steps.is_empty()).then(|| batch(label, steps))
+}
+
+/// The drawings that keep kerning of their own.
+pub fn own_masters(view: &View) -> Vec<String> {
+    let font = &view.doc.font;
+    font.masters.iter().filter(|m| metrics_source(font, &m.id).is_none_or(|s| s.id == m.id)).map(|m| m.id.clone()).collect()
+}
+
+/// The letter goes back to its group, in every drawing where it has a value of its own in this pair.
+pub fn back(view: &View, pair: &Pair, side: Side, label: &str) -> Option<CommandRef> {
+    let index = view.doc.kerning.as_ref()?;
+    let open = |master: &String| {
+        let locks = locks_at(index, master, pair);
+        locks.is_some_and(|l| if side == Side::Left { l.first == Lock::Open } else { l.second == Lock::Open })
+    };
+    let name = if side == Side::Left { "left" } else { "right" };
+    let one = |master: &String| step("kerning.removeException", json!({ "left": &*pair.0, "right": &*pair.1, "side": name, "master": master }));
+    let steps: Vec<Value> = own_masters(view).iter().filter(|m| open(m)).map(one).collect();
+    (!steps.is_empty()).then(|| batch(label, steps))
+}
+
+/// The pair as commands spell it, shared as widely as the groups allow.
+pub fn widest(view: &View, pair: &Pair) -> (String, String) {
+    let of = |side: Side| {
+        let group = view.doc.kerning.as_ref().and_then(|index| group(index, pair, side));
+        group.map_or_else(|| letter(pair, side).to_string(), |g| format!("@{g}"))
+    };
+    (of(Side::Left), of(Side::Right))
+}
+
+/// Whether nothing kerns the pair in one of the drawings `masters`.
+pub fn missing(view: &View, pair: &Pair, masters: &[String]) -> bool {
+    let Some(index) = &view.doc.kerning else { return false };
+    masters.iter().any(|m| matches!(index.lookup(Direction::Ltr, m, &pair.0, &pair.1), Ok(None)))
+}
+
+/// The pair's value at every drawn weight of the row.
+pub fn row(view: &View, pair: &Pair) -> Vec<(usize, f64)> {
+    let drawn = view.doc.weights.iter().enumerate().filter(|(_, w)| w.drawn.is_some());
+    drawn.map(|(i, _)| (i, view.at(i).kern(&pair.0, &pair.1))).collect()
+}
+
+/// Whether the value at a drawn weight breaks the row: it lies off the line between its neighbours, or it is missing
+/// or turns the other way at an end.
+pub fn breaks(along: &[(f64, f64)], at: usize, em: f64) -> bool {
+    let limit = em * OFF;
+    let Some(&(x, v)) = along.get(at) else { return false };
+    let before = at.checked_sub(1).and_then(|i| along.get(i));
+    let after = along.get(at + 1);
+    match (before, after) {
+        (Some(&(x0, a)), Some(&(x1, b))) => {
+            let part = if x1 - x0 > 1e-9 { (x - x0) / (x1 - x0) } else { 0.5 };
+            (v - (a + (b - a) * part)).abs() > limit
+        }
+        (Some(&(_, near)), None) | (None, Some(&(_, near))) => (v - near).abs() > limit && v * near <= 0.0 && v.abs() < near.abs(),
+        (None, None) => false,
+    }
+}
+
+/// Whether the pair's value at the weight of `view` breaks the row of weights.
+pub fn off(view: &View, pair: &Pair) -> bool {
+    let row = row(view, pair);
+    let Some(at) = row.iter().position(|(i, _)| *i == view.weight) else { return false };
+    let along: Vec<(f64, f64)> = row.iter().map(|(i, v)| (view.doc.weights.get(*i).map_or(0.0, |w| f64::from(w.along)), *v)).collect();
+    breaks(&along, at, view.em())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::breaks;
+
+    #[test]
+    fn a_value_off_the_line_of_its_neighbours_breaks_the_row() {
+        let row = [(0.0, -80.0), (0.4, -75.0), (1.0, -60.0)];
+        assert!((0..3).all(|i| !breaks(&row, i, 1000.0)));
+        let row = [(0.0, -80.0), (0.4, 0.0), (1.0, -60.0)];
+        assert_eq!((0..3).map(|i| breaks(&row, i, 1000.0)).collect::<Vec<_>>(), [false, true, false]);
+        assert!(breaks(&[(0.0, 0.0), (1.0, -60.0)], 0, 1000.0), "missing at an end");
+        assert!(!breaks(&[(0.0, -20.0), (1.0, -60.0)], 0, 1000.0));
+        assert!(!breaks(&[(0.0, -60.0)], 0, 1000.0));
+    }
+}
