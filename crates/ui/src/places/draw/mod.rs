@@ -172,6 +172,8 @@ craft::ui::words! {
         versions: "glyphcraftDraw.versions" = "Versions";
         version: "glyphcraftDraw.version" = "Version {number}";
         saved: "glyphcraftDraw.saved" = "Saved";
+        /// In its place for a font whose file is only read, such as a compiled one.
+        as_opened: "glyphcraftDraw.asOpened" = "As opened";
         keep: "glyphcraftDraw.keep" = "Keep";
         keep_tip: "glyphcraftDraw.keepTip" = "Keep this version";
         show_behind: "glyphcraftDraw.showBehind" = "Show behind";

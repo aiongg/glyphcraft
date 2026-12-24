@@ -29,6 +29,7 @@ pub fn tokens(from: &Tokens, look: &Look) -> Tokens {
     t.component_manual = look.ink;
     t.component_shiftable = look.ink;
     t.component_placeholder = look.bad;
+    t.component_to_draw = look.pale;
     t.component_outline_width = t.outline_width;
     t.component_selected_width = 2.2;
     t.component_fill_opacity = 0.0;

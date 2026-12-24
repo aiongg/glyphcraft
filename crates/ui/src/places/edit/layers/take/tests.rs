@@ -105,6 +105,20 @@ fn last_saved_stands_only_in_a_font_that_was_saved() {
         let shown = ["Visibility Last saved", "Last saved"].map(|name| found(&mut t, name).is_some());
         assert_eq!(shown, [offered; 2], "saved {saves}, changed {changes}");
     }
+    // A compiled font has the state it was opened in, until it is saved as a file of its own.
+    let compiled = dir.join("Mine.ttf");
+    t.app.session.execute("file.exportStatic", &json!({"destination": compiled})).unwrap();
+    t.ok("engine.execute", json!({"command": "file.open", "params": {"path": compiled}}));
+    t.frames(6);
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    for (saves, name, other) in [(false, "As opened", "Last saved"), (true, "Last saved", "As opened")] {
+        if saves {
+            t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": dir.join("Opened.glyphcraft")}}));
+        }
+        change(&mut t);
+        let shown = [name, other].map(|name| [format!("Visibility {name}"), name.to_string()].map(|label| found(&mut t, &label).is_some()));
+        assert_eq!(shown, [[true; 2], [false; 2]], "saved {saves}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

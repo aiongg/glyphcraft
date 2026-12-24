@@ -105,6 +105,8 @@ craft::ui::words! {
         same: "glyphcraftCanvasLayers.same" = "Same letter";
         other_weights: "glyphcraftCanvasLayers.otherWeights" = "Other weights";
         saved: "glyphcraftCanvasLayers.saved" = "Last saved";
+        /// In its place for a font whose file is only read, such as a compiled one.
+        as_opened: "glyphcraftCanvasLayers.asOpened" = "As opened";
         from_font: "glyphcraftCanvasLayers.fromFont" = "From {font}";
         font_file: "glyphcraftCanvasLayers.fontFile" = "Font file";
         gone: "glyphcraftCanvasLayers.gone" = "no such letter";
