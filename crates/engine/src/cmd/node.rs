@@ -9,6 +9,8 @@
 //! shapes or node types differ is left alone and listed in `skipped`.
 
 mod added;
+mod break_line;
+mod convert;
 mod masters;
 mod matching;
 mod moving;
@@ -253,6 +255,8 @@ pub fn specs() -> Vec<CommandSpec> {
         .targets(&[K::Layer]),
     ];
     specs.extend(masters::specs());
+    specs.extend(convert::specs());
+    specs.extend(break_line::specs());
     specs
 }
 
