@@ -1032,6 +1032,24 @@ fn the_edit_menu_acts_on_the_text_with_the_caret() {
     assert_eq!(["h", "n", "o"].map(|name| shapes_of(&t, name)), drawn);
 }
 
+/// The menu of the panel Glyphs is about its glyphs, also while the caret stands in a line.
+#[test]
+fn the_menu_of_glyphs_copies_and_pastes_glyphs_beside_a_caret() {
+    let mut t = edit_of(with_text("hno", 130.0));
+    key(&mut t, "t", json!({}));
+    key(&mut t, "Home", json!({}));
+    key(&mut t, "ArrowRight", json!({"shift": true}));
+    t.ok("ui.menu.invoke", json!({"command": "edit.copy", "params": {"glyphs": ["o"]}}));
+    let copied = t.app.clipboard.out.clone().unwrap();
+    t.frames(2);
+    assert!(copied.len() > 1 && copied.contains("\"o\""), "the glyph and not the selected text: {copied}");
+    let before = t.app.session.font().unwrap().glyphs.len();
+    t.app.clipboard_reader = Some(|| Ok(Some("n".to_string())));
+    t.ok("ui.menu.invoke", json!({"command": "edit.paste", "params": {"glyphs": ["o"]}}));
+    t.frames(4);
+    assert_eq!((written(&t), t.app.session.font().unwrap().glyphs.len()), (vec!["hno".to_string()], before), "a text is no glyph");
+}
+
 /// Each row of a pasted text is a line of its own, all in one step. What the canvas has no room for stays in the last one.
 #[test]
 fn a_pasted_text_makes_a_line_of_each_row() {
@@ -1620,7 +1638,12 @@ fn only_a_selected_anchor_has_the_color_of_the_selection() {
         paint.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(run) if run.galley.text() == name && run.fallback_color == color))
     };
     let look = if t.frames.ctx.global_style().visuals.dark_mode { &DARK } else { &LIGHT };
-    assert!(has("top", look.hold), "the selected one");
+    let painted = || -> Vec<(String, egui::Color32)> {
+        let runs = paint.shapes.iter().filter_map(|s| if let egui::Shape::Text(run) = &s.shape { Some(run) } else { None });
+        runs.map(|run| (run.galley.text().to_string(), run.fallback_color)).collect()
+    };
+    let selected = &t.app.tools.selection.anchors;
+    assert!(has("top", look.hold), "the selected one: {selected:?} at zoom {}, {:?} is not in {:?}", t.app.view.canvas.zoom, look.hold, painted());
     assert!(has("bottom", look.quiet) && !has("bottom", look.hold), "the other one");
 }
 
