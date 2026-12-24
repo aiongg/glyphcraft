@@ -29,8 +29,9 @@ pub const ALTERNATES: &[(&str, &str)] = &[
 ];
 
 /// `(engine command, dialog)`: engine commands whose menu row the dialog's own row takes. The dialog runs the command
-/// and shows its result (Browse Versions… lists the versions and reverts to one); the engine command keeps its id for
-/// keys, the command palette and agents.
+/// and shows its result (Browse Versions… lists the versions and reverts to one). A key, a button or the command palette
+/// that fires the engine command without parameters opens the dialog too (`dialogs::after::fired`); with parameters, and
+/// for agents, it runs.
 pub const DIALOG_ROWS: &[(&str, &str)] = &[
     ("kerning.auditExceptions", "dialog.auditKerningExceptions"),
     ("kerning.matchAcrossMasters", "dialog.matchKerning"),

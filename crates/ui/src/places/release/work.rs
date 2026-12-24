@@ -59,6 +59,13 @@ impl Desk {
         }
     }
 
+    /// A desk no window looks at.
+    #[cfg(test)]
+    pub fn alone() -> Desk {
+        let shared = Shared { progress: Progress::default(), token: Token::new(), stopped: false };
+        Desk { shared: Arc::new(Mutex::new(shared)), wake: None }
+    }
+
     pub fn progress(&self) -> Progress {
         self.with(|s| s.progress.clone())
     }

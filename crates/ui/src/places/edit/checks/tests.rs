@@ -14,7 +14,7 @@ use crate::shell::dock::PanelId;
 use crate::testing::TestApp;
 
 /// A path that is open is left out of the files.
-const FAULT: &str = "Open paths";
+const FAULT: &str = "Open lines";
 /// A point on another one changes nothing in them.
 const DETAIL: &str = "Coincident points";
 
@@ -74,6 +74,13 @@ fn closed(t: &TestApp, name: &str) -> bool {
     layers.iter().filter(|layer| layer.is_master_layer()).all(|layer| matches!(&layer.shapes[0], Shape::Path(path) if path.closed))
 }
 
+/// The button Fix all once it can be pressed: its number, and none when there is nothing to repair.
+fn fix_all(t: &mut TestApp) -> Option<String> {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let label = |e: &serde_json::Value| e["label"].as_str().filter(|label| label.starts_with("Fix all ")).map(str::to_string);
+    all["elements"].as_array().unwrap().iter().find_map(label)
+}
+
 /// Where the picture of `name` stands under the first line that starts with `kind`.
 fn picture(t: &mut TestApp, kind: &str, name: &str) -> (String, Rect) {
     let line = rect(t, kind);
@@ -105,10 +112,56 @@ fn a_fault_shows_with_its_letters_leads_there_and_is_repaired_in_one_step() {
     let focus = |t: &TestApp| Arc::clone(&t.app.places.as_ref().unwrap().first.focus.glyph);
     assert_eq!(&*focus(&t), "o", "a press on the picture holds its letter");
     let before = steps(&t);
-    press(&mut t, &format!("Fix 4, {FAULT}"));
+    press(&mut t, &format!("Fix, {FAULT}"));
     assert!(closed(&t, "n") && closed(&t, "o"));
     assert_eq!(steps(&t), before + 1);
     assert!(wait(&mut t, |t| found(t, FAULT).is_none()), "what is repaired leaves the list");
+}
+
+/// An o whose hole is drawn the same way round as the shape around it, in both weights.
+#[test]
+fn fix_all_opens_a_hole_in_one_step_and_goes() {
+    let mut t = started();
+    t.app
+        .session
+        .edit("a hole", |font| {
+            for layer in &mut font.glyph_mut("o")?.layers {
+                let mut inner = layer.shapes[0].clone();
+                if let Shape::Path(path) = &mut inner {
+                    path.nodes.iter_mut().for_each(|node| (node.x, node.y) = (node.x * 0.5 + 125.0, node.y * 0.5 + 125.0));
+                }
+                layer.shapes.push(inner);
+            }
+            Ok(())
+        })
+        .unwrap();
+    go(&mut t, json!({"place": "edit", "glyph": "o", "tool": "select"}));
+    open(&mut t);
+    assert!(wait(&mut t, |t| fix_all(t).is_some()));
+    assert_eq!(fix_all(&mut t).as_deref(), Some("Fix all 2"));
+    assert!(found(&mut t, "Faults: 2").is_some(), "the sign has the number of the list");
+    let before = steps(&t);
+    press(&mut t, "Fix all 2");
+    assert_eq!(steps(&t), before + 1);
+    let shapes = |t: &TestApp| t.app.session.font().unwrap().glyph("o").unwrap().layers.iter().map(|l| l.shapes.len()).max();
+    assert_eq!(shapes(&t), Some(2), "nothing melted");
+    assert!(wait(&mut t, |t| fix_all(t).is_none()), "no button where nothing can be repaired");
+    assert!(found(&mut t, "Faults: ").is_none());
+}
+
+/// A new font has the alphabet, most of it not drawn: one gray line that leads to those letters.
+#[test]
+fn letters_without_a_drawing_are_one_line_and_no_fault() {
+    let mut t = started();
+    go(&mut t, json!({"place": "edit", "glyph": "n", "tool": "select"}));
+    open(&mut t);
+    let count = crate::places::release::letters::empty(&t.app.session).len();
+    assert!(count > 1);
+    assert!(wait(&mut t, |t| found(t, &format!("{count} letters are empty")).is_some()));
+    assert!(found(&mut t, "Empty glyphs").is_none());
+    press(&mut t, &format!("{count} letters are empty"));
+    t.frames(3);
+    assert_eq!(t.app.places.as_ref().unwrap().first.place, "glyphs");
 }
 
 #[test]

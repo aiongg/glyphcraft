@@ -10,11 +10,11 @@ use serde_json::{Value, json};
 
 use super::parts::{self, Stand};
 use super::work::{Checked, Desk};
-use crate::places::PlaceCx;
 use crate::places::kit::{self, Chip, Icon};
 use crate::places::shared::language_list::{Finder, Listing, Row};
 use crate::places::shared::scripts::is_drawn;
 use crate::places::tokens::{Look, font, gap, size};
+use crate::places::{PlaceCx, Seen};
 
 craft::ui::words! {
     /// The words of the page Letters.
@@ -219,7 +219,7 @@ impl Letters {
                 };
                 let chips: Vec<Chip> = languages.empty.iter().take(EMPTY).map(chip).collect();
                 if let Some(name) = kit::chips(ui, "release.empty", &cx.view, cx.ink, &chips, 24.0, |_| ()) {
-                    cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*name }));
+                    cx.open_in_edit(Seen::letter(&name));
                 }
                 more(ui, languages.empty.len(), EMPTY, &words);
             }

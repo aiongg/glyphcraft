@@ -318,7 +318,9 @@ impl FeaturesPlace {
         };
         let tag = if feature && title != row.name { row.name.as_str() } else { "" };
         let tag_wide = kit::lay(ui.painter(), tag, font(size::SMALL), look.quiet).size().x;
-        let wide = kit::lay(ui.painter(), &title, font(size::TEXT), colour).size().x.min(right - left - tag_wide - gap::S).max(0.0);
+        let full = kit::lay(ui.painter(), &title, font(size::TEXT), colour).size().x;
+        let wide = full.min(right - left - tag_wide - gap::S).max(0.0);
+        let response = if wide < full { response.on_hover_text(title.as_str()) } else { response };
         lay_line(ui, pos2(left, y), &title, font(size::TEXT), colour, wide + 1.0);
         say(ui, pos2(left + wide + gap::S, y), Align2::LEFT_CENTER, tag, font(size::SMALL), look.quiet);
         if feature {
@@ -367,7 +369,10 @@ impl FeaturesPlace {
             let (left, room) = (rect.left() + gap::S, rect.width() - 2.0 * gap::S);
             let mark_wide = kit::lay(ui.painter(), mark, font(size::SMALL), look.quiet).size().x;
             let colour = if on { look.hold } else { look.text };
-            lay_line(ui, pos2(left, rect.top() + 16.0), title, font(size::TEXT), colour, (room - mark_wide - gap::S).max(0.0));
+            let wide = (room - mark_wide - gap::S).max(0.0);
+            lay_line(ui, pos2(left, rect.top() + 16.0), title, font(size::TEXT), colour, wide);
+            let cut = kit::lay(ui.painter(), title, font(size::TEXT), colour).size().x > wide;
+            let response = if cut { response.on_hover_text(title) } else { response };
             say(ui, pos2(left + room, rect.top() + 16.0), Align2::RIGHT_CENTER, mark, font(size::SMALL), look.quiet);
             if let Some(sample) = self.effects.of(&filed.tag) {
                 example(ui, &cx.view, cx.ink, sample, pos2(left, rect.top() + 37.0), (LETTERS, room), look.ink);

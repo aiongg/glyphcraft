@@ -374,7 +374,7 @@ fn specs() -> Vec<Row> {
         .collect()
 }
 
-fn shows(t: &TestApp) -> bool {
+pub(crate) fn shows(t: &TestApp) -> bool {
     !openings(t).is_empty() || t.app.view.commands.palette_open
 }
 

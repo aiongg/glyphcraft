@@ -17,7 +17,7 @@ use crate::places::kit::{self, Chip, press_on, say};
 use crate::places::shared::order::Kind;
 use crate::places::shared::{cell, heading};
 use crate::places::tokens::{Look, bold, font, gap, size};
-use crate::places::{PlaceCx, Press, inset};
+use crate::places::{PlaceCx, Press, Seen, inset};
 
 /// The height of a row and of the head, and the size of a mark in points per em.
 const ROW: f32 = 64.0;
@@ -349,7 +349,7 @@ impl Marks {
             let most = MARK / cx.view.em() as f32;
             cell::fitted(ui.painter(), look, &cx.view, cx.ink, name, (one.shrink(6.0), most), look.ink);
             if response.double_clicked() {
-                cx.go(crate::places::draw::DEF.id, json!({ "glyph": &**name }));
+                cx.open_in_edit(Seen::letter(name));
             }
             if response.clicked() {
                 pressed = Some(Some(Arc::clone(name)));
@@ -370,7 +370,7 @@ impl Marks {
             Key::ArrowRight => (i, (j + 1).min(rows.forms.len().saturating_sub(1))),
             Key::Enter => {
                 if let Some(name) = rows.cell((i, j)).iter().find(|n| **n == cx.focus.glyph).or(rows.cell((i, j)).first()) {
-                    cx.go(crate::places::draw::DEF.id, json!({ "glyph": &**name }));
+                    cx.open_in_edit(Seen::letter(name));
                 }
                 return true;
             }
@@ -414,7 +414,7 @@ impl Marks {
             ui.add_space(gap::S);
             note(ui, &row.title);
             if kit::button(ui, words.draw.as_str(), true, true).clicked() {
-                cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*held }));
+                cx.open_in_edit(Seen::letter(&held));
             }
             ui.add_space(gap::S);
             if known.typed_after(&held) && kit::button(ui, words.where_sits.as_str(), true, true).clicked() {

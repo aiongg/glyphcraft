@@ -52,6 +52,8 @@ pub struct Row {
     pub eye: Option<bool>,
     pub lock: Option<bool>,
     pub dot: Option<Color32>,
+    /// What a press on the dot is called; the row's name when empty.
+    pub dot_name: String,
     pub renames: bool,
 }
 
@@ -189,7 +191,8 @@ pub fn show(ui: &mut Ui, ink: &Ink, id: &str, name: &str, rows: &[Row], current:
             item = item.trailing(row.note.clone());
         }
         if let Some(color) = row.dot {
-            item = item.trailing_part(SWATCH, TrailingFace::Icon(IconSpec::swatch(srgba(color))), row.name.clone());
+            let name = if row.dot_name.is_empty() { &row.name } else { &row.dot_name };
+            item = item.trailing_part(SWATCH, TrailingFace::Icon(IconSpec::swatch(srgba(color))), name.clone());
             dots.push((row.key.clone(), icx.part_opener(SWATCH.part())));
         }
         if let Some(colored) = row.colored.clone() {
@@ -239,8 +242,12 @@ pub fn show(ui: &mut Ui, ink: &Ink, id: &str, name: &str, rows: &[Row], current:
             _ => {}
         }
     }
-    let mut shown = Vec::new();
+    let mut shown: Vec<(String, Response)> = Vec::new();
+    // The list may build a row more than once in a pass, and each time its dot: one press is one act.
     for (key, opener) in dots {
+        if shown.iter().any(|(seen, _)| *seen == key) {
+            continue;
+        }
         let Some(dot) = out.opener(opener) else { continue };
         if dot.clicked() {
             acts.push(Act::Dot(key.clone()));

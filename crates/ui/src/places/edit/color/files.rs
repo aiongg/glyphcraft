@@ -1,5 +1,5 @@
 //! Color layers that show a file: an SVG file or a picture. A new one comes with its file, so closing the file window adds
-//! nothing. The files stay where they are; the font keeps their paths.
+//! nothing. It is fitted between the baseline and the ascender ([`super::place`] moves it). The files stay where they are; the font keeps their paths.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -69,7 +69,7 @@ impl Colors {
         let Some(path) = path.filter(|_| asked.doc == cx.view.doc.id) else { return };
         let path = path.to_string_lossy().into_owned();
         let one = |command: &str, id: &String, new: bool| {
-            let mut params = json!({ "glyph": &*asked.glyph, "layer": id, "path": path });
+            let mut params = json!({ "glyph": &*asked.glyph, "layer": id, "path": path, "fit": true });
             if let Some(params) = params.as_object_mut().filter(|_| new) {
                 params.insert("add".into(), json!(true));
             }

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Align2, ScrollArea, Ui, Vec2, pos2, vec2};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::found::{Kind, Letter};
 use super::grid::Both;
@@ -13,7 +13,7 @@ use super::{Compare, CompareWords, DISK, VERSIONS};
 use crate::places::kit::{self, Chip, Icon, number, say};
 use crate::places::release::parts::{line, main_button, note};
 use crate::places::tokens::{Look, bold, font, gap, size};
-use crate::places::{PlaceCx, inset};
+use crate::places::{PlaceCx, Seen, inset};
 
 /// The picture of the held letter: its room, and the largest size of the letter in it.
 const PICTURE: f32 = 220.0;
@@ -228,7 +228,7 @@ impl Compare {
             }
             if letter.here {
                 ui.add_space(gap::M);
-                open = kit::button(ui, words.in_draw.as_str(), true, true).clicked();
+                open = kit::button(ui, words.in_edit.as_str(), true, true).clicked();
             }
         });
 
@@ -236,7 +236,7 @@ impl Compare {
             self.take_letter(only, cx);
         }
         if open {
-            self.open_in_draw(cx);
+            self.open_in_edit(cx);
         }
         if let Some(name) = picked {
             cx.hold(&name);
@@ -244,10 +244,10 @@ impl Compare {
         }
     }
 
-    /// Opens the held letter in Draw.
-    pub(super) fn open_in_draw(&self, cx: &mut PlaceCx<'_>) {
+    /// Opens the held letter in Edit.
+    pub(super) fn open_in_edit(&self, cx: &mut PlaceCx<'_>) {
         if let Some((true, name)) = &self.at {
-            cx.go(crate::places::draw::DEF.id, json!({ "glyph": &**name }));
+            cx.open_in_edit(Seen::letter(name));
         }
     }
 }

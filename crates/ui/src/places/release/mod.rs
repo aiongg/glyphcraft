@@ -30,7 +30,7 @@ use work::Checked;
 
 pub mod credits;
 pub mod files;
-mod letters;
+pub mod letters;
 pub mod lines;
 pub mod names;
 pub mod parts;
@@ -255,7 +255,7 @@ impl Place for Release {
         self.files.poll(ui, cx);
         self.pages.keep(ui, cx);
         if self.page != Page::Checks {
-            self.checks.keep(ui.ctx(), cx, false);
+            self.checks.keep(ui.ctx(), cx, true);
         }
         match self.page {
             Page::Letters => self.letters.page(ui, cx),
@@ -326,6 +326,10 @@ impl Place for Release {
 
     fn save(&self) -> Value {
         json!({ "page": self.page.id(), "files": self.files.save() })
+    }
+
+    fn returns(&self) -> bool {
+        true
     }
 
     fn restore(&mut self, state: &Value) {

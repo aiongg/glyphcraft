@@ -194,11 +194,15 @@ struct Fresh {
     eye: Option<Eye>,
 }
 
-/// A letter another place showed in a word ([`Place::leads`]).
+/// A letter another place showed in a word ([`Place::leads`], [`PlaceCx::open_in_edit`]).
 struct Lead {
     glyph: Arc<str>,
     word: String,
     item: usize,
+    /// Beyond the usual ones, as a text has them.
+    features: Vec<String>,
+    /// The place in the row of weights it was seen at; `None`: that of the texts here.
+    weight: Option<usize>,
 }
 
 impl Lead {
@@ -206,8 +210,14 @@ impl Lead {
     fn read(at: &Value, glyph: &Arc<str>) -> Option<Lead> {
         let word = at.get("word")?.as_str().filter(|w| !w.is_empty())?;
         let item = at.get("item").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok())?;
-        Some(Lead { glyph: Arc::clone(glyph), word: word.chars().take(MAX_TEXT).collect(), item })
+        let features = texts::features(at.get("features")).unwrap_or_default();
+        Some(Lead { glyph: Arc::clone(glyph), word: word.chars().take(MAX_TEXT).collect(), item, features, weight: weight_of(at) })
     }
+}
+
+/// The place in the row of weights that Edit is opened at.
+fn weight_of(at: &Value) -> Option<usize> {
+    at.get("weight").and_then(Value::as_u64).and_then(|weight| usize::try_from(weight).ok())
 }
 
 /// The canvas: the texts, where they stand, the view, and the held letter.
@@ -347,6 +357,25 @@ impl Canvas {
         });
         let same = |eye: &Eye| (eye.zoom / self.eye.zoom - 1.0).abs() < 1e-3 && (eye.at - self.eye.at).hypot() * eye.zoom < 1.0;
         eye.filter(|eye| eye.at.x.is_finite() && eye.at.y.is_finite() && !same(eye)).unwrap_or_else(|| self.home(true))
+    }
+
+    /// Holds the letter `name` where a text has the word `items` with it at `item`.
+    fn go_in_word(&mut self, name: &str, items: &[Item], item: usize, cx: &mut PlaceCx<'_>) -> bool {
+        if items.is_empty() {
+            return false;
+        }
+        let laid = Rc::clone(&self.laid);
+        let found = self.stack.texts().find_map(|text| {
+            let from = text.items.items().windows(items.len()).position(|some| some == items)?;
+            let spot = Spot { text: text.id, item: from + item, nth: 0 };
+            let (line, letter) = laid.find(spot)?;
+            let line = laid.lines.get(line)?;
+            (&*line.letters.get(letter)?.name == name).then(|| (spot, line.area()))
+        });
+        let Some((spot, area)) = found else { return false };
+        self.hold(spot, cx);
+        self.reveal(area);
+        true
     }
 
     /// Puts letters around every letter of the person's texts, or takes them away. They show and are measured with the lines
@@ -951,6 +980,8 @@ pub struct Edit {
     /// The tool that is on, and its button.
     on: usize,
     button: &'static str,
+    /// The button another place opened Edit with.
+    led_to: Option<&'static str>,
     /// The tools the buttons of the rail show: of each that stands for several, the one that was on last.
     faces: Vec<&'static str>,
     /// The switches of the eye stand open.
@@ -987,6 +1018,7 @@ impl Default for Edit {
             tools: TOOLS.iter().map(|tool| (tool.make)()).collect(),
             on: 0,
             button,
+            led_to: None,
             faces: Vec::new(),
             shows: false,
             letters: Letters::default(),
@@ -1123,19 +1155,33 @@ impl Edit {
         }
     }
 
-    /// Holds the letter another place showed in a word: where a text has it in that form, else in that word, which is
-    /// offered. Waits until the texts are shaped, for the forms are not there before.
+    /// Whether Escape leads back to the place one came from: with Select, and with the tool one was led to. From another
+    /// tool it goes to Select first.
+    fn leads_back(&self, cx: &PlaceCx<'_>) -> bool {
+        cx.way_back().is_some() && (self.button == "select" || self.led_to == Some(self.button))
+    }
+
+    /// Holds the letter another place showed in a word: where a text has that word with the letter in that form, else in the
+    /// word itself, which is offered. Waits until the texts are shaped, for the forms are not there before.
     fn led(&mut self, cx: &mut PlaceCx<'_>) {
         if !self.canvas.whole {
             return;
         }
         let Some(lead) = self.lead.take() else { return };
-        if self.canvas.go(&lead.glyph, cx) {
-            return;
-        }
         let items = cx.view.doc.items(&lead.word, MAX_TEXT);
-        let text = self.canvas.like(items, cx);
-        self.canvas.offer(Offer { by: "letter", name: cx.view.doc.show(&lead.glyph), text, hold: Some(lead.item) }, cx);
+        if lead.item >= items.len() {
+            // No letter stands there: then it is the letter alone.
+            if !self.canvas.go(&lead.glyph, cx) {
+                self.canvas.offer_letter(&lead.glyph, cx);
+            }
+        } else if !self.canvas.go_in_word(&lead.glyph, &items, lead.item, cx) {
+            let mut text = self.canvas.like(items, cx);
+            text.features = lead.features;
+            self.canvas.offer(Offer { by: "letter", name: cx.view.doc.show(&lead.glyph), text, hold: Some(lead.item) }, cx);
+        }
+        if let Some(weight) = lead.weight {
+            cx.hold_weight(weight);
+        }
     }
 
     /// The wheel, a pinch and a drag with Space or the middle button move and zoom the view, whatever tool is on. `true`
@@ -1354,6 +1400,9 @@ impl Place for Edit {
             self.choose("text", cx);
         }
         let types = self.tool_on().is_some_and(|tool| tool.types());
+        if types {
+            craft_ext::ui::runtime::keys::gate::writing(ui.ctx(), true);
+        }
         let went = self.canvas.follow(types, cx);
         if self.lead.is_some() {
             self.led(cx);
@@ -1449,7 +1498,14 @@ impl Place for Edit {
             return vec![Hint::new("Enter", words.new_line.as_str()), Hint::new("Ctrl Enter", words.done.as_str())];
         }
         let mut keys = self.tool_on().map(|tool| tool.keys(ui, &self.canvas, cx)).unwrap_or_default();
-        let escape = if self.on != 0 { Some(&words.select) } else { self.canvas.held.map(|_| &words.let_go) };
+        let escape = if self.leads_back(cx) {
+            // The window says so.
+            None
+        } else if self.on != 0 || cx.way_back().is_some() {
+            Some(&words.select)
+        } else {
+            self.canvas.held.map(|_| &words.let_go)
+        };
         if let Some(does) = escape.filter(|_| keys.iter().all(|hint| hint.keys != "Esc")) {
             keys.push(Hint::new("Esc", does.as_str()));
         }
@@ -1488,7 +1544,8 @@ impl Place for Edit {
             return true;
         }
         match press.key {
-            Key::Escape if self.on != 0 => {
+            Key::Escape if self.leads_back(cx) => false,
+            Key::Escape if self.on != 0 || cx.way_back().is_some() => {
                 self.late = true;
                 if let Some(button) = TOOLS.first().and_then(|tool| tool.buttons.first()) {
                     self.choose(button.id, cx);
@@ -1529,18 +1586,27 @@ impl Place for Edit {
         let chosen = (scripts::first_letter(&cx.view.doc).as_ref() != Some(&before)).then_some(before);
         self.begin(cx);
         self.canvas.lay(cx);
-        if let Some((_, button)) = at.get("tool").and_then(Value::as_str).and_then(tool::button) {
-            self.choose(button.id, cx);
+        self.led_to = at.get("tool").and_then(Value::as_str).and_then(tool::button).map(|(_, button)| button.id);
+        if let Some(button) = self.led_to {
+            self.choose(button, cx);
         }
         // A font that shows here for the first time began with a letter of its text: the one asked for is brought.
         let asked = at.get("glyph").and_then(Value::as_str).map(Arc::<str>::from).or(chosen);
-        let several = self.canvas.offer_letters(at, cx);
-        if !several
-            && let Some(name) = asked.filter(|name| (*name != cx.focus.glyph || self.canvas.held.is_none()) && cx.view.doc.font.glyph(name).is_some())
-        {
-            self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
+        let asked = asked.filter(|name| cx.view.doc.font.glyph(name).is_some());
+        self.lead = asked.as_ref().and_then(|name| Lead::read(at, name));
+        if let Some(lead) = &self.lead {
+            // The word is offered with it: brought before, the letter would be held already and the word left out.
+            cx.hold(&lead.glyph);
+        } else {
+            let several = self.canvas.offer_letters(at, cx);
+            if !several && let Some(name) = asked.filter(|name| *name != cx.focus.glyph || self.canvas.held.is_none()) {
+                self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
+            }
+            // The text goes along in the next pass, as after a press in the row of weights.
+            if let Some(weight) = weight_of(at) {
+                cx.hold_weight(weight);
+            }
         }
-        self.lead = Lead::read(at, &cx.focus.glyph);
         self.led(cx);
         self.tool(|tool, canvas| tool.open(at, canvas, cx));
         if let Some(lead) = at.get("color").and_then(Value::as_str).and_then(color::Lead::of) {

@@ -110,7 +110,15 @@ craft::ui::words! {
         right_width: "glyphcraftHeld.rightWidth" = "Right of point";
         even_width: "glyphcraftHeld.evenWidth" = "Same as line";
         /// A part.
-        follows: "glyphcraftHeld.follows" = "Follow mark places";
+        for_you: "glyphcraftHeld.forYou" = "Placed for you. Press to move it by hand.";
+        by_hand: "glyphcraftHeld.byHand" = "Placed by hand. Press to have it placed for you.";
+        /// Of several parts, or in several weights: `{names}` are the weights that differ from the rest.
+        some_for_you: "glyphcraftHeld.someForYou" = "Some of them are placed for you. Press to have all placed for you.";
+        by_hand_in: "glyphcraftHeld.byHandIn" = "Placed by hand in {names}, for you in the others. Press to have it placed for you in all.";
+        for_you_in: "glyphcraftHeld.forYouIn" = "Placed for you in {names}, by hand in the others. Press to have it placed for you in all.";
+        /// The steps in the history.
+        place_by_hand: "glyphcraftHeld.placeByHand" = "Place by hand";
+        place_for_you: "glyphcraftHeld.placeForYou" = "Place automatically";
         lock: "glyphcraftHeld.lock" = "Lock";
         reset: "glyphcraftHeld.reset" = "Reset";
         scale_across: "glyphcraftHeld.scaleAcross" = "Width %";
@@ -297,6 +305,20 @@ fn choice<T: craft::behavior::Value>(ui: &mut Ui, name: &str, now: Option<&T>, c
 
 /// A button of a row of signs. `on` is `None` for one that does something, and whether it is on for a state.
 fn sign(ui: &mut Ui, icon: Icon, name: &str, on: Option<bool>, enabled: bool) -> bool {
+    sign_of(ui, icon, name, (on, false), enabled)
+}
+
+/// [`sign`] for something it does, with a hint that says more than its name.
+pub(in crate::places) fn sign_told(ui: &mut Ui, icon: Icon, name: &str, tip: &str, enabled: bool) -> bool {
+    drawn_sign(ui, icon, (name, tip), (None, false), enabled)
+}
+
+/// [`sign`]; `half` for a state that is on for some of what it says.
+fn sign_of(ui: &mut Ui, icon: Icon, name: &str, state: (Option<bool>, bool), enabled: bool) -> bool {
+    drawn_sign(ui, icon, (name, name), state, enabled)
+}
+
+fn drawn_sign(ui: &mut Ui, icon: Icon, (name, tip): (&str, &str), (on, half): (Option<bool>, bool), enabled: bool) -> bool {
     let rect = ui.allocate_space(vec2(SIGN, size::control())).1;
     let id = ui.scope_id().with(("sign", name));
     let look = Look::of(ui);
@@ -308,14 +330,17 @@ fn sign(ui: &mut Ui, icon: Icon, name: &str, on: Option<bool>, enabled: bool) ->
     if lit || (enabled && response.hovered()) {
         ui.painter().rect_filled(rect, look.radius, if lit { look.soft } else { look.hover });
     }
+    if half {
+        ui.painter().rect_filled(Rect::from_min_max(rect.center_top(), rect.max), look.radius, look.soft);
+    }
     focus_ring(ui, &response, rect, look);
-    let colour = if lit { look.hold } else { look.icon };
+    let colour = if lit || half { look.hold } else { look.icon };
     icon::paint(ui.painter(), rect, icon, size::icon(), if enabled || lit { colour } else { colour.gamma_multiply(0.35) });
-    response.on_hover_text(name).clicked() && enabled
+    response.on_hover_text(tip).clicked() && enabled
 }
 
 /// Signs beside each other, in as many rows as they need.
-fn signs<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+pub(in crate::places) fn signs<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
         add(ui)

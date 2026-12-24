@@ -46,7 +46,7 @@ use craft::ui::runtime::commands::CommandRef;
 use egui::{Id, Key, Modifiers, Rect, Ui};
 use glyphcraft_engine::DocState;
 use glyphcraft_model::axes;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::app::{GlyphCraftApp, Msg, Preview};
 use crate::shell::line_work::LinesNow;
@@ -285,7 +285,8 @@ pub trait Place {
         false
     }
 
-    /// Escape in Draw, Space and Kern comes back here when one went there from here.
+    /// Escape in Draw, Space and Kern comes back here when one went there from here, and in Edit when something pressed here
+    /// led there. Who went to Edit by the bar stays there.
     fn returns(&self) -> bool {
         false
     }
@@ -308,6 +309,28 @@ pub struct Focus {
     pub glyph: Arc<str>,
     /// The place in the row of weights.
     pub weight: usize,
+}
+
+/// What a person looked at in a place when they ask for a letter to be drawn ([`PlaceCx::open_in_edit`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Seen {
+    /// The letters, each in the form it shows in: the first is held.
+    pub letters: Vec<Arc<str>>,
+    /// The word the first one stands in, as [`shared::doc::Doc::items`] reads it, and its place among the items.
+    pub word: Option<(String, usize)>,
+    /// The features the word is set with beyond the usual ones, as Edit's texts have them: `ss01`, `-liga`.
+    pub features: Vec<String>,
+    /// The id of the drawing, where the held weight does not say it.
+    pub layer: Option<String>,
+    /// The button of the tool Edit opens with; `None`: Select.
+    pub tool: Option<&'static str>,
+}
+
+impl Seen {
+    /// A letter by itself.
+    pub fn letter(name: &Arc<str>) -> Seen {
+        Seen { letters: vec![Arc::clone(name)], ..Seen::default() }
+    }
 }
 
 /// A command whose reply goes to a place.
@@ -357,6 +380,8 @@ pub struct PlaceCx<'a> {
     pub active: bool,
     /// The place that shows in the other slot.
     pub other: Option<&'static str>,
+    /// The place one came from, where Escape leads back to it.
+    back: Option<&'static str>,
     asks: &'a mut Vec<Ask>,
     folded: &'a dyn Fn(&str) -> bool,
     /// The change that is open, by the slot that began it.
@@ -471,6 +496,37 @@ impl PlaceCx<'_> {
         self.asks.push(Ask::Go { place, at });
     }
 
+    /// Opens letters to be drawn, as they were seen: every place that leads to drawing goes through here. That is Edit; a
+    /// Draw that already shows beside takes them itself, unless they are for another tool of Edit.
+    pub fn open_in_edit(&mut self, seen: Seen) {
+        let Some(first) = seen.letters.first() else { return };
+        let draws = seen.tool.is_none() && self.other == Some(draw::DEF.id);
+        let mut at = json!({ "glyph": &**first, "weight": self.focus.weight, "tool": seen.tool.unwrap_or("select") });
+        if seen.letters.len() > 1 {
+            let names: Vec<String> = seen.letters.iter().map(|name| name.to_string()).collect();
+            if draws && let Err(error) = crate::shell::tabs::edit_glyphs(self.app, &names) {
+                self.say(error);
+                return;
+            }
+            at["glyphs"] = json!(names);
+        }
+        if let Some((word, item)) = seen.word {
+            at["word"] = json!(word);
+            at["item"] = json!(item);
+            at["features"] = json!(seen.features);
+        }
+        if let Some(layer) = seen.layer {
+            at["layer"] = json!(layer);
+        }
+        self.go(if draws { draw::DEF.id } else { edit::DEF.id }, at);
+    }
+
+    /// The place Escape leads back to from here. `None` also while Escape has something to end on the canvas first: what
+    /// is selected or under way.
+    pub fn way_back(&self) -> Option<&'static str> {
+        self.back.filter(|_| at_rest(self.app))
+    }
+
     /// Says something at the bottom of the window for a moment.
     pub fn say(&mut self, words: impl Into<String>) {
         self.asks.push(Ask::Say(words.into()));
@@ -569,6 +625,11 @@ impl PlaceCx<'_> {
     pub fn old_window(&mut self) -> &mut GlyphCraftApp {
         self.app
     }
+}
+
+/// Nothing is selected or under way on the canvas.
+fn at_rest(app: &GlyphCraftApp) -> bool {
+    app.session.interaction().is_none() && app.tools.selection.is_empty() && !crate::canvas::text::text_mode(&app.view)
 }
 
 /// Lays `add` out between two margins of `side` points, over the width that is left.

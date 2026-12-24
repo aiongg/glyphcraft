@@ -36,20 +36,37 @@ fn the_first_press_in_the_text_puts_the_caret_there() {
     assert!(text.chars().count() > 5 && text.starts_with('~'), "{text}");
 }
 
-/// Job 160: read, see a letter that sticks out, change it, read on.
+/// Job 160: read, see a letter that sticks out, change it, read on. The page leads to Edit, at the weight one pressed, or to
+/// its Space tool, and stands where it did after Escape.
 #[test]
-fn a_press_on_a_letter_opens_it_in_space_and_escape_comes_back_to_the_text() {
+fn a_press_on_a_letter_opens_it_in_edit_and_escape_comes_back_to_the_text() {
     let mut t = started();
-    go(&mut t, json!({"place": "proof"}));
+    go(&mut t, json!({"place": "proof", "weight": 2}));
     write(&mut t, "ooo\n\nhon");
-    // The line's middle is its middle letter.
-    let line = lines(&mut t, "ooo").remove(0);
-    t.ok("ui.click", json!({"element": line}));
-    t.frames(3);
-    assert_eq!(shown(&t), ("space", "o".to_string()));
-    key(&mut t, "Escape", json!({}));
-    assert_eq!(shown(&t).0, "proof");
-    assert_eq!((lines(&mut t, "ooo").len(), lines(&mut t, "hon").len()), (1, 1));
+    for (choice, tool) in [("edit", "select"), ("space", "space")] {
+        let first = &mut t.app.places.as_mut().unwrap().first;
+        first.made.get_mut("proof").unwrap().restore(&json!({"leadsTo": choice}));
+        t.frames(3);
+        // The line's middle is its middle letter.
+        let line = lines(&mut t, "ooo").remove(0);
+        t.ok("ui.click", json!({"element": line}));
+        t.frames(6);
+        let first = &t.app.places.as_ref().unwrap().first;
+        assert_eq!((shown(&t), first.focus.weight, first.made["edit"].held_tool()), (("edit", "o".to_string()), 2, tool));
+        key(&mut t, "Escape", json!({}));
+        t.frames(3);
+        assert_eq!(shown(&t).0, "proof");
+        assert_eq!((lines(&mut t, "ooo").len(), lines(&mut t, "hon").len()), (1, 1));
+    }
+}
+
+#[test]
+fn a_letter_goes_along_with_the_word_around_it() {
+    use super::page::word_around;
+    let text = "no  and/or, yes";
+    assert_eq!(word_around(text, 8), Some(("and/ or,".to_string(), 4)));
+    assert_eq!((word_around(text, 0), word_around(text, 2), word_around(text, 99)), (Some(("no".to_string(), 0)), None, None));
+    assert_eq!(word_around(&"o".repeat(200), 100).map(|(word, at)| word.chars().nth(at)), Some(Some('o')));
 }
 
 /// Job 161: the page on paper.

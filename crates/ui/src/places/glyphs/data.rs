@@ -49,7 +49,7 @@ const DEPTH: usize = 8;
 
 /// The ligatures whose character has a name of its own, by the name that joins their letters. The generated liga takes them
 /// under the character's name only (`autoFeature.liga`): the other name goes to dlig, which is off in most texts.
-const STANDARD: [(&str, char); 2] = [("f_i", '\u{FB01}'), ("f_l", '\u{FB02}')];
+pub const STANDARD: [(&str, char); 2] = [("f_i", '\u{FB01}'), ("f_l", '\u{FB02}')];
 
 /// A letter the font does not have.
 #[derive(Clone, Debug, PartialEq)]

@@ -375,7 +375,7 @@
 "audit.config.set" = "Changes audit limits and project settings stored in the font, or removes your overrides."
 "audit.ignoreIssue" = "Hides an audit issue from future results and records it in the font's ignore list."
 "audit.unignoreIssue" = "Takes entries off the font's ignore list so those issues are reported again."
-"audit.checkOutlines" = "Checks glyph outlines for problems such as overlaps, duplicate points and tiny contours. It can also repair them in the open font."
+"audit.checkOutlines" = "Checks glyph outlines for problems such as overlaps, holes that fill in, duplicate points and tiny contours. It can also repair them in the open font."
 "autohint.ps.run" = "Adds PostScript hints to glyphs automatically, keeping the masters of each glyph consistent. Glyphs that already have hints are left alone unless you ask otherwise."
 "autohint.tt.run" = "Creates TrueType hinting instructions for glyphs automatically, replacing the instructions on their main master layer."
 "font.axes.add" = "Adds a new design axis to the font."

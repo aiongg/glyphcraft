@@ -19,7 +19,7 @@ use crate::places::kit::{self, Icon};
 use crate::places::shared::line::Cluster;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, bold, gap, size};
-use crate::places::{PlaceCx, inset};
+use crate::places::{PlaceCx, Seen, inset};
 
 /// The height of the picture, and the size of its letters at most, in points per em.
 const PICTURE: f32 = 200.0;
@@ -191,7 +191,7 @@ impl Marks {
         });
         if let Some(name) = there.filter(|_| draw) {
             self.finish(cx);
-            cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*name }));
+            cx.open_in_edit(self.as_seen(&name));
         } else if let Some(name) = ready.filter(|_| build) {
             self.build(&[&*name], cx);
         }
@@ -264,14 +264,25 @@ impl Marks {
         all.into_iter().filter_map(|(word, places)| at(&word, &places).map(|item| (word, item))).take(most).collect()
     }
 
-    /// Where Edit opens from here: the combination in the form and the word it was looked at.
-    pub(super) fn lead(&self) -> Value {
+    /// The combination in the form and the word it is looked at. The words are in the pane, which may be hidden: then there
+    /// is only the letter one holds.
+    fn leading(&self) -> Option<&Lead> {
         let line = self.sheet.line();
-        // The words are in the pane, which may be hidden: then there is only the letter one holds.
-        match self.sheet.lead.as_ref().filter(|l| matches!(self.mode, Mode::Sheet | Mode::One) && l.line == line) {
+        self.sheet.lead.as_ref().filter(|lead| matches!(self.mode, Mode::Sheet | Mode::One) && lead.line == line)
+    }
+
+    /// Where Edit opens from here when nobody names a letter.
+    pub(super) fn lead(&self) -> Value {
+        match self.leading() {
             Some(lead) => json!({ "glyph": &*lead.glyph, "word": lead.word, "item": lead.item }),
             None => Value::Null,
         }
+    }
+
+    /// The letter `name` as one sees it here: in the word, when the combination shows as this letter.
+    pub(super) fn as_seen(&self, name: &Arc<str>) -> Seen {
+        let word = self.leading().filter(|lead| lead.glyph == *name).map(|lead| (lead.word.clone(), lead.item));
+        Seen { word, ..Seen::letter(name) }
     }
 
     /// The held combination at a weight of the row.

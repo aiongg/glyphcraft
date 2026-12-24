@@ -94,6 +94,9 @@ craft::ui::words! {
         change: "glyphcraftFeaturesPlace.change" = "With {feature}: one letter changes";
         nothing: "glyphcraftFeaturesPlace.nothing" = "With {feature}: nothing changes in this text";
         off: "glyphcraftFeaturesPlace.off" = "{feature} is switched off in this font";
+        /// Over the rules of Standard Ligatures: the letter `{joined}` is in it only under the name `{single}`.
+        by_name: "glyphcraftFeaturesPlace.byName" = "{joined} would be on by default as {single}";
+        rename: "glyphcraftFeaturesPlace.rename" = "Rename to {single}";
         reading: "glyphcraftFeaturesPlace.reading" = "Reading the features…";
         broken: "glyphcraftFeaturesPlace.broken" = "The code has an error: the letters follow the rules as they last worked";
         /// Beside the name of code the app writes.
@@ -401,6 +404,8 @@ impl Place for FeaturesPlace {
             Key::F2 if !press.repeat => self.rename_chosen(cx),
             Key::Slash => self.look_for(),
             Key::Escape if self.pane.searching() => self.pane.find.clear(),
+            // With nothing open there is nothing to leave.
+            Key::Escape => {}
             Key::T => self.wish = WISH,
             Key::A if !press.repeat => add(cx),
             _ => return false,

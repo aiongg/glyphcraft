@@ -126,7 +126,10 @@ fn letters_that_do_not_match_are_named_and_can_be_matched() {
     // The letter leads to its drawing.
     click(&mut t, "o");
     let shown = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
-    assert_eq!(shown["place"], json!("draw"));
+    assert_eq!((&shown["place"], &shown["glyph"]), (&json!("edit"), &json!("o")));
+    key(&mut t, "Escape", json!({}));
+    // Escape leads back to the page.
+    wait(&mut t, "Match their points");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -243,6 +246,28 @@ fn the_check_at_a_style_leaves_it_out_of_the_files() {
     assert_eq!(steps(&t), before + 1);
     click(&mut t, "Becomes a file: Medium");
     assert!(t.app.session.font().unwrap().instances[0].exports);
+}
+
+/// Hand-written code that names an empty letter would not compile without it: that letter stays, the others can go.
+#[test]
+fn an_empty_letter_that_feature_code_names_stays_in_the_files() {
+    let dir = folder("code");
+    let mut t = started();
+    let name = |t: &TestApp, code: u32| t.app.session.font().unwrap().glyphs.iter().find(|g| g.unicodes.contains(&code)).unwrap().name.clone();
+    let q = name(&t, 0x71);
+    t.app.session.execute("font.features.addFeature", &json!({"tag": "ss01", "code": format!("sub n by {q};")})).unwrap();
+    go(&mut t, json!({"place": "release", "page": "files", "folder": dir}));
+    wait(&mut t, "Write 3 files");
+    click(&mut t, "Write 3 files");
+    assert!(!there(&mut t, "Leave them out"));
+    click(&mut t, "Leave the others out");
+    wait(&mut t, "Files: Files written: 3");
+    let ttf = files(&dir).into_iter().find(|name| name.ends_with("Medium.ttf")).unwrap();
+    let mut written = glyphcraft_engine::Session::default();
+    written.execute("file.open", &json!({"path": dir.join(ttf)})).unwrap();
+    let has = |code: u32| written.font().unwrap().glyphs.iter().any(|g| g.unicodes.contains(&code));
+    assert_eq!((has(0x71), has(0x70)), (true, false), "q is named, p is not");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A letter without a drawing is named before the files are written; leaving it out changes the files and not the font.

@@ -59,6 +59,10 @@ blocks A and B), with their suffixed variants.
      (`components.preferCaseMarksForUppercase`);
   3. for composites based on i or j, a mark ending in `.i` or `.narrow`
      (`components.preferNarrowMarksForIJ`).
+- A part is found by its character first, then by its usual names (the database's, `uniXXXX`, the
+  production name), whatever the font calls it: in a font with U+0307 as `uni0307`, Ṅ is N and
+  `uni0307`, or `uni0307.case` when there is one. A name a person wrote (a glyph data file, a
+  recipe, a ligature's name) is the glyph of that name when the font has it (ours).
 - i and j themselves compose as `idotless` / `jdotless` plus `dotaccentcomb`
   (`components.ijBuiltFromDotless`).
 
@@ -132,7 +136,7 @@ the real switch; the name only sets its default.
 - Move by mouse or arrow keys (`component.move`): 1 unit, Shift 10, Cmd 100
   (`components.arrowKeyIncrements`).
 - Auto-aligned components do not move, except the blue single-number case, which moves vertically
-  only (rules AA-7, AA-8).
+  only (rules AA-7, AA-8). In GlyphCraft a drag also moves one that nothing but its neighbours places (AA-7).
 - Option-drag duplicates (`components.optionDragDuplicates`); Delete removes
   (`components.deleteKeyRemoves`).
 - Flipping a component vertically swaps the roles of its top and bottom anchors (rule AP-5).
@@ -233,7 +237,10 @@ is listed under Open questions and cross-referenced as (Q-n).
 - **AA-6** Display: auto-aligned components are green, manually placed ones gray, and the case of
   AA-8 blue. (`components.autoAlignColors`)
 - **AA-7** An auto-aligned component cannot be moved, and position values typed into its Info box
-  have no effect. (`components.autoAlignedCannotMove`)
+  have no effect. (`components.autoAlignedCannotMove`) GlyphCraft makes one exception: dragging a
+  component that only stands beside other shapes turns its alignment off and moves it, as one undo
+  step, on the edited layer, and with Select All Layers on every matching layer. One that an anchor holds,
+  or that is alone on its layer, stays.
 - **AA-8** Exception to AA-7: if the composite has exactly one component and that component's glyph
   has category Number, the component can be moved vertically; its horizontal placement stays
   automatic. (`components.singleNumberComponentShiftsVertically`)

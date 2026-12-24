@@ -30,7 +30,7 @@ use crate::layout::{OtherMaster, VariableLayout};
 use crate::marks_located::{Located, located};
 
 /// The ufo2ft filter that propagates anchors, as [`listed_filter`] spells it.
-const PROPAGATE_FILTER: &str = "propagateAnchors";
+pub(crate) const PROPAGATE_FILTER: &str = "propagateAnchors";
 /// Anchors passed on from components, by glyph.
 type Propagated = HashMap<String, Vec<EffectiveAnchor>>;
 

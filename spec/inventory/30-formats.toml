@@ -1029,6 +1029,15 @@ status = "docs"
 notes = "H3.ufo.2. The compile reads the font's user data first, then the compiled master's, so a UFO's lib key reaches it. Entries are not checked at read: an unknown class or option shows as a warning when the font is compiled."
 
 [[behavior]]
+id = "ufo.propagateAnchorsFilter"
+area = "import-export"
+milestone = "M10"
+summary = "A UFO passes the anchors of components on to composites only when its lib's com.github.googlei18n.ufo2ft.filters list has a propagateAnchors entry. A font of another format, which passes them on by itself, gets the entry in every UFO it is saved or exported as, after the filters that are there; a UFO without it stays without it."
+ref = "ufo2ft 3.9.1 README.rst (filters), filters/__init__.py (loadFilters), filters/propagateAnchors.py, preProcessor.py"
+status = "docs"
+notes = "`crates/compile/src/ufo_anchors.rs`. The entry has pre: without it ufo2ft runs the filter after composites became contours, so a CFF font gets no anchors (checked with ufo2ft 3.9.1). Nothing is written when Propagate Anchors is off. Saved as .glyphs, the font loses the entry again, since a filter list there replaces the open-corner erasing such a source has by default."
+
+[[behavior]]
 id = "ufo.truetypeOverlap"
 area = "import-export"
 milestone = "M10"

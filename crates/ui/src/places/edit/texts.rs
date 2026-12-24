@@ -261,7 +261,8 @@ fn breaks(items: &[Item]) -> usize {
     items.iter().filter(|item| **item == Item::LineBreak).count()
 }
 
-fn features(value: Option<&Value>) -> Option<Vec<String>> {
+/// The features a text or a line was kept with; `None` when none were.
+pub fn features(value: Option<&Value>) -> Option<Vec<String>> {
     let list = value?.as_array()?.iter().take(MAX_FEATURES).filter_map(Value::as_str);
     Some(list.map(|f| f.chars().take(16).collect()).collect())
 }

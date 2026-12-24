@@ -39,7 +39,8 @@ it replaces them. The code is `crates/ui/src/places/edit/`; the contract of a pl
   every weight that has the same drawn ones (`Here::kin`). `gaps` finds the weights that lack some: Layers names them,
   with a press that adds them, and the row of weights writes them in the warning color.
 - **A new color layer** is a copy of the drawing in a color of the palettes, a copy whose shapes have fills of their own, or
-  a file: SVG or a picture (`color/files.rs`). A file layer comes with its file; closing the file window adds nothing.
+  a file: SVG or a picture (`color/files.rs`). A file layer comes with its file, fitted between the
+  baseline and the ascender; closing the file window adds nothing. Properties has its place and size (`color/place.rs`).
   Files do not blend, so a weight may lack them. The `+` at the head of Layers has them all; the list stands
   right under the letter's drawings once the font has color. It shows each layer as it paints, and under it the file of
   the one that is on, with the size of a picture.
@@ -50,7 +51,8 @@ it replaces them. The code is `crates/ui/src/places/edit/`; the contract of a pl
 - **A change is seen while it is made**: colors in the picker, and the stops of a gradient while one is dragged. It is one
   undo step.
 - **A palette color is changed where it is used**, for everything painted in it. The chain counts the layers of the held
-  weight that are; a press on it makes a color of its own.
+  weight that are; a press on it makes a color of its own. The window with the colors stays until Enter, Escape or a press
+  beside it.
 - **One palette shows**, on the held letter and in the texts. Until one is chosen it is the first one for dark backgrounds
   in a dark theme, else the first.
 - **Letters show their colors**, between two drawings as the engine blends their color layers (`Art::between`). A letter

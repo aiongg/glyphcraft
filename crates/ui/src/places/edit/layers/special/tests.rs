@@ -5,7 +5,7 @@
 use glyphcraft_model::Layer;
 use serde_json::json;
 
-use crate::places::testing::{chord, element, enter, found, go, press, started, steps};
+use crate::places::testing::{chord, element, enter, every_row_works, found, go, press, started, steps};
 use crate::testing::TestApp;
 
 const BOLD: u64 = 2;
@@ -97,4 +97,15 @@ fn a_right_click_turns_renames_and_deletes_a_version_in_every_weight() {
     assert_eq!(named(&t, "Short bar"), 2);
     pick(&mut t, "Short bar", &["Delete"]);
     assert_eq!(layers(&t).len(), before);
+}
+
+#[test]
+fn every_row_of_the_menus_of_layers_does_something() {
+    every_row_works(|| at(BOLD), |t| press(t, "New layer"));
+    let version = || {
+        let mut t = at(BOLD);
+        press(&mut t, "Keep version");
+        t
+    };
+    every_row_works(version, |t| pick(t, "Version 1", &[]));
 }

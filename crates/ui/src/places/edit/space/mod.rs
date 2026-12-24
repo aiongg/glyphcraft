@@ -72,9 +72,13 @@ craft::ui::words! {
         joined: "glyphcraftEditSpace.joined" = "joined";
         /// Over a side that meets the next letter.
         joined_tip: "glyphcraftEditSpace.joinedTip" = "Alt drags it";
-        /// What a press on the sign with the number of letters does.
-        together: "glyphcraftEditSpace.together" = "Space together";
-        alone: "glyphcraftEditSpace.alone" = "Space alone";
+        /// What a press on the sign of the letters with the same side does. `{count}` letters are to move together, or that many
+        /// more, or none of them any longer, which the window says too.
+        tie: "glyphcraftEditSpace.tie" = "Tie {count}";
+        tie_more: "glyphcraftEditSpace.tieMore" = "Tie {count} more";
+        untie: "glyphcraftEditSpace.untie" = "Untie {letter}";
+        untie_all: "glyphcraftEditSpace.untieAll" = "Untie all {count}";
+        untied: "glyphcraftEditSpace.untied" = "Untied: {count}";
         same_left: "glyphcraftEditSpace.sameLeft" = "Same left side";
         same_right: "glyphcraftEditSpace.sameRight" = "Same right side";
         followers: "glyphcraftEditSpace.followers" = "Followers";
@@ -168,6 +172,17 @@ fn reading(line: &Line) -> Vec<usize> {
         letters.reverse();
     }
     letters
+}
+
+/// What can be done to the letters with the same side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tie {
+    /// Those that do not follow yet follow from now on.
+    Together,
+    /// The held letter goes its own way, the others stay together.
+    Alone,
+    /// Each goes its own way. The held letter is the one the others follow.
+    Apart,
 }
 
 /// The held letter as the tool reads it, at the weight of its line.
@@ -637,7 +652,11 @@ impl Space {
     fn release(&mut self, edges: &[links::Edge], cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
         self.finish(cx);
         let Some((name, _)) = edges.first() else { return };
-        let label = fill(words.released.as_str(), "letter", &cx.view.doc.show(name));
+        let label = match edges.len() {
+            1 => fill(words.released.as_str(), "letter", &cx.view.doc.show(name)),
+            // With the one they followed.
+            count => fill(words.untie_all.as_str(), "count", &(count + 1).to_string()),
+        };
         let font = Arc::clone(&cx.view.doc.font);
         let command = links::release(&font, edges, |n, m, s| Self::room(cx, n, m, s), &label);
         cx.edit(command);
@@ -657,15 +676,30 @@ impl Space {
         (kin, free)
     }
 
-    /// The sign of the letters with the same side: on, the letters with the same side follow one; off, each is on its own.
-    fn together(&mut self, on: bool, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+    /// What a press on the sign of the letters with the same side does, for what [`Space::same`] found.
+    fn tie(&self, held: &Held, kin: &[links::Edge], free: &[Arc<str>]) -> Tie {
+        if !free.is_empty() {
+            Tie::Together
+        } else if kin.first().is_some_and(|(name, side)| *name == held.name && *side == self.side) {
+            Tie::Apart
+        } else {
+            Tie::Alone
+        }
+    }
+
+    fn set_tie(&mut self, tie: Tie, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
         let Some(held) = held(canvas) else { return };
         let (kin, free) = self.same(&held, cx);
-        if on {
-            let side = self.side;
-            self.follow(&free, side, canvas, cx, words);
-        } else {
-            self.release(kin.get(1..).unwrap_or_default(), cx, words);
+        let side = self.side;
+        match tie {
+            Tie::Together => self.follow(&free, side, canvas, cx, words),
+            Tie::Alone => self.release(&[(Arc::clone(&held.name), side)], cx, words),
+            Tie::Apart => {
+                self.release(kin.get(1..).unwrap_or_default(), cx, words);
+                if kin.len() > 2 {
+                    cx.say(fill(words.untied.as_str(), "count", &kin.len().to_string()));
+                }
+            }
         }
     }
 

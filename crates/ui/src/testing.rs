@@ -19,6 +19,7 @@ use craft::ui::runtime::frame::take_output;
 use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::app::ShellApp;
 use craft::ui::testing::Frames;
+use craft_ext::ui::runtime::keys::gate::{Gate, Now};
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
@@ -36,6 +37,8 @@ const MAX_INPUT_FRAMES: usize = 64;
 pub struct TestApp {
     pub app: GlyphCraftApp,
     pub frames: Frames,
+    /// Stands before the window's input as in the desktop app, whose runner adds it before craft's runtime.
+    gate: Gate,
 }
 
 impl Default for TestApp {
@@ -69,7 +72,7 @@ impl TestApp {
     pub(crate) fn over(mut frames: Frames, app: GlyphCraftApp) -> TestApp {
         frames.screen(egui::vec2(SCREEN[0], SCREEN[1]));
         frames.host(Arc::clone(&app.host));
-        let mut test = TestApp { app, frames };
+        let mut test = TestApp { app, frames, gate: Gate::default() };
         test.frame();
         test
     }
@@ -80,9 +83,21 @@ impl TestApp {
         self.frame_with(Vec::new())
     }
 
-    /// One frame, as [`Self::frame`], whose input holds `events` (keys from `craft::ui::testing::input`).
+    /// One frame, as [`Self::frame`], whose input holds `events` (keys from `craft::ui::testing::input`), and the frames
+    /// after it in which the keys arrive that wait for a field. A press is let go at the end, with or without its release.
     pub fn frame_with(&mut self, events: Vec<egui::Event>) -> &mut Self {
+        self.gated(events);
+        while self.gate.waiting() {
+            self.gated(Vec::new());
+        }
+        self.gate.let_go();
+        self
+    }
+
+    /// One frame with what the gate lets through of `events` and of what waited.
+    fn gated(&mut self, events: Vec<egui::Event>) {
         let ctx = self.frames.ctx.clone();
+        let events = self.gate.pass(events, Now::of(&ctx, egui::ViewportId::ROOT, None));
         self.app.logic(&ctx);
         let mut input = self.app.frame_input();
         // The theme is the app's; the sizes are craft's in both windows, which the positions the tests press count on.
@@ -93,7 +108,6 @@ impl TestApp {
         let app = &mut self.app;
         self.frames.frame(events, |ui| app.ui(ui));
         self.app.output(take_output(&ctx));
-        self
     }
 
     /// `n` frames.

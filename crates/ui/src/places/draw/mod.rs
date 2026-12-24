@@ -12,6 +12,7 @@
 //! | [`build`] | what an empty letter can be built from |
 //! | [`behind`] | what stands behind the letter: a related one, other weights, versions |
 //! | [`rules`] | the rulers, and pulling guides out of them |
+//! | [`stays`] | why a part does not move, at the pointer |
 //! | [`pane`] | the right pane |
 //!
 //! The canvas, the tools and the panels read the app's one [`crate::app::ViewState`], so only one Draw can be live: a
@@ -25,6 +26,7 @@ mod numbers;
 pub mod pane;
 mod rules;
 mod sight;
+mod stays;
 pub(crate) mod stems;
 mod word;
 
@@ -123,6 +125,10 @@ craft::ui::words! {
         guide_every: "glyphcraftDraw.guideEvery" = "Every letter";
         guide_every_tip: "glyphcraftDraw.guideEveryTip" = "Guide in every letter";
         guide_locked: "glyphcraftDraw.guideLocked" = "This guide is locked";
+        /// At the pointer, when a drag does not move a part: `{name}` is a mark place.
+        held_by: "glyphcraftDraw.heldBy" = "Held by {name}.";
+        placed: "glyphcraftDraw.placed" = "Placed for you.";
+        move_freely: "glyphcraftDraw.moveFreely" = "Move it freely";
         beside: "glyphcraftDraw.beside" = "{name}";
         between: "glyphcraftDraw.between" = "In-between";
         back_to: "glyphcraftDraw.backTo" = "Back to {weight}";
@@ -144,6 +150,7 @@ craft::ui::words! {
         end_round: "glyphcraftDraw.endRound" = "Round";
         end_square: "glyphcraftDraw.endSquare" = "Square";
         cut_out: "glyphcraftDraw.cutOut" = "Cut out";
+        cut_out_tip: "glyphcraftDraw.cutOutTip" = "A hole in the shapes behind it: keeps both shapes. Subtract makes one shape.";
         make_part: "glyphcraftDraw.makePart" = "Make a part";
         parts: "glyphcraftDraw.parts" = "Parts";
         add_part: "glyphcraftDraw.addPart" = "Add a part\u{2026}";
@@ -231,8 +238,10 @@ pub struct Draw {
     over: bool,
     /// A guide is pulled out of a ruler.
     guide: Option<rules::Pull>,
-    /// This drag was told that the guide under it is locked.
+    /// This drag was told that the guide or the part under it stays.
     lock_told: bool,
+    /// The part a drag did not move, while the reason shows.
+    stays: Option<stays::Stays>,
     /// A drawing of the letter to go to that is not the one of a weight in the row.
     at_layer: Option<(Arc<str>, String)>,
     thick: Stems,
@@ -263,6 +272,7 @@ impl Default for Draw {
             over: false,
             guide: None,
             lock_told: false,
+            stays: None,
             at_layer: None,
             thick: Stems::default(),
             users: None,
@@ -459,6 +469,7 @@ impl Draw {
         }
         if !(self.clean || self.types) {
             self.tell_locked(ui, room, cx);
+            self.over |= self.part_stays(ui, room, cx);
         }
     }
 
@@ -627,6 +638,7 @@ impl Place for Draw {
 
     fn settle(&mut self) {
         self.guide = None;
+        self.stays = None;
         self.held.settle();
     }
 
