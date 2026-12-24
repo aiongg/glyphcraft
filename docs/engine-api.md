@@ -194,7 +194,7 @@ it is by then.
   moving `anchor` on the holder; moving it on every letter means moving `mark` on the mark.
 - `message` with `shaped: true` says what the font leaves out of the lines: so far the marks of a text
   whose script and language are a language system without the font's features for marks, as when the feature code has no
-  `languagesystem` for a script that is kerned, or none for Hebrew.
+  `languagesystem` for Hebrew and no Hebrew pair is kerned, or writes `GPOS` rules for a script it does not list.
 - A character the font lacks comes as `char` with half an em of room. A joiner or a variation selector it lacks joins
   or selects as it would in the font, and draws nothing.
 

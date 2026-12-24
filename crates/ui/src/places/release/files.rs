@@ -46,6 +46,8 @@ craft::ui::words! {
         blend: "glyphcraftReleaseFiles.blend" = "The outlines of these letters do not match from weight to weight, so the styles between the drawings cannot be made, nor all weights in one file. Press a letter to draw it.";
         match_points: "glyphcraftReleaseFiles.matchPoints" = "Match their points";
         match_note: "glyphcraftReleaseFiles.matchNote" = "Starts every outline at its lowest point and puts the outlines in one order, in all weights. This settles most of them, and you can undo it.";
+        /// Leads to the page Checks.
+        checks: "glyphcraftReleaseFiles.checks" = "All checks";
         writing: "glyphcraftReleaseFiles.writing" = "Writing the files";
         writing_what: template "glyphcraftReleaseFiles.writingWhat" = "Writing the files: {what}";
         go_on: "glyphcraftReleaseFiles.goOn" = "A large font takes a few minutes. You can go on working: the files get the font as it was when you pressed the button.";
@@ -335,7 +337,7 @@ impl Outcome {
 
 /// Gives the copy of the font that a run writes the prefix with its language systems when its code lists
 /// none, before the other prefixes, where the compiler wants it. Someone who never opened the feature code
-/// has no such prefix, and marks would not attach in the scripts the font kerns. Code that lists language
+/// has no such prefix, and Hebrew marks would not attach in a font without Hebrew kerning. Code that lists language
 /// systems, or may in a file it includes or a style's parameters, is left alone; an automatic prefix the
 /// font has is brought up to date by the export itself.
 fn list_scripts(session: &mut Session) {
@@ -692,6 +694,10 @@ impl Files {
             ui.add_space(gap::XS);
             parts::note(ui, words.match_note.as_str());
         }
+        ui.add_space(gap::S);
+        if kit::button(ui, words.checks.as_str(), false, true).clicked() {
+            cx.go(super::DEF.id, json!({ "page": "checks" }));
+        }
         let messages = plan.messages();
         for message in messages.iter().take(MESSAGES) {
             ui.add_space(gap::XS);
@@ -893,7 +899,7 @@ mod tests {
     }
 
     #[test]
-    fn the_copy_that_is_written_lists_the_scripts_whose_kerning_would_leave_marks_behind() {
+    fn the_copy_that_is_written_lists_the_kerned_scripts_of_a_font_with_marks() {
         let font = |prefix: Option<&str>| {
             let mut s = Session::with_document();
             s.edit("letters", |font| {

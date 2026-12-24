@@ -14,8 +14,8 @@ use super::known::{Known, partner};
 use super::stand::Side;
 use super::{Marks, MarksWords, for_marks, note};
 use crate::places::kit::{self, Chip, press_on, say};
-use crate::places::shared::heading;
 use crate::places::shared::order::Kind;
+use crate::places::shared::{cell, heading};
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, Press, inset};
 
@@ -345,16 +345,9 @@ impl Marks {
             if held || response.hovered() {
                 ui.painter().rect_filled(one, look.radius, if held { look.soft } else { look.hover });
             }
-            let drawn = cx.view.get(name);
-            if let Some(b) = drawn.bounds {
-                // The mark in the middle of its cell, as large as the others unless it does not fit.
-                let room = one.shrink(6.0);
-                let scale =
-                    (MARK / cx.view.em() as f32).min(room.width() / b.width().max(1.0) as f32).min(room.height() / b.height().max(1.0) as f32);
-                let middle = b.center();
-                let origin = pos2(one.center().x - middle.x as f32 * scale, one.center().y + middle.y as f32 * scale);
-                cx.ink.letter(ui.painter(), &drawn, origin, scale, look.ink);
-            }
+            // As large as the others unless it does not fit.
+            let most = MARK / cx.view.em() as f32;
+            cell::fitted(ui.painter(), look, &cx.view, cx.ink, name, (one.shrink(6.0), most), look.ink);
             if response.double_clicked() {
                 cx.go(crate::places::draw::DEF.id, json!({ "glyph": &**name }));
             }

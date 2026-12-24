@@ -10,7 +10,7 @@
 //!
 //! The lookups of `vkrn`, which fea-rs does not merge, are placed with the `kern` group: they are
 //! also claimed for a script of our own ([`CLAIM_SCRIPT`]), which [`drop_claim`] takes out of the
-//! finished table.
+//! finished table. [`crate::kerned_scripts`] claims the generated kerning likewise.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -510,6 +510,8 @@ pub(crate) struct Provider<'a> {
     pub generated: &'a GeneratedLookups,
     /// [`crate::dialect::Dialect::generated`].
     pub under: &'a HashMap<Tag, Tag>,
+    /// The generated kerning is claimed for [`crate::kerned_scripts::CLAIM_SCRIPT`].
+    pub claim_kerning: bool,
 }
 
 impl FeatureProvider for Provider<'_> {
@@ -527,17 +529,22 @@ impl FeatureProvider for Provider<'_> {
                 builder.add_feature(FeaKey::new(key.feature, key.language, key.script), lookups);
             }
         }
-        let vertical: BTreeSet<LookupId> = generated
-            .features
-            .iter()
-            .filter(|(key, _)| key.feature == VKRN)
-            .flat_map(|(_, indices)| indices.iter().filter_map(|&i| ids.get(i).copied().flatten()))
-            .collect();
-        if !vertical.is_empty() {
-            let has = |tag: Tag| generated.features.keys().any(|key| key.feature == tag);
-            // A tag the kern group holds anyway, so the claim does not change where the group goes.
-            let tag = if !has(Tag::new(b"kern")) && has(Tag::new(b"dist")) { Tag::new(b"dist") } else { Tag::new(b"kern") };
-            builder.add_feature(FeaKey::new(tag, Tag::new(b"dflt"), CLAIM_SCRIPT), vertical.into_iter().collect());
+        let lookups_of = |wanted: &dyn Fn(Tag) -> bool| -> Vec<LookupId> {
+            let keys = generated.features.iter().filter(|(key, _)| wanted(key.feature));
+            let lookups: BTreeSet<LookupId> = keys.flat_map(|(_, indices)| indices.iter().filter_map(|&i| ids.get(i).copied().flatten())).collect();
+            lookups.into_iter().collect()
+        };
+        let mut claim = |script: Tag, lookups: Vec<LookupId>| {
+            if !lookups.is_empty() {
+                let has = |tag: Tag| generated.features.keys().any(|key| key.feature == tag);
+                // A tag the kern group holds anyway, so the claim does not change where the group goes.
+                let tag = if !has(Tag::new(b"kern")) && has(Tag::new(b"dist")) { Tag::new(b"dist") } else { Tag::new(b"kern") };
+                builder.add_feature(FeaKey::new(tag, Tag::new(b"dflt"), script), lookups);
+            }
+        };
+        claim(CLAIM_SCRIPT, lookups_of(&|tag| tag == VKRN));
+        if self.claim_kerning {
+            claim(crate::kerned_scripts::CLAIM_SCRIPT, lookups_of(&|tag| merge_group(tag) == Some("kern")));
         }
         for &tag in &generated.append {
             builder.force_append(tag);
@@ -604,7 +611,12 @@ pub(crate) fn drop_claim(gpos: &mut Gpos) {
         }
         true
     });
-    for record in scripts.iter_mut() {
+    drop_unreferenced(gpos, dropped);
+}
+
+/// Takes those of the features `dropped` that no language system has out of `gpos`.
+pub(crate) fn drop_unreferenced(gpos: &mut Gpos, mut dropped: BTreeSet<u16>) {
+    for record in &mut gpos.script_list.script_records {
         for_lang_systems(&mut record.script, |lang| {
             dropped.remove(&lang.required_feature_index);
             lang.feature_indices.iter().for_each(|i| {
