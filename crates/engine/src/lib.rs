@@ -24,6 +24,7 @@
 #![forbid(unsafe_code)]
 
 pub mod assets;
+pub mod audit_grade;
 pub mod changes;
 pub mod cmd;
 pub mod color_drawing;
