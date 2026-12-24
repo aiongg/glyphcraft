@@ -17,7 +17,7 @@ use std::path::Path as FilePath;
 use glyphcraft_color::MAX_PALETTE_ROWS;
 use glyphcraft_color::layers::{self, ColorLayerKind, DEFAULT_ICOLOR_SIZE, ICOLOR_SIZES};
 use glyphcraft_geom::{Point, Rect, Shape as _};
-use glyphcraft_model::{Font, Image, Layer, LayerAttrs, MAX_COORDINATE, NodeKind, PaletteEntry, Shape, Transform};
+use glyphcraft_model::{Font, Image, Layer, LayerAttrs, MAX_COORDINATE, NodeKind, PaletteEntry, Shape, Transform, metric};
 use serde_json::{Value, json};
 
 use super::shared::check_path_text;
@@ -59,7 +59,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "iColor",
             [],
             None,
-            "{glyph: name, layer: id (not a master layer), size?: int 1 to 4096 pixels per em (default: the layer's size if it is an iColor layer, else 128), add?: bool (default false), path?: string (its picture, as layer.setIColorImage takes it)} make the layer an iColor layer, one bitmap at that size for the sbix table; any other color kind it had is replaced and it takes its master layer's width; a new size for an iColor layer scales its image as layer.setIColorSize does. With `add`, `layer` may be any layer, also a master layer: it stays as it is, and a new iColor layer without outlines goes on top of its master's layers → {glyph, layer, master, kind: \"iColor\", label, size, width, image?: stored path}",
+            "{glyph: name, layer: id (not a master layer), size?: int 1 to 4096 pixels per em (default: the layer's size if it is an iColor layer, else 128), add?: bool (default false), path?: string (its picture, as layer.setIColorImage takes it), fit?: bool (default false; with `path`, as layer.setIColorImage takes it)} make the layer an iColor layer, one bitmap at that size for the sbix table; any other color kind it had is replaced and it takes its master layer's width; a new size for an iColor layer scales its image as layer.setIColorSize does. With `add`, `layer` may be any layer, also a master layer: it stays as it is, and a new iColor layer without outlines goes on top of its master's layers → {glyph, layer, master, kind: \"iColor\", label, size, width, image?: stored path}",
             has_doc,
             convert_to_icolor
         ).files(const { &[FileParam::read("path").from_document()] })
@@ -80,7 +80,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set iColor Image",
             [],
             None,
-            "{glyph: name, layer: id (an iColor layer), path: string (a .png, .jpg, .jpeg, .tif or .tiff file)} reference the bitmap file as the layer's image, replacing any image it had; it is placed with its bottom-left corner at the bottom left of the master layer's path bounds (the origin when the master layer has no paths) at unitsPerEm ÷ size units per pixel. The file is not read. A relative path is relative to the document's folder (to the working directory for a document never saved); the layer stores it relative to that folder, absolute until the first save → {glyph, layer, master, kind: \"iColor\", label, size, width, image: stored path}",
+            "{glyph: name, layer: id (an iColor layer), path: string (a .png, .jpg, .jpeg, .tif or .tiff file), fit?: bool (default false)} reference the bitmap file as the layer's image, replacing any image it had; it is placed with its bottom-left corner at the bottom left of the master layer's path bounds (the origin when the master layer has no paths) at unitsPerEm ÷ size units per pixel. The file is not read. With `fit` it is: the layer gets the pixel size at which the image reaches from the baseline to the ascender, and its corner goes to the origin; a file that cannot be read is placed as without. A relative path is relative to the document's folder (to the working directory for a document never saved); the layer stores it relative to that folder, absolute until the first save → {glyph, layer, master, kind: \"iColor\", label, size, width, image: stored path}",
             has_doc,
             set_icolor_image
         ).files(const { &[FileParam::read("path").from_document()] })
@@ -90,7 +90,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "svg",
             [],
             None,
-            "{glyph: name, layer: id (not a master layer), add?: bool (default false), path?: string (its artwork, as layer.setSvgImage takes it)} make the layer an svg layer, which holds one SVG file for the SVG table; any other color kind it had is replaced and it takes its master layer's width. With `add`, `layer` may be any layer, also a master layer: it stays as it is, and a new svg layer without outlines goes on top of its master's layers → {glyph, layer, master, kind: \"svg\", label, width, image?: stored path}",
+            "{glyph: name, layer: id (not a master layer), add?: bool (default false), path?: string (its artwork, as layer.setSvgImage takes it), fit?: bool (default false; with `path`, as layer.setSvgImage takes it)} make the layer an svg layer, which holds one SVG file for the SVG table; any other color kind it had is replaced and it takes its master layer's width. With `add`, `layer` may be any layer, also a master layer: it stays as it is, and a new svg layer without outlines goes on top of its master's layers → {glyph, layer, master, kind: \"svg\", label, width, image?: stored path}",
             has_doc,
             convert_to_svg
         ).files(const { &[FileParam::read("path").from_document()] })
@@ -101,7 +101,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set SVG Image",
             [],
             None,
-            "{glyph: name, layer: id (an svg layer), path: string (an .svg file)} reference the SVG file as the layer's artwork, replacing any image it had; its viewBox is placed with the bottom-left corner at the layer origin, one SVG unit per font unit. The file is not read. A relative path is relative to the document's folder (to the working directory for a document never saved); the layer stores it relative to that folder, absolute until the first save → {glyph, layer, master, kind: \"svg\", label, width, image: stored path}",
+            "{glyph: name, layer: id (an svg layer), path: string (an .svg file), fit?: bool (default false)} reference the SVG file as the layer's artwork, replacing any image it had; its viewBox is placed with the bottom-left corner at the layer origin, one SVG unit per font unit. The file is not read. With `fit` it is, and scaled to reach from the baseline to the ascender; a file that cannot be read is placed as without. A relative path is relative to the document's folder (to the working directory for a document never saved); the layer stores it relative to that folder, absolute until the first save → {glyph, layer, master, kind: \"svg\", label, width, image: stored path}",
             has_doc,
             set_svg_image
         ).files(const { &[FileParam::read("path").from_document()] })
@@ -172,7 +172,7 @@ fn add_layer(s: &mut Session, p: &Params, kind: ColorLayerKind, finish: impl FnO
         layer.info.attrs = layers::with_kind(&LayerAttrs::default(), Some(kind));
         layer.width = master.width;
         finish(&mut layer, &MasterInfo::of(master, font))?;
-        let out = described(&glyph, &layer, kind);
+        let out = described(&glyph, &layer, layers::kind(&layer).unwrap_or(kind));
         let mut gm = font.glyph_mut(&glyph)?;
         let at = gm.layers.iter().rposition(|l| l.master == layer.master).map_or(gm.layers.len(), |i| i + 1);
         gm.layers.insert(at, layer);
@@ -193,7 +193,7 @@ fn set_palette_index(s: &mut Session, v: &Value) -> Result<Value> {
 fn convert_to_icolor(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("layer.convertToIColor", v)?;
     let size = icolor_size(&p)?;
-    let picture = if given(&p, "path") { Some(bitmap_path(s, &p)?) } else { None };
+    let picture = if given(&p, "path") { Some(Picture::read(s, &p, bitmap_path(s, &p)?)?) } else { None };
     if p.bool_or("add", false)? {
         let size = size.unwrap_or(DEFAULT_ICOLOR_SIZE);
         return add_layer(s, &p, ColorLayerKind::IColor(size), |layer, master| {
@@ -246,7 +246,7 @@ fn resize_image(p: &Params, layer: &mut Layer, size: u16) -> Result<()> {
 
 fn set_icolor_image(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("layer.setIColorImage", v)?;
-    let path = bitmap_path(s, &p)?;
+    let picture = Picture::read(s, &p, bitmap_path(s, &p)?)?;
     edit_color_layer(s, &p, "Set iColor Image", |layer, master| {
         let kind = expect_kind(&p, layer, "an iColor layer", |k| matches!(k, ColorLayerKind::IColor(_)))?;
         let size = match kind {
@@ -260,7 +260,7 @@ fn set_icolor_image(s: &mut Session, v: &Value) -> Result<Value> {
                 )));
             }
         };
-        place_bitmap(layer, master, size, Some(path));
+        place_bitmap(layer, master, size, Some(picture));
         Ok(())
     })
 }
@@ -269,11 +269,35 @@ fn bitmap_path(s: &Session, p: &Params) -> Result<String> {
     file_path(s, p, &BITMAP_EXTENSIONS, "an iColor layer takes a PNG, JPEG or TIFF file")
 }
 
-/// Puts the bitmap at `path` on an iColor layer of `size`: its bottom-left corner at that of the master layer's paths,
-/// `size` pixels to the em. Without one the layer keeps the image it has.
-fn place_bitmap(layer: &mut Layer, master: &MasterInfo, size: u16, path: Option<String>) {
-    let Some(path) = path else { return };
-    let origin = master.bounds.map_or(Point::ZERO, |r| Point::new(r.x0, r.y0));
+/// The file a layer is to show.
+struct Picture {
+    path: String,
+    /// The height of the picture in its own units, when it is to be fitted to the letters.
+    fit: Option<f64>,
+}
+
+impl Picture {
+    /// The file stored as `path`, read for its size when `fit` asks for it.
+    fn read(s: &Session, p: &Params, path: String) -> Result<Picture> {
+        let fit = if p.bool_or("fit", false)? { super::image::file_size(s, Some(&path)).map(|(_, height)| height) } else { None };
+        Ok(Picture { path, fit })
+    }
+}
+
+/// Puts `picture` on an iColor layer of `size`: its bottom-left corner at that of the master layer's paths, `size` pixels
+/// to the em. A fitted one stands on the baseline at the origin and gives the layer the size at which it reaches the
+/// ascender: a strike draws every image at its pixels per em, so no scale of the image itself would last. Without a
+/// picture the layer keeps the image it has.
+fn place_bitmap(layer: &mut Layer, master: &MasterInfo, size: u16, picture: Option<Picture>) {
+    let Some(Picture { path, fit }) = picture else { return };
+    let least = f64::from(*ICOLOR_SIZES.start());
+    let most = f64::from(*ICOLOR_SIZES.end());
+    let fitted = fit.map(|height| (master.units_per_em * height / master.ascender).round().clamp(least, most) as u16);
+    let size = fitted.unwrap_or(size);
+    if fitted.is_some() {
+        layer.info.attrs = layers::with_kind(&layer.info.attrs, Some(ColorLayerKind::IColor(size)));
+    }
+    let origin = master.bounds.filter(|_| fitted.is_none()).map_or(Point::ZERO, |r| Point::new(r.x0, r.y0));
     let k = master.units_per_em / f64::from(size.max(1));
     let transform = Transform::Decomposed { pos: (origin.x, origin.y), scale: (k, k), angle: 0.0, slant: (0.0, 0.0) };
     layer.info.image = Some(Image { path: Some(path), transform, ..Image::default() });
@@ -283,35 +307,41 @@ fn svg_path(s: &Session, p: &Params) -> Result<String> {
     file_path(s, p, &SVG_EXTENSIONS, "an svg layer takes an SVG file")
 }
 
-/// Puts the SVG file at `path` on a layer; without one it keeps the image it has.
-fn place_svg(layer: &mut Layer, path: Option<String>) {
-    if path.is_some() {
-        layer.info.image = Some(Image { path, ..Image::default() });
+/// Puts the SVG file `artwork` on a layer, a fitted one as high as the ascender; without one it keeps the image it has.
+fn place_svg(layer: &mut Layer, master: &MasterInfo, artwork: Option<Picture>) {
+    let Some(Picture { path, fit }) = artwork else { return };
+    let mut image = Image { path: Some(path), ..Image::default() };
+    if let Some(k) = fit.map(|height| master.ascender / height) {
+        let transform = Transform::Decomposed { pos: (0.0, 0.0), scale: (k, k), angle: 0.0, slant: (0.0, 0.0) };
+        if scale_in_range(&transform) {
+            image.transform = transform;
+        }
     }
+    layer.info.image = Some(image);
 }
 
 fn convert_to_svg(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("layer.convertToSvg", v)?;
-    let artwork = if given(&p, "path") { Some(svg_path(s, &p)?) } else { None };
+    let artwork = if given(&p, "path") { Some(Picture::read(s, &p, svg_path(s, &p)?)?) } else { None };
     if p.bool_or("add", false)? {
-        return add_layer(s, &p, ColorLayerKind::Svg, |layer, _| {
-            place_svg(layer, artwork);
+        return add_layer(s, &p, ColorLayerKind::Svg, |layer, master| {
+            place_svg(layer, master, artwork);
             Ok(())
         });
     }
     edit_color_layer(s, &p, "svg", |layer, master| {
         convert(layer, master, ColorLayerKind::Svg);
-        place_svg(layer, artwork);
+        place_svg(layer, master, artwork);
         Ok(())
     })
 }
 
 fn set_svg_image(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("layer.setSvgImage", v)?;
-    let path = svg_path(s, &p)?;
-    edit_color_layer(s, &p, "Set SVG Image", |layer, _| {
+    let artwork = Picture::read(s, &p, svg_path(s, &p)?)?;
+    edit_color_layer(s, &p, "Set SVG Image", |layer, master| {
         expect_kind(&p, layer, "an svg layer", |k| matches!(k, ColorLayerKind::Svg))?;
-        place_svg(layer, Some(path));
+        place_svg(layer, master, Some(artwork));
         Ok(())
     })
 }
@@ -371,11 +401,16 @@ struct MasterInfo {
     /// The master layer's path bounds; `None` when it has no paths.
     bounds: Option<Rect>,
     units_per_em: f64,
+    /// More than 0: a font whose ascender is not counts as one with four fifths of the em.
+    ascender: f64,
 }
 
 impl MasterInfo {
     fn of(master: &Layer, font: &Font) -> MasterInfo {
-        MasterInfo { width: master.width, bounds: path_bounds(master), units_per_em: f64::from(font.units_per_em) }
+        let units_per_em = f64::from(font.units_per_em).max(1.0);
+        let ascender = font.master(&master.master).map_or(0.0, |m| font.metric_pos(m, metric::ASCENDER, 0.0));
+        let ascender = if ascender.is_finite() && ascender > 0.0 { ascender } else { units_per_em * 0.8 };
+        MasterInfo { width: master.width, bounds: path_bounds(master), units_per_em, ascender }
     }
 }
 
