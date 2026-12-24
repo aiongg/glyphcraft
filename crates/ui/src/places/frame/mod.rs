@@ -32,7 +32,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WindowKey};
 use craft::ui::runtime::keys;
 use craft::ui::shell::{AppShell, ShellDialogsCx as _};
-use egui::{Align2, Id, Key, Modifiers, Rect, Ui, pos2, vec2};
+use egui::{Id, Key, Modifiers, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use self::arrange::{Arrangement, Beside, Setups, SlotSetup};
@@ -40,7 +40,7 @@ use super::kit::{self, Hint};
 use super::shared::doc::Doc;
 use super::shared::ink::Ink;
 use super::shared::store::{Store, View};
-use super::tokens::{Look, bold, font, gap, size};
+use super::tokens::{Look, font, gap, size};
 use super::{Ask, Focus, Place, PlaceCx, PlaceDef, Press, Question, def};
 use crate::app::{GlyphCraftApp, Msg, Preview};
 
@@ -288,7 +288,10 @@ impl Places {
         let facts = self.doc.as_ref().map(|d| d.facts.clone()).unwrap_or_default();
         let start = super::start::DEF.id;
         let some = self.doc.is_some();
-        super::PLACES.iter().filter(move |d| some || d.id == start).filter(move |d| self.window.shown.get(d.id).copied().unwrap_or_else(|| (d.shows)(&facts)))
+        super::PLACES
+            .iter()
+            .filter(move |d| some || d.id == start)
+            .filter(move |d| self.window.shown.get(d.id).copied().unwrap_or_else(|| (d.shows)(&facts)))
     }
 
     /// Whether the app's old view models must follow the font now.
@@ -466,7 +469,7 @@ impl Places {
     }
 
     /// Without a font the window shows Start. A font that opens, `other` than the one before, leads on: to the place
-    /// that showed before Start, or to the letters.
+    /// that showed before Start, or to Glyphs when none of its characters is drawn yet.
     fn start_or_go_on(&mut self, other: bool) {
         let start = super::start::DEF.id;
         let Some(doc) = &self.doc else {
@@ -478,7 +481,8 @@ impl Places {
             return;
         };
         if other && self.first.place == start {
-            let before = self.before.take().filter(|id| doc.facts.letters && *id != start);
+            let drawn = doc.font.glyphs.iter().any(|g| !g.unicodes.is_empty() && g.layers.iter().any(|l| !l.shapes.is_empty()));
+            let before = self.before.take().filter(|id| drawn && *id != start);
             self.first.show(before.unwrap_or(super::glyphs::DEF.id));
             self.old_models_due = true;
         }
