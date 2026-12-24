@@ -93,7 +93,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Variation…",
             ["Font"],
             None,
-            "{axis: tag | {tag: string, name?: string}, location: number, from?: id|name|index, name?: string, commands?: [{command: id, params?: object}] (at most 1000)} copy a master (the first one by default) with its layers and kerning, and place the copy at `location` on the axis. An axis the font lacks is added first, with every other master, instance and virtual master at 0 on it. A copy of a master with an Axis Location gets the external coordinate of `location` in it, read off the axis's map and beyond its ends along the nearest segment; on a new axis every Axis Location gets the design coordinate. The copy is called `name`, else the original's name, the axis name and the location. Then each command runs, in order, with every text \"$master\" in its params replaced by the copy's id. One undo step; when a command fails, nothing changes → {master: {id, name, index}, axis: {tag, name, added}, results: [value]}",
+            "{axis: tag | {tag: string, name?: string}, location: number, from?: id|name|index, name?: string, commands?: [{command: id, params?: object}] (at most 1000)} copy a master (the first one by default) with its layers and kerning, and place the copy at `location` on the axis. An axis the font lacks is added first, with every other master, instance and virtual master at 0 on it. A copy of a master with an Axis Location gets the external coordinate of `location` in it, read off the axis's map and beyond its ends along the nearest segment; on a new axis every Axis Location gets the design coordinate. The copy is called `name`, else the original's name, the axis name and the location. Then each command runs, in order, with every text \"$master\" in its params replaced by the copy's id. At the end the metrics keys are applied in the copy, as glyph.updateMetrics with `keepComposites` does. One undo step; when a command fails, nothing changes → {master: {id, name, index}, axis: {tag, name, added}, results: [value], warnings: [string]}",
             has_doc,
             add_variation
         ),
@@ -719,7 +719,10 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
             crate::macros::hold_result(s.extensions_mut(), &value).map_err(failed)?;
             results.push(value);
         }
+        // The commands may have moved a side without those that follow it.
+        let unsettled = super::metrics_keys::settle_new(s, &id)?;
         Ok(json!({
+            "warnings": unsettled.into_iter().collect::<Vec<_>>(),
             "master": {"id": id, "name": new_name, "index": index},
             "axis": {"tag": tag, "name": axis_label, "added": existing.is_none()},
             "results": results,

@@ -195,6 +195,38 @@ fn instance_as_master_takes_the_place_of_an_intermediate_layer_at_its_location()
     assert!((right_edge(f, "b", &id) - 300.0).abs() < 1e-9);
 }
 
+/// The right side of `c` follows `a`. Bold has it out of step; the masters made from it do not take that over.
+#[test]
+fn a_new_master_has_the_sides_that_follow_another_letter_in_line() {
+    let mut s = thin_bold();
+    s.edit("a follower", |f| {
+        let mut c = f.glyph_mut("c")?;
+        c.info.metrics_keys.right = Some("=a".into());
+        for (layer, width, right) in [("m01", 200.0, 150.0), ("m02", 340.0, 350.0)] {
+            let layer = c.layer_mut(layer).unwrap();
+            layer.width = width;
+            layer.shapes.push(Shape::Path(Path::rect(50.0, 0.0, right, 500.0)));
+        }
+        Ok(())
+    })
+    .unwrap();
+    let before = Arc::clone(&s.doc().unwrap().font);
+    let right =
+        |s: &mut Session, glyph: &str, layer: &str| run(s, "spacing.getMetrics", json!({"glyph": glyph, "layer": layer}))["right"].as_f64().unwrap();
+    assert_eq!((right(&mut s, "a", "m02"), right(&mut s, "c", "m02")), (50.0, -10.0));
+
+    let black = json!({"axis": "wght", "from": {"id": "m02"}, "location": 900, "name": "Black"});
+    for (command, params) in [("font.instance.toMaster", json!({"instance": "Regular"})), ("font.addVariation", black)] {
+        let out = run(&mut s, command, params);
+        let id = out["master"]["id"].as_str().unwrap().to_string();
+        assert!(!out["warnings"].to_string().contains("metrics keys"), "{command}: {out}");
+        assert_eq!((right(&mut s, "a", &id), right(&mut s, "c", &id)), (50.0, 50.0), "{command}");
+        assert_eq!(right(&mut s, "c", "m02"), -10.0, "{command} leaves the drawing it starts from alone");
+        run(&mut s, "edit.undo", json!({}));
+        assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font), "{command} is one undo step");
+    }
+}
+
 #[test]
 fn instance_as_master_refuses_variable_settings_and_taken_locations() {
     let mut s = thin_bold();
