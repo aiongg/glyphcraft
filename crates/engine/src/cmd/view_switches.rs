@@ -202,6 +202,15 @@ pub fn specs() -> Vec<CommandSpec> {
             |s, v| flip(s, v, "view.showCurvature")
         ),
         cmd!(
+            "view.showMarkCloud",
+            "Show All Marks",
+            ["View", "Show More"],
+            None,
+            "{on?: bool} in the window with places: show every mark that attaches at a selected anchor, on each letter of the text that has it, instead of the outline of one mark (omitted: toggle) → {on: bool}",
+            always,
+            |s, v| flip(s, v, "view.showMarkCloud")
+        ),
+        cmd!(
             "view.showIndexes",
             "Show Indexes",
             ["View", "Nodes"],

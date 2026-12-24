@@ -45,7 +45,12 @@ craft::ui::words! {
         stops: "glyphcraftReleaseFiles.stops" = "What stops it";
         blend: "glyphcraftReleaseFiles.blend" = "The outlines of these letters do not match from weight to weight, so the styles between the drawings cannot be made, nor all weights in one file. Press a letter to draw it.";
         match_points: "glyphcraftReleaseFiles.matchPoints" = "Match their points";
-        match_note: "glyphcraftReleaseFiles.matchNote" = "Starts every outline at its lowest point and puts the outlines in one order, in all weights. This settles most of them, and you can undo it.";
+        match_note: "glyphcraftReleaseFiles.matchNote" = "Starts every outline at its lowest point and puts the outlines in one order, in all weights. Most of these letters blend then. Some may still turn between the weights: Weights shows them under Letters to look at. You can undo it.";
+        /// Asked before files are written: letters without a drawing, which show as blanks where people type them.
+        empty: template "glyphcraftReleaseFiles.empty" = "Empty letters: {n}";
+        write_anyway: "glyphcraftReleaseFiles.writeAnyway" = "Write anyway";
+        leave_out: "glyphcraftReleaseFiles.leaveOut" = "Leave them out";
+        cancel: "glyphcraftReleaseFiles.cancel" = "Cancel";
         /// Leads to the page Checks.
         checks: "glyphcraftReleaseFiles.checks" = "All checks";
         writing: "glyphcraftReleaseFiles.writing" = "Writing the files";
@@ -184,6 +189,8 @@ struct Plan {
     left_out: Vec<String>,
     /// How many of the files are in the folder already.
     there: usize,
+    /// The letters that would be in the files without a drawing.
+    empty: Vec<Arc<str>>,
 }
 
 impl Plan {
@@ -278,6 +285,7 @@ fn plan(session: &mut Session, desk: &Desk, asked: Vec<Step>, folder: Option<Pat
             Err(message) => out.blockers.push(Blocker { letter: None, message, whole: step.whole() }),
         }
     }
+    out.empty = super::letters::empty(session);
     out.files = out.of.iter().map(|(_, file)| file.clone()).collect();
     if let Some(folder) = folder {
         out.there = out.files.iter().filter(|name| folder.join(name).exists()).count();
@@ -359,9 +367,17 @@ fn list_scripts(session: &mut Session) {
     }
 }
 
-/// Runs `steps` into `folder`. A run that fails or is stopped writes nothing; the ones before it stay.
-fn write(session: &mut Session, desk: &Desk, steps: &[Step], folder: &str) -> Outcome {
+/// Runs `steps` into `folder`, without the letters `without`: `session` is a copy, so the font keeps them. A run that fails
+/// or is stopped writes nothing; the ones before it stay.
+fn write(session: &mut Session, desk: &Desk, steps: &[Step], folder: &str, without: &[Arc<str>]) -> Outcome {
     let mut out = Outcome::default();
+    if !without.is_empty() {
+        let names: Vec<&str> = without.iter().map(|name| &**name).collect();
+        if let Err(why) = session.execute("glyph.setExport", &json!({ "glyphs": names, "export": false })) {
+            out.errors.push(why.to_string());
+            return out;
+        }
+    }
     list_scripts(session);
     for (nth, step) in steps.iter().enumerate() {
         desk.begin(nth, steps.len());
@@ -422,6 +438,10 @@ pub struct Files {
     last: Option<Last>,
     /// The window for the folder that is open, and whether the files are written once it is chosen.
     picking: Option<(PickId, bool)>,
+    /// The font and revision whose empty letters somebody has to decide on before the files are written.
+    asks: Option<(u64, u64)>,
+    /// What was decided: to leave them out, or not. It holds for that revision.
+    decided: Option<((u64, u64), bool)>,
     /// How many test fonts were taken away just now.
     removed: Option<usize>,
 }
@@ -449,6 +469,7 @@ impl Files {
         self.plan = Checked::default();
         self.last = None;
         self.picking = None;
+        (self.asks, self.decided) = (None, None);
         self.file = cx.old_window().session.active().and_then(|d| d.path.as_deref()).map(|p| p.to_string_lossy().into_owned());
         let kept = self.file.as_ref().and_then(|f| self.folders.get(f)).map(PathBuf::from);
         self.folder = kept.or_else(|| {
@@ -514,7 +535,7 @@ impl Files {
         self.picking = Some((cx.old_window().host.files().pick(request), then_write));
     }
 
-    /// Writes the files, after asking for a folder when there is none.
+    /// Writes the files, after asking what becomes of empty letters, and for a folder when there is none.
     pub fn write(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         if !FOLDERS || self.running.is_some() {
             return;
@@ -523,20 +544,29 @@ impl Files {
         let anywhere = |of: &Question| Question { folder: None, ..of.clone() };
         let now = anywhere(&self.question(cx));
         let Some((_, plan)) = self.plan.known().filter(|(of, plan)| anywhere(of) == now && !plan.steps.is_empty()) else { return };
+        let at = version(cx);
+        let decided = self.decided.filter(|(of, _)| *of == at).map(|(_, leave_out)| leave_out);
+        if decided.is_none() && !plan.empty.is_empty() {
+            self.asks = Some(at);
+            return;
+        }
+        let without = if decided == Some(true) { plan.empty.clone() } else { Vec::new() };
         let steps = plan.steps.clone();
         match self.folder.clone() {
-            Some(folder) => self.start(cx, steps, &folder),
+            Some(folder) => self.start(cx, steps, &folder, without),
             None => self.pick(ui, cx, true),
         }
     }
 
-    fn start(&mut self, cx: &mut PlaceCx<'_>, steps: Vec<Step>, folder: &Path) {
+    fn start(&mut self, cx: &mut PlaceCx<'_>, steps: Vec<Step>, folder: &Path, without: Vec<Arc<str>>) {
         let Some(folder) = folder.to_str().map(str::to_string) else {
             cx.say(folder.to_string_lossy());
             return;
         };
         let of = version(cx);
-        let running = Running::start(cx, "release files", move |session, desk| write(session, desk, &steps, &folder));
+        let running = Running::start(cx, "release files", move |session, desk| write(session, desk, &steps, &folder, &without));
+        // The next files ask again.
+        self.decided = None;
         self.running = running.map(|running| Writing { running, of, test: false });
     }
 
@@ -585,6 +615,10 @@ impl Files {
             parts::note(ui, words.browser.as_str());
             return;
         }
+        if self.asks.is_some_and(|of| of == version(cx)) {
+            self.ask_empty(ui, cx, words);
+            return;
+        }
         let look = Look::of(ui);
         let (count, stopped, there) = self.plan.last().map_or((0, false, 0), |p| (p.files.len(), p.count() > 0, p.there));
         let n = count.to_string();
@@ -618,6 +652,34 @@ impl Files {
             self.write(ui, cx);
         } else if choose {
             self.pick(ui, cx, false);
+        }
+    }
+
+    /// What becomes of the letters without a drawing, in place of the button that writes.
+    fn ask_empty(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords) {
+        let empty = self.plan.last().map(|plan| plan.empty.clone()).unwrap_or_default();
+        parts::lines(ui, &words.empty.fill(&[("n", empty.len().to_string().as_str())]), bold(size::TEXT), Look::of(ui).text);
+        ui.add_space(gap::S);
+        let chip =
+            |name: &Arc<str>| Chip { name: Arc::clone(name), under: cx.view.doc.show(name), loose: true, tip: name.to_string(), ..Chip::default() };
+        let chips: Vec<Chip> = empty.iter().take(LETTERS).map(chip).collect();
+        let picked = kit::chips(ui, "release.empty", &cx.view, cx.ink, &chips, 24.0, |_| ());
+        and_more(ui, empty.len(), LETTERS, words);
+        ui.add_space(gap::S);
+        let (mut leave_out, mut anyway, mut cancel) = (false, false, false);
+        parts::beside(ui, "empty", |ui| {
+            leave_out = parts::main_button(ui, words.leave_out.as_str(), true).clicked();
+            anyway = kit::button(ui, words.write_anyway.as_str(), false, true).clicked();
+            cancel = kit::button(ui, words.cancel.as_str(), false, true).clicked();
+        });
+        if leave_out || anyway || cancel {
+            self.asks = None;
+        }
+        if leave_out || anyway {
+            self.decided = Some((version(cx), leave_out));
+            self.write(ui, cx);
+        } else if let Some(name) = picked {
+            cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*name }));
         }
     }
 

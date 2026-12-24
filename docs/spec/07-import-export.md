@@ -6,7 +6,7 @@ Rows: `spec/inventory/07-import-export.toml`. File formats themselves are `[[for
 ## 1. Export dialog
 
 `file.export` (File › Export…, Cmd+E) opens `dialog.export` on the current document. Four tabs:
-OTF, Variable Fonts, UFO, Metrics. Next… runs the export, after a folder or save chooser where
+OTF, Variable Fonts, UFO, Metrics. Next… (Write in GlyphCraft) runs the export, after a folder or save chooser where
 one is needed. Each tab has a headless engine command that takes the same options as parameters.
 
 `file.exportAll` (Cmd+Alt+E; the menu item appears in place of Export… while Option is held)

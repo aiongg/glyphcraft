@@ -1,10 +1,10 @@
-//! Text: typing in any text, the caret and the selection, and starting another text with a click under the last one.
+//! Text: typing in any text, the caret and the selection, and starting another text with a click beside them all.
 
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::behavior::kurbo::Point;
+use craft::keymap::{Chord, Key as CKey, Mods};
 use craft::ui::runtime::env::Env;
 use egui::{CursorIcon, Key, Painter, Rect, Stroke, Ui};
 use glyphcraft_textlayout::Item;
@@ -24,6 +24,28 @@ pub const DEF: ToolDef = ToolDef {
     buttons: &[Button::new("text", Icon::Type, Key::T, |ui| Env::of(ui).words::<EditWords>().text.as_str().to_string())],
     make: || Box::new(Typing::default()),
 };
+
+const ALT_SHIFT: Mods = Mods { shift: true, ..Mods::ALT };
+const CMD_SHIFT: Mods = Mods { shift: true, ..Mods::CMD };
+
+/// What moves the caret and has a command elsewhere, for spacing or for the letter shown. Cmd+Down is not among them: it
+/// has a row in a menu, which would do nothing.
+const CARET_KEYS: &[Chord] = &[
+    Chord::new(Mods::SHIFT, CKey::Home),
+    Chord::new(Mods::SHIFT, CKey::End),
+    Chord::new(Mods::CMD, CKey::Home),
+    Chord::new(Mods::CMD, CKey::End),
+    Chord::new(Mods::CMD, CKey::Left),
+    Chord::new(Mods::CMD, CKey::Right),
+    Chord::new(CMD_SHIFT, CKey::Home),
+    Chord::new(CMD_SHIFT, CKey::End),
+    Chord::new(CMD_SHIFT, CKey::Left),
+    Chord::new(CMD_SHIFT, CKey::Right),
+    Chord::new(Mods::ALT, CKey::Left),
+    Chord::new(Mods::ALT, CKey::Right),
+    Chord::new(ALT_SHIFT, CKey::Left),
+    Chord::new(ALT_SHIFT, CKey::Right),
+];
 
 /// Most letters that one paste puts in.
 const PASTE: usize = 10_000;
@@ -153,12 +175,6 @@ fn down(canvas: &Canvas, id: TextId, caret: usize, down: bool) -> usize {
     }
 }
 
-/// The point of the canvas under `at`, when it is below every text.
-fn below(canvas: &Canvas, pointer: &Pointer) -> bool {
-    let p: Point = canvas.eye.to_canvas(pointer.at);
-    canvas.laid.blocks.last().is_none_or(|block| p.y >= block.bottom)
-}
-
 /// Starts a text under the others, or goes to the last one when nothing is written in it.
 fn start(canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
     let empty = canvas.stack.mine().last().filter(|text| text.items.is_empty()).map(|text| text.id);
@@ -168,6 +184,17 @@ fn start(canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
     };
     if let Some(id) = id {
         put(canvas, cx, id, 0, 0);
+    }
+}
+
+/// Sees to it that one writes in a text of one's own: the words a font is shown with give way to what is typed, and beside
+/// an offered text a new one begins.
+fn own(canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+    let shown = canvas.stack.mine().first().filter(|_| !canvas.stack.made()).map(|text| (text.id, text.items.len()));
+    if let Some((id, len)) = shown {
+        put(canvas, cx, id, 0, len);
+    } else if here(canvas).is_none() || here(canvas) == canvas.strip_id() {
+        start(canvas, cx);
     }
 }
 
@@ -204,6 +231,16 @@ impl Tool for Typing {
         true
     }
 
+    fn claims(&self) -> &'static [Chord] {
+        CARET_KEYS
+    }
+
+    fn select_all(&mut self, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
+        let Some((id, len)) = canvas.text().map(|text| (text.id, text.items.len())) else { return false };
+        put(canvas, cx, id, 0, len);
+        true
+    }
+
     fn pointer(&mut self, _: &Ui, pointer: &Pointer, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         // What is under the pointer now: during a drag the hit is what was pressed.
         let now = Hit::of(&canvas.laid, &canvas.eye, pointer.at);
@@ -212,8 +249,10 @@ impl Tool for Typing {
             Phase::Press => {
                 self.anchor = None;
                 let Some(hit) = &pointer.hit else {
-                    if below(canvas, pointer) {
+                    if canvas.stack.made() {
                         start(canvas, cx);
+                    } else {
+                        own(canvas, cx);
                     }
                     return;
                 };
@@ -252,9 +291,7 @@ impl Tool for Typing {
     }
 
     fn typed(&mut self, text: &str, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        if canvas.text().is_none() {
-            start(canvas, cx);
-        }
+        own(canvas, cx);
         let new = items(&cx.view.doc, text);
         if !new.is_empty() {
             write(canvas, cx, new, None);
@@ -263,9 +300,7 @@ impl Tool for Typing {
 
     /// The letter goes to the caret, in the place of what is selected.
     fn pick(&mut self, name: &Arc<str>, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        if canvas.text().is_none() {
-            start(canvas, cx);
-        }
+        own(canvas, cx);
         let new = vec![super::item(&cx.view.doc, name)];
         write(canvas, cx, new, None);
     }
@@ -295,21 +330,21 @@ impl Tool for Typing {
         Some(spell(&chosen))
     }
 
-    fn key(&mut self, _: &Ui, press: Press, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
+    fn key(&mut self, ui: &Ui, press: Press, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
         let mods = press.mods;
         let chord = mods.command || mods.ctrl;
+        // Cmd with an arrow goes to the end of the line on a Mac, Ctrl by a word elsewhere; with Home and End both go to
+        // the ends of the text.
+        let mac = ui.ctx().os().is_mac();
+        let far = mods.command && matches!(press.key, Key::ArrowLeft | Key::ArrowRight | Key::Home | Key::End);
         if press.key == Key::Escape {
             return false;
         }
         let Some(id) = here(canvas) else { return !chord };
         let Some(text) = canvas.stack.get(id) else { return !chord };
         let (caret, selection, len) = (text.items.cursor(), text.items.selection(), text.items.len());
-        if chord {
-            if press.key == Key::A {
-                put(canvas, cx, id, 0, len);
-                return true;
-            }
-            return false;
+        if chord && !far {
+            return press.key == Key::A && self.select_all(canvas, cx);
         }
         let row = text.rows().get(text.row_of(caret)).cloned().unwrap_or(0..len);
         let other = if caret == selection.start { selection.end } else { selection.start };
@@ -318,7 +353,9 @@ impl Tool for Typing {
         let to = match press.key {
             Key::ArrowLeft | Key::ArrowRight => {
                 let forward = (press.key == Key::ArrowRight) != to_left;
-                if mods.alt {
+                if far && mac {
+                    Some(if forward { row.end } else { row.start })
+                } else if mods.alt || far {
                     let range = word(text, if forward { (caret + 1).min(len) } else { caret.saturating_sub(1) });
                     Some(if forward { range.end.max(caret + 1).min(len) } else { range.start.min(caret.saturating_sub(1)) })
                 } else if !mods.shift && !selection.is_empty() {
@@ -331,8 +368,8 @@ impl Tool for Typing {
             }
             Key::ArrowUp => Some(down(canvas, id, caret, false)),
             Key::ArrowDown => Some(down(canvas, id, caret, true)),
-            Key::Home => Some(row.start),
-            Key::End => Some(row.end),
+            Key::Home => Some(if far { 0 } else { row.start }),
+            Key::End => Some(if far { len } else { row.end }),
             _ => None,
         };
         if let Some(to) = to {

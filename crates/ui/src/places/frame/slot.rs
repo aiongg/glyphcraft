@@ -172,7 +172,7 @@ pub fn centre(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraft
         let canvas = ui.interact(middle, id, Sense::click_and_drag());
         canvas.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, words.paper.as_str()));
         // The paper holds the keyboard: Tab and the arrows are the place's own while no field has it.
-        focus::host_canvas(ui.ctx(), id, KeyUse::CANVAS.with_keep(KeepKeys::Tab));
+        focus::host_canvas(ui.ctx(), id, KeyUse::CANVAS.with_keep(KeepKeys::Tab).with_claims(made.claims()));
         let idle = ui.ctx().memory(|m| m.focused().is_none());
         if canvas.clicked() || canvas.drag_started() || (idle && cx.active) {
             let _ = focus::request(ui.ctx(), FocusTarget::Id(id));

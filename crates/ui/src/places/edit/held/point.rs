@@ -14,7 +14,7 @@ use crate::app::Msg;
 use crate::app::models::palette::{SelectionKind, Targets};
 use crate::panels::widgets;
 use crate::places::PlaceCx;
-use crate::places::draw::pane::{add_part, fact};
+use crate::places::draw::pane::{add_part, fact, takes};
 use crate::places::kit::{self, Icon, icon, number, press_on, say};
 use crate::places::tokens::{Look, font, gap, size};
 
@@ -309,11 +309,11 @@ fn place(ui: &mut Ui, cx: &mut PlaceCx<'_>, here: &Here<'_>, frame: &Frame, refe
                 continue;
             }
             let Some(to) = cell(ui, cx, rect, name, now, here) else { continue };
-            if to > 0.0 {
-                let params = targets.with(json!({ key: to, "lock": locked, "referencePoint": reference }));
+            let params = targets.with(json!({ key: to, "lock": locked, "referencePoint": reference }));
+            if takes(&params, to) {
                 act = Some(CommandRef::with_params("selection.setBoxSize", params));
             } else {
-                cx.say(here.draw.no_number.as_str());
+                cx.say(here.draw.no_size.as_str());
             }
         }
         if together(ui, between, here.words.together.as_str(), locked) {
@@ -450,7 +450,7 @@ fn turns(ui: &mut Ui, cx: &mut PlaceCx<'_>, here: &Here<'_>, reference: Option<&
             }
         }
         if sign(ui, Icon::AddPart, here.draw.add_part.as_str(), None, true) {
-            add_part(cx);
+            add_part(cx, here.draw);
         }
     });
     if let Some(command) = act {

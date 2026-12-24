@@ -1253,11 +1253,12 @@ kind = "engine"
 params = "{glyph: name, layer?: id, side?, points: [[shape, node]], to?: smooth|corner, keepOutline?: bool} → {selection}"
 area = "drawing"
 milestone = "M3"
-summary = "Switches each selected node between smooth and corner (also run by double-clicking a node). Turning a corner smooth adds handles on both sides where missing and may bend the outline to line the handles up; with keepOutline (Alt+Return or Alt+double-click) the shape is left exactly as it is."
+summary = "Switches each selected node between smooth and corner (also run by double-clicking a node). A straight segment stays straight: turning a corner smooth lines up its two handles, or turns the handle beside a straight segment onto that line; with keepOutline (Alt+Return or Alt+double-click) the shape is left exactly as it is."
 ref = "Edit View › Converting Nodes and Segments"
 status = "handbook"
+notes = "The straight segment keeps its direction and its ends; only the handle on the other side moves. Where that handle is the only one of a curve between two smooth nodes, it stays too, since it would have to follow both (`straighten_tangent` in `crates/engine/src/cmd/node/ops.rs`)."
 guesses = [
-  "Turning a corner smooth adds missing handles a third of the way along the segment and turns handles that are not collinear to the bisector of their directions, keeping their lengths (03a question 9).",
+  "Turning a corner smooth adds no handles; two handles that are not collinear are turned to the bisector of their directions, and a handle beside a straight segment onto its line, keeping their lengths (03a question 9).",
 ]
 
 [[command]]

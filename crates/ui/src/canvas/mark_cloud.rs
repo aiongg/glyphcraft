@@ -1,5 +1,7 @@
 //! The mark cloud: while anchors are selected, the marks that attach at them, laid over every glyph of the text that
 //! has an anchor of that name (`appearance.markCloudOnAnchorSelection`, `appearance.displayMarkCloud`).
+//! In the window with places that is a switch (`view.showMarkCloud`); while it is off, the edited glyph shows the outline
+//! of one mark, and nothing while something is dragged.
 //!
 //! Which marks attach comes from [`glyphcraft_engine::components::marks`]; a glyph's anchors are its effective ones, so a
 //! composite shows the cloud at the anchors it gets from its components. The marks of one list and anchor are one shape
@@ -14,7 +16,7 @@ use std::sync::Arc;
 use craft::behavior::kurbo::Affine;
 use craft::ui::primitives::TextureCache;
 use egui::{Color32, ColorImage, Pos2, Rect, Shape, Stroke, TextureOptions};
-use glyphcraft_engine::components::marks::{attaching_marks, listed_marks};
+use glyphcraft_engine::components::marks::{AttachingMark, attaching_marks, listed_marks};
 use glyphcraft_engine::components::propagate::effective_anchors_with;
 use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Font, LayerSide};
@@ -64,6 +66,8 @@ impl PartialEq for CloudPart {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Cloud {
     pub parts: Vec<CloudPart>,
+    /// Only outlines show.
+    pub thin: bool,
 }
 
 /// What the parts were placed from.
@@ -74,6 +78,15 @@ struct Key {
     target: Target,
     anchors: Vec<String>,
     text: Option<u64>,
+    marks: Marks,
+}
+
+/// Which of the marks that attach show.
+#[derive(Clone, Debug, PartialEq)]
+enum Marks {
+    All,
+    /// The first of these that attaches, else a common one.
+    One(Vec<String>),
 }
 
 /// The shapes by the database's list and the anchor's name; `None` when no mark attaches.
@@ -86,13 +99,15 @@ pub struct CloudCache {
     /// The document and its revision, the glyph data's revision and the master the shapes are of.
     made: Option<((u64, u64), u64, String)>,
     shapes: Shapes,
+    /// The marks that stand on the edited letter in the text.
+    pub beside: Vec<String>,
 }
 
 /// Brings `ToolView::cloud` up to date.
 pub fn refresh(app: &mut GlyphCraftApp) {
     let Some(key) = key(app) else {
         if app.tools.cloud.key.is_some() {
-            app.tools.cloud = CloudCache::default();
+            app.tools.cloud = CloudCache { beside: std::mem::take(&mut app.tools.cloud.beside), ..CloudCache::default() };
             app.tools.view.cloud = Cloud::default();
         }
         return;
@@ -102,21 +117,28 @@ pub fn refresh(app: &mut GlyphCraftApp) {
     }
     let mut cache = std::mem::take(&mut app.tools.cloud);
     let parts = parts(app, &key, &mut cache).unwrap_or_default();
+    let thin = key.marks != Marks::All;
     cache.key = Some(key);
     app.tools.cloud = cache;
-    app.tools.view.cloud = Cloud { parts };
+    app.tools.view.cloud = Cloud { parts, thin };
 }
 
 /// What to show a cloud for; `None` for no cloud.
 fn key(app: &GlyphCraftApp) -> Option<Key> {
     let anchors: Vec<String> = app.tools.selection.anchors.iter().filter(|a| !a.starts_with('_')).take(MAX_ANCHORS).cloned().collect();
-    if anchors.is_empty() || text_mode(&app.view) || !app.session.settings().get_bool("appearance.displayMarkCloud").unwrap_or(true) {
+    let one = app.places.is_some() && !app.session.view_switches().mark_cloud;
+    let off = match app.places {
+        Some(_) => one && app.session.interaction().is_some(),
+        None => !app.session.settings().get_bool("appearance.displayMarkCloud").unwrap_or(true),
+    };
+    if anchors.is_empty() || text_mode(&app.view) || off {
         return None;
     }
     let target = target(&app.session, &app.view).filter(|t| t.side == LayerSide::Foreground)?;
     let doc = app.session.active()?;
-    let text = shows_text(&doc.font, &app.view).then_some(app.view.text.revision);
-    Some(Key { doc: (doc.id, doc.revision), data: app.session.glyph_data_revision(), target, anchors, text })
+    let text = (!one && shows_text(&doc.font, &app.view)).then_some(app.view.text.revision);
+    let marks = if one { Marks::One(app.tools.cloud.beside.clone()) } else { Marks::All };
+    Some(Key { doc: (doc.id, doc.revision), data: app.session.glyph_data_revision(), target, anchors, text, marks })
 }
 
 fn parts(app: &GlyphCraftApp, key: &Key, cache: &mut CloudCache) -> Option<Vec<CloudPart>> {
@@ -127,7 +149,8 @@ fn parts(app: &GlyphCraftApp, key: &Key, cache: &mut CloudCache) -> Option<Vec<C
     // While a drag runs, the marks stay as they were when it began.
     let same_drag = app.session.interaction().is_some()
         && cache.made.as_ref().is_some_and(|((doc, _), data, m)| *doc == key.doc.0 && *data == key.data && *m == master);
-    if cache.made.as_ref() != Some(&made) && !same_drag {
+    let others = cache.key.as_ref().is_some_and(|last| last.marks != key.marks);
+    if others || (cache.made.as_ref() != Some(&made) && !same_drag) {
         cache.shapes.clear();
         cache.made = Some(made);
     }
@@ -162,7 +185,9 @@ fn clouds_on(font: &Font, data: &GlyphData, glyph: &str, layer: &str, key: &Key,
     for name in &key.anchors {
         let Some(a) = anchors.iter().find(|a| a.name == *name) else { continue };
         let list = listed.get_or_insert_with(|| listed_marks(data, glyph)).clone();
-        let shape = shapes.entry((list, name.clone())).or_insert_with_key(|(list, name)| shape(font, data, list.as_deref(), name, master));
+        let shape = shapes
+            .entry((list, name.clone()))
+            .or_insert_with_key(|(list, name)| shape(font, &marks(font, data, &key.marks, list.as_deref(), name, master), master));
         if let Some(shape) = shape
             && a.x.is_finite()
             && a.y.is_finite()
@@ -173,10 +198,19 @@ fn clouds_on(font: &Font, data: &GlyphData, glyph: &str, layer: &str, key: &Key,
     out
 }
 
-/// The marks of `listed` that attach at `anchor`, as one shape; `None` when there are none with an outline.
-fn shape(font: &Font, data: &GlyphData, listed: Option<&[String]>, anchor: &str, master: &str) -> Option<Arc<MarkShape>> {
+/// The marks of `listed` that show at `anchor`.
+fn marks(font: &Font, data: &GlyphData, which: &Marks, listed: Option<&[String]>, anchor: &str, master: &str) -> Vec<AttachingMark> {
+    let Marks::One(beside) = which else { return attaching_marks(font, data, listed, anchor, master) };
+    let there = attaching_marks(font, data, Some(beside), anchor, master).into_iter().next();
+    let code = |mark: &AttachingMark| font.glyph(&mark.glyph).and_then(|g| g.unicodes.iter().min().copied()).unwrap_or(u32::MAX);
+    let one = there.or_else(|| attaching_marks(font, data, listed, anchor, master).into_iter().min_by_key(code));
+    one.into_iter().collect()
+}
+
+/// `marks` as one shape around the anchor; `None` when none has an outline.
+fn shape(font: &Font, marks: &[AttachingMark], master: &str) -> Option<Arc<MarkShape>> {
     let mut outline = BezPath::new();
-    for mark in attaching_marks(font, data, listed, anchor, master) {
+    for mark in marks {
         let Ok(mut path) = font.outline(&mark.glyph, master) else { continue };
         if outline.elements().len() + path.elements().len() > MAX_ELEMENTS {
             break;
@@ -212,7 +246,7 @@ pub fn paint(cx: &PaintCx<'_>) {
     cx.painter.extend(shapes(cx));
 }
 
-/// The cloud's fills, and the marks' outlines on the edited glyph.
+/// The cloud's fills unless it is thin, and the marks' outlines on the edited glyph.
 pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
     if !cx.display.anchors {
         return Vec::new();
@@ -238,7 +272,9 @@ pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
         if !Rect::from_points(&corners).intersects(cx.rect) {
             continue;
         }
-        out.extend(fill(cx, &part.shape, corners, colour));
+        if !cx.tools.cloud.thin {
+            out.extend(fill(cx, &part.shape, corners, colour));
+        }
         if part.item.is_none() {
             let stroke = Stroke::new(t.outline_width, t.outline.gamma_multiply(t.mark_cloud_outline_opacity));
             out.extend(outline_shapes(cx, &(Affine::translate((x, y)) * &part.shape.outline), stroke));

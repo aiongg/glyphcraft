@@ -60,7 +60,7 @@ fn the_otf_tab_writes_what_the_command_writes_and_nothing_before_ok() {
     let steps = app.session.doc().unwrap().history.undo.len();
     let opened = export(&mut app, json!({"params": {"destination": by_dialog, "timestamp": 0}}));
     assert_eq!(opened["dialog"], "dialog.exportOtf");
-    assert_eq!(opened["captions"]["ok"], "Next…");
+    assert_eq!(opened["captions"]["ok"], "Write");
     assert_eq!(opened["params"]["outlines"], "cff");
     assert_eq!(opened["params"]["autohint"], false, "hinting is optional: off until ticked");
     assert_eq!(opened["params"]["cbdt"], false);

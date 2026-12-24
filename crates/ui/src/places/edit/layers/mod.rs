@@ -13,7 +13,7 @@
 //! Nothing here depends on the tool that is on. [`show`] is the panel's content; [`Layers::behind`] and [`paint`] put
 //! what stands behind under the drawing.
 
-mod behind;
+pub(super) mod behind;
 mod color;
 mod own;
 mod rows;

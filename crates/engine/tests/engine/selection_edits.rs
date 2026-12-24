@@ -56,6 +56,24 @@ fn doubling_the_box_width_scales_200_percent_about_the_reference_point() {
     assert_eq!(box_["x"].as_f64().unwrap(), 100.0, "the right edge stays where it was: {box_}");
     let locked = run(&mut s, "selection.setBoxSize", json!({"glyph": "A", "points": all, "height": 50, "lock": true}));
     assert_eq!(locked["width"].as_f64().unwrap(), 100.0, "the lock halves the width too: {locked}");
-    assert!(s.execute("selection.setBoxSize", &json!({"glyph": "A", "points": all, "width": 0})).is_err());
     assert!(s.execute("selection.setBoxSize", &json!({"glyph": "A", "points": all, "width": 10, "height": 10, "lock": true})).is_err());
+}
+
+#[test]
+fn a_size_of_zero_brings_points_to_one_line_and_leaves_shapes_alone() {
+    for (side, reference, held) in [("width", "bottomLeft", 0), ("width", "right", 1), ("height", "top", 1), ("height", "bottom", 0)] {
+        let mut s = Session::with_document();
+        run(&mut s, "path.addPath", json!({"glyph": "I", "nodes": [{"x": 10, "y": 20}, {"x": 60, "y": 90}, {"x": 200, "y": 300}]}));
+        let points = json!([[0, 0], [0, 1]]);
+        let (key, other) = if side == "width" { ("x", "y") } else { ("y", "x") };
+        let at = |s: &mut Session, n: usize, key: &str| info(s, json!({"glyph": "I", "points": [[0, n]]}))[key].as_f64().unwrap();
+        let (to, kept) = (at(&mut s, held, key), at(&mut s, 1, other));
+        let undo = s.active().unwrap().history.undo.len();
+        let out = run(&mut s, "selection.setBoxSize", json!({"glyph": "I", "points": points, side: 0, "lock": true, "referencePoint": reference}));
+        assert_eq!(out[side].as_f64(), Some(0.0), "{side} {reference}: {out}");
+        assert_eq!((at(&mut s, 0, key), at(&mut s, 1, key), at(&mut s, 1, other)), (to, to, kept), "{side} {reference}");
+        assert_eq!(s.active().unwrap().history.undo.len(), undo + 1);
+        assert!(s.execute("selection.setBoxSize", &json!({"glyph": "I", "shapes": [0], side: 0})).is_err(), "a shape is not flattened");
+        assert!(s.execute("selection.setBoxSize", &json!({"glyph": "I", "points": points, "width": 0, "height": 5})).is_err());
+    }
 }

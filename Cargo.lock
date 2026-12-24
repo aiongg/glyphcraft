@@ -3736,6 +3736,7 @@ dependencies = [
  "glyphcraft-tables",
  "glyphcraft-textlayout",
  "lopdf",
+ "miniz_oxide 0.8.9",
  "pdf-writer",
  "skrifa 0.48.0",
  "thiserror 2.0.21",
