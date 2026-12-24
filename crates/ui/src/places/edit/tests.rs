@@ -2116,6 +2116,18 @@ fn the_next_letter_opens_with_a_click_on_it_or_two_beside_it() {
     assert_eq!(held(&t), "o");
 }
 
+/// While no letter is held there are no points to let go of: one click in the room of a letter opens it, black or not.
+#[test]
+fn with_no_letter_held_a_click_anywhere_in_one_opens_it() {
+    let mut t = edit_of(with_text("no", 600.0));
+    // In the room of o, before its black.
+    let beside = on_screen(&t, 500.0, 250.0);
+    key(&mut t, "Escape", json!({}));
+    click(&mut t, beside);
+    assert_eq!(held(&t), "o");
+    assert!(draws(&mut t));
+}
+
 /// Every press of an arrow counts, also when several come in one pass.
 #[test]
 fn arrows_pressed_in_one_pass_all_count() {

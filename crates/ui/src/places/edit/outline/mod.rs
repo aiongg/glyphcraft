@@ -243,7 +243,7 @@ impl Outline {
     }
 
     /// A press holds the letter, and comes near to one that is too small to draw. A letter that is small or has nothing
-    /// drawn is pressed anywhere in its room, others beside their black by a double click.
+    /// drawn is pressed anywhere in its room, others as [`spot_at`] says.
     fn press(&self, pointer: &Pointer, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         if matches!(pointer.phase, Phase::Click | Phase::Double)
             && let Some(hit) = &pointer.hit
@@ -282,9 +282,11 @@ impl Outline {
     }
 }
 
-/// The letter whose black a press was on; with `room` set also the one whose room it was in.
+/// The letter whose black a press was on. The one whose room it was in counts too with `room` set, while no letter is held,
+/// and in another text than that of the held letter: only beside the held letter such a click lets go of its points.
 fn spot_at(hit: &Hit, canvas: &Canvas, room: bool) -> Option<Spot> {
     let line = canvas.laid.lines.get(hit.line)?;
+    let room = room || canvas.held_spot().is_none_or(|held| held.text != line.text);
     line.spot(line.ink_at(hit.x, hit.y).or(hit.letter.filter(|_| room))?)
 }
 
@@ -386,7 +388,7 @@ impl Tool for Outline {
             ui.ctx().request_repaint();
         }
         self.left = Some(Left { held, eye: canvas.eye, view: after, moves: moves(cx) });
-        // Another letter of any text opens with a click on it or a double click in its room, while one selects or hints.
+        // Another letter of any text opens with a click ([`spot_at`]), while one selects or hints.
         let app = cx.old_window();
         if !(selects(app.view.tool) || app.view.tool == glyphcraft_tools::hint::ID) {
             return;

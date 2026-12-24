@@ -326,8 +326,9 @@ The plain keys of a screen (`Place::key`) stand in the same file, in a group wit
 list stays open for several switches; a press elsewhere or Escape closes it. `IDLE_ROWS` are
 the rows of that menu that do nothing here and are left out.
 
-**Another letter** opens with a click on its black, or a double click in its room. A single click in the room of
-a letter lets go of the points; beside all lines it deselects.
+**Another letter** opens with a click on its black, or a double click in its room. One click in the room is enough
+while no letter is held, and in another line. In the line of the held letter a single click in the room of a letter
+lets go of the points; beside all lines a click deselects.
 
 **A chosen anchor** shows the outline of one mark, the one that stands there in the text or else a common one, and
 nothing while one drags. "Mark cloud" at the eye (`view.showMarkCloud`) shows all of them at once.
