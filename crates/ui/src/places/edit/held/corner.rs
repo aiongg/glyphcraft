@@ -83,7 +83,8 @@ impl Kind {
 
 /// The sizes a corner can have that ends at `end`: those of the slider, and the largest of the field.
 fn sizes(end: Option<f64>, em: f64) -> ((f64, f64), f64) {
-    let most = end.unwrap_or(em).floor().max(1.0);
+    // The end is measured through an angle: 200 may come as a little less.
+    let most = (end.unwrap_or(em) + 1e-6).floor().max(1.0);
     ((1.0, (em * FAR).min(most).max(2.0)), most)
 }
 
