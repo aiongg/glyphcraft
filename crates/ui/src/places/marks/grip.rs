@@ -148,8 +148,8 @@ impl Numbers {
                     entered = Some((*axis, text));
                 }
                 if let Some(forward) = typed.left_by_tab {
-                    let on = if forward { 1 } else { values.len().saturating_sub(1) };
-                    next = values.iter().cycle().nth(i + on).map(|(axis, ..)| *axis);
+                    let row: Vec<Axis> = values.iter().map(|(axis, ..)| *axis).collect();
+                    next = kit::after_tab(&row, *axis, forward);
                 }
                 continue;
             }
