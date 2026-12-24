@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::overlay;
 use craft::ui::runtime::windows::WindowHost;
-use egui::{Context, Event, Id, Key, Order, Pos2, Rect, Ui};
+use egui::{Context, Event, Id, Key, Order, Pos2, Rect, Ui, ViewportId};
 
 /// The name of the middle of a place, and of everything that belongs to it.
 pub const MIDDLE: &str = "middle";
@@ -234,6 +234,8 @@ pub fn part<R>(ui: &mut Ui, rect: Rect, part: Part, add: impl FnOnce(&mut Ui) ->
     let anywhere = ui.input(|i| i.pointer.any_pressed());
     let over = ui.layer_id().order != Order::Background;
     let at = ui.input(|i| i.pointer.interact_pos());
+    // A panel in a window of its own has a pointer and a keyboard of its own.
+    let main = ui.ctx().viewport_id() == ViewportId::ROOT;
     let around = with(ui.ctx(), |used| {
         if over {
             used.over.push(rect);
@@ -245,7 +247,7 @@ pub fn part<R>(ui: &mut Ui, rect: Rect, part: Part, add: impl FnOnce(&mut Ui) ->
         if anywhere && used.pick.as_ref().is_some_and(|pick| !pick.new) {
             used.pick = None;
         }
-        if here && beside {
+        if here && beside && main {
             used.began = at.map(|at| (at, AFTER));
         }
         if here && !used.passed {
@@ -319,7 +321,8 @@ pub fn menu_open(ctx: &Context) -> bool {
 
 /// Where the press began that has just ended, when that was on a part beside the middle: not on a dialog or a menu. Once.
 pub fn ended(ctx: &Context) -> Option<Pos2> {
-    if ctx.input(|i| i.pointer.any_down()) {
+    // The keyboard goes where the press leads at the end of the pass it came in, also when the button is up again by then.
+    if ctx.input(|i| i.pointer.any_down() || i.pointer.any_pressed()) {
         return None;
     }
     with(ctx, |used| used.began.take()).map(|(at, _)| at)

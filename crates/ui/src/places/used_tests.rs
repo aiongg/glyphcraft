@@ -607,6 +607,36 @@ fn popups(t: &TestApp) -> usize {
     craft::ui::runtime::overlay::open_popups(t.app.window.as_ref().unwrap()).len()
 }
 
+/// Down and up in one pass, as a slow computer and a tap on a trackpad give it.
+fn tap(t: &mut TestApp, at: Pos2) {
+    let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    t.frame_with(vec![Event::PointerMoved(at)]);
+    t.frame_with(vec![button(true), button(false)]);
+    t.frames(4);
+}
+
+/// Whatever had the keyboard before, a tap on a field gives it to the field, and one on the empty room of a panel to the text.
+#[test]
+fn a_tap_gives_the_keyboard_where_it_leads() {
+    let writes = |t: &mut TestApp| {
+        t.frame_with(vec![Event::Text("n".into())]);
+        t.frames(2);
+        written(t)[0]["text"].as_str().unwrap().to_string()
+    };
+    let mut t = typing();
+    let button = rect(&mut t, "Add Color Layer").center();
+    let field = rect(&mut t, "Find glyph").center();
+    tap(&mut t, field);
+    assert_eq!(writes(&mut t), "nho", "the letter is for the field");
+    let empty = rect(&mut t, "Delete Layer").center() - vec2(60.0, 40.0);
+    tap(&mut t, empty);
+    assert_eq!(writes(&mut t), "nhno", "the letter is for the text");
+    tap(&mut t, button);
+    key(&mut t, "Escape", json!({}));
+    tap(&mut t, field);
+    assert_eq!(writes(&mut t), "nhno", "the letter is for the field after a button, too");
+}
+
 /// What one types with a question open over the canvas is not for the text behind it, wherever one pressed in the question.
 #[test]
 fn nothing_typed_in_a_dialog_goes_to_the_text_behind_it() {
