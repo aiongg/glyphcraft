@@ -4,6 +4,7 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`add`] | the page that adds letters |
+//! | [`chosen`] | the languages the person chose for each font |
 //! | [`data`] | which letters a set shows, the states, the languages |
 //! | [`grid`] | the middle: letters in sections, laid out once, drawn where one looks |
 //! | [`left`] | the left pane: sets, states, languages |
@@ -14,6 +15,7 @@
 //! command selects.
 
 pub mod add;
+pub mod chosen;
 pub mod data;
 pub mod grid;
 pub mod left;
@@ -30,7 +32,8 @@ use craft::ui::runtime::env::Env;
 use egui::{Align, Key, Layout, Pos2, Response, Ui};
 use serde_json::{Value, json};
 
-use self::data::{Known, MAX_FOLLOWED, Set, Showing, Sort, Wish};
+use self::chosen::Chosen;
+use self::data::{Known, Set, Showing, Sort, Wish};
 use self::grid::{Caption, Grid, Hit, How, SIZES, Style};
 use super::kit::{self, Hint};
 use super::shared::letters::LetterWords;
@@ -88,7 +91,8 @@ craft::ui::words! {
         changed_on: "glyphcraftGlyphs.changedOn" = "Changed on {day}";
         off: "glyphcraftGlyphs.off" = "Not in the files";
         languages: "glyphcraftGlyphs.languages" = "Languages";
-        add_one: "glyphcraftGlyphs.addOne" = "Add one…";
+        all_languages: "glyphcraftGlyphs.allLanguages" = "All languages…";
+        choose_languages: "glyphcraftGlyphs.chooseLanguages" = "Choose languages…";
         lack_count: "glyphcraftGlyphs.lackCount" = "{count} missing";
         // The right pane.
         name: "glyphcraftGlyphs.name" = "Name";
@@ -122,7 +126,7 @@ craft::ui::words! {
         like: "glyphcraftGlyphs.like" = "Show letters like it";
         like_family: "glyphcraftGlyphs.likeFamily" = "With and without accents";
         like_part: "glyphcraftGlyphs.likePart" = "With the same part";
-        like_shape: "glyphcraftGlyphs.likeShape" = "With a related shape";
+        like_shape: "glyphcraftGlyphs.likeShape" = "With a side of the same shape";
         like_alternates: "glyphcraftGlyphs.likeAlternates" = "Its alternates";
         like_width: "glyphcraftGlyphs.likeWidth" = "With the same width";
         like_title: "glyphcraftGlyphs.likeTitle" = "Like {letter}";
@@ -167,8 +171,6 @@ pub const DEF: PlaceDef = PlaceDef {
     make: || Box::new(Glyphs::default()),
 };
 
-/// The languages followed until the person says otherwise, in a font with Latin letters.
-const FOLLOWED: [&str; 4] = ["latin/en", "latin/es", "latin/fr", "latin/de"];
 /// How much one press of a key changes the size.
 const ZOOM: f32 = 1.2;
 /// How many passes the own sets are read again for after something may have changed them: the command that changes them
@@ -181,8 +183,8 @@ pub struct Glyphs {
     pub size: f32,
     pub caption: Caption,
     pub lines: bool,
-    /// The languages the person follows; `None` before they chose any.
-    followed: Option<Vec<String>>,
+    /// The languages the person follows in each font.
+    chosen: Chosen,
     grid: Grid,
     known: Known,
     /// The chosen letters, in the order they were chosen, and the same for asking.
@@ -222,7 +224,7 @@ impl Default for Glyphs {
             size: 80.0,
             caption: Caption::Name,
             lines: false,
-            followed: None,
+            chosen: Chosen::default(),
             grid: Grid::default(),
             known: Known::default(),
             picked: Vec::new(),
@@ -256,13 +258,15 @@ impl Glyphs {
         Style { size: self.size, caption: self.caption, lines: self.lines }
     }
 
-    fn follows(&self, cx: &PlaceCx<'_>) -> Vec<String> {
-        let latin = cx.view.doc.letter('n').is_some() || cx.view.doc.order.entries.is_empty();
-        match &self.followed {
-            Some(list) => list.clone(),
-            None if latin => FOLLOWED.iter().map(|l| (*l).to_string()).collect(),
-            None => Vec::new(),
-        }
+    /// Brings what is known of the font, and the languages shown, in line with it.
+    fn learn(&mut self, cx: &mut PlaceCx<'_>) {
+        let file = cx.old_window().session.active().and_then(|d| d.path.as_ref()).map(|p| p.to_string_lossy().into_owned());
+        self.chosen.show(cx.view.doc.id, file);
+        let shown = match &self.show.set {
+            Set::Language(key) => Some(key.as_str()),
+            _ => None,
+        };
+        self.known.refresh(cx, self.chosen.languages(), shown);
     }
 
     /// Shows `set`; what was searched for goes.
@@ -667,7 +671,7 @@ impl Place for Glyphs {
                 }
                 Set::Language(key) => {
                     if kit::button(ui, words.unfollow.as_str(), false, true).clicked() {
-                        self.set_followed(&key, false, cx);
+                        self.set_followed(&key, false);
                     }
                 }
                 _ => {}
@@ -696,8 +700,7 @@ impl Place for Glyphs {
         if !self.stand_in(cx) {
             return;
         }
-        let followed = self.follows(cx);
-        self.known.refresh(cx, &followed);
+        self.learn(cx);
         let dialog = ui.ctx().memory(|m| m.top_modal_layer().is_some());
         if std::mem::replace(&mut self.dialog, dialog) && !dialog {
             self.own_due = OWN_DUE;
@@ -842,7 +845,7 @@ impl Place for Glyphs {
             Caption::None => "none",
         };
         let width = self.show.sort == Sort::Width;
-        json!({ "size": self.size, "caption": caption, "byWidth": width, "beside": self.show.beside, "lines": self.lines, "followed": self.followed })
+        json!({ "size": self.size, "caption": caption, "byWidth": width, "beside": self.show.beside, "lines": self.lines, "languages": self.chosen.save() })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -860,8 +863,7 @@ impl Place for Glyphs {
         self.show.sort = if on("byWidth") { Sort::Width } else { Sort::Alphabet };
         self.show.beside = on("beside");
         self.lines = on("lines");
-        let followed = state.get("followed").and_then(Value::as_array);
-        self.followed = followed.map(|l| l.iter().filter_map(Value::as_str).take(MAX_FOLLOWED).map(str::to_string).collect());
+        self.chosen.restore(state.get("languages"));
     }
 
     fn points_itself(&self) -> bool {
