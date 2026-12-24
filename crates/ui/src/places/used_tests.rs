@@ -746,6 +746,7 @@ fn delete_on_the_canvas_beside_a_panel_that_came_out_of_its_icon() {
     hold(&mut t, true);
     key(&mut t, "Delete", json!({}));
     t.frames(2);
+    assert!(popups(&t) > 0, "Palettes stays open");
     assert_eq!(shapes(&t)[0], 0);
 }
 
