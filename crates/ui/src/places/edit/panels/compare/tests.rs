@@ -337,7 +337,7 @@ fn the_list_and_the_overlay_follow_the_font() {
         .edit("a name, a pair and a glyph", |font| {
             font.family_name = "Harbor".into();
             Arc::make_mut(&mut font.kerning).ltr.set(&master, "n", "o", -40.0);
-            font.add_glyph("p", vec![0x70], 500.0)?;
+            font.add_glyph("q", vec![0x71], 500.0)?;
             Ok(())
         })
         .unwrap();
