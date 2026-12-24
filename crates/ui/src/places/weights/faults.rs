@@ -1,9 +1,9 @@
 //! Letters whose drawings do not blend, and letters that blend and may still turn between them: found a few at a time
 //! while the place shows, with what is wrong and what puts it right.
 //!
-//! The engine says which drawings cannot blend, where shapes stand in another order, where a path begins at another
-//! point, and which point is smooth in the drawings and breaks between them. [`Rule`] parts the letters to repair from
-//! those to look at, as the panel Checks does.
+//! The engine says why the drawings don't match, which one is at fault and what repairs it (`causes` in the reply of
+//! `interpolation.checkCompatibility`), and which point is smooth in the drawings and breaks between them. [`Rule`] parts
+//! the letters to repair from those to look at, as the panel Checks does, where the engine does not say it.
 
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
@@ -11,11 +11,12 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::interp::instance::is_drawn;
-use glyphcraft_model::{Font, Glyph, Layer, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, Path, Shape};
 use serde_json::{Value, json};
 
 use super::WeightsWords;
 use super::axis::Axis;
+use super::edit::{batch, step};
 use crate::places::PlaceCx;
 use crate::places::edit::checks::blending;
 use crate::places::edit::checks::found::{Grade, Writing};
@@ -40,14 +41,12 @@ pub enum What {
     Shapes(u64, u64),
     /// Built of other letters, or drawn here and built there.
     Parts,
-    /// The same shapes in another order, or beginning elsewhere, so that they do not even match in number: the engine
-    /// calls the letter matchable.
-    Mixed,
-    /// The same shapes in another order: the order that fits.
-    Order(Vec<usize>),
-    /// A path begins at another point: the shape, whether it runs the other way, and the node it should begin at once it
-    /// runs the same way.
-    Start { shape: usize, reverse: bool, node: Option<usize> },
+    /// The same shapes in another order.
+    Order,
+    /// A path runs the other way.
+    Direction,
+    /// A path begins at another point.
+    Start,
     /// An anchor only some drawings have, or another number of anchors.
     Anchors(Option<String>),
     /// A point that is smooth in the drawings and breaks between them.
@@ -63,9 +62,9 @@ impl What {
             What::Points => "check.variations.nodeCount",
             What::Undrawn | What::Shapes(..) => "check.variations.pathCount",
             What::Parts => "check.variations.componentMismatch",
-            What::Types | What::Mixed => "check.variations.nodeTypeMismatch",
-            What::Order(_) => "check.variations.contourOrder",
-            What::Start { .. } => "check.variations.wrongStartPoint",
+            What::Types => "check.variations.nodeTypeMismatch",
+            What::Order => "check.variations.contourOrder",
+            What::Start | What::Direction => "check.variations.wrongStartPoint",
             What::Anchors(_) => "check.variations.anchorMismatch",
             What::Kink(_) => "check.variations.kink",
             What::Said(_) => return None,
@@ -91,6 +90,13 @@ impl Rule {
         let severity = self.0.get(check).copied().unwrap_or(Severity::Fail);
         // How the files are written is no matter of these checks.
         Grade::of(check, severity == Severity::Fail, Writing::default()) == Grade::Detail
+    }
+}
+
+impl Rule {
+    /// [`Rule::blends`] for a fault, of which the engine may have said it.
+    fn blend(&self, fault: &Fault) -> bool {
+        fault.stops.map_or_else(|| self.blends(&fault.what), |stops| !stops)
     }
 }
 
@@ -121,14 +127,25 @@ pub struct Fault {
     /// The drawing that differs, and the one it differs from: layer ids. Empty when the engine names none.
     pub layer: String,
     pub against: String,
+    /// No more drawings are like the other one than like this one, so either may be the wrong one.
+    pub either: bool,
+    /// The path it is about: its place among the shapes of the drawing that differs.
+    pub shape: Option<usize>,
     /// The place of the fault in the drawing that differs.
     pub at: Option<(f64, f64)>,
+    /// Whether it keeps the drawings from blending, where the engine says so.
+    stops: Option<bool>,
+    /// The commands that put it right with the points it has; none when somebody has to draw.
+    steps: Vec<Value>,
+    /// One order for the shapes and first points of all drawings puts the letter right.
+    matchable: bool,
 }
 
 impl Fault {
-    /// Whether the drawing has to begin again from the others ([`super::again`]): no order or first point puts it right.
+    /// Whether the drawing has to begin again from the others ([`super::again`]): nothing it holds puts it right.
     pub fn begins_again(&self) -> bool {
-        matches!(self.what, What::Undrawn | What::Points | What::Types | What::Shapes(..) | What::Parts) && !self.layer.is_empty()
+        let drawn_anew = matches!(self.what, What::Undrawn | What::Points | What::Types | What::Shapes(..) | What::Parts);
+        drawn_anew && !self.layer.is_empty() && self.steps.is_empty()
     }
 
     /// The fault as the drawing `held` of `glyph` has it, where that one is not drawn either: the engine names one of them.
@@ -137,40 +154,33 @@ impl Fault {
         Some(Fault { layer: own.id.clone(), ..self.clone() })
     }
 
-    /// The steps that put it right with the points it has, one after the other; none when it has to begin again or
-    /// somebody has to draw.
-    fn steps(&self, glyph: &str) -> Vec<(&'static str, Value)> {
-        let layer = &self.layer;
-        match &self.what {
-            What::Order(order) => vec![("glyph.setShapeOrder", json!({ "glyph": glyph, "layer": layer, "order": order }))],
-            What::Start { shape, reverse, node: Some(node) } => {
-                let turn = ("path.reverseContours", json!({ "glyph": glyph, "layer": layer, "shapes": [shape] }));
-                let begin = ("path.makeNodeFirst", json!({ "glyph": glyph, "layer": layer, "point": [shape, node] }));
-                reverse.then_some(turn).into_iter().chain([begin]).collect()
-            }
-            // All drawings of the letter at once, as the button for several letters does it.
-            What::Mixed => vec![("audit.fix", blending::call([&Arc::<str>::from(glyph)]))],
-            _ => Vec::new(),
+    /// One order for the shapes and first points of all drawings puts the letter right.
+    pub fn is_matchable(&self) -> bool {
+        self.matchable
+    }
+
+    /// The path it is about.
+    pub fn path<'g>(&self, glyph: &'g Glyph) -> Option<&'g Path> {
+        match layer(glyph, &self.layer)?.shapes.get(self.shape?)? {
+            Shape::Path(path) => Some(path),
+            _ => None,
         }
     }
 
-    /// What the repair is called, on its button and as an undo step.
+    /// What the repair is called as an undo step.
     pub fn label<'w>(&self, words: &'w WeightsWords) -> &'w str {
         match self.what {
-            What::Start { .. } => words.repair_start.as_str(),
-            What::Order(_) | What::Mixed => words.repair_order.as_str(),
+            What::Start => words.repair_start.as_str(),
+            What::Order => words.repair_order.as_str(),
+            What::Direction => words.repair_direction.as_str(),
+            What::Parts if !self.steps.is_empty() => words.repair_parts.as_str(),
             _ => words.repair_again.as_str(),
         }
     }
 
     /// Puts it right with the points it has, in one undo step.
-    pub fn repair(&self, glyph: &str, words: &WeightsWords) -> Option<CommandRef> {
-        let mut steps = self.steps(glyph);
-        if steps.len() > 1 {
-            let steps: Vec<Value> = steps.iter().map(|(command, params)| json!({ "command": command, "params": params })).collect();
-            return Some(CommandRef::with_params("command.batch", json!({ "label": self.label(words), "steps": steps })));
-        }
-        steps.pop().map(|(id, params)| CommandRef::with_params(id, params))
+    pub fn repair(&self, words: &WeightsWords) -> Option<CommandRef> {
+        (!self.steps.is_empty()).then(|| batch(self.label(words), self.steps.clone()))
     }
 
     /// Where on the axis of the row of weights it shows most: at the kink, else halfway between the two drawings. `None`
@@ -217,7 +227,7 @@ impl Faults {
 
     /// Whether the letter blends all the same, for a fault [`Faults::of`] gave.
     pub fn blends(&self, fault: &Fault) -> bool {
-        self.rule.as_ref().is_some_and(|rule| rule.blends(&fault.what))
+        self.rule.as_ref().is_some_and(|rule| rule.blend(fault))
     }
 
     pub fn of(&self, name: &str) -> Option<Rc<Fault>> {
@@ -242,7 +252,7 @@ impl Faults {
 
     /// The letters to repair that blend once their shapes and first points stand in one order.
     pub fn matchable(&self) -> Vec<Arc<str>> {
-        let mixed = |name: &&Arc<str>| self.of(name).is_some_and(|fault| fault.what == What::Mixed);
+        let mixed = |name: &&Arc<str>| self.of(name).is_some_and(|fault| fault.matchable);
         self.bad.iter().filter(mixed).cloned().collect()
     }
 
@@ -371,13 +381,16 @@ pub fn of_one(cx: &mut PlaceCx<'_>, glyph: &Arc<Glyph>) -> Vec<Fault> {
     };
     let rule = Rule::read(cx);
     let mixed = matchable(&reply, &glyph.name);
-    let mut out: Vec<Fault> = Vec::new();
-    for key in ["mismatches", "crossings", "starts"] {
-        let told = reply.pointer("/glyphs/0").and_then(|report| report.get(key)).and_then(Value::as_array);
-        for one in told.into_iter().flatten().take(MAX_TOLD) {
+    let report = reply.pointer("/glyphs/0");
+    let told = |key: &str| report.and_then(|report| report.get(key)).and_then(Value::as_array).into_iter().flatten().take(MAX_TOLD);
+    let causes = told("causes").filter_map(|cause| of_cause(glyph, cause, report?, mixed));
+    let mut out: Vec<Fault> = causes.filter(|fault| !rule.blend(fault)).collect();
+    // The causes are those of the masters; drawings that take their place at some weights are compared among themselves.
+    for key in ["mismatches", "crossings"] {
+        for one in told(key) {
             if let Some(fault) = read(glyph, &json!({ key: [one] }), mixed)
-                && !rule.blends(&fault.what)
-                && out.iter().all(|f| f.layer != fault.layer)
+                && !rule.blend(&fault)
+                && out.iter().all(|f| f.layer != fault.layer && f.layer != fault.against)
             {
                 out.push(fault);
             }
@@ -420,12 +433,70 @@ fn of_order(mismatch: &Value) -> bool {
     matches!(kind, Some("nodeCount" | "segmentType" | "shapeKind" | "componentGlyph"))
 }
 
-/// The first fault in the engine's report on a letter; of one that is `matchable` the first that this repairs.
+fn text(v: &Value, key: &str) -> String {
+    v.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
+}
+
+fn index(v: &Value, key: &str) -> Option<usize> {
+    v.get(key).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok())
+}
+
+/// Where a path starts, for its place on the canvas.
+fn begins(shape: &Shape) -> Option<(f64, f64)> {
+    if let Shape::Path(path) = shape { path.nodes.get(path.start()).map(|n| (n.x, n.y)) } else { None }
+}
+
+/// The place of the mismatch `m` in the drawing `id`.
+fn place_of(glyph: &Glyph, m: &Value, id: &str) -> Option<(f64, f64)> {
+    let shape = index(m, "shape")?;
+    let Shape::Path(path) = outline(layer(glyph, id)?).nth(shape)? else { return None };
+    // `node` counts in the path of `layerA`.
+    let there = index(m, "node").and_then(|node| match outline(layer(glyph, &text(m, "layerA"))?).nth(shape)? {
+        Shape::Path(own) => own.counterpart(node, path),
+        _ => None,
+    });
+    path.nodes.get(there.unwrap_or_else(|| path.start())).map(|n| (n.x, n.y))
+}
+
+/// A cause of the engine's report on a letter, of which it says as well whether the letter is `matchable`.
+fn of_cause(glyph: &Glyph, cause: &Value, report: &Value, matchable: bool) -> Option<Fault> {
+    let (id, against) = (text(cause, "layer"), text(cause, "against"));
+    let count = |key: &str| cause.get(key).and_then(Value::as_u64).unwrap_or_default();
+    let name = || cause.get("name").and_then(Value::as_str).map(str::to_string);
+    let what = match cause.get("cause").and_then(Value::as_str)? {
+        "empty" => What::Undrawn,
+        "kinds" | "components" => What::Parts,
+        "paths" => What::Shapes(count("count"), count("others")),
+        "order" => What::Order,
+        "nodes" => What::Points,
+        "types" => What::Types,
+        "direction" => What::Direction,
+        "start" => What::Start,
+        "anchors" => What::Anchors(name()),
+        _ => What::Said(text(cause, "message")),
+    };
+    let shape = index(cause, "shape");
+    let is = |m: &&Value| [text(m, "layerA"), text(m, "layerB")].contains(&id) && index(m, "shape") == shape;
+    let exact = report.get("mismatches").and_then(Value::as_array).and_then(|told| told.iter().find(is));
+    let exact = exact.filter(|_| matches!(what, What::Points | What::Types)).and_then(|m| place_of(glyph, m, &id));
+    let at = exact.or_else(|| begins(layer(glyph, &id)?.shapes.get(shape?)?));
+    // An empty drawing begins as the others blend there, which is more than a copy of one of them.
+    let steps = cause.get("repair").and_then(Value::as_array).filter(|_| what != What::Undrawn).cloned().unwrap_or_default();
+    // Anchors keep nothing from being calculated, and are missing in what is.
+    let stops = cause.get("stops").and_then(Value::as_bool).filter(|_| !matches!(what, What::Anchors(_)));
+    let matchable = matchable && stops == Some(true) && !steps.is_empty();
+    let either = cause.get("majority") == Some(&Value::Bool(false));
+    Some(Fault { what, layer: id, against, either, shape, at, stops, steps, matchable })
+}
+
+/// The first fault in the engine's report on a letter that is `matchable` or not: the first cause, else what it says of
+/// drawings that are not compared for their cause.
 fn read(glyph: &Glyph, report: &Value, matchable: bool) -> Option<Fault> {
     let first = |key: &str| report.get(key).and_then(Value::as_array).and_then(|a| a.first());
-    let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    if let Some(cause) = first("causes") {
+        return of_cause(glyph, cause, report, matchable);
+    }
     let count = |v: &Value, key: &str| v.get(key).and_then(Value::as_u64);
-    let index = |v: &Value, key: &str| count(v, key).and_then(|n| usize::try_from(n).ok());
     let told = report.get("mismatches").and_then(Value::as_array);
     let mixed = told.filter(|_| matchable).and_then(|told| told.iter().find(|m| of_order(m)));
     if let Some(m) = mixed.or_else(|| first("mismatches")) {
@@ -437,22 +508,13 @@ fn read(glyph: &Glyph, report: &Value, matchable: bool) -> Option<Fault> {
         {
             std::mem::swap(&mut against, &mut id);
         }
-        let at = index(m, "shape").and_then(|shape| {
-            let Shape::Path(path) = outline(layer(glyph, &id)?).nth(shape)? else { return None };
-            // `node` counts in the path of `layerA`.
-            let there = index(m, "node").and_then(|node| match outline(layer(glyph, &text(m, "layerA"))?).nth(shape)? {
-                Shape::Path(own) => own.counterpart(node, path),
-                _ => None,
-            });
-            let node = path.nodes.get(there.unwrap_or_else(|| path.start()))?;
-            Some((node.x, node.y))
-        });
+        let at = place_of(glyph, m, &id);
         let what = match text(m, "kind").as_str() {
             "shapeCount" => match shapes.unwrap_or_default() {
                 (0, _) | (_, 0) => What::Undrawn,
                 (own, others) => What::Shapes(own, others),
             },
-            _ if mixed.is_some() => What::Mixed,
+            _ if mixed.is_some() => What::Order,
             "nodeCount" => What::Points,
             "segmentType" => What::Types,
             "shapeKind" | "componentGlyph" => What::Parts,
@@ -460,32 +522,30 @@ fn read(glyph: &Glyph, report: &Value, matchable: bool) -> Option<Fault> {
             "anchorCount" => What::Anchors(None),
             _ => What::Said(text(m, "message")),
         };
-        return Some(Fault { what, layer: id, against, at });
+        // All drawings of the letter at once, as the button for several letters does it.
+        let steps = mixed.map(|_| step("audit.fix", blending::call([&Arc::<str>::from(glyph.name.as_str())]))).into_iter().collect();
+        let stops = mixed.map(|_| true);
+        return Some(Fault { what, layer: id, against, either: true, shape: None, at, stops, steps, matchable: mixed.is_some() });
     }
-    // Where a path starts, for its place on the canvas.
-    let begins = |path: &Shape| if let Shape::Path(path) = path { path.nodes.get(path.start()).map(|n| (n.x, n.y)) } else { None };
-    let Some(c) = first("crossings") else {
-        let s = first("starts")?;
-        let (id, shape) = (text(s, "layerB"), index(s, "shape")?);
-        let at = layer(glyph, &id).and_then(|l| l.shapes.get(shape)).and_then(begins);
-        let what = What::Start { shape, reverse: s.get("reverse").and_then(Value::as_bool).unwrap_or_default(), node: index(s, "node") };
-        return Some(Fault { what, layer: id, against: text(s, "layerA"), at });
-    };
-    let order: Vec<usize> = c.get("order")?.as_array()?.iter().filter_map(|v| v.as_u64().and_then(|n| usize::try_from(n).ok())).collect();
+    let c = first("crossings")?;
     let id = text(c, "layerB");
-    let at = index(c, "shapeB").and_then(|shape| outline(layer(glyph, &id)?).nth(shape)).and_then(begins);
-    Some(Fault { what: What::Order(order), layer: id, against: text(c, "layerA"), at })
+    let shape = index(c, "shapeB");
+    let at = shape.and_then(|shape| outline(layer(glyph, &id)?).nth(shape)).and_then(begins);
+    let order = json!({ "glyph": glyph.name, "layer": id, "order": c.get("order")?, "matchLayers": false });
+    let steps = vec![step("glyph.setShapeOrder", order)];
+    Some(Fault { what: What::Order, layer: id, against: text(c, "layerA"), either: false, shape: None, at, stops: None, steps, matchable: false })
 }
 
 /// The worst of the kinks the engine tells of one letter.
 fn kink(font: &Font, told: &Value) -> Option<Fault> {
     let number = |k: &Value, key: &str| k.get(key).and_then(Value::as_f64);
-    let index = |k: &Value, key: &str| k.get(key).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok());
     let turn = |k: &Value| number(k, "angle").unwrap_or_default();
     let worst = told.get("kinks")?.as_array()?.iter().max_by(|a, b| turn(a).total_cmp(&turn(b)))?;
     let layer = |i: usize| worst.get("layers").and_then(|l| l.get(i)).and_then(Value::as_str).map(str::to_string);
     let place = worst.get("location")?;
     let location = font.axes.iter().map(|a| number(place, &a.tag)).collect::<Option<Vec<f64>>>()?;
     let kink = Kink { shape: index(worst, "shape")?, node: index(worst, "node")?, angle: turn(worst), location, between: (layer(0)?, layer(1)?) };
-    Some(Fault { what: What::Kink(kink), layer: String::new(), against: String::new(), at: number(worst, "x").zip(number(worst, "y")) })
+    let at = number(worst, "x").zip(number(worst, "y"));
+    let (layer, against) = (String::new(), String::new());
+    Some(Fault { what: What::Kink(kink), layer, against, either: false, shape: None, at, stops: None, steps: Vec::new(), matchable: false })
 }

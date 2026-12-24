@@ -45,9 +45,9 @@ pub fn tell(words: &WeightsWords, doc: &Doc, fault: &Fault) -> String {
         What::Points | What::Types => say(words.fault_points.as_str()),
         What::Shapes(own, others) => fill(&fill(&say(words.fault_shapes.as_str()), "count", &own.to_string()), "others", &others.to_string()),
         What::Parts => say(words.fault_parts.as_str()),
-        What::Mixed | What::Order(_) => say(words.fault_order.as_str()),
-        What::Start { reverse: true, .. } => say(words.fault_reverse.as_str()),
-        What::Start { .. } => say(words.fault_start.as_str()),
+        What::Order => say(words.fault_order.as_str()),
+        What::Direction => say(words.fault_reverse.as_str()),
+        What::Start => say(words.fault_start.as_str()),
         What::Anchors(Some(anchor)) => fill(words.fault_anchor.as_str(), "anchor", anchor),
         What::Anchors(None) => say(words.fault_anchors.as_str()),
         What::Kink(kink) => {
