@@ -8,7 +8,12 @@ The first cut has Start, Glyphs, Draw, Space, Kern, Weights, Features, Proof and
 Glyphs, and stands in the bar when one adds it there. Compare is reached from Search, Release and the menu row Compare
 and Merge Version…. The commands of the menus stay
 reachable through the font menu and Search (Ctrl K). The font menu (`frame/font_menu.rs`, F10) holds every menu as a
-submenu; on the Mac, where they are at the top of the screen (`app/native_menu.rs`), it holds the open fonts and File.
+submenu. On the Mac, where they are at the top of the screen (`app/native_menu.rs`), it lists the open fonts and projects;
+with one of them open the name is plain words.
+
+The panes go off and on together with the button in the bar, `\` and Window › Palette, and one by one with View › Left
+Pane and Right Pane, which are greyed out in a place without that pane. View › Reset Window puts the window back to how
+it starts and stays in the place (`frame/pane_switches.rs`).
 
 ## Build a place
 
@@ -136,4 +141,4 @@ are the one exception, decided by the owner; keep it.
   glyph, selection, tool and gesture in one value per slot.
 - **Draw edits drawings.** At a weight between two it goes to the drawing that weight takes most from, and says so.
 - **A second place beside the first** and arrangements kept under a name exist as data (`frame/arrange.rs`,
-  `places.go {second}`, `places.arrange`), without controls in the window.
+  `places.go {second}`, `places.arrange`), without controls in the window. Search finds the kept ones.
