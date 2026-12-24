@@ -167,7 +167,7 @@ impl Draw {
             Peek::Saved => {
                 let held = Arc::clone(&cx.focus.glyph);
                 let now = cx.view.doc.font.glyph(&held).cloned();
-                let was = cx.old_window().session.active().and_then(|d| d.saved.glyph(&held).cloned());
+                let was = cx.saved_font().and_then(|saved| saved.glyph(&held).cloned());
                 let differs = now.zip(was).is_some_and(|(now, was)| !Arc::ptr_eq(&now, &was));
                 self.behind.saved = differs && !self.behind.saved;
                 self.behind.version = None;

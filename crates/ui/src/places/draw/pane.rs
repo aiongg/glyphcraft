@@ -683,7 +683,7 @@ impl Draw {
         let held = Arc::clone(&cx.focus.glyph);
         let doc = Rc::clone(&cx.view.doc);
         let Some(master) = cx.view.weight().and_then(|w| w.drawn.clone()) else { return };
-        let saved = cx.old_window().session.active().map(|d| Arc::clone(&d.saved));
+        let saved = cx.saved_font();
         let saved = saved.filter(|font| font.glyph(&held).is_some_and(|was| !Arc::ptr_eq(was, glyph)));
         let kept: Vec<(String, String)> = glyph
             .layers

@@ -106,7 +106,7 @@ impl Behind {
         let line = Some(Stroke::new(1.25, look.bad));
         if self.saved
             && let Some(master) = &master
-            && let Some(saved) = cx.old_window().session.active().map(|d| Arc::clone(&d.saved))
+            && let Some(saved) = cx.saved_font()
             && let Some(drawn) = self.outline(&saved, &held, master)
         {
             out.push(Thing { drawn, by: 0.0, fill: None, line });
