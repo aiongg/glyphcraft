@@ -206,6 +206,10 @@ lists of phrases are in Pairs & Phrases, under Window › More.
   the canvas and has the same glyphs in a grid, with those of other groups whose side looks the same; the list beside it is
   the panel's. While it is open it has the keys (`Edit::large_groups`). Glyphs are dragged from both onto a row of the
   list, with their accented forms unless Alt is held. What becomes of their kerning is in `groups.rs` (`moved`).
+  *Overlay* draws the members over each other at the side they share, red where one differs by more than groups from
+  shapes allow, and *Pairs* has what the group is kerned with, its exceptions, and a field for every value.
+  Delete Group, Join Groups and Groups from Shapes are dialogs (`Kern::group_dialogs`). Each asks the engine what would
+  become of the font (`apply: false`) and changes nothing before its button is pressed.
 - *Collisions* (`sheet.rs`) draws the pairs that get the kerning of the held pair, the closest first and those that touch in
   red. Two letters whose groups are kerned well can still collide when one has an accent; this is where one sees it. A
   press holds the pair with Kerning on, and Properties makes an exception of it. A brings the tab in front. Of large groups
