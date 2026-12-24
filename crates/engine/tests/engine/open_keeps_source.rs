@@ -336,3 +336,31 @@ fn a_compiled_font_keeps_its_composites_as_drawn() {
         assert_eq!(placed(&s, "dotminus"), (width, dot.to_vec()), "anchors {anchors}");
     }
 }
+
+/// Commands about a master leave every part where the file puts it, in a UFO, which says nothing of alignment, and in a
+/// .glyphs file whose parts stand elsewhere than alignment would put them.
+#[test]
+fn commands_about_a_master_move_no_part() {
+    for file in ["Kept.designspace", "Kept.glyphs"] {
+        let path = saved("open-keeps-masters", file);
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({ "path": path }));
+        let first = s.font().unwrap().masters[0].id.clone();
+        let parts = |s: &Session| -> Vec<Layer> {
+            let layer = |name: &str| s.font().unwrap().glyph(name).unwrap().layers.iter().find(|l| l.id == first).unwrap().clone();
+            ["equal", "uni04D2", "uni2238"].map(layer).to_vec()
+        };
+        let before = parts(&s);
+        let copy = run(&mut s, "font.master.duplicate", json!({"masters": [0]}))["masters"][0]["id"].clone();
+        assert_eq!(parts(&s), before, "{file}: duplicated");
+        for (command, params) in [
+            ("font.master.set", json!({"masters": [first], "name": "Other"})),
+            ("font.master.set", json!({"masters": [first], "metrics": {"x-height": {"position": 512}}})),
+            ("font.master.reorder", json!({"masters": [copy], "toIndex": 0})),
+            ("font.master.remove", json!({"masters": [copy]})),
+        ] {
+            run(&mut s, command, params.clone());
+            assert_eq!(parts(&s), before, "{file}: {command} {params}");
+        }
+    }
+}
