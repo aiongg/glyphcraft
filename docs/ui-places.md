@@ -135,8 +135,10 @@ the pages; a mark stands at a page with something open.
     with the arrangements they must fit into the 1 MB of the settings file.
   - A part that is too large costs only itself. Marks drop the oldest, lists of texts leave out what does not fit, and
     of anything else the last value that fitted stays. The window says so once, except for marks.
-  - When both sides of the window have the part, the rule says what is kept: marks and texts are joined, of anything else
-    the side that changed last counts.
+  - When both sides of the window have the part, the rule says what is kept: marks and texts are joined, lists of
+    entries by name (`Rule::Each`) follow the side that changed the entry last, and of anything else the side that changed
+    it last counts. A place that is made later, on either side, is handed the work as it is then. `work` gives only what
+    somebody set: a default given there would take the place of what the other side has.
 - A name in the record is `<place>.<thing>`. What a font holds there is untrusted: read it with `font_record::get`, which
   checks sizes and depth, and check the rest yourself.
 
