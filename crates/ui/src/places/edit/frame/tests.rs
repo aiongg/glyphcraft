@@ -4,7 +4,7 @@ use craft::behavior::dock::{DockPlacement, DockSide, PanelState, Target};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::places::testing::{chord, found, go, key, press, scroll_to, started};
+use crate::places::testing::{chord, drag, found, go, hover, key, press, rect, scroll_to, started};
 use crate::testing::TestApp;
 use crate::testing::native::NativeApp;
 
@@ -327,4 +327,70 @@ fn close_in_a_floating_panel_closes_the_panel() {
     assert!(t.windows().is_empty());
     assert_eq!(t.app.view.workspace.layout().panel_state(&PanelId::Own("edit.preview")), PanelState::Hidden);
     assert_eq!(t.app.session.documents().len(), 1);
+}
+
+/// The hint of what the pointer rests on at `at`.
+fn hint(t: &mut TestApp, at: egui::Pos2) -> Option<String> {
+    hover(t, at);
+    t.frames(2);
+    craft::ui::contract::tooltip::hovered_hint(&t.frames.ctx).map(|hint| hint.to_string())
+}
+
+/// The divider takes the drag of a press on its lower edge and the header under it the click. Dropped where the divider
+/// can't follow, the header must not keep that press: no control of craft would show hover any more.
+#[test]
+fn the_pointer_finds_controls_after_a_divider_was_dropped_away_from_it() {
+    let mut t = edit();
+    t.frames.screen(vec2(1440.0, 900.0));
+    t.frames(4);
+    let dot = rect(&mut t, "Top").center();
+    assert_eq!(hint(&mut t, dot).as_deref(), Some("Top"));
+    let layers = rect(&mut t, "Layers");
+    // Right of the tab, at the top of the header.
+    let edge = egui::pos2(layers.right() + 60.0, layers.top() + 1.0);
+    drag(&mut t, egui::PointerButton::Primary, edge, edge + vec2(0.0, 420.0));
+    assert!(rect(&mut t, "Layers").top() > layers.top() + 40.0, "the divider moved");
+    let dot = rect(&mut t, "Top").center();
+    assert_eq!(hint(&mut t, dot).as_deref(), Some("Top"));
+}
+
+/// One control of every kind in Transform answers the pointer.
+#[test]
+fn the_controls_of_transform_answer_the_pointer() {
+    let mut t = edit();
+    t.frames.screen(vec2(1440.0, 2400.0));
+    t.frames(4);
+    for name in ["Rotate Clockwise", "Slant Left", "Lock Scale Proportions", "Reference Point"] {
+        let at = rect(&mut t, name).center();
+        assert_eq!(hint(&mut t, at).as_deref(), Some(name));
+    }
+    // Two squares of nine points: the one of Transform stands lower.
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let tops: Vec<f64> = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Top").filter_map(|e| e["rect"][1].as_f64()).collect();
+    assert_eq!(tops.len(), 2, "{all}");
+    let lower = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Top");
+    let lower = lower.max_by(|a, b| a["rect"][1].as_f64().unwrap().total_cmp(&b["rect"][1].as_f64().unwrap())).unwrap();
+    let side = |i: usize| lower["rect"][i].as_f64().unwrap() as f32;
+    let dot = egui::pos2((side(0) + side(2)) / 2.0, (side(1) + side(3)) / 2.0);
+    assert_eq!(hint(&mut t, dot).as_deref(), Some("Top"));
+}
+
+/// Properties opens for each kind of thing with every control at one place.
+#[test]
+fn every_control_of_properties_has_an_id_of_its_own() {
+    use glyphcraft_tools::{Item, Selection};
+    let mut t = edit();
+    let light = t.app.session.font().unwrap().masters[0].id.clone();
+    t.ok("engine.execute", json!({"command": "anchor.add", "params": {"glyph": "n", "layer": light, "name": "top", "x": 100, "y": 500}}));
+    t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": "n", "component": "o"}}));
+    t.frames(4);
+    let part = t.app.session.font().unwrap().glyph("n").unwrap().layers[0].shapes.len() - 1;
+    let path: Vec<Item> = (0..4).map(|node| Item::Point(0, node)).collect();
+    for held in [vec![], vec![Item::Point(0, 0)], path, vec![Item::Shape(part)], vec![Item::Anchor("top".into())]] {
+        t.app.tools.selection = Selection::from_items(held.clone());
+        for _ in 0..5 {
+            t.frame();
+            assert_eq!(crate::places::testing::clashes(&t), [""; 0], "{held:?}");
+        }
+    }
 }
