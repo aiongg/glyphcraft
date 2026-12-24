@@ -576,8 +576,10 @@ fn transform(cx: &ProjectCx<'_>, edit: Option<&Edit>) -> TransformModel {
         None => {
             let targets = edit.and_then(|e| e.targets("transform.scale"));
             let boolean = edit.zip(targets.clone()).map(|(e, mut t)| {
-                t.remove("points");
-                t.remove("shapes");
+                // What is no path takes no part, and never stops the others.
+                for key in ["points", "segments", "shapes", "anchors", "guides", "annotations", "corners"] {
+                    t.remove(key);
+                }
                 if !e.paths.is_empty() {
                     t.insert("shapes".into(), json!(e.paths));
                 }
