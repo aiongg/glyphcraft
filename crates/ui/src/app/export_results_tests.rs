@@ -42,6 +42,7 @@ fn the_window_lists_what_stopped_an_export() {
     assert_eq!((&shown["open"], &shown["rows"][0]["group"]), (&json!(true), &json!("error")), "{shown}");
     assert_eq!((&shown["rows"][0]["subject"], &shown["rows"][0]["reveals"]), (&json!("bad name"), &json!("glyph")), "{shown}");
     assert!(!dir.join("a").exists());
+    assert!(t.app.status.ends_with("nothing was written. Export Results lists 1 problem"), "{}", t.app.status);
     let text = t.app.view.export_results.text(|group| format!("{group:?}"));
     assert!(text.starts_with("Error\n  bad name: ") && text.contains("position 4"), "{text}");
     let tabs = t.app.view.tabs.tabs.len();

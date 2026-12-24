@@ -702,9 +702,10 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
         }
         Err(e) => {
             // What stops an export is listed in its own window, with the glyphs and the code to show.
-            let listed = person && crate::app::export_results::after_error(app, &command, &e);
-            let e = e.to_string();
-            if listed {
+            let listed = if person { crate::app::export_results::after_error(app, &command, &e) } else { None };
+            let in_window = listed.is_some();
+            let e = listed.unwrap_or_else(|| e.to_string());
+            if in_window {
                 if let Some((id, values)) = kept {
                     app.dialogs.remember(id, values);
                 }
