@@ -24,6 +24,7 @@ use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, Path, Shape};
 use serde_json::{Map, Value, json};
 
+use self::guard::{Guard, Harm, Seen};
 use super::audit_config_file;
 use super::audit_services::EngineServices;
 use super::common::components_by_lock;
@@ -69,16 +70,17 @@ const GROUPS: [&str; 18] = [
 ];
 const SCOPES: [&str; 3] = ["source", "binary", "family"];
 /// `audit.outlineFixOrder`, the layer steps `audit.fix` builds calls for, in the order of § 5
-/// "Fix calls" (steps 7 to 33): emptied glyphs and component repairs first, then the outline
-/// clean-up, overlap removal and clean-up again for what the union left, then direction,
-/// extremes, curve type, node types and handles, metric lines, start points, compatibility and
+/// "Fix calls" (steps 7 to 33): emptied glyphs and component repairs first, then direction, since
+/// what a union keeps depends on it, then the outline clean-up, overlap removal, clean-up and
+/// direction again for what those left, then extremes, curve type, node types and handles, metric lines, start points, compatibility and
 /// rounding, and last anchors and widths.
-const FIX_ORDER: [&str; 28] = [
+const FIX_ORDER: [&str; 29] = [
     "clearGlyph",
     "flattenComponents",
     "removeDuplicateComponents",
     "decomposeComponents",
     "realignComponents",
+    "correctPathDirection",
     "closePaths",
     "removeDuplicateContours",
     "eraseOpenCorners",
@@ -137,6 +139,8 @@ const NO_RUN: &str = "no audit has run on this document since it was opened: run
 mod cache;
 mod file_runs;
 mod font_steps;
+mod guard;
+mod ink;
 #[path = "audit_listing.rs"]
 mod listing;
 #[path = "audit_queries.rs"]
@@ -235,7 +239,7 @@ fn run_specs() -> Vec<CommandSpec> {
             "Fix Issues",
             [],
             None,
-            "{results?: [result id] (from the last audit.run; not with the other filters), runId?: id (refused unless that run is still kept for the target), profile?, checks?: [id | prefix*], exclude?, groups?, glyphs?: [names], masters?: [ids], layers?: [ids], minSeverity?, config?, configFile?: path (as for audit.run), safeOnly?: bool = true, fixes?: [fix id] (compiled font files, refused on the open document: a result takes the first of its fixes, its first fix or its alternatives, that the list names, and results with none of them are skipped; default: each result's first fix), dryRun?: bool = false, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", maxResults?: count = 100, target?: \"document\" | path, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} repairs what the selected results report. On a source file (target a path to one) it opens the source, makes the fixes of the open document on it and writes the result to output (default FONT.fixed.EXT; a format by its extension) or over the input with inPlace, each file atomically; when no fix changed it, a named output or outputDir still gets a copy and otherwise nothing is written; and a designspace, whose copy would name the same UFOs, takes inPlace or an output in another format → {output, applied, backups, skipped, planned? (dryRun), losses?: what the output's format leaves out, remaining: the result document of the same checks on the output}. On a compiled font file (target a path) it runs the checks on the file and then, on a copy, the table repairs in this order, each call reading the previous one's output: tables.delete, tables.regenerateKern, tables.recompileCff, tables.recompileLayout, tables.rebuildCmap, tables.cleanNameRecords, tables.cleanInstances, tables.dropAxis (one call per axis), variations.buildHvar, outlines.removeOverlaps (the reported glyphs) and tables.recalculate (the reported table fields); the copy replaces output (default FONT.fixed.EXT, or the input with inPlace) only when every call succeeded, and fixes that edit a source are skipped; with no call to make, only a named output or outputDir is written, as an unchanged copy → {output, applied: [{fix, command, params, checks, result}], skipped, planned? (dryRun), remaining: the result document of the same checks on the output}. On the files of a family (target a list of paths; outputDir or inPlace, not output) each file gets its own table repairs, and syncFamilyValues gives the fonts a result compares the widest vertical metrics and the compared font's underline values through tables.recalculate values; every output replaces its file only when every call on every file succeeded; with outputDir a file with nothing to fix is copied there → {outputs, applied, skipped, planned?, remaining}. On the open document: First each selected Font Info fix runs once, whatever the scope of its findings: font.info.syncVerticalMetrics, font.info.syncVersion, font.instance.syncStyleLinking, font.info.syncFamilyValues, font.info.sortZones, font.info.clearGeneratedFields, font.info.cleanNames and font.instance.cleanUp, in that order (with filters, their checks run on the source and its compiled instances). Then each selected layer (a result of a compiled instance on every master layer of its source glyph), by running edit.delete (empty glyphs), component.flatten, edit.delete (repeated components), component.decompose, component.enableAutomaticAlignment, path.closeOpenPaths, edit.delete (duplicate contours), path.eraseOpenCorners, path.tidyUpPaths, path.removeOverlap, edit.delete (tiny contours), path.correctPathDirection, path.addExtremes, path.addInflections, path.convertToCubic or path.convertToQuadratic, path.toggleNodeType, selection.setPosition (kinked smooth nodes), path.harmonizeNodes, selection.setPosition (almost orthogonal handles), selection.move (points near a metric line), path.makeNodeFirst (start points, then start points that differ between masters), path.roundCoordinates, anchor.remove and anchor.add (repeated anchor names), glyph.setAnchors, spacing.setWidth and glyph.updateMetrics (widths from keys or the compared glyph) and spacing.setWidth (mark widths), in that order, on what the checks report then. The unfixed layer is first copied to a backup layer of its master unless keepOriginal is \"none\". All of it is one undo step. safeOnly skips fixes that change the design and the outline fixes of layers with components; with safeOnly: false a composite that reports overlaps is decomposed and then united. Locked components are not flattened, decomposed or realigned: each is listed in skipped, and the others are repaired. Results on the ignore list are left alone unless `results` names them. A locked glyph, a stale result, a fix audit.fix cannot carry out yet and a step that fails are skipped and left as they were → {applied: [{fix, glyph?, layer?, master?, command, params, checks?, changed?}], backups: [{glyph, layer, backup}], skipped: [{glyph?, layer?, check?, fix?, reason}], planned?: [{fix, glyph?, layer?, master?, command, params, results?, checks?, changed?}] (dryRun), remaining: the result document of the selected checks on the glyphs involved, and of the Font Info fixes' checks on the whole font, with each selected check that was not run again as skipped}",
+            "{results?: [result id] (from the last audit.run; not with the other filters), runId?: id (refused unless that run is still kept for the target), profile?, checks?: [id | prefix*], exclude?, groups?, glyphs?: [names], masters?: [ids], layers?: [ids], minSeverity?, config?, configFile?: path (as for audit.run), safeOnly?: bool = true, fixes?: [fix id] (compiled font files, refused on the open document: a result takes the first of its fixes, its first fix or its alternatives, that the list names, and results with none of them are skipped; default: each result's first fix), dryRun?: bool = false, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", maxResults?: count = 100, target?: \"document\" | path, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} repairs what the selected results report. On a source file (target a path to one) it opens the source, makes the fixes of the open document on it and writes the result to output (default FONT.fixed.EXT; a format by its extension) or over the input with inPlace, each file atomically; when no fix changed it, a named output or outputDir still gets a copy and otherwise nothing is written; and a designspace, whose copy would name the same UFOs, takes inPlace or an output in another format → {output, applied, backups, skipped, planned? (dryRun), losses?: what the output's format leaves out, remaining: the result document of the same checks on the output}. On a compiled font file (target a path) it runs the checks on the file and then, on a copy, the table repairs in this order, each call reading the previous one's output: tables.delete, tables.regenerateKern, tables.recompileCff, tables.recompileLayout, tables.rebuildCmap, tables.cleanNameRecords, tables.cleanInstances, tables.dropAxis (one call per axis), variations.buildHvar, outlines.removeOverlaps (the reported glyphs) and tables.recalculate (the reported table fields); the copy replaces output (default FONT.fixed.EXT, or the input with inPlace) only when every call succeeded, and fixes that edit a source are skipped; with no call to make, only a named output or outputDir is written, as an unchanged copy → {output, applied: [{fix, command, params, checks, result}], skipped, planned? (dryRun), remaining: the result document of the same checks on the output}. On the files of a family (target a list of paths; outputDir or inPlace, not output) each file gets its own table repairs, and syncFamilyValues gives the fonts a result compares the widest vertical metrics and the compared font's underline values through tables.recalculate values; every output replaces its file only when every call on every file succeeded; with outputDir a file with nothing to fix is copied there → {outputs, applied, skipped, planned?, remaining}. On the open document: First each selected Font Info fix runs once, whatever the scope of its findings: font.info.syncVerticalMetrics, font.info.syncVersion, font.instance.syncStyleLinking, font.info.syncFamilyValues, font.info.sortZones, font.info.clearGeneratedFields, font.info.cleanNames and font.instance.cleanUp, in that order (with filters, their checks run on the source and its compiled instances). Then each selected layer (a result of a compiled instance on every master layer of its source glyph), by running edit.delete (empty glyphs), component.flatten, edit.delete (repeated components), component.decompose, component.enableAutomaticAlignment, path.reverseContours (paths that run the wrong way), path.closeOpenPaths, edit.delete (duplicate contours), path.eraseOpenCorners, path.tidyUpPaths, path.removeOverlap, edit.delete (tiny contours), path.reverseContours again, path.addExtremes, path.addInflections, path.convertToCubic or path.convertToQuadratic, path.toggleNodeType, selection.setPosition (kinked smooth nodes), path.harmonizeNodes, selection.setPosition (almost orthogonal handles), selection.move (points near a metric line), path.makeNodeFirst (start points, then start points that differ between masters), path.roundCoordinates, anchor.remove and anchor.add (repeated anchor names), glyph.setAnchors, spacing.setWidth and glyph.updateMetrics (widths from keys or the compared glyph) and spacing.setWidth (mark widths), in that order, on what the checks report then. The unfixed layer is first copied to a backup layer of its master unless keepOriginal is \"none\". All of it is one undo step. safeOnly skips fixes that change the design and the outline fixes of layers with components; with safeOnly: false a composite that reports overlaps is decomposed and then united. Locked components are not flattened, decomposed or realigned: each is listed in skipped, and the others are repaired. Results on the ignore list are left alone unless `results` names them. A step is taken back when it leaves more faults than there were, when the masters would no longer interpolate or, with safeOnly, when the glyph would show another shape (a contour turned to its right direction may change what shows); with safeOnly the steps run again until nothing changes, at most four times. A locked glyph, a stale result, a fix audit.fix cannot carry out yet and a step that fails are skipped and left as they were → {applied: [{fix, glyph?, layer?, master?, command, params, checks?, changed?}], backups: [{glyph, layer, backup}], skipped: [{glyph?, layer?, check?, fix?, reason, takenBack?: \"faults\" | \"shape\" | \"blending\"}], planned?: [{fix, glyph?, layer?, master?, command, params, results?, checks?, changed?}] (dryRun), remaining: the result document of the selected checks on the glyphs involved, and of the Font Info fixes' checks on the whole font, with each selected check that was not run again as skipped}",
             always,
             fix
         )
@@ -1929,6 +1933,8 @@ struct Group {
     /// The findings of the selected binary and family checks about this layer's glyph, which
     /// `audit.fix` cannot check again layer by layer.
     outside: Vec<Finding>,
+    /// The checks with a result on this layer that is on the ignore list.
+    ignored: BTreeSet<&'static str>,
 }
 
 /// The groups of a call, by glyph and layer index.
@@ -1941,6 +1947,7 @@ fn group_at<'g>(groups: &'g mut Groups, gi: usize, li: usize, glyph: &str, layer
         master: layer.master.clone(),
         checks: BTreeSet::new(),
         outside: Vec::new(),
+        ignored: BTreeSet::new(),
     })
 }
 
@@ -2077,6 +2084,14 @@ impl FixReport {
         m.insert("reason".into(), json!(reason.into()));
         self.skipped.push(Value::Object(m));
     }
+
+    /// Lists a fix that was made and undone.
+    fn take_back(&mut self, glyph: &str, check: &str, fix: &str, harm: Harm) {
+        self.skip(Some(glyph), None, Some(check), Some(fix), harm.reason());
+        if let Some(Value::Object(entry)) = self.skipped.last_mut() {
+            entry.insert("takenBack".into(), json!(harm.id()));
+        }
+    }
 }
 
 /// The selection keys `results` cannot be combined with.
@@ -2170,13 +2185,17 @@ fn fix(s: &mut Session, v: &Value) -> Result<Value> {
     s.one_step(FIX_LABEL, |s| {
         fix_info(s, &info, &how, &mut report)?;
         font_steps::run_steps(s, &run, &steps, &font_steps::DATA_STEPS, &how, &mut report)?;
-        for group in &groups {
-            fix_layer(s, &run, group, &how, &mut report)?;
+        let guard = Guard::new(s.font()?, &run, facts, safe_only);
+        for layers in groups.chunk_by(|a, b| a.glyph == b.glyph) {
+            fix_glyph(s, &run, layers, &how, &guard, &mut report)?;
         }
         follow_realigned(s, &report.realigned)?;
         font_steps::run_steps(s, &run, &steps, &font_steps::LATE_STEPS, &how, &mut report)?;
         Ok(())
     })?;
+    // A step that runs again says the same again.
+    let mut told = HashSet::new();
+    report.skipped.retain(|entry| told.insert(entry.to_string()));
     // `remaining`: the same checks on the glyphs involved, as they are now, and the checks of
     // the Font Info fixes on the whole font; the font-wide steps' checks on the glyphs they
     // were given.
@@ -2320,9 +2339,15 @@ fn groups_from_hits(font: &Font, hits: &[Hit]) -> Groups {
                 master: h.master.clone(),
                 checks: BTreeSet::new(),
                 outside: Vec::new(),
+                ignored: BTreeSet::new(),
             })
             .checks
             .insert(h.finding.check);
+    }
+    for h in hits.iter().filter(|h| h.ignored) {
+        if let Some(group) = groups.get_mut(&(h.glyph, h.layer)) {
+            group.ignored.insert(h.finding.check);
+        }
     }
     groups
 }
@@ -2510,7 +2535,9 @@ fn calls_for(
         }
         "addExtremes" | "addInflections" => some(paths_of(layer, findings, |_| true), None),
         "removeOverlap" => some(with_nested(layer, paths_of(layer, findings, |_| true)), Some(("keepOpenPaths", json!(true)))),
-        "correctPathDirection" | "roundCoordinates" => whole(),
+        // Only the paths reported: shape order and start nodes stay as the other masters have them.
+        "correctPathDirection" => some(paths_of(layer, findings, |p| p.closed), None),
+        "roundCoordinates" => whole(),
         // Each finding names the first path and its copy; the copies go.
         "removeDuplicateContours" => delete(findings.iter().flat_map(|f| f.location.shapes.iter().skip(1).copied()).collect()),
         "deleteTinyContours" => delete(findings.iter().flat_map(|f| f.location.shapes.iter().copied()).collect()),
@@ -2601,21 +2628,56 @@ struct How {
     facts: Facts,
 }
 
-/// Repairs one layer: checks it before each fix step and runs that fix's command on what the
-/// check reports now. On failure the layer is left as it was.
-fn fix_layer(s: &mut Session, run: &Run, group: &Group, how: &How, report: &mut FixReport) -> Result<()> {
-    work::check()?;
-    let How { safe_only, dry, backup, facts } = *how;
+/// Most times `audit.fix` goes through the steps for one glyph.
+const MAX_PASSES: usize = 4;
+
+/// What the steps have done to a layer so far.
+#[derive(Clone, Default)]
+struct Done {
+    steps: Vec<Value>,
+    /// The id of the copy of the layer as it was.
+    backup: Option<String>,
+    fixes: HashSet<&'static str>,
+}
+
+/// A layer under repair.
+struct LayerWork<'g> {
+    group: &'g Group,
+    /// The checks whose fixes it takes.
+    checks: Vec<&'static CheckSpec>,
+    told_components: bool,
+    held: BTreeSet<Held>,
+    done: Done,
+}
+
+impl LayerWork<'_> {
+    /// The checks that step `n` of [`FIX_ORDER`] repairs. A fix that comes twice in the order comes back only after
+    /// steps that can have made its faults anew.
+    fn due(&self, n: usize, fix: &str, dry: bool) -> Vec<&'static CheckSpec> {
+        let again = FIX_ORDER.iter().take(n).any(|f| *f == fix);
+        let made_anew = match fix {
+            "correctPathDirection" => self.done.fixes.iter().any(|f| *f != fix),
+            _ => self.done.fixes.contains("removeOverlap"),
+        };
+        if again && (dry || !made_anew) {
+            return Vec::new();
+        }
+        self.checks.iter().copied().filter(|c| c.fix.is_some_and(|f| f.id == fix)).collect()
+    }
+}
+
+/// The checks of `group` whose fixes may run, the others listed in `report`. When safe fixes run in several passes, a
+/// step can bring up faults the layer did not have: the other checks of the run with a safe fix count too, but for those
+/// with a result on the ignore list.
+fn fixable_checks(run: &Run, group: &Group, how: &How, report: &mut FixReport) -> Vec<&'static CheckSpec> {
     let (g, l) = (group.glyph.as_str(), group.layer.as_str());
-    let font = s.font()?;
-    let Some((glyph, _)) = find_layer(font, g, l) else { return Ok(()) };
     let mut fixes: Vec<&'static CheckSpec> = Vec::new();
     for &id in &group.checks {
         let Some(spec) = run.checks.iter().find(|c| c.id == id) else { continue };
         let reason = match spec.fix {
             None => Some("the check has no automatic fix"),
             Some(fx) if fix_via(&fx).is_none() => Some(NO_FIX_CALL),
-            Some(fx) if safe_only && !fx.safe => Some("the fix changes the design: give safeOnly: false"),
+            Some(fx) if how.safe_only && !fx.safe => Some("the fix changes the design: give safeOnly: false"),
             Some(_) => None,
         };
         match reason {
@@ -2623,140 +2685,242 @@ fn fix_layer(s: &mut Session, run: &Run, group: &Group, how: &How, report: &mut 
             None => fixes.push(spec),
         }
     }
-    if fixes.is_empty() {
+    if how.safe_only && !run.by_id && !fixes.is_empty() {
+        let others = run.checks.iter().copied().filter(|c| {
+            let safe = c.fix.is_some_and(|f| f.safe && FIX_ORDER.contains(&f.id) && fix_via(&f).is_some());
+            c.scope == CheckScope::Layer && safe && !group.checks.contains(c.id) && !group.ignored.contains(c.id)
+        });
+        fixes.extend(others);
+    }
+    fixes
+}
+
+/// Repairs the layers of one glyph, a step of [`FIX_ORDER`] at a time on all of them, so that masters change together.
+/// Before each step the layers are checked again. A step the [`Guard`] refuses, or that changes nothing, is taken back.
+/// Safe fixes go through the order again until nothing changes any more.
+fn fix_glyph(s: &mut Session, run: &Run, groups: &[Group], how: &How, guard: &Guard, report: &mut FixReport) -> Result<()> {
+    work::check()?;
+    let Some(name) = groups.first().map(|group| group.glyph.as_str()) else { return Ok(()) };
+    let Some(glyph) = s.font()?.glyph(name) else { return Ok(()) };
+    let locked = glyph.info.locked;
+    let mut layers: Vec<LayerWork> = Vec::new();
+    for group in groups {
+        let checks = fixable_checks(run, group, how, report);
+        if checks.is_empty() || find_layer(s.font()?, name, &group.layer).is_none() {
+            continue;
+        }
+        if locked {
+            report.skip(Some(name), Some(&group.layer), None, None, EngineError::Locked(name.to_string()).to_string());
+            continue;
+        }
+        layers.push(LayerWork { group, checks, told_components: false, held: BTreeSet::new(), done: Done::default() });
+    }
+    if layers.is_empty() {
         return Ok(());
     }
-    if glyph.info.locked {
-        report.skip(Some(g), Some(l), None, None, EngineError::Locked(g.to_string()).to_string());
-        return Ok(());
-    }
-    let mut told_components = false;
-    let mut held = BTreeSet::new();
+    let ids: Vec<&str> = layers.iter().map(|w| w.group.layer.as_str()).collect();
     let before = s.doc()?.font.clone();
-    let mut steps = Vec::new();
-    let mut made_backup = None;
-    let mut seen = HashSet::new();
-    let outcome = (|| -> Result<()> {
+    let mut seen: Option<Seen> = None;
+    let mut harms: BTreeMap<&'static str, Harm> = BTreeMap::new();
+    let passes = if how.safe_only && !how.dry { MAX_PASSES } else { 1 };
+    for _ in 0..passes {
+        let mut changed = false;
         for (n, fix) in FIX_ORDER.iter().enumerate() {
-            let checks: Vec<&'static CheckSpec> = fixes.iter().copied().filter(|c| c.fix.is_some_and(|f| f.id == *fix)).collect();
-            // The second clean-up pass runs only after an overlap removal.
-            let again = FIX_ORDER.iter().take(n).any(|f| f == fix);
-            if checks.is_empty() || (again && !seen.contains("removeOverlap")) || (dry && again) {
+            work::check()?;
+            let font = s.doc()?.font.clone();
+            let earlier: Vec<Done> = layers.iter().map(|w| w.done.clone()).collect();
+            for layer in &mut layers {
+                fix_step(s, run, n, layer, how, report)?;
+            }
+            if how.dry || layers.iter().zip(&earlier).all(|(w, then)| w.done.steps.len() == then.steps.len()) {
                 continue;
             }
-            let Some(command) = checks.iter().find_map(|c| c.fix.and_then(|f| f.command)) else { continue };
-            alignment_of_file(s, READS_ALIGNMENT.contains(fix))?;
-            // Overlaps of a composite are between outlines it does not own: its components are
-            // decomposed, then the outlines united. Locked components stay and are listed.
-            if !safe_only && *fix == "removeOverlap" {
-                let overlapping_composite = {
-                    let font = s.font()?;
-                    find_layer(font, g, l).is_some_and(|(glyph, layer)| {
-                        has_components(layer) && !check_again(font, facts, glyph, layer, &checks, run, group).is_empty()
-                    })
-                };
-                if overlapping_composite {
-                    let count = find_layer(s.font()?, g, l).map_or(0, |(_, layer)| components_by_lock(layer).1.len());
-                    held.extend((0..count).map(|place| (None, *fix, "decompose", place)));
-                }
-                if overlapping_composite && has_free_components(s.font()?, g, l) {
-                    let params = json!({"glyph": g, "layer": l});
-                    if dry {
-                        for (command, params) in [("component.decompose", params), (command, json!({"glyph": g, "layer": l, "keepOpenPaths": true}))]
-                        {
-                            report
-                                .planned
-                                .push(json!({"fix": fix, "glyph": g, "layer": l, "master": group.master, "command": command, "params": params}));
-                        }
-                        continue;
-                    }
-                    if backup && made_backup.is_none() {
-                        let r = s.execute("layers.addBackupLayer", &json!({"glyphs": [g], "master": group.master, "from": l}))?;
-                        made_backup = r.get("layer").and_then(Value::as_str).map(str::to_string);
-                    }
-                    for _ in 0..MAX_DECOMPOSE_LEVELS {
-                        if !has_free_components(s.font()?, g, l) {
-                            break;
-                        }
-                        s.execute("component.decompose", &params)?;
-                        steps.push(
-                            json!({"fix": fix, "glyph": g, "layer": l, "master": group.master, "command": "component.decompose", "params": params}),
-                        );
-                    }
-                    if has_free_components(s.font()?, g, l) {
-                        return Err(EngineError::Internal("the layer's components cannot all be decomposed".into()));
-                    }
-                }
-            }
-            let calls = {
-                let font = s.font()?;
-                let Some((glyph, layer)) = find_layer(font, g, l) else { return Ok(()) };
-                // The outline steps leave a layer with components alone under safeOnly; the
-                // component steps before them may have removed the components.
-                if safe_only && !NOT_OUTLINE_STEPS.contains(fix) && has_components(layer) {
-                    if !told_components {
-                        report.skip(Some(g), Some(l), None, Some(fix), HAS_COMPONENTS);
-                        told_components = true;
-                    }
+            let now = s.doc()?.font.clone();
+            let harm = if ids.iter().all(|id| find_layer(&font, name, id).map(|(_, l)| l) == find_layer(&now, name, id).map(|(_, l)| l)) {
+                None
+            } else {
+                let then = seen.take().unwrap_or_else(|| guard.look(&font, name, &ids));
+                let after = guard.look(&now, name, &ids);
+                // A result of a compiled font can't be looked for again here.
+                let mut mended = layers.iter().flat_map(|w| &w.checks).filter(|c| c.fix.is_some_and(|f| f.id == *fix));
+                let counts = mended.all(|c| matches!(c.scope, CheckScope::Layer | CheckScope::Glyph));
+                let harm = guard.harm(fix, counts, &then, &after);
+                if harm.is_none() {
+                    harms.remove(fix);
+                    seen = Some(after);
+                    changed = true;
                     continue;
                 }
-                let found = check_again(font, facts, glyph, layer, &checks, run, group);
-                if found.is_empty() {
-                    continue;
-                }
-                let calls = calls_for(fix, command, font, glyph, layer, &found, facts.1, report, &mut held);
-                if dry {
-                    for (command, params) in &calls {
-                        report.planned.push(json!({"fix": fix, "glyph": g, "layer": l, "master": group.master, "command": command, "params": params, "results": found.len()}));
-                    }
-                    continue;
-                }
-                calls
+                seen = Some(then);
+                harm
             };
-            if calls.is_empty() {
-                continue;
+            s.doc_mut()?.font = font;
+            for (layer, then) in layers.iter_mut().zip(earlier) {
+                layer.done = then;
             }
-            if backup && made_backup.is_none() {
-                let r = s.execute("layers.addBackupLayer", &json!({"glyphs": [g], "master": group.master, "from": l}))?;
-                made_backup = r.get("layer").and_then(Value::as_str).map(str::to_string);
+            if let Some(harm) = harm {
+                harms.insert(*fix, harm);
             }
-            for (command, params) in calls {
-                s.execute(command, &params)?;
-                steps.push(json!({"fix": fix, "glyph": g, "layer": l, "master": group.master, "command": command, "params": params}));
-            }
-            seen.insert(*fix);
         }
-        Ok(())
-    })();
-    if let Err(e) = outcome {
-        s.doc_mut()?.font = before;
-        if matches!(e, EngineError::Cancelled) {
-            return Err(e);
+        if !changed {
+            break;
         }
-        report_held(s.font()?, g, l, &held, report);
-        report.skip(Some(g), Some(l), None, None, format!("the fix failed and the layer was left as it was: {e}"));
-        return Ok(());
     }
     alignment_of_file(s, false)?;
-    let unchanged = match (find_layer(&before, g, l), find_layer(s.font()?, g, l)) {
-        (Some((_, a)), Some((_, b))) => a == b,
-        _ => false,
-    };
-    if unchanged {
-        // Nothing changed but perhaps a backup was made: drop it too.
-        s.doc_mut()?.font = before;
+    for (fix, harm) in harms {
+        let checks: BTreeSet<&str> = layers.iter().flat_map(|w| &w.checks).filter(|c| c.fix.is_some_and(|f| f.id == fix)).map(|c| c.id).collect();
+        for check in checks {
+            // A check that came along with those selected is not one the caller asked for.
+            if groups.iter().any(|group| group.checks.contains(check)) {
+                report.take_back(name, check, fix, harm);
+            }
+        }
     }
-    report_held(s.font()?, g, l, &held, report);
-    if unchanged {
+    for layer in layers {
+        let id = layer.group.layer.as_str();
+        report_held(s.font()?, name, id, &layer.held, report);
+        let unchanged = match (find_layer(&before, name, id), find_layer(s.font()?, name, id)) {
+            (Some((_, a)), Some((_, b))) => a == b,
+            _ => false,
+        };
+        if unchanged {
+            // Several steps can cancel out. The copy of the layer goes too.
+            if let Some(backup) = layer.done.backup {
+                let font = Arc::make_mut(&mut s.doc_mut()?.font);
+                font.glyph_mut(name)?.layers.retain(|l| l.id != backup);
+            }
+            continue;
+        }
+        if layer.done.fixes.contains("realignComponents") {
+            report.realigned.push((name.to_string(), id.to_string()));
+        }
+        report.applied.extend(layer.done.steps);
+        if let Some(backup) = layer.done.backup {
+            report.backups.push(json!({"glyph": name, "layer": id, "backup": backup}));
+        }
+    }
+    Ok(())
+}
+
+/// Step `n` of [`FIX_ORDER`] on one layer. One that fails leaves the layer as it was before it, and the layer takes no
+/// further step.
+fn fix_step(s: &mut Session, run: &Run, n: usize, layer: &mut LayerWork, how: &How, report: &mut FixReport) -> Result<()> {
+    let Some(fix) = FIX_ORDER.get(n).copied() else { return Ok(()) };
+    let checks = layer.due(n, fix, how.dry);
+    if checks.is_empty() {
         return Ok(());
     }
-    if seen.contains("realignComponents") {
-        report.realigned.push((g.to_string(), l.to_string()));
+    let (font, done) = (s.doc()?.font.clone(), layer.done.clone());
+    match run_step(s, run, fix, &checks, layer, how, report) {
+        Err(EngineError::Cancelled) => Err(EngineError::Cancelled),
+        Err(e) => {
+            s.doc_mut()?.font = font;
+            layer.done = done;
+            layer.checks.clear();
+            let (g, l) = (layer.group.glyph.as_str(), layer.group.layer.as_str());
+            report.skip(Some(g), Some(l), None, Some(fix), format!("the fix failed and changed nothing: {e}"));
+            Ok(())
+        }
+        Ok(()) => Ok(()),
     }
-    report.applied.extend(steps);
-    if let Some(id) = made_backup {
-        report.backups.push(json!({"glyph": g, "layer": l, "backup": id}));
+}
+
+/// Copies the layer to a backup of its master, once, before the first change.
+fn back_up(s: &mut Session, group: &Group, how: &How, done: &mut Done) -> Result<()> {
+    if how.backup && done.backup.is_none() {
+        let r = s.execute("layers.addBackupLayer", &json!({"glyphs": [group.glyph], "master": group.master, "from": group.layer}))?;
+        done.backup = r.get("layer").and_then(Value::as_str).map(str::to_string);
     }
+    Ok(())
+}
+
+/// Runs the commands of `fix` on what `checks` report on the layer now, or lists them when `how.dry`.
+fn run_step(
+    s: &mut Session,
+    run: &Run,
+    fix: &'static str,
+    checks: &[&'static CheckSpec],
+    layer: &mut LayerWork,
+    how: &How,
+    report: &mut FixReport,
+) -> Result<()> {
+    let How { safe_only, dry, facts, .. } = *how;
+    let group = layer.group;
+    let (g, l) = (group.glyph.as_str(), group.layer.as_str());
+    let Some(command) = checks.iter().find_map(|c| c.fix.and_then(|f| f.command)) else { return Ok(()) };
+    let step =
+        |command: &str, params: &Value| json!({"fix": fix, "glyph": g, "layer": l, "master": group.master, "command": command, "params": params});
+    alignment_of_file(s, READS_ALIGNMENT.contains(&fix))?;
+    // Overlaps of a composite are between outlines it does not own: its components are
+    // decomposed, then the outlines united. Locked components stay and are listed.
+    if !safe_only && fix == "removeOverlap" {
+        let overlapping_composite = {
+            let font = s.font()?;
+            find_layer(font, g, l)
+                .is_some_and(|(glyph, drawn)| has_components(drawn) && !check_again(font, facts, glyph, drawn, checks, run, group).is_empty())
+        };
+        if overlapping_composite {
+            let count = find_layer(s.font()?, g, l).map_or(0, |(_, drawn)| components_by_lock(drawn).1.len());
+            layer.held.extend((0..count).map(|place| (None, fix, "decompose", place)));
+        }
+        if overlapping_composite && has_free_components(s.font()?, g, l) {
+            let params = json!({"glyph": g, "layer": l});
+            if dry {
+                report.planned.push(step("component.decompose", &params));
+                report.planned.push(step(command, &json!({"glyph": g, "layer": l, "keepOpenPaths": true})));
+                return Ok(());
+            }
+            back_up(s, group, how, &mut layer.done)?;
+            for _ in 0..MAX_DECOMPOSE_LEVELS {
+                if !has_free_components(s.font()?, g, l) {
+                    break;
+                }
+                s.execute("component.decompose", &params)?;
+                layer.done.steps.push(step("component.decompose", &params));
+            }
+            if has_free_components(s.font()?, g, l) {
+                return Err(EngineError::Internal("the layer's components cannot all be decomposed".into()));
+            }
+        }
+    }
+    let calls = {
+        let font = s.font()?;
+        let Some((glyph, drawn)) = find_layer(font, g, l) else { return Ok(()) };
+        // The outline steps leave a layer with components alone under safeOnly; the
+        // component steps before them may have removed the components.
+        if safe_only && !NOT_OUTLINE_STEPS.contains(&fix) && has_components(drawn) {
+            if !layer.told_components {
+                report.skip(Some(g), Some(l), None, Some(fix), HAS_COMPONENTS);
+                layer.told_components = true;
+            }
+            return Ok(());
+        }
+        let found = check_again(font, facts, glyph, drawn, checks, run, group);
+        if found.is_empty() {
+            return Ok(());
+        }
+        let calls = calls_for(fix, command, font, glyph, drawn, &found, facts.1, report, &mut layer.held);
+        if dry {
+            for (command, params) in &calls {
+                let mut planned = step(command, params);
+                if let Some(o) = planned.as_object_mut() {
+                    o.insert("results".into(), json!(found.len()));
+                }
+                report.planned.push(planned);
+            }
+            return Ok(());
+        }
+        calls
+    };
+    if calls.is_empty() {
+        return Ok(());
+    }
+    back_up(s, group, how, &mut layer.done)?;
+    for (command, params) in calls {
+        s.execute(command, &params)?;
+        layer.done.steps.push(step(command, &params));
+    }
+    layer.done.fixes.insert(fix);
     Ok(())
 }
 

@@ -22,6 +22,7 @@ use std::collections::VecDeque;
 
 use glyphcraft_geom::contour_match::{MAX_MATCHED_CONTOURS, Moments, Op, Stats, better_order, contour, outline_moments};
 use glyphcraft_geom::{BezPath, Point, Vec2};
+use glyphcraft_model::node_width::path_stroke;
 use glyphcraft_model::{Font, Glyph, Layer, NodeKind, Path, Shape, axes};
 
 use crate::services::{CompatIssue, CompatKind, CompatibilityReport, MAX_COMPAT_ISSUES};
@@ -1245,7 +1246,8 @@ pub(crate) fn open_path(ctx: &GlyphCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
         let layer = part.layer;
         for (s, shape) in layer.shapes.iter().enumerate() {
             let Shape::Path(p) = shape else { continue };
-            if p.closed {
+            // A line with a thickness is meant to be open.
+            if p.closed || path_stroke(p).is_some() {
                 continue;
             }
             let place = Location { layer: layer.id.clone(), master: Some(layer.master.clone()), ..Location::default() };

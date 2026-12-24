@@ -143,6 +143,20 @@ pub fn items(svg: &[u8], place: impl FnOnce(f64, f64) -> Affine) -> Result<Vec<S
     read(svg, place, true).map(|d| d.items)
 }
 
+/// The width and height of the viewport of the SVG file `svg`, as [`items`] gives them to `place`.
+pub fn viewport(svg: &[u8]) -> Result<(f64, f64), ColorError> {
+    let mut size = (0.0, 0.0);
+    crate::svg_import::import_placed(
+        svg,
+        |width, height| {
+            size = (width, height);
+            Affine::IDENTITY
+        },
+        0,
+    )?;
+    Ok(size)
+}
+
 /// [`items`] with the warnings of what is not drawn as it should be.
 pub fn drawing(svg: &[u8], place: impl FnOnce(f64, f64) -> Affine) -> Result<SvgDrawing, ColorError> {
     read(svg, place, true)
