@@ -106,7 +106,6 @@ fn exported_code(font: &Font, cx: &CheckContext, target: &CheckTarget) -> Result
         glyph_data: DataRef(Some(cx.glyph_data.clone())),
         feature_dir: cx.include_dir.clone(),
         include_check: crate::file_access::include_check(),
-        include_texts: cx.include_texts.clone(),
         ..Options::default()
     };
     let static_code = |target: glyphcraft_model::Target| -> Result<Option<String>> {

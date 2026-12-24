@@ -401,13 +401,13 @@ fn compare_glyphs(s: &mut Session, p: &Value) -> Result<Value> {
     let report = compare::compare_glyphs(&a, &b, what, tol, inlined)?;
     let bitmap_rows = if bitmaps { compare_extra::compare_bitmaps(&a, &b)? } else { Vec::new() };
     let layout = if substitutions || positioning {
-        let options = |r: &str, doc: Option<u64>| match doc {
-            Some(id) => s.documents().iter().find(|d| d.id == id).map(super::compile::document_options).unwrap_or_default(),
-            None => super::compile::source_options(Some(std::path::Path::new(r))),
+        let path = |r: &str, doc: Option<u64>| match doc {
+            Some(id) => s.documents().iter().find(|d| d.id == id).and_then(|d| d.path.clone()),
+            None => Some(std::path::PathBuf::from(r)),
         };
         let (ra, rb) = (p.str("a")?, p.str("b")?);
-        let side_a = compare_layout::Input { font: &a, options: options(ra, a_doc), file: compiled_file(ra, a_doc.is_some())? };
-        let side_b = compare_layout::Input { font: &b, options: options(rb, b_doc), file: compiled_file(rb, b_doc.is_some())? };
+        let side_a = compare_layout::Input { font: &a, path: path(ra, a_doc), file: compiled_file(ra, a_doc.is_some())? };
+        let side_b = compare_layout::Input { font: &b, path: path(rb, b_doc), file: compiled_file(rb, b_doc.is_some())? };
         Some(compare_layout::compare(side_a, side_b, substitutions, positioning)?)
     } else {
         None
