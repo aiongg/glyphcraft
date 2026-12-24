@@ -41,8 +41,6 @@ pub const MAX_WEIGHT_CHANGE: f64 = 1_000.0;
 pub const MAX_SCALE: f64 = 10.0;
 /// Largest value added to counters or sidebearings, in font units.
 pub const MAX_ADD: f64 = 10_000.0;
-/// What joining a contour takes from a filter's budget, for each of its nodes.
-const JOIN_WORK: usize = 100;
 /// Widest stem the filters look for, in font units.
 pub const MAX_FILTER_STEM: f64 = 2_000.0;
 /// Steepest italic angle unslanted, in degrees.
@@ -315,13 +313,6 @@ fn finite(values: &[(&str, f64)]) -> Result<(), PathOpError> {
     }
 }
 
-/// [`stems::join`], with what it costs taken from `work`.
-fn join(contours: &[Contour], work: &mut usize) -> Option<Vec<Contour>> {
-    let nodes: usize = contours.iter().map(|c| c.nodes.len()).sum();
-    *work = work.saturating_sub(nodes.saturating_mul(JOIN_WORK));
-    stems::join(contours)
-}
-
 /// The horizontal extents of the vertical stems of a joined shape.
 fn vertical_stems(shape: &[Contour], work: &mut usize) -> Result<Vec<(f64, f64)>, PathOpError> {
     let loaded = load(shape)?;
@@ -447,7 +438,7 @@ pub fn adjust_stems_within(
     let narrowest = all().map(|r| r.from).fold(f64::INFINITY, f64::min);
     let loaded = load(contours)?;
     let wanted = StemOptions { min_width: narrowest.max(0.0), max_width: widest.min(MAX_FILTER_STEM) + 1e-6, ..StemOptions::default() };
-    let joined = join(whole.unwrap_or(contours), work);
+    let joined = stems::join(whole.unwrap_or(contours), work);
     // The points of the joined shape, when the stems were found on that and not on the contours.
     let mut outside: Option<HashSet<(i64, i64)>> = None;
     let found = match (joined.as_deref(), whole) {
@@ -457,6 +448,8 @@ pub fn adjust_stems_within(
             outside = Some(shape.iter().flat_map(|c| &c.nodes).map(|n| stems::key(n.point)).collect());
             let shape = load(shape)?;
             let mut found = stems::find_within(&shape.parts, &shape.ink, &wanted, work);
+            // Finding the sides of a stem looks at every part of the drawing.
+            *work = work.saturating_sub(found.len().saturating_mul(2 * loaded.parts.len()));
             for f in &mut found {
                 f.sides = [&f.stem.first, &f.stem.second].map(|edge| stems::sides_on(edge, f.stem.round, &loaded.parts));
             }
@@ -585,7 +578,7 @@ pub fn change_weight_within(
     }
     let loaded = load(contours)?;
     let all = whole.unwrap_or(contours);
-    let joined = join(all, work);
+    let joined = stems::join(all, work);
     let covered = match &joined {
         Some(_) => covered(&loaded.rings, &load(all)?.ink, work),
         None => HashSet::new(),
@@ -772,7 +765,7 @@ pub fn condense_extend_within(
         return Ok(Reshaped { contours: contours.to_vec(), width_change: 0.0, rebuilt: false, map: PositionMap::Stay });
     };
     let (xmin, xmax) = (bounds.x0, bounds.x1);
-    let joined = join(&upright, work);
+    let joined = stems::join(&upright, work);
     let found = vertical_stems(joined.as_deref().unwrap_or(&upright), work)?;
     let stems: Vec<(f64, f64)> = found.into_iter().map(|(l, r)| (l.max(xmin), r.min(xmax))).filter(|(l, r)| r > l).collect();
 
@@ -910,7 +903,7 @@ mod tests {
     }
 
     fn joined(contours: &[Contour]) -> Vec<Contour> {
-        stems::join(contours).unwrap_or_else(|| contours.to_vec())
+        stems::join(contours, &mut { usize::MAX }).unwrap_or_else(|| contours.to_vec())
     }
 
     /// The area in which two drawings differ is as good as nothing.

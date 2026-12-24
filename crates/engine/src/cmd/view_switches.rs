@@ -134,7 +134,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Match When Editing",
             ["Edit"],
             None,
-            "{on?: bool} while on, inserting and deleting nodes, setting a start node and reversing contours in the window also edit every compatible layer of the glyph, in the same undo step (the `matchLayers` parameter of those commands); layers that differ are left alone and named in the status line (omitted: toggle) → {on: bool}",
+            "{on?: bool} while on, the edits made in the window also go to every compatible layer of the glyph, in the same undo step (the `matchLayers` parameter of the commands that take it, else the same command on each layer); layers that differ are left alone and named in the status line (omitted: toggle) → {on: bool}",
             always,
             |s, v| flip(s, v, "edit.toggleMatchWhenEditing")
         ),
