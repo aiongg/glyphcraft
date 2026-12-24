@@ -63,7 +63,7 @@ craft::ui::words! {
 }
 
 /// The least width and height of a panel, and of the canvas.
-const LEAST: egui::Vec2 = vec2(*size::PANE.start(), 80.0);
+const LEAST: egui::Vec2 = vec2(part::LEAST, 80.0);
 const LEAST_CANVAS: egui::Vec2 = vec2(size::MIDDLE_MIN, 160.0);
 /// The height of a panel under another one, and the least it gives way to.
 const HEIGHT: f32 = 280.0;
@@ -73,7 +73,7 @@ const SHARES: [(PanelId, f32); 2] = [(panels::PROPERTIES, 0.58), (panels::LAYERS
 /// The row with the arrow that craft's dock draws over a column.
 const ARROW_ROW: f32 = 8.0;
 /// How large a panel is that is pulled out of the dock.
-const FLOATS: egui::Vec2 = vec2(280.0, 420.0);
+const FLOATS: egui::Vec2 = vec2(part::WIDTH, 420.0);
 /// What the dock keeps for the three dots in the row of the tabs. They stand at its end, over the room the dock leaves there to
 /// drag all tabs together: one drags a panel by its tab and a column by the edge over it.
 const HEAD_SHARE: f32 = 0.02;
