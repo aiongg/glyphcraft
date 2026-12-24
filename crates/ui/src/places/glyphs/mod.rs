@@ -28,6 +28,7 @@ pub mod grid;
 pub mod joins;
 pub mod left;
 pub mod menu;
+pub mod new;
 pub mod pane;
 pub mod rename;
 pub mod rules;
@@ -260,6 +261,8 @@ pub struct Glyphs {
     sent: bool,
     /// The path of the set that is moving to the other shelf.
     moving: Option<Vec<String>>,
+    /// The glyphs that were just added, to be chosen and brought into view.
+    arrived: Vec<Arc<str>>,
     /// How many more passes read the own sets again, and whether a dialog was open.
     own_due: u8,
     dialog: bool,
@@ -310,6 +313,7 @@ impl Default for Glyphs {
             seen: None,
             sent: false,
             moving: None,
+            arrived: Vec::new(),
             own_due: OWN_DUE,
             dialog: false,
             focus_find: false,
@@ -655,6 +659,12 @@ impl Glyphs {
 
     /// Takes over what was chosen elsewhere: the letter of the window, or the selection a command made.
     fn follow(&mut self, width: f32, cx: &mut PlaceCx<'_>, words: &GlyphsWords, kinds: &LetterWords) {
+        let arrived = std::mem::take(&mut self.arrived);
+        if let Some(first) = arrived.first().cloned() {
+            self.reveal(&first, width, cx, words, kinds);
+            self.choose(arrived, &first, cx);
+            return;
+        }
         let focus = Arc::clone(&cx.focus.glyph);
         if self.sent {
             // The letter is taken over without leaving the list; [`Glyphs::enter_set`] goes to one the list has.
@@ -1348,7 +1358,10 @@ impl Place for Glyphs {
                     cx.say(fill(&fill(words.usual_name.as_str(), "name", name), "typed", typed));
                 }
             }
-            "made" => self.say_added(reply, cx),
+            "made" => {
+                self.say_added(reply, cx);
+                self.arrived = reply.get("added").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(Arc::from).collect();
+            }
             "open" => {
                 self.say_added(reply, cx);
                 let added: Vec<&str> = reply.get("added").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();

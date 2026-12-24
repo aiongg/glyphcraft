@@ -140,3 +140,17 @@ fn several_glyphs_are_renamed_in_one_step_and_stay_chosen() {
     assert_eq!((steps(&t), t.app.view.font_view.selected.clone()), (before + 1, vec!["n.ss01".to_string(), "o.ss01".to_string()]));
     assert!(called(&mut t, "Replace with").is_empty(), "the dialog closes");
 }
+
+#[test]
+fn new_glyph_asks_for_one_name_and_shows_what_it_made() {
+    let mut t = glyphs();
+    let before = steps(&t);
+    t.ok("ui.menu.invoke", json!({"command": "glyph.newGlyph"}));
+    t.frames(4);
+    write(&mut t, "æ");
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(4);
+    assert!(has(&t, "ae"), "a character names its glyph");
+    assert_eq!((steps(&t), t.app.view.font_view.selected.clone()), (before + 1, vec!["ae".to_string()]));
+    assert!(called(&mut t, "Add Glyph").is_empty(), "the window closes");
+}
