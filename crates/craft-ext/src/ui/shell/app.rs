@@ -101,3 +101,27 @@ fn create<A: ShellApp + 'static>(
         Ok(Box::new(Driver { app: make(&cc.egui_ctx, adapter) }))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use craft::ui::fonts::system_font_provider;
+
+    /// The interface face has no U+2318 (Command), U+2325 (Option) or U+2303 (Control): without the installed fonts they
+    /// draw as boxes, and so does every letter of a script the face lacks.
+    #[test]
+    fn the_installed_fonts_are_asked_for_what_the_interface_face_lacks() {
+        assert!(system_font_provider("en").is_some(), "craft is built without `ui-system_fonts`");
+    }
+
+    /// The signs of a Mac's modifier keys draw in the families menus and buttons are written in.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mac_shortcut_draws_in_signs() {
+        use craft::ui::fonts::{FontRef, I18nScripts, SEMIBOLD, Sample, UiFonts, missing_glyphs};
+        let stack = UiFonts::new(&I18nScripts).stack();
+        for family in [FontRef::proportional(), FontRef::named(SEMIBOLD)] {
+            let missing = missing_glyphs(&stack, &family, [Sample::new("en", "a shortcut", "\u{2318}\u{2325}\u{21e7}\u{2303}")], true);
+            assert!(missing.is_empty(), "{family:?}: {missing:?}");
+        }
+    }
+}
