@@ -1,6 +1,7 @@
 //! What a tool sees of the document: one layer and what is drawn around it.
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 
 use glyphcraft_components::align::{AlignMode, component_alignment};
 use glyphcraft_components::default_anchors::EMPTY_MARK;
@@ -71,6 +72,9 @@ pub struct Scene<'a> {
     /// a dragged point snaps only to what is showing.
     pub background_shown: bool,
     pub guides_shown: bool,
+    /// The handles, by shape and node, that are not drawn for want of room ([`crate::apart`]): they are not hit, and a
+    /// marquee takes one only with a node it belongs to.
+    pub hidden_handles: BTreeSet<(usize, usize)>,
     /// The `.glyphs` format version whose conventions the stroke positions follow (3 unless the font came from a version 4 file).
     pub glyphs_version: u32,
     /// The smart handles of the selected smart components, resolved by the caller.
@@ -119,6 +123,7 @@ impl<'a> Scene<'a> {
             focus: None,
             background_shown: true,
             guides_shown: true,
+            hidden_handles: BTreeSet::new(),
             glyphs_version: 3,
             components: Vec::new(),
             smart_handles: Vec::new(),

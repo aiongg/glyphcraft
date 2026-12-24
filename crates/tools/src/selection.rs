@@ -416,7 +416,12 @@ pub fn in_region(scene: &Scene, polygon: &[Point], nodes_only: bool, components:
         return s;
     }
     for (i, path) in scene.paths() {
+        let owners = if scene.hidden_handles.is_empty() { Vec::new() } else { crate::apart::owners(path) };
+        let inside = |n: usize| path.nodes.get(n).is_some_and(|node| point_in_polygon(node.point(), polygon));
         for (n, node) in path.nodes.iter().enumerate() {
+            if scene.hidden_handles.contains(&(i, n)) && !owners.iter().any(|&(handle, owner)| handle == n && inside(owner)) {
+                continue;
+            }
             if nodes_only && node.kind == NodeKind::OffCurve {
                 continue;
             }
