@@ -798,7 +798,7 @@ impl Font {
     /// [`Master::name`] itself can be empty, so no message prints it.
     pub fn master_label<'a>(&self, master: &'a Master) -> &'a str {
         let name = self.master_name(master);
-        if name.trim().is_empty() { &master.id } else { name }
+        if name.is_empty() { &master.id } else { name }
     }
 
     /// A new family with one Regular master and the starting glyph set: `.notdef`, `space` and
