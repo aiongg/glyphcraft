@@ -1,124 +1,261 @@
-//! The links between the styles of a family: a style names the one it is the bold or the italic of
-//! (its Link Style), and an export builds its four-style family from that name.
+//! The styles of one style-linked family: a regular, its bold and its italics share name ID 1, which an
+//! export builds from each style's name, checkboxes and Link Style ([`style_family`]).
 //!
-//! What a link stands for is read before an edit ([`StyleLinks::of`]) and kept after it: a renamed
-//! style takes the links to it along ([`StyleLinks::follow`]), a removed one leaves none behind
-//! ([`StyleLinks::release`]).
+//! When a style gets another name, the styles that an export puts into one family stay in one
+//! ([`StyleLinks::follow`]). What counts is what the export reads, before and after, not what a field says:
+//! a Link Style `Regular` is none to it, and a style without one is linked by its name.
 //!
-//! - A bold or italic style without a Link Style is linked to the one its own name gives without
-//!   Bold and Italic, else to Regular, as an export reads it.
-//! - A name stands for the static styles of the linked style's own family that have it, else for
-//!   those of other families, else for those that have it but for letter case.
-//! - Where several styles have the name, a link stays while one of them keeps it.
-//! - A link to a style the font does not have stays as it is: its file can be another one.
+//! - The family is called after its regular. A new name of the regular is the family's new name; where
+//!   another regular of the old name stays, the family stays with that one.
+//! - A renamed bold or italic stays in its family. One that is in a family alone takes the family its new
+//!   name gives.
+//! - What the edit itself says about a style (Bold, Italic, Link Style) stands.
+//! - A style is written only where the export would read another family, in the field that needs the least
+//!   ([`linked_to`]).
+//!
+//! A removed style leaves no Link Style to it behind ([`StyleLinks::release`]). There a Link Style stands for
+//! the static styles of the linked style's own family that have the name, else for those of other families,
+//! else for those that have it but for letter case.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use glyphcraft_compile::info::linked_style_words;
+use glyphcraft_compile::info::{DEFAULT_LANGUAGES, StyleFamily, linked_family, names_only, style_family};
 use glyphcraft_fontinfo::target::instance_name;
 use glyphcraft_fontinfo::warnings::family_of;
-use glyphcraft_model::{Font, Instance};
+use glyphcraft_model::plist::{Str, Value as PlistValue};
+use glyphcraft_model::{Font, Instance, PropertyValue, is_ufo_family};
 
 use super::instances::is_static;
 
-/// The base style of a bold or italic style whose name says nothing else.
+/// The Link Style of a style whose base's name says nothing else. An export reads it as none.
 const REGULAR: &str = "Regular";
+/// The field of an export entry that states its style-linked family, over its Link Style.
+const FAMILY_FIELD: &str = "styleMapFamilyNames";
+/// The parameter of the same meaning.
+const FAMILY_PARAM: &str = "styleMapFamilyName";
 
-/// The links of a font as they are before an edit.
+/// The styles of a font as they are before an edit.
 pub(super) struct StyleLinks {
-    /// The name of every export entry.
-    names: Vec<String>,
-    links: Vec<Link>,
-}
-
-struct Link {
-    /// The entry that is linked.
-    from: usize,
-    /// The Link Style it states.
-    stated: Option<String>,
-    /// The entries the name stands for; never empty.
-    to: Vec<usize>,
+    before: Font,
 }
 
 fn name_of(inst: &Instance) -> String {
     instance_name(inst).trim().to_string()
 }
 
-fn stated(inst: &Instance) -> Option<String> {
-    inst.link_style.as_deref().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string)
+fn families(font: &Font) -> Vec<Option<StyleFamily>> {
+    (0..font.instances.len()).map(|i| style_family(font, i)).collect()
 }
 
-/// The style `inst` is linked to without stating one.
-fn implied(inst: &Instance) -> Option<String> {
-    if !inst.is_bold && !inst.is_italic {
-        return None;
+fn at(list: &[Option<StyleFamily>], i: usize) -> Option<&StyleFamily> {
+    list.get(i).and_then(Option::as_ref)
+}
+
+/// Whether the entry has a style-linked family of its own field or parameter.
+fn states_family(inst: &Instance) -> bool {
+    inst.properties.get(FAMILY_FIELD).is_some() || inst.params.get(FAMILY_PARAM).is_some()
+}
+
+/// Whether the style-linked family `inst` states is the one of its Link Style, or of its name when it has
+/// none: it then goes where the Link Style goes.
+fn states_linked_family(inst: &Instance, now: &StyleFamily) -> bool {
+    let by_link = match inst.link_style.as_deref() {
+        None => now.by_name.clone(),
+        Some(REGULAR) => now.family.clone(),
+        Some(link) => linked_family(&now.family, link),
+    };
+    states_family(inst) && now.linked == by_link
+}
+
+/// Takes the stated style-linked family out; its texts for single languages stay.
+fn clear_family(inst: &mut Instance) {
+    let empty = match inst.properties.0.iter_mut().find(|p| p.key == FAMILY_FIELD).map(|p| &mut p.value) {
+        Some(PropertyValue::Localized(values)) => {
+            values.retain(|l| !DEFAULT_LANGUAGES.contains(&l.language.as_str()));
+            values.is_empty()
+        }
+        Some(PropertyValue::Single(_)) => true,
+        None => false,
+    };
+    if empty {
+        inst.properties.remove(FAMILY_FIELD);
     }
-    let words = linked_style_words(&name_of(inst), inst.is_bold, inst.is_italic);
-    Some(if words.is_empty() { REGULAR.to_string() } else { words })
+    inst.params.0.retain(|p| p.disabled || p.name != FAMILY_PARAM);
+}
+
+/// The entry `i` of `read` ([`names_only`]) with the smallest change after which an export reads the
+/// style-linked family `to`: a Link Style, else the family itself. `read` holds the result afterwards.
+fn linked_to(read: &mut Font, i: usize, to: &str) -> Option<Instance> {
+    let entry = read.instances.get(i)?.clone();
+    let now = style_family(read, i)?;
+    let ufo = is_ufo_family(read.source.format);
+    let along = states_linked_family(&entry, &now);
+    let words = if to == now.family { Some("") } else { to.strip_prefix(now.family.as_str()).and_then(|rest| rest.strip_prefix(' ')) };
+    let link = words.map(|w| if w.is_empty() { REGULAR } else { w });
+    let with_link = |of: &Instance, link: &str| Instance { link_style: Some(link.to_string()), ..of.clone() };
+
+    let mut plain = entry.clone();
+    if along {
+        clear_family(&mut plain);
+    }
+    let mut tries = vec![plain.clone()];
+    tries.extend(link.map(|link| with_link(&plain, link)));
+    if ufo && words == Some("") {
+        // The family alone.
+        tries.push(with_link(&plain, ""));
+    }
+    // No Link Style says it: in a `.glyphs` source, that a style is the bold of Regular when its name has
+    // more words than Bold.
+    let mut stated = match link {
+        Some(link) if along || !states_family(&entry) => with_link(&entry, link),
+        _ => entry.clone(),
+    };
+    if ufo || entry.params.get(FAMILY_PARAM).is_some() {
+        let mut by_param = stated.clone();
+        by_param.params.set(FAMILY_PARAM, PlistValue::String(Str::new(to)));
+        tries.push(by_param);
+    }
+    stated.properties.set(FAMILY_FIELD, to, true);
+    tries.push(stated);
+
+    let mut put = |inst: &Instance| {
+        if let Some(place) = Arc::make_mut(&mut read.instances).get_mut(i) {
+            place.clone_from(inst);
+        }
+        style_family(read, i).is_some_and(|f| f.linked == to)
+    };
+    for inst in tries {
+        if put(&inst) {
+            return Some(inst);
+        }
+    }
+    put(&entry);
+    None
+}
+
+/// Links each entry of `changes` to the style-linked family beside it.
+fn write(font: &mut Font, read: &mut Font, changes: &[(usize, String)]) {
+    for (i, to) in changes {
+        let Some(found) = linked_to(read, *i, to) else { continue };
+        if let Some(inst) = Arc::make_mut(&mut font.instances).get_mut(*i) {
+            inst.link_style = found.link_style;
+            inst.properties = found.properties;
+            inst.params = found.params;
+        }
+    }
+}
+
+/// Whether the field or parameter `key` names a style or its family in an export, over the entry's name and
+/// the font's family name.
+pub(super) fn is_name(key: &str) -> bool {
+    matches!(key, "styleNames" | "familyNames" | "familyName")
 }
 
 impl StyleLinks {
     pub(super) fn of(font: &Font) -> Self {
-        let names: Vec<String> = font.instances.iter().map(name_of).collect();
-        let statics = || font.instances.iter().enumerate().filter(|(_, i)| is_static(i));
-        let mut links = Vec::new();
-        for (from, inst) in statics() {
-            let own = stated(inst);
-            let Some(name) = own.clone().or_else(|| implied(inst)) else { continue };
-            let family = family_of(font, inst);
-            let holders = |same: &dyn Fn(&str) -> bool| -> Vec<usize> {
-                // A name can only imply another style.
-                let all = || statics().filter(|(i, _)| (own.is_some() || *i != from) && names.get(*i).is_some_and(|n| same(n)));
-                let near: Vec<usize> = all().filter(|(_, other)| family_of(font, other) == family).map(|(i, _)| i).collect();
-                if near.is_empty() { all().map(|(i, _)| i).collect() } else { near }
-            };
-            let mut to = holders(&|n| n == name);
-            if to.is_empty() {
-                to = holders(&|n| n.eq_ignore_ascii_case(&name));
-            }
-            if !to.is_empty() {
-                links.push(Link { from, stated: own, to });
-            }
-        }
-        StyleLinks { names, links }
+        StyleLinks { before: names_only(font) }
     }
 
-    /// After an edit that changed names and left the entries where they were: a link whose styles
-    /// all got another name states the new one. One the edit itself changed stays as it is.
-    pub(super) fn follow(&self, font: &mut Font) {
-        let now: Vec<String> = font.instances.iter().map(name_of).collect();
-        if now == self.names || now.len() != self.names.len() {
+    /// After an edit that left the entries where they were: the styles of each style-linked family are one
+    /// family again, under the new name of its regular. A style that is linked to Regular through a stated
+    /// style-linked family states the new name of its family. `said` are the entries whose Link Style the edit
+    /// gave, the same one or another.
+    pub(super) fn follow(&self, font: &mut Font, said: &[usize]) {
+        let mut read = names_only(font);
+        let same = read.instances == self.before.instances && read.info == self.before.info && read.family_name == self.before.family_name;
+        if same || read.instances.len() != self.before.instances.len() {
             return;
         }
-        let renamed = |i: &usize| now.get(*i) != self.names.get(*i);
+        let (was, now) = (families(&self.before), families(&read));
+        let stated = |inst: &Instance| {
+            let family = (inst.properties.get(FAMILY_FIELD).cloned(), inst.params.get(FAMILY_PARAM).cloned());
+            (inst.is_bold, inst.is_italic, inst.link_style.clone(), family)
+        };
         let mut changes: Vec<(usize, String)> = Vec::new();
-        for link in self.links.iter().filter(|link| link.to.iter().all(renamed)) {
-            let Some(name) = link.to.first().and_then(|i| now.get(*i)).filter(|n| !n.is_empty()) else { continue };
-            let Some(inst) = font.instances.get(link.from) else { continue };
-            let own = stated(inst);
-            // Without a stated one, the name can give the right style as it is, and the entry can have become an upright.
-            let fits = own.is_none() && implied(inst).is_none_or(|n| n == *name);
-            if own == link.stated && !fits {
-                changes.push((link.from, name.clone()));
+        // The entries the edit placed itself, or moved to another family.
+        let mut placed: Vec<bool> = Vec::with_capacity(was.len());
+        for (i, (old, new)) in self.before.instances.iter().zip(read.instances.iter()).enumerate() {
+            let given = said.contains(&i) || stated(old) != stated(new);
+            let (Some(was), Some(now)) = (at(&was, i), at(&now, i)) else {
+                placed.push(true);
+                continue;
+            };
+            placed.push(given || was.family != now.family);
+            // A link to Regular that needs the style-linked family beside it goes along.
+            let beside = old.link_style.as_deref() == Some(REGULAR) && was.linked == was.family && was.by_name != was.family;
+            if !given && was.family != now.family && beside && states_family(old) {
+                changes.push((i, now.family.clone()));
             }
         }
-        if changes.is_empty() {
-            return;
-        }
-        let instances = Arc::make_mut(&mut font.instances);
-        for (i, name) in changes {
-            if let Some(inst) = instances.get_mut(i) {
-                inst.link_style = Some(name);
+        let is_placed = |i: usize| placed.get(i).copied().unwrap_or(true);
+
+        let mut groups: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
+        for (i, place) in was.iter().enumerate() {
+            if let Some(place) = place {
+                groups.entry((place.family.as_str(), place.linked.as_str())).or_default().push(i);
             }
         }
+        for ((family, linked), members) in groups {
+            // The styles the family is called after: its regulars, else a style of that very name.
+            let called = |regular: bool| -> Vec<usize> {
+                let is = |f: &StyleFamily| f.as_regular == linked && (f.regular || !regular);
+                members.iter().copied().filter(|i| at(&was, *i).is_some_and(is)).collect()
+            };
+            let mut bases = called(true);
+            if bases.is_empty() {
+                bases = called(false);
+            }
+            let renamed = |i: &usize| at(&now, *i).is_some_and(|f| f.family == family && f.as_regular != linked);
+            let moved = !bases.is_empty() && bases.iter().all(renamed);
+            let to = match bases.first().filter(|_| moved) {
+                Some(&base) => at(&now, base).map(|f| if is_placed(base) { f.linked.clone() } else { f.by_name.clone() }),
+                None if bases.is_empty() && members.len() < 2 => None,
+                None => Some(linked.to_string()),
+            };
+            let Some(to) = to else { continue };
+            for i in members {
+                let stays = is_placed(i) || (!moved && bases.contains(&i));
+                if !stays && at(&now, i).is_some_and(|f| f.linked != to) {
+                    changes.push((i, to.clone()));
+                }
+            }
+        }
+        write(font, &mut read, &changes);
+    }
+
+    /// After the edit gave `inst`, the entry `i`, its Link Style: a style-linked family it states only for the
+    /// one it had goes.
+    pub(super) fn relinked(&self, inst: &mut Instance, i: usize) {
+        let Some(old) = self.before.instances.get(i).filter(|old| old.link_style != inst.link_style && states_family(old)) else { return };
+        if style_family(&self.before, i).is_some_and(|f| states_linked_family(old, &f)) {
+            clear_family(inst);
+        }
+    }
+
+    /// The entries the Link Style of the entry `from` stands for; none without one.
+    fn bases(&self, from: &Instance) -> Vec<usize> {
+        let font = &self.before;
+        let Some(link) = from.link_style.as_deref().map(str::trim).filter(|l| !l.is_empty()) else { return Vec::new() };
+        let family = family_of(font, from);
+        let holders = |same: &dyn Fn(&str) -> bool| -> Vec<usize> {
+            let all = || font.instances.iter().enumerate().filter(|(_, i)| is_static(i) && same(&name_of(i)));
+            let near: Vec<usize> = all().filter(|(_, other)| family_of(font, other) == family).map(|(i, _)| i).collect();
+            if near.is_empty() { all().map(|(i, _)| i).collect() } else { near }
+        };
+        let exact = holders(&|n| n == link);
+        if exact.is_empty() { holders(&|n| n.eq_ignore_ascii_case(link)) } else { exact }
     }
 
     /// Before the entries `gone` are taken out: clears the Link Style of each style that stays and is linked to them
     /// alone. It is then no bold of another style either, unless its own name calls it Bold. Returns the names of the
     /// styles.
     pub(super) fn release(&self, font: &mut Font, gone: &[usize]) -> Vec<String> {
-        let lost = |link: &&Link| link.stated.is_some() && !gone.contains(&link.from) && link.to.iter().all(|i| gone.contains(i));
-        let linked: Vec<usize> = self.links.iter().filter(lost).map(|link| link.from).collect();
+        let lost = |(i, inst): &(usize, &Instance)| {
+            let bases = if is_static(inst) && !gone.contains(i) { self.bases(inst) } else { Vec::new() };
+            !bases.is_empty() && bases.iter().all(|i| gone.contains(i))
+        };
+        let linked: Vec<usize> = self.before.instances.iter().enumerate().filter(lost).map(|(i, _)| i).collect();
         if linked.is_empty() {
             return Vec::new();
         }
@@ -128,6 +265,7 @@ impl StyleLinks {
             let Some(inst) = instances.get_mut(i) else { continue };
             let name = name_of(inst);
             inst.link_style = None;
+            self.relinked(inst, i);
             inst.is_bold &= name.split_whitespace().any(|word| word == "Bold");
             out.push(name);
         }

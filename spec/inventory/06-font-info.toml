@@ -2034,7 +2034,8 @@ status = "inferred"
 notes = "`axes` writes the stored coordinates; the M9 command font.instance.setAxisLocation adds the axis rules. M7 plan § 4: M7.7."
 guesses = [
   "Several entries change in one undo step, and a value one of them cannot take refuses the whole call; editing several exports at once in the running app would settle it.",
-  "The links of other styles to a renamed one take its new name, here and in font.info.set, unless another style keeps the old name; a bold or italic style without a Link Style that its name links to the renamed one gets one. Renaming the base of a linked style in the running app would settle it.",
+  "The styles that an export puts into one style-linked family stay in one when a style gets another name, here and in font.info.set: the bold and the italics of a renamed regular are linked to its new name, unless another regular keeps the old one, and a renamed bold or italic is linked to the regular it had by its name. Renaming the base of a linked style, and a bold that only its name links, in the running app would settle it.",
+  "Where Link Style cannot name the regular (the export reads Regular there as no link, so a style called Heavy cannot be the bold of Regular by it), the style gets a styleMapFamilyNames field beside Link Style Regular, or in a designspace an empty Link Style. The field follows a new family name and goes when Link Style is given another value. Linking Heavy to Regular in the running app and reading name ID 1 of its export would settle whether the reference needs it.",
 ]
 
 [[command]]

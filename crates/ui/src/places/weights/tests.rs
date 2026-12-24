@@ -809,6 +809,17 @@ fn the_bold_button_leads_to_the_style_that_is_the_bold_of_another() {
     assert_eq!(super::family::bold_of(t.app.session.font().unwrap(), 0), None);
 }
 
+/// The empty Link Style of a designspace is the family alone, so its Regular; elsewhere it is none.
+#[test]
+fn the_bold_of_regular_can_have_an_empty_link() {
+    let mut font = glyphcraft_model::Font::new("Test Sans");
+    let style = |name: &str, is_bold: bool| Instance { name: name.into(), is_bold, link_style: is_bold.then(String::new), ..Instance::default() };
+    font.instances = std::sync::Arc::new(vec![style("Regular", false), style("Heavy", true)]);
+    assert_eq!(super::family::bold_of(&font, 0), None);
+    font.source.format = glyphcraft_model::SourceFormat::Designspace;
+    assert_eq!(super::family::bold_of(&font, 0), Some(1));
+}
+
 /// The masters of a font with one drawing, without axes and styles.
 fn one_drawing() -> TestApp {
     let mut t = started();

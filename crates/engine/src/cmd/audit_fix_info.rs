@@ -31,6 +31,7 @@ use skrifa::raw::TableProvider as _;
 use super::common::master_metrics;
 use super::instances::{WeightOrder, is_static};
 use super::stroke::{outward, shown_outline};
+use super::style_links::StyleLinks;
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -570,6 +571,7 @@ fn sync_style_linking(s: &mut Session, v: &Value) -> Result<Value> {
         if !plans.iter().any(|(n, want)| font.instances.get(*n).is_some_and(|i| differs(i, want))) {
             return Ok(());
         }
+        let links = StyleLinks::of(font);
         let instances = Arc::make_mut(&mut font.instances);
         for (n, (bold, italic, link)) in plans {
             let Some(inst) = instances.get_mut(n) else { continue };
@@ -585,6 +587,7 @@ fn sync_style_linking(s: &mut Session, v: &Value) -> Result<Value> {
             if link_of(&inst.link_style) != link {
                 log.note("instance", &name, "linkStyle", json!(link_of(&inst.link_style)), json!(link));
                 inst.link_style = link;
+                links.relinked(inst, n);
             }
         }
         Ok(())

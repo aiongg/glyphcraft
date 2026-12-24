@@ -24,6 +24,7 @@ use glyphcraft_model::{Extra, Font, Localized, Param, Params, Properties, Proper
 use serde_json::{Value, json};
 
 use super::metric_defs::HintLists;
+use super::style_links::{StyleLinks, is_name};
 use super::*;
 use crate::params::Params as Args;
 
@@ -362,6 +363,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     let indexes = targets(&p, s.font()?, scope, "targets")?;
     s.edit("Add Custom Parameter", |font| {
         let hints = HintLists::of(font);
+        let links = is_name(spec.map_or(name, |s| s.name)).then(|| StyleLinks::of(font));
         for &i in &indexes {
             let at = where_(scope, font, i);
             let (params, properties) = slot(&p, font, scope, i)?;
@@ -386,6 +388,9 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
                     params.0.push(param);
                 }
             }
+        }
+        if let Some(links) = links {
+            links.follow(font, &[]);
         }
         // Get Hints From Master may name another master now.
         hints.follow_main(&p, font)
@@ -440,6 +445,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
     let mut property = false;
     s.edit("Set Custom Parameter", |font| {
         let hints = HintLists::of(font);
+        let links = is_name(spec.map_or(name, |s| s.name)).then(|| StyleLinks::of(font));
         for &i in &indexes {
             let at = where_(scope, font, i);
             let (params, properties) = slot(&p, font, scope, i)?;
@@ -498,6 +504,9 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
                 param.disabled = !on;
             }
         }
+        if let Some(links) = links {
+            links.follow(font, &[]);
+        }
         // Get Hints From Master may name another master now.
         hints.follow_main(&p, font)
     })?;
@@ -529,6 +538,7 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
     let mut property = false;
     s.edit("Remove Custom Parameter", |font| {
         let hints = HintLists::of(font);
+        let links = is_name(spec.map_or(name, |s| s.name)).then(|| StyleLinks::of(font));
         for &i in &indexes {
             let at = where_(scope, font, i);
             let (params, properties) = slot(&p, font, scope, i)?;
@@ -544,6 +554,9 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
             if row < params.0.len() {
                 params.0.remove(row);
             }
+        }
+        if let Some(links) = links {
+            links.follow(font, &[]);
         }
         // Get Hints From Master may name another master now.
         hints.follow_main(&p, font)

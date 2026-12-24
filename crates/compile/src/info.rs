@@ -27,10 +27,11 @@
 //! | custom parameters of a master (`.glyphs`) | read from the font only, except metrics | the master's in place of the font's |
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use glyphcraft_model::param_names::{ITALIC_ANGLE, STYLE_FLAGS};
 use glyphcraft_model::plist::{Num, Value};
-use glyphcraft_model::{DEFAULT_LANGUAGE, Params, PropertyValue, Resolved, is_ufo_family, language_id};
+use glyphcraft_model::{DEFAULT_LANGUAGE, Font, GlyphTable, Instance, Params, PropertyValue, Resolved, Target, is_ufo_family, language_id};
 use write_fonts::tables::head::Flags;
 use write_fonts::tables::os2::SelectionFlags;
 use write_fonts::types::Tag;
@@ -238,12 +239,15 @@ fn code_pages(v: &Value) -> Option<BTreeSet<u32>> {
         .collect()
 }
 
+/// The languages whose value of a localised property is the default one, in order.
+pub const DEFAULT_LANGUAGES: [&str; 3] = [DEFAULT_LANGUAGE, "default", "ENG"];
+
 /// The default-language value of a property, by fontc's preference: `dflt`, then `default`,
 /// then `ENG`, then the first.
 fn default_text(value: &PropertyValue) -> Option<&str> {
     match value {
         PropertyValue::Single(s) => Some(s.as_str()),
-        PropertyValue::Localized(values) => [DEFAULT_LANGUAGE, "default", "ENG"]
+        PropertyValue::Localized(values) => DEFAULT_LANGUAGES
             .iter()
             .find_map(|lang| values.iter().rev().find(|l| l.language == *lang))
             .or_else(|| values.first())
@@ -268,7 +272,7 @@ fn default_language<'a>(font: &'a Resolved, property: &str, params: &[&str]) -> 
     match font.properties.get(property).map(|p| &p.value) {
         Some(PropertyValue::Single(s)) => Some(s.as_str()),
         Some(PropertyValue::Localized(values)) => {
-            [DEFAULT_LANGUAGE, "default", "ENG"].iter().find_map(|lang| values.iter().rev().find(|l| l.language == *lang)).map(|l| l.value.as_str())
+            DEFAULT_LANGUAGES.iter().find_map(|lang| values.iter().rev().find(|l| l.language == *lang)).map(|l| l.value.as_str())
         }
         None => None,
     }
@@ -814,7 +818,7 @@ fn linked_names(font: &Resolved, family: &str, style: &str, warnings: &mut Vec<S
     // name is the family); glyphsLib reads an empty one in a `.glyphs` source as none.
     let base = link.link_style.as_deref().filter(|l| *l != "Regular" && (ufo || !l.is_empty()));
     let words = base.map_or_else(|| linked_style_words(&style, link.is_bold, link.is_italic), str::to_string);
-    let derived = if words.is_empty() { family.clone() } else { format!("{family} {words}") };
+    let derived = linked_family(&family, &words);
     let map_family = default_language(font, "styleMapFamilyNames", &["styleMapFamilyName"]).map_or(derived, str::to_string);
     let mut flags = SelectionFlags::empty();
     if link.is_bold {
@@ -838,6 +842,57 @@ fn linked_names(font: &Resolved, family: &str, style: &str, warnings: &mut Vec<S
         }
     }
     Some(Linked { family, style, map_family, flags, map_style })
+}
+
+/// The style-linked family of the styles whose base has the `words` left in its name.
+pub fn linked_family(family: &str, words: &str) -> String {
+    if words.is_empty() { family.to_string() } else { format!("{family} {words}") }
+}
+
+/// The families an export of a static style gives it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StyleFamily {
+    /// The family all its styles share.
+    pub family: String,
+    /// The style-linked family, name ID 1: one regular, bold, italic and bold italic have the same.
+    pub linked: String,
+    /// The style-linked family the style's name and its Bold and Italic flags give where nothing else states one.
+    pub by_name: String,
+    /// The style-linked family that a regular of the style's name has.
+    pub as_regular: String,
+    /// Whether the style is neither the bold nor the italic of its style-linked family.
+    pub regular: bool,
+}
+
+/// `font` with what [`style_family`] reads of it. A static instance between masters, which cannot be read
+/// without interpolating, is put at the first one: no name depends on the place.
+pub fn names_only(font: &Font) -> Font {
+    let mut out = Font { glyphs: GlyphTable::default(), kerning: Arc::default(), ..font.clone() };
+    let between = |i: &Instance| i.kind.is_none() && font.master_at(&i.location).is_none();
+    if let Some(first) = font.masters.first()
+        && font.instances.iter().any(between)
+    {
+        for inst in Arc::make_mut(&mut out.instances).iter_mut().filter(|i| between(i)) {
+            inst.location.clone_from(&first.location);
+        }
+    }
+    out
+}
+
+/// The families the static instance at `index` of `font`, made with [`names_only`], exports with; text tokens
+/// are as written. `None` for another entry, or one that cannot be read.
+pub fn style_family(font: &Font, index: usize) -> Option<StyleFamily> {
+    let resolved = crate::drawing::resolve(font, &Target::Instance(index)).ok()?;
+    let flags = resolved.style.as_ref()?;
+    let linked = linked_names(&resolved, &resolved.family_name, &resolved.style_name, &mut Vec::new())?;
+    let named = |bold, italic| linked_family(&linked.family, &linked_style_words(&linked.style, bold, italic));
+    Some(StyleFamily {
+        by_name: named(flags.is_bold, flags.is_italic),
+        as_regular: named(false, false),
+        regular: linked.flags.is_empty(),
+        linked: linked.map_family.clone(),
+        family: linked.family.clone(),
+    })
 }
 
 /// `text` as Python's `str.title` gives it: the first letter of each run of letters upper case,

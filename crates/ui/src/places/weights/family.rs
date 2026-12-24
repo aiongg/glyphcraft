@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_model::{Font, Instance, Master, axes};
+use glyphcraft_model::{Font, Instance, Master, axes, is_ufo_family};
 use serde_json::{Value, json};
 
 use super::axis::APART;
@@ -169,10 +169,12 @@ fn base(instance: &Instance) -> String {
     linked.unwrap_or_else(|| name_of(instance)).to_string()
 }
 
-/// The style a bold one belongs to.
-fn belongs(bold: &Instance) -> String {
-    if let Some(link) = bold.link_style.as_deref().filter(|l| !l.is_empty()) {
-        return link.to_string();
+/// The style a bold one belongs to. In a designspace an empty Link Style is the family alone, so its Regular.
+fn belongs(font: &Font, bold: &Instance) -> String {
+    match bold.link_style.as_deref() {
+        Some("") if is_ufo_family(font.source.format) => return "Regular".to_string(),
+        Some(link) if !link.is_empty() => return link.to_string(),
+        _ => {}
     }
     let words: Vec<&str> = name_of(bold).split_whitespace().filter(|w| !matches!(*w, "Bold" | "Italic" | "Oblique")).collect();
     if words.is_empty() { "Regular".to_string() } else { words.join(" ") }
@@ -183,7 +185,7 @@ pub fn bold_of(font: &Font, index: usize) -> Option<usize> {
     let own = font.instances.get(index)?;
     let base = base(own);
     let is = |(i, other): &(usize, &Instance)| {
-        *i != index && other.kind.is_none() && other.is_bold && other.is_italic == own.is_italic && belongs(other) == base
+        *i != index && other.kind.is_none() && other.is_bold && other.is_italic == own.is_italic && belongs(font, other) == base
     };
     font.instances.iter().enumerate().find(is).map(|(i, _)| i)
 }

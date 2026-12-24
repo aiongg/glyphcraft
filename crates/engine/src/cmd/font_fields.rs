@@ -15,7 +15,7 @@ use glyphcraft_model::plist::{Dict, Str, Value as PlistValue};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, Font, Localized, Param, Params as ParamList, Properties, Property, PropertyValue, StyleClass};
 use serde_json::{Value, json};
 
-use super::style_links::StyleLinks;
+use super::style_links::{StyleLinks, is_name};
 use super::*;
 use crate::params::{Params, kind};
 
@@ -352,18 +352,17 @@ pub(super) fn localized_value(key: &str, entries: &[Value]) -> std::result::Resu
     rows::property_from_value(key, &PlistValue::Dict(dict), true).map_err(|e| e.to_string())
 }
 
-/// Replaces the property `key` of one target in place, or appends it. The links to a style that is
-/// called by its `styleNames` alone take the new name.
+/// Replaces the property `key` of one target in place, or appends it. A style name or a family name takes the
+/// style-linked families along.
 fn write_property(font: &mut Font, scope: Scope, i: usize, key: &str, value: PropertyValue) -> std::result::Result<(), String> {
-    let names_style = scope == Scope::Instance && key == "styleNames" && font.instances.get(i).is_some_and(|inst| inst.name.is_empty());
-    let links = names_style.then(|| StyleLinks::of(font));
+    let links = is_name(key).then(|| StyleLinks::of(font));
     let props = properties_mut(font, scope, i).ok_or_else(|| format!("there is no {} #{i}", scope.name()))?;
     match props.0.iter_mut().find(|p| p.key == key) {
         Some(p) => p.value = value,
         None => props.0.push(Property { key: key.to_string(), value, extra: Extra::new() }),
     }
     if let Some(links) = links {
-        links.follow(font);
+        links.follow(font, &[]);
     }
     Ok(())
 }
@@ -383,7 +382,9 @@ fn set_builtin(font: &mut Font, scope: Scope, i: usize, key: &str, text: &str, w
         (Scope::Font, "familyName") => {
             let name = text.trim();
             warnings.extend(warn::family_name(name));
+            let links = StyleLinks::of(font);
             font.family_name = name.to_string();
+            links.follow(font, &[]);
         }
         (Scope::Font, "unitsPerEm") => {
             let upm = whole(text)?;
@@ -403,7 +404,7 @@ fn set_builtin(font: &mut Font, scope: Scope, i: usize, key: &str, text: &str, w
         (Scope::Instance, "name") => {
             let links = StyleLinks::of(font);
             Arc::make_mut(&mut font.instances).get_mut(i).ok_or_else(missing)?.name = text.trim().to_string();
-            links.follow(font);
+            links.follow(font, &[]);
             let font: &Font = font;
             let inst = font.instances.get(i).ok_or_else(missing)?;
             warnings.extend(warn::style_name(font, inst));
@@ -489,6 +490,7 @@ fn add_field(s: &mut Session, p: &Value) -> Result<Value> {
     let language = language.unwrap_or_else(|| DEFAULT_LANGUAGE.to_string());
     let count = targets.len();
     s.edit("Add Field", |font| {
+        let links = is_name(spec.key).then(|| StyleLinks::of(font));
         for &i in &targets {
             let start = given.clone().unwrap_or_else(|| match fields::overrides(spec.key) {
                 Some("familyName") => font.family_name.clone(),
@@ -513,6 +515,9 @@ fn add_field(s: &mut Session, p: &Value) -> Result<Value> {
             };
             props.0.push(Property { key: spec.key.to_string(), value, extra: Extra::new() });
         }
+        if let Some(links) = links {
+            links.follow(font, &[]);
+        }
         Ok(())
     })?;
     Ok(json!({ "key": spec.key, "targets": count }))
@@ -536,6 +541,7 @@ fn remove_field(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     s.edit("Remove Field", |font| {
+        let links = keys.iter().any(|key| is_name(fields::field(scope, key).map_or(*key, |f| f.key))).then(|| StyleLinks::of(font));
         for &i in &targets {
             for key in &keys {
                 let props = properties_mut(font, scope, i).ok_or_else(|| p.bad(format!("there is no {} #{i}", scope.name())))?;
@@ -544,6 +550,9 @@ fn remove_field(s: &mut Session, p: &Value) -> Result<Value> {
                     return Err(p.bad(format!("the {} has no field `{key}`", scope.name())));
                 }
             }
+        }
+        if let Some(links) = links {
+            links.follow(font, &[]);
         }
         Ok(())
     })?;
@@ -690,6 +699,7 @@ fn remove_localized(s: &mut Session, p: &Value) -> Result<Value> {
     let field_removed = plan.iter().any(|(_, _, rest)| rest.is_empty());
     let changed: Vec<usize> = plan.iter().map(|(i, ..)| *i).collect();
     s.edit("Remove Localized Value", |font| {
+        let links = is_name(&stored).then(|| StyleLinks::of(font));
         for (i, stored, rest) in plan {
             if rest.is_empty() {
                 if let Some(props) = properties_mut(font, scope, i) {
@@ -698,6 +708,9 @@ fn remove_localized(s: &mut Session, p: &Value) -> Result<Value> {
             } else {
                 write_property(font, scope, i, &stored, PropertyValue::Localized(rest)).map_err(|m| p.bad(m))?;
             }
+        }
+        if let Some(links) = links {
+            links.follow(font, &[]);
         }
         Ok(())
     })?;
@@ -790,6 +803,7 @@ fn remove_rows(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let removed: usize = plan.iter().map(|(_, f, q)| f.len().saturating_add(q.len())).sum();
     s.edit("Remove Rows", |font| {
+        let links = StyleLinks::of(font);
         for (i, field_places, param_places) in &plan {
             if !field_places.is_empty()
                 && let Some(props) = properties_mut(font, scope, *i)
@@ -812,6 +826,7 @@ fn remove_rows(s: &mut Session, p: &Value) -> Result<Value> {
                 });
             }
         }
+        links.follow(font, &[]);
         Ok(())
     })?;
     Ok(json!({ "removed": removed, "skipped": skipped }))
