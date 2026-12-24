@@ -18,8 +18,8 @@ use glyphcraft_geom::{Affine, Point, Rect, Shape as _, Vec2, round_point};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{Holder, can_place, edit_placed, placed, placed_x};
 use glyphcraft_model::{
-    Component, Font, Guide, Layer, LayerParts, LayerSide, MAX_COORDINATE, MAX_GLYPHS, Master, Metrics, Node, NodeKind, Shape, Transform, guide_data,
-    metric,
+    Component, Font, Guide, Layer, LayerParts, LayerSide, MAX_COORDINATE, MAX_GLYPHS, Master, Metrics, Node, NodeKind, Path, Shape, Transform,
+    guide_data, metric,
 };
 use glyphcraft_pathops as po;
 use glyphcraft_spacing::{SIDEBEARING_RANGE, WIDTH_RANGE};
