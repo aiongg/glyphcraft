@@ -69,8 +69,7 @@ spacing. At the left are a search over every field and the pages; a sign stands 
 |---|---|
 | `options`, `left`, `middle`, `right` | what stands in the options row, the panes and the middle; `parts` turns them off |
 | `right_panel` | the least width of a right pane that is one panel with a bottom row and scrolls by itself, as in Export |
-| `weight_note` | the words beside each weight in the row |
-| `weight_cluster` | glyphs that stand on each other, drawn at each weight in the row instead of the letters |
+| `weight_cluster` | glyphs that stand on each other, drawn at each stop of every axis instead of the letters |
 | `has_foot`, `foot` | the row at the bottom of the window; without them it is not there |
 | `key` | what a plain key does here. Name the key in the tooltip of the control that does the same, or in its row of a menu |
 | `open` | going to a thing of this place, from `cx.go("edit", json!({"tool": "space", "glyph": "n", "side": "left"}))` |
@@ -117,8 +116,7 @@ spacing. At the left are a search over every field and the pages; a sign stands 
   "Every weight" means those of the row. While one looks at a place between two weights, the row has one more, named by its
   number, at `doc.passing`; it goes once nobody holds it. Keep no place of a weight in the row over a pass: keep its
   location.
-  What `weight_note` says is never cut: in a narrow axis the names get shorter, then the notes stand under them, then
-  fewer weights show, with the held one among them. Keep a note to a number or two.
+  Under a stop stands its name and nothing else. Where one name of an axis does not fit, every stop of it shows its number.
 - **Moving a side** goes through `edit::space::links::shift`, which also updates the sides and widths that follow it.
 - **Compute nothing over all letters in a pass.** Keep it by `Arc::ptr_eq` on the font, and draw only what is visible.
   Cap every count and text from outside with a named limit.
@@ -227,8 +225,12 @@ the ranking by speakers are the owner's decision; keep them.
   letters there are change, not when a value does: a row must not leave from under the cell one types in.
 - **What is typed in a cell** belongs to the letters it was begun for (`Writing::names`). The press that ends the typing may
   already choose another letter.
-- **Rules** (`glyphs/rules.rs`) are the engine's `RuleTree`. They narrow whatever set shows (`Showing::rules`). Empty and
-  Changed since have no property of the engine and are kept as rules in its rule language. Empty means still to be drawn:
+- **The dialogs** (`glyphs/dialog.rs`): Add Glyphs, New Smart Set and Rename Glyphs. One is open at a time (`Glyphs::open`).
+  Its body may run twice in a pass, so it gives back what was pressed and changes nothing itself. A set or new names wait
+  for the engine's answer: the dialog closes with it, or says why not. `{"add": true}`, `"languages"` or `"sets"` opens Add
+  Glyphs from another place.
+- **Rules** (`glyphs/rules.rs`) are the engine's `RuleTree` and make a set of one's own that fills itself. Empty, Changed
+  since and Width have no property of the engine and are kept as rules in its rule language. Empty means still to be drawn:
   it leaves out what is meant to be blank (`isBlank` there, `glyphdata::is_blank` for a character), as Checks and Export do.
 - **Sets together** (`Showing::also`): sets of one group of the left pane add up, groups narrow each other (`Set::group`).
 - **What looks at every letter** (sets that fill themselves, letters out of step) waits while a button of the pointer is down.
@@ -271,7 +273,8 @@ the ranking by speakers are the owner's decision; keep them.
   that are not typed by themselves, such as the dots of a letter, are not asked for in such a font.
 - **Drawn** counts letters with something in them, and blanks such as the space once they are there. Of a set whose script
   the font is not made for, only the letters of that script count, not the figures and signs it shares with others.
-- **"Missing for languages"** counts what the followed languages lack, and shows once there is such a language.
+- **"Missing"** under Status counts what the followed languages lack. In the grid the missing letters are a group of their own:
+  before "Present" when one language or set shows, else after the last group. A plus adds one letter or the whole group.
 - **Spaces and joiners** are letters of the lists (`Kind::Blank` in `shared/order.rs`), with a bracket drawn by
   `shared/cell.rs`. What looks at shapes goes through `Order::letters`, which leaves them out: All glyphs in Batch Edit, the
   effects of Proof. The lists of letters without a kerning group leave them out too.
@@ -282,11 +285,11 @@ the ranking by speakers are the owner's decision; keep them.
   without dots and its dots, by a list of our own, because Unicode has no decomposition for them; what lacks a part is to be
   drawn. The features `init`, `medi`, `fina` lead to the new forms in the same undo step (`joins` of `glyph.addGlyphs`).
 - **A letter the font's rules put together** (`ccmp` replaces it by a letter without dots and the dots) comes alone, under the
-  name and with the parts of the rule, and the page says so: forms of its own would never be reached.
+  name and with the parts of the rule: forms of its own would never be reached.
 - **Ranges** are two code points or two letters or figures of one kind: `U+1E00-1EFF`, `A-Z`, `а-я`, `0-9`, `A-Za-z`.
 - **Adding** is one `glyph.addGlyphs`: `Plan` in `glyphs/data.rs` puts parts before what is built from them and counts both
-  kinds for the button.
-- **`f_i` and `f_l`** typed on the page that adds letters propose `fi` and `fl` first, built from the same letters: only under
+  kinds for the dialog.
+- **`f_i` and `f_l`** typed in Add Glyphs propose `fi` and `fl` first, built from the same letters: only under
   those names the generated `liga` takes them. The joined name stands beside, left out until one presses it.
 - **In Start** a language also brings its marks, figures, punctuation and the space (`ready_letters::of_language`), so its
   number is larger there than in Glyphs, which counts letters.
