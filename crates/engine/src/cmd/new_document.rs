@@ -8,21 +8,24 @@
 
 use std::collections::HashSet;
 
-use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::glyphdata::sets::{self, GlyphSet, SetGlyph};
+use glyphcraft_model::glyphdata::sets::{self, GlyphSet, Language};
 use glyphcraft_model::{Font, Glyph, GlyphTable, MAX_GLYPHS, insert_by_sort_key};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::*;
 use crate::EngineError;
+use crate::language_list::Entry;
 use crate::params::Params;
+use crate::ready_letters::{self, Letter};
 use crate::settings::Reserved;
 
 /// Most scripts one call may pick.
 const MAX_SCRIPTS: usize = 256;
 /// Most glyph sets one script may name.
 const MAX_SETS_PER_SCRIPT: usize = 1024;
+/// Most languages one call may pick.
+const MAX_LANGUAGES: usize = 1024;
 /// Most skipped glyphs listed in the result.
 const MAX_LISTED: usize = 100;
 
@@ -42,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "New from Glyph Sets…",
             ["File"],
             None,
-            "{scripts?: [{script, glyphSets?: [ids]}], familyName?: string} a new untitled font with one Regular master, its .notdef, and an empty glyph for every glyph of the chosen glyph sets, named and encoded through the glyph data and placed in the default sort order. Scripts are glyph data script ids (latin, cyrillic, greek, arabic); glyph set ids look like latin-core. A script without glyphSets takes its default sets; a call without scripts repeats the last picks, which are kept in the user settings, leaving out scripts and sets that no longer exist. An unknown script or set is refused with the valid ids → {title, glyphs, sets: [ids], skipped: [{glyph, reason}]}",
+            "{scripts?: [{script, glyphSets?: [ids]}], languages?: [ids], text?: string, familyName?: string} a new untitled font with one Regular master, its .notdef, and an empty glyph for every glyph of the chosen glyph sets, for the letters, marks, figures and punctuation of the languages (settings.listLanguages names them) and for every item of text, which takes names, characters, uniXXXX and ranges as glyph.addGlyphs does; each glyph once, named and encoded through the glyph data and placed in the default sort order. Scripts are glyph data script ids (latin, cyrillic, greek, arabic); glyph set ids look like latin-core, language ids like latin/de, script and id. A script without glyphSets takes its default sets; a call without scripts, languages and text repeats the last picks, which are kept in the user settings, leaving out scripts and sets that no longer exist. An unknown script or set is refused with the valid ids → {title, glyphs, sets: [ids], skipped: [{glyph, reason}]}",
             always,
             new_from_glyph_sets
         ),
@@ -200,14 +203,23 @@ fn chosen<'d>(p: &Params, data: &'d sets::Sets, picks: &[Pick]) -> Result<Vec<&'
     Ok(out)
 }
 
-/// The name and code points a set's glyph gets: an encoded glyph takes the glyph data's name for
-/// its code point, an unencoded one its nice name; either keeps the set's name when the glyph data
-/// does not know it.
-fn named(data: &GlyphData, g: &SetGlyph) -> (String, Vec<u32>) {
-    match g.code_point {
-        Some(cp) => (data.by_code_point(cp).map(|r| r.name).unwrap_or_else(|| g.name.clone()), vec![cp]),
-        None => (data.canonical_name(&g.name).unwrap_or_else(|| g.name.clone()), Vec::new()),
+/// The languages `keys` name (`latin/de`), each once.
+fn chosen_languages(s: &Session, p: &Params, keys: &[&str]) -> Result<Vec<Language>> {
+    if keys.len() > MAX_LANGUAGES {
+        return Err(p.bad(format!("`languages`: at most {MAX_LANGUAGES} languages can be picked")));
     }
+    let known = s.languages()?;
+    let mut out: Vec<Language> = Vec::new();
+    for key in keys {
+        let of = |l: &Entry| key.split_once('/').is_some_and(|(script, id)| l.script == script && l.id == id);
+        let language = known.iter().find(|l| of(l)).ok_or_else(|| {
+            p.bad(format!("`languages`: there is no language `{}`; write script/id, such as latin/de (settings.listLanguages names them)", clip(key)))
+        })?;
+        if !out.iter().any(|o| (&o.script, &o.id) == (&language.script, &language.id)) {
+            out.push(language.language.clone());
+        }
+    }
+    Ok(out)
 }
 
 fn new_from_glyph_sets(s: &mut Session, v: &Value) -> Result<Value> {
@@ -217,19 +229,25 @@ fn new_from_glyph_sets(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad("`familyName` must not be empty"));
     }
     let builtin = sets::builtin().map_err(|e| EngineError::Internal(e.to_string()))?;
+    let keys = p.opt_strings("languages")?.unwrap_or_default();
+    let languages = chosen_languages(s, &p, &keys)?;
+    let text = p.opt_str("text")?.filter(|t| !t.trim().is_empty());
+    let more = !languages.is_empty() || text.is_some();
     let picks = match p.get("scripts") {
         Some(v) => parse_picks(&p, v)?,
+        None if more => Vec::new(),
         None => match s.settings().reserved::<Value>(Reserved::ChooserPicks)? {
             Some(stored) => known_picks(builtin, parse_picks(&p, &stored)?),
             None => return Err(p.bad("`scripts` is required: no glyph sets were picked before")),
         },
     };
-    let chosen = chosen(&p, builtin, &picks)?;
+    let chosen = if more && picks.is_empty() { Vec::new() } else { chosen(&p, builtin, &picks)? };
     // A new document reads the built-in data and the user's files: it has no source folder yet.
     let data = s.glyph_data_without_document()?;
 
     let mut font = Font::new(family);
-    super::metric_defs::script_defaults(&mut font, picks.iter().map(|pick| pick.script.as_str()));
+    let scripts = picks.iter().map(|pick| pick.script.as_str()).chain(languages.iter().map(|l| l.script.as_str()));
+    super::metric_defs::script_defaults(&mut font, scripts);
     // New's starting glyph set gives way to the sets', but its drawn .notdef stays, first.
     let notdef = font.glyph(".notdef").cloned();
     font.glyphs.retain(|_| false);
@@ -242,30 +260,32 @@ fn new_from_glyph_sets(s: &mut Session, v: &Value) -> Result<Value> {
             skipped.push(json!({"glyph": glyph, "reason": reason}));
         }
     };
-    for set in &chosen {
-        for sg in &set.glyphs {
-            let (name, unicodes) = named(&data, sg);
-            if names.contains(&name) {
-                continue;
-            }
-            if let Some(cp) = unicodes.iter().find(|cp| codes.contains(cp)) {
-                skip(&name, format!("U+{cp:04X} already belongs to another glyph"));
-                continue;
-            }
-            let mut g = Glyph::new(name.as_str());
-            g.unicodes = unicodes;
-            g.layers = super::widths::new_glyph_layers(&font, Some(&data), &name, &g.unicodes);
-            if let Err(e) = font.check_glyph(&g) {
-                skip(&name, e.to_string());
-                continue;
-            }
-            if glyphs.len() >= MAX_GLYPHS {
-                return Err(p.bad(format!("the chosen glyph sets hold more than {MAX_GLYPHS} glyphs")));
-            }
-            codes.extend(g.unicodes.iter().copied());
-            names.insert(name);
-            glyphs.push(g);
+    let mut wanted: Vec<Letter> = chosen.iter().flat_map(|set| ready_letters::of_set(&data, set)).collect();
+    wanted.extend(languages.iter().flat_map(|l| ready_letters::of_language(&data, l)));
+    if let Some(text) = text {
+        wanted.extend(ready_letters::of_text(&data, text).map_err(|e| p.bad(format!("`text`: {e}")))?);
+    }
+    for Letter { name, code } in wanted {
+        if names.contains(&name) {
+            continue;
         }
+        if let Some(cp) = code.filter(|cp| codes.contains(cp)) {
+            skip(&name, format!("U+{cp:04X} already belongs to another glyph"));
+            continue;
+        }
+        let mut g = Glyph::new(name.as_str());
+        g.unicodes = code.into_iter().collect();
+        g.layers = super::widths::new_glyph_layers(&font, Some(&data), &name, &g.unicodes);
+        if let Err(e) = font.check_glyph(&g) {
+            skip(&name, e.to_string());
+            continue;
+        }
+        if glyphs.len() >= MAX_GLYPHS {
+            return Err(p.bad(format!("what was chosen holds more than {MAX_GLYPHS} glyphs")));
+        }
+        codes.extend(g.unicodes.iter().copied());
+        names.insert(name);
+        glyphs.push(g);
     }
     insert_by_sort_key(&mut font, &data, glyphs)?;
     if let Some(notdef) = notdef {
@@ -275,7 +295,9 @@ fn new_from_glyph_sets(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let count = font.glyphs.len();
     s.add_document(font, None)?;
-    s.settings_mut().set_reserved(Reserved::ChooserPicks, &picks)?;
+    if !picks.is_empty() {
+        s.settings_mut().set_reserved(Reserved::ChooserPicks, &picks)?;
+    }
     let title = s.doc()?.title.clone();
     let ids: Vec<&str> = chosen.iter().map(|g| g.id.as_str()).collect();
     Ok(json!({ "title": title, "glyphs": count, "sets": ids, "skipped": skipped }))
