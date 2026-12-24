@@ -129,7 +129,9 @@ spacing. At the left are a search over every field and the pages; a sign stands 
   `Typed::stepped` says so: what closes after Enter stays open then, and where presses can be joined into one undo step,
   join them.
 - **Escape in a field** is the kit's work: it puts back what is typed, or empties a search, and one that finds nothing to put
-  back lets go of the field. The next Escape is the place's.
+  back lets go of the field. The next Escape is the place's. A text of several lines, or code, stays as typed: there Escape
+  only leaves the field, which enters it. With craft's own `TextField` say so with `escape_keeps()`. In a form with OK and
+  Cancel, Escape is Cancel, whatever the field.
 - **A press ends the typing in a field** in its own pass, as the field is drawn, for whatever is held then. A place that
   holds something else as the button goes down waits for `Place::after` while `WindowHost::typing` says that a field has
   the keyboard.
