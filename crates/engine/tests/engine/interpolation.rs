@@ -237,9 +237,8 @@ fn interpolation_check_compatibility_reports_start_points_as_the_audit_does() {
     assert_eq!(out["incompatible"], json!([]), "the letters blend");
     let found: Vec<&Value> = out["glyphs"].as_array().unwrap().iter().filter(|g| g["starts"] != json!([])).collect();
     assert_eq!(found.iter().map(|g| g["glyph"].as_str().unwrap()).collect::<Vec<_>>(), ["t", "b"], "{out}");
-    assert_eq!(found[0]["starts"], json!([{"layerA": "thin", "layerB": "black", "shape": 0, "node": 2, "reverse": false, "stops": false}]));
-    let turned = &found[1]["starts"][0];
-    assert_eq!((&turned["reverse"], &turned["stops"]), (&json!(true), &json!(true)));
+    assert_eq!(found[0]["starts"], json!([{"layerA": "thin", "layerB": "black", "shape": 0, "node": 2, "reverse": false}]));
+    assert_eq!(found[1]["starts"][0]["reverse"], json!(true));
 
     let audit = run(&mut s, "audit.run", json!({"checks": ["check.variations.wrongStartPoint"], "glyphs": ["n", "t", "b"]}));
     let mut named: Vec<&str> = audit["results"].as_array().unwrap().iter().map(|r| r["location"]["glyph"].as_str().unwrap()).collect();
