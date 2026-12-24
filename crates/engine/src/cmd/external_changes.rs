@@ -133,9 +133,11 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     let doc = s.documents().get(i).ok_or(EngineError::NoDocument)?;
     let (title, was_modified) = (doc.title.clone(), doc.modified());
     let (base, cur) = (doc.saved.clone(), doc.font.clone());
-    let diff = compare(&base, &cur, &disk);
+    let alike = crate::stated_placement::comparable;
+    let (cur_read, disk_read) = (alike(&cur), alike(&disk));
+    let diff = compare(&alike(&base), &cur_read, &disk_read);
     let text = match p.opt_str("glyph")? {
-        Some(name) => Some(glyph_text(&p, &cur, &disk, name)?),
+        Some(name) => Some(glyph_text(&p, &cur_read, &disk_read, name)?),
         None => None,
     };
     let mut accept = parse_accept(&p, &diff)?;
@@ -154,7 +156,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     let merged = diff.is_empty() || (accept.is_some() && rejected == 0);
     if merged && let Some(doc) = s.docs_mut().get_mut(i) {
         doc.stamp = stamp;
-        let same = crate::font_record::same_font_but_notes(&doc.font, &disk);
+        let same = crate::font_record::same_font_but_notes(&alike(&doc.font), &disk_read);
         doc.saved = if same { doc.font.clone() } else { Arc::new(disk.clone()) };
         doc.recovered &= !same;
     }

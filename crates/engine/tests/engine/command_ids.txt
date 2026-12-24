@@ -406,6 +406,11 @@ settings.addWordList
 settings.setWordList
 settings.removeWordList
 settings.resetWordLists
+settings.listLanguages
+settings.addLanguage
+settings.setLanguage
+settings.removeLanguage
+settings.resetLanguages
 spaceCenter.layout
 spaceCenter.setValue
 spaceCenter.interpret
@@ -611,6 +616,11 @@ hoi.describe
 glyph.setSourceActive
 view.showSourceInfluence
 interpolation.glyphSources
+interpolation.stems
+interpolation.evenStems
+font.instance.setPlaces
+interpolation.kinks
+interpolation.repairKinks
 font.instance.addForEachMaster
 font.instance.toMaster
 font.instance.addVariableFontSetting

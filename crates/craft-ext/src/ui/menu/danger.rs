@@ -4,13 +4,13 @@
 //! on a dialog button) and craft-ui-widgets, `src/menu/item.rs` (a `MenuItemStyleKey` tone whose style reads the
 //! label, icon and mark in `StyleCx::tone(Tone::Bad)` while the row rests, and the row's own inks when it is active
 //! or disabled). The row's inks are private to craft, so this stand-in shows the tone on the row's icon only: the
-//! entry's own icon, or the `trash` icon of craft's set, in the bad status ink while the row is enabled. The label
+//! entry's own icon, or a bin (the app's drawing, else craft's), in the bad status ink while the row is enabled. The label
 //! keeps the normal ink, and an active row keeps the danger ink on the row fill. Dialog buttons already have the tone
 //! in craft (`DialogRole::Destructive`, `Variant::DANGER`); only menu rows need this piece.
 
 use craft::behavior::IconId;
 use craft::theme::variant::Tone;
-use craft::ui::primitives::IconSpec;
+use craft::ui::primitives::{IconSpec, has_icon};
 use craft::ui::runtime::env::Env;
 use craft::ui::style::StyleCx;
 use egui::Ui;
@@ -18,10 +18,13 @@ use egui::Ui;
 /// The icon a danger row without one of its own shows: craft's Delete command icon.
 pub const DANGER_ICON: IconId = IconId::new("trash");
 
-/// The icon a danger row shows: `own`, else [`DANGER_ICON`], in the bad status ink while `enabled`, in the row's own
-/// ink when disabled.
+/// The app's own drawing for the same rows, which shows in place of [`DANGER_ICON`] once the app has registered it.
+pub const APP_DANGER_ICON: IconId = IconId::new("gc-trash");
+
+/// The icon a danger row shows: `own`, else the app's drawing or craft's, in the bad status ink while `enabled`, in the
+/// row's own ink when disabled.
 pub fn danger_icon(ui: &Ui, enabled: bool, own: Option<&IconSpec<'static>>) -> IconSpec<'static> {
-    let icon = own.cloned().unwrap_or_else(|| IconSpec::svg(DANGER_ICON));
+    let icon = own.cloned().unwrap_or_else(|| IconSpec::svg(if has_icon(&APP_DANGER_ICON) { APP_DANGER_ICON } else { DANGER_ICON }));
     if !enabled {
         return icon;
     }
@@ -38,7 +41,6 @@ mod tests {
     use craft::ui::contract::overlay::Anchor;
     use craft::ui::contract::{Bind, Entry, ShowContainer as _};
     use craft::ui::menu::Menu;
-    use craft::ui::primitives::has_icon;
     use craft::ui::testing::Fixture;
     use egui::pos2;
 

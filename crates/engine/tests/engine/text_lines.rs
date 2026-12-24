@@ -1,0 +1,379 @@
+//! Lines of text in the font as it is now (`textPreview.layout` with `lines`, `glyphcraft_engine::live_lines`): after
+//! every kind of edit, at every kind of place, a line is what a full build of the changed font shapes, and an edit of
+//! an outline, a side, an anchor or a kerning value takes no build.
+// Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use glyphcraft_compile::preview::{PreviewKind, instance_layout_font_of, layout_font_with};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::preview_line::Place;
+use glyphcraft_engine::cmd::text_preview_lines::{LineText, LinesAsk, lines};
+use glyphcraft_engine::live_lines::builds;
+use glyphcraft_engine::model::plist::Value;
+use glyphcraft_engine::model::{
+    Anchor, Axis, Component, Family, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape, Snippet, SourceFormat,
+};
+use glyphcraft_engine::preview_shapers::{build_options, shaper_of};
+use glyphcraft_textlayout::strings::{Look, Reach, Shown, StringLine, shape_string};
+use serde_json::json;
+
+const MASTERS: [&str; 2] = ["thin", "black"];
+
+/// A glyph with a box, wider and higher in Black, and anchors (name, x, y) that move with it.
+fn glyph(name: &str, unicode: Option<char>, width: f64, anchors: &[(&str, f64, f64)]) -> Glyph {
+    let mut g = Glyph::new(name);
+    g.unicodes = unicode.map(u32::from).into_iter().collect();
+    g.layers = MASTERS
+        .iter()
+        .zip([0.0, 80.0])
+        .map(|(master, more)| {
+            let mut l = Layer::new(*master, width + more);
+            l.shapes = vec![Shape::Path(Path::rect(20.0, 0.0, width - 60.0, 500.0 + more))];
+            l.anchors = anchors.iter().map(|(n, x, y)| Anchor::new(*n, x + more / 2.0, y + more)).collect();
+            l
+        })
+        .collect();
+    g
+}
+
+/// Two masters and an instance between them. Latin with groups, an exception, marks above and below, a composed letter
+/// and a ligature with two parts; an unkerned Cyrillic letter; a substitution, and positioning written in the code.
+fn font() -> Font {
+    let mut f = Font::new("Lines");
+    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    let master = |(id, at): (&&str, f64)| Master { id: (*id).into(), name: (*id).into(), location: vec![at], ..Master::default() };
+    f.masters = Arc::new(MASTERS.iter().zip([100.0, 900.0]).map(master).collect());
+    f.instances = Arc::new(vec![Instance { name: "Regular".into(), location: vec![400.0], ..Instance::default() }]);
+    let mut a = glyph("A", Some('A'), 600.0, &[("top", 300.0, 700.0)]);
+    a.kern_groups.right = Some("A".into());
+    let mut v = glyph("V", Some('V'), 560.0, &[]);
+    v.kern_groups.left = Some("V".into());
+    let mut w = glyph("W", Some('W'), 800.0, &[]);
+    w.kern_groups.left = Some("V".into());
+    let mut composed = glyph("aacute", Some('á'), 500.0, &[]);
+    for l in &mut composed.layers {
+        l.shapes = vec![Shape::Component(Component::new("a", 0.0, 0.0)), Shape::Component(Component::new("acutecomb", 130.0, 20.0))];
+    }
+    let glyphs = vec![
+        glyph("space", Some(' '), 250.0, &[]),
+        a,
+        v,
+        w,
+        glyph("O", Some('O'), 700.0, &[("top", 350.0, 700.0)]),
+        glyph("a", Some('a'), 500.0, &[("top", 250.0, 520.0), ("bottom", 250.0, 0.0)]),
+        composed,
+        glyph("f", Some('f'), 300.0, &[]),
+        glyph("i", Some('i'), 240.0, &[]),
+        glyph("f_i", None, 520.0, &[("top_1", 150.0, 720.0), ("top_2", 400.0, 720.0)]),
+        glyph("a.alt", None, 480.0, &[("top", 240.0, 500.0)]),
+        glyph("acutecomb", Some('\u{301}'), 200.0, &[("_top", 100.0, 500.0), ("top", 100.0, 700.0)]),
+        glyph("dotbelowcomb", Some('\u{323}'), 200.0, &[("_bottom", 100.0, 0.0)]),
+        glyph("Ve-cy", Some('В'), 580.0, &[]),
+        glyph("Ge-cy", Some('Г'), 480.0, &[]),
+    ];
+    f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
+    let ltr = &mut Arc::make_mut(&mut f.kerning).ltr;
+    for (master, group, exception) in [("thin", -40.0, -12.0), ("black", -80.0, -30.0)] {
+        ltr.set(master, "@MMK_L_A", "@MMK_R_V", group);
+        ltr.set(master, "A", "W", exception);
+    }
+    let feature = |name: &str, code: &str| Snippet { name: name.into(), code: code.into(), ..Snippet::default() };
+    Arc::make_mut(&mut f.features).features =
+        vec![feature("liga", "sub f i by f_i;"), feature("ss01", "sub a by a.alt;"), feature("cpsp", "pos O <5 0 10 0>;")];
+    f
+}
+
+fn texts() -> Vec<LineText> {
+    let text = |t: &str| LineText::Text(t.into());
+    vec![
+        text("AVAWOA VO"),
+        text("a\u{301}\u{301} a\u{323}\u{301} \u{e1}\u{301} O\u{301}V"),
+        text("fi\u{301} f\u{301}i"),
+        text("ГВА ВГ"),
+        LineText::Glyphs(["f_i", "acutecomb", "a.alt", "acutecomb", "A", "V"].map(String::from).to_vec()),
+    ]
+}
+
+fn places() -> Vec<Place> {
+    vec![Place::Master("thin".into()), Place::Master("black".into()), Place::Instance(0), Place::Location(vec![250.0]), Place::Location(vec![777.0])]
+}
+
+/// (glyph or missing character, item, x, y, advance) of every glyph of every line.
+fn places_of(lines: &[StringLine]) -> Vec<Vec<(String, usize, f64, f64, f64)>> {
+    let name = |shown: &Shown| match shown {
+        Shown::Glyph(name) => name.to_string(),
+        Shown::Missing(c) => format!("missing {c:?}"),
+    };
+    lines.iter().map(|l| l.glyphs.iter().map(|g| (name(&g.shown), g.item, g.x, g.y, g.advance)).collect()).collect()
+}
+
+/// `texts` shaped with a full build of the document's font made for this call.
+fn from_a_full_build(s: &Session, place: &Place, texts: &[LineText]) -> Vec<StringLine> {
+    let mut font = Font::clone(&s.doc().unwrap().font);
+    let options = build_options(s).unwrap();
+    let built = match place {
+        Place::Master(m) => layout_font_with(&font, m, PreviewKind::Full, &options),
+        Place::Instance(i) => instance_layout_font_of(&font, *i, PreviewKind::Full, &options),
+        Place::Location(at) => {
+            let instances = Arc::make_mut(&mut font.instances);
+            instances.push(Instance { name: "There".into(), location: at.clone(), ..Instance::default() });
+            instance_layout_font_of(&font, 1, PreviewKind::Full, &options)
+        }
+    };
+    let shaper = shaper_of(&built.unwrap()).unwrap();
+    let reach = |line: &LineText| -> Vec<Reach> {
+        match line {
+            LineText::Text(t) => {
+                t.chars().zip(shaper.nominal(t.chars())).map(|(c, g)| if g.is_some() { Reach::Glyph(c) } else { Reach::Missing(c) }).collect()
+            }
+            LineText::Glyphs(names) => {
+                names.iter().map(|n| shaper.char_of(&font, n, None).map_or(Reach::Missing('\u{FFFD}'), Reach::Glyph)).collect()
+            }
+        }
+    };
+    let look = Look { shaper: &shaper, language: None, features: &[], advance: &|_| None, units_per_em: f64::from(font.units_per_em) };
+    texts.iter().map(|t| shape_string(&reach(t), None, &look)).collect()
+}
+
+fn check(s: &mut Session, what: &str) {
+    for place in places() {
+        let live = lines(s, &LinesAsk::new(texts(), place.clone())).unwrap();
+        assert!(live.shaped, "{what}, {place:?}: {:?}", live.message);
+        assert_eq!(places_of(&live.lines), places_of(&from_a_full_build(s, &place, &texts())), "{what}, {place:?}");
+    }
+}
+
+fn layer<'a>(g: &'a mut Glyph, master: &str) -> &'a mut Layer {
+    g.layers.iter_mut().find(|l| l.id == master).unwrap()
+}
+
+fn move_anchor(f: &mut Font, glyph: &str, anchor: &str, by: (f64, f64)) {
+    let mut g = f.glyphs.get_mut(glyph).unwrap();
+    let a = layer(&mut g, "thin").anchors.iter_mut().find(|a| a.name == anchor).unwrap();
+    (a.x, a.y) = (a.x + by.0, a.y + by.1);
+}
+
+fn kern(f: &mut Font, first: &str, second: &str, value: f64) {
+    for master in MASTERS {
+        Arc::make_mut(&mut f.kerning).ltr.set(master, first, second, value);
+    }
+}
+
+/// An edit, whether it takes a build, and what it does.
+type Edit = (&'static str, bool, fn(&mut Font));
+
+const EDITS: &[Edit] = &[
+    ("an outline", false, |f| layer(&mut f.glyphs.get_mut("A").unwrap(), "thin").shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 9.0, 9.0))]),
+    ("a side", false, |f| layer(&mut f.glyphs.get_mut("A").unwrap(), "thin").width += 37.0),
+    ("a side of a component's glyph", false, |f| layer(&mut f.glyphs.get_mut("a").unwrap(), "black").width -= 11.0),
+    ("an anchor of a letter and of what is composed of it", false, |f| move_anchor(f, "a", "top", (13.0, 40.0))),
+    ("an anchor of a mark", false, |f| move_anchor(f, "acutecomb", "_top", (-7.0, 15.0))),
+    ("the anchor a mark offers a mark", false, |f| move_anchor(f, "acutecomb", "top", (3.0, 60.0))),
+    ("an anchor of a ligature's second part", false, |f| move_anchor(f, "f_i", "top_2", (20.0, -30.0))),
+    ("a component's place", false, |f| {
+        layer(&mut f.glyphs.get_mut("aacute").unwrap(), "thin").shapes[1] = Shape::Component(Component::new("acutecomb", 170.0, 44.0));
+    }),
+    ("a kerning value of groups", false, |f| kern(f, "@MMK_L_A", "@MMK_R_V", -133.0)),
+    ("a kerning value of glyphs", false, |f| kern(f, "A", "W", 21.0)),
+    ("an exception to 0", false, |f| kern(f, "A", "W", 0.0)),
+    ("a new pair in a kerned script", false, |f| kern(f, "O", "@MMK_R_V", -9.0)),
+    ("a new pair in one master", false, |f| Arc::make_mut(&mut f.kerning).ltr.set("black", "O", "A", -50.0)),
+    ("the first pair of a script", true, |f| kern(f, "Ge-cy", "Ve-cy", -25.0)),
+    ("a removed pair", true, |f| {
+        for master in MASTERS {
+            Arc::make_mut(&mut f.kerning).ltr.remove(master, "A", "W");
+        }
+    }),
+    ("a new glyph", true, |f| f.glyphs.push(glyph("T", Some('T'), 500.0, &[]))),
+    ("a renamed glyph", true, |f| f.glyphs.get_mut("W").unwrap().name = "W.new".into()),
+    ("a glyph in a group", true, |f| f.glyphs.get_mut("O").unwrap().kern_groups.left = Some("V".into())),
+    ("a new anchor", true, |f| {
+        for l in &mut f.glyphs.get_mut("O").unwrap().layers {
+            l.anchors.push(Anchor::new("bottom", 350.0, 0.0));
+        }
+    }),
+    ("a changed feature", true, |f| Arc::make_mut(&mut f.features).features[0].code = "sub a a by f_i; sub A V by O;".into()),
+];
+
+/// The live line is the full build's after each edit, after a second one on top, and after undoing both.
+#[test]
+fn a_live_line_is_the_full_builds_line() {
+    let mut s = Session::new();
+    s.add_document(font(), None).unwrap();
+    check(&mut s, "as opened");
+    assert_eq!(builds(&s), 1, "one build serves every place");
+    for (what, takes_build, edit) in EDITS {
+        let before = builds(&s);
+        s.edit(what, |f| {
+            edit(f);
+            Ok(())
+        })
+        .unwrap();
+        check(&mut s, what);
+        assert_eq!(builds(&s) > before, *takes_build, "{what}: {} builds", builds(&s) - before);
+        let edited = builds(&s);
+        s.edit("a side on top", |f| {
+            layer(&mut f.glyphs.get_mut("V").unwrap(), "black").width += 5.0;
+            Ok(())
+        })
+        .unwrap();
+        check(&mut s, &format!("{what} and a side"));
+        for _ in 0..2 {
+            s.execute("edit.undo", &json!({})).unwrap();
+        }
+        check(&mut s, &format!("{what}, undone"));
+        assert_eq!(builds(&s), edited, "{what}: a side on top and undo take no build");
+    }
+}
+
+/// A letter whose form changes along the axis, and code that reads the axis: each place has its own build.
+#[test]
+fn a_place_with_forms_of_its_own_is_built() {
+    let mut f = font();
+    Arc::make_mut(&mut f.features).features.push(Snippet {
+        name: "ss02".into(),
+        code: "pos A (wght=100:10 wght=900:90);".into(),
+        ..Snippet::default()
+    });
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    check(&mut s, "a variable value");
+    let before = builds(&s);
+    s.edit("a side", |f| {
+        layer(&mut f.glyphs.get_mut("A").unwrap(), "thin").width += 37.0;
+        Ok(())
+    })
+    .unwrap();
+    check(&mut s, "a variable value and a side");
+    assert_eq!(builds(&s), before);
+}
+
+/// Code that includes files: a build is kept while the files stay as they are, and serves every place.
+#[test]
+fn a_build_with_included_files_is_kept_until_one_changes() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-text-lines-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("more.fea"), "sub f i by f_i; # (a note)\n").unwrap();
+    let mut f = font();
+    Arc::make_mut(&mut f.features).features[0].code = "include(more.fea);".into();
+    let mut s = Session::new();
+    s.add_document(f, Some(dir.join("Lines.glyphcraft"))).unwrap();
+    let widen = |s: &mut Session| {
+        s.edit("a side", |f| {
+            layer(&mut f.glyphs.get_mut("A").unwrap(), "thin").width += 37.0;
+            Ok(())
+        })
+        .unwrap();
+    };
+    check(&mut s, "included");
+    widen(&mut s);
+    check(&mut s, "included and a side");
+    assert_eq!(builds(&s), 1);
+    std::fs::write(dir.join("more.fea"), "sub f i by f_i; sub A V by O;\n").unwrap();
+    widen(&mut s);
+    check(&mut s, "another file and a side");
+    assert_eq!(builds(&s), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A designspace's rule swaps two glyphs from 600 on: the places below share a build, the ones above have their own,
+/// which follows the glyph the line does not name.
+#[test]
+fn a_place_where_a_rule_swaps_glyphs_is_built() {
+    let mut f = font();
+    f.source.format = SourceFormat::Designspace;
+    let document = r#"<designspace format="5.0"><rules><rule name="heavy"><conditionset><condition name="Weight" minimum="600" maximum="900"/></conditionset><sub name="a" with="a.alt"/></rule></rules></designspace>"#;
+    Arc::make_mut(&mut f.extra).insert(Family::Designspace, "document", Value::String(document.into()));
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    check(&mut s, "a rule");
+    assert_eq!(builds(&s), 2);
+    s.edit("a side of the other glyph", |f| {
+        layer(&mut f.glyphs.get_mut("a.alt").unwrap(), "thin").width += 37.0;
+        Ok(())
+    })
+    .unwrap();
+    let (heavy, alone) = (Place::Location(vec![777.0]), vec![LineText::Text("aa\u{301}V".into())]);
+    let live = lines(&mut s, &LinesAsk::new(alone.clone(), heavy.clone())).unwrap();
+    assert_eq!(places_of(&live.lines), places_of(&from_a_full_build(&s, &heavy, &alone)));
+    check(&mut s, "a rule and a side");
+    assert_eq!(builds(&s), 2);
+}
+
+/// `U+200D` joins the letters beside it in a font without a glyph for it, in `text` as in `lines`.
+#[test]
+fn a_joiner_the_font_lacks_draws_nothing() {
+    let mut s = Session::new();
+    s.add_document(font(), None).unwrap();
+    let out = s.execute("textPreview.layout", &json!({"text": "A\u{200d}V"})).unwrap();
+    let glyphs = out["lines"][0]["glyphs"].as_array().unwrap();
+    assert_eq!(glyphs.iter().map(|g| g["name"].as_str()).collect::<Vec<_>>(), [Some("A"), Some("V")], "{out}");
+}
+
+/// How long lines take after an edit in a font of 20,000 glyphs, beside a full build. Run by hand:
+/// `cargo test -p glyphcraft-engine --test engine text_lines::timing -- --ignored --nocapture`.
+#[test]
+#[ignore = "prints times"]
+fn timing() {
+    let mut f = font();
+    for i in 0..20_000u32 {
+        f.glyphs.push(glyph(&format!("uni{:04X}", 0x4E00 + i), char::from_u32(0x4E00 + i), 1000.0, &[]));
+    }
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    let mut timed = |what: &str, edit: fn(&mut Font, f64)| {
+        for place in [Place::Master("thin".into()), Place::Location(vec![300.0])] {
+            let mut total = 0.0;
+            for i in 0..10 {
+                s.edit(what, |f| {
+                    edit(f, f64::from(i));
+                    Ok(())
+                })
+                .unwrap();
+                let from = Instant::now();
+                assert!(lines(&mut s, &LinesAsk::new(texts(), place.clone())).unwrap().shaped);
+                total += from.elapsed().as_secs_f64() * 100.0;
+            }
+            println!("{what}, {place:?}: {total:.1} ms a call, {} builds so far", builds(&s));
+        }
+    };
+    timed("first calls", |_, _| {});
+    timed("a side", |f, i| layer(&mut f.glyphs.get_mut("A").unwrap(), "thin").width = 600.0 + i);
+    timed("an anchor", |f, i| move_anchor(f, "a", "top", (i, i)));
+    timed("a kerning value", |f, i| kern(f, "@MMK_L_A", "@MMK_R_V", -40.0 - i));
+    let from = Instant::now();
+    from_a_full_build(&s, &Place::Master("thin".into()), &texts());
+    println!("a full build and the lines: {:.1} ms", from.elapsed().as_secs_f64() * 1000.0);
+}
+
+/// How long a word takes at each master after an edit of one of its letters in the font at `GLYPHCRAFT_LINES_FONT`. Run
+/// by hand: `cargo test -p glyphcraft-engine --test engine text_lines::timing_of_a_file -- --ignored --nocapture`.
+#[test]
+#[ignore = "prints times of a font named in the environment"]
+fn timing_of_a_file() {
+    let Ok(path) = std::env::var("GLYPHCRAFT_LINES_FONT") else {
+        eprintln!("GLYPHCRAFT_LINES_FONT names no font: skipped");
+        return;
+    };
+    let mut s = Session::new();
+    s.execute("file.open", &json!({"path": path})).unwrap();
+    let masters: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    let texts = || vec![LineText::Text("Hamburgefonstiv AVATAR".into())];
+    for round in 0..4 {
+        for (i, master) in masters.iter().enumerate() {
+            let before = builds(&s);
+            let from = Instant::now();
+            let out = lines(&mut s, &LinesAsk::new(texts(), Place::Master(master.clone()))).unwrap();
+            let ms = from.elapsed().as_secs_f64() * 1000.0;
+            println!("round {round}, master {i}: {ms:.1} ms, {} builds, shaped {}", builds(&s) - before, out.shaped);
+        }
+        s.edit("a side", |f| {
+            f.glyphs.get_mut("a").unwrap().layers[0].width += 1.0;
+            Ok(())
+        })
+        .unwrap();
+    }
+}

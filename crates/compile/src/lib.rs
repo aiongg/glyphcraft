@@ -62,6 +62,8 @@ pub mod kern_table;
 pub mod layout;
 pub mod layout_tables;
 pub mod left_out;
+pub mod live;
+mod live_gpos;
 pub mod makeotf;
 mod marks;
 mod marks_located;
