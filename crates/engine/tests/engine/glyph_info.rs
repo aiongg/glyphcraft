@@ -652,3 +652,26 @@ fn glyph_data_character_info_describes_one_character() {
     // Without a document a character is still described.
     assert_eq!(run(&mut Session::new(), "glyphData.characterInfo", json!({"char": "A"}))["glyphs"], json!([]));
 }
+
+#[test]
+fn a_swap_gives_the_other_glyph_the_code_points_that_are_given_up() {
+    let mut s = Session::with_document();
+    let codes = |s: &Session, name: &str| s.font().unwrap().glyph(name).unwrap().unicodes.clone();
+    let before = s.font().unwrap().clone();
+    let out = run(&mut s, "glyph.swapUnicodes", json!({"glyph": "k", "unicodes": ["0061", "212A"]}));
+    assert_eq!((codes(&s, "k"), codes(&s, "a")), (vec![0x61, 0x212A], vec![0x6B]), "{out}");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.font().unwrap(), &before, "one step");
+
+    // A glyph without a code point has none to give, and one that keeps another code point keeps it.
+    run(&mut s, "glyph.setUnicodes", json!({"glyphs": ["k"], "unicodes": []}));
+    run(&mut s, "glyph.setUnicodes", json!({"glyphs": ["a"], "unicodes": ["0061", "0430"]}));
+    run(&mut s, "glyph.swapUnicodes", json!({"glyph": "k", "unicodes": ["0061"]}));
+    assert_eq!((codes(&s, "k"), codes(&s, "a")), (vec![0x61], vec![0x430]));
+
+    let now = s.font().unwrap().clone();
+    assert_eq!(run(&mut s, "glyph.swapUnicodes", json!({"glyph": "k", "unicodes": ["0061"]}))["glyphs"], json!([]));
+    assert_eq!(s.font().unwrap(), &now);
+    refused(&mut s, "glyph.swapUnicodes", json!({"glyph": "nothing", "unicodes": ["0061"]}));
+    refused(&mut s, "glyph.swapUnicodes", json!({"glyph": "k"}));
+}

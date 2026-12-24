@@ -205,6 +205,43 @@ fn kerning_build_groups_finds_round_and_straight_sides() {
     refused(&mut s, "kerning.buildGroups", json!({"glyphs": [], "maxDifference": 10}));
 }
 
+#[test]
+fn similar_sides_come_nearest_first_with_their_groups() {
+    let mut s = Session::with_document();
+    let o = oval(250.0, 250.0, 200.0, 250.0);
+    draw(&mut s, "o", std::slice::from_ref(&o), 500.0);
+    draw(&mut s, "e", &[o, rect(60.0, 240.0, 440.0, 260.0)], 500.0);
+    // A bowl that is a little flatter, a stem, and a capital with the bowl of the o.
+    draw(&mut s, "c", &[oval(260.0, 250.0, 190.0, 250.0)], 500.0);
+    draw(&mut s, "n", &[rect(60.0, 0.0, 140.0, 500.0)], 500.0);
+    draw(&mut s, "O", &[oval(250.0, 250.0, 200.0, 250.0)], 500.0);
+    run(&mut s, "kerning.setLeftGroup", json!({"glyphs": ["e"], "group": "round"}));
+    let names = json!(["n", "c", "e", "O", "o"]);
+    let out = run(&mut s, "kerning.similarGlyphs", json!({"glyph": "o", "side": "left", "maxDifference": 15, "glyphs": names}));
+    let rows: Vec<(&str, &Value)> = out["glyphs"].as_array().unwrap().iter().map(|r| (r["glyph"].as_str().unwrap(), &r["group"])).collect();
+    assert_eq!(rows, [("e", &json!("round")), ("c", &Value::Null)], "{out}");
+    refused(&mut s, "kerning.similarGlyphs", json!({"glyph": "nothing", "side": "left", "maxDifference": 15}));
+    refused(&mut s, "kerning.similarGlyphs", json!({"glyph": "o", "side": "top", "maxDifference": 15}));
+    refused(&mut s, "kerning.similarGlyphs", json!({"glyph": "o", "side": "left"}));
+}
+
+/// A serif reaches the extreme of a stem and of a diagonal alike. The depth has to go beyond the
+/// serif for the two to be told apart, as the window asks for it: 0.4 of the x-height, and at most
+/// 1.5% of the em between two glyphs of a group.
+#[test]
+fn build_groups_looks_past_the_serifs_with_a_greater_depth() {
+    let mut s = Session::with_document();
+    let serifs = [rect(50.0, 0.0, 450.0, 40.0), rect(50.0, 660.0, 450.0, 700.0)];
+    for (glyph, x) in [("H", 150.0), ("K", 150.0), ("X", 250.0)] {
+        draw(&mut s, glyph, &[serifs[0].clone(), serifs[1].clone(), rect(x, 40.0, x + 50.0, 660.0)], 500.0);
+    }
+    for (depth, together) in [(0.2, json!(["H", "K", "X"])), (0.4, json!(["H", "K"]))] {
+        let p = json!({"glyphs": ["H", "K", "X"], "side": "left", "maxDifference": 15, "depthShare": depth});
+        let out = run(&mut s, "kerning.buildGroups", p);
+        assert_eq!(out["groups"]["left"], json!([{"name": "H", "glyphs": together}]), "depth {depth}");
+    }
+}
+
 /// T's right group `T`, o and e's left group `o`; a group pair, two exceptions, a small pair.
 fn rule_font() -> Session {
     let mut s = Session::with_document();

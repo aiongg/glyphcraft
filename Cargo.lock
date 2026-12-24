@@ -3852,6 +3852,7 @@ dependencies = [
  "glyphcraft-geom",
  "glyphcraft-glyphquery",
  "glyphcraft-host",
+ "glyphcraft-imagery",
  "glyphcraft-io-pdf",
  "glyphcraft-model",
  "glyphcraft-render",
@@ -3861,6 +3862,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+ "unicode-normalization",
 ]
 
 [[package]]

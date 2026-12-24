@@ -2,6 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::rapid::RapidMode;
+use crate::spiro::Spiro;
+
 /// What a click with Convert Node makes of a corner.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -78,6 +81,9 @@ pub struct ToolOptions {
     pub hint: Hint,
     /// The curves that are drawn: quadratic, cubic, or as the glyph's own while nothing was chosen.
     pub quadratic: Option<bool>,
+    /// The node a click with Rapid Pen adds, and the one with Spiro Pen, while no key is held.
+    pub rapid: RapidMode,
+    pub spiro: Spiro,
     /// The pens draw a stroke of the thickness `stroke`.
     pub as_stroke: bool,
     pub stroke: f64,
@@ -137,6 +143,8 @@ impl Default for ToolOptions {
             eraser_square: false,
             hint: Hint::Horizontal,
             quadratic: None,
+            rapid: RapidMode::Curve,
+            spiro: Spiro::Smooth,
             as_stroke: false,
             stroke: 80.0,
             pencil_stroke: 0.0,
