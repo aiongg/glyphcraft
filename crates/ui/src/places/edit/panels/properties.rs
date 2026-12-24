@@ -55,6 +55,12 @@ fn rows(edit: &Edit, ui: &Ui) -> Vec<MenuRow> {
 }
 
 fn picked(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
+    let sent = cx.old_window().sent.len();
+    picked_row(edit, id, cx);
+    every_weight::on_its_own(cx.old_window(), sent);
+}
+
+fn picked_row(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
     let Edit { panels, canvas, tools, .. } = edit;
     if panels.properties.stored.picked(id, cx) {
         return;
@@ -72,6 +78,12 @@ impl State {
 }
 
 fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    let sent = cx.old_window().sent.len();
+    show_form(edit, ui, cx);
+    every_weight::on_its_own(cx.old_window(), sent);
+}
+
+fn show_form(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let open = edit.panels.properties.forms.tend(ui, &edit.canvas, cx);
     let thing = open.unwrap_or_else(|| selected(edit, cx));
     let Edit { panels, canvas, tools, .. } = edit;

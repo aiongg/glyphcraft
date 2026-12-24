@@ -15,7 +15,8 @@ use crate::canvas::tools::Target;
 
 /// `command`, which the person ran in the window with places, for every weight when it deletes parts of a letter or takes
 /// another glyph for them: a batch that does the same on each other source layer with the same part at the same place.
-/// What else a deletion names goes from the edited layer alone. `None` leaves the command as it is.
+/// What else a deletion names goes from the edited layer alone. `None` leaves the command as it is, also one that stays on
+/// its drawing ([`super::every_weight::stays`]).
 pub fn parts_everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<CommandRef> {
     let key = match command.id.as_str() {
         "edit.delete" => "shapes",
@@ -24,7 +25,7 @@ pub fn parts_everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Com
     };
     app.places.as_ref()?;
     let params = command.params.as_object()?;
-    if params.get("side").and_then(Value::as_str) == Some("background") {
+    if params.get("side").and_then(Value::as_str) == Some("background") || super::every_weight::stays(params) {
         return None;
     }
     let glyph = app.session.font().ok()?.glyph(params.get("glyph")?.as_str()?)?;

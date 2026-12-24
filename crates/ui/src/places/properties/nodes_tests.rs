@@ -1,9 +1,9 @@
 //! Nodes and handles, changed in Properties the way a person does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
-use craft::behavior::kurbo::Point;
+use craft::behavior::kurbo::{Point, Shape as _};
 use egui::{PointerButton, vec2};
-use glyphcraft_model::{Layer, Path, Shape};
+use glyphcraft_model::{Layer, PaletteEntry, Path, Shape};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
@@ -302,4 +302,78 @@ fn an_unchecked_master_keeps_its_nodes_in_a_drag_on_the_canvas() {
     drag(&mut t, PointerButton::Primary, at, at + vec2(30.0, 0.0));
     assert!(drawn(&t, 0)[node].0 > 450.0);
     assert_eq!((&drawn(&t, 1), steps(&t)), (&was, before + 1));
+}
+
+/// n with the same drawing on a layer between the masters, on a version and on a color layer.
+fn with_other_drawings() -> TestApp {
+    let mut t = edit();
+    t.app
+        .session
+        .edit("other drawings", |font| {
+            let mut n = font.glyph_mut("n")?;
+            let first = n.layers[0].clone();
+            for id in ["between", "version", "color"] {
+                let mut layer = first.clone();
+                layer.id = id.into();
+                match id {
+                    "between" => layer.info.attrs.coordinates = vec![Some(500.0)],
+                    "color" => layer.info.attrs.color_palette = Some(PaletteEntry::Index(0)),
+                    _ => {}
+                }
+                n.layers.push(layer);
+            }
+            Ok(())
+        })
+        .unwrap();
+    t.frames(4);
+    t
+}
+
+/// The other direction for the first path of n.
+fn turn(t: &mut TestApp) {
+    let area = path(t, 0).to_bez().unwrap().area();
+    tap(t, if area > 0.0 { "Clockwise" } else { "Counterclockwise" });
+}
+
+/// A change in Properties: its name, whether it is for a whole path, whether it goes to all that blend with the switch off
+/// too, and how it is made.
+type Change = (&'static str, bool, bool, fn(&mut TestApp));
+
+/// What is changed on a drawing that is no master's goes to that drawing and no other, whatever Edit All Masters says. On a
+/// master's it goes to every drawing the font blends when the switch is on, or when they would no longer blend.
+#[test]
+fn a_change_stays_on_a_drawing_that_is_no_masters() {
+    let changes: [Change; 4] = [
+        ("X", false, false, |t| enter(t, "Horizontal position", "430")),
+        ("smooth between two lines", false, true, |t| tap(t, "Smooth node")),
+        ("subtract", true, false, |t| tap(t, "Subtract from glyph")),
+        ("direction", true, true, turn),
+    ];
+    let shapes = |t: &TestApp| -> Vec<(String, Vec<Shape>)> {
+        let n = t.app.session.font().unwrap().glyph("n").unwrap();
+        n.layers.iter().map(|layer| (layer.id.clone(), layer.shapes.clone())).collect()
+    };
+    for held in ["master", "between", "version", "color"] {
+        for on in [false, true] {
+            let mut t = with_other_drawings();
+            let all = masters(&t.app.session);
+            let own = if held == "master" { all[0].as_str() } else { held };
+            go(&mut t, json!({"place": "edit", "glyph": "n", "layer": own}));
+            every_master(&mut t, on);
+            for (name, whole, always, change) in changes {
+                let item = if whole { Item::Shape(0) } else { point(&t, 450.0, 0.0) };
+                hold(&mut t, [item]);
+                let before = shapes(&t);
+                change(&mut t);
+                let after = shapes(&t);
+                let changed: Vec<&str> = before.iter().zip(&after).filter(|(was, now)| was != now).map(|(was, _)| was.0.as_str()).collect();
+                let blends = held == "master" && (on || always);
+                let expected = if blends { vec![all[0].as_str(), all[1].as_str(), "between"] } else { vec![own] };
+                assert_eq!(changed, expected, "{name} on {held}, the switch {on}");
+                t.ok("engine.execute", json!({"command": "edit.undo"}));
+                t.frames(4);
+                assert_eq!(shapes(&t), before, "{name} on {held}: one step");
+            }
+        }
+    }
 }

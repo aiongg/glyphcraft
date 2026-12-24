@@ -4,6 +4,7 @@
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::Ui;
+use glyphcraft_model::Layer;
 use serde_json::{Value, json};
 
 use super::hand::Hand;
@@ -109,7 +110,9 @@ impl Form {
         }
         let stems = Env::of(ui).words::<StemWords>();
         let master = hand.layer().map(|layer| layer.master.clone()).unwrap_or_default();
-        let refresh = HeadIcon::new("refresh", Icon::Refresh, stems.recalculate.as_str());
+        // The stems are those of the master: a drawing between masters, a version or a color layer changes none.
+        let of_master = hand.layer().is_some_and(Layer::is_master_layer);
+        let refresh = HeadIcon::new("refresh", Icon::Refresh, stems.recalculate.as_str()).off(!of_master);
         let font = hand.font();
         let pressed = Section::new("hint.stems", stems.stems.as_str()).icon(refresh).show(ui, cx, |ui, _| {
             let widths = font.master(&master).map(|m| m.stem_values.as_slice()).unwrap_or_default();

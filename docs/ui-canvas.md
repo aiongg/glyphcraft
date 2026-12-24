@@ -178,8 +178,10 @@ menu of the panel has the stored selections (`edit/panels/stored.rs`).
 
 - What a thing *is* goes to every weight: line or curve, the start point, the kind of a corner, the ends of a line, the
   component. *Numbers*, and the name of an anchor, are those of the held weight, or with Edit All Masters on of every
-  weight with the same drawing. A background, a version and a color layer stand for themselves. Corner or smooth goes to
-  every weight while points move there too.
+  weight with the same drawing. Corner or smooth goes to every weight while points move there too.
+- An intermediate drawing, a version, a color layer and a background stand for themselves: what Properties and Transform
+  change on one goes nowhere else, whatever Edit All Masters says. An intermediate drawing whose points no longer match
+  then stands in the list of Compatibility.
 - A corner is a change that stays open: another size or kind starts from the outline as it was, Sharp and Escape take it
   back, and whatever is done elsewhere keeps it. The outline stores the points alone: a corner made earlier can be made
   sharp, and has a size while cutting it again gives the same points. Such a round or open corner gets another size in

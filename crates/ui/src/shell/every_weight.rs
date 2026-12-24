@@ -13,6 +13,10 @@
 //! The canvas tools ask for `matchLayers` themselves where they need it (`glyphcraft_tools::all_layers`). Space, Marks and
 //! Weights have choices of their own for how many weights they change, so the switch counts in Edit, and in the
 //! window without places.
+//!
+//! What is changed in Properties or Transform on a drawing that is no master's, or on a background, goes to that drawing
+//! alone, whatever the switch says: [`on_its_own`] writes `matchLayers: false` into all that these panels send for one.
+//! No command that carries it goes anywhere else, here and in [`super::compatibility::parts_everywhere`].
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
@@ -23,7 +27,7 @@ use glyphcraft_engine::model::{Font, LayerSide};
 use glyphcraft_engine::selection_targets::takes_param;
 use serde_json::{Map, Value, json};
 
-use crate::app::GlyphCraftApp;
+use crate::app::{GlyphCraftApp, Msg, Preview};
 
 const BATCH: &str = "command.batch";
 
@@ -177,6 +181,45 @@ impl Everywhere {
     }
 }
 
+/// Whether `params` say that their command stays on the drawing they name.
+pub fn stays(params: &Map<String, Value>) -> bool {
+    params.get("matchLayers") == Some(&Value::Bool(false))
+}
+
+/// Has each command a panel sent since `from`, an earlier length of `app.sent`, stay on its drawing when that is no
+/// master's, or a background.
+pub fn on_its_own(app: &mut GlyphCraftApp, from: usize) {
+    let mut sent = std::mem::take(&mut app.sent);
+    if let Ok(font) = app.session.font() {
+        for msg in sent.iter_mut().skip(from) {
+            let command = match msg {
+                Msg::Run(command) | Msg::Shell(command) | Msg::Change(Preview::Update(command)) => command,
+                Msg::Ask(question) => &mut question.command,
+                _ => continue,
+            };
+            stay(font, &mut command.params);
+            if command.id == BATCH {
+                let steps = command.params.get_mut("steps").and_then(Value::as_array_mut);
+                for params in steps.into_iter().flatten().filter_map(|step| step.get_mut("params")) {
+                    stay(font, params);
+                }
+            }
+        }
+    }
+    app.sent = sent;
+}
+
+fn stay(font: &Font, params: &mut Value) {
+    let Some(params) = params.as_object_mut() else { return };
+    let given: &Map<String, Value> = params;
+    let text = |key: &str| given.get(key).and_then(Value::as_str);
+    let layer = text("glyph").and_then(|name| font.glyph(name)).zip(text("layer"));
+    let Some(layer) = layer.and_then(|(glyph, id)| glyph.layers.iter().find(|layer| layer.id == id)) else { return };
+    if (!layer.is_master_layer() || text("side") == Some("background")) && !given.contains_key("matchLayers") {
+        params.insert("matchLayers".into(), Value::Bool(false));
+    }
+}
+
 /// `command` for every weight while the switch is on; `None` leaves it as it is. A batch of steps on one layer goes to the
 /// others step by step; one that names several layers has chosen its weights. While a change is shown before it is kept, the
 /// weights are compared as they were before it.
@@ -244,6 +287,9 @@ pub fn adding(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywhere> {
     let mut layer: Option<&str> = None;
     for step in steps {
         let (Some(id), Some(params)) = (step.get("command").and_then(Value::as_str), step.get("params").and_then(Value::as_object)) else { continue };
+        if stays(params) {
+            continue;
+        }
         if let Some(on) = params.get("layer").and_then(Value::as_str) {
             if layer.is_some_and(|layer| layer != on) {
                 return None;
@@ -316,8 +362,8 @@ type Step = (String, Map<String, Value>);
 fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: &mut Vec<String>) -> Option<Vec<Step>> {
     match follows(id)? {
         Follows::Matches if params.get("matchLayers").is_some_and(|given| given != &Value::Bool(true)) => None,
-        // Its weights are chosen, as in a form that lists them.
-        Follows::Repeats if params.get("matchLayers") == Some(&Value::Bool(false)) => None,
+        // Its weights are chosen, as in a form that lists them, or it is for one drawing.
+        Follows::Repeats if stays(params) => None,
         Follows::Matches => {
             let chosen = checked(app, params).map(|ids| json!(ids));
             if chosen.is_none() && params.contains_key("matchLayers") {

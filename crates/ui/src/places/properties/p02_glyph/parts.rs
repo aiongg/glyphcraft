@@ -51,9 +51,9 @@ fn is_press(turn: Option<RowTurn>) -> bool {
     matches!(turn, Some(RowTurn::Press(_) | RowTurn::Open))
 }
 
-/// The drawings of `glyph` that change with `layer`: every master, and `layer` itself.
+/// The drawings of `glyph` that change with `layer`: every master with a master's, else `layer` alone.
 fn drawings<'f>(glyph: &'f Glyph, layer: &'f Layer) -> impl Iterator<Item = &'f Layer> {
-    glyph.layers.iter().filter(move |one| one.is_master_layer() || one.id == layer.id)
+    glyph.layers.iter().filter(move |one| one.id == layer.id || (layer.is_master_layer() && one.is_master_layer()))
 }
 
 impl Parts {
@@ -124,7 +124,8 @@ impl Parts {
             (Some("add"), _) => cx.fire(CommandRef::new("glyph.addComponent")),
             (Some("delete"), Some(nth)) => {
                 self.component = None;
-                cx.run("edit.deleteInAllMasters", json!({ "glyph": glyph.name, "layer": layer.id, "shapes": [nth] }));
+                let id = if layer.is_master_layer() { "edit.deleteInAllMasters" } else { "edit.delete" };
+                cx.run(id, json!({ "glyph": glyph.name, "layer": layer.id, "shapes": [nth] }));
             }
             _ => {}
         }
@@ -175,7 +176,8 @@ impl Parts {
             }
         }
         match pressed {
-            Some("usual") => cx.run("glyph.setAnchorsForAllMasters", json!({ "glyph": glyph.name })),
+            Some("usual") if layer.is_master_layer() => cx.run("glyph.setAnchorsForAllMasters", json!({ "glyph": glyph.name })),
+            Some("usual") => cx.run("glyph.setAnchors", json!({ "glyph": glyph.name, "layer": layer.id })),
             Some("other") => {
                 let name = std::iter::once(OTHER.to_string()).chain((2..).map(|n| format!("{OTHER}{n}"))).find(|name| !has(name));
                 self.add(cx, glyph, layer, &name.unwrap_or_default());

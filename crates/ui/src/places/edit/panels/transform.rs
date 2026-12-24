@@ -20,6 +20,7 @@ use crate::places::properties::arrange::{self, ArrangeWords, To, reach, with};
 use crate::places::properties::hand::{Hand, batch, step};
 use crate::places::tokens::part;
 use crate::shell::dock::PanelId;
+use crate::shell::every_weight;
 use crate::shell::palette::TransformSettings;
 
 pub const DEF: PanelDef =
@@ -176,6 +177,12 @@ fn head(edit: &mut Edit, ui: &mut Ui) {
 }
 
 fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    let sent = cx.old_window().sent.len();
+    show_tab(edit, ui, cx);
+    every_weight::on_its_own(cx.old_window(), sent);
+}
+
+fn show_tab(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     ui.spacing_mut().item_spacing = Vec2::ZERO;
     if own_tabs(DEF.id, cx.old_window()).is_none() {
         head(edit, ui);
@@ -447,6 +454,12 @@ fn rows(edit: &Edit, ui: &Ui) -> Vec<MenuRow> {
 }
 
 fn picked(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
+    let sent = cx.old_window().sent.len();
+    picked_row(edit, id, cx);
+    every_weight::on_its_own(cx.old_window(), sent);
+}
+
+fn picked_row(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
     match id {
         "exact" => return cx.fire(CommandRef::new("path.transformations")),
         "reset" => {
