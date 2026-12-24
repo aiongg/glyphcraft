@@ -107,6 +107,8 @@ fn several_glyphs_are_renamed_in_one_step_and_stay_chosen() {
     let before = steps(&t);
     key(&mut t, "F2", json!({}));
     t.frames(3);
+    let left = |t: &TestApp, text: &str| t.frames.texts().iter().find(|run| run.text == text).unwrap().rect.left();
+    assert_eq!(left(&t, "Rename Glyphs").round(), left(&t, "Find").round(), "the title stands over the words");
     write(&mut t, ".alt");
     press(&mut t, "Replace with");
     write(&mut t, ".ss01");
