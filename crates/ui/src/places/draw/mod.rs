@@ -9,6 +9,7 @@
 //! | [`look`] | the canvas in the colours of the window |
 //! | [`numbers`] | the sides and the width under the letter |
 //! | [`stems`] | how thick the strokes are, at the strokes |
+//! | [`build`] | what an empty letter can be built from |
 //! | [`behind`] | what stands behind the letter: a related one, other weights, versions |
 //! | [`rules`] | the rulers, and pulling guides out of them |
 //! | [`pane`] | the right pane |
@@ -18,6 +19,7 @@
 
 mod bar;
 mod behind;
+mod build;
 mod look;
 mod numbers;
 pub mod pane;
@@ -109,6 +111,7 @@ craft::ui::words! {
         make: "glyphcraftDraw.make" = "make {width}";
         no_stem: "glyphcraftDraw.noStem" = "No points on both sides";
         no_number: "glyphcraftDraw.noNumber" = "Not a number";
+        no_size: "glyphcraftDraw.noSize" = "A size is more than 0. Only points take 0: it brings them to one line.";
         loops: "glyphcraftDraw.loops" = "It follows this one already";
         space_of: "glyphcraftDraw.spaceOf" = "Space of {letter}";
         add_guide: "glyphcraftDraw.addGuide" = "Add a guide";
@@ -145,6 +148,13 @@ craft::ui::words! {
         parts: "glyphcraftDraw.parts" = "Parts";
         add_part: "glyphcraftDraw.addPart" = "Add a part\u{2026}";
         build: "glyphcraftDraw.build" = "Build from parts";
+        build_from: "glyphcraftDraw.buildFrom" = "Build from {name}";
+        build_missing: "glyphcraftDraw.buildMissing" = "Add {name} and build";
+        build_one: "glyphcraftDraw.buildOne" = "Add the missing part and build";
+        build_many: "glyphcraftDraw.buildMany" = "Add {count} parts and build";
+        build_lacks: "glyphcraftDraw.buildLacks" = "Still to draw: {names}";
+        build_unknown: "glyphcraftDraw.buildUnknown" = "Nothing is known to build it from. Add its parts yourself.";
+        now_draw: "glyphcraftDraw.nowDraw" = "Now draw {names}: it shows here at once";
         open_part: "glyphcraftDraw.openPart" = "Draw {name}";
         other_part: "glyphcraftDraw.otherPart" = "Take another part\u{2026}";
         dissolve: "glyphcraftDraw.dissolve" = "Turn into points";
@@ -228,6 +238,8 @@ pub struct Draw {
     thick: Stems,
     users: Option<pane::Users>,
     faults: pane::Faults,
+    /// What an empty letter can be built from.
+    recipe: Option<build::Kept>,
     measured: Option<stems::Measured>,
 }
 
@@ -255,6 +267,7 @@ impl Default for Draw {
             thick: Stems::default(),
             users: None,
             faults: pane::Faults::default(),
+            recipe: None,
             measured: None,
         }
     }

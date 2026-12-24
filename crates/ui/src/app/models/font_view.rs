@@ -606,7 +606,7 @@ fn components<'g>(glyph: &'g Glyph, master: &str) -> Vec<&'g str> {
 }
 
 /// The master's ascender and descender, in font units.
-fn frame(font: &Font, master: &str) -> (f32, f32) {
+pub fn frame(font: &Font, master: &str) -> (f32, f32) {
     let upm = f64::from(font.units_per_em);
     let (a, d) = match font.master(master) {
         Ok(m) => (font.metric_pos(m, metric::ASCENDER, upm * 0.8), font.metric_pos(m, metric::DESCENDER, -upm * 0.2)),
