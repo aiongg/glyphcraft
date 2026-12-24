@@ -8,7 +8,7 @@ use std::sync::Arc;
 use egui::{PointerButton, pos2};
 use serde_json::{Value, json};
 
-use crate::places::testing::{drag, element, enter, go, key, masters, rect, said, started, steps, window};
+use crate::places::testing::{drag, element, enter, go, key, masters, press, rect, said, started, steps, window};
 use crate::places::{Place, PlaceCx};
 use crate::testing::TestApp;
 
@@ -480,4 +480,23 @@ fn the_scale_of_a_second_axis_leads_to_its_drawings_and_between_them() {
     assert!(at[0] == 900.0 && at[1] > 80.0 && at[1] < 95.0, "{at:?}");
     go(&mut t, json!({"place": "edit", "axes": {"wdth": 100}}));
     assert_eq!(held(&t).0.as_deref(), Some("m02"), "and back");
+}
+
+/// Bold has a shape more than Light: a sign stands at it. A press holds Bold, shows on the canvas which point goes with
+/// which, and leads to the place that repairs it.
+#[test]
+fn a_sign_at_a_weight_that_does_not_blend_shows_the_points_and_leads_to_the_repair() {
+    let mut t = started();
+    go(&mut t, json!({"place": "edit", "glyph": "n", "weight": 0}));
+    let sign = "Does not blend";
+    assert!(crate::places::testing::found(&mut t, sign).is_none());
+    t.app.session.execute("path.addRectangle", &json!({"glyph": "n", "layer": "m02", "x": 600, "y": 0, "width": 40, "height": 90})).unwrap();
+    t.frames(3);
+    press(&mut t, sign);
+    assert!(t.app.view.display.master_compatibility);
+    let places = t.app.places.as_ref().unwrap();
+    let drawn = places.doc.as_ref().unwrap().weights[places.first.focus.weight].drawn.clone();
+    assert_eq!((places.first.place, drawn.as_deref()), ("edit", Some("m02")));
+    press(&mut t, "Open in Weights");
+    assert_eq!(t.app.places.as_ref().unwrap().first.place, "weights");
 }

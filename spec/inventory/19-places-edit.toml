@@ -190,3 +190,11 @@ summary = "A font with drawings along further axes (width, slant, size) has a sh
 ref = "docs/ui-places.md"
 status = "inferred"
 guesses = ["All texts and both places beside each other stand at the same place on the further axes."]
+
+[[behavior]]
+id = "places.weights.sign"
+area = "interpolation"
+milestone = "M5"
+summary = "A weight whose drawing of the held letter does not blend with the others has a warning sign in the row of weights, and the dot of its width or slant on a scale beside the row has the warning color. A press on the sign holds that drawing, shows in the canvas which point goes with which over all drawings, and opens a menu with the repair, where nothing has to be drawn anew, Hide points, and Open in Weights."
+ref = "docs/ui-places.md"
+status = "inferred"

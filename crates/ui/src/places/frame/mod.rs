@@ -9,6 +9,7 @@
 //! | [`pane_switches`] | the panes on and off, from the bar, the keys and the View menu |
 //! | [`slot`] | one place with its options row, panes and row of weights |
 //! | [`weights_row`] | the row of weights and the axis under it |
+//! | [`blend`] | the sign at a weight whose drawing does not blend |
 //! | [`scales`] | the scales of the further axes beside that row |
 //! | [`search`] | going to a place, a letter or a command by typing |
 //! | [`panels`] | today's panels, over the window or inside a place |
@@ -17,6 +18,7 @@
 //! out what the place asked for after it.
 
 pub mod arrange;
+pub mod blend;
 pub mod font_menu;
 pub mod pane_switches;
 pub mod panels;
@@ -74,6 +76,9 @@ craft::ui::words! {
         close: "glyphcraftFrame.close" = "Close this place";
         linked: "glyphcraftFrame.linked" = "Shows the same letter and weight";
         paper: "glyphcraftFrame.paper" = "Paper";
+        /// In the menu at the sign of a drawing that does not blend.
+        hide_points: "glyphcraftFrame.hidePoints" = "Hide points";
+        in_weights: "glyphcraftFrame.inWeights" = "Open in Weights";
         key_panes: "glyphcraftFrame.keyPanes" = "hide the panes";
         key_all: "glyphcraftFrame.keyAll" = "all letters";
         /// `{place}` is the place one came from.
@@ -102,6 +107,8 @@ pub struct Slot {
     pub focus: Focus,
     /// What its place had beside the middle in the last pass.
     parts: Parts,
+    /// Which drawings of the held letter do not blend.
+    blend: blend::Blend,
 }
 
 impl Slot {
@@ -113,6 +120,7 @@ impl Slot {
             made: BTreeMap::new(),
             focus: Focus { glyph: "".into(), weight: 0 },
             parts: Parts::ALL,
+            blend: blend::Blend::default(),
         };
         for d in super::PLACES {
             if let Some(state) = setup.states.get(d.id) {

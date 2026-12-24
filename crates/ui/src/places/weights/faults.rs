@@ -21,6 +21,8 @@ use crate::places::shared::doc::Doc;
 const WORK: usize = 12_000;
 /// Longest path whose start is compared.
 const MAX_NODES: usize = 300;
+/// Most differences read of one letter.
+const MAX_TOLD: usize = 200;
 /// Most letters put right in one step.
 const MAX_AT_ONCE: usize = 500;
 /// Two paths are alike as they stand when their points lie this near on average: squared, in parts of the letter's box.
@@ -256,6 +258,31 @@ impl Faults {
             self.bad = Rc::new(list);
         }
     }
+}
+
+/// What is wrong with the drawings of one letter, one fault for each drawing that differs, without the points that break
+/// between them.
+pub fn of_one(cx: &mut PlaceCx<'_>, glyph: &Arc<Glyph>) -> Vec<Fault> {
+    let font = Arc::clone(&cx.view.doc.font);
+    if font.masters.len() < 2 || font.axes.is_empty() {
+        return Vec::new();
+    }
+    let Ok(reply) = cx.query("interpolation.checkCompatibility", &json!({ "glyphs": [glyph.name] })) else { return Vec::new() };
+    let mut out: Vec<Fault> = Vec::new();
+    for key in ["mismatches", "crossings"] {
+        let told = reply.pointer("/glyphs/0").and_then(|report| report.get(key)).and_then(Value::as_array);
+        for one in told.into_iter().flatten().take(MAX_TOLD) {
+            if let Some(fault) = read(glyph, &json!({ key: [one] }))
+                && out.iter().all(|f| f.layer != fault.layer)
+            {
+                out.push(fault);
+            }
+        }
+    }
+    if out.is_empty() {
+        out.extend(start(&font, glyph));
+    }
+    out
 }
 
 /// How much there is to look at in a glyph.
