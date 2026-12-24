@@ -102,6 +102,26 @@ fn the_unit_of_a_number_gives_way_to_its_arrows() {
     assert!(has_text(&fixture, "28") && !has_text(&fixture, "pt"));
 }
 
+/// Two names that begin alike are told apart at the pointer; one that is whole says nothing twice.
+#[test]
+fn a_name_that_is_cut_stands_whole_at_the_pointer() {
+    let long = "uni066E.fina.connected-to-the-following-letter";
+    for (name, told) in [(long, 1), ("alef", 1)] {
+        let (mut fixture, _) = shown(move |ui| {
+            let rect = one(ui);
+            super::super::lay_line(ui, rect.left_center(), name, font(part::TEXT), Look::of(ui).text, 80.0);
+            Some(rect)
+        });
+        let whole = |fixture: &Fixture| fixture.texts().iter().filter(|painted| painted.text == name).count();
+        let at = fixture.texts()[0].rect.center();
+        fixture.frame(vec![egui::Event::PointerMoved(at)]);
+        for _ in 0..120 {
+            fixture.frame(Vec::new());
+        }
+        assert_eq!(whole(&fixture), told, "{name}");
+    }
+}
+
 #[test]
 fn an_id_of_its_own_moves_nothing_under_a_control() {
     let (fixture, _) = shown(|ui| {
