@@ -261,7 +261,8 @@ the ranking by speakers are the owner's decision; keep them.
   that are not typed by themselves, such as the dots of a letter, are not asked for in such a font.
 - **Drawn** counts letters with something in them, and blanks such as the space once they are there. Of a set whose script
   the font is not made for, only the letters of that script count, not the figures and signs it shares with others.
-- **"Missing for languages"** counts what the followed languages lack, and shows once there is such a language.
+- **"Missing"** under Status counts what the followed languages lack. In the grid the missing letters are a group of their own:
+  before "Present" when one language or set shows, else after the last group. A plus adds one letter or the whole group.
 - **Spaces and joiners** are letters of the lists (`Kind::Blank` in `shared/order.rs`), with a bracket drawn by
   `shared/cell.rs`. What looks at shapes goes through `Order::letters`, which leaves them out: All letters in Change, the
   effects of Proof. The lists of letters without a kerning group leave them out too.
