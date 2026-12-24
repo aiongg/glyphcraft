@@ -167,7 +167,7 @@ craft::ui::words! {
         like_none: "glyphcraftGlyphs.likeNone" = "No other glyph is like {letter} in this";
         letters: "glyphcraftGlyphs.letters" = "{count} glyphs";
         open_line: "glyphcraftGlyphs.openLine" = "Open them in one line";
-        change_them: "glyphcraftGlyphs.changeThem" = "Change them…";
+        change_them: "glyphcraftGlyphs.changeThem" = "Batch Edit…";
         make_set: "glyphcraftGlyphs.makeSet" = "Make a set of them…";
         add_it: "glyphcraftGlyphs.addIt" = "Add it to the font";
         /// Under the letters, while the chosen ones are not in the font.
@@ -953,12 +953,21 @@ impl Glyphs {
         sets.extend(self.show.also.iter().cloned());
         let line = ui.available_rect_before_wrap();
         let room = egui::vec2((end - line.left()).max(0.0), part::chip());
-        if sets.is_empty() || room.x < CHIP {
+        if sets.is_empty() || room.x <= 0.0 {
             return;
         }
         let rect = egui::Rect::from_min_size(pos2(line.left(), line.center().y - room.y / 2.0), room);
         let names: Vec<String> = sets.iter().map(|set| self.set_name(set, words, &kinds)).collect();
-        let done = kit::part(ui, rect, "chips", Layout::top_down(Align::Min), |ui| panel::tags(ui, &names, "", words.remove_filter.as_str()));
+        // One line that scrolls: every chip can be reached and taken off.
+        let text = Look::of(ui).text;
+        let wide: f32 = names.iter().map(|name| kit::lay(ui.painter(), name, font(part::TEXT), text).size().x.ceil() + CHIP_ROOM).sum();
+        let done = kit::part(ui, rect, "chips", Layout::top_down(Align::Min), |ui| {
+            let row = egui::ScrollArea::horizontal().id_salt("chips").show(ui, |ui| {
+                let all = ui.allocate_space(egui::vec2(wide.max(room.x), part::chip())).1;
+                kit::part(ui, all, "row", Layout::top_down(Align::Min), |ui| panel::tags(ui, &names, "", words.remove_filter.as_str()))
+            });
+            row.inner
+        });
         let Some(panel::Tag::Remove(nth)) = done else { return };
         match sets.get(nth) {
             Some(set) if self.show.set == *set => {
@@ -1005,8 +1014,8 @@ fn goes_in_name(c: char) -> bool {
 const SLIDER: f32 = 220.0;
 /// Below this width of its room the slider is left out, beside another place in a small window: the keys and the wheel stay.
 const SLIDER_LEAST: f32 = 120.0;
-/// The least room for the chips.
-const CHIP: f32 = 48.0;
+/// What a chip takes beside its words: its padding, its cross and the gap after it.
+const CHIP_ROOM: f32 = 40.0;
 /// The common sizes behind the field.
 const COMMON: [f64; 6] = [24.0, 36.0, 48.0, 72.0, 96.0, 144.0];
 

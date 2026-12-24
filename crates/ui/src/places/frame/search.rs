@@ -7,19 +7,22 @@ use std::cmp::Reverse;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::keys;
-use egui::{Align2, Context, Id, Key, Modifiers, Rect, Role, Sense, Ui, ViewportCommand, ViewportId, WidgetInfo, pos2, vec2};
+use egui::{Align2, Color32, Context, Id, Key, Modifiers, Rect, Role, Sense, Ui, ViewportCommand, ViewportId, WidgetInfo, pos2, vec2};
 use glyphcraft_engine::language_list::folded;
 use serde_json::{Value, json};
 
 use super::Places;
 use super::finds::{self, Thing, Typed};
 use crate::app::GlyphCraftApp;
+use crate::icons;
+use crate::places::edit::frame::panels;
+use crate::places::edit::tool::TOOLS;
 use crate::places::glyphs::data::own_of;
-use crate::places::info;
-use crate::places::kit::{self, lay_line, say};
+use crate::places::kit::{self, Icon, lay_line, say};
 use crate::places::shared::language_list::key_of;
 use crate::places::shared::ready_sets::{Ready, ReadyWords};
-use crate::places::tokens::{Look, font, gap, size};
+use crate::places::tokens::{Look, font, part, size};
+use crate::places::{edit, info};
 use crate::shell::dock::PanelId;
 
 craft::ui::words! {
@@ -27,7 +30,6 @@ craft::ui::words! {
     pub struct SearchWords {
         field: "glyphcraftSearch.field" = "Search everything";
         place: "glyphcraftSearch.place" = "Place";
-        letter: "glyphcraftSearch.letter" = "Glyph";
         setup: "glyphcraftSearch.setup" = "Workspace";
         tool: "glyphcraftSearch.tool" = "Tool";
         panel: "glyphcraftSearch.panel" = "Panel";
@@ -36,23 +38,39 @@ craft::ui::words! {
         /// Why a thing in gray can't be chosen.
         no_font: "glyphcraftSearch.noFont" = "Open a font first";
         nothing: "glyphcraftSearch.nothing" = "Nothing found";
+        /// The heads over the answers.
+        places: "glyphcraftSearch.places" = "Screens";
+        letters: "glyphcraftSearch.letters" = "Glyphs";
+        sets: "glyphcraftSearch.sets" = "Glyph sets";
+        languages: "glyphcraftSearch.languages" = "Languages";
+        setups: "glyphcraftSearch.setups" = "Workspaces";
+        tools: "glyphcraftSearch.tools" = "Tools";
+        panels: "glyphcraftSearch.panels" = "Panels";
+        commands: "glyphcraftSearch.commands" = "Commands";
     }
 }
 
-/// Most answers in all, and how many show at once.
+/// Most answers in all, and how many lines show at once, the heads among them.
 const MOST: usize = 60;
-const ROWS: usize = 14;
+const ROWS: usize = 16;
 /// Most letters: a word such as `acute` is in the names of hundreds.
 const LETTERS: usize = 12;
 /// Most sets, and most languages: hundreds have a common word in their names.
 const FEW: usize = 6;
-const ROW: f32 = 34.0;
-const WIDTH: f32 = 580.0;
+const ROW: f32 = 26.0;
+const WIDTH: f32 = 480.0;
 const TOP: f32 = 88.0;
+/// The room around the field.
+const AROUND: f32 = 10.0;
 
-/// The room of a sheet with `rows` answers.
+/// The height of the field with the room around it.
+fn head() -> f32 {
+    part::field() + 2.0 * AROUND
+}
+
+/// The room of a sheet with `rows` lines.
 fn sheet_size(rows: usize) -> egui::Vec2 {
-    vec2(WIDTH, 54.0 + rows as f32 * size::row(ROW) + gap::S)
+    vec2(WIDTH, head() + rows as f32 * size::row(ROW) + part::M)
 }
 
 /// Where the search lies in the window at its longest.
@@ -66,7 +84,7 @@ pub struct Search {
     pub open: bool,
     text: String,
     at: usize,
-    /// The first answer that shows, and what the wheel turned beyond whole rows.
+    /// The first line that shows, and what the wheel turned beyond whole ones.
     top: usize,
     turned: f32,
     fresh: bool,
@@ -119,6 +137,122 @@ impl Answer {
     fn new(words: String, end: &str, goal: Goal) -> Answer {
         Answer { words, end: end.to_string(), key: String::new(), off: false, goal }
     }
+}
+
+/// What answers have in common that stand under one head.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Group {
+    Places,
+    Letters,
+    Sets,
+    Languages,
+    Setups,
+    Tools,
+    Panels,
+    Commands,
+    Info,
+    Settings,
+}
+
+impl Group {
+    fn of(goal: &Goal) -> Group {
+        match goal {
+            Goal::Place(id, at) if *id == edit::DEF.id && at.get("tool").is_some() => Group::Tools,
+            Goal::Place(..) => Group::Places,
+            Goal::Letter(_) => Group::Letters,
+            Goal::Set(_) => Group::Sets,
+            Goal::Language(_) => Group::Languages,
+            Goal::Setup(_) => Group::Setups,
+            Goal::Panel(_) => Group::Panels,
+            Goal::Info(_) => Group::Info,
+            Goal::Command(command) if command.id.as_str() == SETTINGS && command.params.get("section").is_some() => Group::Settings,
+            Goal::Command(command) if finds::panel_of(command).is_some() => Group::Panels,
+            Goal::Command(_) => Group::Commands,
+        }
+    }
+
+    fn title(self, words: &SearchWords) -> &str {
+        match self {
+            Group::Places => words.places.as_str(),
+            Group::Letters => words.letters.as_str(),
+            Group::Sets => words.sets.as_str(),
+            Group::Languages => words.languages.as_str(),
+            Group::Setups => words.setups.as_str(),
+            Group::Tools => words.tools.as_str(),
+            Group::Panels => words.panels.as_str(),
+            Group::Commands => words.commands.as_str(),
+            Group::Info => words.info.as_str(),
+            Group::Settings => words.settings.as_str(),
+        }
+    }
+}
+
+/// The command that opens the settings, at a section.
+const SETTINGS: &str = "app.settings";
+
+/// The drawing an answer shows with; a command of the menus has none.
+fn drawing(goal: &Goal) -> Option<&'static str> {
+    let icon = match goal {
+        Goal::Place(id, at) => {
+            if let Some(tool) = at.get("tool").and_then(Value::as_str) {
+                return TOOLS.iter().flat_map(|def| def.buttons).find(|button| button.id == tool).map(|button| button.icon.name());
+            }
+            match *id {
+                "start" => Icon::FontNew,
+                "glyphs" => Icon::Grid,
+                "edit" => Icon::Pen,
+                "marks" => Icon::Marks,
+                "features" => Icon::Joined,
+                "weights" => Icon::Weights,
+                "proof" => Icon::Print,
+                "release" => Icon::Export,
+                _ => return None,
+            }
+        }
+        Goal::Letter(_) => Icon::OpenGlyph,
+        Goal::Set(_) => Icon::Set,
+        Goal::Language(_) => Icon::Language,
+        Goal::Setup(_) => Icon::Setup,
+        Goal::Panel(panel) => return panels::def(panel.id()).map(|def| def.icon),
+        Goal::Info(_) => Icon::Info,
+        Goal::Command(_) if Group::of(goal) == Group::Settings => Icon::Gear,
+        Goal::Command(command) => return finds::panel_of(command).map(|def| def.icon),
+    };
+    Some(icon.name())
+}
+
+/// The answers under the heads of their groups. The group with the best answer comes first, and in a group the best one.
+fn grouped(mut found: Vec<Answer>) -> Vec<Answer> {
+    let mut order: Vec<Group> = Vec::new();
+    for answer in &found {
+        let group = Group::of(&answer.goal);
+        if !order.contains(&group) {
+            order.push(group);
+        }
+    }
+    found.sort_by_key(|answer| order.iter().position(|group| *group == Group::of(&answer.goal)));
+    found
+}
+
+/// A line of the sheet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Line {
+    Head(Group),
+    Answer(usize),
+}
+
+fn lines(list: &[Answer]) -> Vec<Line> {
+    let mut out = Vec::with_capacity(list.len() + 8);
+    let mut before = None;
+    for (nth, answer) in list.iter().enumerate() {
+        let group = Some(Group::of(&answer.goal));
+        if group != before {
+            out.extend(group.map(Line::Head));
+            before = group;
+        }
+        out.push(Line::Answer(nth));
+    }
+    out
 }
 
 /// How well `words` answers `text`, both [`folded`]: at its start, at the start of a word, inside. The numbers are those of
@@ -187,7 +321,7 @@ fn answers(ui: &Ui, places: &mut Places, app: &GlyphCraftApp) -> Vec<Answer> {
     if let Some((_, found)) = places.search.found.as_ref().filter(|(text, _)| *text == raw) {
         return found.clone();
     }
-    let found = find(ui, places, app, &raw);
+    let found = grouped(find(ui, places, app, &raw));
     places.search.found = Some((raw, found.clone()));
     found
 }
@@ -222,7 +356,8 @@ fn find(ui: &Ui, places: &mut Places, app: &GlyphCraftApp, raw: &str) -> Vec<Ans
             let words_of = if shown == *e.name { shown } else { format!("{shown}   {}", e.name) };
             // One character means the letter; longer words more likely something else.
             let r = if raw.chars().count() == 1 || *e.name == *raw { 0 } else { 3 };
-            out.push(((r, 0), Answer::new(words_of, words.letter.as_str(), Goal::Letter(e.name.clone()))));
+            let code = e.code.map(|code| format!("U+{code:04X}")).unwrap_or_default();
+            out.push(((r, 0), Answer::new(words_of, &code, Goal::Letter(e.name.clone()))));
         }
     }
     for setup in &places.setups.named {
@@ -252,7 +387,8 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     }
     let words = Env::of(ui).words::<SearchWords>();
     let list = answers(ui, places, app);
-    let shown = list.len().clamp(1, ROWS);
+    let lines = lines(&list);
+    let shown = lines.len().clamp(1, ROWS);
     let mut chosen = None;
     let mut close = false;
     let modal = egui::Modal::new(Id::unique("places.search"))
@@ -263,7 +399,7 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
             let look = Look::of(ui);
             let sheet = ui.allocate_space(sheet_size(shown)).1;
             sheet_ground(ui, sheet);
-            let field = Rect::from_min_size(sheet.min + vec2(gap::S, gap::S), vec2(sheet.width() - 2.0 * gap::S, 34.0));
+            let field = Rect::from_min_size(sheet.min + vec2(AROUND, AROUND), vec2(sheet.width() - 2.0 * AROUND, part::field()));
             let mut text = std::mem::take(&mut places.search.text);
             // Before the field, which would keep them.
             let (up, down, enter, escape) = ui.input_mut(|i| {
@@ -293,32 +429,46 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
             let at = places.search.at;
             // The keys bring the held answer into view; the wheel turns the list under it.
             if up || down {
-                places.search.top = places.search.top.clamp((at + 1).saturating_sub(ROWS), at);
+                let seat = lines.iter().position(|line| *line == Line::Answer(at)).unwrap_or(0);
+                // The first of a group comes with its head.
+                let headed = seat.checked_sub(1).filter(|above| matches!(lines.get(*above), Some(Line::Head(_))));
+                places.search.top = places.search.top.clamp((seat + 1).saturating_sub(ROWS), headed.unwrap_or(seat));
             }
-            let first = turn(ui, &mut places.search, list.len());
+            let first = turn(ui, &mut places.search, lines.len());
             if list.is_empty() {
                 say(
                     ui,
-                    sheet.min + vec2(18.0, 54.0 + size::row(ROW) / 2.0),
+                    sheet.min + vec2(part::S + part::M, head() + size::row(ROW) / 2.0),
                     Align2::LEFT_CENTER,
                     words.nothing.as_str(),
-                    font(size::SMALL),
+                    font(part::TEXT),
                     look.quiet,
                 );
             }
-            for (n, (i, answer)) in list.iter().enumerate().skip(first).take(ROWS).enumerate() {
+            for (n, line) in lines.iter().skip(first).take(ROWS).enumerate() {
                 let rect = Rect::from_min_size(
-                    sheet.min + vec2(gap::S, 50.0 + n as f32 * size::row(ROW)),
-                    vec2(sheet.width() - 2.0 * gap::S, size::row(ROW)),
+                    sheet.min + vec2(part::S, head() + n as f32 * size::row(ROW)),
+                    vec2(sheet.width() - 2.0 * part::S, size::row(ROW)),
                 );
+                let i = match *line {
+                    Line::Answer(i) => i,
+                    Line::Head(group) => {
+                        let at = rect.left_center() + vec2(part::M, 0.0);
+                        say(ui, at, Align2::LEFT_CENTER, group.title(&words), font(part::OVER_LIST), look.quiet);
+                        continue;
+                    }
+                };
+                let Some(answer) = list.get(i) else { continue };
                 let response = ui.interact(rect, ui.scope_id().with(("answer", i)), Sense::click());
                 let on = i == at;
                 let name = if answer.off { format!("{}: {}", answer.words, answer.end) } else { answer.words.clone() };
                 response.widget_info(|| WidgetInfo::selected(Role::Button, !answer.off, on, &name));
                 if on || (response.hovered() && !answer.off) {
-                    ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
+                    ui.painter().rect_filled(rect, look.radius_chip, if on { look.soft } else { look.hover });
                 }
-                row(ui, rect, answer, look);
+                row(ui, rect, answer, &words, look);
+                // The key stands in place of the menu.
+                let response = if answer.off || answer.key.is_empty() { response } else { response.on_hover_text(&answer.end) };
                 if !answer.off && (response.clicked() || (on && enter)) {
                     chosen = Some(answer.goal.clone());
                 }
@@ -367,30 +517,61 @@ fn turn(ui: &Ui, search: &mut Search, count: usize) -> usize {
     search.top
 }
 
-/// An answer: its name, then where it stands or why it can't be chosen, and its key at the end.
-fn row(ui: &Ui, rect: Rect, answer: &Answer, look: &Look) {
-    let mut right = rect.right() - 10.0;
-    if !answer.key.is_empty() {
-        let key = kit::lay(ui.painter(), &answer.key, font(size::CAPTION), look.quiet);
-        let cap = Rect::from_min_size(pos2(right - key.size().x - 10.0, rect.center().y - 8.5), vec2(key.size().x + 10.0, 17.0));
-        ui.painter().rect(cap, gap::XS, look.paper, look.control_edge(false), egui::StrokeKind::Inside);
-        ui.painter().galley(Align2::CENTER_CENTER.anchor_size(cap.center(), key.size()).min, key, look.quiet);
-        right = cap.left() - gap::S;
+/// An answer: its drawing and its name, and at the end its key, else where it stands, or why it can't be chosen.
+fn row(ui: &Ui, rect: Rect, answer: &Answer, words: &SearchWords, look: &Look) {
+    // What the head over it says already.
+    let kinds = [&words.place, &words.setup, &words.tool, &words.panel, &words.settings];
+    let ready = Env::of(ui).words::<ReadyWords>();
+    let told = kinds.into_iter().chain([&ready.set, &ready.language]).any(|kind| kind.as_str() == answer.end);
+    let end = if answer.off || (answer.key.is_empty() && !told) { &answer.end } else { &answer.key };
+    let faint = |colour: Color32| if answer.off { look.quiet } else { colour };
+    let side = size::icon();
+    let icon = Rect::from_min_size(pos2(rect.left() + part::M, rect.center().y - side / 2.0), vec2(side, side));
+    if let Some(name) = drawing(&answer.goal) {
+        icons::paint(ui.painter(), icon.center(), name, side, faint(look.icon));
     }
-    let left = rect.left() + 10.0;
-    let colour = if answer.off { look.quiet } else { look.text };
-    let room = right - left - gap::L;
-    let name = kit::lay(ui.painter(), &answer.words, font(size::TEXT), colour).size().x;
+    let (left, right) = (icon.right() + part::M, rect.right() - part::M);
+    let colour = faint(look.text);
+    let room = right - left - part::L;
+    let name = kit::lay(ui.painter(), &answer.words, font(part::TEXT), colour).size().x;
     // The name keeps at least half of the row.
-    let end = kit::text::lay_in(ui.painter(), &answer.end, font(size::SMALL), look.quiet, (room - name).max(room / 2.0));
-    lay_line(ui, pos2(left, rect.center().y), &answer.words, font(size::TEXT), colour, room - end.size().x);
+    let end = kit::text::lay_in(ui.painter(), end, font(part::TEXT), look.quiet, (room - name).max(room / 2.0));
+    lay_line(ui, pos2(left, rect.center().y), &answer.words, font(part::TEXT), colour, room - end.size().x);
     ui.painter().galley(Align2::RIGHT_CENTER.anchor_size(pos2(right, rect.center().y), end.size()).min, end, look.quiet);
 }
 
 /// The ground of a sheet that floats over the window.
-pub fn sheet_ground(ui: &Ui, rect: Rect) {
+fn sheet_ground(ui: &Ui, rect: Rect) {
     let look = Look::of(ui);
     let shadow = egui::Shadow { offset: [0, 10], blur: 36, spread: 0, color: look.shade };
     ui.painter().add(shadow.as_shape(rect, look.radius_menu));
-    ui.painter().rect(rect, look.radius_menu, look.paper, look.rule(), egui::StrokeKind::Outside);
+    ui.painter().rect(rect, look.radius_menu, look.pane, look.rule(), egui::StrokeKind::Outside);
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use craft::ui::runtime::commands::CommandRef;
+    use serde_json::{Value, json};
+
+    use super::{Answer, Goal, Group, Line, grouped, lines};
+
+    /// The answers stand under the heads of their groups: the best one stays the first, which Enter takes, and none is lost.
+    #[test]
+    fn answers_stand_under_heads_and_the_best_stays_first() {
+        let answer = |name: &str, goal: Goal| Answer::new(name.to_string(), "", goal);
+        let found = grouped(vec![
+            answer("Add Line", Goal::Command(CommandRef::new("text.addLine"))),
+            answer("Line spacing", Goal::Command(CommandRef::with_params("app.settings", json!({"section": "text"})))),
+            answer("underscore", Goal::Letter("underscore".into())),
+            answer("Edit", Goal::Place("edit", Value::Null)),
+            answer("Line", Goal::Place("edit", json!({"tool": "line"}))),
+            answer("Add Guide", Goal::Command(CommandRef::new("guide.add"))),
+        ]);
+        let names: Vec<&str> = found.iter().map(|answer| answer.words.as_str()).collect();
+        assert_eq!(names, ["Add Line", "Add Guide", "Line spacing", "underscore", "Edit", "Line"]);
+        let heads: Vec<Group> = lines(&found).into_iter().filter_map(|line| if let Line::Head(group) = line { Some(group) } else { None }).collect();
+        assert_eq!(heads, [Group::Commands, Group::Settings, Group::Letters, Group::Places, Group::Tools]);
+        assert_eq!(lines(&found).len(), found.len() + heads.len());
+    }
 }

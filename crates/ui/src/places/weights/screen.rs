@@ -99,12 +99,16 @@ impl Weights {
         ui.painter().rect_filled(band, 0.0, look.pane);
         ui.painter().hline(band.x_range(), band.bottom() - 0.5, Stroke::new(1.0, look.line));
         let rect = Rect::from_min_size(band.min + vec2(part::L, part::M), vec2(band.width() - 2.0 * part::L, part::field()));
-        let text = self.shown_word(cx);
+        let mut text = self.shown_word(cx);
         let name = words.sample_text.as_str();
-        let entered = ui.push_id("masters.text", |ui| Text::new(name, Some(&text)).placeholder(name).icon(Icon::Type).show(ui, rect)).inner;
-        if let Some(text) = entered {
-            // An empty field goes back to a text of the font's own letters.
-            self.text = Some(text).filter(|text| !text.trim().is_empty());
+        let field = |ui: &mut Ui| Text::new(name, None).placeholder(name).icon(Icon::Type).live(ui, rect, &mut text);
+        let typed = ui.push_id("masters.text", field).inner;
+        if typed.entered.is_some() {
+            self.text = Some(text);
+        }
+        // A field that is left empty goes back to a text of the font's own letters.
+        if !typed.has_focus && self.text.as_deref().is_some_and(|text| text.trim().is_empty()) {
+            self.text = None;
         }
     }
 

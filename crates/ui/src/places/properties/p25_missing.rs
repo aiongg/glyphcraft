@@ -301,8 +301,8 @@ mod tests {
         press(&mut t, "n");
         assert_eq!(t.app.view.font_view.selected, ["n"], "Unicode calls it n with left hook");
 
-        let sets = glyphcraft_engine::glyph_data::language_sets().unwrap();
-        let most = sets.iter().filter(|l| l.characters.contains(&u32::from(hook))).min_by_key(|l| Reverse(l.speakers)).unwrap();
+        let every = t.app.session.languages().unwrap();
+        let most = every.iter().filter(|l| l.characters.contains(&u32::from(hook))).min_by_key(|l| Reverse(l.speakers)).unwrap();
         let letters = characters(&format!("{}/{}", most.script, most.id));
         let other = ('a'..='z').find(|c| !letters.contains(&u32::from(*c))).unwrap().to_string();
         let mut t = missing(hook);

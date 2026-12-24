@@ -200,6 +200,13 @@ pub fn here(doc: &Doc, family: &Family, held: usize, words: &WeightsWords) -> Op
     Some((name, batch(&label, steps)))
 }
 
+/// `command`, which adds the calculated style `name`, with a master at its place: it begins as the others blend there.
+pub fn drawn(command: &CommandRef, name: &str) -> CommandRef {
+    let list = command.params.get("steps").and_then(Value::as_array).cloned().unwrap_or_default();
+    let steps = list.into_iter().chain([step("font.instance.toMaster", json!({ "instance": { "name": name } }))]).collect();
+    batch(command.params.get("label").and_then(Value::as_str).unwrap_or_default(), steps)
+}
+
 /// The name for a style at `weight`, a calculated one the row names by its place: `Condensed Bold` beside the drawing
 /// `Condensed`, else the place.
 fn between(doc: &Doc, weight: &Weight) -> String {

@@ -119,7 +119,7 @@ pub fn sign(ui: &mut Ui, cell: Rect, id: Id, bad: &Bad, made: &dyn Place, cx: &m
         choices.push(Entry::new(Do::Repair, bad.fault.label(&words).to_string()));
     }
     choices.push(Entry::new(Do::Hide, frame.hide_points.as_str().to_string()));
-    choices.push(Entry::new(Do::Weights, frame.in_weights.as_str().to_string()));
+    choices.push(Entry::new(Do::Weights, frame.in_masters.as_str().to_string()));
     match kit::picked(Menu::new(words.fault.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked, ui) {
         Some(Do::Repair) => {
             if let Some(command) = repair {

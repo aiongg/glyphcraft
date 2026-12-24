@@ -137,7 +137,7 @@ impl Page {
                 let field = at(line.left(), NAME.min(room.max(0.0)), part::field());
                 let naming = std::mem::take(&mut self.naming);
                 let entered = ui
-                    .push_id(("group name", name), |ui| Text::new(words.group_name.as_str(), Some(name.as_str())).focus(naming).show(ui, field))
+                    .push_id(("group name", name), |ui| Text::new(words.group_name.as_str(), Some(name.as_str())).take(naming).show(ui, field))
                     .inner;
                 if let Some(to) = entered.map(|to| to.trim().to_string()).filter(|to| !to.is_empty() && to != name) {
                     self.rename(all, name, &to, cx);

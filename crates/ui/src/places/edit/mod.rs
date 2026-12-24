@@ -32,8 +32,6 @@ pub mod drawing;
 pub mod eye;
 pub mod frame;
 pub mod hand;
-pub mod held;
-pub mod held_keys;
 pub mod hit;
 pub mod kern;
 mod label;
@@ -1867,6 +1865,7 @@ impl Place for Edit {
         if let Some(kern) = frame::bodies::kern(&mut self.tools) {
             kern.group_dialogs(ui, cx);
         }
+        self.panels.compare.tend(ui, cx);
         self.canvas.eye.paper = ui.max_rect();
         self.canvas.edge = if cx.old_window().view.display.rulers { rulers::band() } else { 0.0 };
         self.canvas.paper = Some(paper.id);
@@ -1931,6 +1930,7 @@ impl Place for Edit {
             tool.under(&painter, look, &self.canvas);
             tool.behind(&painter, look, ink, &self.canvas);
         }
+        self.panels.compare.behind(ui, &painter, &self.canvas, cx);
         time("colors", || self.canvas.find_colors(look, cx));
         self.canvas.find_signs(cx);
         time("letters", || self.canvas.paint_letters(&painter, look, ink, open));
@@ -1954,6 +1954,7 @@ impl Place for Edit {
             let boxes = glyph.map(|g| components::boxes(g, app.view.canvas)).unwrap_or_default();
             self.checks.sign(ui, corner, (self.canvas.desk(), &boxes), cx);
         }
+        self.panels.compare.over(ui, &self.canvas, cx);
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
@@ -1983,6 +1984,9 @@ impl Place for Edit {
         }
         let chord = press.mods.command || press.mods.ctrl;
         if chord && press.key == Key::Z && self.canvas.undo(press.mods.shift, cx) {
+            return true;
+        }
+        if self.panels.compare.key(press, cx) {
             return true;
         }
         let Edit { tools, canvas, .. } = self;
@@ -2114,6 +2118,9 @@ impl Place for Edit {
         if let Some(lead) = at.get("color").and_then(Value::as_str).and_then(color::Lead::of) {
             self.canvas.layers.color.lead_to(lead);
         }
+        if ["with", "path"].iter().any(|key| at.get(*key).is_some_and(Value::is_string)) {
+            self.panels.compare.open(at, cx);
+        }
         // Whatever else is asked for shows on the canvas.
         if let Some(kern) = frame::bodies::kern(&mut self.tools) {
             match at.get("groups").and_then(Value::as_str) {
@@ -2193,6 +2200,10 @@ impl Place for Edit {
             self.panels.batch.batch.answer(out, cx);
             return;
         }
+        if tag == super::compare::TAG {
+            self.panels.compare.answer(out);
+            return;
+        }
         if tag == layers::TAG {
             self.canvas.layers.answer(out, cx);
             return;
@@ -2247,6 +2258,7 @@ impl Place for Edit {
         work.extend(self.canvas.layers.save().get_mut("behind").map(|behind| ("edit.behind", behind.take())));
         work.extend(self.preview.work());
         work.push(self.panels.batch.work());
+        work.push(self.panels.compare.work());
         work
     }
 
@@ -2258,6 +2270,7 @@ impl Place for Edit {
             "edit.behind" => self.canvas.layers.restore(&json!({ "behind": value })),
             "edit.previewWeight" => self.preview.take_weight(value),
             panels::batch::WORK => self.panels.batch.batch.take_kept(value),
+            panels::compare::WORK => self.panels.compare.take_work(value),
             _ => self.tools.iter_mut().for_each(|tool| tool.take_work(part, value)),
         }
     }

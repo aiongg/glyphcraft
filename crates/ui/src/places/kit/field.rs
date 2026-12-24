@@ -95,6 +95,36 @@ pub fn menu_left(ctx: &Context) -> bool {
     ctx.data(|d| d.get_temp::<u64>(key)) == Some(pass)
 }
 
+/// How much text a field takes and how it stands in it.
+#[derive(Clone, Copy, Debug)]
+pub struct Shape {
+    /// With more than one line Enter breaks the line, and the text wraps at the width and scrolls in the room of the field.
+    pub lines: usize,
+    /// The most characters it takes.
+    pub limit: usize,
+    /// All characters are equally wide, as in code.
+    pub mono: bool,
+}
+
+impl Default for Shape {
+    fn default() -> Shape {
+        Shape { lines: 1, limit: LIMIT, mono: false }
+    }
+}
+
+impl Shape {
+    fn long(self) -> bool {
+        self.lines > 1
+    }
+
+    /// `field` in this shape. A long text is not selected as the keyboard comes: the next key would replace all of it.
+    fn of(self, field: TextField<'_>) -> TextField<'_> {
+        let field = field.limit(self.limit);
+        let field = if self.mono { field.mono() } else { field };
+        if self.long() { field.lines(self.lines).sizing(Sizing::Fill) } else { field.select_on_focus().sizing(Sizing::FillWidth) }
+    }
+}
+
 /// The room of a field in `rect`: never lower than the field, which is as high as a control in every size of the interface.
 fn room(rect: Rect) -> Rect {
     Rect::from_center_size(rect.center(), vec2(rect.width(), rect.height().max(size::control())))
@@ -104,7 +134,12 @@ fn room(rect: Rect) -> Rect {
 /// leaves the field when nothing is typed. `take` asks the keyboard into it: pass it until [`Typed::has_focus`] says it is
 /// there.
 pub fn typed(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &str, placeholder: &str, take: bool) -> Typed {
-    show(ui, rect, id, (name, text, placeholder), take, None).0
+    typed_in(ui, rect, id, (name, text, placeholder), take, Shape::default())
+}
+
+/// [`typed`] in a field of another shape. One of several lines is entered by leaving it, and fills `rect`.
+pub fn typed_in(ui: &mut Ui, rect: Rect, id: Id, words: (&str, &str, &str), take: bool, shape: Shape) -> Typed {
+    show(ui, rect, id, words, take, None, shape).0
 }
 
 /// The number of `row` to go on typing at when Tab ended the typing in `from` ([`Typed::left_by_tab`]): the next one, or the
@@ -142,7 +177,7 @@ pub fn typed_number(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &str, pla
     let next = if by == 0.0 { None } else { moved(now, by) };
     // The new number takes the place of what is typed. A field in which nothing was typed shows it once it is `text`.
     let over = next.clone().filter(|_| draft.is_some());
-    let (mut typed, proposed) = show(ui, rect, id, (name, text, placeholder), take, Some(over.as_deref()));
+    let (mut typed, proposed) = show(ui, rect, id, (name, text, placeholder), take, Some(over.as_deref()), Shape::default());
     let draft = if typed.has_focus && !proposed.ended { proposed.text.or(over).or(draft) } else { None };
     ui.data_mut(|d| {
         if typed.has_focus {
@@ -218,14 +253,11 @@ fn show(
     (name, text, placeholder): (&str, &str, &str),
     take: bool,
     steps: Option<Option<&str>>,
+    shape: Shape,
 ) -> (Typed, Proposed) {
     part(ui, room(rect), id, egui::Layout::left_to_right(egui::Align::Center), |ui| {
-        let mut field = TextField::new(name.to_string(), Bind::given(text.to_string()))
-            .placeholder(placeholder.to_string())
-            .select_on_focus()
-            .limit(LIMIT)
-            .id_salt(id)
-            .sizing(Sizing::FillWidth);
+        let field = TextField::new(name.to_string(), Bind::given(text.to_string()));
+        let mut field = shape.of(field.placeholder(placeholder.to_string()).id_salt(id));
         if take {
             field = field.request_focus(FocusRequest::Take);
             ui.ctx().request_repaint();
@@ -236,7 +268,7 @@ fn show(
         if let Some(over) = steps.flatten() {
             field = field.select_all(true).replace_selection(over);
         }
-        let enter = ui.input(|i| i.key_pressed(Key::Enter));
+        let enter = !shape.long() && ui.input(|i| i.key_pressed(Key::Enter));
         let out = field.show(ui);
         let committed = out.events.committed();
         let proposed = Proposed { text: out.events.value().cloned(), ended: committed.is_some() || out.escaped };
@@ -251,7 +283,41 @@ fn show(
     })
 }
 
-/// A field in `rect` that changes `text` as one types; `take` as in [`typed`]. Escape empties it, and leaves it when it
+/// [`typed`] for what follows the typing: it changes `text` with every key, and [`Typed::entered`] has the text whenever it
+/// changed. Escape puts back what stood there when the typing began; a text of several lines it keeps, since that can be the
+/// work of an hour.
+pub fn typed_live(ui: &mut Ui, rect: Rect, id: Id, (name, placeholder): (&str, &str), text: &mut String, take: bool, shape: Shape) -> Typed {
+    part(ui, room(rect), id, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        let before = text.clone();
+        let mut click = shape.long().then(|| ClickCaret::begin(ui.ctx(), id, &before));
+        let field = TextField::new(name.to_string(), Bind::bound(&mut *text));
+        let mut field = shape.of(field.placeholder(placeholder.to_string()).id_salt(id));
+        if shape.long() {
+            field = field.escape_keeps();
+        }
+        if let Some(at) = click.as_mut().and_then(|click| click.caret()) {
+            field = field.caret(Bind::bound(at));
+        }
+        if take {
+            field = field.request_focus(FocusRequest::Take);
+            ui.ctx().request_repaint();
+        }
+        let enter = !shape.long() && ui.input(|i| i.key_pressed(Key::Enter));
+        let out = field.show(ui);
+        if let Some(click) = click {
+            click.end(ui, &out.response);
+        }
+        let has_focus = holds(ui, &out.response);
+        let leaves = escape(ui) && !out.escaped;
+        if leaves {
+            let_go(ui, has_focus);
+        }
+        let entered = (before != *text).then(|| text.clone());
+        noted(ui, enter || leaves, Typed { entered, has_focus, left_by_tab: out.left_by_tab, stepped: false, escaped: out.escaped })
+    })
+}
+
+/// A search in `rect` that changes `text` as one types; `take` as in [`typed`]. Escape empties it, and leaves it when it
 /// is empty.
 pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, take: bool) -> Typed {
     part(ui, room(rect), id, egui::Layout::left_to_right(egui::Align::Center), |ui| {

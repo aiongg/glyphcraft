@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Id, Rect, StrokeKind, Ui, Vec2, vec2};
+use egui::{Align2, Id, Rect, StrokeKind, Ui, Vec2, pos2, vec2};
 
 use super::super::Canvas;
 use super::super::bar::{self, Pull};

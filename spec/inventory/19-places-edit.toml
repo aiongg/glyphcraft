@@ -236,7 +236,7 @@ status = "inferred"
 id = "places.weights.toLook"
 area = "interpolation"
 milestone = "M5"
-summary = "Masters counts under Letters to repair only letters whose drawings do not blend, by the rule the panel Checks counts faults with. Letters that blend and may still turn or break between the drawings (another start point, another order of the shapes, a point that is smooth in the drawings only) stand apart under Letters to look at, with a quieter button in the options row. Going to one shows it at the place between the two drawings where it shows most, so that the person can judge; the repair is offered there for that letter alone."
+summary = "Under Properties the screen Masters lists the glyphs whose masters are not compatible, by the rule the panel Checks counts faults with, and after them the glyphs that blend and may still turn or break between the masters: another start node, another order of the paths, a node that is smooth in the masters only. The first have a warning sign. The row of the held glyph stands open with the glyph in every master, the drawing that differs marked, and with the repair of that glyph; a drawing that a repair would replace has it in a menu. Fix All repairs what needs no new drawing and moves no node, in one undo step. Tab goes to the next glyph. In the view of one glyph a glyph that blends is shown at the place between the two drawings where the problem shows most."
 ref = "docs/ui-places.md"
 status = "inferred"
 guesses = ["A letter to look at is shown halfway between the two drawings that differ, one with a kink where the kink is worst."]
@@ -277,16 +277,24 @@ status = "inferred"
 id = "places.edit.stylesHeights"
 area = "guides-metrics"
 milestone = "M5"
-summary = "The screen Masters has beside a selected master a line per height of the font with its position and overshoot, the slant below them, the usual stems and the alignment zones that belong to no height, for the held weight or for every weight of the row. An overshoot of more than a tenth of the em is refused in a few words under its field. Where the drawings of the row differ the field shows the range, and a number typed there goes to all of them in one undo step. At a calculated weight the numbers are blended and cannot be changed; a press leads to the nearest drawing. The stems of the held letter can be taken as the usual ones, each drawing getting its own. Recalculate measures the heights, overshoots and stems of those drawings again in their letters. A press on the name of a height line on the canvas opens the page with the field of that height ready to type in."
+summary = "With nothing selected Properties shows the master in use, in Edit and beside the list of masters on the screen Masters: a row for each height with its position and overshoot, the italic angle, the stems, the number values, and the zones that belong to no height. Each number is dragged or typed, as one undo step. An overshoot of more than a tenth of the em is refused. The plus of a head adds a height, a stem or a number, a right click on a name renames, edits or deletes. Between two drawings the numbers are calculated and off. Recalculate Heights and Recalculate Stems measure them again in the glyphs of the master."
 ref = "docs/ui-canvas.md"
 status = "inferred"
-guesses = ["An overshoot is at most a tenth of the em; the dialog of a height takes more.", "A measured stem goes to the stem of its direction that has no width yet, else to the nearest one, else to a new one."]
+guesses = ["An overshoot is at most a tenth of the em; the dialog of a height takes more."]
 
 [[behavior]]
 id = "places.edit.layersAlternate"
 area = "layers"
 milestone = "M5"
-summary = "The plus at the head of Layers in Edit adds an alternate from the held weight to the end of the axis, at the lowest weight up to it, with a drawing for every weight, and an in-between drawing at a calculated weight or in the middle to the next drawing. The one shown has From and To for each axis, or its place, in the numbers a user of the font sees; a change goes to the whole alternate as one undo step. A right click or the menu key on a drawing, the sketch or a saved version renames it, copies it to the sketch, a version or another weight, takes the letter or the chosen points from it, turns a version into an alternate or in-between drawing and back, and deletes it. Versions of one name and drawings of one alternate change together in every weight."
+summary = "The menu of the panel Layers adds a range drawing from the held weight to the end of the axis, at the lowest weight up to it, with a drawing for every weight, and an intermediate drawing at a calculated weight or in the middle to the next drawing. At a calculated weight the panel has a button for the latter. Each has a row in the tree with where it applies. While that row is selected, as it is once the drawing is made, Properties shows From and To for each axis, or its place, in the numbers a user of the font sees. From and To stay in order and on the axis, and a side at the end of the axis is open; typed or dragged, a change goes to the drawings of that range in every weight as one undo step. A right click on the row turns the drawing into a version, copies it to the other masters, locks, hides or deletes it. Versions of one name and drawings of one range change together in every weight."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.layersKeys"
+area = "layers"
+milestone = "M5"
+summary = "While one draws, B shows and hides a related glyph behind the drawing, W the glyph in the styles, and U the glyph as it was last saved. Each does what the eye of its rows in the background of Layers does, names itself in the tooltip of these rows, and puts them there the first time. When there is nothing to show, the window says so."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 

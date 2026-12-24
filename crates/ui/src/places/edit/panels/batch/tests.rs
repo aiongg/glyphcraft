@@ -101,6 +101,36 @@ fn the_selected_glyphs_change_in_every_master_as_one_step_and_not_before_the_but
     assert_eq!((width(&t, "n", 0), width(&t, "n", 1)), (n, bold));
 }
 
+/// The panel says how many glyphs changed and which ones did not, with the reason; a press on one holds it. Undone, it says
+/// nothing of the run.
+#[test]
+fn the_skipped_glyphs_stand_in_a_list_with_the_reason() {
+    let mut t = panel();
+    t.app
+        .session
+        .edit("lock", |font| {
+            font.glyph_mut("o")?.info.locked = true;
+            Ok(())
+        })
+        .unwrap();
+    t.app.view_changed();
+    t.frames(4);
+    add(&mut t, "Change Spacing");
+    enter(&mut t, "Left", "10");
+    assert!(control(&mut t, "Last Run").is_none());
+    run(&mut t, "Change 1 Glyph");
+    assert_eq!(crate::places::testing::said(&mut t), json!("Glyphs changed: 1, skipped: 1"));
+    assert!(control(&mut t, "Last Run").is_some());
+    let row = control(&mut t, "o").expect("the glyph that was skipped");
+    let at = called(&mut t, "o").into_iter().find(|(id, _)| *id == row).unwrap().1;
+    assert!(crate::places::testing::written(&t, at).contains(&"Locked".to_string()));
+    click(&mut t, &row);
+    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["glyph"], json!("o"));
+    chord(&mut t, "z");
+    t.frames(3);
+    assert!(control(&mut t, "Last Run").is_none());
+}
+
 /// A step that was deleted does nothing, and a held glyph that is not selected is changed alone.
 #[test]
 fn a_deleted_step_is_gone_and_the_held_glyph_goes_alone() {
@@ -206,7 +236,7 @@ fn glyphs_opens_the_panel_for_its_selection() {
     t.app.view.font_view.selected = vec!["n".into(), "o".into()];
     t.app.view_changed();
     t.frames(6);
-    crate::places::testing::press(&mut t, "Change them");
+    crate::places::testing::press(&mut t, "Batch Edit…");
     t.frames(6);
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], json!("edit"));
     assert!(control(&mut t, "Change 2 Glyphs").is_some());

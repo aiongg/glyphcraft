@@ -157,6 +157,13 @@ impl Glyphs {
         match what {
             // Several chosen letters are the set; else one types or pastes them.
             "set" if self.picked.len() > 1 => self.make_set(words.new_set.as_str(), cx),
+            // A language or a ready-made set that shows gives the new set its glyphs and its name.
+            "set" if matches!(self.show.set, Set::Language(_) | Set::Ready(_)) && self.show.find.trim().is_empty() => {
+                let names: Vec<Arc<str>> = self.grid.items().map(|item| Arc::clone(item.name())).collect();
+                let kinds = Env::of(ui).words::<LetterWords>();
+                let name = self.set_name(&self.show.set, words, &kinds);
+                Self::make_set_of(&names, Some(&name), words.new_set.as_str(), cx);
+            }
             "set" => Self::make_set_of(&[], None, words.new_set.as_str(), cx),
             "smart" => self.open_smart(cx),
             "languages" => self.open_add(Source::Languages),

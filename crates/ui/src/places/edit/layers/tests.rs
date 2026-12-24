@@ -1,18 +1,103 @@
 //! The panel Layers, driven the way a person does.
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
-use glyphcraft_engine::cmd::is_drawing_layer;
-use serde_json::json;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use craft::host::{Host, Picked, ScriptedFiles};
+use egui::{PointerButton, Rect, pos2, vec2};
+use glyphcraft_engine::cmd::{drawing_group, is_drawing_layer};
+use glyphcraft_engine::color::layers::{ColorLayerKind, kind};
+use glyphcraft_engine::imagery::{self, Rgba8};
+use glyphcraft_model::{Color, Dimension, GradientKind, Layer, Shape, ShapeAttrs};
+use serde_json::{Value, json};
 
 use super::special::version_name;
+use super::tree::locked;
 use super::{Layers, is_version, name_of};
-use crate::places::testing::{chord, found, go, press, started, steps};
+use crate::app::APP;
+use crate::places::testing::{chord, drag, every_row_works, found, go, key, press, said, started, steps, two_axes};
 use crate::testing::TestApp;
 
 fn at_n() -> TestApp {
     let mut t = started();
     go(&mut t, json!({"place": "edit", "glyph": "n"}));
     t
+}
+
+/// Edit at n and a weight of the row, in a window high enough for the whole of Properties: Light at 100, Medium at 500,
+/// which is calculated, and Bold at 900.
+fn at(weight: u64) -> TestApp {
+    let mut t = started();
+    go(&mut t, json!({"place": "edit", "glyph": "n", "weight": weight}));
+    tall(&mut t);
+    t
+}
+
+fn tall(t: &mut TestApp) {
+    t.frames.screen(vec2(1440.0, 2400.0));
+    t.frames(6);
+}
+
+const LIGHT: u64 = 0;
+const MEDIUM: u64 = 1;
+const BOLD: u64 = 2;
+
+fn layers(t: &TestApp) -> Vec<Layer> {
+    t.app.session.font().unwrap().glyph("n").unwrap().layers.clone()
+}
+
+/// From and to of each range drawing of n on the first axis, in design units.
+fn ranges(t: &TestApp) -> Vec<(Option<f64>, Option<f64>)> {
+    layers(t).iter().filter_map(|l| l.info.attrs.axis_rules.first()).map(|r| (r.min, r.max)).collect()
+}
+
+/// The highest element called `name` in the panels at the right; `field` asks for a number.
+fn control(t: &mut TestApp, name: &str, field: bool) -> Value {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let side = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap_or(f64::MIN);
+    let kind = |e: &Value| if field { e["role"] == "spinButton" } else { !["spinButton", "slider", "label"].iter().any(|role| e["role"] == *role) };
+    let fits = |e: &&Value| e["label"] == name && side(e, 0) > 1100.0 && kind(e);
+    let found = all["elements"].as_array().unwrap().iter().filter(fits).min_by(|a, b| side(a, 1).total_cmp(&side(b, 1)));
+    found.unwrap_or_else(|| panic!("no `{name}` in {all}")).clone()
+}
+
+fn tap(t: &mut TestApp, name: &str) {
+    let id = control(t, name, false)["id"].clone();
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(6);
+}
+
+/// Types a number into a field of Properties.
+fn set(t: &mut TestApp, name: &str, text: &str) {
+    let id = control(t, name, true)["id"].clone();
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+    t.ok("ui.text", json!({"text": text}));
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(6);
+}
+
+/// Picks `what` in the menu of the panel Layers.
+fn pick(t: &mut TestApp, what: &str) {
+    let id = menu_with(t, what);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(8);
+}
+
+/// Opens the menu of the panel that has the row `what`, behind the three dots at its head, and gives the id of the row.
+fn menu_with(t: &mut TestApp, what: &str) -> Value {
+    let dots: Vec<Value> = elements(t).into_iter().filter(|e| e["label"] == "Panel Menu").map(|e| e["id"].clone()).collect();
+    for id in dots {
+        t.ok("ui.click", json!({"element": id}));
+        t.frames(4);
+        if let Some(row) = elements(t).iter().find(|e| e["label"] == what && e["role"].as_str().is_some_and(|r| r.starts_with("menuItem"))) {
+            return row["id"].clone();
+        }
+        key(t, "Escape", json!({}));
+        t.frames(2);
+    }
+    panic!("no panel has `{what}` in its menu");
 }
 
 fn drawings(t: &TestApp) -> usize {
@@ -75,4 +160,458 @@ fn the_sign_of_a_component_row_lists_the_glyphs_that_use_the_base() {
     press(&mut t, "Show Glyphs Using o");
     t.frames(4);
     assert!(named(&mut t) > before, "n is listed under the tree");
+}
+
+#[test]
+fn a_range_is_made_in_every_master_and_changed_in_properties_and_deleted() {
+    let mut t = at(BOLD);
+    let done = steps(&t);
+    pick(&mut t, "Add Range Layer\u{2026}");
+    assert_eq!((ranges(&t), steps(&t)), (vec![(Some(900.0), None); 2], done + 1));
+    // The new row is selected, so Properties has its values.
+    set(&mut t, "From: Weight", "600");
+    set(&mut t, "To: Weight", "800");
+    assert_eq!((ranges(&t), steps(&t)), (vec![(Some(600.0), Some(800.0)); 2], done + 3));
+    set(&mut t, "To: Weight", "wide");
+    assert_eq!(steps(&t), done + 3, "what is no number changes nothing");
+    set(&mut t, "From: Weight", "850");
+    assert_eq!(ranges(&t), [(Some(800.0), Some(800.0)); 2], "From goes no further than To");
+    set(&mut t, "To: Weight", "900");
+    assert_eq!(ranges(&t), [(Some(800.0), None); 2], "a side at the end of the axis is open");
+    chord(&mut t, "z");
+    chord(&mut t, "z");
+    assert_eq!(ranges(&t), [(Some(600.0), Some(800.0)); 2]);
+    press(&mut t, "Delete Layer");
+    assert!(ranges(&t).is_empty(), "it goes in every master");
+    assert!(found(&mut t, "From: Weight").is_none(), "Properties shows the glyph again");
+}
+
+#[test]
+fn an_undo_that_takes_the_drawing_away_leads_properties_back_to_the_glyph() {
+    let mut t = at(BOLD);
+    pick(&mut t, "Add Range Layer\u{2026}");
+    assert!(found(&mut t, "From: Weight").is_some());
+    chord(&mut t, "z");
+    t.frames(4);
+    assert!(ranges(&t).is_empty() && found(&mut t, "From: Weight").is_none());
+}
+
+/// While From is dragged over the place of another range, both have the same one for a moment.
+#[test]
+fn a_dragged_range_leaves_the_one_it_passes_alone() {
+    let mut t = at(BOLD);
+    for from in [700, 600] {
+        let params = json!({"glyph": "n", "allMasters": true, "ranges": {"wght": {"min": from}}});
+        t.ok("engine.execute", json!({"command": "layers.setAlternate", "params": params}));
+    }
+    t.frames(4);
+    tap(&mut t, "Range");
+    let done = steps(&t);
+    let from = place(&control(&mut t, "From: Weight", true)).center();
+    drag(&mut t, PointerButton::Primary, from, from - vec2(160.0, 0.0));
+    let mut all = ranges(&t);
+    all.sort_by(|a, b| a.0.unwrap().total_cmp(&b.0.unwrap()));
+    assert_eq!((all, steps(&t)), (vec![(Some(540.0), None), (Some(540.0), None), (Some(600.0), None), (Some(600.0), None)], done + 1));
+}
+
+#[test]
+fn an_intermediate_drawing_made_between_two_masters_has_its_place_in_properties() {
+    let mut t = at(MEDIUM);
+    press(&mut t, "Add Intermediate Layer");
+    t.frames(8);
+    let place = |t: &TestApp| layers(t).iter().find_map(|l| l.info.attrs.coordinates.first().copied().flatten());
+    assert_eq!(place(&t), Some(500.0));
+    set(&mut t, "Place: Weight", "400");
+    assert_eq!(place(&t), Some(400.0));
+}
+
+#[test]
+fn a_range_on_one_axis_keeps_that_on_the_other() {
+    let mut t = started();
+    t.app.session = two_axes();
+    t.frames(2);
+    let params = json!({"glyph": "n", "allMasters": true, "ranges": {"wght": {"min": 600}}});
+    t.ok("engine.execute", json!({"command": "layers.setAlternate", "params": params}));
+    go(&mut t, json!({"place": "edit", "glyph": "n", "weight": LIGHT}));
+    tall(&mut t);
+    tap(&mut t, "Range");
+    set(&mut t, "To: Breadth", "80");
+    let rules: Vec<_> = layers(&t).iter().map(|l| l.info.attrs.axis_rules.clone()).filter(|rules| !rules.is_empty()).collect();
+    assert_eq!(rules.len(), 4, "in every master");
+    for rules in rules {
+        assert_eq!([(rules[0].min, rules[0].max), (rules[1].min, rules[1].max)], [(Some(600.0), None), (None, Some(80.0))]);
+    }
+}
+
+/// The attributes of the first path of the full-color layer in each master.
+fn painted(t: &TestApp) -> Vec<ShapeAttrs> {
+    let full = layers(t).into_iter().filter(|l| kind(l) == Some(ColorLayerKind::FullColor));
+    full.map(|l| if let Shape::Path(path) = &l.shapes[0] { path.info.attrs.clone() } else { panic!("no path") }).collect()
+}
+
+fn alpha(color: &Color) -> f64 {
+    match color {
+        Color::Rgba([_, _, _, a]) => *a,
+        Color::Palette { alpha, .. } => *alpha,
+    }
+}
+
+#[test]
+fn a_full_color_layer_gets_gradients_their_angle_and_its_opacity_in_every_master() {
+    let mut t = at(LIGHT);
+    pick(&mut t, "Add Full-Color Layer");
+    tap(&mut t, "Full color");
+    let done = steps(&t);
+    tap(&mut t, "Linear");
+    set(&mut t, "Angle", "90");
+    set(&mut t, "Opacity", "50");
+    assert_eq!((painted(&t).len(), steps(&t)), (2, done + 3));
+    for attrs in painted(&t) {
+        let gradient = attrs.gradient.unwrap();
+        let GradientKind::Linear { start, end } = gradient.kind else { panic!("{:?}", gradient.kind) };
+        let ends = [start.x, start.y, end.x, end.y];
+        assert!(ends.iter().zip([0.5, 0.0, 0.5, 1.0]).all(|(is, to)| (is - to).abs() < 1e-6), "from the bottom to the top: {ends:?}");
+        assert!(gradient.stops.iter().all(|s| (alpha(&s.color) - 0.5).abs() < 0.01), "{:?}", gradient.stops);
+    }
+    tap(&mut t, "Radial");
+    assert!(painted(&t).iter().all(|a| a.gradient.as_ref().is_some_and(|g| matches!(g.kind, GradientKind::Radial { .. }))));
+    tap(&mut t, "Solid");
+    assert!(painted(&t).iter().all(|a| a.gradient.is_none() && (alpha(&a.fill_color.unwrap()) - 0.5).abs() < 0.01));
+    chord(&mut t, "z");
+    assert!(painted(&t).iter().all(|a| a.gradient.is_some()), "one step");
+}
+
+#[test]
+fn a_layer_in_one_color_has_gradients_and_opacity_off() {
+    let mut t = at(LIGHT);
+    let master = t.app.session.font().unwrap().masters[0].id.clone();
+    let params = json!({"glyph": "n", "layer": master, "index": "*", "add": true});
+    t.ok("engine.execute", json!({"command": "layer.convertToColorPalette", "params": params}));
+    t.frames(4);
+    tap(&mut t, "Text color");
+    for (name, field) in [("Linear", false), ("Radial", false), ("Opacity", true)] {
+        assert_eq!(control(&mut t, name, field)["enabled"], false, "{name}");
+    }
+}
+
+#[test]
+fn an_svg_layer_gets_another_file_in_every_master() {
+    let mut t = at(LIGHT);
+    let files = ["/glyphcraft-test/n.svg", "/glyphcraft-test/other.svg"];
+    let answers = files.map(|file| Picked::Paths(vec![PathBuf::from(file)])).to_vec();
+    t.app.host = Arc::new(Host::builder(APP).files(Arc::new(ScriptedFiles::answering(answers))).build());
+    let shown = |t: &TestApp| -> Vec<String> {
+        let svg = layers(t).into_iter().filter(|l| kind(l) == Some(ColorLayerKind::Svg));
+        svg.filter_map(|l| l.info.image.as_ref()?.path.as_deref().map(str::to_string)).collect()
+    };
+    pick(&mut t, "Add SVG Layer\u{2026}");
+    assert_eq!(shown(&t), [files[0]; 2]);
+    let done = steps(&t);
+    tap(&mut t, "SVG");
+    tap(&mut t, "n.svg");
+    assert_eq!((shown(&t), steps(&t)), (vec![files[1].to_string(); 2], done + 1));
+}
+
+fn elements(t: &mut TestApp) -> Vec<Value> {
+    t.ok("ui.elements", json!({"limit": 2000}))["elements"].as_array().unwrap().clone()
+}
+
+fn place(e: &Value) -> Rect {
+    let side = |i: usize| e["rect"][i].as_f64().unwrap_or(f64::MIN) as f32;
+    Rect::from_min_max(pos2(side(0), side(1)), pos2(side(2), side(3)))
+}
+
+/// The row `name` of the tree, one with an eye.
+fn row(t: &mut TestApp, name: &str) -> Rect {
+    let all = elements(t);
+    let eyes: Vec<Rect> = all.iter().filter(|e| e["label"] == "Hide Layer" || e["label"] == "Show Layer").map(place).collect();
+    let named = all.iter().filter(|e| e["label"] == name).map(place);
+    let rows = named.filter(|r| eyes.iter().any(|eye| r.y_range().contains(eye.center().y)));
+    rows.max_by(|a, b| a.width().total_cmp(&b.width())).unwrap_or_else(|| panic!("no row `{name}` in {all:?}"))
+}
+
+/// Presses the row `name` of the tree.
+fn choose(t: &mut TestApp, name: &str) {
+    let at = row(t, name).center();
+    t.ok("ui.click", json!({"x": at.x, "y": at.y}));
+    t.frames(6);
+}
+
+/// Presses the sign `sign` in the row `name`: its eye, its lock or an icon.
+fn sign(t: &mut TestApp, name: &str, sign: &str) {
+    let line = row(t, name).y_range();
+    let found = elements(t).into_iter().find(|e| e["label"] == sign && line.contains(place(e).center().y));
+    let id = found.unwrap_or_else(|| panic!("no `{sign}` in the row `{name}`"))["id"].clone();
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(6);
+}
+
+/// Opens the menu of the row `name`.
+fn menu_of(t: &mut TestApp, name: &str) {
+    let at = row(t, name).center();
+    t.ok("ui.click", json!({"x": at.x, "y": at.y, "button": "right"}));
+    t.frames(4);
+}
+
+/// Picks `what` in the menu of the row `name`.
+fn pick_in(t: &mut TestApp, name: &str, what: &str) {
+    menu_of(t, name);
+    let all = elements(t);
+    let found = all.iter().find(|e| e["label"] == what && e["role"].as_str().is_some_and(|r| r.starts_with("menuItem")));
+    let id = found.unwrap_or_else(|| panic!("no `{what}` in the menu of `{name}`: {all:?}"))["id"].clone();
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(6);
+}
+
+/// Enters `name` in the field for another name, which has the keyboard.
+fn rename(t: &mut TestApp, name: &str) {
+    chord(t, "a");
+    t.ok("ui.text", json!({"text": name}));
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(6);
+}
+
+/// What stands behind, as the window keeps it.
+fn behind(t: &TestApp) -> Vec<Value> {
+    let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
+    state["layers"]["behind"].as_array().unwrap().clone()
+}
+
+#[test]
+fn a_group_of_layers_hides_and_locks_takes_a_row_in_and_is_taken_apart() {
+    let mut t = at(LIGHT);
+    for _ in 0..2 {
+        press(&mut t, "New Layer");
+        t.frames(6);
+    }
+    let drawn = |t: &TestApp| -> Vec<Layer> { layers(t).into_iter().filter(is_drawing_layer).collect() };
+    for layer in drawn(&t) {
+        let params = json!({"glyph": "n", "layer": layer.id, "x": 0, "y": 0, "width": 50, "height": 50});
+        t.ok("engine.execute", json!({"command": "path.addRectangle", "params": params}));
+    }
+    t.frames(4);
+    let groups = |t: &TestApp| -> Vec<Option<String>> { drawn(t).iter().map(|l| drawing_group(l).map(str::to_string)).collect() };
+    let locks = |t: &TestApp| -> Vec<Option<bool>> { drawn(t).iter().map(locked).collect() };
+    let stems = || Some("Stems".to_string());
+
+    let done = steps(&t);
+    choose(&mut t, "Layer 1");
+    press(&mut t, "New Group");
+    rename(&mut t, "Stems");
+    assert_eq!((groups(&t), steps(&t)), (vec![stems(), None], done + 2));
+    let (from, to) = (row(&mut t, "Layer 2").center(), row(&mut t, "Stems").center());
+    drag(&mut t, PointerButton::Primary, from, to);
+    t.frames(4);
+    assert_eq!((groups(&t), steps(&t)), (vec![stems(); 2], done + 3));
+
+    sign(&mut t, "Stems", "Hide Layer");
+    let hidden = |t: &mut TestApp| elements(t).iter().filter(|e| e["label"] == "Show Layer").count();
+    assert_eq!((hidden(&mut t), steps(&t)), (3, done + 3), "the group and both layers, and nothing of the font");
+    sign(&mut t, "Stems", "Show Layer");
+    assert_eq!(hidden(&mut t), 0);
+
+    sign(&mut t, "Stems", "Lock Layer");
+    assert_eq!((locks(&t), steps(&t)), (vec![Some(true); 2], done + 4));
+    chord(&mut t, "z");
+    assert_eq!(locks(&t), [Some(false); 2]);
+
+    pick_in(&mut t, "Stems", "Ungroup Layers");
+    assert_eq!(groups(&t), [None, None]);
+    chord(&mut t, "z");
+    assert_eq!(groups(&t), [stems(), stems()], "one step");
+}
+
+#[test]
+fn a_range_turns_into_a_version_that_is_renamed_and_deleted_in_every_master() {
+    let mut t = at(BOLD);
+    let before = layers(&t).len();
+    pick(&mut t, "Add Range Layer\u{2026}");
+    pick_in(&mut t, "Range", "Turn into Version");
+    assert!(ranges(&t).is_empty());
+    let name = layers(&t).iter().find(|l| is_version(l)).map(|l| name_of(l).to_string()).unwrap();
+    pick_in(&mut t, &name, "Rename");
+    rename(&mut t, "Short bar");
+    assert_eq!(layers(&t).iter().filter(|l| is_version(l) && name_of(l) == "Short bar").count(), 2);
+    pick_in(&mut t, "Short bar", "Delete Layer");
+    assert_eq!(layers(&t).len(), before);
+}
+
+#[test]
+fn every_row_of_the_menus_of_layers_does_something() {
+    let version = || {
+        let mut t = at(BOLD);
+        press(&mut t, "New Version");
+        for layer in layers(&t).iter().filter(|l| is_version(l)) {
+            let params = json!({"glyph": "n", "layer": layer.id, "name": "Kept"});
+            t.ok("engine.execute", json!({"command": "layers.rename", "params": params}));
+        }
+        t.frames(4);
+        t
+    };
+    every_row_works(version, |t| menu_of(t, "Kept"));
+    every_row_works(version, |t| {
+        menu_with(t, "Compare Versions\u{2026}");
+    });
+    let range = || {
+        let mut t = at(BOLD);
+        pick(&mut t, "Add Range Layer\u{2026}");
+        t
+    };
+    every_row_works(range, |t| menu_of(t, "Range"));
+    let layer = || {
+        let mut t = at(BOLD);
+        press(&mut t, "New Layer");
+        t.frames(6);
+        t
+    };
+    every_row_works(layer, |t| menu_of(t, "Layer 1"));
+}
+
+#[test]
+fn a_key_and_the_eye_of_its_row_are_one_state() {
+    let mut t = at(LIGHT);
+    let eyes = |t: &TestApp| -> Vec<bool> { behind(t).iter().map(|e| e["on"] == true).collect() };
+    key(&mut t, "u", json!({}));
+    assert!(behind(&t).is_empty() && said(&mut t).to_string().contains("Same as saved"), "{}", said(&mut t));
+
+    let done = steps(&t);
+    key(&mut t, "b", json!({}));
+    assert_eq!((&behind(&t)[0]["letter"], eyes(&t)), (&json!("h"), vec![true]));
+    key(&mut t, "b", json!({}));
+    assert_eq!(eyes(&t), [false], "the row stays");
+    sign(&mut t, "h", "Show Layer");
+    key(&mut t, "b", json!({}));
+    assert_eq!(eyes(&t), [false], "the key hides what the eye showed");
+
+    key(&mut t, "w", json!({}));
+    let styles: Vec<Value> = behind(&t).iter().filter_map(|e| e["from"].get("style").cloned()).collect();
+    assert_eq!((json!(styles), eyes(&t)), (json!(["Light", "Medium", "Bold"]), vec![false, true, true, true]));
+    key(&mut t, "w", json!({}));
+    sign(&mut t, "Bold", "Show Layer");
+    key(&mut t, "w", json!({}));
+    assert_eq!((eyes(&t), steps(&t)), (vec![false; 4], done), "nothing of it is in the font");
+
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-layers-saved-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": dir.join("Saved.glyphcraft")}}));
+    let params = json!({"glyph": "n", "x": 0, "y": 600, "width": 50, "height": 50});
+    t.ok("engine.execute", json!({"command": "path.addRectangle", "params": params}));
+    t.frames(4);
+    key(&mut t, "u", json!({}));
+    assert_eq!((&behind(&t)[4]["from"], eyes(&t)[4]), (&json!("saved"), true));
+    key(&mut t, "u", json!({}));
+    assert!(!eyes(&t)[4]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_picture_is_moved_scaled_turned_and_locked_in_properties() {
+    let mut t = at(LIGHT);
+    let file = std::env::temp_dir().join(format!("glyphcraft-ui-layers-{}.png", std::process::id()));
+    let pixels = [0x30u8, 0x60, 0x90, 0xff].repeat(100 * 50);
+    std::fs::write(&file, imagery::to_png(&Rgba8 { width: 100, height: 50, pixels }).unwrap()).unwrap();
+    t.ok("engine.execute", json!({"command": "glyph.addImage", "params": {"files": [file], "glyphs": ["n"]}}));
+    t.frames(4);
+    choose(&mut t, "Picture");
+    let done = steps(&t);
+    set(&mut t, "Horizontal position", "40");
+    set(&mut t, "Scale", "200");
+    set(&mut t, "Rotation", "90");
+    let image = |t: &mut TestApp| t.app.session.execute("image.getInfo", &json!({"glyph": "n"})).unwrap()["image"].clone();
+    let now = image(&mut t);
+    let numbers = ["x", "y", "width", "height", "rotation"].map(|name| now[name].as_f64().unwrap());
+    assert!(numbers.iter().zip([40.0, 0.0, 200.0, 100.0, 90.0]).all(|(is, to)| (is - to).abs() < 1e-6), "{now}");
+    assert_eq!(steps(&t), done + 3);
+    tap(&mut t, "Lock Picture");
+    assert_eq!((&image(&mut t)["locked"], &control(&mut t, "Scale", true)["enabled"]), (&json!(true), &json!(false)));
+    tap(&mut t, "Unlock Picture");
+    assert_eq!(image(&mut t)["locked"], false);
+    let _ = std::fs::remove_file(file);
+}
+
+#[test]
+fn a_style_behind_gets_its_look_in_properties_without_a_step_of_the_font() {
+    let mut t = at(LIGHT);
+    key(&mut t, "w", json!({}));
+    choose(&mut t, "Bold");
+    let done = steps(&t);
+    set(&mut t, "Offset", "30");
+    tap(&mut t, "Align right sides");
+    tap(&mut t, "Fill");
+    tap(&mut t, "Red");
+    set(&mut t, "Opacity", "40");
+    let all = behind(&t);
+    let bold = all.iter().find(|e| e["from"]["style"] == "Bold").unwrap();
+    let look = ["offset", "edge", "fill", "tint", "opacity"].map(|name| bold[name].clone());
+    assert_eq!(look, [json!(30.0), json!("right"), json!(true), json!(3), json!(40.0)]);
+    assert_eq!(steps(&t), done);
+}
+
+#[test]
+fn a_full_color_layer_gets_a_stroke_and_stays_filled() {
+    let mut t = at(LIGHT);
+    pick(&mut t, "Add Full-Color Layer");
+    tap(&mut t, "Full color");
+    // The section is folded at first.
+    tap(&mut t, "Stroke");
+    let done = steps(&t);
+    set(&mut t, "Thickness", "20");
+    let width = |a: &ShapeAttrs| if let Some(Dimension::Number(width)) = a.stroke_width { width } else { 0.0 };
+    let all = painted(&t);
+    assert_eq!((all.iter().map(width).collect::<Vec<_>>(), steps(&t)), (vec![20.0; 2], done + 1));
+    assert!(all.iter().all(|a| a.fill_color.is_some_and(|c| alpha(&c) > 0.0) && a.stroke_color.is_some()), "{all:?}");
+    let from = place(&control(&mut t, "Thickness", true)).center();
+    drag(&mut t, PointerButton::Primary, from, from + vec2(30.0, 0.0));
+    let all: Vec<f64> = painted(&t).iter().map(width).collect();
+    assert!(all.len() == 2 && all[0] > 20.0 && all[0] == all[1], "{all:?}");
+    assert_eq!(steps(&t), done + 2, "a drag is one step");
+    chord(&mut t, "z");
+    assert!(painted(&t).iter().all(|a| width(a) == 20.0));
+}
+
+#[test]
+fn an_svg_file_is_fitted_to_the_letters_and_has_its_place_and_size_in_properties() {
+    let mut t = at(LIGHT);
+    let file = std::env::temp_dir().join(format!("glyphcraft-ui-layers-{}.svg", std::process::id()));
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 20"><rect width="10" height="20" fill="#f00"/></svg>"##;
+    std::fs::write(&file, svg).unwrap();
+    let answers = vec![Picked::Paths(vec![file.clone()])];
+    t.app.host = Arc::new(Host::builder(APP).files(Arc::new(ScriptedFiles::answering(answers))).build());
+    pick(&mut t, "Add SVG Layer\u{2026}");
+    t.frames(4);
+    // The scale across and up, and the lower left corner, in each master.
+    let placed = |t: &TestApp| -> Vec<[f64; 4]> {
+        let svg = layers(t).into_iter().filter(|l| kind(l) == Some(ColorLayerKind::Svg));
+        let by = |l: Layer| l.info.image.as_ref().unwrap().transform.affine().as_coeffs();
+        svg.map(by).map(|by| [by[0], by[3], by[4], by[5]].map(|v| (v * 1000.0).round() / 1000.0)).collect()
+    };
+    let font = t.app.session.font().unwrap();
+    let fitted = |m: usize| (font.metric_pos(&font.masters[m], "ascender", 800.0) / 20.0 * 1000.0).round() / 1000.0;
+    assert_eq!(placed(&t), [0, 1].map(|m| [fitted(m), fitted(m), 0.0, 0.0]));
+    tap(&mut t, "SVG");
+    let done = steps(&t);
+    set(&mut t, "Vertical position", "-50");
+    set(&mut t, "Height", "400");
+    assert_eq!((placed(&t), steps(&t)), (vec![[20.0, 20.0, 0.0, -50.0]; 2], done + 2));
+    let from = place(&control(&mut t, "Width", true)).center();
+    drag(&mut t, PointerButton::Primary, from, from + vec2(40.0, 0.0));
+    let now = placed(&t);
+    assert!(now.len() == 2 && now[0] == now[1] && now[0][0] > 20.0 && now[0][0] == now[0][1], "in proportion: {now:?}");
+    assert_eq!(steps(&t), done + 3, "a drag is one step");
+    let _ = std::fs::remove_file(file);
+}
+
+#[test]
+fn the_row_of_the_colors_adds_what_a_master_lacks() {
+    let mut t = at(LIGHT);
+    let master = t.app.session.font().unwrap().masters[0].id.clone();
+    let params = json!({"glyph": "n", "layer": master, "index": "*", "add": true});
+    t.ok("engine.execute", json!({"command": "layer.convertToColorPalette", "params": params}));
+    t.frames(4);
+    let colors = |t: &TestApp| layers(t).iter().filter(|l| kind(l).is_some()).count();
+    assert_eq!(colors(&t), 1);
+    // The sign shows on the row that is selected.
+    choose(&mut t, "Color");
+    sign(&mut t, "Color", "Add Missing Color Layers");
+    assert_eq!(colors(&t), 2);
 }

@@ -36,6 +36,8 @@ pub struct PanelDef {
     pub with: Option<&'static str>,
     /// Old panels whose place it takes, beside those of [`Body::Old`]: their commands open this one.
     pub replaces: &'static [PanelId],
+    /// Old panels it shows in a body of its own: it draws their view models, and their commands open and close it.
+    pub reads: &'static [PanelId],
     pub body: Body,
     /// The rows behind the three dots at its tab, over Close Panel, and what a press on one does.
     pub menu: fn(&Edit, &Ui) -> Vec<MenuRow>,
@@ -157,7 +159,7 @@ impl PanelDef {
         stands: Stands,
         body: Body,
     ) -> PanelDef {
-        PanelDef { id, name, purpose, icon, stands, with: None, replaces: &[], body, menu: no_rows, picked: nothing }
+        PanelDef { id, name, purpose, icon, stands, with: None, replaces: &[], reads: &[], body, menu: no_rows, picked: nothing }
     }
 
     /// The button of the tool that brings it in front ([`PanelDef::with`]).
@@ -169,6 +171,10 @@ impl PanelDef {
         PanelDef { replaces: old, ..self }
     }
 
+    pub const fn reads(self, old: &'static [PanelId]) -> PanelDef {
+        PanelDef { reads: old, ..self }
+    }
+
     pub const fn menu(self, menu: fn(&Edit, &Ui) -> Vec<MenuRow>, picked: fn(&mut Edit, &'static str, &mut PlaceCx<'_>)) -> PanelDef {
         PanelDef { menu, picked, ..self }
     }
@@ -177,11 +183,11 @@ impl PanelDef {
         PanelId::Own(self.id)
     }
 
-    /// The old panels it shows.
+    /// The old panels it shows, as they are or in a body of its own.
     pub fn old(&self) -> &'static [PanelId] {
         match self.body {
             Body::Old(panels) => panels,
-            _ => &[],
+            _ => self.reads,
         }
     }
 

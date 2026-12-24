@@ -65,6 +65,19 @@ pub fn one(ui: &mut Ui) -> Rect {
     ui.allocate_space(vec2(ui.available_width(), part::field())).1
 }
 
+/// A row for a field of `lines` lines over the whole width ([`super::Text::lines`]).
+pub fn long(ui: &mut Ui, lines: usize) -> Rect {
+    ui.allocate_space(vec2(ui.available_width(), part::long(lines))).1
+}
+
+/// [`long`] with `words` before the field, beside its first line. Gives the room of the field.
+pub fn long_row(ui: &mut Ui, words: &str, lines: usize) -> Rect {
+    let first = row(ui, words);
+    let high = part::long(lines);
+    ui.allocate_space(vec2(ui.available_width(), (high - first.height() - ui.spacing().item_spacing.y).max(0.0)));
+    Rect::from_min_size(first.min, vec2(first.width(), high.max(first.height())))
+}
+
 /// A row with `words` before its control. Gives the room of the control.
 pub fn row(ui: &mut Ui, words: &str) -> Rect {
     let rect = one(ui);

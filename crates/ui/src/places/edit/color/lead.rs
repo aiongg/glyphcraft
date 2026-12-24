@@ -1,5 +1,5 @@
 //! The ways to color from where one looks for it: the right click on a shape and Properties give the shape a color, Search
-//! leads to the list of color layers.
+//! leads to the panel Layers, which lists the color layers and adds them.
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
@@ -24,7 +24,7 @@ use crate::shell::masters;
 pub enum Lead {
     /// To the color of the selected shapes.
     Shape,
-    /// To the list of color layers.
+    /// To the panel Layers.
     List,
 }
 
@@ -59,23 +59,10 @@ impl Colors {
         self.lead = Some(lead);
     }
 
-    /// Whether the list of color layers is to show, also without any.
-    pub fn listed(&self) -> bool {
-        self.listed
-    }
-
-    /// Whether the list is to come into view in this pass.
-    pub fn comes(&mut self) -> bool {
-        std::mem::take(&mut self.comes)
-    }
-
     pub(super) fn follow_lead(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         match self.lead.take() {
             Some(Lead::Shape) => self.color_shape(ui, cx),
-            Some(Lead::List) => {
-                (self.listed, self.comes) = (true, true);
-                show_panel(panels::LAYERS.id(), cx);
-            }
+            Some(Lead::List) => show_panel(panels::LAYERS.id(), cx),
             None => {}
         }
     }

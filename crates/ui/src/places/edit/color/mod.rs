@@ -57,10 +57,6 @@ craft::ui::words! {
     pub struct ColorWords {
         colors: "glyphcraftEditColor.colors" = "Color layers";
         add: "glyphcraftEditColor.add" = "Add color layer";
-        add_full: "glyphcraftEditColor.addFull" = "Add full color";
-        add_svg: "glyphcraftEditColor.addSvg" = "Add SVG…";
-        add_picture: "glyphcraftEditColor.addPicture" = "Add picture…";
-        new_layer: "glyphcraftEditColor.newLayer" = "New layer";
         /// The place of a file's picture, from the origin of the letter, and its size.
         file_x: "glyphcraftEditColor.fileX" = "X";
         file_y: "glyphcraftEditColor.fileY" = "Y";
@@ -74,8 +70,6 @@ craft::ui::words! {
         picture_size: "glyphcraftEditColor.pictureSize" = "Picture size";
         pixels: "glyphcraftEditColor.pixels" = "px";
         no_window: "glyphcraftEditColor.noWindow" = "No file window here";
-        remove: "glyphcraftEditColor.remove" = "Remove color layer";
-        move_layer: "glyphcraftEditColor.moveLayer" = "Move color layer";
         add_missing: "glyphcraftEditColor.addMissing" = "Add missing layers";
         /// What one draws on: the letter's black drawing, or one of its color layers.
         drawn_on: "glyphcraftEditColor.drawnOn" = "Drawing on";
@@ -101,8 +95,6 @@ craft::ui::words! {
         conic: "glyphcraftEditColor.conic" = "Conic";
         /// Gives the selected shapes of a black drawing a color.
         color_shape: "glyphcraftEditColor.colorShape" = "Color shape";
-        /// Adds the first color layer of a letter.
-        color_letter: "glyphcraftEditColor.colorLetter" = "Color this glyph";
         stops: "glyphcraftEditColor.stops" = "Gradient colors";
         stroke: "glyphcraftEditColor.stroke" = "Stroke";
         stroke_color: "glyphcraftEditColor.strokeColor" = "Stroke color";
@@ -449,9 +441,6 @@ pub struct Colors {
     /// Where one is led in the next pass, and the selection that goes along.
     lead: Option<Lead>,
     carry: Option<Carry>,
-    /// Somebody looked for the list of color layers: it shows without any until the next letter, and comes into view once.
-    listed: bool,
-    comes: bool,
     /// The file window that is open.
     asked: Option<Asked>,
     /// Where the file of the held letter's color layer stands.
@@ -477,7 +466,7 @@ impl Colors {
                 end(&left, cx);
             }
             self.hidden.clear();
-            (self.open, self.fresh, self.carry, self.listed) = (None, None, None, false);
+            (self.open, self.fresh, self.carry) = (None, None, None);
             if !same_font {
                 self.wish = None;
             }

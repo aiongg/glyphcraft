@@ -10,11 +10,12 @@ use glyphcraft_tools::{Item as Picked, Selection};
 use serde_json::{Value, json};
 
 use super::behind::{self, Source};
-use super::special::{self, Reach, TAG};
+use super::special::{self, TAG};
 use super::tree::{Item, Key, versions};
-use super::{Layers, PaneWords, batch, edit_sketch, is_special, name_of, note, shown, step, take};
+use super::{Layers, PaneWords, batch, edit_sketch, name_of, note, shown, step, take};
 use crate::places::PlaceCx;
 use crate::places::edit::Edit;
+use crate::places::edit::color::gaps;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{self, Edge, IconButton, MenuRow, Strip, StripPick, Text};
 use crate::places::properties::Thing as Chosen;
@@ -92,7 +93,7 @@ fn select_layer(cx: &mut PlaceCx<'_>, glyph: &Glyph, id: &str) {
     }
 }
 
-fn select(cx: &mut PlaceCx<'_>, selection: Selection) {
+pub(super) fn select(cx: &mut PlaceCx<'_>, selection: Selection) {
     let app = cx.old_window();
     app.tools.image = false;
     app.tools.selection = selection;
@@ -144,6 +145,7 @@ impl Layers {
         }
         self.selected = match &key {
             Key::Picture => Some(Chosen::Picture),
+            Key::Special(id) => Some(Chosen::Range(id.clone())),
             Key::Behind(i) => Some(Chosen::Behind(i.to_string())),
             Key::Color(id) => Some(Chosen::Color(id.clone())),
             _ => None,
@@ -518,6 +520,9 @@ impl Layers {
                     _ => cx.run("component.decompose", json!({ "glyph": glyph.name, "layer": on, "components": [i] })),
                 }
             }
+            ("missing", Key::Colors) => {
+                batch(cx, "Add Missing Color Layers", gaps(&font, glyph).into_iter().flat_map(|gap| gap.steps).collect());
+            }
             ("unbackground", _) => batch(cx, words.outline.as_str(), across(glyph, master, true, &shapes_of(glyph, master, true))),
             ("trace", _) => {
                 if let Some(on) = shown(&font, cx, glyph) {
@@ -589,13 +594,8 @@ impl Layers {
         }
     }
 
-    /// What stands under the tree: the numbers of a range or intermediate drawing, and the glyphs that use a component.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn under(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Arc<Font>, glyph: &Arc<Glyph>, reaches: &[Reach], words: &PaneWords) {
-        let on = shown(font, cx, glyph).unwrap_or_default();
-        if let Some(layer) = glyph.layers.iter().find(|l| l.id == on && is_special(l)) {
-            special::numbers(ui, cx, font, glyph, layer, reaches, words);
-        }
+    /// What stands under the tree: the glyphs that use a component.
+    pub(super) fn under(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font) {
         let Some(base) = self.users.clone() else { return };
         let users: Vec<Arc<str>> = font
             .glyphs
@@ -767,6 +767,23 @@ impl Layers {
         panel::shut(ui, opener);
     }
 
+    /// Adds the range or the intermediate drawing the menu of the panel was asked for, at a drawn or a calculated weight.
+    pub(super) fn add_special(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, asked: &str, words: &PaneWords) {
+        if asked == "between" && cx.view.weight().is_some_and(|w| w.drawn.is_none()) {
+            self.draw_between(ui, cx);
+            return;
+        }
+        let wanted = match asked {
+            "between" => words.add_between.as_str(),
+            "range" => words.add_alternate.as_str(),
+            _ => return,
+        };
+        let adds = special::adds(cx, &special::reaches(&cx.view.doc.font), words);
+        if let Some((add, _)) = adds.iter().find(|(_, name)| name == wanted) {
+            self.add_drawing(ui, cx, add);
+        }
+    }
+
     /// Does what the menu of the panel was asked for.
     pub(super) fn act_menu(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, asked: &str, glyph: &Glyph, master: &str, words: &PaneWords) {
         let font = Arc::clone(&cx.view.doc.font);
@@ -780,16 +797,7 @@ impl Layers {
             "clear" => cx.run("path.clearBackground", on),
             "version" => self.keep_version(cx, &font, glyph, words),
             "compare" => versions(glyph, master).iter().for_each(|l| self.behind.compare(&l.id, true)),
-            "between" | "range" => {
-                let reaches = special::reaches(&font);
-                let adds = special::adds(cx, &reaches, words);
-                let wanted = |add: &&(special::Add, String)| {
-                    add.1 == if asked == "between" { words.add_between.as_str() } else { words.add_alternate.as_str() }
-                };
-                if let Some((add, _)) = adds.iter().find(wanted) {
-                    self.add_drawing(ui, cx, add);
-                }
-            }
+            "between" | "range" => self.add_special(ui, cx, asked, words),
             "masters" => {
                 if let Some(id) = shown(&font, cx, glyph) {
                     let others = font.masters.iter().filter(|m| m.id != master).take(MASTERS);
@@ -803,7 +811,8 @@ impl Layers {
 }
 
 /// The rows behind the three dots of the panel.
-pub(crate) fn menu_rows(_: &Edit, _: &Ui) -> Vec<MenuRow> {
+pub(crate) fn menu_rows(edit: &Edit, _: &Ui) -> Vec<MenuRow> {
+    let blends = edit.canvas.layers.blends;
     let mut rows = vec![
         MenuRow::new("background", "Copy to Background").key("\u{2318}J"),
         MenuRow::new("swap", "Swap with Background").key("\u{2303}\u{2318}J"),
@@ -812,8 +821,8 @@ pub(crate) fn menu_rows(_: &Edit, _: &Ui) -> Vec<MenuRow> {
         MenuRow::new("version", "New Version"),
         MenuRow::new("compare", "Compare Versions\u{2026}"),
         MenuRow::Line,
-        MenuRow::new("between", "Add Intermediate Layer"),
-        MenuRow::new("range", "Add Range Layer\u{2026}"),
+        MenuRow::new("between", "Add Intermediate Layer").off(!blends),
+        MenuRow::new("range", "Add Range Layer\u{2026}").off(!blends),
         MenuRow::Line,
     ];
     rows.extend(Layers::color_rows(false).into_iter().skip(1));

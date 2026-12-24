@@ -2,14 +2,15 @@
 
 use craft::ui::contract::{Entry, Trigger};
 use craft::ui::menu::Menu;
-use egui::{Align2, Color32, Id, Layout, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
+use craft_ext::ui::runtime::shown::passes;
+use egui::{Align2, Color32, Id, Key, Layout, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
 
 use super::super::controls::{focus_ring, shortcut};
-use super::super::field::{picked, typed};
+use super::super::field::{Shape, Typed, picked, typed_in, typed_live};
 use super::super::icon::{self, Icon};
 use super::super::text::{lay_in, say};
 use super::super::{part as room, press, press_on};
-use super::{MIXED, faded, field_frame, tip};
+use super::{FindPick, MIXED, Row, faded, field_frame, find_list, tip};
 use crate::places::tokens::{AS_IT_IS, Look, bold, font, part, size};
 
 /// One of the values of a [`List`].
@@ -58,6 +59,7 @@ pub struct List<'a, T> {
     now: Option<&'a T>,
     choices: &'a [Choice<T>],
     icon: Option<Icon>,
+    find: &'a str,
     off: bool,
     bad: bool,
 }
@@ -65,7 +67,7 @@ pub struct List<'a, T> {
 impl<'a, T: Clone + PartialEq> List<'a, T> {
     /// A list called `name` that stands at `now`; `None` while the things selected differ.
     pub fn new(name: &'a str, now: Option<&'a T>, choices: &'a [Choice<T>]) -> List<'a, T> {
-        List { name, key: "", now, choices, icon: None, off: false, bad: false }
+        List { name, key: "", now, choices, icon: None, find: "", off: false, bad: false }
     }
 
     #[must_use]
@@ -77,6 +79,12 @@ impl<'a, T: Clone + PartialEq> List<'a, T> {
     #[must_use]
     pub fn icon(self, icon: Icon) -> Self {
         List { icon: Some(icon), ..self }
+    }
+
+    /// It opens with a search called `find`, for a list with more than one sees at once. It finds the words and the notes.
+    #[must_use]
+    pub fn find(self, find: &'a str) -> Self {
+        List { find, ..self }
     }
 
     #[must_use]
@@ -116,6 +124,15 @@ impl<'a, T: Clone + PartialEq> List<'a, T> {
             tip(ui, response, self.name, self.key);
             return None;
         }
+        // A value the list has no room for is told by the tooltip, after the name.
+        let told = if cut { format!("{}: {words}", self.name) } else { self.name.to_string() };
+        let nth = if self.find.is_empty() { self.menu(ui, &response, chosen) } else { self.found(ui, &response, chosen) };
+        tip(ui, response, &told, self.key);
+        nth.filter(|nth| Some(*nth) != chosen).and_then(|nth| self.choices.get(nth)).map(|choice| choice.value.clone())
+    }
+
+    /// The values in a menu.
+    fn menu(&self, ui: &mut Ui, opener: &Response, chosen: Option<usize>) -> Option<usize> {
         let entry = |(nth, choice): (usize, &Choice<T>)| {
             let mut entry = Entry::new(nth, choice.words.clone()).enabled(!choice.off).checked(chosen == Some(nth));
             if let Some(icon) = choice.icon {
@@ -128,13 +145,66 @@ impl<'a, T: Clone + PartialEq> List<'a, T> {
             }
         };
         let entries: Vec<Entry<usize>> = self.choices.iter().enumerate().map(entry).collect();
-        let nth = picked(Menu::new(self.name.to_string()).opened_by(&response, Trigger::Click).pick(ui, &entries).picked, ui);
-        // A value the list has no room for is told by the tooltip, after the name.
-        let told = if cut { format!("{}: {words}", self.name) } else { self.name.to_string() };
-        tip(ui, response, &told, self.key);
-        nth.filter(|nth| Some(*nth) != chosen).and_then(|nth| self.choices.get(nth)).map(|choice| choice.value.clone())
+        picked(Menu::new(self.name.to_string()).opened_by(opener, Trigger::Click).pick(ui, &entries).picked, ui)
+    }
+
+    /// The values under a search. Those that begin with what is searched come first, and Enter takes the first one. It opens
+    /// at the value the list stands at.
+    fn found(&self, ui: &mut Ui, opener: &Response, chosen: Option<usize>) -> Option<usize> {
+        let enter = ui.input(|i| i.key_pressed(Key::Enter));
+        // The passes in which it opened and showed last.
+        let (key, pass) = (opener.id.with("panel.list.open"), passes(ui.ctx()));
+        let (first, last) = ui.data(|d| d.get_temp::<(u64, u64)>(key)).unwrap_or((pass, pass));
+        let first = if pass.saturating_sub(last) > 1 { pass } else { first };
+        let mut open = false;
+        let rows = |ui: &mut Ui, find: &str| {
+            open = true;
+            let find = find.trim().to_lowercase();
+            let rank = |choice: &Choice<T>| {
+                let words = choice.words.to_lowercase();
+                (words.contains(&find) || choice.note.to_lowercase().contains(&find)).then(|| !words.starts_with(&find))
+            };
+            let mut some: Vec<(bool, usize, &Choice<T>)> =
+                self.choices.iter().enumerate().filter_map(|(nth, choice)| Some((rank(choice)?, nth, choice))).collect();
+            some.sort_by_key(|(rank, nth, _)| (*rank, *nth));
+            let mut pick = if enter && !find.is_empty() { some.iter().find(|(.., choice)| !choice.off).map(|(_, nth, _)| *nth) } else { None };
+            for (_, nth, choice) in some {
+                let on = chosen == Some(nth);
+                let room = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), part::row()));
+                if on && find.is_empty() && pass.saturating_sub(first) < OPENS {
+                    ui.scroll_to_rect(room, Some(egui::Align::Center));
+                }
+                if !ui.is_rect_visible(room) {
+                    ui.allocate_space(room.size());
+                    continue;
+                }
+                let mut row = Row::new(("panel.list.row", nth), &choice.words).quiet(&choice.note).on(on).off(choice.off).plain();
+                if let Some(icon) = choice.icon {
+                    row = row.icon(icon);
+                }
+                if row.show(ui).1.is_some() {
+                    pick = Some(nth);
+                }
+            }
+            pick
+        };
+        let pick = find_list(ui, opener, self.name, self.find, rows, None);
+        ui.data_mut(|d| {
+            if open {
+                d.insert_temp(key, (first, pass));
+            } else {
+                d.remove::<(u64, u64)>(key);
+            }
+        });
+        match pick? {
+            FindPick::Row(nth) => Some(nth),
+            FindPick::Foot(_) => None,
+        }
     }
 }
+
+/// For how many passes after it opened a list with a search goes to its value: the first of them only measure it.
+const OPENS: u64 = 3;
 
 /// The sign at the left of the field in `rect`.
 fn sign(ui: &Ui, rect: Rect, icon: Icon, colour: Color32) {
@@ -160,13 +230,14 @@ pub struct Text<'a> {
     icon: Option<Icon>,
     off: bool,
     bad: bool,
-    focus: bool,
+    take: bool,
+    shape: Shape,
 }
 
 impl<'a> Text<'a> {
     /// A field called `name` that holds `text`; `None` while the things selected differ.
     pub fn new(name: &'a str, text: Option<&'a str>) -> Text<'a> {
-        Text { name, key: "", text, placeholder: "", choices: &[], icon: None, off: false, bad: false, focus: false }
+        Text { name, key: "", text, placeholder: "", choices: &[], icon: None, off: false, bad: false, take: false, shape: Shape::default() }
     }
 
     #[must_use]
@@ -200,14 +271,56 @@ impl<'a> Text<'a> {
         Text { bad, ..self }
     }
 
-    /// It takes the keyboard. Ask for it until it has it.
+    /// It has `lines` lines, for a rect of [`super::long`] or [`super::long_row`]: Enter breaks the line, and the text is entered
+    /// by leaving the field.
     #[must_use]
-    pub fn focus(self, focus: bool) -> Self {
-        Text { focus, ..self }
+    pub fn lines(self, lines: usize) -> Self {
+        Text { shape: Shape { lines, ..self.shape }, ..self }
+    }
+
+    /// The most characters it takes; 4,000 without.
+    #[must_use]
+    pub fn limit(self, limit: usize) -> Self {
+        Text { shape: Shape { limit, ..self.shape }, ..self }
+    }
+
+    /// Its characters are equally wide, as in code.
+    #[must_use]
+    pub fn mono(self) -> Self {
+        Text { shape: Shape { mono: true, ..self.shape }, ..self }
+    }
+
+    /// It asks for the keyboard, as the first field of a dialog that opens. Pass `true` until [`Typed::has_focus`] says that
+    /// the keyboard is there.
+    #[must_use]
+    pub fn take(self, take: bool) -> Self {
+        Text { take, ..self }
     }
 
     /// Shows it in `rect`. Gives the text once it is entered or picked, when it is another one.
     pub fn show(self, ui: &mut Ui, rect: Rect) -> Option<String> {
+        let dash = if self.text.is_none() { MIXED } else { self.placeholder };
+        let field = |ui: &mut Ui, at: Rect, id: Id| typed_in(ui, at, id, (self.name, self.text.unwrap_or_default(), dash), self.take, self.shape);
+        let (out, chosen) = self.framed(ui, rect, dash, field);
+        chosen.or(out.entered).filter(|text| Some(text.as_str()) != self.text)
+    }
+
+    /// Shows it in `rect` for what follows the typing, such as a sample or the rows a dialog shows: `text` changes with every
+    /// key, and [`Typed::entered`] has it whenever it changed. `text` takes the place of what [`Text::new`] was given.
+    pub fn live(self, ui: &mut Ui, rect: Rect, text: &mut String) -> Typed {
+        let before = text.clone();
+        let now = Text { text: Some(&before), ..self };
+        let field = |ui: &mut Ui, at: Rect, id: Id| typed_live(ui, at, id, (self.name, self.placeholder), text, self.take, self.shape);
+        let (mut out, chosen) = now.framed(ui, rect, self.placeholder, field);
+        if let Some(chosen) = chosen.filter(|chosen| *chosen != before) {
+            text.clone_from(&chosen);
+            out.entered = Some(chosen);
+        }
+        out
+    }
+
+    /// The frame, the sign and the chevron around the room that `field` fills, and what was picked behind the chevron.
+    fn framed(self, ui: &mut Ui, rect: Rect, dash: &str, field: impl FnOnce(&mut Ui, Rect, Id) -> Typed) -> (Typed, Option<String>) {
         let look = Look::of(ui);
         let id = ui.scope_id().with(("panel.text", self.name));
         let quiet = faded(look.quiet, self.off);
@@ -222,7 +335,6 @@ impl<'a> Text<'a> {
         if !self.choices.is_empty() {
             inner.max.x = chevron(ui, rect, quiet).left().max(inner.left());
         }
-        let dash = if self.text.is_none() { MIXED } else { self.placeholder };
         if self.off {
             let response = ui.interact(rect, id, Sense::hover());
             response.widget_info(|| WidgetInfo::labeled(Role::TextInput, false, self.name));
@@ -231,22 +343,25 @@ impl<'a> Text<'a> {
                 None => (dash, quiet),
             };
             let left = inner.left() + if self.icon.is_some() { part::S } else { part::INSET };
-            super::super::lay_line(ui, pos2(left, rect.center().y), words, font(part::TEXT), ink, inner.right() - left);
+            if self.shape.lines > 1 {
+                let laid = ui.painter().layout(words.to_string(), font(part::TEXT), ink, inner.right() - part::INSET - left);
+                ui.painter().with_clip_rect(ui.clip_rect().intersect(rect.shrink(1.0))).galley(pos2(left, rect.top() + part::S), laid, ink);
+            } else {
+                super::super::lay_line(ui, pos2(left, rect.center().y), words, font(part::TEXT), ink, inner.right() - left);
+            }
             ui.data_mut(|d| d.remove::<bool>(id));
             tip(ui, response, self.name, self.key);
-            return None;
+            return (Typed::default(), None);
         }
         // craft's field with its own frame out of sight, as in `Number`.
         let clip = inner.shrink(1.0);
-        let out = room(ui, clip, id.with("clip"), Layout::default(), |ui| {
-            typed(ui, clip.expand(2.0), id.with("typed"), self.name, self.text.unwrap_or_default(), dash, self.focus)
-        });
+        let out = room(ui, clip, id.with("clip"), Layout::default(), |ui| field(ui, clip.expand(2.0), id.with("typed")));
         if out.has_focus != held {
             ui.data_mut(|d| d.insert_temp(id, out.has_focus));
             ui.ctx().request_repaint();
         }
         let chosen = self.common(ui, rect, id);
-        chosen.or(out.entered).filter(|text| Some(text.as_str()) != self.text)
+        (out, chosen)
     }
 
     /// The menu behind the chevron.

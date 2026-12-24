@@ -1,50 +1,42 @@
-# Source: GlyphCraft's own window design (docs/ui-places.md); the reference has no counterpart.
+# Source: GlyphCraft's own window design (docs/ui-canvas.md); the reference has no counterpart.
 # Date:   2026-12-24
 
 [[behavior]]
 id = "places.compare.with"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Compare sets the open font against itself as it was last saved, against a version a save kept, or against another font file. It works on a thread of its own, says how far it is and can be stopped, and compares again when the font changed. The other font is only read. One with other units per em is brought to those of the open font first."
-ref = "docs/ui-places.md"
+summary = "The panel Compare of Edit sets the open font against itself as it was last saved, against a version a save kept, or against another font file. It works on a thread of its own, says how far it is and can be stopped, and compares again when the font changed while the panel shows. The other font is only read. One with other units per em is brought to those of the open font first."
+ref = "docs/ui-canvas.md"
 status = "inferred"
 
 [[behavior]]
 id = "places.compare.letters"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Compare lists the letters that differ by what differs most: drawn differently, moved up or down, only the space beside them, new, gone, with a component that differs, only the anchors, only the name or the characters. Each shows then and now, over each other, side by side or one alone, at the weight one holds; the row of weights says how much of the black differs at each weight."
-ref = "docs/ui-places.md"
+summary = "Compare lists the glyphs that differ, ordered by what differs most: outline, height, spacing, new, missing, components, anchors, name or Unicode. A row shows the glyph of the other font and the own one at the master one holds, and names another master when the glyph differs only there. Overlay Glyphs paints the glyphs of the other font behind those of the texts on the canvas that differ; Show Other Version Only, or Space held on the list, shows them alone."
+ref = "docs/ui-canvas.md"
 status = "inferred"
 
 [[behavior]]
 id = "places.compare.take"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Compare takes a letter, a group of letters or a pair from the other font, at one drawing or all, as one undo step, with document.takeFrom. The base glyphs of its components come along where they differ, and before one presses the button it names those and the ones that change with it. The letters built from a taken one follow it, and components placed by hand stay in place. Locked letters stay. A pair whose group is empty now gives the group back to the letters that had it. Taking all pairs leaves out those of letters the font lacks and says how many they are."
-ref = "docs/ui-places.md"
+summary = "Use Other Version takes the selected glyphs and pairs from the other font, at every master or at the held one alone, as one undo step, with document.takeFrom. The base glyphs of their components come along where they differ; the menu of a row names those and says how many glyphs change with it. The glyphs built from a taken one follow it, and components placed by hand stay in place. Locked glyphs stay. A pair whose group is empty now gives the group back to the glyphs that had it. Pairs of glyphs the font lacks are left out."
+ref = "docs/ui-canvas.md"
 status = "inferred"
 
 [[behavior]]
 id = "places.compare.kerning"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Compare lists the pairs whose kerning differs, the largest differences first, with the letters and the value then and now. A group shows by its first letter."
-ref = "docs/ui-places.md"
-status = "inferred"
-
-[[behavior]]
-id = "places.compare.text"
-area = "ui-chrome"
-milestone = "M5"
-summary = "Compare sets words with the letters that differ, or a typed text, in both fonts, each with its own features and kerning."
-ref = "docs/ui-places.md"
+summary = "Compare lists the pairs whose kerning differs after the glyphs, the largest differences first, with the two glyphs in both fonts and the value then and now. A group shows by its first glyph. The menu of a row opens the pair in Kern."
+ref = "docs/ui-canvas.md"
 status = "inferred"
 
 [[behavior]]
 id = "places.compare.more"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Compare lists the names, heights, weights, styles, features and classes that differ, with the value then and now; of code it shows the first line that differs."
-ref = "docs/ui-places.md"
+summary = "Compare lists the names, heights, masters, styles, features and classes that differ after the pairs, with the value now, and in the tooltip the one before; of code it shows the first line that differs. The menu of a row opens Font Info, Masters or Features."
+ref = "docs/ui-canvas.md"
 status = "inferred"

@@ -448,13 +448,6 @@ fn own_sets(filters: &[Filter], given: &[Filter], path: &[String], depth: usize,
     }
 }
 
-/// The person's own lists of letters on this computer. Every font sees them. A set that fills itself needs a font.
-pub fn on_computer(session: &Session) -> Vec<OwnSet> {
-    let mut lists = all_on_computer(session);
-    lists.retain(|o| o.rules.is_none());
-    lists
-}
-
 /// The person's own sets on this computer. One that fills itself comes without its letters.
 fn all_on_computer(session: &Session) -> Vec<OwnSet> {
     let stored = session.settings().reserved::<Vec<Filter>>(Reserved::Filters).ok().flatten().unwrap_or_default();

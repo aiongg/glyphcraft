@@ -331,8 +331,8 @@ mod tests {
         assert_eq!((passes, found.nearest.len()), (3, 6_500));
         let close = found.nearest.iter().filter(|(gap, ..)| *gap <= 0.0).count();
         assert_eq!(found.shown(Shows::Touching, view.em()).len(), close);
-        let (near, all) = (found.shown(Shows::Near, view.em()).len(), found.shown(Shows::All, view.em()).len());
-        assert!(close <= near && near <= all && all == 6_500);
+        let (some, all) = (found.shown(Shows::Near, view.em()).len(), found.shown(Shows::All, view.em()).len());
+        assert!(close <= some && some <= all && all == 6_500);
         // Nothing to compare ends at once.
         found = Found::new(&view, &pair, Alone::default());
         found.rights.clear();

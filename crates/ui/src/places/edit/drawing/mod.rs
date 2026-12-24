@@ -3,19 +3,17 @@
 //!
 //! | Module | Holds |
 //! |---|---|
-//! | [`peeks`] | what one can have on the paper with the letter, changing every weight together, and the keys of both |
+//! | [`peeks`] | what one can have on the paper with the letter, changing every weight together |
 //! | [`sight`] | what a click on the paper means |
 //! | [`look`] | the canvas in the colours of the window |
 //! | [`numbers`] | the sides and the width under the letter |
 //! | [`stems`] | how thick the strokes are, at the strokes |
 //! | [`build`] | what an empty letter can be built from |
-//! | [`behind`] | what stands behind the letter: a related one, other weights, the letter as it was |
 //! | [`rules`] | the rulers, and pulling guides out of them |
 //! | [`stays`] | why a part does not move, at the pointer |
-//! | [`pane`] | the right pane |
+//! | [`pane`] | what Properties shows of a glyph |
 
-mod behind;
-mod build;
+pub(crate) mod build;
 mod look;
 mod numbers;
 pub mod pane;
@@ -39,9 +37,7 @@ use glyphcraft_tools::Selection;
 use glyphcraft_tools::options::Measures;
 use serde_json::{Value, json};
 
-use self::behind::Behind;
 use self::numbers::{Edited, Typing};
-use super::held::Held;
 use super::layers::{self, Layers};
 use crate::app::timing::time;
 use crate::app::{GlyphCraftApp, Msg};
@@ -57,9 +53,9 @@ use crate::shell::masters;
 craft::ui::words! {
     /// The words of the drawing tools.
     pub struct DrawWords {
-        transform: "glyphcraftDraw.transform" = "Transform";
         same_as_saved: "glyphcraftDraw.sameAsSaved" = "Same as saved";
         no_related: "glyphcraftDraw.noRelated" = "No related glyph";
+        no_styles: "glyphcraftDraw.noStyles" = "No other style";
         left: "glyphcraftDraw.left" = "Left side";
         right: "glyphcraftDraw.right" = "Right side";
         width: "glyphcraftDraw.width" = "Width";
@@ -69,7 +65,6 @@ craft::ui::words! {
         make: "glyphcraftDraw.make" = "make {width}";
         no_stem: "glyphcraftDraw.noStem" = "No nodes on both sides";
         no_number: "glyphcraftDraw.noNumber" = "Not a number";
-        no_size: "glyphcraftDraw.noSize" = "A size is more than 0. Only nodes take 0: it brings them to one line.";
         loops: "glyphcraftDraw.loops" = "It follows this one already";
         /// Said of a sum with letters in it that no side can follow.
         kept: "glyphcraftDraw.kept" = "Kept as a number: {value}";
@@ -77,13 +72,6 @@ craft::ui::words! {
         aligned: "glyphcraftDraw.aligned" = "Space comes from {base}";
         space_of: "glyphcraftDraw.spaceOf" = "Space of {letter}";
         add_guide: "glyphcraftDraw.addGuide" = "Add a guide";
-        guide: "glyphcraftDraw.guide" = "Guide";
-        guide_angle: "glyphcraftDraw.guideAngle" = "Angle";
-        guide_name: "glyphcraftDraw.guideName" = "Name";
-        guide_measures: "glyphcraftDraw.guideMeasures" = "Measure along it";
-        guide_here: "glyphcraftDraw.guideHere" = "This glyph";
-        guide_every: "glyphcraftDraw.guideEvery" = "Every glyph";
-        guide_every_tip: "glyphcraftDraw.guideEveryTip" = "Guide in every glyph";
         guide_locked: "glyphcraftDraw.guideLocked" = "This guide is locked";
         /// At the pointer, when a drag does not move a component: `{name}` is an anchor.
         held_by: "glyphcraftDraw.heldBy" = "Held by {name}.";
@@ -92,28 +80,9 @@ craft::ui::words! {
         beside: "glyphcraftDraw.beside" = "{name}";
         between: "glyphcraftDraw.between" = "In-between";
         back_to: "glyphcraftDraw.backTo" = "Back to {weight}";
-        whole: "glyphcraftDraw.whole" = "Whole glyph";
-        one_point: "glyphcraftDraw.onePoint" = "One node";
-        points: "glyphcraftDraw.points" = "{count} nodes";
-        part: "glyphcraftDraw.part" = "Component {name}";
         part_tip: "glyphcraftDraw.partTip" = "Glyph used inside another glyph; it follows changes of the original";
         anchor: "glyphcraftDraw.anchor" = "Anchor: {name}";
         anchor_tip: "glyphcraftDraw.anchorTip" = "Point where a mark attaches to a base glyph";
-        selected: "glyphcraftDraw.selected" = "Selected";
-        mirror_across: "glyphcraftDraw.mirrorAcross" = "Mirror across";
-        mirror_down: "glyphcraftDraw.mirrorDown" = "Mirror down";
-        turn: "glyphcraftDraw.turn" = "Turn by half";
-        lines: "glyphcraftDraw.lines" = "Line or outline";
-        thickness: "glyphcraftDraw.thickness" = "Thickness";
-        as_line: "glyphcraftDraw.asLine" = "Add thickness";
-        no_line: "glyphcraftDraw.noLine" = "Remove thickness";
-        to_outline: "glyphcraftDraw.toOutline" = "Turn into outline";
-        end_flat: "glyphcraftDraw.endFlat" = "Flat";
-        end_round: "glyphcraftDraw.endRound" = "Round";
-        end_square: "glyphcraftDraw.endSquare" = "Square";
-        cut_out: "glyphcraftDraw.cutOut" = "Cut out";
-        cut_out_tip: "glyphcraftDraw.cutOutTip" = "A hole in the shapes behind it: keeps both shapes. Subtract makes one shape.";
-        make_part: "glyphcraftDraw.makePart" = "Make a component";
         parts: "glyphcraftDraw.parts" = "Components";
         add_part: "glyphcraftDraw.addPart" = "Add Component\u{2026}";
         build: "glyphcraftDraw.build" = "Build from components";
@@ -136,7 +105,6 @@ craft::ui::words! {
         tidy: "glyphcraftDraw.tidy" = "Tidy outline";
         extremes: "glyphcraftDraw.extremes" = "Add Extremes";
         merge: "glyphcraftDraw.merge" = "Remove Overlap";
-        combine: "glyphcraftDraw.combine" = "Combine shapes";
     }
 }
 
@@ -157,9 +125,6 @@ pub struct Draw {
     canvas: Option<Id>,
     /// The thickness of the strokes shows.
     stems: bool,
-    behind: Behind,
-    /// What the sections of what is held keep.
-    held: Held,
     /// A number on the paper is a field; `true` until it has the keyboard.
     entry: Option<(Typing, bool)>,
     /// Tab (`true`) or Shift+Tab ended the typing of this number in this pass.
@@ -192,8 +157,6 @@ impl Default for Draw {
             types: false,
             canvas: None,
             stems: true,
-            behind: Behind::default(),
-            held: Held::default(),
             entry: None,
             tabbed: None,
             over: false,
@@ -244,9 +207,6 @@ impl Draw {
         let arrives = app.view.tabs.font_view_shows() || !stands;
         if arrives {
             crate::places::frame::point(app, &want.1, want.2.as_deref());
-            if self.told.as_ref().is_none_or(|told| told.1 != want.1) {
-                self.behind.leave();
-            }
             self.entry = None;
             self.told = Some(want);
         }
@@ -299,7 +259,6 @@ impl Draw {
         self.types = canvas::text::text_mode(&app.view);
         self.clean = here && active && !self.types && ui.input(|i| i.key_down(Key::Space));
         let ink = cx.ink;
-        let things = if self.clean || self.types { Vec::new() } else { self.behind.things(cx, look) };
         // The Layers panel says what else stands behind, and what of the letter shows.
         let below = RefCell::new(std::mem::take(&mut layers.below));
         let colors = layers.color.held(look, self.clean, cx);
@@ -307,7 +266,6 @@ impl Draw {
         let chosen = if self.clean || self.types { Vec::new() } else { layers.behind(cx, look) };
         let under = |painter: &Painter, camera: &Camera| {
             painter.extend(below.take());
-            behind::paint(&things, ink, painter, camera);
             layers::paint(&chosen, ink, painter, camera);
             if let Some(colors) = &colors {
                 colors.paint(painter, camera);
@@ -331,7 +289,7 @@ impl Draw {
         // Edit paints the lines of the heights, and the colors in the palette that is chosen there.
         (display.metrics, display.metrics_names, display.color) = (false, false, false);
         display.fill_preview &= colors.is_none();
-        display.image &= self.behind.picture && shows.0;
+        display.image &= shows.0;
         display.background &= shows.1;
         // The numbers of the held points stand in the pane: the ruler tells those of its line only.
         display.coordinates = false;
@@ -405,7 +363,7 @@ impl Draw {
     }
 
     /// The canvas takes its keys first: arrows, Tab, Space, Enter, Escape and the deletes. The letters come here.
-    pub fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+    pub fn key(&mut self, ui: &Ui, press: Press, layers: &mut Layers, cx: &mut PlaceCx<'_>) -> bool {
         if press.mods != Modifiers::NONE {
             return self.every_key(press, cx);
         }
@@ -414,7 +372,7 @@ impl Draw {
             _ if self.guide.is_some() => {}
             Key::Home => cx.run("editView.previousGlyph", json!({})),
             Key::End => cx.run("editView.nextGlyph", json!({})),
-            key => return !press.repeat && self.bar_key(ui, key, cx),
+            key => return !press.repeat && self.bar_key(ui, key, layers, cx),
         }
         true
     }
@@ -445,7 +403,6 @@ impl Draw {
     pub fn settle(&mut self) {
         self.guide = None;
         self.stays = None;
-        self.held.settle();
     }
 
     pub fn save(&self) -> Value {

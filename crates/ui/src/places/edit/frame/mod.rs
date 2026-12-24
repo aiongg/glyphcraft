@@ -33,7 +33,7 @@ use craft::ui::runtime::drag;
 use craft::ui::runtime::env::{Env, Overrides, WordSet as _, with_env};
 use craft::ui::runtime::windows::WindowHost;
 use craft_ext::ui::runtime::pointer::end_lost_press;
-use egui::{Align, Event, Layout, Rect, Ui, UiBuilder, pos2, vec2};
+use egui::{Align, Event, Layout, Pos2, Rect, Ui, UiBuilder, vec2};
 use serde_json::{Value, json};
 
 use self::panels::{Body, PANELS, PanelDef, Stands};
@@ -81,9 +81,9 @@ const MARGIN: egui::Vec2 = vec2(40.0, 40.0);
 
 /// How large a panel is over the canvas at first.
 fn floats(def: &PanelDef) -> egui::Vec2 {
-    match def.stands {
-        Stands::Window(_) | Stands::More(_) => vec2(820.0, 520.0),
-        Stands::Narrow | Stands::Rail | Stands::Left | Stands::Right | Stands::Dock | Stands::Under => FLOATS,
+    match (def.stands, def.body) {
+        (Stands::Window(_) | Stands::More(_), Body::Old(_)) => vec2(820.0, 520.0),
+        _ => FLOATS,
     }
 }
 
@@ -107,8 +107,8 @@ pub struct Dock {
     pub weights: bool,
     /// The panel that is open beside its collapsed column.
     flyout: Option<PanelId>,
-    /// Where the room of each panel ended at the right in the last pass: its three dots stand there.
-    ends: HashMap<PanelId, f32>,
+    /// The upper right corner of the room of each panel in the last pass: its three dots stand over it.
+    ends: HashMap<PanelId, Pos2>,
     /// A floating panel to bring to the front in the next pass.
     raise: Option<PanelId>,
     /// The tool that was on in the last pass, by its button.
@@ -484,7 +484,7 @@ impl DockPanels<PanelId> for Panels<'_> {
             ui.allocate_rect(room, egui::Sense::hover());
             return;
         }
-        self.places.dock.ends.insert(*panel, room.right());
+        self.places.dock.ends.insert(*panel, room.right_top());
         if let Body::Old(old) = def.body {
             // They stand under each other, each in its part of the height.
             let high = room.height() / old.len().max(1) as f32;
@@ -510,8 +510,9 @@ impl DockPanels<PanelId> for Panels<'_> {
         }
         let Some(panel) = group.get(active).copied() else { return };
         let (line, side) = (ui.max_rect(), part::tabs());
-        let end = self.places.dock.ends.get(&panel).copied().unwrap_or(line.right() + side);
-        let rect = Rect::from_center_size(pos2(end - side / 2.0, line.center().y), vec2(side, side));
+        // `ui` is the row before anything stands in it, without a height of its own.
+        let end = self.places.dock.ends.get(&panel).copied().unwrap_or(line.right_top() + vec2(side, side));
+        let rect = Rect::from_min_size(end - vec2(side, side), vec2(side, side));
         let mut dots = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("edit.panel.dots"));
         dots.set_clip_rect(rect);
         self.places.with(self.app, false, |made, cx| made.panel_head(panel.id(), &mut dots, cx));
@@ -553,7 +554,12 @@ impl DockPanels<PanelId> for Panels<'_> {
 /// How the dock behaves: as DesignCraft's. A floating panel has a window of the system where there are any; in the
 /// browser, in full screen on some systems and on Wayland it stays inside the main window.
 fn config() -> DockConfig {
-    DockConfig::default().group_order_items(true).panel_menu_always(false).native_windows(cfg!(not(target_arch = "wasm32")))
+    DockConfig::default()
+        .group_order_items(true)
+        .panel_menu_always(false)
+        // A panel that is opened with the pointer leaves the keys of the tools to the canvas.
+        .flyout_pointer_keeps_focus(true)
+        .native_windows(cfg!(not(target_arch = "wasm32")))
 }
 
 /// Whether `action` only moves or sizes something, so that no panel opens, closes or comes to the front.

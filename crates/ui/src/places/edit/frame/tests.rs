@@ -51,14 +51,16 @@ const DONE_BY: &[(PanelId, &str)] = &[
     (PanelId::KerningPairsPreview, "Pairs: every pair with its value"),
     (PanelId::KerningGroupsEditor, "Pairs: the page of the groups"),
     (PanelId::GlyphMetrics, "Properties with the tool Space"),
-    (PanelId::Stroke, "Properties: Line or outline"),
-    (PanelId::Attributes, "Properties: Fill and Stroke, and its section"),
-    (PanelId::SmartComponent, "Properties: the section of a part"),
-    (PanelId::AnchorContext, "Properties: its section"),
-    (PanelId::Selections, "Properties: its section"),
+    (PanelId::Stroke, "Properties: Stroke"),
+    (PanelId::Attributes, "Properties: Fill, Stroke and Attributes of a path"),
+    (PanelId::SmartComponent, "Properties: a smart component"),
+    (PanelId::AnchorContext, "Properties: Context of an anchor"),
+    (PanelId::Selections, "Properties: its menu"),
     (PanelId::ShapeOrder, "Layers: the shapes of the letter"),
     (PanelId::ReferenceFont, "Layers: what stands behind"),
-    (PanelId::Measurements, "Styles: the page Heights"),
+    (PanelId::Measurements, "Properties: the master in use"),
+    (PanelId::Transformations, "Transform: its three tabs"),
+    (PanelId::FitCurve, "Properties: Curvature; Transform: Harmonize Curves"),
 ];
 
 /// Whoever replaces a panel says where its work went, or shows it as it was under More.
@@ -78,8 +80,7 @@ fn section(t: &mut TestApp, head: &str) -> bool {
     found(t, head).is_some()
 }
 
-/// What the old panels set of a line, an anchor and a path with colors is there while such a thing is selected, and the
-/// kept selections always.
+/// What the old panels set of a stroke, an anchor and a path with colors is there while such a thing is selected.
 #[test]
 fn properties_has_the_sections_of_what_is_selected() {
     let mut t = edit();
@@ -88,29 +89,24 @@ fn properties_has_the_sections_of_what_is_selected() {
         t.frames(4);
     };
     let light = t.app.session.font().unwrap().masters[0].id.clone();
-    assert!(!section(&mut t, "Thickness") && !section(&mut t, "Anchor Context") && !section(&mut t, "Attributes"));
-    run(&mut t, "path.setStroke", json!({"glyph": "n", "layer": light, "shapes": [0], "width": 40}));
     chord(&mut t, "a");
     t.frames(3);
-    assert!(section(&mut t, "Thickness") && section(&mut t, "Join"));
-
-    assert!(!t.app.view.panel_shows(PanelId::Selections));
-    scroll_to(&mut t, "Selections", "Properties");
-    press(&mut t, "Selections");
-    assert!(t.app.view.panel_shows(PanelId::Selections), "its list is filled while the section is open");
-    assert!(!t.app.models.selections.selection.is_empty());
+    assert!(!section(&mut t, "Thickness") && !section(&mut t, "Context") && !section(&mut t, "Attributes"));
+    run(&mut t, "path.setStroke", json!({"glyph": "n", "layer": light, "shapes": [0], "width": 40}));
+    assert!(section(&mut t, "Thickness"));
 
     run(&mut t, "anchor.add", json!({"glyph": "n", "layer": light, "name": "*top", "x": 100, "y": 500}));
     t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Anchor("*top".into())]);
     t.frames(4);
-    assert!(section(&mut t, "Anchor Context") && !section(&mut t, "Thickness"));
+    assert!(section(&mut t, "Context") && !section(&mut t, "Thickness"));
 
     run(&mut t, "layers.addBackupLayer", json!({"glyphs": ["n"], "master": light}));
     let copy = t.app.session.font().unwrap().glyph("n").unwrap().layers.iter().find(|l| !l.is_master_layer()).unwrap().id.clone();
     run(&mut t, "layer.convertToColor", json!({"glyph": "n", "layer": copy}));
     run(&mut t, "layers.select", json!({"glyphs": ["n"], "layer": copy}));
-    chord(&mut t, "a");
-    t.frames(3);
+    // The path alone: with the anchor beside it several things are selected.
+    t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Shape(0)]);
+    t.frames(4);
     assert!(section(&mut t, "Attributes"));
 }
 
@@ -336,6 +332,9 @@ fn the_three_dots_end_the_row_of_the_tabs_and_collapse_the_column() {
     for e in &dots {
         assert_eq!((side(e, 2) - side(e, 0), side(e, 3) - side(e, 1)), (32.0, 32.0), "{e}");
     }
+    let tab = rect(&mut t, "Layers");
+    let level = |e: &&Value| ((side(e, 1) + side(e, 3)) / 2.0 - f64::from(tab.center().y)).abs() < 2.0;
+    assert_eq!(dots.iter().copied().filter(level).count(), 1, "as high as the tab: {tab:?} {dots:?}");
     let last = dots.iter().max_by(|a, b| (side(a, 0) - side(a, 1)).total_cmp(&(side(b, 0) - side(b, 1)))).unwrap();
     t.ok("ui.click", json!({"element": last["id"]}));
     t.frames(4);
@@ -363,10 +362,12 @@ fn the_three_dots_of_a_panel_beside_its_icon_stand_once() {
         let layout = t.app.view.workspace.layout();
         let group = layout.group(&layout.place(&PanelId::Own(panel)).unwrap()).unwrap();
         assert_eq!(group.panels, [PanelId::Own(panel)], "an icon opens one panel");
-        let end = f64::from(t.app.places.as_ref().unwrap().dock.ends[&PanelId::Own(panel)]);
+        let end = t.app.places.as_ref().unwrap().dock.ends[&PanelId::Own(panel)];
         let all = t.ok("ui.elements", json!({"limit": 2000}));
         let mut dots = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Panel Menu");
-        assert!(dots.any(|e| (e["rect"][2].as_f64().unwrap() - end).abs() < 1.0), "{panel}: {end}");
+        let side = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap() as f32;
+        let over = |e: &Value| (side(e, 2) - end.x).abs() < 1.0 && (side(e, 3) - end.y).abs() < 1.0;
+        assert!(dots.any(over), "{panel}: {end:?}");
     }
 }
 
@@ -456,15 +457,17 @@ fn divider_above_layers(t: &mut TestApp) -> egui::Rect {
 fn the_pointer_finds_controls_after_a_divider_was_dropped_away_from_it() {
     let mut t = edit();
     t.frames.screen(vec2(1440.0, 900.0));
+    // A path has its place and its size at the top.
+    chord(&mut t, "a");
     t.frames(4);
-    assert_eq!(hint_of(&mut t, "Rotate Clockwise").as_deref(), Some("Rotate Clockwise"));
+    assert_eq!(hint_of(&mut t, "Keep proportions").as_deref(), Some("Keep proportions"));
     let layers = rect(&mut t, "Layers");
     // The lower half of the strip lies over the header of Layers.
     let strip = divider_above_layers(&mut t);
     let edge = egui::pos2(strip.center().x, strip.bottom() - 1.0);
     drag(&mut t, egui::PointerButton::Primary, edge, egui::pos2(edge.x, 890.0));
     assert!(rect(&mut t, "Layers").top() > layers.top() + 40.0, "the divider moved");
-    assert_eq!(hint_of(&mut t, "Rotate Clockwise").as_deref(), Some("Rotate Clockwise"));
+    assert_eq!(hint_of(&mut t, "Keep proportions").as_deref(), Some("Keep proportions"));
 }
 
 /// One control of every kind in Transform answers the pointer.
@@ -473,21 +476,15 @@ fn the_controls_of_transform_answer_the_pointer() {
     let mut t = edit();
     t.frames.screen(vec2(1440.0, 2400.0));
     t.frames(4);
-    // A number field has no hint; a drag on it changes the number, which its cursor says.
-    scroll_to(&mut t, "Horizontal Scale", "Properties");
-    let field = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Horizontal Scale"}));
+    toggle(&mut t, "edit.transform");
+    let field = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Scale"}));
     let side = |i: usize| field["elements"][0]["rect"][i].as_f64().unwrap() as f32;
     let field = egui::pos2((side(0) + side(2)) / 2.0, (side(1) + side(3)) / 2.0);
     assert_eq!(hover(&mut t, field), egui::CursorIcon::ResizeHorizontal);
-    for name in ["Rotate Clockwise", "Slant Left", "Lock Scale Proportions", "Reference Point"] {
-        assert_eq!(hint_of(&mut t, name).as_deref(), Some(name));
+    for name in ["Rotate Clockwise", "Slant Left", "Keep proportions", "Reference point"] {
+        let at = rect(&mut t, name).center();
+        assert_eq!(hint(&mut t, at).as_deref(), Some(name));
     }
-    // A dot of the square; "Top left" begins with the same word.
-    let all = t.ok("ui.elements", json!({"limit": 2000}));
-    let dot = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Top").unwrap();
-    let side = |i: usize| dot["rect"][i].as_f64().unwrap() as f32;
-    let dot = egui::pos2((side(0) + side(2)) / 2.0, (side(1) + side(3)) / 2.0);
-    assert_eq!(hint(&mut t, dot).as_deref(), Some("Top"));
 }
 
 /// Properties opens for each kind of thing with every control at one place.

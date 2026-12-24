@@ -187,7 +187,7 @@ impl Facts {
                 let rect = row(ui, "Name");
                 // The key is that of Glyphs.
                 let key = if on_canvas { "" } else { "F2" };
-                if let Some(text) = Text::new("Name", Some(name)).key(key).focus(self.naming).show(ui, rect) {
+                if let Some(text) = Text::new("Name", Some(name)).key(key).take(self.naming).show(ui, rect) {
                     if text.trim().is_empty() {
                         cx.say(Env::of(ui).words::<GlyphsWords>().no_name.as_str());
                     } else {

@@ -1,12 +1,6 @@
-//! The kinds of notes and of hints one can choose, and what Properties has for hints and curves between weights.
+//! The kinds of notes and of hints one can choose.
 
-use egui::{Ui, vec2};
-
-use crate::app::GlyphCraftApp;
-use crate::panels::{info_box_hoi, info_box_ps_hint, info_box_tt};
 use crate::places::kit::Icon;
-use crate::places::tokens::gap;
-use crate::places::{PlaceCx, inset};
 
 craft::ui::words! {
     /// The kinds of notes.
@@ -57,21 +51,4 @@ pub const NOTES: [NoteTool; 6] = [
 /// The tool for notes called `id`.
 pub fn note_tool(id: &str) -> Option<&'static str> {
     NOTES.iter().map(|(tool, _, _)| *tool).find(|tool| *tool == id)
-}
-
-/// What Properties shows while one hints or bends curves: the values of the held hint, the pixel size and the held
-/// instructions, or the curve of the held point.
-pub fn values(ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    inset(ui, gap::L, |ui| {
-        ui.spacing_mut().item_spacing = vec2(gap::S, gap::S);
-        let GlyphCraftApp { models, sent, .. } = cx.old_window();
-        let info = &models.palette.info_box;
-        if let Some(tt) = &info.tt {
-            info_box_tt::view(ui, tt, sent);
-        } else if let Some(hint) = &info.ps_hint {
-            info_box_ps_hint::view(ui, hint, sent);
-        } else if let Some(curve) = &info.hoi {
-            info_box_hoi::view(ui, curve, models.sweep_position(), sent);
-        }
-    });
 }

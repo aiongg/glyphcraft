@@ -1,11 +1,13 @@
 //! Nodes and handles, changed in Properties the way a person does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use craft::behavior::kurbo::Point;
 use egui::{PointerButton, vec2};
 use glyphcraft_model::{Layer, Path, Shape};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
+use crate::canvas::camera::Camera;
 use crate::places::testing::{drag, found, go, masters, reveal, started, steps};
 use crate::testing::TestApp;
 
@@ -240,4 +242,62 @@ fn a_curvature_goes_to_the_curves_at_the_node_in_one_master_or_in_all() {
     enter(&mut t, "Curvature", "40");
     assert_eq!([0, 1].map(|master| curve(&t, master)[handle].0), [curve(&t, 0)[handle].0; 2]);
     assert_ne!(curve(&t, 1), was[1]);
+}
+
+/// Beside a line the handle of a smooth node keeps to the line until the lock is opened.
+#[test]
+fn a_locked_handle_takes_a_length_and_an_unlocked_one_an_angle() {
+    let mut t = edit();
+    hold_at(&mut t, 450.0, 0.0);
+    tap(&mut t, "Add Handle");
+    tap(&mut t, "Smooth node");
+    let node = path(&t, 0).nodes.iter().position(|n| (n.x, n.y) == (450.0, 0.0)).unwrap();
+    let handle = path(&t, 0).segments().iter().find(|seg| seg.end == node).unwrap().handles[1];
+    hold(&mut t, [Item::Point(0, handle)]);
+    enter(&mut t, "Handle length", "100");
+    assert_eq!(drawn(&t, 0)[handle], (450.0, -100.0));
+
+    tap(&mut t, "Lock handle angle");
+    assert!(!path(&t, 0).nodes[node].smooth);
+    assert_eq!(t.app.tools.selection, Selection::from_items([Item::Point(0, handle)]));
+    enter(&mut t, "Handle angle", "180");
+    assert_eq!(drawn(&t, 0)[handle], (350.0, 0.0));
+}
+
+/// Only the masters that are checked take what is changed, and the head says how many they are.
+#[test]
+fn a_node_in_all_masters_goes_to_the_ones_that_are_checked() {
+    let mut t = edit();
+    every_master(&mut t, true);
+    hold_at(&mut t, 450.0, 0.0);
+    let Item::Point(_, node) = point(&t, 450.0, 0.0) else { panic!() };
+    let says = |t: &TestApp, words: &str| t.frames.texts().iter().any(|run| run.text == words);
+    assert!(says(&t, "All masters"));
+    let was = drawn(&t, 1);
+    tap(&mut t, "Bold");
+    assert!(says(&t, "1 of 2 masters"));
+    enter(&mut t, "Horizontal position", "430");
+    assert_eq!((drawn(&t, 0)[node].0, &drawn(&t, 1)), (430.0, &was));
+
+    // Values that differ show a dash, and a number that is typed goes to all.
+    tap(&mut t, "Bold");
+    let before = steps(&t);
+    enter(&mut t, "Horizontal position", "440");
+    assert_eq!([0, 1].map(|master| drawn(&t, master)[node].0), [440.0; 2]);
+    assert_eq!(steps(&t), before + 1);
+}
+
+#[test]
+fn an_unchecked_master_keeps_its_nodes_in_a_drag_on_the_canvas() {
+    let mut t = edit();
+    every_master(&mut t, true);
+    hold_at(&mut t, 450.0, 0.0);
+    let Item::Point(_, node) = point(&t, 450.0, 0.0) else { panic!() };
+    tap(&mut t, "Bold");
+    let (was, before) = (drawn(&t, 1), steps(&t));
+    let top = t.app.models.canvas.glyph.as_ref().unwrap().ascender;
+    let at = Camera::new(t.app.view.canvas, top).to_screen(Point::new(450.0, 0.0));
+    drag(&mut t, PointerButton::Primary, at, at + vec2(30.0, 0.0));
+    assert!(drawn(&t, 0)[node].0 > 450.0);
+    assert_eq!((&drawn(&t, 1), steps(&t)), (&was, before + 1));
 }
