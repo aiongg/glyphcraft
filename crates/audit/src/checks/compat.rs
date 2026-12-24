@@ -20,6 +20,7 @@
 
 use std::collections::VecDeque;
 
+use glyphcraft_geom::astray::{Astray, astray};
 use glyphcraft_geom::contour_match::{MAX_MATCHED_CONTOURS, Moments, Op, Stats, better_order, contour, outline_moments};
 use glyphcraft_geom::{BezPath, Point, Vec2};
 use glyphcraft_model::node_width::path_stroke;
@@ -1316,6 +1317,17 @@ pub(crate) fn open_path(ctx: &GlyphCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     }
 }
 
+/// Whether an export refuses the glyph because item `item` of the second of the two parts runs the
+/// other way round than the one stored in its place in the first.
+fn runs_back(font: &Font, prep: &Prepared<'_>, parts: [usize; 2], item: usize) -> Option<bool> {
+    let path = |part: usize| match prep.parts.get(part)?.layer.shapes.get(prep.items.get(part)?.get(item)?.shape)? {
+        Shape::Path(p) if p.nodes.iter().all(|n| n.info.hoi.is_empty()) => Some(p.node_points()),
+        _ => None,
+    };
+    let (a, b) = (path(parts[0])?, path(parts[1])?);
+    Some(astray(&a, &b, f64::from(font.units_per_em)) == Some(Astray::Opposite))
+}
+
 fn heuristic(ctx: &GlyphCtx<'_>, sink: &mut Sink, test: Test, tolerance: f64, kinkiness: f64) {
     let font = ctx.audit.font;
     let Some(prep) = ctx.compat().get(sink) else { return };
@@ -1330,6 +1342,7 @@ fn heuristic(ctx: &GlyphCtx<'_>, sink: &mut Sink, test: Test, tolerance: f64, ki
         let (Some(pa), Some(pb)) = (prep.parts.get(f.a), prep.parts.get(f.b)) else { continue };
         let items = prep.items.get(f.b).map(Vec::as_slice).unwrap_or(&[]);
         let shape = f.item.and_then(|i| items.get(i)).map(|x| x.shape);
+        let stops = f.reverse && f.item.and_then(|i| runs_back(font, prep, [f.a, f.b], i)).unwrap_or(false);
         let (la, lb) = (label(font, pa.layer), label(font, pb.layer));
         let place = Location {
             layer: pb.layer.id.clone(),
@@ -1363,7 +1376,9 @@ fn heuristic(ctx: &GlyphCtx<'_>, sink: &mut Sink, test: Test, tolerance: f64, ki
                     message.push_str(" once the path is reversed");
                 }
                 message.push_str(&format!(" (score {score})."));
-                let mut hit = Hit::new("wrong-start-point", message).data("reverse", if f.reverse { 1.0 } else { 0.0 });
+                // An export refuses a glyph with a path that runs the other way round.
+                let code = if stops { "opposite-direction" } else { "wrong-start-point" };
+                let mut hit = Hit::new(code, message).data("reverse", if f.reverse { 1.0 } else { 0.0 });
                 if let Some(s) = shape {
                     hit = hit.shapes(vec![s]);
                     if let Some(n) = f.node {

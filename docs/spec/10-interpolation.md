@@ -190,6 +190,45 @@ pair the wrong points.
 layer pair. With `startPoints` it also gives the paths that begin at another node than their
 counterpart, as `check.variations.wrongStartPoint` finds them; such a glyph is compatible.
 
+**Paths that go astray.** Two paths can match node by node and still be ruined in between
+(`glyphcraft_geom::astray`, `glyphcraft_interp::astray`). The measure is the area of the halfway
+path against the geometric mean of the two areas:
+
+- *The other way round*: the signed areas have opposite signs, so the path turns inside out. An
+  export of a style that blends the two, and of a variable font, is refused as for incompatible
+  layers (kind `incompatible`; `opposite` in the reply of `interpolation.checkCompatibility`).
+- *Begins elsewhere*: the halfway path keeps less than 0.6 of the area. The export warns, before
+  all other warnings, and writes the files: Newsreader has such letters (`exclamdown`; `asciitilde`,
+  `iogonek` and `germandbls` in the italic).
+- *Turned over*: the areas have opposite signs, the path is thin, and its nodes stand at most 1.3
+  times as far from their counterparts as the two paths are thick together. That is what a counter looks like that closes past
+  itself in one master, and also a thin path that runs the other way round and begins at the opposite
+  node. The export warns, as for the second.
+
+All need another first node (and, for the first and the last, the path turned round) that keeps 0.9 of
+the area and brings the nodes to half their distance from their counterparts or less. A path is as
+thick as twice its area over the length of its outline, and thin when four times the area is at most
+0.225 of the square of that length (a bar at least about twice as long as wide), unless both paths are
+at least 0.045 of the em thick and the thinner at least half as thick as the other.
+A counter about as wide as high that closes past itself by a third of its size or more, and a thick
+one that does so by half, count as the first.
+
+Every two drawings that blend are compared, and the one that differs from most is named.
+
+The paths are those an export draws: with corners, smart components and pinned components drawn in,
+of the glyphs the font needs, under the names the rules of a designspace give them. An export of
+interpolatable masters is refused as a variable font is. `file.generateInstances` and Instance as
+Master are not: they make a drawing that can be seen and changed. `font.compilePlan` does not look at
+variable fonts, here as for incompatible layers.
+
+Not found: a path that runs the other way round and is less than about half as large as each drawing
+it blends with, or whose strokes there are more than about twice as heavy where it also begins at the
+opposite node. The nodes then lie too far apart either way for the comparison above.
+A path under a hundredth of the em squared, one of more than 1,000 nodes and a glyph with
+higher-order interpolation curves are not looked at. No path of Oswald, Inter or Newsreader runs the
+other way round in one master; the paths that belong together there keep more than 0.6. An ignored
+result of the check (`audit.ignoreIssue`) lets the glyph export as it is.
+
 ### 5.3 Fixes
 
 | Fix | Command | Notes |

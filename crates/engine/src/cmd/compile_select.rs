@@ -503,6 +503,7 @@ pub(super) fn build_variable(
     let options = variable_options(req);
     let optimize_deltas = build.optimize_deltas;
     crate::work::plan(picks.len().saturating_mul(flavours.len()));
+    let mut folds = crate::astray::Folds::default();
     for pick in picks {
         let containers = crate::export_steps::setting_containers(font, pick.setting, &req.containers, &mut report.warnings);
         let names = flavours.iter().flat_map(|&f| containers.iter().map(move |&c| variable_file_name(req, &pick.stem, f, c)));
@@ -518,6 +519,7 @@ pub(super) fn build_variable(
             report.skipped.push(json!({ "instance": pick.label, "source": "variable", "reason": reason }));
             continue;
         }
+        refuse_astray(font, pick.setting, &mut folds)?;
         let ctx = crate::export_steps::StepContext { data: build.data };
         let filtered = crate::export_steps::prepare_variable(font, pick.setting, build.output.filters(), &ctx, &mut report.warnings)?;
         let font: &Font = &filtered;
@@ -577,7 +579,16 @@ pub(super) fn build_variable(
             crate::work::advance(1, &pick.label);
         }
     }
+    folds.before(&mut report.warnings);
     Ok(())
+}
+
+/// Refuses the variable font of `setting` for a path that runs the other way round in one of its
+/// drawings, and adds the glyphs that fold between theirs to `folds`.
+pub(super) fn refuse_astray(font: &Font, setting: Option<usize>, folds: &mut crate::astray::Folds) -> Result<()> {
+    let astray = crate::astray::Found::variable(font, setting);
+    astray.tell(folds);
+    astray.variable_refusal().map_or(Ok(()), |e| Err(e.into()))
 }
 
 /// Packs the variable fonts `picks` of `font` into one collection per flavour, stored tables
@@ -595,6 +606,11 @@ pub(super) fn pack_variable(
     let font = own.as_ref().unwrap_or(font);
     let options = variable_options(req);
     let mut out = Vec::with_capacity(flavours.len());
+    let mut folds = crate::astray::Folds::default();
+    for pick in picks {
+        crate::work::check()?;
+        refuse_astray(font, pick.setting, &mut folds)?;
+    }
     for &flavour in flavours {
         let mut members = Vec::with_capacity(picks.len());
         let mut kept = 0usize;
@@ -624,5 +640,6 @@ pub(super) fn pack_variable(
         let packed = glyphcraft_tables::collection::pack(&members, &glyphcraft_tables::collection::PackOptions::default())?;
         out.push((flavour, packed, members.len()));
     }
+    folds.before(&mut report.warnings);
     Ok(out)
 }
