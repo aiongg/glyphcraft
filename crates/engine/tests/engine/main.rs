@@ -263,6 +263,7 @@ mod metrics_report;
 mod mirror_attached;
 mod native_corpus;
 mod nodes;
+mod open_keeps_source;
 mod outline_cleanup;
 mod overlay_fonts;
 mod pair_list;
