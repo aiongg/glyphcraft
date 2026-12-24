@@ -97,6 +97,8 @@ craft::ui::words! {
         similar: "glyphcraftKernGroups.similar" = "Similar, in other groups";
         /// Under a glyph of another group. `{group}` is the name of that group.
         in_group: "glyphcraftKernGroups.inGroup" = "Group {group}";
+        /// Over the members with how far each is from the glyph the group goes by.
+        difference_from: "glyphcraftKernGroups.differenceFrom" = "Difference from {glyph}";
         no_pairs: "glyphcraftKernGroups.noPairs" = "No Pairs";
         show_exceptions: "glyphcraftKernGroups.showExceptions" = "Show Exceptions";
         hide_exceptions: "glyphcraftKernGroups.hideExceptions" = "Hide Exceptions";
@@ -195,6 +197,7 @@ pub struct Page {
     /// The field of the name wants the keyboard.
     naming: bool,
     near: Option<members::Near>,
+    overlay: overlay::State,
     pairs: pairs::State,
     /// What the popovers for a glyph to add and for the first glyph of a new group hold: what is searched, and whether
     /// the field had the keyboard.
@@ -228,6 +231,7 @@ impl Default for Page {
             sized: SIZE,
             naming: false,
             near: None,
+            overlay: overlay::State::default(),
             pairs: pairs::State::default(),
             adding: Default::default(),
             beginning: Default::default(),

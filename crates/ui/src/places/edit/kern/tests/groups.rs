@@ -210,3 +210,26 @@ fn of_the_groups_from_shapes_one_takes_a_part() {
     assert_eq!(["n", "h", "o", "H"].map(|name| left(&t, name).is_some()), [true, true, false, false]);
     assert_eq!((left(&t, "n"), steps(&t)), (left(&t, "h"), before + 1));
 }
+
+/// h gets a foot at its right side, by which it differs from n. A press on it selects it for the bottom row.
+#[test]
+fn the_overlay_shows_first_what_differs_most() {
+    let mut t = grouped();
+    run(&mut t, "path.addRectangle", json!({"glyph": "h", "x": 440, "y": 0, "width": 60, "height": 100}));
+    let room = large(&mut t, "Overlay");
+    assert!(reads(&t, "Difference from n"));
+    let of = |t: &mut TestApp, name: &str| called(t, name).into_iter().find(|rect| room.contains(rect.center())).unwrap();
+    let (h, n) = (of(&mut t, "h"), of(&mut t, "n"));
+    assert!(h.top() == n.top() && h.left() < n.left(), "{h:?} {n:?}");
+    let number = |t: &TestApp, cell: Rect| -> f32 {
+        let run = t.frames.texts().into_iter().find(|run| cell.contains(run.rect.center())).unwrap();
+        run.text.parse().unwrap()
+    };
+    assert_eq!(number(&t, n), 0.0);
+    // Four fifths of the height are 60 units further in.
+    assert!((45.0..60.0).contains(&number(&t, h)));
+    click(&mut t, h);
+    assert!(reads(&t, "1 selected"));
+    press(&mut t, "Remove Glyph from Group");
+    assert_eq!((group_of(&t, "h"), group_of(&t, "n").as_deref()), (None, Some("n")));
+}
