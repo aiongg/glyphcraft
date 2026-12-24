@@ -62,7 +62,7 @@ pub mod kern_table;
 pub mod layout;
 pub mod layout_tables;
 pub mod left_out;
-// `live` (the module that uses `live_gpos`) is not written yet.
+pub mod live;
 mod live_gpos;
 pub mod makeotf;
 mod marks;

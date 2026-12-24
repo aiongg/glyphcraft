@@ -2,8 +2,8 @@
 //! glyph and the anchors that hold it (row `textPreview.layout`).
 //!
 //! [`lines`] is the same for a caller in Rust: a window asks once for everything it shows at one place on the axes.
-//! The shaping is `glyphcraft_textlayout::strings`'. The font a line is shaped with is the document's as it is now:
-//! substitutions, kerning, marks and advances of the place asked for.
+//! The shaping is `glyphcraft_textlayout::strings`'. The font a line is shaped with is the document's as it is now
+//! (`crate::live_lines`): substitutions, kerning, marks and advances of the place asked for.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -87,7 +87,15 @@ pub fn lines(s: &mut Session, ask: &LinesAsk) -> Result<Lines> {
     }
     let font = Arc::clone(&s.doc()?.font);
     let units_per_em = f64::from(font.units_per_em.max(1));
-    let shaper = match shaper_at(s, &ask.place)? {
+    let language = match (ask.script, ask.language) {
+        (None, None) => None,
+        (script, language) => opentype_language(script.unwrap_or(Tag::new(b"DFLT")), language.unwrap_or(Tag::new(b"dflt"))),
+    };
+    let shape = |shaper: &PreviewShaper| -> Vec<StringLine> {
+        let look = Look { shaper, language: language.as_deref(), features: &ask.features, advance: &|_| None, units_per_em };
+        ask.lines.iter().map(|line| strings::shape_string(&reaches(&font, shaper, line), ask.rtl, &look)).collect()
+    };
+    let shaper = match crate::live_lines::shaper(s, &ask.place, &mut |finder| gids_of(&shape(finder), finder))? {
         Ok(shaper) => shaper,
         Err(why) => {
             let names = plain_names(&font, &ask.lines);
@@ -96,19 +104,8 @@ pub fn lines(s: &mut Session, ask: &LinesAsk) -> Result<Lines> {
             return Ok(Lines { units_per_em, shaped: false, message: Some(format!("The text is not shaped: {why}")), lines });
         }
     };
-    let items: Vec<Vec<Reach>> = ask.lines.iter().map(|l| reaches(&font, &shaper, l)).collect();
-    let language = match (ask.script, ask.language) {
-        (None, None) => None,
-        (script, language) => opentype_language(script.unwrap_or(Tag::new(b"DFLT")), language.unwrap_or(Tag::new(b"dflt"))),
-    };
-    let shape = |advance: &dyn Fn(u16) -> Option<i32>| -> Vec<StringLine> {
-        let look = Look { shaper: &shaper, language: language.as_deref(), features: &ask.features, advance, units_per_em };
-        items.iter().map(|line| strings::shape_string(line, ask.rtl, &look)).collect()
-    };
-    // Which glyphs the lines hold, then the lines with those glyphs' advances now.
-    let first = shape(&|_| None);
-    let dress = Dress::of(s, &ask.place, &[names_of(&first)])?;
-    let mut lines = shape(&|gid| dress.advance(shaper.glyph_name(gid)?));
+    let mut lines = shape(&shaper);
+    let dress = Dress::of(s, &ask.place, &[names_of(&lines)])?;
     for line in &mut lines {
         strings::hold(line, &|name| dress.anchors(name));
     }
@@ -116,17 +113,22 @@ pub fn lines(s: &mut Session, ask: &LinesAsk) -> Result<Lines> {
     Ok(Lines { units_per_em, shaped: true, message, lines })
 }
 
-fn shaper_at(s: &mut Session, place: &Place) -> Result<std::result::Result<Arc<PreviewShaper>, String>> {
-    use crate::preview_shapers::{PreviewPlace, full_shaper};
-    let at = match place {
-        Place::Master(m) => PreviewPlace::Master(m.clone()),
-        Place::Instance(i) => PreviewPlace::Instance(*i),
-        Place::Location(_) => match s.doc()?.font.masters.first() {
-            Some(m) => PreviewPlace::Master(m.id.clone()),
-            None => return Ok(Err("the font has no master".into())),
-        },
-    };
-    full_shaper(s, &at)
+/// The glyph ids of the glyphs `lines` show.
+fn gids_of(lines: &[StringLine], shaper: &PreviewShaper) -> Vec<u16> {
+    names_of(lines).iter().flatten().filter_map(|name| shaper.glyph_id(name)).collect()
+}
+
+/// The glyphs a text of many lines shows, each line read by itself.
+pub(super) fn glyphs_of_text(font: &Font, shaper: &PreviewShaper, text: &str, rtl: Option<bool>, features: &[FeatureSetting]) -> Vec<u16> {
+    let look = Look { shaper, language: None, features, advance: &|_| None, units_per_em: 1.0 };
+    let mut gids = std::collections::BTreeSet::new();
+    for line in text.split(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']) {
+        let reach = reaches(font, shaper, &LineText::Text(line.to_string()));
+        for part in reach.chunks(MAX_STRING_ITEMS) {
+            gids.extend(gids_of(&[strings::shape_string(part, rtl, &look)], shaper));
+        }
+    }
+    gids.into_iter().collect()
 }
 
 /// The items of a line as the shaper reads them. A glyph the preview font lacks is left out.

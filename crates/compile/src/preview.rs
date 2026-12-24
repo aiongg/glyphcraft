@@ -145,6 +145,9 @@ pub(crate) struct Stages {
     pub glyphs: Vec<ResolvedGlyph>,
     pub glyph_order: Vec<String>,
     pub layout: LayoutTables,
+    pub edits: crate::export_params::ExportEdits,
+    /// The source's filters changed its glyphs.
+    pub source_filtered: bool,
 }
 
 /// The glyphs of `font` (its source filters applied) at `target` as the export has them before their
@@ -179,6 +182,7 @@ impl Stages {
         font.check()?;
         let mut warnings = Vec::new();
         let filtered = crate::source_filters::apply(font, &mut warnings)?;
+        let source_filtered = matches!(filtered, Cow::Owned(_));
         let Prepared { source, resolved, glyphs, edits, options } = Prepared::new(&filtered, target, options, &mut warnings)?;
         let glyphs = crate::order::final_order(glyphs, &resolved, crate::Flavour::TrueType, &mut warnings)?;
         crate::preflight::check_cmap(&glyphs)?;
@@ -198,7 +202,7 @@ impl Stages {
         let layout = crate::layout::build(&input, &layout_options, &mut warnings)?;
         let sources = edits.source_names();
         let glyph_order = glyphs.iter().map(|g| sources.get(g.name.as_str()).map_or_else(|| g.name.clone(), |s| (*s).to_string())).collect();
-        Ok(Self { resolved, glyphs, glyph_order, layout })
+        Ok(Self { resolved, glyphs, glyph_order, layout, edits, source_filtered })
     }
 
     /// The preview font of `kind`. A `GsubOnly` font lists its `GSUB` features only.
