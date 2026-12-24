@@ -51,14 +51,14 @@ const DONE_BY: &[(PanelId, &str)] = &[
     (PanelId::KerningPairsPreview, "Pairs: every pair with its value"),
     (PanelId::KerningGroupsEditor, "Pairs: the page of the groups"),
     (PanelId::GlyphMetrics, "Properties with the tool Space"),
-    (PanelId::Stroke, "Properties: Line or outline"),
-    (PanelId::Attributes, "Properties: Fill and Stroke, and its section"),
-    (PanelId::SmartComponent, "Properties: the section of a part"),
-    (PanelId::AnchorContext, "Properties: its section"),
-    (PanelId::Selections, "Properties: its section"),
+    (PanelId::Stroke, "Properties: Stroke"),
+    (PanelId::Attributes, "Properties: Fill, Stroke and Attributes of a path"),
+    (PanelId::SmartComponent, "Properties: a smart component"),
+    (PanelId::AnchorContext, "Properties: Context of an anchor"),
+    (PanelId::Selections, "Properties: its menu"),
     (PanelId::ShapeOrder, "Layers: the shapes of the letter"),
     (PanelId::ReferenceFont, "Layers: what stands behind"),
-    (PanelId::Measurements, "Styles: the page Heights"),
+    (PanelId::Measurements, "Properties: the master in use"),
     (PanelId::Transformations, "Transform: its three tabs"),
     (PanelId::FitCurve, "Properties: Curvature; Transform: Harmonize Curves"),
 ];
@@ -80,8 +80,7 @@ fn section(t: &mut TestApp, head: &str) -> bool {
     found(t, head).is_some()
 }
 
-/// What the old panels set of a line, an anchor and a path with colors is there while such a thing is selected, and the
-/// kept selections always.
+/// What the old panels set of a stroke, an anchor and a path with colors is there while such a thing is selected.
 #[test]
 fn properties_has_the_sections_of_what_is_selected() {
     let mut t = edit();
@@ -90,29 +89,24 @@ fn properties_has_the_sections_of_what_is_selected() {
         t.frames(4);
     };
     let light = t.app.session.font().unwrap().masters[0].id.clone();
-    assert!(!section(&mut t, "Thickness") && !section(&mut t, "Anchor Context") && !section(&mut t, "Attributes"));
-    run(&mut t, "path.setStroke", json!({"glyph": "n", "layer": light, "shapes": [0], "width": 40}));
     chord(&mut t, "a");
     t.frames(3);
-    assert!(section(&mut t, "Thickness") && section(&mut t, "Join"));
-
-    assert!(!t.app.view.panel_shows(PanelId::Selections));
-    scroll_to(&mut t, "Selections", "Properties");
-    press(&mut t, "Selections");
-    assert!(t.app.view.panel_shows(PanelId::Selections), "its list is filled while the section is open");
-    assert!(!t.app.models.selections.selection.is_empty());
+    assert!(!section(&mut t, "Thickness") && !section(&mut t, "Context") && !section(&mut t, "Attributes"));
+    run(&mut t, "path.setStroke", json!({"glyph": "n", "layer": light, "shapes": [0], "width": 40}));
+    assert!(section(&mut t, "Thickness"));
 
     run(&mut t, "anchor.add", json!({"glyph": "n", "layer": light, "name": "*top", "x": 100, "y": 500}));
     t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Anchor("*top".into())]);
     t.frames(4);
-    assert!(section(&mut t, "Anchor Context") && !section(&mut t, "Thickness"));
+    assert!(section(&mut t, "Context") && !section(&mut t, "Thickness"));
 
     run(&mut t, "layers.addBackupLayer", json!({"glyphs": ["n"], "master": light}));
     let copy = t.app.session.font().unwrap().glyph("n").unwrap().layers.iter().find(|l| !l.is_master_layer()).unwrap().id.clone();
     run(&mut t, "layer.convertToColor", json!({"glyph": "n", "layer": copy}));
     run(&mut t, "layers.select", json!({"glyphs": ["n"], "layer": copy}));
-    chord(&mut t, "a");
-    t.frames(3);
+    // The path alone: with the anchor beside it several things are selected.
+    t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Shape(0)]);
+    t.frames(4);
     assert!(section(&mut t, "Attributes"));
 }
 
@@ -154,17 +148,17 @@ fn a_panel_opened_in_another_place_opens_edit_with_it() {
 #[test]
 fn a_panel_opens_with_the_step_that_leads_to_edit() {
     let mut t = started();
-    go(&mut t, json!({"place": "edit", "styles": "axes"}));
-    assert_eq!(state(&t, PanelId::Own("edit.styles")), PanelState::Front);
+    go(&mut t, json!({"place": "edit", "color": "layers"}));
+    assert_eq!(state(&t, panels::LAYERS), PanelState::Front);
     go(&mut t, json!({"place": "weights"}));
-    assert_eq!(state(&t, PanelId::Own("edit.styles")), PanelState::Hidden, "the panels are Edit's");
+    assert_eq!(state(&t, panels::LAYERS), PanelState::Hidden, "the panels are Edit's");
 }
 
 /// A panel of the column of icons and one over the canvas both leave Properties in front.
 #[test]
 fn opened_panels_never_cover_properties() {
     let mut t = edit();
-    for panel in ["edit.features", "edit.checks", "edit.styles"] {
+    for panel in ["edit.checks", "edit.history"] {
         toggle(&mut t, panel);
         assert!(is_open(&t, panel), "{panel}");
         assert_eq!(state(&t, panels::PROPERTIES), PanelState::Front, "{panel}");
@@ -205,7 +199,7 @@ fn an_old_panel_opens_as_the_one_that_took_its_place() {
     toggle(&mut t, "edit.textPreview");
     assert!(t.app.view.panel_shows(PanelId::TextPreview), "as it was, under More: its view model follows the font");
     toggle(&mut t, "measurements");
-    assert_eq!(state(&t, PanelId::Own("edit.styles")), PanelState::Front);
+    assert_eq!(state(&t, panels::PROPERTIES), PanelState::Front);
 }
 
 /// An arrangement kept before the column of icons gives way to the one Edit begins with.
@@ -348,6 +342,30 @@ fn the_three_dots_end_the_row_of_the_tabs_and_collapse_the_column() {
     assert!(!layout.opens_in_flyout(&panels::LETTERS));
 }
 
+/// A panel that opens beside the column of icons is measured in the pass that shows it: its three dots stand once, at its end.
+#[test]
+fn the_three_dots_of_a_panel_beside_its_icon_stand_once() {
+    let mut t = edit();
+    let layout = t.app.view.workspace.layout();
+    let opens: Vec<&'static str> = PANELS.iter().filter(|def| layout.opens_in_flyout(&def.panel())).map(|def| def.id).collect();
+    assert!(opens.contains(&"edit.preview"), "{opens:?}");
+    for panel in opens {
+        t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": panel}}));
+        for _ in 0..4 {
+            t.frame();
+            assert_eq!(crate::places::testing::clashes(&t), [""; 0], "{panel}");
+        }
+        assert!(is_open(&t, panel), "{panel}");
+        let layout = t.app.view.workspace.layout();
+        let group = layout.group(&layout.place(&PanelId::Own(panel)).unwrap()).unwrap();
+        assert_eq!(group.panels, [PanelId::Own(panel)], "an icon opens one panel");
+        let end = f64::from(t.app.places.as_ref().unwrap().dock.ends[&PanelId::Own(panel)]);
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let mut dots = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Panel Menu");
+        assert!(dots.any(|e| (e["rect"][2].as_f64().unwrap() - end).abs() < 1.0), "{panel}: {end}");
+    }
+}
+
 /// The dock at the smallest usual window: every panel of the start shows, and the canvas keeps its least width.
 #[test]
 fn a_small_window_has_room_for_the_canvas() {
@@ -434,15 +452,17 @@ fn divider_above_layers(t: &mut TestApp) -> egui::Rect {
 fn the_pointer_finds_controls_after_a_divider_was_dropped_away_from_it() {
     let mut t = edit();
     t.frames.screen(vec2(1440.0, 900.0));
+    // A path has its place and its size at the top.
+    chord(&mut t, "a");
     t.frames(4);
-    assert_eq!(hint_of(&mut t, "Rotate Clockwise").as_deref(), Some("Rotate Clockwise"));
+    assert_eq!(hint_of(&mut t, "Keep proportions").as_deref(), Some("Keep proportions"));
     let layers = rect(&mut t, "Layers");
     // The lower half of the strip lies over the header of Layers.
     let strip = divider_above_layers(&mut t);
     let edge = egui::pos2(strip.center().x, strip.bottom() - 1.0);
     drag(&mut t, egui::PointerButton::Primary, edge, egui::pos2(edge.x, 890.0));
     assert!(rect(&mut t, "Layers").top() > layers.top() + 40.0, "the divider moved");
-    assert_eq!(hint_of(&mut t, "Rotate Clockwise").as_deref(), Some("Rotate Clockwise"));
+    assert_eq!(hint_of(&mut t, "Keep proportions").as_deref(), Some("Keep proportions"));
 }
 
 /// One control of every kind in Transform answers the pointer.

@@ -1,38 +1,31 @@
-//! The chosen entry: its name, its rules as pictures and as code beside each other, what is wrong with it. A chosen rule
-//! is marked in the code, and the caret in the code chooses the rule it stands in.
+//! The chosen entry (card F3): its rules or its code, and what is wrong with it. A chosen rule is marked in the code, and
+//! the caret in the code chooses the rule it stands in.
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Layout, Rect, Ui, pos2, vec2};
+use egui::{Align2, Layout, Rect, Ui, Vec2, pos2, vec2};
 use glyphcraft_model::Features;
 use serde_json::{Value, json};
 
 use super::due;
-use super::files::{Filed, unnamed};
-use super::line::title_of;
-use super::rules::paragraph;
+use super::files::Filed;
 use super::words::RuleWords;
-use super::{FeaturesPlace, FeaturesWords, SIDE, fill};
+use super::{FeaturesPlace, FeaturesWords, fill};
 use crate::app::models::font_features::{DiagnosticModel, EntryPane, FeaturesModel};
 use crate::panels::font_info::code_editor::{self, Room};
 use crate::places::PlaceCx;
 use crate::places::glyphs::data::STANDARD;
-use crate::places::kit::{self, lay_line, say};
+use crate::places::kit::panel::{Button, IconButton, Segment, segments};
+use crate::places::kit::{self, Icon, lay_line, say};
 use crate::places::proof::effects;
 use crate::places::shared::doc::Doc;
-use crate::places::tokens::{Look, bold, font, gap, size};
+use crate::places::tokens::{Look, bold, font, part};
 use crate::shell::font_info_tabs::{EntryKey, EntryKind, select_entries};
 
-/// The width of the switch that shows the code.
-const CODE: f32 = 56.0;
-/// The row with the name, and a row of a problem.
-const HEAD: f32 = 44.0;
+/// The row over the rules, the choice between them and the code in it, and a row of a problem.
+const HEAD: f32 = 46.0;
+const VIEWS: f32 = 104.0;
 const PROBLEM: f32 = 22.0;
-/// The row with the name apps show for a set, and its field.
-const NAME: f32 = 38.0;
-const NAME_FIELD: f32 = 280.0;
-/// From this width on pictures and code stand beside each other.
-const BOTH: f32 = 720.0;
 /// Most problems listed under the code; the editor marks all of them.
 const PROBLEMS: usize = 4;
 
@@ -52,87 +45,97 @@ impl FeaturesPlace {
         let words = Env::of(ui).words::<FeaturesWords>();
         let rule_words = Env::of(ui).words::<RuleWords>();
         let look = Look::of(ui);
+        ui.painter().rect_filled(room, 0.0, look.pane);
+        let head = Rect::from_min_max(room.min, pos2(room.right(), room.top() + HEAD));
         if let Some(filed) = self.files.chosen.as_ref().and_then(|tag| self.files.of(tag)).cloned() {
-            self.filed(ui, &filed, room, cx, &words);
+            self.filed(ui, &filed, head, cx, &words);
             return;
         }
         let Some(entry) = &model.entry else {
-            say(ui, room.center(), Align2::CENTER_CENTER, words.choose.as_str(), font(size::TITLE), look.quiet);
+            say(ui, room.center(), Align2::CENTER_CENTER, words.choose.as_str(), font(part::TEXT), look.quiet);
             return;
         };
-        let inside = Rect::from_min_max(pos2(room.left() + SIDE, room.top()), pos2(room.right() - SIDE, room.bottom() - gap::M));
-        let head = Rect::from_min_max(inside.min, pos2(inside.right(), inside.top() + HEAD));
-        self.entry_head(ui, model, entry, head, cx, &words, &rule_words);
+        self.entry_head(ui, entry, head, cx, (&words, &rule_words));
         let mut top = head.bottom();
-        if entry.stylistic_set {
-            let row = Rect::from_min_max(pos2(inside.left(), top), pos2(inside.right(), top + NAME));
-            apps_name(ui, entry, row, cx, &rule_words);
-            top = row.bottom();
-        }
         for (joined, single) in misnamed(&cx.view.doc, entry) {
-            let row = Rect::from_min_max(pos2(inside.left(), top), pos2(inside.right(), top + NAME));
-            if rename_row(ui, row, (joined, single.as_str()), &words) {
+            top += part::S;
+            let name = says(&words, joined, &single);
+            let button = Button::new(&name).icon(Icon::Joined);
+            let rect = Rect::from_min_size(pos2(room.left() + part::L, top), vec2(button.width(ui), part::field()));
+            if button.show(ui, rect).clicked() {
                 self.rules.cancel();
                 let command = renamed(&cx.view.doc.font.features, &entry.key, (joined, single.as_str()), &words);
                 cx.edit(command);
             }
-            top = row.bottom();
+            top = rect.bottom();
         }
 
         let list = problems(model, entry);
         let under = list.len() as f32 * PROBLEM;
-        let editor = Rect::from_min_max(pos2(inside.left(), top), pos2(inside.right(), (inside.bottom() - under).max(top + 40.0)));
-        // A list of letters has no rules.
-        let pictures = entry.key.kind != EntryKind::Class;
-        let making = self.rules.draft.is_some();
-        let both = editor.width() >= BOTH;
-        let middle = editor.center().x.round();
-        let shows_code = !pictures || (self.rules.code && (both || !making));
-        if pictures && (both || !shows_code) {
-            let end = if shows_code { middle - gap::M } else { editor.right() };
-            let room = Rect::from_min_max(editor.min, pos2(end, editor.bottom()));
-            if making {
-                let weight = cx.focus.weight;
-                let setting = self.shapers.of(cx, weight);
-                self.rules.maker(ui, room, &entry.key.name, &setting, cx, &rule_words);
-            } else {
-                self.rules.list(ui, room, cx, &rule_words);
-            }
-        }
-        if shows_code {
-            let start = if pictures && both { middle + gap::M } else { editor.left() };
-            if pictures && both {
-                ui.painter().vline(middle + 0.5, editor.y_range(), look.rule());
-            }
-            self.code(ui, entry, Rect::from_min_max(pos2(start, editor.top()), editor.max), cx);
+        let body = Rect::from_min_max(pos2(room.left(), top), pos2(room.right(), (room.bottom() - under).max(top + 40.0)));
+        let inside = Rect::from_min_max(pos2(body.left() + part::L, body.top() + part::M), pos2(body.right() - part::L, body.bottom()));
+        // A list of glyphs has no rules.
+        if entry.key.kind == EntryKind::Class || (self.rules.code && self.rules.draft.is_none()) {
+            self.code(ui, entry, inside, cx);
+        } else if self.rules.draft.is_some() {
+            let weight = cx.focus.weight;
+            let setting = self.shapers.of(cx, weight);
+            self.rules.maker(ui, inside, &entry.key.name, &setting, cx, &rule_words);
+        } else {
+            self.rules.list(ui, body, cx, &rule_words);
         }
         for (i, problem) in list.iter().enumerate() {
-            let y = editor.bottom() + (i as f32 + 0.5) * PROBLEM;
+            let y = body.bottom() + (i as f32 + 0.5) * PROBLEM;
             // What is about no line of its own says only what is wrong.
             let line = match problem.line {
                 0 => problem.message.clone(),
                 at => fill(&fill(words.problem.as_str(), "line", &at.to_string()), "message", &problem.message),
             };
-            lay_line(ui, pos2(inside.left(), y), &line, font(size::TEXT), if problem.error { look.bad } else { look.warn }, inside.width());
+            lay_line(ui, pos2(inside.left(), y), &line, font(part::TEXT), if problem.error { look.bad } else { look.warn }, inside.width());
         }
     }
 
-    /// A feature that is no entry of the font: where it is written, and the way there.
-    fn filed(&mut self, ui: &mut Ui, filed: &Filed, room: Rect, cx: &mut PlaceCx<'_>, words: &FeaturesWords) {
+    /// The choice between the rules and the code, and the lock of what the app writes.
+    fn entry_head(&mut self, ui: &mut Ui, entry: &EntryPane, rect: Rect, cx: &mut PlaceCx<'_>, (words, rule_words): (&FeaturesWords, &RuleWords)) {
         let look = Look::of(ui);
-        let y = room.top() + HEAD / 2.0;
+        let y = rect.center().y;
+        let mut left = rect.left() + part::L;
+        if entry.key.kind == EntryKind::Class {
+            left = say(ui, pos2(left, y), Align2::LEFT_CENTER, &format!("@{}", entry.key.name), bold(part::TITLE), look.text).right();
+        } else {
+            let at = Rect::from_min_size(pos2(left, y - part::field() / 2.0), vec2(VIEWS, part::field()));
+            let making = self.rules.draft.is_some();
+            let views = [Segment::words(false, words.rules.as_str()).key("→"), Segment::words(true, words.code.as_str()).key("C").off(making)];
+            if let Some(code) = segments(ui, at, Some(self.rules.code && !making), &views) {
+                self.rules.code = code;
+            }
+            left = at.right();
+        }
+        if self.rules.book.cut {
+            lay_line(ui, pos2(left + part::L, y), rule_words.cut.as_str(), font(part::TEXT), look.quiet, rect.right() - left - 60.0);
+        }
+        if entry.automatic {
+            let at = Rect::from_center_size(pos2(rect.right() - part::L - part::slot() / 2.0, y), Vec2::splat(part::slot()));
+            if IconButton::new(Icon::Lock, words.by_hand.as_str()).show(ui, at).clicked() {
+                cx.run("font.features.setAutomatic", entry.key.with(&[("automatic", json!(false))]));
+            }
+        }
+        ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
+    }
+
+    /// A feature that is no entry of the font: where it is written, and the way there.
+    fn filed(&mut self, ui: &mut Ui, filed: &Filed, head: Rect, cx: &mut PlaceCx<'_>, words: &FeaturesWords) {
+        let look = Look::of(ui);
+        let (left, y) = (head.left() + part::L, head.center().y);
         let title = effects::name(&filed.tag);
-        let end = say(ui, pos2(room.left() + SIDE, y), Align2::LEFT_CENTER, title, bold(size::TITLE), look.text).right();
+        let end = say(ui, pos2(left, y), Align2::LEFT_CENTER, title, bold(part::TITLE), look.text).right();
         let mark = if filed.file { &words.in_file } else { &words.in_shared };
-        let says = if title == filed.tag { mark.as_str().to_string() } else { format!("{}   {}", filed.tag, mark.as_str()) };
-        lay_line(ui, pos2(end + gap::S, y), &says, font(size::SMALL), look.quiet, room.right() - SIDE - end - gap::S);
-        let below = Rect::from_min_max(pos2(room.left() + SIDE, room.top() + HEAD), pos2(room.right() - SIDE, room.bottom()));
-        let go = kit::part(ui, below, "feature of a file", Layout::top_down(egui::Align::Min), |ui| {
-            paragraph(ui, if filed.file { words.file_says.as_str() } else { words.shared_says.as_str() }, look.quiet);
-            ui.add_space(gap::M);
-            kit::button(ui, words.go_shared.as_str(), false, true).clicked()
-        });
-        if go {
+        let button = Button::new(words.go_shared.as_str());
+        let wide = button.width(ui);
+        let at = Rect::from_min_size(pos2(head.right() - part::L - wide, y - part::field() / 2.0), vec2(wide, part::field()));
+        lay_line(ui, pos2(end + part::M, y), mark.as_str(), font(part::TEXT), look.quiet, at.left() - end - 2.0 * part::M);
+        ui.painter().hline(head.x_range(), head.bottom() - 0.5, look.rule());
+        if button.show(ui, at).clicked() {
             self.files.chosen = None;
             self.rules.code = true;
             cx.edit(select_entries(std::slice::from_ref(&filed.entry)));
@@ -160,79 +163,6 @@ impl FeaturesPlace {
             ui.ctx().request_repaint();
         }
     }
-
-    /// The name of the entry, and what one can do with all of it.
-    #[allow(clippy::too_many_arguments)]
-    fn entry_head(
-        &mut self,
-        ui: &mut Ui,
-        model: &FeaturesModel,
-        entry: &EntryPane,
-        rect: Rect,
-        cx: &mut PlaceCx<'_>,
-        words: &FeaturesWords,
-        rule_words: &RuleWords,
-    ) {
-        let look = Look::of(ui);
-        let key = &entry.key;
-        let title = match key.kind {
-            EntryKind::Feature => title_of(model, &cx.view.doc, &key.name),
-            EntryKind::Prefix if key.name.trim().is_empty() => unnamed(&entry.code, words),
-            _ => key.name.clone(),
-        };
-        let (mut remove, mut by_hand, mut update, mut make) = (false, false, false, false);
-        let mut end = rect.right();
-        kit::part(ui, rect, "entry", Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = gap::S;
-            remove = kit::button(ui, words.remove.as_str(), false, true).clicked();
-            if entry.automatic {
-                by_hand = kit::button(ui, words.by_hand.as_str(), false, true).clicked();
-                update = kit::button(ui, words.update.as_str(), false, true).clicked();
-            }
-            if key.kind != EntryKind::Class {
-                let rect = ui.allocate_space(vec2(CODE, size::control())).1;
-                let code = kit::press_on(ui, rect, ui.scope_id().with("show code"), rule_words.code.as_str(), true, self.rules.code);
-                if self.rules.code || code.hovered() {
-                    ui.painter().rect_filled(code.rect, look.radius, if self.rules.code { look.soft } else { look.hover });
-                }
-                let colour = if self.rules.code { look.hold } else { look.text };
-                say(ui, code.rect.center(), Align2::CENTER_CENTER, rule_words.code.as_str(), font(size::TEXT), colour);
-                if code.on_hover_text(rule_words.code_tip.as_str()).clicked() {
-                    self.rules.code = !self.rules.code;
-                }
-            }
-            if key.kind == EntryKind::Feature && self.rules.draft.is_none() {
-                make = kit::button(ui, rule_words.make.as_str(), false, true).clicked();
-            }
-            end = ui.cursor().right();
-        });
-        let y = rect.center().y;
-        let name = say(ui, pos2(rect.left(), y), Align2::LEFT_CENTER, &title, bold(size::TITLE), look.text);
-        let mut x = name.right() + gap::S;
-        if title != key.name {
-            x = say(ui, pos2(x, y), Align2::LEFT_CENTER, &key.name, font(size::SMALL), look.quiet).right() + gap::M;
-        }
-        let mut notes: Vec<String> = Vec::new();
-        if key.kind != EntryKind::Class && self.rules.book.total > 1 {
-            notes.push(fill(rule_words.count.as_str(), "count", &self.rules.book.total.to_string()));
-        }
-        if self.rules.book.cut {
-            notes.push(rule_words.cut.as_str().to_string());
-        }
-        if entry.automatic {
-            notes.push(words.automatic.as_str().to_string());
-        }
-        lay_line(ui, pos2(x, y), &notes.join("   "), font(size::SMALL), look.quiet, end - x - gap::S);
-        if make {
-            self.make(cx);
-        } else if remove {
-            cx.run("font.features.remove", json!({ "entries": [Value::Object(key.params())] }));
-        } else if by_hand {
-            cx.run("font.features.setAutomatic", key.with(&[("automatic", json!(false))]));
-        } else if update {
-            cx.run("font.features.updateEntry", Value::Object(key.params()));
-        }
-    }
 }
 
 /// The joined letters that Standard Ligatures would have under the name of their character, each with that name: the font
@@ -250,16 +180,9 @@ fn misnamed(doc: &Doc, entry: &EntryPane) -> Vec<(&'static str, String)> {
     STANDARD.iter().filter_map(single).collect()
 }
 
-/// Says under which name `joined` would be on by itself, with the button that gives it that name; whether it was pressed.
-fn rename_row(ui: &mut Ui, row: Rect, (joined, single): (&str, &str), words: &FeaturesWords) -> bool {
-    let with = |text: &str| fill(&fill(text, "joined", joined), "single", single);
-    kit::part(ui, row, ("rename", joined), Layout::left_to_right(egui::Align::Center), |ui| {
-        ui.spacing_mut().item_spacing.x = gap::M;
-        let pressed = kit::button(ui, &with(words.rename.as_str()), false, true).clicked();
-        let room = ui.available_rect_before_wrap();
-        lay_line(ui, room.left_center(), &with(words.by_name.as_str()), font(size::TEXT), Look::of(ui).quiet, room.width());
-        pressed
-    })
+/// What the button is called that gives `joined` the name `single`.
+fn says(words: &FeaturesWords, joined: &str, single: &str) -> String {
+    fill(&fill(words.rename.as_str(), "joined", joined), "single", single)
 }
 
 /// Gives the letter `joined` the name `single` and brings what the app writes up to date, in one step. Standard Ligatures
@@ -274,30 +197,5 @@ fn renamed(features: &Features, liga: &EntryKey, (joined, single): (&str, &str),
     if empty || features.prefixes.iter().chain(&features.classes).chain(&features.features).any(|entry| entry.automatic) {
         steps.push(step(due::UPDATE, due::params()));
     }
-    CommandRef::with_params("command.batch", json!({ "label": fill(words.rename.as_str(), "single", single), "steps": steps }))
-}
-
-/// The name of a stylistic set in the menus of apps: a field for the one every language falls back on.
-fn apps_name(ui: &mut Ui, entry: &EntryPane, row: Rect, cx: &mut PlaceCx<'_>, words: &RuleWords) {
-    let look = Look::of(ui);
-    let label = say(ui, row.left_center(), Align2::LEFT_CENTER, words.apps_name.as_str(), font(size::TEXT), look.quiet);
-    let (language, now) = entry.labels.first().cloned().unwrap_or_else(|| ("dflt".to_string(), String::new()));
-    let width = NAME_FIELD.min(row.right() - label.right() - gap::S).max(40.0);
-    let field = Rect::from_min_size(pos2(label.right() + gap::S, row.center().y - 15.0), vec2(width, 30.0));
-    let id = cx.slot.with(("set name", &entry.key.name, entry.key.index));
-    let Some(name) = kit::typed(ui, field, id, words.apps_name.as_str(), &now, &title_tag(&entry.key.name), false).entered else { return };
-    let name = name.trim();
-    let of = json!({ "tag": entry.key.name, "index": entry.key.index, "language": language });
-    let Value::Object(mut params) = of else { return };
-    if !name.is_empty() {
-        params.insert("name".into(), json!(name));
-        cx.run("font.features.setLabel", Value::Object(params));
-    } else if !now.is_empty() {
-        cx.run("font.features.removeLabel", Value::Object(params));
-    }
-}
-
-/// What apps show for a set without a name of its own.
-fn title_tag(tag: &str) -> String {
-    effects::name(tag).to_string()
+    CommandRef::with_params("command.batch", json!({ "label": says(words, joined, single), "steps": steps }))
 }

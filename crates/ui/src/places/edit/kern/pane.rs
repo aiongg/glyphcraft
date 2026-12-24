@@ -126,8 +126,9 @@ impl Kern {
         if bar::icon(ui, IconButton::new(Icon::KernGroup, words.behind.as_str()).on(self.behind)) {
             self.behind = !self.behind;
         }
-        // The canvas writes the value at the held pair alone.
-        let _ = bar::icon(ui, IconButton::new(Icon::Numbers, words.numbers.as_str()).on(false).off(true));
+        if bar::icon(ui, IconButton::new(Icon::Numbers, words.numbers.as_str()).on(self.numbers)) {
+            self.numbers = !self.numbers;
+        }
         bar::line(ui);
         if bar::button(ui, Button::new(words.kern_all.as_str())) {
             cx.fire(CommandRef::new("dialog.autoKern"));

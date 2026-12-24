@@ -1,16 +1,19 @@
-//! Weights: a letter, or a word, in every weight of the font. One corrects its sides, width and thickness here, draws
-//! single letters between the drawings, puts right the ones that do not blend and looks at those that may turn.
+//! Masters: the masters, styles and axes of the font as lists, their map, and a text in every one of them. Properties, at
+//! the right, has the values of the row that is selected. One glyph beside itself in every weight and a word in every
+//! weight are two more views, with the repairs of what does not blend.
 //!
 //! | Module | Holds |
 //! |---|---|
-//! | [`letter`] | the middle as one letter: a column per drawing with its points and numbers |
-//! | [`word`] | the middle as a word: a row per weight |
+//! | [`lists`] | the left pane: the three lists, with what adds, orders and deletes their rows |
+//! | [`screen`] | the middle: map, sample, and the text in every master or style |
+//! | [`map`] | two axes with the masters and styles, and the place one looks at |
+//! | [`letter`] | the view of one glyph: a column per drawing with its points and numbers |
+//! | [`word`] | the view of a word: a row per weight |
 //! | [`columns`] | which columns there are, and where each letter comes from |
-//! | [`styles`] | the middle and the pane as the list of styles, with the axes |
 //! | [`family`] | which styles there are, and the commands on them |
-//! | [`add`] | adding a weight |
+//! | [`add`], [`styles`] | adding a weight |
 //! | [`between`] | any place between the drawings: the slider, and making the place a style |
-//! | [`pane`] | the right pane |
+//! | [`pane`] | the right pane of the two views |
 //! | [`faults`] | the letters that do not blend and those that may turn between the drawings, with what puts them right |
 //! | [`again`] | beginning a drawing again from the other weights |
 //! | [`edit`] | the commands that change a letter in one weight or in every weight |
@@ -28,8 +31,11 @@ pub mod edit;
 pub mod family;
 pub mod faults;
 pub mod letter;
+pub mod lists;
+pub mod map;
 pub mod names;
 pub mod pane;
+pub mod screen;
 pub mod stem;
 pub mod steps;
 pub mod styles;
@@ -43,23 +49,25 @@ use egui::{Align2, Key, Response, Ui, vec2};
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
-use self::add::Sides;
 use self::again::{AGAIN, Again};
 use self::columns::Column;
 use self::family::Kept;
 use self::faults::Faults;
+use self::lists::{Lists, Tab};
+use self::map::Map;
 use self::stem::Stems;
 use self::steps::Proposal;
-use self::styles::{ADDED, Chosen};
+use self::styles::ADDED;
 use super::edit::space::links::Links;
+use super::kit::controls::shortcut;
 use super::kit::{self, press, say};
 use super::properties::{Of, Properties, Thing};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
-use super::shared::pan::{self, Move, Pan, Sizes};
+use super::shared::pan::{Move, Pan, Sizes};
 use super::shared::words::{Words, typed};
 use super::tokens::{Look, bold, gap, size};
-use super::{Place, PlaceCx, PlaceDef, Press};
+use super::{Parts, Place, PlaceCx, PlaceDef, Press, inset};
 
 craft::ui::words! {
     /// The words of Weights.
@@ -81,8 +89,6 @@ craft::ui::words! {
         only: "glyphcraftWeights.only" = "only this glyph";
         calculated: "glyphcraftWeights.calculated" = "calculated";
         drawn: "glyphcraftWeights.drawn" = "drawn";
-        /// Of a drawing no style is made of, in a font with styles.
-        drawn_only: "glyphcraftWeights.drawnOnly" = "drawn, becomes no file";
         draw_here: "glyphcraftWeights.drawHere" = "Draw it here";
         stem: "glyphcraftWeights.stem" = "Stem";
         left: "glyphcraftWeights.left" = "Left";
@@ -154,32 +160,15 @@ craft::ui::words! {
         again_alone: "glyphcraftWeights.againAlone" = "No other weight of this glyph is drawn.";
         again_apart: "glyphcraftWeights.againApart" = "The other weights do not blend with each other. Put those right first.";
         open_draw: "glyphcraftWeights.openDraw" = "Open it in Edit";
-        styles: "glyphcraftWeights.styles" = "Styles";
-        add_weight: "glyphcraftWeights.addWeight" = "Add a weight";
         heavier: "glyphcraftWeights.heavier" = "Heavier: {name}";
         lighter: "glyphcraftWeights.lighter" = "Lighter: {name}";
         /// Behind either of them, in a menu.
         with_sides: "glyphcraftWeights.withSides" = "{weight}, with the same side spaces";
-        /// The two ways a second drawing can begin.
-        sides_give: "glyphcraftWeights.sidesGive" = "Keep the widths";
-        sides_give_tip: "glyphcraftWeights.sidesGiveTip" = "Every glyph stays as wide as it is. Strokes take their room inside the glyph and beside it. A side that follows another glyph can end a few units off, and setting it right changes the width again.";
-        sides_stay: "glyphcraftWeights.sidesStay" = "Keep the side spaces";
-        sides_stay_tip: "glyphcraftWeights.sidesStayTip" = "Glyphs get as much wider or narrower as their strokes change";
         in_between: "glyphcraftWeights.inBetween" = "In between: {name}";
         /// The undo step of a weight that is added.
         add_step: "glyphcraftWeights.addStep" = "Add {name}";
         too_many: "glyphcraftWeights.tooMany" = "A second weight can be begun here for up to {count} glyphs";
-        one_weight: "glyphcraftWeights.oneWeight" = "This font has one drawing. A second one makes every weight between them.";
-        /// What a row of the list of styles is called for those who hear it.
-        style_row: "glyphcraftWeights.styleRow" = "Style {name}";
-        /// The undo step of a change to a style.
-        style_step: "glyphcraftWeights.styleStep" = "Change {name}";
-        style_name: "glyphcraftWeights.styleName" = "Name of the style";
-        style_number: "glyphcraftWeights.styleNumber" = "Weight number";
-        style_place: "glyphcraftWeights.stylePlace" = "Place on the axis";
-        number_range: "glyphcraftWeights.numberRange" = "The weight number is from 1 to 1000";
         place_taken: "glyphcraftWeights.placeTaken" = "Another style is at this place";
-        place_beyond: "glyphcraftWeights.placeBeyond" = "A calculated style lies between the drawings, from {low} to {high}";
         stem_of: "glyphcraftWeights.stemOf" = "Stem of {letter}";
         /// In the row of a style whose place is proposed: its stem now and there.
         stem_goes: "glyphcraftWeights.stemGoes" = "Stem {now} → {then}";
@@ -193,28 +182,12 @@ craft::ui::words! {
         steps_none: "glyphcraftWeights.stepsNone" = "This glyph has no even steps between the drawings";
         take_places: "glyphcraftWeights.takePlaces" = "Take these places";
         leave_places: "glyphcraftWeights.leavePlaces" = "Leave them as they are";
-        calculated_choice: "glyphcraftWeights.calculatedChoice" = "Calculated";
-        calculated_tip: "glyphcraftWeights.calculatedTip" = "From the drawings beside it";
-        drawn_choice: "glyphcraftWeights.drawnChoice" = "Drawn";
-        drawn_tip: "glyphcraftWeights.drawnTip" = "A drawing of its own, begun from the calculated one";
         start_stays: "glyphcraftWeights.startStays" = "The font starts from this drawing, so it stays";
-        end_stays: "glyphcraftWeights.endStays" = "It has no drawing on either side to be calculated from";
-        bold_button: "glyphcraftWeights.boldButton" = "Bold button";
-        bold_nothing: "glyphcraftWeights.boldNothing" = "Nothing";
-        /// In the row of a style: what the Bold button of an app gives.
-        bold_gives: "glyphcraftWeights.boldGives" = "Bold: {name}";
-        take_out: "glyphcraftWeights.takeOut" = "Take {name} out";
         /// Said when drawings went with a style or an axis, or a style is calculated from now on.
         gone_one: "glyphcraftWeights.goneOne" = "1 drawing of {weight} is gone. Undo brings it back.";
         gone_many: "glyphcraftWeights.goneMany" = "{count} drawings of {weight} are gone. Undo brings them back.";
         /// Instead of the names of more weights than fit there.
         gone_weights: "glyphcraftWeights.goneWeights" = "{count} weights";
-        axes: "glyphcraftWeights.axes" = "Axes";
-        axis_name: "glyphcraftWeights.axisName" = "Name of the axis";
-        axis_out: "glyphcraftWeights.axisOut" = "Take {axis} out, with its styles";
-        add_axis: "glyphcraftWeights.addAxis" = "Add an axis…";
-        axis_points: "glyphcraftWeights.axisPoints" = "Numbers along the axis…";
-        all_details: "glyphcraftWeights.allDetails" = "Every detail of the styles…";
     }
 }
 
@@ -233,11 +206,11 @@ const ZOOM: std::ops::RangeInclusive<f32> = 0.25..=20.0;
 /// What the middle shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
+    /// The screen: the lists, the map and the text in every master or style.
     #[default]
+    Masters,
     Letter,
     Word,
-    /// The list of styles.
-    Styles,
 }
 
 /// Which weights stand beside each other.
@@ -286,6 +259,8 @@ type Begun = (Arc<Font>, Arc<str>, String, Rc<Again>);
 /// The state of one instance of Weights.
 pub struct Weights {
     properties: Properties,
+    lists: Lists,
+    map: Map,
     pub mode: Mode,
     pan: Pan,
     /// How many times the usual size the letters have, and the mode that is for.
@@ -308,13 +283,8 @@ pub struct Weights {
     change: Option<Change>,
     links: Option<(Arc<Font>, Rc<Links>)>,
     family: Kept,
-    chosen: Option<Chosen>,
-    /// What becomes of the side spaces in a second drawing.
-    sides: Sides,
     /// Places for styles that wait to be taken.
     proposal: Option<Proposal>,
-    /// The list of styles scrolls to the chosen one.
-    follow: bool,
     faults: Faults,
     stems: Stems,
     /// How the drawing that doesn't blend begins again, for one state of the font, and its layer.
@@ -331,10 +301,12 @@ impl Default for Weights {
     fn default() -> Self {
         Weights {
             properties: Properties::default(),
-            mode: Mode::Letter,
+            lists: Lists::default(),
+            map: Map::default(),
+            mode: Mode::default(),
             pan: Pan::default(),
             zoom: 1.0,
-            zoom_of: Mode::Letter,
+            zoom_of: Mode::default(),
             show: Show::Drawings,
             all: false,
             text: None,
@@ -348,10 +320,7 @@ impl Default for Weights {
             change: None,
             links: None,
             family: Kept::default(),
-            chosen: None,
-            sides: Sides::Give,
             proposal: None,
-            follow: false,
             faults: Faults::default(),
             stems: Stems::default(),
             again: None,
@@ -413,6 +382,9 @@ impl Weights {
     fn hold_fault(&mut self, cx: &mut PlaceCx<'_>, name: &Arc<str>) {
         self.finish(cx);
         cx.hold(name);
+        if self.mode == Mode::Masters {
+            self.mode = Mode::Letter;
+        }
         self.show_fault(cx, name);
     }
 
@@ -446,24 +418,55 @@ impl Weights {
             let response = press(ui, rect, cx.slot.with(id), &text, true);
             ui.painter().rect_filled(rect, rect.height() / 2.0, colour.gamma_multiply(if response.hovered() { 0.28 } else { 0.16 }));
             say(ui, rect.center(), Align2::CENTER_CENTER, &text, bold(size::SMALL), colour);
-            if response.on_hover_text(tip.as_str()).clicked() {
+            if response.on_hover_text(format!("{}  {}", tip.as_str(), shortcut(ui.ctx(), "Tab"))).clicked() {
                 self.next_fault(cx, &list);
             }
         }
     }
 }
 
+impl Weights {
+    /// What Properties shows: the row that is selected at the left.
+    fn thing(&self, cx: &PlaceCx<'_>) -> Option<Thing> {
+        let font = &cx.view.doc.font;
+        match self.lists.tab {
+            Tab::Masters => Some(Thing::Master),
+            Tab::Styles => font.instances.get(self.lists.style).filter(|i| i.kind.is_none()).map(|_| Thing::Style(self.lists.style)),
+            Tab::Axes => font.axes.get(self.lists.axis).map(|_| Thing::Axis(self.lists.axis)),
+        }
+    }
+
+    /// Whether the masters are compatible, with what repairs them: under Properties in the right pane. Card W4 stands here;
+    /// until it does, these are the lists of the view of one glyph, and the places by the thickness of a stem.
+    fn compatibility(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<WeightsWords>();
+        if self.lists.tab == Tab::Styles {
+            let family = self.family(cx);
+            if let Some(style) = family.styles.iter().find(|style| style.instance == Some(self.lists.style)) {
+                inset(ui, gap::L, |ui| self.stem_controls(ui, cx, &family, style, &words));
+            }
+        }
+        self.repair_section(ui, cx, &words);
+        self.look_section(ui, cx, &words);
+    }
+}
+
 impl Place for Weights {
+    fn parts(&self, _: &PlaceCx<'_>) -> Parts {
+        // The screen has the axes on its map.
+        let views = self.mode != Mode::Masters;
+        Parts { options: views, weights: views, ..Parts::ALL }
+    }
+
     fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<WeightsWords>();
-        let modes = [(Mode::Letter, words.letter.as_str(), ""), (Mode::Word, words.word.as_str(), ""), (Mode::Styles, words.styles.as_str(), "")];
+        let modes = [(Mode::Masters, words.title.as_str(), ""), (Mode::Letter, words.letter.as_str(), ""), (Mode::Word, words.word.as_str(), "")];
         if let Some(mode) = kit::segments(ui, self.mode, &modes) {
             self.finish(cx);
             self.mode = mode;
         }
         let weights = &cx.view.doc.weights;
         let drawn = weights.iter().filter(|w| w.drawn.is_some()).count();
-        let single = weights.len() < 2;
         let axes = !cx.view.doc.font.axes.is_empty();
         let mut shows: Vec<(Show, &str, &str)> = vec![(Show::Drawings, words.drawings.as_str(), words.drawings_tip.as_str())];
         if weights.len() > drawn && self.mode == Mode::Letter {
@@ -473,7 +476,7 @@ impl Place for Weights {
             // A word stands in every weight anyway.
             shows = vec![(Show::Every, words.every.as_str(), "")];
         }
-        if drawn > 1 && axes && !self.shows_styles() {
+        if drawn > 1 && axes {
             shows.push((Show::Between, words.between.as_str(), words.between_tip.as_str()));
         }
         // What this view does not offer reads as its first choice.
@@ -489,11 +492,8 @@ impl Place for Weights {
         } else {
             self.style_here(ui, cx, &words);
         }
-        if self.shows_styles() || single {
-            self.add_button(ui, cx, &words);
-        }
         self.fault_buttons(ui, cx, &words);
-        if self.mode != Mode::Letter {
+        if self.mode == Mode::Word {
             let width = (ui.available_width() - gap::S).clamp(80.0, 260.0);
             let rect = ui.allocate_space(vec2(width, size::control())).1;
             let before = self.shown_word(cx);
@@ -506,6 +506,10 @@ impl Place for Weights {
     }
 
     fn left(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        if self.mode == Mode::Masters {
+            self.lists_pane(ui, cx);
+            return;
+        }
         let held = Arc::clone(&cx.focus.glyph);
         if let Some(name) = self.letters.show(ui, &cx.view, cx.ink, &held, None) {
             self.finish(cx);
@@ -526,37 +530,34 @@ impl Place for Weights {
         match self.mode {
             Mode::Letter => self.one_letter(ui, canvas, cx),
             Mode::Word => self.one_word(ui, canvas, cx),
-            Mode::Styles => {
-                let words = Env::of(ui).words::<WeightsWords>();
-                self.styles(ui, cx, &words);
-            }
+            Mode::Masters => self.screen(ui, cx),
         }
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        if self.shows_styles() {
-            let family = self.family(cx);
-            let thing = self.chosen(cx, &family).map_or(Thing::Master, Thing::Style);
-            if !self.properties.show_in_pane(ui, &mut Of::new(&thing), cx) {
-                let words = Env::of(ui).words::<WeightsWords>();
-                self.styles_pane(ui, cx, &words);
-            }
-        } else {
+        if self.mode != Mode::Masters {
             self.pane(ui, cx);
+            return;
         }
+        if let Some(thing) = self.thing(cx) {
+            self.properties.show_in_pane(ui, &mut Of::new(&thing), cx);
+        }
+        self.compatibility(ui, cx);
     }
 
     fn key(&mut self, _: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         if press.mods.command || press.mods.ctrl || press.mods.alt {
             return false;
         }
-        if !self.shows_styles() && self.pan.key(press) {
+        let lists = self.mode == Mode::Masters;
+        if !lists && self.pan.key(press) {
             return true;
         }
         let by = if matches!(press.key, Key::ArrowRight | Key::ArrowDown) { 1 } else { -1 };
         let along = matches!(press.key, Key::ArrowLeft | Key::ArrowRight);
         match press.key {
-            Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown if self.shows_styles() => self.step_style(cx, by),
+            Key::ArrowUp | Key::ArrowDown if lists => self.step_row(cx, by),
+            Key::ArrowLeft | Key::ArrowRight | Key::A | Key::Slash if lists => return false,
             Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown => {
                 if along == (self.mode == Mode::Letter) {
                     self.finish(cx);
@@ -592,7 +593,7 @@ impl Place for Weights {
                 cx.cancel();
                 self.settle();
             }
-            Key::Escape if self.shows_styles() && self.proposal.is_some() => self.proposal = None,
+            Key::Escape if lists && self.proposal.is_some() => self.proposal = None,
             Key::Escape if self.asked.is_some() => self.asked = None,
             _ => return false,
         }
@@ -603,14 +604,18 @@ impl Place for Weights {
         match at.get("view").and_then(Value::as_str) {
             Some("letter") => self.mode = Mode::Letter,
             Some("word") => self.mode = Mode::Word,
-            Some("styles") => self.mode = Mode::Styles,
-            _ => {}
+            Some(view) => {
+                if let Some(tab) = Tab::of(view) {
+                    (self.mode, self.lists.tab) = (Mode::Masters, tab);
+                }
+            }
+            None => {}
         }
         self.typing = None;
     }
 
     fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> bool {
-        let letters = !self.shows_styles();
+        let letters = self.mode != Mode::Masters;
         if letters {
             self.pan.ask(what);
         }
@@ -620,11 +625,11 @@ impl Place for Weights {
     /// Places that are only proposed go first; the font is as it was before them.
     fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
         self.check_proposal(cx);
-        !redo && self.shows_styles() && self.proposal.take().is_some()
+        !redo && self.mode == Mode::Masters && self.proposal.take().is_some()
     }
 
     fn undoes(&self) -> bool {
-        self.shows_styles() && self.proposal.is_some()
+        self.mode == Mode::Masters && self.proposal.is_some()
     }
 
     fn settle(&mut self) {
@@ -647,7 +652,7 @@ impl Place for Weights {
         let mode = match self.mode {
             Mode::Letter => "letter",
             Mode::Word => "word",
-            Mode::Styles => "styles",
+            Mode::Masters => self.lists.tab.id(),
         };
         let show = match self.show {
             Show::Drawings => "drawings",
@@ -663,11 +668,9 @@ impl Place for Weights {
 
     fn restore(&mut self, state: &Value) {
         let word = |key: &str| state.get(key).and_then(Value::as_str);
-        self.mode = match word("view") {
-            Some("word") => Mode::Word,
-            Some("styles") => Mode::Styles,
-            _ => Mode::Letter,
-        };
+        // The window opens with the lists, whichever view was left.
+        self.mode = Mode::Masters;
+        self.lists.tab = word("view").and_then(Tab::of).unwrap_or_default();
         self.show = match word("show") {
             Some("every") => Show::Every,
             Some("between") => Show::Between,

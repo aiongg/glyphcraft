@@ -8,8 +8,8 @@ use super::lay::Line;
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, bar, letter_area};
 use crate::places::PlaceCx;
-use crate::places::kit::panel::{IconButton, Number};
 use crate::places::kit::Icon;
+use crate::places::kit::panel::{IconButton, Number};
 use crate::places::shared::turned;
 
 craft::ui::words! {
@@ -20,7 +20,6 @@ craft::ui::words! {
         fit_glyph: "glyphcraftZoomBar.fitGlyph" = "Fit Glyph";
         fit_line: "glyphcraftZoomBar.fitLine" = "Fit Line";
         fit_all: "glyphcraftZoomBar.fitAll" = "Fit All Lines";
-        /// What Alt does to a click with Zoom, in the line at the bottom.
     }
 }
 
@@ -98,7 +97,6 @@ impl Tool for Hand {
             ui.ctx().request_repaint();
         }
     }
-
 
     fn cursor(&self, pointer: &Pointer, _: &Canvas) -> CursorIcon {
         match pointer.phase {

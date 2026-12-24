@@ -19,16 +19,18 @@ use crate::shell::dock::PanelId;
 use crate::shell::{every_weight, masters};
 
 pub const DEF: PanelDef =
-    PanelDef::new("edit.properties", |w| &w.edit_properties, |w| &w.edit_properties_for, "settings", Stands::Right, Body::Own(show)).replaces(&[
-        PanelId::GlyphMetrics,
-        PanelId::InfoBox,
-        PanelId::Stroke,
-        PanelId::Attributes,
-        PanelId::SmartComponent,
-        PanelId::AnchorContext,
-        PanelId::Selections,
-    ])
-    .menu(rows, picked);
+    PanelDef::new("edit.properties", |w| &w.edit_properties, |w| &w.edit_properties_for, "settings", Stands::Right, Body::Own(show))
+        .replaces(&[
+            PanelId::GlyphMetrics,
+            PanelId::InfoBox,
+            PanelId::Stroke,
+            PanelId::Attributes,
+            PanelId::SmartComponent,
+            PanelId::AnchorContext,
+            PanelId::Selections,
+            PanelId::Measurements,
+        ])
+        .menu(rows, picked);
 
 /// What the panel keeps from pass to pass.
 #[derive(Default)]

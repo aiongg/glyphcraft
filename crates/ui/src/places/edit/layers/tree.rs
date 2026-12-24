@@ -14,7 +14,7 @@ use super::{Layers, PaneWords, behind, is_special, is_version, name_of, shown};
 use crate::places::PlaceCx;
 use crate::places::edit::color::{ColorWords, Paint, name_of as color_name};
 use crate::places::kit::Icon;
-use crate::places::kit::panel::{self, Edge, LayerRow, LayerTurn};
+use crate::places::kit::panel::{self, Edge, HeadIcon, LayerRow, LayerTurn};
 use crate::places::shared::store::Drawn;
 use crate::places::tokens::{Look, part};
 
@@ -65,11 +65,24 @@ pub(super) struct Item {
     pub lock: Option<bool>,
     pub thumb: Thumb,
     pub renames: bool,
+    /// The name of the sign that lists the glyphs using a component, on the row of one.
+    pub users: Option<String>,
 }
 
 impl Item {
     fn new(key: Key, depth: usize, name: impl Into<String>) -> Item {
-        Item { key, depth, fold: None, name: name.into(), value: String::new(), eye: None, lock: None, thumb: Thumb::None, renames: false }
+        Item {
+            key,
+            depth,
+            fold: None,
+            name: name.into(),
+            value: String::new(),
+            eye: None,
+            lock: None,
+            thumb: Thumb::None,
+            renames: false,
+            users: None,
+        }
     }
 }
 
@@ -161,6 +174,9 @@ impl Layers {
             let mut item = Item::new(Key::Shape(layer.id.clone(), i), 1, name);
             item.lock = locked;
             item.renames = renames;
+            if let Shape::Component(c) = shape {
+                item.users = Some(format!("Show Glyphs Using {}", cx.view.doc.show(&c.glyph)));
+            }
             item.thumb = pictures.drawn.get(i).map_or(Thumb::None, |d| Thumb::Drawn(Rc::clone(d), None));
             out.push(item);
         }
@@ -206,7 +222,7 @@ impl Layers {
         for layer in versions(glyph, master) {
             let key = Key::Version(layer.id.clone());
             let name = name_of(layer);
-            let name = if name.is_empty() { words.version.as_str().replace("{number}", "?") } else { name.to_string() };
+            let name = if name.is_empty() { words.version.as_str().replace("{when}", "?") } else { name.to_string() };
             let mut item = Item::new(key.clone(), 0, name);
             item.fold = (!layer.shapes.is_empty()).then(|| self.open(&key));
             item.eye = Some(self.behind.compares(&layer.id));
@@ -413,6 +429,9 @@ impl Layers {
                 if let Some(on) = item.lock {
                     row = row.lock(on, if on { "Unlock Layer" } else { "Lock Layer" });
                 }
+                if let Some(name) = &item.users {
+                    row = row.icons(vec![HeadIcon::new("users", Icon::Grid, name)]);
+                }
                 if item.key == Key::Drawing {
                     row = row.export(true, "Exported");
                 }
@@ -458,13 +477,15 @@ impl Layers {
                     self.rename(cx, glyph, &key, &name, words);
                 }
                 LayerTurn::RenameEnd => self.renaming = None,
+                // An icon does what the row of the menu with its id does.
+                LayerTurn::Icon(id) => menus.push((key, id)),
             }
         }
         for (key, picked) in menus {
             self.row_picked(ui, cx, glyph, master, &key, picked, words);
         }
         if let Some((from, to, edge)) = drop {
-            self.drop_row(cx, glyph, master, &from, &to, edge, words);
+            self.drop_row(ui, cx, glyph, master, &from, &to, edge, words);
         }
     }
 

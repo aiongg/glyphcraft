@@ -125,7 +125,7 @@ fn click(t: &mut NativeApp, id: ViewportId, pos: Pos2) {
 /// the search opens it from the field, and the window waits until it closes.
 #[test]
 fn escape_and_the_key_of_the_search_in_a_field_of_a_window_beside_the_font() {
-    for (command, field) in [("font.info", "Search all fields"), ("dialog.actions", "Search Actions")] {
+    for (command, field) in [("font.info", "Find field"), ("dialog.actions", "Search Actions")] {
         let mut t = NativeApp::places();
         let window = opened(&mut t, command, json!({}));
         let at = middle(&t, window, field);

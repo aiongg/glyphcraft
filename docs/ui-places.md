@@ -35,21 +35,25 @@ parameter or setting is found without further work.
 
 ## Font Info
 
-`font.info` (Cmd I) opens a window that stays beside the work (`info/window.rs`). At the left are a search over every field and
-the pages; a mark stands at a page with something open.
+`font.info` (Cmd I) opens a window that stays beside the work (`info/window.rs`): the one place for names, credits and line
+spacing. At the left are a search over every field and the pages; a sign stands at a page with something open.
 
 | Page | Holds |
 |---|---|
-| Names, Credits, Lines | the names, the credits and license, the line spacing (`release::Pages`) |
-| Files | every style with the check that makes it a file (`release::files::exports_check`), and the names in its file |
-| Font | units, grid, steps of the arrows, naming, placing of components, file format |
-| Notes | the note of the font |
-| More | every other field and parameter of the font, of a weight or a style, or of all of them; under what is set, all that can be added |
+| Font | units, Scale Font, grid, naming, placing of components, steps of the arrows, file format |
+| Names | the family and the styles, in every language, and which style is the bold or the italic one of which |
+| Credits | who made the font, its version, its license, embedding |
+| Line spacing | the room of a line for every kind of program, and where Windows cuts glyphs off |
+| Files | the names in the file of every style |
+| Note | the note of the font |
+| All parameters | every other field and parameter of the font, of a master or a style, or of all of them, and a list that adds one |
 
-- `font.info {key}` goes to a field, `{page, scope, target}` to the details of a weight or style, `{field}` to what a check
-  names. A new parameter or field of the engine appears on More and in both searches by itself. One with a place on a page of
-  its own needs a row in `OWN` (`info/mod.rs`) and `Fields::reach` where it is drawn.
-- A page runs its commands through `release::parts::Fields`, so that a refusal stands at its field.
+- `font.info {key}` goes to a field, `{page, scope, target}` to the parameters of a master or style, `{field}` to what a check
+  names, `{find}` searches. A new parameter or field of the engine appears on All parameters and in both searches by itself.
+  One with a place on a page of its own needs a row in `OWN` (`info/mod.rs`), and its key in the calls of `info::fields::Fields`
+  where it is drawn. The way to a parameter the font lacks leads to a button that adds it.
+- A page is made of sections of the kit. `Fields` draws a control of the kit with the key of its field and runs its commands, so
+  that a refusal stands at the field; `Fields::unfold` opens the section one is led into.
 - The content is a value of the first slot, like a place that is not in the bar: `cx.ask` and `cx.go` work in it.
 - The panel with tabs opens for `tab: masters`, `exports` and `features`, and from Window › More. It alone has the order of
   parameters, copying and pasting of rows, and As Exported.
@@ -64,7 +68,7 @@ the pages; a mark stands at a page with something open.
 |---|---|
 | `options`, `left`, `middle`, `right` | what stands in the options row, the panes and the middle; `parts` turns them off |
 | `right_panel` | the least width of a right pane that is one panel with a bottom row and scrolls by itself, as in Export |
-| `weight_cluster` | glyphs that stand on each other, drawn at each weight in the row instead of the letters |
+| `weight_cluster` | glyphs that stand on each other, drawn at each stop of every axis instead of the letters |
 | `has_foot`, `foot` | the row at the bottom of the window; without them it is not there |
 | `key` | what a plain key does here. Name the key in the tooltip of the control that does the same, or in its row of a menu |
 | `open` | going to a thing of this place, from `cx.go("edit", json!({"tool": "space", "glyph": "n", "side": "left"}))` |
@@ -218,8 +222,12 @@ the ranking by speakers are the owner's decision; keep them.
   letters there are change, not when a value does: a row must not leave from under the cell one types in.
 - **What is typed in a cell** belongs to the letters it was begun for (`Writing::names`). The press that ends the typing may
   already choose another letter.
-- **Rules** (`glyphs/rules.rs`) are the engine's `RuleTree`. They narrow whatever set shows (`Showing::rules`). Empty and
-  Changed since have no property of the engine and are kept as rules in its rule language. Empty means still to be drawn:
+- **The dialogs** (`glyphs/dialog.rs`): Add Glyphs, New Smart Set and Rename Glyphs. One is open at a time (`Glyphs::open`).
+  Its body may run twice in a pass, so it gives back what was pressed and changes nothing itself. A set or new names wait
+  for the engine's answer: the dialog closes with it, or says why not. `{"add": true}`, `"languages"` or `"sets"` opens Add
+  Glyphs from another place.
+- **Rules** (`glyphs/rules.rs`) are the engine's `RuleTree` and make a set of one's own that fills itself. Empty, Changed
+  since and Width have no property of the engine and are kept as rules in its rule language. Empty means still to be drawn:
   it leaves out what is meant to be blank (`isBlank` there, `glyphdata::is_blank` for a character), as Checks and Export do.
 - **Sets together** (`Showing::also`): sets of one group of the left pane add up, groups narrow each other (`Set::group`).
 - **What looks at every letter** (sets that fill themselves, letters out of step) waits while a button of the pointer is down.
@@ -262,9 +270,10 @@ the ranking by speakers are the owner's decision; keep them.
   that are not typed by themselves, such as the dots of a letter, are not asked for in such a font.
 - **Drawn** counts letters with something in them, and blanks such as the space once they are there. Of a set whose script
   the font is not made for, only the letters of that script count, not the figures and signs it shares with others.
-- **"Missing for languages"** counts what the followed languages lack, and shows once there is such a language.
+- **"Missing"** under Status counts what the followed languages lack. In the grid the missing letters are a group of their own:
+  before "Present" when one language or set shows, else after the last group. A plus adds one letter or the whole group.
 - **Spaces and joiners** are letters of the lists (`Kind::Blank` in `shared/order.rs`), with a bracket drawn by
-  `shared/cell.rs`. What looks at shapes goes through `Order::letters`, which leaves them out: All letters in Batch Edit, the
+  `shared/cell.rs`. What looks at shapes goes through `Order::letters`, which leaves them out: All glyphs in Batch Edit, the
   effects of Proof. The lists of letters without a kerning group leave them out too.
 - **A new letter that joins** brings the forms Unicode's joining type asks for (`engine::joined_letters`): initial, medial and
   final, only a final one for a letter such as reh, none for hamza. It holds for typed letters, languages and lists of one's
@@ -273,11 +282,11 @@ the ranking by speakers are the owner's decision; keep them.
   without dots and its dots, by a list of our own, because Unicode has no decomposition for them; what lacks a part is to be
   drawn. The features `init`, `medi`, `fina` lead to the new forms in the same undo step (`joins` of `glyph.addGlyphs`).
 - **A letter the font's rules put together** (`ccmp` replaces it by a letter without dots and the dots) comes alone, under the
-  name and with the parts of the rule, and the page says so: forms of its own would never be reached.
+  name and with the parts of the rule: forms of its own would never be reached.
 - **Ranges** are two code points or two letters or figures of one kind: `U+1E00-1EFF`, `A-Z`, `а-я`, `0-9`, `A-Za-z`.
 - **Adding** is one `glyph.addGlyphs`: `Plan` in `glyphs/data.rs` puts parts before what is built from them and counts both
-  kinds for the button.
-- **`f_i` and `f_l`** typed on the page that adds letters propose `fi` and `fl` first, built from the same letters: only under
+  kinds for the dialog.
+- **`f_i` and `f_l`** typed in Add Glyphs propose `fi` and `fl` first, built from the same letters: only under
   those names the generated `liga` takes them. The joined name stands beside, left out until one presses it.
 - **In Start** a language also brings its marks, figures, punctuation and the space (`ready_letters::of_language`), so its
   number is larger there than in Glyphs, which counts letters.

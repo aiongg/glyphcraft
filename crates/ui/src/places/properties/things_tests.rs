@@ -299,3 +299,33 @@ fn the_values_of_the_master_in_use() {
     assert!(height(&t, 0).0 > 480.0);
     assert_eq!(steps(&t), before + 3);
 }
+
+/// The menu of Properties stores what is selected under a name, selects it again and deletes it.
+#[test]
+fn a_selection_is_stored_recalled_and_deleted_in_the_menu() {
+    let mut t = edit("n");
+    let corners = Selection::from_items([Item::Point(0, 0), Item::Point(0, 2)]);
+    hold(&mut t, [Item::Point(0, 0), Item::Point(0, 2)]);
+    tap(&mut t, "Panel Menu");
+    press(&mut t, "Store Selection");
+    t.ok("ui.dialog.confirm", json!({}));
+    t.frames(4);
+    hold(&mut t, []);
+
+    // The first row with the name selects, the last one deletes.
+    let row = |t: &mut TestApp, last: bool| {
+        tap(t, "Panel Menu");
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let mut rows = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Selection 1");
+        let found = if last { rows.next_back() } else { rows.next() };
+        let id = found.unwrap_or_else(|| panic!("no stored selection in {all}"))["id"].clone();
+        t.ok("ui.click", json!({"element": id}));
+        t.frames(4);
+    };
+    row(&mut t, false);
+    assert_eq!(t.app.tools.selection.points, corners.points);
+    let before = steps(&t);
+    row(&mut t, true);
+    let stored = t.app.session.query("edit.getStoredSelections", &json!({"glyph": "n"})).unwrap();
+    assert_eq!((stored["selections"].as_array().map(Vec::len), steps(&t)), (Some(0), before + 1));
+}

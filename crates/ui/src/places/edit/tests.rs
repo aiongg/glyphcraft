@@ -1547,6 +1547,26 @@ fn only_a_selected_anchor_has_the_color_of_the_selection() {
     assert!(has("bottom", look.quiet) && !has("bottom", look.hold), "the other one");
 }
 
+/// The bar of Rapid Pen has the kind of the next node: chosen it stays, and a held key shows its own as long as it is down.
+#[test]
+fn the_bar_shows_the_node_the_next_click_adds() {
+    let mut t = edit();
+    go(&mut t, json!({"place": "edit", "tool": "rapid"}));
+    let on = |t: &mut TestApp| -> Vec<String> {
+        let all = t.ok("ui.elements", json!({"limit": 1000}));
+        let names = ["Curve", "Corner", "Line then curve"];
+        let shown = all["elements"].as_array().unwrap().iter().filter(|e| e["toggled"] == true || e["selected"] == true);
+        shown.filter_map(|e| e["label"].as_str()).filter(|name| names.contains(name)).map(str::to_string).collect()
+    };
+    assert_eq!(on(&mut t), ["Curve"]);
+    press(&mut t, "Corner");
+    assert_eq!(on(&mut t), ["Corner"]);
+    go(&mut t, json!({"place": "edit", "tool": "pen"}));
+    go(&mut t, json!({"place": "edit", "tool": "rapid"}));
+    assert_eq!(on(&mut t), ["Corner"], "it stays");
+    assert_eq!(t.app.tools.options.rapid.held(glyphcraft_tools::Modifiers::CMD.with_alt()), glyphcraft_tools::rapid::RapidMode::Tangent);
+}
+
 /// The canvas that draws the held letter covers the paper: the others are painted on it, once.
 #[test]
 fn the_other_letters_show_while_one_is_drawn() {

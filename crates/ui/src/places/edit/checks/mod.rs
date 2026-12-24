@@ -29,6 +29,7 @@ pub mod found;
 mod list;
 mod plain;
 pub mod repairs;
+pub mod unattached;
 
 use std::rc::Rc;
 use std::sync::Arc;

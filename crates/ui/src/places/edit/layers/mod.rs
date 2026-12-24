@@ -50,34 +50,36 @@ pub(super) const SAVED: &str = "saved";
 craft::ui::words! {
     /// The words of the Layers panel of Edit.
     pub struct PaneWords {
-        version: "glyphcraftCanvasLayers.version" = "Version {number}",
-        layer: "glyphcraftCanvasLayers.layer" = "Layer {number}",
-        path: "glyphcraftCanvasLayers.path" = "Path {number}",
-        image: "glyphcraftCanvasLayers.image" = "Image",
-        background: "glyphcraftCanvasLayers.sketch" = "Background",
-        outline: "glyphcraftCanvasLayers.outline" = "Outline",
-        picture: "glyphcraftCanvasLayers.picture" = "Picture",
-        color: "glyphcraftCanvasLayers.color" = "Color",
-        between: "glyphcraftCanvasLayers.between" = "Intermediate: {where}",
-        alternate: "glyphcraftCanvasLayers.alternate" = "Range: {where}",
-        add_between: "glyphcraftCanvasLayers.addBetween" = "Add Intermediate Layer",
-        add_alternate: "glyphcraftCanvasLayers.addAlternate" = "Add Range Layer\u{2026}",
-        from: "glyphcraftCanvasLayers.from" = "From",
-        to: "glyphcraftCanvasLayers.to" = "To",
-        from_on: "glyphcraftCanvasLayers.fromOn" = "From: {axis}",
-        to_on: "glyphcraftCanvasLayers.toOn" = "To: {axis}",
-        place_on: "glyphcraftCanvasLayers.placeOn" = "Place: {axis}",
-        no_number: "glyphcraftCanvasLayers.noNumber" = "Not a number: {text}",
-        reversed: "glyphcraftCanvasLayers.reversed" = "From is above To",
-        outside: "glyphcraftCanvasLayers.outside" = "Outside {ends}",
-        to_version: "glyphcraftCanvasLayers.toVersion" = "Turn into Version",
-        use_letter: "glyphcraftCanvasLayers.useLetter" = "Move to Top",
-        use_points: "glyphcraftCanvasLayers.usePoints" = "Use {count} Nodes",
-        use_point: "glyphcraftCanvasLayers.usePoint" = "Use 1 Node",
-        saved: "glyphcraftCanvasLayers.saved" = "Last Saved",
-        as_opened: "glyphcraftCanvasLayers.asOpened" = "As Opened",
-        full: "glyphcraftCanvasLayers.full" = "Background is full",
-        unreadable: "glyphcraftCanvasLayers.unreadable" = "cannot be read",
+        version: "glyphcraftCanvasLayers.version" = "Version {when}";
+        layer: "glyphcraftCanvasLayers.layer" = "Layer {number}";
+        path: "glyphcraftCanvasLayers.path" = "Path {number}";
+        image: "glyphcraftCanvasLayers.image" = "Image";
+        background: "glyphcraftCanvasLayers.sketch" = "Background";
+        outline: "glyphcraftCanvasLayers.outline" = "Outline";
+        picture: "glyphcraftCanvasLayers.picture" = "Picture";
+        color: "glyphcraftCanvasLayers.color" = "Color";
+        between: "glyphcraftCanvasLayers.between" = "Intermediate: {where}";
+        alternate: "glyphcraftCanvasLayers.alternate" = "Range: {where}";
+        /// A range layer whose range has no ends yet.
+        to_alternate: "glyphcraftCanvasLayers.toAlternate" = "Range";
+        add_between: "glyphcraftCanvasLayers.addBetween" = "Add Intermediate Layer";
+        add_alternate: "glyphcraftCanvasLayers.addAlternate" = "Add Range Layer\u{2026}";
+        from: "glyphcraftCanvasLayers.from" = "From";
+        to: "glyphcraftCanvasLayers.to" = "To";
+        from_on: "glyphcraftCanvasLayers.fromOn" = "From: {axis}";
+        to_on: "glyphcraftCanvasLayers.toOn" = "To: {axis}";
+        place_on: "glyphcraftCanvasLayers.placeOn" = "Place: {axis}";
+        no_number: "glyphcraftCanvasLayers.noNumber" = "Not a number: {text}";
+        reversed: "glyphcraftCanvasLayers.reversed" = "From is above To";
+        outside: "glyphcraftCanvasLayers.outside" = "Outside {ends}";
+        to_version: "glyphcraftCanvasLayers.toVersion" = "Turn into Version";
+        use_letter: "glyphcraftCanvasLayers.useLetter" = "Move to Top";
+        use_points: "glyphcraftCanvasLayers.usePoints" = "Use {count} Nodes";
+        use_point: "glyphcraftCanvasLayers.usePoint" = "Use 1 Node";
+        saved: "glyphcraftCanvasLayers.saved" = "Last Saved";
+        as_opened: "glyphcraftCanvasLayers.asOpened" = "As Opened";
+        full: "glyphcraftCanvasLayers.full" = "Background is full";
+        unreadable: "glyphcraftCanvasLayers.unreadable" = "cannot be read";
     }
 }
 

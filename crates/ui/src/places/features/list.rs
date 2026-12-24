@@ -1,31 +1,33 @@
-//! The left pane of Features.
+//! The left pane of Features (card F2).
 
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use craft::ui::runtime::env::Env;
-use egui::{Align2, CursorIcon, Id, PointerButton, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use egui::{CursorIcon, PointerButton, Rect, Sense, Stroke, Ui, Vec2, vec2};
+use glyphcraft_model::Features;
 use serde_json::{Value, json};
 
-use super::arrange::{Act, PaneWords, READY};
+use super::arrange::{Act, PaneWords, SUGGESTED, section};
 use super::files::{Known, unnamed};
 use super::line::try_features;
-use super::{FeaturesPlace, FeaturesWords, Ready, fill};
+use super::{FeaturesPlace, FeaturesWords, Ready, picture};
 use crate::app::models::font_features::{EntryRow, FeaturesModel};
-use crate::places::kit::{self, Icon, lay_line, press_on, say};
-use crate::places::proof::effects;
-use crate::places::proof::pane::{TRACK, example, track};
-use crate::places::tokens::{Look, bold, font, gap, size};
-use crate::places::{PlaceCx, inset};
+use crate::places::PlaceCx;
+use crate::places::kit::panel::{self, HeadIcon, MenuRow, Row, RowTurn, Section};
+use crate::places::kit::{self, Icon};
+use crate::places::proof::effects::{self, Sample};
+use crate::places::shared::order::Order;
+use crate::places::tokens::{Look, part};
 use crate::shell::font_info_tabs::{EntryKey, EntryKind};
 
-/// The rows of a feature, of other entries, and of a title.
-const ROW: f32 = 54.0;
-const LOW: f32 = 32.0;
-const HEAD: f32 = 36.0;
-/// The letters of an example.
-const LETTERS: f32 = 24.0;
+/// The room of the picture of a feature, the size of its glyphs, and the room its grip has in the row, which other
+/// pictures keep free.
+const PICTURE: f32 = 34.0;
+const GLYPHS: f32 = 18.0;
+const GRIP: f32 = 16.0;
 /// How near the edge of the list dragged rows move it, and by how much in a pass.
 const EDGE: f32 = 24.0;
 const PULL: f32 = 8.0;
@@ -37,15 +39,29 @@ struct Group<'a> {
     shown: Vec<usize>,
 }
 
-/// The title over a group.
-struct Head<'a> {
-    id: &'static str,
-    title: &'a str,
-    count: usize,
-    /// The kind its plus adds, and what the plus is called.
-    plus: Option<(EntryKind, &'a str)>,
-    /// How many entries are out of date, and what a press on the number is called.
-    due: Option<(usize, &'a str)>,
+/// How many glyphs the lists have, by their names, for the code and the glyphs they were counted with.
+#[derive(Default)]
+pub struct Counts {
+    of: Option<(Arc<Features>, Rc<Order>)>,
+    by: HashMap<String, Option<usize>>,
+}
+
+impl Counts {
+    /// The number of the list `name`; `None` for one that cannot be read.
+    fn of(&mut self, name: &str, cx: &mut PlaceCx<'_>) -> Option<usize> {
+        let doc = &cx.view.doc;
+        if !self.of.as_ref().is_some_and(|(features, order)| Arc::ptr_eq(features, &doc.font.features) && Rc::ptr_eq(order, &doc.order)) {
+            self.of = Some((Arc::clone(&doc.font.features), Rc::clone(&doc.order)));
+            self.by.clear();
+        }
+        if let Some(count) = self.by.get(name) {
+            return *count;
+        }
+        let reply = cx.query("font.features.previewName", &json!({ "name": format!("@{name}") })).ok();
+        let count = reply.and_then(|reply| reply.get("glyphs").and_then(Value::as_array).map(Vec::len));
+        self.by.insert(name.to_string(), count);
+        count
+    }
 }
 
 impl FeaturesPlace {
@@ -58,22 +74,45 @@ impl FeaturesPlace {
             ui.ctx().request_repaint();
         }
         self.read_ready(cx);
+        self.suggested.step();
         self.check_edit(&model);
         if let Some(wait) = self.pane.due.step(cx) {
             ui.ctx().request_repaint_after(Duration::try_from_secs_f64(wait).unwrap_or_default());
         }
         let room = ui.interact(ui.max_rect(), cx.slot.with("features pane"), Sense::hover());
-        ui.add_space(gap::M);
-        inset(ui, gap::M, |ui| self.top(ui, cx, &pane_words));
-        ui.add_space(gap::XS);
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
         let mut acts = Vec::new();
-        egui::ScrollArea::vertical().id_salt("features").auto_shrink([false, false]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
-            inset(ui, gap::S, |ui| {
+        let more = [
+            MenuRow::new("import", pane_words.import.as_str()),
+            MenuRow::new("export", pane_words.export.as_str()),
+            MenuRow::new("update", pane_words.update_all.as_str()),
+            MenuRow::Line,
+            MenuRow::new("paste", pane_words.paste.as_str()),
+            MenuRow::new("find", pane_words.find.as_str()).key("/"),
+        ];
+        let (_, picked) = panel::tabs(ui, cx.slot.with("features tabs"), &[words.title.as_str()], 0, (pane_words.more.as_str(), &more));
+        acts.extend(picked.map(Act::More));
+        let none = self.chosen(&model).is_empty();
+        let ((), pressed) = panel::body_and_foot(
+            ui,
+            "features",
+            |ui| {
+                self.find_field(ui, cx, &pane_words);
                 self.groups(ui, &model, cx, (&words, &pane_words), &mut acts);
-                ui.add_space(gap::L);
-            });
-        });
+            },
+            |ui| {
+                let left = vec![
+                    HeadIcon::new("add", Icon::Plus, pane_words.add.as_str()).key("A"),
+                    HeadIcon::new("update", Icon::Refresh, pane_words.update_all.as_str()),
+                ];
+                panel::foot(ui, left, vec![HeadIcon::new("remove", Icon::Trash, pane_words.remove.as_str()).off(none)])
+            },
+        );
+        acts.extend(pressed.map(|id| match id {
+            "add" => Act::New(EntryKind::Feature),
+            "remove" => Act::Remove,
+            _ => Act::More(id),
+        }));
         self.pane.reveal = None;
         self.pane.ask_menu = false;
         for act in acts {
@@ -86,161 +125,143 @@ impl FeaturesPlace {
         self.entry_menu(ui, &room, &model, cx, &pane_words);
     }
 
-    /// The search, and what concerns all of the code.
-    fn top(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &PaneWords) {
-        let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
-        let end = rect.right() - size::icon_button();
-        let field = Rect::from_min_max(rect.min, pos2(end - gap::XS, rect.bottom()));
-        let typed = kit::find(ui, field, cx.slot.with("features find"), words.find.as_str(), &mut self.pane.find, self.pane.wish > 0);
-        self.pane.wish = if typed.has_focus { 0 } else { self.pane.wish.saturating_sub(1) };
-        let button = Rect::from_min_max(pos2(end, rect.top()), rect.max);
-        kit::part(ui, button, "features more", egui::Layout::left_to_right(egui::Align::Center), |ui| Self::more(ui, cx, words));
+    /// The search, while one looks for something.
+    fn find_field(&mut self, ui: &mut Ui, cx: &PlaceCx<'_>, words: &PaneWords) {
+        if !self.pane.finding && !self.pane.searching() {
+            return;
+        }
+        ui.add_space(part::M);
+        Section::bare(ui, "features.find", |ui| {
+            let rect = panel::one(ui);
+            let typed = kit::find(ui, rect, cx.slot.with("features find"), words.find.as_str(), &mut self.pane.find, self.pane.wish > 0);
+            self.pane.wish = if typed.has_focus { 0 } else { self.pane.wish.saturating_sub(1) };
+            self.pane.finding = typed.has_focus || self.pane.wish > 0;
+        });
     }
 
-    /// The groups with their titles, then what the font can have.
-    fn groups(&self, ui: &mut Ui, model: &FeaturesModel, cx: &PlaceCx<'_>, (words, pane_words): (&FeaturesWords, &PaneWords), acts: &mut Vec<Act>) {
-        let searching = self.pane.searching();
-        let due = self.pane.due.list().len();
-        let mut found = false;
-        let heads = [
-            (EntryKind::Feature, words.in_font.as_str(), words.add.as_str()),
-            (EntryKind::Prefix, words.shared.as_str(), pane_words.add_shared.as_str()),
-            (EntryKind::Class, words.lists.as_str(), pane_words.add_list.as_str()),
-        ];
-        for (kind, title, plus) in heads {
-            let feature = kind == EntryKind::Feature;
+    /// The features, then what the font is ready for, the lists of glyphs and the shared code.
+    fn groups(
+        &mut self,
+        ui: &mut Ui,
+        model: &FeaturesModel,
+        cx: &mut PlaceCx<'_>,
+        (words, pane_words): (&FeaturesWords, &PaneWords),
+        acts: &mut Vec<Act>,
+    ) {
+        let group = |kind: EntryKind, cx: &PlaceCx<'_>, place: &FeaturesPlace| {
             let entries = model.groups.iter().find(|g| g.kind == kind).map(|g| g.entries.as_slice()).unwrap_or_default();
-            let shown: Vec<usize> =
-                entries.iter().enumerate().filter(|(i, row)| self.finds_entry(kind, row, *i, cx, words)).map(|(i, _)| i).collect();
-            let filed = if feature { self.files.list.len() } else { 0 };
-            let some_filed = feature && self.files.list.iter().any(|f| self.pane.finds(&[f.tag.as_str(), effects::name(&f.tag)]));
-            if searching && shown.is_empty() && !some_filed {
-                continue;
+            let shown = entries.iter().enumerate().filter(|(i, row)| place.finds_entry(kind, row, *i, cx, words)).map(|(i, _)| i).collect();
+            Group { kind, entries, shown }
+        };
+        let features = group(EntryKind::Feature, cx, self);
+        let mut found = !features.shown.is_empty();
+        Section::bare(ui, "features.rows", |ui| {
+            panel::list(ui, |ui| {
+                self.group(ui, &features, model, cx, (words, pane_words), acts);
+                found |= self.filed_rows(ui, cx, words, acts);
+            });
+            match self.files.known {
+                Known::Waits => panel::empty(ui, pane_words.reading.as_str()),
+                Known::Failed => panel::empty(ui, pane_words.not_read.as_str()),
+                Known::All if features.entries.is_empty() && self.files.list.is_empty() => panel::empty(ui, pane_words.none.as_str()),
+                Known::All => {}
             }
-            found = true;
-            let due = (feature && due > 0).then_some((due, pane_words.update_all.as_str()));
-            self.head(ui, &Head { id: kind.name(), title, count: entries.len() + filed, plus: Some((kind, plus)), due }, acts);
-            if !self.pane.open(kind.name()) {
-                continue;
-            }
-            self.group(ui, &Group { kind, entries, shown }, model, cx, (words, pane_words), acts);
-            if feature {
-                self.filed_rows(ui, cx, words, acts);
-                let says = match self.files.known {
-                    Known::Waits => pane_words.reading.as_str(),
-                    Known::Failed => pane_words.not_read.as_str(),
-                    Known::All if entries.is_empty() && filed == 0 => pane_words.none.as_str(),
-                    Known::All => continue,
-                };
-                note(ui, says);
+        });
+        found |= self.suggestions(ui, cx, pane_words, acts);
+        let searching = self.pane.searching();
+        for (kind, title, plus) in [
+            (EntryKind::Class, pane_words.lists.as_str(), pane_words.add_list.as_str()),
+            (EntryKind::Prefix, pane_words.shared.as_str(), pane_words.add_shared.as_str()),
+        ] {
+            let group = group(kind, cx, self);
+            found |= !group.shown.is_empty();
+            let empty = group.shown.is_empty();
+            let added = under(ui, cx, (section(kind).unwrap_or_default(), title), Some(plus), (searching, empty), |ui, cx| {
+                panel::list(ui, |ui| self.group(ui, &group, model, cx, (words, pane_words), acts));
+            });
+            if added {
+                acts.push(Act::New(kind));
             }
         }
+        if !found && searching {
+            Section::bare(ui, "features.nothing", |ui| panel::empty(ui, pane_words.nothing.as_str()));
+        }
+    }
+
+    /// The features the font has the glyphs for and does not have; whether there are any.
+    fn suggestions(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &PaneWords, acts: &mut Vec<Act>) -> bool {
         // What a file holds is not offered a second time, and nothing is while that is not known.
         let ready = self.ready.as_ref().filter(|_| self.files.known == Known::All).map(|r| r.list.as_slice()).unwrap_or_default();
         let ready: Vec<&(String, String)> =
             ready.iter().filter(|(tag, name)| self.files.of(tag).is_none() && self.pane.finds(&[tag.as_str(), name.as_str()])).collect();
-        if !ready.is_empty() {
-            found = true;
-            self.head(ui, &Head { id: READY, title: words.ready.as_str(), count: ready.len(), plus: None, due: None }, acts);
-            if self.pane.open(READY) {
-                for (tag, name) in ready {
-                    if kit::row(ui, Some(Icon::Plus), name, tag, false).clicked() {
+        if ready.is_empty() {
+            return false;
+        }
+        let searching = self.pane.searching();
+        under(ui, cx, (SUGGESTED, words.suggested.as_str()), None, (searching, false), |ui, cx| {
+            let look = Look::of(ui);
+            panel::list(ui, |ui| {
+                for (tag, name) in &ready {
+                    let forms = self.suggested.of(tag);
+                    let count = forms.map(|forms| forms.count.to_string()).unwrap_or_default();
+                    let paint = |ui: &Ui, rect: Rect| {
+                        if let Some(forms) = forms {
+                            picture::small(ui, right_of(rect), (&cx.view, cx.ink), &forms.few, GLYPHS, look.between);
+                        }
+                    };
+                    let row = Row::new(("suggested", tag), name).quiet(&count).paint(GRIP + PICTURE, &paint);
+                    let row = if ui.rect_contains_pointer(next_row(ui)) {
+                        row.icons(vec![HeadIcon::new("add", Icon::Plus, words.add_this.as_str())])
+                    } else {
+                        row.sign(Icon::Plus, look.icon, words.add_this.as_str())
+                    };
+                    if row.show(ui).1.is_some() {
                         acts.push(Act::Add(tag.clone()));
                     }
                 }
-            }
-        }
-        if !found {
-            note(ui, pane_words.nothing.as_str());
-        }
-    }
-
-    /// The title over a group, which folds it, with its plus at the end.
-    fn head(&self, ui: &mut Ui, head: &Head<'_>, acts: &mut Vec<Act>) {
-        let look = Look::of(ui);
-        let rect = ui.allocate_space(vec2(ui.available_width(), size::row(HEAD))).1;
-        let (high, base) = (size::control(), ui.scope_id().with(("head", head.id)));
-        let top = rect.bottom() - high;
-        let y = rect.bottom() - high / 2.0;
-        let mut end = rect.right();
-        if let Some((kind, name)) = head.plus {
-            let at = Rect::from_min_max(pos2(end - size::icon_button(), top), pos2(end, rect.bottom()));
-            if small(ui, at, base.with("plus"), (Icon::Plus, "", look.icon), name).clicked() {
-                acts.push(Act::New(kind));
-            }
-            end = at.left();
-        }
-        if let Some((count, name)) = head.due {
-            let text = count.to_string();
-            let wide = kit::mark_width(ui, &text) + 2.0 * gap::XS;
-            let at = Rect::from_min_max(pos2(end - wide, top), pos2(end, rect.bottom()));
-            if small(ui, at, base.with("due"), (Icon::Refresh, text.as_str(), look.warn), name).clicked() {
-                acts.push(Act::Update);
-            }
-            end = at.left();
-        }
-        let area = Rect::from_min_max(pos2(rect.left(), top), pos2(end, rect.bottom()));
-        let open = self.pane.open(head.id);
-        let response = press_on(ui, area, base, head.title, true, open);
-        kit::controls::focus_ring(ui, &response, area, look);
-        let left = rect.left() + gap::S;
-        let room = (end - left - gap::XS).max(0.0);
-        let wide = kit::lay(ui.painter(), head.title, bold(size::TEXT), look.text).size().x;
-        lay_line(ui, pos2(left, y), head.title, bold(size::TEXT), look.text, room);
-        let count = head.count.to_string();
-        if head.count > 0 && wide + gap::S + kit::lay(ui.painter(), &count, font(size::SMALL), look.quiet).size().x <= room {
-            say(ui, pos2(left + wide + gap::S, y), Align2::LEFT_CENTER, &count, font(size::SMALL), look.quiet);
-        }
-        if response.hovered() || response.has_focus() || !open {
-            let at = Rect::from_center_size(pos2(rect.left(), y), egui::Vec2::splat(size::icon()));
-            kit::icon::paint(ui.painter(), at, if open { Icon::Down } else { Icon::Fold }, size::icon(), look.quiet);
-        }
-        if response.clicked() {
-            acts.push(Act::Fold(head.id));
-        }
+            });
+        });
+        true
     }
 
     /// The entries of one kind, and the line where dragged ones land.
     fn group(
-        &self,
+        &mut self,
         ui: &mut Ui,
         group: &Group<'_>,
         model: &FeaturesModel,
-        cx: &PlaceCx<'_>,
+        cx: &mut PlaceCx<'_>,
         (words, pane_words): (&FeaturesWords, &PaneWords),
         acts: &mut Vec<Act>,
     ) {
         let kind = group.kind;
-        let feature = kind == EntryKind::Feature;
-        let high = if feature { size::row(ROW) } else { size::row(LOW) };
-        let chosen = self.chosen(model);
-        let top = ui.cursor().top();
+        let (top, high) = (ui.cursor().top(), part::row());
         for index in group.shown.iter().copied() {
             let Some(row) = group.entries.get(index) else { continue };
-            let rect = ui.allocate_space(vec2(ui.available_width(), high)).1;
+            let rect = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), high));
             let key = EntryKey { kind, name: row.name.clone(), index };
             if self.pane.reveal.as_ref() == Some(&key) {
                 ui.scroll_to_rect(rect, None);
             }
-            if self.pane.ask_menu && chosen.last() == Some(&key) {
-                acts.push(Act::Menu(key.clone(), pos2(rect.left() + gap::XL, rect.bottom())));
+            if self.pane.ask_menu && self.chosen(model).last() == Some(&key) {
+                acts.push(Act::Menu(key.clone(), rect.left_bottom()));
             }
-            let y = if feature { rect.top() + 16.0 } else { rect.center().y };
-            if let Some(edit) = self.pane.edit.as_ref().filter(|e| e.key == key) {
-                let half = size::control() / 2.0;
-                let field = Rect::from_min_max(pos2(rect.left(), y - half), pos2(rect.right(), y + half));
+            if let Some(fresh) = self.pane.edit.as_ref().filter(|e| e.key == key).map(|e| e.fresh) {
+                ui.allocate_space(rect.size());
                 let id = cx.slot.with(("features name", kind.name(), index));
                 let name = pane_words.name.as_str();
-                let typed = kit::typed(ui, field, id, name, &row.name, name, edit.fresh);
+                let typed = kit::typed(ui, rect, id, name, &row.name, name, fresh);
                 if let Some(text) = typed.entered {
                     acts.push(Act::Typed(key, text));
-                } else if typed.has_focus && edit.fresh {
+                } else if typed.has_focus && fresh {
                     acts.push(Act::Typing);
-                } else if !typed.has_focus && !edit.fresh {
+                } else if !typed.has_focus && !fresh {
                     acts.push(Act::Left);
                 }
             } else if ui.is_rect_visible(rect) {
-                self.entry_row(ui, (rect, y), key, row, chosen, (cx, words), acts);
+                self.entry_row(ui, key, row, model, cx, (words, pane_words), acts);
+            } else {
+                ui.allocate_space(rect.size());
             }
         }
         if let Some((slot, let_go)) = self.landing(ui, kind, top, (high, group.shown.len()))
@@ -274,113 +295,84 @@ impl FeaturesPlace {
         Some((slot as usize, !down))
     }
 
-    /// One entry in `rect`, its name at the height `y`.
+    /// One entry. The sign of export shows at rest, and is a button on the row under the pointer and on the chosen one.
     #[allow(clippy::too_many_arguments)]
     fn entry_row(
-        &self,
+        &mut self,
         ui: &mut Ui,
-        (rect, y): (Rect, f32),
         key: EntryKey,
         row: &EntryRow,
-        chosen: &[EntryKey],
-        (cx, words): (&PlaceCx<'_>, &FeaturesWords),
+        model: &FeaturesModel,
+        cx: &mut PlaceCx<'_>,
+        (words, pane_words): (&FeaturesWords, &PaneWords),
         acts: &mut Vec<Act>,
     ) {
         let look = Look::of(ui);
         let feature = key.kind == EntryKind::Feature;
-        let on = chosen.contains(&key);
         let title = name_of(cx, key.kind, row, key.index, words);
-        let id = ui.scope_id().with(("entry", key.kind.name(), key.index));
-        let response = ui.interact(rect, id, Sense::click_and_drag());
-        response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, format!("{title} {}", row.name)));
-        let response = response.on_hover_cursor(CursorIcon::PointingHand);
-        let dragged = self.pane.drag.as_ref().is_some_and(|d| d.kind == key.kind && d.moved.contains(&key.index));
-        if on || dragged || response.hovered() {
-            ui.painter().rect_filled(rect, look.radius, if on || dragged { look.soft } else { look.hover });
-        }
-        kit::controls::focus_ring(ui, &response, rect, look);
-        let left = rect.left() + gap::S;
-        let mut right = rect.right() - gap::S;
-        if self.pane.due.list().iter().any(|(kind, name)| *kind == key.kind && *name == row.name) {
-            right -= size::icon();
-            kit::mark(ui, pos2(right, y), Icon::Refresh, "", look.warn);
-            right -= gap::XS;
-        }
-        // A feature that is off says so with its switch.
-        let colour = if row.error {
-            look.bad
-        } else if row.disabled && !feature {
-            look.pale
-        } else if on {
-            look.hold
-        } else {
-            look.text
+        let count = if key.kind == EntryKind::Class { self.counts.of(&row.name, cx).map(|n| n.to_string()) } else { None };
+        let quiet = match &count {
+            Some(count) => count.as_str(),
+            None if feature && title != row.name => row.name.as_str(),
+            None => "",
         };
-        let tag = if feature && title != row.name { row.name.as_str() } else { "" };
-        let tag_wide = kit::lay(ui.painter(), tag, font(size::SMALL), look.quiet).size().x;
-        let full = kit::lay(ui.painter(), &title, font(size::TEXT), colour).size().x;
-        let wide = full.min(right - left - tag_wide - gap::S).max(0.0);
-        let response = if wide < full { response.on_hover_text(title.as_str()) } else { response };
-        lay_line(ui, pos2(left, y), &title, font(size::TEXT), colour, wide + 1.0);
-        say(ui, pos2(left + wide + gap::S, y), Align2::LEFT_CENTER, tag, font(size::SMALL), look.quiet);
+        let chosen = self.chosen(model).contains(&key);
+        let dragged = self.pane.drag.as_ref().is_some_and(|d| d.kind == key.kind && d.moved.contains(&key.index));
+        let lit = chosen || ui.rect_contains_pointer(next_row(ui));
+        let sample = self.effects.of(&row.name).filter(|_| feature);
+        let forms = self.suggested.of(&row.name).filter(|_| feature && row.disabled);
+        let paint = |ui: &Ui, rect: Rect| match forms {
+            Some(forms) => picture::small(ui, rect, (&cx.view, cx.ink), &forms.few, GLYPHS, look.ink),
+            None => example(ui, rect, sample, cx, look.ink),
+        };
+        let mut line = Row::new((key.kind.name(), key.index), &title).quiet(quiet).on(chosen || dragged);
         if feature {
-            if let Some(sample) = self.effects.of(&row.name) {
-                let most = rect.width() - 2.0 * gap::S - TRACK.x - gap::M;
-                example(ui, &cx.view, cx.ink, sample, pos2(left, rect.top() + 37.0), (LETTERS, most), look.ink);
-            }
-            let at = Rect::from_center_size(pos2(rect.right() - gap::S - TRACK.x / 2.0, rect.top() + 37.0), TRACK);
-            let name = fill(words.switch.as_str(), "feature", &title);
-            let switch = press_on(ui, at.expand(5.0), id.with("switch"), &name, true, !row.disabled);
-            track(ui, at, !row.disabled);
-            if switch.on_hover_text(name).clicked() {
-                acts.push(Act::Switch(key, !row.disabled));
-                return;
-            }
+            line = line.grip().paint(PICTURE, &paint);
         }
-        if response.secondary_clicked() {
-            acts.push(Act::Menu(key, response.interact_pointer_pos().unwrap_or(rect.center())));
-        } else if response.double_clicked() {
-            acts.push(Act::Rename(key));
-        } else if response.clicked() {
-            acts.push(Act::Choose(key, ui.input(|i| i.modifiers)));
-        } else if response.drag_started_by(PointerButton::Primary) && !self.pane.searching() {
-            // A place among the rows a search found is none in the group.
-            acts.push(Act::Drag(key));
+        let (icon, name) =
+            if row.disabled { (Icon::ExportOff, pane_words.not_exported.as_str()) } else { (Icon::Export, pane_words.exported.as_str()) };
+        if feature && lit {
+            line = line.icons(vec![HeadIcon::new("export", icon, name)]);
+        }
+        if row.error {
+            line = line.sign(Icon::Fault, look.bad, pane_words.wrong.as_str());
+        } else if self.pane.due.list().iter().any(|(kind, name)| *kind == key.kind && *name == row.name) {
+            line = line.sign(Icon::Refresh, look.warn, pane_words.outdated.as_str());
+        } else if (feature && !lit) || (row.disabled && !feature) {
+            line = line.sign(icon, look.icon, name);
+        }
+        let (response, turn) = line.show(ui);
+        match turn {
+            Some(RowTurn::Icon(_)) => acts.push(Act::Switch(key, !row.disabled)),
+            Some(RowTurn::Open) => acts.push(Act::Rename(key)),
+            Some(RowTurn::Press(mods)) => acts.push(Act::Choose(key, mods)),
+            Some(RowTurn::Check(_)) | None => {
+                if response.secondary_clicked() {
+                    acts.push(Act::Menu(key, response.interact_pointer_pos().unwrap_or(response.rect.center())));
+                } else if response.drag_started_by(PointerButton::Primary) && !self.pane.searching() {
+                    // A place among the rows a search found is none in the group.
+                    acts.push(Act::Drag(key));
+                }
+            }
         }
     }
 
-    /// The features that are no entries, each marked with where it stands.
-    fn filed_rows(&self, ui: &mut Ui, cx: &PlaceCx<'_>, words: &FeaturesWords, acts: &mut Vec<Act>) {
+    /// The features that are no entries, each marked with where it stands; whether there are any.
+    fn filed_rows(&self, ui: &mut Ui, cx: &PlaceCx<'_>, words: &FeaturesWords, acts: &mut Vec<Act>) -> bool {
         let look = Look::of(ui);
+        let mut some = false;
         for filed in self.files.list.iter().filter(|f| self.pane.finds(&[f.tag.as_str(), effects::name(&f.tag)])) {
-            let rect = ui.allocate_space(vec2(ui.available_width(), size::row(ROW))).1;
-            if !ui.is_rect_visible(rect) {
-                continue;
-            }
-            let on = self.files.chosen.as_ref() == Some(&filed.tag);
-            let title = effects::name(&filed.tag);
+            some = true;
             let mark = if filed.file { words.in_file.as_str() } else { words.in_shared.as_str() };
-            let name = format!("{title} {}, {mark}", filed.tag);
-            let response = press_on(ui, rect, ui.scope_id().with(("filed", &filed.tag)), &name, true, on);
-            if on || response.hovered() {
-                ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
-            }
-            kit::controls::focus_ring(ui, &response, rect, look);
-            let (left, room) = (rect.left() + gap::S, rect.width() - 2.0 * gap::S);
-            let mark_wide = kit::lay(ui.painter(), mark, font(size::SMALL), look.quiet).size().x;
-            let colour = if on { look.hold } else { look.text };
-            let wide = (room - mark_wide - gap::S).max(0.0);
-            lay_line(ui, pos2(left, rect.top() + 16.0), title, font(size::TEXT), colour, wide);
-            let cut = kit::lay(ui.painter(), title, font(size::TEXT), colour).size().x > wide;
-            let response = if cut { response.on_hover_text(title) } else { response };
-            say(ui, pos2(left + room, rect.top() + 16.0), Align2::RIGHT_CENTER, mark, font(size::SMALL), look.quiet);
-            if let Some(sample) = self.effects.of(&filed.tag) {
-                example(ui, &cx.view, cx.ink, sample, pos2(left, rect.top() + 37.0), (LETTERS, room), look.ink);
-            }
-            if response.clicked() {
+            let sample = self.effects.of(&filed.tag);
+            let paint = |ui: &Ui, rect: Rect| example(ui, right_of(rect), sample, cx, look.ink);
+            let on = self.files.chosen.as_ref() == Some(&filed.tag);
+            let row = Row::new(("filed", &filed.tag), effects::name(&filed.tag)).quiet(mark).paint(GRIP + PICTURE, &paint).on(on);
+            if row.show(ui).1.is_some() {
                 acts.push(Act::Filed(filed.tag.clone()));
             }
         }
+        some
     }
 
     /// The features the font has the shapes for and does not have yet, read again when its letters or its features change.
@@ -392,17 +384,65 @@ impl FeaturesPlace {
         let answer = cx.query("font.features.listAvailable", &json!({})).unwrap_or_default();
         let flag = |v: &Value, name: &str| v.get(name).and_then(Value::as_bool).unwrap_or(false);
         let all = answer.get("features").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-        let list = all
+        let list: Vec<(String, String)> = all
             .iter()
             .filter(|f| flag(f, "canGenerate") && !flag(f, "inFont"))
             .filter_map(|f| f.get("tag").and_then(Value::as_str))
             .map(|tag| (tag.to_string(), effects::name(tag).to_string()))
             .collect();
+        // The preview font lacks a feature that is not exported, so its picture comes from its rules too.
+        let off = features.features.iter().filter(|e| e.disabled).map(|e| e.name.clone());
+        self.suggested.begin(list.iter().map(|(tag, _)| tag.clone()).chain(off).collect(), cx);
         self.ready = Some(Ready { order, features, list });
     }
 }
 
-/// What an entry is called: a set by its own name in the font, shared code without a name by what it holds.
+/// The room of the row that comes next, as wide as it can be pressed.
+fn next_row(ui: &Ui) -> Rect {
+    Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), part::row())).expand2(vec2(part::SIDE, 0.0))
+}
+
+/// The room of a picture beside a grip that is not there.
+fn right_of(rect: Rect) -> Rect {
+    rect.with_min_x(rect.left() + GRIP)
+}
+
+/// Draws what a feature makes of a few glyphs, or those it takes where nothing comes of them.
+fn example(ui: &Ui, rect: Rect, sample: Option<&Sample>, cx: &PlaceCx<'_>, colour: egui::Color32) {
+    if let Some(sample) = sample {
+        let names = if sample.after.is_empty() { &sample.before } else { &sample.after };
+        picture::small(ui, rect, (&cx.view, cx.ink), names, GLYPHS, colour);
+    }
+}
+
+/// `rows` under the head `title` of the section `id`, whose plus is called `plus`; whether that was pressed. What a search
+/// finds shows also where the section is folded.
+fn under(
+    ui: &mut Ui,
+    cx: &mut PlaceCx<'_>,
+    (id, title): (&'static str, &str),
+    plus: Option<&str>,
+    (searching, empty): (bool, bool),
+    rows: impl FnOnce(&mut Ui, &mut PlaceCx<'_>),
+) -> bool {
+    if searching {
+        if !empty {
+            Section::bare(ui, id, |ui| {
+                panel::over_list(ui, title, "");
+                rows(ui, cx);
+            });
+        }
+        return false;
+    }
+    let mut section = Section::new(id, title).empty(empty);
+    if let Some(plus) = plus {
+        section = section.icon(HeadIcon::new("add", Icon::Plus, plus));
+    }
+    section.show(ui, cx, rows).is_some()
+}
+
+/// What an entry is called: a set by its own name in the font, shared code without a name by what it holds, a list of
+/// glyphs as the code writes it.
 pub(super) fn name_of(cx: &PlaceCx<'_>, kind: EntryKind, row: &EntryRow, index: usize, words: &FeaturesWords) -> String {
     let own = || {
         let entry = kind.group(&cx.view.doc.font.features).get(index).filter(|e| e.name == row.name)?;
@@ -412,27 +452,11 @@ pub(super) fn name_of(cx: &PlaceCx<'_>, kind: EntryKind, row: &EntryRow, index: 
         let code = kind.group(&cx.view.doc.font.features).get(index).map(|e| e.code.as_str());
         return unnamed(code.unwrap_or_default(), words);
     }
+    if kind == EntryKind::Class {
+        return format!("@{}", row.name);
+    }
     if kind != EntryKind::Feature || row.title.is_empty() {
         return row.name.clone();
     }
     own().unwrap_or_else(|| row.title.clone())
-}
-
-/// A word or two in place of rows.
-fn note(ui: &mut Ui, says: &str) {
-    let rect = ui.allocate_space(vec2(ui.available_width(), size::row(LOW))).1;
-    lay_line(ui, rect.left_center() + vec2(gap::S, 0.0), says, font(size::TEXT), Look::of(ui).quiet, rect.width() - gap::S);
-}
-
-/// A sign in `rect` one can press, called `name`.
-fn small(ui: &Ui, rect: Rect, id: Id, (icon, text, colour): (Icon, &str, egui::Color32), name: &str) -> Response {
-    let look = Look::of(ui);
-    let response = kit::press(ui, rect, id, name, true);
-    if response.hovered() {
-        ui.painter().rect_filled(rect, look.radius, look.hover);
-    }
-    kit::controls::focus_ring(ui, &response, rect, look);
-    let wide = kit::mark_width(ui, text);
-    kit::mark(ui, pos2(rect.center().x - wide / 2.0, rect.center().y), icon, text, colour);
-    response.on_hover_text(name)
 }

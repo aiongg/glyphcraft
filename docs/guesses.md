@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4674 guesses on 2167 rows (928 of them live commands).**
+**4673 guesses on 2167 rows (928 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -3151,7 +3151,6 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `places.weights.scales` (behavior) | M5 | inferred | – | All texts and both places beside each other stand at the same place on the further axes. |
 | `places.weights.toLook` (behavior) | M5 | inferred | – | A letter to look at is shown halfway between the two drawings that differ, one with a kink where the kink is worst. |
 | `places.edit.stylesHeights` (behavior) | M5 | inferred | – | An overshoot is at most a tenth of the em; the dialog of a height takes more. |
-| `places.edit.stylesHeights` (behavior) | M5 | inferred | – | A measured stem goes to the stem of its direction that has no width yet, else to the nearest one, else to a new one. |
 | `places.edit.stylesAxes` (behavior) | M5 | inferred | – | A calculated style stays between the outermost drawings of each axis; a drawing can go a little beyond them. |
 | `places.edit.stylesAxes` (behavior) | M5 | inferred | – | Nothing goes to a place where another style or drawing lies. |
 | `places.edit.stylesAxes` (behavior) | M5 | inferred | – | A style whose place has a number of its own in the axis mappings takes the number along, with every calculated style at that place, unless a drawing lies there or the drag leads past another place. |
@@ -3167,7 +3166,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 
 | Row | Milestone | Status | Live | Guess |
 |---|---|---|---|---|
-| `places.features.rename` (behavior) | M5 | inferred | – | For a feature the field holds its tag; the name of a stylistic set has its own field beside the rules. |
+| `places.features.rename` (behavior) | M5 | inferred | – | For a feature the field holds its tag; the name of a stylistic set has its own field in Properties. |
 
 ## `19-places-features.toml`
 

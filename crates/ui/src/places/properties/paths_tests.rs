@@ -220,3 +220,41 @@ fn one_path_aligns_to_the_glyph_and_three_are_distributed() {
     sides.sort_by(|a, b| a.0.total_cmp(&b.0));
     assert_eq!(sides[1].0 - sides[0].1, sides[2].0 - sides[1].1, "{sides:?}");
 }
+
+/// 0 as the width of two nodes brings them onto one line, in one step.
+#[test]
+fn a_width_of_zero_brings_nodes_onto_one_line() {
+    let mut t = edit();
+    let at = |t: &TestApp, x: f64, y: f64| paths(t, 0)[0].nodes.iter().position(|n| (n.x, n.y) == (x, y)).unwrap();
+    let nodes = [at(&t, 50.0, 0.0), at(&t, 450.0, 500.0)];
+    hold(&mut t, nodes.map(|node| Item::Point(0, node)));
+    let before = steps(&t);
+    enter(&mut t, "Width", "0");
+    let across = nodes.map(|node| paths(&t, 0)[0].nodes[node].x);
+    assert_eq!((across[0], steps(&t)), (across[1], before + 1));
+}
+
+/// An oval has four nodes, whatever its handles.
+#[test]
+fn handles_are_not_counted_as_nodes() {
+    let mut t = edit();
+    for master in masters(&t.app.session) {
+        run(&mut t, "path.addEllipse", json!({"glyph": "n", "layer": master, "x": 150, "y": 100, "width": 200, "height": 300}));
+    }
+    assert_eq!(paths(&t, 0)[1].nodes.len(), 12);
+    hold(&mut t, (0..12).map(|node| Item::Point(1, node)));
+    assert!(found(&mut t, "4 nodes").is_some() && found(&mut t, "12 nodes").is_none());
+}
+
+/// With Edit All Masters on the place and the size of a path change in every master, each as one step.
+#[test]
+fn the_place_and_the_size_go_to_every_master_with_the_switch_on() {
+    let mut t = edit();
+    run(&mut t, "edit.toggleMatchWhenEditing", json!({"on": true}));
+    hold(&mut t, [Item::Shape(0)]);
+    let before = steps(&t);
+    enter(&mut t, "Horizontal position", "70");
+    enter(&mut t, "Width", "300");
+    assert_eq!([0, 1].map(|master| boxed(&t, master, 0)).map(|(left, _, width, _)| (left, width)), [(70.0, 300.0); 2]);
+    assert_eq!(steps(&t), before + 2);
+}

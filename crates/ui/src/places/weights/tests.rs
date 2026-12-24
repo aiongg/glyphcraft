@@ -1,16 +1,16 @@
-//! Weights, driven the way a person or an agent does.
+//! Masters, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
-use egui::{CursorIcon, PointerButton, pos2, vec2};
+use egui::{CursorIcon, PointerButton, Rect, pos2, vec2};
 use glyphcraft_model::{Component, Instance, Node, NodeKind, Path, Shape};
 use serde_json::json;
 
 use crate::places::testing::{
-    chord, drag, drag_with_space, element, enter, go, hover, key, masters, pinch, rect, reveal, said, sides, started, steps, swipe, two_axes,
+    chord, drag, drag_with_space, element, enter, go, hover, key, masters, pinch, rect, said, sides, started, steps, swipe, two_axes,
 };
 use crate::testing::TestApp;
 
-/// The window in Weights at n, in a weight of the row: 0 is Regular, 1 Medium (calculated), 2 Bold.
+/// The window at the view of n, in a weight of the row: 0 is Regular, 1 Medium (calculated), 2 Bold.
 fn weights(weight: usize) -> TestApp {
     let mut t = started();
     go(&mut t, json!({"place": "weights", "glyph": "n", "weight": weight}));
@@ -21,6 +21,14 @@ fn click(t: &mut TestApp, name: &str) {
     let id = element(t, name);
     t.ok("ui.click", json!({"element": id}));
     t.frames(4);
+}
+
+/// Where the row called `name` stands in the list at the left; on the map and in the middle it has longer names.
+fn row(t: &mut TestApp, name: &str) -> Rect {
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let found = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == name).unwrap_or_else(|| panic!("no row {name}")).clone();
+    let at = |key: &str| found["rect"][key].as_f64().unwrap() as f32;
+    Rect::from_min_size(pos2(at("x"), at("y")), vec2(at("width"), at("height")))
 }
 
 fn shows(t: &mut TestApp, name: &str) -> bool {
@@ -371,49 +379,156 @@ fn a_letter_that_is_not_in_the_word_leaves_it_as_it_is() {
     assert_eq!(["ArrowRight", "ArrowRight", "ArrowLeft", "ArrowLeft"].map(held), [json!("n"), json!("o"), json!("n"), json!("h")]);
 }
 
-/// The window in the list of styles, at a weight of the row.
-fn styles(weight: usize) -> TestApp {
-    let mut t = weights(weight);
-    click(&mut t, "Styles");
+/// The window at one of the lists, at a weight of the row.
+fn list(view: &str, weight: usize) -> TestApp {
+    let mut t = started();
+    go(&mut t, json!({"place": "weights", "glyph": "n", "weight": weight, "view": view}));
     t
+}
+
+/// Opens the menu of the button `button` and picks the row `row`.
+fn pick(t: &mut TestApp, button: &str, row: &str) {
+    click(t, button);
+    click(t, row);
 }
 
 fn drawings(t: &TestApp) -> Vec<(String, Vec<f64>)> {
     t.app.session.font().unwrap().masters.iter().map(|m| (m.name.clone(), m.location.clone())).collect()
 }
 
+/// Where one looks, and what is drawn there.
+fn looks_at(t: &TestApp) -> (Vec<f64>, Option<String>) {
+    let places = t.app.places.as_ref().unwrap();
+    let weight = &places.doc.as_ref().unwrap().weights[places.first.focus.weight];
+    (weight.location.clone(), weight.drawn.clone())
+}
+
 #[test]
-fn a_calculated_style_becomes_a_drawing_and_is_calculated_again() {
-    let mut t = styles(1);
+fn a_calculated_style_becomes_a_master_and_is_calculated_again() {
+    let mut t = list("masters", 1);
     let before = steps(&t);
-    click(&mut t, "Drawn");
+    pick(&mut t, "Add Master", "Here: Medium");
     assert_eq!(drawings(&t).last().unwrap(), &("Medium".to_string(), vec![500.0]));
-    click(&mut t, "Calculated");
+    click(&mut t, "Delete Master");
     assert_eq!(drawings(&t).len(), 2);
     assert_eq!(t.app.session.font().unwrap().instances.len(), 1, "the style stays");
     assert_eq!(steps(&t), before + 2);
     // The font starts from Regular.
-    click(&mut t, "Style Regular");
-    click(&mut t, "Calculated");
+    click(&mut t, "Master Regular");
+    click(&mut t, "Delete Master");
     assert_eq!((drawings(&t).len(), steps(&t)), (2, before + 2));
-    assert!(said(&mut t).to_string().contains("starts from this drawing"));
+}
+
+/// Two masters at one place would leave nothing between them, so the copy stands a step beside its master.
+#[test]
+fn a_copy_of_a_master_has_a_place_of_its_own() {
+    let mut t = list("masters", 2);
+    let before = steps(&t);
+    click(&mut t, "Duplicate Master");
+    assert_eq!(drawings(&t).last().unwrap(), &("Bold Copy".to_string(), vec![899.0]));
+    assert_eq!((steps(&t), looks_at(&t).0), (before + 1, vec![899.0]));
+    assert_eq!(boxes(&t, "n")[1], boxes(&t, "n")[2]);
 }
 
 #[test]
-fn a_style_gets_a_name_a_number_and_a_place() {
-    let mut t = styles(1);
+fn a_style_gets_a_name_a_class_and_a_place() {
+    let mut t = list("styles", 1);
     let before = steps(&t);
-    enter(&mut t, "Name of the style", "Middle");
-    enter(&mut t, "Weight number", "550");
-    enter(&mut t, "Place on the axis", "600");
+    enter(&mut t, "Name", "Middle");
+    enter(&mut t, "Weight class", "550");
+    enter(&mut t, "Weight", "600");
     let style = t.app.session.font().unwrap().instances[0].clone();
     assert_eq!((style.name.as_str(), &style.location), ("Middle", &vec![600.0]));
     assert_eq!(glyphcraft_model::axes::instance_class_value(&style, "wght"), 550.0);
-    // Not beyond the drawings, and not on one of them.
-    enter(&mut t, "Place on the axis", "950");
-    enter(&mut t, "Place on the axis", "900");
-    assert_eq!(t.app.session.font().unwrap().instances[0].location, vec![600.0]);
-    assert_eq!(steps(&t), before + 3);
+    assert_eq!((steps(&t), looks_at(&t).0), (before + 3, vec![600.0]));
+    // It lies between the masters.
+    enter(&mut t, "Weight", "950");
+    assert_eq!(t.app.session.font().unwrap().instances[0].location, vec![900.0]);
+}
+
+#[test]
+fn a_style_stays_out_of_the_files_and_goes_to_another_place_in_the_list() {
+    let mut t = list("styles", 1);
+    t.app.session.execute("font.instance.add", &json!({"styleName": "Strong", "axes": {"wght": 700}, "weightClass": 700})).unwrap();
+    t.frames(3);
+    let before = steps(&t);
+    click(&mut t, "Exported");
+    let styles = |t: &TestApp| t.app.session.font().unwrap().instances.iter().map(|i| (i.name.clone(), i.exports)).collect::<Vec<_>>();
+    assert_eq!(styles(&t), [("Medium".to_string(), false), ("Strong".to_string(), true)]);
+    let (first, second) = (row(&mut t, "Medium"), row(&mut t, "Strong"));
+    drag(&mut t, PointerButton::Primary, second.center(), first.center_top() + vec2(0.0, 2.0));
+    t.frames(3);
+    assert_eq!(styles(&t), [("Strong".to_string(), true), ("Medium".to_string(), false)]);
+    assert_eq!(steps(&t), before + 2);
+    click(&mut t, "Delete Style");
+    assert_eq!(styles(&t), [("Medium".to_string(), false)]);
+}
+
+/// A press on the map selects, a drag only looks: neither changes the font.
+#[test]
+fn the_map_selects_masters_and_styles_and_leads_to_any_place() {
+    let mut t = list("masters", 0);
+    t.app.session = two_axes();
+    t.frames(3);
+    let before = steps(&t);
+    let at = |t: &mut TestApp, name: &str| rect(t, &format!("{name} on map")).center();
+    let click_at = |t: &mut TestApp, name: &str| {
+        let p = at(t, name);
+        t.ok("ui.click", json!({"x": p.x, "y": p.y}));
+        t.frames(4);
+    };
+    click_at(&mut t, "Narrow Bold");
+    assert_eq!(looks_at(&t), (vec![900.0, 75.0], Some("m04".into())));
+    click_at(&mut t, "Medium");
+    assert_eq!(looks_at(&t), (vec![500.0, 100.0], None));
+    assert!(shows(&mut t, "Delete Style"), "its list is in front");
+    let (from, to) = (at(&mut t, "Medium"), at(&mut t, "Bold"));
+    drag(&mut t, PointerButton::Primary, from, from + (to - from) * 0.5);
+    t.frames(3);
+    let (place, drawn) = looks_at(&t);
+    assert!((place[0] - 700.0).abs() < 20.0 && place[1] == 100.0 && drawn.is_none(), "{place:?}");
+    assert_eq!(steps(&t), before);
+}
+
+#[test]
+fn an_axis_gets_a_name_a_range_and_a_map() {
+    let mut t = list("axes", 0);
+    t.app.session = two_axes();
+    t.frames(3);
+    click(&mut t, "Weight");
+    let before = steps(&t);
+    let axis = |t: &TestApp| t.app.session.font().unwrap().axes[0].clone();
+    enter(&mut t, "Tag", "wdth");
+    enter(&mut t, "Tag", "wg");
+    assert_eq!((axis(&t).tag.as_str(), steps(&t)), ("wght", before), "a tag in use, and one too short");
+    enter(&mut t, "Name", "Heaviness");
+    click(&mut t, "Show in apps");
+    assert_eq!((axis(&t).name.as_str(), axis(&t).hidden, steps(&t)), ("Heaviness", true, before + 2));
+
+    let range = |t: &TestApp| glyphcraft_model::axes::range(t.app.session.font().unwrap(), 0);
+    enter(&mut t, "Maximum", "800");
+    assert_eq!(range(&t).maximum, 800.0);
+    assert_eq!(drawings(&t)[1].1[0], 900.0, "the masters stay where they are");
+    let points = |t: &TestApp| glyphcraft_model::axes::mapping_parameter(t.app.session.font().unwrap(), "wght").map_or(0, |p| p.len());
+    let own = points(&t);
+    click(&mut t, "Add Point");
+    assert_eq!((points(&t), steps(&t)), (own + 1, before + 4));
+    click(&mut t, "Delete Point");
+    assert_eq!(points(&t), own);
+    click(&mut t, "Reset");
+    assert_eq!((points(&t), steps(&t)), (0, before + 6));
+}
+
+/// The masters the font has stand at the text size of the new axis, not at 0.
+#[test]
+fn a_new_axis_begins_at_its_usual_place() {
+    let mut t = list("axes", 0);
+    let before = steps(&t);
+    pick(&mut t, "Add Axis", "Optical size");
+    let font = t.app.session.font().unwrap();
+    assert_eq!(font.axes[1].tag, "opsz");
+    assert!(font.masters.iter().map(|m| &m.location).chain(font.instances.iter().map(|i| &i.location)).all(|at| at[1] == 12.0));
+    assert_eq!(steps(&t), before + 1);
 }
 
 /// The list of styles at Medium, with an l whose stem is 40 units wide in Regular and 200 in Bold.
@@ -424,8 +539,7 @@ fn styles_of_l() -> TestApp {
         t.app.session.execute("path.addRectangle", &json!({"glyph": "l", "layer": layer, "x": 50, "y": 0, "width": width, "height": 700})).unwrap();
     }
     t.app.session.execute("glyph.setUnicodes", &json!({"glyphs": ["l"], "unicodes": ["006C"]})).unwrap();
-    go(&mut t, json!({"place": "weights", "glyph": "l", "weight": 1}));
-    click(&mut t, "Styles");
+    go(&mut t, json!({"place": "weights", "glyph": "l", "weight": 1, "view": "styles"}));
     t
 }
 
@@ -450,7 +564,7 @@ fn a_style_goes_where_the_stem_is_as_thick_as_one_wants() {
 #[test]
 fn undo_takes_back_proposed_places_before_anything_else() {
     let mut t = styles_of_l();
-    enter(&mut t, "Name of the style", "Middle");
+    enter(&mut t, "Name", "Middle");
     let done = steps(&t);
     let name = |t: &TestApp| t.app.session.font().unwrap().instances[0].name.clone();
     for button in [false, true] {
@@ -484,6 +598,28 @@ fn styles_take_even_steps_when_one_agrees() {
 }
 
 #[test]
+fn one_press_spreads_the_styles_between_the_masters() {
+    let mut t = started();
+    // The stem of n is 40 units wide in Regular and 200 in Bold, and Medium lies too near to Bold.
+    t.app
+        .session
+        .edit("stems", |font| {
+            for (layer, right) in font.glyph_mut("n")?.layers.iter_mut().zip([90.0, 250.0]) {
+                let nodes = [(50.0, 0.0), (right, 0.0), (right, 500.0), (50.0, 500.0)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
+                layer.shapes = vec![Shape::Path(Path::new(true, nodes.to_vec()))];
+            }
+            Ok(())
+        })
+        .unwrap();
+    t.app.session.execute("font.instance.set", &json!({"instances": [{"index": 0}], "axes": {"wght": 700}})).unwrap();
+    go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 1, "view": "styles"}));
+    let before = steps(&t);
+    click(&mut t, "Distribute Weights Evenly");
+    assert!((medium(&t) - 500.0).abs() <= 1.0, "{}", medium(&t));
+    assert_eq!(steps(&t), before + 1);
+}
+
+#[test]
 fn a_point_that_breaks_between_the_drawings_is_found_and_smoothed() {
     use NodeKind::{Curve, Line, OffCurve};
     let mut t = started();
@@ -513,29 +649,29 @@ fn a_point_that_breaks_between_the_drawings_is_found_and_smoothed() {
 }
 
 #[test]
-fn the_bold_button_leads_to_the_style_chosen_for_it() {
+fn the_bold_button_leads_to_the_style_that_is_the_bold_of_another() {
     let mut t = started();
     let s = &mut t.app.session;
     s.execute("font.instance.add", &json!({"styleName": "Strong", "axes": {"wght": 900}, "weightClass": 800})).unwrap();
     let font = s.font().unwrap().clone();
     assert_eq!(super::family::bold_of(&font, 0), None);
-    let link = super::family::set_bold(&font, 0, Some(1), "link").unwrap();
+    assert_eq!(super::family::lighter(&font, 1), [0]);
+    let link = super::family::set_base(&font, 1, Some(0), "link").unwrap();
     s.execute(&link.id, &link.params).unwrap();
     let font = s.font().unwrap().clone();
     assert_eq!(super::family::bold_of(&font, 0), Some(1));
     assert_eq!((font.instances[1].is_bold, font.instances[1].link_style.as_deref()), (true, Some("Medium")));
     // The link follows a new name, and goes again.
-    go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 1}));
-    click(&mut t, "Styles");
-    enter(&mut t, "Name of the style", "Middle");
+    go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 1, "view": "styles"}));
+    enter(&mut t, "Name", "Middle");
     let font = t.app.session.font().unwrap().clone();
-    assert_eq!(super::family::bold_of(&font, 0), Some(1));
-    let none = super::family::set_bold(&font, 0, None, "unlink").unwrap();
+    assert_eq!((super::family::bold_of(&font, 0), super::family::base_of(&font, 1)), (Some(1), Some(0)));
+    let none = super::family::set_base(&font, 1, None, "unlink").unwrap();
     t.app.session.execute(&none.id, &none.params).unwrap();
     assert_eq!(super::family::bold_of(t.app.session.font().unwrap(), 0), None);
 }
 
-/// The list of styles of a font with one drawing, without axes and styles.
+/// The masters of a font with one drawing, without axes and styles.
 fn one_drawing() -> TestApp {
     let mut t = started();
     for (command, params) in [
@@ -545,16 +681,14 @@ fn one_drawing() -> TestApp {
     ] {
         t.app.session.execute(command, &params).unwrap();
     }
-    go(&mut t, json!({"place": "weights", "glyph": "n"}));
-    click(&mut t, "Styles");
+    go(&mut t, json!({"place": "weights", "glyph": "n", "view": "masters"}));
     t
 }
 
 #[test]
 fn a_second_weight_keeps_the_side_spaces_where_one_asks_for_it() {
     let mut t = one_drawing();
-    click(&mut t, "Keep the side spaces");
-    click(&mut t, "Heavier: Bold");
+    pick(&mut t, "Add Master", "Heavier: Bold, with the same side spaces");
     let [light, bold] = boxes(&t, "n")[..] else { panic!("two drawings") };
     assert!(bold.0 > light.0 && (bold.1, bold.2) == (light.1, light.2), "{light:?} {bold:?}");
 }
@@ -577,7 +711,7 @@ fn a_second_weight_keeps_every_width_unless_told_otherwise() {
         })
         .unwrap();
         t.frames(3);
-        click(&mut t, button);
+        pick(&mut t, "Add Master", button);
         let font = t.app.session.font().unwrap().clone();
         let widths = |i: usize| font.glyphs.iter().map(|g| (g.name.clone(), g.layer(&font.masters[i].id).unwrap().width)).collect::<Vec<_>>();
         assert_eq!(widths(0), widths(1), "{button}");
@@ -591,20 +725,14 @@ fn a_second_weight_keeps_every_width_unless_told_otherwise() {
 /// The check of the finished font wants the weights of a family to rise in its list of styles.
 #[test]
 fn styles_stand_in_order_of_weight_however_they_are_added() {
-    let from_list = |weight: usize, kind: &str| {
-        let mut t = styles(weight);
-        click(&mut t, "Add a weight");
-        click(&mut t, kind);
+    let from_list = |button: &str, kind: &str| {
+        let mut t = list(if button == "Add Style" { "styles" } else { "masters" }, 0);
+        pick(&mut t, button, kind);
         t
     };
-    let from_one = |button: &str| {
+    let from_one = |kind: &str| {
         let mut t = one_drawing();
-        click(&mut t, button);
-        t
-    };
-    let of_a_drawing = || {
-        let mut t = styles(0);
-        click(&mut t, "Make it a style");
+        pick(&mut t, "Add Master", kind);
         t
     };
     let any_place = || {
@@ -614,30 +742,14 @@ fn styles_stand_in_order_of_weight_however_they_are_added() {
         click(&mut t, "Make it a style");
         t
     };
-    // Medium is drawn and no style, and Bold is one.
-    let calculated_again = || {
-        let mut t = started();
-        for (command, params) in [
-            ("font.instance.toMaster", json!({"instance": {"index": 0}})),
-            ("font.instance.remove", json!({"instances": [0]})),
-            ("font.instance.add", json!({"styleName": "Bold", "axes": {"wght": 900}, "weightClass": 900})),
-        ] {
-            t.app.session.execute(command, &params).unwrap();
-        }
-        go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 1}));
-        click(&mut t, "Styles");
-        click(&mut t, "Calculated");
-        t
-    };
     for (way, t) in [
         ("heavier than the only one", from_one("Heavier: ")),
         ("lighter than the only one", from_one("Lighter: ")),
-        ("beyond the heaviest", from_list(0, "Heavier")),
-        ("beyond the lightest", from_list(0, "Lighter")),
-        ("in between", from_list(0, "In between")),
-        ("of a drawing", of_a_drawing()),
+        ("beyond the heaviest", from_list("Add Master", "Heavier")),
+        ("beyond the lightest", from_list("Add Master", "Lighter")),
+        ("in between", from_list("Add Style", "In between")),
+        ("of a drawing", from_list("Add Style", "Here: Regular")),
         ("at any place", any_place()),
-        ("calculated again", calculated_again()),
     ] {
         let places: Vec<f64> = t.app.session.font().unwrap().instances.iter().map(|i| i.location[0]).collect();
         assert!(places.len() == 2 && places[0] < places[1], "{way}: {places:?}");
@@ -651,8 +763,7 @@ fn the_first_style_of_a_font_brings_one_for_every_drawing() {
     t.app.session.execute("font.instance.remove", &json!({"instances": [0]})).unwrap();
     go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 0, "view": "styles"}));
     let before = steps(&t);
-    click(&mut t, "Add a weight");
-    click(&mut t, "In between");
+    pick(&mut t, "Add Style", "In between");
     let styles: Vec<_> = t.app.session.font().unwrap().instances.iter().map(|i| (i.name.clone(), i.location[0])).collect();
     assert_eq!(styles, [("Regular".to_string(), 100.0), ("Medium".to_string(), 500.0), ("Bold".to_string(), 900.0)]);
     assert_eq!(steps(&t), before + 1);
@@ -667,23 +778,19 @@ fn a_place_without_a_style_is_made_one() {
     t.frames(3);
     go(&mut t, json!({"place": "weights", "glyph": "n", "axes": {"wdth": 75}, "weight": 2}));
     click(&mut t, "Make it a style");
-    click(&mut t, "Styles");
-    click(&mut t, "Style Narrow Regular");
-    click(&mut t, "Make it a style");
+    go(&mut t, json!({"place": "weights", "view": "masters"}));
+    click(&mut t, "Master Narrow Regular");
+    go(&mut t, json!({"place": "weights", "view": "styles"}));
+    pick(&mut t, "Add Style", "Here: Narrow Regular");
     let styles: Vec<_> = t.app.session.font().unwrap().instances.iter().skip(1).map(|i| (i.name.clone(), i.location.clone())).collect();
     assert_eq!(styles, [("Narrow Regular".to_string(), vec![100.0, 75.0]), ("Narrow Bold".to_string(), vec![900.0, 75.0])]);
-    assert!(!shows(&mut t, "Make it a style"));
-    let details = json!(element(&mut t, "Every detail of the styles"));
-    reveal(&mut t, &details);
-    click(&mut t, "Every detail of the styles");
-    assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
 }
 
 #[test]
 fn a_font_with_one_weight_gets_a_second_one() {
     let mut t = one_drawing();
     let before = steps(&t);
-    click(&mut t, "Heavier: Bold");
+    pick(&mut t, "Add Master", "Heavier: Bold");
     let font = t.app.session.font().unwrap().clone();
     assert_eq!(font.axes.iter().map(|a| a.tag.as_str()).collect::<Vec<_>>(), ["wght"]);
     assert_eq!((font.masters.len(), font.instances.len()), (2, 2));
@@ -696,10 +803,9 @@ fn a_font_with_one_weight_gets_a_second_one() {
 
 #[test]
 fn a_weight_beyond_the_drawings_blends_with_them() {
-    let mut t = styles(0);
+    let mut t = list("masters", 0);
     let before = steps(&t);
-    click(&mut t, "Add a weight");
-    click(&mut t, "Heavier");
+    pick(&mut t, "Add Master", "Heavier");
     let font = t.app.session.font().unwrap().clone();
     assert_eq!((font.masters.len(), font.instances.len(), steps(&t)), (3, 2, before + 1));
     assert!(font.masters[2].location[0] > 900.0);
@@ -709,9 +815,9 @@ fn a_weight_beyond_the_drawings_blends_with_them() {
 
 #[test]
 fn the_weight_axis_goes_with_its_styles() {
-    let mut t = styles(1);
+    let mut t = list("axes", 1);
     let before = steps(&t);
-    click(&mut t, "Take Weight out");
+    click(&mut t, "Delete Axis");
     let font = t.app.session.font().unwrap();
     assert_eq!((font.axes.len(), font.masters.len(), font.instances.len()), (0, 1, 0));
     // n, o, h, H and the box of `.notdef` were drawn in Bold.
@@ -773,18 +879,18 @@ fn a_click_in_a_word_that_was_moved_takes_the_letter_under_the_pointer() {
     assert_eq!((held(&mut t, x), steps(&t)), ("n".to_string(), before));
 }
 
-/// A row of another width holds the drawing of that row, and the next place opens it.
+/// A master of another width is held, and the next place opens it.
 #[test]
-fn a_style_of_another_width_is_the_drawing_that_opens_from_its_row() {
+fn a_master_of_another_width_is_the_drawing_that_opens_from_its_row() {
     let mut t = started();
     t.app.session = two_axes();
     t.frames(3);
-    go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 0, "view": "styles"}));
+    go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 0, "view": "masters"}));
     let held = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
         (places.first.place, places.doc.as_ref().unwrap().weights[places.first.focus.weight].drawn.clone())
     };
-    click(&mut t, "Style Narrow Regular");
+    click(&mut t, "Master Narrow Regular");
     assert_eq!(held(&t), ("weights", Some("m03".into())));
     key(&mut t, "D", json!({}));
     t.frames(3);
