@@ -268,6 +268,7 @@ mod context_menu;
 mod context_menu_rules;
 mod corner;
 pub mod corner_helpers;
+pub mod corner_sizes;
 pub mod cross_axis;
 mod derived_glyphs;
 mod detect;

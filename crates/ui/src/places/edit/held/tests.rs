@@ -164,6 +164,47 @@ fn a_corner_is_rounded_while_its_size_changes() {
     assert!(!drawn(&t, 1).contains(&(450.0, 500.0)), "the other weight has it too");
 }
 
+/// A corner that was made, let go of and held again has its size, which goes to the weight that has the same one too. The
+/// size ends where the corner does.
+#[test]
+fn a_corner_made_earlier_gets_another_size() {
+    let mut t = edit();
+    let corner = point(&t, 450.0, 500.0);
+    hold(&mut t, [corner]);
+    tap(&mut t, "Round corner");
+    enter(&mut t, "Corner size", "60");
+    let wanted = [drawn(&t, 0), drawn(&t, 1)];
+    enter(&mut t, "Corner size", "30");
+    let other = point(&t, 50.0, 0.0);
+    hold(&mut t, [other]);
+
+    let before = steps(&t);
+    let arc = path(&t, 0).segments().into_iter().find(|seg| !seg.handles.is_empty()).unwrap();
+    let handle = arc.handles[0];
+    let arc = [Item::Point(0, arc.start), Item::Point(0, arc.end)];
+    hold(&mut t, arc.clone());
+    enter(&mut t, "Corner size", "60");
+    assert_eq!(([drawn(&t, 0), drawn(&t, 1)], steps(&t)), (wanted, before + 1));
+    assert_eq!(t.app.tools.selection, Selection::from_items(arc));
+    // Half of the shorter side is 200: more gives no more.
+    enter(&mut t, "Corner size", "900");
+    assert!(drawn(&t, 0).contains(&(250.0, 500.0)) && drawn(&t, 0).contains(&(450.0, 300.0)), "{:?}", drawn(&t, 0));
+
+    // Once its curve is another one it has no size any more.
+    t.app
+        .session
+        .edit("bend", |font| {
+            let glyph = &mut font.glyph_mut("n")?;
+            if let Some(Shape::Path(path)) = glyph.layers[0].shapes.first_mut() {
+                path.nodes[handle].x += 40.0;
+            }
+            Ok(())
+        })
+        .unwrap();
+    t.frames(4);
+    assert!(found(&mut t, "Corner size").is_none());
+}
+
 #[test]
 fn a_width_takes_the_height_along_while_the_chain_is_on() {
     let mut t = edit();
