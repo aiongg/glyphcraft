@@ -645,6 +645,7 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     let Some(mut places) = app.places.take() else { return };
     let begun = timing::clock();
     timing::time("read", || places.read(app));
+    timing::time("renew", || places.store.renew(&mut app.session));
     places.deliver(app);
     places.listen(app);
     places.ink.begin();
