@@ -97,6 +97,9 @@ are the one exception, decided by the owner; keep it.
   eight places would go to the first names of the alphabet, whatever the font is for.
 - **Rule.** Only a language the font has or nearly has is suggested. Those with the most speakers come first, then the
   ones nobody counted, by the common order. The variants of a language in one script share one place.
+- **Two places for the most letters.** After the first language of a script stand up to two that the font has in full and
+  that need more letters than the first, the ones with the most letters, a tie by speakers. By speakers alone a font with
+  every Czech letter would suggest English and Swahili, which it has too, and not Czech.
 - **Numbers.** `Language::speakers` is CLDR's count and includes those who use it as a second language. 0 means "not
   counted", not "few".
 - **Limit.** The numbers order nothing else. Every language is in the full list and in its search.
