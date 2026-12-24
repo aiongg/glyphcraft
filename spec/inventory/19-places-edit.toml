@@ -190,3 +190,12 @@ summary = "A font with drawings along further axes (width, slant, size) has a sh
 ref = "docs/ui-places.md"
 status = "inferred"
 guesses = ["All texts and both places beside each other stand at the same place on the further axes."]
+
+[[behavior]]
+id = "places.edit.stylesHeights"
+area = "guides-metrics"
+milestone = "M5"
+summary = "The page Heights of the Styles panel has a line per height of the font with its position and overshoot, the slant below them, the usual stems and the alignment zones that belong to no height, for the held weight or for every weight of the row. Where the drawings of the row differ the field shows the range, and a number typed there goes to all of them in one undo step. At a calculated weight the numbers are blended and cannot be changed; a press leads to the nearest drawing. The stems of the held letter can be taken as the usual ones, each drawing getting its own. A press on the name of a height line on the canvas opens the page with the field of that height ready to type in."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+guesses = ["A measured stem goes to the stem of its direction that has no width yet, else to the nearest one, else to a new one."]
