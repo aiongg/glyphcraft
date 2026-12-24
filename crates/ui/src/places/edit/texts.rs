@@ -1,0 +1,478 @@
+//! The texts of a canvas: the person's own, and the one a pane offers.
+//!
+//! A [`Text`] is what is typed (the engine's text, with its caret and selection) and how it looks. The [`Stack`] holds
+//! the person's texts from top to bottom and the offered one, and is the only way to change either:
+//!
+//! | Change | Through | Undo |
+//! |---|---|---|
+//! | words, a new, moved or removed text, Keep | [`Stack::write`], [`Stack::add`], [`Stack::shift`], [`Stack::remove`], [`Stack::keep`] | a step of the canvas |
+//! | size, line spacing, weight, height lines, features, direction | [`Stack::look`] | none |
+//! | an offer comes, is replaced, goes | [`Stack::offer`], [`Stack::close`] | none |
+//!
+//! None of them changes the font: looking at a font leaves it unmodified. A save writes the texts into it
+//! ([`Stack::noted`]).
+
+use std::collections::BTreeMap;
+use std::ops::{Range, RangeInclusive};
+use std::rc::Rc;
+
+use glyphcraft_textlayout::{Item, PLACEHOLDER, Text as Items};
+use serde_json::{Map, Value, json};
+
+use crate::places::shared::doc::Doc;
+use crate::places::shared::weights::Weight;
+
+/// The name of the texts in the font's record.
+pub const RECORD: &str = "edit.texts";
+/// Most texts of a person on a canvas.
+pub const MAX_TEXTS: usize = 40;
+/// Most letters of all of them together; the engine lays out 20,000 in one go.
+pub const MAX_LETTERS: usize = 10_000;
+/// Most letters of a line, which is what the engine shapes at once.
+pub const MAX_LINE: usize = glyphcraft_textlayout::strings::MAX_STRING_ITEMS;
+/// Most features a text turns on or off.
+const MAX_FEATURES: usize = 64;
+/// Most steps one can take back.
+const MAX_STEPS: usize = 100;
+/// The sizes of a text in points per em, and its line spacing in parts of the font's own.
+pub const SIZES: RangeInclusive<f32> = 8.0..=1600.0;
+pub const LEADS: RangeInclusive<f32> = 0.5..=4.0;
+
+/// A text of this canvas, for as long as the font is open. Not written into the font.
+pub type TextId = u32;
+
+/// A letter by what was typed, so that it stays the same one through edits of the font and another layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Spot {
+    pub text: TextId,
+    /// Its place among the items of the text, line breaks counted.
+    pub item: usize,
+    /// Which of the glyphs this item became: 0 is the letter, then the marks on it from left to right.
+    pub nth: usize,
+}
+
+/// A weight a text keeps while the row of weights changes: by its place on the axes, else by its name.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct At {
+    pub name: String,
+    pub location: Vec<f64>,
+}
+
+impl At {
+    pub fn of(weight: &Weight) -> At {
+        At { name: weight.name.clone(), location: weight.location.clone() }
+    }
+
+    /// Its place in the row.
+    pub fn find(&self, row: &[Weight]) -> Option<usize> {
+        let near = |w: &Weight| w.location.iter().zip(&self.location).all(|(a, b)| (a - b).abs() < 1e-6);
+        let there = |w: &Weight| !w.location.is_empty() && w.location.len() == self.location.len() && near(w);
+        row.iter().position(there).or_else(|| row.iter().position(|w| w.name == self.name))
+    }
+
+    fn write(&self) -> Value {
+        json!({ "name": self.name, "at": self.location })
+    }
+
+    fn read(value: &Value) -> Option<At> {
+        let name = value.get("name")?.as_str()?.chars().take(200).collect();
+        let location = value.get("at").and_then(Value::as_array).map(|l| l.iter().take(64).filter_map(Value::as_f64).collect());
+        Some(At { name, location: location.unwrap_or_default() })
+    }
+}
+
+/// What a line has instead of its text's.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Own {
+    pub at: Option<At>,
+    pub features: Option<Vec<String>>,
+}
+
+/// A text: lines under each other that look alike.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Text {
+    pub id: TextId,
+    /// What is typed, the caret and the selection. Change it with [`Text::replace`], which keeps [`Text::own`] in step.
+    pub items: Items,
+    /// The weight of its lines.
+    pub at: At,
+    /// What single lines have of their own, by their number.
+    pub own: BTreeMap<usize, Own>,
+    /// Points per em where the view is not zoomed.
+    pub size: f32,
+    /// Line spacing: 1 is the font's own.
+    pub lead: f32,
+    /// The height lines show.
+    pub heights: bool,
+    /// Features beyond the defaults or turned off, as `textPreview.layout` takes them: `ss01`, `-liga`, `aalt=2`.
+    pub features: Vec<String>,
+    /// From right to left; `None`: each line as its first letter is read.
+    pub rtl: Option<bool>,
+}
+
+impl Text {
+    pub fn new(items: Vec<Item>, at: At, size: f32) -> Text {
+        let mut text = Text {
+            id: 0,
+            items: Items::new(),
+            at,
+            own: BTreeMap::new(),
+            size: size.clamp(*SIZES.start(), *SIZES.end()),
+            lead: 1.0,
+            heights: true,
+            features: Vec::new(),
+            rtl: None,
+        };
+        let _ = text.replace(0..0, items);
+        text
+    }
+
+    /// The items of each line, without its break. There is always one line.
+    pub fn rows(&self) -> Vec<Range<usize>> {
+        let mut rows = Vec::new();
+        let mut from = 0;
+        for (i, item) in self.items.items().iter().enumerate() {
+            if *item == Item::LineBreak {
+                rows.push(from..i);
+                from = i + 1;
+            }
+        }
+        rows.push(from..self.items.len());
+        rows
+    }
+
+    /// The line an item or a caret place is in.
+    pub fn row_of(&self, item: usize) -> usize {
+        breaks(self.items.items().get(..item.min(self.items.len())).unwrap_or_default())
+    }
+
+    /// The weight and the features of a line.
+    pub fn at_of(&self, row: usize) -> &At {
+        self.own.get(&row).and_then(|own| own.at.as_ref()).unwrap_or(&self.at)
+    }
+
+    pub fn features_of(&self, row: usize) -> &[String] {
+        self.own.get(&row).and_then(|own| own.features.as_ref()).unwrap_or(&self.features)
+    }
+
+    /// Puts `items` in the place of `range`, with the caret after them. A new line has what the line it was made in has of
+    /// its own. `false`, with nothing changed, when it would be longer than a text can be.
+    pub fn replace(&mut self, range: Range<usize>, items: Vec<Item>) -> bool {
+        let row = self.row_of(range.start);
+        let gone = breaks(self.items.items().get(range.clone()).unwrap_or_default());
+        let new = breaks(&items);
+        if self.items.replace(range, items).is_err() {
+            return false;
+        }
+        if gone != new {
+            let own = std::mem::take(&mut self.own);
+            let here = own.get(&row).cloned();
+            let stays = own.into_iter().filter(|(at, _)| *at <= row || *at > row + gone);
+            self.own = stays.map(|(at, own)| (if at <= row { at } else { at - gone + new }, own)).collect();
+            if let Some(here) = here {
+                self.own.extend((row + 1..=row + new).map(|at| (at, here.clone())));
+            }
+        }
+        true
+    }
+
+    /// As the record and [`Stack::saved`] hold it.
+    pub fn saved(&self) -> Value {
+        let mut out = json!({
+            "text": spell(self.items.items()), "weight": self.at.write(), "size": self.size, "lead": self.lead,
+            "heights": self.heights, "features": self.features, "rtl": self.rtl,
+        });
+        let lines: Map<String, Value> = self
+            .own
+            .iter()
+            .map(|(row, own)| (row.to_string(), json!({ "weight": own.at.as_ref().map(At::write), "features": own.features })))
+            .collect();
+        if let Some(out) = out.as_object_mut().filter(|_| !lines.is_empty()) {
+            out.insert("lines".into(), Value::Object(lines));
+        }
+        out
+    }
+
+    fn read(value: &Value, doc: &Doc, limit: usize) -> Option<Text> {
+        let items = doc.items(value.get("text")?.as_str()?, limit);
+        let number = |key: &str, range: &RangeInclusive<f32>, or: f32| {
+            let n = value.get(key).and_then(Value::as_f64).map(|v| v as f32).filter(|v| v.is_finite());
+            n.unwrap_or(or).clamp(*range.start(), *range.end())
+        };
+        let mut text = Text::new(items, value.get("weight").and_then(At::read).unwrap_or_default(), number("size", &SIZES, 120.0));
+        text.lead = number("lead", &LEADS, 1.0);
+        text.heights = value.get("heights").and_then(Value::as_bool).unwrap_or(true);
+        text.features = features(value.get("features")).unwrap_or_default();
+        text.rtl = value.get("rtl").and_then(Value::as_bool);
+        let rows = text.rows().len();
+        for (row, own) in value.get("lines").and_then(Value::as_object).into_iter().flatten().take(rows) {
+            if let Some(row) = row.parse::<usize>().ok().filter(|row| *row < rows) {
+                text.own.insert(row, Own { at: own.get("weight").and_then(At::read), features: features(own.get("features")) });
+            }
+        }
+        Some(text)
+    }
+}
+
+fn breaks(items: &[Item]) -> usize {
+    items.iter().filter(|item| **item == Item::LineBreak).count()
+}
+
+fn features(value: Option<&Value>) -> Option<Vec<String>> {
+    let list = value?.as_array()?.iter().take(MAX_FEATURES).filter_map(Value::as_str);
+    Some(list.map(|f| f.chars().take(16).collect()).collect())
+}
+
+/// Items as one types them: a glyph without a character as `/name `, a slash as `/ `. [`Doc::items`] reads it.
+pub fn spell(items: &[Item]) -> String {
+    let mut out = String::new();
+    for item in items {
+        match item {
+            Item::Glyph { typed: Some('/'), .. } | Item::Missing('/') => out.push_str("/ "),
+            Item::Glyph { typed: Some(c), .. } | Item::Missing(c) => out.push(*c),
+            Item::Glyph { name, typed: None } => {
+                out.push('/');
+                out.push_str(name);
+                out.push(' ');
+            }
+            Item::Placeholder => {
+                out.push('/');
+                out.push_str(PLACEHOLDER);
+                out.push(' ');
+            }
+            Item::LineBreak => out.push('\n'),
+        }
+    }
+    out
+}
+
+/// A text a pane offers: it stands in the strip over the person's texts until the next offer, Keep or Close.
+#[derive(Clone, Debug)]
+pub struct Offer {
+    /// Who offers it: a tool's or a pane's id.
+    pub by: &'static str,
+    /// What it shows, for the head of the strip: `V A`, `Every weight`.
+    pub name: String,
+    pub text: Text,
+    /// The item to hold in it.
+    pub hold: Option<usize>,
+}
+
+/// The person's texts before a step, and how many undo steps the font had then.
+struct Step {
+    texts: Vec<Rc<Text>>,
+    depth: usize,
+}
+
+/// The texts of a canvas.
+#[derive(Default)]
+pub struct Stack {
+    mine: Vec<Rc<Text>>,
+    strip: Option<Offer>,
+    made: TextId,
+    done: Vec<Step>,
+    undone: Vec<Step>,
+    /// The text one types in: what is typed there goes on with the last step.
+    typing: Option<TextId>,
+    /// The person changed something since the texts were read.
+    changed: bool,
+    /// Moves with every change of what shows.
+    pub revision: u64,
+}
+
+impl Stack {
+    /// The offered text, then the person's, from top to bottom.
+    pub fn texts(&self) -> impl Iterator<Item = &Text> {
+        self.strip.iter().map(|offer| &offer.text).chain(self.mine.iter().map(|text| &**text))
+    }
+
+    /// The person's texts.
+    pub fn mine(&self) -> &[Rc<Text>] {
+        &self.mine
+    }
+
+    pub fn strip(&self) -> Option<&Offer> {
+        self.strip.as_ref()
+    }
+
+    pub fn get(&self, id: TextId) -> Option<&Text> {
+        self.texts().find(|text| text.id == id)
+    }
+
+    fn name(&mut self) -> TextId {
+        self.made = self.made.wrapping_add(1).max(1);
+        self.made
+    }
+
+    fn letters(&self) -> usize {
+        self.mine.iter().map(|text| text.items.len()).sum()
+    }
+
+    /// Begins a step; `depth` is the number of undo steps the font has.
+    fn step(&mut self, depth: usize) {
+        self.undone.clear();
+        self.done.push(Step { texts: self.mine.clone(), depth });
+        if self.done.len() > MAX_STEPS {
+            self.done.remove(0);
+        }
+        self.typing = None;
+        self.changed = true;
+        self.revision += 1;
+    }
+
+    /// Changes how a text looks, or where its caret is. No step.
+    pub fn look(&mut self, id: TextId, change: impl FnOnce(&mut Text)) {
+        if let Some(offer) = self.strip.as_mut().filter(|offer| offer.text.id == id) {
+            change(&mut offer.text);
+        } else if let Some(text) = self.mine.iter_mut().find(|text| text.id == id) {
+            change(Rc::make_mut(text));
+            self.changed = true;
+        } else {
+            return;
+        }
+        self.revision += 1;
+    }
+
+    /// Changes the words of a text with [`Text::replace`]. Changes that follow each other in one text are one step until
+    /// [`Stack::rest`]. The offered text becomes the person's first one.
+    pub fn write(&mut self, id: TextId, depth: usize, change: impl FnOnce(&mut Text)) {
+        let offered = self.strip.as_ref().is_some_and(|offer| offer.text.id == id);
+        if self.typing != Some(id) || self.done.last().is_none_or(|step| step.depth != depth) {
+            self.step(depth);
+        }
+        if offered && let Some(offer) = self.strip.take() {
+            self.mine.insert(0, Rc::new(offer.text));
+        }
+        let room = MAX_LETTERS.saturating_sub(self.letters());
+        if let Some(text) = self.mine.iter_mut().find(|text| text.id == id) {
+            let mut new = Text::clone(text);
+            change(&mut new);
+            // A full canvas takes no more letters; taking some out always works.
+            if new.items.len().saturating_sub(text.items.len()) <= room {
+                *text = Rc::new(new);
+            }
+        }
+        self.typing = Some(id);
+        self.revision += 1;
+    }
+
+    /// Typing stopped: what comes next is a step of its own.
+    pub fn rest(&mut self) {
+        self.typing = None;
+    }
+
+    /// Adds a text of the person's at `at` from the top, the last one without it. `None` when the canvas is full.
+    pub fn add(&mut self, depth: usize, mut text: Text, at: Option<usize>) -> Option<TextId> {
+        if self.mine.len() >= MAX_TEXTS || self.letters() + text.items.len() > MAX_LETTERS {
+            return None;
+        }
+        self.step(depth);
+        text.id = self.name();
+        let id = text.id;
+        self.mine.insert(at.unwrap_or(usize::MAX).min(self.mine.len()), Rc::new(text));
+        Some(id)
+    }
+
+    pub fn remove(&mut self, depth: usize, id: TextId) {
+        if let Some(at) = self.mine.iter().position(|text| text.id == id) {
+            self.step(depth);
+            self.mine.remove(at);
+        }
+    }
+
+    /// Moves a text `by` places down.
+    pub fn shift(&mut self, depth: usize, id: TextId, by: isize) {
+        let Some(at) = self.mine.iter().position(|text| text.id == id) else { return };
+        let to = at.saturating_add_signed(by).min(self.mine.len().saturating_sub(1));
+        if to != at {
+            self.step(depth);
+            let text = self.mine.remove(at);
+            self.mine.insert(to, text);
+        }
+    }
+
+    /// Offers a text in the strip, in the place of the last one. Returns the letter to hold.
+    pub fn offer(&mut self, mut offer: Offer) -> Option<Spot> {
+        offer.text.id = self.name();
+        let spot = offer.hold.map(|item| Spot { text: offer.text.id, item, nth: 0 });
+        self.strip = Some(offer);
+        self.revision += 1;
+        spot
+    }
+
+    /// The offered text becomes the person's first one, and keeps its id. `None` when there is none, or no room.
+    pub fn keep(&mut self, depth: usize) -> Option<TextId> {
+        let more = self.strip.as_ref()?.text.items.len();
+        if self.mine.len() >= MAX_TEXTS || self.letters() + more > MAX_LETTERS {
+            return None;
+        }
+        self.step(depth);
+        let text = self.strip.take()?.text;
+        let id = text.id;
+        self.mine.insert(0, Rc::new(text));
+        Some(id)
+    }
+
+    pub fn close(&mut self) -> Option<Offer> {
+        self.revision += 1;
+        self.strip.take()
+    }
+
+    /// Takes the last step back when it came after the font's last one; `false` when the font's undo is next. `depth` is
+    /// the number of undo steps the font has now.
+    pub fn undo(&mut self, depth: usize) -> bool {
+        if self.done.last().is_none_or(|step| step.depth < depth) {
+            return false;
+        }
+        let Some(step) = self.done.pop() else { return false };
+        let now = self.put(step.texts);
+        self.undone.push(Step { texts: now, depth: step.depth });
+        true
+    }
+
+    /// Does the step again that was taken back last; `false` when the font's redo is next.
+    pub fn redo(&mut self, depth: usize) -> bool {
+        if self.undone.last().is_none_or(|step| step.depth > depth) {
+            return false;
+        }
+        let Some(step) = self.undone.pop() else { return false };
+        let now = self.put(step.texts);
+        self.done.push(Step { texts: now, depth: step.depth });
+        true
+    }
+
+    /// Shows the words of `texts`; one that is still there keeps how it looks now. Returns what showed before.
+    fn put(&mut self, texts: Vec<Rc<Text>>) -> Vec<Rc<Text>> {
+        let old = std::mem::take(&mut self.mine);
+        let dress = |text: Rc<Text>| match old.iter().find(|now| now.id == text.id) {
+            Some(now) if !Rc::ptr_eq(now, &text) => Rc::new(Text { items: text.items.clone(), own: text.own.clone(), ..Text::clone(now) }),
+            _ => text,
+        };
+        self.mine = texts.into_iter().map(dress).collect();
+        self.typing = None;
+        self.changed = true;
+        self.revision += 1;
+        old
+    }
+
+    /// The person's texts as the record keeps them.
+    pub fn saved(&self) -> Value {
+        json!({ "texts": self.mine.iter().map(|text| text.saved()).collect::<Vec<_>>() })
+    }
+
+    /// [`Stack::saved`] when the person changed something since the texts were read, for [`crate::places::Place::notes`].
+    pub fn noted(&self) -> Option<Value> {
+        self.changed.then(|| self.saved())
+    }
+
+    /// Takes texts as [`Stack::saved`] gives them: at the first pass over a font. The value is untrusted.
+    pub fn read(&mut self, value: &Value, doc: &Doc) {
+        *self = Stack { made: self.made, revision: self.revision + 1, ..Stack::default() };
+        for value in value.get("texts").and_then(Value::as_array).into_iter().flatten().take(MAX_TEXTS) {
+            if let Some(mut text) = Text::read(value, doc, MAX_LETTERS.saturating_sub(self.letters())) {
+                text.id = self.name();
+                self.mine.push(Rc::new(text));
+            }
+        }
+    }
+}

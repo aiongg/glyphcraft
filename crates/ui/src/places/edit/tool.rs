@@ -1,0 +1,201 @@
+//! What a tool is. A tool acts on every letter or gap of every text, in the weight of its line; choosing another one
+//! changes neither the texts nor the view (`docs/ui-canvas.md`).
+
+use std::sync::Arc;
+
+use egui::{CursorIcon, Key, Modifiers, Painter, Pos2, Ui};
+use glyphcraft_engine::DocState;
+use serde_json::Value;
+
+use super::Canvas;
+use super::hit::Hit;
+use crate::places::kit::{Hint, Icon};
+use crate::places::shared::store::View;
+use crate::places::tokens::Look;
+use crate::places::{PlaceCx, Press};
+
+/// The tools, in the order of the rail. A new one is a folder here and a line in this list.
+pub const TOOLS: &[ToolDef] = &[super::outline::DEF, super::typing::DEF, super::space::DEF, super::kern::DEF, super::hand::DEF];
+
+/// What the canvas knows of a tool before it is made.
+pub struct ToolDef {
+    /// Its name in what is kept; never shown.
+    pub id: &'static str,
+    /// Its buttons on the rail. Several when one tool does related things with the same panes, as for drawing.
+    pub buttons: &'static [Button],
+    pub make: fn() -> Box<dyn Tool>,
+}
+
+/// A button of the rail.
+pub struct Button {
+    /// Its name in commands (`canvas.tool`); no two are alike.
+    pub id: &'static str,
+    pub icon: Icon,
+    /// The plain key that chooses it, in every tool that does not type.
+    pub key: Key,
+    pub name: fn(&Ui) -> String,
+}
+
+/// The tool behind a button, and the button.
+pub fn button(id: &str) -> Option<(&'static ToolDef, &'static Button)> {
+    TOOLS.iter().find_map(|tool| tool.buttons.iter().find(|b| b.id == id).map(|b| (tool, b)))
+}
+
+/// What the pointer does. After a press comes either a click, twice when it is a double one, or drags and a drop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// It moves, or rests, with no button down.
+    Hover,
+    /// The button goes down.
+    Press,
+    /// It moves with the button down, far enough to be no click.
+    Drag,
+    /// The button comes up after a drag.
+    Drop,
+    Click,
+    Double,
+}
+
+/// An event of the pointer over the canvas. Moving and zooming the view never arrives here, nor what the pointer does over
+/// something that stands on the canvas, such as a field.
+#[derive(Clone, Debug)]
+pub struct Pointer {
+    pub phase: Phase,
+    /// Where it is on the screen, and where the button went down.
+    pub at: Pos2,
+    pub from: Pos2,
+    pub mods: Modifiers,
+    /// What it is on; while the button is down what it was pressed on.
+    pub hit: Option<Hit>,
+}
+
+/// A tool: one instance per canvas. Its state is its own; the texts, the view and the held letter are the canvas's.
+///
+/// `canvas.laid` is an [`std::rc::Rc`]: clone it to read lines while the canvas is changed.
+pub trait Tool {
+    /// One of its buttons was chosen, also when another of them was on. Take hold of something so that keys work at once.
+    fn take(&mut self, button: &'static str, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let _ = (button, canvas, cx);
+    }
+
+    /// Another tool was chosen: end what is under way.
+    fn leave(&mut self, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let _ = (canvas, cx);
+    }
+
+    /// Every pass while the tool is on, before anything is painted: a run of key presses that ends by time ends here.
+    fn pass(&mut self, ui: &Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let _ = (ui, canvas, cx);
+    }
+
+    /// The pointer did something.
+    fn pointer(&mut self, ui: &Ui, pointer: &Pointer, canvas: &mut Canvas, cx: &mut PlaceCx<'_>);
+
+    /// The pointer's shape there.
+    fn cursor(&self, pointer: &Pointer, canvas: &Canvas) -> CursorIcon {
+        let _ = (pointer, canvas);
+        CursorIcon::Default
+    }
+
+    /// A key was pressed. `true` when it was for this tool; the keys that choose tools and the window's come after. The
+    /// keys of the rail never come here, and with Cmd or Ctrl only what no menu has.
+    fn key(&mut self, ui: &Ui, press: Press, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (ui, press, canvas, cx);
+        false
+    }
+
+    /// Letters type: every key without Cmd or Ctrl comes to [`Tool::key`], also those of the rail and of the window, and
+    /// what they write to [`Tool::typed`].
+    fn types(&self) -> bool {
+        false
+    }
+
+    /// Text was written, by keys, an input method or a paste.
+    fn typed(&mut self, text: &str, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let _ = (text, canvas, cx);
+    }
+
+    /// The held letter shows on today's canvas with its points instead of filled ([`super::outline`]).
+    fn draws(&self) -> bool {
+        false
+    }
+
+    /// Paints between the height lines and the letters.
+    fn under(&self, painter: &Painter, look: &Look, canvas: &Canvas) {
+        let _ = (painter, look, canvas);
+    }
+
+    /// Paints over the letters and puts controls there: numbers, handles, a field. Ids start from `cx.slot`.
+    fn over(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let _ = (ui, canvas, cx);
+    }
+
+    /// Its part of the row with the rail, from the left.
+    fn options(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let _ = (ui, canvas, cx);
+    }
+
+    /// The left pane. `false` for the list of letters, which is the canvas's; a press there comes to [`Tool::bring`].
+    fn left(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (ui, canvas, cx);
+        false
+    }
+
+    /// Its page of the right pane, inside a scroll area. Sections go through [`PlaceCx::section`].
+    fn right(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let _ = (ui, canvas, cx);
+    }
+
+    /// Its keys, for the line at the bottom.
+    fn keys(&self, ui: &Ui, canvas: &Canvas, cx: &PlaceCx<'_>) -> Vec<Hint> {
+        let _ = (ui, canvas, cx);
+        Vec::new()
+    }
+
+    /// The letter `name` was chosen outside the texts: in the list, by search or by another place. Hold it where a text has
+    /// it, else offer a text with it.
+    fn bring(&mut self, name: &Arc<str>, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        if !canvas.go(name, cx) {
+            canvas.offer_letter(name, cx);
+        }
+    }
+
+    /// What the row of weights writes beside a weight, and draws there: as for a place.
+    fn weight_note(&self, view: &View, canvas: &Canvas) -> String {
+        let _ = (view, canvas);
+        String::new()
+    }
+    fn weight_letters(&self, canvas: &Canvas) -> Option<Vec<Arc<str>>> {
+        let _ = canvas;
+        None
+    }
+    fn weight_off(&self, view: &View, canvas: &Canvas) -> bool {
+        let _ = (view, canvas);
+        false
+    }
+
+    /// The change that was open is an undo step now: forget it. The canvas sends no more of the drag that made it.
+    fn settle(&mut self) {}
+
+    /// The answer to a command given to [`PlaceCx::ask`].
+    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let _ = (tag, out, canvas, cx);
+    }
+
+    /// The place was opened at a thing of this tool (`places.go` with `tool`, `side`, `pair`).
+    fn open(&mut self, at: &Value, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let _ = (at, canvas, cx);
+    }
+
+    /// As for a place: what is kept on this computer, and what the tool noted about the font.
+    fn save(&self) -> Value {
+        Value::Null
+    }
+    fn restore(&mut self, state: &Value) {
+        let _ = state;
+    }
+    fn notes(&mut self, doc: &DocState) -> Vec<(&'static str, Value)> {
+        let _ = doc;
+        Vec::new()
+    }
+}

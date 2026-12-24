@@ -18,6 +18,7 @@ pub mod change;
 pub mod commands;
 pub mod compare;
 pub mod draw;
+pub mod edit;
 pub mod features;
 pub mod frame;
 pub mod glyphs;
@@ -56,6 +57,7 @@ use shared::store::View;
 pub const PLACES: &[PlaceDef] = &[
     start::DEF,
     glyphs::DEF,
+    edit::DEF,
     draw::DEF,
     space::DEF,
     kern::DEF,
