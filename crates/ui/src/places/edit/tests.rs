@@ -114,6 +114,23 @@ fn held(t: &TestApp) -> String {
     t.app.places.as_ref().unwrap().first.focus.glyph.to_string()
 }
 
+/// A menu that opens in another place points the old window at the letter held there. Edit, which showed h last, opens at h
+/// all the same and does not go to that letter.
+#[test]
+fn edit_opens_at_the_letter_it_showed_last_after_work_on_another() {
+    let mut t = edit();
+    go(&mut t, json!({"place": "edit", "glyph": "h"}));
+    t.frames(4);
+    go(&mut t, json!({"place": "space", "glyph": "n"}));
+    let mut places = t.app.places.take().unwrap();
+    places.menus_open(&mut t.app);
+    t.app.places = Some(places);
+    assert_eq!(t.app.view.glyph.as_deref(), Some("n"));
+    go(&mut t, json!({"place": "edit", "glyph": "h"}));
+    t.frames(4);
+    assert_eq!((held(&t).as_str(), t.app.view.glyph.as_deref()), ("h", Some("h")));
+}
+
 #[test]
 fn a_letter_keeps_its_place_through_a_change_before_it() {
     let (old, new) = (items("one\ntwo"), items("onetwo"));
