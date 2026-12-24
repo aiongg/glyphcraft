@@ -377,10 +377,10 @@ fn a_pulled_guide_is_selected_and_can_be_given_to_every_letter() {
     let mut t = high("n");
     let ([top, _], to) = (rulers(&t), on_screen(&t, 240.0, 333.0));
     drag(&mut t, top, to);
-    press(&mut t, "Every letter");
+    press(&mut t, "Every glyph");
     let shared = t.app.session.font().unwrap().masters[0].guides.len();
     assert_eq!((guides(&t).len(), shared), (0, 1));
-    press(&mut t, "This letter");
+    press(&mut t, "This glyph");
     key(&mut t, "Delete", json!({}));
     assert_eq!((guides(&t).len(), t.app.session.font().unwrap().masters[0].guides.len()), (0, 0));
 }
