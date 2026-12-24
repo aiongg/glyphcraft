@@ -71,7 +71,9 @@ pub fn script_of(c: char) -> Option<&'static str> {
 pub fn letter_name(c: char) -> Option<(String, Option<(bool, bool)>)> {
     const FORMS: [(&str, (bool, bool)); 4] =
         [(" ISOLATED FORM", (false, false)), (" INITIAL FORM", (false, true)), (" MEDIAL FORM", (true, true)), (" FINAL FORM", (true, false))];
-    let name = data()?.unicode_name(u32::from(c))?.to_uppercase();
+    let (data, code) = (data()?, u32::from(c));
+    // The forms are no characters of their own there: they are kept with the letter's glyphs, by their old codes.
+    let name = data.unicode_name(code).or_else(|| data.by_legacy_code_point(code)?.description)?.to_uppercase();
     let form = FORMS.iter().find_map(|(end, joined)| Some((name.strip_suffix(end)?.to_string(), Some(*joined))));
     Some(form.unwrap_or((name, None)))
 }
