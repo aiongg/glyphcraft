@@ -152,10 +152,11 @@ pub fn joined(outline: &BezPath) -> Option<BezPath> {
     Some(out)
 }
 
-/// What joining `points` points takes from a work budget, in the segment visits of the ink tests. A union
-/// follows and orders every line that is open at each point, so the points count with their cube.
+/// What joining `points` points, handles included, takes from a work budget, in the segment visits of the ink tests. A
+/// union follows and orders every line that is open at each point, so many points count with their cube. It is at least
+/// what `what_a_unit_of_work_takes` measures for squares, meshes and ovals, and close to it for the slowest of them.
 fn join_cost(points: usize) -> usize {
-    points.saturating_mul(1_000).saturating_add(points.saturating_pow(3) / 2)
+    points.saturating_mul(700).saturating_add(points.saturating_pow(3) / 30)
 }
 
 /// [`joined`] on contours. Each join is paid from `work` before it is made; `work` is left at 0 when it does not suffice.
@@ -842,6 +843,7 @@ mod tests {
                     }
                 }
                 let contours = contours_from_bez(&path);
+                let nodes: usize = contours.iter().map(|c| c.nodes.len()).sum();
                 let from = Instant::now();
                 let joined = join(&contours, &mut usize::MAX.clone()).is_some();
                 let join_time = from.elapsed().as_secs_f64();
@@ -850,9 +852,9 @@ mod tests {
                 find_within(&parts, &path, &StemOptions::default(), &mut work);
                 let visits = MAX_WORK - work;
                 println!(
-                    "{what}, {points} points: join {:.2} ms, {:.2} ns a unit (joined: {joined}); {visits} visits, {:.2} ns each",
+                    "{what}, {points} points, {nodes} with handles: join {:.2} ms, {:.2} ns a unit (joined: {joined}); {visits} visits, {:.2} ns each",
                     join_time * 1e3,
-                    join_time * 1e9 / join_cost(points) as f64,
+                    join_time * 1e9 / join_cost(nodes) as f64,
                     from.elapsed().as_secs_f64() * 1e9 / visits.max(1) as f64,
                 );
             }
