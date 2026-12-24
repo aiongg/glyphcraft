@@ -327,6 +327,7 @@ mod tables_fixes;
 mod tables_import;
 mod test_install;
 mod text_glyph_upkeep;
+mod text_lines;
 mod text_preview;
 mod text_preview_files;
 mod text_preview_find;

@@ -139,6 +139,7 @@ pub(crate) fn measure(
     for i in 0..n {
         let c = match items.get(i) {
             Some(Item::Glyph { name, typed }) => m.shaper.char_of(font, name, *typed),
+            Some(Item::Missing(c)) if crate::strings::is_ignorable(*c) => Some(*c),
             _ => None,
         };
         let Some(c) = c else {
