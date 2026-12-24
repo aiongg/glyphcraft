@@ -235,6 +235,39 @@ fn a_file_layer_comes_with_its_file_and_other_layers_stay_alike_without_it() {
     assert_eq!(layers(&t, "n").map(|l| l.iter().map(|(_, k)| *k).collect::<Vec<_>>()), [vec![ColorLayerKind::Svg], vec![]]);
 }
 
+/// Artwork from a drawing program goes into the letter that is open in Edit, on the weight shown, whatever its file is called.
+/// In Proof no letter is open, and a file goes by its name.
+#[test]
+fn artwork_goes_into_the_open_letter() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-artwork-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let art = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 700"><rect x="0" y="0" width="90" height="700"/></svg>"#;
+    let files = ["K-logo.svg", "o.svg"].map(|name| dir.join(name));
+    for file in &files {
+        std::fs::write(file, art).unwrap();
+    }
+    let shapes = |t: &TestApp, glyph: &str| {
+        let font = font(t);
+        [0, 1].map(|m| font.glyph(glyph).unwrap().layers.iter().find(|l| l.id == font.masters[m].id).unwrap().shapes.len())
+    };
+    let mut t = at("n");
+    let before = [shapes(&t, "n"), shapes(&t, "o")];
+    for file in &files {
+        answering(&mut t, vec![Picked::Paths(vec![file.clone()])]);
+        t.ok("ui.menu.invoke", json!({"command": "file.importOutlines"}));
+        t.frames(4);
+        go(&mut t, json!({"place": "proof"}));
+    }
+    let [n, o] = before;
+    assert_eq!([shapes(&t, "n"), shapes(&t, "o")], [[n[0] + 1, n[1]], [o[0] + 1, o[1]]]);
+    let font = font(&t);
+    let drawn = font.glyph("n").unwrap().layers.iter().find(|l| l.id == font.masters[0].id).unwrap();
+    let Some(Shape::Path(path)) = drawn.shapes.last() else { panic!("no path") };
+    let ys = path.nodes.iter().map(|n| n.y);
+    assert_eq!((ys.clone().fold(f64::MAX, f64::min), ys.fold(f64::MIN, f64::max)), (0.0, 700.0), "on the baseline");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_picture_gets_its_size_in_every_weight() {
     let mut t = at("n");

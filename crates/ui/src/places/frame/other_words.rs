@@ -51,6 +51,7 @@ const LEADS: &[(&str, &str)] = &[
     ("weights.letter", "brace layer, brace layers, intermediate layer"),
     ("place.weights", "master, masters"),
     ("glyph.makeAlternate", "alternate, alternates"),
+    ("file.importOutlines", "svg, illustrator, adobe illustrator, artwork, logo, import svg, svg import"), // brand-ok: typed, never shown
 ];
 
 /// The words that mean `id` first.

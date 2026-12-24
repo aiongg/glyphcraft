@@ -11,7 +11,7 @@
 //! | `file.saveAs` | a file to write, offered under the document's name (`DocState::file_name`) with its format's extension; each format is a file type of its own |
 //! | `file.exportWithModule` | a file to write, offered as the document's title with the format module's first extension |
 //! | `file.save` | as Save As, for a document without a file it can write back to (never saved, or a compiled font) |
-//! | `file.importOutlines` | several SVG or EPS files, into `files` |
+//! | `file.importOutlines` | several SVG, PDF or EPS files, into `files`; `canvas::images::drop::picked` says which glyphs they go into |
 //! | `bitmap.importStrikes` | several bitmap font files, into `paths` |
 //! | `glyph.addImage` | several image files, into `files`; `canvas::images::drop::picked` says which glyphs they go on |
 //! | `file.print` with `saveAs` | a PDF file to write the pages to, into `output` |
@@ -171,7 +171,9 @@ fn request(session: &Session, command: &CommandRef) -> Option<(PickRequest, &'st
                 .suggested_extension(first);
             (request, Fill::One)
         }
-        "file.importOutlines" => (PickRequest::open_many("import").title("Import Outlines").filter("SVG or EPS", &["svg", "eps"]), Fill::All),
+        "file.importOutlines" => {
+            (PickRequest::open_many("import").title("Import Outlines").filter("SVG, PDF or EPS", &["svg", "pdf", "eps"]), Fill::All)
+        }
         // No filter: TeX files end in their resolution (`.300pk`), and Mac bitmap fonts often in nothing.
         "bitmap.importStrikes" => (PickRequest::open_many("import").title("Import Bitmap Strikes"), Fill::All),
         "glyph.addImage" => (PickRequest::open_many("image").title("Add Image").filter("Images", &IMAGE_EXTENSIONS), Fill::All),

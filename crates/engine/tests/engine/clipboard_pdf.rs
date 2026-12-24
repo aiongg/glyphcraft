@@ -132,7 +132,7 @@ fn paste_pdf_refuses_hostile_or_oversized_data_and_changes_nothing() {
 }
 
 #[test]
-fn import_outlines_reads_a_pdf_file_with_its_page_top_at_the_ascender() {
+fn import_outlines_reads_a_pdf_file() {
     let dir = temp_dir("clipboard_pdf").join("import");
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("A.pdf");
@@ -143,12 +143,18 @@ fn import_outlines_reads_a_pdf_file_with_its_page_top_at_the_ascender() {
     let v = run(&mut s, "file.importOutlines", json!({"files": [file.clone()]}));
     assert_eq!(v["imported"][0]["glyph"], "A", "{v}");
     assert_eq!(v["imported"][0]["paths"], 1);
-    // The page top (200) at the ascender (800), one unit per point.
-    assert_eq!(points(&paths(&s, "A")[0]), vec![(10.0, 620.0), (40.0, 620.0), (40.0, 660.0), (10.0, 660.0)]);
+    // One unit per point, on the baseline.
+    assert_eq!(points(&paths(&s, "A")[0]), vec![(10.0, 0.0), (40.0, 0.0), (40.0, 40.0), (10.0, 40.0)]);
 
     // `em` fits the page's height (200) to the em (1000), its top at the ascender.
     run(&mut s, "file.importOutlines", json!({"files": [file], "glyphs": ["B"], "scale": "em"}));
     assert_eq!(points(&paths(&s, "B")[0]), vec![(50.0, -100.0), (200.0, -100.0), (200.0, 100.0), (50.0, 100.0)]);
+
+    // A page as high as the letter field (1000) keeps the drawing's place in it.
+    let field = dir.join("field.pdf");
+    std::fs::write(&field, one_page("0 0 600 1000", "10 20 30 40 re f")).unwrap();
+    run(&mut s, "file.importOutlines", json!({"files": [field.to_string_lossy()], "glyphs": ["C"]}));
+    assert_eq!(points(&paths(&s, "C")[0]), vec![(10.0, -180.0), (40.0, -180.0), (40.0, -140.0), (10.0, -140.0)]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

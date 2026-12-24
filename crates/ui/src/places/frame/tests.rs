@@ -529,6 +529,8 @@ fn search_puts_first_what_a_word_means() {
         ("brace layer", "One letter"),
         ("master", "Weights"),
         ("alternate", "Make an Alternate"),
+        ("svg", "Outlines"),
+        ("Illustrator", "Outlines"),
         ("add component", "Add Part"),
         ("new backup layer", "Keep Version"),
     ] {

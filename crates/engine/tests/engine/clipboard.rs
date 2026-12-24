@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Anchor, Component, Guide, Node, NodeKind, Path, Shape};
+use glyphcraft_engine::model::{Anchor, Component, Guide, LayerSide, Node, NodeKind, Path, Shape};
 use glyphcraft_testkit::{snapshot, temp_dir};
 use serde_json::{Value, json};
 
@@ -296,7 +296,7 @@ fn import_outlines_matches_files_to_glyphs_by_name() {
     assert_eq!(v["unmatched"], json!([new]));
     assert_eq!(v["failed"][0]["file"], json!(broken));
     assert_eq!(v["added"], json!([]));
-    // One font unit per SVG unit, SVG y = 0 at the ascender (800).
+    // One font unit per SVG unit. The box is as high as the letter field, so its top is at the ascender (800).
     assert_eq!(corners(&shapes(&s, "A")[0]), vec![(0.0, 0.0), (0.0, 800.0), (100.0, 0.0), (100.0, 800.0)]);
     run(&mut s, "edit.undo", json!({}));
     assert!(shapes(&s, "A").is_empty(), "the import is one undo step");
@@ -309,7 +309,7 @@ fn import_outlines_matches_files_to_glyphs_by_name() {
     run(&mut s, "file.importOutlines", json!({"files": [small.clone()], "glyphs": ["B"], "scale": "em"}));
     assert_eq!(corners(&shapes(&s, "B")[0]), vec![(0.0, 0.0), (0.0, 800.0), (100.0, 0.0), (100.0, 800.0)]);
     run(&mut s, "file.importOutlines", json!({"files": [small], "glyphs": ["C"]}));
-    assert_eq!(corners(&shapes(&s, "C")[0]), vec![(0.0, 720.0), (0.0, 800.0), (10.0, 720.0), (10.0, 800.0)]);
+    assert_eq!(corners(&shapes(&s, "C")[0]), vec![(0.0, 0.0), (0.0, 80.0), (10.0, 0.0), (10.0, 80.0)], "it stands on the baseline");
 
     for bad in [
         json!({"files": [broken]}),
@@ -322,6 +322,57 @@ fn import_outlines_matches_files_to_glyphs_by_name() {
         assert!(s.execute("file.importOutlines", &bad).is_err(), "{bad}");
         assert_eq!(snapshot(&s), before);
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A drawing as high as the letter field (800 to -200) keeps its place in it, any other one stands on the baseline.
+#[test]
+fn imported_drawings_stand_where_a_letter_does() {
+    let dir = temp_dir("import-place");
+    let svg = |head: &str, d: &str| format!(r#"<svg xmlns="http://www.w3.org/2000/svg" {head}><path d="{d}"/></svg>"#);
+    let eps = |height: u32, bottom: u32| {
+        format!("%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 600 {height}\n%%EndComments\n50 {bottom} 400 300 rectfill\n%%EOF\n")
+    };
+    let cases = [
+        ("a letter in the field", svg(r#"viewBox="0 0 600 1000""#, "M50 100H450V800H50Z"), (0.0, 700.0)),
+        ("a comma in the field", svg(r#"viewBox="0 0 600 1000""#, "M50 700H450V950H50Z"), (-150.0, 100.0)),
+        ("a field that begins elsewhere", svg(r#"viewBox="0 500 600 1000""#, "M50 600H450V1300H50Z"), (0.0, 700.0)),
+        ("a field in whole points", svg(r#"viewBox="0 0 600 999.6""#, "M50 700H450V950H50Z"), (-150.0, 100.0)),
+        ("a page as high as the letter", svg(r#"viewBox="0 0 600 700""#, "M50 0H450V700H50Z"), (0.0, 700.0)),
+        ("a sheet of paper", svg(r#"width="595" height="842""#, "M50 300H450V500H50Z"), (0.0, 200.0)),
+        ("a page higher than the field", svg(r#"viewBox="0 0 2000 2000""#, "M50 1500H450V1900H50Z"), (0.0, 400.0)),
+        // The curve stands on the line, not its handles.
+        ("a round bottom", svg(r#"viewBox="0 0 600 700""#, "M0 0C0 400 100 400 100 0Z"), (-100.0, 300.0)),
+        ("an EPS page", eps(500, 100), (0.0, 300.0)),
+        ("an EPS in the field", eps(1000, 100), (-100.0, 200.0)),
+    ];
+    let mut s = Session::with_document();
+    for (what, text, expected) in &cases {
+        let file = dir.join("My logo.svg");
+        std::fs::write(&file, text).unwrap();
+        run(&mut s, "file.importOutlines", json!({"files": [file.to_string_lossy()], "glyphs": ["A"]}));
+        let ys: Vec<f64> = shapes(&s, "A")
+            .iter()
+            .flat_map(|shape| match shape {
+                Shape::Path(p) => p.nodes.iter().map(|n| n.y).collect::<Vec<_>>(),
+                _ => Vec::new(),
+            })
+            .collect();
+        let reach = (ys.iter().copied().fold(f64::INFINITY, f64::min), ys.iter().copied().fold(f64::NEG_INFINITY, f64::max));
+        assert_eq!(reach, *expected, "{what}");
+        run(&mut s, "edit.undo", json!({}));
+    }
+
+    // One that would leave the range of coordinates on the baseline is refused. The background takes a drawing as well.
+    let file = dir.join("side.svg");
+    std::fs::write(&file, svg(r#"viewBox="0 0 100 100""#, "M0 -999000H10V999000H0Z")).unwrap();
+    let file = file.to_string_lossy().into_owned();
+    assert!(s.execute("file.importOutlines", &json!({"files": [file], "glyphs": ["A"]})).is_err());
+    std::fs::write(&file, &cases[0].1).unwrap();
+    run(&mut s, "file.importOutlines", json!({"files": [file], "glyphs": ["A"], "side": "background"}));
+    let layer = &s.font().unwrap().glyph("A").unwrap().layers[0];
+    assert_eq!((layer.shapes.len(), layer.parts(LayerSide::Background).shapes.len()), (0, 1));
+    assert!(s.execute("file.importOutlines", &json!({"files": [file], "glyphs": ["A"], "side": "left"})).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

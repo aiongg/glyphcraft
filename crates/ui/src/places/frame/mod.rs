@@ -1205,6 +1205,11 @@ pub(crate) fn give_back(app: &mut GlyphCraftApp, taken: Option<Shown>) {
     app.places = Some(places);
 }
 
+/// Whether a letter is open to draw in: in Edit and in Draw. The window with panels says so by its tabs.
+pub fn letter_open(app: &GlyphCraftApp) -> bool {
+    app.places.as_ref().is_none_or(|places| [super::edit::DEF.id, super::draw::DEF.id].contains(&places.active().place))
+}
+
 /// Hands a view command of the menus to the place that has the keys. `false` when it is for the canvas: in the window
 /// with panels, and in Draw as far as Draw leaves it.
 pub fn view(app: &mut GlyphCraftApp, what: Move) -> bool {
