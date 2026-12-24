@@ -297,8 +297,6 @@ craft::ui::words! {
         edit_transform_for: "glyphcraftPanel.editTransformFor" = "Transform, Align, Pathfinder";
         edit_text: "glyphcraftPanel.editText" = "Text";
         edit_text_for: "glyphcraftPanel.editTextFor" = "Words and sample texts";
-        edit_features: "glyphcraftPanel.editFeatures" = "Features";
-        edit_features_for: "glyphcraftPanel.editFeaturesFor" = "Ligatures, small capitals, other rules";
         edit_used_in: "glyphcraftPanel.editUsedIn" = "Used In";
         edit_used_in_for: "glyphcraftPanel.editUsedInFor" = "Glyphs that share components";
         edit_preview: "glyphcraftPanel.editPreview" = "Preview";

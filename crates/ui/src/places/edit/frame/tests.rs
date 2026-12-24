@@ -162,7 +162,7 @@ fn a_panel_opens_with_the_step_that_leads_to_edit() {
 #[test]
 fn opened_panels_never_cover_properties() {
     let mut t = edit();
-    for panel in ["edit.features", "edit.checks", "edit.history"] {
+    for panel in ["edit.checks", "edit.history"] {
         toggle(&mut t, panel);
         assert!(is_open(&t, panel), "{panel}");
         assert_eq!(state(&t, panels::PROPERTIES), PanelState::Front, "{panel}");

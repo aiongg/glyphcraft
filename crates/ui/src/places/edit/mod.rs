@@ -12,7 +12,6 @@
 //! | [`undone`] | undo and redo bring what they change into view |
 //! | [`checks`] | what is wrong in the font: the panel, and the sign at the held letter |
 //! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
-//! | [`features`] | the panel Features: what the features of the font do in the text at hand |
 //! | [`shows`] | the eye: what shows on the canvas |
 //! | [`frame`] | the dock around the canvas: the rail, where the panels stand |
 //! | [`panels`] | the panels, a file for each |
@@ -28,7 +27,6 @@ pub mod checks;
 pub mod color;
 pub mod drawing;
 pub mod eye;
-pub mod features;
 pub mod frame;
 pub mod hand;
 pub mod held;
@@ -1500,8 +1498,6 @@ pub struct Edit {
     words: Words,
     /// What the files of the panels keep.
     panels: panels::State,
-    /// The panel Features.
-    features: features::Features,
     /// The panel Text.
     text_panel: words::Panel,
     /// The panel Preview.
@@ -1534,7 +1530,6 @@ impl Default for Edit {
             letters: Letters::default(),
             words: Words::default(),
             panels: panels::State::default(),
-            features: features::Features::default(),
             text_panel: words::Panel::default(),
             preview: preview::Preview::default(),
             font: None,
@@ -1883,7 +1878,6 @@ impl Place for Edit {
         if !rail {
             ui.add_space(gap::L);
         }
-        features::button(ui, &self.canvas, cx);
         shows::eye(ui, &mut self.shows, cx);
         ui.add_space(gap::L);
         self.tool(|tool, canvas| tool.options(ui, canvas, cx));
@@ -2218,10 +2212,6 @@ impl Place for Edit {
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         if tag == checks::FIXED {
             self.checks.answer(out, cx);
-            return;
-        }
-        if tag == features::KEPT {
-            self.features.answer(out, &mut self.canvas);
             return;
         }
         if tag == lacks::TAG {

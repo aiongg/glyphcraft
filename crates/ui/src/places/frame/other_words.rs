@@ -80,7 +80,6 @@ const PANELS: &[(&str, &str)] = &[
     ("edit.weights", "masters, instances, interpolation strip"),
     ("edit.transform", "transformations, rotate, flip, mirror, scale, skew, slant, align, distribute, pathfinder, boolean, fit curve, curvature"),
     ("edit.text", "sample strings, sample text, phrases, pangrams, words"),
-    ("edit.features", "opentype panel, features panel, ligatures"),
     ("edit.usedIn", "related glyphs, components, parts, composites, references, uses"),
     ("edit.preview", "preview panel, waterfall, text preview, test string"),
     ("edit.palettes", "color palettes, colour palettes, cpal, swatches"),
