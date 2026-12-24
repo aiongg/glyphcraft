@@ -2,7 +2,7 @@
 //! `first_places.rs`.
 
 use glyphcraft_glyphdata::GlyphData;
-use glyphcraft_model::{Anchor, Component, Font, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Alignment, Anchor, Component, Font, Node, NodeKind, Path, Shape};
 
 use crate::compose::composite_glyph;
 use crate::first_places::{drawn_now, follow_drawings, ready_parts};
@@ -142,7 +142,79 @@ fn a_mark_placed_by_hand_in_another_letter_does_not_move() {
     let by_hand = vec![Shape::Component(Component::new("A", 0.0, 0.0)), Shape::Component(Component::new("acutecomb", 290.0, 170.0))];
     shapes(&mut font, "Aacute", by_hand);
     assert!(build(&mut font, "Abreveacute", &["A", "acutecomb"]).is_empty());
+    assert_eq!(part(&font, "Abreveacute", 1), (290.0, 730.0, 370.0, 810.0), "a new letter of the same parts has it there too");
     assert_eq!(build(&mut font, "oacute", &["o", "acutecomb"]), strings(&["o"]), "o is in no other letter");
+}
+
+/// `name` in `font`, made of `parts` where each is put, as a letter of an opened font whose places alignment does not know.
+fn stated(font: &mut Font, name: &str, parts: &[(&str, f64, f64)]) {
+    font.add_glyph(name, Vec::new(), 600.0).unwrap();
+    let put = |(part, x, y): &(&str, f64, f64)| {
+        let mut c = Component::new(*part, *x, *y);
+        c.info.alignment = Alignment::Disabled;
+        Shape::Component(c)
+    };
+    shapes(font, name, parts.iter().map(put).collect());
+}
+
+/// A letter of an opened font says where its mark goes on the same base, whatever anchors the mark has: none, one of
+/// another kind, or an attaching one the base has no place for. The parts get no anchors, the advance stays that of the
+/// base, and the mark stays where it is with the next command.
+#[test]
+fn a_mark_stands_where_another_letter_of_the_same_parts_has_it() {
+    // Drawn high above the letters it is for, as the dots of Arabic fonts are.
+    let dots = Some((0.0, 695.0, 200.0, 795.0));
+    let low = Some((50.0, -50.0, 550.0, 200.0));
+    let none: &[(&str, f64, f64)] = &[];
+    for anchors_of_dots in [none, &[("m13", 100.0, 695.0)], &[("_top", 100.0, 695.0)]] {
+        for order in [[("beh", 0.0, 0.0), ("dotsabove", 219.0, -434.0)], [("dotsabove", 229.0, -434.0), ("beh", 10.0, 0.0)]] {
+            let mut font = font(&[("beh", low, &[]), ("dotsabove", dots, anchors_of_dots)]);
+            font.glyph_mut("dotsabove").unwrap().info.category = Some("Mark".into());
+            stated(&mut font, "teh", &order);
+            assert!(build(&mut font, "new", &["beh", "dotsabove"]).is_empty(), "{anchors_of_dots:?}");
+            let at = (219.0, 261.0, 419.0, 361.0);
+            assert_eq!(part(&font, "new", 1), at, "{anchors_of_dots:?} {order:?}");
+            assert_eq!(font.glyph("new").unwrap().layer(MASTER).unwrap().width, 600.0);
+            let mut wider = font.clone();
+            wider.glyph_mut("beh").unwrap().layer_mut(MASTER).unwrap().width = 640.0;
+            assert_eq!(part(&after(&font, wider), "new", 1), at, "{anchors_of_dots:?} {order:?}");
+        }
+    }
+}
+
+/// Two marks on one letter: one of the other side has its place from its own letter, one of the same side stands on
+/// the first instead.
+#[test]
+fn a_second_mark_of_the_same_side_stands_on_the_first() {
+    let mut font = font(&[
+        ("o", Some(O), &[]),
+        ("acutecomb", Some((0.0, 560.0, 80.0, 640.0)), &[]),
+        ("gravecomb", Some((0.0, 560.0, 80.0, 640.0)), &[]),
+        ("dotbelowcomb", Some((0.0, -160.0, 80.0, -80.0)), &[]),
+    ]);
+    stated(&mut font, "oacute", &[("o", 0.0, 0.0), ("acutecomb", 250.0, 20.0)]);
+    stated(&mut font, "ograve", &[("o", 0.0, 0.0), ("gravecomb", 270.0, 20.0)]);
+    stated(&mut font, "odotbelow", &[("o", 0.0, 0.0), ("dotbelowcomb", 280.0, -10.0)]);
+    let mut other = font.clone();
+    build(&mut other, "one", &["o", "acutecomb", "dotbelowcomb"]);
+    assert_eq!((part(&other, "one", 1), part(&other, "one", 2)), ((250.0, 580.0, 330.0, 660.0), (280.0, -170.0, 360.0, -90.0)));
+    build(&mut font, "two", &["o", "acutecomb", "gravecomb"]);
+    assert_eq!(part(&font, "two", 1), (250.0, 580.0, 330.0, 660.0));
+    // As far above the acute as the grave stands above o, 80, and as far left of its middle as it stands on o.
+    assert_eq!(part(&font, "two", 2), (260.0, 740.0, 340.0, 820.0));
+}
+
+/// On a base no letter says anything about, a mark without an attaching anchor stands as far from the usual place as it
+/// does in the letters that have it. The letters of the font do not move.
+#[test]
+fn a_mark_on_a_new_base_stands_as_in_the_letters_that_have_it() {
+    let mut font = font(&[("o", Some(O), &[]), ("n", Some((60.0, 0.0, 340.0, 500.0)), &[]), ("dotaccentcomb", Some((0.0, 695.0, 80.0, 775.0)), &[])]);
+    stated(&mut font, "odotaccent", &[("o", 0.0, 0.0), ("dotaccentcomb", 260.0, -105.0)]);
+    let before = font.glyph("odotaccent").cloned();
+    assert_eq!(build(&mut font, "ndotaccent", &["n", "dotaccentcomb"]), strings(&["dotaccentcomb", "n"]));
+    // 90 above the x-height on o; the middle on both.
+    assert_eq!(part(&font, "ndotaccent", 1), (160.0, 590.0, 240.0, 670.0));
+    assert_eq!(font.glyph("odotaccent").cloned(), before);
 }
 
 /// The first accent of a font: the letter is built with a dot that is not drawn yet. The dot has its place as soon as its
