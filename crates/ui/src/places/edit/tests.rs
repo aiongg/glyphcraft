@@ -13,6 +13,7 @@ use super::eye::Eye;
 use super::texts::{At, Own, RECORD, Stack, Text, follow, followed, joined};
 use crate::places::shared::rulers;
 use crate::places::testing::{chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, sides, steps, swipe, window};
+use crate::places::tokens::{DARK, LIGHT};
 use crate::testing::{SCREEN, TestApp};
 
 fn items(text: &str) -> Vec<Item> {
@@ -1503,6 +1504,32 @@ fn seldom_used_tools_are_on_the_rail_and_in_the_search() {
     assert_eq!(tool(&t), "spiro");
 }
 
+/// An anchor that is not selected must not look as if it were: only a selected one has the color of what one holds.
+#[test]
+fn only_a_selected_anchor_has_the_color_of_the_selection() {
+    let mut s = with_text("n", 200.0);
+    let glyph = s.font().unwrap().glyph("n").unwrap().clone();
+    for (name, x) in [("bottom", 100.0), ("top", 300.0)] {
+        for layer in glyph.layers.iter().filter(|l| !l.anchors.iter().any(|a| a.name == name)) {
+            s.execute("anchor.add", &json!({"glyph": "n", "layer": layer.id, "name": name, "x": x, "y": 450})).unwrap();
+        }
+    }
+    let mut t = edit_of(s);
+    assert!(draws(&mut t));
+    t.app.tools.selection.anchors.insert("top".into());
+    t.frames(2);
+    t.frames.record_paint();
+    t.frame();
+    let mut paint = t.frames.take_paint().unwrap();
+    paint.textures_delta.clear();
+    let has = |name: &str, color: egui::Color32| {
+        paint.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(run) if run.galley.text() == name && run.fallback_color == color))
+    };
+    let look = if t.frames.ctx.global_style().visuals.dark_mode { &DARK } else { &LIGHT };
+    assert!(has("top", look.hold), "the selected one");
+    assert!(has("bottom", look.quiet) && !has("bottom", look.hold), "the other one");
+}
+
 /// The canvas that draws the held letter covers the paper: the others are painted on it, once.
 #[test]
 fn the_other_letters_show_while_one_is_drawn() {
@@ -1640,17 +1667,15 @@ fn the_eye_turns_things_on_the_canvas_on_and_off() {
     assert!(open(&mut t));
 }
 
-/// The buttons at the right end are those of every tool. The grid is a setting of the font and comes back as wide as it was.
+/// The buttons at the right end are those of every tool. Snap to Grid is off, as the grid is a setting of the font.
 #[test]
 fn the_bar_ends_with_the_same_buttons_for_every_tool() {
     let mut t = edit();
     t.ok("engine.execute", json!({"command": "font.settings.set", "params": {"gridSpacing": 5}}));
     t.frames(2);
-    let grid = |t: &TestApp| t.app.session.font().unwrap().info.settings.grid_length;
-    press(&mut t, "Snap to Grid");
-    assert_eq!(grid(&t), Some(0.0));
-    press(&mut t, "Snap to Grid");
-    assert_eq!(grid(&t), Some(5.0));
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let grid = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Snap to Grid").expect("the button");
+    assert_eq!(grid["enabled"], false, "it would change the font");
     let at = rect(&mut t, "Snap to Outlines");
     press(&mut t, "Snap to Outlines");
     assert!(!t.app.tools.options.snap);

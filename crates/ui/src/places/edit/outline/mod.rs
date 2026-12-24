@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use craft::behavior::CanvasView;
 use craft::ui::runtime::env::{Env, Label};
-use egui::{Align, Key, Layout, Order, PointerButton, Rect, Ui, pos2, vec2};
+use egui::{Align, Key, Layout, Order, Painter, PointerButton, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use self::bars::Pick;
@@ -34,6 +34,8 @@ use crate::places::{PlaceCx, Press, inset};
 /// Letters can be drawn from this many points per em on the screen on: their points can still be told apart. Smaller
 /// ones stay filled, and a press comes near to them.
 const AIM: f64 = 40.0;
+/// How much of its color the field of the selected glyph has.
+const FIELD_TINT: f32 = 0.35;
 /// How many passes today's canvas may take to show another letter.
 const WAIT: u8 = 8;
 
@@ -342,6 +344,15 @@ impl Tool for Outline {
 
     fn draws(&self) -> bool {
         self.ready
+    }
+
+    /// The field of the selected glyph: its width, as high as its line.
+    fn under(&self, painter: &Painter, look: &Look, canvas: &Canvas) {
+        let Some((line, letter)) = canvas.held() else { return };
+        let area = letter_area(line, letter);
+        let corner = |x, y| canvas.eye.to_screen((x, y).into());
+        let field = Rect::from_two_pos(corner(area.x0, area.y0), corner(area.x1, area.y1));
+        painter.rect_filled(field, 0.0, look.soft.gamma_multiply(FIELD_TINT));
     }
 
     fn over(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {

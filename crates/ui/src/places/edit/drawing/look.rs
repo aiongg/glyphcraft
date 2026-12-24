@@ -21,8 +21,8 @@ pub fn tokens(from: &Tokens, look: &Look) -> Tokens {
     t.label_size = size::CAPTION;
     t.metric_name_inset = crate::places::shared::rulers::band();
     t.source_outline = look.pale;
-    t.outline_width = 1.25;
-    t.handle_line = look.dot;
+    t.outline_width = 1.3;
+    t.handle_line = look.between;
     t.open_end = look.hold;
     t.open_end_start = look.hold;
     t.duplicate_node = look.bad;
@@ -40,11 +40,15 @@ pub fn tokens(from: &Tokens, look: &Look) -> Tokens {
     t.handle_radius *= 1.2;
     t.hollow = Some(Hollow {
         inside: look.paper,
-        node: look.ink,
-        handle: look.quiet,
-        node_width: 1.4,
+        node: look.hold,
+        handle: look.between,
+        node_width: 1.2,
         handle_width: 1.1,
-        glyph: look.ink.gamma_multiply(0.1),
+        selected_scale: 1.15,
+        anchor: look.marks[1],
+        anchor_width: 1.5,
+        anchor_name: look.quiet,
+        glyph: look.pale.gamma_multiply(0.55),
     });
 
     t.tools.selection = look.hold;

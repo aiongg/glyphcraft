@@ -364,7 +364,7 @@ pub const REPLACED_ROWS: &[&str] = &[
     "window.macroPanel",
 ];
 
-/// Whether the rail shows beside the Edit that `cx` is lent to; else the options row has the buttons of the tools.
+/// Whether the rail shows beside the Edit that `cx` is lent to; else the options bar has the buttons of the tools.
 pub fn rail_shows(cx: &mut PlaceCx<'_>) -> bool {
     let slot = cx.slot;
     cx.old_window().view.lent.rail == Some(slot)
