@@ -41,7 +41,8 @@ pub struct Drawn {
 }
 
 impl Drawn {
-    fn new(outline: BezPath, width: f64) -> Drawn {
+    /// A letter with this outline, whatever font it comes from.
+    pub fn new(outline: BezPath, width: f64) -> Drawn {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let bounds = (!outline.elements().is_empty()).then(|| outline.bounding_box()).filter(|b| b.is_finite());
         Drawn { id: NEXT.fetch_add(1, Ordering::Relaxed), outline, width, bounds }

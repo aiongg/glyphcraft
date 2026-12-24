@@ -50,6 +50,9 @@ pub struct PaintLayer {
     pub paint: fn(&PaintCx<'_>),
 }
 
+/// The layer that fills the canvas: all others stand on it.
+const GROUND: &str = "canvas";
+
 /// Every paint layer, bottom first.
 pub const LAYERS: &[PaintLayer] = &[
     PaintLayer { id: "canvas", paint: paint::background::canvas },
@@ -105,9 +108,12 @@ pub const LAYERS: &[PaintLayer] = &[
     PaintLayer { id: "incompatibleReason", paint: super::compatibility::paint_reason },
 ];
 
-/// Paints every layer.
-pub fn paint(cx: &PaintCx<'_>) {
+/// Paints every layer, and what the host puts `under` the letters right on the ground.
+pub fn paint(cx: &PaintCx<'_>, under: &dyn Fn(&Painter, &Camera)) {
     for layer in LAYERS {
         (layer.paint)(cx);
+        if layer.id == GROUND {
+            under(cx.painter, &cx.camera);
+        }
     }
 }

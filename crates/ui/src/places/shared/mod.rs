@@ -4,6 +4,7 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`doc`] | what is worked out of the font once per change: the weights, the sections of letters, who is made of whom |
+//! | [`heading`] | the letter one holds, its code and its mark, at the top of a pane |
 //! | [`everyday`] | a short list of English words, for places without [`words`] |
 //! | [`weights`] | the row of weights: which there are, which are drawn, how one blends out of the masters |
 //! | [`order`] | the letters in the order lists show them, by kind; sets and search |
@@ -15,6 +16,7 @@
 
 pub mod doc;
 pub mod everyday;
+pub mod heading;
 pub mod ink;
 pub mod letters;
 pub mod line;

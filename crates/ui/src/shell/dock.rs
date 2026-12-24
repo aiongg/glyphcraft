@@ -637,6 +637,7 @@ pub fn show(ui: &mut Ui, app: &mut GlyphCraftApp) {
             anchor: &mut overlays.anchor,
             hinting,
             in_place: false,
+            under: &|_, _| {},
         },
         preview_area,
     };

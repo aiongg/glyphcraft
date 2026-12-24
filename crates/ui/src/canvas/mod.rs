@@ -148,6 +148,8 @@ pub struct CanvasProps<'a> {
     pub hinting: hinting::HintPaint<'a>,
     /// The canvas stands in a place of the window with places: it has no scroll bars, and the place reads the letters.
     pub in_place: bool,
+    /// Paints what the host shows behind the letters: on the ground, under every layer of the drawing.
+    pub under: &'a dyn Fn(&egui::Painter, &Camera),
 }
 
 /// The arrows with every combination of modifiers are the tool's, also while nothing in the window has the keyboard: the
@@ -184,6 +186,7 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) -> eg
     }
     let (model, tokens, display, edit_background, tool_view, text, hinting) =
         (props.model, props.tokens, props.display, props.edit_background, props.tools, props.text, props.hinting);
+    let under = props.under;
     let overlay_data = props.overlays;
     let note = &mut *props.note;
     let anchor = &mut *props.anchor;
@@ -214,7 +217,7 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) -> eg
             hinting,
             compatibility,
         };
-        layers::paint(&cx);
+        layers::paint(&cx, under);
         if let Some(edit) = note.as_mut() {
             let at = model.glyph.as_ref().and_then(|g| g.layer.info.annotations.get(edit.index)).map(|a| glyphcraft_geom::Point::new(a.x, a.y));
             if let Some(at) = at.map(|p| camera.to_screen(p)).filter(|p| p.x.is_finite() && p.y.is_finite()) {
