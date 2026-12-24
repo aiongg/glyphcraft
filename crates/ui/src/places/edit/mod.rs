@@ -706,6 +706,7 @@ impl Default for Edit {
             button,
             letters: Letters::default(),
             words: Words::default(),
+            styles: styles::Styles::default(),
             font: None,
             kept: Value::Null,
             left: Vec::new(),
@@ -1140,6 +1141,10 @@ impl Place for Edit {
     }
 
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
+        if tag.starts_with(styles::TAG) {
+            self.styles.answer(tag, out, cx);
+            return;
+        }
         self.tool(|tool, canvas| tool.answer(tag, out, canvas, cx));
     }
 

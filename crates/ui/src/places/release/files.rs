@@ -38,6 +38,8 @@ craft::ui::words! {
         nothing: "glyphcraftReleaseFiles.nothing" = "Choose at least one format at the right.";
         list: "glyphcraftReleaseFiles.list" = "What will be written";
         list_note: "glyphcraftReleaseFiles.listNote" = "The names come from the family and the styles. Change them in Names.";
+        /// The check that says whether a style becomes a file, here and in the panel Styles.
+        exports: template "glyphcraftReleaseFiles.exports" = "Becomes a file: {style}";
         more: template "glyphcraftReleaseFiles.more" = "and {n} more";
         left_out: template "glyphcraftReleaseFiles.leftOut" = "Not among them: {styles}";
         stops: "glyphcraftReleaseFiles.stops" = "What stops it";
@@ -171,6 +173,8 @@ struct Blocker {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Plan {
     files: Vec<String>,
+    /// The same files with the style each is of; the name of its setting for a file of all weights.
+    of: Vec<(String, String)>,
     /// The runs that can write something.
     steps: Vec<Step>,
     blockers: Vec<Blocker>,
@@ -253,7 +257,11 @@ fn plan(session: &mut Session, desk: &Desk, asked: Vec<Step>, folder: Option<Pat
         let more = if step.whole() { json!({ "sections": ["outputs"] }) } else { json!({ "sections": ["outputs"], "strict": false }) };
         match desk.run(session, "font.compilePlan", &step.params(more)) {
             Ok(reply) => {
-                out.files.extend(list(&reply, "outputs").flat_map(|o| list(o, "files")).map(|f| text(f, "name")).filter(|n| !n.is_empty()));
+                for output in list(&reply, "outputs") {
+                    let style = text(output, "instance");
+                    let names = list(output, "files").map(|f| text(f, "name")).filter(|n| !n.is_empty());
+                    out.of.extend(names.map(|name| (if step.whole() { String::new() } else { style.clone() }, name)));
+                }
                 for style in list(&reply, "skipped").map(|s| text(s, "instance")) {
                     if !out.left_out.contains(&style) {
                         out.left_out.push(style);
@@ -268,6 +276,7 @@ fn plan(session: &mut Session, desk: &Desk, asked: Vec<Step>, folder: Option<Pat
             Err(message) => out.blockers.push(Blocker { letter: None, message, whole: step.whole() }),
         }
     }
+    out.files = out.of.iter().map(|(_, file)| file.clone()).collect();
     if let Some(folder) = folder {
         out.there = out.files.iter().filter(|name| folder.join(name).exists()).count();
     }
@@ -563,7 +572,7 @@ impl Files {
             self.ready(ui, cx, &words, self.plan.fresh(&question));
             self.came(ui, cx, &words);
             self.stops(ui, cx, &words);
-            self.names(ui, &words);
+            self.names(ui, cx, &words);
         });
     }
 
@@ -691,21 +700,52 @@ impl Files {
         and_more(ui, messages.len(), MESSAGES, words);
     }
 
-    /// The names of the files.
-    fn names(&self, ui: &mut Ui, words: &FilesWords) {
-        let Some(plan) = self.plan.last().filter(|p| !p.files.is_empty()) else { return };
+    /// Every style with its check and the names of its files, and the files of all weights.
+    fn names(&self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords) {
+        let Some(plan) = self.plan.last() else { return };
+        let doc = std::rc::Rc::clone(&cx.view.doc);
+        let styles = || doc.font.instances.iter().enumerate().filter(|(_, i)| i.kind.is_none());
+        if plan.files.is_empty() && styles().next().is_none() {
+            return;
+        }
         parts::head(ui, words.list.as_str());
         parts::note(ui, words.list_note.as_str());
         ui.add_space(gap::XS);
         let look = Look::of(ui);
-        for pair in plan.files.get(..plan.files.len().min(SHOWN)).unwrap_or_default().chunks(2) {
+        for (index, style) in styles().take(SHOWN) {
+            let rect = ui.allocate_space(egui::vec2(ui.available_width(), size::row(28.0))).1;
+            if !ui.is_rect_visible(rect) {
+                continue;
+            }
+            kit::part(ui, rect, ("style", index), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                exports_check(ui, cx, index);
+            });
+            let x = rect.left() + size::icon_button() + gap::S;
+            let wide = (rect.width() * 0.3).min(200.0);
+            kit::lay_line(
+                ui,
+                egui::pos2(x, rect.center().y),
+                &style.name,
+                font(size::TEXT),
+                if style.exports { look.text } else { look.quiet },
+                wide,
+            );
+            let files = plan.of.iter().filter(|(of, _)| style.exports && *of == style.name).map(|(_, file)| file.as_str());
+            let files = files.collect::<Vec<_>>().join("   ");
+            let from = x + wide + gap::S;
+            kit::lay_line(ui, egui::pos2(from, rect.center().y), &files, font(size::SMALL), look.quiet, rect.right() - from);
+        }
+        and_more(ui, styles().count(), SHOWN, words);
+        // What belongs to no style of the list: the files of all weights.
+        let rest: Vec<&str> = plan.of.iter().filter(|(of, _)| styles().all(|(_, s)| s.name != *of)).map(|(_, file)| file.as_str()).collect();
+        for pair in rest.get(..rest.len().min(SHOWN)).unwrap_or_default().chunks(2) {
             let rect = ui.allocate_space(egui::vec2(ui.available_width(), 22.0)).1;
             for (nth, name) in pair.iter().enumerate() {
                 let x = rect.left() + nth as f32 * rect.width() / 2.0;
                 kit::lay_line(ui, egui::pos2(x, rect.center().y), name, font(size::TEXT), look.text, rect.width() / 2.0 - gap::S);
             }
         }
-        and_more(ui, plan.files.len(), SHOWN, words);
+        and_more(ui, rest.len(), SHOWN, words);
         if !plan.left_out.is_empty() {
             parts::note(ui, words.left_out.fill(&[("styles", plan.left_out.join(", ").as_str())]).as_str());
         }
@@ -782,6 +822,35 @@ impl Files {
             .take(FOLDERS_KEPT)
             .collect();
     }
+}
+
+/// The check that says whether the style `index`, by its place among the font's instances, becomes a file. A press
+/// changes it. Release, the panel Styles and Font Info show the same one.
+pub fn exports_check(ui: &mut Ui, cx: &mut PlaceCx<'_>, index: usize) -> egui::Response {
+    let words = Env::of(ui).words::<FilesWords>();
+    let look = Look::of(ui);
+    let rect = ui.allocate_space(egui::vec2(size::icon_button(), size::control())).1;
+    let doc = std::rc::Rc::clone(&cx.view.doc);
+    let style = doc.font.instances.get(index);
+    let on = style.is_some_and(|i| i.exports);
+    let name = words.exports.fill(&[("style", style.map_or("", |i| i.name.as_str()))]);
+    let response = kit::press_on(ui, rect, ui.scope_id().with(("exports", index)), &name, style.is_some(), on);
+    let mark = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(size::icon()));
+    ui.painter().rect(
+        mark,
+        look.radius_chip,
+        if on { look.soft } else { look.paper },
+        look.control_edge(response.hovered()),
+        egui::StrokeKind::Inside,
+    );
+    if on {
+        kit::icon::paint(ui.painter(), mark, kit::Icon::Check, size::icon(), look.hold);
+    }
+    kit::controls::focus_ring(ui, &response, mark, look);
+    if response.clicked() {
+        cx.run("font.instance.set", json!({ "instances": [index], "active": !on }));
+    }
+    response
 }
 
 /// What the page calls the command that takes the test fonts away.

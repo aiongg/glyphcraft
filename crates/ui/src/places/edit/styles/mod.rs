@@ -32,6 +32,9 @@ craft::ui::words! {
     }
 }
 
+/// What the tags of the panel's own questions ([`PlaceCx::ask`]) begin with.
+pub const TAG: &str = "styles.";
+
 /// The pages.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Page {
@@ -113,6 +116,11 @@ impl Styles {
             }
             ui.add_space(gap::XL);
         });
+    }
+
+    /// The reply to a question of a page.
+    pub fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
+        self.list.answer(tag, out, cx);
     }
 
     /// The window ended the change that was open: a drag of a page is over.
