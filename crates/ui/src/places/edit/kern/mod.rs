@@ -167,7 +167,14 @@ craft::ui::words! {
         /// The button of the menu for the list and its chosen pairs.
         more: "glyphcraftEditKern.more" = "Pair actions";
         /// The switch for the letters that move along, pale behind the held pair.
-        behind: "glyphcraftEditKern.behind" = "Groups behind";
+        behind: "glyphcraftEditKern.behind" = "Show Group Members";
+        previous: "glyphcraftEditKern.previousPair" = "Previous Pair";
+        following: "glyphcraftEditKern.nextPair" = "Next Pair";
+        pair: "glyphcraftEditKern.pair" = "Pair";
+        no_such_pair: "glyphcraftEditKern.noSuchPair" = "No such pair";
+        kerning: "glyphcraftEditKern.kerning" = "Kerning";
+        numbers: "glyphcraftEditKern.numbers" = "Show Numbers";
+        kern_all: "glyphcraftEditKern.kernAutomatically" = "Kern Automatically\u{2026}";
         first_values: "glyphcraftEditKern.firstValues" = "First values";
         auto: "glyphcraftEditKern.auto" = "Auto Kern…";
         distance: "glyphcraftEditKern.distance" = "Kern to Distance…";

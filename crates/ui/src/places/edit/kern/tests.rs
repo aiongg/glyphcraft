@@ -461,12 +461,12 @@ fn the_letters_behind_a_pair_are_those_that_move_with_it() {
     let reach = kern.reach(&Target { line: 0, gap: 0, pair: ("n".into(), "o".into()), view });
     assert_eq!(reach.along(Side::Left).map(|n| &**n).collect::<Vec<_>>(), ["h"]);
     assert_eq!(reach.along(Side::Right).count(), 0);
-    press(&mut t, "Groups behind");
+    press(&mut t, "Show Group Members");
     let on = t.ok("ui.elements", json!({"limit": 2000}))["elements"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|e| e["label"] == "Groups behind" && e["toggled"] == true);
+        .any(|e| e["label"] == "Show Group Members" && e["toggled"] == true);
     assert!(on, "the switch is on");
 }
 

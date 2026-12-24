@@ -53,6 +53,20 @@ guesses = [
   "`undone` and `redone` stay a string for one step and become an array for several, so existing callers keep working.",
 ]
 
+[[command]]
+id = "edit.clearHistory"
+label = "Clear History"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{} → {cleared: number of steps dropped}"
+area = "ui-chrome"
+milestone = "M0"
+summary = "Drops the active document's undo and redo steps, for the panel History. The font, its revision and whether it has unsaved changes stay as they are. It is no step of its own and can't be undone; a batch or a macro can't hold it. Refused while there are no steps."
+ref = "GlyphCraft design"
+status = "inferred"
+own = true
+
 [[behavior]]
 id = "edit.undoMemoryBudget"
 area = "ui-chrome"

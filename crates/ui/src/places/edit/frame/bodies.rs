@@ -18,15 +18,6 @@ use crate::places::{Place, PlaceCx, def, inset};
 /// Most steps the history lists in each direction.
 const STEPS: usize = 200;
 
-/// The font's letters. A press puts one on the canvas, by the tool that is on.
-pub fn letters(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    let held = Arc::clone(&cx.focus.glyph);
-    let note = edit.letter_note();
-    if let Some(name) = edit.letters.show(ui, &cx.view, cx.ink, &held, note) {
-        edit.tool(|tool, canvas| tool.pick(&name, canvas, cx));
-    }
-}
-
 /// The pairs, which are Kern's whatever tool is on.
 pub fn pairs(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let Edit { tools, canvas, .. } = edit;

@@ -13,7 +13,7 @@ use super::super::field::{typed, typing_ended};
 use super::super::icon::{self, Icon};
 use super::super::text::{lay, lay_in, lay_line, say};
 use super::super::{part as room, press_on};
-use super::{HeadIcon, check_at, faded, tip};
+use super::{HeadIcon, check_at, faded, salted, tip};
 use crate::places::shared::cell::{self, Cell};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::store::View;
@@ -63,6 +63,7 @@ pub struct Row<'a> {
     id: Id,
     name: &'a str,
     quiet: &'a str,
+    end: Option<(f32, Paint<'a>)>,
     icon: Option<Icon>,
     paint: Option<(f32, Paint<'a>)>,
     icons: Vec<HeadIcon<'a>>,
@@ -80,6 +81,7 @@ impl<'a> Row<'a> {
             id: Id::unique(("panel.row", id)),
             name,
             quiet: "",
+            end: None,
             icon: None,
             paint: None,
             icons: Vec::new(),
@@ -96,6 +98,12 @@ impl<'a> Row<'a> {
     #[must_use]
     pub fn quiet(self, quiet: &'a str) -> Self {
         Row { quiet, ..self }
+    }
+
+    /// At its right end stands what `paint` draws, `width` points wide: the glyph it is about.
+    #[must_use]
+    pub fn end(self, width: f32, paint: Paint<'a>) -> Self {
+        Row { end: Some((width, paint)), ..self }
     }
 
     #[must_use]
@@ -176,7 +184,7 @@ impl<'a> Row<'a> {
         }
         if let Some(on) = self.check {
             let at = Rect::from_min_size(pos2(left, rect.top()), vec2(part::BOX, rect.height()));
-            if let Some(on) = ui.push_id(self.id, |ui| check_at(ui, at, self.name, on, self.off)).inner {
+            if let Some(on) = salted(ui, self.id, |ui| check_at(ui, at, self.name, on, self.off)) {
                 turn = Some(RowTurn::Check(on));
             }
             left = at.right() + part::M;
@@ -192,21 +200,28 @@ impl<'a> Row<'a> {
         }
 
         let mut right = rect.right() - part::S;
-        if self.on || over || (!self.icons.is_empty() && stays(ui, id)) {
-            for icon in self.icons.into_iter().rev() {
-                let side = part::row_icon();
+        let shows = self.on || over || (!self.icons.is_empty() && stays(ui, id));
+        let side = part::row_icon();
+        // The room for them is made in every pass: what stands under the row keeps its ids while the pointer comes and goes.
+        let icon = salted(ui, self.id, |ui| {
+            let mut chosen = None;
+            for icon in self.icons.into_iter().rev().filter(|_| shows) {
                 let at = Rect::from_min_size(pos2(right - side, middle - side / 2.0), Vec2::splat(side));
                 right = at.left();
-                if let Some(id) = ui.push_id(self.id, |ui| icon.show(ui, at)).inner {
-                    turn = Some(RowTurn::Icon(id));
-                }
+                chosen = icon.show(ui, at).or(chosen);
             }
-        }
+            chosen
+        });
+        turn = icon.map(RowTurn::Icon).or(turn);
         if let Some((sign, colour, name)) = self.sign {
             let at = Rect::from_min_size(pos2(right - size::icon(), middle - size::icon() / 2.0), Vec2::splat(size::icon()));
             icon::paint(ui.painter(), at, sign, size::icon(), faded(colour, self.off));
             super::super::tip(ui, ("row.sign", self.id), at, name);
             right = at.left() - part::S;
+        }
+        if let Some((width, paint)) = self.end {
+            paint(ui, Rect::from_min_max(pos2(right - width, rect.top()), pos2(right, rect.bottom())));
+            right -= width + part::S;
         }
         if !self.quiet.is_empty() {
             let at = pos2(right - part::XS, middle);

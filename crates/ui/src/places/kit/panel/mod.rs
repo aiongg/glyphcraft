@@ -40,7 +40,7 @@ pub use press::{Button, IconButton, MenuRow, buttons, context_menu, menu};
 pub use rows::{Edge, LayerRow, LayerTurn, Row, RowTurn, Strip, StripPick, drop_zone, empty, list, long_list, over_list};
 
 use craft::ui::runtime::commands::CommandRef;
-use egui::{Color32, Response, Ui};
+use egui::{Color32, Response, Ui, UiBuilder};
 
 use super::controls::shortcut;
 use crate::places::PlaceCx;
@@ -93,6 +93,13 @@ pub const MIXED: &str = "–";
 /// `colour`, or what is left of it while the control is off.
 fn faded(colour: Color32, off: bool) -> Color32 {
     if off { colour.gamma_multiply(part::OFF) } else { colour }
+}
+
+/// Draws `add` with ids of its own under `salt`, for controls that are given their room. Unlike `push_id` it takes no place in
+/// the flow of `ui`, so what shows only under the pointer moves nothing.
+fn salted<R>(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let room = ui.max_rect();
+    add(&mut ui.new_child(UiBuilder::new().max_rect(room).id_salt(salt)))
 }
 
 /// The tooltip of a control: its name and its key.

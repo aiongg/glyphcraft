@@ -27,9 +27,10 @@ use crate::places::shared::order::Flow;
 use crate::places::shared::store::{Drawn, View};
 use crate::shell::line_work::LinesNow;
 
-/// The room over the lines of a text for its label, and between two texts, on the canvas.
+/// The room over the lines of a text for its label, and between two texts, on the canvas. Between them stand the numbers a tool
+/// writes under its letters, clear of the next label.
 pub const HEAD: f64 = 34.0;
-const APART: f64 = 8.0;
+const APART: f64 = 28.0;
 /// Where lines read from right to left end: those read from left to right begin at 0. A fixed place, so that no text
 /// moves while one types in another.
 pub const COLUMN: f64 = 1_000.0;

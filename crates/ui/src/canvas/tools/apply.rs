@@ -48,7 +48,7 @@ fn settings(session: &Session, font: &Font, app: &GlyphCraftApp) -> ToolSettings
         .map_or(glyphcraft_tools::rapid::DEFAULT_TENSION, |m| glyphcraft_engine::cmd::tension::master_tension(font, &m.id));
     ToolSettings {
         hit_tolerance: f64::from(t.hit_tolerance),
-        snap_distance: f64::from(t.snap_distance),
+        snap_distance: if app.tools.options.snap { f64::from(t.snap_distance) } else { 0.0 },
         drag_threshold: f64::from(t.drag_threshold),
         bounding_box: app.view.display.bounding_box,
         reference: app.view.palette.transform.point.filter(|p| p.iter().all(|v| v.is_finite())).map(|[x, y]| Point::new(x, y)),
@@ -297,6 +297,14 @@ pub fn apply(app: &mut GlyphCraftApp, out: Output) -> Vec<String> {
             _ => None,
         };
         let msg = match action {
+            // In Edit the options bar has the size of the shape a click makes.
+            Action::Run { invocation } if invocation.id == crate::dialogs::primitive_measurements::CLICK && app.places.is_some() => {
+                match crate::dialogs::primitive_measurements::sized(&invocation.params, app.tools.options.shape_width, app.tools.options.shape_height)
+                {
+                    Some(command) => Msg::Run(command),
+                    None => continue,
+                }
+            }
             // A Primitives click asks for the shape's size before anything runs.
             Action::Run { invocation } if invocation.id == crate::dialogs::primitive_measurements::CLICK => {
                 if let Err(e) = crate::dialogs::primitive_measurements::open_for_click(app, &invocation.params) {
