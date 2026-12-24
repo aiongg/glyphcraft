@@ -224,6 +224,7 @@ impl Tool for Outline {
         let lent = canvas.eye.lend(line, letter, top);
         cx.old_window().view.canvas = lent;
         canvas.layers.color.black = canvas.text().is_some_and(|text| text.black);
+        canvas.layers.below = canvas.lift(ui.ctx());
         self.draw.drawing(ui, paper_id, cx, Some(&mut canvas.layers));
         let after = cx.old_window().view.canvas;
         if after.zoom != lent.zoom || after.center != lent.center {

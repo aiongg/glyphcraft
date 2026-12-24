@@ -35,13 +35,15 @@ pub mod texts;
 pub mod tool;
 pub mod typing;
 
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::behavior::kurbo::{Affine, Rect as Area};
 use craft::behavior::overlay::Side;
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Event, Id, Key, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Stroke, Ui, Vec2, vec2};
+use egui::layers::ShapeIdx;
+use egui::{Align2, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, vec2};
 use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
 use glyphcraft_engine::{DocState, font_record};
 use glyphcraft_model::Font;
@@ -180,6 +182,8 @@ pub struct Canvas {
     fresh: Option<Fresh>,
     /// What has the keyboard while the paper does.
     pub paper: Option<Id>,
+    /// The shapes of this pass that are the ground, the letters and what a tool shows under them.
+    painted: Option<(LayerId, Range<usize>)>,
     /// What the Layers panel and the drawing share.
     pub layers: layers::Layers,
     /// Whether a text has letters with colors, as it was laid out.
@@ -642,6 +646,20 @@ impl Canvas {
     }
 
     /// The letters that show, without the one today's canvas draws (`skip`).
+    /// Takes what was painted so far back out of the pass, for a canvas that covers the paper.
+    fn lift(&mut self, ctx: &egui::Context) -> Vec<Shape> {
+        let Some((layer, range)) = self.painted.take() else { return Vec::new() };
+        ctx.graphics_mut(|graphics| {
+            let list = graphics.entry(layer);
+            let taken = range.map(|at| {
+                let mut out = Shape::Noop;
+                list.mutate_shape(ShapeIdx(at), |shape| std::mem::swap(&mut out, &mut shape.shape));
+                out
+            });
+            taken.filter(|shape| *shape != Shape::Noop).collect()
+        })
+    }
+
     fn paint_letters(&self, painter: &Painter, look: &Look, ink: &Ink, skip: Option<Spot>) {
         let skip = skip.and_then(|spot| self.laid.find(spot));
         let seen = self.laid.seen(&self.eye);
@@ -1057,12 +1075,14 @@ impl Place for Edit {
         let ink = cx.ink;
         let painter = ui.painter().clone();
         let open = self.canvas.held_spot().filter(|_| draws);
+        let first = painter.add(Shape::Noop);
         self.canvas.paint_ground(&painter, look);
         if let Some(tool) = self.tools.get(self.on).filter(|_| !space) {
             tool.under(&painter, look, &self.canvas);
         }
         time("colors", || self.canvas.find_colors(look, cx));
         time("letters", || self.canvas.paint_letters(&painter, look, ink, open));
+        self.canvas.painted = Some((painter.layer_id(), first.0..painter.add(Shape::Noop).0));
         if !space {
             self.tool(|tool, canvas| tool.over(ui, canvas, cx));
         }
