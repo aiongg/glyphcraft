@@ -53,11 +53,11 @@ craft::ui::words! {
         add_full: "glyphcraftEditColor.addFull" = "Add full color";
         add_svg: "glyphcraftEditColor.addSvg" = "Add SVG file";
         add_picture: "glyphcraftEditColor.addPicture" = "Add picture";
-        /// Short for the two above, on their buttons.
-        short_svg: "glyphcraftEditColor.shortSvg" = "SVG";
-        short_picture: "glyphcraftEditColor.shortPicture" = "Picture";
+        new_layer: "glyphcraftEditColor.newLayer" = "New layer";
         choose_file: "glyphcraftEditColor.chooseFile" = "Choose file";
         no_file: "glyphcraftEditColor.noFile" = "No file";
+        /// The kinds of files, in the file window.
+        svg_files: "glyphcraftEditColor.svgFiles" = "SVG";
         pictures: "glyphcraftEditColor.pictures" = "Pictures";
         picture_size: "glyphcraftEditColor.pictureSize" = "Picture size";
         pixels: "glyphcraftEditColor.pixels" = "px";

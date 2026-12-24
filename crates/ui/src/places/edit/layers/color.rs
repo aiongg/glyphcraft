@@ -1,62 +1,54 @@
 //! The color layers of the held letter in the order they are painted, and the palettes.
 
+use craft::ui::contract::{Entry, Trigger};
+use craft::ui::menu::Menu;
 use craft::ui::runtime::env::Env;
-use egui::{Align2, StrokeKind, Ui, vec2};
+use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_engine::color::layers::ColorLayerKind;
 use serde_json::json;
 
 use super::rows::{self, Act, Colored, Picture, Row};
 use super::{Layers, batch, wide};
+use crate::places::PlaceCx;
 use crate::places::edit::color::{ColorWords, New, Paint, gaps, name_of};
 use crate::places::kit::{self, Icon};
-use crate::places::tokens::{Look, font, gap, size};
-use crate::places::{PlaceCx, inset};
+use crate::places::tokens::{Look, gap, size};
 
 /// Where the popovers of this list belong.
 const AT: &str = "layers";
 
-/// The ways to add a color layer; the one that was pressed. A copy of the drawing in a color is what one mostly adds.
-fn adds(ui: &mut Ui, words: &ColorWords) -> Option<New> {
-    let mut new = wide(ui, Icon::Plus, words.add.as_str()).then_some(New::Palette);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(gap::XS, gap::XS);
-        let more = [
-            (New::Full, &words.full_color, &words.add_full),
-            (New::Svg, &words.short_svg, &words.add_svg),
-            (New::Picture, &words.short_picture, &words.add_picture),
-        ];
-        for (what, short, name) in more {
-            if button(ui, short.as_str(), name.as_str()) {
-                new = Some(what);
-            }
-        }
-    });
-    new
-}
-
-/// A button as wide as its words, `short`, which stand for `name`.
-fn button(ui: &mut Ui, short: &str, name: &str) -> bool {
-    let look = Look::of(ui);
-    let galley = kit::lay(ui.painter(), short, font(size::SMALL), look.text);
-    let rect = ui.allocate_space(vec2(galley.size().x + 2.0 * gap::S, size::control())).1;
-    let response = kit::press(ui, rect, ui.scope_id().with(("add color", name)), name, true);
-    ui.painter().rect_stroke(rect, look.radius_chip, look.control_edge(response.hovered()), StrokeKind::Inside);
-    kit::controls::focus_ring(ui, &response, rect, look);
-    kit::say(ui, rect.center(), Align2::CENTER_CENTER, short, font(size::SMALL), if response.hovered() { look.ink } else { look.text });
-    response.on_hover_text(name).clicked()
-}
-
 impl Layers {
-    /// The section of color layers; only the buttons while the font has no color.
+    /// The `+` at the head of the panel, whose top is that of `room`, with the color layers one can add. It takes no height
+    /// from the panel, and it is there before a font has any color.
+    pub(super) fn new_layer(&mut self, ui: &mut Ui, room: Rect, cx: &mut PlaceCx<'_>) {
+        let look = Look::of(ui);
+        let words = Env::of(ui).words::<ColorWords>();
+        let Some(here) = self.color.here(cx, look) else { return };
+        // On the line of the first section's title.
+        let middle = pos2(room.right() - gap::L - size::icon_button() / 2.0, room.top() + gap::M + 2.0 + size::line(20.0) / 2.0);
+        let rect = Rect::from_center_size(middle, vec2(size::icon_button(), size::control()));
+        let button = kit::press(ui, rect, ui.scope_id().with("new layer"), words.new_layer.as_str(), true);
+        if button.hovered() {
+            ui.painter().rect_filled(rect, look.radius, look.hover);
+        }
+        kit::controls::focus_ring(ui, &button, rect, look);
+        kit::icon::paint(ui.painter(), rect, Icon::Plus, size::icon(), look.icon);
+        let button = button.on_hover_text(words.new_layer.as_str());
+        let kinds = [(New::Palette, &words.add), (New::Full, &words.add_full), (New::Svg, &words.add_svg), (New::Picture, &words.add_picture)];
+        let choices: Vec<Entry<usize>> = kinds.iter().enumerate().map(|(i, (_, name))| Entry::new(i, name.as_str().to_string())).collect();
+        let picked = Menu::new(words.new_layer.as_str().to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked;
+        if let Some((new, _)) = picked.and_then(|i| kinds.get(i)) {
+            self.color.add(&here, *new, &words, cx);
+        }
+    }
+
+    /// The section of color layers, while the letter has some or the font has palettes.
     pub(super) fn colors(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let look = Look::of(ui);
         let words = Env::of(ui).words::<ColorWords>();
         let Some(here) = self.color.here(cx, look) else { return };
         let layers = here.layers();
         if layers.is_empty() && here.scheme.palettes.is_empty() {
-            if let Some(new) = inset(ui, gap::L, |ui| adds(ui, &words)) {
-                self.color.add(&here, new, &words, cx);
-            }
             return;
         }
         let count = (!layers.is_empty()).then_some(layers.len());
@@ -113,9 +105,6 @@ impl Layers {
                 if row.on_hover_text(words.add_missing.as_str()).clicked() {
                     batch(cx, words.add_missing.as_str(), gap.steps);
                 }
-            }
-            if let Some(new) = adds(ui, &words) {
-                self.color.add(&here, new, &words, cx);
             }
             if let Some(on) = shown.filter(|id| layers.iter().any(|(l, _)| l.id == *id))
                 && wide(ui, Icon::Close, words.remove.as_str())

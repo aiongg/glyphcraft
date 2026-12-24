@@ -39,8 +39,9 @@ it replaces them. The code is `crates/ui/src/places/edit/`; the contract of a pl
   with a press that adds them, and the row of weights writes them in the warning color.
 - **A new color layer** is a copy of the drawing in a color of the palettes, a copy whose shapes have fills of their own, or
   a file: SVG or a picture (`color/files.rs`). A file layer comes with its file; closing the file window adds nothing.
-  Files do not blend, so a weight may lack them. Layers shows each layer as it paints, and under the list the file of the
-  one that is on, with the size of a picture.
+  Files do not blend, so a weight may lack them. The `+` at the head of Layers has them all; the list stands
+  right under the letter's drawings once the font has color. It shows each layer as it paints, and under it the file of
+  the one that is on, with the size of a picture.
 - **A change is seen while it is made**: colors in the picker, and the stops of a gradient while one is dragged. It is one
   undo step.
 - **A palette color is changed where it is used**, for everything painted in it. The chain counts the layers of the held

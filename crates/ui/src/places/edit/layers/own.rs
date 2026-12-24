@@ -110,7 +110,6 @@ impl Layers {
             self.drawings(ui, cx, &font, &glyph, own, &weight, &reaches, words);
             self.add_buttons(ui, cx, &font, &glyph, &reaches, words);
         });
-        self.versions(ui, cx, &font, &glyph, words);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -229,8 +228,12 @@ impl Layers {
         }
     }
 
-    fn versions(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Arc<Font>, glyph: &Arc<Glyph>, words: &PaneWords) {
+    /// The section of the versions that were kept.
+    pub(super) fn versions(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &PaneWords) {
+        let font = Arc::clone(&cx.view.doc.font);
         let held = Arc::clone(&cx.focus.glyph);
+        let Some(glyph) = font.glyph(&held).cloned() else { return };
+        let (font, glyph) = (&font, &glyph);
         let Some(master) = cx.view.weight().and_then(|w| w.drawn.clone()) else { return };
         if glyph.layer(&master).is_none() {
             return;
