@@ -8,23 +8,21 @@
 //! value in opposite directions. Field values go through `transform.setSettings`; each button passes them, and the
 //! origin, to its command.
 
-use craft::behavior::IconId;
+use craft::ui::buttons::Button;
 use craft::ui::buttons::toggle_button::ToggleButton;
-use craft::ui::buttons::{Button, IconButton};
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Tracked};
 use craft::ui::display::{Shade, Text};
 use craft::ui::layout_components::Row;
 use craft::ui::pickers::Select;
-use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, Label};
-use craft_ext::ui::primitives::ShapeIcon;
 use egui::Ui;
 use serde_json::{Value, json};
 
 use super::widgets;
 use crate::app::Msg;
 use crate::app::models::palette::TransformModel;
+use crate::icons;
 use crate::shell::palette::METRICS;
 
 craft::ui::words! {
@@ -89,12 +87,7 @@ pub fn show(ui: &mut Ui, mut props: Props<'_>) {
 
 /// An icon button named `label` that is enabled with `enabled`; whether it was pressed.
 fn icon(ui: &mut Ui, name: &'static str, label: &Label, enabled: bool) -> bool {
-    IconButton::new(IconId::new(name)).label(label.clone()).tooltip(label.clone()).enabled(enabled).show(ui).clicked() && enabled
-}
-
-/// [`icon`] with a shape-operation icon.
-fn shape_icon(ui: &mut Ui, glyph: ShapeIcon, label: &Label, enabled: bool) -> bool {
-    IconButton::new(glyph.spec()).label(label.clone()).tooltip(label.clone()).enabled(enabled).show(ui).clicked() && enabled
+    icons::button(name).label(label.clone()).tooltip(label.clone()).enabled(enabled).show(ui).clicked() && enabled
 }
 
 fn view(props: &mut Props<'_>, ui: &mut Ui) {
@@ -115,7 +108,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
             sent.push(shell("transform.setOrigin", json!({"mode": "box", "boxPoint": point, "point": null})));
         }
         let reference = ToggleButton::new(words.reference.clone(), Bind::given(m.mode == "reference"))
-            .icon(IconId::new("target"))
+            .icon(icons::id("origin-point"))
             .icon_only()
             .tooltip(words.reference.clone())
             .enabled(m.point.is_some())
@@ -153,10 +146,10 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
             Some(corners) => sent.push(Msg::run(id, corners.with(json!({})))),
             None => press(sent, id, json!({ "origin": origin })),
         };
-        if icon(ui, "swap_horizontal", &words.mirror_horizontal, enabled) {
+        if icon(ui, "flip-horizontal", &words.mirror_horizontal, enabled) {
             mirror(sent, "transform.mirrorHorizontal");
         }
-        if icon(ui, "swap_vertical", &words.mirror_vertical, enabled) {
+        if icon(ui, "flip-vertical", &words.mirror_vertical, enabled) {
             mirror(sent, "transform.mirrorVertical");
         }
     });
@@ -169,7 +162,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
             sent.push(shell("transform.setSettings", json!({ "scaleX": v })));
         }
         let lock = ToggleButton::new(words.scale_lock.clone(), Bind::given(m.scale_locked))
-            .icon(IconId::new(if m.scale_locked { "lock" } else { "lock_open" }))
+            .icon(icons::id(if m.scale_locked { "lock" } else { "lock-open" }))
             .icon_only()
             .tooltip(words.scale_lock.clone())
             .show(ui);
@@ -181,7 +174,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         {
             sent.push(shell("transform.setSettings", json!({ "scaleY": v })));
         }
-        if icon(ui, "scaling", &words.scale, enabled) {
+        if icon(ui, "tool-scale", &words.scale, enabled) {
             press(sent, "transform.scale", json!({"x": sx, "y": sy, "origin": origin}));
         }
         if Button::new(words.reverse_scale.clone()).enabled(enabled).show(ui).clicked() && enabled {
@@ -191,31 +184,31 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
 
     let _ = Row::new().show(ui, |ui, _| {
         let angle = json!({"angle": m.rotate, "origin": origin});
-        if icon(ui, "rotate_ccw", &words.rotate_ccw, enabled) {
+        if icon(ui, "tool-rotate", &words.rotate_ccw, enabled) {
             press(sent, "transform.rotateCounterclockwise", angle.clone());
         }
         if let Some(v) = widgets::number(ui, words.rotate.clone(), Some(m.rotate)) {
             sent.push(shell("transform.setSettings", json!({ "rotate": v })));
         }
-        if icon(ui, "rotate_cw", &words.rotate_cw, enabled) {
+        if icon(ui, "rotate-clockwise", &words.rotate_cw, enabled) {
             press(sent, "transform.rotateClockwise", angle);
         }
     });
 
     let _ = Row::new().wrap(true).show(ui, |ui, _| {
         let angle = json!({"angle": m.slant, "origin": origin});
-        if shape_icon(ui, ShapeIcon::SlantLeft, &words.slant_left, enabled) {
+        if icon(ui, "slant-left", &words.slant_left, enabled) {
             press(sent, "transform.slantLeft", angle.clone());
         }
         if let Some(v) = widgets::number(ui, words.slant.clone(), Some(m.slant)) {
             sent.push(shell("transform.setSettings", json!({ "slant": v })));
         }
-        for (id, glyph, label) in [
-            ("transform.slantRight", ShapeIcon::SlantRight, &words.slant_right),
-            ("transform.slantDown", ShapeIcon::SlantDown, &words.slant_down),
-            ("transform.slantUp", ShapeIcon::SlantUp, &words.slant_up),
+        for (id, name, label) in [
+            ("transform.slantRight", "slant-right", &words.slant_right),
+            ("transform.slantDown", "slant-down", &words.slant_down),
+            ("transform.slantUp", "slant-up", &words.slant_up),
         ] {
-            if shape_icon(ui, glyph, label, enabled) {
+            if icon(ui, name, label, enabled) {
                 press(sent, id, angle.clone());
             }
         }
@@ -223,12 +216,12 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
 
     let _ = Row::new().show(ui, |ui, _| {
         for (id, name, label) in [
-            ("transform.alignLeft", "align_edge_left", &words.align_left),
-            ("transform.alignCenterHorizontal", "align_edge_hcenter", &words.align_center_h),
-            ("transform.alignRight", "align_edge_right", &words.align_right),
-            ("transform.alignTop", "align_edge_top", &words.align_top),
-            ("transform.alignCenterVertical", "align_edge_vcenter", &words.align_center_v),
-            ("transform.alignBottom", "align_edge_bottom", &words.align_bottom),
+            ("transform.alignLeft", "objalign-left", &words.align_left),
+            ("transform.alignCenterHorizontal", "objalign-hcenter", &words.align_center_h),
+            ("transform.alignRight", "objalign-right", &words.align_right),
+            ("transform.alignTop", "objalign-top", &words.align_top),
+            ("transform.alignCenterVertical", "objalign-vcenter", &words.align_center_v),
+            ("transform.alignBottom", "objalign-bottom", &words.align_bottom),
         ] {
             if icon(ui, name, label, enabled && m.align) {
                 press(sent, id, json!({}));
@@ -237,12 +230,12 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
     });
 
     let _ = Row::new().show(ui, |ui, _| {
-        for (id, glyph, label, tip) in [
-            ("transform.booleanUnion", ShapeIcon::Union.spec(), &words.union, &words.union_tip),
-            ("transform.booleanSubtract", IconSpec::from(IconId::new("squares_subtract")), &words.subtract, &words.subtract_tip),
-            ("transform.booleanIntersect", ShapeIcon::Intersect.spec(), &words.intersect, &words.intersect_tip),
+        for (id, name, label, tip) in [
+            ("transform.booleanUnion", "pf-add", &words.union, &words.union_tip),
+            ("transform.booleanSubtract", "pf-subtract", &words.subtract, &words.subtract_tip),
+            ("transform.booleanIntersect", "pf-intersect", &words.intersect, &words.intersect_tip),
         ] {
-            if IconButton::new(glyph).label(label.clone()).tooltip(tip.clone()).enabled(enabled).show(ui).clicked()
+            if icons::button(name).label(label.clone()).tooltip(tip.clone()).enabled(enabled).show(ui).clicked()
                 && enabled
                 && let Some(t) = &m.boolean
             {

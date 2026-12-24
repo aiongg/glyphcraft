@@ -192,7 +192,8 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
         // The new letters may have other stems than the ones they come from.
         let made: Vec<Arc<str>> = pairs.iter().filter(|p| order.sample.contains(&p.from)).map(|p| Arc::clone(&p.to)).collect();
         if !matches!(order.recipe.make, Make::New { .. }) && !made.is_empty() {
-            stems = stems_of(&runner.font()?, &order.masters, &made);
+            let font = runner.font()?;
+            stems = stems_of(&font, &order.masters, &made);
         }
     }
     let to: Vec<String> = pairs.iter().map(|p| p.to.to_string()).collect();

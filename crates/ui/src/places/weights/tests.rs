@@ -95,8 +95,8 @@ fn a_drawing_with_other_points_begins_again_from_the_others() {
 fn a_word_stands_in_every_weight_and_the_arrows_go_through_it() {
     let mut t = weights(0);
     click(&mut t, "A word");
-    // Of the word the font has h, o and n.
-    key(&mut t, "ArrowLeft", json!({}));
+    // Nobody typed a word, and no word has only the letters that are drawn: they stand there themselves, h, n and o.
+    key(&mut t, "ArrowRight", json!({}));
     key(&mut t, "ArrowDown", json!({}));
     let first = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
     assert_eq!((&first["glyph"], &first["weight"]), (&json!("o"), &json!(1)));

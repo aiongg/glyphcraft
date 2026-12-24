@@ -50,6 +50,24 @@ pub struct ToolSettings {
     /// The pointer event being handled is a drag that another drag of the same request follows at
     /// once, so nobody sees its preview. A tool that previews a whole stroke waits for the last.
     pub drag_follows: bool,
+    /// Where the canvas has rulers: a guide dragged by its line moves instead of turning, and one dragged back onto
+    /// its ruler is taken out.
+    pub rulers: Option<Rulers>,
+}
+
+/// The inner edges of the rulers at the left and at the top of the canvas, in screen points.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Rulers {
+    pub left: f64,
+    pub top: f64,
+}
+
+impl Rulers {
+    /// Whether the screen point `at` is on the ruler a guide at `angle` degrees comes out of, or past it: the top one
+    /// for a guide that lies, the left one for a guide that stands.
+    pub fn take(&self, angle: f64, at: Point) -> bool {
+        if crate::guide_drag::lies(angle) { at.y <= self.top } else { at.x <= self.left }
+    }
 }
 
 impl Default for ToolSettings {
@@ -70,6 +88,7 @@ impl Default for ToolSettings {
             suggest_activation: Default::default(),
             event_time: None,
             drag_follows: false,
+            rulers: None,
         }
     }
 }

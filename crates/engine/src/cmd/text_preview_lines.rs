@@ -18,6 +18,7 @@ use super::preview_line::{Place, place};
 use super::text_preview::features_of;
 use super::*;
 use crate::EngineError;
+use crate::live_lines::Wanted;
 use crate::params::Params;
 
 /// Most lines of one call.
@@ -66,51 +67,84 @@ pub struct Lines {
 
 /// Lays out `ask`'s lines in the active document.
 pub fn lines(s: &mut Session, ask: &LinesAsk) -> Result<Lines> {
-    let command = "textPreview.layout";
-    let refuse = |message: String| EngineError::BadParams { command: command.into(), message };
-    if ask.lines.len() > MAX_LINES {
-        return Err(refuse(format!("`lines` holds at most {MAX_LINES} lines")));
+    let shape = Shape::of(s, ask)?;
+    let made = crate::live_lines::shaper(s, &ask.place, &mut |finder| gids_of(&shape.lines(finder), finder))?;
+    shape.finish(s, made)
+}
+
+/// [`lines`] for a window, which must not wait while a whole font is built: `Err` is the build the lines take. It runs
+/// on another thread, `crate::live_lines::keep_built` gives its result to the session, and the lines are asked again.
+pub fn lines_now(s: &mut Session, ask: &LinesAsk) -> Result<std::result::Result<Lines, Box<Wanted>>> {
+    let shape = Shape::of(s, ask)?;
+    match crate::live_lines::shaper_now(s, &ask.place, &mut |finder| gids_of(&shape.lines(finder), finder))? {
+        Ok(made) => shape.finish(s, made).map(Ok),
+        Err(wanted) => Ok(Err(wanted)),
     }
-    let counts: Vec<usize> = ask
-        .lines
-        .iter()
-        .map(|l| match l {
-            LineText::Text(text) => text.chars().take(MAX_LINE_ITEMS + 1).count(),
-            LineText::Glyphs(names) => names.len(),
-        })
-        .collect();
-    if counts.iter().any(|n| *n > MAX_STRING_ITEMS) {
-        return Err(refuse(format!("one of `lines` holds at most {MAX_STRING_ITEMS} characters or glyphs")));
-    }
-    if counts.iter().sum::<usize>() > MAX_LINE_ITEMS {
-        return Err(refuse(format!("`lines` hold at most {MAX_LINE_ITEMS} characters and glyphs together")));
-    }
-    let font = Arc::clone(&s.doc()?.font);
-    let units_per_em = f64::from(font.units_per_em.max(1));
-    let language = match (ask.script, ask.language) {
-        (None, None) => None,
-        (script, language) => opentype_language(script.unwrap_or(Tag::new(b"DFLT")), language.unwrap_or(Tag::new(b"dflt"))),
-    };
-    let shape = |shaper: &PreviewShaper| -> Vec<StringLine> {
-        let look = Look { shaper, language: language.as_deref(), features: &ask.features, advance: &|_| None, units_per_em };
-        ask.lines.iter().map(|line| strings::shape_string(&reaches(&font, shaper, line), ask.rtl, &look)).collect()
-    };
-    let shaper = match crate::live_lines::shaper(s, &ask.place, &mut |finder| gids_of(&shape(finder), finder))? {
-        Ok(shaper) => shaper,
-        Err(why) => {
-            let names = plain_names(&font, &ask.lines);
-            let dress = Dress::of(s, &ask.place, &names)?;
-            let lines = names.iter().map(|line| plain_line(line, &dress, units_per_em, ask.rtl)).collect();
-            return Ok(Lines { units_per_em, shaped: false, message: Some(format!("The text is not shaped: {why}")), lines });
+}
+
+/// An ask within the limits, ready to be shaped.
+struct Shape<'a> {
+    ask: &'a LinesAsk,
+    font: Arc<Font>,
+    units_per_em: f64,
+    language: Option<String>,
+}
+
+impl<'a> Shape<'a> {
+    fn of(s: &Session, ask: &'a LinesAsk) -> Result<Shape<'a>> {
+        let refuse = |message: String| EngineError::BadParams { command: "textPreview.layout".into(), message };
+        if ask.lines.len() > MAX_LINES {
+            return Err(refuse(format!("`lines` holds at most {MAX_LINES} lines")));
         }
-    };
-    let mut lines = shape(&shaper);
-    let dress = Dress::of(s, &ask.place, &[names_of(&lines)])?;
-    for line in &mut lines {
-        strings::hold(line, &|name| dress.anchors(name));
+        let counts: Vec<usize> = ask
+            .lines
+            .iter()
+            .map(|l| match l {
+                LineText::Text(text) => text.chars().take(MAX_LINE_ITEMS + 1).count(),
+                LineText::Glyphs(names) => names.len(),
+            })
+            .collect();
+        if counts.iter().any(|n| *n > MAX_STRING_ITEMS) {
+            return Err(refuse(format!("one of `lines` holds at most {MAX_STRING_ITEMS} characters or glyphs")));
+        }
+        if counts.iter().sum::<usize>() > MAX_LINE_ITEMS {
+            return Err(refuse(format!("`lines` hold at most {MAX_LINE_ITEMS} characters and glyphs together")));
+        }
+        let font = Arc::clone(&s.doc()?.font);
+        let units_per_em = f64::from(font.units_per_em.max(1));
+        let language = match (ask.script, ask.language) {
+            (None, None) => None,
+            (script, language) => opentype_language(script.unwrap_or(Tag::new(b"DFLT")), language.unwrap_or(Tag::new(b"dflt"))),
+        };
+        Ok(Shape { ask, font, units_per_em, language })
     }
-    let message = lines.iter().find_map(|l| l.error.clone());
-    Ok(Lines { units_per_em, shaped: true, message, lines })
+
+    fn lines(&self, shaper: &PreviewShaper) -> Vec<StringLine> {
+        let look =
+            Look { shaper, language: self.language.as_deref(), features: &self.ask.features, advance: &|_| None, units_per_em: self.units_per_em };
+        self.ask.lines.iter().map(|line| strings::shape_string(&reaches(&self.font, shaper, line), self.ask.rtl, &look)).collect()
+    }
+
+    /// The lines as `made` shapes them, or side by side when there is no shaper.
+    fn finish(&self, s: &mut Session, made: crate::live_lines::Made) -> Result<Lines> {
+        let (ask, units_per_em) = (self.ask, self.units_per_em);
+        let shaper = match made {
+            Ok(shaper) => shaper,
+            Err(why) => {
+                let names = plain_names(&self.font, &ask.lines);
+                let dress = Dress::of(s, &ask.place, &names)?;
+                let lines = names.iter().map(|line| plain_line(line, &dress, units_per_em, ask.rtl)).collect();
+                return Ok(Lines { units_per_em, shaped: false, message: Some(format!("The text is not shaped: {why}")), lines });
+            }
+        };
+        let mut lines = self.lines(&shaper);
+        let dress = Dress::of(s, &ask.place, &[names_of(&lines)])?;
+        for line in &mut lines {
+            strings::hold(line, &|name| dress.anchors(name));
+        }
+        let message = lines.iter().find_map(|l| l.error.clone());
+        Ok(Lines { units_per_em, shaped: true, message, lines })
+    }
 }
 
 /// The glyph ids of the glyphs `lines` show.

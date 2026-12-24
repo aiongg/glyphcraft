@@ -785,7 +785,7 @@ milestone = "M3"
 summary = "Toggles filling closed paths with the foreground colour. The glyph being edited is filled only while one of the Text, Hand and Zoom tools is active."
 ref = "Edit View › Glyph Display › View Options"
 status = "handbook"
-notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 10:48, 14:48 and 19:34: while the Hand tool pans, the edited glyph is drawn solid black without nodes, and its outline view returns afterwards. Not shown: the menu toggle, the Text and Zoom tools. Built in M3.2: only closed contours are filled. With Fill Preview off the other glyphs of the tab are drawn as thin outlines. The edited glyph is filled only while the tools glue reports the Text, Hand or Zoom tool (M3.3)."
+notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 10:48, 14:48 and 19:34: while the Hand tool pans, the edited glyph is drawn solid black without nodes, and its outline view returns afterwards. Not shown: the menu toggle, the Text and Zoom tools. Built in M3.2: only closed contours are filled, without an outline, as the other glyphs of the text are. With Fill Preview off the other glyphs of the tab are drawn as thin outlines. The edited glyph is filled only while the tools glue reports the Text, Hand or Zoom tool (M3.3)."
 
 [[command]]
 id = "view.getDisplayOptions"

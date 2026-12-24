@@ -148,3 +148,69 @@ fn capitals_follow_the_language() {
     assert_eq!(capitalised("ijzer", &list("nl")), "IJzer");
     assert_eq!(capitalised("", &list("en")), "");
 }
+
+/// The first text of a font, over the languages chosen for it.
+fn begins(words: &mut Words, s: &Session, doc: &Doc, languages: Option<&[String]>) -> String {
+    words.to_begin(s.settings(), doc, languages, false)
+}
+
+#[test]
+fn the_first_text_is_a_varied_word_of_the_main_script_or_its_drawn_letters() {
+    let varied = |word: &str| word.to_lowercase().chars().collect::<std::collections::HashSet<char>>().len();
+    // The Latin letters beside the other alphabet are fewer.
+    for (letters, from) in [(format!("{GREEK}abcdenors"), "el"), (format!("{RUSSIAN}abcdenors"), "ru"), (('a'..='z').collect(), "en")] {
+        let (s, doc) = only(&letters);
+        let text = begins(&mut Words::default(), &s, &doc, None);
+        assert!(varied(&text) >= 7 && text.chars().all(|c| letters.contains(c)), "{from}: {text}");
+        assert!(!languages_of(&text).is_empty() && (from == "en" || !text.is_ascii()), "{from}: {text}");
+    }
+    for (letters, text) in [("HnohO", "hno"), ("BAC", "ABC"), ("กขคงabc", "กขคง"), ("קחסר", "קחסר"), ("", "")] {
+        let (s, doc) = only(letters);
+        assert_eq!(begins(&mut Words::default(), &s, &doc, None), text, "{letters}");
+    }
+    let (s, doc) = only(RUSSIAN);
+    let text = begins(&mut Words::default(), &s, &doc, Some(&["cyrillic/bg".to_string()]));
+    assert!(languages_of(&text).contains(&"bg"), "the languages chosen for the font give the word: {text}");
+}
+
+#[test]
+fn letters_that_are_not_drawn_are_in_the_first_text_only_while_none_is() {
+    let codes = |text: &str| text.chars().map(u32::from).collect::<Vec<u32>>();
+    let small: String = ('a'..='z').collect();
+    let begin = |drawn: &str, empty: &str| {
+        let mut s = font_of(&codes(drawn), &codes(empty));
+        let doc = Doc::read(&mut s, None).unwrap();
+        begins(&mut Words::default(), &s, &doc, None)
+    };
+    assert_eq!(begin("no", &small.replace(['n', 'o'], "")), "no");
+    assert!(begin("", &small).chars().count() >= 7);
+}
+
+#[test]
+fn the_first_word_stays_while_its_letters_are_drawn() {
+    let codes = |text: &str| text.chars().map(u32::from).collect::<Vec<u32>>();
+    let mut s = font_of(&codes("abcdefghijklm"), &codes("nopqrstuvwxyz"));
+    let doc = Doc::read(&mut s, None).unwrap();
+    let mut words = Words::default();
+    let text = begins(&mut words, &s, &doc, None);
+    let draw = |s: &mut Session, names: Vec<String>, full: bool| {
+        s.edit("draw", |font| {
+            let shapes = if full { font.glyph("uni0061").unwrap().layers[0].shapes.clone() } else { Default::default() };
+            for name in &names {
+                font.glyph_mut(name)?.layers[0].shapes = shapes.clone();
+            }
+            Ok(())
+        })
+        .unwrap();
+    };
+    let names = |text: &str| text.chars().map(|c| format!("uni{:04X}", u32::from(c))).collect::<Vec<String>>();
+    draw(&mut s, names("nopqrstuvwxyz"), true);
+    let doc = Doc::read(&mut s, Some(&doc)).unwrap();
+    assert_eq!(begins(&mut words, &s, &doc, None), text, "more letters change nothing");
+    let gone = text.chars().next().unwrap();
+    draw(&mut s, names(&gone.to_string()), false);
+    let doc = Doc::read(&mut s, Some(&doc)).unwrap();
+    assert_eq!(words.to_begin(s.settings(), &doc, None, true), text, "nothing changes under an open change");
+    let next = begins(&mut words, &s, &doc, None);
+    assert!(next != text && !next.contains(gone), "{text}, then {next}");
+}

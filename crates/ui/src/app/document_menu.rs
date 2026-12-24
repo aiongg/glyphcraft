@@ -16,7 +16,6 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
 use craft::menu::{ItemKind, Row};
-use craft::ui::buttons::IconButton;
 use craft::ui::contract::{Entry, Props as _, Show as _, Trigger};
 use craft::ui::menu::Menu;
 use craft::ui::runtime::commands::CommandRef;
@@ -26,6 +25,7 @@ use glyphcraft_engine::Session;
 use serde_json::json;
 
 use super::GlyphCraftApp;
+use crate::icons;
 
 /// The submenu of File that lists the recent files.
 pub const RECENT_MENU: &[&str] = &["File", "Open Recent"];
@@ -223,12 +223,7 @@ craft::ui::words! {
 /// The pop-up's button; `show_menu` hangs the menu from its response.
 pub fn button(ui: &mut Ui) -> egui::Response {
     let words = Env::of(ui).words::<DocumentWords>();
-    IconButton::new(craft::behavior::IconId::new("chevron_down"))
-        .label(words.documents.clone())
-        .tooltip(words.tip.clone())
-        .id_salt("glyphcraftDocuments.button")
-        .show(ui)
-        .response
+    icons::button("chevron-down").label(words.documents.clone()).tooltip(words.tip.clone()).id_salt("glyphcraftDocuments.button").show(ui).response
 }
 
 /// The documents' menu, opened by `button`; returns the command of the row that ran.
