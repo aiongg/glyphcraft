@@ -627,7 +627,7 @@ impl Compare {
             return Some(Rc::clone(plan));
         }
         let there = answer.found.letters.get(i)?.there.clone();
-        let plan = Rc::new(Matched::of(&cx.view.doc.font, &answer.other.read.font).plan(there.as_deref(), true));
+        let plan = Rc::new(Matched::of(&cx.view.doc.font, &answer.other.read.font).plan(there.as_deref(), true, None, answer.of.with.kin()));
         self.planned = Some((answer.serial, i, Rc::clone(&plan)));
         Some(plan)
     }
