@@ -6,7 +6,7 @@ use glyphcraft_model::{Layer, Path, Shape};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
-use crate::places::testing::{go, key, masters, started, steps};
+use crate::places::testing::{go, key, masters, reveal, started, steps};
 use crate::testing::TestApp;
 
 /// Edit at n, a box from (50, 0) to (450, 500) in both weights, in a window high enough for the whole of Properties.
@@ -56,13 +56,15 @@ fn both(t: &mut TestApp, id: &str, params: Value) {
     t.frames(4);
 }
 
-/// The highest control named `name` in the pane at the right; `field` asks for one to type in.
+/// The highest control named `name` in the pane at the right, scrolled to where it shows; `field` asks for one to type in.
 fn control(t: &mut TestApp, name: &str, field: bool) -> Value {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let at = |e: &Value, side: usize| e["rect"][side].as_f64().unwrap_or(f64::MIN);
     let fits = |e: &&Value| e["label"] == name && at(e, 0) > 1100.0 && (e["role"] == "textInput") == field;
     let found = all["elements"].as_array().unwrap().iter().filter(fits).min_by(|a, b| at(a, 1).total_cmp(&at(b, 1)));
-    found.unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].clone()
+    let id = found.unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].clone();
+    reveal(t, &id);
+    id
 }
 
 fn tap(t: &mut TestApp, name: &str) {
@@ -338,6 +340,18 @@ fn a_width_of_zero_brings_points_to_one_line() {
     enter(&mut t, "H", "0");
     assert_eq!(steps(&t), before + 1);
     assert!(crate::places::testing::said(&mut t).to_string().contains("one line"));
+}
+
+/// An oval has four points, whatever its handles.
+#[test]
+fn handles_are_not_counted_as_points() {
+    let mut t = edit();
+    both(&mut t, "path.addEllipse", json!({"x": 150, "y": 100, "width": 200, "height": 300}));
+    let count = layer(&t, 0).path(1).unwrap().nodes.len();
+    assert_eq!(count, 12);
+    hold(&mut t, (0..count).map(|n| Item::Point(1, n)));
+    assert!(crate::places::testing::found(&mut t, "4 points").is_some());
+    assert!(crate::places::testing::found(&mut t, "12 points").is_none());
 }
 
 /// One point has the sections that three have, no box of the window with panels.

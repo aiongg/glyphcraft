@@ -54,6 +54,7 @@ craft::ui::words! {
         start: "glyphcraftHeld.start" = "Start point";
         join_ends: "glyphcraftHeld.joinEnds" = "Join ends";
         open: "glyphcraftHeld.open" = "Open here";
+        handles: "glyphcraftHeld.handles" = "{count} handles";
         measured_from: "glyphcraftHeld.measuredFrom" = "Measured from";
         together: "glyphcraftHeld.together" = "Width with height";
         distance: "glyphcraftHeld.distance" = "Distance";

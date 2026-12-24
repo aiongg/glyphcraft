@@ -16,9 +16,18 @@ fn panel(glyph: &str) -> TestApp {
     t.frames.screen(vec2(1440.0, 2400.0));
     t.app.session.execute("glyph.newGlyph", &json!({"name": "n.alt"})).unwrap();
     go(&mut t, json!({"place": "edit", "glyph": glyph}));
+    holds(&mut t, glyph, "in Edit");
     t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.text", "show": true}}));
+    holds(&mut t, glyph, "when the panel was asked for");
     t.frames(6);
+    holds(&mut t, glyph, "with the panel open");
     t
+}
+
+fn holds(t: &mut TestApp, glyph: &str, when: &str) {
+    let texts = texts(t);
+    let places = t.app.places.as_ref().unwrap();
+    assert_eq!(&*places.first.focus.glyph, glyph, "held {when}; texts {texts}, the old window at {:?}", t.app.view.glyph);
 }
 
 fn state(t: &mut TestApp) -> Value {

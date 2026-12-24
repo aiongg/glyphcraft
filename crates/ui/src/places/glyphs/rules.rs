@@ -284,7 +284,7 @@ impl Page<'_> {
             choices.push(Choice::new(New::Group, self.words.group.as_str().to_string()));
         }
         let button = kit::button(ui, self.words.add.as_str(), true, self.room);
-        Menu::new(self.words.add.as_str().to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked
+        kit::picked(Menu::new(self.words.add.as_str().to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked, ui)
     }
 
     /// The rows of a group. The depth is capped by whoever read the tree, and by [`Page::add`].

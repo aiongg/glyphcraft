@@ -791,7 +791,7 @@ fn add_axis(ui: &mut Ui, cx: &mut PlaceCx<'_>, doc: &Doc, words: &AxesWords) {
     let mut choices: Vec<Entry<&'static str>> = lacking.map(|(tag, name)| Entry::new(tag, name.as_str().to_string())).collect();
     choices.push(Entry::new(OTHER, words.other.as_str().to_string()));
     let row = kit::row(ui, None, words.add.as_str(), "", false);
-    match Menu::new(words.add.as_str().to_string()).opened_by(&row, Trigger::Click).pick(ui, &choices).picked {
+    match kit::picked(Menu::new(words.add.as_str().to_string()).opened_by(&row, Trigger::Click).pick(ui, &choices).picked, ui) {
         Some(OTHER) => cx.fire(CommandRef::new("font.addVariation")),
         Some(tag) => cx.run("font.axes.add", json!({ "tag": tag })),
         None => {}

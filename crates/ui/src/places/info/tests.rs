@@ -122,8 +122,9 @@ fn a_parameter_is_added_to_a_style_by_name() {
     press(&mut t, "Add typoAscender");
     let value = |t: &TestApp| format!("{:?}", t.app.session.font().unwrap().instances[0].params.get("typoAscender"));
     assert_ne!(value(&t), "None");
-    let id = element(&mut t, "typoAscender");
-    t.ok("ui.click", json!({"element": id}));
+    // The row has the parameter's name too, and in its middle the switch that turns it off.
+    let numbers = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "typoAscender"}));
+    t.ok("ui.click", json!({"element": numbers["elements"][0]["id"]}));
     t.frames(3);
     write(&mut t, "812");
     assert!(value(&t).contains("812"), "{}", value(&t));

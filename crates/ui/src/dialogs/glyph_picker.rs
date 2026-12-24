@@ -786,14 +786,14 @@ mod tests {
         use egui::{Event, Key, Modifiers};
 
         let mut session = crate::places::testing::font();
-        for name in ["abcz", "abc"] {
+        for name in ["ab", "abc"] {
             session.execute("glyph.newGlyph", &json!({ "name": name })).expect("a new glyph");
         }
         let mut t = TestApp::with(session);
         let params = json!({"purpose": "addComponent", "glyph": "n", "query": "ab"});
         t.ok("engine.execute", json!({"command": super::COMMAND, "params": params}));
         t.frames(4);
-        assert_eq!(t.app.view.components.picker.as_ref().and_then(|p| p.selected.clone()).as_deref(), Some("abcz"));
+        assert_eq!(t.app.view.components.picker.as_ref().and_then(|p| p.selected.clone()).as_deref(), Some("ab"));
         let field = crate::places::testing::element(&mut t, "Search");
         t.ok("ui.click", json!({ "element": field }));
         t.frames(3);
