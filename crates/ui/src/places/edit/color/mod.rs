@@ -7,6 +7,7 @@
 //! | [`popover`] | the colors one chooses from and the picker, at the swatch that was pressed |
 //! | [`fill`] | fill and stroke of the shapes on a full-color layer |
 //! | [`files`] | layers that show an SVG file or a picture |
+//! | [`lead`] | the ways to color from the right click, Properties and Search |
 //!
 //! A color layer stands in every weight, or the font does not build. So adding, removing, moving and recoloring one goes to
 //! the layers at its place in every weight that has the same ones ([`Here::kin`]); [`gaps`] names the weights that
@@ -16,6 +17,7 @@
 
 mod files;
 mod fill;
+mod lead;
 pub mod paint;
 mod popover;
 
@@ -34,6 +36,8 @@ use glyphcraft_model::{Color, Font, Glyph, Layer, Master, PaletteEntry, Shape, S
 use serde_json::{Value, json};
 
 use self::files::Asked;
+use self::lead::Carry;
+pub use self::lead::Lead;
 use self::paint::{Art, Letters, Setting};
 use self::popover::{Pick, Turn};
 use super::layers::{batch, step};
@@ -91,6 +95,10 @@ craft::ui::words! {
         linear: "glyphcraftEditColor.linear" = "Linear";
         round: "glyphcraftEditColor.round" = "Round";
         conic: "glyphcraftEditColor.conic" = "Conic";
+        /// Gives the selected shapes of a black drawing a color.
+        color_shape: "glyphcraftEditColor.colorShape" = "Color shape";
+        /// Adds the first color layer of a letter.
+        color_letter: "glyphcraftEditColor.colorLetter" = "Color this letter";
         stops: "glyphcraftEditColor.stops" = "Gradient colors";
         stroke: "glyphcraftEditColor.stroke" = "Stroke";
         stroke_color: "glyphcraftEditColor.strokeColor" = "Stroke color";
@@ -428,6 +436,12 @@ pub struct Colors {
     told: Option<(u64, Arc<str>, usize)>,
     /// The color layers from before one was added, and the passes left to wait for it.
     fresh: Option<(HashSet<String>, u8)>,
+    /// Where one is led in the next pass, and the selection that goes along.
+    lead: Option<Lead>,
+    carry: Option<Carry>,
+    /// Somebody looked for the list of color layers: it shows without any until the next letter, and comes into view once.
+    listed: bool,
+    comes: bool,
     /// The file window that is open.
     asked: Option<Asked>,
     /// The stops of the gradient before the drag that changes them.
@@ -451,12 +465,19 @@ impl Colors {
                 end(&left, cx);
             }
             self.hidden.clear();
-            (self.open, self.fresh) = (None, None);
+            (self.open, self.fresh, self.carry, self.listed) = (None, None, None, false);
             if !same_font {
                 self.wish = None;
             }
         }
         self.take_file(ui, cx);
+        self.follow_lead(ui, cx);
+        self.take_fresh(cx);
+        self.take_carried(cx);
+    }
+
+    /// Goes to a color layer that was added, once it is there.
+    fn take_fresh(&mut self, cx: &mut PlaceCx<'_>) {
         let Some((before, wait)) = self.fresh.take() else { return };
         let Some(master) = cx.view.weight().and_then(|w| w.drawn.clone()) else { return };
         let held = Arc::clone(&cx.focus.glyph);
@@ -465,7 +486,12 @@ impl Colors {
             layers.iter().find(|(l, _)| !before.contains(&l.id)).map(|(l, _)| l.id.clone())
         });
         match new {
-            Some(layer) => cx.run("layers.select", json!({ "glyphs": [&*held], "layer": layer })),
+            Some(layer) => {
+                cx.run("layers.select", json!({ "glyphs": [&*held], "layer": layer }));
+                if let Some(carry) = &mut self.carry {
+                    carry.to = Some(layer);
+                }
+            }
             None if wait > 0 => self.fresh = Some((before, wait - 1)),
             None => {}
         }
@@ -486,8 +512,7 @@ impl Colors {
     fn scheme(&mut self, font: &Arc<Font>, master: &str, look: &Look) -> Option<Scheme> {
         if !self.read.as_ref().is_some_and(|r| Arc::ptr_eq(&r.font, font) && r.master == master) {
             let palettes = Rc::new(palette::read(font, Some(master)).unwrap_or_default());
-            let info = palette::stored(font, Some(master)).ok().flatten().map(palette::palette_info).unwrap_or_default();
-            let dark = info.iter().position(|p| p.dark);
+            let dark = paint::dark_palette(font, Some(master));
             self.read = Some(Read { font: Arc::clone(font), master: master.to_string(), palettes, own: has_own(font, master), dark });
         }
         let read = self.read.as_ref()?;

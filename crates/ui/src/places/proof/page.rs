@@ -3,14 +3,14 @@
 use std::rc::Rc;
 
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Color32, Id, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align2, Color32, Id, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_textlayout::WidthCache;
 use glyphcraft_textlayout::preview::{FALLBACK_RAISE, Source};
 use glyphcraft_textlayout::shaping::FeatureSetting;
 use serde_json::json;
 
 use super::set::{self, Letter, Room, SetLine, Setting, sooner};
-use super::{Page, Proof, ProofWords, texts};
+use super::{Page, Proof, ProofWords, colors, texts};
 use crate::places::PlaceCx;
 use crate::places::kit::{number, say};
 use crate::places::shared::ink::Ink;
@@ -242,7 +242,7 @@ impl Proof {
     /// The paragraphs of the page that shows.
     pub(super) fn blocks(&mut self, cx: &PlaceCx<'_>) -> Rc<Vec<Block>> {
         let text = self.text(cx);
-        let words = self.words.text(cx);
+        let words = self.words.drawn(cx);
         if let Some(made) = &self.made
             && made.page == self.page
             && made.text == text
@@ -295,6 +295,7 @@ impl Proof {
         ui.painter().rect_filled(room, 0.0, paper.ground);
         let width = (room.width() - 2.0 * MARGIN).clamp(80.0, WIDE);
         self.set(ui, cx, width);
+        self.colors.begin(paper.ink, look.dark != self.turned, cx);
         let Some(sheet) = &self.sheet else { return };
         if sheet.pieces.is_empty() {
             let hint = if self.page == Page::Own { words.empty.as_str() } else { words.nothing.as_str() };
@@ -312,12 +313,14 @@ impl Proof {
             ui.set_height(sheet.height);
             for (p, piece) in sheet.pieces.iter().enumerate() {
                 let Some(setting) = sheet.key.settings.get(piece.setting) else { continue };
+                let shows = piece.seen(seen.top(), seen.bottom());
+                self.colors.find(piece.lines.get(shows.clone()).unwrap_or_default(), setting.weight, cx);
                 let view = cx.view.at(setting.weight);
                 let scale = piece.size / view.em() as f32;
                 if let Some(title) = &piece.title {
                     say(ui, pos2(left, top + piece.top - TITLE / 2.0), Align2::LEFT_CENTER, title, bold(size::TEXT), paper.note);
                 }
-                for l in piece.seen(seen.top(), seen.bottom()) {
+                for l in shows {
                     let Some(line) = piece.lines.get(l) else { continue };
                     let y = top + piece.baseline(l);
                     let (from, to) = line.span();
@@ -346,7 +349,16 @@ impl Proof {
                             under = Some((at, setting.weight, name.clone()));
                         }
                         let held = self.mark == Some(at) || under.as_ref().is_some_and(|(u, ..)| *u == at);
-                        draw(ui, &view, ink, letter, (x, y), scale, (if held { look.hold } else { paper.ink }, paper.note));
+                        let Some(art) = self.colors.of(letter, setting.weight, cx) else {
+                            draw(ui, &view, ink, letter, (x, y), scale, (if held { look.hold } else { paper.ink }, paper.note));
+                            continue;
+                        };
+                        let y = y - letter.y as f32 * scale;
+                        colors::draw(ui.painter(), art, (x, y), scale, paper.ink);
+                        // A letter in color keeps it while it is held, with a line around.
+                        if held && let Source::Glyph(name) = &letter.source {
+                            ink.outline(ui.painter(), &view.get(name), pos2(x, y), scale, Stroke::new(1.5, look.hold));
+                        }
                     }
                 }
             }

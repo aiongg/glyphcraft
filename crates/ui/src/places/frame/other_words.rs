@@ -44,6 +44,12 @@ const TOOLS: &[(&str, &str)] = &[
     ("tool.hand", "pan, scroll, grab"),
 ];
 
+/// Parts of the panels of Edit that Search leads to by themselves.
+const PARTS: &[(&str, &str)] = &[(
+    "edit.layers.color",
+    "color, colour, color font, colour font, fill color, two colors, multicolor, chromatic, emoji, palette, gradient, colr, cpal, sbix, svg",
+)];
+
 /// Panels of Edit.
 const PANELS: &[(&str, &str)] = &[
     ("edit.tools", "toolbar, toolbox"),
@@ -120,7 +126,8 @@ const COMMANDS: &[(&str, &str)] = &[
     ("color.generateDarkPalette", "dark mode, cpal"),
     ("glyph.newGlyph", "add glyph, new character, add letter"),
     ("glyph.addGlyphs", "add glyph, generate glyphs, new letters, character set"),
-    ("glyph.duplicateGlyph", "copy glyph, alternate, clone, make alternate"),
+    ("glyph.duplicateGlyph", "copy glyph, clone"),
+    ("glyph.makeAlternate", "alternate letter, stylistic set, variant, second form, ss01, swash"),
     ("glyph.removeGlyph", "delete glyph, clear"),
     ("glyph.updateGlyphInfo", "rename to standard, auto name, unicode, generate unicode, glyph data"),
     ("glyph.setStatus", "mark color, color label, flag, todo"),
@@ -217,13 +224,13 @@ const SETTINGS: &[(&str, &str)] = &[
 
 /// The phrases `id` is also looked for by.
 pub fn of(id: &str) -> Vec<&'static str> {
-    let tables = [PLACES, TOOLS, PANELS, COMMANDS, SETTINGS].into_iter().flatten();
+    let tables = [PLACES, TOOLS, PARTS, PANELS, COMMANDS, SETTINGS].into_iter().flatten();
     tables.filter(|(own, _)| *own == id).flat_map(|(_, phrases)| phrases.split(", ")).collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{COMMANDS, PANELS, PLACES, SETTINGS, TOOLS};
+    use super::{COMMANDS, PANELS, PARTS, PLACES, SETTINGS, TOOLS};
 
     #[test]
     fn every_entry_is_of_something_that_exists() {
@@ -247,7 +254,7 @@ mod tests {
 
     #[test]
     fn phrases_are_in_small_letters_and_none_is_empty() {
-        for (id, phrases) in [PLACES, TOOLS, PANELS, COMMANDS, SETTINGS].into_iter().flatten() {
+        for (id, phrases) in [PLACES, TOOLS, PARTS, PANELS, COMMANDS, SETTINGS].into_iter().flatten() {
             assert!(phrases.split(", ").all(|p| !p.trim().is_empty() && p.to_lowercase() == p), "{id}: {phrases}");
         }
     }

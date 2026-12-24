@@ -2,12 +2,14 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use craft::ui::runtime::commands::CommandRef;
+use craft::ui::testing::input::key_press;
+use egui::{Event, Key, Modifiers, PointerButton};
 use serde_json::{Value, json};
 
 use super::data::{Cover, covers_of, drawn_in, suggested};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::letters::mark_of;
-use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, rect, sides, started, steps};
+use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, rect, sides, started, steps, written};
 use crate::testing::TestApp;
 
 /// The window in Glyphs, at n. The grid has the letters A to Z, then a to z.
@@ -335,6 +337,7 @@ fn a_new_font_asks_which_languages_and_finds_every_one_by_its_own_name() {
     let mut t = started();
     t.ok("engine.execute", json!({"command": "file.new", "params": {}}));
     go(&mut t, json!({"place": "glyphs"}));
+    assert!(called(&mut t, "Missing for languages").is_empty(), "without a language nothing says what is missing");
     let choose = element(&mut t, "Choose languages");
     click(&mut t, &choose);
     element(&mut t, "English");
@@ -346,6 +349,7 @@ fn a_new_font_asks_which_languages_and_finds_every_one_by_its_own_name() {
     click(&mut t, &follow);
     // The left pane has a language now, so its last row offers the others.
     element(&mut t, "All languages");
+    element(&mut t, "Missing for languages");
 }
 
 /// The names of the filters in the settings that are not built in.
@@ -442,6 +446,57 @@ fn letters_are_known_by_their_character_and_built_from_the_fonts_own_parts() {
     }
     assert!(font.glyph("a").is_none() && font.glyph("uni0061").is_some());
     assert!(letters(&t)["aacute"], "built from uni0061 and uni0301");
+}
+
+/// A font may keep its joined forms under any names: its rules say what they are.
+#[test]
+fn a_form_is_there_when_the_rules_of_the_font_give_it_whatever_its_name() {
+    let lacks = |forms: bool| {
+        let mut t = glyphs();
+        let mut s = font_of(&characters("arabic/ar"), &[]);
+        if forms {
+            for (name, tag) in [("Q1", "init"), ("Q2", "medi"), ("Q3", "fina")] {
+                s.execute("glyph.newGlyph", &json!({"name": name})).unwrap();
+                s.execute("font.features.addFeature", &json!({"tag": tag, "automatic": false, "code": format!("sub uni0628 by {name};")})).unwrap();
+            }
+        }
+        t.app.session = s;
+        t.frames(3);
+        go(&mut t, json!({"place": "glyphs", "set": "arabic-kernel"}));
+        t.frames(3);
+        let (built, empty) = adds(&mut t).unwrap();
+        built + empty
+    };
+    let (all, fewer) = (lacks(false), lacks(true));
+    assert_eq!(fewer, all - 3, "beh has its three forms");
+}
+
+/// Figures and punctuation are in the sets of every script: a font with them has not begun with Cyrillic.
+#[test]
+fn a_set_of_another_script_is_not_begun_by_the_signs_it_shares() {
+    let data = std::sync::Arc::new(glyphcraft_model::glyphdata::GlyphData::new().unwrap());
+    let sets = crate::places::shared::ready_sets::Ready::default().sets(&data);
+    let set = sets.iter().find(|s| s.id == "cyrillic-core").unwrap();
+    assert!(set.shared.len() * 2 > set.letters.len(), "half of the set are signs, else this shows nothing");
+    let mut drawn: Vec<u32> = set.shared.iter().copied().chain(('A'..='Z').chain('a'..='z').map(u32::from)).collect();
+    drawn.sort_unstable();
+    drawn.dedup();
+    let mut t = glyphs();
+    t.app.session = font_of(&drawn, &[]);
+    t.frames(4);
+    assert_eq!((called(&mut t, "Latin Core").len(), called(&mut t, "Cyrillic Core").len()), (1, 0));
+}
+
+#[test]
+fn a_word_for_signs_finds_their_set_on_the_page_that_adds_letters() {
+    let mut t = glyphs();
+    press(&mut t, "Add letters…");
+    t.ok("ui.text", json!({"text": "figures"}));
+    t.frames(3);
+    press(&mut t, "Figures");
+    let add = element(&mut t, "Add 10");
+    click(&mut t, &add);
+    assert!(('0'..='9').all(|c| t.app.session.font().unwrap().glyphs.iter().any(|g| g.unicodes == [u32::from(c)])));
 }
 
 /// The dialog with a name asks before the set is made; letters the font lacks may be in it.
@@ -613,4 +668,83 @@ fn the_dialog_of_a_new_set_has_the_words_of_its_button() {
     key(&mut t, "ArrowRight", json!({"shift": true}));
     press(&mut t, "Make a set");
     assert_eq!(t.ok("ui.dialog.inspect", json!({}))["title"], "Make a set of them");
+}
+
+/// What the search field says.
+fn sought(t: &mut TestApp) -> String {
+    let field = element(t, "Find a letter");
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let field = all["elements"].as_array().unwrap().iter().find(|e| e["id"] == json!(field)).unwrap().clone();
+    field["value"].as_str().unwrap_or_default().to_string()
+}
+
+/// On a slow screen the press on the field, or the key that asks for it, comes in one pass with what is typed.
+#[test]
+fn a_quick_hand_types_into_the_search_and_not_over_the_grid() {
+    let typed = |key, text: &str| [key_press(key, Modifiers::NONE), Event::Text(text.into())];
+    let mut t = glyphs();
+    let at = rect(&mut t, "Find a letter").center();
+    let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    let mut events = vec![Event::PointerMoved(at), button(true), button(false)];
+    events.extend(typed(Key::H, "h"));
+    t.frame_with(events);
+    t.frames(4);
+    assert_eq!((sought(&mut t), first(&mut t)["glyph"].clone()), ("h".to_string(), json!("n")));
+    // Back over the grid the same press takes the place of the old word.
+    let h = called(&mut t, "h").pop().unwrap();
+    click(&mut t, &h);
+    let mut events = vec![Event::PointerMoved(at), button(true), button(false), key_press(Key::A, Modifiers::COMMAND)];
+    events.extend(typed(Key::O, "o"));
+    t.frame_with(events);
+    t.frame_with(typed(Key::X, "x").to_vec());
+    t.frames(4);
+    assert_eq!((sought(&mut t), first(&mut t)["glyph"].clone()), ("ox".to_string(), json!("h")));
+
+    let mut t = glyphs();
+    let mut events = typed(Key::Slash, "/").to_vec();
+    events.extend(typed(Key::O, "o"));
+    t.frame_with(events);
+    t.frame_with(typed(Key::X, "x").to_vec());
+    t.frames(4);
+    assert_eq!((sought(&mut t), first(&mut t)["glyph"].clone()), ("ox".to_string(), json!("n")));
+}
+
+#[test]
+fn a_typed_sign_is_found_and_enter_in_the_search_opens_the_first() {
+    let mut t = glyphs();
+    t.ok("engine.execute", json!({"command": "glyph.addGlyphs", "params": {"text": "ampersand germandbls less", "onExisting": "keep"}}));
+    t.frames(4);
+    // With its key, with a key that does something else without Shift, and with no key at all.
+    for (key, text, name) in [(Some(Key::Num7), "&", "ampersand"), (Some(Key::Comma), "<", "less"), (None, "ß", "germandbls")] {
+        let mut events: Vec<Event> = key.map(|key| key_press(key, Modifiers::SHIFT)).into_iter().collect();
+        events.push(Event::Text(text.into()));
+        t.frame_with(events);
+        t.frames(3);
+        assert_eq!(first(&mut t)["glyph"], json!(name), "{text}");
+    }
+    enter(&mut t, "Find a letter", "h");
+    let now = first(&mut t);
+    assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("draw"), json!("h")));
+}
+
+#[test]
+fn a_second_group_with_cmd_is_added_to_the_first() {
+    let mut t = glyphs();
+    press(&mut t, "Lowercase");
+    assert_eq!((called(&mut t, "H").len(), called(&mut t, "n").len()), (0, 1));
+    let row = element(&mut t, "Capitals");
+    t.ok("ui.click", json!({"element": row, "mods": ["cmd"]}));
+    t.frames(3);
+    assert_eq!((called(&mut t, "H").len(), called(&mut t, "n").len()), (1, 1));
+}
+
+#[test]
+fn a_font_with_nothing_drawn_shows_pale_letters_beside_its_sets() {
+    let mut t = started();
+    t.app.session = font_of(&[], &[0x41, 0x61]);
+    go(&mut t, json!({"place": "glyphs"}));
+    t.frames(4);
+    let row = rect(&mut t, "All letters");
+    let words = written(&t, row);
+    assert!(["A", "a"].iter().all(|letter| words.iter().any(|w| w == letter)), "{words:?}");
 }

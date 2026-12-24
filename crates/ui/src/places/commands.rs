@@ -27,7 +27,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Go to Place",
         menu: &[],
         shortcut: None,
-        params: "{place: start | glyphs | draw | space | kern | marks | features | weights | change | compare | proof | release, glyph?: name, side?: left | right, weight?: index in the row of weights, layer?: id of a drawing (draw), pair?: [name, name] (kern), spot?: name of an anchor (marks), page?: combinations | one | missing | marks (marks), letters | drawing | lines | names | credits | files (release), letters | text | kerning | more (compare), folder?: where Release writes, ready?: own | smallCaps | smallFigures | ending | size | weight | width | slant | oneWidth | sides | corners (change), names?: [name] or text?: the letters (change), with?: saved | id of a version, or path?: a font file (compare), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        params: "{place: start | glyphs | edit | draw | space | kern | marks | features | weights | change | compare | proof | release, glyph?: name, side?: left | right, weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (draw), pair?: [name, name] (kern), spot?: name of an anchor (marks), tool?: id of a tool, styles?: list | heights | axes, color?: shape | layers (edit: the color of the selected shapes, the list of color layers), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), letters | text | kerning | more (compare), folder?: where Release writes, ready?: own | smallCaps | smallFigures | ending | size | weight | width | slant | oneWidth | sides | corners (change), names?: [name] or text?: the letters (change), with?: saved | id of a version, or path?: a font file (compare), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     },
     UiCommand {
         id: "places.arrange",
@@ -57,7 +57,17 @@ const COMMANDS: &[UiCommand] = &[
         shortcut: None,
         params: "{} put the panes, the folded sections, the places in the bar and the panels back to how they start, and stay in the place that shows; refused while the window with panels shows",
     },
+    UiCommand {
+        id: COLOR_SHAPE,
+        label: "Color Shape",
+        menu: &[],
+        shortcut: None,
+        params: "{} go to the color of the shapes selected in Edit: on the black drawing to the letter's full-color layer, which is added in every weight when the letter has no color layer, else to its uppermost one, with the same shapes selected and their colors open; refused while Edit does not show",
+    },
 ];
+
+/// Colors the selected shapes, on the right click of a shape in Edit.
+pub const COLOR_SHAPE: &str = "places.colorShape";
 
 /// The menu rows that only the window with places has.
 pub const ROWS: &[&str] = &["view.leftPane", "view.rightPane", "view.resetWindow", "view.showMarkCloud"];
@@ -164,6 +174,14 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             with(app, |places, _| places.show_pane(command.id == "view.leftPane", on))
         }
         "view.resetWindow" => reset(app),
+        COLOR_SHAPE => with(app, |places, app| {
+            places.read(app);
+            if !places.docks() {
+                return Err("Edit does not show".into());
+            }
+            places.with(app, false, |made, cx| made.open(&serde_json::json!({ "color": "shape" }), cx));
+            Ok(())
+        }),
         other => Err(format!("unknown command {other}")),
     }
 }

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::places::testing::{chord, element, enter, go, key, masters, sides, started, steps};
+use crate::places::testing::{chord, element, enter, go, key, masters, rect, sides, started, steps, written};
 use crate::testing::TestApp;
 
 /// Change, with the ready change `ready` on n and o.
@@ -115,4 +115,14 @@ fn enter_opens_the_letter_in_draw() {
     key(&mut t, "Enter", json!({}));
     t.frames(3);
     assert_eq!(place(&mut t), json!("draw"));
+}
+
+#[test]
+fn a_letter_that_is_not_drawn_stands_pale_among_those_that_change() {
+    let mut t = started();
+    go(&mut t, json!({"place": "change", "ready": "sides", "names": ["n", "q"]}));
+    t.frames(4);
+    let cell = rect(&mut t, "q");
+    let q = |t: &TestApp| written(t, cell).iter().filter(|w| *w == "q").count();
+    assert_eq!(q(&t), 2, "the letter and its name: {:?}", written(&t, cell));
 }

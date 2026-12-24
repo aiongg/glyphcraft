@@ -283,3 +283,17 @@ fn what_is_cut_out_is_a_hole_wherever_the_letter_shows() {
         assert_eq!((black(100.0), black(250.0), black(400.0)), (true, false, true), "weight {weight}");
     }
 }
+
+/// One point has the sections that three have, no box of the window with panels.
+#[test]
+fn one_point_shows_the_same_kind_of_panel_as_several() {
+    let mut t = edit();
+    let (one, two) = (point(&t, 50.0, 0.0), point(&t, 450.0, 0.0));
+    let mut more = |items: Vec<Item>| {
+        hold(&mut t, items);
+        let all = t.ok("ui.elements", json!({"limit": 1000}));
+        all["elements"].as_array().unwrap().iter().any(|e| e["label"] == "More")
+    };
+    assert!(!more(vec![one.clone()]));
+    assert!(!more(vec![one, two]));
+}

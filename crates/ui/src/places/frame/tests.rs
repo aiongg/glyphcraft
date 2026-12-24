@@ -101,6 +101,41 @@ fn a_refusal_goes_by_itself_and_a_lost_file_waits() {
     assert_eq!(said(&mut t), Value::Null);
 }
 
+/// Saving a large font holds the window still, so the words stand before it starts. What was done after it waits its
+/// turn, and closing the window does the save first.
+#[test]
+fn saving_is_said_before_the_window_stands_still() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-saving-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("saving.glyphs").to_string_lossy().into_owned();
+    let mut t = started();
+    t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": path, "strict": false}}));
+    let words = |t: &TestApp| t.app.places.as_ref().unwrap().said.as_ref().map(|said| said.words.clone());
+    let letters = |t: &TestApp| t.app.session.font().unwrap().glyphs.len();
+    let modified = |t: &TestApp| t.app.session.active().unwrap().modified();
+    let add = |name: &str| crate::app::Msg::run("glyph.newGlyph", json!({"name": name}));
+    let save = || crate::app::Msg::run("file.save", json!({"strict": false}));
+
+    let before = letters(&t);
+    t.app.sent.extend([add("first"), save(), add("second")]);
+    t.frame();
+    assert_eq!((words(&t).as_deref(), letters(&t), modified(&t)), (Some("Saving…"), before + 1, true));
+    t.frames(4);
+    assert_ne!(words(&t).as_deref(), Some("Saving…"));
+    assert_eq!((letters(&t), modified(&t)), (before + 2, true));
+    let mut kept = glyphcraft_engine::Session::new();
+    kept.execute("file.open", &json!({"path": path})).unwrap();
+    let kept = kept.font().unwrap();
+    assert!(kept.glyph("first").is_some() && kept.glyph("second").is_none(), "saved in its turn");
+
+    t.app.sent.push(save());
+    t.frame();
+    assert!(modified(&t));
+    assert_eq!(crate::app::close::close_requested(&mut t.app), craft::ui::shell::embed::CloseDecision::Close);
+    assert!(!modified(&t));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The menu under the font's name gives its button the keyboard back. The next letter goes to the place, and with it the
 /// keyboard, so that Enter opens the letter and not the menu once more.
 #[test]
@@ -615,4 +650,19 @@ fn the_row_goes_along_when_the_held_drawing_moves_to_another_width() {
     let places = t.app.places.as_ref().unwrap();
     let held = &places.doc.as_ref().unwrap().weights[places.first.focus.weight];
     assert_eq!((held.drawn.as_deref(), held.location.as_slice()), (Some("m04"), [900.0, 60.0].as_slice()));
+}
+
+/// The word people type leads to the color layers, also in a letter that has none.
+#[test]
+fn search_leads_from_color_to_the_color_layers() {
+    let mut t = started();
+    let names = answers(&mut t, "color");
+    assert!(names.iter().any(|n| n.starts_with("Color layers")), "{names:?}");
+    key(&mut t, "Return", json!({}));
+    // The panel scrolls to the list.
+    t.frames(30);
+    assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
+    let before = steps(&t);
+    press(&mut t, "Color this letter");
+    assert_eq!(steps(&t), before + 1);
 }

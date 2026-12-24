@@ -1,9 +1,13 @@
 //! States in short: an icon with a number at the thing it is about. `link` and a count is how many letters move along,
 //! `link-broken` is one that stands alone, `warning` is something that is missing.
 
+use std::sync::Arc;
+
 use egui::{Align2, Color32, Id, Pos2, Rect, Response, Ui, pos2, vec2};
 
+use crate::places::PlaceCx;
 use crate::places::kit::{Icon, icon, lay, lay_line, press, say};
+use crate::places::shared::cell;
 use crate::places::tokens::{Look, bold, font, gap, size};
 
 /// The height of a badge, and the room between its icon and its number.
@@ -63,6 +67,28 @@ impl Badge {
         ui.painter().rect_filled(rect, look.radius_chip, if enabled && response.hovered() { look.hover } else { look.soft });
         self.paint(ui, rect, true);
         response.on_hover_text(name)
+    }
+}
+
+/// The width of a mark drawn beside a name.
+pub const SIGN: f32 = 22.0;
+
+/// The mark `mark` small in the middle of `rect`.
+pub fn sign(ui: &Ui, cx: &PlaceCx<'_>, rect: Rect, mark: &str) {
+    let look = Look::of(ui);
+    // As large as beside a letter of 40 points, or as fits.
+    let most = 40.0 / cx.view.em() as f32;
+    cell::fitted(ui.painter(), look, &cx.view, cx.ink, mark, (rect.shrink(3.0), most), look.ink);
+}
+
+/// [`fact`] for an anchor: a mark that sits there stands beside a name that says nothing (`m13`).
+pub fn anchor(ui: &mut Ui, cx: &PlaceCx<'_>, icon: Icon, words: &str, mark: Option<&Arc<str>>, end: &str) {
+    let top = ui.cursor().min;
+    fact(ui, icon, words, end);
+    if let Some(mark) = mark {
+        let wide = lay(ui.painter(), words, font(size::TEXT), Look::of(ui).text).size().x;
+        let left = top.x + size::icon() + gap::S + wide + gap::XS;
+        sign(ui, cx, Rect::from_min_size(pos2(left, top.y), vec2(SIGN, size::control())), mark);
     }
 }
 

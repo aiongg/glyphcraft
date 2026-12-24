@@ -43,7 +43,7 @@ use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::runtime::keys;
 use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::{AppShell, ShellDialogsCx as _};
-use egui::{Id, Key, Modifiers, Rect, Ui, pos2, vec2};
+use egui::{Event, Id, Key, Modifiers, Rect, Ui, pos2, vec2};
 use glyphcraft_model::axes;
 use serde_json::{Value, json};
 
@@ -58,7 +58,7 @@ use super::shared::pan::Move;
 use super::shared::scripts::first_letter;
 use super::shared::store::{Store, View};
 use super::shared::weights::{self, nearest_along};
-use super::tokens::{Look, font, gap, size};
+use super::tokens::{Look, gap, size};
 use super::{Ask, Focus, Parts, Place, PlaceCx, PlaceDef, Press, Question, def};
 use crate::app::{GlyphCraftApp, Msg, Preview, timing};
 
@@ -80,6 +80,7 @@ craft::ui::words! {
         place: "glyphcraftFrame.place" = "Place";
         close: "glyphcraftFrame.close" = "Close this place";
         dismiss: "glyphcraftFrame.dismiss" = "Close this message";
+        saving: "glyphcraftFrame.saving" = "Saving…";
         linked: "glyphcraftFrame.linked" = "Shows the same letter and weight";
         paper: "glyphcraftFrame.paper" = "Paper";
         /// In the menu at the sign of a drawing that does not blend.
@@ -445,6 +446,8 @@ impl Places {
         self.settle(app);
         let slot = if second { self.second.as_mut() } else { Some(&mut self.first) };
         let Some(slot) = slot else { return };
+        let led = if place == super::edit::DEF.id && at.is_null() { slot.made.get(slot.place).map(|p| p.leads()) } else { None };
+        let at = led.as_ref().unwrap_or(at);
         self.languages.renew();
         let from = slot.place;
         if def(place).is_none_or(|d| d.group != super::space::DEF.group) {
@@ -904,19 +907,29 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let on_canvas = focus::document_focused(&ctx) || crate::canvas::text::text_mode(&app.view);
     let focused = ctx.memory(|m| m.focused()).filter(|_| !typing && !on_canvas);
     let button = focused.and_then(|id| ctx.read_response(id)).filter(|response| response.sense.senses_click());
-    let mut signs = Vec::new();
-    for event in keys::unclaimed_events(&ctx).into_iter().chain(floating) {
-        if let egui::Event::Text(text) = &event {
-            signs.extend(text.chars());
-        }
-        let egui::Event::Key { key, pressed: true, repeat, modifiers, .. } = event else { continue };
-        if typing && EDITING.contains(&key) {
+    let mut events = keys::unclaimed_events(&ctx).into_iter().chain(floating).peekable();
+    while let Some(event) = events.next() {
+        let (key, repeat, modifiers) = match event {
+            Event::Key { key, pressed: true, repeat, modifiers, .. } => (key, repeat, modifiers),
+            // A control that has the keyboard, such as an open menu, may have read it.
+            Event::Text(text) if focus::document_focused(&ctx) || !focus::has_any(&ctx) => {
+                if let Some(typed) = one(&text) {
+                    let _ = places.with(app, second, |made, cx| made.typed(ui, typed, cx));
+                }
+                continue;
+            }
+            _ => continue,
+        };
+        // What a key types comes right after it.
+        let text = events.next_if(|event| matches!(event, Event::Text(_)));
+        if typing && (EDITING.contains(&key) || writes(key, modifiers)) {
             continue;
         }
         if matches!(key, Key::Enter | Key::Space) && button.as_ref().is_some_and(egui::Response::clicked) {
             continue;
         }
-        let press = Press { key, mods: modifiers, repeat };
+        let text = text.and_then(|event| if let Event::Text(text) = event { one(&text) } else { None });
+        let press = Press { key, mods: modifiers, repeat, text };
         if panels::key(places, app, press) || info::window::key(places, press) {
             continue;
         }
@@ -926,18 +939,26 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         let taken = !(leaves && places.back().is_some()) && places.with(app, second, |made, cx| made.key(ui, press, cx)).unwrap_or(false);
         if !taken {
             window_key(places, app, second, press);
+        } else if key == Key::Slash && text.is_none_or(|c| c == '/') {
+            // It asked for a search field: the rest is typed there.
+            kit::typed_after(&ctx, events.collect());
+            break;
         } else if button.is_some() {
             // The person goes on in the place, and so does the keyboard.
             let _ = focus::request(&ctx, FocusTarget::Id(canvas));
         }
     }
-    // Some keyboards have signs on keys egui does not know, the ß of a German one among them.
-    let named = |event: &egui::Event| matches!(event, egui::Event::Key { pressed: true, .. });
-    if !typing && !ui.input(|i| i.events.iter().any(named)) {
-        for sign in signs {
-            let _ = places.with(app, second, |made, cx| made.sign(sign, cx));
-        }
-    }
+}
+
+/// The character `text` is, when it is one.
+fn one(text: &str) -> Option<char> {
+    let mut chars = text.chars();
+    chars.next().filter(|_| chars.next().is_none())
+}
+
+/// Whether `key` writes a character in a field.
+fn writes(key: Key, mods: Modifiers) -> bool {
+    !(mods.command || mods.ctrl || mods.alt) && (key == Key::Space || one(key.symbol_or_name()).is_some())
 }
 
 fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press: Press) {
@@ -1027,6 +1048,15 @@ fn key_line(ui: &mut Ui, line: Rect, places: &mut Places, app: &mut GlyphCraftAp
 pub fn change_ended(app: &mut GlyphCraftApp) {
     if let Some(places) = &mut app.places {
         places.forget();
+    }
+}
+
+/// A command made the letter `name` for one to draw: Edit goes to it when it has the keys.
+pub(crate) fn go_to_made(app: &mut GlyphCraftApp, name: &str) {
+    let Some(places) = &mut app.places else { return };
+    let slot = places.second.as_mut().filter(|_| places.on_second).unwrap_or(&mut places.first);
+    if slot.place == super::edit::DEF.id {
+        slot.focus.glyph = name.into();
     }
 }
 

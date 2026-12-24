@@ -60,7 +60,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Instance as Master",
             [],
             None,
-            "{instance: id|name|index} add a master at the end of the list, named after the static instance and at its coordinates, holding the instance's interpolated outlines, metrics, stems, numbers and kerning. Instances on either side then interpolate with the new master and the instance itself uses it unchanged. An intermediate layer at the same location is replaced by the new master's layer. Refused for a variable font setting, and when a master already sits at the instance's location → {master: {index, id, name}, removedLayers: [{glyph, layer}], warnings: [string]}",
+            "{instance: id|name|index} add a master at the end of the list, named after the static instance and at its coordinates, holding the instance's interpolated outlines, metrics, stems, numbers and kerning. Instances on either side then interpolate with the new master and the instance itself uses it unchanged. An intermediate layer at the same location is replaced by the new master's layer. Metrics keys are applied in the new master, as glyph.updateMetrics with `keepComposites` does. Refused for a variable font setting, and when a master already sits at the instance's location → {master: {index, id, name}, removedLayers: [{glyph, layer}], warnings: [string]}",
             has_doc,
             instance_to_master
         ),
@@ -264,7 +264,7 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
     let first_id = font.default_master()?.id.clone();
     let master_index = font.masters.len();
     let removed: Vec<Value> = replaced.iter().map(|(g, l)| json!({"glyph": g, "layer": l})).collect();
-    s.edit("Instance as Master", |font| {
+    let draw = |font: &mut Font| -> Result<()> {
         Arc::make_mut(&mut font.masters).push(master);
         for gi in 0..font.glyphs.len() {
             let Some(mut g) = font.glyphs.get_mut_at(gi) else { continue };
@@ -288,7 +288,12 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
         let files = Arc::clone(&font.files);
         crate::image_carry::settle(font, &files);
         Ok(())
+    };
+    let unsettled = s.one_step("Instance as Master", |s| {
+        s.edit("Instance as Master", draw)?;
+        super::metrics_keys::settle_new(s, &id)
     })?;
+    warnings.extend(unsettled);
     Ok(json!({"master": {"index": master_index, "id": id, "name": name}, "removedLayers": removed, "warnings": warnings}))
 }
 

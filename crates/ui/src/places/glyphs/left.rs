@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::{Align, Align2, Color32, Layout, Rect, Response, ScrollArea, Stroke, Ui, Vec2, pos2, vec2};
+use egui::{Align, Align2, Color32, Key, Layout, Rect, Response, ScrollArea, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::language_list::folded;
 
 use super::add::Adding;
@@ -15,10 +15,11 @@ use super::rules::RuleWords;
 use super::{Glyphs, GlyphsWords, fill};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, Icon, icon, press, press_on, say};
+use crate::places::shared::cell;
 use crate::places::shared::language_list::Row;
 use crate::places::shared::letters::LetterWords;
 use crate::places::shared::order::{Kind, Order};
-use crate::places::shared::ready_sets::share;
+use crate::places::shared::ready_sets::{ReadyWords, share};
 use crate::places::tokens::{Look, bold, font, gap, size};
 
 const ROW: f32 = 27.0;
@@ -69,7 +70,13 @@ fn line(ui: &mut Ui, cx: &PlaceCx<'_>, id: impl std::hash::Hash + std::fmt::Debu
             let scale = SAMPLE / (view.em() as f32 * 1.14);
             let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(Rect::from_min_max(rect.min, pos2(x - 2.0, rect.bottom()))));
             let mut at = rect.left() + gap::S;
-            for name in names {
+            for name in names.iter().filter(|name| view.doc.font.glyph(name).is_some()) {
+                if !cell::stands(&view, name) {
+                    let wide = cell::width(&clip, look, &view, name, SAMPLE / 1.14, scale).min(x - 2.0 - at);
+                    cell::pale(&clip, look, &view, name, Rect::from_min_size(pos2(at, rect.top()), vec2(wide, rect.height())));
+                    at += wide.max(4.0);
+                    continue;
+                }
                 let letter = view.get(name);
                 // A mark without a width stands left of its origin.
                 let back = letter.bounds.map_or(0.0, |b| b.x0.min(0.0)) as f32 * scale;
@@ -142,11 +149,15 @@ impl Glyphs {
         if turn {
             self.turn_rules(ui);
         }
+        let enter = ui.input(|i| i.key_pressed(Key::Enter));
         let typed = kit::find(ui, field, cx.slot.with("find"), kinds.find.as_str(), &mut self.show.find, self.focus_find);
         self.focus_find &= !typed.has_focus;
         if typed.entered.is_some() {
             self.adding = None;
             ui.ctx().request_repaint();
+        }
+        if enter && typed.has_focus {
+            self.open_first(cx);
         }
         ui.allocate_space(vec2(width, gap::M + 30.0 + gap::S));
         kit::bare_scroll(ui);
@@ -160,6 +171,16 @@ impl Glyphs {
             self.languages(ui, cx, &words);
             ui.add_space(gap::L);
         });
+    }
+
+    /// Opens the letter that fits best what the field says.
+    fn open_first(&mut self, cx: &mut PlaceCx<'_>) {
+        let order = Rc::clone(&cx.view.doc.order);
+        let first = order.search(&self.show.find, 1).first().and_then(|at| order.entries.get(*at)).map(|entry| Arc::clone(&entry.name));
+        if let Some(name) = first {
+            self.choose_one(&name, cx);
+            self.open_chosen(cx);
+        }
     }
 
     /// Whether the grid shows `set`.
@@ -229,7 +250,12 @@ impl Glyphs {
         let look = Look::of(ui);
         let facts = Rc::clone(&self.known.facts);
         head(ui, words.state.as_str());
-        let mut rows = vec![(Set::Missing, words.missing.as_str(), Before::Dot(Some(look.pale)), self.known.missing.len())];
+        let lacks = self.known.missing.len();
+        let mut rows = Vec::new();
+        // What is missing is missing for the languages one follows.
+        if lacks > 0 || self.shows(&Set::Missing) || !self.known.followed().is_empty() {
+            rows.push((Set::Missing, words.missing.as_str(), Before::Dot(Some(look.pale)), lacks));
+        }
         let marks = facts.marks.iter().zip(look.marks).enumerate();
         rows.extend(marks.map(|(i, (count, colour))| (Set::Mark(i), kinds.mark(i), Before::Dot(Some(colour)), *count)));
         // These come up once there is something in them.
@@ -247,7 +273,11 @@ impl Glyphs {
         let mut go = None;
         for (set, name, before, count) in rows {
             let row = Line { before, words: name, end: count.to_string(), on: self.shows(&set), part: None };
-            if line(ui, cx, ("state", name), &row).clicked() {
+            let mut response = line(ui, cx, ("state", name), &row);
+            if set == Set::Missing && response.hovered() && !self.known.followed().is_empty() {
+                response = response.on_hover_text(self.known.followed_names());
+            }
+            if response.clicked() {
                 go = Some(set);
             }
         }
@@ -322,14 +352,20 @@ impl Glyphs {
             self.open_rules(&path, ui);
         }
         let have = Rc::clone(&self.known.sets_have);
-        for one in have.iter() {
+        let ready = self.known.ready_sets();
+        let names = Env::of(ui).words::<ReadyWords>();
+        for (one, ready) in have.iter().zip(ready.iter()) {
             let set = Set::Ready(one.id.clone());
             let on = self.shows(&set);
-            if !(if query.is_some() { finds(&one.name) } else { one.usual || on }) {
+            if !query.as_ref().map_or(one.usual || on, |q| ready.finds(q)) {
                 continue;
             }
             let row = Line { before: Before::Nothing, words: &one.name, end: share(one.drawn, one.all), on, part: part(one.drawn, one.all) };
-            if line(ui, cx, ("ready", &one.id), &row).clicked() {
+            let mut response = line(ui, cx, ("ready", &one.id), &row);
+            if response.hovered() {
+                response = response.on_hover_text(ready.about(&names));
+            }
+            if response.clicked() {
                 go = Some(set);
             }
         }

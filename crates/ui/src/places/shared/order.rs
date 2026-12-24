@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, PropsCache, Shape};
 use glyphcraft_spacing::kerning::Direction;
 use glyphcraft_textlayout::bidi::is_strong_rtl;
@@ -106,6 +107,25 @@ pub struct Order {
     pub family: HashMap<Arc<str>, Vec<Arc<str>>>,
     /// Some letter is read from right to left.
     pub to_left: bool,
+    /// What Unicode calls each of `entries`, in small letters with a space before every word (` hebrew letter alef`), a
+    /// form by the name of its letter. Empty where it has no name.
+    called: Vec<String>,
+}
+
+/// The words in the names of so many characters that they find nothing.
+const COMMON: [&str; 4] = ["letter", "small", "capital", "with"];
+
+/// The name of the character `code` as [`Order::called`] keeps it. The characters that are one form of an Arabic letter
+/// go by that letter.
+fn called(data: Option<&GlyphData>, code: u32) -> Option<String> {
+    let data = data?;
+    let letter = || {
+        let form = data.by_legacy_code_point(code)?;
+        let (letter, _) = form.name.split_once('.')?;
+        data.unicode_name(data.record(letter)?.unicode?)
+    };
+    let name = data.unicode_name(code).or_else(letter)?;
+    Some(format!(" {}", name.to_lowercase()))
 }
 
 /// Which way `glyph` is read: by its character, by what the font says, or by the letter it is a form or a part of
@@ -132,15 +152,14 @@ fn flow_of(font: &Font, glyph: &Glyph, base: Option<&str>) -> Flow {
     named(plain).or_else(first).or_else(|| base.and_then(named)).unwrap_or_default()
 }
 
-/// The glyph `glyph` is made of when it is nothing but parts: the first of them that stands on its own.
-fn first_part(glyph: &Glyph) -> Option<&str> {
-    let layer = glyph.layers.first()?;
-    let mut parts = layer.shapes.iter().map(|s| match s {
+/// The parts of `glyph` when it is nothing but parts, else none.
+fn parts(glyph: &Glyph) -> impl Iterator<Item = &str> {
+    let shapes = glyph.layers.first().map(|layer| layer.shapes.as_slice()).unwrap_or_default();
+    let whole = shapes.iter().all(|s| matches!(s, Shape::Component(_)));
+    shapes.iter().filter(move |_| whole).filter_map(|s| match s {
         Shape::Component(c) => Some(c.glyph.as_str()),
         _ => None,
-    });
-    let first = parts.next()??;
-    parts.all(|p| p.is_some()).then_some(first)
+    })
 }
 
 fn kind_of(glyph: &Glyph, props: &PropsCache, accented: bool) -> Option<Kind> {
@@ -207,16 +226,20 @@ impl Order {
             && old.info.case == glyph.info.case
             && old.info.script == glyph.info.script
             && old.info.direction == glyph.info.direction
-            && first_part(old) == first_part(glyph)
+            && parts(old).eq(parts(glyph))
     }
 
-    pub fn of(font: &Font, props: &PropsCache) -> Order {
+    /// The letters of `font`. `data` gives the names of characters.
+    pub fn of(font: &Font, props: &PropsCache, data: Option<&GlyphData>) -> Order {
         let mut entries = Vec::with_capacity(font.glyphs.len());
         for (i, glyph) in font.glyphs.iter().enumerate() {
             let is_mark = |n: &str| font.glyph(n).and_then(|g| props.get(g)).is_some_and(|p| p.category.value.as_deref() == Some("Mark"));
-            let base = first_part(glyph).filter(|b| *b != glyph.name && !is_mark(b));
-            let Some(kind) = kind_of(glyph, props, base.is_some()) else { continue };
+            let base = parts(glyph).next().filter(|b| *b != glyph.name && !is_mark(b));
             let code = glyph.unicodes.first().copied();
+            // A letter made of another one is accented when it has a mark: u turned from n is a letter of its own.
+            let composed = || code.and_then(|c| data?.canonical_decomposition(c)).is_some_and(|to| to.len() > 1);
+            let accented = base.is_some() && (parts(glyph).skip(1).any(is_mark) || composed());
+            let Some(kind) = kind_of(glyph, props, accented) else { continue };
             let plain = code.is_some_and(|c| c < 128);
             let flow = flow_of(font, glyph, base);
             entries.push((kind, !plain, i, Entry { name: glyph.name.as_str().into(), kind, base: base.unwrap_or(&glyph.name).into(), code, flow }));
@@ -246,11 +269,32 @@ impl Order {
         }
         order.to_left = entries.iter().any(|e| e.flow == Flow::ToLeft);
         order.entries = entries;
+        let names = |e: &Entry| e.code.or_else(|| order.root(e).code).and_then(|code| called(data, code)).unwrap_or_default();
+        order.called = order.entries.iter().map(names).collect();
         order
     }
 
     pub fn entry(&self, name: &str) -> Option<&Entry> {
         self.at.get(name).and_then(|i| self.entries.get(*i))
+    }
+
+    /// The letter `e` is a form of by its name (`beh-ar` for `beh-ar.init`); itself otherwise.
+    fn root<'e>(&'e self, e: &'e Entry) -> &'e Entry {
+        e.name.split_once('.').and_then(|(plain, _)| self.entry(plain)).unwrap_or(e)
+    }
+
+    /// How close the letter at `at` is to the one at `it`: a form of it, made of it, or, among letters without case, one
+    /// that stands on the same part, as beh and teh do.
+    fn kin(&self, at: usize, it: usize) -> Option<u8> {
+        let (e, it, name, its) = (self.entries.get(at)?, self.entries.get(it)?, self.called.get(at)?, self.called.get(it)?);
+        let root = self.root(e);
+        if root.name == it.name || (!its.is_empty() && name == its) {
+            Some(2)
+        } else if e.base == it.name || root.base == it.name {
+            Some(3)
+        } else {
+            (it.kind == Kind::Letter && root.base == it.base).then_some(4)
+        }
     }
 
     pub fn flow(&self, name: &str) -> Flow {
@@ -272,7 +316,9 @@ impl Order {
         }
     }
 
-    /// The letters `text` finds, best first: the letter itself, its code point, its name, names that hold the text.
+    /// The letters `text` finds, best first: the letter itself, its code point, its name, the end of what Unicode calls
+    /// it (`alef`, `ka`), then names that hold the text. One character finds its letter with the forms of it and what
+    /// is made of it.
     pub fn search(&self, text: &str, limit: usize) -> Vec<usize> {
         let text = text.trim();
         if text.is_empty() {
@@ -283,27 +329,34 @@ impl Order {
         let code = text.strip_prefix("U+").or(text.strip_prefix("u+")).unwrap_or(text);
         let code = (code.len() >= 4).then(|| u32::from_str_radix(code, 16).ok()).flatten();
         let lower = text.to_lowercase();
-        let rank = |e: &Entry| -> Option<u8> {
+        let word = format!(" {lower}");
+        let telling = !COMMON.iter().any(|common| common.starts_with(&lower));
+        let it = one.and_then(|_| self.entries.iter().position(|e| e.code == one));
+        let rank = |at: usize, e: &Entry| -> Option<u8> {
             if one.is_some() && e.code == one {
                 return Some(0);
             }
             if &*e.name == text || (code.is_some() && e.code == code) {
                 return Some(1);
             }
-            // One letter also finds what is made of it.
             if one.is_some() {
-                return self.entry(&e.base).filter(|b| b.name != e.name && b.code == one).map(|_| 2);
+                return self.kin(at, it?);
             }
             let name = e.name.to_lowercase();
-            if name.starts_with(&lower) {
+            let called = self.called.get(at).filter(|_| telling).map_or("", String::as_str);
+            if called.ends_with(&word) {
+                Some(2)
+            } else if name.starts_with(&lower) {
                 Some(3)
-            } else if name.contains(&lower) {
+            } else if called.contains(&word) {
                 Some(4)
+            } else if name.contains(&lower) {
+                Some(5)
             } else {
                 None
             }
         };
-        let mut found: Vec<(u8, usize)> = self.entries.iter().enumerate().filter_map(|(i, e)| rank(e).map(|r| (r, i))).collect();
+        let mut found: Vec<(u8, usize)> = self.entries.iter().enumerate().filter_map(|(i, e)| rank(i, e).map(|r| (r, i))).collect();
         found.sort_unstable();
         found.into_iter().take(limit).map(|(_, i)| i).collect()
     }
@@ -315,11 +368,62 @@ fn alphabet(e: &Entry, late: bool) -> u32 {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {
+    use glyphcraft_model::{Component, Font, Shape};
+
     use super::Kind;
     use crate::places::shared::doc::Doc;
     use crate::places::testing::font_of;
+
+    /// Makes the glyph `name` of `parts` alone.
+    fn made_of(font: &mut Font, name: &str, parts: &[&str]) {
+        font.glyph_mut(name).unwrap().layers[0].shapes = parts.iter().map(|part| Shape::Component(Component::new(*part, 0.0, 0.0))).collect();
+    }
+
+    #[test]
+    fn a_letter_brings_its_forms_and_the_usual_names_find_letters() {
+        // alef, shin, ka, dotless beh, beh, teh and the character of beh at the start of a word
+        let mut s = font_of(&[0x5D0, 0x5E9, 0x915, 0x66E, 0x628, 0x62A, 0xFE91], &[]);
+        s.edit("forms", |font| {
+            font.add_glyph("uni0628.init", Vec::new(), 500.0).unwrap();
+            made_of(font, "uni0628", &["uni066E"]);
+            made_of(font, "uni062A", &["uni066E"]);
+            Ok(())
+        })
+        .unwrap();
+        let doc = Doc::read(&mut s, None).unwrap();
+        let found = |text: &str| -> Vec<String> { doc.order.search(text, 100).iter().map(|at| doc.order.entries[*at].name.to_string()).collect() };
+        let beh = found("\u{628}");
+        assert_eq!(beh[0], "uni0628");
+        for name in ["uni0628.init", "uniFE91", "uni062A", "uni066E"] {
+            assert!(beh.iter().any(|n| n == name), "{name} in {beh:?}");
+        }
+        assert_eq!(beh.len(), 5, "{beh:?}");
+        let named = found("beh");
+        assert!(["uni0628", "uni0628.init", "uniFE91"].iter().all(|name| named.iter().any(|n| n == name)), "{named:?}");
+        assert!(!named.iter().any(|n| n == "uni062A"), "{named:?}");
+        for (text, name) in [("alef", "uni05D0"), ("Shin", "uni05E9"), ("ka", "uni0915")] {
+            assert_eq!(found(text), [name], "{text}");
+        }
+        assert!(found("letter").is_empty());
+    }
+
+    #[test]
+    fn only_a_letter_with_a_mark_is_accented() {
+        // n, u, ú and the acute that goes over a letter
+        let mut s = font_of(&[0x6E, 0x75, 0xFA, 0x301], &[]);
+        s.edit("parts", |font| {
+            made_of(font, "uni0075", &["uni006E"]);
+            made_of(font, "uni00FA", &["uni0075", "uni0301"]);
+            Ok(())
+        })
+        .unwrap();
+        let doc = Doc::read(&mut s, None).unwrap();
+        let kind = |name: &str| doc.order.entry(name).unwrap().kind;
+        assert_eq!((kind("uni0075"), kind("uni00FA")), (Kind::Lower, Kind::LowerAccented));
+        assert_eq!(&*doc.order.entry("uni0075").unwrap().base, "uni006E");
+    }
 
     #[test]
     fn letters_of_every_script_with_case_are_capitals_or_lowercase() {

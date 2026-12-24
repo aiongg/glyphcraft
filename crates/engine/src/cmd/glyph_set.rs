@@ -321,43 +321,47 @@ fn duplicate_glyph(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let mut taken = HashSet::new();
     let mut counters = HashMap::new();
-    let mut copies: HashMap<String, Glyph> = HashMap::new();
-    let mut pairs = Vec::with_capacity(names.len());
-    for name in &names {
-        let Some(g) = font.glyph(name) else { continue };
+    let mut made: Vec<(String, String)> = Vec::with_capacity(names.len());
+    for name in names {
         let copy_name = match suffix {
             Some(sfx) => {
                 let base = format!("{name}.{sfx}");
                 if font.glyph(&base).is_none() && !taken.contains(&base) { base } else { free_name(font, &taken, &mut counters, &base) }
             }
-            None => free_name(font, &taken, &mut counters, name),
+            None => free_name(font, &taken, &mut counters, &name),
         };
-        let mut copy = Glyph::clone(g);
-        copy.name = copy_name.clone();
-        copy.unicodes.clear();
-        copy.file_name = None;
         taken.insert(copy_name.clone());
-        pairs.push(json!({"glyph": name, "copy": copy_name}));
-        copies.insert(name.clone(), copy);
+        made.push((name, copy_name));
     }
-    let order: Vec<String> = names.iter().filter_map(|n| copies.get(n).map(|c| c.name.clone())).collect();
-    let made: Vec<(String, String)> = names.iter().filter_map(|n| copies.get(n).map(|c| (n.clone(), c.name.clone()))).collect();
-    s.edit("Duplicate Glyph", |font| {
-        if font.glyphs.len().saturating_add(copies.len()) > MAX_GLYPHS {
+    insert_copies(s, "Duplicate Glyph", &made)?;
+    let copies: Vec<&str> = made.iter().map(|(_, copy)| copy.as_str()).collect();
+    let pairs: Vec<Value> = made.iter().map(|(glyph, copy)| json!({"glyph": glyph, "copy": copy})).collect();
+    Ok(json!({"glyphs": copies, "copies": pairs}))
+}
+
+/// Puts a copy of each glyph of `made`, an original and the free name of its copy, right after the original in the
+/// glyph order, with everything but the code points. Each original is named once.
+pub(super) fn insert_copies(s: &mut Session, label: &str, made: &[(String, String)]) -> Result<()> {
+    s.edit(label, |font| {
+        if font.glyphs.len().saturating_add(made.len()) > MAX_GLYPHS {
             return Err(ModelError::TooManyGlyphs.into());
         }
-        let mut out = Vec::with_capacity(font.glyphs.len() + copies.len());
+        let names: HashMap<&str, &str> = made.iter().map(|(glyph, copy)| (glyph.as_str(), copy.as_str())).collect();
+        let mut out = Vec::with_capacity(font.glyphs.len().saturating_add(made.len()));
         for g in font.glyphs.as_arcs() {
             out.push(Arc::clone(g));
-            if let Some(copy) = copies.remove(&g.name) {
+            if let Some(name) = names.get(g.name.as_str()) {
+                let mut copy = Glyph::clone(g);
+                copy.name = (*name).to_string();
+                copy.unicodes.clear();
+                copy.file_name = None;
                 out.push(Arc::new(copy));
             }
         }
         font.glyphs = GlyphTable::from_glyphs(out);
-        glyphcraft_model::ufo_kept::copy_glyphs(font, &made);
+        glyphcraft_model::ufo_kept::copy_glyphs(font, made);
         Ok(())
-    })?;
-    Ok(json!({"glyphs": order, "copies": pairs}))
+    })
 }
 
 // ── Add to Font (Glyph Info window) ─────────────────────────────────────────────────────────────

@@ -117,6 +117,8 @@ pub struct Press {
     pub key: Key,
     pub mods: Modifiers,
     pub repeat: bool,
+    /// The character it typed.
+    pub text: Option<char>,
 }
 
 /// A place: one instance per slot of the window. Every method has a default, so a place says only what it has.
@@ -210,9 +212,11 @@ pub trait Place {
         false
     }
 
-    /// A sign was typed on a key that has no name: no [`Place::key`] comes for it.
-    fn sign(&mut self, sign: char, cx: &mut PlaceCx<'_>) {
-        let _ = (sign, cx);
+    /// A character was typed with no key the window knows, such as a letter with AltGr or one of another keyboard. `true`
+    /// when it was for this place.
+    fn typed(&mut self, ui: &Ui, typed: char, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (ui, typed, cx);
+        false
     }
 
     /// The window opens the place at a thing: a letter, or a value only this place understands (`PlaceCx::open`).
@@ -284,6 +288,12 @@ pub trait Place {
     /// Escape in Draw, Space and Kern comes back here when one went there from here.
     fn returns(&self) -> bool {
         false
+    }
+
+    /// What one looks at here, for Edit when one goes there without naming a letter: `glyph`, the form a letter shows as,
+    /// and a `word` it stands in, at its character `item`. Nothing: the letter one holds.
+    fn leads(&self) -> Value {
+        Value::Null
     }
 
     /// The place shows parts of the old window, which read the app's view models.
@@ -386,10 +396,19 @@ impl PlaceCx<'_> {
     }
 
     /// Lays out short lines at one place on the axes, shaped as the font is now (`docs/engine-api.md` › Lines of text).
-    /// Never waits for a font to be built: [`LinesNow::Building`] says to draw plain letters and ask again in the next
-    /// pass, which comes by itself.
+    /// Never waits for a font to be built: [`LinesNow::Building`] says to draw what [`PlaceCx::lines_before`] has, else
+    /// plain letters, and to ask again in the next pass, which comes by itself.
     pub fn lines(&mut self, ask: &glyphcraft_engine::cmd::text_preview_lines::LinesAsk) -> Result<LinesNow, String> {
         crate::app::timing::time("shape", || crate::shell::line_work::lines(self.app, ask))
+    }
+
+    /// The lines of `ask` while a font is built for them, as the last one built shapes them, so that joined letters stay
+    /// joined. `None` for a line that font cannot show.
+    pub fn lines_before(
+        &mut self,
+        ask: &glyphcraft_engine::cmd::text_preview_lines::LinesAsk,
+    ) -> Vec<Option<glyphcraft_textlayout::strings::StringLine>> {
+        glyphcraft_engine::cmd::text_preview_lines::lines_before(&mut self.app.session, ask).unwrap_or_default()
     }
 
     /// Fires `command` the way a menu does: it may open its dialog, and it acts on the letter and weight one holds (in
@@ -499,9 +518,14 @@ impl PlaceCx<'_> {
 
     /// A section that is folded until the person opens it, for what one seldom needs.
     pub fn folded_section(&mut self, ui: &mut Ui, id: &'static str, head: &str, add: impl FnOnce(&mut Ui, &mut Self)) {
+        self.folded_count(ui, id, head, None, add);
+    }
+
+    /// [`PlaceCx::folded_section`] with a number at its title.
+    pub fn folded_count(&mut self, ui: &mut Ui, id: &'static str, head: &str, count: Option<usize>, add: impl FnOnce(&mut Ui, &mut Self)) {
         // The window keeps the sections that are not as they began: here the open ones.
         let open = (self.folded)(id);
-        self.fold(ui, id, (head, None, false), !open, !open, add);
+        self.fold(ui, id, (head, count, false), !open, !open, add);
     }
 
     /// `pressed`: what the window keeps of the section once its title was pressed.

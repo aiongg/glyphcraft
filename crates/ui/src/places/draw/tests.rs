@@ -199,6 +199,34 @@ fn a_stem_takes_the_thickness_one_types_at_it() {
     assert_eq!(high - low, 110.0, "{xs:?}");
 }
 
+/// A stem that comes from a part shows its thickness, but the letter has no points of its own to move there.
+#[test]
+fn a_thickness_is_offered_only_where_points_can_move() {
+    let offered = |own: bool| {
+        let mut t = started();
+        for master in masters(&t.app.session) {
+            t.ok("engine.execute", json!({"command": "edit.delete", "params": {"glyph": "n", "layer": master, "shapes": [0]}}));
+            let mut stem = |glyph: &str, width: u32| {
+                let params = json!({"glyph": glyph, "layer": master, "x": 60, "y": 0, "width": width, "height": 700});
+                t.ok("engine.execute", json!({"command": "path.addRectangle", "params": params}));
+            };
+            // n gives the thickness of the small letters; i is a little thinner.
+            stem("n", 90);
+            stem(if own { "i" } else { "j" }, 86);
+            if !own {
+                let params = json!({"glyph": "i", "layer": master, "component": "j"});
+                t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": params}));
+            }
+        }
+        go(&mut t, json!({"place": "draw", "glyph": "i"}));
+        t.frames(6);
+        let all = t.ok("ui.elements", json!({"limit": 1000}));
+        all["elements"].as_array().unwrap().iter().any(|e| e["label"].as_str().is_some_and(|n| n.contains("make ")))
+    };
+    assert!(offered(true));
+    assert!(!offered(false));
+}
+
 #[test]
 fn a_version_is_kept_and_taken_back_in_every_weight() {
     let mut t = high("n");

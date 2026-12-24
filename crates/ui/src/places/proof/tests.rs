@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use crate::dialogs::print::Style;
-use crate::places::testing::{chord, element, found, go, keep, kept, key, masters, pinch, press, rect, started, steps, swipe};
+use crate::places::testing::{chord, element, found, go, keep, kept, key, masters, pinch, press, rect, started, steps, swipe, typed_at_the_start};
 use crate::testing::TestApp;
 
 /// The place that shows, and its letter.
@@ -25,6 +25,15 @@ fn lines(t: &mut TestApp, text: &str) -> Vec<String> {
     let all = t.ok("ui.elements", json!({"role": "label", "limit": 2000}));
     let found = all["elements"].as_array().unwrap().iter().filter(|e| e["value"].as_str().is_some_and(|v| v.trim_end() == text));
     found.map(|e| e["id"].as_str().unwrap().to_string()).collect()
+}
+
+/// The first press in the text puts the caret where it is, not after the text.
+#[test]
+fn the_first_press_in_the_text_puts_the_caret_there() {
+    let mut t = started();
+    go(&mut t, json!({"place": "proof"}));
+    let text = typed_at_the_start(&mut t, "Text of the page");
+    assert!(text.chars().count() > 5 && text.starts_with('~'), "{text}");
 }
 
 /// Job 160: read, see a letter that sticks out, change it, read on.
@@ -116,4 +125,31 @@ fn the_page_scrolls_with_two_fingers_and_page_down_and_a_pinch_sets_its_size() {
     t.frames(30);
     let down = found(&mut t, "ooo");
     assert!(down.is_none_or(|r| r.min.y < first.min.y - 300.0), "{first:?} {down:?}");
+}
+
+/// A letter with color layers has its colors on the page, until the page is set in black.
+#[test]
+fn a_letter_in_color_shows_its_colors_and_the_page_can_be_black() {
+    let mut t = started();
+    go(&mut t, json!({"place": "proof"}));
+    write(&mut t, "noh");
+    assert!(found(&mut t, "Black").is_none(), "a font without color has nothing to choose");
+    for master in masters(&t.app.session) {
+        let params = json!({"glyph": "n", "layer": master, "index": 0, "add": true});
+        t.ok("engine.execute", json!({"command": "layer.convertToColorPalette", "params": params}));
+    }
+    t.ok("engine.execute", json!({"command": "colorPalette.addColor", "params": {"colors": ["#00AA55FF"]}}));
+    t.frames(4);
+    let pictures = |t: &mut TestApp| {
+        t.frames.record_paint();
+        t.frame();
+        let mut paint = t.frames.take_paint().unwrap();
+        // Nobody draws this frame; egui wants to be told that its textures are not needed.
+        paint.textures_delta.clear();
+        paint.shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Mesh(m) if m.texture_id != egui::TextureId::default())).count()
+    };
+    let colored = pictures(&mut t);
+    press(&mut t, "Black");
+    let black = pictures(&mut t);
+    assert_eq!(colored, black + 1, "the letter n is a picture in its colors");
 }

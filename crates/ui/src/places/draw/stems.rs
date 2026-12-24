@@ -5,6 +5,7 @@ use std::sync::Arc;
 use craft::behavior::kurbo::{BezPath, PathEl, Point, Shape as _};
 use craft::ui::runtime::env::Env;
 use egui::{Align2, Color32, Stroke, Ui, pos2};
+use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use super::numbers::{Edited, Label, Typing};
@@ -140,7 +141,36 @@ fn of_engine(reply: &Value, stem: Stem) -> Option<usize> {
     stems.iter().filter_map(near).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, index)| index)
 }
 
+/// The engine's measurements of a letter, and the font, the letter and the layer they were taken in.
+pub struct Measured {
+    font: Arc<Font>,
+    glyph: Arc<str>,
+    layer: String,
+    reply: Value,
+}
+
+/// The widest stem the engine is asked for in a font of `em` units.
+fn widest(em: f64) -> f64 {
+    (em * WIDEST * 1.2).clamp(THINNEST, MAX_WIDTH)
+}
+
 impl Draw {
+    /// Which stem of the engine's `stem` is; `None` when its edges have no points of their own to move.
+    fn movable(&mut self, cx: &mut PlaceCx<'_>, edited: &Edited, stem: Stem) -> Option<usize> {
+        let held = Arc::clone(&cx.focus.glyph);
+        let font = Arc::clone(&cx.view.doc.font);
+        let known = self.measured.as_ref().is_some_and(|m| Arc::ptr_eq(&m.font, &font) && m.glyph == held && m.layer == edited.layer);
+        if !known {
+            let asked = json!({
+                "glyph": &*held, "layer": edited.layer, "counters": false, "corners": false,
+                "minWidth": THINNEST, "maxWidth": widest(cx.view.em()),
+            });
+            let reply = cx.query("autometer.measure", &asked).unwrap_or_default();
+            self.measured = Some(Measured { font, glyph: held, layer: edited.layer.clone(), reply });
+        }
+        self.measured.as_ref().and_then(|m| of_engine(&m.reply, stem))
+    }
+
     /// The thickness the held letter should have.
     fn main_stem(&self, cx: &PlaceCx<'_>) -> Option<f64> {
         let by = straight(&cx.view.doc, &cx.focus.glyph)?;
@@ -196,7 +226,9 @@ impl Draw {
                     _ => cx.say(words.no_number.as_str()),
                 }
             }
-            if let Some(main) = main.filter(|_| colour == look.warn && free) {
+            if let Some(main) = main.filter(|_| colour == look.warn && free)
+                && self.movable(cx, edited, stem).is_some()
+            {
                 let text = words.make.as_str().replace("{width}", &number(main));
                 let at = pos2(x, a.y + 16.0);
                 let make = Label { what: Typing::Make(i), at, anchor, text, name, colour: look.warn, strong: false };
@@ -214,12 +246,8 @@ impl Draw {
             return;
         }
         let held = Arc::clone(&cx.focus.glyph);
-        let most = (cx.view.em() * WIDEST * 1.2).clamp(THINNEST, MAX_WIDTH);
-        let asked = json!({
-            "glyph": &*held, "layer": edited.layer, "counters": false, "corners": false, "minWidth": THINNEST, "maxWidth": most,
-        });
-        let found = cx.query("autometer.measure", &asked).ok().and_then(|reply| of_engine(&reply, stem));
-        let Some(index) = found else {
+        let most = widest(cx.view.em());
+        let Some(index) = self.movable(cx, edited, stem) else {
             cx.say(words.no_stem.as_str());
             return;
         };

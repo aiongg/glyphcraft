@@ -14,6 +14,7 @@ use super::values::{Pair, group_side, row};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::order::{Flow, Order};
+use crate::places::shared::scripts::main_of;
 use crate::places::shared::store::View;
 
 /// Pairs of Latin letters in the order one meets them.
@@ -163,9 +164,21 @@ fn uneven(view: &View, pair: &Pair) -> f64 {
     row.iter().map(|(i, v)| (v - (a + (b - a) * (along(*i) - x0) / (x1 - x0))).abs()).fold(0.0, f64::max)
 }
 
+/// The common pairs of every script, those of the font's main script first.
 fn common(doc: &Doc) -> Vec<Pair> {
-    let mut list = latin(doc);
-    list.extend([Script::Hebrew, Script::Arabic].into_iter().flat_map(|script| reading::common(doc, script)));
+    let mut list = Vec::new();
+    let mut rest = vec![Script::Hebrew, Script::Arabic];
+    let main = match main_of(&doc.font) {
+        Some("Hebrew") => Some(Script::Hebrew),
+        Some("Arabic") => Some(Script::Arabic),
+        _ => None,
+    };
+    if let Some(main) = main {
+        rest.retain(|script| *script != main);
+        list = reading::common(doc, main);
+    }
+    list.extend(latin(doc));
+    list.extend(rest.into_iter().flat_map(|script| reading::common(doc, script)));
     list
 }
 

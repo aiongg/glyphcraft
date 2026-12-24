@@ -170,6 +170,9 @@ pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     if command.params.get("discard").and_then(Value::as_bool) == Some(true) {
         return false;
     }
+    if matches!(command.id.as_str(), "app.quit" | "file.close") {
+        super::saving::finish(app);
+    }
     match command.id.as_str() {
         "app.quit" => {
             let unsaved = unsaved(&app.session);
@@ -195,6 +198,7 @@ pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
 /// The window was asked to close (close box, the system): with unsaved work the close is held and the question asks
 /// about each document.
 pub fn close_requested(app: &mut GlyphCraftApp) -> CloseDecision {
+    super::saving::finish(app);
     let prompt = &app.closing;
     // Once every document is answered, only work changed since is asked about.
     let left: Vec<Item> = unsaved(&app.session).into_iter().filter(|i| !(prompt.approved && prompt.discarded.contains(i))).collect();

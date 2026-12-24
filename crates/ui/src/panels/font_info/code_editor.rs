@@ -51,7 +51,8 @@ use craft::ui::style::UiTokens;
 use craft::ui::text::TextField;
 use craft_ext::ui::contract::reveal_rect;
 use craft_ext::ui::text::{
-    AsyncCompleter, CompletionAnswer, CompletionQuery, FieldSelection as _, Highlight, HighlightText as _, TextSelection, field_layout, text_focused,
+    AsyncCompleter, ClickCaret, CompletionAnswer, CompletionQuery, FieldSelection as _, Highlight, HighlightText as _, TextSelection, field_layout,
+    text_focused,
 };
 use egui::text::CCursor;
 use egui::{Align2, Color32, FontId, Galley, Rect, Response, Sense, Shape, Stroke, TextStyle, Ui, pos2, vec2};
@@ -157,6 +158,11 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
         Some(p) if !entry.automatic => field.replace_selection(p.insert.clone()),
         _ => field,
     };
+    let mut click = ClickCaret::begin(ui.ctx(), edit_id, entry.draft.as_deref().unwrap_or(&entry.code));
+    let field = match click.caret() {
+        Some(at) => field.caret(Bind::bound(at)),
+        None => field,
+    };
     let gutter_width = gutter_width(ui, entry.draft.as_deref().unwrap_or(&entry.code), &number_font);
     let out = ui
         .horizontal_top(|ui| {
@@ -164,6 +170,7 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
             field.show(ui)
         })
         .inner;
+    click.end(ui.ctx(), &out.response);
     if let Some(p) = &pending {
         out.select(ui.ctx(), p.select);
     }

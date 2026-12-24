@@ -17,6 +17,7 @@ use super::Places;
 use super::other_words;
 use super::search::{Goal, SearchWords};
 use crate::app::{GlyphCraftApp, menu_alternates, menu_labels, plain_text};
+use crate::places::edit::color::ColorWords;
 use crate::places::edit::frame::panels::{PANELS, Stands};
 use crate::places::edit::tool::TOOLS;
 use crate::places::{edit, info, release, start};
@@ -178,6 +179,15 @@ pub fn all(ui: &Ui, places: &Places, app: &GlyphCraftApp) -> Vec<Thing> {
                 .unless(no_font.clone().filter(|_| def.id != start::DEF.id)),
         );
     }
+    // The list stands in a panel, and a letter without color has none: Edit brings it.
+    let colors = Env::of(ui).words::<ColorWords>();
+    let layers = Env::of(ui).words::<PanelWords>();
+    let goal = Goal::Place(edit::DEF.id, json!({ "color": "layers" }));
+    out.push(
+        Thing::new(colors.colors.as_str(), layers.edit_layers.as_str(), goal)
+            .called_all(other_words::of("edit.layers.color"))
+            .unless(no_font.clone()),
+    );
     let title = (release::DEF.title)(ui);
     for (page, name) in release::pages(ui) {
         let goal = Goal::Place(release::DEF.id, json!({ "page": page }));

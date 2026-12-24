@@ -346,7 +346,15 @@ impl Tool for Outline {
                 });
             }
             canvas.layers.color.fill(ui, cx);
+            // In a font without color the way to it stands under what one needs all day.
+            let any = canvas.layers.color.any(ui, cx);
+            if any {
+                canvas.layers.color.black_fill(ui, cx);
+            }
             Place::right(&mut self.draw, ui, cx);
+            if !any {
+                canvas.layers.color.black_fill(ui, cx);
+            }
             more::show(ui, cx);
         }
     }

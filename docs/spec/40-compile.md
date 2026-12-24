@@ -245,12 +245,29 @@ Built by M8.7 (`crates/compile/src/layout.rs`), for static builds:
   lookups for each declared language; unencoded glyphs the substitutions reach take the scripts
   and directions of the glyphs they come from (the `GSUB` closure). Lookups that skip marks get
   a mark filtering set of the spacing marks when the font has any.
-- The mark writer registers its features for the code's language systems only, as fontc and ufo2ft
-  do. Nothing is added for a script the code does not list. The kern writer still makes a record for
-  each script it kerns, and that record then holds no marks: with `languagesystem DFLT dflt;` alone, a
-  font with Latin pairs has `latn` with `kern` only, and shapers, which read one script's record,
-  attach no marks in Latin text (checked with ufo2ft 3.9.1 and HarfBuzz 14.6). For Hebrew the marks are
-  lost without kerning too. The automatic Languagesystems prefix lists such scripts
+- The mark writer registers its features for the code's language systems, as fontc and ufo2ft do. The
+  kern writer makes a record for each script it kerns, listed or not, and shapers read one script's
+  record.
+- **Difference from ufo2ft and fontc.** A record that generated kerning alone brings for a script the
+  code does not list gets the features of the record it hides (`crates/fea/src/kerned_scripts.rs`).
+  Reason: someone who kerns a pair must not lose the marks of the word. With
+  `languagesystem DFLT dflt;` alone the reference compilers give a font with Latin pairs a `latn` record
+  with `kern` only, and shapers attach no marks in Latin text (checked with ufo2ft 3.9.1 and HarfBuzz
+  14.6).
+  - The hidden record is the one shapers read for a script without one: that of the script's older tag
+    (`deva` for `dev2`), else `DFLT`, else, in code that lists `latn` but not `DFLT`, that of `latn`.
+    `DFLT` itself gets `latn`'s features in such code.
+  - All its features come over, generated and written by hand, for each of its languages. By the
+    feature-file rules, code without a `script` statement goes to the listed scripts, so text of
+    another script reads it in `DFLT` until the kerning brings a record.
+  - Generated kerning is not copied: each script has its own. A `kern` with rules written by hand gives
+    these rules, joined to the script's own pairs.
+  - A listed script keeps what the code gives it, and so does a script the code writes `GPOS` rules
+    for. A font whose code lists all its kerned scripts has the same tables as without this rule.
+  - It holds for `GPOS` alone. Shapers choose the script for `GSUB` separately, and nothing generated
+    brings a script record there, so `ccmp` and `locl` are not lost.
+- A shaper ignores `GPOS` for Hebrew text without a `hebr` record, so the marks of a Hebrew font without
+  Hebrew kerning need the script listed. The automatic Languagesystems prefix does that
   (`docs/spec/12-feature-code.md` § 8), and `check.layout.scriptWithoutLanguageSystem` reports a font
   whose code does not.
 - A generated feature the code declares without the marker is not generated (skip mode); a writer

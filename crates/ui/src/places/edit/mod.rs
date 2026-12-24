@@ -179,6 +179,22 @@ struct Fresh {
     eye: Option<Eye>,
 }
 
+/// A letter another place showed in a word ([`Place::leads`]).
+struct Lead {
+    glyph: Arc<str>,
+    word: String,
+    item: usize,
+}
+
+impl Lead {
+    /// `None` for a letter without a word, which the tool brings.
+    fn read(at: &Value, glyph: &Arc<str>) -> Option<Lead> {
+        let word = at.get("word")?.as_str().filter(|w| !w.is_empty())?;
+        let item = at.get("item").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok())?;
+        Some(Lead { glyph: Arc::clone(glyph), word: word.chars().take(MAX_TEXT).collect(), item })
+    }
+}
+
 /// The canvas: the texts, where they stand, the view, and the held letter.
 #[derive(Default)]
 pub struct Canvas {
@@ -857,6 +873,8 @@ pub struct Edit {
     /// The Text tool was chosen by its key, which may have written that letter too.
     by_key: bool,
     checks: checks::Checks,
+    /// The letter another place sent, until the texts are shaped.
+    lead: Option<Lead>,
 }
 
 impl Default for Edit {
@@ -881,6 +899,7 @@ impl Default for Edit {
             pressed: None,
             by_key: false,
             checks: checks::Checks::default(),
+            lead: None,
         }
     }
 }
@@ -995,6 +1014,21 @@ impl Edit {
         if let Some(left) = left {
             self.canvas.eye = Eye { paper: self.canvas.eye.paper, ..left.eye };
         }
+    }
+
+    /// Holds the letter another place showed in a word: where a text has it in that form, else in that word, which is
+    /// offered. Waits until the texts are shaped, for the forms are not there before.
+    fn led(&mut self, cx: &mut PlaceCx<'_>) {
+        if !self.canvas.whole {
+            return;
+        }
+        let Some(lead) = self.lead.take() else { return };
+        if self.canvas.go(&lead.glyph, cx) {
+            return;
+        }
+        let items = cx.view.doc.items(&lead.word, MAX_TEXT);
+        let text = self.canvas.like(items, cx);
+        self.canvas.offer(Offer { by: "letter", name: cx.view.doc.show(&lead.glyph), text, hold: Some(lead.item) }, cx);
     }
 
     /// The wheel, a pinch and a drag with Space or the middle button move and zoom the view, whatever tool is on. `true`
@@ -1210,7 +1244,10 @@ impl Place for Edit {
             self.choose("text", cx);
         }
         let types = self.tool_on().is_some_and(|tool| tool.types());
-        if let Some(name) = self.canvas.follow(types, cx) {
+        let went = self.canvas.follow(types, cx);
+        if self.lead.is_some() {
+            self.led(cx);
+        } else if let Some(name) = went {
             self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
         }
         if let Some(changed) = self.canvas.out_of_sight(cx) {
@@ -1377,7 +1414,12 @@ impl Place for Edit {
         if let Some(name) = asked.filter(|name| (*name != cx.focus.glyph || self.canvas.held.is_none()) && cx.view.doc.font.glyph(name).is_some()) {
             self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
         }
+        self.lead = Lead::read(at, &cx.focus.glyph);
+        self.led(cx);
         self.tool(|tool, canvas| tool.open(at, canvas, cx));
+        if let Some(lead) = at.get("color").and_then(Value::as_str).and_then(color::Lead::of) {
+            self.canvas.layers.color.lead_to(lead);
+        }
         if let Some(page) = at.get("styles").and_then(Value::as_str).and_then(styles::Page::of) {
             self.styles.open(page, cx);
         }

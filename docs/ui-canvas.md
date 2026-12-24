@@ -43,6 +43,10 @@ it replaces them. The code is `crates/ui/src/places/edit/`; the contract of a pl
   Files do not blend, so a weight may lack them. The `+` at the head of Layers has them all; the list stands
   right under the letter's drawings once the font has color. It shows each layer as it paints, and under it the file of
   the one that is on, with the size of a picture.
+- **Color is found where one looks for it** (`color/lead.rs`): Search leads from "color" to the list, which then shows also in
+  a letter without color; the right click on a shape and the section Fill of Properties open the color of the shape
+  (`places.colorShape`). On the black drawing that goes to the letter's full-color layer, which a letter without color
+  layers gets, else to its uppermost color layer. The shapes stay selected.
 - **A change is seen while it is made**: colors in the picker, and the stops of a gradient while one is dragged. It is one
   undo step.
 - **A palette color is changed where it is used**, for everything painted in it. The chain counts the layers of the held
@@ -50,7 +54,8 @@ it replaces them. The code is `crates/ui/src/places/edit/`; the contract of a pl
 - **One palette shows**, on the held letter and in the texts. Until one is chosen it is the first one for dark backgrounds
   in a dark theme, else the first.
 - **Letters show their colors**, between two drawings as the engine blends their color layers (`Art::between`). A letter
-  whose color layers do not blend is black there. A text can be black throughout (`Text::black`).
+  whose color layers do not blend is black there. A text can be black throughout (`Text::black`). Proof paints the same
+  drawings (`proof/colors.rs`), in the palette for its paper.
 
 ### Texts are noted, not made
 

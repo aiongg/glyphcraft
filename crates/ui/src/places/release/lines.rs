@@ -20,7 +20,7 @@ use super::work::{Checked, Desk};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, Chip, number, say};
 use crate::places::shared::line::{Line, Stage};
-use crate::places::tokens::{Look, bold, font, gap, size};
+use crate::places::tokens::{Look, font, gap, size};
 
 craft::ui::words! {
     /// The words of the page Line spacing.
