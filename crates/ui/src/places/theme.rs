@@ -8,11 +8,11 @@ use std::sync::{Arc, LazyLock, OnceLock};
 
 use craft::theme::format::{to_file, write};
 use craft::theme::{
-    AppSizes, ColorToken, ModePins, ModeSeeds, Pins, RadiusSeed, Rgba, SeedOverrides, Seeds, ShapeSeed, Status, ThemeDef, ThemeId, builtins,
+    AppSizes, ColorToken, ModePins, ModeSeeds, Pins, RadiusSeed, Rgba, SeedOverrides, Seeds, ShapeSeed, Size, Status, ThemeDef, ThemeId, builtins,
 };
 use craft::theme_store::ThemeRecord;
 
-use super::tokens::{DARK, LIGHT, Look, size};
+use super::tokens::{DARK, LIGHT, Look, Sizes, size};
 
 /// The id of the theme.
 pub const ID: &str = "glyphcraft.theme";
@@ -92,12 +92,16 @@ pub fn own() -> Option<&'static Own> {
 /// The sizes craft's controls have in the window with places, else craft's own. They stay the same under every theme.
 pub fn sizes(places: bool) -> Arc<AppSizes> {
     static PLACES: LazyLock<Arc<AppSizes>> = LazyLock::new(|| {
-        let sizes = serde_json::json!({ "all": {
-            "size.bar.title": size::TOP,
-            "size.control.md": size::CONTROL,
-            "size.row.menu": size::CONTROL,
-            "typography.body.size": size::TEXT,
-        }});
+        let of = |interface: Size| {
+            let sizes = Sizes::of(interface);
+            serde_json::json!({
+                "size.bar.title": sizes.top,
+                "size.control.md": sizes.control,
+                "size.row.menu": sizes.control,
+                "typography.body.size": size::TEXT + sizes.words,
+            })
+        };
+        let sizes = serde_json::json!({ "compact": of(Size::Compact), "comfortable": of(Size::Comfortable) });
         Arc::new(AppSizes::parse_or_default(sizes.to_string().as_bytes()))
     });
     static PANELS: LazyLock<Arc<AppSizes>> = LazyLock::new(Arc::default);

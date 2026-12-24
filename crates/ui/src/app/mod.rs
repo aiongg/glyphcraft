@@ -861,7 +861,7 @@ impl GlyphCraftApp {
             log::warn!("the choice of GlyphCraft's own theme was not kept: {e}");
         }
         self.root = input.root.clone();
-        crate::places::tokens::set_text_size(self.root.text_size);
+        crate::places::tokens::set_sizes(self.root.density, self.root.text_size);
         if let Some(looks) = suite.looks(ctx, &self.root)
             && looks != self.view.looks
         {

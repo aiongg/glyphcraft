@@ -176,9 +176,9 @@ impl Kern {
             look.quiet
         };
         let galley = lay(ui.painter(), &text, bold(18.0), colour);
-        let rect = Rect::from_center_size(at, vec2(galley.size().x + 14.0, 28.0));
+        let rect = Rect::from_center_size(at, vec2(galley.size().x + 14.0, size::control()));
         if let Some(fresh) = self.typing {
-            let field = Rect::from_center_size(at, vec2(rect.width().max(84.0), 28.0));
+            let field = Rect::from_center_size(at, vec2(rect.width().max(84.0), size::control()));
             let typed = kit::typed(ui, field, cx.slot.with("kern value"), words.value.as_str(), &text, "", fresh);
             if fresh {
                 self.typing = Some(!typed.has_focus);

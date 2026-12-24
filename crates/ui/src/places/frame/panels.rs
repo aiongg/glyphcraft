@@ -198,7 +198,7 @@ fn window(ui: &mut Ui, app: &mut GlyphCraftApp, panel: PanelId, nth: usize) -> (
     dialog = dialog.default_body_size(body).initial_focus(Initial::Keep);
     // A palette stands at the side, off the letter it is about.
     let (at, corner) = if body.x < 400.0 {
-        (pos2(screen.right() - 24.0 - step, screen.top() + size::TOP + size::OPTIONS + 16.0 + step), Align2::RIGHT_TOP)
+        (pos2(screen.right() - 24.0 - step, screen.top() + size::top() + size::options() + 16.0 + step), Align2::RIGHT_TOP)
     } else {
         (screen.center() + Vec2::splat(step), Align2::CENTER_CENTER)
     };

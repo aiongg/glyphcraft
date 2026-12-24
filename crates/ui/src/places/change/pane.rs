@@ -25,10 +25,10 @@ const ROW: f32 = 34.0;
 /// A row with words at the left and a field for `text` at the right. Returns what was entered.
 fn field(ui: &mut Ui, id: Id, words: &str, text: &str, placeholder: &str, wide: f32) -> Option<String> {
     let look = Look::of(ui);
-    let rect = ui.allocate_space(vec2(ui.available_width(), ROW)).1;
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::row(ROW))).1;
     let at = Rect::from_min_max(
-        pos2(rect.right() - wide, rect.center().y - size::CONTROL / 2.0),
-        pos2(rect.right(), rect.center().y + size::CONTROL / 2.0),
+        pos2(rect.right() - wide, rect.center().y - size::control() / 2.0),
+        pos2(rect.right(), rect.center().y + size::control() / 2.0),
     );
     lay_line(ui, rect.left_center(), words, font(size::TEXT), look.text, at.left() - rect.left() - gap::S);
     kit::typed(ui, at, id, words, text, placeholder, false).entered
@@ -41,7 +41,7 @@ fn numbered(ui: &mut Ui, id: Id, words: &str, value: f64) -> Option<f64> {
 
 /// A row with words at the left and a choice at the right.
 fn picked<T: craft::behavior::Value>(ui: &mut Ui, words: &str, now: &T, choices: &[Choice<T>], wide: f32) -> Option<T> {
-    let rect = ui.allocate_space(vec2(ui.available_width(), ROW)).1;
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::row(ROW))).1;
     let look = Look::of(ui);
     lay_line(ui, rect.left_center(), words, font(size::TEXT), look.text, rect.width() - wide);
     let at = Rect::from_min_max(pos2(rect.right() - wide, rect.top()), rect.max);
@@ -91,7 +91,7 @@ impl Change {
         let look = Look::of(ui);
         ui.add_space(gap::M);
         inset(ui, gap::L, |ui| {
-            let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
             say(ui, rect.left_center(), Align2::LEFT_CENTER, self.ready.title(&words), bold(size::TITLE), look.text);
         });
         if self.done.is_some() {
@@ -251,7 +251,7 @@ impl Change {
                     Some(after) => format!("{} \u{2192} {}", number(before.round()), number(after.round())),
                     None => number(before.round()),
                 };
-                let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+                let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
                 say(ui, rect.left_center(), Align2::LEFT_CENTER, title, font(size::TEXT), look.quiet);
                 say(ui, rect.right_center(), Align2::RIGHT_CENTER, &text, font(size::TEXT), look.text);
             }
@@ -282,9 +282,9 @@ fn steps(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &mut Recipe, words: &ChangeW
     let mut gone = None;
     for (i, step) in recipe.steps.iter_mut().enumerate() {
         ui.push_id(("step", i), |ui| {
-            let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
             say(ui, rect.left_center(), Align2::LEFT_CENTER, step.kind.title(words), bold(size::TEXT), look.text);
-            let close = Rect::from_min_max(pos2(rect.right() - size::ICON_BUTTON, rect.top()), rect.max);
+            let close = Rect::from_min_max(pos2(rect.right() - size::icon_button(), rect.top()), rect.max);
             let pressed = kit::part(ui, close, "remove", Layout::left_to_right(Align::Center), |ui| {
                 kit::icon_button(ui, Icon::Close, words.remove_step.as_str(), "", None, true).clicked()
             });
@@ -335,10 +335,10 @@ fn own_ending(ui: &mut Ui, id: Id, ending: &mut String, words: &ChangeWords) -> 
 
 /// One set of small letters: whether it is made, its ending, and how far it is raised, in units of the font.
 fn small(ui: &mut Ui, id: Id, set: &mut Small, em: f64, words: &ChangeWords) {
-    let rect = ui.allocate_space(vec2(ui.available_width(), ROW)).1;
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::row(ROW))).1;
     let at = Rect::from_min_max(
-        pos2(rect.right() - FIELD, rect.center().y - size::CONTROL / 2.0),
-        pos2(rect.right(), rect.center().y + size::CONTROL / 2.0),
+        pos2(rect.right() - FIELD, rect.center().y - size::control() / 2.0),
+        pos2(rect.right(), rect.center().y + size::control() / 2.0),
     );
     let left = Rect::from_min_max(rect.min, pos2(at.left() - gap::S, rect.bottom()));
     let turned = kit::part(ui, left, ("small", &set.ending), Layout::top_down(Align::Min), |ui| kit::switch(ui, &set.ending, set.on));

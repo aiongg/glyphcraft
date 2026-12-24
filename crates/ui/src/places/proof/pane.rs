@@ -142,7 +142,7 @@ impl Proof {
         let weight = cx.focus.weight;
         let setting = self.shapers.of(cx, weight);
         let quiet = |ui: &mut Ui, words: &str| {
-            let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
             lay_line(ui, rect.left_center(), words, font(size::TEXT), look.quiet, rect.width());
         };
         let Some(shaper) = setting.shaper() else {
@@ -170,7 +170,7 @@ impl Proof {
         let mut switched = None;
         for tag in &shown {
             let on = self.features.get(tag).copied().unwrap_or(effects::ON.contains(&tag.as_str()));
-            let rect = ui.allocate_space(vec2(ui.available_width(), ROW)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::row(ROW))).1;
             let area = rect.expand2(vec2(gap::S, 0.0));
             let name = effects::name(tag);
             let response = press_on(ui, area, ui.scope_id().with(("feature", tag)), &format!("{name} {tag}"), true, on);

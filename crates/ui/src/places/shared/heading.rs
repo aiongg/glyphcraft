@@ -24,7 +24,7 @@ pub fn show(ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let name = cx.view.doc.show(&held);
     let mut set = None;
     inset(ui, gap::L, |ui| {
-        let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+        let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
         let dots = Rect::from_min_max(pos2(rect.right() - MARKS, rect.top()), rect.max);
         let code_wide = kit::lay(ui.painter(), &code, font(size::SMALL), look.quiet).size().x;
         let room = dots.left() - rect.left() - code_wide - 2.0 * gap::S;

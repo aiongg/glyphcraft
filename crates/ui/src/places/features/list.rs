@@ -71,7 +71,7 @@ impl FeaturesPlace {
                             Known::All if group.entries.is_empty() && !filed => words.none.as_str(),
                             Known::All => continue,
                         };
-                        let rect = ui.allocate_space(vec2(ui.available_width(), LOW)).1;
+                        let rect = ui.allocate_space(vec2(ui.available_width(), size::row(LOW))).1;
                         lay_line(ui, rect.left_center() + vec2(gap::S, 0.0), says, font(size::TEXT), Look::of(ui).quiet, rect.width());
                     }
                 }
@@ -109,7 +109,7 @@ impl FeaturesPlace {
         let mut act = None;
         for (index, row) in group.entries.iter().enumerate() {
             let feature = group.kind == EntryKind::Feature;
-            let rect = ui.allocate_space(vec2(ui.available_width(), if feature { ROW } else { LOW })).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), if feature { size::row(ROW) } else { size::row(LOW) })).1;
             if !ui.is_rect_visible(rect) {
                 continue;
             }
@@ -163,7 +163,7 @@ impl FeaturesPlace {
         let look = Look::of(ui);
         let mut act = None;
         for filed in &self.files.list {
-            let rect = ui.allocate_space(vec2(ui.available_width(), ROW)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::row(ROW))).1;
             if !ui.is_rect_visible(rect) {
                 continue;
             }
@@ -229,7 +229,7 @@ fn name_of(cx: &PlaceCx<'_>, kind: EntryKind, row: &EntryRow, index: usize, word
 /// The title over a group.
 fn head(ui: &mut Ui, words: &str, tip: &str) {
     let look = Look::of(ui);
-    let rect = ui.allocate_space(vec2(ui.available_width(), HEAD)).1;
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::row(HEAD))).1;
     say(ui, pos2(rect.left() + gap::S, rect.bottom() - 13.0), Align2::LEFT_CENTER, words, bold(size::TEXT), look.text);
     if !tip.is_empty() {
         let _ = ui.interact(rect, ui.scope_id().with(("head", words)), egui::Sense::hover()).on_hover_text(tip);

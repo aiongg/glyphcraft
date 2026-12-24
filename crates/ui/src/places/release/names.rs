@@ -155,7 +155,7 @@ fn styles(ui: &mut Ui, cx: &mut PlaceCx<'_>, names: &[Named], words: &NamesWords
             continue;
         }
         let wide = (row.width() * 0.36).min(240.0);
-        let place = Rect::from_min_size(row.min + vec2(0.0, gap::S), vec2(wide, size::CONTROL));
+        let place = Rect::from_min_size(row.min + vec2(0.0, gap::S), vec2(wide, size::control()));
         let title = words.style.fill(&[("style", style.name.as_str())]);
         let typed = kit::typed(ui, place, cx.slot.with(("release.style", index)), &title, &style.name, "", false);
         if let Some(name) = typed.entered {

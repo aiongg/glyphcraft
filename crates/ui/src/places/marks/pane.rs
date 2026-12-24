@@ -108,7 +108,7 @@ impl Marks {
     fn numbers(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, known: &Known, spots: &[Spot], spot: &Spot, words: &MarksWords) {
         let look = Look::of(ui);
         for (axis, name, value) in [(Axis::Height, words.height.as_str(), spot.y), (Axis::Across, words.across.as_str(), spot.x)] {
-            let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL + 2.0)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::control() + 2.0)).1;
             say(ui, pos2(rect.left() + gap::S, rect.center().y), Align2::LEFT_CENTER, name, font(size::SMALL), look.quiet);
             let field = Rect::from_min_max(pos2(rect.right() - FIELD, rect.top() + 1.0), pos2(rect.right(), rect.bottom() - 1.0));
             let typed = kit::typed(ui, field, cx.slot.with(("marks field", axis)), name, &number(value), "", false);

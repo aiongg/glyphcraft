@@ -167,11 +167,11 @@ impl Compare {
         let (then_name, now_name) = self.sides(words);
         let Some(answer) = &self.answer else { return };
         // The text and the word list.
-        let bar = Rect::from_min_max(pos2(room.left() + gap::XL, room.top()), pos2(room.right() - gap::XL, room.top() + size::CONTROL));
+        let bar = Rect::from_min_max(pos2(room.left() + gap::XL, room.top()), pos2(room.right() - gap::XL, room.top() + size::control()));
         kit::part(ui, bar, "compare.type", Layout::left_to_right(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = gap::S;
             let wide = (ui.available_width() - PICKER - gap::S).clamp(80.0, 360.0);
-            let rect = ui.allocate_space(vec2(wide, size::CONTROL)).1;
+            let rect = ui.allocate_space(vec2(wide, size::control())).1;
             let id = cx.slot.with(("compare", "text"));
             let _ = kit::find(ui, rect, id, words.type_here.as_str(), &mut self.text.typed, false);
             if self.text.typed.chars().count() > TYPED {

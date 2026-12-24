@@ -24,12 +24,12 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
     }
     let mut rest = rect;
     if second {
-        let (head, below) = split_top(rest, size::GUEST);
+        let (head, below) = split_top(rest, size::guest());
         guest_head(ui, head, places, app, parts);
         rest = below;
     }
     if parts.options {
-        let (row, below) = split_top(rest, if second { size::GUEST } else { size::OPTIONS });
+        let (row, below) = split_top(rest, if second { size::guest() } else { size::options() });
         ui.painter().rect_filled(row, 0.0, look.pane);
         ui.painter().hline(row.x_range(), row.top() + 0.5, look.rule());
         ui.painter().hline(row.x_range(), row.bottom() - 0.5, look.rule());
