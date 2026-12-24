@@ -1505,8 +1505,6 @@ pub struct Edit {
     preview: preview::Preview,
     /// The font the texts are of.
     font: Option<u64>,
-    /// What the labels of the lines keep from one pass to the next.
-    label: label::Labels,
     left: Vec<Left>,
     /// Where the button went down and what was there, until it comes up or the change behind it is an undo step.
     pressed: Option<(Pos2, Option<Hit>)>,
@@ -1537,7 +1535,6 @@ impl Default for Edit {
             text_panel: words::Panel::default(),
             preview: preview::Preview::default(),
             font: None,
-            label: label::Labels::default(),
             left: Vec::new(),
             pressed: None,
             late: false,

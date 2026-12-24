@@ -13,12 +13,13 @@ use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Color32, CursorIcon, Id, Layout, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
 
 use super::lay::Block;
-use super::texts::{At, TextId};
+use super::texts::{At, LEADS, SIZES, TextId};
 use super::{Edit, EditWords, typing};
 use crate::places::PlaceCx;
+use crate::places::kit::panel::Number;
 use crate::places::kit::text::{beside, lay_in};
 use crate::places::kit::{self, Icon, icon, number};
-use crate::places::shared::weights::Scale;
+use crate::places::shared::turned;
 use crate::places::tokens::{Look, font, gap, size};
 
 /// The sizes and line spacings to choose from.
@@ -27,10 +28,9 @@ const COMMON_LEADS: [f64; 6] = [100.0, 110.0, 120.0, 130.0, 150.0, 200.0];
 /// The height of a field, and the rooms of its parts.
 const HEIGHT: f32 = 24.0;
 const ARROW: f32 = 16.0;
-const SIGN: f32 = 18.0;
 /// The widest name of a weight.
 const WEIGHT: f32 = 130.0;
-/// The room a number has at least while it is typed.
+/// The room a number needs at least.
 const TYPING: f32 = 58.0;
 /// The lower edge of a line: how near the pointer takes it, and the bar that shows it.
 const NEAR: f32 = 4.0;
@@ -51,13 +51,6 @@ enum Part {
     Axis(usize),
 }
 
-/// What the labels keep from one pass to the next.
-#[derive(Default)]
-pub struct Labels {
-    /// The number that is typed, and whether it still waits for the keyboard.
-    open: Option<(TextId, Part, bool)>,
-}
-
 /// What was done at a label.
 enum Act {
     Number(TextId, Part, f64),
@@ -69,17 +62,6 @@ enum Act {
     /// Selects the line as a whole.
     Choose(TextId),
     Add,
-}
-
-/// How a number shows.
-struct Number<'a> {
-    name: &'a str,
-    value: f64,
-    unit: &'a str,
-    sign: Option<Icon>,
-    common: &'a [f64],
-    /// How far it goes for each point of a drag.
-    step: f64,
 }
 
 /// Where a field stands and how it looks.
@@ -103,80 +85,6 @@ fn told(response: &Response, role: Role, name: &str, value: &str) {
         info.current_text_value = Some(value.to_string());
         info
     });
-}
-
-/// What was typed into a number, with or without its unit.
-fn read(text: &str, unit: &str) -> Option<f64> {
-    let text = text.trim();
-    let text = text.strip_suffix(unit).unwrap_or(text).trim().replace(',', ".");
-    text.parse::<f64>().ok().filter(|v| v.is_finite())
-}
-
-/// A number: a drag on it changes it, a click types it, the arrow has the common ones. Returns its right end, and the number
-/// it was given; `Err` for something typed that is none.
-fn number_field(ui: &mut Ui, open: &mut Option<bool>, now: &Number<'_>, stand: &Stand) -> (f32, Option<Result<f64, ()>>) {
-    let look = Look::of(ui);
-    let shown = number(now.value);
-    let digits = kit::lay(ui.painter(), &shown, font(size::TEXT), stand.color);
-    let unit = kit::lay(ui.painter(), now.unit, font(size::TEXT), look.quiet);
-    let sign = if now.sign.is_some() { SIGN } else { 0.0 };
-    let words = gap::XS + sign + digits.size().x + gap::XS + unit.size().x + gap::XS;
-    let height = size::line(HEIGHT);
-    let min = pos2(stand.at.x, stand.at.y - height / 2.0);
-    if let Some(take) = *open {
-        let rect = Rect::from_min_size(min, vec2(words.max(size::line(TYPING)), height));
-        let typed = kit::typed_number(ui, rect, stand.id.with("typed"), now.name, &shown, "", take);
-        let entered = typed.entered.as_deref().map(|text| read(text, now.unit).ok_or(()));
-        *open = if typed.has_focus && (entered.is_none() || typed.stepped) {
-            Some(false)
-        } else {
-            // Until the keyboard is there it is asked for.
-            Some(true).filter(|_| take && entered.is_none())
-        };
-        return (rect.right() + ARROW, entered);
-    }
-    let rect = Rect::from_min_size(min, vec2(words, height));
-    let response = ui.interact(rect, stand.id, Sense::click_and_drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
-    told(&response, Role::Button, now.name, &format!("{shown} {}", now.unit));
-    let arrow = Rect::from_min_size(pos2(rect.right(), min.y), vec2(ARROW, height));
-    let choices = ui.interact(arrow, stand.id.with("arrow"), Sense::click());
-    let over = response.hovered() || response.dragged() || choices.hovered();
-    if over {
-        ground(ui, rect.union(arrow), look);
-    }
-    let mut x = rect.left() + gap::XS;
-    if let Some(sign) = now.sign {
-        let room = Rect::from_center_size(pos2(x + SIGN / 2.0 - 1.0, stand.at.y), Vec2::splat(SIGN));
-        icon::paint(ui.painter(), room, sign, size::icon(), look.icon);
-        x += SIGN;
-    }
-    let after = x + digits.size().x + gap::XS;
-    ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(x, stand.at.y), digits.size()).min, digits, stand.color);
-    ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(after, stand.at.y), unit.size()).min, unit, look.quiet);
-    if over || stand.arrow {
-        icon::paint(ui.painter(), arrow, Icon::Down, size::icon(), look.quiet);
-    }
-    let mut to = None;
-    if response.drag_started() {
-        ui.data_mut(|d| d.insert_temp(stand.id, now.value));
-    }
-    if response.dragged()
-        && let Some(from) = ui.data(|d| d.get_temp::<f64>(stand.id))
-        && let Some(by) = response.total_drag_delta()
-    {
-        let fast = if ui.input(|i| i.modifiers.shift) { 10.0 } else { 1.0 };
-        let new = (from + f64::from(by.x) * now.step * fast).round();
-        to = Some(new).filter(|new| *new != now.value);
-    }
-    if response.clicked() {
-        *open = Some(true);
-        ui.ctx().request_repaint();
-    }
-    let entries: Vec<Entry<usize>> = now.common.iter().enumerate().map(|(i, v)| Entry::new(i, format!("{} {}", number(*v), now.unit))).collect();
-    let picked = Menu::new(now.name.to_string()).opened_by(&choices, Trigger::Click).pick(ui, &entries).picked;
-    to = kit::picked(picked, ui).and_then(|i| now.common.get(i).copied()).or(to);
-    response.on_hover_text(now.name);
-    (arrow.right(), to.map(Ok))
 }
 
 /// The weight: a list. `now` is `None` where the rows of the line have different ones.
@@ -253,49 +161,41 @@ impl Edit {
         let text = self.canvas.stack.get(id)?;
         let own = text.own.values().any(|own| own.at.is_some());
         let weight = text.at.find(&doc.weights).filter(|_| !own);
-        let (points, lead) = (f64::from(text.size.round()), f64::from((text.lead * 100.0).round()));
-        let mut numbers: Vec<(Part, Number<'_>)> = Vec::with_capacity(doc.scales.len() + 2);
-        numbers.push((Part::Size, Number { name: words.size.as_str(), value: points, unit: "pt", sign: None, common: &COMMON_SIZES, step: 1.0 }));
-        let stops: Vec<Vec<f64>> = doc.scales.iter().map(|scale| scale.stops.iter().map(|v| scale.shown(*v).round()).collect()).collect();
-        for (i, (scale, stops)) in doc.scales.iter().zip(&stops).enumerate() {
-            let (low, high) = scale.ends();
-            let step = ((scale.shown(high) - scale.shown(low)).abs() / ALONG).clamp(0.05, 10.0);
-            let unit = if scale.tag == "opsz" { "pt" } else { "" };
-            let value = scale.shown(scale.at).round();
-            numbers.push((Part::Axis(i), Number { name: scale.name.as_str(), value, unit, sign: None, common: stops, step }));
+        let (points, lead) = (f64::from(text.size), f64::from(text.lead) * 100.0);
+        let mut numbers: Vec<(Part, f64, Number<'_>)> = Vec::with_capacity(doc.scales.len() + 2);
+        let sizes = f64::from(*SIZES.start())..=f64::from(*SIZES.end());
+        numbers.push((Part::Size, points, Number::new(words.size.as_str(), Some(points)).unit("pt").common(&COMMON_SIZES).range(sizes)));
+        let stops: Vec<Vec<f64>> = doc.scales.iter().map(|scale| scale.stops.iter().map(|v| scale.shown(*v)).collect()).collect();
+        // Of many axes those show that stand away from where the font starts from. The weight is an axis too.
+        let many = doc.scales.len() + 1 > MOST_AXES;
+        for (i, (scale, stops)) in doc.scales.iter().zip(&stops).enumerate().filter(|(_, (scale, _))| !many || scale.away()) {
+            let value = scale.shown(scale.at);
+            numbers.push((Part::Axis(i), value, scale.field(&scale.name, ALONG).common(stops)));
         }
-        // The weight is an axis too.
-        if doc.scales.len() + 1 > MOST_AXES {
-            numbers.retain(|(part, _)| match part {
-                Part::Axis(i) => doc.scales.get(*i).is_some_and(Scale::away),
-                _ => true,
-            });
-        }
-        let sign = Some(Icon::LineSpacing);
-        numbers.push((Part::Lead, Number { name: words.line_spacing.as_str(), value: lead, unit: "%", sign, common: &COMMON_LEADS, step: 1.0 }));
+        let leads = f64::from(*LEADS.start()) * 100.0..=f64::from(*LEADS.end()) * 100.0;
+        let spacing = Number::new(words.line_spacing.as_str(), Some(lead)).icon(Icon::LineSpacing).unit("%").decimals(0);
+        numbers.push((Part::Lead, lead, spacing.common(&COMMON_LEADS).range(leads)));
 
         let slot = cx.slot.with(("label", id));
         // Panels that stand over the canvas cover its left.
         let first = Rect::from_min_size(row.min + vec2(gap::XS, 0.0), vec2(size::icon_button(), height));
         let mut x = beside(ui.ctx(), cx.slot, first).right() + gap::XS;
         let end = desk.right() - 2.0 * size::icon_button() - gap::M;
-        for (at, (part, now)) in numbers.iter().enumerate() {
+        for (at, (part, now, number)) in numbers.into_iter().enumerate() {
             if x + TYPING > end {
                 break;
             }
-            let was = self.label.open.filter(|(text, what, _)| (*text, *what) == (id, *part)).map(|(_, _, take)| take);
-            let mut open = was;
-            let stand = Stand { at: pos2(x, y), id: slot.with(*part), color, arrow };
-            let (right, new) = number_field(ui, &mut open, now, &stand);
-            if open != was {
-                self.label.open = open.map(|take| (id, *part, take));
+            let number = number.quiet(color);
+            let rect = Rect::from_min_size(pos2(x, y - height / 2.0), vec2(number.width(ui), height));
+            let show = |ui: &mut Ui| number.show_text(ui, rect);
+            let (turn, other) = kit::part(ui, rect, ("line number", id, part), Layout::left_to_right(Align::Center), show);
+            if let Some(value) = turn.and_then(|turn| turned::value(ui, slot.with(part), now, turn)) {
+                act = Some(Act::Number(id, part, value));
             }
-            match new {
-                Some(Ok(value)) => act = Some(Act::Number(id, *part, value)),
-                Some(Err(())) => cx.say(words.no_number.as_str()),
-                None => {}
+            if other.is_some() {
+                cx.say(words.no_number.as_str());
             }
-            x = right + gap::S;
+            x = rect.right() + gap::S;
             if at == 0 && doc.weights.len() > 1 && x + TYPING <= end {
                 let stand = Stand { at: pos2(x, y), id: slot.with("weight"), color, arrow };
                 let (right, new) = weight_field(ui, words.weight.as_str(), weight, &doc.names, &stand);
@@ -448,26 +348,6 @@ impl Edit {
                     cx.say(words.full.as_str());
                 }
             }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::read;
-
-    #[test]
-    fn a_number_is_read_with_and_without_its_unit() {
-        let all = [
-            ("48", "pt", Some(48.0)),
-            (" 48 pt", "pt", Some(48.0)),
-            ("120%", "%", Some(120.0)),
-            ("12,5", "", Some(12.5)),
-            ("n", "pt", None),
-            ("inf", "", None),
-        ];
-        for (text, unit, value) in all {
-            assert_eq!(read(text, unit), value, "{text}");
         }
     }
 }
