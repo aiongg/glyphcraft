@@ -140,6 +140,8 @@ fn a_stem_takes_the_thickness_one_types_at_it() {
         s.execute("path.addRectangle", &stem).unwrap();
     }
     let mut t = open(s, "l");
+    assert_eq!(found(&mut t, "First stem"), None, "off at the start");
+    press(&mut t, "Show Stems");
     enter(&mut t, "First stem", "110");
     let xs: Vec<f64> = points(&t, "l").iter().map(|(x, _)| *x).collect();
     let (low, high) = xs.iter().fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(*x), b.max(*x)));
