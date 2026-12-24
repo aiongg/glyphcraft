@@ -284,6 +284,62 @@ fn what_is_cut_out_is_a_hole_wherever_the_letter_shows() {
     }
 }
 
+/// A letter that is one open line has its thickness in words, lists and Checks, which draw from one store, and in the small
+/// pictures of Layers.
+#[test]
+fn a_letter_of_one_line_shows_its_thickness_wherever_it_stands() {
+    use std::rc::Rc;
+
+    use craft::behavior::kurbo::{Point, Shape as _};
+
+    use crate::places::edit::layers::behind::Behind;
+    use crate::places::shared::store::{Drawn, View};
+
+    let mut t = edit();
+    t.app
+        .session
+        .edit("one line", |font| {
+            for layer in &mut font.glyph_mut("n")?.layers {
+                if let Some(Shape::Path(path)) = layer.shapes.first_mut() {
+                    path.closed = false;
+                    path.nodes.truncate(2);
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    both(&mut t, "path.setStroke", json!({"shapes": [0], "width": 40}));
+    let ends = drawn(&t, 0);
+    let ((x0, y0), (x1, y1)) = (ends[0], ends[1]);
+    let middle = Point::new((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    let black = |drawn: &Drawn| drawn.bounds.is_some() && drawn.outline.winding(middle) != 0;
+
+    let places = t.app.places.as_ref().unwrap();
+    let doc = Rc::clone(places.doc.as_ref().unwrap());
+    let weight = doc.weights.iter().position(|w| w.drawn.as_deref() == Some(masters(&t.app.session)[0].as_str())).unwrap();
+    let view = View { doc: Rc::clone(&doc), weight, store: Rc::clone(&places.store) };
+    assert!(black(&view.get("n")), "in words and lists");
+    assert!(black(&Behind::default().outline(&doc.font, "n", &layer(&t, 0).id).unwrap()), "in Layers");
+}
+
+/// 0 as the width of two points stands them over each other in one step; a shape says why it cannot take it.
+#[test]
+fn a_width_of_zero_brings_points_to_one_line() {
+    let mut t = edit();
+    let (one, two) = (point(&t, 50.0, 0.0), point(&t, 450.0, 500.0));
+    let before = steps(&t);
+    hold(&mut t, [one, two]);
+    enter(&mut t, "W", "0");
+    let at: Vec<f64> = t.app.tools.selection.points.iter().map(|(_, n)| drawn(&t, 0)[*n].0).collect();
+    assert!(at.len() == 2 && at[0] == at[1], "{at:?}");
+    assert_eq!(steps(&t), before + 1);
+
+    hold(&mut t, [Item::Shape(0)]);
+    enter(&mut t, "H", "0");
+    assert_eq!(steps(&t), before + 1);
+    assert!(crate::places::testing::said(&mut t).to_string().contains("one line"));
+}
+
 /// One point has the sections that three have, no box of the window with panels.
 #[test]
 fn one_point_shows_the_same_kind_of_panel_as_several() {

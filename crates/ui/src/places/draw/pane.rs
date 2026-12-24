@@ -98,6 +98,14 @@ fn drawings(font: &Font, glyph: &Glyph, shapes: &[usize], like: fn(&Shape) -> bo
     font.masters.iter().filter_map(|m| glyph.layer(&m.id)).filter(fits).map(|l| l.id.clone()).collect()
 }
 
+/// Whether what `targets` names can be given a side of `size`: 0 brings points and mark places to one line, and shapes keep
+/// some width.
+pub fn takes(targets: &Value, size: f64) -> bool {
+    let has = |key: &str| targets.get(key).and_then(Value::as_array).is_some_and(|list| !list.is_empty());
+    let rigid = ["segments", "shapes", "guides", "annotations"].into_iter().any(has);
+    size > 0.0 || (size == 0.0 && !rigid && (has("points") || has("anchors")))
+}
+
 /// Enter in a field gives the keyboard back to the paper: Space, the arrows and the keys of the tools work there at once.
 /// Tab and a press elsewhere went on to where they lead, and a number moved by Up or Down is still being typed.
 pub fn back_to_paper(ui: &Ui, cx: &PlaceCx<'_>, typed: &kit::Typed) {
@@ -332,11 +340,11 @@ impl Draw {
                     for (i, (name, key, now)) in [("W", "width", w), ("H", "height", h)].into_iter().enumerate() {
                         // A box without this side cannot be given one.
                         let Some(to) = field(ui, cx, cell(row, i), name, now, words) else { continue };
-                        if to > 0.0 && now.is_some_and(|n| n > 0.0) {
-                            let params = targets.with(json!({ key: to, "referencePoint": reference }));
+                        let params = targets.with(json!({ key: to, "referencePoint": reference }));
+                        if now.is_some_and(|n| n > 0.0) && takes(&params, to) {
                             act = Some(CommandRef::with_params("selection.setBoxSize", params));
                         } else {
-                            cx.say(words.no_number.as_str());
+                            cx.say(words.no_size.as_str());
                         }
                     }
                 }

@@ -111,6 +111,7 @@ craft::ui::words! {
         make: "glyphcraftDraw.make" = "make {width}";
         no_stem: "glyphcraftDraw.noStem" = "No points on both sides";
         no_number: "glyphcraftDraw.noNumber" = "Not a number";
+        no_size: "glyphcraftDraw.noSize" = "A size is more than 0. Only points take 0: it brings them to one line.";
         loops: "glyphcraftDraw.loops" = "It follows this one already";
         space_of: "glyphcraftDraw.spaceOf" = "Space of {letter}";
         add_guide: "glyphcraftDraw.addGuide" = "Add a guide";

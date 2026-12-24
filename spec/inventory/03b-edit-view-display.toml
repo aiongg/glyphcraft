@@ -262,10 +262,11 @@ kind = "engine"
 params = "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, width?: number, height?: number, lock?: bool, referencePoint?: bottomLeft|bottom|bottomRight|left|center|right|topLeft|top|topRight} → {width, height, scale: {x, y}, referencePoint}"
 area = "drawing"
 milestone = "M3"
-summary = "Gives the selection's bounding box a width and/or height by scaling it about the reference point, as typing into the Info box's width or height field does; with the lock closed the other side scales by the same factor. Sizes must be more than 0, and a side of size 0 cannot be given a size."
+summary = "Gives the selection's bounding box a width and/or height by scaling it about the reference point, as typing into the Info box's width or height field does; with the lock closed the other side scales by the same factor. A side of size 0 cannot be given a size. A width or height of 0, given alone and for points and anchors only, brings them to one line through the reference point; shapes refuse it."
 ref = "Edit View › Measuring › Measuring with the Info box"
 status = "inferred"
 guesses = [
+  "A size of 0 aligns points with each other, handles moving with their nodes and the lock without effect, rather than being refused.",
   "With the lock closed, giving both width and height is refused rather than one of them winning.",
 ]
 
