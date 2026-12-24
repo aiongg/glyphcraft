@@ -351,7 +351,8 @@ Settle these by observing the reference app or its exported fonts.
    (`light`, `dark`) and colour names. When any of them is present GlyphCraft writes CPAL version 1:
    `light` sets palette type bit 0, `dark` bit 1, and each name becomes a palette or palette entry
    label with a name ID above the font's other names. `color.generateDarkPalette` appends a
-   palette marked `dark` (OKLab lightness inverted, hue and alpha kept). Without names or styles
+   palette marked `dark` (colours lightened until they stand out from dark paper as they did from
+   white, hue and alpha kept). Without names or styles
    CPAL stays version 0 (guesses on `color.palette.multiplePalettes` and
    `color.generateDarkPalette`).
    **M13.65b (ours):** opening a compiled font reads CPAL version 1 palette types and labels back

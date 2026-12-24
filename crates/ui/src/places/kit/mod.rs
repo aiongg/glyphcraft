@@ -15,7 +15,7 @@ pub mod icon;
 pub mod sign;
 pub mod text;
 
-pub use chip::{Chip, chip, chips};
+pub use chip::{Chip, chip, chips, chips_out};
 pub use controls::{Hint, button, dot, icon_button, key_hint, nav_button, pick, row, segments, size_slider, switch, title};
 pub use field::{Typed, find, menu_left, picked, typed, typed_number, typing_ended};
 pub use icon::Icon;
@@ -46,6 +46,20 @@ pub fn part<R>(ui: &mut Ui, rect: Rect, name: impl std::hash::Hash + std::fmt::D
     child.set_clip_rect(ui.clip_rect().intersect(rect));
     child.spacing_mut().item_spacing = egui::Vec2::ZERO;
     add(&mut child)
+}
+
+fn keeper() -> egui::Id {
+    egui::Id::unique("places.keeps keys")
+}
+
+/// The list `id` has the keyboard and keeps it after a key it used; a button gives it back to the canvas.
+pub fn keep_keys(ctx: &egui::Context, id: egui::Id) {
+    ctx.data_mut(|d| d.insert_temp(keeper(), id));
+}
+
+/// Whether `id` is the list that last called [`keep_keys`].
+pub fn keeps_keys(ctx: &egui::Context, id: egui::Id) -> bool {
+    ctx.data(|d| d.get_temp::<egui::Id>(keeper())) == Some(id)
 }
 
 /// Scroll bars of `ui` without a track: on light paper the theme's track is darker than the handle on it.

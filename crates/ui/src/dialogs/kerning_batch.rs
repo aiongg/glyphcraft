@@ -1,11 +1,12 @@
 //! Font › Kerning › Auto Kern…, Kern to Distance…, Remove Pairs… and Vertical Kerning from Horizontal….
 //!
-//! - Auto Kern and Kern to Distance take their pairs from one place ([`Source`]): the rows selected in the Kerning
-//!   window, the glyphs selected in Font View against each other or against a typed list (glyph names, `@group`, names
+//! - Auto Kern and Kern to Distance take their pairs from one place ([`Source`]): the pairs the dialog was opened for, the
+//!   rows selected in the Kerning window, the glyphs selected in Font View against each other or against a typed list (glyph names, `@group`, names
 //!   of filters), the pair list of Pairs & Phrases, or every stored pair. Preview runs the command with `apply: false`
 //!   and lists left, right, master, gap, the value now and the new one; Apply runs it again and leaves the unticked
 //!   rows as they are (`skip`), in one undo step.
-//! - Remove Pairs lists what `kerning.removePairsByRule` would delete, with the count; Apply deletes it.
+//! - Remove Pairs lists what `kerning.removePairsByRule` would delete, with the count; Apply deletes it. Opened for
+//!   pairs, it looks at those alone until its tick is taken away.
 //! - Vertical Kerning from Horizontal says how many vertical pairs it deletes before it runs.
 //!
 //! Apply does what the preview showed: it is off until a preview ran with the settings as they are, and refused when
@@ -13,6 +14,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use craft::behavior::{ColumnKey, ColumnWidth, GesturePhase, keyed};
 use craft::ui::choice::{Checkbox, Segmented};
@@ -36,7 +38,7 @@ use serde_json::{Map, Value, json};
 use super::windows;
 use crate::app::GlyphCraftApp;
 use crate::panels::kerning_window::format_value;
-use crate::shell::kerning_window::{Batch, MasterChoice};
+use crate::shell::kerning_window::{Batch, Given, MasterChoice};
 
 craft::ui::words! {
     /// The words of the kerning batch dialogs.
@@ -47,6 +49,7 @@ craft::ui::words! {
         vertical_title: "glyphcraftKerningBatch.verticalTitle" = "Vertical Kerning from Horizontal";
         vertical_message: "glyphcraftKerningBatch.verticalMessage" = "Replaces the vertical kerning with the kerning of the glyphs' horizontal forms. Vertical pairs deleted:";
         pairs_from: "glyphcraftKerningBatch.pairsFrom" = "Pairs";
+        from_chosen: "glyphcraftKerningBatch.fromChosen" = "Chosen Pairs";
         from_window: "glyphcraftKerningBatch.fromWindow" = "Rows Selected in Kerning";
         from_font_view: "glyphcraftKerningBatch.fromFontView" = "Selected Glyphs with Each Other";
         from_typed: "glyphcraftKerningBatch.fromTyped" = "Selected Glyphs with a List";
@@ -74,6 +77,9 @@ craft::ui::words! {
         smaller_than: "glyphcraftKerningBatch.smallerThan" = "Smaller Than";
         exceptions_within: "glyphcraftKerningBatch.exceptionsWithin" = "Exceptions Within";
         only_selected: "glyphcraftKerningBatch.onlySelected" = "Only Pairs of the Selected Glyphs";
+        only_chosen: "glyphcraftKerningBatch.onlyChosen" = "Only Chosen Pairs";
+        no_rule: "glyphcraftKerningBatch.noRule" = "Type a number under Smaller Than or Exceptions Within";
+        no_distance: "glyphcraftKerningBatch.noDistance" = "Type the distance";
         preview: "glyphcraftKerningBatch.preview" = "Preview";
         apply: "glyphcraftKerningBatch.apply" = "Apply";
         close: "glyphcraftKerningBatch.close" = "Close";
@@ -120,6 +126,8 @@ const NEW: ColumnKey = ColumnKey::new("new");
 /// Where the pairs come from.
 #[derive(PlainData, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Source {
+    /// The pairs the dialog was opened for.
+    Chosen,
     /// The rows selected in the Kerning window.
     #[default]
     Window,
@@ -163,6 +171,10 @@ pub struct Settings {
     pub exceptions_within: Option<f64>,
     /// Remove Pairs: only pairs of the glyphs selected in Font View.
     pub only_selected: bool,
+    /// The pairs the dialog was opened for, as the commands spell them.
+    pub chosen: Arc<Vec<(String, String)>>,
+    /// Remove Pairs: only those.
+    pub only_chosen: bool,
 }
 
 impl Default for Settings {
@@ -184,6 +196,8 @@ impl Default for Settings {
             smaller_than: None,
             exceptions_within: None,
             only_selected: false,
+            chosen: Arc::default(),
+            only_chosen: false,
         }
     }
 }
@@ -302,6 +316,7 @@ fn product(firsts: &[String], seconds: &[String], out: &mut Vec<(String, String)
 pub fn pairs(app: &mut GlyphCraftApp, kind: Batch, settings: &Settings) -> Result<Option<Vec<(String, String)>>, String> {
     let mut out: Vec<(String, String)> = Vec::new();
     match settings.source {
+        Source::Chosen => out.extend(settings.chosen.iter().cloned()),
         Source::Window => {
             if !crate::shell::kerning_window::shows(app) {
                 return Err("show the Kerning window and select rows in it first".into());
@@ -363,6 +378,7 @@ pub fn pairs(app: &mut GlyphCraftApp, kind: Batch, settings: &Settings) -> Resul
 
 /// The command's parameters for `settings`, without `apply`.
 pub fn params(app: &mut GlyphCraftApp, kind: Batch, settings: &Settings) -> Result<Map<String, Value>, String> {
+    let words = KerningBatchWords::english();
     let mut p = Map::new();
     if !settings.master.is_empty() {
         p.insert("masters".into(), json!([settings.master]));
@@ -390,10 +406,16 @@ pub fn params(app: &mut GlyphCraftApp, kind: Batch, settings: &Settings) -> Resu
             p.insert("touching".into(), json!(settings.touching));
             p.insert("keepExisting".into(), json!(settings.keep_existing));
         }
-        Batch::Distance => number("distance", Some(settings.distance.ok_or("type the distance")?)),
+        Batch::Distance => number("distance", Some(settings.distance.ok_or_else(|| words.no_distance.as_str().to_string())?)),
         Batch::Remove => {
+            if settings.smaller_than.or(settings.exceptions_within).is_none() {
+                return Err(words.no_rule.as_str().to_string());
+            }
             number("smallerThan", settings.smaller_than);
             number("exceptionsWithin", settings.exceptions_within);
+            if settings.only_chosen {
+                p.insert("pairs".into(), json!(*settings.chosen));
+            }
             if settings.only_selected {
                 p.insert("glyphs".into(), json!(selected_glyphs(app)?));
             }
@@ -449,7 +471,7 @@ fn count_vertical(app: &mut GlyphCraftApp, choices: &[MasterChoice]) -> Vec<(Str
 }
 
 impl BatchDialog {
-    pub fn new(kind: Batch, app: &mut GlyphCraftApp) -> BatchDialog {
+    pub fn new(kind: Batch, given: Given, app: &mut GlyphCraftApp) -> BatchDialog {
         let choices: Vec<MasterChoice> = app
             .session
             .font()
@@ -461,7 +483,10 @@ impl BatchDialog {
             "vertical" if kind == Batch::Remove => "vertical",
             _ => "ltr",
         };
-        let source = if rows_selected {
+        let chosen = !given.pairs.is_empty();
+        let source = if chosen {
+            Source::Chosen
+        } else if rows_selected {
             Source::Window
         } else if app.view.font_view.selected.len() > 1 {
             Source::FontView
@@ -472,9 +497,13 @@ impl BatchDialog {
         let vertical_pairs = if kind == Batch::Vertical { count_vertical(app, &choices) } else { Vec::new() };
         let settings = Settings {
             source,
-            direction: direction.into(),
+            direction: given.direction.unwrap_or_else(|| direction.into()),
             // Vertical kerning and the rules default to every master, as their commands do.
-            master: if matches!(kind, Batch::AutoKern | Batch::Distance) { shown.unwrap_or_default() } else { String::new() },
+            master: if matches!(kind, Batch::AutoKern | Batch::Distance) { given.master.or(shown).unwrap_or_default() } else { String::new() },
+            // One who chose pairs wants new values for them.
+            keep_existing: !chosen,
+            chosen: Arc::new(given.pairs),
+            only_chosen: chosen,
             ..Settings::default()
         };
         BatchDialog {
@@ -585,13 +614,16 @@ fn check(ui: &mut Ui, label: &Label, on: &mut bool) {
 }
 
 fn pairs_part(ui: &mut Ui, words: &KerningBatchWords, s: &mut Settings) {
-    let sources = [
+    let mut sources = vec![
         Entry::new(Source::Window, words.from_window.clone()),
         Entry::new(Source::FontView, words.from_font_view.clone()),
         Entry::new(Source::Typed, words.from_typed.clone()),
         Entry::new(Source::List, words.from_list.clone()),
         Entry::new(Source::All, words.from_all.clone()),
     ];
+    if !s.chosen.is_empty() {
+        sources.insert(0, Entry::new(Source::Chosen, words.from_chosen.clone()));
+    }
     let _ = Field::new(words.pairs_from.clone()).show(ui, |ui, _| {
         Select::new(words.pairs_from.clone(), Bind::bound(&mut s.source), &sources).show(ui);
     });
@@ -646,6 +678,9 @@ fn settings_part(ui: &mut Ui, words: &KerningBatchWords, kind: Batch, s: &mut Se
                 number(ui, &words.smaller_than, &mut s.smaller_than);
                 number(ui, &words.exceptions_within, &mut s.exceptions_within);
             });
+            if !s.chosen.is_empty() {
+                check(ui, &words.only_chosen, &mut s.only_chosen);
+            }
             check(ui, &words.only_selected, &mut s.only_selected);
         }
         Batch::Vertical => {}
@@ -761,7 +796,8 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(kind) = app.view.kerning.batch.take()
         && host.get_mut::<BatchDialog>().is_none()
     {
-        host.open(BatchDialog::new(kind, app));
+        let given = std::mem::take(&mut app.view.kerning.batch_given);
+        host.open(BatchDialog::new(kind, given, app));
     }
     let Some(dialog) = host.get_mut::<BatchDialog>() else {
         app.view.kerning.batch_open = None;
@@ -855,7 +891,7 @@ mod tests {
         let mut app = app();
         app.view.font_view.selected = vec!["T".into(), "o".into()];
         let before = stored(&mut app);
-        let mut dialog = BatchDialog::new(Batch::Distance, &mut app);
+        let mut dialog = BatchDialog::new(Batch::Distance, Given::default(), &mut app);
         dialog.settings.source = Source::FontView;
         dialog.settings.distance = Some(80.0);
         assert!(!dialog.can_apply(), "nothing was previewed");
@@ -885,11 +921,38 @@ mod tests {
         assert!(!dialog.can_apply(), "the settings changed since the preview");
     }
 
+    /// Opened for pairs, a dialog changes those alone, also where they have a value; Remove Pairs says what it lacks.
+    #[test]
+    fn a_dialog_opened_for_pairs_changes_those_alone() {
+        let mut app = app();
+        let given = || Given { pairs: vec![("T".into(), "@o".into())], direction: Some("ltr".into()), master: None };
+        let mut dialog = BatchDialog::new(Batch::AutoKern, given(), &mut app);
+        assert_eq!(pairs(&mut app, Batch::AutoKern, &dialog.settings).unwrap(), named(&[("T", "@o")]));
+        assert!(!dialog.settings.keep_existing, "its value is to change");
+        dialog.settings.separation = Some(20.0);
+        dialog.preview(&mut app);
+        assert_eq!((dialog.report.as_ref().map(|r| r.count), dialog.note.as_str()), (Some(1), ""));
+
+        let mut dialog = BatchDialog::new(Batch::Remove, given(), &mut app);
+        dialog.preview(&mut app);
+        assert!(dialog.note.contains("Smaller Than") && !dialog.note.contains('`'), "{}", dialog.note);
+        dialog.settings.smaller_than = Some(500.0);
+        dialog.preview(&mut app);
+        dialog.apply(&mut app);
+        assert_eq!(stored(&mut app), vec![("A".to_string(), "V".to_string(), -100.0)]);
+
+        shell(&mut app, "dialog.autoKern", json!({"pairs": [["T", "@o"]], "direction": "ltr"}));
+        assert_eq!(app.view.kerning.batch_given.pairs.len(), 1);
+        app.sent.push(Msg::Shell(CommandRef::with_params("dialog.autoKern", json!({"pairs": ["T"]}))));
+        app.drain();
+        assert!(app.status.contains("two sides"), "{}", app.status);
+    }
+
     /// Remove Pairs shows the count before it deletes; Vertical Kerning counts the pairs it deletes.
     #[test]
     fn remove_pairs_counts_before_it_deletes() {
         let mut app = app();
-        let mut dialog = BatchDialog::new(Batch::Remove, &mut app);
+        let mut dialog = BatchDialog::new(Batch::Remove, Given::default(), &mut app);
         dialog.settings.smaller_than = Some(80.0);
         dialog.preview(&mut app);
         assert_eq!(dialog.report.as_ref().map(|r| (r.count, r.rows[0].now)), Some((1, Some(-60.0))));
@@ -898,7 +961,7 @@ mod tests {
         assert_eq!(stored(&mut app), vec![("A".to_string(), "V".to_string(), -100.0)]);
 
         app.session.execute("kerning.setPair", &json!({"left": "A", "right": "V", "value": 3, "direction": "vertical"})).unwrap();
-        let mut vertical = BatchDialog::new(Batch::Vertical, &mut app);
+        let mut vertical = BatchDialog::new(Batch::Vertical, Given::default(), &mut app);
         assert_eq!(vertical.vertical_pairs.iter().map(|(_, n)| *n).sum::<usize>(), 1);
         assert!(vertical.can_apply());
         vertical.apply(&mut app);
@@ -916,7 +979,7 @@ mod tests {
         shell(&mut app, "window.kerning", json!({"open": false}));
         app.project();
         assert!(pairs(&mut app, Batch::AutoKern, &Settings::default()).unwrap_err().contains("show the Kerning window"));
-        assert_ne!(BatchDialog::new(Batch::AutoKern, &mut app).settings.source, Source::Window);
+        assert_ne!(BatchDialog::new(Batch::AutoKern, Given::default(), &mut app).settings.source, Source::Window);
         assert_eq!(crate::shell::kerning_window::listed_master(&app), app.session.font().unwrap().masters.first().map(|m| m.id.clone()));
         shell(&mut app, "kerning.makeException", json!({"left": "T", "right": "@o"}));
         assert!(stored(&mut app).iter().any(|(l, r, _)| l == "T" && r == "c"), "into the master shown: {:?}", stored(&mut app));
