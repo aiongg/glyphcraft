@@ -55,7 +55,7 @@ pub fn font_of(drawn: &[u32], empty: &[u32]) -> Session {
     let mut font = Font::new("Test");
     font.glyphs = Default::default();
     for (i, code) in drawn.iter().chain(empty).enumerate() {
-        let name = format!("uni{code:04X}");
+        let name = if *code > 0xFFFF { format!("u{code:X}") } else { format!("uni{code:04X}") };
         font.add_glyph(&name, vec![*code], 500.0).unwrap();
         if i < drawn.len() {
             font.glyph_mut(&name).unwrap().layers[0].shapes = shapes.clone();

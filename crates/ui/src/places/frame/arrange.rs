@@ -149,6 +149,8 @@ pub struct Setup {
 pub struct Setups {
     pub last: Option<Value>,
     pub named: Vec<Setup>,
+    /// The languages chosen for each font (`Chosen::save`): they belong to the font, so a setup does not change them.
+    pub languages: Value,
 }
 
 impl Setups {

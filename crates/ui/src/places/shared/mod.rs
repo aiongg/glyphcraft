@@ -10,15 +10,19 @@
 //! | [`store`] | a letter's outline, width and sides at a weight, kept until the letter changes; [`store::View`] |
 //! | [`line`] | a line of letters with kerning: where each stands, what a point hits |
 //! | [`ink`] | filling letters, kept as meshes |
+//! | [`languages`] | the languages the person chose for each font |
 //! | [`letters`] | the list of letters of the left pane, which draws only what is in view |
+//! | [`scripts`] | the script of a letter and of a font, and the plain letters of a script |
 //! | [`words`] | real words that hold a letter or a pair, and the choice of the list they come from |
 
 pub mod doc;
 pub mod heading;
 pub mod ink;
+pub mod languages;
 pub mod letters;
 pub mod line;
 pub mod order;
+pub mod scripts;
 pub mod store;
 pub mod weights;
 pub mod words;

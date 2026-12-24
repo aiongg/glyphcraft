@@ -7,7 +7,7 @@ use super::values::Pair;
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::Kind;
-use crate::places::shared::words::Words;
+use crate::places::shared::words::{Words, made_up};
 
 /// A word as its letters, and where the first letter of the pair stands in it.
 pub struct Word {
@@ -42,11 +42,6 @@ fn own(doc: &Doc, pair: &Pair) -> Option<String> {
 fn bases(doc: &Doc, pair: &Pair) -> Option<String> {
     let base = |n: &str| doc.order.entry(n).and_then(|e| char_of(doc, &e.base));
     Some([base(&pair.0)?, base(&pair.1)?].iter().collect())
-}
-
-/// Whether no word of a language holds `text`: it stands between control letters only.
-fn made_up(list: &[String], text: &str) -> bool {
-    list.iter().all(|w| w.replace(text, "").chars().all(|c| "HOno".contains(c)))
 }
 
 impl Found {

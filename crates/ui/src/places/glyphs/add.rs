@@ -9,10 +9,11 @@ use craft::ui::runtime::env::Env;
 use egui::{Align2, Key, Rect, ScrollArea, Ui, Vec2, pos2, vec2};
 use glyphcraft_model::Font;
 
-use super::data::{Cover, MAX_FOLLOWED, MAX_WISHES, Wish};
+use super::data::{Cover, MAX_WISHES, Wish};
 use super::{Glyphs, GlyphsWords, fill};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, press_on, say};
+use crate::places::shared::languages::MAX_FOLLOWED;
 use crate::places::tokens::{Look, bold, font, gap, size};
 
 /// The width of the list of languages, a row of it, and the foot with the buttons.
@@ -118,7 +119,7 @@ impl Glyphs {
                 let on = self.known.followed().contains(&key);
                 let words = if on { words.unfollow.as_str() } else { words.follow.as_str() };
                 if kit::button(ui, words, false, true).clicked() {
-                    self.set_followed(&key, !on);
+                    self.set_followed(&key, !on, cx);
                 }
             }
             if !wanted.is_empty() {
@@ -130,7 +131,7 @@ impl Glyphs {
         });
         if add && !wanted.is_empty() {
             if let Some(key) = &adding.language {
-                self.set_followed(key, true);
+                self.set_followed(key, true, cx);
             }
             self.add_names(&wanted, "made", cx);
             close = true;
@@ -143,13 +144,13 @@ impl Glyphs {
     }
 
     /// Follows a language in the left pane, or no longer. The languages shown there become the person's choice.
-    pub(super) fn set_followed(&mut self, key: &str, on: bool) {
+    pub(super) fn set_followed(&self, key: &str, on: bool, cx: &mut PlaceCx<'_>) {
         let mut list = self.known.followed().to_vec();
         list.retain(|l| l != key);
         if on && list.len() < MAX_FOLLOWED {
             list.push(key.to_string());
         }
-        self.chosen.choose(list);
+        cx.languages.choose(list);
     }
 
     fn language_list(&self, ui: &mut Ui, rect: Rect, adding: &mut Adding, every: &[Cover], named: &[usize]) {

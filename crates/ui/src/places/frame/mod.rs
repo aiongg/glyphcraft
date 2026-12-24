@@ -41,6 +41,8 @@ use self::arrange::{Arrangement, Beside, Setups, SlotSetup};
 use super::kit::{self, Hint};
 use super::shared::doc::Doc;
 use super::shared::ink::Ink;
+use super::shared::languages::Chosen;
+use super::shared::scripts::first_letter;
 use super::shared::store::{Store, View};
 use super::tokens::{Look, font, gap, size};
 use super::{Ask, Focus, Place, PlaceCx, PlaceDef, Press, Question, def};
@@ -155,6 +157,8 @@ impl Slot {
 pub struct Places {
     pub window: Arrangement,
     pub setups: Setups,
+    /// The languages the person chose for each font.
+    pub languages: Chosen,
     /// The name of the setup last taken.
     pub setup: Option<String>,
     pub first: Slot,
@@ -206,11 +210,14 @@ impl Default for Places {
 
 impl Places {
     pub fn of(window: Arrangement, setups: Setups) -> Places {
+        let mut languages = Chosen::default();
+        languages.restore(&setups.languages);
         let mut places = Places {
             first: Slot::new(0, &window.first),
             second: window.second.as_ref().map(|s| Slot::new(1, s)),
             window,
             setups,
+            languages,
             setup: None,
             on_second: false,
             doc: None,
@@ -244,7 +251,7 @@ impl Places {
 
     /// What is kept of the window between runs: the setups and the arrangement as it is.
     pub fn stored_value(&self) -> Value {
-        Setups { last: Some(self.arrangement().write()), named: self.setups.named.clone() }.write()
+        Setups { last: Some(self.arrangement().write()), named: self.setups.named.clone(), languages: self.languages.save() }.write()
     }
 
     /// Holds the weight at a place in the row.
@@ -466,6 +473,7 @@ impl Places {
                 view,
                 focus: &mut focus,
                 ink,
+                languages: &mut self.languages,
                 active,
                 asks: &mut asks,
                 folded: &folded,
@@ -543,6 +551,8 @@ impl Places {
         if other {
             self.store = Rc::default();
         }
+        let file = app.session.active().and_then(|d| d.path.as_ref()).map(|p| p.to_string_lossy().into_owned());
+        self.languages.show(doc.id, file);
         for slot in std::iter::once(&mut self.first).chain(self.second.as_mut()) {
             if other {
                 slot.focus.weight = doc.start;
@@ -554,9 +564,7 @@ impl Places {
             }
             slot.focus.weight = slot.focus.weight.min(doc.weights.len().saturating_sub(1));
             if doc.font.glyph(&slot.focus.glyph).is_none() {
-                let first = ['n', 'H', 'o'].iter().find_map(|c| doc.letter(*c)).cloned();
-                let first = first.or_else(|| doc.order.entries.first().map(|e| Arc::clone(&e.name)));
-                slot.focus.glyph = first.unwrap_or_else(|| "".into());
+                slot.focus.glyph = first_letter(&doc).unwrap_or_else(|| "".into());
             }
         }
     }

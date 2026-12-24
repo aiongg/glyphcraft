@@ -9,12 +9,11 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Key, Layout, Rect, Response, ScrollArea, Ui, pos2, vec2};
-use glyphcraft_engine::Session;
-use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, axes};
 use serde_json::{Value, json};
 
 use super::kit::{self, Hint, say};
+use super::shared::scripts::{is_drawn, plain_script_of};
 use super::shared::store::Drawn;
 use super::tokens::{Look, bold, font, gap, size};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, inset};
@@ -88,15 +87,13 @@ struct Word {
 
 /// The first few drawn letters of `font`, each of its scripts with its share; what else is drawn when these are none.
 /// Accented letters are left out: they would fill the row with one letter.
-fn first_letters<'a>(font: &'a Font, data: &GlyphData) -> Vec<&'a Glyph> {
+fn first_letters(font: &Font) -> Vec<&Glyph> {
     let mut scripts: Vec<(&str, Vec<&Glyph>)> = Vec::new();
     let mut others: Vec<&Glyph> = Vec::new();
-    for glyph in font.glyphs.iter().filter(|g| g.layers.iter().any(|l| !l.shapes.is_empty())) {
+    for glyph in font.glyphs.iter().filter(|g| is_drawn(g)) {
         let glyph: &Glyph = glyph;
         let Some(code) = glyph.unicodes.first().copied() else { continue };
-        let script = data.unicode_script(code).filter(|s| !matches!(*s, "Common" | "Inherited" | "Unknown"));
-        let letter = char::from_u32(code).is_some_and(char::is_alphabetic) && data.canonical_decomposition(code).is_none();
-        let Some(script) = script.filter(|_| letter) else {
+        let Some(script) = char::from_u32(code).and_then(plain_script_of) else {
             if others.len() < FEW {
                 others.push(glyph);
             }
@@ -127,7 +124,7 @@ fn first_letters<'a>(font: &'a Font, data: &GlyphData) -> Vec<&'a Glyph> {
 
 impl Word {
     /// `None` while hardly anything is drawn.
-    fn of(font: &Font, data: &GlyphData) -> Option<Word> {
+    fn of(font: &Font) -> Option<Word> {
         let master = &axes::origin(font).or(font.masters.first())?.id;
         let mut width = 0.0;
         let place = |d: Drawn| {
@@ -135,7 +132,7 @@ impl Word {
             width += d.width;
             (d, at)
         };
-        let drawn = first_letters(font, data).into_iter().map(|g| Drawn::of(font, g, master)).filter(|d| d.bounds.is_some());
+        let drawn = first_letters(font).into_iter().map(|g| Drawn::of(font, g, master)).filter(|d| d.bounds.is_some());
         let letters: Vec<(Drawn, f64)> = drawn.map(place).collect();
         (!letters.is_empty()).then(|| Word { letters, width, em: f64::from(font.units_per_em.max(1)) })
     }
@@ -238,12 +235,11 @@ fn row(ui: &mut Ui, cx: &PlaceCx<'_>, words: &StartWords, nth: usize, yours: &Yo
 
 impl Start {
     /// Brings the letters in line with the open fonts.
-    fn set_words(&mut self, fonts: &[Yours], session: &Session) {
+    fn set_words(&mut self, fonts: &[Yours]) {
         let mut old = std::mem::take(&mut self.words);
         for font in fonts.iter().filter_map(|f| f.font.as_ref()) {
             let kept = old.iter().position(|(seen, _)| Arc::ptr_eq(seen, font)).map(|i| old.swap_remove(i));
-            let made = || (Arc::clone(font), session.glyph_data_without_document().ok().and_then(|data| Word::of(font, &data)));
-            self.words.push(kept.unwrap_or_else(made));
+            self.words.push(kept.unwrap_or_else(|| (Arc::clone(font), Word::of(font))));
         }
     }
 }
@@ -272,7 +268,7 @@ impl Place for Start {
         let whole = ui.max_rect();
         let fonts = fonts(cx.old_window());
         self.at = self.at.min(fonts.len().saturating_sub(1));
-        self.set_words(&fonts, &cx.old_window().session);
+        self.set_words(&fonts);
         if fonts.is_empty() {
             let at = whole.center() - vec2(0.0, 40.0);
             let title = say(ui, at, Align2::CENTER_CENTER, words.none.as_str(), bold(size::TITLE), look.text);

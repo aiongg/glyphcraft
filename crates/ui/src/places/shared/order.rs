@@ -87,6 +87,7 @@ fn kind_of(glyph: &Glyph, props: &PropsCache, accented: bool) -> Option<Kind> {
     }
     let Some(p) = props.get(glyph) else { return Some(Kind::Other) };
     let is = |prop: &glyphcraft_model::Prop, value: &str| prop.value.as_deref() == Some(value);
+    let code = glyph.unicodes.first().copied().and_then(char::from_u32);
     if is(&p.category, "Separator") {
         return None;
     }
@@ -96,16 +97,22 @@ fn kind_of(glyph: &Glyph, props: &PropsCache, accented: bool) -> Option<Kind> {
     if glyph.name.contains('.') {
         return Some(Kind::Alternate);
     }
-    let latin = ["latin", "greek", "cyrillic"].iter().any(|s| is(&p.script, s)) || p.script.value.is_none();
-    Some(match p.category.value.as_deref() {
-        Some("Letter") if is(&p.case, "upper") && latin => {
+    // The glyph data and the font say most of it; a letter newer than the data goes by its character. Phonetic letters
+    // that have no other case are neither large nor small.
+    let alone = p.case.value.is_none() && glyph.info.case.is_none();
+    let by_code = |test: fn(char) -> bool| alone && code.is_some_and(test);
+    let upper = is(&p.case, "upper") || by_code(|c| c.is_uppercase() && !c.to_lowercase().eq([c]));
+    let lower = is(&p.case, "lower") || by_code(|c| c.is_lowercase() && !c.to_uppercase().eq([c]));
+    let letter = p.category.value.is_none() && code.is_some_and(char::is_alphabetic);
+    Some(match p.category.value.as_deref().or(letter.then_some("Letter")) {
+        Some("Letter") if upper => {
             if accented {
                 Kind::UpperAccented
             } else {
                 Kind::Upper
             }
         }
-        Some("Letter") if is(&p.case, "lower") && latin => {
+        Some("Letter") if lower => {
             if accented {
                 Kind::LowerAccented
             } else {
@@ -208,4 +215,28 @@ impl Order {
 /// Plain letters go by their code point; the rest keeps the font's order.
 fn alphabet(e: &Entry, late: bool) -> u32 {
     if late { 0 } else { e.code.unwrap_or(0) }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::Kind;
+    use crate::places::shared::doc::Doc;
+    use crate::places::testing::font_of;
+
+    #[test]
+    fn letters_of_every_script_with_case_are_capitals_or_lowercase() {
+        for (text, kind) in [
+            ("AΩЖԱᲐႠᎠⰀⲀ\u{10400}\u{104B0}\u{1E900}\u{10570}", Kind::Upper),
+            ("aωжաაⴀꭰⰰⲁ\u{10428}\u{104D8}\u{1E922}\u{10597}", Kind::Lower),
+            ("กאاकあ中가ªʰ", Kind::Letter),
+        ] {
+            let codes: Vec<u32> = text.chars().map(u32::from).collect();
+            let doc = Doc::read(&mut font_of(&codes, &[]), None).unwrap();
+            for entry in &doc.order.entries {
+                assert_eq!(entry.kind, kind, "{}", entry.name);
+            }
+            assert_eq!(doc.order.entries.len(), codes.len());
+        }
+    }
 }

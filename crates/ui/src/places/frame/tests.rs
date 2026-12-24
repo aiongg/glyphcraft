@@ -170,3 +170,26 @@ fn the_font_menu_leaves_room_for_the_window_buttons_of_a_mac() {
     let menu = all["elements"].as_array().unwrap().iter().find(|e| e["id"] == json!(id)).unwrap();
     assert!(menu["rect"][0].as_f64().unwrap() >= f64::from(MacInset::default().leading), "{menu}");
 }
+
+#[test]
+fn a_font_opens_at_the_first_drawn_letter_of_its_main_script() {
+    let mut t = started();
+    for (drawn, name) in [("ABCกขคง", "uni0E01"), ("1жзБ", "uni0411")] {
+        t.app.session = crate::places::testing::font_of(&drawn.chars().map(u32::from).collect::<Vec<u32>>(), &[]);
+        t.frames(3);
+        assert_eq!(t.app.places.as_ref().unwrap().first.focus.glyph.as_ref(), name);
+    }
+}
+
+#[test]
+fn the_languages_chosen_for_a_font_outlive_the_window() {
+    let mut places = super::Places::default();
+    places.languages.show(1, Some("/a".into()));
+    places.languages.choose(vec!["thai/th".into()]);
+    let setups = super::Setups::read(&places.stored_value());
+    places.arrange(super::Arrangement::default());
+    assert_eq!(places.languages.now().map(<[String]>::len), Some(1), "another arrangement leaves them");
+    let mut again = super::Places::of(super::Arrangement::default(), setups);
+    again.languages.show(7, Some("/a".into()));
+    assert_eq!(again.languages.now(), places.languages.now());
+}
