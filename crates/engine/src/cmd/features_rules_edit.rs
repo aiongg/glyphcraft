@@ -176,7 +176,7 @@ fn own(p: &Params, entry: &Snippet, kind: EntryKind, take_over: bool) -> Result<
 // ── The check ───────────────────────────────────────────────────────────────────────────────────
 
 /// An entry whose code was edited, and where the edited rule stands in it, unless it was taken out.
-type EditedEntry = (EntryRef, Option<Range<usize>>);
+pub(super) type EditedEntry = (EntryRef, Option<Range<usize>>);
 
 /// The builds whose compile decides: the first master, and the variable font when an entry holds
 /// code that only it reads.
@@ -203,7 +203,7 @@ fn turned_on(features: &Features, entries: &[EntryRef]) -> Features {
 
 /// Compiles `next` and refuses it when the edited rule has an error, or anything else has and the
 /// stored code compiles; `says` is what the message starts with. The warnings about the edited rule come back.
-fn accept(s: &Session, p: &Params, next: &Features, edits: &[EditedEntry], says: &str) -> Result<Vec<String>> {
+pub(super) fn accept(s: &Session, p: &Params, next: &Features, edits: &[EditedEntry], says: &str) -> Result<Vec<String>> {
     let font = s.font()?;
     let cx = check_context(s)?;
     let entries: Vec<EntryRef> = edits.iter().map(|(entry, _)| *entry).collect();
@@ -284,7 +284,7 @@ fn finish(s: &mut Session, p: &Params, label: &str, mut next: Features, entry: E
     }))
 }
 
-fn store(s: &mut Session, label: &str, next: Features) -> Result<()> {
+pub(super) fn store(s: &mut Session, label: &str, next: Features) -> Result<()> {
     s.edit(label, |font| {
         font.features = Arc::new(next);
         Ok(())

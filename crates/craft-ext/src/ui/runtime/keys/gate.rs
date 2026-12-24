@@ -7,6 +7,11 @@
 //! something that may move the keyboard waits for the field, at most [`COMES`] frames, and a key that belonged to a
 //! field that is gone is dropped.
 //!
+//! A window that a command opens gets the keyboard from the window system, long after the key that asked for it. What is
+//! typed until then comes in the window behind it. The app says that one opens ([`opens_window`]); [`KeyGate`] keeps the
+//! keys back and gives them to the new window, for its field. Where no field takes them they are dropped, and so they are
+//! when the window has no keyboard after two seconds.
+//!
 //! Meant for craft-ui-contract, `src/runtime/keys/input.rs`: there the key stage itself would hold the input back, with
 //! the focus requests of the pass at hand, and no app would have to say where letters are typed on its canvas.
 
@@ -24,6 +29,12 @@ const HELD: f64 = 1.5;
 const AFTER: f64 = 1.0;
 /// Most events that wait. With more, all go on.
 const MOST: usize = 512;
+/// Frames the field of a new window has until it holds the keyboard, which is the window's already.
+const FIRST_FIELD: u64 = 12;
+/// How long a new window has until it holds the keyboard, in seconds. The app may stand still while the window is made and
+/// get all keys of that time at once, so at least [`LIMIT_PASSES`] passes of the window behind it go by as well.
+const LIMIT: f64 = 2.0;
+const LIMIT_PASSES: u32 = 6;
 
 /// What the gate knows of a pass before it begins.
 #[derive(Clone, Copy, Debug, Default)]
@@ -36,6 +47,8 @@ pub struct Now {
     pub typing: bool,
     /// Something that is no event of the window, such as an item of the Mac's menu bar, may have moved the keyboard.
     pub moved: bool,
+    /// The app opened a window since the last pass ([`opens_window`]).
+    pub opens: bool,
 }
 
 /// What the app says of the keyboard.
@@ -43,6 +56,7 @@ pub struct Now {
 struct Said {
     writes: bool,
     moved: Option<ViewportId>,
+    opens: bool,
 }
 
 fn said() -> Id {
@@ -60,6 +74,11 @@ pub fn moved(ctx: &Context) {
     ctx.data_mut(|d| d.get_temp_mut_or_default::<Said>(said()).moved = Some(window));
 }
 
+/// Says that a window of its own opens in this frame, which takes the keyboard. Call it once, before the window shows.
+pub fn opens_window(ctx: &Context) {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Said>(said()).opens = true);
+}
+
 impl Now {
     /// The pass of `viewport` that begins at `time`.
     pub fn of(ctx: &Context, viewport: ViewportId, time: Option<f64>) -> Now {
@@ -71,13 +90,17 @@ impl Now {
             if said.moved == Some(viewport) {
                 said.moved = None;
             }
+            said.opens = false;
             now
         });
+        let host = WindowHost::of(ctx);
         Now {
             frame: ctx.cumulative_frame_nr_for(viewport),
             time: time.unwrap_or(last),
-            typing: said.writes || WindowHost::of(ctx).typing(),
+            // The canvas is in the main window, and the field that has the keyboard in the window that has it.
+            typing: (said.writes && viewport == ViewportId::ROOT) || (host.key_window() == viewport && host.typing()),
             moved: said.moved == Some(viewport),
+            opens: said.opens,
         }
     }
 }
@@ -108,6 +131,8 @@ pub struct Gate {
     /// The frame of the last pass.
     frame: u64,
     waiting: VecDeque<Event>,
+    /// How many of the first in `waiting` were typed before this window had the keyboard: only a field gets them.
+    early: usize,
     opener: Option<Opener>,
     down: Vec<Down>,
     /// When the last sign went into a field, while nothing else was pressed since.
@@ -201,6 +226,12 @@ impl Gate {
             // What a key types comes right after it and shares its fate.
             let press = matches!(event, Event::Key { pressed: true, .. });
             let text = if press && matches!(queue.front(), Some(Event::Text(_))) { queue.pop_front() } else { None };
+            if self.early > 0 {
+                self.early = self.early.saturating_sub(1 + usize::from(text.is_some()));
+                if !now.typing {
+                    continue;
+                }
+            }
             if self.drops(&event, now) {
                 continue;
             }
@@ -222,6 +253,22 @@ impl Gate {
     /// Counts every key as let go, for tests that send presses alone.
     pub fn let_go(&mut self) {
         self.down.clear();
+    }
+
+    /// The window has just got the keyboard, and `early` was typed for it before.
+    fn takes_over(&mut self, early: Vec<Event>, now: Now) {
+        self.early = early.len();
+        for event in early.into_iter().rev() {
+            self.waiting.push_front(event);
+        }
+        self.opener = Some(Opener { frame: now.frame, late: now.typing, press: None });
+    }
+
+    /// Whether `event` is the key that opened a window, held on.
+    fn held_on(&self, event: &Event, now: Now) -> bool {
+        let Event::Key { key, physical_key, pressed: true, modifiers, .. } = event else { return false };
+        let opener = self.opener.and_then(|opener| opener.press) == Some((*key, *modifiers));
+        (chord(*modifiers) && opener) || self.held(physical_key.unwrap_or(*key), now).is_some()
     }
 
     fn held(&self, key: Key, now: Now) -> Option<&Down> {
@@ -246,7 +293,7 @@ impl Gate {
         }
         let since = now.frame.saturating_sub(opener.frame);
         let there = now.typing && since > u64::from(opener.late);
-        !there && since < COMES
+        !there && since < if self.early > 0 { FIRST_FIELD } else { COMES }
     }
 
     /// Whether `event` belonged to a field that is gone, or is a held key that opened one.
@@ -310,11 +357,102 @@ impl Gate {
     }
 }
 
-/// A [`Gate`] before the input of every window. It has to be added to the context before craft's runtime, which takes the
-/// keys out of the input.
+/// A window that opens, until it has the keyboard.
+#[derive(Default)]
+struct Coming {
+    since: f64,
+    /// Passes of the windows behind it.
+    passes: u32,
+    /// The windows that had their first pass since.
+    new: Vec<ViewportId>,
+    /// What was typed for it.
+    early: Vec<Event>,
+}
+
+impl Coming {
+    /// Keeps what is typed in `events` and gives the rest back. `gate` is that of the window they came in.
+    fn keep(&mut self, events: impl IntoIterator<Item = Event>, gate: &Gate, now: Now) -> Vec<Event> {
+        let mut rest = Vec::new();
+        let mut dropped = false;
+        let mut let_go = Vec::new();
+        for event in events {
+            if let Event::Key { key, pressed: false, .. } = event {
+                let_go.push(key);
+            }
+            // What a key types comes right after it and shares its fate.
+            let follows = std::mem::take(&mut dropped) && matches!(event, Event::Text(_));
+            let again = matches!(event, Event::Key { key, .. } if let_go.contains(&key));
+            if follows || (!again && gate.held_on(&event, now)) {
+                dropped = !follows;
+                continue;
+            }
+            let kept = match &event {
+                Event::Key { key: up, pressed: false, .. } => {
+                    self.early.iter().any(|event| matches!(event, Event::Key { key, pressed: true, .. } if key == up))
+                }
+                event => typed(event),
+            };
+            if !kept {
+                rest.push(event);
+            } else if self.early.len() < MOST {
+                self.early.push(event);
+            }
+        }
+        rest
+    }
+}
+
+/// A [`Gate`] before the input of every window, and what is typed while a window opens. It has to be added to the context
+/// before craft's runtime, which takes the keys out of the input.
 #[derive(Default)]
 pub struct KeyGate {
     gates: ViewportIdMap<Gate>,
+    coming: Option<Coming>,
+}
+
+impl KeyGate {
+    /// The part of `events` that goes on into the pass `now` of `window`. `focused`: the window system says that it has the
+    /// keyboard.
+    fn pass(&mut self, window: ViewportId, focused: bool, events: Vec<Event>, now: Now) -> Vec<Event> {
+        // egui counts the frames of a window that opens again from zero.
+        let new = self.gates.get(&window).is_none_or(|gate| now.frame < gate.frame);
+        if new {
+            self.gates.insert(window, Gate::default());
+        }
+        if now.opens {
+            let mut coming = Coming { since: now.time, ..self.coming.take().unwrap_or_default() };
+            (coming.passes, coming.new) = (0, Vec::new());
+            // What was typed right after the command waits for a field of the window it came in.
+            for gate in self.gates.values_mut() {
+                let waiting = std::mem::take(&mut gate.waiting);
+                gate.waiting = coming.keep(waiting, gate, now).into();
+                gate.early = 0;
+            }
+            self.coming = Some(coming);
+        }
+        let gate = self.gates.entry(window).or_default();
+        let Some(mut coming) = self.coming.take() else { return gate.pass(events, now) };
+        if new {
+            coming.new.push(window);
+        }
+        let presses = events.iter().any(|event| matches!(event, Event::PointerButton { pressed: true, .. }));
+        if coming.new.contains(&window) {
+            if focused || presses || events.iter().any(typed) {
+                gate.takes_over(coming.early, now);
+            } else {
+                self.coming = Some(coming);
+            }
+            return gate.pass(events, now);
+        }
+        coming.passes = coming.passes.saturating_add(1);
+        // A press says where the keyboard goes.
+        if presses || (now.time - coming.since > LIMIT && coming.passes > LIMIT_PASSES) {
+            return gate.pass(events, now);
+        }
+        let rest = coming.keep(events, gate, now);
+        self.coming = Some(coming);
+        gate.pass(rest, now)
+    }
 }
 
 impl egui::Plugin for KeyGate {
@@ -323,11 +461,12 @@ impl egui::Plugin for KeyGate {
     }
 
     fn input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
-        let now = Now::of(ctx, input.viewport_id, input.time);
-        let gate = self.gates.entry(input.viewport_id).or_default();
-        input.events = gate.pass(std::mem::take(&mut input.events), now);
-        if gate.waiting() {
-            ctx.request_repaint_of(input.viewport_id);
+        let window = input.viewport_id;
+        let now = Now::of(ctx, window, input.time);
+        let focused = input.viewports.get(&window).is_some_and(|info| info.focused == Some(true));
+        input.events = self.pass(window, focused, std::mem::take(&mut input.events), now);
+        if self.gates.get(&window).is_some_and(Gate::waiting) {
+            ctx.request_repaint_of(window);
         }
     }
 }
@@ -371,7 +510,7 @@ mod tests {
 
     impl Run {
         fn frame(&mut self, typing: bool, events: Vec<Event>) -> &mut Run {
-            let now = Now { frame: self.frame.into(), time: f64::from(self.frame) / 60.0, typing, moved: false };
+            let now = Now { frame: self.frame.into(), time: f64::from(self.frame) / 60.0, typing, ..Now::default() };
             self.frame += 1;
             let to = if typing { &mut self.field } else { &mut self.tools };
             for event in self.gate.pass(events, now) {
@@ -554,5 +693,114 @@ mod tests {
         let now = Now { frame: 5, moved: true, ..Now::default() };
         assert!(gate.pass(word("a"), now).is_empty());
         assert_eq!(gate.pass(Vec::new(), Now { frame: 6, typing: true, ..Now::default() }).len(), 3);
+    }
+
+    /// The gates of the main window and of one that opens, over frames of a 60th of a second.
+    #[derive(Default)]
+    struct Windows {
+        gate: KeyGate,
+        frame: u32,
+        /// The frame the new window had its first pass in.
+        since: u32,
+    }
+
+    impl Windows {
+        /// The text and the names of the other keys that go on into a pass of the main window, or of the `other` one.
+        fn pass(&mut self, other: bool, typing: bool, events: Vec<Event>) -> String {
+            self.window(other, true, typing, events)
+        }
+
+        fn window(&mut self, other: bool, focused: bool, typing: bool, events: Vec<Event>) -> String {
+            let (window, first) = if other { (ViewportId::from_hash_of("new"), self.since) } else { (ViewportId::ROOT, 0) };
+            let now = Now { frame: (self.frame - first).into(), time: f64::from(self.frame) / 60.0, typing, ..Now::default() };
+            went(self.gate.pass(window, focused, events, now))
+        }
+
+        /// The main window runs `events` with a command that opens a window, which the next pass hears of.
+        fn opens(&mut self, events: Vec<Event>) -> String {
+            let went = self.pass(false, false, events);
+            self.frame += 1;
+            self.since = self.frame;
+            let now = Now { frame: self.frame.into(), time: f64::from(self.frame) / 60.0, opens: true, ..Now::default() };
+            went + &self::went(self.gate.pass(ViewportId::ROOT, true, Vec::new(), now)) + &self.window(true, false, false, Vec::new())
+        }
+    }
+
+    fn went(events: Vec<Event>) -> String {
+        let name = |event: Event| match event {
+            Event::Text(text) => Some(text),
+            Event::Key { key, pressed: true, modifiers, .. } if !writes(key, modifiers) => Some(format!("[{}]", key.name())),
+            _ => None,
+        };
+        events.into_iter().filter_map(name).collect()
+    }
+
+    fn enter(pressed: bool) -> Event {
+        key(Key::Enter, pressed, NONE)
+    }
+
+    #[test]
+    fn what_is_typed_while_a_window_opens_is_its_fields() {
+        // The frames the window system takes to give the window the keyboard, and those its field takes after that. The
+        // same window opens twice.
+        let mut windows = Windows::default();
+        for (keyboard, field) in [(1, 0), (4, 2), (100, 5), (4, 0)] {
+            // The key of the command is held on, and the word begins in its frame.
+            let mut events = vec![enter(true), enter(false)];
+            events.extend(word("co"));
+            assert_eq!(windows.opens(events), "[Enter]", "{keyboard}, {field}");
+            for frame in 0..keyboard {
+                windows.frame += 1;
+                assert_eq!(windows.pass(false, true, if frame == 0 { word("rn") } else { Vec::new() }), "", "{keyboard}, {field}");
+                assert_eq!(windows.window(true, false, false, Vec::new()), "", "{keyboard}, {field}");
+            }
+            let mut text = String::new();
+            for frame in 0..field + 4 {
+                windows.frame += 1;
+                text += &windows.pass(true, frame >= field, if frame == 0 { word("er") } else { Vec::new() });
+            }
+            assert_eq!(text, "corner", "{keyboard}, {field}");
+            windows.frame += 200;
+            // The main window has its keys again.
+            assert_eq!(windows.pass(false, true, word("a")), "a", "{keyboard}, {field}");
+            windows.frame += 200;
+        }
+    }
+
+    #[test]
+    fn a_window_without_a_field_gets_nothing_that_was_typed_before() {
+        let mut windows = Windows::default();
+        windows.opens(vec![enter(true)]);
+        // Return is held on, and pressed again.
+        windows.frame += 1;
+        assert_eq!(windows.pass(false, false, vec![enter(true), enter(false), enter(true)]), "");
+        for _ in 0..20 {
+            windows.frame += 1;
+            assert_eq!(windows.pass(true, false, Vec::new()), "");
+        }
+        assert_eq!(windows.pass(true, false, vec![enter(false), enter(true)]), "[Enter]", "its own keys are not held up");
+    }
+
+    #[test]
+    fn a_window_that_never_gets_the_keyboard_does_not_keep_the_keys() {
+        let mut windows = Windows::default();
+        windows.opens(Vec::new());
+        // The app stood still while the window was made.
+        windows.frame += 300;
+        assert_eq!(windows.pass(false, true, word("a")), "");
+        windows.frame += 1;
+        let mut after = String::new();
+        for _ in 0..10 {
+            after += &windows.pass(false, true, word("b"));
+            windows.frame += 6;
+        }
+        assert!(after.starts_with('b') && !after.contains('a') && after.len() > 3, "{after}");
+        // A press in the main window ends it at once.
+        windows.opens(Vec::new());
+        windows.frame += 1;
+        assert_eq!(windows.pass(false, true, word("a")), "");
+        windows.pass(false, true, click());
+        windows.frame += 5;
+        assert_eq!(windows.pass(false, true, word("b")), "b");
     }
 }
