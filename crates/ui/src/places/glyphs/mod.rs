@@ -251,6 +251,8 @@ pub struct Glyphs {
     doc: Option<u64>,
     /// What was asked for in the last pass.
     seen: Option<Showing>,
+    /// Search or another place just sent the list that shows: it stays, whichever letter the window holds.
+    sent: bool,
     /// Where a new set is kept, and the path of the set that is moving to the other shelf.
     sets_in: Shelf,
     moving: Option<Vec<String>>,
@@ -291,6 +293,7 @@ impl Default for Glyphs {
             showed: false,
             doc: None,
             seen: None,
+            sent: false,
             sets_in: Shelf::default(),
             moving: None,
             own_due: OWN_DUE,
@@ -528,7 +531,7 @@ impl Glyphs {
         self.on.clear();
         self.show.find.clear();
         self.show.also.clear();
-        if !matches!(self.show.set, Set::All | Set::Kind(_) | Set::Missing) {
+        if !self.sent && !matches!(self.show.set, Set::All | Set::Kind(_) | Set::Missing) {
             self.show.set = Set::All;
         }
         self.close_rules();
@@ -574,6 +577,15 @@ impl Glyphs {
     /// Takes over what was chosen elsewhere: the letter of the window, or the selection a command made.
     fn follow(&mut self, width: f32, cx: &mut PlaceCx<'_>, words: &GlyphsWords, kinds: &LetterWords) {
         let focus = Arc::clone(&cx.focus.glyph);
+        if self.sent {
+            // The letter is taken over without leaving the list; [`Glyphs::enter_set`] goes to one the list has.
+            if focus.is_empty() {
+                self.tell(cx);
+            } else {
+                self.choose_one(&focus, cx);
+            }
+            return;
+        }
         if !self.held.is_empty() && cx.view.doc.font.glyph(&self.held).is_none() {
             // The letter was taken out: the one that stands in its place now is chosen.
             let at = self.lead_at.min(self.grid.len().saturating_sub(1));
@@ -616,10 +628,15 @@ impl Glyphs {
     /// A set, a search or rules that do not show the letter one holds choose their first.
     fn enter_set(&mut self, cx: &mut PlaceCx<'_>) {
         let now = Showing { find: self.show.find.trim().to_string(), ..self.show.clone() };
-        if self.seen.as_ref() == Some(&now) {
+        let sent = std::mem::take(&mut self.sent);
+        if self.seen.as_ref() == Some(&now) && !sent {
             return;
         }
-        let first = self.seen.replace(now).is_none();
+        let first = self.seen.replace(now).is_none() && !sent;
+        if sent {
+            // The letter held here before may be another one.
+            self.grid.reveal = None;
+        }
         if first || self.grid.place_of(&self.lead).is_some() {
             self.grid.reveal.get_or_insert_with(|| Arc::clone(&self.lead));
         } else if let Some(name) = self.grid.item(0).map(|i| Arc::clone(i.name())) {
@@ -1096,9 +1113,7 @@ impl Place for Glyphs {
         true
     }
 
-    fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
-        // A font that is new here forgets what showed before, not what it is opened with.
-        self.begin(cx);
+    fn open(&mut self, at: &Value, _: &mut PlaceCx<'_>) {
         self.showed = false;
         if !self.lead.is_empty() {
             self.grid.reveal = Some(Arc::clone(&self.lead));
@@ -1111,6 +1126,7 @@ impl Place for Glyphs {
             self.show_every();
             self.show.set = set;
             self.adding = None;
+            self.sent = true;
         }
         // Other places send lists: `{"show": {"title": "…", "names": […]}}`.
         if let Some(show) = at.get("show") {
@@ -1119,6 +1135,8 @@ impl Place for Glyphs {
             let title = show.get("title").and_then(Value::as_str).unwrap_or_default().to_string();
             self.show_every();
             self.show.set = Set::Shown(Rc::new(data::Shown { title, names }));
+            self.adding = None;
+            self.sent = true;
         }
     }
 

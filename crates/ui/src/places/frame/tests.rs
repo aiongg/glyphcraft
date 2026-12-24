@@ -481,15 +481,21 @@ fn backspace_and_the_arrows_in_a_field_leave_the_letters_alone() {
 /// Search finds a language by its own name and a set by its name, and Glyphs shows its letters.
 #[test]
 fn search_leads_to_the_letters_of_a_set_and_of_a_language() {
-    for (typed, letter) in [("Ελληνικά", "Alpha"), ("Greek Core", "Alpha"), ("Čeština", "Ccaron")] {
+    // Greek has none of the letters held before it; Czech has them, and its accented letters follow z.
+    for (typed, before, letter) in [("Ελληνικά", ["n", "h"], "Alpha"), ("Greek Core", ["n", "h"], "Alpha"), ("Čeština", ["z", "y"], "Aacute")]
+    {
         let mut t = started();
-        key(&mut t, "K", json!({"cmd": true}));
-        t.ok("ui.text", json!({"text": typed}));
-        t.frames(3);
-        key(&mut t, "Return", json!({}));
-        t.frames(4);
-        assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], json!("glyphs"), "{typed}");
-        element(&mut t, letter);
+        // The second time Glyphs shows that list already, and the window holds a letter chosen elsewhere.
+        for held in before {
+            go(&mut t, json!({"place": "space", "glyph": held}));
+            key(&mut t, "K", json!({"cmd": true}));
+            t.ok("ui.text", json!({"text": typed}));
+            t.frames(3);
+            key(&mut t, "Return", json!({}));
+            t.frames(4);
+            assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], json!("glyphs"), "{typed}");
+            element(&mut t, letter);
+        }
     }
 }
 

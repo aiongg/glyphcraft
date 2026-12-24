@@ -95,7 +95,7 @@ fn an_open_font_and_a_recent_file_are_listed_and_open() {
     t.ok("engine.execute", json!({"command": "file.close", "params": {}}));
     t.frames(3);
     click(&mut t, "Mine");
-    assert_eq!((place(&mut t), fonts(&t)), (json!("space"), 1));
+    assert_eq!((place(&mut t), fonts(&t)), (json!("edit"), 1));
     go(&mut t, json!({"place": "start"}));
     assert_eq!(place(&mut t), json!("start"), "one can look at Start with a font open");
     key(&mut t, "Enter", json!({}));
