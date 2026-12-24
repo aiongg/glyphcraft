@@ -270,7 +270,7 @@ pub fn between_new(tables: &mut [NewGroups<'_>], others: &HashMap<&str, &str>, g
                 }
             }
         }
-        crossing.bridges(&masters)?
+        crossing.bridges(&masters, &|_, _| false)?
     };
     for (nth, first, second, value) in added {
         let Some(i) = filled.get(nth).copied() else { continue };

@@ -713,10 +713,11 @@ fn an_import_of_groups_and_kerning_keeps_the_values_of_the_tables_it_leaves() {
     assert_middle(&s, Direction::Ltr, "a pair in one master only");
 }
 
-/// Y comes into N by a file, by glyphs taken from another font or put back, and by a paste, as an old glyph and as a new one.
-/// T gives it a value by itself, and D only through its old group.
+/// Y comes into N by a file, by glyphs taken from another version or put back, and by a paste, as an old glyph and as a new
+/// one. It has a pair of its own with the groups of T and of D, and in the old group that with D did not count. What another
+/// version has comes as it is there, unless the document has another pair of its own.
 #[test]
-fn a_glyph_keeps_its_own_values_when_its_group_comes_from_another_font() {
+fn a_group_from_another_version_comes_with_its_values_and_a_document_keeps_its_own() {
     let light = [("T", "@N", -70), ("@T", "Y", -30), ("D", "@O", -50), ("@D", "Y", -20), ("D", "@N", -60)];
     let bold = [("T", "@N", -75), ("@T", "Y", -35), ("D", "@O", -55), ("@D", "Y", -25), ("D", "@N", -65)];
     let with_y_in = |name: &str| {
@@ -739,14 +740,19 @@ fn a_glyph_keeps_its_own_values_when_its_group_comes_from_another_font() {
     let path = dir.join("There.glyphcraft");
     run(&mut with_y_in("N"), "file.saveAs", json!({"path": path}));
 
-    for way in ["merge", "revert", "paste over", "take", "paste special", "paste"] {
+    let ways = ["merge", "revert", "take", "paste over", "paste special", "paste"];
+    for (way, own) in ways.into_iter().flat_map(|way| [(way, false), (way, true)]) {
         let mut s = if ["revert", "take"].contains(&way) { opened() } else { with_y_in("O") };
-        // Whether Y was in the group O until then.
-        let mut from_group = true;
+        let kern = |s: &mut Session| {
+            if own {
+                run(s, "kerning.setPair", json!({"left": "@T", "right": "Y", "value": -28}));
+            }
+        };
         match way {
             "merge" => {
+                kern(&mut s);
                 let diff = run(&mut s, "document.compareWithFile", json!({"path": path, "parts": ["kerning"]}));
-                let ids: Vec<&Value> = diff["changes"].as_array().unwrap().iter().map(|c| &c["id"]).collect();
+                let ids: Vec<&Value> = diff["changes"].as_array().unwrap().iter().filter(|c| c["glyph"] == "Y").map(|c| &c["id"]).collect();
                 assert_eq!(ids.len(), 1, "{diff}");
                 run(&mut s, "document.mergeFromFile", json!({"path": path, "take": ids}));
             }
@@ -756,13 +762,14 @@ fn a_glyph_keeps_its_own_values_when_its_group_comes_from_another_font() {
                     Ok(())
                 })
                 .unwrap();
+                kern(&mut s);
                 run(&mut s, "file.revertGlyph", json!({"glyphs": ["Y"]}));
             }
             "paste over" => {
+                kern(&mut s);
                 run(&mut s, "edit.pasteSpecial", json!({"json": copied, "mode": "sameName", "parts": ["kerningGroups"]}));
             }
             "take" => {
-                from_group = false;
                 s.edit("no group N", |font| {
                     font.glyph_mut("Y")?.kern_groups.left = None;
                     font.glyph_mut("C")?.kern_groups.left = None;
@@ -770,12 +777,12 @@ fn a_glyph_keeps_its_own_values_when_its_group_comes_from_another_font() {
                 })
                 .unwrap();
                 lay(&mut s, Direction::Ltr, [&[("@T", "Y", -30), ("@D", "Y", -20)], &[("@T", "Y", -35), ("@D", "Y", -25)]]);
+                kern(&mut s);
                 let pairs = json!([{"left": "T", "right": "@N"}, {"left": "D", "right": "@N"}]);
                 run(&mut s, "document.takeFrom", json!({"pairs": pairs}));
             }
             _ => {
-                // The pairs of a glyph that is gone stay in the font and find the new one of its name.
-                from_group = false;
+                // The pairs of a glyph that is gone stay in the font, and had no part in what it was kerned like in its group.
                 run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["Y"]}));
                 lay(&mut s, Direction::Ltr, [&light, &bold]);
                 if way == "paste" {
@@ -786,18 +793,47 @@ fn a_glyph_keeps_its_own_values_when_its_group_comes_from_another_font() {
             }
         }
         assert_eq!(s.font().unwrap().glyph("Y").unwrap().kern_groups.left.as_deref(), Some("N"), "{way}");
-        let kept = |light: f64, bold: f64| [(light, Some(light)), (bold, Some(bold))];
-        assert_eq!(between(&s, Direction::Ltr, "T", "Y"), kept(-30.0, -35.0), "{way}");
-        let with_d = if from_group { [(-60.0, None), (-65.0, None)] } else { kept(-20.0, -25.0) };
-        assert_eq!(between(&s, Direction::Ltr, "D", "Y"), with_d, "{way}");
+        let kept = |value: f64| (value, Some(value));
+        let with_t = match way {
+            "paste over" => [kept(if own { -28.0 } else { -30.0 }), kept(-35.0)],
+            "merge" | "revert" | "take" if own => [kept(-28.0), (-75.0, None)],
+            _ => [(-70.0, None), (-75.0, None)],
+        };
+        assert_eq!(between(&s, Direction::Ltr, "T", "Y"), with_t, "{way}, own: {own}");
+        assert_eq!(between(&s, Direction::Ltr, "D", "Y"), [(-60.0, None), (-65.0, None)], "{way}, own: {own}");
         assert_middle(&s, Direction::Ltr, way);
     }
     let _ = std::fs::remove_dir_all(&dir);
 
+    // The copy of a glyph has the kerning of its group too.
     let mut s = with_y_in("N");
     lay(&mut s, Direction::Ltr, [&[("T", "@N", -70), ("@T", "C.x", -30)], &[]]);
     run(&mut s, "glyph.duplicateGlyph", json!({"glyphs": ["C"], "suffix": "x"}));
-    assert_eq!(between(&s, Direction::Ltr, "T", "C.x")[0], (-30.0, Some(-30.0)));
+    assert_eq!(between(&s, Direction::Ltr, "T", "C.x")[0], (-70.0, None));
+}
+
+/// The file of the bold master still has C in the group O that the last glyph of the font leaves.
+#[test]
+fn the_pairs_of_a_group_stay_in_a_master_that_has_a_glyph_in_it() {
+    let mut s = masters(&[500.0]);
+    group(&mut s, "left", &["Y"], "O");
+    group(&mut s, "left", &["C"], "N");
+    lay(&mut s, Direction::Ltr, [&[("T", "@O", -50), ("T", "D", -5)], &[("T", "@O", -60)]]);
+    let list = |names: &[&str]| Plist::Array(Array { items: names.iter().map(|n| Plist::String((*n).into())).collect(), ..Default::default() });
+    s.edit("groups of the files", |font| {
+        for (i, (o, n)) in [(["Y"].as_slice(), ["C"].as_slice()), (["Y", "C"].as_slice(), [].as_slice())].into_iter().enumerate() {
+            let mut groups = Dict::new();
+            groups.insert("public.kern2.O", list(o));
+            groups.insert("public.kern2.N", list(n));
+            Arc::make_mut(&mut font.masters)[i].extra.push(Family::Ufo, "groups.plist", Plist::Dict(groups));
+        }
+        Ok(())
+    })
+    .unwrap();
+    let out = run(&mut s, "kerning.setLeftGroup", json!({"glyphs": ["Y"], "group": "N", "deleteEmptied": true}));
+    assert_eq!(out["emptied"], json!(["O"]));
+    let kerning = &s.font().unwrap().kerning.ltr;
+    assert_eq!((kerning.get("m01", "T", "@MMK_R_O"), kerning.get("bold", "T", "@MMK_R_O")), (None, Some(-60.0)));
 }
 
 /// Every pair of the font in its stored spelling, sorted.

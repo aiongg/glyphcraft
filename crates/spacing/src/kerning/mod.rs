@@ -105,11 +105,12 @@
 //! regrouped(kerning: &MasterKerning, from: &SideGroups, to: &SideGroups, glyphs: &[&str]) -> Option<Regrouped { kerning, flattened: bool }>
 //! group_edits::deleted(entry: &MasterKerning, Regrouping, group: &str, keep: bool) -> Result<Deleted, TooMany>
 //! group_edits::joined(entry: &MasterKerning, Regrouping, &Join) -> Result<Joined, TooMany>
-//! group_edits::entered(was: &MasterKerning, entry: &MasterKerning, Regrouping, glyphs: &HashSet<&str>) -> Result<MasterKerning, TooMany>
+//! group_edits::entered(was: &MasterKerning, entry: &MasterKerning, Regrouping, glyphs: &HashSet<&str>, settled: &dyn Fn(&str, &str) -> bool) -> Result<MasterKerning, TooMany>
 //! group_edits::NewGroups::read(entry: &MasterKerning, Regrouping, own_groups: bool) -> NewGroups
 //! NewGroups::enter(&mut self, &NewGroup) -> Result<Made { pairs, exceptions }, TooMany>;  NewGroups::finish(&self, names: &HashMap<String, String>) -> MasterKerning
 //! NewGroups::is_empty(&self) -> bool;  NewGroups::names(&self, group: &str) -> bool
-//! group_edits::between_masters(table: &mut KernTable, own: &[Option<SideGroups>], shared: &SideGroups, Position, touched: &dyn Fn(&str, Option<&str>) -> bool) -> Result<Vec<usize>, TooMany>
+//! group_edits::between_masters(table: &mut KernTable, own: &[Option<SideGroups>], shared: &SideGroups, Position, touched: &dyn Fn(&str, Option<&str>) -> bool, settled: &dyn Fn(&str, &str) -> bool) -> Result<Vec<usize>, TooMany>
+//! group_edits::without_emptied(entry: &MasterKerning, Regrouping) -> MasterKerning
 //! group_edits::between_new(tables: &mut [NewGroups], others: &HashMap<&str, &str>, group: &str, members: &[&str]) -> Result<Vec<usize>, TooMany>
 //! ```
 

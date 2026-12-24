@@ -51,7 +51,7 @@ use serde_json::{Map, Value, json};
 
 use super::autospace::{default_glyphs, master_ids, opt_in};
 use super::common::master_metrics;
-use super::kerning_group_edits::keep_own_values;
+use super::kerning_group_edits::{Along, keep_own_values};
 use super::shared::{MAX_KERN_VALUE, direction as any_direction};
 use super::*;
 use crate::params::{Params, TargetKind};
@@ -1037,7 +1037,7 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
                 }
             }
             // With `replaceExisting` a new group can have the name of an old one, and with it the pairs that name it.
-            sides.iter().try_for_each(|side| keep_own_values(p.command(), font, &before, *side, &|_, _| false))
+            sides.iter().try_for_each(|side| keep_own_values(p.command(), font, &before, *side, &Along::Nothing))
         })?;
     }
     Ok(json!({"groups": groups_json, "glyphs": changed, "skipped": skipped}))

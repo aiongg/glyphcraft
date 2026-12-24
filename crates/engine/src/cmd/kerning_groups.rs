@@ -8,7 +8,7 @@ use glyphcraft_model::{Font, KernGroups};
 use glyphcraft_spacing::kerning::{GroupSide, Lock, Position, check_group_name, group_list, locks, shortcut_edit, stored_pair};
 use serde_json::{Value, json};
 
-use super::kerning_group_edits::{drop_emptied, keep_own_values};
+use super::kerning_group_edits::{Along, drop_emptied, keep_own_values};
 use super::shared::{MAX_KERN_VALUE, direction, editable_master};
 use super::*;
 use crate::params::{Params, TargetKind};
@@ -286,8 +286,8 @@ fn set_group(s: &mut Session, raw: &Value, id: &'static str, label: &str, side: 
             }
         }
         // The pairs of the groups that go tell first which values the glyphs had by themselves.
-        keep_own_values(p.command(), font, &before, side, &|_, _| false)?;
-        Ok(delete_emptied.then(|| drop_emptied(font, &before, side)))
+        keep_own_values(p.command(), font, &before, side, &Along::Nothing)?;
+        if delete_emptied { drop_emptied(p.command(), font, &before, side).map(Some) } else { Ok(None) }
     })?;
     let mut out = json!({ "glyphs": names, "side": side.name(), "group": group });
     if let (Some(emptied), Some(out)) = (emptied, out.as_object_mut()) {

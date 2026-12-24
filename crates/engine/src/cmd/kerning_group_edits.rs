@@ -23,6 +23,10 @@ use crate::EngineError;
 use crate::params::{Params, TargetKind};
 
 mod new_groups;
+mod version;
+
+use version::Beside;
+pub(super) use version::Version;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -106,6 +110,14 @@ fn put(font: &mut Font, side: GroupSide, glyphs: &[String], group: Option<&str>)
     Ok(())
 }
 
+/// The glyphs whose kerning has to be right between the masters too.
+struct Touched<'a> {
+    /// Asked as [`group_edits::between_masters`] asks for them.
+    named: &'a dyn Fn(&str, Option<&str>) -> bool,
+    /// The two glyphs, the first and the second, that need nothing for it.
+    settled: &'a dyn Fn(Direction, &str, &str) -> bool,
+}
+
 /// Gives every master's pairs in every direction that `side` faces to `edit`, with the groups that
 /// master read them with in `before` and reads them with now, and stores what it returns. The last
 /// argument tells whether the master shows these pairs: one that is linked to another does not.
@@ -118,7 +130,7 @@ fn each_table(
     font: &mut Font,
     before: &Font,
     side: GroupSide,
-    touched: Option<&dyn Fn(&str, Option<&str>) -> bool>,
+    touched: Option<Touched<'_>>,
     mut edit: impl FnMut(Direction, &MasterKerning, Regrouping<'_>, bool) -> Result<MasterKerning>,
 ) -> Result<HashMap<(Direction, String), usize>> {
     let after = font.clone();
@@ -142,12 +154,13 @@ fn each_table(
         let tables = table.0.len();
         table.0.retain(|m| !m.firsts.is_empty());
         changes |= table.0.len() != tables;
-        let Some(touched) = touched else { continue };
+        let Some(Touched { named, settled }) = &touched else { continue };
         crate::work::check()?;
         let own: Vec<Option<KernGroups>> = table.0.iter().map(|m| own_kern_groups(&after, &m.master)).collect();
         let own: Vec<Option<SideGroups<'_>>> = own.iter().map(|o| o.as_ref().map(|o| side_groups(&after, Some(o), direction))).collect();
         let shared = side_groups(&after, None, direction);
-        let counts = group_edits::between_masters(table, &own, &shared, position, touched).map_err(too_many(command))?;
+        let counts = group_edits::between_masters(table, &own, &shared, position, *named, &|first, second| settled(direction, first, second))
+            .map_err(too_many(command))?;
         changes |= counts.iter().any(|count| *count > 0);
         let counted = table.0.iter().zip(counts).filter(|(m, count)| *count > 0 && shows(&m.master));
         added.extend(counted.map(|(m, count)| ((direction, m.master.clone()), count)));
@@ -174,25 +187,28 @@ fn pairs_name(font: &Font, side: GroupSide, named: impl Fn(bool, &str) -> bool) 
     })
 }
 
+/// What came along with the groups in the same step.
+pub(super) enum Along<'a> {
+    Nothing,
+    /// Whole tables, by direction and master, whose pairs were made for the groups.
+    Tables(&'a dyn Fn(Direction, &str) -> bool),
+    /// Glyphs, groups and pairs of another version of the font.
+    Version(&'a Version<'a>),
+}
+
 /// Adds the pairs by which the glyphs that came into a group on `side` since `before` keep what pairs of their own gave
-/// them, in every master and direction. They take the value of the group where they had no such pair. A new glyph can find
-/// pairs under its name.
+/// them, in every master and direction. They take the value of the group where they had no such pair. A glyph that `before`
+/// lacks was not kerned, so it has what its group and the pairs under its name give.
 ///
 /// Called with the pairs of the same step written: a pair that is new or has another value came along with the groups and
-/// is not kept as an exception, and neither is any in the tables `replaced` says the step wrote whole.
-pub(super) fn keep_own_values(
-    command: &'static str,
-    font: &mut Font,
-    before: &Font,
-    side: GroupSide,
-    replaced: &dyn Fn(Direction, &str) -> bool,
-) -> Result<()> {
+/// is not kept as an exception. Where another version decides a value as the font now does, the value is that version's.
+pub(super) fn keep_own_values(command: &'static str, font: &mut Font, before: &Font, side: GroupSide, along: &Along<'_>) -> Result<()> {
     let after = font.clone();
     let mut entered: HashSet<&str> = HashSet::new();
     let mut groups: HashSet<&str> = HashSet::new();
     for glyph in after.glyphs.iter() {
         let Some(group) = side.of(&glyph.kern_groups) else { continue };
-        if before.glyph(&glyph.name).and_then(|was| side.of(&was.kern_groups)) != Some(group) {
+        if before.glyph(&glyph.name).is_some_and(|was| side.of(&was.kern_groups) != Some(group)) {
             entered.insert(&glyph.name);
             groups.insert(group);
         }
@@ -200,49 +216,42 @@ pub(super) fn keep_own_values(
     if entered.is_empty() || !pairs_name(&after, side, |is_group, name| !is_group && entered.contains(name)) {
         return Ok(());
     }
-    let touched = |group: &str, glyph: Option<&str>| glyph.map_or_else(|| groups.contains(group), |glyph| entered.contains(glyph));
-    each_table(command, font, before, side, Some(&touched), |direction, entry, regrouping, _| {
-        if replaced(direction, &entry.master) {
+    let beside = if let Along::Version(version) = along { Some(Beside::read(&after, version, side)) } else { None };
+    let settled = |direction: Direction, master: Option<&str>, first: &str, second: &str| {
+        beside.as_ref().is_some_and(|beside| beside.alike(direction, master, first, second))
+    };
+    let touched = Touched {
+        named: &|group, glyph| glyph.map_or_else(|| groups.contains(group), |glyph| entered.contains(glyph)),
+        settled: &|direction, first, second| settled(direction, None, first, second),
+    };
+    each_table(command, font, before, side, Some(touched), |direction, entry, regrouping, _| {
+        if let Along::Tables(whole) = along
+            && whole(direction, &entry.master)
+        {
             return Ok(entry.clone());
         }
         let none = MasterKerning { master: entry.master.clone(), firsts: Vec::new() };
         let was = direction.table(&before.kerning).0.iter().find(|m| m.master == entry.master).unwrap_or(&none);
-        group_edits::entered(was, entry, regrouping, &entered).map_err(too_many(command))
+        let settled = |first: &str, second: &str| settled(direction, Some(entry.master.as_str()), first, second);
+        group_edits::entered(was, entry, regrouping, &entered, &settled).map_err(too_many(command))
     })?;
     Ok(())
 }
 
 /// [`keep_own_values`] on every side.
-pub(super) fn keep_all_own_values(command: &'static str, font: &mut Font, before: &Font, replaced: &dyn Fn(Direction, &str) -> bool) -> Result<()> {
-    GroupSide::ALL.into_iter().try_for_each(|side| keep_own_values(command, font, before, side, replaced))
+pub(super) fn keep_all_own_values(command: &'static str, font: &mut Font, before: &Font, along: &Along<'_>) -> Result<()> {
+    GroupSide::ALL.into_iter().try_for_each(|side| keep_own_values(command, font, before, side, along))
 }
 
-/// The groups on `side` that lost their last glyph since `before`, in the order of the font; their pairs go in every master
-/// and direction.
-pub(super) fn drop_emptied(font: &mut Font, before: &Font, side: GroupSide) -> Vec<String> {
-    let there: HashSet<&str> = font.glyphs.iter().filter_map(|g| side.of(&g.kern_groups)).collect();
-    let mut seen: HashSet<&str> = HashSet::new();
-    let had = before.glyphs.iter().filter_map(|g| side.of(&g.kern_groups));
-    let emptied: Vec<String> = had.filter(|group| !there.contains(group) && seen.insert(*group)).map(str::to_string).collect();
-    drop(there);
-    let gone: HashSet<&str> = emptied.iter().map(String::as_str).collect();
-    if !gone.is_empty() && pairs_name(font, side, |is_group, name| is_group && gone.contains(name)) {
-        let kerning = Arc::make_mut(&mut font.kerning);
-        let stays = |stored: &str| side_group(stored).is_none_or(|group| !gone.contains(group));
-        for direction in Direction::ALL {
-            let table = direction.table_mut(kerning);
-            if facing(direction, Position::First) == side {
-                table.0.iter_mut().for_each(|m| m.firsts.retain(|f| stays(&f.first)));
-            } else if facing(direction, Position::Second) == side {
-                for m in &mut table.0 {
-                    m.firsts.iter_mut().for_each(|f| f.seconds.retain(|(second, _)| stays(second)));
-                    m.firsts.retain(|f| !f.seconds.is_empty());
-                }
-            }
-            table.0.retain(|m| !m.firsts.is_empty());
-        }
-    }
-    emptied
+/// The groups on `side` that lost their last glyph since `before`, in the order of the font; their pairs go in every
+/// direction and in every master that has no glyph in them either.
+pub(super) fn drop_emptied(command: &'static str, font: &mut Font, before: &Font, side: GroupSide) -> Result<Vec<String>> {
+    let emptied: Vec<String> = {
+        let mut seen: HashSet<&str> = font.glyphs.iter().filter_map(|g| side.of(&g.kern_groups)).collect();
+        before.glyphs.iter().filter_map(|g| side.of(&g.kern_groups)).filter(|group| seen.insert(*group)).map(str::to_string).collect()
+    };
+    each_table(command, font, before, side, None, |_, entry, regrouping, _| Ok(group_edits::without_emptied(entry, regrouping)))?;
+    Ok(emptied)
 }
 
 fn delete_group(s: &mut Session, v: &Value) -> Result<Value> {
@@ -341,8 +350,8 @@ fn join_groups(s: &mut Session, v: &Value) -> Result<Value> {
         let mut rows: Vec<PartnerRow> = Vec::new();
         let mut at: HashMap<(Direction, Side), usize> = HashMap::new();
         let mut exceptions: Vec<(Direction, String, usize)> = Vec::new();
-        let touched = |group: &str, _: Option<&str>| group == into;
-        let between = each_table(p.command(), font, &before, side, Some(&touched), |direction, entry, regrouping, shown| {
+        let touched = Touched { named: &|group, _| group == into, settled: &|_, _, _| false };
+        let between = each_table(p.command(), font, &before, side, Some(touched), |direction, entry, regrouping, shown| {
             let takes_from = |partner: &Side| choices.get(&(direction, partner.clone())).copied().unwrap_or(from_by_default);
             let join = Join { into, from, takes_from: &takes_from, keep_others };
             let joined = group_edits::joined(entry, regrouping, &join).map_err(too_many(p.command()))?;
