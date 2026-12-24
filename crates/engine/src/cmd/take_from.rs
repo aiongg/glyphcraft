@@ -1,0 +1,139 @@
+//! `document.takeFrom`: letters and kerning pairs of another font, or of an earlier state of this one, taken into the
+//! document as one undo step ([`crate::other_font`]).
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use glyphcraft_model::{Font, MAX_GLYPHS};
+use glyphcraft_spacing::kerning::Side;
+use serde_json::{Value, json};
+
+use super::common::{locked_entry, report_locked};
+use super::shared::{direction, editable_master};
+use super::*;
+use crate::other_font::{KernPair, Matched, at_units_per_em};
+use crate::params::Params;
+
+/// Most pairs one call takes.
+const MAX_PAIRS: usize = 100_000;
+
+const LETTERS: &str = "Take Letters from Another Version";
+const KERNING: &str = "Take Kerning from Another Version";
+const BOTH: &str = "Take from Another Version";
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![
+        cmd!(
+            "document.takeFrom",
+            "Take from Another Version",
+            [],
+            None,
+            "{path?: path, version?: string, glyphs?: [name], parts?: bool (default true), pairs?: [{left: glyph name or \"@group\", right: glyph name or \"@group\", direction?: \"ltr\"|\"rtl\"|\"vertical\" (default \"ltr\")}], master?: master id (default: every master both fonts have)} take glyphs and kerning pairs over from another font into the active document, as one undo step. The other font is the file at path (a source or a compiled font), the version of this document file.listVersions named, or, with neither, the document as it was last saved or opened; it is only read, and brought to the document's units per em. glyphs: names as the other font has them; a glyph goes to the one of the same name here, else to the one with its character, and one the document lacks is added after the glyph it followed. parts: the glyphs they are made of come along where they differ or are missing. Components that do not stand where automatic alignment would put them stay in place; the glyphs built from a taken one follow it. pairs: sides as the document names them, in logical order as in kerning.setPair; a pair gets the value it has there, or is removed where it has none, and a group no glyph has here goes back to the glyphs that had it. master: only at this master of the document; a glyph that is added gets every master. From a version or the saved document, taking a glyph at every master brings back its metrics keys and other layers too. A locked glyph stays as it is and is listed. The reply names the glyphs taken, the parts that came along, those of both the document lacked, and how many pairs changed. Refused, and nothing changes: no glyphs and no pairs, a glyph the other font lacks, a pair neither font has, a pair for a glyph the document lacks, a master without a counterpart → {glyphs: [name], parts: [name], added: [name], pairs: number, skipped?: [{glyph, reason}]}",
+            has_doc,
+            take_from
+        )
+        .files(const { &[FileParam::read("path")] }),
+    ]
+}
+
+/// The file of the version `id` of a document.
+#[cfg(not(target_arch = "wasm32"))]
+fn version_file(s: &Session, p: &Params, id: &str) -> Result<PathBuf> {
+    let dir = s.versions_dir_any().ok_or_else(|| p.bad("this session keeps no versions"))?;
+    crate::versions::path_of(dir, id).map_err(|e| p.bad(e))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn version_file(_: &Session, _: &Params, _: &str) -> Result<PathBuf> {
+    Err(crate::EngineError::Unsupported("versions of a file on disk in the browser".into()))
+}
+
+/// The other font, and whether it is the document's own at another time.
+fn other(s: &Session, p: &Params) -> Result<(Arc<Font>, bool)> {
+    let doc = s.doc()?;
+    let units = doc.font.units_per_em;
+    match (p.opt_str("path")?, p.opt_str("version")?) {
+        (Some(_), Some(_)) => Err(p.bad("give `path` or `version`, not both")),
+        (Some(path), None) => Ok((s.other_font(Path::new(path), units)?.font, false)),
+        (None, Some(id)) => Ok((s.other_font(&version_file(s, p, id)?, units)?.font, true)),
+        (None, None) => Ok((at_units_per_em(Arc::clone(&doc.saved), units)?.0, true)),
+    }
+}
+
+/// `glyphs`: names of `then`, each once.
+fn glyphs<'p>(p: &Params<'p>, then: &Font) -> Result<Vec<&'p str>> {
+    let mut names = p.opt_strings("glyphs")?.unwrap_or_default();
+    if names.len() > MAX_GLYPHS {
+        return Err(p.bad(format!("`glyphs` holds {} names; at most {MAX_GLYPHS} are allowed", names.len())));
+    }
+    if let Some(name) = names.iter().find(|n| then.glyph(n).is_none()) {
+        return Err(p.bad(format!("`glyphs`: the other font has no glyph `{name}`")));
+    }
+    let mut seen = HashSet::new();
+    names.retain(|n| seen.insert(*n));
+    Ok(names)
+}
+
+/// `pairs`, each once. Which of them there are is known by their names alone, so a group may have any name a file gave it.
+fn pairs(p: &Params) -> Result<Vec<KernPair>> {
+    let list = p.opt_array("pairs")?.map(Vec::as_slice).unwrap_or_default();
+    if list.len() > MAX_PAIRS {
+        return Err(p.bad(format!("`pairs` holds {} pairs; at most {MAX_PAIRS} are allowed", list.len())));
+    }
+    let mut seen = HashSet::new();
+    let mut out = Vec::with_capacity(list.len());
+    for item in list {
+        let one = Params::new("document.takeFrom", item)?;
+        let side = |key: &str| -> Result<Side> {
+            let text = one.str(key)?;
+            Ok(text.strip_prefix('@').map_or_else(|| Side::Glyph(text.to_string()), |group| Side::Group(group.to_string())))
+        };
+        let pair = KernPair { direction: direction(&one)?, first: side("left")?, second: side("right")? };
+        if seen.insert(pair.clone()) {
+            out.push(pair);
+        }
+    }
+    Ok(out)
+}
+
+fn take_from(s: &mut Session, p: &Value) -> Result<Value> {
+    let p = Params::new("document.takeFrom", p)?;
+    let now = Arc::clone(&s.doc()?.font);
+    let pairs = pairs(&p)?;
+    let only = match p.opt_str("master")? {
+        Some(_) if !pairs.is_empty() => Some(editable_master(&p, &now)?),
+        Some(id) => Some(now.master(id).map(|m| m.id.clone()).map_err(|_| p.bad(format!("the font has no master `{id}`")))?),
+        None => None,
+    };
+    let with_parts = p.bool_or("parts", true)?;
+    let (then, kin) = other(s, &p)?;
+    let glyphs = glyphs(&p, &then)?;
+    if glyphs.is_empty() && pairs.is_empty() {
+        return Err(p.bad("name the glyphs or the pairs to take, in `glyphs` or `pairs`"));
+    }
+    let matched = Matched::of(&now, &then);
+    if let Some(id) = &only
+        && !matched.masters.iter().any(|(here, _)| here == id)
+    {
+        return Err(p.bad(format!("the other font has no master that goes with `{id}`")));
+    }
+    let plan = matched.plan(glyphs.iter().copied(), with_parts);
+    let added = matched.added(&plan);
+    let writes = matched.pairs(&pairs, only.as_deref(), &added).map_err(|e| p.bad(e))?;
+    let label = match (plan.letters.is_empty(), writes.changed == 0) {
+        (false, true) => LETTERS,
+        (true, _) => KERNING,
+        (false, false) => BOTH,
+    };
+    let hints = s.edit(label, |font| {
+        let hints = matched.take(font, &plan, only.as_deref(), kin);
+        writes.write(font);
+        Ok(hints)
+    })?;
+    s.hints_renumbered(hints);
+    let here = |names: &[String]| -> Vec<String> { names.iter().map(|n| matched.name_here(n).to_string()).collect() };
+    let mut reply = json!({"glyphs": here(&plan.letters), "parts": here(&plan.along), "added": added, "pairs": writes.changed});
+    report_locked(&mut reply, plan.locked.iter().chain(&plan.locked_parts).map(|n| locked_entry(n)).collect());
+    Ok(reply)
+}

@@ -2,13 +2,13 @@
 //! and taking single things back.
 //!
 //! At the left what the font is compared with; the middle shows the letters that differ, a text in both, the pairs, or
-//! names and rules; the right pane tells of the one that is held and takes it back. The other font is only read.
+//! names and rules; the right pane tells of the one that is held and takes it back, with the command
+//! `document.takeFrom`. The other font is only read.
 //!
 //! | Module | Holds |
 //! |---|---|
 //! | [`found`] | what differs, over all letters, pairs, names and rules |
 //! | [`other`] | the other font: reading it, and letters laid over each other |
-//! | [`take`] | taking letters and pairs back, and what comes along |
 //! | [`grid`] | the letters that differ |
 //! | [`kerning`] | the pairs that differ |
 //! | [`lines`] | a text set in both fonts |
@@ -22,9 +22,7 @@ pub mod lines;
 pub mod more;
 pub mod other;
 pub mod pane;
-pub mod take;
 
-use std::collections::HashSet;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -34,12 +32,13 @@ use craft::host::{PickId, PickRequest, Picked};
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Key, Layout, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_engine::Session;
+use glyphcraft_engine::other_font::{Matched, Plan};
 use glyphcraft_model::Font;
-use serde_json::{Value, json};
+use glyphcraft_spacing::kerning::Side;
+use serde_json::{Map, Value, json};
 
 use self::found::{Dir, Found, Kind, Letter, Pair};
 use self::other::{Compared, Other, Overs, With};
-use self::take::{Places, Plan};
 use super::kit::{self, Hint, say};
 use super::release::work::{Desk, Running};
 use super::shared::store::View;
@@ -123,7 +122,6 @@ craft::ui::words! {
         take_letter: "glyphcraftCompare.takeLetter" = "Take this letter";
         only: template "glyphcraftCompare.only" = "Only at {weight}";
         locked: "glyphcraftCompare.locked" = "This letter is locked and stays as it is.";
-        locked_many: template "glyphcraftCompare.lockedMany" = "Locked, stay as they are: {n}";
         along: "glyphcraftCompare.along" = "Comes along";
         along_note: "glyphcraftCompare.alongNote" = "The letters it is made of differ too.";
         follow: "glyphcraftCompare.follow" = "Changes with it";
@@ -156,9 +154,6 @@ craft::ui::words! {
         same_more: "glyphcraftCompare.sameMore" = "Names, heights, styles and rules are the same";
         in_release: "glyphcraftCompare.inRelease" = "Names in Release";
         in_features: "glyphcraftCompare.inFeatures" = "Open Features";
-        // Undo.
-        undo_letters: "glyphcraftCompare.undoLetters" = "Take Letters from Another Version";
-        undo_pairs: "glyphcraftCompare.undoPairs" = "Take Kerning from Another Version";
         // Keys.
         key_walk: "glyphcraftCompare.keyWalk" = "next difference";
         key_peek: "glyphcraftCompare.keyPeek" = "hold: only the other one";
@@ -281,6 +276,14 @@ struct Answer {
     other: Other,
     /// The groups of letters, as ranges of [`Found::letters`].
     groups: Vec<(Kind, Range<usize>)>,
+}
+
+impl Answer {
+    /// What the font calls the letter the other one calls `there`.
+    fn name_here(&self, there: &str) -> String {
+        let letter = self.found.letters.iter().find(|l| l.here && l.there.as_deref() == Some(there));
+        letter.map_or(there, |l| &*l.name).to_string()
+    }
 }
 
 /// A comparison under way.
@@ -625,8 +628,8 @@ impl Compare {
         {
             return Some(Rc::clone(plan));
         }
-        let plan = take::plan(&cx.view.doc.font, &answer.other.read.font, &answer.found, &Places::of(&answer.found), &[i]);
-        let plan = Rc::new(plan);
+        let there = answer.found.letters.get(i)?.there.clone();
+        let plan = Rc::new(Matched::of(&cx.view.doc.font, &answer.other.read.font).plan(there.as_deref(), true));
         self.planned = Some((answer.serial, i, Rc::clone(&plan)));
         Some(plan)
     }
@@ -663,7 +666,7 @@ impl Compare {
     }
 
     /// Takes back the next thing that was asked for, as one undo step.
-    fn grant(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, words: &CompareWords) {
+    fn grant(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         if self.wishes.is_empty() {
             return;
         }
@@ -682,44 +685,40 @@ impl Compare {
         }
         let wish = self.wishes.remove(0);
         let Some(answer) = &self.answer else { return };
-        let found = &answer.found;
-        let then = Arc::clone(&answer.other.read.font);
-        let done = match &wish {
+        let mut params = Map::new();
+        match &answer.of.with {
+            With::Saved => {}
+            With::Version { id, .. } => {
+                params.insert("version".into(), json!(id));
+            }
+            With::File(path) => {
+                params.insert("path".into(), json!(path.to_string_lossy()));
+            }
+        }
+        let only = match wish {
             Wish::Letters { there, only } => {
-                let places = Places::of(found);
-                let chosen: Vec<usize> = there.iter().filter_map(|n| places.there(n)).collect();
-                let plan = take::plan(&cx.view.doc.font, &then, found, &places, &chosen);
-                if plan.locked > 0 {
-                    cx.say(words.locked_many.fill(&[("n", plan.locked.to_string().as_str())]));
-                }
-                if plan.letters.is_empty() {
-                    return;
-                }
-                let kin = answer.of.with.kin();
-                cx.old_window().session.edit(words.undo_letters.as_str(), |f| {
-                    take::letters(f, &then, found, &plan, only.as_deref(), kin);
-                    Ok(())
-                })
+                let names: Vec<&str> = there.iter().map(|n| &**n).collect();
+                params.insert("glyphs".into(), json!(names));
+                only
             }
             Wish::Pairs { pairs, only } => {
-                let asked: HashSet<(Dir, &str, &str)> = pairs.iter().map(|(dir, a, b)| (*dir, a.as_str(), b.as_str())).collect();
-                let chosen: Vec<&Pair> = found.pairs.iter().filter(|p| asked.contains(&(p.dir, p.first.as_str(), p.second.as_str()))).collect();
-                if chosen.is_empty() {
-                    return;
-                }
-                cx.old_window().session.edit(words.undo_pairs.as_str(), |f| {
-                    take::pairs(f, &then, &chosen, only.as_deref());
-                    Ok(())
-                })
+                let named = |(dir, first, second): &PairKey| {
+                    let side = |raw: &str| Side::from_stored(raw).command();
+                    json!({ "left": side(first), "right": side(second), "direction": dir.direction().name() })
+                };
+                let pairs: Vec<Value> = pairs.iter().map(named).collect();
+                params.insert("pairs".into(), Value::Array(pairs));
+                only
             }
         };
-        match done {
-            Ok(()) => {
-                cx.old_window().view_changed();
-                self.hurry = true;
-            }
-            Err(error) => cx.say(error.to_string()),
+        if let Some(master) = only {
+            params.insert("master".into(), json!(master));
         }
+        if let Some(file) = &answer.other.read.file {
+            cx.old_window().session.lend_font(file);
+        }
+        cx.ask("take", "document.takeFrom", Value::Object(params));
+        self.hurry = true;
     }
 
     /// Goes back to the whole font as it was.
@@ -923,7 +922,7 @@ impl Place for Compare {
         self.peek = here && cx.active && matches!(self.page, Page::Letters | Page::Text) && ui.input(|i| i.key_down(Key::Space));
         self.poll(cx, &words);
         self.keep(ui, cx);
-        self.grant(ui, cx, &words);
+        self.grant(ui, cx);
         self.follow(cx);
         self.overs.begin();
         let failed = self.job.is_none() && self.failed.is_some() && !self.fresh(cx);

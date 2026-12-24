@@ -7,10 +7,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::behavior::kurbo::{BezPath, Shape as _};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::other_font::{OtherFont, at_units_per_em};
 use glyphcraft_engine::pathops::{BoolOp, binary};
-use glyphcraft_engine::{Session, io};
 use glyphcraft_model::Font;
-use serde_json::json;
 
 use super::found::{Found, compare};
 use crate::places::release::work::Desk;
@@ -53,6 +53,8 @@ pub struct Read {
     pub font: Arc<Font>,
     /// The units per em it had, when it was brought to those of the open font.
     pub scaled: Option<u16>,
+    /// The file it is from, which a command that takes from it need not read again.
+    pub file: Option<OtherFont>,
 }
 
 /// What a job gives.
@@ -62,16 +64,8 @@ pub struct Compared {
 }
 
 fn load(with: &With, path: &Path, em: u16) -> Result<Read, String> {
-    let (font, _) = io::open(path, None).map_err(|e| e.to_string())?;
-    let had = font.units_per_em;
-    if had == em {
-        return Ok(Read { with: with.clone(), font: Arc::new(font), scaled: None });
-    }
-    let mut session = Session::new();
-    session.add_document(font, None).map_err(|e| e.to_string())?;
-    session.execute("font.info.scaleToUnitsPerEm", &json!({ "unitsPerEm": em })).map_err(|e| e.to_string())?;
-    let font = session.doc().map(|d| Arc::clone(&d.font)).map_err(|e| e.to_string())?;
-    Ok(Read { with: with.clone(), font, scaled: Some(had) })
+    let file = OtherFont::read(path, em).map_err(|e| e.to_string())?;
+    Ok(Read { with: with.clone(), font: Arc::clone(&file.font), scaled: file.scaled, file: Some(file) })
 }
 
 /// Reads the other font, unless `read` is it, and compares. The error is empty when it was stopped.
@@ -79,7 +73,10 @@ pub fn work(now: &Font, with: &With, saved: &Arc<Font>, read: Option<Read>, desk
     desk.begin(0, 1);
     let read = match (read, with) {
         (Some(read), _) => read,
-        (None, With::Saved) => Read { with: With::Saved, font: Arc::clone(saved), scaled: None },
+        (None, With::Saved) => {
+            let (font, scaled) = at_units_per_em(Arc::clone(saved), now.units_per_em).map_err(|e| e.to_string())?;
+            Read { with: With::Saved, font, scaled, file: None }
+        }
         (None, With::Version { file: path, .. } | With::File(path)) => load(with, path, now.units_per_em)?,
     };
     let goes = |done: usize, total: usize| {

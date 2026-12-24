@@ -8,12 +8,14 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Color32, Layout, Painter, Rect, Ui, pos2, vec2};
+use glyphcraft_engine::other_font::regrouped;
 use glyphcraft_model::{Font, side_group};
+use glyphcraft_spacing::kerning::{Position, Side, facing, members};
 use serde_json::json;
 
 use super::found::{Dir, Pair};
 use super::grid::link;
-use super::{Answer, Compare, CompareWords, Wish, key_of, take};
+use super::{Answer, Compare, CompareWords, Wish, key_of};
 use crate::places::kit::{self, number, press_on, say};
 use crate::places::release::parts::{line, main_button, note};
 use crate::places::shared::store::{Drawn, View};
@@ -45,7 +47,7 @@ struct Shown {
 /// What sides show by, looked up once for each answer.
 #[derive(Default)]
 pub struct Sides {
-    kept: RefCell<HashMap<String, Rc<Shown>>>,
+    kept: RefCell<HashMap<(Dir, Position, String), Rc<Shown>>>,
 }
 
 impl Sides {
@@ -53,16 +55,53 @@ impl Sides {
         self.kept.get_mut().clear();
     }
 
-    fn of(&self, answer: &Answer, side: &str) -> Rc<Shown> {
-        if let Some(shown) = self.kept.borrow().get(side) {
+    fn of(&self, answer: &Answer, pair: &Pair, position: Position) -> Rc<Shown> {
+        let side = at(pair, position);
+        let key = (pair.dir, position, side.to_string());
+        if let Some(shown) = self.kept.borrow().get(&key) {
             return Rc::clone(shown);
         }
-        let (here, there) = (take::members(&answer.of.font, side), take::members(&answer.other.doc.font, side));
-        let back = if here.is_empty() { take::regrouped(&answer.of.font, &answer.other.doc.font, side) } else { Vec::new() };
-        let shown = Rc::new(Shown { count: here.len(), here: here.into_iter().next(), there: there.into_iter().next(), back });
-        self.kept.borrow_mut().insert(side.to_string(), Rc::clone(&shown));
+        let (now, then) = (&answer.of.font, &answer.other.doc.font);
+        let shown = Rc::new(match Side::from_stored(side) {
+            Side::Glyph(name) => {
+                let of = |font: &Font| font.glyph(&name).map(|g| Arc::from(g.name.as_str()));
+                Shown { count: usize::from(now.glyph(&name).is_some()), here: of(now), there: of(then), back: Vec::new() }
+            }
+            Side::Group(group) => {
+                let facing = facing(pair.dir.direction(), position);
+                let (here, there) = (members(now, facing, &group), members(then, facing, &group));
+                let back = regrouped(now, then, facing, &group, |name| answer.name_here(name));
+                Shown {
+                    count: here.len(),
+                    here: here.first().map(|n| Arc::from(*n)),
+                    there: there.first().map(|n| Arc::from(*n)),
+                    back: back.iter().map(|n| Arc::from(n.as_str())).collect(),
+                }
+            }
+        });
+        self.kept.borrow_mut().insert(key, Rc::clone(&shown));
         shown
     }
+}
+
+/// The first or the second side of `pair`, as it is spelled there.
+fn at(pair: &Pair, position: Position) -> &str {
+    match position {
+        Position::First => &pair.first,
+        Position::Second => &pair.second,
+    }
+}
+
+/// The value `pair` has at the drawing `master` of `font`.
+fn drawn_value(font: &Font, pair: &Pair, master: &str) -> Option<f64> {
+    // Groups by any spelling, as this runs for every pair that shows.
+    let is = |raw: &str, side: &str| match (side_group(raw), side_group(side)) {
+        (None, None) => raw == side,
+        (a, b) => a == b,
+    };
+    let firsts = pair.dir.table(font).0.iter().filter(|m| m.master == master).flat_map(|m| &m.firsts);
+    let mut found = firsts.filter(|f| is(&f.first, &pair.first)).flat_map(|f| &f.seconds);
+    found.find(|(second, _)| is(second, &pair.second)).map(|(_, value)| *value)
 }
 
 /// A number with its sign; a kerning of nothing has none.
@@ -74,7 +113,7 @@ pub(super) fn signed(value: f64) -> String {
 fn value(font: &Font, pair: &Pair, weight: &Weight) -> Option<f64> {
     let mut sum = None;
     for (master, part) in &weight.blend {
-        if let Some(v) = take::value(font, pair, master) {
+        if let Some(v) = drawn_value(font, pair, master) {
             sum = Some(sum.unwrap_or(0.0) + v * part);
         }
     }
@@ -116,7 +155,7 @@ impl Kerned {
 impl Compare {
     /// The pair as it is in the other font and in this one, at the weight of `view`, with its values.
     fn both_pairs(&self, answer: &Answer, view: &View, pair: &Pair) -> [(Kerned, Option<f64>); 2] {
-        let (first, second) = (self.sides.of(answer, &pair.first), self.sides.of(answer, &pair.second));
+        let (first, second) = (self.sides.of(answer, pair, Position::First), self.sides.of(answer, pair, Position::Second));
         let weight = view.weight();
         let there = weight.and_then(|w| answer.other.weight(w, &answer.found.masters));
         let then = {
@@ -133,14 +172,16 @@ impl Compare {
     }
 
     /// What a side is called: its letter, or a letter of its group and how many more that has.
-    fn side_name(&self, answer: &Answer, cx: &PlaceCx<'_>, side: &str, words: &CompareWords) -> String {
-        let shown = self.sides.of(answer, side);
+    fn side_name(&self, answer: &Answer, cx: &PlaceCx<'_>, pair: &Pair, position: Position, words: &CompareWords) -> String {
+        let shown = self.sides.of(answer, pair, position);
         let call = |name: &Arc<str>| cx.view.doc.show(name);
-        match (side_group(side), &shown.here) {
-            (None, _) => cx.view.doc.show(side),
-            (Some(_), Some(letter)) if shown.count == 1 => call(letter),
-            (Some(_), Some(letter)) => words.group_of.fill(&[("letter", call(letter).as_str()), ("n", (shown.count - 1).to_string().as_str())]),
-            (Some(group), None) => words.empty_group.fill(&[("name", group)]),
+        match (Side::from_stored(at(pair, position)), &shown.here) {
+            (Side::Glyph(name), _) => cx.view.doc.show(&name),
+            (Side::Group(_), Some(letter)) if shown.count == 1 => call(letter),
+            (Side::Group(_), Some(letter)) => {
+                words.group_of.fill(&[("letter", call(letter).as_str()), ("n", (shown.count - 1).to_string().as_str())])
+            }
+            (Side::Group(group), None) => words.empty_group.fill(&[("name", group.as_str())]),
         }
     }
 
@@ -148,7 +189,7 @@ impl Compare {
     pub(super) fn pair_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
         let held = self.answer.as_ref().and_then(|a| Some((a, a.found.pairs.get(self.pair)?)));
         let Some((answer, pair)) = held else { return vec![Arc::clone(&cx.focus.glyph)] };
-        let (first, second) = (self.sides.of(answer, &pair.first), self.sides.of(answer, &pair.second));
+        let (first, second) = (self.sides.of(answer, pair, Position::First), self.sides.of(answer, pair, Position::Second));
         let mut out: Vec<Arc<str>> = [&first.here, &second.here].into_iter().flatten().cloned().collect();
         if pair.dir == Dir::Rtl {
             out.reverse();
@@ -214,7 +255,8 @@ impl Compare {
                 for (i, pair) in pairs.iter().enumerate().skip(first).take(count) {
                     let rect = Rect::from_min_size(pos2(room.left() + gap::S, origin.y + i as f32 * ROW), vec2(room.width() - 2.0 * gap::S, ROW));
                     let on = i == self.pair;
-                    let name = format!("{}  {}", self.side_name(answer, cx, &pair.first, words), self.side_name(answer, cx, &pair.second, words));
+                    let called = |position: Position| self.side_name(answer, cx, pair, position, words);
+                    let name = format!("{}  {}", called(Position::First), called(Position::Second));
                     let response = press_on(ui, rect, ui.scope_id().with(("pair", i)), &name, true, on);
                     if on || response.hovered() {
                         ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
@@ -266,9 +308,9 @@ impl Compare {
                 kerned.draw(&painter, cx, pos2(x, rect.top() + LARGE + gap::S), scale, look.ink);
                 say(ui, pos2(x, rect.bottom() - 6.0), Align2::CENTER_CENTER, name, font(size::CAPTION), look.quiet);
             }
-            for side in [&pair.first, &pair.second] {
+            for position in [Position::First, Position::Second] {
                 let rect = ui.allocate_space(vec2(ui.available_width(), 22.0)).1;
-                let name = self.side_name(answer, cx, side, &words);
+                let name = self.side_name(answer, cx, pair, position, &words);
                 kit::lay_line(ui, rect.left_center(), &name, bold(size::TEXT), look.text, rect.width());
             }
             ui.add_space(gap::M);
@@ -285,8 +327,8 @@ impl Compare {
                     only = Some(id.clone());
                 }
             }
-            for side in [&pair.first, &pair.second] {
-                let shown = self.sides.of(answer, side);
+            for position in [Position::First, Position::Second] {
+                let shown = self.sides.of(answer, pair, position);
                 let back = &shown.back;
                 if !back.is_empty() {
                     let mut names: Vec<String> = back.iter().take(NAMED).map(|n| cx.view.doc.show(n)).collect();
@@ -303,7 +345,7 @@ impl Compare {
             let show = |v: Option<f64>| v.map_or_else(|| words.no_value.as_str().to_string(), signed);
             for (here, there) in &answer.found.masters {
                 let Ok(master) = font.master(here) else { continue };
-                let (then, now) = (take::value(&answer.other.doc.font, pair, there), take::value(font, pair, here));
+                let (then, now) = (drawn_value(&answer.other.doc.font, pair, there), drawn_value(font, pair, here));
                 let text = if then == now { show(now) } else { format!("{} \u{2192} {}", show(then), show(now)) };
                 line(ui, font.master_name(master), &text);
             }
@@ -322,7 +364,7 @@ impl Compare {
     pub(super) fn open_in_kern(&self, cx: &mut PlaceCx<'_>) {
         let Some(answer) = &self.answer else { return };
         let Some(pair) = answer.found.pairs.get(self.pair) else { return };
-        let (first, second) = (self.sides.of(answer, &pair.first), self.sides.of(answer, &pair.second));
+        let (first, second) = (self.sides.of(answer, pair, Position::First), self.sides.of(answer, pair, Position::Second));
         if let (Some(first), Some(second)) = (&first.here, &second.here) {
             cx.go(crate::places::kern::DEF.id, json!({ "pair": [&**first, &**second] }));
         }

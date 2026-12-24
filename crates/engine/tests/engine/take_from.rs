@@ -1,0 +1,306 @@
+//! `document.takeFrom`: letters and pairs of another font, or of the document as it was, taken into it as one undo
+//! step, with everything that follows a change made by a command.
+// Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::path::{Path as FilePath, PathBuf};
+use std::sync::Arc;
+
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Alignment, Anchor, Axis, Component, Font, Glyph, GlyphTable, KernGroups, Kerning, Layer, Master, Path, Shape};
+use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
+use glyphcraft_testkit::temp_dir;
+use serde_json::{Value, json};
+
+const MASTERS: [&str; 2] = ["light", "bold"];
+
+fn run(s: &mut Session, id: &str, p: Value) -> Value {
+    s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
+}
+
+fn glyph(name: &str, code: Option<u32>, layer: impl Fn(&str, f64) -> Layer) -> Arc<Glyph> {
+    let mut glyph = Glyph::new(name);
+    glyph.unicodes.extend(code);
+    glyph.layers = MASTERS.iter().zip([0.0, 40.0]).map(|(id, more)| layer(id, more)).collect();
+    Arc::new(glyph)
+}
+
+/// n, o and z; `odieresis` built from o and a mark that stands on its anchor; `ohand` with an o placed by hand; the
+/// group `o` kerned with n.
+fn font() -> Font {
+    let drawn =
+        |id: &str, width: f64, from: f64, to: f64| Layer { shapes: vec![Shape::Path(Path::rect(from, 0.0, to, 500.0))], ..Layer::new(id, width) };
+    let mut f = Font::new("Take");
+    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    let master = |id: &str, at: f64| Master { id: id.into(), name: id.to_uppercase(), location: vec![at], ..Master::default() };
+    f.masters = Arc::new(vec![master("light", 300.0), master("bold", 700.0)]);
+    let mut o = glyph("o", Some(0x6F), |id, more| Layer {
+        anchors: vec![Anchor::new("top", 240.0 + more / 2.0, 500.0)],
+        ..drawn(id, 480.0 + more, 40.0, 440.0 + more)
+    });
+    Arc::make_mut(&mut o).kern_groups = KernGroups { left: Some("o".into()), right: Some("o".into()), ..KernGroups::default() };
+    let mark = |id: &str, _: f64| Layer {
+        shapes: vec![Shape::Path(Path::rect(-100.0, 520.0, 100.0, 600.0))],
+        anchors: vec![Anchor::new("_top", 0.0, 500.0)],
+        ..Layer::new(id, 0.0)
+    };
+    let built = |id: &str, more: f64| {
+        let parts = [Component::new("o", 0.0, 0.0), Component::new("dieresiscomb", 240.0 + more / 2.0, 0.0)];
+        Layer { shapes: parts.into_iter().map(Shape::Component).collect(), ..Layer::new(id, 480.0 + more) }
+    };
+    let by_hand = |id: &str, more: f64| {
+        let mut part = Component::new("o", 40.0, 0.0);
+        part.info.alignment = Alignment::Disabled;
+        Layer { shapes: vec![Shape::Component(part)], ..Layer::new(id, 560.0 + more) }
+    };
+    f.glyphs = GlyphTable::from_glyphs(vec![
+        glyph("n", Some(0x6E), |id, more| drawn(id, 500.0 + more, 50.0, 450.0 + more)),
+        o,
+        glyph("z", Some(0x7A), |id, more| drawn(id, 400.0 + more, 30.0, 370.0 + more)),
+        glyph("dieresiscomb", Some(0x308), mark),
+        glyph("odieresis", Some(0xF6), built),
+        glyph("ohand", None, by_hand),
+    ]);
+    for id in MASTERS {
+        Arc::make_mut(&mut f.kerning).ltr.set(id, "@MMK_L_o", "n", -20.0);
+    }
+    f
+}
+
+fn open(font: Font) -> Session {
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    s
+}
+
+/// `font` written to a file called `name` in a folder of the test's own.
+fn file(test: &str, name: &str, font: Font) -> PathBuf {
+    let path = temp_dir(&format!("take-from-{test}")).join(name);
+    run(&mut open(font), "file.saveAs", json!({ "path": path }));
+    path
+}
+
+/// The document of [`font`], saved at `path`.
+fn document(path: &FilePath) -> Session {
+    let mut s = open(font());
+    run(&mut s, "file.saveAs", json!({ "path": path }));
+    s
+}
+
+type State = (Vec<(String, Vec<u32>, KernGroups, Vec<Layer>)>, Kerning);
+
+fn state(s: &Session) -> State {
+    let font = s.font().unwrap();
+    let glyphs = font.glyphs.iter().map(|g| (g.name.clone(), g.unicodes.clone(), g.kern_groups.clone(), g.layers.clone())).collect();
+    (glyphs, Kerning::clone(&font.kerning))
+}
+
+fn layer(s: &Session, glyph: &str, master: &str) -> Layer {
+    s.font().unwrap().glyph(glyph).unwrap().layer(master).unwrap().clone()
+}
+
+/// Where the part `at` of a letter stands.
+fn place(s: &Session, glyph: &str, at: usize) -> (f64, f64) {
+    let Shape::Component(part) = &layer(s, glyph, "light").shapes[at] else { panic!("no part") };
+    let [.., x, y] = part.affine().as_coeffs();
+    (x, y)
+}
+
+fn width(glyph: &str, master: &str, value: f64) -> (&'static str, Value) {
+    ("spacing.setWidth", json!({"glyphs": [glyph], "layer": master, "value": value}))
+}
+
+fn wider_o() -> Vec<(&'static str, Value)> {
+    vec![width("o", "light", 680.0), width("o", "bold", 720.0)]
+}
+
+/// A change made by commands, what is taken back of it, the parts that come along, and the same done by hand.
+struct Row {
+    name: &'static str,
+    change: Vec<(&'static str, Value)>,
+    take: Value,
+    along: &'static [&'static str],
+    by_hand: Vec<(&'static str, Value)>,
+}
+
+fn rows() -> Vec<Row> {
+    let row = |name, change, take, by_hand| Row { name, change, take, along: &[], by_hand };
+    let o_back = || vec![width("o", "light", 480.0), width("o", "bold", 520.0)];
+    let place = |x: f64| ("component.setTransform", json!({"glyph": "ohand", "layer": "light", "component": 0, "x": x}));
+    let pair = |value: f64| ("kerning.setPair", json!({"left": "@o", "right": "n", "value": value, "master": "light"}));
+    let group = |name: Value| ("kerning.setRightGroup", json!({"glyphs": ["o"], "group": name}));
+    let new = json!({"left": "n", "right": "z", "value": 15, "master": "bold"});
+    let taken_pair = || json!({"pairs": [{"left": "@o", "right": "n"}]});
+    vec![
+        row("a letter alone", vec![width("n", "light", 700.0)], json!({"glyphs": ["n"]}), vec![width("n", "light", 500.0)]),
+        row("a letter others are built from", wider_o(), json!({"glyphs": ["o"]}), o_back()),
+        Row { along: &["o"], ..row("a letter made of parts", wider_o(), json!({"glyphs": ["odieresis"]}), o_back()) },
+        row("without its parts", wider_o(), json!({"glyphs": ["odieresis"], "parts": false}), vec![]),
+        row("one master", wider_o(), json!({"glyphs": ["o"], "master": "light"}), vec![width("o", "light", 480.0)]),
+        row("a part placed by hand", vec![place(90.0)], json!({"glyphs": ["ohand"]}), vec![place(40.0)]),
+        row("a letter that is gone", vec![("glyph.removeGlyph", json!({"glyphs": ["z"]}))], json!({"glyphs": ["z"]}), vec![("edit.undo", json!({}))]),
+        row("a pair with a group", vec![pair(-90.0)], taken_pair(), vec![pair(-20.0)]),
+        row(
+            "a pair that was not there",
+            vec![("kerning.setPair", new)],
+            json!({"pairs": [{"left": "n", "right": "z"}]}),
+            vec![("kerning.removePair", json!({"left": "n", "right": "z", "master": "bold"}))],
+        ),
+        row("the group of a pair", vec![group(Value::Null)], taken_pair(), vec![group(json!("o"))]),
+    ]
+}
+
+#[test]
+fn what_is_taken_is_what_the_same_change_by_hand_gives() {
+    let dir = temp_dir("take-from-rows");
+    for (i, row) in rows().into_iter().enumerate() {
+        // From the document as it was saved, and from its file as if it were another font.
+        for from_file in [false, true] {
+            let path = dir.join(format!("{i}-{from_file}.glyphcraft"));
+            let (mut s, mut hand) = (document(&path), document(&dir.join(format!("{i}-{from_file}-hand.glyphcraft"))));
+            let saved = state(&s);
+            for (id, p) in &row.change {
+                run(&mut s, id, p.clone());
+                run(&mut hand, id, p.clone());
+            }
+            assert!(state(&s) != saved, "{}: nothing changed", row.name);
+            let (before, steps) = (Arc::clone(&s.doc().unwrap().font), s.doc().unwrap().history.undo.len());
+            let mut take = row.take.clone();
+            if from_file {
+                take["path"] = json!(path);
+            }
+            let reply = run(&mut s, "document.takeFrom", take);
+            assert_eq!(reply["parts"], json!(row.along), "{}: {reply}", row.name);
+            for (id, p) in &row.by_hand {
+                run(&mut hand, id, p.clone());
+            }
+            assert!(state(&s) == state(&hand), "{} (from a file: {from_file})", row.name);
+            assert_eq!(s.journal().last().unwrap().0, "document.takeFrom");
+            let made = s.doc().unwrap().history.undo.len() - steps;
+            assert!(made == 1 || row.by_hand.is_empty(), "{}: {made} steps", row.name);
+            if made > 0 {
+                run(&mut s, "edit.undo", json!({}));
+            }
+            assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "{}: undo", row.name);
+        }
+    }
+}
+
+/// A file can hold a letter whose mark stands elsewhere than alignment would put it.
+#[test]
+fn parts_stay_where_the_other_font_has_them() {
+    let mut there = font();
+    for layer in &mut there.glyph_mut("odieresis").unwrap().layers {
+        layer.shapes[1] = Shape::Component(Component::new("dieresiscomb", 300.0, 30.0));
+    }
+    let path = file("place", "There.glyphcraft", there);
+    let mut s = open(font());
+    assert_eq!(place(&s, "odieresis", 1), (240.0, 0.0));
+    run(&mut s, "document.takeFrom", json!({"path": path, "glyphs": ["odieresis"]}));
+    assert_eq!(place(&s, "odieresis", 1), (300.0, 30.0));
+}
+
+#[test]
+fn hints_of_a_taken_letter_stay_on_their_own_nodes() {
+    let node = |n: usize| Edge::Node(NodeRef::new(0, n));
+    let mut hinted = font();
+    set_ps_hints(hinted.glyph_mut("n").unwrap().layer_mut("light").unwrap(), &[PsHint::stem(true, node(0), node(3))]).unwrap();
+    let mut other = open(hinted.clone());
+    run(&mut other, "path.insertNode", json!({"glyph": "n", "layer": "light", "segment": [0, 1]}));
+    let path = temp_dir("take-from-hints").join("There.glyphcraft");
+    run(&mut other, "file.saveAs", json!({ "path": path }));
+    let mut s = open(hinted);
+    let edges = |s: &Session| ps_hints(&layer(s, "n", "light")).unwrap()[0].1.edges(&layer(s, "n", "light")).unwrap();
+    let was = edges(&s);
+    run(&mut s, "document.takeFrom", json!({"path": path, "glyphs": ["n"]}));
+    assert_eq!(layer(&s, "n", "light").shapes, layer(&other, "n", "light").shapes);
+    assert_eq!(edges(&s), was);
+}
+
+#[test]
+fn a_locked_letter_stays_and_is_listed_and_the_others_are_taken() {
+    let mut s = document(&temp_dir("take-from-locked").join("Mine.glyphcraft"));
+    for (id, p) in [width("n", "light", 700.0), width("z", "light", 700.0), ("glyph.toggleLocked", json!({"glyphs": ["n"], "locked": true}))] {
+        run(&mut s, id, p);
+    }
+    let reply = run(&mut s, "document.takeFrom", json!({"glyphs": ["n", "z"]}));
+    assert_eq!((&reply["glyphs"], &reply["skipped"][0]["glyph"]), (&json!(["z"]), &json!("n")), "{reply}");
+    assert_eq!((layer(&s, "n", "light").width, layer(&s, "z", "light").width), (700.0, 400.0));
+}
+
+/// The first letter of a pair set from top to bottom faces it with its lower side.
+#[test]
+fn pairs_bring_their_letters_and_groups_in_the_spelling_of_the_font() {
+    let mut there = font();
+    let mut w = Glyph::clone(there.glyph("z").unwrap());
+    (w.name, w.unicodes) = ("w".into(), vec![0x77]);
+    there.glyphs.push(w);
+    there.glyph_mut("n").unwrap().kern_groups = KernGroups { right: Some("n".into()), bottom: Some("b".into()), ..KernGroups::default() };
+    let kerning = Arc::make_mut(&mut there.kerning);
+    kerning.vertical.set("light", "@MMK_T_b", "o", -30.0);
+    kerning.ltr.set("light", "@MMK_L_n", "w", -40.0);
+    let path = file("pairs", "There.glyphcraft", there);
+
+    let mut mine = font();
+    mine.kerning = Arc::default();
+    Arc::make_mut(&mut mine.kerning).ltr.set("light", "public.kern1.o", "n", -20.0);
+    let mut s = open(mine);
+    let pairs = json!([{"left": "@b", "right": "o", "direction": "vertical"}, {"left": "@n", "right": "w"}]);
+    let refused = s.execute("document.takeFrom", &json!({"path": path, "pairs": pairs})).unwrap_err().to_string();
+    assert!(refused.contains("`w`"), "{refused}");
+    let reply = run(&mut s, "document.takeFrom", json!({"path": path, "pairs": pairs, "glyphs": ["w"]}));
+    assert_eq!((&reply["added"], &reply["pairs"]), (&json!(["w"]), &json!(2)), "{reply}");
+    let font = s.font().unwrap();
+    assert_eq!(font.kerning.vertical.get("light", "@MMK_T_b", "o"), Some(-30.0));
+    assert_eq!(font.kerning.ltr.get("light", "public.kern1.n", "w"), Some(-40.0));
+    let groups = &font.glyph("n").unwrap().kern_groups;
+    assert_eq!((groups.bottom.as_deref(), groups.top.as_deref(), groups.right.as_deref()), (Some("b"), None, Some("n")));
+}
+
+#[test]
+fn a_version_and_a_file_with_other_units_are_taken_from() {
+    let dir = temp_dir("take-from-units");
+    let mut s = open(font());
+    s.set_versions_dir(Some(dir.join("Versions")));
+    run(&mut s, "settings.set", json!({"id": "user.useVersions", "value": true}));
+    run(&mut s, "file.saveAs", json!({ "path": dir.join("Mine.glyphcraft") }));
+    let (id, p) = width("n", "light", 700.0);
+    run(&mut s, id, p);
+    run(&mut s, "file.save", json!({}));
+    let version = run(&mut s, "file.listVersions", json!({}))["versions"][0]["version"].clone();
+    run(&mut s, "document.takeFrom", json!({"version": version, "glyphs": ["n"]}));
+    assert_eq!(layer(&s, "n", "light").width, 500.0);
+
+    let mut large = open(font());
+    run(&mut large, "font.info.scaleToUnitsPerEm", json!({"unitsPerEm": 2000}));
+    let path = dir.join("Large.glyphcraft");
+    run(&mut large, "file.saveAs", json!({ "path": path }));
+    assert_eq!(layer(&large, "z", "light").width, 800.0);
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["z"]}));
+    run(&mut s, "document.takeFrom", json!({"path": path, "glyphs": ["z"]}));
+    assert_eq!(layer(&s, "z", "light").width, 400.0);
+}
+
+#[test]
+fn what_cannot_be_taken_is_refused_and_changes_nothing() {
+    let path = temp_dir("take-from-refused").join("Mine.glyphcraft");
+    let mut s = document(&path);
+    let (id, p) = width("n", "light", 700.0);
+    run(&mut s, id, p);
+    let before = Arc::clone(&s.doc().unwrap().font);
+    for (params, why) in [
+        (json!({}), "name the glyphs or the pairs"),
+        (json!({"path": path, "version": "x", "glyphs": ["n"]}), "not both"),
+        (json!({"version": "x", "glyphs": ["n"]}), "no versions"),
+        (json!({"path": path.with_file_name("None.ufo"), "glyphs": ["n"]}), "None.ufo"),
+        (json!({"glyphs": ["n", "nope"]}), "no glyph `nope`"),
+        (json!({"glyphs": ["n"], "master": "nope"}), "no master `nope`"),
+        (json!({"glyphs": ["n"], "pairs": [{"left": "z", "right": "z"}]}), "neither font has"),
+        (json!({"glyphs": ["n"], "pairs": [{"left": "z"}]}), "`right` is required"),
+        (json!({"glyphs": ["n"], "pairs": ["z"]}), "object"),
+    ] {
+        let error = s.execute("document.takeFrom", &params).unwrap_err().to_string();
+        assert!(error.contains(why), "{params}: {error}");
+        assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "{params}");
+    }
+}
