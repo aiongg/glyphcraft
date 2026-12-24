@@ -78,7 +78,7 @@ fn shipped(text: &str) -> Vec<&str> {
         let for_tests = ["#[cfg(test)", "#[cfg(all(test"].iter().any(|start| line.trim_start().starts_with(start));
         let module = (at + 1..lines.len().min(at + 5)).find(|next| lines[*next].contains("mod ") && lines[*next].ends_with('{'));
         if let Some(module) = module.filter(|_| for_tests) {
-            let end = format!("{}}}", &line[..line.len() - line.trim_start().len()]);
+            let end = format!("{}}}", line.strip_suffix(line.trim_start()).unwrap_or_default());
             let ends = |last: usize| lines[last] == end && lines.get(last + 1).is_none_or(|next| matches!(next.trim(), "" | "}"));
             at = (module..lines.len()).find(|last| ends(*last)).unwrap_or(lines.len());
         } else if !line.trim_start().starts_with("//") {
@@ -91,7 +91,7 @@ fn shipped(text: &str) -> Vec<&str> {
 
 /// Whether `line` calls `open`, and not something whose name ends the same way.
 fn calls(line: &str, open: &str) -> bool {
-    let whole = |at: usize| !line[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_');
+    let whole = |at: usize| line.get(..at).is_some_and(|before| !before.ends_with(|c: char| c.is_alphanumeric() || c == '_'));
     line.match_indices(open).any(|(at, _)| whole(at))
 }
 
