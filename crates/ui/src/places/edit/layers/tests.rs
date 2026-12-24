@@ -23,11 +23,17 @@ fn sketched(t: &TestApp) -> usize {
     layer.info.background.as_ref().map_or(0, |b| b.shapes.len())
 }
 
+/// How many rows and letters are called `name`.
+fn named(t: &mut TestApp, name: &str) -> usize {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name).count()
+}
+
 #[test]
 fn a_version_is_kept_in_every_weight_as_one_step() {
     let mut t = at_n();
     let (before, done) = (drawings(&t), steps(&t));
-    press(&mut t, "Keep a version");
+    press(&mut t, "Keep version");
     assert_eq!((drawings(&t), steps(&t)), (before + 2, done + 1));
     chord(&mut t, "z");
     assert_eq!(drawings(&t), before);
@@ -36,9 +42,9 @@ fn a_version_is_kept_in_every_weight_as_one_step() {
 #[test]
 fn the_drawing_goes_into_the_sketch_and_the_sketch_is_emptied() {
     let mut t = at_n();
-    press(&mut t, "Copy the drawing into the sketch");
+    press(&mut t, "Copy to sketch");
     assert_eq!(sketched(&t), 1);
-    press(&mut t, "Empty the sketch");
+    press(&mut t, "Empty sketch");
     assert_eq!(sketched(&t), 0);
     chord(&mut t, "z");
     assert_eq!(sketched(&t), 1);
@@ -48,7 +54,7 @@ fn the_drawing_goes_into_the_sketch_and_the_sketch_is_emptied() {
 fn a_color_layer_is_added_in_one_step_and_leaves_the_drawing() {
     let mut t = at_n();
     let (before, done) = (drawings(&t), steps(&t));
-    press(&mut t, "Add a color layer");
+    press(&mut t, "Add color layer");
     let font = t.app.session.font().unwrap();
     let glyph = font.glyph("n").unwrap();
     assert_eq!((glyph.layers.len(), steps(&t)), (before + 1, done + 1));
@@ -59,8 +65,8 @@ fn a_color_layer_is_added_in_one_step_and_leaves_the_drawing() {
 #[test]
 fn letters_typed_behind_change_nothing_in_the_font_and_are_kept() {
     let mut t = at_n();
-    let done = steps(&t);
-    enter(&mut t, "Type letters or names", "oh");
+    let (done, listed) = (steps(&t), named(&mut t, "h"));
+    enter(&mut t, "Add letters", "oh");
     assert_eq!(steps(&t), done);
     let saved = json!({"behind": [
         {"from": "here", "letter": "o", "on": true, "tint": 0, "edge": "stem"},
@@ -71,7 +77,7 @@ fn letters_typed_behind_change_nothing_in_the_font_and_are_kept() {
     assert_eq!(again.save(), saved);
     // They stay when one goes to the next letter.
     go(&mut t, json!({"place": "edit", "glyph": "o"}));
-    crate::places::testing::element(&mut t, "h, stays");
+    assert!(named(&mut t, "h") > listed);
 }
 
 #[test]
