@@ -222,9 +222,9 @@ pub trait Tool {
         false
     }
 
-    /// The panel Kerning Preview, which is Kern's whatever tool is on.
-    fn sheet(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        let _ = (ui, canvas, cx);
+    /// The Kerning tool itself: its panel and the form of a pair are there whatever tool is on.
+    fn kern(&mut self) -> Option<&mut super::kern::Kern> {
+        None
     }
 
     /// Its page of the right pane, inside a scroll area. Sections go through [`PlaceCx::section`].

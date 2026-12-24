@@ -59,6 +59,7 @@ use glyphcraft_model::{Glyph, Shape};
 
 use super::PlaceCx;
 use super::edit::Canvas;
+use super::edit::kern::Kern;
 use super::edit::texts::TextId;
 use super::kit::panel;
 use super::shared::line::Side;
@@ -144,12 +145,14 @@ pub struct Of<'a> {
     pub thing: &'a Thing,
     /// The canvas, in Edit.
     pub canvas: Option<&'a mut Canvas>,
+    /// The Kerning tool, in Edit.
+    pub kern: Option<&'a mut Kern>,
 }
 
 impl<'a> Of<'a> {
     /// `thing` in a place without the canvas of Edit.
     pub fn new(thing: &'a Thing) -> Of<'a> {
-        Of { thing, canvas: None }
+        Of { thing, canvas: None, kern: None }
     }
 }
 
@@ -221,6 +224,14 @@ forms! {
 }
 
 impl Properties {
+    /// The field of the name of `glyph` takes the keyboard when its form shows next.
+    pub fn rename(&mut self, glyph: &Glyph) {
+        match Thing::of_glyph(glyph) {
+            Thing::Composite(_) => self.p03_composite.rename(),
+            _ => self.p02_glyph.rename(),
+        }
+    }
+
     /// Shows the form of `of.thing` over the room of `ui`, scrolling. `false`, and nothing shown, while the form is not
     /// [`ready`](Thing::ready).
     pub fn show(&mut self, ui: &mut Ui, of: &mut Of<'_>, cx: &mut PlaceCx<'_>) -> bool {

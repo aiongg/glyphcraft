@@ -35,8 +35,8 @@ pub struct State {
 
 fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let thing = selected(edit, cx);
-    let Edit { panels, canvas, .. } = edit;
-    if !panels.properties.forms.show(ui, &mut Of { thing: &thing, canvas: Some(canvas) }, cx) {
+    let Edit { panels, canvas, tools, .. } = edit;
+    if !panels.properties.forms.show(ui, &mut Of { thing: &thing, canvas: Some(canvas), kern: bodies::kern(tools) }, cx) {
         bodies::properties(edit, ui, cx);
     }
 }

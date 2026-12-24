@@ -78,7 +78,6 @@ pub enum Body {
 pub const TOOLS: PanelId = PanelId::Own("edit.tools");
 pub const LETTERS: PanelId = PanelId::Own("edit.letters");
 pub const PAIRS: PanelId = PanelId::Own("edit.pairs");
-pub const PREVIEW: PanelId = PanelId::Own("edit.kerningPreview");
 pub const PROPERTIES: PanelId = PanelId::Own("edit.properties");
 pub const LAYERS: PanelId = PanelId::Own("edit.layers");
 pub const WEIGHTS: PanelId = PanelId::Own("edit.weights");
@@ -113,7 +112,6 @@ pub const PANELS: &[PanelDef] = &[
     files::scripts::DEF,
     files::bitmaps::DEF,
     files::tables::DEF,
-    PanelDef::new("edit.kerningPreview", |w| &w.edit_kerning_preview, |w| &w.edit_kerning_preview_for, "kerning", Stands::Narrow, Body::Own(bodies::kerning_preview)),
     PanelDef::new("edit.features", |w| &w.edit_features, |w| &w.edit_features_for, "ligature", Stands::Narrow, Body::Own(bodies::features)),
     PanelDef::new("edit.styles", |w| &w.edit_styles, |w| &w.edit_styles_for, "weights", Stands::Narrow, Body::Own(bodies::styles)).replaces(&[PanelId::Measurements]),
     PanelDef::new("edit.usedIn", |w| &w.edit_used_in, |w| &w.edit_used_in_for, "part", Stands::Narrow, Body::Old(&[PanelId::RelatedGlyphs])),
