@@ -234,8 +234,9 @@ In this order:
 3. The tools of the rail, V P N O R T S K H, in every tool that does not type. No tool takes these for something else.
 4. The tool (`Tool::key`). The other keys of the rail (`Button::late`: L, X, E and those with Shift) come after it, but
    before it while one draws. A plain key pressed again takes the other tool of a button that stands for two.
-5. Escape goes to Select, then lets go of the chosen points, closes the strip, and lets go of the letter (`Place::let_go`). It leaves Edit
-   only for the place that led here, once nothing is selected. The canvas hears Escape before `Place::key`, so both ask `leads_back`.
+5. Escape goes to Select, then lets go of the chosen points, closes the strip, and lets go of the letter. It leaves Edit only
+   for the place that led here, once nothing is selected. All of it is in `Edit::let_go`: the canvas hears Escape before
+   `Place::key`, and both ask there.
    `/` goes to the search of the letters.
 6. The window: 1 to 9 for the weights, `\`, the keys of places.
 
