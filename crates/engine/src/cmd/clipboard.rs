@@ -13,14 +13,17 @@ use glyphcraft_fontinfo::ScaleError;
 use glyphcraft_geom::{Point, Rect, Segment, bounds, round_to_grid};
 use glyphcraft_io_pdf as io_pdf;
 use glyphcraft_io_svg::clipboard::{self, Fragment, FragmentGuide, FragmentShape, GuideScope as FragmentScope};
-use glyphcraft_io_svg::{Placement, glyph_name_for_file, looks_like_eps, looks_like_svg, read_eps, read_svg, shapes_to_svg};
+use glyphcraft_io_svg::{
+    Placement, glyph_name_for_file, is_on_baseline, looks_like_eps, looks_like_svg, on_baseline, read_eps, read_svg, shapes_to_svg,
+};
 use glyphcraft_io_ufo::glif;
 use glyphcraft_model::guide_data::{self, Link};
 use glyphcraft_model::guide_follow::{place_x, placed_x};
 use glyphcraft_model::plist::openstep::{self, Dialect};
 use glyphcraft_model::plist::{Array, Dict, Number, Str, Value as PlistValue};
 use glyphcraft_model::{
-    Component, Font, Glyph, Guide, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_LAYER_GUIDES, MAX_NAME_LEN, NodeKind, Path, Shape, Transform, metric,
+    Component, Font, Glyph, Guide, Layer, LayerSide, MAX_COORDINATE, MAX_GLYPHS, MAX_LAYER_GUIDES, MAX_NAME_LEN, NodeKind, Path, Shape, Transform,
+    metric,
 };
 use serde_json::{Value, json};
 
@@ -34,6 +37,9 @@ use crate::params::{GuideRef, GuideScope, Params, TargetKind, Targets};
 const MAX_IMPORT_FILES: usize = 4096;
 /// Most nodes one `file.importOutlines` call adds, over all its files.
 const MAX_IMPORT_NODES: usize = 2_000_000;
+/// How far the height of a drawing's page may be from the letter field's to count as the same, in units: drawing
+/// apps round a page to whole points.
+const SAME_HEIGHT: f64 = 1.0;
 /// Largest PDF `edit.paste` reads from the clipboard, in bytes.
 const MAX_PASTED_PDF_BYTES: usize = 64 << 20;
 /// Largest GLIF or `.glyphs` text `edit.paste` reads, in bytes.
@@ -76,7 +82,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste",
             ["Edit"],
             Some("Cmd+V"),
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", json?: string, glif?: string, glyphs?: string, svg?: string, pdf?: base64, text?: string, at?: [x, y], points?: [[shape, node]], scale?: bool (default true), holes?: bool (default false)} adds clipboard contents to the layer. With `holes`, a pasted closed path that lies wholly inside one that was there and crosses none runs against the smallest one around it, so that it is a hole there, or filled inside a hole. `json` is our fragment, `glif` a GLIF document (a `<glyph>` root, as UFO editors copy a glyph) whose contours, components, anchors and guides are pasted, `glyphs` `.glyphs` source text: a glyph dictionary (`{glyphname = A; layers = (...);}`), whose first master layer is pasted, a layer dictionary (`{shapes = (...); width = 600;}`), or a list of glyph dictionaries, each added as a new glyph as copied glyphs are (below), its masters matched to the font's by id, else in order; `glif` and `glyphs` are read up to 4 MiB, `svg` a drawing read at one font unit per SVG unit with SVG y = 0 on the baseline, `pdf` a drawing app's PDF clipboard data as base64 (at most 64 MiB), read as outlines at one font unit per point with the page's bottom-left corner on the origin, `text` any of `json`, `glif`, `glyphs` or `svg`, told apart by its content. `json` wins, then `glif`, `glyphs`, `svg` and `pdf`: a flavour that cannot be read gives way to the next one given. Things copied in a font of other units per em (our fragment and copied glyphs say which) are scaled to this font's: nodes, handles, anchors, guides, hints, stroke widths, advance widths, component offsets and images, rounded to the grid; metrics keys, component scales and angles are kept, and `scale: false` pastes the numbers as they are. The other flavours name no units per em and are never scaled. A scaling that would pass ±32768 units is refused. Otherwise pasted things keep their coordinates, or with `at` the bottom left of their box lands there. Coordinates are rounded to the font's grid unless its spacing is 0. A pasted anchor replaces the layer's anchor of the same name, global guides go to the layer's master. `outOfBounds` is true when the pasted box lies more than half an em outside the glyph box, and `correction` is the move that puts its bottom left at the origin. A locked glyph refuses it. When `json` or `text` holds copied glyphs (edit.copy with `glyphs`), each is added as a new glyph at its place in the default sort order, with the first free counter suffix (A.001) and no code points when its name is taken, and no `glyph` is needed. Copied corner components (edit.copy with `corners`) go onto the nodes in `points`: one corner onto every node, several onto as many nodes in order; any other selection is refused. Copied caps, segment components and brushes go onto the segments whose two end nodes are in `points` and those in `segments: [[shape, node]]` (by their end node), a cap onto straight segments only: one onto every segment, several onto as many segments in path order; a selection with no such segment is refused → {pasted: count, flavour: \"json\" | \"glif\" | \"glyphsText\" | \"svg\" | \"pdf\" | \"glyphs\" | \"corners\" | \"caps\" | \"segmentComponents\" | \"brushes\", glyphs?: [names], corners?: [hint index], caps?, segmentComponents?, brushes?: [hint index], renamed?: [{from, to}], outOfBounds: bool, bounds?: [xMin, yMin, xMax, yMax], correction?: [dx, dy], notes?: what the SVG or PDF reader left out, scaled?: {from, to} (units per em, when the paste was scaled), warnings?: [string] (shapes kept at their old size), selection}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", json?: string, glif?: string, glyphs?: string, svg?: string, pdf?: base64, text?: string, at?: [x, y], points?: [[shape, node]], scale?: bool (default true), holes?: bool (default false)} adds clipboard contents to the layer. With `holes`, a pasted closed path that lies wholly inside one that was there and crosses none runs against the smallest one around it, so that it is a hole there, or filled inside a hole. `json` is our fragment, `glif` a GLIF document (a `<glyph>` root, as UFO editors copy a glyph) whose contours, components, anchors and guides are pasted, `glyphs` `.glyphs` source text: a glyph dictionary (`{glyphname = A; layers = (...);}`), whose first master layer is pasted, a layer dictionary (`{shapes = (...); width = 600;}`), or a list of glyph dictionaries, each added as a new glyph as copied glyphs are (below), its masters matched to the font's by id, else in order; `glif` and `glyphs` are read up to 4 MiB, `svg` a drawing read at one font unit per SVG unit, `pdf` a drawing app's PDF clipboard data as base64 (at most 64 MiB), read as outlines at one font unit per point with the page's left edge at x = 0, `text` any of `json`, `glif`, `glyphs` or `svg`, told apart by its content. `json` wins, then `glif`, `glyphs`, `svg` and `pdf`: a flavour that cannot be read gives way to the next one given. Things copied in a font of other units per em (our fragment and copied glyphs say which) are scaled to this font's: nodes, handles, anchors, guides, hints, stroke widths, advance widths, component offsets and images, rounded to the grid; metrics keys, component scales and angles are kept, and `scale: false` pastes the numbers as they are. The other flavours name no units per em and are never scaled. A scaling that would pass ±32768 units is refused. With `at` the bottom left of the pasted things' box lands there. Without it an `svg` or `pdf` whose page (the SVG's `viewBox`, or its width and height) is as high as the letter field, from the master's descender to its ascender, keeps its place in it, the top of the page at the ascender, and any other one is moved up or down until its lowest point is on the baseline; everything else keeps its coordinates, the SVG that edit.copy gives too. Coordinates are rounded to the font's grid unless its spacing is 0. A pasted anchor replaces the layer's anchor of the same name, global guides go to the layer's master. `outOfBounds` is true when the pasted box lies more than half an em outside the glyph box, and `correction` is the move that puts its bottom left at the origin. A locked glyph refuses it. When `json` or `text` holds copied glyphs (edit.copy with `glyphs`), each is added as a new glyph at its place in the default sort order, with the first free counter suffix (A.001) and no code points when its name is taken, and no `glyph` is needed. Copied corner components (edit.copy with `corners`) go onto the nodes in `points`: one corner onto every node, several onto as many nodes in order; any other selection is refused. Copied caps, segment components and brushes go onto the segments whose two end nodes are in `points` and those in `segments: [[shape, node]]` (by their end node), a cap onto straight segments only: one onto every segment, several onto as many segments in path order; a selection with no such segment is refused → {pasted: count, flavour: \"json\" | \"glif\" | \"glyphsText\" | \"svg\" | \"pdf\" | \"glyphs\" | \"corners\" | \"caps\" | \"segmentComponents\" | \"brushes\", glyphs?: [names], corners?: [hint index], caps?, segmentComponents?, brushes?: [hint index], renamed?: [{from, to}], outOfBounds: bool, bounds?: [xMin, yMin, xMax, yMax], correction?: [dx, dy], notes?: what the SVG or PDF reader left out, scaled?: {from, to} (units per em, when the paste was scaled), warnings?: [string] (shapes kept at their old size), selection}",
             has_doc,
             paste
         )
@@ -86,7 +92,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Outlines…",
             ["File", "Import"],
             None,
-            "{files: [paths], glyphs?: [names], layer?: id (default: the first master's layer), onMissingGlyph?: \"add\" | \"skip\" (default skip), scale?: \"unscaled\" | \"em\" (default unscaled)} imports SVG, EPS or PDF files (EPS by its `%!` or DOS EPS header, PDF by its `%PDF-` header) as outlines, added to the glyph's layer after its shapes, as one undo step. Each file goes to the glyph named by its base name (A.svg into A), or to the glyph at the same position in `glyphs`. A file whose glyph does not exist is listed in `unmatched`, or with add the glyph is created. unscaled reads one font unit per SVG unit with SVG y = 0 at the master's ascender (a PDF: one unit per point with the top of its page at the ascender); em scales the drawing's box to the em with its top edge at the ascender. Coordinates are rounded to the grid; styling is dropped and named in `notes`; a PDF path's line width is kept as its stroke width. A PDF gives the paths of its first page. A file whose glyph is locked is listed in `skipped`. A file that cannot be read is listed in `failed`; when no file is imported and one failed, the command fails. At most 4096 files and 2,000,000 nodes → {imported: [{file, glyph, paths, notes?}], added: [names], unmatched: [files], failed: [{file, error}], skipped: [{file, glyph, reason}]}",
+            "{files: [paths], glyphs?: [names], layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", onMissingGlyph?: \"add\" | \"skip\" (default skip), scale?: \"unscaled\" | \"em\" (default unscaled)} imports SVG, EPS or PDF files (EPS by its `%!` or DOS EPS header, PDF by its `%PDF-` header) as outlines, added to the glyph's layer after its shapes, as one undo step. Each file goes to the glyph named by its base name (A.svg into A), or to the glyph at the same position in `glyphs`. A file whose glyph does not exist is listed in `unmatched`, or with add the glyph is created. unscaled reads one font unit per SVG unit, or per point of a PDF or EPS. A drawing whose box (`viewBox` or width and height, page, bounding box) is as high as the letter field, from the master's descender to its ascender, keeps its place in it, the top of the box at the ascender; any other drawing is moved up or down until its lowest point is on the baseline. em scales the drawing's box to the em with its top edge at the ascender. Coordinates are rounded to the grid; styling is dropped and named in `notes`; a PDF path's line width is kept as its stroke width. A PDF gives the paths of its first page. A file whose glyph is locked is listed in `skipped`. A file that cannot be read is listed in `failed`; when no file is imported and one failed, the command fails. At most 4096 files and 2,000,000 nodes → {imported: [{file, glyph, paths, notes?}], added: [names], unmatched: [files], failed: [{file, error}], skipped: [{file, glyph, reason}]}",
             has_doc,
             import_outlines
         ).files(const { &[FileParam::read("files")] }),
@@ -243,6 +249,7 @@ fn gather(font: &Font, p: &Params) -> Result<Copied> {
     let master = r.layer.master.as_str();
     let svg = shapes_to_svg(&shapes, &|c: &Component| font.component_outline(c, master).ok(), None).map_err(|e| p.bad(e.to_string()))?;
     let svg = super::clipboard_scale::scale_copy(font, master, &shapes, svg).map_err(|e| p.bad(e.to_string()))?;
+    let svg = on_baseline(&svg);
     let glif = glif_text(&t.glyph, r.layer.width, &fragment);
     Ok(Copied { targets: copied, skipped, json, svg, glif })
 }
@@ -330,10 +337,30 @@ fn open_path(path: &Path, run: &[&Segment]) -> Option<Path> {
 /// out.
 type Pasted = (Fragment, &'static str, Option<String>);
 
+/// The page of a drawing from another app: an SVG's `viewBox`, or its width and height, a PDF's page, an EPS's bounding box.
+#[derive(Clone, Copy)]
+struct Page {
+    /// Where its top edge lies among the coordinates the drawing was read at.
+    top: f64,
+    height: f64,
+}
+
+/// How far up a drawing of another app goes to stand where a letter does. One whose page is as high as the letter field,
+/// from `descender` to `ascender`, was drawn in that field and keeps its place in it; the page of any other says nothing
+/// about the letter, so the lowest point of `paths` goes on the baseline.
+fn rise<'a>(page: Option<Page>, paths: impl Iterator<Item = &'a Path>, ascender: f64, descender: f64) -> f64 {
+    match page {
+        Some(page) if (page.height - (ascender - descender)).abs() <= SAME_HEIGHT => ascender - page.top,
+        _ => paths.filter_map(super::transform::path_box).reduce(|a, b| a.union(b)).map_or(0.0, |b| -b.min_y()),
+    }
+}
+
 /// What clipboard text brings.
 enum Incoming {
-    /// Things for the target layer.
+    /// Things for the target layer, at the coordinates they were copied from.
     Fragment(Pasted),
+    /// A drawing of another app, whose page has yet to be put where a letter stands ([`rise`]).
+    Drawing(Pasted, Option<Page>),
     /// Whole glyphs from a list of `.glyphs` glyph dictionaries, and the master ids their layers
     /// name, master layers' first.
     Glyphs(Vec<Glyph>, Vec<String>),
@@ -355,13 +382,17 @@ fn incoming(p: &Params, units_per_em: u16) -> Result<Incoming> {
     };
     let from_svg = |text: &str| -> Result<Incoming> {
         let read = read_svg(text.as_bytes(), Placement::Unscaled { top: 0.0 }).map_err(|e| p.bad(format!("the SVG cannot be pasted: {e}")))?;
+        let [_, y, _, height] = read.frame;
         let shapes = read.paths.into_iter().map(FragmentShape::Path).collect();
-        Ok(Incoming::Fragment((Fragment { shapes, ..Fragment::default() }, "svg", read.dropped.summary())))
+        let pasted = (Fragment { shapes, ..Fragment::default() }, "svg", read.dropped.summary());
+        let ours = is_on_baseline(text);
+        Ok(if ours { Incoming::Fragment(pasted) } else { Incoming::Drawing(pasted, Some(Page { top: -y, height })) })
     };
     let from_pdf = |data: &str| -> Result<Incoming> {
         let read = pasted_pdf(data).map_err(|why| p.bad(format!("the PDF cannot be pasted: {why}")))?;
+        let page = read.frame.map(|[_, bottom, _, top]| Page { top: top - bottom, height: top - bottom });
         let shapes = read.paths.into_iter().map(FragmentShape::Path).collect();
-        Ok(Incoming::Fragment((Fragment { shapes, ..Fragment::default() }, "pdf", read.dropped.summary())))
+        Ok(Incoming::Drawing((Fragment { shapes, ..Fragment::default() }, "pdf", read.dropped.summary()), page))
     };
     // Each flavour given is tried in turn; the last one's error is reported when none reads.
     let mut failed = None;
@@ -574,7 +605,7 @@ fn pasted_master_map(ids: &[String], font: &Font) -> HashMap<String, String> {
 }
 
 /// The outlines of a pasted PDF given as base64: one unit per point, the page's bottom-left
-/// corner on the origin, as a pasted SVG keeps its own coordinates.
+/// corner on the origin.
 fn pasted_pdf(data: &str) -> std::result::Result<io_pdf::PdfOutlines, String> {
     let data = data.trim();
     // Four characters hold three bytes; anything longer would decode past the limit.
@@ -685,12 +716,18 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     // `.glyphs` glyphs needs no target: its glyphs are added to the font.
     let targets = Targets::parse(&p);
     let units_per_em = s.font().map_or(1000, |f| f.units_per_em);
+    // Set for a drawing of another app: its page, if it has one.
+    let mut drawn_on: Option<Option<Page>> = None;
     let read = match incoming(&p, units_per_em) {
         Ok(Incoming::Glyphs(glyphs, masters)) => {
             let map = pasted_master_map(&masters, s.font()?);
             return super::glyph_set::add_pasted_glyphs(s, glyphs, &map, "glyphsText");
         }
         Ok(Incoming::Fragment(read)) => Ok(read),
+        Ok(Incoming::Drawing(read, page)) => {
+            drawn_on = Some(page);
+            Ok(read)
+        }
         Err(e) => Err(e),
     };
     let mut t = targets?;
@@ -732,10 +769,19 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let (dx, dy) = match (at, content_bounds(&fragment, width)) {
         (Some(at), Some(b)) => (at.x - b.min_x(), at.y - b.min_y()),
-        _ => (0.0, 0.0),
+        _ => {
+            let paths = fragment.shapes.iter().filter_map(|shape| match shape {
+                FragmentShape::Path(path) => Some(path),
+                FragmentShape::Component(_) => None,
+            });
+            (0.0, drawn_on.map_or(0.0, |page| rise(page, paths, ascender, descender)))
+        }
     };
     place(&mut fragment, dx, dy, step, width);
     let placed = content_bounds(&fragment, width);
+    if drawn_on.is_some() && placed.is_some_and(|b| !(in_range(b.min_y()) && in_range(b.max_y()))) {
+        return Err(p.bad(format!("the drawing reaches beyond ±{MAX_COORDINATE}")));
+    }
     let margin = em / 2.0;
     let glyph_box = Rect::new(-margin, descender.min(ascender) - margin, width.max(0.0) + margin, ascender.max(descender) + margin);
     let out_of_bounds = placed.is_some_and(|b| {
@@ -829,6 +875,14 @@ struct ImportJob {
     notes: Option<String>,
 }
 
+/// The outlines of a file.
+struct Drawing {
+    paths: Vec<Path>,
+    /// What the reader left out.
+    notes: Option<String>,
+    page: Option<Page>,
+}
+
 fn read_bytes(path: &str) -> Result<Vec<u8>> {
     crate::io::read_file(std::path::Path::new(path))
 }
@@ -870,6 +924,10 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
         None | Some("unscaled") => false,
         Some("em") => true,
         Some(other) => return Err(p.bad(format!("`scale` must be \"unscaled\" or \"em\", got \"{other}\""))),
+    };
+    let side = match p.opt_str("side")? {
+        None => LayerSide::Foreground,
+        Some(side) => LayerSide::parse(side).ok_or_else(|| p.bad(format!("`side` must be \"foreground\" or \"background\", got \"{side}\"")))?,
     };
     let font = s.font()?;
     let layer_id = match p.opt_str("layer")? {
@@ -924,20 +982,27 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
         };
         let master = font.master(&master_id)?;
         let ascender = font.metric_pos(master, metric::ASCENDER, em * 0.8);
+        let descender = font.metric_pos(master, metric::DESCENDER, -em * 0.2);
         let placement = if fit_em { Placement::FitEm { units_per_em: em, ascender } } else { Placement::Unscaled { top: ascender } };
         let pdf_placement =
             if fit_em { io_pdf::Placement::FitEm { units_per_em: em, ascender } } else { io_pdf::Placement::Unscaled { top: ascender } };
         // PDF and EPS files are told apart by their headers; everything else is read as SVG.
         let read = read_bytes(file).and_then(|bytes| {
             if looks_like_eps(&bytes) {
-                read_eps(&bytes, placement).map(|r| (r.paths, r.dropped.summary())).map_err(|e| EngineError::Io(e.to_string()))
+                let read = read_eps(&bytes, placement).map_err(|e| EngineError::Io(e.to_string()))?;
+                let page = read.bounding_box.map(|[_, bottom, _, top]| Page { top: ascender, height: top - bottom });
+                Ok(Drawing { paths: read.paths, notes: read.dropped.summary(), page })
             } else if io_pdf::looks_like_pdf(&bytes) {
-                io_pdf::read_pdf(&bytes, pdf_placement).map(|r| (r.paths, r.dropped.summary())).map_err(|e| EngineError::Io(e.to_string()))
+                let read = io_pdf::read_pdf(&bytes, pdf_placement).map_err(|e| EngineError::Io(e.to_string()))?;
+                let page = read.frame.map(|[_, bottom, _, top]| Page { top: ascender, height: top - bottom });
+                Ok(Drawing { paths: read.paths, notes: read.dropped.summary(), page })
             } else {
-                read_svg(&bytes, placement).map(|r| (r.paths, r.dropped.summary())).map_err(|e| EngineError::Io(e.to_string()))
+                let read = read_svg(&bytes, placement).map_err(|e| EngineError::Io(e.to_string()))?;
+                let [_, y, _, height] = read.frame;
+                Ok(Drawing { paths: read.paths, notes: read.dropped.summary(), page: Some(Page { top: ascender - y, height }) })
             }
         });
-        let (paths, notes) = match read {
+        let Drawing { mut paths, notes, page } = match read {
             Ok(read) => read,
             Err(e) => {
                 failed.push((file.into(), e.to_string()));
@@ -948,14 +1013,18 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
             failed.push((file.into(), "the file has no outlines".into()));
             continue;
         }
+        let up = if fit_em { 0.0 } else { rise(page, paths.iter(), ascender, descender) };
+        if !paths.iter().flat_map(|path| path.nodes.iter()).all(|n| in_range(n.y + up)) {
+            failed.push((file.into(), format!("the drawing reaches beyond ±{MAX_COORDINATE}")));
+            continue;
+        }
         total_nodes = paths.iter().fold(total_nodes, |sum, path| sum.saturating_add(path.nodes.len()));
         if total_nodes > MAX_IMPORT_NODES {
             return Err(p.bad(format!("the files hold more than {MAX_IMPORT_NODES} nodes together: import fewer at a time")));
         }
-        let mut paths = paths;
         for n in paths.iter_mut().flat_map(|path| path.nodes.iter_mut()) {
             n.x = round_to_grid(n.x, step);
-            n.y = round_to_grid(n.y, step);
+            n.y = round_to_grid(n.y + up, step);
         }
         jobs.push(ImportJob { file: file.into(), glyph: name.into(), new, paths, notes });
     }
@@ -983,7 +1052,7 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
             let count = job.paths.len();
             let t = Targets::new("file.importOutlines", job.glyph.clone(), Some(layer_id.clone()));
             t.edit_layer(font, |layer| {
-                layer.shapes.extend(job.paths.into_iter().map(Shape::Path));
+                layer.parts_mut(side).shapes.extend(job.paths.into_iter().map(Shape::Path));
                 Ok(())
             })?;
             let mut entry = json!({"file": job.file, "glyph": job.glyph, "paths": count});

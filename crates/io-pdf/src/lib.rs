@@ -233,6 +233,8 @@ pub struct PdfOutlines {
     /// The first page's crop box, cut to its media box, else its media box, as `[llx, lly, urx, ury]`
     /// in points (the page's `UserUnit` applied), before the page's rotation.
     pub page_box: Option<[f64; 4]>,
+    /// That box as the page is shown, after its rotation: what the outlines are placed by.
+    pub frame: Option<[f64; 4]>,
     /// What was left out because it is not outline geometry.
     pub dropped: Dropped,
 }
@@ -264,7 +266,7 @@ pub fn looks_like_pdf(data: &[u8]) -> bool {
 pub fn read_pdf(data: &[u8], placement: Placement) -> Result<PdfOutlines, PdfError> {
     let page = load::first_page_outlines(data)?;
     let paths = outline::paths(&page, placement)?;
-    Ok(PdfOutlines { paths, page_box: page.page_box, dropped: page.dropped })
+    Ok(PdfOutlines { paths, page_box: page.page_box, frame: page.frame, dropped: page.dropped })
 }
 
 /// The first page of a PDF drawn at `pixels_per_point` (at most 16), with no more than

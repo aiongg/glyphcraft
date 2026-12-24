@@ -7,8 +7,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_components::compose;
 use glyphcraft_components::recipe::{self, Recipe};
+use glyphcraft_components::{compose, first_places};
 use glyphcraft_fontinfo::ScaleError;
 use glyphcraft_geom::{Rect, Shape as _};
 use glyphcraft_model::glyphdata::{GlyphData, items, validate};
@@ -273,6 +273,7 @@ fn build_recipe(next: &mut Font, font: &Font, data: &GlyphData, r: &Recipe, read
         let mut slot = next.glyph_mut(&r.target).map_err(|e| e.to_string())?;
         *slot = fresh_glyph(font, data, &r.target, &original.unicodes);
     }
+    first_places::ready_parts(next, data, &r.target, &parts).map_err(|e| e.to_string())?;
     let glyph = compose::composite_glyph(next, data, &r.target, &parts).map_err(|e| e.to_string())?;
     let mut slot = next.glyph_mut(&r.target).map_err(|e| e.to_string())?;
     *slot = glyph;
@@ -288,7 +289,7 @@ fn auto_compose(font: &mut Font, data: &GlyphData, names: &[String]) -> (Vec<Str
     for name in names {
         let built = match compose::components_for(font, data, name) {
             Ok(None) => continue,
-            Ok(Some(parts)) => compose::composite_glyph(font, data, name, &parts),
+            Ok(Some(parts)) => first_places::ready_parts(font, data, name, &parts).and_then(|_| compose::composite_glyph(font, data, name, &parts)),
             Err(e) => Err(e),
         };
         let result = built.map_err(|e| e.to_string()).and_then(|g| {
