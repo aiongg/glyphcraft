@@ -144,6 +144,8 @@ pub struct AheadCompile {
     pub state: FeatureState,
     /// The compile reused the document's last one.
     pub cached: bool,
+    /// Automation roots were in force: files outside the read root count as missing.
+    pub confined: bool,
     /// The check of every target, when the compile was asked to make it.
     pub targets: Option<Arc<TargetCheck>>,
 }

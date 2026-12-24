@@ -79,6 +79,45 @@ pub fn opens_window(ctx: &Context) {
     ctx.data_mut(|d| d.get_temp_mut_or_default::<Said>(said()).opens = true);
 }
 
+fn acted_id() -> Id {
+    Id::unique("craft_ext.keys.gate.acts")
+}
+
+/// Says that the person did something that is no event of the window, such as choosing an item of the Mac's menu bar.
+pub fn acted(ctx: &Context) {
+    ctx.data_mut(|d| {
+        let acts = d.get_temp_mut_or_default::<u64>(acted_id());
+        *acts = acts.wrapping_add(1);
+    });
+}
+
+/// Moves whenever the person pressed, typed or dropped something in one of the windows. What an automation client injects
+/// comes into the input behind this gate and does not count.
+pub fn acts(ctx: &Context) -> u64 {
+    ctx.data(|d| d.get_temp(acted_id())).unwrap_or_default()
+}
+
+/// Counts the input of a pass for [`acts`], as it came from the system.
+pub fn count(ctx: &Context, events: &[Event], dropped: bool) {
+    let act = |event: &Event| {
+        matches!(
+            event,
+            Event::Key { pressed: true, .. }
+                | Event::PointerButton { .. }
+                | Event::Text(_)
+                | Event::Paste(_)
+                | Event::Copy
+                | Event::Cut
+                | Event::Ime(_)
+                | Event::Touch { .. }
+                | Event::AccessKitActionRequest(_)
+        )
+    };
+    if dropped || events.iter().any(act) {
+        acted(ctx);
+    }
+}
+
 impl Now {
     /// The pass of `viewport` that begins at `time`.
     pub fn of(ctx: &Context, viewport: ViewportId, time: Option<f64>) -> Now {
@@ -462,6 +501,7 @@ impl egui::Plugin for KeyGate {
 
     fn input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
         let window = input.viewport_id;
+        count(ctx, &input.events, !input.dropped_files.is_empty());
         let now = Now::of(ctx, window, input.time);
         let focused = input.viewports.get(&window).is_some_and(|info| info.focused == Some(true));
         input.events = self.pass(window, focused, std::mem::take(&mut input.events), now);
