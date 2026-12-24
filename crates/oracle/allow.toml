@@ -578,6 +578,34 @@ oracle = "fontmake"
 within = 8.0
 reason = "Overlap removal: the two engines leave different numbers of points where contours merge (GlyphCraft keeps a point on a straight line where two contours met, docs/plans/M3.md › M3.6, rule 7), so the largest point count of a glyph can differ by a few points."
 
+# --- Kerned scripts in the automatic Languagesystems prefix -----------------------------------------
+# `theirs` is the number of the reference's lines, which the report prints when GlyphCraft has all of
+# them: a rule or record that only the reference has is still a difference.
+
+[[allow]]
+table = "GPOS"
+key = "features"
+ours = "mark cyrl/dflt: script cyrl;"
+theirs = "* lines"
+sources = ["oswald/sources/Oswald.glyphs"]
+reason = "Decided difference: the source's automatic Languagesystems prefix lists `DFLT` and `latn`, and its kerning covers Cyrillic and Greek. The references compile the prefix as stored and give these scripts a record with `kern` alone, which takes the marks from their text; GlyphCraft regenerates the prefix with the kerned scripts, so `cyrl` and `grek` have `mark` and `mkmk` too, with the lookups of `DFLT` (docs/spec/40-compile.md § 4a)."
+
+[[allow]]
+table = "GSUB"
+key = "features"
+ours = "case cyrl/dflt: script cyrl;"
+theirs = "* lines"
+sources = ["oswald/sources/Oswald.glyphs"]
+reason = "Follows from the kerned scripts in the prefix (see GPOS): `cyrl` and `grek` have the features of `DFLT` under their own records."
+
+[[allow]]
+table = "GSUB"
+key = "outside lookups"
+ours = "languagesystem cyrl dflt;"
+theirs = "* lines"
+sources = ["oswald/sources/Oswald.glyphs"]
+reason = "Follows from the kerned scripts in the prefix (see GPOS)."
+
 # --- Anchor propagation beside a ufo2ft filter list (M8.7b) -------------------------------------
 
 [[allow]]
