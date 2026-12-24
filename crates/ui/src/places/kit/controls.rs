@@ -238,9 +238,10 @@ pub fn row(ui: &mut Ui, icon: Option<Icon>, words: &str, end: &str, on: bool) ->
     let end = say(ui, pos2(rect.right() - gap::S, rect.center().y), Align2::RIGHT_CENTER, end, font(size::SMALL), look.quiet);
     let colour = if on { look.hold } else { look.text };
     let galley = lay_in(ui.painter(), words, font(size::TEXT), colour, end.left() - x - gap::S);
-    let at = Align2::LEFT_CENTER.anchor_size(pos2(x, rect.center().y), galley.size()).min;
+    let (at, cut) = (Align2::LEFT_CENTER.anchor_size(pos2(x, rect.center().y), galley.size()).min, galley.elided);
     ui.painter().galley(at, galley, colour);
-    response
+    // Words the row has no room for are in its hint.
+    if cut { response.on_hover_text(words) } else { response }
 }
 
 /// A switch with words. Returns whether it was pressed.
