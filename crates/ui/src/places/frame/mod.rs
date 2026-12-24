@@ -51,7 +51,7 @@ use craft::ui::runtime::env::{Env, WindowKey};
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::runtime::keys;
 use craft::ui::runtime::windows::WindowHost;
-use craft::ui::shell::{AppShell, ShellDialogsCx as _, Slot, SlotSize, slots};
+use craft::ui::shell::{AppShell, ShellDialogsCx as _, Slot as ShellSlot, SlotSize, slots};
 use craft_ext::ui::runtime::keys::gate::writes;
 use egui::{Event, Id, Key, Modifiers, Rect, Ui, pos2, vec2};
 use glyphcraft_model::axes;
@@ -931,7 +931,7 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     if searching {
         crate::dialogs::windows::note_search(ui.ctx());
     }
-    let bars = Slot::new(slots::TITLE).reveal();
+    let bars = ShellSlot::new(slots::TITLE).reveal();
     AppShell::new(WindowKey::main())
         .title(
             // Two rows with the menus over the places, else the one row the system's buttons stand in.
