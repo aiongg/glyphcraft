@@ -16,13 +16,27 @@ use super::{gaps, rows_of};
 use crate::app::APP;
 use crate::canvas::color::swatch::of_shape;
 use crate::places::shared::weights;
-use crate::places::testing::{choose, chord, element, enter, found, go, key, press, rect, reveal, started, steps};
+use crate::places::testing::{choose, chord, element, enter, found, go, key, numbers, press, rect, reveal, started, steps, type_into};
 use crate::testing::TestApp;
 
 fn at(glyph: &str) -> TestApp {
     let mut t = started();
     go(&mut t, json!({"place": "edit", "glyph": glyph}));
     t
+}
+
+/// As [`at`], in a window high enough for the whole of Properties.
+fn at_tall(glyph: &str) -> TestApp {
+    let mut t = at(glyph);
+    t.frames.screen(vec2(1440.0, 2400.0));
+    t.frames(6);
+    t
+}
+
+/// Types a number into the field of Properties that is called `name`.
+fn set(t: &mut TestApp, name: &str, text: &str) {
+    let field = numbers(t, name).pop().unwrap();
+    type_into(t, &field, text);
 }
 
 fn font(t: &TestApp) -> &Font {
@@ -346,7 +360,7 @@ fn artwork_goes_into_the_open_letter() {
 
 #[test]
 fn a_picture_gets_its_size_in_every_weight() {
-    let mut t = at("n");
+    let mut t = at_tall("n");
     answering(&mut t, vec![Picked::Paths(vec![PathBuf::from("/glyphcraft-test/n.png")])]);
     add(&mut t, "Add Bitmap Layer…");
     t.frames(4);
@@ -429,7 +443,7 @@ fn a_right_click_on_a_shape_colors_it_in_every_weight() {
 
 #[test]
 fn properties_leads_from_the_black_fill_to_the_color_layer_the_letter_has() {
-    let mut t = at("n");
+    let mut t = at_tall("n");
     add(&mut t, "Add Color Layer");
     choose(&mut t, "Drawing on", "Black drawing");
     chord(&mut t, "a");
@@ -511,9 +525,9 @@ fn a_row_shows_the_layer_of_its_own_letter() {
 
 #[test]
 fn a_path_of_a_color_layer_gets_a_color_and_a_gradient_in_properties_and_the_font_has_them() {
-    let mut t = at("n");
+    let mut t = at_tall("n");
     add(&mut t, "Add Full-Color Layer");
-    on(&mut t, "Color 1");
+    on(&mut t, "Full color");
     chord(&mut t, "a");
     t.frames(4);
     assert!(found(&mut t, "Closed").is_some(), "the form of a path, not of the layer");

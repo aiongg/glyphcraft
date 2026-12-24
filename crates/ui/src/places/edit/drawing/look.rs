@@ -6,7 +6,6 @@ use glyphcraft_engine::settings::UserSettings;
 
 use crate::canvas::hinting::tokens::HintTokens;
 use crate::canvas::tokens::{Hollow, Tokens};
-use crate::places::edit::layers;
 use crate::places::edit::layers::{self, DrawsOn};
 use crate::places::tokens::{Look, size};
 
