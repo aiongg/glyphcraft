@@ -84,6 +84,15 @@ fn an_id_of_its_own_moves_nothing_under_a_control() {
 }
 
 #[test]
+fn what_an_empty_list_says_has_a_name() {
+    let (fixture, _) = shown(|ui| {
+        empty(ui, "No problems");
+        None::<()>
+    });
+    assert!(fixture.by_label("No problems").is_some());
+}
+
+#[test]
 fn things_that_differ_show_a_dash() {
     let (fixture, _) = shown(|ui| {
         let rect = one(ui);
