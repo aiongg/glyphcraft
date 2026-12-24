@@ -113,6 +113,8 @@ mod tests {
     #[test]
     fn a_suggestion_knows_its_glyphs() {
         let mut font = Font::new("Test");
+        // A new font has the basic Latin letters.
+        font.glyphs = Default::default();
         for (name, code) in [("a", 0x61), ("b", 0x62)] {
             font.add_glyph(name, vec![code], 500.0).unwrap();
             font.add_glyph(&format!("{name}.sc"), Vec::new(), 500.0).unwrap();

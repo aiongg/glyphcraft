@@ -14,8 +14,6 @@ use crate::places::shared::line::Side;
 
 /// What the question that adds a weight is called.
 pub(super) const ADDED: &str = "added";
-/// The room of a field for a number at the end of a line.
-pub(super) const FIELD: f32 = 76.0;
 
 pub fn typed_number(text: &str) -> Option<f64> {
     match links::read(text, Side::Left, |_| None) {

@@ -13,14 +13,17 @@
 //! | where paths cross (Show Nodes › Extra Nodes) | small hollow circle, `extra_node` |
 //!
 //! Under `Tokens::hollow` nodes and handles are marks with an edge instead, and the start of a path and the metric lines
-//! under a node have no mark.
+//! under a node have no mark. With `Hollow::apart` only the handles of selected nodes show.
 //!
 //! Node, handle and mark sizes follow `appearance.handleSize` through the tokens.
+
+use std::collections::BTreeSet;
 
 use egui::epaint::{CircleShape, RectShape};
 use egui::{Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 use glyphcraft_engine::model::{Layer, Path, Shape as ModelShape};
 use glyphcraft_geom::{NodeType, segments};
+use glyphcraft_tools::apart::hidden_handles;
 
 use super::super::layers::PaintCx;
 use super::super::tokens::{Hollow, Tokens};
@@ -68,21 +71,24 @@ pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
 /// The shapes for every path of `layer`, back to front.
 pub fn layer_shapes(cx: &PaintCx<'_>, layer: &Layer, metrics: &Metrics) -> Vec<Shape> {
     let t = cx.tokens;
+    let apart = t.hollow.as_ref().is_some_and(|mark| mark.apart);
+    let hidden = if apart { hidden_handles(layer, &cx.tools.selection) } else { BTreeSet::new() };
     let mut back = Vec::new();
     let mut lines = Vec::new();
     let mut handles = Vec::new();
     let mut nodes = Vec::new();
     let mut marks = Vec::new();
-    for shape in &layer.shapes {
+    for (number, shape) in layer.shapes.iter().enumerate() {
         let ModelShape::Path(path) = shape else { continue };
         let screen: Vec<Pos2> = path.nodes.iter().map(|n| cx.camera.to_screen(n.point())).collect();
-        handle_lines(path, &screen, t, &mut lines);
+        let hides = |i: usize| hidden.contains(&(number, i));
+        handle_lines(path, &screen, t, &hides, &mut lines);
         let on_curve: Vec<usize> = path.nodes.iter().enumerate().filter(|(_, n)| n.on_curve()).map(|(i, _)| i).collect();
         let first = on_curve.first().copied();
         let last = on_curve.last().copied();
         for (i, (node, at)) in path.nodes.iter().zip(&screen).enumerate() {
             let at = *at;
-            if !(at.x.is_finite() && at.y.is_finite()) {
+            if !(at.x.is_finite() && at.y.is_finite()) || hides(i) {
                 continue;
             }
             if let Some(mark) = &t.hollow {
@@ -121,7 +127,10 @@ pub fn layer_shapes(cx: &PaintCx<'_>, layer: &Layer, metrics: &Metrics) -> Vec<S
                 }
             }
         }
-        for (_, p) in path.implied_nodes() {
+        for ((before, after), p) in path.implied_nodes() {
+            if hides(before) || hides(after) {
+                continue;
+            }
             let at = cx.camera.to_screen(p);
             if at.x.is_finite() && at.y.is_finite() {
                 handles.push(Shape::circle_stroke(at, t.handle_radius, Stroke::new(t.handle_line_width, t.node_handle)));
@@ -205,8 +214,9 @@ fn direction_from(path: &Path, screen: &[Pos2], i: usize, forward: bool) -> Opti
 }
 
 /// Lines from each handle to the node it belongs to. A cubic segment's first handle belongs to the start node and its
-/// second to the end node; a quadratic segment's handles are joined in order, as its control polygon.
-fn handle_lines(path: &Path, screen: &[Pos2], t: &Tokens, out: &mut Vec<Shape>) {
+/// second to the end node; a quadratic segment's handles are joined in order, as its control polygon. A handle that
+/// `hides` has no line.
+fn handle_lines(path: &Path, screen: &[Pos2], t: &Tokens, hides: &dyn Fn(usize) -> bool, out: &mut Vec<Shape>) {
     let stroke = Stroke::new(t.handle_line_width, t.handle_line);
     let points = path.node_points();
     for segment in segments(&points, path.closed) {
@@ -221,7 +231,7 @@ fn handle_lines(path: &Path, screen: &[Pos2], t: &Tokens, out: &mut Vec<Shape>) 
         chain.push(segment.end);
         for (k, pair) in chain.windows(2).enumerate() {
             let [a, b] = pair else { continue };
-            if cubic && k == 1 {
+            if (cubic && k == 1) || hides(*a) || hides(*b) {
                 continue;
             }
             if let (Some(a), Some(b)) = (at(*a), at(*b)) {

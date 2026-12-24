@@ -141,7 +141,7 @@ impl Kern {
         let [first, second] = order.map(|side| values::letter(&t.pair, side));
         let icons = vec![
             HeadIcon::new("previous", Icon::ChevronUp, words.previous_pair.as_str()).key("↑"),
-            HeadIcon::new("next", Icon::Down, words.next_pair.as_str()).key("↓"),
+            HeadIcon::new("next", Icon::Down, words.next_pair.as_str()).key("↓ Tab"),
         ];
         let ink = cx.ink;
         let paint = |ui: &Ui, rect: Rect| draw_pair(ui, &t.view, ink, &t.pair, (rect, part::STRIP_GLYPH, true), Look::of(ui).ink);
@@ -165,9 +165,9 @@ impl Kern {
                 Rect::from_min_max(pos2(slot.left() - part::XS - part::SLIDER_FIELD, line.top()), pos2(slot.left() - part::XS, line.bottom()));
             let track = Rect::from_min_max(line.min, pos2((field.left() - part::M).max(line.left()), line.bottom()));
             let reach = REACH * (from.abs() / REACH).ceil().max(1.0);
-            let number = Number::new(words.kerning.as_str(), Some(now)).off(off);
+            let number = Number::new(words.kerning.as_str(), Some(now)).key("← →").off(off);
             let slid = Slider::new(number.clone().range(-reach..=reach)).track(ui, track);
-            let typed = number.range(-LARGEST..=LARGEST).show(ui, field);
+            let typed = number.range(-LARGEST..=LARGEST).key("=").show(ui, field);
             let trash = IconButton::new(Icon::Trash, words.delete.as_str()).key("Del").off(off || !has_value(&t.view, &t.pair));
             let deletes = trash.show(ui, slot).clicked();
             if let Some((text, name)) = drawings_beside(&t.view, words).filter(|_| !off) {

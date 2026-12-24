@@ -25,7 +25,6 @@ fn all() -> impl Iterator<Item = PanelId> {
 fn opens(panel: PanelId) -> Vec<(&'static str, Value)> {
     match panel {
         PanelId::FontInfo => vec![("font.info", json!({"tab": "exports"}))],
-        PanelId::KerningWindow => vec![("window.kerning", json!({}))],
         PanelId::SpaceCenter => vec![("window.spaceCenter", json!({}))],
         PanelId::TextPreview => vec![("window.textPreview", json!({}))],
         PanelId::CompareFonts => vec![("edit.compareFonts", json!({}))],

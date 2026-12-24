@@ -49,7 +49,10 @@ fn the_preview_follows_the_line_until_one_chooses_otherwise() {
     }
     press(&mut t, "Preview style");
     press(&mut t, "All Styles");
-    assert_eq!(shows(&mut t).matches("hoho").count(), t.app.session.font().unwrap().masters.len(), "the line once for each style");
+    // Those with drawings of their own, and Medium between them.
+    let font = t.app.session.font().unwrap();
+    let styles = font.masters.len() + font.instances.len();
+    assert_eq!(shows(&mut t).matches("hoho").count(), styles, "the line once for each style");
     assert_eq!(t.app.session.active().unwrap().revision, revision);
 }
 

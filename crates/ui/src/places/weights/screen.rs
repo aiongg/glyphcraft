@@ -104,6 +104,7 @@ impl Weights {
         let look = Look::of(ui);
         let (rows, name): (&[Listed], &str) = match self.lists.tab {
             Tab::Masters => (&listing.masters, words.master_row.as_str()),
+            Tab::Axes if listing.styles.is_empty() => (&listing.masters, words.master_row.as_str()),
             Tab::Styles | Tab::Axes => (&listing.styles, words.style_row.as_str()),
         };
         let names = self.word(cx);

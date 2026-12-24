@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Key, Rect, Stroke, Ui, Vec2, pos2};
+use egui::{Key, Rect, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::cmd::variation_tools::usual_places;
 use glyphcraft_model::{Font, axes};
 use serde_json::{Value, json};
@@ -20,13 +20,12 @@ use super::edit::{batch, step};
 use super::family::{self, Family};
 use super::{Mode, Weights, WeightsWords, fill, names};
 use crate::places::PlaceCx;
-use crate::places::kit::Icon;
-use crate::places::kit::number;
 use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, body_and_foot, foot, list, tabs};
+use crate::places::kit::{self, Icon, number};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::scripts;
 use crate::places::shared::weights::Weight;
-use crate::places::tokens::Look;
+use crate::places::tokens::{Look, part};
 
 craft::ui::words! {
     /// The words of the lists of the screen Masters.
@@ -34,7 +33,7 @@ craft::ui::words! {
         masters: "glyphcraftMastersScreen.masters" = "Masters";
         styles: "glyphcraftMastersScreen.styles" = "Styles";
         axes: "glyphcraftMastersScreen.axes" = "Axes";
-        heights: "glyphcraftMastersScreen.heights" = "Heights";
+        properties: "glyphcraftMastersScreen.properties" = "Properties";
         menu: "glyphcraftMastersScreen.menu" = "Panel Menu";
         add_master: "glyphcraftMastersScreen.addMaster" = "Add Master…";
         add_style: "glyphcraftMastersScreen.addStyle" = "Add Style…";
@@ -48,6 +47,7 @@ craft::ui::words! {
         distribute: "glyphcraftMastersScreen.distribute" = "Distribute Weights Evenly";
         create_styles: "glyphcraftMastersScreen.createStyles" = "Create Styles from Axes";
         cross_axis: "glyphcraftMastersScreen.crossAxis" = "Cross-Axis Mappings…";
+        rename_master: "glyphcraftMastersScreen.renameMaster" = "Rename Master";
         delete_master: "glyphcraftMastersScreen.deleteMaster" = "Delete Master";
         delete_style: "glyphcraftMastersScreen.deleteStyle" = "Delete Style";
         delete_axis: "glyphcraftMastersScreen.deleteAxis" = "Delete Axis";
@@ -208,6 +208,8 @@ pub struct Lists {
     next: Option<Vec<f64>>,
     /// The row that is dragged to another place in its list.
     dragged: Option<usize>,
+    /// The master that gets another name, and whether the field for it had the keyboard already.
+    renaming: Option<(String, bool)>,
     /// The middle scrolls to the row that is selected.
     pub follow: bool,
 }
@@ -220,6 +222,8 @@ enum Turn {
     Hidden(usize, bool),
     /// The row goes from one place in its list to another, counted without it.
     Order(usize, usize),
+    /// A master gets this name.
+    Rename(String, String),
 }
 
 impl Lists {
@@ -337,6 +341,25 @@ impl Lists {
             Tab::Axes => &[],
         };
         for (nth, listed) in rows.iter().enumerate() {
+            if let Pick::Master(id) = &listed.pick
+                && let Some((_, held)) = self.renaming.as_mut().filter(|(named, _)| named == id)
+            {
+                let rect = ui.allocate_space(vec2(ui.available_width(), part::row())).1;
+                places.push(rect);
+                let (field, now) = (ui.scope_id().with(("masters.name", id)), listed.weight.name.as_str());
+                let out = kit::typed(ui, rect, field, words.rename_master.as_str(), now, "", !*held);
+                let over = out.escaped || (*held && !out.has_focus) || (out.has_focus && kit::typing_ended(ui.ctx()));
+                // The menu one came from takes the keyboard away once more.
+                *held |= out.has_focus && !kit::menu_left(ui.ctx());
+                let entered = out.entered.is_some();
+                if let Some(name) = out.entered.map(|name| name.trim().to_string()).filter(|name| !name.is_empty()) {
+                    turn = Some(Turn::Rename(id.clone(), name));
+                }
+                if over || entered {
+                    self.renaming = None;
+                }
+                continue;
+            }
             let on = picked.as_ref() == Some(&listed.pick);
             let drawn = letter.as_ref().map(|name| cx.view.letter_at(&listed.weight, name));
             let paint = |ui: &Ui, rect: Rect| {
@@ -350,7 +373,7 @@ impl Lists {
                 let (icon, name) =
                     if listed.exports { (Icon::Export, words.exported.as_str()) } else { (Icon::ExportOff, words.not_exported.as_str()) };
                 row = row.grip().icons(vec![HeadIcon::new("export", icon, name)]);
-                if !listed.exports && !on {
+                if !listed.exports && !on && !ui.rect_contains_pointer(next_row(ui)) {
                     row = row.sign(Icon::ExportOff, look.quiet, name);
                 }
             }
@@ -372,7 +395,7 @@ impl Lists {
                 let on = i == self.axis;
                 let mut row = Row::new(("axes", i), &axis.name).grip().icon(Icon::Axis).quiet(&axis.tag).on(on);
                 row = row.icons(vec![HeadIcon::new("hidden", icon, name)]);
-                if axis.hidden && !on {
+                if axis.hidden && !on && !ui.rect_contains_pointer(next_row(ui)) {
                     row = row.sign(Icon::EyeOff, look.quiet, name);
                 }
                 let (response, did) = row.show(ui);
@@ -415,6 +438,11 @@ impl Lists {
         self.dragged = None;
         (to != from).then_some(Turn::Order(from, to))
     }
+}
+
+/// The room of the row that comes next, as wide as it can be pressed.
+fn next_row(ui: &Ui) -> Rect {
+    Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), part::row())).expand2(vec2(part::SIDE, 0.0))
 }
 
 /// What a row of the menu that adds a master or a style stands for.
@@ -472,7 +500,7 @@ impl Weights {
         let (tab, row) = tabs(ui, cx.slot.with("masters.tabs"), &titles, front, (words.menu.as_str(), &menu));
         if let Some(tab) = tab.and_then(|i| Tab::ALL.get(i)) {
             self.lists.tab = *tab;
-            self.lists.dragged = None;
+            (self.lists.dragged, self.lists.renaming) = (None, None);
         }
         let (left, right) = self.foot(cx, &listing, &words, &shared);
         let lists = &mut self.lists;
@@ -487,6 +515,27 @@ impl Weights {
             self.turn(cx, turn, &listing, &words);
         }
         if let Some(id) = row.or(pressed) {
+            self.act(cx, id, &listing, &words, &shared);
+        }
+    }
+
+    /// The head of Properties. Its menu does what the lists do with the row that is selected.
+    pub(super) fn properties_head(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<MastersWords>();
+        let shared = Env::of(ui).words::<WeightsWords>();
+        let open = MenuRow::new("open", words.open.as_str()).key("D");
+        let rows = match self.lists.tab {
+            Tab::Masters => {
+                let none = self.lists.master.is_none();
+                let rename = MenuRow::new("rename", words.rename_master.as_str()).off(none);
+                vec![rename, MenuRow::new("copy", words.duplicate.as_str()).off(none), MenuRow::Line, open]
+            }
+            Tab::Styles => vec![open],
+            Tab::Axes => vec![MenuRow::new("cross", words.cross_axis.as_str()).off(cx.view.doc.font.axes.is_empty())],
+        };
+        let (_, picked) = tabs(ui, cx.slot.with("masters.properties"), &[words.properties.as_str()], 0, (words.menu.as_str(), &rows));
+        if let Some(id) = picked {
+            let listing = self.lists.read(cx);
             self.act(cx, id, &listing, &words, &shared);
         }
     }
@@ -519,6 +568,10 @@ impl Weights {
                 let params = json!({ "instances": [{ "index": from }], "toIndex": there });
                 cx.edit(batch(words.order_styles.as_str(), vec![step("font.instance.reorder", params)]));
             }
+            Turn::Rename(id, name) => {
+                let params = json!({ "masters": [{ "id": id }], "name": name });
+                cx.edit(batch(words.rename_master.as_str(), vec![step("font.master.set", params)]));
+            }
         }
     }
 
@@ -527,7 +580,7 @@ impl Weights {
         let doc = &cx.view.doc;
         let mut rows = match self.lists.tab {
             Tab::Masters => {
-                vec![MenuRow::new("font", words.from_font.as_str())]
+                vec![MenuRow::new("rename", words.rename_master.as_str()), MenuRow::Line, MenuRow::new("font", words.from_font.as_str())]
             }
             Tab::Styles => vec![
                 MenuRow::new("even", words.distribute.as_str()).off(!spreads(doc, listing)),
@@ -629,6 +682,10 @@ impl Weights {
             "font" => {
                 self.expect_master(&doc);
                 cx.run("dialog.open", json!({ "dialog": "fontInfo.addOtherFont", "params": {} }));
+            }
+            "rename" => {
+                self.lists.tab = Tab::Masters;
+                self.lists.renaming = self.lists.master.clone().map(|id| (id, false));
             }
             "copy" => self.duplicate(cx, &doc, words),
             "delete" => self.delete(cx, &doc, words, shared),

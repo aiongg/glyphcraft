@@ -10,7 +10,8 @@ use super::super::field::{Shape, Typed, picked, typed_in, typed_live};
 use super::super::icon::{self, Icon};
 use super::super::text::{lay_in, say};
 use super::super::{part as room, press, press_on};
-use super::{FindPick, MIXED, Row, faded, field_frame, find_list, tip};
+use super::popover::find_list_at;
+use super::{FindPick, HELD_EDGE, MIXED, Row, faded, field_frame, tip};
 use crate::places::tokens::{AS_IT_IS, Look, bold, font, part, size};
 
 /// One of the values of a [`List`].
@@ -156,6 +157,9 @@ impl<'a, T: Clone + PartialEq> List<'a, T> {
         let (key, pass) = (opener.id.with("panel.list.open"), passes(ui.ctx()));
         let (first, last) = ui.data(|d| d.get_temp::<(u64, u64)>(key)).unwrap_or((pass, pass));
         let first = if pass.saturating_sub(last) > 1 { pass } else { first };
+        // Its value stands in the middle of the list as it opens.
+        let middle = |nth: usize| ((nth as f32 + 0.5) * part::row() - part::FIND_HEIGHT / 2.0).max(0.0);
+        let from = chosen.filter(|_| pass.saturating_sub(first) < OPENS).map(middle);
         let mut open = false;
         let rows = |ui: &mut Ui, find: &str| {
             open = true;
@@ -171,9 +175,6 @@ impl<'a, T: Clone + PartialEq> List<'a, T> {
             for (_, nth, choice) in some {
                 let on = chosen == Some(nth);
                 let room = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), part::row()));
-                if on && find.is_empty() && pass.saturating_sub(first) < OPENS {
-                    ui.scroll_to_rect(room, Some(egui::Align::Center));
-                }
                 if !ui.is_rect_visible(room) {
                     ui.allocate_space(room.size());
                     continue;
@@ -188,7 +189,7 @@ impl<'a, T: Clone + PartialEq> List<'a, T> {
             }
             pick
         };
-        let pick = find_list(ui, opener, self.name, self.find, rows, None);
+        let pick = find_list_at(ui, opener, self.name, self.find, rows, None, from);
         ui.data_mut(|d| {
             if open {
                 d.insert_temp(key, (first, pass));
@@ -213,7 +214,7 @@ fn sign(ui: &Ui, rect: Rect, icon: Icon, colour: Color32) {
 }
 
 /// The chevron at the right of the field in `rect`; gives its room.
-fn chevron(ui: &Ui, rect: Rect, colour: Color32) -> Rect {
+pub(super) fn chevron(ui: &Ui, rect: Rect, colour: Color32) -> Rect {
     let at = Rect::from_min_max(pos2(rect.right() - part::CHEVRON_ROOM, rect.top()), rect.max);
     icon::paint(ui.painter(), at, Icon::Down, part::CHEVRON, colour);
     at
@@ -354,8 +355,8 @@ impl<'a> Text<'a> {
             return (Typed::default(), None);
         }
         // craft's field with its own frame out of sight, as in `Number`.
-        let clip = inner.shrink(1.0);
-        let out = room(ui, clip, id.with("clip"), Layout::default(), |ui| field(ui, clip.expand(2.0), id.with("typed")));
+        let clip = inner.shrink(HELD_EDGE);
+        let out = room(ui, clip, id.with("clip"), Layout::default(), |ui| field(ui, clip.expand(HELD_EDGE + 1.0), id.with("typed")));
         if out.has_focus != held {
             ui.data_mut(|d| d.insert_temp(id, out.has_focus));
             ui.ctx().request_repaint();

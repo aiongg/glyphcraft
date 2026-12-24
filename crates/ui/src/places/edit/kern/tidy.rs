@@ -1,5 +1,6 @@
-//! Two jobs for the whole kerning, each in a small part over the list that shows the numbers before anything happens:
-//! taking kerning from another drawing or font, and deleting the pairs that change nothing.
+//! Jobs for the whole kerning. Two have a small part over the list that shows the numbers before anything happens: taking
+//! kerning from another drawing or font, and deleting the pairs that change nothing. The third gives the kerning of single
+//! glyphs to their groups.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -8,7 +9,7 @@ use std::sync::Arc;
 use egui::Ui;
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::pairs::stored_pairs;
-use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, Side as Stored, Step, facing, obsolete_pairs};
+use glyphcraft_spacing::kerning::{Direction, KernIndex, MAX_COMPRESS_RUNS, Position, Side as Stored, Step, compress, facing, obsolete_pairs};
 use glyphcraft_spacing::metrics_source;
 use serde_json::{Value, json};
 
@@ -223,7 +224,39 @@ fn delete_unused(view: &View) -> Vec<Value> {
     steps
 }
 
+/// The steps that give the kerning of single glyphs to their groups in every drawing, and the numbers of all pairs before
+/// and after them.
+fn compressed(view: &View) -> (Vec<Value>, [usize; 2]) {
+    let mut font = Font::clone(&view.doc.font);
+    let (mut steps, mut counts) = (Vec::new(), [0, 0]);
+    for master in values::own_masters(view) {
+        for direction in Direction::ALL {
+            let Ok(done) = compress(&mut font, direction, &master, MAX_COMPRESS_RUNS) else { continue };
+            let [before, after] = &mut counts;
+            *before += done.pairs_before;
+            *after += done.pairs_after;
+            if done.changed() {
+                let params = json!({ "master": master, "direction": direction.name(), "untilStable": true });
+                steps.push(json!({ "command": "kerning.compress", "params": params }));
+            }
+        }
+    }
+    (steps, counts)
+}
+
 impl Kern {
+    /// Gives the kerning of single glyphs to their groups, as one undo step.
+    pub(super) fn compress(&mut self, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        self.finish(cx);
+        let (steps, [before, after]) = compressed(&cx.view);
+        if steps.is_empty() {
+            cx.say(words.compressed_none.as_str());
+            return;
+        }
+        cx.edit(values::batch(words.compress.as_str(), steps));
+        cx.say(fill(&fill(words.compressed.as_str(), "before", &before.to_string()), "after", &after.to_string()));
+    }
+
     /// The part over the list, while one is open.
     pub(super) fn part(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         let Some(mut part) = self.list.part.take() else { return };

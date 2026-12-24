@@ -29,6 +29,7 @@ use glyphcraft_engine::view_state::switch_key;
 use super::GlyphCraftApp;
 use super::context_menu::{item_state, scene_of};
 use super::menu_needs;
+use crate::places::edit::layers::Peek;
 use crate::shell::dock::PanelId;
 
 /// The menu commands that flip an on/off switch: each row shows a check mark while its switch is on. A command that
@@ -125,6 +126,7 @@ fn greyed_key(app: &GlyphCraftApp) -> u64 {
     app.view.edit_background.hash(&mut h);
     crate::canvas::text::text_mode(&app.view).hash(&mut h);
     app.places.as_ref().map(|places| (places.has_pane(true), places.has_pane(false))).hash(&mut h);
+    Peek::ALL.map(|peek| crate::places::commands::peek_lacks(app, peek)).hash(&mut h);
     app.tools.focus.hash(&mut h);
     app.tools.image.hash(&mut h);
     serde_json::to_string(&app.tools.selection).unwrap_or_default().hash(&mut h);

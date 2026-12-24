@@ -98,6 +98,7 @@ fn with_tool<R>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut Toolbox, &Context<'
     scene.smart_handles.clone_from(&app.tools.smart.handles);
     scene.smart_sizes.clone_from(&app.tools.smart.sizes);
     scene.hoi = crate::app::models::hoi::marks(font, &app.view);
+    super::hide_handles(&mut scene, app);
     scene.suggest = crate::canvas::overlays::suggest::suggest(&app.session, font, &app.view, app.overlays.switches.suggest);
     let settings = settings(&app.session, font, app);
     let cx = Context { scene: &scene, view, selection: &app.tools.selection, settings };

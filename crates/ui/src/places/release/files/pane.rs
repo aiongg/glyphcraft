@@ -136,7 +136,7 @@ impl Files {
                     let why = if style.exports { stops(&label(*index, style)) } else { None };
                     let mut row = Row::new(("style", *index), name).check(Some(style.exports)).quiet(&single);
                     if line.is_some() {
-                        row = row.writes(&write);
+                        row = row.drawn(&write);
                     }
                     if let Some(why) = &why {
                         row = row.sign(Icon::Fault, bad, why);

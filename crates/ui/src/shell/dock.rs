@@ -329,8 +329,6 @@ craft::ui::words! {
         edit_audit_for: "glyphcraftPanel.editAuditFor" = "Every result, families, reports";
         edit_font_info: "glyphcraftPanel.editFontInfo" = "Font Info Tabs";
         edit_font_info_for: "glyphcraftPanel.editFontInfoFor" = "Masters, exports, order of parameters";
-        edit_kerning: "glyphcraftPanel.editKerning" = "Kerning Table";
-        edit_kerning_for: "glyphcraftPanel.editKerningFor" = "Every pair, filters, clean-up";
         edit_pair_lists: "glyphcraftPanel.editPairLists" = "Pairs & Phrases";
         edit_pair_lists_for: "glyphcraftPanel.editPairListsFor" = "Kerning by a list from a file";
         edit_info: "glyphcraftPanel.editInfo" = "Info";
@@ -376,6 +374,21 @@ pub fn bare_workspace() -> Workspace<PanelId> {
 /// The largest size a panel opened as a window starts at, in points.
 const WINDOW_SIZE: egui::Vec2 = egui::vec2(820.0, 600.0);
 
+/// How far a window opens from one whose corner it would lie on, right and down.
+const APART: f32 = 28.0;
+
+/// `rect` moved until its corner lies on that of no floating window: one that opens never hides another of its size.
+fn free_corner(workspace: &Workspace<PanelId>, mut rect: egui::Rect) -> egui::Rect {
+    let windows = &workspace.layout().floating;
+    for _ in 0..windows.len() {
+        if !windows.iter().any(|window| (window.rect.min - rect.min).abs().max_elem() < APART / 2.0) {
+            break;
+        }
+        rect = rect.translate(egui::Vec2::splat(APART));
+    }
+    rect
+}
+
 /// Shows `panel` as a window of its own over `area` (the document area), or hides it: the panels the reference app
 /// shows as windows or dialogs (spec rows with `location = "window"` or `"dialog"`). Docked into the palette's first
 /// group they would get a few hundred points of height. A panel that shows already, or that was shown before and has a place recorded, goes there.
@@ -394,7 +407,7 @@ pub fn show_window(workspace: &mut Workspace<PanelId>, panel: PanelId, open: boo
         egui::Rect::from_min_size(egui::pos2(160.0, 90.0), WINDOW_SIZE)
     };
     let size = egui::vec2(WINDOW_SIZE.x.min(area.width() - 40.0), WINDOW_SIZE.y.min(area.height() - 40.0)).round();
-    let rect = egui::Rect::from_center_size(area.center().round(), size);
+    let rect = free_corner(workspace, egui::Rect::from_center_size(area.center().round(), size));
     let actions = [Action::open(panel, None), Action::move_panel(panel, Target::float(rect)), Action::activate(panel)];
     if workspace.apply_all(actions, false, permissions).is_err() {
         let _ = workspace.set_visible(panel, true, None, false, permissions);

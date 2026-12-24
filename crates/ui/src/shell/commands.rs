@@ -9,6 +9,7 @@ use glyphcraft_engine::cmd::FileParam;
 use glyphcraft_engine::file_access;
 
 use crate::app::GlyphCraftApp;
+use crate::places::edit::layers::Peek;
 
 /// One shell command, described as an engine command is.
 pub struct UiCommand {
@@ -202,6 +203,7 @@ pub fn is_scoped(id: &str) -> bool {
 /// - Comma, period and X: the TrueType Instructor's keys, run through the tool (`glyphcraft_tools::tt_instructor`).
 /// - Up and Down: the Kerning window's list moves its lead row, and the panel selects that row and shows its pair,
 ///   as the commands do.
+/// - B, W and U: what stands behind the glyph, while a drawing tool of Edit is in the hand (`places::edit::layers`).
 pub const SCOPED_KEYS: &[(&str, &str)] = &[
     ("editView.toggleTextMode", "Escape"),
     ("hint.tt.decreasePixelSize", ","),
@@ -209,6 +211,9 @@ pub const SCOPED_KEYS: &[(&str, &str)] = &[
     ("hint.tt.toggleDirection", "X"),
     ("kerning.selectNextPair", "Down"),
     ("kerning.selectPreviousPair", "Up"),
+    (Peek::Similar.command(), Peek::Similar.letter()),
+    (Peek::Styles.command(), Peek::Styles.letter()),
+    (Peek::Saved.command(), Peek::Saved.letter()),
 ];
 
 /// The shortcut people know `command` by: its own, else its key from [`SCOPED_KEYS`].

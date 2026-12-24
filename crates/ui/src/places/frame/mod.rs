@@ -586,7 +586,7 @@ impl Places {
         slot.filter(|_| self.two()).map(|s| s.place)
     }
 
-    fn linked(&self) -> bool {
+    pub(in crate::places) fn linked(&self) -> bool {
         self.window.second.as_ref().is_none_or(|s| s.linked)
     }
 
@@ -1038,6 +1038,10 @@ fn body(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         ui.ctx().request_repaint();
     } else if let Some(second) = has_foot {
         timing::time("foot", || foot(ui, row, places, app, second));
+        // Its fields come after the keys of the window.
+        if !places.search.open && !crate::dialogs::windows::modal_open(ui.ctx()) {
+            gives_back(ui.ctx(), places);
+        }
     }
     search::show(ui, places, app);
     let above = said::show(ui, whole.with_max_y(row.top()), places, app);
@@ -1106,6 +1110,13 @@ const EDITING: [Key; 11] = [
     Key::PageDown,
 ];
 
+/// Gives the keyboard to the canvas after Enter in a field, or a pick in a menu with the pointer, in this pass.
+fn gives_back(ctx: &egui::Context, places: &Places) {
+    if kit::menu_left(ctx) || (WindowHost::of(ctx).typing() && kit::typing_ended(ctx)) {
+        let _ = focus::request(ctx, FocusTarget::Id(places.active().id.with("canvas")));
+    }
+}
+
 /// The keys that nothing took: the place's first, then the window's.
 fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let ctx = ui.ctx().clone();
@@ -1119,9 +1130,7 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let second = places.on_second && places.second.is_some();
     // Whether a field had the keyboard when these keys came.
     let typing = WindowHost::of(&ctx).typing();
-    if kit::menu_left(&ctx) || (typing && kit::typing_ended(&ctx)) {
-        let _ = focus::request(&ctx, FocusTarget::Id(places.active().id.with("canvas")));
-    }
+    gives_back(&ctx, places);
     let canvas = places.active().id.with("canvas");
     // The menu under the font's name gives the keyboard back to the name, in a pass after the one it closes in.
     if places.leaves_name && !places.font_menu {

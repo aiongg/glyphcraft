@@ -125,7 +125,6 @@ pub const PANELS: &[PanelDef] = &[
     PanelDef::new("edit.hinting", |w| &w.edit_hinting, |w| &w.edit_hinting_for, "tool-hint", Stands::More(None), Body::Old(&[PanelId::HintingWaterfall])),
     PanelDef::new("edit.audit", |w| &w.edit_audit, |w| &w.edit_audit_for, "view-list", Stands::More(None), Body::Old(&[PanelId::FontAudit])),
     PanelDef::new("edit.fontInfo", |w| &w.edit_font_info, |w| &w.edit_font_info_for, "settings", Stands::More(None), Body::Old(&[PanelId::FontInfo])),
-    PanelDef::new("edit.kerning", |w| &w.edit_kerning, |w| &w.edit_kerning_for, "kerning", Stands::More(None), Body::Old(&[PanelId::KerningWindow])),
     PanelDef::new("edit.pairLists", |w| &w.edit_pair_lists, |w| &w.edit_pair_lists_for, "kerning", Stands::Narrow, Body::Old(&[PanelId::PairsAndPhrases])),
     PanelDef::new("edit.info", |w| &w.edit_info, |w| &w.edit_info_for, "settings", Stands::Narrow, Body::Old(&[PanelId::InfoBox])),
     PanelDef::new("edit.names", |w| &w.edit_names, |w| &w.edit_names_for, "language", Stands::Narrow, Body::Old(&[PanelId::SelectionInfo])),
@@ -232,7 +231,8 @@ pub fn default_workspace() -> Workspace<PanelId> {
     let icons = Column::new(docked().map(group).collect()).with_width(size::RIGHT).with_iconic(true);
     let right = Column::new(vec![Group::new(vec![PROPERTIES], 0), Group::new(vec![LAYERS], 0)]).with_width(size::RIGHT);
     let canvas = Node::tabs(vec![PanelId::Document], 0);
-    let end = Node::dock(DockEdge::End, vec![icons, right]);
+    // Columns are named from the edge of the window inwards: the icons stand at the canvas, and their panels open over it.
+    let end = Node::dock(DockEdge::End, vec![right, icons]);
     // The dock takes the room its columns ask for; the sizes here are a first guess.
     let rest = Node::split(Axis::X, SplitSize::FixedSecond(size::RIGHT + part::ICONS), canvas, end);
     let start = Node::dock(DockEdge::Start, vec![rail, left]);

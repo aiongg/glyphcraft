@@ -4,8 +4,9 @@
 //! it, with its width as a number.
 //!
 //! [`letter`] stands a letter in the middle of a cell on its baseline, and in the middle of its own box where it would leave
-//! the cell that way, as a mark far over its letter does ([`stand`]); [`fitted`] a mark by its own box, [`line`] draws
-//! letters beside each other, and [`pale`] is for a list that places its drawn letters by itself and asks [`stands`] first.
+//! the cell that way, as a mark far over its letter does ([`stand`]); [`fitted`] a mark by its own box, [`line`] and
+//! [`row`] draw letters beside each other, and [`pale`] is for a list that places its drawn letters by itself and asks
+//! [`stands`] first.
 //!
 //! Where a cell has a baseline, and on the canvas of Edit, a sign stands on it as high as the heights of the font say
 //! ([`sign_size`]), so that it takes the place of the drawing.
@@ -46,6 +47,9 @@ const LINES: usize = 2;
 /// The bracket of a space, of the height of its room: how far it stands under the middle, and how high its ends are.
 const FOOT: f32 = 0.22;
 const ENDS: f32 = 0.14;
+/// The room between two glyphs of a row and how far its baseline stands under its middle, of the size of the glyphs.
+const APART: f32 = 0.25;
+const MIDDLE: f32 = 0.35;
 /// How far a line of letters reaches over and under its baseline, of the em.
 const OVER: f32 = 0.8;
 const UNDER: f32 = 0.2;
@@ -348,6 +352,38 @@ pub fn fitted(painter: &Painter, look: &Look, view: &View, ink: &Ink, name: &str
     let (scale, middle) = (most.min(fits), b.center());
     let origin = pos2(room.center().x - middle.x as f32 * scale, room.center().y + middle.y as f32 * scale);
     ink.letter(painter, &drawn, origin, scale, colour);
+}
+
+/// Draws the glyphs `names` beside each other, `size` points to the em, from the left end of `room` on and around its
+/// middle: as many as fit, then an ellipsis for the others.
+pub fn row<'n>(
+    painter: &Painter,
+    look: &Look,
+    view: &View,
+    ink: &Ink,
+    names: impl IntoIterator<Item = &'n str>,
+    (room, size): (Rect, f32),
+    colour: Color32,
+) {
+    let scale = size / view.em() as f32;
+    let base = room.center().y + size * MIDDLE;
+    let apart = size * APART;
+    let dots = lay(painter, "\u{2026}", font(size), colour);
+    let mut names = names.into_iter().peekable();
+    let mut left = room.left();
+    while let Some(name) = names.next() {
+        let wide = width(painter, look, view, name, size, scale);
+        let after = if names.peek().is_some() { apart + dots.size().x } else { 0.0 };
+        if left + wide + after > room.right() {
+            if left + dots.size().x <= room.right() {
+                painter.galley(pos2(left, room.center().y - dots.size().y / 2.0), dots, colour);
+            }
+            return;
+        }
+        let cell = Rect::from_min_max(pos2(left, room.top()), pos2(left + wide, room.bottom()));
+        letter(painter, look, view, ink, name, Cell { room: cell, base, scale }, colour);
+        left += wide + apart;
+    }
 }
 
 /// Draws the letters of `line` where `stage` stands them, those that are not drawn pale in the room they have.
