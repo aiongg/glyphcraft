@@ -302,6 +302,23 @@ impl Session {
             return Err(EngineError::Interaction("the font takes no notes while an interaction runs: commit or cancel it first".into()));
         }
         let at = self.active.filter(|i| *i < self.docs.len()).ok_or(EngineError::NoDocument)?;
+        self.note_at(at, f)
+    }
+
+    /// `font.record.note` for a host that keeps notes of its own until a save: into the open document `doc`, which need not
+    /// be the active one, and also while an interaction runs, whose snapshot gets the note too. It is no command: neither
+    /// the journal nor a macro being recorded has it. Returns whether the font changed.
+    pub fn note_in_document(&mut self, doc: u64, name: &str, value: &Value) -> Result<bool> {
+        let at = self.position_of(doc).ok_or(EngineError::NoDocument)?;
+        self.note_at(at, |data| {
+            let bad = |message: String| EngineError::BadParams { command: "font.record.note".into(), message };
+            let changed = put(data, Kind::Noted, name, value).map_err(bad)?;
+            Ok((changed, changed))
+        })
+    }
+
+    /// Changes the notes of the document at `at`, with `f` as in [`Session::note_in_font`].
+    fn note_at<T>(&mut self, at: usize, f: impl FnOnce(&mut UserData) -> Result<(bool, T)>) -> Result<T> {
         let doc = self.docs.get_mut(at).ok_or(EngineError::NoDocument)?;
         let mut data = doc.font.info.user_data.clone();
         let (changed, out) = f(&mut data)?;
@@ -316,6 +333,9 @@ impl Session {
         }
         for before in self.batch.iter_mut().flat_map(|b| &mut b.before).filter(|b| b.doc == doc.id) {
             before.font = renewed.font(&before.font);
+        }
+        if let Some(running) = self.interaction.as_mut().filter(|running| running.doc == doc.id) {
+            running.before = renewed.font(&running.before);
         }
         self.events.same_save(doc);
         Ok(out)

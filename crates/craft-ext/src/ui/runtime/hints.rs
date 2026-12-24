@@ -5,11 +5,16 @@
 //! pointer is in. [`WindowHints`] asks at the end of the pass of every window but the main one, and [`over_hint`] tells
 //! the main window's pass, in which the others run.
 //!
+//! A tooltip in a window that stands above the others is a window itself. X11 gives a new window the keyboard; craft takes
+//! the tooltip away as its window loses it, opens it again, and so on, and a press meanwhile falls on the tooltip's window.
+//! There [`WindowHints`] says that nothing with a tooltip is under the pointer.
+//!
 //! Meant for craft-ui-contract, `src/runtime/env/root.rs`: there `RootEnv::tooltips` could be a choice of pointer and
 //! keyboard, and no app would have to switch it.
 
 use craft::ui::contract::tooltip::hovered_hint;
-use egui::{Context, Event, Id, Plugin, RawInput, Ui, ViewportId};
+use craft::ui::runtime::windows::WindowHost;
+use egui::{Context, Event, Id, Plugin, RawInput, Ui, ViewportId, X11WindowType};
 
 /// Has to be added to the context before craft's runtime, which takes the keys out of the input.
 #[derive(Default)]
@@ -35,6 +40,12 @@ pub fn pointer_after(before: bool, events: &[Event]) -> bool {
     })
 }
 
+/// Whether a tooltip in `window` would open and close for ever.
+fn tips_flicker(ctx: &Context, window: ViewportId) -> bool {
+    let tool = || ctx.viewport_for(window, |state| state.builder.window_type == Some(X11WindowType::Utility));
+    cfg!(target_os = "linux") && WindowHost::of(ctx).positions_reported() && tool()
+}
+
 /// Whether the pointer, used after the last key press, rests on something with a tooltip in another window than the main
 /// one. Ask in the main window's pass, after its content.
 pub fn over_hint(ctx: &Context) -> bool {
@@ -58,7 +69,7 @@ impl Plugin for WindowHints {
     fn on_end_pass(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx();
         let window = ctx.viewport_id();
-        if window != ViewportId::ROOT && self.pointer == Some(window) && hovered_hint(ctx).is_some() {
+        if window != ViewportId::ROOT && self.pointer == Some(window) && hovered_hint(ctx).is_some() && !tips_flicker(ctx, window) {
             let now = frame(ctx);
             ctx.data_mut(|data| data.insert_temp(key(), now));
         }

@@ -63,7 +63,7 @@ the pages; a mark stands at a page with something open.
 | `hidden` | stopping what works for you on other threads: the slot shows another place now |
 | `answer` | the reply to a command you gave to `cx.ask` |
 | `save`, `restore` | what is kept of this place between runs, on this computer |
-| `notes` | what the place noted about the font by itself, such as the pairs looked at; a save writes it into the font |
+| `notes`, `noted` | what the place noted about a font by itself, such as the pairs looked at, and what a font took |
 
 `space/` is the worked example of a new place, `draw/` and `glyphs/` of today's canvas and panels in the frame.
 
@@ -76,6 +76,8 @@ the pages; a mark stands at a page with something open.
   `doc.font.glyph(name)` whether it exists. Shaped lines come from `cx.lines(&ask)`, which never waits for a font to be
   built (`docs/engine-api.md` › Lines of text). What an engine query knows comes from `cx.query(id, &params)`; it is
   worked out at each call, so keep it by the font.
+- **Ask for a file through `cx.pick` or `cx.pick_for`**, never the host's file service. The path then goes to the font
+  that showed when you asked, and to none once that one was closed.
 - **Change through commands.** `cx.run(id, params)` or `cx.edit(command)` is one undo step, made after the pass.
   `cx.ask(tag, id, params)` does the same and brings the reply or the refusal to your `answer`. `cx.fire(command)` acts
   as a menu does: on the letter and weight one holds, with the command's dialog if it has one. The window shows every
@@ -118,6 +120,10 @@ the pages; a mark stands at a page with something open.
   for anything else. Offer the choice "Kept in this font / Kept on this computer" where it is made.
 - **Noted by a place** (looked at): `notes`. No undo step, and it does not mark the font as changed. Give nothing when
   the person did nothing: opening and saving a font must leave no trace of the window in it.
+  The window puts the notes of every place into every open font (`frame/notes.rs`) before a command that can write a font
+  (a save, a close, a UFO, a batch with one of these, any macro), and when a side, an arrangement or the window goes. So
+  `notes` is asked for fonts that show nowhere now, and again for the same notes. Two places may note under one name: the
+  value given takes the place of the one in the font, so join them, and learn from `noted` what another place wrote.
 - **On this computer** (the arrangement, sizes, lists for all fonts): `save` and `restore`.
 - A name in the record is `<place>.<thing>`. What a font holds there is untrusted: read it with `font_record::get`, which
   checks sizes and depth, and check the rest yourself.

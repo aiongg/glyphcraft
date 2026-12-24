@@ -21,10 +21,14 @@
 //! 4. `ccmp_latn_1`: the Latin compatibility ligatures (`fi`, the `lj` and `dž` digraphs) split
 //!    into their letters, registered for `latn` after the lookups.
 //!
+//! A lookup or a class whose name code written by hand in the font uses gets the next free number: the compiler refuses a
+//! second lookup of one name, and a second class of one name would change what the code after it means.
+//!
 //! Scripts other than Latin get no ccmp lookups: no source shows their form.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
+use glyphcraft_model::Features;
 use icu_properties::props::{CanonicalCombiningClass, SoftDotted};
 use icu_properties::{CodePointMapData, CodePointSetData};
 
@@ -57,6 +61,10 @@ const MADE_OF_I: [(u32, u32); 3] = [(0x12F, 0x328), (0x1ECB, 0x323), (0x1E2D, 0x
 /// The names a glyph without a character is known by.
 const NAMES: [(u32, &str); 8] =
     [(I, "i"), (J, "j"), (0x131, "idotless"), (0x131, "dotlessi"), (0x131, "uni0131"), (0x237, "jdotless"), (0x237, "dotlessj"), (0x237, "uni0237")];
+
+/// The classes of the marks above: without and with the mark ligatures.
+const TOP_ACCENTS: &str = "CombiningTopAccents";
+const MARKS_ABOVE: &str = "MarksAbove";
 
 /// The ligatures the Latin lookup splits, in the reference's order, with their letters.
 const DECOMPOSED: [(&str, &[&str]); 11] = [
@@ -96,6 +104,35 @@ impl Generator for Ccmp {
     }
 }
 
+/// The names in code written by hand that a lookup or a class written here could have.
+struct Taken<'a>(HashSet<&'a str>);
+
+impl<'a> Taken<'a> {
+    fn of(features: &'a Features) -> Self {
+        let by_hand = || features.prefixes.iter().chain(&features.classes).chain(&features.features).filter(|e| !e.automatic);
+        let words = by_hand().flat_map(|e| e.code.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))));
+        let classes = features.classes.iter().map(|e| e.name.trim_start_matches('@'));
+        Taken(words.chain(classes).filter(|name| ["ccmp_", TOP_ACCENTS, MARKS_ABOVE].iter().any(|n| name.starts_with(n))).collect())
+    }
+
+    /// The first of the names `name(from)`, `name(from + 1)`, … that is free, and its number.
+    fn free(&self, from: usize, name: impl Fn(usize) -> String) -> (usize, String) {
+        let mut n = from;
+        // Each name that is taken is met once.
+        loop {
+            let one = name(n);
+            if !self.0.contains(one.as_str()) {
+                return (n, one);
+            }
+            n = n.saturating_add(1);
+        }
+    }
+
+    fn class(&self, name: &str) -> String {
+        self.free(1, |n| if n == 1 { name.to_owned() } else { format!("{name}_{n}") }).1
+    }
+}
+
 /// Text that refuses to grow past [`MAX_GENERATED_BYTES`].
 #[derive(Default)]
 pub(super) struct Code(pub(super) String);
@@ -109,13 +146,13 @@ impl Code {
         Ok(())
     }
 
-    /// Opens the next `ccmp_DFLT_n` lookup, a blank line after the one before; returns its name.
-    fn start_dflt_lookup(&mut self, count: &mut usize) -> Result<String, FeatureError> {
+    /// Opens the next free `ccmp_DFLT_n` lookup, a blank line after the one before; returns its name.
+    fn start_dflt_lookup(&mut self, count: &mut usize, taken: &Taken) -> Result<String, FeatureError> {
         if !self.0.is_empty() {
             self.push("\n")?;
         }
-        *count = count.saturating_add(1);
-        let name = format!("ccmp_DFLT_{count}");
+        let (number, name) = taken.free(count.saturating_add(1), |n| format!("ccmp_DFLT_{n}"));
+        *count = number;
         self.push(&format!("lookup {name} {{\n"))?;
         Ok(name)
     }
@@ -185,9 +222,8 @@ impl<'a> Letters<'a> {
     /// The soft-dotted letters of the font but `i` and `j`, in the order of their characters, with
     /// the glyphs each becomes before a mark above.
     fn others(&self) -> Vec<(&'a str, Vec<&'a str>)> {
-        let soft = CodePointSetData::new::<SoftDotted>();
         let letters: BTreeMap<u32, &str> =
-            self.by_character.iter().filter(|(cp, _)| ![I, J].contains(cp) && soft.contains32(**cp)).map(|(cp, name)| (*cp, *name)).collect();
+            self.by_character.iter().filter(|(cp, _)| ![I, J].contains(cp) && is_soft_dotted(**cp)).map(|(cp, name)| (*cp, *name)).collect();
         let mut out: Vec<(&str, Vec<&str>)> = Vec::new();
         for (cp, name) in letters {
             // A glyph may stand for several characters, `i` or `j` among them.
@@ -212,14 +248,78 @@ impl<'a> Letters<'a> {
         let (i, mark) = (self.get(0x131)?, self.get(*mark)?);
         self.attaches(mark, i).then(|| vec![i, mark])
     }
+
+    /// `i` or `j` with the dotless letter it becomes.
+    fn pair(&self, dotted: u32) -> Option<(&'a str, Vec<&'a str>)> {
+        let (_, dotless) = DOTLESS.iter().find(|(d, _)| *d == dotted)?;
+        let (dotted, dotless) = (self.get(dotted)?, self.get(*dotless)?);
+        (dotted != dotless).then(|| (dotted, vec![dotless]))
+    }
+
+    /// What the font lacks for the letter `name`, which has no form without its dot.
+    fn lacks(&self, cp: u32, name: &str) -> LacksForm {
+        let made_of = MADE_OF_I.iter().find(|(made, _)| *made == cp).map(|(_, mark)| [0x131, *mark]);
+        let wanted = DOTLESS.iter().find(|(dotted, _)| *dotted == cp).map(|(_, dotless)| *dotless);
+        // The parts may be there and not meet, and one glyph may stand for the letter with and without its dot.
+        wanted
+            .or_else(|| made_of?.into_iter().find(|c| self.get(*c).is_none()))
+            .map_or_else(|| LacksForm::Glyph(format!("{name}.dotless")), LacksForm::Character)
+    }
+}
+
+/// Whether Unicode calls the letter soft-dotted: a mark above takes its dot away.
+pub fn is_soft_dotted(cp: u32) -> bool {
+    CodePointSetData::new::<SoftDotted>().contains32(cp)
+}
+
+/// What a soft-dotted letter lacks to lose its dot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LacksForm {
+    /// A character the font has no glyph for: the dotless letter, or the mark that goes on it.
+    Character(u32),
+    /// A form of the letter, by the name the generated code looks for.
+    Glyph(String),
+}
+
+/// A soft-dotted letter of the font, and the glyphs that the generated `ccmp` puts for it before a mark above.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SoftDottedLetter {
+    pub glyph: String,
+    pub without_dot: Result<Vec<String>, LacksForm>,
+}
+
+/// The soft-dotted letters of the font, each glyph once, in the order of their characters.
+pub fn soft_dotted_letters(cx: &AutoContext) -> Vec<SoftDottedLetter> {
+    let letters = Letters::new(cx);
+    let mut found: BTreeMap<u32, &str> = letters.by_character.iter().filter(|(cp, _)| is_soft_dotted(**cp)).map(|(cp, name)| (*cp, *name)).collect();
+    found.extend([I, J].into_iter().filter_map(|cp| Some((cp, letters.get(cp)?))));
+    let forms: HashMap<&str, Vec<&str>> = letters.others().into_iter().chain([I, J].into_iter().filter_map(|cp| letters.pair(cp))).collect();
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for (cp, name) in found {
+        if !seen.insert(name) {
+            continue;
+        }
+        let form = forms.get(name).map(|form| form.iter().map(|n| (*n).to_owned()).collect());
+        out.push(SoftDottedLetter { glyph: name.to_owned(), without_dot: form.ok_or_else(|| letters.lacks(cp, name)) });
+    }
+    out
 }
 
 /// A lookup that replaces each letter of `rules` before one of `marks`, the class `class`.
-fn dotless_lookup(code: &mut Code, count: &mut usize, class: &str, marks: &[&str], rules: &[(&str, Vec<&str>)]) -> Result<(), FeatureError> {
+fn dotless_lookup(
+    code: &mut Code,
+    count: &mut usize,
+    taken: &Taken,
+    class: &str,
+    marks: &[&str],
+    rules: &[(&str, Vec<&str>)],
+) -> Result<(), FeatureError> {
     if marks.is_empty() || rules.is_empty() {
         return Ok(());
     }
-    let name = code.start_dflt_lookup(count)?;
+    let name = code.start_dflt_lookup(count, taken)?;
+    let class = taken.class(class);
     code.push(&format!("\t@{class} = [{}];\n", marks.join(" ")))?;
     code.push(&format!("\tlookupflag UseMarkFilteringSet @{class};\n"))?;
     for (dotted, dotless) in rules {
@@ -231,11 +331,12 @@ fn dotless_lookup(code: &mut Code, count: &mut usize, class: &str, marks: &[&str
 fn ccmp_code(cx: &AutoContext) -> Result<String, FeatureError> {
     let mut code = Code::default();
     let mut dflt = 0usize;
+    let taken = Taken::of(cx.existing());
 
     let ligatures: Vec<(&str, Vec<&str>)> =
         cx.glyphs().iter().filter_map(|g| mark_ligature_parts(cx, &g.name).map(|parts| (g.name.as_str(), parts))).collect();
     if !ligatures.is_empty() {
-        let name = code.start_dflt_lookup(&mut dflt)?;
+        let name = code.start_dflt_lookup(&mut dflt, &taken)?;
         code.push("\tlookupflag 0;\n")?;
         for (ligature, parts) in &ligatures {
             code.push(&format!("\tsub {} by {ligature};\n", parts.join(" ")))?;
@@ -245,9 +346,8 @@ fn ccmp_code(cx: &AutoContext) -> Result<String, FeatureError> {
 
     let letters = Letters::new(cx);
     let marks = top_marks(cx);
-    let pair = |dotted: u32, dotless: u32| Some((letters.get(dotted)?, vec![letters.get(dotless)?]));
-    let i_and_j: Vec<(&str, Vec<&str>)> = [pair(I, 0x131), pair(J, 0x237)].into_iter().flatten().filter(|(d, l)| !l.contains(d)).collect();
-    dotless_lookup(&mut code, &mut dflt, "CombiningTopAccents", &marks, &i_and_j)?;
+    let i_and_j: Vec<(&str, Vec<&str>)> = [I, J].into_iter().filter_map(|cp| letters.pair(cp)).collect();
+    dotless_lookup(&mut code, &mut dflt, &taken, TOP_ACCENTS, &marks, &i_and_j)?;
 
     let above = |parts: &[&str]| parts.iter().any(|p| cx.glyph(p).is_some_and(is_top_mark));
     let stacked: Vec<&str> = ligatures.iter().filter(|(_, parts)| above(parts)).map(|(name, _)| *name).collect();
@@ -256,18 +356,19 @@ fn ccmp_code(cx: &AutoContext) -> Result<String, FeatureError> {
     let mut all: Vec<&str> = marks.into_iter().chain(stacked).collect();
     all.sort_unstable();
     all.dedup();
-    dotless_lookup(&mut code, &mut dflt, "MarksAbove", &all, &rules)?;
+    dotless_lookup(&mut code, &mut dflt, &taken, MARKS_ABOVE, &all, &rules)?;
 
     let splits: Vec<(&str, &[&str])> = DECOMPOSED.iter().copied().filter(|(lig, parts)| cx.has(lig) && parts.iter().all(|p| cx.has(p))).collect();
     if !splits.is_empty() {
         if !code.0.is_empty() {
             code.push("\n")?;
         }
-        code.push("lookup ccmp_latn_1 {\n")?;
+        let (_, name) = taken.free(1, |n| format!("ccmp_latn_{n}"));
+        code.push(&format!("lookup {name} {{\n"))?;
         for (ligature, parts) in splits {
             code.push(&format!("\tsub {ligature} by {};\n", parts.join(" ")))?;
         }
-        code.push("} ccmp_latn_1;\n\nscript latn;\nlookup ccmp_latn_1;\n")?;
+        code.push(&format!("}} {name};\n\nscript latn;\nlookup {name};\n"))?;
     }
     Ok(code.0)
 }
@@ -463,5 +564,61 @@ mod tests {
             glyph("fi", Some(0xFB01), "Letter"),
         ]);
         assert_eq!(ccmp(&without), None);
+    }
+
+    /// Names that code written by hand uses are left to it, whichever entry it stands in; generated code takes none.
+    #[test]
+    fn names_in_code_written_by_hand_stay_free() {
+        let own = "lookup ccmp_DFLT_1 {\n\t@CombiningTopAccents = [acutecomb];\n\tsub i' @CombiningTopAccents by idotless;\n} ccmp_DFLT_1;\n\
+                   lookup ccmp_latn_1 { sub fi by f i; } ccmp_latn_1;";
+        let glyphs = || {
+            let letter = |name: &str, cp| glyph(name, Some(cp), "Letter");
+            let mut list = vec![letter("f", 0x66), letter("i", 0x69), letter("idotless", 0x131), letter("fi", 0xFB01), letter("i-cy", 0x456)];
+            list.extend([glyph("acutecomb", Some(0x301), "Mark"), glyph("uni030D", Some(0x30D), "Mark")]);
+            list
+        };
+        let entry = |code: &str, automatic| glyphcraft_model::Snippet { name: "x".into(), code: code.into(), automatic, ..Default::default() };
+        let class = glyphcraft_model::Snippet { name: "MarksAbove".into(), code: "acutecomb".into(), ..Default::default() };
+        let in_prefix = Features { prefixes: vec![entry(own, false)], ..Features::default() };
+        let in_feature = Features { features: vec![entry(own, false)], classes: vec![class], ..Features::default() };
+        let generated = Features { features: vec![entry(own, true)], ..Features::default() };
+        let plain = ["ccmp_DFLT_1", "@CombiningTopAccents = ", "ccmp_DFLT_2", "@MarksAbove = ", "ccmp_latn_1"];
+        let numbered = ["ccmp_DFLT_2", "@CombiningTopAccents_2 = ", "ccmp_DFLT_3", "@MarksAbove = ", "ccmp_latn_2"];
+        let all = ["ccmp_DFLT_2", "@CombiningTopAccents_2 = ", "ccmp_DFLT_3", "@MarksAbove_2 = ", "ccmp_latn_2"];
+        for (existing, names) in [(Features::default(), plain), (generated, plain), (in_prefix, numbered), (in_feature, all)] {
+            let code = ccmp(&AutoContext::new(glyphs(), Arc::new(existing)).unwrap()).unwrap();
+            for name in names {
+                assert!(code.contains(name), "{name} in\n{code}");
+            }
+            assert_eq!(code.contains("lookup ccmp_DFLT_1 "), names == plain, "{code}");
+            assert_eq!(code.contains("lookup ccmp_latn_1 "), names == plain, "{code}");
+        }
+    }
+
+    /// Each soft-dotted letter comes with what the generated code puts for it, or with what the font lacks.
+    #[test]
+    fn a_soft_dotted_letter_has_a_form_or_lacks_one() {
+        let table: [(&[(&str, &[u32])], &[&str]); 5] = [
+            (&[("i", &[0x69]), ("j", &[0x6A]), ("idotless", &[0x131])], &["i > idotless", "j lacks U+0237"]),
+            (&[("i", &[0x69, 0x456]), ("n", &[0x6E])], &["i lacks U+0131"]),
+            (&[("i", &[0x69, 0x131])], &["i lacks U+0131"]),
+            (&[("iogonek", &[0x12F])], &["iogonek lacks U+0131"]),
+            (
+                &[("idotless", &[0x131]), ("uni0328", &[0x328]), ("iogonek", &[0x12F]), ("istroke", &[0x268])],
+                &["iogonek lacks iogonek.dotless", "istroke lacks istroke.dotless"],
+            ),
+        ];
+        for (glyphs, expected) in table {
+            let letter = |(name, cps): &(&str, &[u32])| AutoGlyph { codepoints: cps.to_vec(), ..glyph(name, None, "Letter") };
+            let said: Vec<String> = soft_dotted_letters(&cx(glyphs.iter().map(letter).collect()))
+                .into_iter()
+                .map(|l| match l.without_dot {
+                    Ok(form) => format!("{} > {}", l.glyph, form.join(" ")),
+                    Err(LacksForm::Character(c)) => format!("{} lacks U+{c:04X}", l.glyph),
+                    Err(LacksForm::Glyph(name)) => format!("{} lacks {name}", l.glyph),
+                })
+                .collect();
+            assert_eq!(said, expected, "{glyphs:?}");
+        }
     }
 }

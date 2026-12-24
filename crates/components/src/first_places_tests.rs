@@ -343,13 +343,18 @@ fn a_mark_on_a_new_base_stands_as_in_the_letters_that_have_it() {
 #[test]
 fn a_mark_drawn_after_the_letter_was_built_gets_its_places() {
     let mut font = font(&[("A", Some(A), &[]), ("dieresiscomb", None, &[])]);
-    assert_eq!(build(&mut font, "Adieresis", &["A", "dieresiscomb"]), strings(&["A"]));
+    assert_eq!(build(&mut font, "Adieresis", &["A", "dieresiscomb"]), strings(&["dieresiscomb", "A"]));
+    let empty = anchors(&font, "dieresiscomb");
 
     let corner = |x: f64, y: f64| Node::new(x, y, NodeKind::Line);
     let mut open = font.clone();
     shapes(&mut open, "dieresiscomb", vec![Shape::Path(Path::new(false, vec![corner(100.0, 760.0), corner(180.0, 760.0)]))]);
     let open = after(&font, open);
-    assert!(anchors(&open, "dieresiscomb").is_empty(), "an outline that is not closed");
+    assert_eq!(anchors(&open, "dieresiscomb"), empty, "an outline that is not closed");
+    // Closing the outline that was begun is the first whole drawing.
+    let mut closed = open.clone();
+    closed.glyph_mut("dieresiscomb").unwrap().layer_mut(MASTER).unwrap().shapes = vec![Shape::Path(Path::rect(100.0, 760.0, 180.0, 840.0))];
+    assert_eq!(part(&after(&open, closed), "Adieresis", 1), (260.0, 760.0, 340.0, 840.0));
 
     let mut one = font.clone();
     shapes(&mut one, "dieresiscomb", vec![Shape::Path(Path::rect(100.0, 760.0, 180.0, 840.0))]);
@@ -380,12 +385,14 @@ fn a_drawing_with_a_part_the_font_lacks_is_left_alone() {
     let mut old = font(&[("A", None, &[]), ("dotaccentcomb", None, &[]), ("acutecomb", None, &[])]);
     build(&mut old, "one", &["A", "dotaccentcomb"]);
     build(&mut old, "two", &["A", "acutecomb"]);
+    let empty = anchors(&old, "acutecomb");
     let mut new = old.clone();
     shapes(&mut new, "A", vec![Shape::Path(Path::rect(100.0, 0.0, 500.0, 700.0)), lost()]);
     shapes(&mut new, "acutecomb", vec![lost()]);
     shapes(&mut new, "dotaccentcomb", vec![Shape::Path(dot)]);
     let new = follow_drawings(&old, &new, &data(), &drawn_now(&old, &new)).unwrap();
-    assert!(anchors(&new, "A").is_empty() && anchors(&new, "acutecomb").is_empty());
+    assert!(anchors(&new, "A").is_empty());
+    assert_eq!(anchors(&new, "acutecomb"), empty);
     assert_eq!(anchors(&new, "dotaccentcomb").len(), 2);
 
     let mut font = font(&[("A", Some(A), &[]), ("gravecomb", Some((100.0, 760.0, 180.0, 840.0)), &[])]);
@@ -400,4 +407,44 @@ fn a_mark_no_letter_uses_gets_nothing() {
     let mut new = old.clone();
     shapes(&mut new, "acutecomb", vec![Shape::Path(Path::rect(0.0, 560.0, 80.0, 640.0))]);
     assert!(anchors(&after(&old, new), "acutecomb").is_empty());
+}
+
+/// A mark without a drawing takes no room beside its letter and has its place on it, whatever side it belongs to, a
+/// second one behind the first. So has one whose letter is not drawn either, once that is. Drawn, it stands as any other.
+#[test]
+fn an_empty_mark_stands_on_its_letter() {
+    let at = |font: &Font, glyph: &str, i: usize| {
+        let Shape::Component(c) = &font.glyph(glyph).unwrap().layer(MASTER).unwrap().shapes[i] else { panic!("no component") };
+        let [.., x, y] = c.affine().as_coeffs();
+        (x, y)
+    };
+    let width = |font: &Font| font.glyph("one").unwrap().layer(MASTER).unwrap().width;
+    // The marks, the anchor each attaches by, and where the last one's stands on o.
+    for (marks, own, place) in [
+        (&["acutecomb"][..], "_top", (300.0, 500.0)),
+        (&["dotbelowcomb"], "_bottom", (300.0, 0.0)),
+        (&["dieresiscomb", "macroncomb"], "_top", (300.0, 700.0)),
+        (&["dotbelowcomb", "circumflexcomb"], "_top", (300.0, 500.0)),
+        (&["ogonekcomb"], "_ogonek", (500.0, 0.0)),
+        (&["horncomb"], "_topright", (500.0, 500.0)),
+    ] {
+        for letter in [Some(O), None] {
+            let mut all: Vec<Boxed<'_>> = vec![("o", letter, &[][..])];
+            all.extend(marks.iter().map(|mark| (*mark, None, &[][..])));
+            let mut font = font(&all);
+            let parts: Vec<&str> = std::iter::once("o").chain(marks.iter().copied()).collect();
+            build(&mut font, "one", &parts);
+            assert_eq!(width(&font), 600.0, "{marks:?} {letter:?}");
+            if letter.is_none() {
+                let mut drawn = font.clone();
+                shapes(&mut drawn, "o", vec![Shape::Path(Path::rect(O.0, O.1, O.2, O.3))]);
+                font = after(&font, drawn);
+                assert_eq!(width(&font), 600.0, "{marks:?}");
+            }
+            let last = marks[marks.len() - 1];
+            let (_, x, y) = anchors(&font, last).into_iter().find(|(name, ..)| name == own).unwrap();
+            let (by_x, by_y) = at(&font, "one", marks.len());
+            assert_eq!((by_x + x, by_y + y), place, "{marks:?} {letter:?}");
+        }
+    }
 }
