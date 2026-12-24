@@ -145,7 +145,7 @@ fn report_metrics(_: &mut Session, p: &Value) -> Result<Value> {
 fn compile_source(path: &Path) -> Result<SfntFont> {
     use glyphcraft_compile::var::{VarFlavour, VariableOptions, compile_variable};
     let (font, _) = crate::io::open(path, None)?;
-    let options = super::compile::source_options(Some(path));
+    let options = super::compile::source_options(Some(path), &Default::default());
     let bytes = if font.masters.len() > 1 {
         compile_variable(&font, None, &options, &VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() })?.compiled.bytes
     } else {

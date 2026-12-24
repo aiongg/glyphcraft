@@ -701,6 +701,9 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
     let mut report = Report { warnings, skipped: dropped, ..Report::default() };
     let mut sink = Sink::new(&req.dest, false, s.export_outside())?;
     let picked: Vec<Option<usize>> = settings.iter().map(|pick| pick.setting).collect();
+    // The font is read from its file: what an open document changed is not in it.
+    let texts = glyphcraft_fea::IncludeTexts::default();
+    let source = compile::FontSource { title: &title, path: Some(&font_path), include_texts: &texts };
     let subject = Subject {
         id: None,
         title: &title,
@@ -714,14 +717,14 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
     let subjects = [subject];
     super::export_check::refuse_names(&subjects)?;
     if !jobs.is_empty() {
-        compile::build(&font, &title, Some(&font_path), data.clone(), &jobs, &req, &mut sink, &mut report)
+        compile::build(&font, source, data.clone(), &jobs, &req, &mut sink, &mut report)
             .map_err(|e| super::export_check::refusal(&subjects, Some(e)))?;
     }
     let mut variable = Vec::new();
     if !settings.is_empty() {
         req.options.glyph_data = DataRef(Some(data.clone()));
         req.options.assets = AssetsRef(Some(s.assets()));
-        compile::source_includes(&mut req.options, Some(&font_path));
+        compile::source_includes(&mut req.options, source.path, source.include_texts);
         let flavours: Vec<VarFlavour> =
             req.flavours.iter().map(|f| if *f == Flavour::Cff { VarFlavour::Cff2 } else { VarFlavour::TrueType }).collect();
         let linked = crate::export_steps::linked(&font, Some(&font_path), &mut report.warnings)?;

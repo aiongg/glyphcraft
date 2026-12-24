@@ -732,22 +732,37 @@ pub(super) fn commit_all(sinks: Vec<Sink>) -> Result<()> {
     }
 }
 
-/// Builds `jobs` of `font` into `sink`, adding to `report`. `source` is the document's title (its
-/// file name without extension), which names the files of a font without a family name (a Glyphs
-/// source's are named as glyphsLib names them, see [`stem`]). `data` is the document's glyph
-/// data, which gives production names and categories.
+/// Where a font that is built comes from. An open document's is [`FontSource::of`].
+#[derive(Clone, Copy)]
+pub(super) struct FontSource<'a> {
+    /// The document's title (its file name without extension), which names the files of a font without a family name (a
+    /// Glyphs source's are named as glyphsLib names them, see [`stem`]).
+    pub title: &'a str,
+    /// Its file, beside which linked files and included feature files are found.
+    pub path: Option<&'a std::path::Path>,
+    /// The included files changed in the document and not written yet, which are read in place of the files.
+    pub include_texts: &'a glyphcraft_fea::IncludeTexts,
+}
+
+impl<'a> FontSource<'a> {
+    pub(super) fn of(doc: &'a crate::DocState) -> Self {
+        Self { title: &doc.title, path: doc.path.as_deref(), include_texts: doc.changed_includes() }
+    }
+}
+
+/// Builds `jobs` of `font`, which comes from `source`, into `sink`, adding to `report`. `data` is the
+/// document's glyph data, which gives production names and categories.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build(
     font: &Font,
-    source: &str,
-    path: Option<&std::path::Path>,
+    source: FontSource<'_>,
     data: Arc<GlyphData>,
     jobs: &[Job],
     req: &Request,
     sink: &mut Sink,
     report: &mut Report,
 ) -> Result<()> {
-    build_with(font, source, path, data, jobs, req, sink, report, None, None)
+    build_with(font, source, data, jobs, req, sink, report, None, None)
 }
 
 /// What [`build`] would do, without drawing or writing anything: the fonts it would skip go to
@@ -756,8 +771,7 @@ pub(super) fn build(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn check(
     font: &Font,
-    source: &str,
-    path: Option<&std::path::Path>,
+    source: FontSource<'_>,
     data: &Arc<GlyphData>,
     jobs: &[Job],
     req: &Request,
@@ -767,7 +781,7 @@ pub(super) fn check(
 ) -> Result<()> {
     for job in jobs {
         let one = std::slice::from_ref(job);
-        match build_with(font, source, path, data.clone(), one, req, &mut sink, report, None, Some(&mut *found)) {
+        match build_with(font, source, data.clone(), one, req, &mut sink, report, None, Some(&mut *found)) {
             Ok(()) => {}
             Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
             Err(e) => super::export_check::add_error(found, font, Some(job), &e),
@@ -784,8 +798,7 @@ pub(super) type Rewrite<'a> = &'a dyn Fn(&Job, Flavour, Vec<u8>) -> Result<Vec<u
 #[allow(clippy::too_many_arguments)]
 fn build_with(
     font: &Font,
-    source: &str,
-    path: Option<&std::path::Path>,
+    source: FontSource<'_>,
     data: Arc<GlyphData>,
     jobs: &[Job],
     req: &Request,
@@ -794,16 +807,18 @@ fn build_with(
     rewrite: Option<Rewrite<'_>>,
     mut found: Option<&mut super::export_check::Problems>,
 ) -> Result<()> {
+    let path = source.path;
     font.check()?;
     let linked = crate::export_steps::linked(font, path, &mut report.warnings)?;
     let filtered = glyphcraft_compile::source_filters::apply(&linked, &mut report.warnings)?;
     let font: &Font = &filtered;
     let ctx = crate::export_steps::StepContext { data: &data };
-    let mut options = Options { glyph_data: DataRef(Some(data.clone())), ..req.options.clone() };
+    let include_texts = source.include_texts.clone();
+    let mut options = Options { glyph_data: DataRef(Some(data.clone())), include_texts, ..req.options.clone() };
     // A project compile has set its include folder already (its feature file's folder), and a
     // request may have (`compile_request`: the source's folder or `features.includeDir`).
     if options.project.is_none() && options.feature_dir.is_none() {
-        source_includes(&mut options, path);
+        source_includes(&mut options, path, source.include_texts);
     }
     let prepared = glyphcraft_compile::prepare_source(font, &mut report.warnings);
     if found.is_none() {
@@ -833,7 +848,7 @@ fn build_with(
         let font: &Font = &job_source;
         let resolved = glyphcraft_compile::drawing::resolve(&drawn, &job.target)?;
         let job_options = glyphcraft_compile::with_instance_feature_axes(&options, whole, &job.target);
-        let stem = stem(font, &job.target, &resolved, &options, source, req.naming.postscript_names);
+        let stem = stem(font, &job.target, &resolved, &options, source.title, req.naming.postscript_names);
         let folder = match crate::export_steps::export_folder(&resolved, &options) {
             Ok(folder) => folder,
             Err(e) => {
@@ -1466,26 +1481,25 @@ fn outline_options(p: &Params, options: &mut Options) -> Result<()> {
 }
 
 /// Sets where the feature code of the source at `path` reads its `include` files from, and which
-/// of them may be read. Every compile and export path calls this, so a source's includes resolve
-/// the same way whichever command builds it.
-pub(super) fn source_includes(options: &mut Options, path: Option<&std::path::Path>) {
+/// of them may be read, and gives them the `texts` an open document has for them. Every compile and
+/// export path calls this, so a source's includes resolve the same way whichever command builds it.
+pub(super) fn source_includes(options: &mut Options, path: Option<&std::path::Path>, texts: &glyphcraft_fea::IncludeTexts) {
     options.feature_dir = path.and_then(source_feature_dir);
     options.include_check = crate::file_access::include_check();
+    options.include_texts = texts.clone();
 }
 
 /// The options for a compile in memory of the source at `path`, where the fonts themselves are not wanted: the
-/// defaults, with its includes.
-pub(super) fn source_options(path: Option<&std::path::Path>) -> Options {
+/// defaults, with its includes. `texts` is empty for a file; an open document has [`document_options`].
+pub(super) fn source_options(path: Option<&std::path::Path>, texts: &glyphcraft_fea::IncludeTexts) -> Options {
     let mut options = Options::default();
-    source_includes(&mut options, path);
+    source_includes(&mut options, path, texts);
     options
 }
 
 /// [`source_options`] of an open document, with the included files changed in it and not written yet.
 pub(super) fn document_options(doc: &crate::DocState) -> Options {
-    let mut options = source_options(doc.path.as_deref());
-    options.include_texts = doc.changed_includes().clone();
-    options
+    source_options(doc.path.as_deref(), doc.changed_includes())
 }
 
 /// What a request selects besides its static jobs and their [`Request`].
@@ -1525,8 +1539,8 @@ fn compile_request(s: &Session, p: &Params) -> Result<(Vec<Job>, Request, Select
     options.device_tables = super::compile_device::read(p)?;
     let cff = formats.statics.contains(&Flavour::Cff) || formats.variable.contains(&glyphcraft_compile::var::VarFlavour::Cff2);
     let output = super::compile_outlines::OutputRequest::read(p, s, &mut options, cff)?;
-    source_includes(&mut options, s.doc()?.path.as_deref());
-    options.include_texts = s.doc()?.changed_includes().clone();
+    let doc = s.doc()?;
+    source_includes(&mut options, doc.path.as_deref(), doc.changed_includes());
     let features = super::compile_features::FeatureRequest::read(p, font, super::compile_project::requested(p))?;
     features.set_options(&mut options);
     let mut picked = Vec::new();
@@ -1697,7 +1711,7 @@ pub(super) fn compile_into(s: &mut Session, p: &Value, staged: Option<&mut Sink>
     let rewrite: Option<Rewrite<'_>> = if layouts.is_some() || sel.formats.cff2 || sel.output.rewrites() { Some(&relayout) } else { None };
     let glyph_data = data.clone();
     if !jobs.is_empty() {
-        build_with(font, &doc.title, doc.path.as_deref(), data, &jobs, &req, sink, &mut report, rewrite, None)?;
+        build_with(font, FontSource::of(doc), data, &jobs, &req, sink, &mut report, rewrite, None)?;
     }
     let (raw_tables, mut rewrite_notes) = raw.take();
     report.warnings.append(&mut rewrite_notes);
@@ -1852,7 +1866,7 @@ fn compile_collection(
             Some(data) => data.clone(),
             None => s.glyph_data()?,
         };
-        build(font, &doc.title, doc.path.as_deref(), data, jobs, &built, &mut memory, &mut part)?;
+        build(font, FontSource::of(doc), data, jobs, &built, &mut memory, &mut part)?;
         // Each pass prepares the same instances: what they report is kept once.
         for skipped in part.skipped {
             if !report.skipped.contains(&skipped) {
@@ -2002,8 +2016,7 @@ pub(super) fn variable_preview(s: &Session, autohint: bool) -> Result<(Option<us
         ..Options::default()
     };
     let doc = s.doc()?;
-    source_includes(&mut options, doc.path.as_deref());
-    options.include_texts = doc.changed_includes().clone();
+    source_includes(&mut options, doc.path.as_deref(), doc.changed_includes());
     let setting = var::variable_targets(&doc.font).first().copied().flatten();
     let mut warnings = Vec::new();
     let linked = crate::export_steps::linked(&doc.font, doc.path.as_deref(), &mut warnings)?;
@@ -2043,8 +2056,7 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let outside = s.export_outside();
     let doc = s.doc()?;
-    source_includes(&mut options, doc.path.as_deref());
-    options.include_texts = doc.changed_includes().clone();
+    source_includes(&mut options, doc.path.as_deref(), doc.changed_includes());
     let own = var::with_subspace_settings(&doc.font)?;
     let font = own.as_ref().unwrap_or(&doc.font);
     let picked = picked_settings(&p, font)?;
