@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use egui::{CursorIcon, PointerButton, pos2, vec2};
+use egui::{CursorIcon, PointerButton, pos2};
 use glyphcraft_engine::Session;
 use glyphcraft_model::Param;
 use glyphcraft_model::plist::Value as Plist;
@@ -11,6 +11,7 @@ use glyphcraft_spacing::LINK_WITH_FIRST_MASTER;
 use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex};
 use serde_json::{Value, json};
 
+mod form;
 mod list;
 mod sheet;
 
@@ -22,9 +23,7 @@ use crate::places::edit::texts::RECORD;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
-use crate::places::testing::{
-    clashes, drag, element, enter, font, font_of, found, go, hover, kept, key, masters, press, rect, said, steps, two_axes,
-};
+use crate::places::testing::{clashes, drag, enter, font, font_of, found, go, hover, kept, key, masters, press, rect, said, steps, two_axes};
 use crate::testing::TestApp;
 
 /// What applies between two letters in a drawing, the one read first first.
@@ -55,7 +54,7 @@ fn started(session: Session, first: &str, second: &str) -> TestApp {
 #[test]
 fn the_arrows_go_to_the_canvas_after_a_pick_in_a_menu() {
     let mut t = started(font(), "n", "o");
-    press(&mut t, "Order");
+    press(&mut t, "Sort Pairs");
     let all = t.ok("ui.elements", json!({"limit": 1000}));
     let mut rows = all["elements"].as_array().unwrap().iter().filter(|e| e["role"].as_str().is_some_and(|r| r.starts_with("menuItem")));
     let row = rows.next_back().unwrap_or_else(|| panic!("no menu in {all}"))["id"].clone();
@@ -211,19 +210,15 @@ fn a_letter_that_kerns_alone_is_one_step_whatever_the_value() {
     }
 }
 
-/// The first letter of a pair read from right to left stands at the right, with its sign and its group under it.
+/// The first letter of a pair read from right to left stands at the right, with its sign beside it.
 #[test]
-fn both_groups_stand_under_their_letters_from_right_to_left_too() {
+fn the_signs_stand_beside_their_letters_from_right_to_left_too() {
     let mut s = font_of(&[0x5E8, 0x5D0, 0x5D3, 0x5D1], &[]);
     s.execute("kerning.setLeftGroup", &json!({"glyphs": ["uni05E8", "uni05D3"], "group": "resh"})).unwrap();
     s.execute("kerning.setRightGroup", &json!({"glyphs": ["uni05D0", "uni05D1"], "group": "alef"})).unwrap();
     let mut t = started(s, "uni05E8", "uni05D0");
     let (resh, alef) = (rect(&mut t, "Kern \u{5E8} alone, 2"), rect(&mut t, "Kern \u{5D0} alone, 2"));
     assert!(alef.right() < resh.left(), "{alef:?} {resh:?}");
-    let (resh, alef) = (rect(&mut t, "\u{5E8}: change group"), rect(&mut t, "\u{5D0}: change group"));
-    assert!(alef.right() < resh.left(), "{alef:?} {resh:?}");
-    let mut t = started(font(), "n", "o");
-    assert!(rect(&mut t, "n: change group").right() < rect(&mut t, "o: change group").left());
 }
 
 /// Over the whole of a line the pointer shows that a press takes a gap, and the press takes the nearest one.
@@ -275,56 +270,23 @@ fn kerning_of_another_weight_is_locked() {
     assert_eq!(steps(&t), before);
 }
 
-#[test]
-fn a_letter_added_from_the_pane_takes_the_groups_kerning() {
-    let mut t = started(font(), "n", "o");
-    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n"], "group": "n"}));
-    run(&mut t, "kerning.setPair", json!({"left": "@n", "right": "o", "value": -30}));
-    press(&mut t, "n: change group");
-    enter(&mut t, "Add glyphs", "h");
-    assert_eq!(kern(&t, "h", "o", 0), None, "nothing before the button");
-    press(&mut t, "Add h");
-    assert_eq!(kern(&t, "h", "o", 0), Some(-30.0));
-    assert!(!element(&mut t, "Kerning value").is_empty());
-}
-
-#[test]
-fn a_letter_pressed_in_its_group_is_taken_out() {
-    let mut t = started(font(), "n", "o");
-    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h"], "group": "n"}));
-    run(&mut t, "kerning.setPair", json!({"left": "@n", "right": "o", "value": -30}));
-    press(&mut t, "n: change group");
-    press(&mut t, "Take out h");
-    assert!(found(&mut t, "Keep h").is_some());
-    assert_eq!(kern(&t, "h", "o", 0), Some(-30.0), "nothing before the button");
-    press(&mut t, "Take out h");
-    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-30.0), Some(-30.0)), "it takes the kerning it has with it");
-    let font = t.app.session.font().unwrap();
-    let group = |name: &str| GroupSide::Right.of(&font.glyph(name).unwrap().kern_groups).map(str::to_string);
-    assert_eq!((group("n").as_deref(), group("h")), (Some("n"), None));
-}
-
 fn group_of(t: &TestApp, name: &str) -> Option<String> {
     GroupSide::Right.of(&t.app.session.font().unwrap().glyph(name).unwrap().kern_groups).map(str::to_string)
 }
 
-/// A right click on a letter of a group takes it out: in Properties once the button says so, in All groups at once.
+/// A right click on a letter in the list of the groups takes it out of its group.
 #[test]
 fn a_right_click_takes_a_letter_out_of_its_group() {
     let mut t = started(font(), "n", "o");
     run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h", "H"], "group": "n"}));
     let right = |t: &mut TestApp, name: &str| {
-        // The letter stands in the list of letters too; Properties is at the right.
         let all = t.ok("ui.elements", json!({"limit": 2000}));
         let named = all["elements"].as_array().unwrap().iter().filter(|e| e["visible"] == true && e["label"] == name);
-        let last = named.max_by(|a, b| a["rect"][0].as_f64().unwrap().total_cmp(&b["rect"][0].as_f64().unwrap())).unwrap();
-        t.ok("ui.click", json!({"element": last["id"], "button": "right"}));
+        // It stands in Properties too, at the right.
+        let first = named.min_by(|a, b| a["rect"][0].as_f64().unwrap().total_cmp(&b["rect"][0].as_f64().unwrap())).unwrap();
+        t.ok("ui.click", json!({"element": first["id"], "button": "right"}));
         t.frames(4);
     };
-    right(&mut t, "h");
-    assert_eq!(group_of(&t, "h").as_deref(), Some("n"), "it shows first what that changes");
-    press(&mut t, "Take out h");
-    assert_eq!((group_of(&t, "h"), group_of(&t, "n").as_deref()), (None, Some("n")));
     key(&mut t, "G", json!({}));
     let before = steps(&t);
     right(&mut t, "H");
@@ -342,19 +304,6 @@ fn delete_with_alt_on_the_canvas_takes_the_pair_out_of_every_weight() {
     assert_eq!((kern(&t, "n", "o", 0), kern(&t, "n", "o", 1)), (None, None));
 }
 
-/// The plus of a group makes its field ready to type.
-#[test]
-fn letters_are_typed_at_once_after_the_plus() {
-    let mut t = started(font(), "n", "o");
-    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n"], "group": "n"}));
-    press(&mut t, "n: change group");
-    t.ok("ui.text", json!({"text": "h"}));
-    t.ok("ui.key", json!({"key": "Return"}));
-    t.frames(3);
-    press(&mut t, "Add h");
-    assert_eq!(group_of(&t, "h").as_deref(), Some("n"));
-}
-
 #[test]
 fn every_control_of_all_groups_has_an_id_of_its_own() {
     let mut t = started(font(), "n", "o");
@@ -367,29 +316,6 @@ fn every_control_of_all_groups_has_an_id_of_its_own() {
         t.frame();
         assert_eq!(clashes(&t), [""; 0]);
     }
-}
-
-/// Whether a control whose name starts with `name` shows without scrolling.
-fn shows(t: &mut TestApp, name: &str) -> bool {
-    let all = t.ok("ui.elements", json!({"limit": 2000}));
-    all["elements"].as_array().unwrap().iter().any(|e| e["visible"] == true && e["label"].as_str().is_some_and(|n| n.starts_with(name)))
-}
-
-/// On a window of 1440 by 900 points a group of any size leaves the way to change it in sight.
-#[test]
-fn a_large_group_is_folded_until_one_asks_for_all_of_it() {
-    let codes: Vec<u32> = (0x61..=0x7A).collect();
-    let mut s = font_of(&codes, &[]);
-    let names: Vec<String> = codes.iter().take(25).map(|c| format!("uni{c:04X}")).collect();
-    s.execute("kerning.setRightGroup", &json!({"glyphs": names, "group": "a"})).unwrap();
-    let mut t = started(s, "uni0061", "uni007A");
-    t.frames.screen(vec2(1440.0, 900.0));
-    t.frames(3);
-    for name in ["Kern a alone, 25", "a: change group", "z: change group", "All groups"] {
-        assert!(shows(&mut t, name), "{name}");
-    }
-    press(&mut t, "All 25");
-    assert!(found(&mut t, "Fewer").is_some() && found(&mut t, "All 25").is_none());
 }
 
 #[test]

@@ -24,7 +24,7 @@ use crate::places::shared::store::View;
 pub type Pair = (Arc<str>, Arc<str>);
 
 /// The largest value a pair can have.
-const LARGEST: f64 = 10_000.0;
+pub const LARGEST: f64 = 10_000.0;
 /// How far a value may lie off the ones beside it in the row of weights, in parts of the em.
 const OFF: f64 = 0.025;
 

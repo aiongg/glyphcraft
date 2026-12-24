@@ -3,11 +3,13 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`paint`] | the bands of the gaps, the marks, the value at the held gap |
-//! | [`pane`] | the options row and the pair in the panel Properties |
+//! | [`panel`] | the panel Kerning: its tabs, its menu and its bottom row |
+//! | [`form`] | the pair in the panel Properties |
+//! | [`pane`] | the options row |
 //! | [`reach`] | how many letters the value of the held pair goes to |
 //! | [`members`] | changing a group, and what that does to the kerning |
-//! | [`groups_page`] | every group with the groups it is kerned with |
-//! | [`list`] | the panel Pairs |
+//! | [`groups_tab`], [`groups_page`] | every group with the groups it is kerned with |
+//! | [`list`] | the tab Pairs |
 //! | [`chosen`] | which rows of a list are chosen, and its keyboard |
 //! | [`many`] | changing, copying and deleting the chosen pairs |
 //! | [`idle`] | the pairs of letters and groups the font does not have |
@@ -17,15 +19,17 @@
 //! | [`near`] | how near two letters come to each other |
 //! | [`reading`] | which letter of a pair is read first, and which join |
 //! | [`seen`] | the pairs one has looked at |
-//! | [`sheet`] | the panel Kerning Preview: every pair with the kerning of the held one |
+//! | [`sheet`] | the tab Collisions: every pair with the kerning of the held one |
 //! | [`tidy`] | taking kerning from another drawing, and deleting pairs that change nothing |
 //!
 //! The held gap follows the held letter ([`Line::gap_of`]); a gap taken by the pointer or the keys is kept by the two
 //! letters beside it.
 
 pub mod chosen;
+pub mod form;
 pub mod groups;
 pub mod groups_page;
+pub mod groups_tab;
 pub mod idle;
 pub mod list;
 pub mod many;
@@ -34,6 +38,7 @@ pub mod near;
 pub mod paint;
 pub mod pairs;
 pub mod pane;
+pub mod panel;
 pub mod reach;
 pub mod reading;
 pub mod seen;
@@ -47,7 +52,6 @@ use std::sync::Arc;
 
 use craft::behavior::kurbo::Rect as Area;
 use craft::keymap::Chord;
-use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{CursorIcon, Key, Painter, Ui};
 use glyphcraft_engine::DocState;
@@ -64,6 +68,7 @@ use super::lay::{Gap, Line};
 use super::texts::{Offer, Spot, TextId};
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, item};
+use crate::places::kit::panel::Turn;
 use crate::places::kit::{self, Hint, Icon, number};
 use crate::places::properties::Thing;
 use crate::places::shared::ink::Ink;
@@ -100,17 +105,10 @@ craft::ui::words! {
         touch: "glyphcraftEditKern.touch" = "Touching";
         moves: "glyphcraftEditKern.moves" = "Glyphs in the group";
         kerns: "glyphcraftEditKern.kerns" = "Pairs that change";
-        /// `{letter}` is the letter whose group it is.
-        change_group: "glyphcraftEditKern.changeGroup" = "{letter}: change group";
-        /// A press shows all letters of a large group, or only the first ones again.
-        all_letters: "glyphcraftEditKern.allLetters" = "All {count}";
-        fewer: "glyphcraftEditKern.fewer" = "Fewer";
         type_letters: "glyphcraftEditKern.typeLetters" = "Add glyphs";
         loose: "glyphcraftEditKern.loose" = "No group";
         add: "glyphcraftEditKern.add" = "Add {letters}";
         take_out: "glyphcraftEditKern.takeOut" = "Take out {letters}";
-        /// What a press on a letter does that is picked to go out.
-        keep: "glyphcraftEditKern.keep" = "Keep {letters}";
         join_whole: "glyphcraftEditKern.joinWhole" = "Whole group";
         cancel: "glyphcraftEditKern.cancel" = "Cancel";
         /// The undo step.
@@ -131,7 +129,19 @@ craft::ui::words! {
         /// `{count}` new groups, `{letters}` letters.
         shaped: "glyphcraftEditKern.shaped" = "New groups: {count}, glyphs: {letters}";
         shaped_none: "glyphcraftEditKern.shapedNone" = "No new groups";
-        find: "glyphcraftEditKern.find" = "Type a pair";
+        /// The tabs of the panel.
+        pairs: "glyphcraftEditKern.pairs" = "Pairs";
+        groups_tab: "glyphcraftEditKern.groupsTab" = "Groups";
+        collisions: "glyphcraftEditKern.collisions" = "Collisions";
+        /// The menu of the panel.
+        kern_auto: "glyphcraftEditKern.kernAuto" = "Kern Automatically…";
+        clean: "glyphcraftEditKern.clean" = "Clean Up Kerning…";
+        remove_small: "glyphcraftEditKern.removeSmall" = "Remove Small Values…";
+        take: "glyphcraftEditKern.take" = "Copy from Master…";
+        open_list: "glyphcraftEditKern.openList" = "Open Pair List…";
+        shape_groups: "glyphcraftEditKern.shapeGroups" = "Groups from Shapes…";
+        copy_groups: "glyphcraftEditKern.copyGroups" = "Copy Groups from Font…";
+        find_pair: "glyphcraftEditKern.findPair" = "Find pair";
         which: "glyphcraftEditKern.which" = "Which pairs";
         common: "glyphcraftEditKern.common" = "Common pairs";
         common_hebrew: "glyphcraftEditKern.commonHebrew" = "Common Hebrew pairs";
@@ -139,53 +149,66 @@ craft::ui::words! {
         all: "glyphcraftEditKern.all" = "All pairs";
         exceptions: "glyphcraftEditKern.exceptions" = "Exceptions";
         /// Pairs of letters or groups the font does not have.
-        idle: "glyphcraftEditKern.idle" = "Without use";
-        /// The name of the list itself, for screen readers.
-        pairs: "glyphcraftEditKern.pairs" = "Pairs";
-        /// The rows that are chosen, beside their number, and the field for their value.
-        chosen: "glyphcraftEditKern.chosen" = "Chosen";
-        value_many: "glyphcraftEditKern.valueMany" = "Value of pairs";
-        /// The undo step of a change to several pairs.
-        kern_many: "glyphcraftEditKern.kernMany" = "Kern {count} pairs";
-        copy: "glyphcraftEditKern.copy" = "Copy";
-        paste: "glyphcraftEditKern.paste" = "Paste";
+        idle: "glyphcraftEditKern.idle" = "Unused";
+        pair_list: "glyphcraftEditKern.pairList" = "Pair list";
+        sort: "glyphcraftEditKern.sort" = "Sort Pairs";
+        by_frequency: "glyphcraftEditKern.byFrequency" = "By Frequency";
+        by_left: "glyphcraftEditKern.byLeft" = "By Left Glyph";
+        by_right: "glyphcraftEditKern.byRight" = "By Right Glyph";
+        by_value: "glyphcraftEditKern.byValue" = "By Value";
+        by_distance: "glyphcraftEditKern.byDistance" = "By Distance";
+        /// The field with the value of a pair.
+        kerning: "glyphcraftEditKern.kerning" = "Kerning";
+        check: "glyphcraftEditKern.check" = "Mark as Checked";
+        uncheck: "glyphcraftEditKern.uncheck" = "Mark as Unchecked";
+        checked: "glyphcraftEditKern.checked" = "Checked pairs";
+        no_pairs: "glyphcraftEditKern.noPairs" = "No pairs";
+        /// Also the undo step.
+        add_pair: "glyphcraftEditKern.addPair" = "Add Pair";
+        copy_pairs: "glyphcraftEditKern.copyPairs" = "Copy Pairs";
+        paste_pairs: "glyphcraftEditKern.pastePairs" = "Paste Pairs";
         copied: "glyphcraftEditKern.copied" = "Copied pairs: {count}";
         /// Also the undo step.
-        delete: "glyphcraftEditKern.delete" = "Delete kerning";
-        delete_all: "glyphcraftEditKern.deleteAll" = "Delete in all weights";
-        sort: "glyphcraftEditKern.sort" = "Order";
-        sort_list: "glyphcraftEditKern.sortList" = "List order";
-        sort_unseen: "glyphcraftEditKern.sortUnseen" = "Unseen first";
-        sort_value: "glyphcraftEditKern.sortValue" = "By value";
-        sort_tight: "glyphcraftEditKern.sortTight" = "Closest first";
-        sort_uneven: "glyphcraftEditKern.sortUneven" = "Uneven across weights";
-        looked: "glyphcraftEditKern.looked" = "Looked at";
-        no_pairs: "glyphcraftEditKern.noPairs" = "No pairs";
-        /// In the panel Kerning Preview: with no pair held, and the number of its pairs.
-        no_pair: "glyphcraftEditKern.noPair" = "No pair held";
-        same: "glyphcraftEditKern.same" = "Pairs with this kerning";
-        /// The button of the menu for the list and its chosen pairs.
-        more: "glyphcraftEditKern.more" = "Pair actions";
+        delete: "glyphcraftEditKern.delete" = "Delete Pair";
+        delete_all: "glyphcraftEditKern.deleteAll" = "Delete in All Masters";
+        /// The undo step of a change to several pairs.
+        kern_many: "glyphcraftEditKern.kernMany" = "Kern {count} pairs";
+        /// Which pairs the tab Collisions shows, beside those that touch, and what it says without any.
+        near: "glyphcraftEditKern.near" = "Near";
+        every: "glyphcraftEditKern.every" = "All";
+        no_pair: "glyphcraftEditKern.noPair" = "No pair selected";
+        no_collisions: "glyphcraftEditKern.noCollisions" = "No collisions";
+        update: "glyphcraftEditKern.update" = "Update";
+        /// The pair in Properties.
+        previous_pair: "glyphcraftEditKern.previousPair" = "Previous Pair";
+        next_pair: "glyphcraftEditKern.nextPair" = "Next Pair";
+        first_glyph: "glyphcraftEditKern.firstGlyph" = "First glyph";
+        second_glyph: "glyphcraftEditKern.secondGlyph" = "Second glyph";
+        group: "glyphcraftEditKern.group" = "Group";
+        no_group: "glyphcraftEditKern.noGroup" = "No Group";
+        exception: "glyphcraftEditKern.exception" = "Exception";
+        glyph: "glyphcraftEditKern.glyph" = "Glyph";
+        /// Under the name of a group.
+        glyphs: "glyphcraftEditKern.glyphs" = "{count} glyphs";
+        one_glyph: "glyphcraftEditKern.oneGlyph" = "1 glyph";
+        add_line: "glyphcraftEditKern.addLine" = "Add Line with Group Members";
+        no_line: "glyphcraftEditKern.noLine" = "No room for another line";
+        show_groups: "glyphcraftEditKern.showGroups" = "Show Kerning Groups";
+        delete_exception: "glyphcraftEditKern.deleteException" = "Delete Exception";
         /// The switch for the letters that move along, pale behind the held pair.
         behind: "glyphcraftEditKern.behind" = "Groups behind";
-        first_values: "glyphcraftEditKern.firstValues" = "First values";
-        auto: "glyphcraftEditKern.auto" = "Auto Kern…";
-        distance: "glyphcraftEditKern.distance" = "Kern to Distance…";
-        take: "glyphcraftEditKern.take" = "Take kerning…";
         /// The drawing kerning is taken from, the button, which names the drawing it goes into, and the undo step.
-        take_from: "glyphcraftEditKern.takeFrom" = "Take kerning from";
-        take_into: "glyphcraftEditKern.takeInto" = "Take into {weight}";
-        take_label: "glyphcraftEditKern.takeLabel" = "Take kerning";
-        take_none: "glyphcraftEditKern.takeNone" = "No other drawing";
-        take_chosen: "glyphcraftEditKern.takeChosen" = "Only chosen: {count}";
+        take_from: "glyphcraftEditKern.takeFrom" = "Copy from";
+        take_into: "glyphcraftEditKern.takeInto" = "Copy into {weight}";
+        take_label: "glyphcraftEditKern.takeLabel" = "Copy Kerning";
+        take_none: "glyphcraftEditKern.takeNone" = "No other master";
+        take_chosen: "glyphcraftEditKern.takeChosen" = "Only selected: {count}";
         /// Beside the number of pairs that name a letter or a group this font does not have.
         take_lacking: "glyphcraftEditKern.takeLacking" = "Not in this font";
-        clean: "glyphcraftEditKern.clean" = "Clean up…";
         /// Pairs that have the value their groups give anyway.
         covered: "glyphcraftEditKern.covered" = "Same as group";
-        clean_up: "glyphcraftEditKern.cleanUp" = "Clean up {count}";
-        clean_label: "glyphcraftEditKern.cleanLabel" = "Clean up kerning";
-        remove: "glyphcraftEditKern.remove" = "Remove Pairs…";
+        clean_up: "glyphcraftEditKern.cleanUp" = "Clean Up {count}";
+        clean_label: "glyphcraftEditKern.cleanLabel" = "Clean Up Kerning";
         valued: "glyphcraftEditKern.valued" = "First values: {count}";
         valued_none: "glyphcraftEditKern.valuedNone" = "No new values";
         /// `{weights}` are the names of the drawings beside a weight that is none of them: a change goes to all of these.
@@ -201,7 +224,7 @@ craft::ui::words! {
         key_value: "glyphcraftEditKern.keyValue" = "type the value";
         key_type: "glyphcraftEditKern.keyType" = "type a pair";
         key_groups: "glyphcraftEditKern.keyGroups" = "all groups";
-        key_sheet: "glyphcraftEditKern.keySheet" = "preview";
+        key_sheet: "glyphcraftEditKern.keySheet" = "collisions";
     }
 }
 
@@ -362,6 +385,14 @@ enum How {
     Presses { at: f64 },
 }
 
+/// Pairs whose number is dragged in a field or on a slider: what it writes, with the values from before it, and where the
+/// number was.
+struct Turning {
+    held: Vec<Held>,
+    from: f64,
+    label: String,
+}
+
 /// The Kern tool.
 #[derive(Default)]
 pub struct Kern {
@@ -371,13 +402,17 @@ pub struct Kern {
     change: Option<Change>,
     /// As `change`, for several pairs of the list.
     many: Option<many::Many>,
+    turning: Option<Turning>,
     /// Points on the screen per unit where the drag of a gap began, and whether the pair is read from right to left.
     drag: Option<(f64, bool)>,
     /// The gap a press would take, by its line: set by the pointer in each pass it rests on the canvas.
     ghost: Option<(usize, usize)>,
     /// The value is being typed at the gap; `true` until its field has the keyboard.
     typing: Option<bool>,
-    /// The field of the panel Pairs wants the keyboard.
+    /// The tab of the panel that is in front, and the row of its menu that was picked and not yet carried out.
+    tab: panel::Tab,
+    picked: Option<&'static str>,
+    /// The search of the tab Pairs wants the keyboard.
     ask_find: bool,
     pairs: Pairs,
     near: Near,
@@ -385,8 +420,6 @@ pub struct Kern {
     words: Found,
     list: list::List,
     editing: Option<members::Editing>,
-    /// Large groups show all their letters.
-    unfolded: bool,
     reach: Option<Rc<reach::Reach>>,
     /// The letters the held pair is kerned with stand pale behind it.
     behind: bool,
@@ -413,12 +446,13 @@ impl Kern {
         cx.commit();
         self.change = None;
         self.many = None;
+        self.turning = None;
         self.drag = None;
     }
 
     /// Whether a change is under way.
     fn changing(&self) -> bool {
-        self.change.is_some() || self.many.is_some()
+        self.change.is_some() || self.many.is_some() || self.turning.is_some()
     }
 
     /// Puts back what the change under way did.
@@ -426,6 +460,7 @@ impl Kern {
         cx.cancel();
         self.change = None;
         self.many = None;
+        self.turning = None;
         self.drag = None;
     }
 
@@ -537,6 +572,54 @@ impl Kern {
     fn goes_on(&self, target: &Target, drag: bool) -> bool {
         let same = |c: &Change| c.pair == target.pair && c.weight == target.view.weight && matches!(c.how, How::Drag) == drag;
         self.change.as_ref().is_some_and(same)
+    }
+
+    /// Carries out what the hand does on a number that is the value of `pair`: every one of `rows` changes by as much.
+    fn turn_value(&mut self, turn: Turn<f64>, view: &View, (pair, rows): (&Pair, &[Pair]), cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        let label = || if let [one] = rows { Self::label(view, one, words) } else { many::label(rows.len(), words) };
+        match turn {
+            Turn::Begin => {
+                self.finish(cx);
+                let held = values::hold_all(view, rows);
+                if held.is_empty() || locked(view).is_some() {
+                    return;
+                }
+                let label = label();
+                cx.begin(&label);
+                tell_between(view, cx, words);
+                self.turning = Some(Turning { held, from: value(view, pair), label });
+            }
+            Turn::To(to) | Turn::Done(to) => {
+                let Some(turning) = &self.turning else { return };
+                let by = to - turning.from;
+                if let Some(command) = values::set_all(&turning.held, &turning.label, |h| h.value() + by) {
+                    cx.preview(command);
+                }
+                if matches!(turn, Turn::Done(_)) {
+                    self.finish(cx);
+                }
+            }
+            Turn::Put(to) => {
+                self.finish(cx);
+                if !Self::open_here(view, cx, words) {
+                    return;
+                }
+                // Between two drawings a pair has a value of its own in each: both go as far as the one that shows.
+                let by = (rows.len() == 1).then(|| to - value(view, pair));
+                let at = |h: &Held| by.map_or(to, |by| h.value() + by);
+                let held = values::hold_all(view, rows);
+                let other = held.iter().filter(|h| (at(h) - h.value()).abs() > 1e-6);
+                if let Some(command) = values::set_all(other, &label(), at) {
+                    tell_between(view, cx, words);
+                    cx.edit(command);
+                }
+            }
+            Turn::Back => {
+                if self.turning.is_some() {
+                    self.cancel(cx);
+                }
+            }
+        }
     }
 
     /// The held gap `delta` units wider, as one step.
@@ -728,14 +811,9 @@ impl Tool for Kern {
         self.target(canvas).map(|target| Thing::Pair(target.pair.0, target.pair.1))
     }
 
-    fn close_page(&mut self) -> bool {
-        std::mem::take(&mut self.page.open)
-    }
-
     fn leave(&mut self, _: &mut Canvas, _: &mut PlaceCx<'_>) {
         self.fresh();
         self.asked = None;
-        self.page.open = false;
     }
 
     fn pass(&mut self, ui: &Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
@@ -816,7 +894,6 @@ impl Tool for Kern {
             Key::Tab => self.next(if press.mods.shift { -1 } else { 1 }, canvas, cx),
             Key::Escape if self.changing() => self.cancel(cx),
             Key::Escape if self.editing.is_some() => self.editing = None,
-            Key::Escape if self.page.open => self.page.open = false,
             // What follows does something once, however long the key is held.
             Key::Q | Key::E | Key::A | Key::Num0 | Key::G | Key::X | Key::Slash | Key::Enter | Key::Equals | Key::Delete | Key::Backspace
                 if press.repeat => {}
@@ -833,14 +910,17 @@ impl Tool for Kern {
                 self.finish(cx);
                 self.typing = Some(true);
             }
-            Key::G => self.page.open = !self.page.open,
-            Key::A => cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": super::frame::panels::PREVIEW.id() }))),
+            Key::G => self.show_tab(panel::Tab::Groups, cx),
+            Key::A => self.show_tab(panel::Tab::Collisions, cx),
             Key::X => {
                 if let Some(t) = target {
                     self.offer_pair(&(t.pair.1, t.pair.0), canvas, cx);
                 }
             }
-            Key::Slash | Key::Enter => self.ask_find = true,
+            Key::Slash | Key::Enter => {
+                self.tab = panel::Tab::Pairs;
+                self.ask_find = true;
+            }
             Key::Q | Key::E | Key::Num0 | Key::Delete | Key::Backspace => {}
             _ => return false,
         }
@@ -872,20 +952,12 @@ impl Tool for Kern {
     }
 
     fn left(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
-        self.pairs_panel(ui, canvas, cx);
+        self.panel(ui, canvas, cx);
         true
     }
 
-    fn sheet(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        self.sheet_panel(ui, canvas, cx);
-    }
-
-    fn right(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        if self.page.open {
-            self.all_groups(ui, canvas, cx);
-        } else {
-            self.pane(ui, canvas, cx);
-        }
+    fn kern(&mut self) -> Option<&mut Kern> {
+        Some(self)
     }
 
     fn keys(&self, ui: &Ui, canvas: &Canvas, _: &PlaceCx<'_>) -> Vec<Hint> {
@@ -924,6 +996,7 @@ impl Tool for Kern {
     fn settle(&mut self) {
         self.change = None;
         self.many = None;
+        self.turning = None;
         self.drag = None;
     }
 
@@ -937,13 +1010,6 @@ impl Tool for Kern {
         };
         if tag == "shapes" {
             self.shapes = Some(out.clone());
-        }
-        if tag == "first values" {
-            let rows = out.get("pairs").and_then(Value::as_array);
-            let set = rows.into_iter().flatten().filter(|row| row.get("result").and_then(Value::as_str) == Some("set"));
-            let side = |row: &Value, key: &str| row.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
-            let pairs: std::collections::HashSet<(String, String)> = set.map(|row| (side(row, "left"), side(row, "right"))).collect();
-            self.valued = Some(pairs.len());
         }
     }
 

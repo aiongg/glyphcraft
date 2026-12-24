@@ -5,19 +5,17 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use egui::{Align2, Key, Rect, Ui, pos2, vec2};
+use egui::{Key, Modifiers, Rect, Ui, pos2, vec2};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Side as Stored, obsolete_pairs};
 use serde_json::{Value, json};
 
 use super::values;
 use super::{Kern, KernToolWords};
-use crate::places::kit::{self, press_on, say};
+use crate::places::kit::panel::{self, MenuRow};
+use crate::places::kit::{self, press_on};
 use crate::places::shared::store::View;
-use crate::places::tokens::{Look, font, gap, size};
+use crate::places::tokens::{Look, font, part};
 use crate::places::{PlaceCx, Press};
-
-/// The height of a row.
-const ROW: f32 = 28.0;
 
 /// A pair as commands spell it, the side read first first.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -61,7 +59,7 @@ impl Kern {
         self.finish(cx);
         let mut steps: Vec<Value> = Vec::new();
         for direction in Direction::ALL {
-            // A name no command can spell stays for Clean up.
+            // A name no command can spell stays for Clean Up Kerning.
             let spelled = |r: &&IdlePair| r.direction == direction && Stored::parse(&r.left).is_ok() && Stored::parse(&r.right).is_ok();
             let pairs: Vec<Value> = rows.iter().filter(spelled).map(|r| json!({ "left": r.left, "right": r.right })).collect();
             if !pairs.is_empty() {
@@ -96,46 +94,46 @@ impl Kern {
         true
     }
 
-    /// The rows; the one that was pressed, and whether with the second button.
-    pub(super) fn idle_rows(&mut self, ui: &mut Ui, list: &[IdlePair]) -> Option<(IdlePair, bool)> {
+    /// The rows. Gives the one that was pressed, the keys held with it, and whether its menu deletes.
+    pub(super) fn idle_rows(&mut self, ui: &mut Ui, list: &[IdlePair], words: &KernToolWords) -> Option<(IdlePair, Modifiers, bool)> {
         let look = Look::of(ui);
         let lead = self.list.idle.lead().filter(|_| self.list.idle.reveal).and_then(|lead| list.iter().position(|r| r == lead));
         self.list.idle.reveal = false;
         let mut pressed = None;
+        kit::bare_scroll(ui);
         egui::ScrollArea::vertical().id_salt("kern pairs without use").auto_shrink([false, false]).show_viewport(ui, |ui, shown| {
-            let origin = ui.max_rect().min;
-            let width = ui.max_rect().width();
-            ui.set_height(list.len() as f32 * ROW + 2.0 * gap::S);
+            let (origin, width, high) = (ui.max_rect().min, ui.max_rect().width(), part::row());
+            ui.set_height(list.len() as f32 * high);
             if let Some(i) = lead {
-                let rect = Rect::from_min_size(origin + vec2(0.0, gap::S + i as f32 * ROW), vec2(1.0, ROW));
+                let rect = Rect::from_min_size(origin + vec2(0.0, i as f32 * high), vec2(1.0, high));
                 ui.scroll_to_rect_animation(rect, None, egui::style::ScrollAnimation::none());
             }
-            let first = ((shown.top() - gap::S) / ROW).floor().max(0.0) as usize;
-            let count = (shown.height() / ROW).ceil().max(0.0) as usize + 1;
+            let first = (shown.top() / high).floor().max(0.0) as usize;
+            let count = (shown.height() / high).ceil().max(0.0) as usize + 1;
             for (i, pair) in list.iter().enumerate().skip(first).take(count) {
-                let rect = Rect::from_min_size(origin + vec2(gap::XS, gap::S + i as f32 * ROW), vec2(width - 2.0 * gap::XS, ROW));
+                let rect = Rect::from_min_size(origin + vec2(0.0, i as f32 * high), vec2(width, high));
                 let on = self.list.idle.has(pair);
                 let name = format!("{} {}", pair.left, pair.right);
                 let response = press_on(ui, rect, ui.scope_id().with(("idle", i)), &name, true, on);
                 if on || response.hovered() {
-                    ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
+                    ui.painter().rect_filled(rect, 0.0, if on { look.soft } else { look.hover });
                 }
                 let middle = rect.center().x;
-                let room = (rect.width() / 2.0 - gap::M).max(0.0);
-                kit::text::lay_line(ui, pos2(rect.left() + gap::S, rect.center().y), &pair.left, font(size::TEXT), look.text, room);
-                kit::text::lay_line(ui, pos2(middle + gap::XS, rect.center().y), &pair.right, font(size::TEXT), look.text, room);
+                let room = (rect.width() / 2.0 - part::SIDE - part::XS).max(0.0);
+                for (left, side) in [(rect.left() + part::SIDE, &pair.left), (middle + part::XS, &pair.right)] {
+                    kit::lay_line(ui, pos2(left, rect.center().y), side, font(part::TEXT), look.text, room);
+                }
                 if response.clicked() {
-                    pressed = Some((pair.clone(), false));
-                } else if response.secondary_clicked() {
-                    pressed = Some((pair.clone(), true));
+                    pressed = Some((pair.clone(), ui.input(|i| i.modifiers), false));
+                } else if response.secondary_clicked() && !on {
+                    pressed = Some((pair.clone(), Modifiers::NONE, false));
+                }
+                let rows = [MenuRow::new("everywhere", words.delete_all.as_str()).key("Del")];
+                if panel::context_menu(ui, &response, words.pairs.as_str(), &rows).is_some() {
+                    pressed = Some((pair.clone(), Modifiers::NONE, true));
                 }
             }
         });
         pressed
-    }
-
-    /// How many there are.
-    pub(super) fn idle_count(ui: &Ui, row: Rect, count: usize) {
-        let _ = say(ui, pos2(row.left() + gap::M, row.center().y), Align2::LEFT_CENTER, &count.to_string(), font(size::SMALL), Look::of(ui).quiet);
     }
 }

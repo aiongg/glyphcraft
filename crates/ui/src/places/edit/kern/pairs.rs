@@ -5,12 +5,12 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use glyphcraft_engine::cmd::pair_list::{PairListRow, char_map, row_pair};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, Side as Stored, facing};
 
 use super::near::Near;
-use super::reading::{self, Reading, Script, leader, plain, to_left};
-use super::seen::{Seen, State};
-use super::values::{Pair, group_side, row};
+use super::reading::{self, Reading, Script, joined, leader, plain, to_left};
+use super::values::{Pair, group_side};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::order::{Flow, Order};
@@ -39,21 +39,24 @@ pub enum Which {
     All,
     /// Those the font keeps for a letter without its group.
     Exceptions,
+    /// Those of the common ones and of the font's own that touch at the held weight.
+    Touching,
     /// Those of letters and groups the font does not have. They are no pairs of letters, so this list stays empty.
     Idle,
+    /// Those of the pair list that was opened last.
+    File,
 }
 
 /// The order they stand in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Sort {
+    /// The ones one meets most first.
     #[default]
-    List,
-    /// Without the ones looked at.
-    Unseen,
+    Frequency,
+    Left,
+    Right,
     /// The closest letters first.
-    Tight,
-    /// Those whose values differ most from weight to weight first.
-    Uneven,
+    Distance,
 }
 
 /// What the list was made for.
@@ -64,7 +67,12 @@ struct Made {
     find: String,
     letters: usize,
     kerning: usize,
+    /// The weight, where the letters are measured.
+    weight: usize,
 }
+
+/// Where the rows of a pair list lie, how many there are, and the letters of the font they were read for.
+type FileOf = (usize, usize, usize);
 
 /// The list's state.
 #[derive(Default)]
@@ -74,29 +82,52 @@ pub struct Pairs {
     pub find: String,
     list: Rc<Vec<Pair>>,
     made: Option<Made>,
+    file: Option<(FileOf, Vec<Pair>)>,
 }
 
 impl Pairs {
+    /// Has the pairs of the rows of the pair list that is open; `None` without one.
+    pub fn follow_file(&mut self, rows: Option<&[PairListRow]>, doc: &Doc) {
+        let of = rows.map(|rows| (rows.as_ptr() as usize, rows.len(), Rc::as_ptr(&doc.order) as usize));
+        if self.file.as_ref().map(|(was, _)| *was) != of {
+            self.file = of.zip(rows).map(|(of, rows)| (of, listed(rows, doc)));
+            self.made = None;
+        }
+    }
+
+    pub fn has_file(&self) -> bool {
+        self.file.is_some()
+    }
+
     /// The pairs shown now. While a change is open the list stays as it is.
-    pub fn list(&mut self, view: &View, near: &Near, seen: &Seen, changing: bool) -> Rc<Vec<Pair>> {
+    pub fn list(&mut self, view: &View, near: &Near, changing: bool) -> Rc<Vec<Pair>> {
         let doc = &view.doc;
         // Pairs that come and go show in the lists of what the font keeps; an order by measure is made once.
-        let follows = matches!(self.which, Which::All | Which::Exceptions) && self.sort == Sort::List;
+        let follows = matches!(self.which, Which::All | Which::Exceptions) && self.sort != Sort::Distance;
         let old = self.made.as_ref().map_or(0, |m| m.kerning);
         let kerning = match &doc.kerning {
             Some(_) if follows && changing => old,
             Some(index) if follows => Arc::as_ptr(index) as usize,
             _ => 0,
         };
-        let made = Made { which: self.which, sort: self.sort, find: self.find.trim().to_string(), letters: Rc::as_ptr(&doc.order) as usize, kerning };
+        let measures = self.which == Which::Touching || self.sort == Sort::Distance;
+        let weight = if measures { view.weight } else { 0 };
+        let made = Made {
+            which: self.which,
+            sort: self.sort,
+            find: self.find.trim().to_string(),
+            letters: Rc::as_ptr(&doc.order) as usize,
+            kerning,
+            weight,
+        };
         if self.made.as_ref() != Some(&made) {
-            self.list = Rc::new(self.make(view, near, seen, &made.find));
+            self.list = Rc::new(self.make(view, near, &made.find));
             self.made = Some(made);
         }
         Rc::clone(&self.list)
     }
 
-    fn make(&self, view: &View, near: &Near, seen: &Seen, find: &str) -> Vec<Pair> {
+    fn make(&self, view: &View, near: &Near, find: &str) -> Vec<Pair> {
         let doc = &view.doc;
         if !find.is_empty() {
             let letters = doc.letters(find);
@@ -106,25 +137,60 @@ impl Pairs {
                 _ => within(&Reading::of(view, find)),
             };
         }
+        // Between two drawings a letter comes a pass after it was asked for: there they are measured in the first one.
+        let at = if view.weight().is_some_and(|w| w.drawn.is_some()) { view.clone() } else { view.at(doc.start) };
+        let gap = |p: &Pair| near.gap(&at.get(&p.0), &at.get(&p.1), at.kern(&p.0, &p.1), at.em(), to_left(view, p));
         let list = match self.which {
             Which::Common => common(doc),
             Which::Of(script) => reading::common(doc, script),
             Which::All => stored(view),
             Which::Exceptions => exceptions(view),
-            Which::Idle => Vec::new(),
-        };
-        let start = view.at(doc.start);
-        match self.sort {
-            Sort::List => list,
-            Sort::Unseen => list.into_iter().filter(|p| seen.state(view, p) != State::Seen).collect(),
-            Sort::Tight => {
-                let gap =
-                    |p: &Pair| near.gap(&start.get(&p.0), &start.get(&p.1), start.kern(&p.0, &p.1), start.em(), to_left(view, p)).unwrap_or(f64::MAX);
-                sorted(list, gap)
+            Which::Touching => {
+                let mut seen = HashSet::new();
+                let all = common(doc).into_iter().chain(stored(view)).filter(|p| seen.insert(p.clone())).take(MEASURED);
+                all.filter(|p| !joined(doc, p) && gap(p).is_some_and(|gap| gap <= 0.0)).collect()
             }
-            Sort::Uneven => sorted(list, |p| -uneven(view, p)),
+            Which::Idle => Vec::new(),
+            Which::File => self.file.as_ref().map(|(_, pairs)| pairs.clone()).unwrap_or_default(),
+        };
+        let order = &doc.order.at;
+        let place = |name: &Arc<str>| order.get(name).copied().unwrap_or(usize::MAX);
+        match self.sort {
+            Sort::Frequency if self.which == Which::All => {
+                let often: HashMap<Pair, usize> = common(doc).into_iter().enumerate().map(|(i, p)| (p, i)).collect();
+                let mut list = list;
+                list.sort_by_key(|p| often.get(p).copied().unwrap_or(usize::MAX));
+                list
+            }
+            Sort::Frequency => list,
+            Sort::Left => sorted_by(list, |p| (place(&p.0), place(&p.1))),
+            Sort::Right => sorted_by(list, |p| (place(&p.1), place(&p.0))),
+            Sort::Distance => sorted(list, |p| gap(p).unwrap_or(f64::MAX)),
         }
     }
+}
+
+/// The pairs of the rows of a pair list whose letters the font has. A group stands there with its first letter.
+fn listed(rows: &[PairListRow], doc: &Doc) -> Vec<Pair> {
+    let map = char_map(&doc.font);
+    let order = &doc.order;
+    let letter = |word: &str, at: Side| -> Option<Arc<str>> {
+        let nth = match Stored::parse(word).ok()? {
+            Stored::Glyph(name) => order.at.get(name.as_str()).copied(),
+            Stored::Group(group) => {
+                let index = doc.kerning.as_ref()?;
+                index.members(group_side(at), &group).filter_map(|n| order.at.get(n).copied()).min()
+            }
+        };
+        order.entries.get(nth?).map(|e| Arc::clone(&e.name))
+    };
+    let pairs = rows.iter().filter_map(|row| row_pair(&doc.font, &map, row)?.ok());
+    pairs.filter_map(|(first, second)| Some(reading::pair(doc, letter(&first, Side::Left)?, letter(&second, Side::Right)?))).take(MAX_PAIRS).collect()
+}
+
+fn sorted_by<K: Ord>(mut list: Vec<Pair>, key: impl Fn(&Pair) -> K) -> Vec<Pair> {
+    list.sort_by_key(key);
+    list
 }
 
 /// The place of `pair` in `list`.
@@ -150,18 +216,6 @@ fn sorted(list: Vec<Pair>, measure: impl Fn(&Pair) -> f64) -> Vec<Pair> {
     let mut keyed: Vec<(f64, Pair)> = list.by_ref().take(MEASURED).map(|p| (measure(&p), p)).collect();
     keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
     keyed.into_iter().map(|(_, p)| p).chain(list).collect()
-}
-
-/// How far the values of a pair lie from a straight line over the weights.
-fn uneven(view: &View, pair: &Pair) -> f64 {
-    let row = row(view, pair);
-    let along = |i: usize| view.doc.weights.get(i).map_or(0.0, |w| f64::from(w.along));
-    let (Some(&(i0, a)), Some(&(i1, b))) = (row.first(), row.last()) else { return 0.0 };
-    let (x0, x1) = (along(i0), along(i1));
-    if row.len() < 3 || x1 - x0 < 1e-9 {
-        return (a - b).abs();
-    }
-    row.iter().map(|(i, v)| (v - (a + (b - a) * (along(*i) - x0) / (x1 - x0))).abs()).fold(0.0, f64::max)
 }
 
 /// The common pairs of every script, those of the font's main script first.
