@@ -160,7 +160,7 @@ impl Slot {
     pub fn of(doc: &Doc, names: &[Arc<str>], run: bool) -> Slot {
         if names.len() <= TYPED {
             let formed = run.then(|| (written(doc, names), names.to_vec()));
-            return Slot { text: written(doc, names), run, formed, fixed: None };
+            return Slot { text: written(doc, names), run, formed, ..Slot::default() };
         }
         let set = Set { text: String::new(), class: None, count: names.len(), glyphs: names.to_vec() };
         Slot { fixed: Some(Fixed { value: json!(names.iter().map(|n| &**n).collect::<Vec<_>>()), set }), run, ..Slot::default() }

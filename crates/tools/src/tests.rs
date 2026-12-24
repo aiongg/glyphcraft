@@ -867,7 +867,7 @@ fn asked_by_drag(font: &Font, tool: &mut SelectTool, selected: &[usize], to: (f6
 fn a_component_beside_others_is_freed_by_a_drag() {
     let mut font = Font::new("Test");
     let square = |font: &mut Font, name: &str, width: f64, anchor: (&str, f64, f64)| {
-        let glyph = font.glyph_mut(name).unwrap();
+        let mut glyph = font.glyph_mut(name).unwrap();
         let layer = glyph.layer_mut("m01").unwrap();
         layer.width = width;
         layer.shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
@@ -875,9 +875,8 @@ fn a_component_beside_others_is_freed_by_a_drag() {
     };
     square(&mut font, "B", 200.0, ("top", 50.0, 100.0));
     square(&mut font, "C", 0.0, ("_top", 50.0, 0.0));
-    let layer = font.glyph_mut("A").unwrap().layer_mut("m01").unwrap();
     for (name, x, y) in [("B", 0.0, 0.0), ("B", 200.0, 0.0), ("C", 200.0, 100.0)] {
-        layer.shapes.push(Shape::Component(Component::new(name, x, y)));
+        font.glyph_mut("A").unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Component(Component::new(name, x, y)));
     }
 
     let (steps, last) = asked_by_drag(&font, &mut SelectTool::default(), &[], (260.0, 70.0));
@@ -922,10 +921,9 @@ fn a_component_beside_others_is_freed_by_a_drag() {
     }
 
     // The tool for every weight frees it in every weight.
-    let glyph = font.glyph_mut("A").unwrap();
-    let mut other = glyph.layers[0].clone();
+    let mut other = font.glyph("A").unwrap().layers[0].clone();
     (other.id, other.master) = ("m02".into(), "m02".into());
-    glyph.layers.push(other);
+    font.glyph_mut("A").unwrap().layers.push(other);
     let (steps, _) = asked_by_drag(&font, &mut SelectTool::all_layers(), &[], (260.0, 70.0));
     let layers: Vec<&Value> = steps.iter().map(|s| &s["params"]["layer"]).collect();
     assert_eq!(layers, ["m01", "m02", "m01"]);
