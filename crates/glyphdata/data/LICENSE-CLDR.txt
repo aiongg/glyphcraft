@@ -1,4 +1,4 @@
-Unicode CLDR (https://github.com/unicode-org/cldr), release-48-2 (commit 11299982335beb974c1c63c45265184e759c0f41): the exemplar characters and English display names of common/main.
+Unicode CLDR (https://github.com/unicode-org/cldr), release-48-2 (commit 11299982335beb974c1c63c45265184e759c0f41): the exemplar characters of common/main and exemplars/main and the display names of common/main.
 
 UNICODE LICENSE V3
 

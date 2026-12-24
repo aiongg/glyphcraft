@@ -11,10 +11,10 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
 }
 
-/// The results for the language `id`, as (code, message).
+/// The results that name the language `id`, as (code, message).
 fn audit(s: &mut Session, id: &str, config: Value) -> Vec<(String, String)> {
     let r = run(s, "audit.run", json!({"profile": "strict", "checks": [CHECK], "config": config, "maxResults": 10000}));
-    let tag = format!("({id}):");
+    let tag = format!("({id})");
     r["results"]
         .as_array()
         .unwrap()
@@ -153,4 +153,20 @@ fn turkish_small_caps_need_their_own_i() {
     assert_eq!(found[0].0, "missing-localised-form");
     let localised = "script latn;\nsub i by i.sc;\nlanguage TRK exclude_dflt;\nsub i by i.loclTRK.sc;";
     assert_eq!(audit(&mut turkish(localised), "tr", json!({})), []);
+}
+
+/// Hundreds of languages are written with nearly the same letters: those that lack the same ones share a result.
+#[test]
+fn languages_that_lack_the_same_letters_share_one_result() {
+    let mut s = document();
+    let r = run(&mut s, "audit.run", json!({"profile": "strict", "checks": [CHECK], "maxResults": 10000}));
+    let lists: Vec<&str> = r["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["code"] == "missing-exemplars")
+        .map(|f| f["message"].as_str().unwrap().split_once("the font does not map: ").unwrap().1)
+        .collect();
+    assert!(!lists.is_empty(), "A-Z and a-z cover nine tenths of many alphabets");
+    assert_eq!(lists.iter().collect::<std::collections::BTreeSet<_>>().len(), lists.len(), "a list stands twice: {lists:?}");
 }

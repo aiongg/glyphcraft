@@ -131,6 +131,7 @@ mod kerning_groups;
 mod kerning_maintain;
 mod kerning_views;
 mod kerning_window;
+mod language_list;
 mod layer;
 mod layers;
 pub mod layers_menu;
@@ -617,6 +618,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     edit_view_text::specs,
     sample_strings::specs,
     word_lists::specs,
+    language_list::specs,
     space_center::specs,
     custom_params::specs,
     custom_params_effective::specs,
