@@ -144,6 +144,23 @@ impl Plan {
         font.glyph(&self.glyph).map(|g| g.layers.iter().filter(|l| self.layers.contains(&l.id)).collect()).unwrap_or_default()
     }
 
+    /// `t` on every matched layer. Guides, annotations and hints belong to one layer: `t` without them, and nothing when
+    /// it names nothing else.
+    pub(in crate::cmd) fn targets(&self, t: &Targets) -> Vec<Targets> {
+        let mut outline = t.clone();
+        outline.guides.clear();
+        outline.annotations.clear();
+        if t.has_lists() && !outline.has_lists() {
+            return Vec::new();
+        }
+        let on = |id: &String| {
+            let mut at = outline.clone();
+            at.layer = Some(id.clone());
+            at
+        };
+        self.layers.iter().map(on).collect()
+    }
+
     /// Makes the edit `f` on every matched layer: `f` gets `t` naming that layer. An edit that changes shapes is
     /// followed by [`Plan::check`].
     pub(in crate::cmd) fn apply_targets(
