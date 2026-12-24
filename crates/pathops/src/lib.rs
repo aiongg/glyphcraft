@@ -58,6 +58,7 @@ pub mod stem_filters;
 pub mod stems;
 mod stroke;
 mod stroke_compatible;
+mod stroke_ends;
 mod stroker;
 pub mod tension;
 pub mod thickness;
