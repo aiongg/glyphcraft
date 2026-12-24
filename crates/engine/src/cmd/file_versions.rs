@@ -36,8 +36,8 @@ pub fn specs() -> Vec<CommandSpec> {
             "Revert to Saved",
             ["File"],
             None,
-            "{} put the document as it was last saved or opened in place of its font, as one undo step, so the document has no unsaved changes. Refused when there are none → {glyphs}",
-            |s: &Session| s.active().filter(|d| d.modified()).map(|_| ()).ok_or_else(|| "the document has no unsaved changes".into()),
+            "{} put the document as it was last saved or opened in place of its font, as one undo step, so the font has no unsaved changes. Changed texts of included feature files stay. Refused when the font has none → {glyphs}",
+            |s: &Session| s.active().filter(|d| d.font_modified()).map(|_| ()).ok_or_else(|| "the font has no unsaved changes".into()),
             revert_to_saved
         ),
     ]

@@ -975,6 +975,8 @@ struct Src {
     source: bool,
     /// A compiled font whose outlines were decoded from its `glyf` table.
     glyf: bool,
+    /// The included files changed in the open document and not written yet.
+    include_texts: glyphcraft_fea::IncludeTexts,
 }
 
 /// What a run examines.
@@ -1020,7 +1022,7 @@ impl Target {
 fn document_target_of(doc: &DocState) -> Target {
     let mut t = Target { kind: "source", path: doc.path.as_ref().map(|p| p.to_string_lossy().into_owned()), ..Target::default() };
     let i = t.add_font(&doc.font.family_name, t.path.clone().as_deref(), None, "source");
-    t.srcs.push(Src { font: i, model: doc.font.clone(), source: true, glyf: false });
+    t.srcs.push(Src { font: i, model: doc.font.clone(), source: true, glyf: false, include_texts: doc.changed_includes().clone() });
     t.settings = DocumentSettings::read(&doc.font).0;
     t.document = Some(json!({"title": doc.title, "revision": doc.revision}));
     t
@@ -1183,7 +1185,7 @@ fn load_one(path: &std::path::Path, t: &mut Target) -> Result<()> {
                 t.notes.extend(warnings.into_iter().take(MAX_NOTES_PER_FONT).map(|w| format!("f{i}: {w}")));
                 if let Some(model) = model {
                     let glyf = skrifa::FontRef::from_index(&sfnt, face).is_ok_and(|f| f.table_data(skrifa::raw::types::Tag::new(b"glyf")).is_some());
-                    t.srcs.push(Src { font: i, model: Arc::new(model), source: false, glyf });
+                    t.srcs.push(Src { font: i, model: Arc::new(model), source: false, glyf, include_texts: Default::default() });
                 }
                 t.bins.push(Bin { font: i, bytes: Arc::clone(&sfnt), face, path: Some(text.clone()), size, map: None, reads: Reads::Every });
             }
@@ -1192,7 +1194,7 @@ fn load_one(path: &std::path::Path, t: &mut Target) -> Result<()> {
     }
     let (font, _) = crate::io::open(path, None)?;
     let i = t.add_font(&font.family_name, Some(&text), None, "source");
-    t.srcs.push(Src { font: i, model: Arc::new(font), source: true, glyf: false });
+    t.srcs.push(Src { font: i, model: Arc::new(font), source: true, glyf: false, include_texts: Default::default() });
     Ok(())
 }
 
@@ -1256,9 +1258,14 @@ fn compile_sources(t: &mut Target, run: &Run, ex: &mut Examined) {
         return;
     }
     let path = |i: usize| t.fonts.get(i).and_then(|f| f.get("path")).and_then(Value::as_str).map(std::path::PathBuf::from);
-    let sources: Vec<(Arc<Font>, Option<std::path::PathBuf>)> = t.srcs.iter().filter(|s| s.source).map(|s| (s.model.clone(), path(s.font))).collect();
-    for (font, path) in sources {
-        let (instances, notes) = EngineServices::default().compile_all(&font, path.as_deref(), &flavours);
+    let options = |s: &Src| {
+        let mut options = super::compile::source_options(path(s.font).as_deref());
+        options.include_texts = s.include_texts.clone();
+        options
+    };
+    let sources: Vec<(Arc<Font>, glyphcraft_compile::Options)> = t.srcs.iter().filter(|s| s.source).map(|s| (s.model.clone(), options(s))).collect();
+    for (font, options) in sources {
+        let (instances, notes) = EngineServices::default().compile_all(&font, &options, &flavours);
         t.notes.extend(notes);
         for flavour in &flavours {
             let (reads, reason) = match flavour {

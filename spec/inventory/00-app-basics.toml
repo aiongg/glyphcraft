@@ -292,10 +292,10 @@ label = "File Question"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{answer?: \"proceed\" | \"cancel\", faces?: [number], smartComponents?: \"components\" | \"outlines\"}"
+params = "{answer?: \"proceed\" | \"fontOnly\" | \"cancel\", faces?: [number], smartComponents?: \"components\" | \"outlines\"}"
 area = "import-export"
 milestone = "M1"
-summary = "The question a person's Save, Save As or Export UFO asks before it leaves data out (roundtrip.lossReport), or File › Open… asks about the fonts of a collection (ttc.open). With `answer`, answers it as its buttons do. Nothing is written or opened before the answer, and a request that names the file command never asks."
+summary = "The question a person's Save, Save As or Export UFO asks before it leaves data out (roundtrip.lossReport), File › Open… asks about the fonts of a collection (ttc.open), or a Save asks while included feature files are not written (features.includedFiles.save). With `answer`, answers it as its buttons do. Nothing is written or opened before the answer, and a request that names the file command never asks."
 ref = "GlyphCraft addition"
 status = "docs"
 

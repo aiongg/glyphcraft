@@ -46,6 +46,22 @@ the pages; a mark stands at a page with something open.
 - The panel with tabs opens for `tab: masters`, `exports` and `features`, and from Window › More. It alone has the order of
   parameters, copying and pasting of rows, and As Exported.
 
+## Included feature files
+
+The group Files of Features lists the files the code includes, also those a file includes. A press shows the text in the code
+editor (`features/included.rs`).
+
+- A changed text stays with the document, beside the font (`DocState::changed_includes`). Every compile reads it before the
+  disk, so the letters, Proof and the checks follow it. It is unsaved work, and a change is one step of the font's undo.
+- Save asks: Write, Font Only (the texts stay unsaved) or Cancel (`app/file_questions.rs`). A file that changed on disk too is
+  named as such, and only Write replaces it.
+- A save into another folder takes the files along (`include_files::bring_along`): each to the place it has beside the font,
+  with its text as changed here. It asks only about those that stay unwritten and those whose place a different file has. A
+  file outside the font's folder stays where it is; the message after the save names it.
+- A file that can't be written, is not UTF-8 or lies outside the folders that may be read is shown as far as it can be read,
+  with a lock or a warning, and not changed.
+- Texts that are not written are lost in a crash: the recovery copy holds the font alone. Revert to Saved leaves them.
+
 ## Build a place
 
 1. Work in `places/<id>/`. Every place of the first cut has that folder with a quiet page: replace what is in it.

@@ -3,7 +3,7 @@
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Layout, Rect, Ui, pos2, vec2};
+use egui::{Align2, Layout, Pos2, Rect, Ui, pos2, vec2};
 use glyphcraft_model::Features;
 use serde_json::{Value, json};
 
@@ -26,15 +26,15 @@ use crate::shell::font_info_tabs::{EntryKey, EntryKind, select_entries};
 /// The width of the switch that shows the code.
 const CODE: f32 = 56.0;
 /// The row with the name, and a row of a problem.
-const HEAD: f32 = 44.0;
-const PROBLEM: f32 = 22.0;
+pub(super) const HEAD: f32 = 44.0;
+pub(super) const PROBLEM: f32 = 22.0;
 /// The row with the name apps show for a set, and its field.
 const NAME: f32 = 38.0;
 const NAME_FIELD: f32 = 280.0;
 /// From this width on pictures and code stand beside each other.
 const BOTH: f32 = 720.0;
 /// Most problems listed under the code; the editor marks all of them.
-const PROBLEMS: usize = 4;
+pub(super) const PROBLEMS: usize = 4;
 
 /// What is wrong with the code as it stands in the editor.
 fn problems<'a>(model: &'a FeaturesModel, entry: &'a EntryPane) -> Vec<&'a DiagnosticModel> {
@@ -47,6 +47,20 @@ fn problems<'a>(model: &'a FeaturesModel, entry: &'a EntryPane) -> Vec<&'a Diagn
     own.iter().chain(&model.unplaced).take(PROBLEMS).collect()
 }
 
+/// Lists `problems` below each other from `at`, the end of the code.
+pub(super) fn problem_lines(ui: &Ui, problems: &[&DiagnosticModel], at: Pos2, width: f32, words: &FeaturesWords) {
+    let look = Look::of(ui);
+    for (i, problem) in problems.iter().enumerate() {
+        let y = at.y + (i as f32 + 0.5) * PROBLEM;
+        // What is about no line of its own says only what is wrong.
+        let line = match problem.line {
+            0 => problem.message.clone(),
+            line => fill(&fill(words.problem.as_str(), "line", &line.to_string()), "message", &problem.message),
+        };
+        lay_line(ui, pos2(at.x, y), &line, font(size::TEXT), if problem.error { look.bad } else { look.warn }, width);
+    }
+}
+
 impl FeaturesPlace {
     pub(super) fn entry(&mut self, ui: &mut Ui, model: &FeaturesModel, room: Rect, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<FeaturesWords>();
@@ -54,6 +68,9 @@ impl FeaturesPlace {
         let look = Look::of(ui);
         if let Some(filed) = self.files.chosen.as_ref().and_then(|tag| self.files.of(tag)).cloned() {
             self.filed(ui, &filed, room, cx, &words);
+            return;
+        }
+        if self.file_text(ui, room, cx, &words) {
             return;
         }
         let Some(entry) = &model.entry else {
@@ -106,15 +123,7 @@ impl FeaturesPlace {
             }
             self.code(ui, entry, Rect::from_min_max(pos2(start, editor.top()), editor.max), cx);
         }
-        for (i, problem) in list.iter().enumerate() {
-            let y = editor.bottom() + (i as f32 + 0.5) * PROBLEM;
-            // What is about no line of its own says only what is wrong.
-            let line = match problem.line {
-                0 => problem.message.clone(),
-                at => fill(&fill(words.problem.as_str(), "line", &at.to_string()), "message", &problem.message),
-            };
-            lay_line(ui, pos2(inside.left(), y), &line, font(size::TEXT), if problem.error { look.bad } else { look.warn }, inside.width());
-        }
+        problem_lines(ui, &list, editor.left_bottom(), inside.width(), &words);
     }
 
     /// A feature that is no entry of the font: where it is written, and the way there.
@@ -127,12 +136,25 @@ impl FeaturesPlace {
         let says = if title == filed.tag { mark.as_str().to_string() } else { format!("{}   {}", filed.tag, mark.as_str()) };
         lay_line(ui, pos2(end + gap::S, y), &says, font(size::SMALL), look.quiet, room.right() - SIDE - end - gap::S);
         let below = Rect::from_min_max(pos2(room.left() + SIDE, room.top() + HEAD), pos2(room.right() - SIDE, room.bottom()));
+        let place = if filed.file { self.included.holding(&filed.tag) } else { None };
         let go = kit::part(ui, below, "feature of a file", Layout::top_down(egui::Align::Min), |ui| {
-            paragraph(ui, if filed.file { words.file_says.as_str() } else { words.shared_says.as_str() }, look.quiet);
-            ui.add_space(gap::M);
+            let says = match &place {
+                Some((name, _)) => name.as_str(),
+                None if filed.file => "",
+                None => words.shared_says.as_str(),
+            };
+            if !says.is_empty() {
+                paragraph(ui, says, look.quiet);
+                ui.add_space(gap::M);
+            }
             kit::button(ui, words.go_shared.as_str(), false, true).clicked()
         });
-        if go {
+        if !go {
+            return;
+        }
+        if let Some((name, at)) = place {
+            self.open_file(name, Some(at), cx);
+        } else {
             self.files.chosen = None;
             self.rules.code = true;
             cx.edit(select_entries(std::slice::from_ref(&filed.entry)));
@@ -144,7 +166,7 @@ impl FeaturesPlace {
         let chosen = self.rules.chosen.as_ref().filter(|c| c.rule.entry == entry.key);
         let mark = chosen.map(|c| c.rule.range);
         let out = kit::part(ui, rect, "code", Layout::top_down(egui::Align::Min), |ui| {
-            let room = Room { top: ui.cursor().min.y, height: rect.height(), under: 0.0, mark };
+            let room = Room { top: ui.cursor().min.y, height: rect.height(), under: 0.0, mark, locked: false };
             code_editor::view(ui, entry, room)
         });
         cx.old_window().sent.extend(out.sent);

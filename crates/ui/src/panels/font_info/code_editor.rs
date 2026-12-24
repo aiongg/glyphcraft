@@ -70,6 +70,7 @@ craft::ui::words! {
     pub struct CodeEditorWords {
         code: "glyphcraftFeatureCode.code" = "Feature Code";
         automatic_hint: "glyphcraftFeatureCode.automaticHint" = "Generated automatically: turn off Generate Feature Automatically to edit the code";
+        locked_hint: "glyphcraftFeatureCode.lockedHint" = "Can't be changed here";
         line: "glyphcraftFeatureCode.line" = "Line";
         fix: "glyphcraftFeatureCode.fix" = "Fix";
         fix_tip: "glyphcraftFeatureCode.fixTip" = "Make the suggested correction";
@@ -92,6 +93,8 @@ pub struct Room {
     pub under: f32,
     /// Bytes of the stored code that are marked; a new mark is scrolled to. It leaves the caret and the keyboard alone.
     pub mark: Option<(usize, usize)>,
+    /// The code stands in a file that can't be changed here: the tooltip of code that is only read says that.
+    pub locked: bool,
 }
 
 /// What the code editor reports.
@@ -113,7 +116,7 @@ pub fn view(ui: &mut Ui, entry: &EntryPane, room: Room) -> CodeOut {
     let height = (room.height - used - room.under).max(MIN_CODE_LINES * row);
     let mut out = CodeOut::default();
     let salt = ("glyphcraftFeatureCode.box", entry.key.kind.name(), entry.key.index, entry.key.name.as_str());
-    super::features_tab::scroll_box(ui, salt, height, |ui| out = field(ui, entry, action, height, room.mark));
+    super::features_tab::scroll_box(ui, salt, height, |ui| out = field(ui, entry, action, height, room));
     sent.append(&mut out.sent);
     CodeOut { sent, ..out }
 }
@@ -124,7 +127,7 @@ pub(super) fn lines_in(height: f32, line: f32) -> usize {
 }
 
 /// The code field in its box, `height` points tall, with its gutter.
-fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32, mark: Option<(usize, usize)>) -> CodeOut {
+fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32, Room { mark, locked, .. }: Room) -> CodeOut {
     let words = Env::of(ui).words::<CodeEditorWords>();
     let key = &entry.key;
     let mut sent = Vec::new();
@@ -153,7 +156,8 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
         let range = c.items.first().map_or(c.position..c.position, |i| i.start..i.end);
         completer.answer(CompletionQuery { text: c.code.clone(), caret: c.position }, CompletionAnswer { range, items });
     }
-    let field = if entry.automatic { field.tooltip(words.automatic_hint.clone()) } else { field.complete(completer.clone()).complete_on_enter() };
+    let hint = if locked { &words.locked_hint } else { &words.automatic_hint };
+    let field = if entry.automatic { field.tooltip(hint.clone()) } else { field.complete(completer.clone()).complete_on_enter() };
     let field = match &pending {
         Some(p) if !entry.automatic => field.replace_selection(p.insert.clone()),
         _ => field,
