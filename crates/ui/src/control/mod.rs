@@ -365,12 +365,9 @@ fn run(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, S
 
 fn run_method(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, String> {
     let result = guard::catch_panic(|| dispatch(app, method, params));
-    let control = &mut app.control;
-    if control.queued > 0 {
-        control.input = Input::InFlight;
-    }
-    if control.queued > 0 || control.window.as_ref().is_some_and(|host| !host.injected_idle()) {
-        control.keys |= !POINTS.contains(&method) || !window_input::modifiers(method, params).is_ok_and(|mods| mods == Modifiers::NONE);
+    if app.control.queued > 0 {
+        app.control.input = Input::InFlight;
+        app.control.keys |= !POINTS.contains(&method) || !window_input::modifiers(method, params).is_ok_and(|mods| mods == Modifiers::NONE);
     }
     match result {
         Ok(result) => result,
