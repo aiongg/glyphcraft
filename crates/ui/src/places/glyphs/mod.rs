@@ -505,17 +505,21 @@ impl Glyphs {
         }
     }
 
-    /// Says which letters came into the font, with a button that takes them out again.
+    /// Says which letters came into the font, with a button that takes them out again. When some were left out the notice
+    /// of the command stands: it says why.
     fn say_added(&self, reply: &Value, cx: &mut PlaceCx<'_>) {
         let Some(words) = &self.words else { return };
+        if reply.get("skipped").and_then(Value::as_array).is_some_and(|skipped| !skipped.is_empty()) {
+            return;
+        }
         let added = reply.get("added").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
         let mut line = match added {
             [] => return,
             [one] => fill(words.was_added.as_str(), "letter", one.as_str().unwrap_or_default()),
             more => fill(words.were_added.as_str(), "count", &more.len().to_string()),
         };
-        // Such as a feature that does not lead to the new joined forms.
-        if let Some(warning) = reply.get("warnings").and_then(Value::as_array).and_then(|l| l.first()).and_then(Value::as_str) {
+        // Such as a feature that does not lead to the new joined forms, or what a save in the font's format leaves out.
+        if let Some(warning) = crate::app::notices::notice("glyph.addGlyphs", reply) {
             line = format!("{line}. {warning}");
         }
         cx.say_undo(line);

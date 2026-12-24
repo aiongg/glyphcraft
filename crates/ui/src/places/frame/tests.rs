@@ -477,6 +477,31 @@ fn the_pane_rows_show_and_hide_one_pane() {
     assert_eq!(row(&mut t, "view.rightPane"), (json!(true), json!(true)));
 }
 
+/// The words of a place about its command stand in the place of the notice; those about a failure do not.
+#[test]
+fn what_a_place_says_of_its_command_stands_for_the_notice() {
+    struct Telling;
+    impl Place for Telling {
+        fn middle(&mut self, _: &mut egui::Ui, _: &egui::Response, _: &mut PlaceCx<'_>) {}
+        fn answer(&mut self, _: &'static str, _: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
+            cx.say("its own words");
+        }
+    }
+    for (command, params, own) in
+        [("glyph.addGlyphs", json!({"text": "ampersand"}), true), ("glyph.removeGlyph", json!({"glyphs": ["nowhere"]}), false)]
+    {
+        let mut t = started();
+        let mut places = t.app.places.take().unwrap();
+        places.first.made.insert("space", Box::new(Telling));
+        places.with(&mut t.app, false, |_, cx| cx.ask("asked", command, params));
+        t.app.places = Some(places);
+        t.frames(3);
+        let words = said(&mut t);
+        assert_eq!(words == "its own words", own, "{command}: {words}");
+        assert_ne!(words, Value::Null, "{command}");
+    }
+}
+
 /// The names of what Search answers to `text`, typed after it opens.
 fn answers(t: &mut TestApp, text: &str) -> Vec<String> {
     key(t, "K", json!({"cmd": true}));
