@@ -167,6 +167,39 @@ fn check_outlines_takes_the_reference_options() {
     }
 }
 
+/// Two squares, one in the other, both the same way round: the hole fills in. It is reported as a direction and turned,
+/// and the overlap switch covers it.
+#[test]
+fn check_outlines_reports_a_hole_that_fills_in_and_opens_it() {
+    let mut s = Session::with_document();
+    for nodes in [rect(0.0, 0.0, 500.0, 500.0), rect(100.0, 100.0, 400.0, 400.0)] {
+        run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": nodes}));
+    }
+    let dir = scratch("hole");
+    let ttf = dir.join("Hole.ttf");
+    run(&mut s, "file.exportStatic", json!({"destination": ttf, "removeOverlap": false, "timestamp": 0}));
+    let of = |r: &Value| -> Vec<String> {
+        let list = results(r).iter().filter(|x| x["location"]["glyph"] == "A");
+        list.map(|x| x["check"].as_str().unwrap().to_string()).collect()
+    };
+    const DIRECTION: &str = "check.outlines.pathDirection";
+    let off = run(&mut s, "audit.checkOutlines", json!({"glyphs": ["A"], "overlapChecks": false}));
+    assert_eq!(of(&off), [""; 0]);
+    let r = run(&mut s, "audit.checkOutlines", json!({"glyphs": ["A"], "fix": true, "keepOriginal": "none"}));
+    assert_eq!(of(&r), [DIRECTION]);
+    assert_eq!(of(&r["remaining"]), [""; 0], "{}", r["fix"]);
+    let paths = s.font().unwrap().glyph("A").unwrap().layers[0].shapes.len();
+    assert_eq!(paths, 2, "the hole is still there");
+
+    // A union in the file would close it for good.
+    let fixed = dir.join("Fixed.ttf");
+    let r = run(&mut s, "audit.checkOutlines", json!({"target": ttf, "glyphs": ["A"], "fix": true, "output": fixed}));
+    assert_eq!(of(&r), [DIRECTION]);
+    assert_eq!(r["fix"]["changed"], json!([]), "{r}");
+    assert_eq!(of(&r["remaining"]), [DIRECTION]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// As the reference checker: at tolerance 0 only exactly collinear lines, and every one of them.
 #[test]
 fn check_outlines_lists_every_exactly_collinear_line() {
