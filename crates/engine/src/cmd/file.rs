@@ -766,8 +766,9 @@ pub(super) struct Images<'a> {
 /// Makes `font`, a copy of `doc`'s, what a save in `format` writes: the version its format
 /// family is written in (the one asked for, else the document's, else 3 for both) and the format it
 /// is then read from, with the files beside its source where the format keeps them
-/// ([`crate::io::place_files`]), the advances a UFO or designspace has ([`crate::io::keep_advances`])
-/// and the variation sequences its glyph names stand for ([`crate::io::keep_sequences`]).
+/// ([`crate::io::place_files`]), the advances a UFO or designspace has ([`crate::io::keep_advances`]),
+/// the variation sequences its glyph names stand for ([`crate::io::keep_sequences`]) and the anchors
+/// its composites get from their components ([`crate::io::keep_anchors`]).
 ///
 /// A `.glyphs` document written in another version than it was read or last saved in has the
 /// values kept in that file's own form converted ([`glyphcraft_io_glyphs::convert`]); what has no
@@ -844,6 +845,7 @@ pub(super) fn prepare(
     let (mut losses, parked) = crate::io::place_files(font, format, kept);
     crate::io::keep_advances(font, format);
     crate::io::keep_sequences(font, format);
+    crate::io::keep_anchors(font, format);
     drop_carried(&mut losses, &carried.keys);
     losses.extend(converted);
     if format != SaveFormat::Native {
