@@ -286,6 +286,20 @@ fn set_anchors_adds_only_what_the_layer_lacks() {
     assert!(matches!(default_anchors(&font, &data(), "a", "no-layer"), Err(ComponentsError::MissingLayer { .. })));
 }
 
+/// A letter made of parts takes the places of its base, not those its own outline would give.
+#[test]
+fn a_composite_takes_the_anchors_of_its_base() {
+    let mut font = font_with(&[]);
+    draw(&mut font, "e", 500.0, Some((50.0, 0.0, 450.0, 500.0)), &[("top", 270.0, 510.0), ("bottom", 240.0, 0.0)]);
+    draw(&mut font, "dotbelowcomb", 0.0, Some((-40.0, -160.0, 100.0, -80.0)), &[("_bottom", 0.0, 0.0), ("bottom", 0.0, -170.0)]);
+    draw(&mut font, "edotbelow", 500.0, None, &[]);
+    font.glyph_mut("edotbelow").unwrap().layer_mut(MASTER).unwrap().shapes =
+        vec![Shape::Component(Component::new("e", 0.0, 0.0)), Shape::Component(Component::new("dotbelowcomb", 240.0, 0.0))];
+    let given = anchor_map(&font, "edotbelow");
+    assert!(given.contains(&("top".to_string(), 270.0, 510.0)), "{given:?}");
+    assert!(given.contains(&("bottom".to_string(), 240.0, -170.0)), "{given:?}");
+}
+
 #[test]
 fn ligatures_get_carets_dividing_the_width() {
     let mut font = font_with(&[]);
