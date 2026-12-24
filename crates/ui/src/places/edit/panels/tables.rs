@@ -372,7 +372,7 @@ fn text(ui: &mut Ui, words: &TableViewerWords, pane: &TextPane, marked: Option<(
 mod tests {
     use serde_json::json;
 
-    use crate::places::testing::{enter, found, go, press, started};
+    use crate::places::testing::{enter, go, press, started};
 
     /// The tables of a file: one is chosen, a field is found and selected, and its bytes show.
     #[test]
@@ -388,7 +388,7 @@ mod tests {
         enter(&mut t, "Find field", "usWeight");
         assert_eq!(t.app.view.table_viewer.search, "usWeight");
         press(&mut t, "usWeightClass");
-        assert!(found(&mut t, "Bytes 4 to 6").is_some(), "the third field of two bytes");
+        assert!(t.frames.texts().iter().any(|run| run.text == "Bytes 4 to 6"), "the third field of two bytes");
         let _ = std::fs::remove_file(file);
     }
 }

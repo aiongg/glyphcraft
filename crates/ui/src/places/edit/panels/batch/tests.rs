@@ -27,7 +27,7 @@ fn panel() -> TestApp {
 
 /// The elements called exactly `name`, with where they stand.
 fn called(t: &mut TestApp, name: &str) -> Vec<(String, Rect)> {
-    let all = t.ok("ui.elements", json!({"limit": 3000}));
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
     let all = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name);
     let place = |e: &Value| {
         let [x0, y0, x1, y1]: [f32; 4] = serde_json::from_value(e["rect"].clone()).ok()?;
@@ -41,11 +41,12 @@ fn click(t: &mut TestApp, id: &str) {
     t.frames(4);
 }
 
-/// The control of the panel called `name`: other panels have some of the same names, and stand beside this one.
+/// The control of the panel called `name`: other panels have some of the same names, and stand beside this one or, drawn
+/// before it, behind.
 fn control(t: &mut TestApp, name: &str) -> Option<String> {
     let add = called(t, "Add Step").first().expect("the panel is open").1;
     let inside = |at: &Rect| (add.left() - 16.0..add.right() + 24.0).contains(&at.center().x);
-    called(t, name).into_iter().find(|(_, at)| inside(at)).map(|(id, _)| id)
+    called(t, name).into_iter().rfind(|(_, at)| inside(at)).map(|(id, _)| id)
 }
 
 fn press(t: &mut TestApp, name: &str) {
@@ -187,8 +188,8 @@ fn a_recipe_is_saved_and_opened_by_the_menu_of_the_panel() {
     t.app.host = Arc::new(Host::builder(APP).files(chooser.clone()).build());
     let choose = |t: &mut TestApp, row: &str, answer: Picked| {
         let add = called(t, "Add Step")[0].1;
-        let dots = called(t, "Panel Menu").into_iter().filter(|(_, at)| (add.left()..add.right() + 40.0).contains(&at.center().x));
-        let dots = dots.filter(|(_, at)| at.bottom() < add.top()).max_by(|a, b| a.1.top().total_cmp(&b.1.top())).unwrap().0;
+        let over = |at: &Rect| (add.left()..add.right() + 40.0).contains(&at.center().x) && at.bottom() < add.top();
+        let dots = called(t, "Panel Menu").into_iter().rfind(|(_, at)| over(at)).unwrap().0;
         click(t, &dots);
         let row = called(t, row).pop().unwrap().0;
         click(t, &row);
@@ -227,7 +228,7 @@ fn the_recipe_is_kept_with_the_work() {
     assert_eq!(kept(&place)["steps"][0]["kind"], json!("slant"));
 }
 
-/// Glyphs leads here with what is selected there.
+/// The menu of a glyph in Glyphs leads here with what is selected there.
 #[test]
 fn glyphs_opens_the_panel_for_its_selection() {
     let mut t = started();
@@ -236,6 +237,9 @@ fn glyphs_opens_the_panel_for_its_selection() {
     t.app.view.font_view.selected = vec!["n".into(), "o".into()];
     t.app.view_changed();
     t.frames(6);
+    let cell = called(&mut t, "n").pop().expect("n stands in the grid").0;
+    t.ok("ui.click", json!({"element": cell, "button": "right"}));
+    t.frames(4);
     crate::places::testing::press(&mut t, "Batch Edit…");
     t.frames(6);
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], json!("edit"));

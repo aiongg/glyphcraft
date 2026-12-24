@@ -260,7 +260,7 @@ fn letters_in_another_order_are_repaired_by_one_button() {
     wait(&mut t, "Problems");
     assert!(!there(&mut t, "o: "), "nobody has to draw it");
     let before = steps(&t);
-    click(&mut t, "Fix 1");
+    click(&mut t, "Fix 1 Glyph");
     wait(&mut t, "Export 3 Files");
     assert_eq!(steps(&t), before + 1);
     let o = t.app.session.font().unwrap().glyph("o").unwrap().clone();
@@ -286,8 +286,8 @@ fn the_space_that_is_missing_is_named() {
         })
         .unwrap();
     go(&mut t, json!({"place": "release", "page": "checks"}));
-    wait(&mut t, "No no-break space");
-    assert!(!there(&mut t, "No space"));
+    wait(&mut t, "Missing no-break space");
+    assert!(!there(&mut t, "Missing space"));
 }
 
 /// The bar over the panel counts what the checks find, the files among it, and its button leads to them.
@@ -301,6 +301,64 @@ fn errors_are_counted_and_lead_to_the_checks() {
     let places = t.app.places.as_ref().unwrap();
     assert_eq!(places.first.place, "edit");
     assert!(places.dock.is_open(PanelId::Own("edit.checks")));
+}
+
+/// The row of the errors is there before they are known: what stands under it stays where it is.
+#[test]
+fn the_panel_does_not_move_when_the_errors_come() {
+    let mut t = unmatched();
+    go(&mut t, json!({"place": "release"}));
+    let before = rect(&mut t, "Formats");
+    wait(&mut t, "Show Errors");
+    assert_eq!(rect(&mut t, "Formats"), before);
+}
+
+/// What cannot be written stays among the files with the reason.
+#[test]
+fn a_file_that_is_not_written_stays_with_the_reason() {
+    let mut t = unmatched();
+    t.app
+        .session
+        .edit("a name", |font| {
+            font.family_name = "Harbor".into();
+            Ok(())
+        })
+        .unwrap();
+    go(&mut t, json!({"place": "release"}));
+    wait(&mut t, "Harbor-Medium.ttf");
+    assert!(there(&mut t, "Harbor-Medium.woff2") && there(&mut t, "HarborVF.ttf"));
+    let reads = |t: &TestApp, words: &str| t.frames.texts().iter().filter(|run| run.text == words).count();
+    let why = "Incompatible masters: o";
+    assert_eq!(reads(&t, why), 3, "one for each file");
+    let button = element(&mut t, "Export Files");
+    let all = t.ok("ui.elements", json!({"prefix": "Export Files"}));
+    assert_eq!((&all["elements"][0]["id"], &all["elements"][0]["enabled"]), (&json!(button), &json!(false)));
+}
+
+/// The files go beside the font, also once it is saved for the first time, until somebody chooses another folder.
+#[test]
+fn the_folder_begins_beside_the_font() {
+    let (dir, other) = (folder("beside"), folder("beside-other"));
+    std::fs::create_dir_all(dir.join("again")).unwrap();
+    let mut t = harbor();
+    let shown = |t: &mut TestApp| {
+        let all = t.ok("ui.elements", json!({"prefix": "Folder"}));
+        all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Folder").unwrap()["value"].as_str().unwrap_or_default().to_string()
+    };
+    go(&mut t, json!({"place": "release"}));
+    assert_eq!(shown(&mut t), "");
+    let save = |t: &mut TestApp, dir: &Path| {
+        t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": dir.join("Harbor.glyphcraft")}}));
+        t.frames(4);
+    };
+    save(&mut t, &dir);
+    assert_eq!(shown(&mut t), dir.to_str().unwrap());
+    enter(&mut t, "Folder", other.to_str().unwrap());
+    save(&mut t, &dir.join("again"));
+    assert_eq!(shown(&mut t), other.to_str().unwrap(), "a folder somebody chose stays");
+    for dir in [dir, other] {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[test]

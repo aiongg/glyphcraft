@@ -115,7 +115,7 @@ fn by_columns(mut lines: Vec<Standing>) -> Vec<Standing> {
 
 /// The lines on the screen, in points of the window.
 fn on_screen(t: &mut TestApp) -> Vec<Standing> {
-    let all = t.ok("ui.elements", json!({"role": "label", "limit": 5000}));
+    let all = t.ok("ui.elements", json!({"role": "label", "limit": 2000}));
     let mut lines = Vec::new();
     for e in all["elements"].as_array().unwrap() {
         let text = e["value"].as_str().unwrap_or_default();

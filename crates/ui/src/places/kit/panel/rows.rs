@@ -66,6 +66,8 @@ pub struct Row<'a> {
     end: Option<(f32, Paint<'a>)>,
     icon: Option<Icon>,
     paint: Option<(f32, Paint<'a>)>,
+    writes: Option<Paint<'a>>,
+    high: f32,
     icons: Vec<HeadIcon<'a>>,
     check: Option<Option<bool>>,
     sign: Option<(Icon, Color32, &'a str)>,
@@ -84,6 +86,8 @@ impl<'a> Row<'a> {
             end: None,
             icon: None,
             paint: None,
+            writes: None,
+            high: part::row(),
             icons: Vec::new(),
             check: None,
             sign: None,
@@ -115,6 +119,19 @@ impl<'a> Row<'a> {
     #[must_use]
     pub fn paint(self, width: f32, paint: Paint<'a>) -> Self {
         Row { paint: Some((width, paint)), ..self }
+    }
+
+    /// `paint` writes the name in the room it has, in place of the row: a style in its own letters. The row keeps its name for
+    /// assistive technology, and the tooltip of a name that is cut is the caller's.
+    #[must_use]
+    pub fn writes(self, paint: Paint<'a>) -> Self {
+        Row { writes: Some(paint), ..self }
+    }
+
+    /// How high it is, for a row whose picture needs more than [`part::row`]. Not in a [`long_list`].
+    #[must_use]
+    pub fn high(self, high: f32) -> Self {
+        Row { high, ..self }
     }
 
     /// Icons at its right end, which show while the pointer is on the row or the row is selected.
@@ -160,7 +177,7 @@ impl<'a> Row<'a> {
     /// Shows it. The response is for a menu ([`super::context_menu`]) and for a drag.
     pub fn show(self, ui: &mut Ui) -> (Response, Option<RowTurn>) {
         let look = Look::of(ui);
-        let given = ui.allocate_space(vec2(ui.available_width(), part::row())).1;
+        let given = ui.allocate_space(vec2(ui.available_width(), self.high)).1;
         let rect = if self.plain { given } else { over_margins(ui, given) };
         let id = ui.scope_id().with(self.id);
         let response = pressable(ui, rect, id, self.name, (self.on, self.off, self.grip));
@@ -226,6 +243,10 @@ impl<'a> Row<'a> {
         if !self.quiet.is_empty() {
             let at = pos2(right - part::XS, middle);
             right = say(ui, at, Align2::RIGHT_CENTER, self.quiet, font(part::TEXT), faded(look.quiet, self.off)).left() - part::S;
+        }
+        if let Some(paint) = self.writes {
+            paint(ui, Rect::from_min_max(pos2(left, rect.top()), pos2(right.max(left), rect.bottom())));
+            return (response, turn);
         }
         let ink = faded(look.text, self.off);
         let laid = lay_in(ui.painter(), self.name, font(part::TEXT), ink, right - left);

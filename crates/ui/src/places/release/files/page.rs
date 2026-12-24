@@ -5,16 +5,16 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::{Rect, Ui, pos2, vec2};
+use egui::{Color32, Rect, Ui, pos2, vec2};
 use serde_json::json;
 
-use super::{ByHand, FOLDERS, Files, FilesWords, Outcome, Plan, plan, steps, varies, version};
+use super::{ByHand, FOLDERS, Files, FilesWords, Outcome, Plan, label, listed, plan, steps, varies, version};
 use crate::places::edit::checks::blending;
 use crate::places::kit::panel::{self, Button, Row, Section};
 use crate::places::kit::{self, Chip};
 use crate::places::release::parts;
 use crate::places::release::work::Running;
-use crate::places::shared::cell::{self, Cell};
+use crate::places::shared::line::Line;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, part};
 use crate::places::weights::faults::{self, What};
@@ -26,8 +26,10 @@ use crate::places::{PlaceCx, Seen};
 const SHOWN: usize = 200;
 const LETTERS: usize = 80;
 const MESSAGES: usize = 12;
-/// Most glyphs a line names.
-const NAMED: usize = 12;
+/// The letters that stand for a style, their size, and the room they have.
+const SAMPLE: &str = "Ag";
+const SAMPLE_SIZE: f32 = 24.0;
+const SAMPLE_WIDE: f32 = 40.0;
 /// The size of the glyphs that have no drawing, and of those that do not blend.
 const EMPTY_GLYPH: f32 = 24.0;
 const PROBLEM_GLYPH: f32 = 40.0;
@@ -67,11 +69,7 @@ impl Files {
         let picked = kit::chips(ui, "release.empty", &cx.view, cx.ink, &chips, EMPTY_GLYPH, |_| ());
         and_more(ui, empty.len(), LETTERS, words);
         if !in_code.is_empty() {
-            let mut letters: Vec<String> = in_code.iter().take(NAMED).map(|name| cx.view.doc.show(name)).collect();
-            if in_code.len() > NAMED {
-                letters.push(words.more.fill(&[("n", (in_code.len() - NAMED).to_string().as_str())]));
-            }
-            parts::note(ui, &words.in_code.fill(&[("letters", letters.join(", ").as_str())]));
+            parts::note(ui, &words.in_code.fill(&[("letters", listed(&cx.view.doc, &in_code, words).as_str())]));
         }
         let mut buttons: Vec<(Option<bool>, Button<'_>)> = Vec::new();
         if in_code.is_empty() {
@@ -126,11 +124,12 @@ impl Files {
         });
     }
 
-    /// What stops files from being written, and the ways out of it. `fresh`: that is known of the font as it is now.
+    /// What stops files from being written, and the ways out of it. The number of errors is in the panel. `fresh`: that is
+    /// known of the font as it is now.
     fn stops(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords, fresh: bool) {
         let Some(plan) = self.plan.last().filter(|p| !p.blockers.is_empty()) else { return };
         let by_hand = &mut self.by_hand;
-        Section::new("export.problems", words.problems.as_str()).count(plan.count()).show(ui, cx, |ui, cx| {
+        Section::new("export.problems", words.problems.as_str()).show(ui, cx, |ui, cx| {
             let letters = plan.letters();
             if !letters.is_empty() {
                 unblended(ui, cx, plan, letters, by_hand, words, fresh);
@@ -143,14 +142,15 @@ impl Files {
         });
     }
 
-    /// The names of the files, each with the held glyph as the file has it, and its size once it was written.
+    /// The files, each with a sample of its style, and its size once it was written. One that is not written stays, quiet,
+    /// with the reason in place of its size.
     fn list(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords, fresh: bool) {
         let doc = Rc::clone(&cx.view.doc);
         let family = self.family.of(&doc);
         let asked = !steps(self.formats, varies(cx)).is_empty();
         let written = self.last.as_ref().filter(|last| last.of == version(cx)).map(|last| last.outcome.files.as_slice()).unwrap_or_default();
         let (plan, folder, failure) = (self.plan.last(), &self.folder, self.plan.failure());
-        let count = plan.map_or(0, |plan| plan.files.len());
+        let count = plan.map_or(0, |plan| plan.written().count());
         Section::new("export.files", words.files.as_str()).count(count).show(ui, cx, |ui, cx| {
             if !asked {
                 panel::empty(ui, words.no_format.as_str());
@@ -172,23 +172,44 @@ impl Files {
                 let there = if plan.there > 0 { words.there.fill(&[("n", plan.there.to_string().as_str())]) } else { String::new() };
                 panel::over_list(ui, &folder.to_string_lossy(), &there);
             }
+            let letters = parts::own_letters(&doc, SAMPLE).unwrap_or_else(|| vec![Arc::clone(&cx.focus.glyph)]);
             panel::list(ui, |ui| {
-                for (nth, (of, file)) in plan.of.iter().take(SHOWN).enumerate() {
-                    let made_of = |style: &&weights::family::Style| {
-                        style.instance.and_then(|index| doc.font.instances.get(index)).is_some_and(|instance| instance.name == *of)
+                for (nth, file) in plan.files.iter().take(SHOWN).enumerate() {
+                    let of = |style: &&weights::family::Style| {
+                        let instance = style.instance.and_then(|index| Some((index, doc.font.instances.get(index)?)));
+                        instance.is_some_and(|(index, instance)| label(index, instance) == file.style)
                     };
-                    let weight = family.styles.iter().find(made_of).map(|style| &style.weight).or(cx.view.weight());
+                    let weight = family.styles.iter().find(of).map(|style| &style.weight).or(cx.view.weight());
+                    let look = Look::of(ui);
+                    let ink = if file.why.is_none() { look.ink } else { look.quiet };
                     let paint = |ui: &Ui, room: Rect| {
                         if let Some(weight) = weight {
-                            sample(ui, cx, weight, room);
+                            sample(ui, cx, weight, &letters, room, ink);
                         }
                     };
-                    let size = written.iter().find(|one| one.name == *file).map(|one| weigh(one.bytes)).unwrap_or_default();
-                    let _ = Row::new(("file", nth), file).quiet(&size).paint(part::PICTURE, &paint).show(ui);
+                    let name = match (file.name.as_str(), file.style.as_str()) {
+                        ("", "") => words.variable.as_str(),
+                        ("", style) => style,
+                        (name, _) => name,
+                    };
+                    let why = file.why.as_ref().map(|why| why.says(&doc, words));
+                    let said = why.as_deref().unwrap_or_default();
+                    let size = written.iter().find(|one| one.name == *name).filter(|_| why.is_none()).map(|one| weigh(one.bytes)).unwrap_or_default();
+                    let face = font(part::TEXT);
+                    let wide = kit::lay(ui.painter(), said, face.clone(), ink).size().x.ceil().min(ui.available_width() / 2.0);
+                    let named = |ui: &Ui, room: Rect| kit::lay_line(ui, room.left_center(), name, face.clone(), ink, room.width());
+                    let reason = |ui: &Ui, room: Rect| kit::lay_line(ui, room.left_center(), said, face.clone(), ink, room.width());
+                    let mut row = Row::new(("file", nth), name).high(part::file()).paint(SAMPLE_WIDE, &paint).quiet(&size);
+                    if why.is_some() {
+                        row = row.writes(&named).end(wide + part::XS, &reason);
+                    }
+                    let response = row.show(ui).0;
+                    if why.is_some() {
+                        let _ = response.on_hover_text(said);
+                    }
                 }
             });
-            and_more(ui, plan.of.len(), SHOWN, words);
-            left_out(ui, &plan.left_out, words);
+            and_more(ui, plan.files.len(), SHOWN, words);
         });
     }
 }
@@ -241,13 +262,9 @@ fn chip(cx: &PlaceCx<'_>, name: &Arc<str>) -> Chip {
     Chip { name: Arc::clone(name), under: cx.view.doc.show(name), loose: true, tip: name.to_string(), ..Chip::default() }
 }
 
-/// The held glyph at `weight`, in the middle of `room`.
-fn sample(ui: &Ui, cx: &PlaceCx<'_>, weight: &Weight, room: Rect) {
-    let drawn = cx.view.letter_at(weight, &cx.focus.glyph);
-    let base = room.center().y + part::STRIP_GLYPH * 0.35;
-    let cell = Cell { room, base, scale: part::STRIP_GLYPH / cx.view.em().max(1.0) as f32 };
-    let (at, scale) = cell::stand(&drawn, cell, 0.0);
-    cx.ink.letter(ui.painter(), &drawn, at, scale, Look::of(ui).ink);
+/// `letters` at `weight`, from the left of `room`.
+fn sample(ui: &Ui, cx: &PlaceCx<'_>, weight: &Weight, letters: &[Arc<str>], room: Rect, colour: Color32) {
+    parts::set(ui, cx, &Line::at(&cx.view, weight, letters), room, SAMPLE_SIZE, colour);
 }
 
 /// The size of a file in words.

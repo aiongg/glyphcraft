@@ -43,7 +43,7 @@ fn compare(t: &mut TestApp, mut params: Value) {
 
 /// The elements called exactly `name`, with where they stand.
 fn called(t: &mut TestApp, name: &str) -> Vec<(String, Rect)> {
-    let all = t.ok("ui.elements", json!({"limit": 3000}));
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
     let all = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name);
     let place = |e: &Value| {
         let [x0, y0, x1, y1]: [f32; 4] = serde_json::from_value(e["rect"].clone()).ok()?;
@@ -93,7 +93,8 @@ fn take(t: &mut TestApp) {
 fn menu(t: &mut TestApp, name: &str) {
     let (_, list) = called(t, "Changes").pop().expect("the list is there");
     let over = |at: &Rect| (list.left()..list.right() + 40.0).contains(&at.center().x) && at.bottom() < list.top();
-    let dots = called(t, "Panel Menu").into_iter().filter(|(_, at)| over(at)).max_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+    // The panels drawn before it can lie behind it.
+    let dots = called(t, "Panel Menu").into_iter().rfind(|(_, at)| over(at));
     click(t, &dots.expect("the panel has a menu").0);
     crate::places::testing::press(t, name);
 }

@@ -40,6 +40,11 @@ fn click(t: &mut TestApp, role: &str, name: &str) {
     t.frames(4);
 }
 
+/// The field `name` for a number is open for typing: what one pressed leads the keyboard there.
+fn has_keyboard(t: &mut TestApp, name: &str) -> bool {
+    control(t, "textInput", name)["focused"] == true
+}
+
 /// Picks `row` in the list `name`.
 fn pick(t: &mut TestApp, name: &str, row: &str) {
     click(t, "comboBox", name);
@@ -163,7 +168,7 @@ fn a_parameter_is_added_to_a_style_by_name() {
     press(&mut t, "typoAscender");
     let value = |t: &TestApp| format!("{:?}", t.app.session.font().unwrap().instances[0].params.get("typoAscender"));
     assert_ne!(value(&t), "None");
-    click(&mut t, "spinButton", "typoAscender");
+    assert!(has_keyboard(&mut t, "typoAscender"));
     write(&mut t, "812");
     assert!(value(&t).contains("812"), "{}", value(&t));
     assert!(t.app.session.font().unwrap().info.params.get("typoAscender").is_none());
@@ -177,7 +182,7 @@ fn a_parameter_one_is_led_to_can_be_added() {
     let mut t = open(json!({"key": "typoAscender"}));
     press(&mut t, "Add typoAscender");
     assert!(t.app.session.font().unwrap().info.params.get("typoAscender").is_some());
-    control(&mut t, "spinButton", "typoAscender");
+    assert!(has_keyboard(&mut t, "typoAscender"));
 }
 
 #[test]
@@ -198,7 +203,7 @@ fn units_are_scaled_in_a_popover() {
     let mut t = open(json!({"page": "font"}));
     let before = steps(&t);
     press(&mut t, "Scale Font…");
-    click(&mut t, "spinButton", "New units per em");
+    assert!(has_keyboard(&mut t, "New units per em"));
     write(&mut t, "2000");
     click(&mut t, "button", "Scale");
     let font = t.app.session.font().unwrap();

@@ -69,6 +69,9 @@ pub struct ConsoleState {
     pub history: Vec<String>,
     /// The pane shows the log entries with this sequence number or more (Clear moves it).
     pub shown_from: u64,
+    /// The log entries of the lines run, by their sequence numbers, oldest first: the panel Scripts tells them from the
+    /// commands of the window.
+    pub typed: Vec<u64>,
     /// Text Copy asked for, waiting for the shell to put it on the clipboard.
     pub copy_out: Option<String>,
     /// The editor's text: one step per line, as the input line takes them.
@@ -93,6 +96,13 @@ impl ConsoleState {
             drop += 1;
         }
         self.history.drain(..drop);
+    }
+
+    /// Notes that a line made the log entries `entries`.
+    fn note(&mut self, entries: std::ops::Range<u64>) {
+        self.typed.extend(entries);
+        let over = self.typed.len().saturating_sub(MAX_HISTORY);
+        self.typed.drain(..over);
     }
 }
 
@@ -319,6 +329,7 @@ pub fn run_line(app: &mut GlyphCraftApp, line: &str) -> Result<Value, String> {
         return Err(format!("a console line has at most {MAX_LINE_BYTES} bytes"));
     }
     app.view.commands.console.remember(line);
+    let before = app.session.extensions().log.next_seq();
     let first = line.split_whitespace().next().unwrap_or_default().chars().take(MAX_ID_BYTES).collect::<String>();
     let steps = parse_line(line).and_then(|steps| {
         if steps.len() > 1
@@ -338,10 +349,10 @@ pub fn run_line(app: &mut GlyphCraftApp, line: &str) -> Result<Value, String> {
         }
         Err(e) => {
             app.session.extensions_mut().log.push_command(&first, &Value::Null, Err(e.clone()));
+            app.view.commands.console.note(before..app.session.extensions().log.next_seq());
             return Err(e);
         }
     };
-    let before = app.session.extensions().log.next_seq();
     let result = match catalog::kind(&id) {
         Kind::Engine if id == crate::dialogs::form::OPEN => crate::dialogs::form::open_command(app, &params),
         Kind::Engine => {
@@ -366,6 +377,7 @@ pub fn run_line(app: &mut GlyphCraftApp, line: &str) -> Result<Value, String> {
     if app.session.extensions().log.next_seq() == before {
         app.session.extensions_mut().log.push_command(&id, &params, result.as_ref().map_err(Clone::clone));
     }
+    app.view.commands.console.note(before..app.session.extensions().log.next_seq());
     match result {
         Ok(v) if batched => Ok(v.get("results").cloned().unwrap_or(v)),
         other => other,
