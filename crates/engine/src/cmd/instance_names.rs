@@ -356,7 +356,7 @@ fn token_json(font: &Font, e: &Entry, t: &TokenProblem) -> Value {
     let (scope, master, place) = match &t.scope {
         TextScope::Font => ("font", None, "Font".to_string()),
         TextScope::Master(id) => {
-            let name = font.masters.iter().find(|m| &m.id == id).map_or_else(|| id.clone(), |m| m.name.clone());
+            let name = font.masters.iter().find(|m| &m.id == id).map_or_else(|| id.clone(), |m| font.master_label(m).to_string());
             ("master", Some(id), name)
         }
         TextScope::Instance => ("instance", None, e.name.clone()),
