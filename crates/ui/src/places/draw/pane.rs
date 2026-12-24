@@ -15,17 +15,17 @@ use glyphcraft_tools::{Item, Selection, guide_drag};
 use serde_json::{Value, json};
 
 use super::behind::related;
-use super::{Draw, DrawWords, stems};
+use super::{Draw, DrawWords, build, stems};
 use crate::app::models::guide_box::GuideBox;
 use crate::app::models::palette::{InfoBoxModel, SelectionKind, StrokeModel, Targets};
 use crate::app::timing::time;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::{info_box, transformations};
 use crate::places::kit::{self, Chip, Icon, icon, number, press_on, say};
-use crate::places::shared::heading;
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Order;
 use crate::places::shared::store::Drawn;
+use crate::places::shared::{cell, heading};
 use crate::places::space::links::{self, Entered};
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, inset};
@@ -69,11 +69,11 @@ pub fn value(text: &str) -> Option<f64> {
     }
 }
 
-fn step(command: &str, params: Value) -> Value {
+pub fn step(command: &str, params: Value) -> Value {
     json!({ "command": command, "params": params })
 }
 
-fn batch(label: &str, steps: Vec<Value>) -> CommandRef {
+pub fn batch(label: &str, steps: Vec<Value>) -> CommandRef {
     CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps }))
 }
 
@@ -360,7 +360,7 @@ impl Draw {
                     }
                 }
                 if kit::icon_button(ui, Icon::AddPart, words.add_part.as_str(), "", None, true).clicked() {
-                    add_part(cx);
+                    add_part(cx, words);
                 }
             });
             if let Some(command) = act {
@@ -526,15 +526,23 @@ impl Draw {
         if parts.is_empty() && !empty {
             return;
         }
+        // Building replaces what every weight has, so it is offered only while none has an outline.
+        if parts.is_empty() && build::wanted(&cx.view.doc.font, glyph) {
+            let doc = Rc::clone(&cx.view.doc);
+            self.recipe = Some(build::Kept::renew(self.recipe.take(), &cx.old_window().session, &doc, &held));
+        } else {
+            self.recipe = None;
+        }
+        let recipe = self.recipe.as_ref().map(|kept| &kept.recipe);
         let chosen = cx.old_window().tools.selection.shapes.clone();
         cx.section(ui, "parts", words.parts.as_str(), (!parts.is_empty()).then_some(parts.len()), false, |ui, cx| {
             if parts.is_empty() {
                 // Nothing is drawn yet: an accented letter can be put together from its letter and its accent.
-                if wide(ui, words.build.as_str()) {
-                    cx.run("glyph.createCompositeAllMasters", json!({ "glyph": &*held }));
+                if let Some(recipe) = recipe {
+                    build::show(ui, cx, recipe, words);
                 }
                 if wide(ui, words.add_part.as_str()) {
-                    add_part(cx);
+                    add_part(cx, words);
                 }
                 return;
             }
@@ -542,6 +550,10 @@ impl Draw {
             tiles(ui, "parts", |ui| {
                 for (i, base) in parts.iter().take(PARTS) {
                     let response = tile(ui, cx, *i, &cx.view.get(base), base, chosen.contains(i));
+                    if !cell::stands(&cx.view, base) {
+                        let room = Rect::from_min_size(response.rect.min, vec2(response.rect.width(), LETTER)).shrink(2.0);
+                        cell::pale(ui.painter(), Look::of(ui), &cx.view, base, room);
+                    }
                     if response.double_clicked() {
                         opened = Some(Arc::clone(base));
                     } else if response.clicked() {
@@ -558,7 +570,8 @@ impl Draw {
                     opened = Some(Arc::clone(base));
                 }
                 if wide(ui, words.other_part.as_str()) {
-                    let params = json!({ "purpose": "baseGlyph", "glyph": &*held, "layer": layer.id, "components": on });
+                    let params =
+                        json!({ "purpose": "baseGlyph", "glyph": &*held, "layer": layer.id, "components": on, "title": words.other_part.as_str() });
                     cx.fire(CommandRef::with_params("editView.chooseGlyph", params));
                 }
                 if wide(ui, words.dissolve.as_str()) {
@@ -569,7 +582,7 @@ impl Draw {
                     cx.edit(batch(words.dissolve.as_str(), steps.collect()));
                 }
             } else if wide(ui, words.add_part.as_str()) {
-                add_part(cx);
+                add_part(cx, words);
             }
             if let Some(name) = opened {
                 cx.hold(&name);
@@ -838,9 +851,10 @@ impl Draw {
 }
 
 /// Asks for a letter and puts it into the held one, in every weight.
-pub fn add_part(cx: &mut PlaceCx<'_>) {
+pub fn add_part(cx: &mut PlaceCx<'_>, words: &DrawWords) {
     let held = Arc::clone(&cx.focus.glyph);
-    cx.fire(CommandRef::with_params("editView.chooseGlyph", json!({ "purpose": "addComponentAllMasters", "glyph": &*held })));
+    let params = json!({ "purpose": "addComponentAllMasters", "glyph": &*held, "title": words.add_part.as_str() });
+    cx.fire(CommandRef::with_params("editView.chooseGlyph", params));
 }
 
 /// Asks for a picture and puts it under the drawing `layer` of the held letter.

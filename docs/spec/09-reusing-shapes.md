@@ -69,6 +69,10 @@ blocks A and B), with their suffixed variants.
 - With Option (Cmd+Ctrl+Alt+C) it does so on all masters of the glyph.
 - A letter without parts takes the drawn letter of the same shape in another script: Latin o for the
   Cyrillic and the Greek o (`glyphcraft_components::compose::twin_of`; ours).
+- In Properties an empty letter says what it can be built from (`crates/ui/src/places/draw/build.rs`; ours):
+  "Build from parts", "Build from o" for a letter of the same shape in another script, or "Add acute accent and
+  build", which adds the missing parts empty and builds the letter in every master, in one undo step. Where nothing is
+  known it says so and leaves "Add a part…". It offers no building while a master has an outline of the letter.
 - Reads: glyph info database, font glyph set. Writes: the layer's shapes.
 
 ### 2.3 Add Component (`glyph.addComponent`, `glyph.addComponentAllMasters`)
@@ -76,6 +80,8 @@ blocks A and B), with their suffixed variants.
 - Glyph › Add Component, Cmd+Shift+C; Option variant Cmd+Alt+Shift+C adds on all masters.
 - Opens `dialog.componentPicker`, which matches by glyph name or Unicode value and is the same picker
   the Text tool uses.
+- Each row of the picker shows its glyph at the weight one holds. A glyph without a drawing shows the sign of its
+  character pale. `editView.chooseGlyph` takes a `title`: the words of the button that opened the picker.
 - The component is appended to the layer's shapes; order matters for alignment (section 5).
 
 ### 2.4 Component from Selection (`glyph.componentFromSelection`, `dialog.componentFromSelection`)

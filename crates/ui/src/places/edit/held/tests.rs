@@ -297,3 +297,45 @@ fn one_point_shows_the_same_kind_of_panel_as_several() {
     assert!(!more(vec![one.clone()]));
     assert!(!more(vec![one, two]));
 }
+
+/// A letter with nothing in it says what it can be built from, in the words of a beginner, and brings what is missing.
+#[test]
+fn an_empty_letter_offers_what_it_can_be_built_from() {
+    let mut t = edit();
+    for name in ["oacute", "o-cy", "zhe-cy"] {
+        t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": name}}));
+    }
+    let at = |t: &mut TestApp, glyph: &str| {
+        go(t, json!({"place": "edit", "glyph": glyph}));
+        t.frames(6);
+        let all = t.ok("ui.elements", json!({"limit": 1000}));
+        let labels = all["elements"].as_array().unwrap().iter().filter_map(|e| e["label"].as_str().map(str::to_string));
+        labels.filter(|l| l.ends_with("and build") || l.starts_with("Build from")).collect::<Vec<_>>()
+    };
+    let parts = |t: &TestApp, glyph: &str| {
+        let font = t.app.session.font().unwrap();
+        let base = |s: &Shape| if let Shape::Component(c) = s { Some(c.glyph.clone()) } else { None };
+        let of = |id: &String| font.glyph(glyph).unwrap().layer(id).unwrap().shapes.iter().filter_map(base).collect::<Vec<_>>();
+        masters(&t.app.session).iter().map(of).collect::<Vec<_>>()
+    };
+    assert!(at(&mut t, "zhe-cy").is_empty(), "nothing is known for it");
+
+    assert_eq!(at(&mut t, "o-cy"), ["Build from o"]);
+    tap(&mut t, "Build from o");
+    assert_eq!(parts(&t, "o-cy"), [["o"], ["o"]]);
+
+    assert_eq!(at(&mut t, "oacute"), ["Add acute accent and build"]);
+    let before = steps(&t);
+    tap(&mut t, "Add acute accent and build");
+    assert_eq!((parts(&t, "oacute"), steps(&t)), (vec![vec!["o".to_string(), "acutecomb".to_string()]; 2], before + 1));
+    assert!(crate::places::testing::said(&mut t).to_string().contains("acute accent"));
+}
+
+/// The list of parts has the words of the button over it.
+#[test]
+fn the_list_of_parts_is_called_as_its_button() {
+    let mut t = edit();
+    tap(&mut t, "Add a part\u{2026}");
+    let picker = t.app.view.components.picker.as_ref().unwrap();
+    assert_eq!(picker.title.as_deref(), Some("Add a part"));
+}

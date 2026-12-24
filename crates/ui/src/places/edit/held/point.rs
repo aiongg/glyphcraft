@@ -450,7 +450,7 @@ fn turns(ui: &mut Ui, cx: &mut PlaceCx<'_>, here: &Here<'_>, reference: Option<&
             }
         }
         if sign(ui, Icon::AddPart, here.draw.add_part.as_str(), None, true) {
-            add_part(cx);
+            add_part(cx, here.draw);
         }
     });
     if let Some(command) = act {

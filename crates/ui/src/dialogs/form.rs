@@ -230,6 +230,12 @@ impl OpenDialog {
 /// Most characters of the title a caller gives a dialog.
 const MAX_TITLE: usize = 80;
 
+/// The `title` in `params`: the words of the button that opens a dialog, without the … after them.
+pub fn given_title(params: &Value) -> Option<String> {
+    let title = params.get("title").and_then(Value::as_str)?.trim_end_matches('…').trim();
+    (!title.is_empty()).then(|| title.chars().take(MAX_TITLE).collect())
+}
+
 /// `dialog.open {dialog | command, params?, title?}`: opens a command's dialog → the `ui.dialog.inspect` reply. `title`
 /// stands over it in place of its own: the words of the button that opened it.
 pub fn open_command(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
@@ -245,9 +251,8 @@ pub fn open_command(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, St
         _ => return Err("give `dialog` or `command`".into()),
     };
     let opened = open(app, &spec, &given)?;
-    let title = text("title").map(|title| title.trim_end_matches('…')).filter(|title| !title.is_empty());
-    let Some((title, dialog)) = title.zip(app.dialogs.open.as_mut()) else { return Ok(opened) };
-    dialog.title = title.chars().take(MAX_TITLE).collect();
+    let Some((title, dialog)) = given_title(params).zip(app.dialogs.open.as_mut()) else { return Ok(opened) };
+    dialog.title = title;
     Ok(inspect(app))
 }
 

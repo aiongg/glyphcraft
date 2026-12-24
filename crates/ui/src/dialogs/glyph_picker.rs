@@ -22,29 +22,38 @@
 //! opens, from the parameters or else from the canvas selection.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
+use std::sync::Arc;
 
 use craft::behavior::{ColumnKey, ColumnWidth, Selection, keyed};
 use craft::ui::contract::{Bind, ColumnSpec, SelectMode, Show as _, ShowCollection as _};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::display::{Shade, Text};
-use craft::ui::list::ListRow;
+use craft::ui::list::{ListRow, ThumbSize};
 use craft::ui::patterns::form_dialogs::FormDialog;
+use craft::ui::primitives::ContentPainterCx;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, Label};
 use craft::ui::table::Table;
 use craft::ui::text::TextField;
-use egui::Ui;
-use glyphcraft_engine::model::attach;
+use egui::{Rect, Ui};
+use glyphcraft_engine::cmd::stroke::shown_outline;
+use glyphcraft_engine::model::{Font, attach};
 use serde_json::{Map, Value, json};
 
 use super::windows;
 use crate::app::models::Stamp;
 use crate::app::models::components::{caps_on_nodes, corners_on_nodes, segments_on_nodes, selected_components};
+use crate::app::models::font_view::{self, CellArt};
 use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::tools::scene;
 use crate::canvas::tools::targets::{selected_extra_nodes, selected_segments};
+use crate::panels::font_view::cells;
+use crate::places::kit::text::lay;
+use crate::places::shared::cell;
+use crate::places::tokens;
 use crate::shell::commands::{Module, UiCommand};
-use crate::shell::masters::shown_layer;
+use crate::shell::masters::{current_master_id, shown_layer};
 use crate::shell::params::{flag, quoted, string};
 
 craft::ui::words! {
@@ -76,6 +85,8 @@ const MAX_RESULTS: usize = 1000;
 const MAX_TARGET_ITEMS: usize = 4096;
 /// Rows the result table shows before it scrolls.
 const LIST_ROWS: u16 = 12;
+/// How strong the sign of a glyph without a drawing is, of the strength of a drawn one.
+const PALE: f32 = 0.35;
 
 pub const SHELL: Module = Module { commands: COMMANDS, run };
 
@@ -84,7 +95,7 @@ const COMMANDS: &[UiCommand] = &[UiCommand {
     label: "Choose Glyph",
     menu: &[],
     shortcut: None,
-    params: "{purpose?: \"addComponent\" (default) | \"addComponentAllMasters\" | \"baseGlyph\" | \"addCorner\" | \"cornerGlyph\" | \"addCap\" | \"capGlyph\" | \"addSegment\" | \"segmentGlyph\" | \"addBrush\" | \"brushGlyph\", glyph?: name, layer?: id, component?: index, components?: [indices], points?: [[shape, node]], extraNodes?: [[x, y]], segments?: [[shape, node]], corners?: [indices], caps?: [indices], segmentComponents?: [indices], brushes?: [indices], query?: string, select?: name, pick?: bool, open?: bool (default true)} show the glyph picker of a component command. Component purposes search the font as glyph.search does; the corner, cap, segment and brush purposes list the glyphs named _corner.…, _cap.…, _segment.… or _brush.… whose names hold every word of the query. The purpose and its targets are fixed when the picker opens: glyph and layer default to the edited ones, the components to the selected ones, points and extraNodes to the selected nodes and extra nodes, segments to the selected segments (a brush falls back to the selected nodes), and corners, caps, segment components and brushes to the selected ones or those on the selected nodes. select highlights a result; pick runs the purpose's command with the highlighted glyph and closes the picker",
+    params: "{purpose?: \"addComponent\" (default) | \"addComponentAllMasters\" | \"baseGlyph\" | \"addCorner\" | \"cornerGlyph\" | \"addCap\" | \"capGlyph\" | \"addSegment\" | \"segmentGlyph\" | \"addBrush\" | \"brushGlyph\", glyph?: name, layer?: id, component?: index, components?: [indices], points?: [[shape, node]], extraNodes?: [[x, y]], segments?: [[shape, node]], corners?: [indices], caps?: [indices], segmentComponents?: [indices], brushes?: [indices], query?: string, title?: string, select?: name, pick?: bool, open?: bool (default true)} show the glyph picker of a component command. Component purposes search the font as glyph.search does; the corner, cap, segment and brush purposes list the glyphs named _corner.…, _cap.…, _segment.… or _brush.… whose names hold every word of the query. The purpose and its targets are fixed when the picker opens: glyph and layer default to the edited ones, the components to the selected ones, points and extraNodes to the selected nodes and extra nodes, segments to the selected segments (a brush falls back to the selected nodes), and corners, caps, segment components and brushes to the selected ones or those on the selected nodes. title stands over the picker in place of its own: the words of the button that opened it. select highlights a result; pick runs the purpose's command with the highlighted glyph and closes the picker",
 }];
 
 /// What a pick does.
@@ -175,6 +186,8 @@ pub struct PickerState {
     /// The targets of the purpose's command, fixed when the picker opened.
     pub targets: Map<String, Value>,
     pub query: String,
+    /// What stands over the picker in place of the title of its purpose.
+    pub title: Option<String>,
     /// The highlighted result.
     pub selected: Option<String>,
     pub results: Vec<Found>,
@@ -465,6 +478,9 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         }
         next.query = q.to_string();
     }
+    if let Some(title) = super::form::given_title(p) {
+        next.title = Some(title);
+    }
     refresh(app, &mut next);
     if let Some(e) = &next.error {
         return Err(e.clone());
@@ -513,6 +529,79 @@ pub fn fired(app: &mut GlyphCraftApp, id: &str, params: &Value) -> bool {
 struct Intent {
     query: Option<String>,
     highlight: Option<String>,
+    /// The rows in sight that have no picture yet.
+    wanted: Vec<String>,
+}
+
+/// What a row shows of its glyph.
+#[derive(Clone, Debug, Default, PartialEq)]
+enum Picture {
+    /// Its drawing at the weight one holds: the width and the closed contours, in font units.
+    Drawn(f32, Arc<Vec<Vec<[f32; 2]>>>),
+    /// It is not drawn: the sign the window's own font has for it, pale.
+    Sign(String),
+    /// Neither: its name alone stands for it.
+    #[default]
+    Nothing,
+}
+
+impl Picture {
+    fn of(app: &GlyphCraftApp, font: &Font, master: &str, name: &str) -> Picture {
+        let Some(glyph) = font.glyph(name) else { return Picture::Nothing };
+        let outline = shown_outline(font, glyph, master).unwrap_or_default();
+        if !outline.elements().is_empty() {
+            let width = glyph.layer(master).map_or(0.0, |l| l.width) as f32;
+            return Picture::Drawn(width, Arc::new(font_view::flatten(&outline)));
+        }
+        let doc = app.places.as_ref().and_then(|places| places.doc.as_ref());
+        doc.and_then(|doc| cell::sign(doc, name)).map_or(Picture::Nothing, Picture::Sign)
+    }
+
+    fn paint(self, cx: &ContentPainterCx<'_>, rect: Rect, (ascender, descender): (f32, f32)) {
+        match self {
+            Picture::Drawn(width, contours) => {
+                let art = CellArt { width, contours: contours.to_vec(), color: None };
+                cells::paint(cx, rect, &art, ascender, descender);
+            }
+            Picture::Sign(sign) => {
+                let pale = cx.ink().gamma_multiply(PALE);
+                let galley = lay(&cx.painter, &sign, tokens::font(rect.height() * cell::SIGN), pale);
+                cx.painter.galley(rect.center() - galley.size() / 2.0, galley, pale);
+            }
+            Picture::Nothing => {}
+        }
+    }
+}
+
+/// The pictures of the rows seen so far, and what they were made from.
+#[derive(Default)]
+struct Pictures {
+    of: Option<(Stamp, Option<String>)>,
+    /// The ascender and the descender every picture is drawn between.
+    frame: (f32, f32),
+    made: HashMap<String, Picture>,
+}
+
+impl Pictures {
+    /// Makes the pictures of `wanted`, all anew once the font or the weight changed. Whether there is a new one.
+    fn make(&mut self, app: &GlyphCraftApp, wanted: Vec<String>) -> bool {
+        let Ok(font) = app.session.font() else { return false };
+        let master = current_master_id(font, &app.view.layers);
+        let of = Some((Stamp::of(&app.session, 0), master.clone()));
+        let stale = self.of != of && !self.made.is_empty();
+        if self.of != of {
+            self.made.clear();
+            self.of = of;
+        }
+        let Some(master) = master else { return stale };
+        self.frame = font_view::frame(font, &master);
+        let new = !wanted.is_empty();
+        for name in wanted {
+            let picture = Picture::of(app, font, &master, &name);
+            self.made.insert(name, picture);
+        }
+        new || stale
+    }
 }
 
 /// The picker on the window's dialog host: shows the app's state and hands back what was typed and highlighted.
@@ -520,6 +609,7 @@ struct GlyphPicker {
     id: DialogId,
     shown: PickerState,
     intent: Intent,
+    pictures: Pictures,
     open: bool,
 }
 
@@ -536,7 +626,7 @@ impl StackDialog for GlyphPicker {
             return Some(DialogResult::Cancel);
         }
         let words = Env::of(ui).words::<GlyphPickerWords>();
-        let title = match self.shown.purpose {
+        let own = match self.shown.purpose {
             Purpose::AddComponent => words.component.clone(),
             Purpose::AddComponentAllMasters => words.component_all.clone(),
             Purpose::BaseGlyph => words.base.clone(),
@@ -545,7 +635,8 @@ impl StackDialog for GlyphPicker {
             Purpose::AddSegment | Purpose::SegmentGlyph => words.segment.clone(),
             Purpose::AddBrush | Purpose::BrushGlyph => words.brush.clone(),
         };
-        let GlyphPicker { shown, intent, open, .. } = self;
+        let title = self.shown.title.clone().map_or_else(|| Label::from(own), Label::from);
+        let GlyphPicker { shown, intent, open, pictures, .. } = self;
         let positions: Vec<usize> = (0..shown.results.len()).collect();
         let lead = shown.selected.as_ref().and_then(|s| shown.results.iter().position(|r| &r.name == s));
         let mut selection = lead.map_or_else(Selection::default, Selection::single);
@@ -575,7 +666,15 @@ impl StackDialog for GlyphPicker {
                         .max_rows(LIST_ROWS)
                         .show_items(ui, &source, &mut |at, icx| {
                             let Some(found) = list.get(*at) else { return ListRow::new("") };
-                            ListRow::new(found.name.clone()).cells(icx.cells()).cell(ColumnKey::new("unicode"), found.unicode.clone())
+                            let picture = pictures.made.get(&found.name).cloned();
+                            if picture.is_none() {
+                                intent.wanted.push(found.name.clone());
+                            }
+                            let frame = pictures.frame;
+                            ListRow::new(found.name.clone())
+                                .cells(icx.cells())
+                                .cell(ColumnKey::new("unicode"), found.unicode.clone())
+                                .thumb(ThumbSize::Small, move |cx, rect| picture.unwrap_or_default().paint(cx, rect, frame))
                         });
                 }
                 !selection.items.is_empty()
@@ -628,7 +727,15 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         }
         None => {}
     }
-    let intent = host.get_mut::<GlyphPicker>().map(|picker| std::mem::take(&mut picker.intent));
+    let intent = host.get_mut::<GlyphPicker>().map(|picker| {
+        let mut intent = std::mem::take(&mut picker.intent);
+        if picker.pictures.make(app, std::mem::take(&mut intent.wanted))
+            && let Some(ctx) = &app.window
+        {
+            ctx.request_repaint();
+        }
+        intent
+    });
     let shown = intent.is_some();
     follow(app, &mut st, intent.unwrap_or_default());
     if shown {
@@ -636,7 +743,13 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
             picker.shown = st.clone();
         }
     } else {
-        host.open(GlyphPicker { id: dialog_id("component.glyphPicker"), shown: st.clone(), intent: Intent::default(), open: true });
+        host.open(GlyphPicker {
+            id: dialog_id("component.glyphPicker"),
+            shown: st.clone(),
+            intent: Intent::default(),
+            pictures: Pictures::default(),
+            open: true,
+        });
     }
     if app.view.components.picker.as_ref() != Some(&st) {
         app.view.components.picker = Some(st);
@@ -693,6 +806,24 @@ mod tests {
         let parts =
             layer.shapes.iter().filter_map(|s| if let glyphcraft_engine::model::Shape::Component(c) = s { Some(c.glyph.as_str()) } else { None });
         assert_eq!(parts.collect::<Vec<_>>(), ["abc"]);
+    }
+
+    /// A drawn glyph shows its drawing, an empty one the sign of its character, and one without a character nothing.
+    #[test]
+    fn every_row_has_the_picture_its_glyph_allows() {
+        use super::Picture;
+
+        let mut t = crate::places::testing::window();
+        for name in ["e", "empty.part"] {
+            t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": name}}));
+        }
+        t.frames(3);
+        let font = t.app.session.font().expect("a font");
+        let master = &font.masters[1].id;
+        let picture = |name: &str| Picture::of(&t.app, font, master, name);
+        let width = font.glyph("n").and_then(|g| g.layer(master)).map(|l| l.width as f32);
+        assert!(matches!(picture("n"), Picture::Drawn(w, contours) if Some(w) == width && contours.len() == 1));
+        assert_eq!((picture("e"), picture("empty.part")), (Picture::Sign("e".into()), Picture::Nothing));
     }
 
     /// The picker searches as the query changes and a pick posts the purpose's command with the highlighted glyph.
