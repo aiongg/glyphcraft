@@ -91,12 +91,12 @@ fn line(ui: &mut Ui, cx: &PlaceCx<'_>, id: impl std::hash::Hash + std::fmt::Debu
     response
 }
 
-/// Two letters that stand for all of them: the first of the first and of the last kind of plain letters, or the first two
-/// where there is one kind.
+/// Two letters that stand for all of them: the first of the first two kinds of plain letters, or the first two where there
+/// is one kind.
 fn sample(order: &Order) -> Vec<Arc<str>> {
     let mut kinds = order.sections.iter().filter(|(k, _)| matches!(k, Kind::Upper | Kind::Lower | Kind::Letter)).map(|(_, r)| r.start);
     let first = kinds.next().unwrap_or(0);
-    let second = kinds.next_back().unwrap_or(first + 1);
+    let second = kinds.next().unwrap_or(first + 1);
     [first, second].iter().filter_map(|i| order.entries.get(*i)).map(|e| Arc::clone(&e.name)).collect()
 }
 
@@ -119,6 +119,7 @@ impl Glyphs {
             ui.ctx().request_repaint();
         }
         ui.allocate_space(vec2(width, gap::M + 30.0 + gap::S));
+        kit::bare_scroll(ui);
         ScrollArea::vertical().id_salt("sets").auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             self.letters_of(ui, cx, &words, &kinds);

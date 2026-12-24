@@ -128,9 +128,16 @@ impl Found {
         words
     }
 
-    /// Words to read beside a pair read from right to left: those of the chosen list that are read so too.
-    pub fn turned_text(&mut self, cx: &PlaceCx<'_>) -> Vec<Vec<Arc<str>>> {
-        let text = self.lists.text(cx);
+    /// Words to read beside a pair, in its script.
+    pub fn text(&mut self, cx: &PlaceCx<'_>, pair: &Pair) -> Rc<Vec<String>> {
+        let doc = &cx.view.doc;
+        let letters = [&pair.0, &pair.1].into_iter().filter_map(|n| char_of(doc, n).or_else(|| char_of(doc, reading::plain(n))));
+        self.lists.text_with(cx, &letters.collect::<String>())
+    }
+
+    /// The same for a pair read from right to left: the ones that are read so too.
+    pub fn turned_text(&mut self, cx: &PlaceCx<'_>, pair: &Pair) -> Vec<Vec<Arc<str>>> {
+        let text = self.text(cx, pair);
         let words = text.iter().take(READ).map(|w| Reading::of(&cx.view, w).letters);
         words.filter(|w| w.iter().any(|n| cx.view.doc.order.flow(n) == Flow::ToLeft)).collect()
     }
