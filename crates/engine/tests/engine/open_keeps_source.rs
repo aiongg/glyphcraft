@@ -488,6 +488,10 @@ fn a_copied_drawing_looks_like_the_original() {
                 let at = OF_PARTS.iter().position(|g| g == glyph).unwrap();
                 assert_eq!(look(&s, glyph, layer), before[at], "{file}, {what}: {glyph}");
             }
+            // That way copies into a second font, whose letters are empty.
+            if what != "a master of another font" {
+                assert_eq!(OF_PARTS.map(|g| look(&s, g, &first)), before, "{file}, {what}: the original itself");
+            }
             let masters: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
             for id in masters {
                 run(&mut s, "spacing.setWidth", json!({"glyphs": ["uni0410"], "layer": id, "value": 620}));
