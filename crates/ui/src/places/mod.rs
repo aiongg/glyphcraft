@@ -270,6 +270,8 @@ pub struct PlaceCx<'a> {
     pub languages: &'a mut Chosen,
     /// Whether no other place has the keyboard's attention.
     pub active: bool,
+    /// The place that shows in the other slot.
+    pub other: Option<&'static str>,
     asks: &'a mut Vec<Ask>,
     folded: &'a dyn Fn(&str) -> bool,
     /// The change that is open, by the slot that began it.

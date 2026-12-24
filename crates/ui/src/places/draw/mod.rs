@@ -270,7 +270,9 @@ impl Draw {
         let want = (cx.view.doc.id, Arc::clone(&cx.focus.glyph), master);
         let app = cx.old_window();
         let on = app.view.layers.master.clone();
-        if self.told.as_ref() == Some(&want)
+        // Font View in front is Glyphs beside this place, which took the old window for a command at its own weight.
+        if !app.view.tabs.font_view_shows()
+            && self.told.as_ref() == Some(&want)
             && on != want.2
             && let Some(i) = drawn(on.as_deref())
         {

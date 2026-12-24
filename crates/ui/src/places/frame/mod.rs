@@ -337,6 +337,17 @@ impl Places {
         self.second.as_ref().filter(|_| self.on_second).unwrap_or(&self.first)
     }
 
+    /// Whether both slots show.
+    fn two(&self) -> bool {
+        self.second.is_some() && !self.window.bare && self.doc.is_some()
+    }
+
+    /// The place that shows beside the one in a slot.
+    fn other(&self, second: bool) -> Option<&'static str> {
+        let slot = if second { Some(&self.first) } else { self.second.as_ref() };
+        slot.filter(|_| self.two()).map(|s| s.place)
+    }
+
     fn linked(&self) -> bool {
         self.window.second.as_ref().is_none_or(|s| s.linked)
     }
@@ -429,12 +440,16 @@ impl Places {
     }
 
     /// Points the old window at the letter and weight one holds: commands of the menus take their targets from it.
-    /// Draw and Glyphs show the old window's own parts, which are already there.
+    /// Draw and Glyphs keep it there themselves; beside Draw, Glyphs takes it only for the command.
     pub fn point(&self, app: &mut GlyphCraftApp) {
         let slot = self.active();
-        let Some(doc) = self.doc.as_ref().filter(|_| !slot.points_itself()) else { return };
+        let Some(doc) = &self.doc else { return };
         let master = doc.weights.get(slot.focus.weight).and_then(|w| w.nearest());
-        point(app, &slot.focus.glyph, master);
+        if !slot.points_itself() {
+            point(app, &slot.focus.glyph, master);
+        } else if slot.place == super::glyphs::DEF.id && self.other(self.on_second) == Some(super::draw::DEF.id) {
+            super::glyphs::take_menus(app, master);
+        }
     }
 
     /// Lends the place of a slot what it needs. `None` without a document.
@@ -458,6 +473,7 @@ impl Places {
         };
         let linked = self.linked();
         let active = self.on_second == second;
+        let other = self.other(second);
         let slot = if second { self.second.as_mut()? } else { &mut self.first };
         let id = slot.id;
         let mut made = slot.made.remove(place)?;
@@ -478,6 +494,7 @@ impl Places {
                 ink,
                 languages: &mut self.languages,
                 active,
+                other,
                 asks: &mut asks,
                 folded: &folded,
                 change: &mut change,
@@ -664,8 +681,7 @@ fn body(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         rest = below;
         kit::part(ui, row, "notice", egui::Layout::top_down(egui::Align::Min), |ui| crate::shell::bars::notice(ui, &notice, &mut app.sent));
     }
-    let two = places.second.is_some() && !places.window.bare && places.doc.is_some();
-    if two {
+    if places.two() {
         let (first, second) = divide(rest, places.window.beside, places.window.share);
         slot::show(ui, first, places, app, false);
         slot::show(ui, second, places, app, true);
@@ -870,6 +886,46 @@ pub fn outside_command(app: &mut GlyphCraftApp) {
     places.settle(app);
     places.point(app);
     places.old_models_due = true;
+    app.places = Some(places);
+}
+
+/// What the old window shows: whether Font View is in front, the glyph and the master.
+type Shown = (bool, Option<String>, Option<String>);
+
+fn old_window(app: &GlyphCraftApp) -> Shown {
+    (app.view.tabs.font_view_shows(), app.view.glyph.clone(), app.view.layers.master.clone())
+}
+
+/// Commands are about to run. While Draw shows beside the place that has the keys, the old window shows Draw's letter;
+/// for the commands it shows what that other place has chosen. What it shows then, when that took a change.
+pub(crate) fn take_old_window(app: &mut GlyphCraftApp) -> Option<Shown> {
+    if !app.sent.iter().any(|msg| msg.command_id().is_some()) {
+        return None;
+    }
+    let places = app.places.take()?;
+    let draw = super::draw::DEF.id;
+    let before = old_window(app);
+    if places.active().place != draw && places.other(places.on_second) == Some(draw) {
+        places.point(app);
+    }
+    app.places = Some(places);
+    let now = old_window(app);
+    (now != before).then_some(now)
+}
+
+/// Hands the old window back to Draw after [`take_old_window`]. When a command went elsewhere in it, Draw finds that in
+/// its next pass and goes along.
+pub(crate) fn give_back(app: &mut GlyphCraftApp, taken: Option<Shown>) {
+    if taken.is_none_or(|taken| taken != old_window(app)) {
+        return;
+    }
+    let Some(places) = app.places.take() else { return };
+    let draws = if places.on_second { Some(&places.first) } else { places.second.as_ref() };
+    if let (Some(slot), Some(doc)) = (draws, &places.doc)
+        && app.session.active().is_some_and(|d| d.id == doc.id && d.font.glyph(&slot.focus.glyph).is_some())
+    {
+        point(app, &slot.focus.glyph, doc.weights.get(slot.focus.weight).and_then(|w| w.nearest()));
+    }
     app.places = Some(places);
 }
 
