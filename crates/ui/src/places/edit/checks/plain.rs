@@ -33,6 +33,7 @@ craft::ui::words! {
         kern_missing: "glyphcraftFaults.kernMissing" = "Kerning of missing glyphs";
         kern_groups: "glyphcraftFaults.kernGroups" = "Glyphs in two kerning groups";
         code: "glyphcraftFaults.code" = "Missing glyphs in features";
+        unattached: "glyphcraftFaults.unattached" = "Not in the features";
     }
 }
 
@@ -69,6 +70,7 @@ impl PlainWords {
             "kerning.missingGlyphReference" => &self.kern_missing,
             "kerning.glyphInSeveralGroups" => &self.kern_groups,
             "layout.undefinedGlyphInFeatures" => &self.code,
+            "places.notInFeatures" => &self.unattached,
             _ => return None,
         };
         Some(name.as_str())

@@ -4,8 +4,6 @@
 //! them together, as a saved version is by its name. Numbers are those a user of the font sees; the font keeps design
 //! values.
 
-use std::sync::Arc;
-
 use egui::{Align2, Ui, pos2, vec2};
 use glyphcraft_engine::interp::Designspace;
 use glyphcraft_model::{AxisRule, Font, Glyph, Layer, axes};
@@ -167,11 +165,23 @@ pub fn together(glyph: &Glyph, id: &str) -> Vec<String> {
     glyph.layers.iter().filter(fits).map(|l| l.id.clone()).collect()
 }
 
-/// The name of the next version.
+/// The name of a version kept now.
 pub fn next_name(glyph: &Glyph, words: &PaneWords) -> String {
-    let used = glyph.layers.iter().filter(|l| is_version(l)).map(name_of);
-    let last = used.filter_map(|n| n.rsplit(' ').next()?.parse::<u32>().ok()).max().unwrap_or(0);
-    words.version.as_str().replace("{number}", &last.saturating_add(1).to_string())
+    let now = crate::app::clock::local_day_and_minute();
+    version_name(words.version.as_str(), now.as_deref(), |name| glyph.layers.iter().any(|l| name_of(l) == name))
+}
+
+/// `word` with the time `when` for its `{when}`, and a number after it when that name is `taken`: versions of one name go
+/// together ([`together`]). Without a time, on the web, versions are counted.
+pub fn version_name(word: &str, when: Option<&str>, taken: impl Fn(&str) -> bool) -> String {
+    let Some(when) = when else {
+        return (1u32..).map(|n| word.replace("{when}", &n.to_string())).find(|name| !taken(name)).unwrap_or_default();
+    };
+    let name = word.replace("{when}", when);
+    if !taken(&name) {
+        return name;
+    }
+    (2u32..).map(|n| format!("{name} ({n})")).find(|name| !taken(name)).unwrap_or_default()
 }
 
 /// `rules` as the commands take them.

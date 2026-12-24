@@ -415,6 +415,23 @@ fn the_letters_behind_a_pair_are_those_that_move_with_it() {
     assert!(on, "the switch is on");
 }
 
+/// From the start every kerned gap of the line has its value under it, and Show Numbers takes them away.
+#[test]
+fn every_kerned_gap_has_its_value_until_the_numbers_are_off() {
+    let mut s = font();
+    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": "nohn", "size": 200.0}]}})).unwrap();
+    let first = masters(&s)[0].clone();
+    for (left, right, value) in [("n", "o", -30), ("h", "n", -47)] {
+        s.execute("kerning.setPair", &json!({"left": left, "right": right, "value": value, "master": first})).unwrap();
+    }
+    let mut t = started(s, "n", "o");
+    // Beside the number, of whatever sign for minus.
+    let shows = |t: &TestApp| t.frames.texts().iter().any(|run| run.text.ends_with("47") && run.text.chars().count() == 3);
+    assert!(shows(&t));
+    press(&mut t, "Show Numbers");
+    assert!(!shows(&t));
+}
+
 /// Delete takes the kerning of the held pair out of the weight of its line, with Alt out of every weight, and never the
 /// letter.
 #[test]

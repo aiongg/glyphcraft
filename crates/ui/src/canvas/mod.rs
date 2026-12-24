@@ -59,6 +59,8 @@ pub struct Display {
     pub anchors: bool,
     pub bounding_box: bool,
     pub guides: bool,
+    /// The rulers at the top and the left of the canvas of Edit (`view.showRulers`).
+    pub rulers: bool,
     pub annotations: bool,
     pub fill_preview: bool,
     pub info: bool,
@@ -92,6 +94,7 @@ impl Default for Display {
             anchors: true,
             bounding_box: false,
             guides: true,
+            rulers: false,
             annotations: true,
             fill_preview: true,
             info: true,

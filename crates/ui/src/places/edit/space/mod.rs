@@ -1000,14 +1000,14 @@ impl Tool for Space {
     }
 
     fn save(&self) -> Value {
-        json!({ "words": self.words.choice(), "all_numbers": self.numbers, "between": self.between.save() })
+        json!({ "words": self.words.choice(), "showNumbers": self.numbers, "between": self.between.save() })
     }
 
     fn restore(&mut self, state: &Value) {
         if let Some(list) = state.get("words").and_then(Value::as_str) {
             self.words.choose(list);
         }
-        self.numbers = state.get("all_numbers").and_then(Value::as_bool).unwrap_or(true);
+        self.numbers = state.get("showNumbers").and_then(Value::as_bool).unwrap_or(true);
         self.between.restore(state.get("between"));
     }
 

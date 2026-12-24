@@ -162,7 +162,7 @@ The head of `edit/panels/mod.rs` says how to fill one.
 | `with` | the tool that brings it in front of the panels it shares tabs with |
 | `body` | a function of Edit's own, panels of the window with panels, or a button that opens a place |
 | `replaces` | the panels of that window whose place it takes: a command that opens one of them opens this one |
-| `menu` | the rows behind the three dots at its tab, over Close Panel, and what a press on one does |
+| `menu` | the rows behind the three dots at the end of the row of the tabs, over Collapse to Icons and Close Panel, and what a press on one does |
 
 Nothing a panel of that window could do is lost. One whose replacement lacks a part of it is also the content of an entry
 of its own in Window › More; the entry goes once the new panel does all of it.
@@ -211,18 +211,20 @@ lists of phrases are in Pairs & Phrases, under Window › More.
 glyphs whether it is kerned with its group or as an exception, the glyphs of the group, and the exceptions of both groups.
 
 **The workspace one begins with:** the rail and Glyphs at the left, with Kerning behind it; Properties over Layers at the
-right; the axes under the canvas. Between the canvas and Properties stands a column of icons: Transform and Text; Preview;
-Palettes, Checks, History and Batch Edit. An icon opens its panel over the canvas (`Stands::Dock`). Compare, Scripts,
+right; the axes under the canvas. Between the canvas and Properties stands a column of icons: Transform, Text, Preview,
+Palettes, Checks, History and Batch Edit. An icon opens its one panel over the canvas (`Stands::Dock`). Compare, Scripts,
 Bitmaps and Tables stand in the Window menu, the older panels there under More. Kern brings Kerning to the front, and the
 next tool puts Glyphs back. Whoever goes back to Glyphs while Kern is on keeps them there, until they press Kerning
 themselves.
-Styles (`edit/styles/`) has three pages, Styles, Heights and Axes; `places.go {place: edit, styles: heights}` opens
-one.
+Masters, styles and axes have a screen of their own (`weights/`); `places.go {place: weights, view: axes}` opens one of its
+lists.
 
-**Features** (`edit/features/`) acts on the text of the held letter, or on the held line when that has features of its own.
-A tag as a pill switches the feature there, through `Stack::look`: no undo step, nothing in the font. The place Features has a
-switch with a knob, which turns the feature off in the font. A rule that is being made is tried on a copy of the font
-(`features/trial.rs`), and `Stack::show_trial` has one line shaped with that copy until the rule is kept.
+**Batch Edit** (`edit/panels/batch.rs`, the recipe and its run in `places/change/`) carries steps out on many glyphs, or on
+copies of them, as one undo step. Selected glyphs are the ones selected in Glyphs while the held glyph is among them, else the
+held one. The run works on a copy of the font on a thread of its own and lands whether the panel shows or not
+(`Batch::tend`); a font that changed meanwhile has it run again. Glyphs that come out open, closed up or no longer
+compatible are counted in the message, which opens them. A recipe is kept on this computer, and Save Recipe writes it as
+JSON.
 
 **Preview** (`edit/preview/`) shows the text of the held letter, or words of its own, through the same `lay` as the canvas,
 in a `Stack` of its own at one size: another size only scales the page, and a new text, font or line break lays it out
@@ -235,7 +237,7 @@ places that show and their panes, but nothing of the work: the canvas, its texts
 arrangement as they are (`Place::stays`), and what this computer keeps of the work stands beside all arrangements
 (`frame/work.rs`): own texts, marks, what stands behind, the letters beside in Space. The arrangement comes back after a restart. A kept panel this version does not
 have is left out, and one the kept arrangement does not know takes its first place. An arrangement has a version; one
-without it gives way to the workspace one begins with (`frame/mod.rs`, `VERSION`).
+of another version gives way to the workspace one begins with (`frame/mod.rs`, `VERSION`).
 
 **One mechanism.** `ViewState::workspace` is the arrangement in use, for this dock and for the window with panels;
 `Dock::waits` holds the other one while Edit shows. Every command that opens a panel works in both.
@@ -289,6 +291,10 @@ is set in Font Info.
 A tool writes its part in `Tool::options` with the parts of `bar.rs`; those of the drawing tools are in `outline/bars.rs`.
 What a drawing tool reads from the bar is a field of `ToolOptions` (`tools/src/options.rs`), set by the command
 `tool.options` without an undo step.
+Rapid Pen and Spiro Pen have the kinds of node first: a held key gives its own kind, and the bar shows it meanwhile.
+
+**Held keys** are named nowhere on the canvas. A key a tool reads gets a row in `edit/held_keys.rs`, which the Keyboard
+Shortcuts dialog lists under the name of the tool.
 
 **What shows** is switched at the eye in the options bar (`shows.rs`), by the commands of the View menu. The
 list stays open for several switches; a press elsewhere or Escape closes it. `IDLE_ROWS` are

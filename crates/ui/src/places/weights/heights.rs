@@ -356,7 +356,7 @@ fn stem_for(font: &Font, master: &str, horizontal: bool, width: f64) -> Option<u
 
 impl Heights {
     /// The field of the height `name` takes the keyboard when the page shows next.
-    fn ask(&mut self, name: &str) {
+    pub fn ask(&mut self, name: &str) {
         self.asked = Some((name.to_string(), PASSES));
     }
 

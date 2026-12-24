@@ -3,8 +3,9 @@
 //!
 //! | Module | Holds |
 //! |---|---|
-//! | [`add`] | the page that adds letters |
+//! | [`add`] | the dialog Add Glyphs |
 //! | [`data`] | which letters a set shows, the states, the languages, what comes out when letters are added |
+//! | [`dialog`] | the dialog that is open, and what the dialogs share |
 //! | [`forms`] | the joined forms a font has under names of its own |
 //! | [`fields`] | what one letter or many have in common, and the commands that change it for all of them |
 //! | [`grid`] | the middle: letters in sections, laid out once, drawn where one looks |
@@ -20,6 +21,7 @@
 
 pub mod add;
 pub mod data;
+mod dialog;
 pub mod fields;
 pub mod forms;
 pub mod grid;
@@ -27,6 +29,7 @@ pub mod joins;
 pub mod left;
 pub mod menu;
 pub mod pane;
+pub mod rename;
 pub mod rules;
 pub mod table;
 
@@ -40,6 +43,7 @@ use craft::ui::runtime::windows::WindowHost;
 use egui::{Align, Key, Layout, PointerButton, Pos2, Response, Ui, pos2};
 use serde_json::{Value, json};
 
+use self::add::Source;
 use self::data::{Known, Plan, Set, Showing, Sort, Wish};
 use self::grid::{Caption, Grid, Hit, How, SIZES, Style, USUAL, Way};
 use self::table::{Col, Extra, Table};
@@ -59,10 +63,6 @@ craft::ui::words! {
         /// The place's name in the bar.
         title: "glyphcraftGlyphs.title" = "Glyphs";
         // The grid.
-        from_parts: "glyphcraftGlyphs.fromParts" = "Can be made from components";
-        /// The same for letters that need no joined forms: a rule of the font puts them together from their components.
-        by_rule: "glyphcraftGlyphs.byRule" = "From components, joined by a rule of the font";
-        to_draw: "glyphcraftGlyphs.toDraw" = "To be drawn";
         nothing_missing: "glyphcraftGlyphs.nothingMissing" = "Nothing is missing";
         some_of: "glyphcraftGlyphs.someOf" = "{has} of {of}";
         lacks: "glyphcraftGlyphs.lacks" = "not in the font";
@@ -84,24 +84,15 @@ craft::ui::words! {
         glyph_size: "glyphcraftGlyphs.glyphSize" = "Glyph size";
         reset_size: "glyphcraftGlyphs.resetSize" = "Reset Size";
         add: "glyphcraftGlyphs.add" = "Add Glyphs…";
-        add_all: "glyphcraftGlyphs.addAll" = "Add {built} + {empty}";
+        add_one: "glyphcraftGlyphs.addOne" = "Add Glyph";
+        add_missing: "glyphcraftGlyphs.addMissing" = "Add Missing Glyphs";
         make_all: "glyphcraftGlyphs.makeAll" = "Make {count} from components";
         follow: "glyphcraftGlyphs.followLanguage" = "Add Language";
-        unfollow: "glyphcraftGlyphs.unfollowLanguage" = "Remove Language";
         missing_group: "glyphcraftGlyphs.missingGroup" = "Missing";
         present: "glyphcraftGlyphs.present" = "Present";
-        all_in_font: "glyphcraftGlyphs.allInFont" = "All glyphs";
-        smart_filter: "glyphcraftGlyphs.smartFilter" = "Smart set";
+        remove_filter: "glyphcraftGlyphs.removeFilter" = "Remove Filter";
         change_set: "glyphcraftGlyphs.changeSet" = "Change Set…";
         remove_set: "glyphcraftGlyphs.removeSet" = "Delete Set";
-        // The page that adds letters.
-        add_field: "glyphcraftGlyphs.addField" = "A set, a language, or the glyphs";
-        add_hint: "glyphcraftGlyphs.addHint" = "Choose a set or a language, or type characters, names or ranges such as A-Z or U+1E00-1EFF.";
-        add_count: "glyphcraftGlyphs.addCount" = "Add {count}";
-        all_there: "glyphcraftGlyphs.allThere" = "The font has them all.";
-        /// The same for letters that were typed.
-        has_letters: "glyphcraftGlyphs.hasLetters" = "In the font: {letters}";
-        close: "glyphcraftGlyphs.close" = "Close";
         // The left pane.
         glyph_sets: "glyphcraftGlyphs.glyphSets" = "Glyph Sets";
         panel_menu: "glyphcraftGlyphs.panelMenu" = "Panel Menu";
@@ -123,12 +114,10 @@ craft::ui::words! {
         set_right: "glyphcraftGlyphs.setRight" = "Update {count} Glyphs";
         set_right_tip: "glyphcraftGlyphs.setRightTip" = "Every side goes back to what it follows. A glyph can get wider or narrower with it.";
         tags: "glyphcraftGlyphs.tags" = "Tags";
-        rules_of: "glyphcraftGlyphs.rulesOf" = "Rules of {name}";
         languages: "glyphcraftGlyphs.languages" = "Languages";
         add_language: "glyphcraftGlyphs.addLanguage" = "Add Language…";
         remove_language: "glyphcraftGlyphs.removeLanguage" = "Remove Language";
         choose_languages: "glyphcraftGlyphs.chooseLanguages" = "Choose Languages…";
-        lack_count: "glyphcraftGlyphs.lackCount" = "{count} missing";
         // The right pane.
         name: "glyphcraftGlyphs.name" = "Name";
         code: "glyphcraftGlyphs.code" = "Code";
@@ -151,7 +140,8 @@ craft::ui::words! {
         kept: "glyphcraftGlyphs.kept" = "Kept as a number: {value}";
         about: "glyphcraftGlyphs.about" = "About";
         kind: "glyphcraftGlyphs.kind" = "Kind";
-        capital: "glyphcraftGlyphs.capital" = "Capital";
+        capital: "glyphcraftGlyphs.capital" = "Uppercase";
+        category: "glyphcraftGlyphs.category" = "Category";
         small: "glyphcraftGlyphs.small" = "Lowercase";
         letter: "glyphcraftGlyphs.letter" = "Glyph";
         figure: "glyphcraftGlyphs.figure" = "Figure";
@@ -210,7 +200,6 @@ craft::ui::words! {
         with_slashes: "glyphcraftGlyphs.withSlashes" = "Slashed";
         as_list: "glyphcraftGlyphs.asList" = "Python list";
         as_codes: "glyphcraftGlyphs.asCodes" = "Codes";
-        // The keys.
     }
 }
 
@@ -246,7 +235,6 @@ pub struct Glyphs {
     size_before: f32,
     grid: Grid,
     table: Table,
-    rules: rules::Rules,
     known: Known,
     /// The chosen letters, in the order they were chosen, and the same for asking.
     picked: Vec<Arc<str>>,
@@ -284,8 +272,9 @@ pub struct Glyphs {
     run: Option<(f64, String)>,
     /// The menu of a right click is open here.
     menu: Option<Pos2>,
-    /// The page that adds letters, while it shows.
-    adding: Option<add::Adding>,
+    /// The dialog that is open, and whether another place just asked for it: it stays when another font shows.
+    open: Option<dialog::Open>,
+    asked: bool,
     /// What the grid says of the chosen letters while Enter would add them to the font.
     enter_adds: Option<String>,
     /// The languages the search of the left pane finds.
@@ -306,7 +295,6 @@ impl Default for Glyphs {
             size_before: USUAL,
             grid: Grid::default(),
             table: Table::default(),
-            rules: rules::Rules::default(),
             known: Known::default(),
             picked: Vec::new(),
             on: HashSet::new(),
@@ -329,7 +317,8 @@ impl Default for Glyphs {
             enter_find: false,
             run: None,
             menu: None,
-            adding: None,
+            open: None,
+            asked: false,
             enter_adds: None,
             found: Finder::default(),
             words: None,
@@ -362,7 +351,6 @@ impl Glyphs {
         self.show.set = set;
         self.show.also.clear();
         self.show.find.clear();
-        self.adding = None;
         self.table.stop();
         ui.ctx().request_repaint();
     }
@@ -372,7 +360,6 @@ impl Glyphs {
         self.show.set = Set::All;
         self.show.also.clear();
         self.show.find.clear();
-        self.close_rules();
     }
 
     /// Makes `names` the chosen letters, `lead` the one the right pane shows.
@@ -464,6 +451,18 @@ impl Glyphs {
         Self::add_wishes(&self.known.plan_of(cx, wishes), tag, cx);
     }
 
+    /// Adds the missing letters in these cells of the grid.
+    fn add_group(&mut self, cells: std::ops::Range<usize>, cx: &mut PlaceCx<'_>) {
+        let lacks = cells.filter_map(|i| self.grid.item(i)).filter_map(|item| match item {
+            data::Item::Lacks(wish) => Some(Rc::clone(wish)),
+            data::Item::Has(_) => None,
+        });
+        let lacks: Vec<Rc<Wish>> = lacks.collect();
+        // A ready-made set names the joined forms it has.
+        let plan = Plan::of(if matches!(self.show.set, Set::Ready(_)) { lacks } else { self.known.with_forms(cx, lacks) });
+        Self::add_wishes(&plan, "made", cx);
+    }
+
     /// Opens the chosen letters to be drawn. Letters the font lacks are added instead ([`Glyphs::says_adds`]).
     fn open_chosen(&mut self, cx: &mut PlaceCx<'_>) {
         let names = self.real(cx);
@@ -538,19 +537,6 @@ impl Glyphs {
         }
     }
 
-    /// Has the name of the chosen letter typed over, in Properties; those of several are replaced in a dialog.
-    fn rename(&mut self, cx: &mut PlaceCx<'_>) {
-        match self.real(cx).as_slice() {
-            [] => {}
-            [name] => {
-                if let Some(glyph) = cx.view.doc.font.glyph(name) {
-                    self.properties.rename(glyph);
-                }
-            }
-            _ => cx.fire(CommandRef::new("edit.findAndReplace")),
-        }
-    }
-
     fn set_export(&mut self, export: bool, cx: &mut PlaceCx<'_>) {
         let names = self.real(cx);
         if !names.is_empty() {
@@ -558,10 +544,10 @@ impl Glyphs {
         }
     }
 
-    /// Opens the chosen letters in Change.
+    /// Opens Edit with the panel Batch Edit, which is for the chosen letters while the one that is held is among them.
     fn change(&self, cx: &mut PlaceCx<'_>) {
-        let names = strings(&self.real(cx));
-        cx.go(super::change::DEF.id, json!({ "names": names }));
+        cx.open_in_edit(super::Seen::letter(&cx.focus.glyph));
+        cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": super::edit::panels::batch::DEF.id, "show": true })));
     }
 
     /// Makes a set of the chosen letters, those the font lacks among them. `button`: the words that were pressed.
@@ -615,6 +601,7 @@ impl Glyphs {
     /// Another font shows: nothing of the last one stays chosen.
     fn begin(&mut self, cx: &mut PlaceCx<'_>) {
         let id = cx.view.doc.id;
+        let asked = std::mem::take(&mut self.asked);
         if self.doc.replace(id) == Some(id) {
             return;
         }
@@ -629,10 +616,11 @@ impl Glyphs {
         if !self.sent && !matches!(self.show.set, Set::All | Set::Kind(_) | Set::Missing) {
             self.show.set = Set::All;
         }
-        self.close_rules();
         self.table.stop();
         self.seen = None;
-        self.adding = None;
+        if !asked {
+            self.open = None;
+        }
         self.own_due = OWN_DUE;
     }
 
@@ -649,8 +637,8 @@ impl Glyphs {
         let style = self.style();
         let (known, table) = (&mut self.known, &self.table);
         let epoch = known.epoch;
-        self.grid.lay_out(cx, width, &style, &show, epoch, |cx, master| {
-            let sections = known.sections(cx, &show, master, words, kinds);
+        self.grid.lay_out(cx, width, &style, &show, epoch, |cx| {
+            let sections = known.sections(cx, &show, words, kinds);
             if in_table { table.arrange(sections) } else { sections }
         });
     }
@@ -722,12 +710,17 @@ impl Glyphs {
         if self.seen.as_ref() == Some(&now) && !sent {
             return;
         }
+        let other = sent || self.seen.as_ref().is_some_and(|seen| seen.set != now.set || seen.also != now.also);
         let first = self.seen.replace(now).is_none() && !sent;
         if sent {
             // The letter held here before may be another one.
             self.grid.reveal = None;
         }
-        if first || self.grid.place_of(&self.lead).is_some() {
+        if other && matches!(self.grid.item(0), Some(data::Item::Lacks(_))) && self.grid.place_of(&self.lead).is_some() {
+            // What the font lacks is what one came for.
+            self.grid.reveal = None;
+            self.grid.top = true;
+        } else if first || self.grid.place_of(&self.lead).is_some() {
             self.grid.reveal.get_or_insert_with(|| Arc::clone(&self.lead));
         } else if let Some(name) = self.grid.item(0).map(|i| Arc::clone(i.name())) {
             self.choose_one(&name, cx);
@@ -755,10 +748,12 @@ impl Glyphs {
                 Hit::Choices(col, at) => self.open_choices(col, at),
                 Hit::Sort(col) => self.sort_by(col),
                 Hit::Zoom(by) => self.size = (self.size * by).clamp(*SIZES.start(), *SIZES.end()),
-                Hit::Add(cells) => {
-                    let names: Vec<Arc<str>> = cells.filter_map(|i| self.grid.item(i)).map(|t| Arc::clone(t.name())).collect();
-                    self.add_names(&names, "made", cx);
+                Hit::Add(i) => {
+                    if let Some(name) = self.grid.item(i).map(|t| Arc::clone(t.name())) {
+                        self.add_names(&[name], "made", cx);
+                    }
                 }
+                Hit::AddAll(cells) => self.add_group(cells, cx),
                 Hit::Columns(at) => self.choose_columns(at),
                 Hit::Open(i) => {
                     if let Some(name) = self.grid.item(i).map(|t| Arc::clone(t.name())) {
@@ -891,9 +886,12 @@ impl Glyphs {
     /// The popover behind Display.
     fn display(&mut self, ui: &mut Ui, words: &GlyphsWords) {
         let button = Button::new(words.display.as_str()).icon(Icon::Display);
-        let wide = button.width(ui);
+        // Room for the chevron of what opens something.
+        let wide = button.width(ui) + part::CHEVRON_ROOM;
         let rect = ui.allocate_space(egui::vec2(wide, part::field())).1;
         let opener = button.show(ui, rect);
+        let chevron = egui::Rect::from_center_size(pos2(rect.right() - part::L, rect.center().y), egui::Vec2::splat(part::CHEVRON));
+        kit::icon::paint(ui.painter(), chevron, Icon::Down, part::CHEVRON, Look::of(ui).quiet);
         let sorts = [
             panel::Choice::new(Sort::Alphabet, words.alphabet.as_str()),
             panel::Choice::new(Sort::Unicode, words.unicode.as_str()),
@@ -948,41 +946,28 @@ impl Glyphs {
     /// What narrows the grid, each with a cross: the one way back.
     fn chips(&mut self, ui: &mut Ui, end: f32, words: &GlyphsWords) {
         let kinds = Env::of(ui).words::<LetterWords>();
-        let mut shown: Vec<(Option<Set>, String)> = Vec::new();
+        let mut sets: Vec<Set> = Vec::new();
         if self.show.set != Set::All {
-            shown.push((Some(self.show.set.clone()), self.set_name(&self.show.set, words, &kinds)));
+            sets.push(self.show.set.clone());
         }
-        shown.extend(self.show.also.iter().map(|set| (Some(set.clone()), self.set_name(set, words, &kinds))));
-        if self.show.rules.is_some() {
-            shown.push((None, words.smart_filter.as_str().to_string()));
+        sets.extend(self.show.also.iter().cloned());
+        let line = ui.available_rect_before_wrap();
+        let room = egui::vec2((end - line.left()).max(0.0), part::chip());
+        if sets.is_empty() || room.x < CHIP {
+            return;
         }
-        let mut gone = None;
-        for (n, (set, name)) in shown.iter().enumerate() {
-            let chip = Button::new(name).icon(Icon::Close);
-            let wide = chip.width(ui);
-            if ui.cursor().left() + wide > end {
-                break;
+        let rect = egui::Rect::from_min_size(pos2(line.left(), line.center().y - room.y / 2.0), room);
+        let names: Vec<String> = sets.iter().map(|set| self.set_name(set, words, &kinds)).collect();
+        let done = kit::part(ui, rect, "chips", Layout::top_down(Align::Min), |ui| panel::tags(ui, &names, "", words.remove_filter.as_str()));
+        let Some(panel::Tag::Remove(nth)) = done else { return };
+        match sets.get(nth) {
+            Some(set) if self.show.set == *set => {
+                self.show.set = if self.show.also.is_empty() { Set::All } else { self.show.also.remove(0) };
             }
-            let rect = ui.allocate_space(egui::vec2(wide, part::chip())).1;
-            if ui.push_id(("chip", n), |ui| chip.show(ui, rect).clicked()).inner {
-                gone = Some(set.clone());
-            }
-        }
-        match gone {
-            Some(Some(set)) => {
-                if self.show.set == set {
-                    self.show.set = if self.show.also.is_empty() { Set::All } else { self.show.also.remove(0) };
-                } else {
-                    self.show.also.retain(|one| *one != set);
-                }
-                ui.ctx().request_repaint();
-            }
-            Some(None) => {
-                self.close_rules();
-                ui.ctx().request_repaint();
-            }
+            Some(set) => self.show.also.retain(|one| one != set),
             None => {}
         }
+        ui.ctx().request_repaint();
     }
 }
 
@@ -1016,21 +1001,17 @@ fn goes_in_name(c: char) -> bool {
     c.is_ascii_digit() || (findable(c) && !matches!(c, '+' | '/' | ','))
 }
 
-/// The button that adds letters says what comes out: so many built from parts, and so many empty.
-fn add_label(words: &GlyphsWords, built: usize, empty: usize) -> String {
-    if built == 0 || empty == 0 {
-        return fill(words.add_count.as_str(), "count", &(built + empty).to_string());
-    }
-    fill(&fill(words.add_all.as_str(), "built", &built.to_string()), "empty", &empty.to_string())
-}
-
 /// The room of the slider for the size with its field and reset.
 const SLIDER: f32 = 220.0;
+/// Below this width of its room the slider is left out, beside another place in a small window: the keys and the wheel stay.
+const SLIDER_LEAST: f32 = 120.0;
+/// The least room for the chips.
+const CHIP: f32 = 48.0;
 /// The common sizes behind the field.
 const COMMON: [f64; 6] = [24.0, 36.0, 48.0, 72.0, 96.0, 144.0];
 
 impl Place for Glyphs {
-    fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    fn options(&mut self, ui: &mut Ui, _: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<GlyphsWords>();
         ui.spacing_mut().item_spacing.x = part::S;
         let ways = [
@@ -1051,10 +1032,13 @@ impl Place for Glyphs {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let side = part::slot();
             let at = ui.allocate_space(egui::vec2(side, side)).1;
-            if IconButton::new(Icon::Plus, words.add.as_str()).show(ui, at).clicked() {
-                self.adding = Some(add::Adding::default());
+            if IconButton::new(Icon::Plus, words.add.as_str()).key("+").show(ui, at).clicked() {
+                self.open_add(Source::Type);
             }
             ui.add_space(part::S);
+            if ui.available_width() < SLIDER_LEAST {
+                return;
+            }
             let rect = ui.allocate_space(egui::vec2(SLIDER.min(ui.available_width()), part::field())).1;
             let number = Number::new(words.glyph_size.as_str(), Some(f64::from(self.size)))
                 .range(f64::from(*SIZES.start())..=f64::from(*SIZES.end()))
@@ -1069,7 +1053,6 @@ impl Place for Glyphs {
                 None => {}
             }
         });
-        let _ = cx;
     }
 
     fn left(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
@@ -1123,10 +1106,7 @@ impl Place for Glyphs {
         if enter_find {
             self.open_found(cx);
         }
-        if self.adding.is_some() {
-            self.add_page(ui, cx, &words);
-            return;
-        }
+        self.dialogs(ui, cx, &words);
         let style = self.style();
         let stale = Rc::clone(&self.known.stale);
         // The line about what Enter adds stands under the last letters, or under what one sees of a long list.
@@ -1171,10 +1151,10 @@ impl Place for Glyphs {
         }
         // Shift makes other signs of the keys that zoom, add and search.
         let types = |c: char| press.text.is_none_or(|text| text == c);
-        if self.adding.is_some() {
-            // The page has the keyboard until it closes.
+        if self.open.is_some() {
+            // A dialog in a window of its own is answered before the place goes on.
             if press.key == Key::Escape {
-                self.adding = None;
+                self.open = None;
                 ui.ctx().request_repaint();
             }
             return true;
@@ -1217,14 +1197,16 @@ impl Place for Glyphs {
                     cx.fire(CommandRef::new("glyph.removeGlyph"));
                 }
             }
-            Key::F2 => self.rename(cx),
-            Key::Insert => self.adding = Some(add::Adding::default()),
-            Key::Plus if types('+') => self.adding = Some(add::Adding::default()),
+            Key::F2 => {
+                let names = self.real(cx);
+                self.rename(names, cx);
+            }
+            Key::Insert => self.open_add(Source::Type),
+            Key::Plus if types('+') => self.open_add(Source::Type),
             Key::Slash if types('/') => self.focus_find = true,
             Key::Comma if types(',') => self.zoom(1.0 / ZOOM),
             Key::Period if types('.') => self.zoom(ZOOM),
             Key::Escape if !self.show.find.is_empty() => self.show.find.clear(),
-            Key::Escape if self.rules.open => self.close_rules(),
             Key::Escape if !self.show.also.is_empty() => self.show.also.clear(),
             Key::Escape if self.show.set != Set::All => self.show.set = Set::All,
             Key::Escape if self.picked.len() > 1 => {
@@ -1243,13 +1225,13 @@ impl Place for Glyphs {
     }
 
     fn close_page(&mut self) -> bool {
-        self.adding.take().is_some()
+        self.open.take().is_some()
     }
 
     fn typed(&mut self, ui: &Ui, typed: char, cx: &mut PlaceCx<'_>) -> bool {
         let now = ui.input(|i| i.time);
         let run = self.goes_on(now);
-        let finds = self.adding.is_none() && if run.is_some() { goes_in_name(typed) } else { findable(typed) };
+        let finds = self.open.is_none() && if run.is_some() { goes_in_name(typed) } else { findable(typed) };
         if finds {
             self.run = run.map(|run| (now, run));
             self.sign(typed, now, cx);
@@ -1263,8 +1245,13 @@ impl Place for Glyphs {
         if !self.lead.is_empty() {
             self.grid.reveal = Some(Arc::clone(&self.lead));
         }
-        if at.get("add").and_then(Value::as_bool) == Some(true) {
-            self.adding = Some(add::Adding::default());
+        // `{"add": true}` opens Add Glyphs, `"languages"` and `"sets"` at that tab of it.
+        self.asked = at.get("add").is_some();
+        match at.get("add") {
+            Some(Value::Bool(true)) => self.open_add(Source::Type),
+            Some(Value::String(tab)) if tab == "languages" => self.open_add(Source::Languages),
+            Some(Value::String(tab)) if tab == "sets" => self.open_add(Source::Sets),
+            _ => {}
         }
         // Search sends a list by its id: `{"set": "latin-core"}`, `{"language": "latin/de"}`, or an own set by its path,
         // `{"own": ["filters", "Mine"]}`. One that is not there gives way to all letters.
@@ -1273,7 +1260,6 @@ impl Place for Glyphs {
         if let Some(set) = text("set").map(Set::Ready).or_else(|| text("language").map(Set::Language)).or_else(|| path().map(Set::Own)) {
             self.show_every();
             self.show.set = set;
-            self.adding = None;
             self.sent = true;
         }
         // Other places send lists: `{"show": {"title": "…", "names": […]}}`.
@@ -1283,7 +1269,6 @@ impl Place for Glyphs {
             let title = show.get("title").and_then(Value::as_str).unwrap_or_default().to_string();
             self.show_every();
             self.show.set = Set::Shown(Rc::new(data::Shown { title, names }));
-            self.adding = None;
             self.sent = true;
         }
     }
@@ -1291,6 +1276,9 @@ impl Place for Glyphs {
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         self.own_due = OWN_DUE;
         let moving = self.moving.take_if(|_| tag == "moved");
+        if tag == "dialog" {
+            self.dialog_answer(out, cx);
+        }
         let Ok(reply) = out else { return };
         match tag {
             "moved" => {
@@ -1396,5 +1384,7 @@ pub(super) fn take_menus(app: &mut GlyphCraftApp, master: Option<&str>) {
     }
 }
 
+#[cfg(test)]
+mod dialog_tests;
 #[cfg(test)]
 mod tests;

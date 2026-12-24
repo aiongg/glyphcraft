@@ -4,6 +4,7 @@
 use glyphcraft_model::Shape;
 use serde_json::json;
 
+use crate::places::edit::layers::{is_version, name_of};
 use crate::places::testing::{element, go, press, started, steps};
 use crate::testing::TestApp;
 
@@ -27,7 +28,8 @@ fn a_version_moved_to_the_top_is_the_drawing_and_the_drawing_is_kept() {
     t.frames(3);
     assert_ne!(drawn(&t, 0), was);
     let (layers, done) = (t.app.session.font().unwrap().glyph("n").unwrap().layers.len(), steps(&t));
-    let row = element(&mut t, "Version 1");
+    let kept = t.app.session.font().unwrap().glyph("n").unwrap().layers.iter().rfind(|l| is_version(l)).map(|l| name_of(l).to_string()).unwrap();
+    let row = element(&mut t, &kept);
     t.ok("ui.click", json!({"element": row, "button": "right"}));
     t.frames(4);
     press(&mut t, "Move to Top");

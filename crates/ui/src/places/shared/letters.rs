@@ -8,8 +8,9 @@ use std::sync::Arc;
 
 use craft::ui::contract::Entry as Choice;
 use craft::ui::runtime::env::Env;
-use egui::{Align, Align2, Layout, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align, Align2, Layout, Pos2, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::ColorLabel;
+use serde_json::{Value, json};
 
 use super::cell::{self, Cell};
 use super::doc::Doc;
@@ -31,14 +32,14 @@ craft::ui::words! {
         beside: "glyphcraftLetters.beside" = "On the same base glyph";
         nothing: "glyphcraftLetters.nothing" = "Nothing found";
         empty: "glyphcraftLetters.empty" = "No glyphs";
-        upper: "glyphcraftLetters.upper" = "Capitals";
+        upper: "glyphcraftLetters.upper" = "Uppercase";
         lower: "glyphcraftLetters.lower" = "Lowercase";
-        letter: "glyphcraftLetters.letter" = "Letters";
+        letter: "glyphcraftLetters.letter" = "Other letters";
         figure: "glyphcraftLetters.figure" = "Figures";
         punctuation: "glyphcraftLetters.punctuation" = "Punctuation";
         symbol: "glyphcraftLetters.symbol" = "Symbols";
         blank: "glyphcraftLetters.blank" = "Spaces";
-        upper_accented: "glyphcraftLetters.upperAccented" = "Accented capitals";
+        upper_accented: "glyphcraftLetters.upperAccented" = "Accented uppercase";
         lower_accented: "glyphcraftLetters.lowerAccented" = "Accented lowercase";
         alternate: "glyphcraftLetters.alternate" = "Alternates";
         mark: "glyphcraftLetters.mark" = "Marks";
@@ -175,9 +176,16 @@ pub struct Letters {
     points: Option<f32>,
     /// How far down the list is scrolled.
     offset: f32,
-    /// The letter that keeps its height through a change of size: its place in the order, and how far below the top of
-    /// what one sees its row stands.
-    anchor: Option<(usize, f32)>,
+    /// How much of the list was in view last.
+    seen: f32,
+    /// The letter that keeps its height through a change of size: its place in the list, a height below the top of what one
+    /// sees, and how far down its row that is (0 to 1).
+    anchor: Option<(usize, f32, f32)>,
+    /// The same letter while the pointer rests and the zoom goes on: where the pointer is, the letter's place, and how far
+    /// down its row.
+    under: Option<(Pos2, usize, f32)>,
+    /// The size before the drag of the slider that is going on.
+    before: Option<f32>,
 }
 
 /// What the list draws under a letter.
@@ -230,8 +238,11 @@ impl Letters {
             .decimals(0)
             .common(&COMMON);
         let turn = Slider::new(number).usual(f64::from(USUAL), words.reset_size.as_str()).show_in(ui, under);
-        if let Some(Turn::To(to) | Turn::Done(to) | Turn::Put(to)) = turn {
-            self.resize(view, held, to as f32);
+        match turn {
+            Some(Turn::Begin) => self.before = self.points,
+            Some(Turn::To(to) | Turn::Done(to) | Turn::Put(to)) => self.resize(&view.doc.order, held, to as f32),
+            Some(Turn::Back) => self.resize(&view.doc.order, held, self.before.unwrap_or(USUAL)),
+            None => {}
         }
         ui.allocate_rect(all, Sense::hover());
         picked
@@ -241,18 +252,83 @@ impl Letters {
         self.points.unwrap_or(LETTER)
     }
 
-    /// A new size for the letters; the one at `held` keeps its height while it is in view.
-    fn resize(&mut self, view: &View, held: &str, to: f32) {
+    /// The size of the letters in the panel, for the window to keep.
+    pub fn save(&self) -> Value {
+        json!({ "points": self.points })
+    }
+
+    pub fn restore(&mut self, state: &Value) {
+        if let Some(points) = state.get("points").and_then(Value::as_f64).filter(|p| p.is_finite()) {
+            self.points = Some((points as f32).clamp(*SIZES.start(), *SIZES.end()));
+        }
+    }
+
+    /// A new size for the letters; the one at `held` keeps its height while it is in view, else the first one in view does.
+    fn resize(&mut self, order: &Order, held: &str, to: f32) {
         if self.points.is_none() || !to.is_finite() {
             return;
         }
-        let y = self.row_of(&view.doc.order, held);
-        if let Some((at, y)) = view.doc.order.at.get(held).copied().zip(y)
-            && y >= self.offset
-        {
-            self.anchor = Some((at, y - self.offset));
+        let held = order.at.get(held).copied();
+        let (mut before, mut first, mut found) = (0, None, None);
+        for row in &self.rows {
+            let Row::Letters { y, cells } = row else { continue };
+            let top = y - self.offset;
+            if top >= 0.0 && top < self.seen {
+                first = first.or(Some((before, top)));
+                if let Some(nth) = cells.iter().position(|c| Some(c.entry) == held) {
+                    found = Some((before + nth, top));
+                    break;
+                }
+            }
+            before += cells.len();
         }
+        self.anchor = found.or(first).map(|(nth, top)| (nth, top, 0.0));
         self.points = Some(to.clamp(*SIZES.start(), *SIZES.end()));
+    }
+
+    /// Where the row with the letter at the place `nth` of the list stands.
+    fn row_with(&self, nth: usize) -> Option<f32> {
+        let mut before = 0;
+        self.rows.iter().find_map(|row| match row {
+            Row::Letters { y, cells } => {
+                before += cells.len();
+                (nth < before).then_some(*y)
+            }
+            Row::Head { .. } => None,
+        })
+    }
+
+    /// The letter at `at`, measured from the top left of what one sees: its place in the list, and how far down its row that
+    /// is. `step` is the height of a row.
+    fn letter_at(&self, at: Pos2, step: f32) -> Option<(usize, f32)> {
+        let down = at.y + self.offset;
+        let mut before = 0;
+        for row in &self.rows {
+            let Row::Letters { y, cells } = row else { continue };
+            if *y <= down && down < y + step {
+                let nth = cells.iter().position(|c| c.x + c.width >= at.x).unwrap_or(cells.len().saturating_sub(1));
+                return Some((before + nth, (down - y) / step.max(1.0)));
+            }
+            before += cells.len();
+        }
+        None
+    }
+
+    /// Takes the wheel with Cmd or Ctrl, or two fingers: the letter under the pointer keeps its height, else the held one.
+    fn pinch(&mut self, ui: &Ui, order: &Order, held: &str, step: f32) {
+        let whole = ui.available_rect_before_wrap();
+        let Some(points) = self.points.filter(|_| ui.rect_contains_pointer(whole)) else { return };
+        let (by, pointer) = ui.input(|i| (i.zoom_delta(), i.pointer.latest_pos()));
+        let Some(at) = pointer.map(|p| (p - whole.min).to_pos2()).filter(|_| by != 1.0 && by.is_finite()) else { return };
+        // Another letter may be under the pointer after a step: the one the zoom began over stays the one that is kept.
+        let stays = |nth: usize, down: f32| self.row_with(nth).is_some_and(|y| (y + down * step - self.offset - at.y).abs() < 2.0);
+        let began = self.under.filter(|(then, nth, down)| *then == at && stays(*nth, *down)).map(|(_, nth, down)| (nth, down));
+        self.resize(order, held, points * by);
+        if let Some((nth, down)) = began.or_else(|| self.letter_at(at, step)) {
+            self.anchor = Some((nth, at.y, down));
+            self.under = Some((at, nth, down));
+        }
+        ui.ctx().request_repaint();
     }
 
     /// The letters the list shows, the first `most` of them.
@@ -389,35 +465,17 @@ impl Letters {
         let scale = self.scale(view);
         let mut picked = None;
         let mut area = egui::ScrollArea::vertical().id_salt("letters").auto_shrink([false, false]);
-        let kept = self.anchor.take().and_then(|(at, below)| {
-            let name = &order.entries.get(at)?.name;
-            Some((self.row_of(&order, name)? - below).max(0.0))
-        });
+        let kept = self.anchor.take().and_then(|(nth, at, down)| Some((self.row_with(nth)? + down * step - at).max(0.0)));
         if let Some(offset) = kept {
-            area = area.vertical_scroll_offset(offset);
+            // What follows reads it before the area says where it stands.
+            self.offset = offset.min((self.height - ui.available_height()).max(0.0));
+            area = area.vertical_scroll_offset(self.offset);
         }
-        // The wheel with Cmd or Ctrl, or two fingers: the letter under the pointer keeps its height, else the held one.
-        let whole = ui.available_rect_before_wrap();
-        let mut zoom = None;
-        if self.points.is_some() && ui.rect_contains_pointer(whole) {
-            let (by, pointer) = ui.input(|i| (i.zoom_delta(), i.pointer.latest_pos()));
-            if by != 1.0 && by.is_finite() {
-                let down = pointer.map_or(0.0, |p| p.y - whole.top() + self.offset);
-                let across = pointer.map_or(0.0, |p| p.x - whole.left());
-                let under = self.rows.iter().find_map(|row| match row {
-                    Row::Letters { y, cells } if *y <= down && down < *y + step => {
-                        let cell = cells.iter().find(|c| c.x + c.width >= across).or_else(|| cells.last())?;
-                        Some((cell.entry, *y - self.offset))
-                    }
-                    _ => None,
-                });
-                zoom = Some((by, under));
-                ui.ctx().request_repaint();
-            }
-        }
+        self.pinch(ui, &order, held, step);
         area.show_viewport(ui, |ui, seen| {
             let origin = ui.max_rect().min.round();
             self.offset = seen.top();
+            self.seen = seen.height();
             ui.set_height(self.height);
             if let Some(y) = target
                 && (y < seen.top() + HEAD || y + step > seen.bottom())
@@ -470,16 +528,6 @@ impl Letters {
                 }
             }
         });
-        if let Some((by, under)) = zoom {
-            let to = self.letter() * by;
-            match under {
-                Some((at, below)) if self.points.is_some() => {
-                    self.anchor = Some((at, below));
-                    self.points = Some(to.clamp(*SIZES.start(), *SIZES.end()));
-                }
-                _ => self.resize(view, held, to),
-            }
-        }
         // One's own press needs no scrolling.
         if picked.is_some() {
             self.held.clone_from(&picked);

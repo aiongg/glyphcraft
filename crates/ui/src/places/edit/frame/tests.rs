@@ -152,17 +152,17 @@ fn a_panel_opened_in_another_place_opens_edit_with_it() {
 #[test]
 fn a_panel_opens_with_the_step_that_leads_to_edit() {
     let mut t = started();
-    go(&mut t, json!({"place": "edit", "styles": "axes"}));
-    assert_eq!(state(&t, PanelId::Own("edit.styles")), PanelState::Front);
+    go(&mut t, json!({"place": "edit", "color": "layers"}));
+    assert_eq!(state(&t, panels::LAYERS), PanelState::Front);
     go(&mut t, json!({"place": "weights"}));
-    assert_eq!(state(&t, PanelId::Own("edit.styles")), PanelState::Hidden, "the panels are Edit's");
+    assert_eq!(state(&t, panels::LAYERS), PanelState::Hidden, "the panels are Edit's");
 }
 
 /// A panel of the column of icons and one over the canvas both leave Properties in front.
 #[test]
 fn opened_panels_never_cover_properties() {
     let mut t = edit();
-    for panel in ["edit.features", "edit.checks", "edit.styles"] {
+    for panel in ["edit.checks", "edit.history"] {
         toggle(&mut t, panel);
         assert!(is_open(&t, panel), "{panel}");
         assert_eq!(state(&t, panels::PROPERTIES), PanelState::Front, "{panel}");
@@ -203,7 +203,7 @@ fn an_old_panel_opens_as_the_one_that_took_its_place() {
     toggle(&mut t, "edit.textPreview");
     assert!(t.app.view.panel_shows(PanelId::TextPreview), "as it was, under More: its view model follows the font");
     toggle(&mut t, "measurements");
-    assert_eq!(state(&t, PanelId::Own("edit.styles")), PanelState::Front);
+    assert_eq!(state(&t, panels::PROPERTIES), PanelState::Front);
 }
 
 /// An arrangement kept before the column of icons gives way to the one Edit begins with.
@@ -322,6 +322,52 @@ fn a_panel_moves_to_the_other_side() {
     assert_eq!(in_front_of(&t.app.view.workspace, panels::LETTERS), Some(panels::PROPERTIES));
     assert_eq!(state(&t, panels::LAYERS), PanelState::Front);
     assert!(found(&mut t, "New Version").is_some());
+}
+
+/// The three dots are a square at the end of the row of the tabs, and their menu collapses the column of the panel.
+#[test]
+fn the_three_dots_end_the_row_of_the_tabs_and_collapse_the_column() {
+    let mut t = edit();
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let side = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap();
+    let dots: Vec<&Value> = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Panel Menu").collect();
+    // Glyphs, Properties and Layers.
+    assert_eq!(dots.len(), 3, "{dots:?}");
+    for e in &dots {
+        assert_eq!((side(e, 2) - side(e, 0), side(e, 3) - side(e, 1)), (32.0, 32.0), "{e}");
+    }
+    let last = dots.iter().max_by(|a, b| (side(a, 0) - side(a, 1)).total_cmp(&(side(b, 0) - side(b, 1)))).unwrap();
+    t.ok("ui.click", json!({"element": last["id"]}));
+    t.frames(4);
+    press(&mut t, "Collapse to Icons");
+    t.frames(3);
+    let layout = t.app.view.workspace.layout();
+    assert!(layout.opens_in_flyout(&panels::PROPERTIES) && layout.opens_in_flyout(&panels::LAYERS));
+    assert!(!layout.opens_in_flyout(&panels::LETTERS));
+}
+
+/// A panel that opens beside the column of icons is measured in the pass that shows it: its three dots stand once, at its end.
+#[test]
+fn the_three_dots_of_a_panel_beside_its_icon_stand_once() {
+    let mut t = edit();
+    let layout = t.app.view.workspace.layout();
+    let opens: Vec<&'static str> = PANELS.iter().filter(|def| layout.opens_in_flyout(&def.panel())).map(|def| def.id).collect();
+    assert!(opens.contains(&"edit.preview"), "{opens:?}");
+    for panel in opens {
+        t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": panel}}));
+        for _ in 0..4 {
+            t.frame();
+            assert_eq!(crate::places::testing::clashes(&t), [""; 0], "{panel}");
+        }
+        assert!(is_open(&t, panel), "{panel}");
+        let layout = t.app.view.workspace.layout();
+        let group = layout.group(&layout.place(&PanelId::Own(panel)).unwrap()).unwrap();
+        assert_eq!(group.panels, [PanelId::Own(panel)], "an icon opens one panel");
+        let end = f64::from(t.app.places.as_ref().unwrap().dock.ends[&PanelId::Own(panel)]);
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let mut dots = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Panel Menu");
+        assert!(dots.any(|e| (e["rect"][2].as_f64().unwrap() - end).abs() < 1.0), "{panel}: {end}");
+    }
 }
 
 /// The dock at the smallest usual window: every panel of the start shows, and the canvas keeps its least width.

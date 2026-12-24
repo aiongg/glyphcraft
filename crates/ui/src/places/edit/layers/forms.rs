@@ -49,7 +49,7 @@ impl Layers {
             let turn = Number::new("Rotation", number("rotation")).unit("\u{b0}").off(locked).show(ui, angle);
             (x, y, s, turn, lock)
         });
-        let (x, y, s, turn, lock) = turned.0;
+        let (x, y, s, turn, lock) = turned;
         let set = |key: &str, v: f64| {
             let mut params = on.clone();
             if let Some(o) = params.as_object_mut() {
@@ -83,7 +83,7 @@ impl Layers {
         let pressed = Section::bare(ui, "picture.do", |ui| {
             panel::buttons(ui, &[Button::new("Trace Image\u{2026}"), Button::new("Crop Picture").off(true), Button::new("Replace Picture\u{2026}")])
         });
-        match pressed.0 {
+        match pressed {
             Some(0) => cx.run("glyph.autotraceImage", json!({ "glyphs": [&*held], "layer": layer })),
             Some(2) => cx.fire(CommandRef::with_params("glyph.addImage", json!({ "glyphs": [&*held], "layer": layer }))),
             _ => {}

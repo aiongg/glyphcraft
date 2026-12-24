@@ -2,10 +2,19 @@
 # Date:   2026-12-24
 
 [[behavior]]
+id = "places.proof.pages"
+area = "proofing"
+milestone = "M5"
+summary = "Proof shows sheets of A4, A3 or Letter paper, white, cream or black: a page of text, a waterfall, the table of all glyphs, all styles, kerning pairs, languages. The text is a sample in one of eight languages, capitals and figures, each glyph in words, or one's own; its style, size in points, line spacing and columns can be set. A sample comes again until the first sheet is full; one's own text comes once and goes on to further sheets. The kerning page has the pairs most fonts kern, then up to 160 of the font's own, the largest values first. Print and Save as PDF give the page to the Print dialog with the format of the paper and the held style. Columns, line spacing, the color of the paper and all styles at once are not printed, which the window says."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[behavior]]
 id = "places.proof.styles"
 area = "proofing"
 milestone = "M5"
-summary = "Proof shows the headline and one paragraph of a page in every weight below each other, in a font with other widths, slants or sizes in every style, drawn or calculated: the line the font starts from first, the others after it, each under its name. Styles of one name have their width in it. It shows up to 60 and says how many more there are. A press on a letter opens it in Edit in the style that was pressed, and Escape comes back to the same page."
+summary = "The page All Styles of Proof shows the beginning of the text in every style of the font below each other, drawn or calculated: the line the font starts from first, the others after it, each under its name. Styles of one name have their width in it. It shows up to 60 and says how many more there are. A press on a letter opens it in Edit in the style that was pressed, and Escape comes back to the same page."
 ref = "docs/ui-places.md"
 status = "inferred"
 
@@ -13,7 +22,7 @@ status = "inferred"
 id = "places.proof.fewLetters"
 area = "proofing"
 milestone = "M5"
-summary = "In a font whose drawn letters do not make the text of a page, Proof fills the page with words of the drawn letters, and with rows of them where they make few words. A font without letters has rows of its figures and signs. Beside Proof the row of weights shows A and a, or the first capital and the first small letter that are drawn."
+summary = "In a font whose drawn letters do not make the text of a page, Proof fills the page with words of the drawn letters, and with rows of them where they make few words. A font without letters has rows of its figures and signs."
 ref = "docs/ui-places.md"
 status = "inferred"
 
@@ -21,7 +30,7 @@ status = "inferred"
 id = "places.proof.noPicture"
 area = "proofing"
 milestone = "M5"
-summary = "A letter that has no picture at a weight has a sign in its place in Proof, in the lines of Features and in the small pictures of features, and an empty box in the panel Preview: one whose drawings do not blend, one made of such a letter, and one without a drawing at a drawn weight. Over the page Proof says which of the letters in view they are, by the letter or the part that is at fault, with the weights. In Features the line says it when one points at it. A press on the sign opens the letter in Edit."
+summary = "A letter that has no picture at a weight has a sign in its place in Proof, in the lines of Features and in the small pictures of features, and an empty box in the panel Preview: one whose drawings do not blend, one made of such a letter, and one without a drawing at a drawn weight. Over the page Proof names those in view, by the letter or the part that is at fault, with the weights. In Features the line says it when one points at it. A press on the sign opens the letter in Edit."
 ref = "docs/ui-places.md"
 status = "inferred"
 

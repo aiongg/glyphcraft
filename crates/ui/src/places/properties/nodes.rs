@@ -22,7 +22,7 @@ use super::hand::Hand;
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{IconButton, Kind, Number, Section, Segment, Turn, follow, pair, segments, what};
-use crate::places::shared::store::Doc;
+use crate::places::shared::doc::Doc;
 
 craft::ui::words! {
     /// The words of the forms of a node and of a handle.

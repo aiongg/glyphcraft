@@ -3167,7 +3167,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 
 | Row | Milestone | Status | Live | Guess |
 |---|---|---|---|---|
-| `places.features.rename` (behavior) | M5 | inferred | – | For a feature the field holds its tag; the name of a stylistic set has its own field beside the rules. |
+| `places.features.rename` (behavior) | M5 | inferred | – | For a feature the field holds its tag; the name of a stylistic set has its own field in Properties. |
 
 ## `19-places-features.toml`
 

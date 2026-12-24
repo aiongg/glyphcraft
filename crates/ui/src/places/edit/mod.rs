@@ -13,12 +13,10 @@
 //! | [`undone`] | undo and redo bring what they change into view |
 //! | [`checks`] | what is wrong in the font: the panel, and the sign at the held letter |
 //! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
-//! | [`features`] | the panel Features: what the features of the font do in the text at hand |
 //! | [`bar`] | the options bar: its parts, and what every tool has at the right end |
 //! | [`shows`] | the eye: what shows on the canvas |
 //! | [`frame`] | the dock around the canvas: the rail, where the panels stand |
 //! | [`panels`] | the panels, a file for each |
-//! | [`styles`] | the Styles panel: the styles, heights and axes of the font |
 //! | [`words`] | the panel Text: words, samples and own texts for the canvas |
 //! | [`preview`] | the panel Preview: the text at hand small |
 //! | [`drawing`] | the canvas of the drawing tools, inside a text |
@@ -32,10 +30,10 @@ pub mod checks;
 pub mod color;
 pub mod drawing;
 pub mod eye;
-pub mod features;
 pub mod frame;
 pub mod hand;
 pub mod held;
+pub mod held_keys;
 pub mod hit;
 pub mod kern;
 mod label;
@@ -48,7 +46,6 @@ pub mod panels;
 pub mod preview;
 pub mod shows;
 pub mod space;
-pub mod styles;
 pub mod texts;
 pub mod tool;
 pub mod typing;
@@ -1461,11 +1458,8 @@ pub struct Edit {
     faces: Vec<&'static str>,
     letters: Letters,
     words: Words,
-    styles: styles::Styles,
     /// What the files of the panels keep.
     panels: panels::State,
-    /// The panel Features.
-    features: features::Features,
     /// The panel Text.
     text_panel: words::Panel,
     /// The panel Preview.
@@ -1496,9 +1490,7 @@ impl Default for Edit {
             faces: Vec::new(),
             letters: Letters::default(),
             words: Words::default(),
-            styles: styles::Styles::default(),
             panels: panels::State::default(),
-            features: features::Features::default(),
             text_panel: words::Panel::default(),
             preview: preview::Preview::default(),
             font: None,
@@ -1863,6 +1855,7 @@ impl Place for Edit {
     fn middle(&mut self, ui: &mut Ui, paper: &Response, cx: &mut PlaceCx<'_>) {
         self.late = false;
         self.begin(cx);
+        self.panels.batch.batch.tend(ui, cx);
         self.canvas.eye.paper = ui.max_rect();
         self.canvas.edge = if cx.old_window().view.display.rulers { rulers::band() } else { 0.0 };
         self.canvas.paper = Some(paper.id);
@@ -2090,9 +2083,6 @@ impl Place for Edit {
         if let Some(lead) = at.get("color").and_then(Value::as_str).and_then(color::Lead::of) {
             self.canvas.layers.color.lead_to(lead);
         }
-        if let Some(page) = at.get("styles").and_then(Value::as_str).and_then(styles::Page::of) {
-            self.styles.open(page, cx);
-        }
     }
 
     fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> bool {
@@ -2132,7 +2122,6 @@ impl Place for Edit {
 
     fn settle(&mut self) {
         self.pressed = None;
-        self.styles.settle();
         self.panels.properties.settle();
         for tool in &mut self.tools {
             tool.settle();
@@ -2148,16 +2137,12 @@ impl Place for Edit {
             self.checks.answer(out, cx);
             return;
         }
-        if tag.starts_with(styles::TAG) {
-            self.styles.answer(tag, out, cx);
-            return;
-        }
-        if tag == features::KEPT {
-            self.features.answer(out, &mut self.canvas);
-            return;
-        }
         if tag == lacks::TAG {
             self.lacks.answer(out, cx);
+            return;
+        }
+        if tag == super::change::TAG {
+            self.panels.batch.batch.answer(out, cx);
             return;
         }
         if tag == layers::TAG {
@@ -2169,13 +2154,10 @@ impl Place for Edit {
 
     fn save(&self) -> Value {
         let tools: Map<String, Value> = TOOLS.iter().zip(&self.tools).map(|(def, tool)| (def.id.to_string(), tool.save())).collect();
-        json!({ "tool": self.button, "faces": self.faces, "tools": tools, "height": self.canvas.height.save(), "styles": self.styles.save(), "textPanel": self.text_panel.save(), "preview": self.preview.save() })
+        json!({ "tool": self.button, "faces": self.faces, "tools": tools, "height": self.canvas.height.save(), "textPanel": self.text_panel.save(), "preview": self.preview.save(), "letters": self.letters.save() })
     }
 
     fn restore(&mut self, state: &Value) {
-        if let Some(styles) = state.get("styles") {
-            self.styles.restore(styles);
-        }
         if let Some(panel) = state.get("textPanel") {
             self.text_panel.restore(panel);
         }
@@ -2183,6 +2165,9 @@ impl Place for Edit {
             self.preview.restore(preview);
         }
         self.canvas.height.restore(state.get("height"));
+        if let Some(letters) = state.get("letters") {
+            self.letters.restore(letters);
+        }
         for (def, tool) in TOOLS.iter().zip(&mut self.tools) {
             if let Some(state) = state.get("tools").and_then(|t| t.get(def.id)) {
                 tool.restore(state);
@@ -2213,6 +2198,7 @@ impl Place for Edit {
         work.push(("edit.own", self.text_panel.own()));
         work.extend(self.canvas.layers.save().get_mut("behind").map(|behind| ("edit.behind", behind.take())));
         work.extend(self.preview.work());
+        work.push(self.panels.batch.work());
         work
     }
 
@@ -2223,6 +2209,7 @@ impl Place for Edit {
             "edit.own" => self.text_panel.take_own(value),
             "edit.behind" => self.canvas.layers.restore(&json!({ "behind": value })),
             "edit.previewWeight" => self.preview.take_weight(value),
+            panels::batch::WORK => self.panels.batch.batch.take_kept(value),
             _ => self.tools.iter_mut().for_each(|tool| tool.take_work(part, value)),
         }
     }

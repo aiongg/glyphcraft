@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 
 use craft::ui::runtime::env::Env;
-use egui::{Rect, Ui, pos2, vec2};
+use egui::{Id, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::changes::{self, Changes};
 use glyphcraft_engine::{DocState, HistoryEntry};
 use glyphcraft_model::{Font, KernFirst, Kerning, Shape, side_group};
@@ -17,7 +17,7 @@ use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::app::names;
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
-use crate::places::kit::panel::{HeadIcon, Row, RowTurn, Section, body_and_foot, foot, list};
+use crate::places::kit::panel::{Button, DialogPress, HeadIcon, Row, RowTurn, Section, body_and_foot, dialog, dialog_foot, foot, list};
 use crate::places::shared::cell::{self, Cell};
 use crate::places::tokens::{Look, part};
 
@@ -33,6 +33,11 @@ craft::ui::words! {
         /// Keeps the drawings of the glyph as they are.
         new_version: "glyphcraftHistory.newVersion" = "New Version";
         clear: "glyphcraftHistory.clear" = "Clear History";
+        /// How many steps clearing takes away.
+        steps: "glyphcraftHistory.steps" = "{count} steps";
+        step: "glyphcraftHistory.step" = "1 step";
+        cancel: "glyphcraftHistory.cancel" = "Cancel";
+        confirm: "glyphcraftHistory.confirm" = "Clear";
     }
 }
 
@@ -46,6 +51,8 @@ const WIDEST: f32 = 64.0;
 pub struct State {
     /// What each step did, by the revisions of the font before and after it.
     steps: HashMap<(u64, u64), Step>,
+    /// The dialog that asks before the steps go is open.
+    clearing: bool,
 }
 
 /// What a row shows of a step beside its name.
@@ -91,9 +98,10 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         Some("undo") => go = Some(Go::Back(1)),
         Some("redo") => go = Some(Go::Forward(1)),
         Some("version") => new_version(cx, words.new_version.as_str()),
-        Some("clear") => cx.run("edit.clearHistory", json!({})),
+        Some("clear") => state.clearing = true,
         _ => {}
     }
+    ask(state, ui, cx, &words, back + ahead);
     let (command, steps) = match go {
         Some(Go::Back(steps)) => ("edit.undo", steps),
         Some(Go::Forward(steps)) => ("edit.redo", steps),
@@ -102,6 +110,29 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     // The canvas brings what the step changes into view.
     edit.canvas.undoing(cx);
     cx.run(command, json!({ "steps": steps }));
+}
+
+/// Asks before the steps go: nothing brings them back.
+fn ask(state: &mut State, ui: &Ui, cx: &mut PlaceCx<'_>, words: &HistoryWords, count: usize) {
+    if !state.clearing {
+        return;
+    }
+    let mut pressed = None;
+    let shown = egui::Modal::new(Id::unique("places.history.clear")).show(ui.ctx(), |ui| {
+        ui.set_width(part::LEAST);
+        dialog(ui, "history.clear", |ui| {
+            ui.label(egui::RichText::new(words.clear.as_str()).strong());
+            let said = if count == 1 { words.step.as_str().to_string() } else { words.steps.as_str().replace("{count}", &count.to_string()) };
+            ui.label(said);
+        });
+        pressed = dialog_foot(ui, None, Button::new(words.cancel.as_str()), Button::new(words.confirm.as_str()));
+    });
+    if pressed == Some(DialogPress::Main) {
+        cx.run("edit.clearHistory", json!({}));
+    }
+    if pressed.is_some() || shown.should_close() {
+        state.clearing = false;
+    }
 }
 
 /// The rows: the steps that were undone, the one the font stands at, those before it, and the font as it was opened.

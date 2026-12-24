@@ -766,6 +766,7 @@ fn both_rooms_stand_under_every_letter_of_the_line_in_use() {
 /// A click on the number of another letter takes that letter and types into the number; so does a double click.
 #[test]
 fn a_small_number_is_typed_into_at_a_click() {
+    // They show from the start.
     let mut t = at_the_h_of_oho(300);
     key(&mut t, "ArrowUp", json!({}));
     let number = rect(&mut t, "Left of o");

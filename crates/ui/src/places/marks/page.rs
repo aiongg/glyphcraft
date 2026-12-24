@@ -8,8 +8,9 @@ use egui::{Align2, CursorIcon, Key, Layout, Pos2, Rect, Response, ScrollArea, Sh
 use super::cells::{Cell, Head};
 use super::edit::{self, Grab};
 use super::known::{Known, compose_by, live};
-use super::{MOVE_ANCHOR, Marks, MarksWords, SIZES, fill};
-use crate::places::kit::panel::IconButton;
+use super::{MOVE_ANCHOR, Marks, MarksWords, SIZES, every_master, fill};
+use crate::places::kit::controls::shortcut;
+use crate::places::kit::panel::{self, IconButton, MenuRow};
 use crate::places::kit::{self, Icon, say};
 use crate::places::shared::line::Stage;
 use crate::places::shared::pan;
@@ -190,6 +191,9 @@ impl Marks {
         if response.double_clicked() {
             cx.open_in_edit(Seen::letter(&one.base));
         }
+        if one.missing || one.partly {
+            ui.painter().rect_stroke(rect.shrink(2.0), look.radius_chip, Stroke::new(1.0, look.edge), StrokeKind::Inside);
+        }
         let scale = self.size * EM / known.em() as f32;
         let wide = rect.width() / columns.len().max(1) as f32;
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
@@ -247,6 +251,18 @@ impl Marks {
         let name = fill(&fill(words.anchor_on.as_str(), "place", &one.at), "letter", &one.base);
         let response = ui.interact(room, id, egui::Sense::click_and_drag()).on_hover_cursor(CursorIcon::Move);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+        let keys = shortcut(ui.ctx(), "← → ↑ ↓");
+        let response = response.on_hover_text(format!("{}  {keys}", words.move_anchor.as_str()));
+        let rows = [MenuRow::new("edit", words.edit_cell.as_str()).key("Enter"), MenuRow::new("remove", words.remove_anchor.as_str()).key("Delete")];
+        match panel::context_menu(ui, &response, &name, &rows) {
+            Some("edit") => cx.open_in_edit(Seen::letter(&one.base)),
+            Some("remove") => {
+                if let Some(command) = edit::remove(&cx.view.doc.font, &one.base, &one.at, words.remove_anchor.as_str()) {
+                    cx.edit(command);
+                }
+            }
+            _ => {}
+        }
         let (face, edge) = if on { (look.hold, look.hold) } else { (look.paper, red) };
         let points = vec![at - vec2(0.0, DIAMOND), at + vec2(DIAMOND, 0.0), at + vec2(0.0, DIAMOND), at - vec2(DIAMOND, 0.0)];
         ui.painter().add(Painted::convex_polygon(points, face, Stroke::new(1.3, edge)));
@@ -255,10 +271,11 @@ impl Marks {
             self.select(&one.base, &one.mark, cx);
             canvas.request_focus();
         }
+        let every = dragged && every_master(cx);
         if dragged
             && let Some(from) = ui.input(|i| i.pointer.press_origin())
             && let Some(weight) = cx.view.doc.weights.get(weight_at).cloned()
-            && let Some(grab) = Grab::of(known, &cx.view.doc.font, &weight, &one.base, &one.at)
+            && let Some(grab) = Grab::of(known, &cx.view.doc.font, &weight, &one.base, &one.at, every)
         {
             cx.begin(MOVE_ANCHOR);
             self.drag = Some(Drag { grab, from, scale, by: (0.0, 0.0) });

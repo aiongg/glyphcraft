@@ -15,24 +15,25 @@ pub mod bodies;
 pub mod panels;
 pub mod rail;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use craft::behavior::CancelReason;
-use craft::behavior::dock::{Action, PanelState, Permissions, Workspace};
+use craft::behavior::dock::{Action, PanelPlace, PanelState, Permissions, Workspace};
 use craft::menu::{ItemKind, Row};
 use craft::ui::contract::{Bind, BodyCx, Pad, PlainData, Revision, SizeLimits, Tracked};
 use craft::ui::docking::{
-    DockConfig, DockHeights, DockPanels, GroupAt, GroupDrag, HeaderPlace, HidePanels, PanelDrag, PanelKey, PanelSpec, PanelSpecs,
+    DockConfig, DockGripMarks, DockHeights, DockPanels, GroupAt, GroupDrag, HeaderPlace, HidePanels, PanelDrag, PanelKey, PanelSpec, PanelSpecs,
+    request_actions,
 };
 use craft::ui::patterns::dock::DockArea;
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::drag;
-use craft::ui::runtime::env::{Env, WordSet as _};
+use craft::ui::runtime::env::{Env, Overrides, WordSet as _, with_env};
 use craft::ui::runtime::windows::WindowHost;
 use craft_ext::ui::runtime::pointer::end_lost_press;
-use egui::{Align, Event, Layout, Rect, Ui, vec2};
+use egui::{Align, Event, Layout, Rect, Ui, UiBuilder, pos2, vec2};
 use serde_json::{Value, json};
 
 use self::panels::{Body, PANELS, PanelDef, Stands};
@@ -57,6 +58,7 @@ craft::ui::words! {
         reset_workspace: "glyphcraftEditPanel.resetWorkspace" = "Reset Workspace";
         panel_menu: "glyphcraftEditPanel.panelMenu" = "Panel Menu";
         close_panel: "glyphcraftEditPanel.closePanel" = "Close Panel";
+        collapse: "glyphcraftEditPanel.collapse" = "Collapse to Icons";
     }
 }
 
@@ -68,9 +70,11 @@ const HEIGHT: f32 = 280.0;
 const LEAST_HEIGHT: f32 = 96.0;
 /// How large a panel is that is pulled out of the dock.
 const FLOATS: egui::Vec2 = vec2(280.0, 420.0);
-/// The most the three dots take of the row of the tabs.
-const HEAD_SHARE: f32 = 0.2;
-/// The row at the end of every menu of a panel.
+/// What the dock keeps for the three dots in the row of the tabs. They stand at its end, over the room the dock leaves there to
+/// drag all tabs together: one drags a panel by its tab and a column by the edge over it.
+const HEAD_SHARE: f32 = 0.02;
+/// The rows at the end of every menu of a panel.
+const COLLAPSE: &str = "edit.panel.collapse";
 const CLOSE: &str = "edit.panel.close";
 /// What [`dock::show_window`] leaves free of the room a panel opens in.
 const MARGIN: egui::Vec2 = vec2(40.0, 40.0);
@@ -83,9 +87,9 @@ fn floats(def: &PanelDef) -> egui::Vec2 {
     }
 }
 
-/// What is written with a kept arrangement. One without it is from before the column of icons, and gives way to
-/// [`panels::default_workspace`].
-const VERSION: u64 = 2;
+/// What is written with a kept arrangement. One of another version gives way to [`panels::default_workspace`]: before 2
+/// there was no column of icons, before 3 an icon opened several panels.
+const VERSION: u64 = 3;
 
 /// The state of Edit's dock that is no arrangement of panels, and the arrangement while it is not in use.
 pub struct Dock {
@@ -103,6 +107,8 @@ pub struct Dock {
     pub weights: bool,
     /// The panel that is open beside its collapsed column.
     flyout: Option<PanelId>,
+    /// Where the room of each panel ended at the right in the last pass: its three dots stand there.
+    ends: HashMap<PanelId, f32>,
     /// A floating panel to bring to the front in the next pass.
     raise: Option<PanelId>,
     /// The tool that was on in the last pass, by its button.
@@ -127,6 +133,7 @@ impl Default for Dock {
             specs: None,
             weights: true,
             flyout: None,
+            ends: HashMap::new(),
             raise: None,
             tool: "",
             brought: None,
@@ -477,6 +484,7 @@ impl DockPanels<PanelId> for Panels<'_> {
             ui.allocate_rect(room, egui::Sense::hover());
             return;
         }
+        self.places.dock.ends.insert(*panel, room.right());
         if let Body::Old(old) = def.body {
             // They stand under each other, each in its part of the height.
             let high = room.height() / old.len().max(1) as f32;
@@ -496,8 +504,17 @@ impl DockPanels<PanelId> for Panels<'_> {
 
     /// The three dots with the menu of the panel in front.
     fn group_header(&mut self, group: &[PanelId], active: usize, ui: &mut Ui, _: &mut BodyCx<'_>) {
+        // They take no room of the row, and as in `body` they must not stand at two places in one pass.
+        if ui.is_sizing_pass() {
+            return;
+        }
         let Some(panel) = group.get(active).copied() else { return };
-        self.places.with(self.app, false, |made, cx| made.panel_head(panel.id(), ui, cx));
+        let (line, side) = (ui.max_rect(), part::tabs());
+        let end = self.places.dock.ends.get(&panel).copied().unwrap_or(line.right() + side);
+        let rect = Rect::from_center_size(pos2(end - side / 2.0, line.center().y), vec2(side, side));
+        let mut dots = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("edit.panel.dots"));
+        dots.set_clip_rect(rect);
+        self.places.with(self.app, false, |made, cx| made.panel_head(panel.id(), &mut dots, cx));
     }
 
     fn header_place(&self, _: &[PanelId], _: usize) -> HeaderPlace {
@@ -580,7 +597,11 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
         if let Some(panel) = raise {
             area = area.raise(panel);
         }
-        area.show(ui)
+        // Every icon is a group with a grip over it: the grips drag, but a mark at each would be more than the icons.
+        let bare = |scope: &mut Overrides| {
+            scope.values.set(DockGripMarks::Hidden);
+        };
+        with_env(ui, bare, |ui| area.show(ui))
     });
     let dock = &mut places.dock;
     dock.specs = Some(specs);
@@ -640,7 +661,8 @@ impl Edit {
         }
     }
 
-    /// The three dots at the tab of the panel `id`: its own rows, then Close Panel.
+    /// The three dots of the panel `id`, which fill `ui`: its own rows, then Collapse to Icons where it stands in a column
+    /// that is open, and Close Panel.
     pub(super) fn show_panel_head(&mut self, id: &'static str, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<EditPanelWords>();
         let def = panels::def(id);
@@ -648,15 +670,25 @@ impl Edit {
         if !rows.is_empty() {
             rows.push(MenuRow::Line);
         }
+        let layout = cx.old_window().view.workspace.layout();
+        let column = def.map(PanelDef::panel).and_then(|panel| layout.place(&panel)).filter(|place| matches!(place, PanelPlace::Dock { .. }));
+        if column.and_then(|place| layout.column(&place)).is_some_and(|column| !column.iconic) {
+            rows.push(MenuRow::new(COLLAPSE, words.collapse.as_str()));
+        }
         rows.push(MenuRow::new(CLOSE, words.close_panel.as_str()));
         let name = words.panel_menu.as_str();
         let picked = ui
             .push_id(("edit.panel.head", id), |ui| {
-                let dots = IconButton::new(Icon::Dots, name).next(ui, part::slot());
+                let room = ui.max_rect();
+                let dots = IconButton::new(Icon::Dots, name).show(ui, room);
                 menu(ui, &dots, name, &rows)
             })
             .inner;
         match (picked, def) {
+            (Some(COLLAPSE), Some(def)) => {
+                // The dock that runs hands it on with what else the person did to it.
+                let _ = request_actions(ui.ctx(), vec![Action::set_iconic(def.panel(), true)]);
+            }
             (Some(CLOSE), _) => cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": id }))),
             (Some(row), Some(def)) => (def.picked)(self, row, cx),
             _ => {}

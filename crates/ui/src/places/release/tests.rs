@@ -1,4 +1,4 @@
-//! Export and the pages of Font Info that this folder has, driven the way a person or an agent does.
+//! Export, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use std::path::{Path, PathBuf};
@@ -30,12 +30,6 @@ fn harbor() -> TestApp {
 
 fn export(t: &mut TestApp, folder: &Path) {
     go(t, json!({"place": "release", "page": "files", "folder": folder}));
-}
-
-/// Opens a page of Font Info.
-fn page(t: &mut TestApp, name: &str) {
-    t.ok("engine.execute", json!({"command": "font.info", "params": {"page": name}}));
-    t.frames(5);
 }
 
 fn click(t: &mut TestApp, name: &str) {
@@ -328,77 +322,6 @@ fn letters_that_do_not_match_are_named_with_what_is_wrong_and_lead_to_the_repair
     let shown = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
     assert_eq!((&shown["place"], &shown["glyph"]), (&json!("weights"), &json!("o")));
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// A page of Font Info opens over the place from `places.go` too.
-#[test]
-fn names_and_credits_are_typed_and_emptied() {
-    let mut t = started();
-    go(&mut t, json!({"place": "release", "page": "names"}));
-    t.frames(3);
-    enter(&mut t, "Family name", "Harbor");
-    enter(&mut t, "Name of Medium", "Book");
-    let font = t.app.session.font().unwrap();
-    assert_eq!((font.family_name.as_str(), font.instances[0].name.as_str()), ("Harbor", "Book"));
-    page(&mut t, "credits");
-    enter(&mut t, "Version", "1.25");
-    enter(&mut t, "Designer", "Ada Example");
-    enter(&mut t, "Copyright", "Copyright 2026 Ada Example");
-    click(&mut t, "Use the SIL Open Font License");
-    let value = |t: &TestApp, key: &str| t.app.session.font().unwrap().info.properties.value(key).unwrap_or_default().to_string();
-    let font = t.app.session.font().unwrap();
-    assert_eq!((font.version_major, font.version_minor), (1, 250));
-    assert_eq!(value(&t, "designers"), "Ada Example");
-    assert!(value(&t, "licenseURL").starts_with("https://"));
-    click(&mut t, "Next version");
-    assert_eq!(t.app.session.font().unwrap().version_minor, 251);
-    let id = element(&mut t, "Designer");
-    t.ok("ui.click", json!({"element": id}));
-    t.frames(3);
-    t.ok("ui.key", json!({"key": "Backspace"}));
-    t.ok("ui.key", json!({"key": "Return"}));
-    t.frames(3);
-    assert_eq!(value(&t, "designers"), "");
-}
-
-#[test]
-fn a_font_without_styles_gets_one_for_each_drawing() {
-    let mut t = started();
-    t.app
-        .session
-        .edit("no styles", |font| {
-            Arc::make_mut(&mut font.instances).clear();
-            Ok(())
-        })
-        .unwrap();
-    page(&mut t, "names");
-    click(&mut t, "Add a style for each drawn weight");
-    assert_eq!(t.app.session.font().unwrap().instances.len(), 2);
-}
-
-#[test]
-fn typed_lines_go_to_every_weight_and_every_kind_of_program_as_one_step() {
-    let mut t = started();
-    page(&mut t, "lines");
-    let before = steps(&t);
-    enter(&mut t, "Above", "930");
-    let font = t.app.session.font().unwrap();
-    let texts: Vec<String> = font.masters.iter().map(|m| format!("{:?} {:?}", m.params.get("typoAscender"), m.params.get("hheaAscender"))).collect();
-    assert!(texts.iter().all(|t| t.matches("930").count() == 2), "{texts:?}");
-    assert_eq!((font.masters.len(), steps(&t)), (2, before + 1));
-    t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
-    assert!(t.app.session.font().unwrap().masters.iter().all(|m| m.params.get("hheaAscender").is_none()));
-}
-
-#[test]
-fn letters_that_windows_cuts_off_get_room() {
-    let mut t = started();
-    t.app.session.execute("path.addRectangle", &json!({"glyph": "H", "x": 80, "y": 0, "width": 100, "height": 1900})).unwrap();
-    page(&mut t, "lines");
-    wait(&mut t, "Make room for every glyph");
-    click(&mut t, "Make room for every glyph");
-    let font = t.app.session.font().unwrap();
-    assert!(font.masters.iter().all(|m| format!("{:?}", m.params.get("winAscent")).contains("1900")));
 }
 
 /// The check at a style leaves its files out and brings them back; the variable font stays.

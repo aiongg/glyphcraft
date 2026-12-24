@@ -161,7 +161,7 @@ impl<'a> Row<'a> {
     pub fn show(self, ui: &mut Ui) -> (Response, Option<RowTurn>) {
         let look = Look::of(ui);
         let given = ui.allocate_space(vec2(ui.available_width(), part::row())).1;
-        let rect = if self.plain { given } else { given.expand2(vec2(part::SIDE, 0.0)) };
+        let rect = if self.plain { given } else { over_margins(ui, given) };
         let id = ui.scope_id().with(self.id);
         let response = pressable(ui, rect, id, self.name, (self.on, self.off, self.grip));
         let over = !self.off && ui.rect_contains_pointer(rect);
@@ -235,6 +235,12 @@ impl<'a> Row<'a> {
     }
 }
 
+/// `given` over the margins of the panel. In a list that stands outside of a section `given` has them in it already.
+fn over_margins(ui: &Ui, given: Rect) -> Rect {
+    let over = given.expand2(vec2(part::SIDE, 0.0));
+    if over.left() < ui.clip_rect().left() - 0.5 { given } else { over }
+}
+
 /// Whether the icons of the row `id` stay although the pointer is not on it: it went from there to the menu one of them
 /// opened, which would close without its icon.
 fn stays(ui: &Ui, id: Id) -> bool {
@@ -274,6 +280,7 @@ fn pressed(ui: &Ui, response: &Response) -> Option<RowTurn> {
 pub fn over_list(ui: &mut Ui, left: &str, right: &str) {
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), part::over_list())).1;
+    let rect = over_margins(ui, rect).shrink2(vec2(part::SIDE, 0.0));
     let face = font(part::OVER_LIST);
     let end = if right.is_empty() {
         rect.right()
@@ -319,6 +326,8 @@ pub enum LayerTurn {
     Rename(String),
     /// The renaming ends and the name stays.
     RenameEnd,
+    /// The icon with this id was pressed, or this row of its menu.
+    Icon(&'static str),
 }
 
 /// A row of the tree of layers.
@@ -329,6 +338,7 @@ pub struct LayerRow<'a> {
     fold: Option<bool>,
     eye: Option<(bool, &'a str)>,
     thumb: Option<Paint<'a>>,
+    icons: Vec<HeadIcon<'a>>,
     value: &'a str,
     export: Option<(bool, &'a str)>,
     lock: Option<(bool, &'a str)>,
@@ -350,6 +360,7 @@ impl<'a> LayerRow<'a> {
             fold: None,
             eye: None,
             thumb: None,
+            icons: Vec::new(),
             value: "",
             export: None,
             lock: None,
@@ -382,6 +393,12 @@ impl<'a> LayerRow<'a> {
     #[must_use]
     pub fn thumb(self, paint: Paint<'a>) -> Self {
         LayerRow { thumb: Some(paint), ..self }
+    }
+
+    /// Icons after the name, which show while the pointer is on the row or the row is selected.
+    #[must_use]
+    pub fn icons(self, icons: Vec<HeadIcon<'a>>) -> Self {
+        LayerRow { icons, ..self }
     }
 
     /// Quiet words after the name, such as its location or its opacity.
@@ -435,10 +452,13 @@ impl<'a> LayerRow<'a> {
         self.show_in(&mut child, rect)
     }
 
-    fn show_in(&self, ui: &mut Ui, rect: Rect) -> (Response, Option<LayerTurn>) {
+    fn show_in(mut self, ui: &mut Ui, rect: Rect) -> (Response, Option<LayerTurn>) {
         let look = Look::of(ui);
         let response = pressable(ui, rect, ui.scope_id().with("layer"), self.name, (self.on, false, !self.renaming));
         let over = ui.rect_contains_pointer(rect);
+        if over && !self.icons.is_empty() {
+            ui.data_mut(|d| d.insert_temp(last_row(), response.id));
+        }
         if self.on || over || self.drop == Some(Edge::Into) {
             let ground = if self.on || self.drop == Some(Edge::Into) { look.soft } else { look.hover };
             ui.painter().rect_filled(rect, 0.0, ground);
@@ -506,6 +526,12 @@ impl<'a> LayerRow<'a> {
         }
         if !self.value.is_empty() {
             right = say(ui, pos2(right - part::XS, middle), Align2::RIGHT_CENTER, self.value, font(part::TEXT), look.quiet).left() - part::S;
+        }
+        let shows = !self.renaming && (self.on || over || (!self.icons.is_empty() && stays(ui, response.id)));
+        for icon in std::mem::take(&mut self.icons).into_iter().rev().filter(|_| shows) {
+            if let Some(id) = icon.show(ui, end(&mut right, middle)) {
+                turn = Some(LayerTurn::Icon(id));
+            }
         }
 
         let name = Rect::from_min_max(pos2(left, rect.top()), pos2(right.max(left), rect.bottom()));
@@ -695,9 +721,12 @@ impl<'a> Strip<'a> {
 /// What an empty list says: what one can put there.
 pub fn empty(ui: &mut Ui, words: &str) {
     let look = Look::of(ui);
-    let wide = ui.available_width();
-    let laid = ui.painter().layout(words.to_string(), font(part::TEXT), look.quiet, wide);
-    let rect = ui.allocate_space(vec2(wide, laid.size().y.max(part::row()))).1;
+    let line = Rect::from_min_size(ui.available_rect_before_wrap().min, vec2(ui.available_width(), part::row()));
+    let line = over_margins(ui, line).shrink2(vec2(part::SIDE, 0.0));
+    let laid = ui.painter().layout(words.to_string(), font(part::TEXT), look.quiet, line.width());
+    let high = laid.size().y.max(part::row());
+    ui.allocate_space(vec2(ui.available_width(), high));
+    let rect = Rect::from_min_size(line.min, vec2(line.width(), high));
     ui.painter().galley(Align2::LEFT_CENTER.anchor_size(rect.left_center(), laid.size()).min, laid, look.quiet);
 }
 
