@@ -2207,6 +2207,7 @@ impl Place for Edit {
     fn settle(&mut self) {
         self.pressed = None;
         self.styles.settle();
+        self.panels.properties.settle();
         for tool in &mut self.tools {
             tool.settle();
         }
