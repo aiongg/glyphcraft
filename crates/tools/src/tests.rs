@@ -146,6 +146,36 @@ fn a_node_beats_a_segment_and_a_segment_click_selects_its_ends() {
     assert_eq!(h.selection, points(&[(0, 0)]));
 }
 
+/// A click with the pen on an outline adds a point there, also beside a handle or an anchor. On a point it opens the path,
+/// beside the outline it begins one, and a path being drawn goes on over the outline.
+#[test]
+fn a_pen_click_on_an_outline_adds_a_point() {
+    let mut layer = test_layer();
+    layer.anchors.push(Anchor::new("side", 100.0, 50.0));
+    let press = |x: f64, y: f64| {
+        let mut h = Harness::new(layer.clone());
+        h.click(&mut crate::draw::DrawTool::default(), x, y, NONE);
+        let run = h.actions.iter().find_map(|a| if let Action::Run { invocation } = a { Some(invocation.clone()) } else { None });
+        (run.map(|i| (i.id, i.params["segment"].clone(), i.params["near"].clone())), h.previews().len())
+    };
+    let added = |segment: Value, near: Value| (Some(("path.insertNode".into(), segment, near)), 0);
+    assert_eq!(press(50.0, 1.0), added(json!([0, 1]), json!([50.0, 1.0])), "a straight side");
+    assert_eq!(press(1.0, 50.0), added(json!([0, 0]), json!([1.0, 50.0])), "the side that closes the path");
+    assert_eq!(press(450.0, 0.0), added(json!([2, 1]), json!([450.0, 0.0])), "an open path");
+    assert_eq!(press(100.0, 52.0), added(json!([0, 2]), json!([100.0, 52.0])), "an anchor on it");
+    assert_eq!(press(100.0, 100.0).0.unwrap().0, "command.batch", "a point opens the path");
+    let (run, previews) = press(50.0, 50.0);
+    assert!(run.is_none() && previews > 0, "inside it a path begins");
+
+    let mut h = Harness::new(layer.clone());
+    let mut pen = crate::draw::DrawTool::default();
+    h.click(&mut pen, 50.0, 50.0, NONE);
+    h.layer.shapes.push(Shape::Path(Path::new(false, vec![on(50.0, 50.0)])));
+    h.click(&mut pen, 50.0, 0.0, NONE);
+    assert_eq!(h.count(|a| matches!(a, Action::Run { .. })), 0, "a path being drawn goes on");
+    assert_eq!(h.count(|a| matches!(a, Action::Commit)), 2);
+}
+
 #[test]
 fn shift_click_toggles() {
     let mut h = Harness::new(test_layer());
