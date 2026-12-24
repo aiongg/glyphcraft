@@ -67,13 +67,14 @@ impl Key {
     }
 }
 
-/// One glyph's kept reports.
+/// One glyph's kept reports. The caches of runs that follow each other share those of unchanged layers: in a large font
+/// they take gigabytes.
 #[derive(Debug)]
 struct Entry {
     /// The glyph first, then every glyph its components reach, as the run saw them.
     deps: Vec<(String, Option<Arc<Glyph>>)>,
     /// By layer id, in the order the run examined them.
-    reports: Vec<(String, LayerReport)>,
+    reports: Vec<(String, Arc<LayerReport>)>,
 }
 
 /// The layer reports of one run, by glyph name.
@@ -120,7 +121,7 @@ fn unchanged(font: &Font, deps: &[(String, Option<Arc<Glyph>>)]) -> bool {
 impl LayerCache {
     /// The kept reports of `glyph`'s layers, when nothing the glyph's layer checks read has
     /// changed. The caller has checked the key ([`LayerCache::key_matches`]).
-    pub(crate) fn reports(&self, ctx: &AuditContext<'_>, glyph: &Glyph) -> Option<&[(String, LayerReport)]> {
+    pub(crate) fn reports(&self, ctx: &AuditContext<'_>, glyph: &Glyph) -> Option<&[(String, Arc<LayerReport>)]> {
         let entry = self.glyphs.get(&glyph.name)?;
         unchanged(ctx.font, &entry.deps).then_some(entry.reports.as_slice())
     }
@@ -138,12 +139,12 @@ impl LayerCache {
     }
 
     /// Records one layer's report.
-    pub(crate) fn record(&mut self, font: &Font, glyph: &Arc<Glyph>, layer: &str, report: &LayerReport) {
+    pub(crate) fn record(&mut self, font: &Font, glyph: &Arc<Glyph>, layer: &str, report: &Arc<LayerReport>) {
         if let Some(entry) = self.glyphs.get_mut(&glyph.name) {
-            entry.reports.push((layer.to_string(), report.clone()));
+            entry.reports.push((layer.to_string(), Arc::clone(report)));
             return;
         }
         let Some(deps) = dependencies(font, glyph) else { return };
-        self.glyphs.insert(glyph.name.clone(), Entry { deps, reports: vec![(layer.to_string(), report.clone())] });
+        self.glyphs.insert(glyph.name.clone(), Entry { deps, reports: vec![(layer.to_string(), Arc::clone(report))] });
     }
 }
