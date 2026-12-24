@@ -51,7 +51,7 @@ impl Weights {
     /// The letters of the word. The held letter is one of them: one chosen in the list stands in for the last one held.
     pub(super) fn word(&mut self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
         let held = Arc::clone(&cx.focus.glyph);
-        let mut names = cx.view.doc.letters(&self.text);
+        let mut names = cx.view.doc.letters(&self.shown_word(cx));
         if names.is_empty() {
             return vec![held];
         }

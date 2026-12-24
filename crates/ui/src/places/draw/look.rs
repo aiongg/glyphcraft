@@ -18,6 +18,7 @@ pub fn tokens(from: &Tokens, look: &Look) -> Tokens {
     t.metric_line = look.hair.gamma_multiply(from.guide_opacity);
     t.metric_name = look.quiet.gamma_multiply(from.guide_opacity);
     t.label_size = size::CAPTION;
+    t.metric_name_inset = super::rules::BAND;
     t.source_outline = look.pale;
     t.outline_width = 1.25;
     t.handle_line = look.dot;

@@ -115,6 +115,45 @@ fn the_choice_of_the_words_opens_the_lists_and_is_kept() {
     assert_eq!(crate::places::Place::save(&space)["words"], "pl", "what cannot be read is left alone");
 }
 
+#[test]
+fn my_text_is_mine_only_once_it_is_typed() {
+    use crate::places::Place;
+    let mut space = super::Space::default();
+    assert_eq!(space.save()["own"], json!(null), "a word of the font is not saved as typed");
+    for (saved, own) in [
+        (json!("noh"), json!("noh")),
+        (json!(7), json!("noh")),
+        (json!("hamburgefonstiv"), json!(null)),
+        (json!(""), json!("")),
+        (json!(null), json!(null)),
+    ] {
+        space.restore(&json!({"own": saved}));
+        assert_eq!(space.save()["own"], own, "{saved}");
+    }
+}
+
+#[test]
+fn a_first_text_that_goes_into_the_font_and_out_again_is_still_not_typed() {
+    let mut t = started();
+    press(&mut t, "My text");
+    keep(&mut t, "In this font");
+    assert_eq!(kept(&t, "space.texts"), json!({"own": "hno"}), "the drawn letters");
+    keep(&mut t, "On this computer");
+    // It still follows the font: n is empty now.
+    t.app
+        .session
+        .edit("empty n", |font| {
+            for layer in &mut font.glyph_mut("n")?.layers {
+                layer.shapes.clear();
+            }
+            Ok(())
+        })
+        .unwrap();
+    t.frames(3);
+    keep(&mut t, "In this font");
+    assert_eq!(kept(&t, "space.texts"), json!({"own": "ho"}));
+}
+
 /// Types `text` over my text and leaves the field.
 fn write(t: &mut TestApp, text: &str) {
     let all = t.ok("ui.elements", json!({"limit": 1000}));

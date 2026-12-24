@@ -2,10 +2,12 @@
 //! place uses, and the words that hold what one looks at.
 //!
 //! A place keeps one [`Words`], draws [`Words::picker`] in its options, asks [`Words::holding`] for a letter or a pair
-//! and [`Words::text`] for words to read, and saves [`Words::choice`].
+//! and [`Words::text`] for words to read, and saves [`Words::choice`]. Where a person can type a text of their own,
+//! [`Words::first`] stands until they do.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use craft::ui::contract::Entry;
 use craft::ui::runtime::commands::CommandRef;
@@ -13,11 +15,12 @@ use craft::ui::runtime::env::Env;
 use egui::Ui;
 use glyphcraft_engine::settings::UserSettings;
 use glyphcraft_engine::word_lists::{WordList, lists};
-use serde_json::json;
+use glyphcraft_model::Font;
+use serde_json::{Value, json};
 
-use super::doc::Doc;
+use super::doc::{Doc, MAX_TEXT};
 use super::order::Order;
-use super::scripts::{plain_beside, script_of};
+use super::scripts::{is_drawn, main_of, plain_beside, plain_script_of, script_of};
 use crate::places::{PlaceCx, kit};
 
 /// The choice that takes the words from the languages the font can set.
@@ -35,6 +38,13 @@ const LOOKED_AT: usize = 400;
 const MAX_LETTERS: usize = 8;
 /// Longest id of a list taken from a saved window.
 const MAX_ID: usize = 64;
+/// The different letters a word needs at least to be the first text, and the most characters it has.
+const VARIED: usize = 5;
+const LONGEST: usize = 15;
+/// How many letters are the first text when no word is.
+const LETTERS: usize = 8;
+/// A text that saved windows can hold although nobody typed it.
+const NOT_TYPED: &str = "hamburgefonstiv";
 /// The width of the picker, in points.
 pub const PICKER: f32 = 190.0;
 
@@ -64,6 +74,16 @@ struct Read {
     others: Vec<usize>,
 }
 
+/// The text a font is shown with until the person types one.
+struct First {
+    document: u64,
+    font: Arc<Font>,
+    languages: Option<Vec<String>>,
+    text: String,
+    /// It is a word of a list, not a row of letters.
+    word: bool,
+}
+
 /// Which words a place shows, and the last ones it asked for.
 #[derive(Default)]
 pub struct Words {
@@ -71,6 +91,7 @@ pub struct Words {
     read: Option<Read>,
     found: HashMap<String, Rc<Vec<String>>>,
     text: Option<Rc<Vec<String>>>,
+    first: Option<First>,
 }
 
 /// Whether the font has every letter of `word`.
@@ -204,6 +225,52 @@ impl Words {
         text
     }
 
+    /// The text that stands where the person has typed none: a word in the main script of the font, whose letters are all
+    /// drawn, with as many different ones as a word of its languages has. Without such a word it is the first drawn
+    /// letters of the script. While nothing is drawn every letter of the font counts. A word stays as long as its letters
+    /// are drawn, and nothing changes while a change is open.
+    pub fn first(&mut self, cx: &PlaceCx<'_>) -> String {
+        self.to_begin(cx.app.session.settings(), &cx.view.doc, cx.languages.now(), cx.changing())
+    }
+
+    fn to_begin(&mut self, settings: &UserSettings, doc: &Doc, languages: Option<&[String]>, changing: bool) -> String {
+        if let Some(first) = self.first.as_mut().filter(|f| f.document == doc.id && f.languages.as_deref() == languages) {
+            let drawn = |c: char| doc.letter(c).and_then(|name| doc.font.glyph(name)).is_some_and(|g| is_drawn(g));
+            if changing || Arc::ptr_eq(&first.font, &doc.font) {
+                return first.text.clone();
+            }
+            if first.word && first.text.chars().all(drawn) {
+                first.font = Arc::clone(&doc.font);
+                return first.text.clone();
+            }
+        }
+        self.refresh(settings, doc, languages);
+        let word = self.most_varied(doc);
+        let first = First {
+            document: doc.id,
+            font: Arc::clone(&doc.font),
+            languages: languages.map(<[String]>::to_vec),
+            word: word.is_some(),
+            text: word.unwrap_or_else(|| first_letters(doc)),
+        };
+        self.first.insert(first).text.clone()
+    }
+
+    /// The word with most different letters among those of the main script that are drawn; of several the shortest.
+    fn most_varied(&self, doc: &Doc) -> Option<String> {
+        let read = self.read.as_ref()?;
+        let main = main_of(&doc.font)?;
+        let letters = shown(doc);
+        let find = |places: &[usize]| {
+            let words = places.iter().filter_map(|at| read.lists.get(*at)).flat_map(|list| &list.words);
+            let some = words.filter(|word| word.chars().count() <= LONGEST && word.chars().all(|c| letters.contains(&c)));
+            let some = some.map(|word| (word.chars().flat_map(char::to_lowercase).collect::<HashSet<char>>().len(), word));
+            let some = some.filter(|(varied, word)| *varied >= VARIED && word.chars().find_map(script_of) == Some(main));
+            some.min_by_key(|(varied, word)| (std::cmp::Reverse(*varied), word.chars().count(), *word)).map(|(_, word)| word.clone())
+        };
+        find(&read.automatic).or_else(|| find(&read.others))
+    }
+
     /// The choice of the list, [`PICKER`] points wide: Automatic, the languages, the person's own lists, and the way to
     /// where one edits them. Returns whether another list was chosen.
     pub fn picker(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) -> bool {
@@ -237,6 +304,37 @@ impl Words {
         }
         self.choose(&picked);
         picked != now
+    }
+}
+
+/// The characters that are drawn, or all of the font while none is.
+fn shown(doc: &Doc) -> HashSet<char> {
+    let of = |every: bool| -> HashSet<char> {
+        let glyphs = doc.font.glyphs.iter().filter(|g| every || is_drawn(g));
+        glyphs.flat_map(|g| g.unicodes.iter().filter_map(|u| char::from_u32(*u))).collect()
+    };
+    let drawn = of(false);
+    if drawn.is_empty() { of(true) } else { drawn }
+}
+
+/// The first letters of the main script that are drawn, in the order of Glyphs: small ones where there are some. A font
+/// without letters gives its first signs.
+fn first_letters(doc: &Doc) -> String {
+    let (main, shown) = (main_of(&doc.font), shown(doc));
+    // A stroke begins the name of a glyph in a text.
+    let of_main = |c: &char| *c != '/' && !c.is_whitespace() && !c.is_control() && shown.contains(c) && plain_script_of(*c) == main;
+    let all: Vec<char> = doc.order.entries.iter().filter_map(|e| e.code.and_then(char::from_u32)).filter(of_main).collect();
+    let small: String = all.iter().filter(|c| !c.is_uppercase()).take(LETTERS).collect();
+    if small.is_empty() { all.iter().take(LETTERS).collect() } else { small }
+}
+
+/// The text a person typed, from the state a place saved: `Some(None)` when they typed none, `None` when the state does
+/// not say.
+pub fn typed(saved: Option<&Value>) -> Option<Option<String>> {
+    match saved? {
+        Value::Null => Some(None),
+        Value::String(text) => Some(Some(text.chars().take(MAX_TEXT).collect()).filter(|text: &String| text != NOT_TYPED)),
+        _ => None,
     }
 }
 

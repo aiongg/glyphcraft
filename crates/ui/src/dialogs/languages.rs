@@ -137,8 +137,8 @@ pub fn section(ui: &mut Ui, model: &LanguagesModel, sent: &mut Vec<Msg>) {
     Text::new(words.note.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
     let kept = ui.scope_id().with("found languages");
     let mut found = ui.ctx().data(|data| data.get_temp::<Found>(kept)).unwrap_or_default();
-    let field = TextField::search(words.search.clone(), Bind::given(found.typed.clone())).show(ui);
-    let typed: String = field.events.value().map_or_else(|| found.typed.clone(), |t| t.chars().take(MAX_SEARCH).collect());
+    let mut typed = found.typed.clone();
+    let _ = TextField::search(words.search.clone(), Bind::bound(&mut typed)).limit(MAX_SEARCH).show(ui);
     found.refresh(&model.languages, &typed);
     let places = Arc::clone(&found.places);
     ui.ctx().data_mut(|data| data.insert_temp(kept, found));

@@ -19,7 +19,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use craft::behavior::{IconId, Selection, keyed};
+use craft::behavior::{Selection, keyed};
 use craft::ui::buttons::Button;
 use craft::ui::choice::Segmented;
 use craft::ui::contract::{
@@ -39,6 +39,7 @@ use serde_json::{Value, json};
 use super::{baseline, scale_for, stroke_glyph};
 use crate::app::Msg;
 use crate::app::models::kerning_tools::GroupsEditorModel;
+use crate::icons;
 use crate::panels::font_view::cells;
 use crate::shell::kerning_tools::{EditorSide, GroupsView, MAX_DIFFERENCE};
 
@@ -218,7 +219,7 @@ fn members(ui: &mut Ui, words: &GroupsEditorWords, model: &GroupsEditorModel, se
                 .empty(words.no_members.clone())
                 .takes_drop(DropKind::new::<GlyphDrag>(DropPlace::Between, |_, _| true))
                 .show_items(ui, &source, &mut |name, _| {
-                    ListRow::new(name.clone()).trailing_part(REMOVE, TrailingFace::Icon(IconId::new("minus").into()), words.remove.clone())
+                    ListRow::new(name.clone()).trailing_part(REMOVE, TrailingFace::Icon(icons::id("minus").into()), words.remove.clone())
                 });
             for event in &out.events {
                 if let CollectionEvent::Item(name, RowEvent::Trailing { part, .. }) = event

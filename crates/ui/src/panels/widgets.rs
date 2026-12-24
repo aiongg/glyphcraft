@@ -6,8 +6,8 @@
 //! The Info box, the Palette sections, the Font View inspector and Font Info use these instead of building their own
 //! fields. Every palette panel draws its body through [`scrolling`].
 
-use craft::behavior::{Anchor9, IconId};
-use craft::ui::buttons::IconButton;
+use crate::icons;
+use craft::behavior::Anchor9;
 use craft::ui::contract::{Bind, PlainData, Props as _, Scroll, Show as _, ShowContainer as _};
 use craft::ui::form::Field;
 use craft::ui::layout_components::{Row, Stack};
@@ -221,7 +221,7 @@ pub fn key_or_number(ui: &mut Ui, label: Label, metric: &KeyedNumber, read_only:
             }
             if metric.state == KeyState::OutOfSync && !read_only {
                 let update_label = format!("{} {}", words.update_key.as_str(), label.as_str());
-                out.update = IconButton::new(IconId::new("refresh")).label(update_label).tooltip(words.update_key.clone()).show(ui).clicked();
+                out.update = icons::button("refresh").label(update_label).tooltip(words.update_key.clone()).show(ui).clicked();
             }
         })
     });

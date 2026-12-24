@@ -16,8 +16,6 @@
 //! with rules `{property, op, value}`. Each change makes a new tree; the engine checks the rules themselves when the
 //! command runs. Over the control channel the whole tree is set with `ui.dialog.set`.
 
-use craft::behavior::IconId;
-use craft::ui::buttons::IconButton;
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _};
 use craft::ui::display::Text;
 use craft::ui::layout_components::{Row, Stack};
@@ -30,6 +28,7 @@ use glyphcraft_glyphquery::{MAX_GROUP_DEPTH, MAX_RULES};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Custom, Field, format_number};
+use crate::icons;
 
 craft::ui::words! {
     /// The words of the rule rows.
@@ -368,7 +367,7 @@ fn popup(ui: &mut Ui, label: &Label, salt: (&str, &[usize], &str), list: &[(&'st
 }
 
 fn button(ui: &mut Ui, icon: &'static str, label: &Label, salt: (&str, &[usize], &str)) -> Option<craft::keymap::Mods> {
-    let out = IconButton::new(IconId::new(icon)).label(label.clone()).tooltip(label.clone()).id_salt(salt).show(ui);
+    let out = icons::button(icon).label(label.clone()).tooltip(label.clone()).id_salt(salt).show(ui);
     out.clicked().then_some(out.mods)
 }
 

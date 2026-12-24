@@ -12,11 +12,14 @@ use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Font;
 use glyphcraft_geom::Point;
-use glyphcraft_tools::{Action, Context, Modifiers, Output, PointerEvent, PointerKind, Selection, ToolSettings, Toolbox, View, ViewChange};
+use glyphcraft_tools::{
+    Action, Context, Hit, Modifiers, Output, PointerEvent, PointerKind, Rulers, Selection, ToolSettings, Toolbox, View, ViewChange, guide_drag,
+    hit_test_with_corners,
+};
 use serde_json::Value;
 
 use super::tokens::ToolTokens;
-use super::{ToolInput, scene};
+use super::{Over, ToolInput, scene};
 use crate::app::{GlyphCraftApp, Msg, Preview};
 use crate::canvas::camera::Camera;
 use crate::shell::view::ZOOM_RANGE;
@@ -51,10 +54,30 @@ fn settings(session: &Session, font: &Font, app: &GlyphCraftApp) -> ToolSettings
         tunni_lines: app.overlays.switches.tunni_lines,
         curve_tension,
         tt_direction: app.view.hinting.instructor.direction,
+        rulers: rulers(app),
         ..ToolSettings::default()
     }
     .with_font(font)
     .with_drag_aids(|id| session.settings().get(id).ok())
+}
+
+/// The inner edges of the rulers Draw has at two sides of the canvas; the window with panels has none.
+fn rulers(app: &GlyphCraftApp) -> Option<Rulers> {
+    let edge = app.view.canvas.rect.min + egui::Vec2::splat(crate::places::draw::RULER);
+    (app.places.is_some() && edge.is_finite()).then(|| Rulers { left: f64::from(edge.x), top: f64::from(edge.y) })
+}
+
+/// What a Select tool has at `pos` (font units).
+fn over(toolbox: &Toolbox, cx: &Context<'_>, pos: Point) -> Over {
+    if !matches!(toolbox.active_id(), "select" | glyphcraft_tools::all_layers::ID) {
+        return Over::Nothing;
+    }
+    let Some(found) = hit_test_with_corners(cx.scene, &cx.view, pos, cx.settings.hit_tolerance) else { return Over::Nothing };
+    match found.hit {
+        Hit::Guide { guide } => guide_drag::guide(cx.scene, guide).map_or(Over::Nothing, |g| Over::Guide { angle: g.angle, locked: found.locked }),
+        Hit::Node { .. } | Hit::Handle { .. } | Hit::Anchor { .. } | Hit::Component { .. } if !(found.locked || cx.scene.locked) => Over::Thing,
+        _ => Over::Nothing,
+    }
 }
 
 /// Runs `f` with the toolbox and the context of the edited glyph.
@@ -201,7 +224,15 @@ pub fn input(app: &mut GlyphCraftApp, input: ToolInput) -> Vec<String> {
             if let Some(errors) = crate::canvas::hinting::badges::pointer(app, &ev) {
                 return errors;
             }
-            with_tool(app, |toolbox, cx| toolbox.pointer(cx, &ev))
+            let looks = matches!(ev.kind, PointerKind::Move | PointerKind::Down);
+            let done = with_tool(app, |toolbox, cx| {
+                let out = toolbox.pointer(cx, &ev);
+                (out, looks.then(|| over(toolbox, cx, ev.pos)))
+            });
+            done.map(|(out, now)| {
+                app.tools.over = now.unwrap_or(app.tools.over);
+                out
+            })
         }
         ToolInput::Modifiers(mods) => {
             if app.tools.mods == mods {

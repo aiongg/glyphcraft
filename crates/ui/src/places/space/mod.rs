@@ -28,7 +28,7 @@ use super::shared::letters::Letters;
 use super::shared::line::Side;
 use super::shared::mine::{CHOICE, Shelf, Texts};
 use super::shared::store::View;
-use super::shared::words::{PICKER, Words};
+use super::shared::words::{PICKER, Words, typed};
 use super::tokens::gap;
 use super::{Place, PlaceCx, PlaceDef, Press};
 
@@ -88,8 +88,7 @@ const RUN: f64 = 0.7;
 /// The sizes of the letters, in points per em.
 const SIZES: std::ops::RangeInclusive<f32> = 160.0..=1600.0;
 
-/// My text at first, and its key among the texts a font keeps.
-const FIRST: &str = "hamburgefonstiv";
+/// The key of my text among the texts a font keeps.
 const OWN: &str = "own";
 
 /// What the letter stands in.
@@ -128,8 +127,9 @@ pub enum Typing {
 /// The state of one instance of Space.
 pub struct Space {
     pub text: Text,
-    /// My text on this computer, the texts the font keeps, and which letter of the one that shows is held.
-    pub own: String,
+    /// My text on this computer once I typed one, the texts the font keeps, and which letter of the one that shows is
+    /// held.
+    pub own: Option<String>,
     texts: Texts,
     pub at: usize,
     pub size: f32,
@@ -163,7 +163,7 @@ impl Default for Space {
     fn default() -> Self {
         Space {
             text: Text::Control,
-            own: FIRST.into(),
+            own: None,
             texts: Texts::new("space.texts", super::shared::doc::MAX_TEXT),
             at: 0,
             size: 300.0,
@@ -202,9 +202,9 @@ fn side_of(letter: &super::shared::store::Drawn, side: Side) -> f64 {
 }
 
 impl Space {
-    /// My text: the font's own, else this computer's.
-    fn my_text(&mut self, font: &Font) -> String {
-        self.texts.get(font, OWN).unwrap_or_else(|| self.own.clone())
+    /// My text: the font's own, else this computer's, else a word the font has.
+    fn my_text(&mut self, cx: &PlaceCx<'_>) -> String {
+        self.texts.get(&cx.view.doc.font, OWN).or_else(|| self.own.clone()).unwrap_or_else(|| self.words.first(cx))
     }
 
     fn links(&mut self, cx: &PlaceCx<'_>) -> Rc<Links> {
@@ -402,12 +402,12 @@ impl Place for Space {
             let rect = egui::Rect::from_center_size(ui.max_rect().center(), egui::vec2(0.0, 28.0));
             let rect = egui::Rect::from_min_size(egui::pos2(ui.cursor().left(), rect.top()), egui::vec2(width, 28.0));
             let font = Arc::clone(&cx.view.doc.font);
-            let before = self.my_text(&font);
+            let before = self.my_text(cx);
             let mut own = before.clone();
-            let typed = kit::find(ui, rect, cx.slot.with("own text"), words.text.as_str(), &mut own, false);
+            let field = kit::find(ui, rect, cx.slot.with("own text"), words.text.as_str(), &mut own, false);
             ui.allocate_space(egui::vec2(width, 28.0));
             if own == before {
-                if !typed.has_focus {
+                if !field.has_focus {
                     self.texts.rest(cx);
                 }
             } else if self.texts.shelf(&font, OWN) == Shelf::Font {
@@ -415,16 +415,17 @@ impl Place for Space {
                     self.finish(cx);
                 }
                 // The same text on this computer goes along.
-                if self.own == before {
-                    self.own.clone_from(&own);
+                if self.own.as_ref() == Some(&before) {
+                    self.own = Some(own.clone());
                 }
                 self.texts.typed(cx, OWN, &own, words.own.as_str());
             } else {
-                self.own.clone_from(&own);
+                self.own = Some(own.clone());
             }
-            let mine = self.own != FIRST;
+            let mine = self.own.is_some();
             if let Some(own) = self.texts.choice(ui, cx, OWN, &own, mine) {
-                self.own = own;
+                let first = self.words.first(cx);
+                self.own = Some(own).filter(|own| *own != first);
             }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -569,8 +570,8 @@ impl Place for Space {
             Some("margin") => Text::Margin,
             _ => Text::Control,
         };
-        if let Some(own) = state.get("own").and_then(Value::as_str) {
-            self.own = own.chars().take(super::shared::doc::MAX_TEXT).collect();
+        if let Some(own) = typed(state.get("own")) {
+            self.own = own;
         }
         if let Some(list) = state.get("words").and_then(Value::as_str) {
             self.words.choose(list);

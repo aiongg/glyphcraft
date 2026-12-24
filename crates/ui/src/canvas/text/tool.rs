@@ -6,7 +6,7 @@
 //! [`super::input`]. Home and End with Cmd or Alt are claimed too: off macOS they are spacing and kerning keys, which
 //! act at the text cursor.
 
-use craft::behavior::{CancelReason, PointerButton};
+use craft::behavior::{CancelReason, Cursor, CursorIcon, PointerButton};
 use craft::keymap::{Chord, Key, Mods};
 use craft::ui::canvas::{CanvasTool, ToolAction, ToolClaims, ToolContext, ToolKey, ToolPath, ToolPointer};
 use craft::ui::primitives::Draw;
@@ -76,6 +76,10 @@ impl CanvasTool for TextTool {
         // The cursor and the selection are canvas layers (`super::paint`).
     }
 
+    fn cursor(&self, cx: &ToolContext<'_>) -> Cursor {
+        self.bridge.cursor(cx)
+    }
+
     fn takes(&self, button: PointerButton, _mods: Mods) -> bool {
         button == PointerButton::Primary
     }
@@ -92,5 +96,13 @@ impl ActiveTool for TextTool {
 
     fn set_camera(&mut self, camera: Camera) {
         self.bridge.set_camera(camera);
+    }
+
+    fn set_cursor(&mut self, cursor: CursorIcon) {
+        self.bridge.set_cursor(cursor);
+    }
+
+    fn set_button_down(&mut self, down: bool) {
+        self.bridge.set_button_down(down);
     }
 }

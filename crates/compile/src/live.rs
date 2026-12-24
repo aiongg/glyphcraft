@@ -13,11 +13,14 @@
 //! The place asked for may be another than the base's ([`LiveBase::serves`]): another master, an instance
 //! or any location on the axes, where the small font is interpolated.
 //!
+//! Files the feature code includes are the caller's to read ([`Included`]): a base goes with their state.
+//!
 //! Every doubt is answered with a full build: `accepts` says no and `font_for` gives `None` where the new font could be
 //! written differently. What a base cannot follow at all, so that every edit of a glyph or of the kerning takes a build:
-//! code with tokens, which read the drawings, code that includes files, contextual marks and optical bounds, the glyph
-//! lists of the export parameters, and the source filters that change drawings.
+//! code with tokens, which read the drawings, contextual marks and optical bounds, the glyph lists of the export
+//! parameters, and the source filters that change drawings.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -25,6 +28,7 @@ use glyphcraft_fea::{FeatureKey, GeneratedLookups, GeneratedRules, GlyphId16, Lo
 use glyphcraft_features::marks::{MarkLimits, MarkRequest};
 use glyphcraft_features::per_master::{MasterCode, master_code};
 use glyphcraft_features::{FEATURE_WRITERS_KEY, KernRequest, MarkSpacing};
+use glyphcraft_interp::doc_rules::{DocRules, document_rules, swaps_at};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{
     Component, Font, Glyph, GlyphTable, Instance, KernFirst, KernTable, Kerning, Layer, MasterKerning, Params, ResolvedGlyph, Shape, Target,
@@ -50,17 +54,30 @@ pub enum LivePlace {
     Location(Vec<f64>),
 }
 
+/// The files the feature code includes, as they are on disk.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Included {
+    /// Tells two states of the files apart.
+    pub key: u64,
+    /// What stands in them.
+    pub code: Vec<Arc<str>>,
+}
+
 /// A build of the preview font that is kept current.
 #[derive(Debug)]
 pub struct LiveBase {
     font: Font,
     place: LivePlace,
     options: Options,
+    /// `None`: they cannot be told, so the base is good for the font it was built from only.
+    included: Option<Included>,
     full: Arc<PreviewFont>,
     gsub_only: Arc<PreviewFont>,
     /// `None`: only a font with these very glyphs and this kerning is served.
     parts: Option<Parts>,
     other_places: bool,
+    /// The designspace's rules, which swap glyphs in an instance.
+    rules: Option<DocRules>,
 }
 
 #[derive(Debug)]
@@ -103,8 +120,9 @@ fn same<T: PartialEq>(a: &Arc<T>, b: &Arc<T>) -> bool {
 }
 
 impl LiveBase {
-    /// The full build of `font` at `place`, kept.
-    pub fn build(font: &Font, place: &LivePlace, options: &Options) -> Result<LiveBase, CompileError> {
+    /// The full build of `font` at `place`, kept. `included`: the files its feature code includes, `None` when they
+    /// cannot be told.
+    pub fn build(font: &Font, place: &LivePlace, options: &Options, included: Option<Included>) -> Result<LiveBase, CompileError> {
         let mut at_place = font.clone();
         let target = target_at(&mut at_place, place);
         let layout = LayoutOptions { regenerate_automatic: false, debug_lookups: true, keep_inputs: true, ..LayoutOptions::default() };
@@ -116,16 +134,19 @@ impl LiveBase {
         };
         let full = stages.font(master, PreviewKind::Full)?;
         let gsub_only = stages.font(master, PreviewKind::GsubOnly)?;
-        let parts = inputs.and_then(|inputs| Parts::of(font, &stages, *inputs, &full));
-        let other_places = parts.is_some() && one_base(font);
+        let parts = inputs.zip(included.as_ref()).and_then(|(inputs, included)| Parts::of(font, &stages, *inputs, &full, included));
+        let other_places = parts.is_some() && one_base(font, included.as_ref());
+        let rules = is_ufo_family(font.source.format).then(|| document_rules(font)).flatten();
         Ok(LiveBase {
             font: font.clone(),
             place: place.clone(),
             options: options.clone(),
+            included,
             full: Arc::new(full),
             gsub_only: Arc::new(gsub_only),
             parts,
             other_places,
+            rules,
         })
     }
 
@@ -149,10 +170,11 @@ impl LiveBase {
     }
 
     /// Whether a full build of `font` with `options` differs from this one only in what [`LiveBase::font_for`] remakes.
-    pub fn accepts(&self, font: &Font, options: &Options) -> bool {
-        // The check of included files is the caller's own; code that includes files is not followed.
+    pub fn accepts(&self, font: &Font, options: &Options, included: Option<&Included>) -> bool {
+        // The check of included files is the caller's own.
         let options_same = self.options.glyph_data == options.glyph_data && self.options.feature_dir == options.feature_dir;
-        if !options_same || !same_settings(&self.font, font) {
+        let files_same = included.is_some() && self.included.as_ref() == included;
+        if !options_same || !files_same || !same_settings(&self.font, font) {
             return false;
         }
         let Some(parts) = &self.parts else { return same_glyphs(&self.font, font) && same(&self.font.kerning, &font.kerning) };
@@ -170,14 +192,29 @@ impl LiveBase {
     /// a feature, a glyph's drawing or a class is another one there. The answer to [`LiveBase::font_for`] can still be
     /// `None`, for a place that kerns scripts the base's does not.
     pub fn serves(&self, font: &Font, place: &LivePlace) -> bool {
-        match place {
-            place if *place == self.place => true,
-            LivePlace::Target(Target::Instance(i)) => {
-                self.other_places
-                    && font.instances.get(*i).is_some_and(|inst| inst.kind.is_none() && plain(&inst.params) && inst.user_data.0.entries.is_empty())
-            }
-            _ => self.other_places,
+        if *place == self.place {
+            return true;
         }
+        // Where a rule swaps glyphs, groups and anchors are others'.
+        self.other_places
+            && self.swaps(font, &self.place).is_empty()
+            && self.swaps(font, place).is_empty()
+            && match place {
+                LivePlace::Target(Target::Instance(i)) => {
+                    font.instances.get(*i).is_some_and(|inst| inst.kind.is_none() && plain(&inst.params) && inst.user_data.0.entries.is_empty())
+                }
+                _ => true,
+            }
+    }
+
+    /// The glyphs of `font` that rules of the designspace swap at `place`. A master keeps its own.
+    fn swaps(&self, font: &Font, place: &LivePlace) -> Vec<(String, String)> {
+        let location = match place {
+            LivePlace::Target(Target::Master(_)) => None,
+            LivePlace::Target(Target::Instance(i)) => font.instances.get(*i).map(|inst| &inst.location),
+            LivePlace::Location(location) => Some(location),
+        };
+        self.rules.as_ref().zip(location).map(|(rules, at)| swaps_at(rules, at, |n| font.glyphs.get(n).is_some())).unwrap_or_default()
     }
 
     /// The preview font of `font`, which [`LiveBase::accepts`], for lines that show no other glyphs than `gids`:
@@ -233,7 +270,10 @@ impl LiveBase {
             return Ok(None);
         }
         let names: Vec<&str> = gids.iter().filter_map(|gid| self.full.glyph_order.get(usize::from(*gid))).map(String::as_str).collect();
-        let mut small = few(font, &names, kerning);
+        // A swap needs both its glyphs.
+        let swaps = self.swaps(font, place);
+        let held: Vec<&str> = names.iter().copied().chain(swaps.iter().flat_map(|(a, b)| [a.as_str(), b.as_str()])).collect();
+        let mut small = few(font, &held, kerning);
         if !own_place && !small.glyphs.iter().all(|g| alike_in_masters(g)) {
             return Ok(None);
         }
@@ -306,8 +346,8 @@ impl LiveBase {
 
 impl Parts {
     /// `None` when edits of `font` cannot be followed.
-    fn of(font: &Font, stages: &Stages, mut inputs: LiveInputs, full: &PreviewFont) -> Option<Parts> {
-        let read_from_drawings = inputs.written_as_code || code_has(font, &["$", "include"]);
+    fn of(font: &Font, stages: &Stages, mut inputs: LiveInputs, full: &PreviewFont, included: &Included) -> Option<Parts> {
+        let read_from_drawings = inputs.written_as_code || code_has(font, included, &["$"]);
         if read_from_drawings || stages.source_filtered || !stages.edits.is_empty() || !inputs.generated.axes.is_empty() {
             return None;
         }
@@ -329,7 +369,7 @@ impl Parts {
 }
 
 /// All feature code of the font: its entries, and the files of masters that have their own.
-fn code(font: &Font) -> impl Iterator<Item = &str> {
+pub fn feature_code(font: &Font) -> impl Iterator<Item = &str> {
     let f = &font.features;
     let entries = f.prefixes.iter().chain(&f.classes).chain(&f.features).map(|s| s.code.as_str());
     entries.chain(font.masters.iter().filter_map(move |m| match master_code(font, m) {
@@ -338,10 +378,28 @@ fn code(font: &Font) -> impl Iterator<Item = &str> {
     }))
 }
 
-/// Whether the code holds one of `words` outside its comments.
-fn code_has(font: &Font, words: &[&str]) -> bool {
-    let written = |line: &str| line.split('#').next().is_some_and(|line| words.iter().any(|w| line.contains(w)));
-    code(font).any(|c| c.split(['\n', '\r']).any(written))
+/// Whether the code or a file it includes holds one of `words` outside comments and the names of included files.
+fn code_has(font: &Font, included: &Included, words: &[&str]) -> bool {
+    let written = |line: &str| {
+        let line = without_includes(line.split('#').next().unwrap_or_default());
+        words.iter().any(|w| line.contains(w))
+    };
+    feature_code(font).chain(included.code.iter().map(|c| &**c)).any(|c| c.split(['\n', '\r']).any(written))
+}
+
+/// `line` without its `include(file)` statements.
+fn without_includes(line: &str) -> Cow<'_, str> {
+    if !line.contains("include") {
+        return Cow::Borrowed(line);
+    }
+    let (mut out, mut rest) = (String::with_capacity(line.len()), line);
+    while let Some((before, after)) = rest.split_once("include") {
+        out.push_str(before);
+        out.push(' ');
+        rest = after.trim_start().strip_prefix('(').and_then(|name| name.split_once(')')).map_or(after, |(_, after)| after);
+    }
+    out.push_str(rest);
+    Cow::Owned(out)
 }
 
 /// The features whose generated lookups the compiler adds as one block.
@@ -621,9 +679,10 @@ fn plain(params: &Params) -> bool {
 }
 
 /// Whether a build at any place of `font` has the glyphs, classes and features of a build at any other, so that the
-/// first master's is worth building for all of them.
-pub fn one_base(font: &Font) -> bool {
-    let places = code_has(font, &["(", "condition", "variation"]);
+/// first master's is worth building for all of them but those where a rule of a designspace swaps glyphs.
+pub fn one_base(font: &Font, included: Option<&Included>) -> bool {
+    let Some(included) = included else { return false };
+    let places = code_has(font, included, &["(", "condition", "variation"]);
     let own = |m: &glyphcraft_model::Master| {
         !plain(&m.params)
             || m.user_data.get(FEATURE_WRITERS_KEY).is_some()
@@ -641,7 +700,7 @@ pub fn one_base(font: &Font) -> bool {
     let classes = |id: &str| ufo_classes::stated(font, id, &ufo_classes::rule_classes(font, id, &data));
     let mut masters = font.masters.iter();
     let first = masters.next().map(|m| classes(&m.id));
-    glyphcraft_interp::doc_rules::document_rules(font).is_none() && masters.all(|m| Some(classes(&m.id)) == first)
+    masters.all(|m| Some(classes(&m.id)) == first)
 }
 
 /// Where the record of a table stands in a font file, and where the table starts and its length.

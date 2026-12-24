@@ -27,8 +27,8 @@
 
 use std::borrow::Cow;
 
-use craft::behavior::{EditEvent, GesturePhase, IconId, Mixed, Selection, keyed};
-use craft::ui::buttons::{Button, IconButton};
+use craft::behavior::{EditEvent, GesturePhase, Mixed, Selection, keyed};
+use craft::ui::buttons::Button;
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{
     Bind, CollectionEvent, Entry, Props as _, ReorderRule, Show as _, ShowCollection as _, ShowContainer as _, Tracked, Trigger,
@@ -53,6 +53,7 @@ use crate::app::Msg;
 use crate::app::models::font_exports::{ExportFields, WEIGHT_CLASSES, WIDTH_CLASSES};
 use crate::app::models::font_info::{Editor, RowModel};
 use crate::app::models::project::{Blocked, ProjectModel, ShownProject};
+use crate::icons;
 use crate::shell::project::{ADD_PARAMETER, COPY, PASTE, select};
 
 craft::ui::words! {
@@ -246,7 +247,7 @@ fn instance_list(ui: &mut Ui, p: &ShownProject, words: &ProjectWords, exports: &
         _ => {}
     }
     Row::new().show(ui, |ui, _| {
-        let plus = IconButton::new(IconId::new("plus")).label(exports.add.clone()).tooltip(exports.add.clone()).show(ui);
+        let plus = icons::button("plus").label(exports.add.clone()).tooltip(exports.add.clone()).show(ui);
         let items = [
             Entry::new("instance", exports.add_instance.clone()),
             Entry::new("duplicate", words.duplicate.clone()).enabled(count > 0),
@@ -266,14 +267,14 @@ fn instance_list(ui: &mut Ui, p: &ShownProject, words: &ProjectWords, exports: &
             }
             _ => {}
         }
-        let minus = IconButton::new(IconId::new("minus")).label(exports.remove.clone()).tooltip(exports.remove.clone()).enabled(count > 0);
+        let minus = icons::button("minus").label(exports.remove.clone()).tooltip(exports.remove.clone()).enabled(count > 0);
         if minus.show(ui).clicked() && count > 0 {
             sent.push(Msg::run("project.removeInstances", json!({ "project": p.id, "instances": p.selected })));
             sent.push(Msg::Shell(select(p.id, &[])));
         }
         let linked = p.font.is_some();
         let tip = if linked { words.revert.clone() } else { words.choose_first.clone() };
-        let revert = IconButton::new(IconId::new("rotate_ccw")).label(words.revert.clone()).tooltip(tip).enabled(linked);
+        let revert = icons::button("undo").label(words.revert.clone()).tooltip(tip).enabled(linked);
         if revert.show(ui).clicked() && linked {
             sent.push(Msg::run("project.revertInstances", json!({ "project": p.id })));
             sent.push(Msg::Shell(select(p.id, &[])));

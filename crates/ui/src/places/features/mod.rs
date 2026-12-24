@@ -32,7 +32,7 @@ use super::tokens::{Look, size};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
 use crate::app::models::font_features::{self, EntryRow, FeaturesModel};
 use crate::app::models::{ProjectCx, Stamp};
-use crate::shell::font_info_tabs::{COMPILE, EntryKey, EntryKind, FeaturesView, select_entries};
+use crate::shell::font_info_tabs::{EntryKey, EntryKind, FeaturesView, select_entries};
 
 craft::ui::words! {
     /// The words of Features.
@@ -189,7 +189,7 @@ impl FeaturesPlace {
         }
         if model.stale && !model.compiling && self.compiled != Some(doc) {
             self.compiled = Some(doc);
-            cx.edit(CommandRef::new(COMPILE));
+            crate::shell::feature_work::want(cx.app);
         }
     }
 

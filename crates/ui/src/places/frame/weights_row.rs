@@ -1,13 +1,17 @@
 //! The row of weights: the held letter at every weight, what the place says of it there, and the axis below.
 
+use std::sync::Arc;
+
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Id, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align2, Galley, Id, Painter, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 
 use super::{FrameWords, Places};
 use crate::app::GlyphCraftApp;
 use crate::places::kit::{lay, press_on};
 use crate::places::shared::line::{Line, Stage};
+use crate::places::shared::store::View;
 use crate::places::tokens::{Look, bold, font, gap, size};
+use crate::places::{Place, PlaceCx};
 
 /// The least room of a weight; more weights than fit scroll with the held one.
 const COLUMN: f32 = 74.0;
@@ -15,6 +19,22 @@ const COLUMN: f32 = 74.0;
 const TOP: f32 = 4.0;
 const LETTERS: f32 = 84.0;
 const AXIS: f32 = 18.0;
+
+/// The least room between the labels of two weights.
+const ROOM: f32 = 6.0;
+
+/// The room between the name of a weight and what the place says of it.
+fn between(note: &Galley) -> f32 {
+    if note.size().x > 0.0 { 7.0 } else { 0.0 }
+}
+
+/// The name of the weight of `view`, and what the place says of the held letter there.
+fn labels(on: &Painter, made: &dyn Place, view: &View, cx: &PlaceCx<'_>, name: &str, look: &Look, held: bool) -> (Arc<Galley>, Arc<Galley>) {
+    let note = made.weight_note(view, cx);
+    let (face, colour) =
+        if made.weight_off(view, cx) { (bold(size::SMALL), look.warn) } else { (font(size::SMALL), if held { look.hold } else { look.text }) };
+    (lay(on, name, font(size::SMALL), if held { look.hold } else { look.quiet }), lay(on, &note, face, colour))
+}
 
 pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp, second: bool) {
     let look = Look::of(ui);
@@ -26,6 +46,12 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
         let first = cx.focus.weight.saturating_sub(fit / 2).min(count.saturating_sub(fit));
         let column = inside.width() / fit as f32;
         let mut picked = None;
+        // One name that has no room beside what the place says puts every one above it.
+        let beside = cx.view.doc.weights.iter().enumerate().skip(first).take(fit).all(|(i, weight)| {
+            let view = cx.view.at(i);
+            let (name, note) = labels(ui.painter(), &*made, &view, cx, &weight.name, &look, i == cx.focus.weight);
+            name.size().x + between(&note) + note.size().x <= column - ROOM
+        });
         for (i, weight) in cx.view.doc.weights.iter().enumerate().skip(first).take(fit) {
             let view = cx.view.at(i);
             let on = i == cx.focus.weight;
@@ -53,15 +79,11 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
                 cx.ink.letter(&clip, &view.get(name), stage.point(*x, *y), scale, ink);
             }
             // The name, and what the place says, as one line in the middle.
-            let note = made.weight_note(&view, cx);
-            let name = lay(&clip, &weight.name, font(size::SMALL), if on { look.hold } else { look.quiet });
-            let (face, colour) =
-                if made.weight_off(&view, cx) { (bold(size::SMALL), look.warn) } else { (font(size::SMALL), if on { look.hold } else { look.text }) };
-            let note = lay(&clip, &note, face, colour);
-            let space = if note.size().x > 0.0 { 7.0 } else { 0.0 };
+            let (name, note) = labels(&clip, &*made, &view, cx, &weight.name, &look, on);
+            let space = between(&note);
             let y = rect.top() + 71.0;
             let both = name.size().x + space + note.size().x;
-            if both <= column {
+            if beside {
                 let x = rect.center().x - both / 2.0;
                 let end = x + name.size().x + space;
                 clip.galley(Align2::LEFT_CENTER.anchor_size(pos2(x, y), name.size()).min, name, look.quiet);

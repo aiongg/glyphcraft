@@ -60,7 +60,7 @@ impl Change {
         let look = Look::of(ui);
         let mut room = ui.max_rect();
         let shown = self.shown();
-        if let Some(error) = self.looks.error.clone().filter(|_| self.done.is_none()) {
+        if let Some(error) = self.looks.error.clone().filter(|_| self.done.is_none() && !self.recipe.idle() && !shown.is_empty()) {
             let strip = Rect::from_min_size(room.min, vec2(room.width(), STRIP));
             let galley = lay_in(ui.painter(), &error, font(size::SMALL), look.bad, strip.width() - 2.0 * gap::L);
             let at = Align2::LEFT_CENTER.anchor_size(strip.left_center() + vec2(gap::L, 0.0), galley.size()).min;

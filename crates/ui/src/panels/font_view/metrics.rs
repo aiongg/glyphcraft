@@ -10,8 +10,6 @@
 //! Each field shows the metrics key that governs the metric, else the measured value, in Font View's master. A typed
 //! number or key goes to every selected glyph in one command, on that master's layer: `{glyphs, layer, value}`.
 
-use craft::behavior::IconId;
-use craft::ui::buttons::IconButton;
 use craft::ui::contract::{Props as _, Show as _, ShowContainer as _};
 use craft::ui::form::Field;
 use craft::ui::layout_components::Row;
@@ -23,6 +21,7 @@ use serde_json::json;
 use super::inspector::text_field;
 use crate::app::Msg;
 use crate::app::models::glyph_props::{Edit, GlyphPropsModel, MetricField, Shown, metric_fields};
+use crate::icons;
 
 craft::ui::words! {
     /// The words of the metric fields.
@@ -73,11 +72,11 @@ pub fn show(ui: &mut Ui, model: &GlyphPropsModel, enabled: bool, multiple: &Labe
                 field(ui, f, at, edits);
                 if at == 0 {
                     let (icon, tip, next) = if model.vertical {
-                        ("arrow-up-down", words.show_horizontal.clone(), "horizontal")
+                        ("arrows-down", words.show_horizontal.clone(), "horizontal")
                     } else {
-                        ("arrow-left-right", words.show_vertical.clone(), "vertical")
+                        ("arrows-across", words.show_vertical.clone(), "vertical")
                     };
-                    if IconButton::new(IconId::new(icon)).label(tip.clone()).tooltip(tip).show(ui).clicked() {
+                    if icons::button(icon).label(tip.clone()).tooltip(tip).show(ui).clicked() {
                         shell.push(Msg::Shell(CommandRef::with_params("fontView.toggleMetricsOrientation", json!({ "orientation": next }))));
                     }
                 }

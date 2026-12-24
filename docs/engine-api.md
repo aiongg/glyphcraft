@@ -176,6 +176,13 @@ code. The ones a menu or the canvas needs:
 One query lays out lines in the document's font as it is now: `textPreview.layout` with `lines`. From Rust the same is
 `glyphcraft_engine::cmd::text_preview_lines::lines(session, &LinesAsk)`, and in a place `cx.lines(&ask)`.
 
+The query and `lines` wait when the whole font has to be built. A window does not: `lines_now` gives the build back
+(`live_lines::Wanted`), to run on another thread and to hand to `live_lines::keep_built`, after which the lines are asked
+again. `cx.lines` does all this and answers `LinesNow::Building` meanwhile: the place draws its plain letters, keeps
+nothing made of that answer, and asks again in the next pass, which comes by itself when the build is done
+(`crates/ui/src/shell/line_work.rs`). An edit during a build is safe: the build is used only where it follows the font as
+it is by then.
+
 - Ask once for everything shown at one place on the axes: at most 2,000 lines of at most 1,000 items, 20,000 together.
   A line is a string or a list of glyph names. The place is a `master`, an `instance` or a `location` (internal
   coordinates; a missing axis stands at the origin master).
@@ -193,12 +200,13 @@ a few builds and remakes the advances, kerning and marks of the glyphs asked for
 `crates/compile/src/live.rs`), so an edit of an outline, a side, an anchor, a component's place or a kerning value, a
 new pair in a script that is kerned, and another place on the axes take no build. A build comes with a new, removed or
 renamed glyph, a new anchor, another kerning group, a removed kerning pair, the first pair of a script and any change
-of the feature code or the font's settings. Undo finds the build before it.
+of the feature code, of a file it includes or of the font's settings. Undo finds the build before it. Included files are
+looked at once per revision of the document.
 
-Some fonts take a build after every edit of a glyph or of the kerning: those whose code has tokens (`$…`) or includes
-files, those with contextual marks or optical bounds, and those whose settings leave out or rename glyphs or filter the
-drawings. Where the drawings, the code or the settings differ from place to place (alternate layers, `condition`,
-variable values, parameters of a master), each place has a build of its own.
+Some fonts take a build after every edit of a glyph or of the kerning: those whose code has tokens (`$…`), those
+with contextual marks or optical bounds, and those whose settings leave out or rename glyphs or filter the drawings.
+Where the drawings, the code or the settings differ from place to place (alternate layers, `condition`, variable values,
+parameters of a master, a designspace rule that swaps glyphs there), the place has a build of its own.
 
 The other panel queries (Font Info rows, Kerning window, Space Center, Text Preview, Master Compatibility,
 hinting, Bitmap editor and more) are in the catalogue under their area's prefix. `spec/panels.toml` lists every panel

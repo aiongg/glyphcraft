@@ -20,6 +20,7 @@ use serde_json::{Map, Value, json};
 
 use super::common::in_range;
 use super::*;
+use crate::EngineError;
 use crate::interp_cache::SessionInterpExt as _;
 use crate::params::Params;
 use crate::stem_width::{self, Strokes};

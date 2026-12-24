@@ -53,6 +53,7 @@ use serde_json::{Value, json};
 
 use crate::app::models::layers::{ColorEntry, LayerRow, LayersModel, MAX_CHOOSER_ROWS, Part};
 use crate::app::{Msg, ViewMsg};
+use crate::icons;
 
 craft::ui::words! {
     /// The words of the Layers panel.
@@ -190,7 +191,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
     let rows = Rows { rows: model.shown.iter().filter_map(|id| model.row(id)).collect(), untitled: words.untitled.as_str() };
     let selection = Selection::new(model.selection.clone(), model.active_layer.clone(), model.active_layer.clone());
     let columns = vec![
-        ColumnSpec::toggle(EYE, Label::Empty, ToggleColumn::sweepable()).icon(craft::behavior::IconId::new("eye")),
+        ColumnSpec::toggle(EYE, Label::Empty, ToggleColumn::sweepable()).icon(icons::id("eye")),
         ColumnSpec::new(NAME, Label::Empty, ColumnWidth::fill(1.0)),
     ];
     // What the last drop test decided: the release that lands a drag runs the test once more first.

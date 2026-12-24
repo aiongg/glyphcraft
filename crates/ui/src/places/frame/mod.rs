@@ -27,7 +27,6 @@ pub mod weights_row;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use craft::ui::contract::BodyCx;
 use craft::ui::runtime::commands::CommandRef;

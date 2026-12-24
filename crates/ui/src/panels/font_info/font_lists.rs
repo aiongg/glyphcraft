@@ -9,8 +9,6 @@
 //!
 //! Names for Axis Values shows only in a font with axes.
 
-use craft::behavior::IconId;
-use craft::ui::buttons::IconButton;
 use craft::ui::contract::{Props as _, Show as _, ShowContainer as _, TooltipSpec};
 use craft::ui::display::{Shade, Text};
 use craft::ui::layout_components::Row;
@@ -23,6 +21,7 @@ use super::rows;
 use crate::app::Msg;
 use crate::app::models::font_lists::FontLists;
 use crate::dialogs::font_info_tools::{AXIS_VALUE_NAME, VARIATION_SEQUENCE};
+use crate::icons;
 
 craft::ui::words! {
     /// The words of the two sections.
@@ -64,11 +63,11 @@ fn axis_names(ui: &mut Ui, lists: &FontLists, words: &FontListWords, sent: &mut 
             Text::new(row.name.clone()).show(ui);
             let place = if row.place.is_empty() { words.defaults.clone() } else { row.place.clone().into() };
             Text::new(place).shade(Shade::Muted).show(ui);
-            let edit = IconButton::new(IconId::new("more")).label(words.edit_axis_name.clone()).tooltip(words.edit_axis_name.clone());
+            let edit = icons::button("more").label(words.edit_axis_name.clone()).tooltip(words.edit_axis_name.clone());
             if edit.id_salt(("axisNameEdit", at)).show(ui).clicked() {
                 sent.push(open_dialog(AXIS_VALUE_NAME, json!({ "name": row.name })));
             }
-            let minus = IconButton::new(IconId::new("minus")).label(words.remove_axis_name.clone()).tooltip(words.remove_axis_name.clone());
+            let minus = icons::button("minus").label(words.remove_axis_name.clone()).tooltip(words.remove_axis_name.clone());
             if minus.id_salt(("axisNameRemove", at)).show(ui).clicked() {
                 sent.push(Msg::run("font.statLabels.set", json!({ "name": row.name, "remove": true })));
             }
@@ -85,7 +84,7 @@ fn sequences(ui: &mut Ui, lists: &FontLists, words: &FontListWords, sent: &mut V
             Text::new(format!("{} U+{} U+{}", row.character, row.base, row.selector).trim_start().to_string()).show(ui);
             Text::new(row.glyph.clone()).shade(Shade::Muted).show(ui);
             let tip = TooltipSpec::new(words.remove_sequence.clone()).disabled_text(words.from_name.clone());
-            let minus = IconButton::new(IconId::new("minus")).label(words.remove_sequence.clone()).tooltip(tip).enabled(!row.from_name);
+            let minus = icons::button("minus").label(words.remove_sequence.clone()).tooltip(tip).enabled(!row.from_name);
             if minus.id_salt(("sequenceRemove", at)).show(ui).clicked() {
                 sent.push(Msg::run("font.variationSequences.remove", json!({ "base": row.base, "selector": row.selector })));
             }

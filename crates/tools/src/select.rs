@@ -43,7 +43,7 @@ use crate::hit::{Hit, HitResult, hit_test_with_corners};
 use crate::magnetic::Magnetic;
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind, offset_badge};
 use crate::scene::Scene;
-use crate::selection::{Selection, in_region, path_points};
+use crate::selection::{Item, Selection, in_region, path_points};
 use crate::snap::{HoldAxis, Moving, Snap, SnapKind, snap, snap_along};
 use crate::tool::{Context, Tool, ToolSettings};
 
@@ -407,7 +407,11 @@ impl SelectTool {
         let guide = match hit.hit {
             Hit::Guide { guide } if !ev.mods.alt => {
                 let knob = crate::guide_drag::guide(scene, guide).is_some_and(|g| crate::guide_drag::on_knob(cx, guide.scope, g, ev.pos));
-                if (knob || ev.mods.shift) && selection.len() > 1 { None } else { GuideDrag::press(cx, guide, ev.pos, hit.at) }
+                if (knob || ev.mods.shift || cx.settings.rulers.is_some()) && selection.len() > 1 {
+                    None
+                } else {
+                    GuideDrag::press(cx, guide, ev.pos, hit.at)
+                }
             }
             _ => None,
         };
@@ -427,9 +431,7 @@ impl SelectTool {
                 }
                 if let Some(mut guide) = press.guide.take() {
                     out.push(Action::Begin { label: guide.label().into() });
-                    if let Some(inv) = guide.update(cx, ev.pos, ev.mods) {
-                        out.push(Action::Preview { invocation: inv });
-                    }
+                    move_guide(&mut guide, cx, ev.pos, ev.mods, &mut out);
                     self.state = State::Guide(Box::new(guide));
                     return out;
                 }
@@ -516,11 +518,7 @@ impl SelectTool {
                     out.push(Action::Select { selection: s });
                 }
             }
-            State::Guide(guide) => {
-                if let Some(inv) = guide.update(cx, ev.pos, ev.mods) {
-                    out.push(Action::Preview { invocation: inv });
-                }
-            }
+            State::Guide(guide) => move_guide(guide, cx, ev.pos, ev.mods, &mut out),
             State::Smart(smart) => out.actions.extend(smart.update(cx, ev.pos).actions),
             State::Hint(hint) => out.extend(hint.drag(cx, ev)),
             State::Reshape(reshape) => {
@@ -589,9 +587,7 @@ impl SelectTool {
                 }
             }
             State::Guide(mut guide) => {
-                if let Some(inv) = guide.update(cx, ev.pos, ev.mods) {
-                    out.push(Action::Preview { invocation: inv });
-                }
+                move_guide(&mut guide, cx, ev.pos, ev.mods, &mut out);
                 out.push(Action::Commit);
             }
             State::Smart(mut smart) => {
@@ -761,9 +757,7 @@ impl Tool for SelectTool {
             }
             State::Guide(guide) => {
                 let pos = guide.last_pos;
-                if let Some(inv) = guide.update(cx, pos, mods) {
-                    out.push(Action::Preview { invocation: inv });
-                }
+                move_guide(guide, cx, pos, mods, &mut out);
             }
             _ => {}
         }
@@ -809,7 +803,11 @@ impl Tool for SelectTool {
                 }
                 out
             }
-            State::Guide(guide) => snap_overlays(guide.snap.as_ref()),
+            State::Guide(guide) => {
+                let mut out = snap_overlays(guide.snap.as_ref());
+                out.extend(guide.badge().map(|text| Overlay::Badge { at: guide.last_pos, text }));
+                out
+            }
             State::Idle => match &self.hover {
                 Some(h) => vec![Overlay::Marker { kind: if h.locked { OverlayKind::HoverLocked } else { OverlayKind::Hover }, at: h.at }],
                 None => Vec::new(),
@@ -817,6 +815,17 @@ impl Tool for SelectTool {
             State::Hint(hint) => hint.overlays(),
             State::Pressed(_) | State::Smart(_) | State::Reshape(_) => Vec::new(),
         }
+    }
+}
+
+/// Takes the drag of a guide to `pos`. A guide that comes back from its ruler is selected again.
+fn move_guide(guide: &mut GuideDrag, cx: &Context<'_>, pos: Point, mods: Modifiers, out: &mut Output) {
+    let gone = guide.gone();
+    if let Some(invocation) = guide.update(cx, pos, mods) {
+        out.push(Action::Preview { invocation });
+    }
+    if gone && !guide.gone() {
+        out.push(Action::Select { selection: Selection::from_items([Item::Guide(guide.guide())]) });
     }
 }
 

@@ -192,7 +192,7 @@ impl Change {
                 recipe.one_weight = one;
             }
         }
-        let (there, locked) = self.listed.as_ref().map_or((0, 0), |l| (l.pairs.there, l.pairs.locked));
+        let (there, locked, drawn) = self.listed.as_ref().map_or((0, 0, 0), |l| (l.pairs.there, l.pairs.locked, l.drawn));
         let again = recipe.again && matches!(recipe.make, Make::SmallCaps { .. } | Make::Small { .. });
         if there > 0 {
             ui.add_space(gap::S);
@@ -204,6 +204,10 @@ impl Change {
             && kit::switch(ui, words.draw_again.as_str(), again)
         {
             recipe.again = !again;
+        }
+        if drawn > 0 {
+            ui.add_space(gap::S);
+            note(ui, &fill(words.drawn.as_str(), "count", &drawn.to_string()));
         }
         if locked > 0 {
             ui.add_space(gap::S);

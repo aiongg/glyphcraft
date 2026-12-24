@@ -90,7 +90,7 @@ pub use output::{Action, Invocation, Output, Overlay, OverlayKind, ViewChange};
 pub use scene::{Scene, placeholder_box, side_view};
 pub use selection::{GuideRef, GuideScope, Item, SelectMode, Selection};
 pub use snap::{COMPONENT_MARKER_REACH, HoldAxis, MAX_COMPONENT_MARKERS, Moving, Snap, SnapKind, component_markers, snap, snap_along};
-pub use tool::{Context, TOOLS, Tool, ToolInfo, ToolSettings, make_tool};
+pub use tool::{Context, Rulers, TOOLS, Tool, ToolInfo, ToolSettings, make_tool};
 pub use toolbox::{Switch, Toolbox};
 pub use view::View;
 

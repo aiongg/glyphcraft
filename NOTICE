@@ -26,13 +26,17 @@ The licence text of each bundled third-party file sits next to it, and the file 
     (crates/glyphdata/src/blocks.rs). Unicode License v3,
     Copyright (c) 1991-2026 Unicode, Inc. (LICENSE-Unicode.txt).
 
-  crates/glyphdata/data/sets.bin, the built-in language and glyph-set data, is compiled from two
+  crates/glyphdata/data/sets.bin, the built-in language and glyph-set data, is compiled from three
   sources (pinned in xtask/glyphsets.toml); the licence texts are in the same folder:
 
   - The Unicode Common Locale Data Repository (https://github.com/unicode-org/cldr), release
-    release-48-2 (commit 11299982335beb974c1c63c45265184e759c0f41): the main exemplar characters
-    and strings of common/main/*.xml and the English display names of common/main/en.xml. Unicode License
-    v3, Copyright (c) 2004-2026 Unicode, Inc. (LICENSE-CLDR.txt).
+    release-48-2 (commit 11299982335beb974c1c63c45265184e759c0f41): the exemplar characters and
+    strings of common/main/*.xml and exemplars/main/*.xml and the display names of common/main/*.xml.
+    Unicode License v3, Copyright (c) 2004-2026 Unicode, Inc. (LICENSE-CLDR.txt). Its copy of
+    IANA's language subtag registry (CC0-1.0) gives the English names CLDR lacks.
+  - The Google Fonts language data (https://github.com/googlefonts/lang),
+    Lib/gflanguages/data/languages at commit 732e9ed80b578ff86b2b90fa87b2cb389624bd31: the letters
+    of the entries listed in xtask/glyphsets.toml. Apache License 2.0 (LICENSE-gflanguages.txt).
   - The Google Fonts glyph sets (https://github.com/googlefonts/glyphsets), data/results/glyphs
     at commit 432104e3ecb119c44b3cc29d7209d7b54bf41017. Apache License 2.0
     (LICENSE-glyphsets.txt). Their characters come from gflanguages
@@ -584,6 +588,11 @@ ttx/read_otdata/overflow.rs ports the `split…` functions of otTables.py.
 crates/tables/data/east_asian.bin holds the character tables of CPython's East Asian codecs (Python Software Foundation
 License Version 2, Copyright (c) 2001 Python Software Foundation; All Rights Reserved), and
 crates/tables/src/ttx/core/east_asian.rs the additions of fontTools' `encodings/codecs.py` (MIT License) to them.
+
+The icons in assets/icons that mean the same in DesignCraft (https://github.com/storytold/designcraft) are taken from it at
+commit 7676a8180a (MIT License or Apache License 2.0, the DesignCraft contributors); ASSETS.md says which. The letters in
+some icons are outlines of Inter 4.001 (https://github.com/rsms/inter), SIL Open Font License 1.1, Copyright (c) The Inter
+Project Authors.
 
 Product names mentioned in the documentation are trademarks of their owners and are used only to
 identify the products GlyphCraft is compared with or interoperates with.
