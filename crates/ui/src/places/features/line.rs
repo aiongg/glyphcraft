@@ -125,7 +125,7 @@ impl FeaturesPlace {
         if !own.is_empty() {
             return if usual.split_whitespace().any(|word| word == own) { usual } else { format!("{own} {usual}") };
         }
-        let code = |name: &std::sync::Arc<str>| cx.view.doc.order.entry(name).and_then(|e| e.code).and_then(char::from_u32);
+        let code = |name: &std::sync::Arc<str>| effects::character(&cx.view.doc, name);
         let sample = tag.and_then(|t| self.effects.of(t)).filter(|s| !s.here);
         let letters: String = sample.map(|s| s.before.iter().filter_map(code).collect()).unwrap_or_default();
         if letters.is_empty() || usual.contains(&letters) { usual } else { format!("{letters} {usual}") }
@@ -309,7 +309,7 @@ pub(super) fn try_features(place: &mut FeaturesPlace, model: &FeaturesModel, cx:
     let text = place.usual(cx);
     let tags = place.tags(model);
     let view = cx.view.clone();
-    place.effects.step(&view, &setting, &text, &tags)
+    place.effects.step(&view, &setting, &text, &tags) || place.effects.by_rules(cx)
 }
 
 #[cfg(test)]

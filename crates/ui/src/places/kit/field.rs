@@ -239,7 +239,7 @@ pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, take
         let leaves = before.is_empty() && !keys::escape_places(ui.ctx()).is_empty();
         let ends = leaves || ui.input(|i| i.key_pressed(Key::Enter));
         let out = field.show(ui);
-        click.end(ui.ctx(), &out.response);
+        click.end(ui, &out.response);
         let entered = (before != *text).then(|| text.clone());
         let has_focus = holds(ui, &out.response);
         noted(ui, ends, Typed { entered, has_focus, left_by_tab: out.left_by_tab, stepped: false, escaped: out.escaped })

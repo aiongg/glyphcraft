@@ -1,19 +1,23 @@
 //! What a feature changes: a few letters without it and with it.
 //!
 //! Each feature is tried on two texts, the words one looks at and the font's own characters, a few features per pass. What
-//! comes out first is the example. [`Effects`] keeps them until the font or the text changes.
+//! comes out first is the example. A feature that changes neither is tried on the letters its rules take
+//! ([`Effects::by_rules`]). [`Effects`] keeps the examples until the font or the text changes.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
 use egui::{Color32, Painter, pos2};
-use glyphcraft_model::Font;
+use glyphcraft_model::{Features, Font};
 use glyphcraft_textlayout::preview::{self, PreviewText};
 use glyphcraft_textlayout::shaping::FeatureSetting;
 use glyphcraft_textlayout::{Layout, Placed, PreviewShaper, Text, shape_line_with, tag};
+use serde_json::{Value, json};
 
 use super::set::Setting;
+use crate::places::PlaceCx;
+use crate::places::shared::doc::Doc;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::order::Kind;
 use crate::places::shared::store::View;
@@ -34,6 +38,9 @@ const SHOWN: usize = 4;
 const PER_PASS: usize = 2;
 /// Most features tried at all.
 const MAX_FEATURES: usize = 200;
+/// Rules of a feature that are read for their letters, and most of them whose letters are tried.
+const RULES: usize = 60;
+const TRIED: usize = 12;
 
 /// Whether a reader switches `tag`.
 pub fn optional(tag: &str) -> bool {
@@ -70,11 +77,15 @@ struct Tried {
     texts: Vec<(Text, Layout)>,
     /// An answer for each of the first tags.
     found: Vec<Option<Sample>>,
+    /// The rules of the tags before this one were looked at too, where the texts gave no example.
+    ruled: usize,
 }
 
 #[derive(Default)]
 pub struct Effects {
     tried: Option<Tried>,
+    /// The letters the rules of a feature take, as words, for the code they were read from.
+    letters: Option<(Arc<Features>, HashMap<String, String>)>,
 }
 
 impl Effects {
@@ -89,7 +100,7 @@ impl Effects {
         if !same {
             let key = Key { doc, master: setting.master.clone(), shaper: Arc::clone(shaper), text: text.to_string(), tags: tags.to_vec() };
             let texts = [words_of(text), characters(view)].iter().filter_map(|t| laid(&view.doc.font, &setting.master, t)).collect();
-            self.tried = Some(Tried { key, texts, found: Vec::new() });
+            self.tried = Some(Tried { key, texts, found: Vec::new(), ruled: 0 });
         }
         let Some(tried) = &mut self.tried else { return false };
         let end = tried.key.tags.len().min(MAX_FEATURES);
@@ -107,6 +118,48 @@ impl Effects {
             tried.found.push(sample);
         }
         tried.found.len() < end
+    }
+
+    /// Tries the next feature that [`Effects::step`] found no example for on the letters its rules take. `true` while there
+    /// may be more of them; `false` until every feature was tried on the texts.
+    pub fn by_rules(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        let Some(tried) = &self.tried else { return false };
+        let end = tried.key.tags.len().min(MAX_FEATURES);
+        if tried.found.len() < end {
+            return false;
+        }
+        let next = (tried.ruled..end).find(|at| matches!(tried.found.get(*at), Some(None)));
+        let Some((at, name)) = next.and_then(|at| Some((at, tried.key.tags.get(at)?.clone()))) else { return false };
+        let view = cx.view.clone();
+        let code = &view.doc.font.features;
+        if self.letters.as_ref().is_none_or(|(of, _)| !Arc::ptr_eq(of, code)) {
+            self.letters = Some((Arc::clone(code), HashMap::new()));
+        }
+        let known = self.letters.as_ref().and_then(|(_, letters)| letters.get(&name)).cloned();
+        let text = known.unwrap_or_else(|| {
+            let ask = json!({ "feature": name, "limit": RULES, "glyphs": 1 });
+            letters_of(&view.doc, &cx.query("font.features.rules", &ask).unwrap_or_default())
+        });
+        if let Some(tried) = &mut self.tried {
+            tried.ruled = at + 1;
+            let font = &view.doc.font;
+            if let Some((laid, layout)) = laid(font, &tried.key.master, &text)
+                && let Some(found) = tried.found.get_mut(at)
+            {
+                *found = example(font, &tried.key.master, &laid, &layout, &tried.key.shaper, &name);
+            }
+        }
+        if let Some((_, letters)) = &mut self.letters {
+            letters.insert(name, text);
+        }
+        true
+    }
+
+    /// Whether everything was tried for `tag` and nothing shows what it does.
+    pub fn none(&self, tag: &str) -> bool {
+        let Some(tried) = &self.tried else { return false };
+        let at = tried.key.tags.iter().position(|t| t == tag);
+        at.is_some_and(|at| at < tried.ruled && matches!(tried.found.get(at), Some(None)))
     }
 
     /// The example of `tag`; `None` while there is none.
@@ -139,6 +192,25 @@ fn words_of(text: &str) -> String {
 fn characters(view: &View) -> String {
     let codes = view.doc.order.entries.iter().filter(|e| e.kind != Kind::Mark).filter_map(|e| e.code).filter_map(char::from_u32);
     JOINED.chars().chain(codes.filter(|c| !c.is_control())).take(CHARACTERS).collect()
+}
+
+/// The character of a letter, or of the letter it is a form of.
+pub fn character(doc: &Doc, name: &str) -> Option<char> {
+    let of = |name: &str| doc.order.entry(name).and_then(|e| e.code).and_then(char::from_u32).filter(|c| !c.is_control());
+    of(name).or_else(|| of(name.split_once('.')?.0))
+}
+
+/// The letters the rules in a reply of `font.features.rules` take, with those they stand beside: a word for each rule that
+/// can be typed.
+fn letters_of(doc: &Doc, reply: &Value) -> String {
+    let first = |set: &Value| character(doc, set.get("glyphs")?.as_array()?.first()?.as_str()?);
+    let word = |rule: &Value| -> Option<String> {
+        let sets = |part: &str| rule.get(part).and_then(Value::as_array).into_iter().flatten();
+        sets("input").next()?;
+        sets("before").chain(sets("input")).chain(sets("after")).map(first).collect()
+    };
+    let rules = reply.get("rules").and_then(Value::as_array).into_iter().flatten();
+    rules.filter_map(word).take(TRIED).collect::<Vec<_>>().join(" ")
 }
 
 fn laid(font: &Font, master: &str, text: &str) -> Option<(Text, Layout)> {
