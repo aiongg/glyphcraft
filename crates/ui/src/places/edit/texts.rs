@@ -32,6 +32,8 @@ pub const MAX_LETTERS: usize = 10_000;
 pub const MAX_LINE: usize = glyphcraft_textlayout::strings::MAX_STRING_ITEMS;
 /// Most features a text turns on or off.
 const MAX_FEATURES: usize = 64;
+/// Longest key of a language, in bytes.
+const MAX_KEY: usize = 64;
 /// Most steps one can take back.
 const MAX_STEPS: usize = 100;
 /// The sizes of a text in points per em, and its line spacing in parts of the font's own.
@@ -110,6 +112,8 @@ pub struct Text {
     pub features: Vec<String>,
     /// From right to left; `None`: each line as its first letter is read.
     pub rtl: Option<bool>,
+    /// The language it is set in, by its key (`latin/de`); `None`: what the letters say.
+    pub language: Option<String>,
 }
 
 impl Text {
@@ -125,6 +129,7 @@ impl Text {
             black: false,
             features: Vec::new(),
             rtl: None,
+            language: None,
         };
         let _ = text.replace(0..0, items);
         text
@@ -152,6 +157,13 @@ impl Text {
     /// The weight and the features of a line.
     pub fn at_of(&self, row: usize) -> &At {
         self.own.get(&row).and_then(|own| own.at.as_ref()).unwrap_or(&self.at)
+    }
+
+    /// The language as the shaper takes it. One the person added has no tag that a font knows.
+    pub fn locale(&self) -> Option<&str> {
+        let (_, id) = self.language.as_deref()?.split_once('/')?;
+        let plain = id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        Some(id).filter(|id| plain && !id.is_empty() && id.len() <= 35 && !id.starts_with("own-"))
     }
 
     pub fn features_of(&self, row: usize) -> &[String] {
@@ -183,7 +195,7 @@ impl Text {
     pub fn saved(&self) -> Value {
         let mut out = json!({
             "text": spell(self.items.items()), "weight": self.at.write(), "size": self.size, "lead": self.lead,
-            "heights": self.heights, "black": self.black, "features": self.features, "rtl": self.rtl,
+            "heights": self.heights, "black": self.black, "features": self.features, "rtl": self.rtl, "language": self.language,
         });
         let lines: Map<String, Value> = self
             .own
@@ -208,6 +220,7 @@ impl Text {
         text.black = value.get("black").and_then(Value::as_bool).unwrap_or(false);
         text.features = features(value.get("features")).unwrap_or_default();
         text.rtl = value.get("rtl").and_then(Value::as_bool);
+        text.language = value.get("language").and_then(Value::as_str).filter(|key| key.len() <= MAX_KEY).map(str::to_string);
         let rows = text.rows().len();
         for (row, own) in value.get("lines").and_then(Value::as_object).into_iter().flatten().take(rows) {
             if let Some(row) = row.parse::<usize>().ok().filter(|row| *row < rows) {

@@ -326,7 +326,9 @@ fn shape(rows: &[Row<'_>], cx: &mut PlaceCx<'_>) -> (Vec<Option<StringLine>>, bo
     let mut whole = true;
     let mut left: Vec<usize> = (0..rows.len()).collect();
     while let Some(first) = left.first().and_then(|i| rows.get(*i)) {
-        let alike = |r: &Row<'_>| r.weight == first.weight && r.features == first.features && r.text.rtl == first.text.rtl;
+        let alike = |r: &Row<'_>| {
+            r.weight == first.weight && r.features == first.features && r.text.rtl == first.text.rtl && r.text.language == first.text.language
+        };
         let (same, rest): (Vec<usize>, Vec<usize>) = left.iter().copied().partition(|i| rows.get(*i).is_some_and(alike));
         left = rest;
         let Some(weight) = weights.get(first.weight) else { continue };
@@ -334,6 +336,7 @@ fn shape(rows: &[Row<'_>], cx: &mut PlaceCx<'_>) -> (Vec<Option<StringLine>>, bo
         let mut ask = LinesAsk::new(same.iter().filter_map(|i| rows.get(*i)).map(typed).collect(), place);
         ask.features = first.features.iter().filter_map(|f| feature(f)).collect();
         ask.rtl = first.text.rtl;
+        ask.locale = first.text.locale().map(str::to_string);
         match cx.lines(&ask) {
             Ok(LinesNow::Ready(lines)) if lines.shaped => {
                 for (i, line) in same.iter().zip(lines.lines) {
