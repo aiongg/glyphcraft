@@ -1,7 +1,6 @@
 //! The Glyph Sources panel's view model: the shown glyph's sources, how much each contributes at the location the
 //! previews show (`shell::axis_sweep::previewed_location`), and the masters the glyph has no layer for.
 
-use craft::behavior::dock::PanelState;
 use craft::ui::contract::{PlainData, Tracked};
 use glyphcraft_engine::cmd::glyph_sources::{SourceKind, influence};
 use glyphcraft_engine::interp::{Designspace, Location};
@@ -77,7 +76,7 @@ pub struct SourceEntry {
 
 /// Projects the panel while it is open; closed, it holds nothing.
 pub fn project(model: &mut Tracked<GlyphSourcesModel>, cx: &mut ProjectCx<'_>) {
-    let shown = cx.view.workspace.layout().panel_state(&PanelId::GlyphSources) != PanelState::Hidden;
+    let shown = cx.view.panel_shows(PanelId::GlyphSources);
     let value = if shown { build(cx).unwrap_or_default() } else { GlyphSourcesModel::default() };
     super::set(model, value);
 }

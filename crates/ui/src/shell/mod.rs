@@ -150,6 +150,8 @@ fn title_bar(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut GlyphCraftApp) {
         Cow::Borrowed(_) => None,
     };
     let menu = relabelled.as_ref().unwrap_or(&app.catalog.menu);
+    // On the Mac the menus are at the top of the screen.
+    let drawn = app.native_menu.is_none();
     let documents = crate::app::document_menu::open_documents(&app.session);
     let several = documents.len() > 1;
     let mut button = None;
@@ -158,7 +160,9 @@ fn title_bar(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut GlyphCraftApp) {
         ui,
         title,
         |ui, _| {
-            MenuBarUi::new(menu).show(ui);
+            if drawn {
+                MenuBarUi::new(menu).show(ui);
+            }
         },
         move |ui, _| {
             if several {

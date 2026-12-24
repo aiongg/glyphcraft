@@ -23,7 +23,6 @@
 
 use std::sync::{Arc, Mutex};
 
-use craft::behavior::dock::PanelState;
 use glyphcraft_engine::cmd::features_check::{CheckContext, check_context, check_font, compile_instance};
 use glyphcraft_engine::cmd::features_expand::expand_font;
 use glyphcraft_engine::feature_state::{AheadCompile, SessionFeaturesExt as _, compile_ahead};
@@ -379,7 +378,7 @@ pub fn expand_target(font: &Font, layers: &crate::shell::masters::LayersView, pi
 
 /// What the Features tab's expanded-code view needs, while it shows.
 fn wanted_expansion(app: &GlyphCraftApp) -> Option<ExpandKey> {
-    if app.view.font_info.tab != FontInfoTab::Features || app.view.workspace.layout().panel_state(&PanelId::FontInfo) == PanelState::Hidden {
+    if app.view.font_info.tab != FontInfoTab::Features || !app.view.panel_shows(PanelId::FontInfo) {
         return None;
     }
     let shown = app.view.font_info.features.expanded.as_ref()?;
@@ -467,7 +466,7 @@ fn start_expand(app: &mut GlyphCraftApp, key: ExpandKey) {
 
 /// Font Info shows its Exports tab.
 pub fn exports_tab_shows(app: &GlyphCraftApp) -> bool {
-    app.view.font_info.tab == FontInfoTab::Exports && app.view.workspace.layout().panel_state(&PanelId::FontInfo) != PanelState::Hidden
+    app.view.font_info.tab == FontInfoTab::Exports && app.view.panel_shows(PanelId::FontInfo)
 }
 
 /// The one instance the Exports tab shows while Font Info shows that tab.

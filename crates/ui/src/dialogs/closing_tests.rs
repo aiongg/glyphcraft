@@ -219,12 +219,18 @@ fn cid_keyed(s: &mut Session) {
     s.execute("cid.convertToCid", &json!({"registry": "Adobe", "ordering": "Identity", "supplement": 0})).unwrap();
 }
 
-fn app(setup: Option<fn(&mut Session)>) -> TestApp {
+/// The window with panels over [`session`], or with `places` the one with places.
+pub(crate) fn app(setup: Option<fn(&mut Session)>, places: bool) -> TestApp {
     let mut session = session();
     if let Some(setup) = setup {
         setup(&mut session);
     }
     let mut t = TestApp::with(session);
+    if places {
+        crate::places::commands::switch(&mut t.app, true);
+        t.frames(2);
+        send(&mut t, Msg::Shell(CommandRef::with_params("places.go", json!({"place": "space", "glyph": "A"}))));
+    }
     send(&mut t, Msg::View(ViewMsg::SelectGlyph("A".into())));
     t.frames(2);
     t
@@ -259,7 +265,7 @@ fn modules(dir: &Path) -> Vec<Row> {
         shell("BatchDialog", "dialog.removeKerningPairs", json!({})),
         shell("BatchDialog", "dialog.verticalKerning", json!({})),
         shell("OverlayDialog", "dialog.overlayFonts", json!({})),
-        shell("StartDialog", "window.startWindow", json!({})),
+        shell("StartDialog", "window.startWindow", json!({"chooser": true})),
         shell("SettingsDialog", "app.settings", json!({})),
         shell("ShortcutsEditor", "settings.editShortcuts", json!({})),
         row("LossDialog", move |t| send(t, Msg::run("file.saveAs", json!({"path": ufo})))),
@@ -429,8 +435,8 @@ fn way_out(t: &mut TestApp, way: &str) -> Result<Vec<Vec<Event>>, String> {
 }
 
 /// What goes wrong with the dialog of `row`, each way out tried on a fresh opening.
-fn faults(shared: &mut TestApp, row: &Row) -> Vec<String> {
-    let mut own = row.setup.map(|setup| app(Some(setup)));
+fn faults(shared: &mut TestApp, row: &Row, places: bool) -> Vec<String> {
+    let mut own = row.setup.map(|setup| app(Some(setup), places));
     let t = own.as_mut().unwrap_or(shared);
     let mut out = Vec::new();
     for (way, _) in
@@ -442,7 +448,7 @@ fn faults(shared: &mut TestApp, row: &Row) -> Vec<String> {
         let name = format!("{} {}", row.dialog, t.app.dialogs.open.as_ref().map_or("", |d| d.id.as_str()));
         if !shows(t) {
             out.push(format!("{name}: does not open: {}", t.app.status));
-            *t = app(row.setup);
+            *t = app(row.setup, places);
             break;
         }
         let first = openings(t);
@@ -467,18 +473,18 @@ fn faults(shared: &mut TestApp, row: &Row) -> Vec<String> {
             Err(e) => out.push(format!("{name}: {way}: {e}")),
         }
         if shows(t) {
-            *t = app(row.setup);
+            *t = app(row.setup, places);
         }
     }
     out
 }
 
-/// Tries every row, shared out over a few windows that run side by side.
-fn check(rows: impl Fn() -> Vec<Row> + Sync) {
+/// Tries every row, shared out over a few windows that run side by side: windows with panels, or with `places`.
+fn check(places: bool, rows: impl Fn() -> Vec<Row> + Sync) {
     const WINDOWS: usize = 4;
     let share = |first: usize| {
-        let mut t = app(None);
-        rows().iter().skip(first).step_by(WINDOWS).flat_map(|row| faults(&mut t, row)).collect::<Vec<String>>()
+        let mut t = app(None, places);
+        rows().iter().skip(first).step_by(WINDOWS).flat_map(|row| faults(&mut t, row, places)).collect::<Vec<String>>()
     };
     let faults: Vec<String> = std::thread::scope(|scope| {
         let running: Vec<_> = (0..WINDOWS)
@@ -531,14 +537,22 @@ fn every_dialog_type_has_a_row() {
 #[test]
 fn escape_the_cross_and_cancel_close_every_module_dialog() {
     let dir = folder("modules");
-    check(|| modules(&dir));
+    check(false, || modules(&dir));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn escape_the_cross_and_cancel_close_every_spec_dialog() {
-    check(specs);
+    check(false, specs);
     let _ = std::fs::remove_dir_all(scratch());
+}
+
+/// Every dialog opens over the window with places, and is left there in the same ways.
+#[test]
+fn every_dialog_opens_and_closes_in_the_window_with_places() {
+    let dir = folder("places");
+    check(true, || modules(&dir).into_iter().chain(specs()).collect());
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Presses the button `label` of the window's dialog.
@@ -567,7 +581,7 @@ fn ok_does_its_job_and_a_closed_dialog_opens_again() {
         (shell("edit.selectSampleText", json!({})), shell("edit.selectSampleText", json!({"index": 1})), "Choose", text),
     ];
     for (open, close, button, did) in jobs {
-        let mut t = app(None);
+        let mut t = app(None, false);
         let run = |t: &mut TestApp, (id, params): &Call| {
             t.app.status.clear();
             send(t, Msg::Shell(CommandRef::with_params(*id, params.clone())));
@@ -635,7 +649,7 @@ fn the_changed_on_disk_question_and_the_device_notice_each_get_their_answer() {
 /// A click on a tab of a dialog shows that tab, the first time and on the way back.
 #[test]
 fn a_clicked_tab_shows() {
-    let mut t = app(None);
+    let mut t = app(None, false);
     send(&mut t, Msg::Shell(CommandRef::with_params("file.export", json!({}))));
     t.frames(SETTLE);
     let tabs = |t: &mut TestApp| t.ok("ui.elements", json!({"role": "tab", "limit": 2000}))["elements"].as_array().cloned().unwrap();
