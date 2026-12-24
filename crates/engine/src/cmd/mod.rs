@@ -76,6 +76,7 @@ mod features_find;
 mod features_highlight;
 mod features_io;
 mod features_rules;
+mod features_rules_edit;
 pub mod features_targets;
 mod file;
 mod file_picker;
@@ -647,6 +648,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     anchor::specs,
     features_io::specs,
     features_rules::specs,
+    features_rules_edit::specs,
     axes::specs,
     shape_order_view::specs,
     menus::specs,

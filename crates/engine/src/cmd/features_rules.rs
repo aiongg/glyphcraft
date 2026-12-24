@@ -1,6 +1,7 @@
 //! The rules of the feature code as data (`docs/spec/12-feature-code.md` § 14).
 //!
-//! Commands: `font.features.rules`. Rows: `spec/inventory/23-feature-rules.toml`. The reading is
+//! Commands: `font.features.rules`, and, in `features_rules_edit`, `font.features.addRule`, `setRule`,
+//! `moveRule` and `removeRules`. Rows: `spec/inventory/23-feature-rules.toml`. The reading is
 //! `glyphcraft_features::rules`.
 //!
 //! The query reads the stored code each time it is asked and keeps nothing. A page holds at most
@@ -17,6 +18,7 @@ use glyphcraft_features::{EntryKind, EntryRef};
 use glyphcraft_model::{Features, Snippet};
 use serde_json::{Map, Value, json};
 
+use super::features::kind_name;
 use super::features_compile::{entry_json, entry_param, positions, snippet_of};
 use super::*;
 use crate::params::Params;
@@ -85,20 +87,24 @@ fn short(text: &str, max: usize) -> String {
     }
 }
 
+/// Why a statement that is no rule cannot be changed by a command.
+pub(super) const NOT_A_RULE: &str = "this part of the code can't be read as a rule: change it in the code (font.features.setCode)";
+
+/// Why a rule of a generated entry cannot be changed, and what to do.
+pub(super) fn generated(entry: &Snippet, kind: EntryKind) -> String {
+    format!(
+        "the {} `{}` is written by the app from the names of the glyphs, and the next Update would undo a change: pass `takeOver: true`, or turn off Generate Feature Automatically (font.features.setAutomatic). Its code is then yours, and Update leaves it alone",
+        kind_name(kind),
+        entry.name
+    )
+}
+
 /// Why the rule cannot be changed by a command and what to do instead; `None` when it can.
-pub(super) fn why_not(entry: &Snippet, kind: EntryKind, rule: &Rule) -> Option<String> {
-    let what = match kind {
-        EntryKind::Prefix => "prefix",
-        EntryKind::Class => "class",
-        EntryKind::Feature => "feature",
-    };
+fn why_not(entry: &Snippet, kind: EntryKind, rule: &Rule) -> Option<String> {
     if entry.automatic {
-        return Some(format!(
-            "the {what} `{}` is written by the app from the names of the glyphs, and the next Update would undo a change: pass `takeOver: true`, or turn off Generate Feature Automatically (font.features.setAutomatic). Its code is then yours, and Update leaves it alone",
-            entry.name
-        ));
+        return Some(generated(entry, kind));
     }
-    (rule.kind == RuleKind::Text).then(|| "this part of the code can't be read as a rule: change it in the code (font.features.setCode)".to_string())
+    (rule.kind == RuleKind::Text).then(|| NOT_A_RULE.to_string())
 }
 
 /// The numbers of an amount written as plain numbers: `-20`, `<0 0 -20 0>`.

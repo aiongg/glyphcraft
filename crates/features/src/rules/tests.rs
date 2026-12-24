@@ -1,5 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
 
+use std::collections::BTreeSet;
+
+use super::edit::{self, Beside, Change, Edited, Parts, Target};
 use super::sets::Sets;
 use super::*;
 
@@ -164,4 +167,148 @@ fn hostile_code_is_read_without_harm() {
     let many = read(FEATURE, &entry("calt", &"sub a by b;".repeat(20)), "", 5);
     assert_eq!((many.rules.len(), many.truncated), (5, true));
     assert_eq!(rules_of(&format!("sub {} by b;", "a ".repeat(MAX_ITEMS + 1))).rules[0].kind, RuleKind::Text);
+}
+
+// ── Writing ─────────────────────────────────────────────────────────────────────────────────────
+
+fn names(list: &str) -> Vec<String> {
+    list.split_whitespace().map(str::to_string).collect()
+}
+
+/// `before | input | after > results`, one word a letter.
+fn parts(shape: &str) -> Parts {
+    let (letters, results) = shape.split_once('>').unwrap();
+    let mut of = letters.split('|');
+    let mut next = || names(of.next().unwrap());
+    Parts { before: next(), input: next(), after: next(), results: names(results), ..Parts::default() }
+}
+
+const EVERY: Target = Target::Language { script: None, language: None };
+
+fn added(code: &str, shape: &str, target: &Target) -> String {
+    let Edited { code: out, rule } = edit::add(code, &rules_of(code), &parts(shape), target, "Features").unwrap();
+    assert!(out[rule.clone()].starts_with("sub ") && out[rule].ends_with(';'));
+    // Taking the rule out again gives the code there was.
+    let read = rules_of(&out);
+    let at = read.rules.iter().position(|r| r.maker.as_deref() == Some("Features") && !code.contains(&out[r.span.clone()]));
+    if !code.contains(MARK) && target == &EVERY {
+        assert_eq!(edit::remove(&out, &read, &BTreeSet::from([at.unwrap()])).unwrap().trim_end(), code.trim_end());
+    }
+    out
+}
+
+const HAND: &str = "# Ligatures\r\n@x = [a  b];\r\n\r\n# why\r\nsub f  i by f_i; # fi\r\n\tsub a' lookup up @x;\r\nscript latn;\r\n  language TRK;\r\nsub i by i.TRK;";
+
+#[test]
+fn a_new_rule_goes_before_or_behind_the_code_by_hand_and_leaves_it_as_it_is() {
+    let general = added(HAND, "| a | > b", &EVERY);
+    assert_eq!(
+        general,
+        HAND.replace("@x;\r\nscript", "@x;\r\n\t# GlyphCraft rules: Features\r\n\tsub a by b;\r\n\t# GlyphCraft rules end\r\nscript")
+    );
+    let around = added(HAND, "b | a | > c", &EVERY);
+    assert_eq!(around, HAND.replace("# why", "# GlyphCraft rules: Features\r\nsub b a' by c;\r\n# GlyphCraft rules end\r\n# why"));
+    assert_eq!(added("", "| a | > b", &EVERY), "# GlyphCraft rules: Features\nsub a by b;\n# GlyphCraft rules end");
+    assert_eq!(added("# only words", "| a | > b", &EVERY), "# only words\n# GlyphCraft rules: Features\nsub a by b;\n# GlyphCraft rules end");
+}
+
+#[test]
+fn rules_of_one_maker_share_a_block_in_an_order_that_works() {
+    let mut code = String::new();
+    for shape in ["| a | > b", "| f i | > f_i", "x | a | > c", "| f f i | > f_f_i", "x y | a | > d", "| c | > d", "| f_i | > f i"] {
+        code = added(&code, shape, &EVERY);
+    }
+    let rules: Vec<&str> = code.lines().collect();
+    assert_eq!(
+        rules,
+        [
+            "# GlyphCraft rules: Features",
+            "sub x y a' by d;",
+            "sub x a' by c;",
+            "sub f f i by f_f_i;",
+            "sub f i by f_i;",
+            "sub f_i by f i;",
+            "sub a by b;",
+            "sub c by d;",
+            "# GlyphCraft rules end",
+        ]
+    );
+    // Code by hand behind the block: a general rule goes behind it, not into the block.
+    let code = "# GlyphCraft rules: Features\nsub x a' by c;\n# GlyphCraft rules end\nsub a' y by d;\n";
+    let code = added(code, "| a | > b", &EVERY);
+    assert_eq!(code.matches(MARK_END).count(), 2);
+    assert!(code.find("sub a' y by d;").unwrap() < code.find("sub a by b;").unwrap());
+}
+
+#[test]
+fn a_rule_for_a_language_goes_to_its_rules() {
+    let trk = Target::Language { script: Some("latn"), language: Some("TRK") };
+    assert!(added(HAND, "| a | > b", &trk).ends_with("sub i by i.TRK;\r\n# GlyphCraft rules: Features\r\nsub a by b;\r\n# GlyphCraft rules end"));
+    let code = "sub a by b;\nscript latn;\nlookupflag IgnoreMarks;\nlanguage DEU;\nsub c by d;\nscript cyrl;\nsub d by a;\n";
+    let out = added(code, "| a | > c", &trk);
+    let want = "sub c by d;\nlanguage TRK;\n# GlyphCraft rules: Features\nlookupflag 0;\nsub a by c;\nlookupflag IgnoreMarks;\n# GlyphCraft rules end\nscript cyrl;";
+    assert!(out.contains(want), "{out}");
+    let out = added("sub a by b;", "| a | > c", &trk);
+    assert_eq!(out, "sub a by b;\nscript latn;\nlanguage TRK;\n# GlyphCraft rules: Features\nsub a by c;\n# GlyphCraft rules end");
+    // Outside of the condition the code ends in.
+    let out = added("#ifdef VARIABLE\ncondition 500 < wght;\nsub a by b;\n#endif\n", "| a | > c", &trk);
+    assert!(out.contains("#endif\ncondition;\nscript latn;\nlanguage TRK;\n"), "{out}");
+}
+
+fn changed(code: &str, change: Change) -> Result<String, String> {
+    edit::change(code, &rules_of(code).rules[0], &change).map(|e| e.code)
+}
+
+#[test]
+fn a_change_keeps_the_text_of_the_other_parts() {
+    let to = |list: &str| Some(names(list));
+    let code = "# one\nsubstitute  @x  a'   [b  c] by # note\n a.alt ; # two\n";
+    let result = changed(code, Change { results: to("b"), ..Change::default() }).unwrap();
+    assert_eq!(result, "# one\nsubstitute  @x  a'   [b  c] by # note\n b ; # two\n");
+    let both = changed(code, Change { input: to("c d"), after: to("@y"), ..Change::default() }).unwrap();
+    assert_eq!(both, "# one\nsubstitute  @x  c' d'   @y by # note\n a.alt ; # two\n");
+    // Losing the letters around it would lose the comment inside it.
+    let bare = Change { before: Some(Vec::new()), after: Some(Vec::new()), ..Change::default() };
+    assert!(changed(code, bare.clone()).unwrap_err().contains("comment"));
+    assert_eq!(changed("sub x a' by b;", bare).unwrap(), "sub a by b;");
+    assert_eq!(changed("sub a by b;", Change { before: to("x"), ..Change::default() }).unwrap(), "sub x a' by b;");
+    assert_eq!(changed("sub a' by b;", Change { results: to("c"), ..Change::default() }).unwrap(), "sub a' by c;");
+    assert_eq!(
+        changed("sub a by b;", Change { choice: Some(true), results: Some(vec!["[b c]".to_string()]), ..Change::default() }).unwrap(),
+        "sub a from [b c];"
+    );
+    assert_eq!(changed("rsub x a' by b;", Change { results: Some(Vec::new()), ..Change::default() }).unwrap(), "rsub x a' by NULL;");
+    assert_eq!(changed("sub a' lookup up x;", Change { after: to("y"), ..Change::default() }).unwrap(), "sub a' lookup up y;");
+    for refused in ["pos a 10;", "lookup up;", "feature smcp;", "sub a' lookup up x;", "ignore sub a b', c d';"] {
+        assert!(changed(refused, Change { input: to("c"), ..Change::default() }).is_err(), "{refused}");
+    }
+    assert!(changed("sub f i by f_i;", Change { results: to("a b"), ..Change::default() }).is_err());
+}
+
+#[test]
+fn taking_out_and_moving_leave_comments_and_neighbors() {
+    let code = "# head\nsub a by b; # why\n  sub b by c;\n\nsub c by d; sub d by a;\n";
+    let without = |at: &[usize]| edit::remove(code, &rules_of(code), &at.iter().copied().collect()).unwrap();
+    assert_eq!(without(&[0]), "# head\n# why\n  sub b by c;\n\nsub c by d; sub d by a;\n");
+    assert_eq!(without(&[1]), "# head\nsub a by b; # why\n\nsub c by d; sub d by a;\n");
+    assert_eq!(without(&[2]), "# head\nsub a by b; # why\n  sub b by c;\n\nsub d by a;\n");
+    assert_eq!(without(&[3]), "# head\nsub a by b; # why\n  sub b by c;\n\nsub c by d;\n");
+    let moved = |code: &str, at: usize, beside: Beside| edit::move_rule(FEATURE, &entry("calt", code), &rules_of(code), at, beside).map(|e| e.code);
+    assert_eq!(moved("sub a by b;\nsub b by c;\nsub c by d;\n", 0, Beside::Below(2)).unwrap(), "sub b by c;\nsub c by d;\nsub a by b;\n");
+    assert_eq!(moved("sub a by b;\nsub b by c;\nsub c by d;", 2, Beside::Above(0)).unwrap(), "sub c by d;\nsub a by b;\nsub b by c;\n");
+    assert!(moved("sub a by b;\nlookup l { sub b by c; } l;\n", 0, Beside::Below(1)).is_err());
+    // A rule by hand never ends up between the marks of the app.
+    let code = "sub a by b;\n# GlyphCraft rules: X\nsub b by c;\n# GlyphCraft rules end\n";
+    assert_eq!(moved(code, 0, Beside::Below(1)).unwrap(), "# GlyphCraft rules: X\nsub b by c;\n# GlyphCraft rules end\nsub a by b;\n");
+}
+
+#[test]
+fn a_letter_is_written_as_feature_code_needs_it() {
+    assert_eq!(edit::letter("mark").as_deref(), Some("\\mark"));
+    assert_eq!(edit::letter("@Low").as_deref(), Some("@Low"));
+    for bad in ["", "a b", "a;", "@", "@a}", "1a", "a'"] {
+        assert_eq!(edit::letter(bad), None, "{bad}");
+    }
+    assert!(Parts { exception: true, input: names("a"), ..Parts::default() }.text().is_err());
+    assert!(parts("| | > b").text().is_err());
 }

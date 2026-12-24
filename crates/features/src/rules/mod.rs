@@ -6,7 +6,7 @@
 //! the places an edit needs, the `$…` tokens, the `condition` statements and the syntax extensions,
 //! all of which are gone from what fea-rs reads. Whether the code is right is the compiler's to say;
 //! the reader takes any text. [`sets::Sets`] gives the glyphs that stand behind a name, a class or a
-//! list.
+//! list. [`edit`] changes one rule and leaves the rest of the text as it is.
 //!
 //! What a rule is ([`RuleKind`]):
 //!
@@ -39,6 +39,7 @@
 //!
 //! Limits: an entry of at most [`MAX_ENTRY_BYTES`], [`MAX_RULES`] rules in one reading.
 
+pub mod edit;
 pub mod sets;
 #[cfg(test)]
 mod tests;
@@ -250,7 +251,7 @@ pub(crate) struct Section {
     pub(crate) start: usize,
     /// Behind its last statement.
     pub(crate) end: usize,
-    /// Its first rule or lookup, and the flags in force there.
+    /// Its first rule, lookup or [`MARK`], and the flags in force there.
     pub(crate) first: Option<(usize, String)>,
     /// The flags in force at its end.
     pub(crate) flags: String,
@@ -506,6 +507,7 @@ impl<'a> Reader<'a> {
             }
             self.passed(span.end);
         } else if let Some(maker) = line.strip_prefix(MARK) {
+            self.rule_at(span.start);
             self.opened = Some((maker.trim().to_string(), span.start, self.out.rules.len(), self.blocks.len()));
         } else if line == "#ifdef VARIABLE" || line == "#ifndef VARIABLE" {
             self.ifdef = Some(span.start);
