@@ -138,14 +138,14 @@ pub struct SubstitutionDependents {
 }
 
 /// The glyphs that substitutions lead to from `glyph`, nearest first and in font order within a
-/// depth, compiling `font` in memory at its default master. Errs with the reason when the font
+/// depth, compiling `font`, the source at `path`, in memory at its default master. Errs with the reason when the font
 /// does not compile.
-pub fn substitution_dependents(font: &Font, glyph: &str) -> std::result::Result<SubstitutionDependents, String> {
+pub fn substitution_dependents(font: &Font, path: Option<&std::path::Path>, glyph: &str) -> std::result::Result<SubstitutionDependents, String> {
     let compiled = glyphcraft_compile::compile(
         font,
         &font.default_target().map_err(|e| e.to_string())?,
         glyphcraft_compile::Flavour::TrueType,
-        &glyphcraft_compile::Options::default(),
+        &super::compile::source_options(path),
     )
     .map_err(|e| e.to_string())?;
     let sfnt = glyphcraft_tables::sfnt::read(&compiled.bytes, 0).map_err(|e| e.to_string())?;
@@ -217,7 +217,7 @@ fn list_dependencies(s: &mut Session, v: &Value) -> Result<Value> {
         out.insert("attachments".into(), Value::Array(list));
     }
     if substitutions {
-        match substitution_dependents(font, glyph) {
+        match substitution_dependents(font, s.doc()?.path.as_deref(), glyph) {
             Ok(found) => {
                 let list: Vec<Value> =
                     found.dependents.iter().map(|d| json!({"glyph": d.glyph, "depth": d.depth, "via": d.via, "feature": d.feature})).collect();

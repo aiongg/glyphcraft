@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::model::plist::Value as PValue;
-use glyphcraft_engine::model::{Anchor, Background, Font, Guide, Param, Path, Shape};
+use glyphcraft_engine::model::{Anchor, Background, Component, Font, Guide, Param, Path, Shape, Transform};
 use glyphcraft_engine::{EngineError, Session};
 use glyphcraft_spacing::{Field, metric};
 use glyphcraft_testkit::{rect, snapshot};
@@ -296,4 +296,65 @@ fn a_sidebearing_set_on_a_composite_and_its_base_holds_for_both() {
         assert_eq!(r["glyphs"], glyphs, "listed as named");
         assert_eq!((lrw(&s, "A").0, lrw(&s, "B").0), (20.0, 20.0), "{glyphs}");
     }
+}
+
+/// The left end of what `glyph` draws as a component, and of what it draws itself.
+fn part_and_own(s: &Session, glyph: &str) -> (f64, f64) {
+    let f = s.font().unwrap();
+    let l = &f.glyph(glyph).unwrap().layers[0];
+    let (mut part, mut own) = (f64::NAN, f64::NAN);
+    for shape in &l.shapes {
+        match shape {
+            Shape::Component(c) => {
+                let base = metric(f, &f.glyph(&c.glyph).unwrap().layers[0], Field::Left).unwrap().unwrap();
+                let [across, .., x, _] = c.affine().as_coeffs();
+                part = base * across + x;
+            }
+            Shape::Path(p) => own = p.nodes.iter().map(|n| n.x).fold(f64::MAX, f64::min),
+            _ => {}
+        }
+    }
+    (part, own)
+}
+
+#[test]
+fn a_letter_built_on_another_keeps_its_drawing_when_that_one_gets_more_room() {
+    // `h` is `n`, placed by hand, with a stem of its own, and follows `n` on both sides; `u` holds a flipped `n`.
+    let fixture = || {
+        let mut s = session();
+        run(&mut s, "path.addPath", json!({"glyph": "h", "nodes": rect(50.0, 0.0, 120.0, 700.0)}));
+        run(&mut s, "path.addPath", json!({"glyph": "u", "nodes": rect(400.0, 0.0, 470.0, 100.0)}));
+        run(&mut s, "spacing.setWidth", json!({"glyphs": ["h", "u"], "value": 500}));
+        s.edit("fixture", |f| {
+            for (name, matrix) in [("h", [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]), ("u", [-1.0, 0.0, 0.0, -1.0, 500.0, 500.0])] {
+                let mut part = Component::new("n", 0.0, 0.0);
+                part.transform = Transform::Matrix(matrix);
+                f.glyph_mut(name).unwrap().layers[0].shapes.push(Shape::Component(part));
+            }
+            let mut h = f.glyph_mut("h").unwrap();
+            h.info.metrics_keys.left = Some("=n".into());
+            h.info.metrics_keys.right = Some("=n".into());
+            Ok(())
+        })
+        .unwrap();
+        s
+    };
+    let mut s = fixture();
+    assert_eq!((part_and_own(&s, "h"), lrw(&s, "h")), ((50.0, 50.0), (50.0, 70.0, 500.0)));
+    let u = part_and_own(&s, "u");
+
+    run(&mut s, "spacing.increaseLeftSidebearing", json!({"glyphs": ["n"], "amount": 40, "keepComposites": true}));
+    assert_eq!(part_and_own(&s, "h"), (50.0, 50.0), "the arch stays at its stem");
+    assert_eq!(part_and_own(&s, "u"), u, "a flipped one, too");
+    for field in ["left", "right"] {
+        run(&mut s, "spacing.updateMetricsKey", json!({"glyph": "h", "field": field, "keepComposites": true}));
+    }
+    assert_eq!((part_and_own(&s, "h"), lrw(&s, "h")), ((90.0, 90.0), (90.0, 70.0, 540.0)), "both sides are those of n");
+
+    // The same by a number, and without `keepComposites` the component stands where it stood.
+    let mut s = fixture();
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["n"], "value": 90, "keepComposites": true}));
+    assert_eq!(part_and_own(&s, "h"), (50.0, 50.0));
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["n"], "value": 100}));
+    assert_eq!(part_and_own(&s, "h"), (60.0, 50.0));
 }
