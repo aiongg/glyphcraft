@@ -1,19 +1,205 @@
-//! A glyph with a drawing of its own, the same in Edit and in Glyphs (card P2, [`Thing::Glyph`](super::Thing::Glyph)).
+//! A glyph with a drawing of its own, the same in Edit and in Glyphs (card P2, [`Thing::Glyph`]). One with components has
+//! the same form (card P3): [`OneGlyph`].
+//!
+//! | Module | Holds |
+//! |---|---|
+//! | [`spacing`] | the sides and the width, and what they follow |
+//! | [`parts`] | components and anchors |
+//! | [`facts`] | name, Unicode values, category, script, label, tags, export; Advanced; the note |
+//! | [`kin`] | the glyphs built from it, and the similar ones |
+//!
+//! Their sections take the names of the glyphs they are for, so that the form of several glyphs shows the same ones. The
+//! kerning groups are in [`p28_groups`](super::p28_groups).
 
-use egui::Ui;
+pub(crate) mod facts;
+pub(crate) mod kin;
+pub(crate) mod parts;
+pub(crate) mod spacing;
+#[cfg(test)]
+mod tests;
 
-use super::Of;
-use crate::places::PlaceCx;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use craft::ui::runtime::commands::CommandRef;
+use egui::{Rect, Ui};
+use glyphcraft_model::{Glyph, Layer};
+use serde_json::{Value, json};
+
+use super::p28_groups::{Groups, Went, picture};
+use super::{Of, Thing};
+use crate::places::edit::Canvas;
+use crate::places::edit::frame::panels::PAIRS;
+use crate::places::kit::panel::{Kind, what};
+use crate::places::shared::doc::Doc;
+use crate::places::{PlaceCx, Seen, glyphs};
+use crate::shell::masters;
 
 /// The form shows. Until then the place shows what it did before.
-pub const READY: bool = false;
+pub const READY: bool = true;
+
+/// The size of the glyph in the head, in points per em.
+const HEAD: f32 = 20.0;
 
 /// What the form keeps from pass to pass.
 #[derive(Default)]
-pub struct Form {}
+pub struct Form {
+    glyph: OneGlyph,
+}
 
 impl Form {
+    /// The field of the name takes the keyboard.
+    pub fn rename(&mut self) {
+        self.glyph.facts.name_next();
+    }
+
     pub fn show(&mut self, ui: &mut Ui, of: &mut Of<'_>, cx: &mut PlaceCx<'_>) {
-        let _ = (ui, of, cx);
+        let thing = of.thing;
+        if let Thing::Glyph(name) = thing {
+            self.glyph.show(ui, name, of, cx);
+        }
+    }
+}
+
+/// Whom what is typed is for: the glyphs it was begun for, also when a press on another glyph ends it.
+#[derive(Default)]
+pub(crate) struct Begun {
+    names: Vec<Arc<str>>,
+    typing: bool,
+}
+
+impl Begun {
+    /// Call it before the fields, with the glyphs that are shown. Gives those a text goes to that is entered now.
+    pub fn begin(&mut self, ui: &Ui, names: &[Arc<str>]) -> Vec<Arc<str>> {
+        let types = ui.ctx().text_edit_focused();
+        if self.names.is_empty() || !(self.typing || types) {
+            self.names = names.to_vec();
+        }
+        self.typing = types;
+        self.names.clone()
+    }
+
+    /// Call it after the fields.
+    pub fn end(&mut self, ui: &Ui) {
+        self.typing |= ui.ctx().text_edit_focused();
+    }
+}
+
+/// Something pressed in a form that leads elsewhere.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Way {
+    /// The window goes to this glyph.
+    To(Arc<str>),
+    /// It opens in Edit.
+    Open(Arc<str>),
+    /// These glyphs show in the grid, under this title.
+    Grid(String, Vec<Arc<str>>),
+}
+
+impl Way {
+    /// The glyphs that use `name` as a component.
+    pub fn users(doc: &Doc, name: &Arc<str>) -> Way {
+        Way::Grid(format!("Using {}", doc.show(name)), glyphs::menu::users_of(&doc.font, &[&**name]))
+    }
+
+    pub fn go(self, canvas: Option<&mut Canvas>, cx: &mut PlaceCx<'_>) {
+        match (self, canvas) {
+            (Way::To(name) | Way::Open(name), Some(canvas)) => {
+                if !canvas.go(&name, cx) {
+                    canvas.offer_letter(&name, cx);
+                }
+            }
+            (Way::To(name), None) => cx.hold(&name),
+            (Way::Open(name), None) => cx.open_in_edit(Seen::letter(&name)),
+            (Way::Grid(title, names), _) => {
+                let names: Vec<&str> = names.iter().map(|name| &**name).collect();
+                cx.go(glyphs::DEF.id, json!({ "show": { "title": title, "names": names } }));
+            }
+        }
+    }
+}
+
+/// The layer of `glyph` that the form is about: the one that shows on the canvas, else the drawing nearest to the held
+/// weight.
+fn layer_of<'f>(doc: &'f Doc, glyph: &'f Glyph, on_canvas: bool, cx: &mut PlaceCx<'_>) -> Option<&'f Layer> {
+    if on_canvas {
+        return masters::shown_layer(&doc.font, &cx.old_window().view.layers, glyph);
+    }
+    let nearest = cx.view.weight().and_then(|weight| weight.nearest()).and_then(|master| glyph.layer(master));
+    nearest.or_else(|| glyph.layers.first())
+}
+
+/// `command` of the step list of [`batch`].
+fn step(command: &str, params: Value) -> Value {
+    glyphs::fields::step(command, params)
+}
+
+fn batch(label: &str, steps: &[Value]) -> CommandRef {
+    glyphs::fields::batch(label, steps)
+}
+
+/// The code points of a glyph as a field holds them.
+fn hex(codes: &[u32]) -> String {
+    codes.iter().map(|code| format!("{code:04X}")).collect::<Vec<String>>().join(" ")
+}
+
+/// The form of one glyph, with components or without.
+#[derive(Default)]
+pub(super) struct OneGlyph {
+    of: Option<Arc<str>>,
+    begun: Begun,
+    spacing: spacing::Spacing,
+    groups: Groups,
+    parts: parts::Parts,
+    pub(super) facts: facts::Facts,
+    kin: kin::Kin,
+}
+
+impl OneGlyph {
+    pub(super) fn show(&mut self, ui: &mut Ui, name: &Arc<str>, of: &mut Of<'_>, cx: &mut PlaceCx<'_>) {
+        let doc = Rc::clone(&cx.view.doc);
+        let Some(glyph) = doc.font.glyph(name) else { return };
+        if self.of.as_ref() != Some(name) {
+            self.of = Some(Arc::clone(name));
+            self.parts = parts::Parts::default();
+        }
+        let on_canvas = of.canvas.is_some();
+        let layer = layer_of(&doc, glyph, on_canvas, cx);
+        let names = [Arc::clone(name)];
+        let to = self.begun.begin(ui, &names);
+
+        let (view, ink) = (cx.view.clone(), cx.ink);
+        let code = match glyph.unicodes.as_slice() {
+            [] => String::new(),
+            [one] => format!("U+{one:04X}"),
+            [first, more @ ..] => format!("U+{first:04X} +{}", more.len()),
+        };
+        let paint = |ui: &Ui, rect: Rect| picture(ui, &view, ink, name, (rect, HEAD));
+        what(ui, Kind::Paint(&paint), name, &code, Vec::new());
+
+        self.spacing.section(ui, cx, &names, &to);
+        let mut way = None;
+        match self.groups.section(ui, cx, &names) {
+            Some(Went::Glyph(member)) => way = Some(Way::To(member)),
+            Some(Went::Groups) => match of.kern.as_deref_mut() {
+                Some(kern) => kern.show_groups(cx),
+                None => cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": PAIRS.id(), "show": true }))),
+            },
+            None => {}
+        }
+        if let Some(layer) = layer {
+            way = self.parts.components(ui, cx, glyph, layer, on_canvas).or(way);
+            self.parts.anchors(ui, cx, glyph, layer, on_canvas);
+        }
+        self.facts.section(ui, cx, &names, &to, on_canvas);
+        way = self.kin.used(ui, cx, name).or(way);
+        way = self.kin.similar(ui, cx, name).or(way);
+        self.facts.advanced(ui, cx, &names, &to);
+        self.facts.note(ui, cx, &names, &to);
+
+        self.begun.end(ui);
+        if let Some(way) = way {
+            way.go(of.canvas.as_deref_mut(), cx);
+        }
     }
 }

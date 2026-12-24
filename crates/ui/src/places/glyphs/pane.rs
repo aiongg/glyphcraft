@@ -1,12 +1,11 @@
-//! The right pane of Glyphs: the letter large, its room and groups, what it is, what it is built from and where it is
-//! used. Several letters have the same fields, with a dash where they differ, and what one can do with all of them. For a
-//! letter the font lacks it says how to get it.
+//! The right pane of Glyphs for several letters: their room and groups and what they are, with a dash where they differ, and
+//! what one can do with all of them. For a letter the font lacks it says how to get it. One letter has its form in
+//! [`properties`](crate::places::properties).
 
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::contract::{Entry as Choice, Trigger};
-use craft::ui::menu::Menu;
+use craft::ui::contract::Entry as Choice;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Id, Layout, Rect, Ui, pos2, vec2};
@@ -14,22 +13,20 @@ use glyphcraft_model::Font;
 use glyphcraft_spacing::Field;
 use serde_json::{Value, json};
 
-use super::data::{Set, Shown, Wish};
+use super::data::Wish;
 use super::fields::{self, Common, DIFFER, batch, step};
-use super::menu::{Like, parts_of, users_of};
 use super::{Glyphs, GlyphsWords, fill, strings};
-use crate::places::kit::{self, Chip, number, press, say};
+use crate::places::kit::{self, Chip, number, say};
+use crate::places::shared::heading;
 use crate::places::shared::letters::{LetterWords, mark_of};
 use crate::places::shared::line::Side;
 use crate::places::shared::mine;
-use crate::places::shared::{cell, heading};
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
 
-/// The height of the paper with the large letter, the letter on it, and where its baseline lies.
+/// The height of the paper with the large sign, and the sign on it.
 const PAPER: f32 = 236.0;
 const LARGE: f32 = 190.0;
-const BASE: f32 = 171.0;
 /// Most letters shown in a section, and of a choice of several.
 const CHIPS: usize = 14;
 const CHOSEN: usize = 60;
@@ -40,27 +37,6 @@ pub const DIRECTIONS: [&str; 5] = ["LTR", "RTL", "BIDI", "VTR", "VTL"];
 /// Most codes one letter is given by typing.
 const MAX_CODES: usize = 16;
 
-/// What one can type over in the row with the name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum What {
-    Name,
-    Code,
-}
-
-#[derive(Clone)]
-struct Edit {
-    what: What,
-    glyph: Arc<str>,
-    /// The field does not have the keyboard yet.
-    fresh: bool,
-}
-
-/// What the pane shows of a letter that takes a look at the whole font.
-struct About {
-    parts: Vec<Arc<str>>,
-    users: Vec<Arc<str>>,
-}
-
 /// What letters have in common, with the font and the letters it was read from.
 type CommonFor = (Arc<Font>, Vec<Arc<str>>, Rc<Common>);
 
@@ -70,11 +46,9 @@ type RoomFor = (Arc<Font>, Vec<Arc<str>>, usize, [Option<f64>; 3]);
 /// The state of the pane.
 #[derive(Default)]
 pub struct Pane {
-    edit: Option<Edit>,
     /// The field being typed in and the letters it was begun for: a press on another letter ends it, and what was typed
     /// still goes to these.
     typing: Option<(Id, Vec<Arc<str>>)>,
-    about: Option<(Arc<Font>, Arc<str>, Rc<About>)>,
     /// What the chosen letters have in common.
     common: Option<CommonFor>,
     /// Their room at a drawn weight, which no later pass changes.
@@ -82,11 +56,6 @@ pub struct Pane {
 }
 
 impl Pane {
-    /// Opens the field over the name of the first of `names`.
-    pub fn rename(&mut self, names: &[Arc<str>]) {
-        self.edit = names.first().map(|n| Edit { what: What::Name, glyph: Arc::clone(n), fresh: true });
-    }
-
     /// A field that shows `text`, called by the first of `label` and empty by the second. Gives what was entered, and
     /// for which letters.
     fn field(&mut self, ui: &mut Ui, rect: Rect, id: Id, label: (&str, &str), text: &str, now: &[Arc<str>]) -> Option<(String, Vec<Arc<str>>)> {
@@ -184,7 +153,7 @@ impl KindOf {
 
 /// The codes in `text`: `00C4`, `U+00C4` or the letter itself, several with spaces or commas between them. No text is no
 /// code; `None` for anything else.
-fn codes_of(text: &str) -> Option<Vec<u32>> {
+pub fn codes_of(text: &str) -> Option<Vec<u32>> {
     let mut out = Vec::new();
     for word in text.split([' ', ',']).filter(|w| !w.is_empty()) {
         let mut chars = word.chars();
@@ -257,20 +226,6 @@ fn dots(ui: &mut Ui, rect: Rect, now: Option<Option<usize>>) -> Option<Option<us
     set
 }
 
-/// Words one can press to type over them; returns where they end and whether they were pressed.
-fn typed_over(ui: &Ui, x: f32, room: Rect, id: Id, name: &str, words: &str, title: bool) -> (f32, bool) {
-    let look = Look::of(ui);
-    let (face, colour) = if title { (bold(size::TITLE), look.text) } else { (font(size::SMALL), look.quiet) };
-    let galley = kit::text::lay_in(ui.painter(), words, face, colour, room.right() - x);
-    let rect = Rect::from_min_size(pos2(x - gap::XS, room.top() + 2.0), vec2(galley.size().x + gap::S, room.height() - 4.0));
-    let response = press(ui, rect, id, &format!("{name} {words}"), true);
-    if response.hovered() {
-        ui.painter().rect_filled(rect, look.radius_chip, look.hover);
-    }
-    ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(x, room.center().y), galley.size()).min, galley, colour);
-    (rect.right(), response.on_hover_text(name).clicked())
-}
-
 impl Glyphs {
     pub(super) fn about(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<GlyphsWords>();
@@ -278,111 +233,8 @@ impl Glyphs {
         let absent = self.absent(cx);
         if real.len() + absent.len() > 1 {
             self.several(ui, cx, &real, &absent, &words);
-        } else if let Some(name) = real.first() {
-            self.one(ui, cx, name, &words);
         } else if let Some(wish) = absent.first() {
             self.lacking(ui, cx, wish, &words);
-        }
-    }
-
-    // ── One letter ──
-
-    fn one(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, name: &Arc<str>, words: &GlyphsWords) {
-        let look = Look::of(ui);
-        let rect = paper(ui);
-        let drawn = cx.view.get(name);
-        let scale = LARGE / (cx.view.em() as f32 * 1.14);
-        if drawn.bounds.is_some() {
-            let (at, scale) = cell::stand(&drawn, cell::Cell { room: rect.shrink(gap::L), base: rect.top() + BASE, scale }, gap::S);
-            cx.ink.letter(&ui.painter().with_clip_rect(ui.clip_rect().intersect(rect)), &drawn, at, scale, look.ink);
-        } else if cell::is_blank(&cx.view, name) {
-            cell::blank(ui.painter(), look, &cx.view, name, rect.shrink(gap::L), false);
-        } else {
-            let code = cx.view.doc.font.glyph(name).and_then(|g| g.unicodes.first().copied());
-            let sign = super::data::sign(code).unwrap_or_default();
-            say(ui, rect.center(), Align2::CENTER_CENTER, &sign, font(LARGE * 0.6), look.pale);
-        }
-        ui.add_space(gap::M);
-        self.name_row(ui, cx, name, words);
-        ui.add_space(gap::S);
-        let one = [Arc::clone(name)];
-        self.room(ui, cx, &one, words);
-        self.facts(ui, cx, &one, words);
-        let about = self.known_of(name, cx);
-        self.kin(ui, cx, name, &about, words);
-    }
-
-    fn known_of(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) -> Rc<About> {
-        let font = Arc::clone(&cx.view.doc.font);
-        if let Some((seen, of, about)) = &self.pane.about
-            && Arc::ptr_eq(seen, &font)
-            && of == name
-        {
-            return Rc::clone(about);
-        }
-        let glyph = font.glyph(name);
-        let parts = glyph.map(|g| parts_of(g)).unwrap_or_default();
-        let about = Rc::new(About {
-            parts: parts.into_iter().filter(|p| font.glyph(p).is_some()).map(Arc::from).collect(),
-            users: users_of(&font, &[&**name]),
-        });
-        self.pane.about = Some((Arc::clone(&font), Arc::clone(name), Rc::clone(&about)));
-        about
-    }
-
-    /// The name, the code and the marks. A press on the name or the code types over it.
-    fn name_row(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, shown: &Arc<str>, words: &GlyphsWords) {
-        let edit = self.pane.edit.clone();
-        // What is typed belongs to the letter it was begun for, even when another one is chosen meanwhile.
-        let name = edit.as_ref().map_or_else(|| Arc::clone(shown), |e| Arc::clone(&e.glyph));
-        let font_now = Arc::clone(&cx.view.doc.font);
-        let codes = font_now.glyph(&name).map(|g| g.unicodes.clone()).unwrap_or_default();
-        let now = font_now.glyph(shown).and_then(|g| mark_of(g.info.color.as_ref()));
-        let mut set = None;
-        inset(ui, gap::L, |ui| {
-            let (room, marks) = heading::rooms(ui, size::control());
-            if let Some(Edit { what, fresh, .. }) = edit {
-                let text = match what {
-                    What::Name => name.to_string(),
-                    What::Code => codes.iter().map(|c| format!("{c:04X}")).collect::<Vec<_>>().join(" "),
-                };
-                let label = if what == What::Name { words.name.as_str() } else { words.code.as_str() };
-                let typed = kit::typed(ui, room, cx.slot.with(("edit", what)), label, &text, label, fresh);
-                if typed.has_focus {
-                    if let Some(edit) = &mut self.pane.edit {
-                        edit.fresh = false;
-                    }
-                } else if !fresh {
-                    self.pane.edit = None;
-                }
-                if let Some(text) = typed.entered {
-                    self.pane.edit = None;
-                    match what {
-                        What::Name if text.trim().is_empty() => cx.say(words.no_name.as_str()),
-                        What::Name => cx.ask("renamed", "glyph.rename", json!({ "glyph": &*name, "newName": text.trim() })),
-                        What::Code => Self::recode(&name, &text, cx, words),
-                    }
-                }
-            } else {
-                let code = match codes.as_slice() {
-                    [] => words.no_code.as_str().to_string(),
-                    [one] => format!("U+{one:04X}"),
-                    [first, more @ ..] => format!("U+{first:04X} +{}", more.len()),
-                };
-                let short = Rect::from_min_max(room.min, pos2(room.right() - 64.0, room.bottom()));
-                let id = |what: What| cx.slot.with(("type over", what));
-                let (end, rename) = typed_over(ui, room.left(), short, id(What::Name), words.name.as_str(), &name, true);
-                let (_, recode) = typed_over(ui, end + gap::S, room, id(What::Code), words.code.as_str(), &code, false);
-                if rename || recode {
-                    let what = if rename { What::Name } else { What::Code };
-                    self.pane.edit = Some(Edit { what, glyph: Arc::clone(&name), fresh: true });
-                    ui.ctx().request_repaint();
-                }
-            }
-            set = dots(ui, marks, Some(now));
-        });
-        if let Some(mark) = set {
-            self.set_mark(mark, cx);
         }
     }
 
@@ -558,42 +410,6 @@ impl Glyphs {
                 fields::add_tags(&to, &text, cx);
             }
         });
-    }
-
-    /// What the letter is built from, where it is used, and letters like it.
-    fn kin(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, name: &Arc<str>, about: &About, words: &GlyphsWords) {
-        let mut go = None;
-        let mut show = false;
-        for (id, title, list) in [("parts", words.built_from.as_str(), &about.parts), ("users", words.used_in.as_str(), &about.users)] {
-            if list.is_empty() {
-                continue;
-            }
-            cx.section(ui, id, title, Some(list.len()), false, |ui, cx| {
-                let chips: Vec<Chip> = list.iter().take(CHIPS).map(|n| Chip { name: Arc::clone(n), ..Chip::default() }).collect();
-                go = go.take().or(kit::chips(ui, id, &cx.view, cx.ink, &chips, 32.0, |_| ()));
-                if id == "users" && list.len() > 1 {
-                    show = wide(ui, words.in_grid.as_str());
-                }
-            });
-        }
-        if let Some(to) = go {
-            self.go_to(&to, cx);
-        }
-        if show {
-            let title = fill(words.used_title.as_str(), "letter", &cx.view.doc.show(name));
-            let names = std::iter::once(name).chain(&about.users).cloned().collect();
-            self.show_set(Set::Shown(Rc::new(Shown { title, names })), ui);
-        }
-        let mut how = None;
-        inset(ui, gap::L, |ui| {
-            ui.add_space(gap::L);
-            let response = kit::button(ui, words.like.as_str(), true, true);
-            let choices: Vec<Choice<Like>> = Like::ALL.into_iter().map(|l| Choice::new(l, l.words(words).to_string())).collect();
-            how = kit::picked(Menu::new(words.like.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked, ui);
-        });
-        if let Some(how) = how {
-            self.show_like(name, how, ui, cx, words);
-        }
     }
 
     // ── Several letters ──

@@ -10,7 +10,7 @@ use super::data::{Cover, covers_of, drawn_in, suggested};
 use super::pane::KindOf;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::letters::mark_of;
-use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, rect, said, sides, started, steps, written};
+use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, rect, reveal, said, sides, started, steps, written};
 use crate::testing::TestApp;
 
 /// The window in Glyphs, at n. The grid has the letters A to Z, then a to z.
@@ -38,6 +38,16 @@ fn called(t: &mut TestApp, name: &str) -> Vec<String> {
 
 fn click(t: &mut TestApp, id: &str) {
     t.ok("ui.click", json!({"element": id}));
+    t.frames(3);
+}
+
+/// Types into the field called exactly `name`, and enters it.
+fn type_in(t: &mut TestApp, name: &str, text: &str) {
+    let field = called(t, name).remove(0);
+    reveal(t, &json!(field));
+    click(t, &field);
+    t.ok("ui.text", json!({"text": text}));
+    key(t, "Return", json!({}));
     t.frames(3);
 }
 
@@ -198,16 +208,16 @@ fn the_grid_begins_with_the_letters_the_font_has_most_of() {
 #[test]
 fn name_code_and_width_are_typed_over_where_they_stand() {
     let mut t = glyphs();
-    // The edges of the panes have names that begin with the same word.
-    let width = called(&mut t, "Width").remove(0);
-    click(&mut t, &width);
-    t.ok("ui.text", json!({"text": "500"}));
-    key(&mut t, "Return", json!({}));
+    type_in(&mut t, "Advance width", "500");
     assert_eq!(sides(&t, "n", 0).1, 500.0);
-    enter(&mut t, "Code U+006E", "006F");
-    let codes = |t: &TestApp, name: &str| t.app.session.font().unwrap().glyph(name).unwrap().unicodes.clone();
-    assert_eq!((codes(&t, "n"), codes(&t, "o")), (vec![0x6F], vec![]), "o gives its code to n");
-    enter(&mut t, "Name n", "o.alt");
+    type_in(&mut t, "Unicode", "0416");
+    assert_eq!(t.app.session.font().unwrap().glyph("n").unwrap().unicodes, [0x416]);
+    // F2 goes into the field of the name.
+    key(&mut t, "F2", json!({}));
+    t.frames(3);
+    t.ok("ui.text", json!({"text": "o.alt"}));
+    key(&mut t, "Return", json!({}));
+    t.frames(3);
     assert!(has(&t, "o.alt") && !has(&t, "n"));
     assert_eq!(first(&mut t)["glyph"], json!("o.alt"), "the renamed letter stays the one shown");
 }
@@ -223,7 +233,8 @@ fn a_typed_name_is_taken_or_the_window_says_why_not() {
         ("n", " ", "n", Some("A glyph needs a name")),
     ] {
         let mut t = glyphs();
-        enter(&mut t, &format!("Name {from}"), typed);
+        assert_eq!(first(&mut t)["glyph"], json!(from));
+        type_in(&mut t, "Name", typed);
         assert!(has(&t, now), "{typed}");
         let words = said(&mut t);
         match says {
@@ -894,11 +905,7 @@ fn a_width_follows_that_of_a_letter() {
     let mut t = glyphs();
     let type_width = |t: &mut TestApp, letter: &str, text: &str| {
         key(t, letter, json!({}));
-        let width = called(t, "Width").remove(0);
-        click(t, &width);
-        t.ok("ui.text", json!({"text": text}));
-        key(t, "Return", json!({}));
-        t.frames(3);
+        type_in(t, "Advance width", text);
     };
     let widths = |t: &TestApp, glyph: &str| [0, 1].map(|master| sides(t, glyph, master).1);
     let before = steps(&t);
@@ -1219,11 +1226,7 @@ fn the_space_is_listed_and_found_and_its_width_is_set() {
     click(&mut t, &space);
     assert_eq!(chosen(&t), ["space"]);
     let (before, bold) = (steps(&t), sides(&t, "space", 1).1);
-    let width = called(&mut t, "Width").remove(0);
-    click(&mut t, &width);
-    t.ok("ui.text", json!({"text": "310"}));
-    key(&mut t, "Return", json!({}));
-    t.frames(3);
+    type_in(&mut t, "Advance width", "310");
     assert_eq!((sides(&t, "space", 0).1, sides(&t, "space", 1).1, steps(&t)), (310.0, bold, before + 1));
 }
 

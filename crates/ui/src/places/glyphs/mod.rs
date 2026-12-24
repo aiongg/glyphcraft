@@ -130,7 +130,6 @@ craft::ui::words! {
         // The right pane.
         name: "glyphcraftGlyphs.name" = "Name";
         code: "glyphcraftGlyphs.code" = "Code";
-        no_code: "glyphcraftGlyphs.noCode" = "no code";
         bad_code: "glyphcraftGlyphs.badCode" = "A code is written 00C4 or U+00C4, or as the character itself";
         code_taken: "glyphcraftGlyphs.codeTaken" = "{letter} had this code and has none now";
         no_name: "glyphcraftGlyphs.noName" = "A glyph needs a name";
@@ -169,9 +168,6 @@ craft::ui::words! {
         sort_name: "glyphcraftGlyphs.sortName" = "Sort name";
         file_name: "glyphcraftGlyphs.fileName" = "Name in files";
         built_from: "glyphcraftGlyphs.builtFrom" = "Components";
-        used_in: "glyphcraftGlyphs.usedIn" = "Used in";
-        in_grid: "glyphcraftGlyphs.inGrid" = "Show these in the grid";
-        used_title: "glyphcraftGlyphs.usedTitle" = "Built from {letter}";
         like: "glyphcraftGlyphs.like" = "Show glyphs like it";
         like_family: "glyphcraftGlyphs.likeFamily" = "With and without accents";
         like_part: "glyphcraftGlyphs.likePart" = "With the same component";
@@ -562,6 +558,19 @@ impl Glyphs {
         if !names.is_empty() {
             let label = mark.and_then(|m| super::shared::letters::MARK_LABELS.get(m)).map_or(Value::Null, |l| json!(l));
             cx.run("glyph.setColorLabel", json!({ "glyphs": strings(&names), "color": label }));
+        }
+    }
+
+    /// Has the name of the chosen letter typed over, in Properties; those of several are replaced in a dialog.
+    fn rename(&mut self, cx: &mut PlaceCx<'_>) {
+        match self.real(cx).as_slice() {
+            [] => {}
+            [name] => {
+                if let Some(glyph) = cx.view.doc.font.glyph(name) {
+                    self.properties.rename(glyph);
+                }
+            }
+            _ => cx.fire(CommandRef::new("edit.findAndReplace")),
         }
     }
 
@@ -1291,10 +1300,7 @@ impl Place for Glyphs {
                     cx.fire(CommandRef::new("glyph.removeGlyph"));
                 }
             }
-            Key::F2 => {
-                let names = self.real(cx);
-                self.pane.rename(&names);
-            }
+            Key::F2 => self.rename(cx),
             Key::Insert => self.adding = Some(add::Adding::default()),
             Key::Plus if types('+') => self.adding = Some(add::Adding::default()),
             Key::Slash if types('/') => self.focus_find = true,
