@@ -42,7 +42,7 @@ use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use self::columns::Column;
-use self::family::Family;
+use self::family::Kept;
 use self::faults::Faults;
 use self::stem::Stems;
 use self::steps::Proposal;
@@ -269,7 +269,7 @@ pub struct Weights {
     drag: Option<Drag>,
     change: Option<Change>,
     links: Option<(Arc<Font>, Rc<Links>)>,
-    family: Option<(Arc<Font>, Rc<Family>)>,
+    family: Kept,
     chosen: Option<Chosen>,
     /// Places for styles that wait to be taken.
     proposal: Option<Proposal>,
@@ -300,7 +300,7 @@ impl Default for Weights {
             drag: None,
             change: None,
             links: None,
-            family: None,
+            family: Kept::default(),
             chosen: None,
             proposal: None,
             follow: false,
@@ -312,7 +312,7 @@ impl Default for Weights {
 }
 
 /// `text` with `{name}` filled in.
-fn fill(text: &str, name: &str, value: &str) -> String {
+pub fn fill(text: &str, name: &str, value: &str) -> String {
     text.replace(&format!("{{{name}}}"), value)
 }
 

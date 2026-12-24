@@ -56,7 +56,7 @@ use super::shared::languages::Chosen;
 use super::shared::pan::Move;
 use super::shared::scripts::first_letter;
 use super::shared::store::{Store, View};
-use super::shared::weights::{self, Beside, nearest_along};
+use super::shared::weights::{self, nearest_along};
 use super::tokens::{Look, font, gap, size};
 use super::{Ask, Focus, Parts, Place, PlaceCx, PlaceDef, Press, Question, def};
 use crate::app::{GlyphCraftApp, Msg, Preview, timing};
@@ -204,7 +204,7 @@ pub struct Places {
     /// The font; without one the window shows Start.
     pub doc: Option<Rc<Doc>>,
     /// Where the row of weights stands on the other axes of that font.
-    beside: Beside,
+    beside: weights::Beside,
     /// What Start reads in place of a font.
     nothing: Rc<Doc>,
     /// The place Start stands in for while no font is open.
@@ -267,7 +267,7 @@ impl Places {
             languages,
             on_second: false,
             doc: None,
-            beside: Beside::default(),
+            beside: weights::Beside::default(),
             nothing: Rc::new(Doc::none()),
             before: None,
             back: None,
@@ -673,7 +673,7 @@ impl Places {
     }
 
     /// Where the row is to stand when the drawing one holds moved on the other axes since the last pass.
-    fn moved(&self, app: &GlyphCraftApp) -> Option<Beside> {
+    fn moved(&self, app: &GlyphCraftApp) -> Option<weights::Beside> {
         let old = self.doc.as_ref()?;
         let font = &app.session.active()?.font;
         if Arc::ptr_eq(&old.font.masters, &font.masters) || !Arc::ptr_eq(&old.font.axes, &font.axes) {

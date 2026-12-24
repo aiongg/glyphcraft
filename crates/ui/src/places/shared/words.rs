@@ -310,6 +310,11 @@ impl Words {
     /// The choice of the list, [`PICKER`] points wide: Automatic, the languages, the person's own lists, and the way to
     /// where one edits them. Returns whether another list was chosen.
     pub fn picker(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) -> bool {
+        self.picker_in(ui, cx, PICKER)
+    }
+
+    /// [`Words::picker`], `width` points wide.
+    pub fn picker_in(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, width: f32) -> bool {
         self.refresh(cx.app.session.settings(), &cx.view.doc, cx.languages.now());
         let words = Env::of(ui).words::<PickerWords>();
         let entry = |id: &str, name: &str| {
@@ -338,7 +343,7 @@ impl Words {
         }
         entries.push(Entry::separator());
         entries.push(Entry::new(EDIT.to_string(), words.edit.clone()));
-        let Some(picked) = kit::pick(ui, words.name.as_str(), &now, &entries, PICKER) else { return false };
+        let Some(picked) = kit::pick(ui, words.name.as_str(), &now, &entries, width) else { return false };
         if picked == EDIT {
             let mut at = json!({ "section": crate::dialogs::word_lists::SECTION });
             if let (Some(list), Some(at)) = (self.chosen(), at.as_object_mut()) {

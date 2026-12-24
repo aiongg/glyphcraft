@@ -20,7 +20,7 @@ mod bar;
 mod behind;
 mod look;
 mod numbers;
-mod pane;
+pub mod pane;
 mod rules;
 mod sight;
 pub(crate) mod stems;
@@ -28,6 +28,7 @@ mod word;
 
 pub use self::bar::{select_tool, selects};
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -41,6 +42,7 @@ use serde_json::{Value, json};
 use self::behind::Behind;
 use self::numbers::{Edited, Typing};
 use self::word::{Around, Word};
+use super::edit::held::Held;
 use super::edit::layers::{self, Layers};
 use super::kit::{self, Hint};
 use super::shared::letters::Letters;
@@ -210,6 +212,8 @@ pub struct Draw {
     behind: Behind,
     /// The canvas of Edit: the Layers panel has the versions, the letters behind and the picture.
     in_edit: bool,
+    /// What the sections of what is held keep, in Edit.
+    held: Held,
     /// A number on the paper is a field; `true` until it has the keyboard.
     entry: Option<(Typing, bool)>,
     /// The pointer is on something that stands on the paper.
@@ -240,6 +244,7 @@ impl Default for Draw {
             stems: true,
             behind: Behind::default(),
             in_edit: false,
+            held: Held::default(),
             entry: None,
             over: false,
             guide: None,
@@ -338,14 +343,16 @@ impl Draw {
         if self.stems {
             self.stems(ui, cx, &edited, &camera, free);
         }
-        self.numbers(ui, room, cx, &edited, &camera, free && !edited.beside);
+        if cx.old_window().view.display.info {
+            self.numbers(ui, room, cx, &edited, &camera, free && !edited.beside);
+        }
         Some(edited)
     }
 }
 
 impl Draw {
     /// The canvas of today with its tools, and over it the numbers, the stems and the rulers. `lent`: it stands inside a
-    /// text of Edit, which has painted the ground, the other letters and the height lines.
+    /// text of Edit. The canvas is opaque: what Edit painted (the other letters, the height lines) comes in [`Layers::below`].
     pub fn drawing(&mut self, ui: &mut Ui, paper: Id, cx: &mut PlaceCx<'_>, edit: Option<&mut Layers>) {
         let lent = edit.is_some();
         let look = Look::of(ui);
@@ -363,7 +370,9 @@ impl Draw {
         let mut shows = (true, true);
         let mut chosen = Vec::new();
         let mut colors = None;
+        let below = RefCell::new(Vec::new());
         if let Some(layers) = edit {
+            below.replace(std::mem::take(&mut layers.below));
             colors = layers.color.held(look, self.clean, cx);
             shows = (layers.picture_shows(), layers.sketch_shows());
             if !(self.clean || self.types) {
@@ -371,6 +380,7 @@ impl Draw {
             }
         }
         let under = |painter: &Painter, camera: &Camera| {
+            painter.extend(below.take());
             behind::paint(&things, ink, painter, camera);
             layers::paint(&chosen, ink, painter, camera);
             if let Some(colors) = &colors {
@@ -380,7 +390,6 @@ impl Draw {
         let GlyphCraftApp { view, models, sent, active_tool, tools, overlays, .. } = cx.old_window();
         let mut tokens = look::tokens(&models.canvas_tokens, look);
         if lent {
-            tokens.canvas = egui::Color32::TRANSPARENT;
             tokens.master_canvas = None;
             // The tint of a letter that is open would lie over its color.
             if let Some(hollow) = tokens.hollow.as_mut().filter(|_| colors.as_ref().is_some_and(|c| c.on)) {
@@ -599,6 +608,7 @@ impl Place for Draw {
 
     fn settle(&mut self) {
         self.guide = None;
+        self.held.settle();
     }
 
     fn clean(&self) -> bool {
@@ -632,11 +642,13 @@ impl Place for Draw {
 /// Escape on the canvas that no tool took: it closes the panel in front, puts the tool down, lets go of what is selected,
 /// and then goes to all letters.
 pub fn escape(app: &mut GlyphCraftApp) -> Result<(), String> {
-    let mut second = false;
+    let (mut second, mut hints) = (false, false);
     if let Some(mut places) = app.places.take() {
         let press = Press { key: Key::Escape, mods: Modifiers::NONE, repeat: false };
         let closed = super::frame::panels::key(&mut places, app, press);
         second = places.on_second && places.second.is_some();
+        let slot = places.active();
+        hints = slot.place == super::edit::DEF.id && slot.made.get(slot.place).is_some_and(|made| made.held_tool() == "hint");
         app.places = Some(places);
         if closed {
             return Ok(());
@@ -645,6 +657,11 @@ pub fn escape(app: &mut GlyphCraftApp) -> Result<(), String> {
     if !bar::selects(app.view.tool) {
         let tool = bar::select_tool(app.view.display.match_when_editing);
         return app.apply_msg(Msg::View(ViewMsg::SelectTool(tool)));
+    }
+    // Under the PostScript hints of Edit the canvas selects: that tool is put down like the others.
+    if hints {
+        let go = json!({ "place": super::edit::DEF.id, "second": second, "tool": "select" });
+        return app.apply_msg(Msg::Shell(CommandRef::with_params("places.go", go)));
     }
     if !app.tools.selection.is_empty() {
         app.tools.selection = Selection::new();

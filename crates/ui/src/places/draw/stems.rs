@@ -27,6 +27,10 @@ const SAME: f64 = 0.001_25;
 const SLIP: f64 = 0.007;
 /// Stems narrower than this many points have no number on them.
 const LEAST: f32 = 5.0;
+/// A letter whose em is lower than this on the screen has no numbers on its stems: they would hide it.
+const LETTER: f32 = 220.0;
+/// Two stems whose middles are closer than this have their numbers to the left and the right of the point between them.
+const NEAR: f32 = 84.0;
 /// The widths the engine is asked for, in units.
 const THINNEST: f64 = 5.0;
 const MAX_WIDTH: f64 = 2000.0;
@@ -149,8 +153,17 @@ impl Draw {
         let words = Env::of(ui).words::<DrawWords>();
         let em = cx.view.em();
         let cut = &edited.cut;
+        let high = camera.to_screen(Point::ZERO).y - camera.to_screen(Point::new(0.0, em)).y;
+        if !high.is_finite() || high < LETTER {
+            return;
+        }
         let main = self.main_stem(cx);
         let shown = [cut.stems.first(), cut.stems.last().filter(|_| cut.stems.len() > 1)];
+        let middle = |stem: &Stem| camera.to_screen(Point::new((stem.from + stem.to) / 2.0, cut.y)).x;
+        let between = match shown.map(|stem| stem.map(middle)) {
+            [Some(a), Some(b)] if b - a < NEAR => Some((a + b) / 2.0),
+            _ => None,
+        };
         for (i, stem) in shown.into_iter().enumerate() {
             let Some(stem) = stem.copied() else { continue };
             let (a, b) = (camera.to_screen(Point::new(stem.from, cut.y)), camera.to_screen(Point::new(stem.to, cut.y)));
@@ -170,9 +183,13 @@ impl Draw {
             for end in [a, b] {
                 painter.vline(end.x, end.y - 4.0..=end.y + 4.0, line);
             }
-            let middle = pos2((a.x + b.x) / 2.0, a.y - 17.0);
+            let (x, anchor) = match between {
+                Some(x) if i == 0 => (x - 2.0, Align2::RIGHT_CENTER),
+                Some(x) => (x + 2.0, Align2::LEFT_CENTER),
+                None => ((a.x + b.x) / 2.0, Align2::CENTER_CENTER),
+            };
             let name = if i == 0 { words.first_stem.as_str() } else { words.last_stem.as_str() };
-            let label = Label { what: Typing::Stem(i), at: middle, anchor: Align2::CENTER_CENTER, text: number(width), name, colour, strong: true };
+            let label = Label { what: Typing::Stem(i), at: pos2(x, a.y - 17.0), anchor, text: number(width), name, colour, strong: true };
             if let Some(text) = self.on_paper(ui, cx, &label, free) {
                 match super::pane::value(&text) {
                     Some(to) if to >= 1.0 => self.set_stem(cx, edited, stem, to, &words),
@@ -181,8 +198,8 @@ impl Draw {
             }
             if let Some(main) = main.filter(|_| colour == look.warn && free) {
                 let text = words.make.as_str().replace("{width}", &number(main));
-                let at = pos2(middle.x, a.y + 16.0);
-                let make = Label { what: Typing::Make(i), at, anchor: Align2::CENTER_CENTER, text, name, colour: look.warn, strong: false };
+                let at = pos2(x, a.y + 16.0);
+                let make = Label { what: Typing::Make(i), at, anchor, text, name, colour: look.warn, strong: false };
                 if self.press_paper(ui, cx, &make) {
                     self.set_stem(cx, edited, stem, main, &words);
                 }

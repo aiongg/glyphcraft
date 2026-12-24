@@ -1,7 +1,7 @@
 //! Palette › Fit Curve: the two range fields (`fitCurve.setRange`), minus, the eight step buttons
 //! (`fitCurve.applyStep`), plus, and balance, all on the curve segments of the canvas selection. A field
 //! under the steps shows the selected handles' mean length (`fitCurve.getHandleLength`) and sets it
-//! (`fitCurve.setHandleLength`). With Font View in front they act on the
+//! (`fitCurve.setHandleLength`), and Harmonize moves the smooth nodes between them (`path.harmonizeNodes`). With Font View in front they act on the
 //! glyphs selected there, each with the nodes last selected in it in Edit View, as one undo step.
 
 use craft::ui::buttons::Button;
@@ -34,6 +34,8 @@ craft::ui::words! {
         font_view_hint: "glyphcraftFitCurve.fontViewHint" = "Select glyphs whose nodes you selected in Edit View";
         /// Before how many selected glyphs a step leaves out.
         skipped: "glyphcraftFitCurve.skipped" = "Glyphs skipped, no nodes selected";
+        harmonize: "glyphcraftFitCurve.harmonize" = "Harmonize";
+        harmonize_tip: "glyphcraftFitCurve.harmonizeTip" = "Same Roundness on Both Sides";
         /// The balance button's face.
         balance_face: "glyphcraftFitCurve.balanceFace" = "=";
         /// The decrease button's face.
@@ -96,6 +98,9 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
             run(sent, "fitCurve.increase", range.clone());
         }
     });
+    if Button::new(words.harmonize.clone()).tooltip(words.harmonize_tip.clone()).enabled(enabled).show(ui).clicked() && enabled {
+        run(sent, "path.harmonizeNodes", json!({}));
+    }
     match m.percent {
         Some(p) => {
             if let Some(percent) = widgets::number(ui, words.current.clone(), Some(p)) {

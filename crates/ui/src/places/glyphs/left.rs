@@ -1,18 +1,20 @@
-//! The left pane of Glyphs: a field to find a letter, a set or a language, the letters by kind, the states, and the sets
-//! and languages with how much of each is drawn.
+//! The left pane of Glyphs: a field to find a letter, a set or a language, the rules that narrow the letters, the letters
+//! by kind, the states, the tags, and the sets and languages with how much of each is drawn. A press with Cmd (Ctrl) shows
+//! one more row along with what shows.
 
 use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Color32, Rect, Response, ScrollArea, Stroke, Ui, Vec2, pos2, vec2};
+use egui::{Align, Align2, Color32, Layout, Rect, Response, ScrollArea, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::language_list::folded;
 
 use super::add::Adding;
 use super::data::{Cover, Set};
-use super::{Glyphs, GlyphsWords};
+use super::rules::RuleWords;
+use super::{Glyphs, GlyphsWords, fill};
 use crate::places::PlaceCx;
-use crate::places::kit::{self, Icon, icon, press_on, say};
+use crate::places::kit::{self, Icon, icon, press, press_on, say};
 use crate::places::shared::language_list::Row;
 use crate::places::shared::letters::LetterWords;
 use crate::places::shared::order::{Kind, Order};
@@ -25,12 +27,15 @@ const WORDS: f32 = 50.0;
 const SAMPLE: f32 = 23.0;
 /// Most languages a search shows here; the page with all of them has the others.
 const FOUND: usize = 12;
+/// Most tags listed; the search finds the others.
+const MAX_TAGS: usize = 100;
 
 /// What stands before the words of a row.
 enum Before {
     Letters(Vec<Arc<str>>),
     /// A dot; `None` for a ring.
     Dot(Option<Color32>),
+    Sign(Icon, Color32),
     Plus,
     Nothing,
 }
@@ -79,6 +84,10 @@ fn line(ui: &mut Ui, cx: &PlaceCx<'_>, id: impl std::hash::Hash + std::fmt::Debu
                 None => ui.painter().circle_stroke(at, 3.5, Stroke::new(1.5, look.quiet)),
             };
         }
+        Before::Sign(sign, colour) => {
+            let at = Rect::from_center_size(pos2(rect.left() + gap::L, middle), Vec2::splat(size::icon()));
+            icon::paint(ui.painter(), at, *sign, size::icon(), *colour);
+        }
         Before::Plus => {
             let at = Rect::from_center_size(pos2(rect.left() + gap::XL, middle), Vec2::splat(size::icon()));
             icon::paint(ui.painter(), at, Icon::Plus, size::icon(), look.quiet);
@@ -123,7 +132,16 @@ impl Glyphs {
         let words = Env::of(ui).words::<GlyphsWords>();
         let kinds = Env::of(ui).words::<LetterWords>();
         let width = ui.available_width();
-        let field = Rect::from_min_size(ui.cursor().min + vec2(gap::M, gap::M), vec2(width - 2.0 * gap::M, 30.0));
+        let whole = Rect::from_min_size(ui.cursor().min + vec2(gap::M, gap::M), vec2(width - 2.0 * gap::M, 30.0));
+        let field = Rect::from_min_max(whole.min, whole.max - vec2(size::icon_button() + gap::XS, 0.0));
+        let button = Rect::from_min_max(pos2(field.right() + gap::XS, whole.top()), whole.max);
+        let filter = Env::of(ui).words::<RuleWords>();
+        let turn = kit::part(ui, button, "filter", Layout::left_to_right(Align::Center), |ui| {
+            kit::icon_button(ui, Icon::Setup, filter.filter.as_str(), "", Some(self.rules.open), true).clicked()
+        });
+        if turn {
+            self.turn_rules(ui);
+        }
         let typed = kit::find(ui, field, cx.slot.with("find"), kinds.find.as_str(), &mut self.show.find, self.focus_find);
         self.focus_find &= !typed.has_focus;
         if typed.entered.is_some() {
@@ -134,8 +152,10 @@ impl Glyphs {
         kit::bare_scroll(ui);
         ScrollArea::vertical().id_salt("sets").auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
+            self.rule_rows(ui, cx, &words, &kinds);
             self.letters_of(ui, cx, &kinds);
             self.states(ui, cx, &words, &kinds);
+            self.tags_in_use(ui, cx, &words);
             self.sets_of_letters(ui, cx, &words);
             self.languages(ui, cx, &words);
             ui.add_space(gap::L);
@@ -144,7 +164,23 @@ impl Glyphs {
 
     /// Whether the grid shows `set`.
     fn shows(&self, set: &Set) -> bool {
-        self.show.find.trim().is_empty() && self.show.set == *set
+        self.show.find.trim().is_empty() && (self.show.set == *set || self.show.also.contains(set))
+    }
+
+    /// A press on a row shows its set; with Cmd (Ctrl) along with those that show, or no longer.
+    fn turn_set(&mut self, set: Set, ui: &Ui) {
+        let more = ui.input(|i| i.modifiers.command) && self.show.find.trim().is_empty();
+        if !more || set == Set::All || self.show.set == Set::All {
+            self.show_set(set, ui);
+        } else if self.show.set == set {
+            self.show.set = if self.show.also.is_empty() { Set::All } else { self.show.also.remove(0) };
+        } else if self.show.also.contains(&set) {
+            self.show.also.retain(|s| *s != set);
+        } else {
+            self.show.also.push(set);
+        }
+        self.adding = None;
+        ui.ctx().request_repaint();
     }
 
     fn letters_of(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, kinds: &LetterWords) {
@@ -183,7 +219,7 @@ impl Glyphs {
             }
         }
         if let Some(set) = go {
-            self.show_set(set, ui);
+            self.turn_set(set, ui);
         }
     }
 
@@ -191,27 +227,53 @@ impl Glyphs {
         let look = Look::of(ui);
         let facts = Rc::clone(&self.known.facts);
         head(ui, words.state.as_str());
-        let mut rows = vec![(Set::Missing, words.missing.as_str(), Some(look.pale), self.known.missing.len())];
-        rows.extend(facts.marks.iter().zip(look.marks).enumerate().map(|(i, (count, colour))| (Set::Mark(i), kinds.mark(i), Some(colour), *count)));
+        let mut rows = vec![(Set::Missing, words.missing.as_str(), Before::Dot(Some(look.pale)), self.known.missing.len())];
+        let marks = facts.marks.iter().zip(look.marks).enumerate();
+        rows.extend(marks.map(|(i, (count, colour))| (Set::Mark(i), kinds.mark(i), Before::Dot(Some(colour)), *count)));
         // These come up once there is something in them.
         for (set, name, count) in [
+            (Set::Stale, words.stale.as_str(), self.known.stale.len()),
             (Set::Noted, words.noted.as_str(), facts.noted),
             (Set::Changed, words.changed.as_str(), facts.changed),
             (Set::Off, words.off.as_str(), facts.off),
         ] {
             if count > 0 || self.shows(&set) {
-                rows.push((set, name, None, count));
+                let before = if set == Set::Stale { Before::Sign(Icon::Chain, look.warn) } else { Before::Dot(None) };
+                rows.push((set, name, before, count));
             }
         }
         let mut go = None;
-        for (set, name, colour, count) in rows {
-            let row = Line { before: Before::Dot(colour), words: name, end: count.to_string(), on: self.shows(&set), part: None };
+        for (set, name, before, count) in rows {
+            let row = Line { before, words: name, end: count.to_string(), on: self.shows(&set), part: None };
             if line(ui, cx, ("state", name), &row).clicked() {
                 go = Some(set);
             }
         }
         if let Some(set) = go {
-            self.show_set(set, ui);
+            self.turn_set(set, ui);
+        }
+    }
+
+    /// The tags in use, with how many letters have each.
+    fn tags_in_use(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
+        let facts = Rc::clone(&self.known.facts);
+        let query = self.query();
+        let finds = |tag: &str| query.as_ref().is_none_or(|q| folded(tag).contains(q.as_str()));
+        let found: Vec<(&String, &usize)> = facts.tags.iter().filter(|(tag, _)| finds(tag)).take(MAX_TAGS).collect();
+        if found.is_empty() {
+            return;
+        }
+        head(ui, words.tags.as_str());
+        let mut go = None;
+        for (tag, count) in found {
+            let set = Set::Tag(tag.clone());
+            let row = Line { before: Before::Nothing, words: tag, end: count.to_string(), on: self.shows(&set), part: None };
+            if line(ui, cx, ("tag", tag), &row).clicked() {
+                go = Some(set);
+            }
+        }
+        if let Some(set) = go {
+            self.turn_set(set, ui);
         }
     }
 
@@ -223,13 +285,29 @@ impl Glyphs {
 
     /// The person's own sets, then the ready-made ones.
     fn sets_of_letters(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
+        let look = Look::of(ui);
         let query = self.query();
         let finds = |name: &str| query.as_ref().is_none_or(|q| folded(name).contains(q.as_str()));
-        let mut go = None;
+        let (mut go, mut rules) = (None, None);
         head(ui, words.sets.as_str());
         let (own, own_drawn) = (Rc::clone(&self.known.own), Rc::clone(&self.known.own_drawn));
         for (i, one) in own.iter().enumerate().filter(|(_, one)| finds(&one.name)) {
             let set = Set::Own(one.path.clone());
+            if one.rules.is_some() {
+                // It fills itself, so nothing of it is missing. The gear stands where other sets show two of their letters.
+                let before = Before::Sign(Icon::Gear, look.quiet);
+                let row = Line { before, words: &one.name, end: one.names.len().to_string(), on: self.shows(&set), part: None };
+                let response = line(ui, cx, ("own", &one.path), &row);
+                let gear = Rect::from_min_max(response.rect.min, pos2(response.rect.left() + 2.0 * gap::L, response.rect.bottom()));
+                let title = fill(words.rules_of.as_str(), "name", &one.name);
+                let gear = press(ui, gear, ui.scope_id().with(("rules", &one.path)), &title, true);
+                if gear.on_hover_text(title.as_str()).clicked() {
+                    rules = Some(one.path.clone());
+                } else if response.clicked() {
+                    go = Some(set);
+                }
+                continue;
+            }
             let there = one.names.iter().filter_map(|n| cx.view.doc.order.entry(n)).take(2).map(|e| Arc::clone(&e.name));
             let before = Before::Letters(there.collect());
             let (all, drawn) = (one.names.len(), own_drawn.get(i).copied().unwrap_or(0));
@@ -237,6 +315,9 @@ impl Glyphs {
             if line(ui, cx, ("own", &one.path), &row).clicked() {
                 go = Some(set);
             }
+        }
+        if let Some(path) = rules {
+            self.open_rules(&path, ui);
         }
         let have = Rc::clone(&self.known.sets_have);
         for one in have.iter() {
@@ -267,7 +348,7 @@ impl Glyphs {
             }
         }
         if let Some(set) = go {
-            self.show_set(set, ui);
+            self.turn_set(set, ui);
         }
     }
 
@@ -301,7 +382,7 @@ impl Glyphs {
             if let Set::Language(key) = &set {
                 cx.languages.used(key);
             }
-            self.show_set(set, ui);
+            self.turn_set(set, ui);
         } else if add {
             self.adding = Some(Adding::default());
             ui.ctx().request_repaint();

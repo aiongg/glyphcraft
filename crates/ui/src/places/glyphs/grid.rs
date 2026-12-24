@@ -10,9 +10,10 @@ use glyphcraft_model::Font;
 
 use super::GlyphsWords;
 use super::data::{Item, Section, Showing, sign, width_of};
+use super::table::{self, Col, Extra, To};
 use crate::places::PlaceCx;
 use crate::places::kit::text::lay_in;
-use crate::places::kit::{self, number, say};
+use crate::places::kit::{self, Icon, icon, number, say};
 use crate::places::shared::letters::mark_of;
 use crate::places::shared::order::Order;
 use crate::places::shared::store::View;
@@ -26,6 +27,19 @@ const HEAD: f32 = 40.0;
 const AFTER: f32 = 18.0;
 /// Below this size there is no room for words under a letter.
 const CAPTION_FROM: f32 = 44.0;
+/// The width of a row of the table for a drag over the rows: more than any table has.
+const WHOLE: f32 = 1.0e6;
+
+/// How the letters stand.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Way {
+    #[default]
+    Grid,
+    /// Each letter with its own width, as in a text, instead of columns.
+    Lines,
+    /// A row for each letter, with what is known of it.
+    Table,
+}
 
 /// What stands under a letter.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -48,7 +62,8 @@ struct Laid {
     width: f32,
     size: f32,
     cap: f32,
-    lines: bool,
+    way: Way,
+    turn: u64,
     show: Showing,
 }
 
@@ -62,7 +77,7 @@ impl Laid {
             && Rc::ptr_eq(&self.order, &other.order)
             && self.master == other.master
             && self.epoch == other.epoch
-            && (self.width, self.size, self.cap, self.lines) == (other.width, other.size, other.cap, other.lines)
+            && (self.width, self.size, self.cap, self.way, self.turn) == (other.width, other.size, other.cap, other.way, other.turn)
             && self.show == other.show
     }
 }
@@ -101,6 +116,20 @@ pub enum How {
     Toggle,
 }
 
+impl How {
+    /// What the keys held with a press say.
+    pub fn of(ui: &Ui) -> How {
+        let mods = ui.input(|i| i.modifiers);
+        if mods.shift {
+            How::Range
+        } else if mods.command {
+            How::Toggle
+        } else {
+            How::Alone
+        }
+    }
+}
+
 /// What a person did on the letters.
 pub enum Hit {
     Press(usize, How),
@@ -108,14 +137,24 @@ pub enum Hit {
     Menu(usize, Pos2),
     /// Dragged over these; `true` adds them to what was selected when the drag began.
     Band(Vec<usize>, bool),
+    /// A press on a cell of the table.
+    Cell(usize, Col, How),
+    /// Typing in a cell of this row ended: with a text when it differs, and where the keyboard goes.
+    Wrote(usize, Option<String>, To),
+    /// The cell is written by a choice, in a menu at this point.
+    Choices(Col, Pos2),
+    /// A press on the head of a column, and a right click on the head.
+    Sort(Col),
+    Columns(Pos2),
 }
 
 /// How the letters are drawn.
 pub struct Style {
     pub size: f32,
     pub caption: Caption,
-    /// Each letter with its own width, as in a text, instead of columns.
-    pub lines: bool,
+    pub way: Way,
+    /// Counts the orders of the table.
+    pub turn: u64,
 }
 
 /// The state of the grid.
@@ -129,10 +168,14 @@ pub struct Grid {
     laid: Option<Laid>,
     /// Bring this letter into view in the next pass.
     pub reveal: Option<Arc<str>>,
+    /// Bring the column of the table one stands on into view.
+    pub reveal_column: bool,
     /// Where a drag over the letters began, in the grid's own points, and whether it adds.
     band: Option<(Pos2, bool)>,
     /// How much of the grid was in view last.
     seen: f32,
+    /// From one row of letters to the next.
+    step: f32,
 }
 
 /// The mockup draws a letter of 48 on a body of 2280 units for an em of 2000.
@@ -162,9 +205,11 @@ impl Grid {
     ) {
         let doc = Rc::clone(&cx.view.doc);
         let master = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string);
-        let widths = style.lines || show.sort == super::data::Sort::Width;
-        let follows = widths || (show.find.trim().is_empty() && show.set.follows_facts());
-        let cap = if style.lines || style.size < CAPTION_FROM {
+        let lines = style.way == Way::Lines;
+        let table = style.way == Way::Table;
+        let widths = lines || show.sort == super::data::Sort::Width;
+        let follows = widths || show.rules.is_some() || (show.find.trim().is_empty() && show.follows_facts());
+        let cap = if lines || table || style.size < CAPTION_FROM {
             0.0
         } else if style.caption == Caption::None {
             6.0
@@ -179,7 +224,8 @@ impl Grid {
             width,
             size: style.size,
             cap,
-            lines: style.lines,
+            way: style.way,
+            turn: style.turn,
             show: show.clone(),
         };
         if !self.due(laid) {
@@ -193,13 +239,17 @@ impl Grid {
         let room = (width - 2.0 * SIDE).max(style.size);
         let columns = (room / (style.size * 0.94)).floor().max(1.0);
         let column = room / columns;
-        let step = style.size + cap + gap::S;
+        let step = if table { table::row_height(style.size) } else { style.size + cap + gap::S };
+        self.step = step;
         // In columns the rows stay where they are when the weight changes: the first drawing says which letters are wide.
         let measure = if widths { master.as_deref() } else { None };
-        let mut y = 10.0;
+        let mut y = if table { table::head_height() } else { 10.0 };
         for section in sections {
-            self.rows.push(Row { y, height: HEAD, what: What::Head { title: section.title, has: section.has, of: section.items.len() } });
-            y += HEAD;
+            // Sorted by a column the letters are one list without a title.
+            if !(table && section.title.is_empty()) {
+                self.rows.push(Row { y, height: HEAD, what: What::Head { title: section.title, has: section.has, of: section.items.len() } });
+                y += HEAD;
+            }
             let mut from = self.cells.len();
             let mut x = 0.0;
             for item in section.items {
@@ -207,7 +257,9 @@ impl Grid {
                     Item::Has(name) => width_of(&doc.font, name, measure) as f32 * scale,
                     Item::Lacks(_) => style.size * 0.4,
                 };
-                let wide = if style.lines {
+                let wide = if table {
+                    WHOLE
+                } else if lines {
                     (wide + style.size * 0.1).clamp(4.0, room)
                 } else if wide > column * 0.98 {
                     // A wide letter takes the room of two.
@@ -222,7 +274,7 @@ impl Grid {
                     x = 0.0;
                 }
                 self.at.entry(Arc::clone(item.name())).or_insert(self.cells.len());
-                self.cells.push(Cell { item, x: SIDE + x, width: wide, row: self.rows.len() });
+                self.cells.push(Cell { item, x: if table { 0.0 } else { SIDE + x }, width: wide, row: self.rows.len() });
                 x += wide;
             }
             if self.cells.len() > from {
@@ -275,8 +327,7 @@ impl Grid {
             let near = |i: &usize| self.cells.get(*i).map_or(f32::INFINITY, |c| (c.x + c.width / 2.0 - middle).abs());
             best?.min_by(|a, b| near(a).total_cmp(&near(b)))
         };
-        let step = self.laid.as_ref().map_or(80.0, |l| l.size + l.cap + gap::S).max(1.0);
-        let page = ((self.seen / step).floor() as isize - 1).max(1);
+        let page = ((self.seen / self.step.max(1.0)).floor() as isize - 1).max(1);
         match key {
             Key::ArrowLeft => Some(from.saturating_sub(1)),
             Key::ArrowRight => Some(from.saturating_add(1).min(last)),
@@ -310,7 +361,8 @@ impl Grid {
         canvas: &Response,
         cx: &PlaceCx<'_>,
         style: &Style,
-        picked: &HashSet<Arc<str>>,
+        (picked, lead): (&HashSet<Arc<str>>, &Arc<str>),
+        extra: &Extra<'_>,
         words: &GlyphsWords,
     ) -> Vec<Hit> {
         let mut hits = Vec::new();
@@ -318,16 +370,37 @@ impl Grid {
         let target = target.map(|r| (r.y, r.height));
         let cap = self.laid.as_ref().map_or(0.0, |l| l.cap);
         kit::bare_scroll(ui);
-        egui::ScrollArea::vertical().id_salt("grid").auto_shrink([false, false]).show_viewport(ui, |ui, seen| {
+        let table = style.way == Way::Table;
+        // The head of the table covers the top of what one sees.
+        let top = if table { table::head_height() } else { 0.0 };
+        let area = if table { egui::ScrollArea::both().id_salt("table") } else { egui::ScrollArea::vertical().id_salt("grid") };
+        area.auto_shrink([false, false]).show_viewport(ui, |ui, seen| {
             let origin = ui.max_rect().min;
-            ui.set_height(self.height);
-            self.seen = seen.height();
+            if table {
+                ui.set_min_size(vec2(extra.table.width().max(seen.width()), self.height.max(seen.height())));
+            } else {
+                ui.set_height(self.height);
+            }
+            self.seen = seen.height() - top;
+            if table
+                && std::mem::take(&mut self.reveal_column)
+                && let Some((from, to, covered)) = extra.table.span()
+                && (from - covered < seen.left() || to > seen.right())
+            {
+                let rect = Rect::from_min_max(origin + vec2(from - covered, seen.top()), origin + vec2(to, seen.bottom()));
+                ui.scroll_to_rect_animation(rect, None, egui::style::ScrollAnimation::none());
+            }
             if let Some((y, height)) = target
-                && (y < seen.top() + gap::S || y + height > seen.bottom())
+                && (y < seen.top() + top + gap::S || y + height > seen.bottom())
             {
                 // The title of the section stays in view with its first row.
-                let rect = Rect::from_min_size(origin + vec2(0.0, y - HEAD), vec2(1.0, height + HEAD + gap::S));
-                let align = if y < seen.top() + gap::S { egui::Align::Min } else { egui::Align::Max };
+                let rect = if table {
+                    // All of the width that is in view, so that the table does not move to the side.
+                    Rect::from_min_size(origin + vec2(seen.left(), y - top), vec2(seen.width(), height + top + gap::S))
+                } else {
+                    Rect::from_min_size(origin + vec2(0.0, y - HEAD), vec2(1.0, height + HEAD + gap::S))
+                };
+                let align = if y < seen.top() + top + gap::S { egui::Align::Min } else { egui::Align::Max };
                 let far = y + 2.0 * height < seen.top() || y > seen.bottom() + 2.0 * height;
                 let align = if far { egui::Align::Center } else { align };
                 ui.scroll_to_rect_animation(rect, Some(align), egui::style::ScrollAnimation::none());
@@ -335,17 +408,34 @@ impl Grid {
             let first = self.rows.partition_point(|r| r.y + r.height < seen.top());
             for row in self.rows.iter().skip(first).take_while(|r| r.y <= seen.bottom()) {
                 match &row.what {
-                    What::Head { title, has, of } => head(ui, origin + vec2(SIDE + gap::XS, row.y + 22.0), title, *has, *of, words),
+                    What::Head { title, has, of } => {
+                        let x = if table { seen.left() + gap::M } else { SIDE + gap::XS };
+                        head(ui, origin + vec2(x, row.y + 22.0), title, *has, *of, words);
+                    }
+                    What::Letters(range) if table => {
+                        let rect = Rect::from_min_size(origin + vec2(seen.left(), row.y), vec2(seen.width(), row.height));
+                        for i in range.clone() {
+                            let Some(cell) = self.cells.get(i) else { continue };
+                            let name = cell.item.name();
+                            let state = (picked.contains(name), name == lead);
+                            extra.table.row(ui, cx, (rect, origin.x), i, &cell.item, style, state, extra, words, &mut hits);
+                        }
+                    }
                     What::Letters(range) => {
                         for i in range.clone() {
                             let Some(cell) = self.cells.get(i) else { continue };
                             let rect = Rect::from_min_size(origin + vec2(cell.x, row.y), vec2(cell.width, row.height));
-                            letter(ui, cx, rect, i, &cell.item, style, cap, picked.contains(cell.item.name()), words, &mut hits);
+                            let on = picked.contains(cell.item.name());
+                            letter(ui, cx, rect, i, &cell.item, style, cap, on, extra.stale.contains(cell.item.name()), words, &mut hits);
                         }
                     }
                 }
             }
             self.drag(ui, canvas, origin, &mut hits);
+            if table {
+                let rect = Rect::from_min_size(origin + seen.min.to_vec2(), vec2(seen.width(), top));
+                extra.table.head(ui, rect, origin.x, words, &mut hits);
+            }
         });
         hits
     }
@@ -406,7 +496,19 @@ fn caption_of(view: &View, name: &str, caption: Caption) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn letter(ui: &Ui, cx: &PlaceCx<'_>, rect: Rect, i: usize, item: &Item, style: &Style, cap: f32, on: bool, words: &GlyphsWords, hits: &mut Vec<Hit>) {
+fn letter(
+    ui: &Ui,
+    cx: &PlaceCx<'_>,
+    rect: Rect,
+    i: usize,
+    item: &Item,
+    style: &Style,
+    cap: f32,
+    on: bool,
+    stale: bool,
+    words: &GlyphsWords,
+    hits: &mut Vec<Hit>,
+) {
     let look = Look::of(ui);
     let view = &cx.view;
     let response = ui.interact(rect, ui.scope_id().with(("letter", i)), Sense::click());
@@ -466,18 +568,15 @@ fn letter(ui: &Ui, cx: &PlaceCx<'_>, rect: Rect, i: usize, item: &Item, style: &
     } else if let Some(mark) = mark {
         ui.painter().circle_filled(pos2(rect.right() - gap::S, rect.top() + gap::S), 3.0, *mark);
     }
-    let mods = ui.input(|i| i.modifiers);
+    if stale {
+        let side = size::icon();
+        let at = Rect::from_min_size(rect.left_top() + vec2(3.0, 2.0), vec2(side, side));
+        icon::paint(ui.painter(), at, Icon::Chain, side, look.warn);
+    }
     if response.double_clicked() {
         hits.push(Hit::Open(i));
     } else if response.clicked() {
-        let how = if mods.shift {
-            How::Range
-        } else if mods.command {
-            How::Toggle
-        } else {
-            How::Alone
-        };
-        hits.push(Hit::Press(i, how));
+        hits.push(Hit::Press(i, How::of(ui)));
     }
     if response.secondary_clicked() {
         let at = response.interact_pointer_pos().unwrap_or(rect.center());

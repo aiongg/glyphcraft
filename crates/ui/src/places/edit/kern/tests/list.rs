@@ -117,3 +117,43 @@ fn pairs_of_a_letter_the_font_lacks_stand_in_a_list_of_their_own() {
     assert_eq!((left["total"].clone(), kern(&t, "n", "o", 0)), (json!(1), Some(-5.0)));
     assert!(found(&mut t, "gone o").is_none());
 }
+
+/// Picks an entry of the menu with the dots.
+fn more(t: &mut TestApp, entry: &str) {
+    press(t, "More");
+    press(t, entry);
+}
+
+/// A pair goes only when no letter gets another value, also when the pairs that cover it go in the same step.
+#[test]
+fn a_clean_up_deletes_what_the_groups_give_anyway_and_changes_no_value() {
+    let mut t = started(font(), "n", "o");
+    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h", "H"], "group": "n"}));
+    run(&mut t, "kerning.setLeftGroup", json!({"glyphs": ["o"], "group": "o"}));
+    let pairs = [("@n", "@o", -30), ("n", "@o", -30), ("n", "o", -30), ("h", "@o", -10), ("h", "o", -10), ("H", "o", -5), ("gone", "o", -1)];
+    let pairs: Vec<Value> = pairs.iter().map(|(left, right, value)| json!({"left": left, "right": right, "value": value})).collect();
+    run(&mut t, "kerning.pastePairs", json!({"pairs": pairs}));
+    let before = (values(&t, 0), steps(&t));
+    more(&mut t, "Clean up…");
+    assert!(found(&mut t, "Without use: 1").is_some() && found(&mut t, "Same as group: 3").is_some());
+    press(&mut t, "Clean up 4");
+    assert_eq!((values(&t, 0), steps(&t)), (before.0, before.1 + 1));
+    let left = t.app.session.execute("kerning.listPairs", &json!({"sort": "value"})).unwrap();
+    let left: Vec<&str> = left["pairs"].as_array().unwrap().iter().map(|p| p["left"].as_str().unwrap()).collect();
+    assert_eq!(left, ["@n", "h", "H"]);
+}
+
+#[test]
+fn kerning_is_taken_from_another_weight_for_all_or_the_chosen_pairs() {
+    let mut t = kerned();
+    key(&mut t, "3", json!({}));
+    row(&mut t, "no ", json!({}));
+    row(&mut t, "ho ", json!({"cmd": true}));
+    more(&mut t, "Take kerning…");
+    press(&mut t, "Take into Bold");
+    assert_eq!(values(&t, 1), [Some(-10.0), Some(-20.0), None]);
+    more(&mut t, "Take kerning…");
+    press(&mut t, "Only chosen");
+    press(&mut t, "Take into Bold");
+    assert_eq!(values(&t, 1), [Some(-10.0), Some(-20.0), Some(-30.0)]);
+}

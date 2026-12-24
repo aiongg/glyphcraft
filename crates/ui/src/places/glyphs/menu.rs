@@ -127,6 +127,26 @@ enum Do {
     Duplicate,
     TakeOut,
     Add,
+    SetRight,
+    Copy,
+    /// By its place in [`COPIED`].
+    CopyNames(usize),
+    Paste,
+    PasteSpecial,
+}
+
+/// The ways names are copied, as the engine calls them.
+const COPIED: [&str; 6] = ["spaceSeparated", "onePerLine", "commaSeparated", "slashed", "pythonList", "unicodes"];
+
+fn copied(words: &GlyphsWords) -> [&str; 6] {
+    [
+        words.with_spaces.as_str(),
+        words.in_lines.as_str(),
+        words.with_commas.as_str(),
+        words.with_slashes.as_str(),
+        words.as_list.as_str(),
+        words.as_codes.as_str(),
+    ]
 }
 
 fn rows(ui: &mut Ui, list: &[Choice<Do>]) -> Option<Do> {
@@ -157,6 +177,7 @@ impl Glyphs {
         let mark = glyphs.first().map(|g| mark_of(g.info.color.as_ref()));
         let mark = mark.filter(|m| glyphs.iter().all(|g| mark_of(g.info.color.as_ref()) == *m));
         let exports = glyphs.iter().all(|g| g.export);
+        let stale = names.iter().filter(|n| self.known.stale.contains(*n)).count();
         let mut open = true;
         let shown = Menu::context(words.menu.as_str().to_string(), canvas)
             .id_salt("glyphs.menu")
@@ -170,6 +191,9 @@ impl Glyphs {
                 if one {
                     first.push(entry(Do::Space, words.space.as_str()));
                     first.push(entry(Do::Kern, words.kern.as_str()));
+                }
+                if stale > 0 {
+                    first.push(entry(Do::SetRight, &fill(words.set_right.as_str(), "count", &stale.to_string())));
                 }
                 first.push(Choice::separator());
                 let mut picked = rows(ui, &first);
@@ -191,7 +215,18 @@ impl Glyphs {
                         picked = picked.or(rows(ui, &list));
                     });
                 }
-                let last = [Choice::separator(), entry(Do::Duplicate, words.duplicate.as_str()), entry(Do::TakeOut, words.take_out.as_str())];
+                picked = picked.or(rows(ui, &[Choice::separator(), entry(Do::Copy, words.copy.as_str())]));
+                let _ = Menu::submenu_row(ui, words.copy_names.as_str().to_string(), |ui, _| {
+                    let list: Vec<Choice<Do>> = copied(words).into_iter().enumerate().map(|(i, name)| entry(Do::CopyNames(i), name)).collect();
+                    picked = picked.or(rows(ui, &list));
+                });
+                let last = [
+                    entry(Do::Paste, words.paste.as_str()),
+                    entry(Do::PasteSpecial, words.paste_special.as_str()),
+                    Choice::separator(),
+                    entry(Do::Duplicate, words.duplicate.as_str()),
+                    entry(Do::TakeOut, words.take_out.as_str()),
+                ];
                 picked.or(rows(ui, &last))
             });
         let picked = shown.inner.flatten();
@@ -223,6 +258,18 @@ impl Glyphs {
             }
             Do::Duplicate => cx.run("glyph.duplicateGlyph", json!({ "glyphs": super::strings(&names) })),
             Do::TakeOut => cx.fire(CommandRef::new("glyph.removeGlyph")),
+            Do::SetRight => {
+                let stale: Vec<Arc<str>> = names.into_iter().filter(|n| self.known.stale.contains(n)).collect();
+                self.set_right(&stale, cx);
+            }
+            Do::Copy => cx.fire(CommandRef::new("edit.copy")),
+            Do::CopyNames(how) => {
+                if let Some(format) = COPIED.get(how) {
+                    cx.run("glyph.copyGlyphNames", json!({ "glyphs": super::strings(&names), "format": format }));
+                }
+            }
+            Do::Paste => cx.fire(CommandRef::new("edit.paste")),
+            Do::PasteSpecial => cx.fire(CommandRef::new("edit.pasteSpecial")),
         }
     }
 }

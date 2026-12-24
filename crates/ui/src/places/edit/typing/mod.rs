@@ -33,6 +33,15 @@ const PASTE: usize = 10_000;
 struct Typing {
     /// The text and the place where a drag that selects began.
     anchor: Option<(TextId, usize)>,
+    /// The caret and the state of the texts when the caret was last seen to be in view.
+    seen: Option<Seen>,
+}
+
+/// A text, its caret and the revision of the texts.
+type Seen = (TextId, usize, u64);
+
+fn caret_now(canvas: &Canvas) -> Option<Seen> {
+    canvas.text().map(|text| (text.id, text.items.cursor(), canvas.stack.revision))
 }
 
 /// The text with the caret.
@@ -70,7 +79,7 @@ fn items(doc: &Doc, text: &str) -> Vec<Item> {
 }
 
 /// Breaks every line that is longer than a line can be, at its last space within reach.
-fn wrap(text: &mut Text) {
+pub(super) fn wrap(text: &mut Text) {
     let caret = text.items.cursor();
     while let Some(long) = text.rows().into_iter().find(|row| row.len() > MAX_LINE) {
         let room = text.items.items().get(long.start..long.start + MAX_LINE).unwrap_or_default();
@@ -169,6 +178,21 @@ impl Tool for Typing {
             let at = canvas.stack.get(spot.text).map_or(0, |text| (spot.item + 1).min(text.items.len()));
             canvas.stack.caret(spot.text, at, at);
         }
+        // Choosing the tool moves nothing.
+        self.seen = caret_now(canvas);
+    }
+
+    /// The view goes with the caret where keys and typing take it.
+    fn pass(&mut self, ui: &Ui, canvas: &mut Canvas, _: &mut PlaceCx<'_>) {
+        let now = caret_now(canvas);
+        if now == self.seen {
+            return;
+        }
+        if now.is_none_or(|(id, caret, _)| canvas.reveal_caret(id, caret)) {
+            self.seen = now;
+        } else {
+            ui.ctx().request_repaint();
+        }
     }
 
     fn leave(&mut self, canvas: &mut Canvas, _: &mut PlaceCx<'_>) {
@@ -217,8 +241,10 @@ impl Tool for Typing {
                     put(canvas, cx, id, range.start, range.end);
                 }
             }
-            Phase::Hover | Phase::Click => {}
+            Phase::Hover | Phase::Click => return,
         }
+        // Where one points is in view.
+        self.seen = caret_now(canvas);
     }
 
     fn cursor(&self, _: &Pointer, _: &Canvas) -> CursorIcon {

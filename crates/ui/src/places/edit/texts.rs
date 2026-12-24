@@ -82,11 +82,11 @@ impl At {
         there.or_else(as_heavy).or_else(named).or_else(nearest)
     }
 
-    fn write(&self) -> Value {
+    pub fn write(&self) -> Value {
         json!({ "name": self.name, "at": self.location })
     }
 
-    fn read(value: &Value) -> Option<At> {
+    pub fn read(value: &Value) -> Option<At> {
         let name = value.get("name")?.as_str()?.chars().take(200).collect();
         let location = value.get("at").and_then(Value::as_array).map(|l| l.iter().take(64).filter_map(Value::as_f64).collect());
         Some(At { name, location: location.unwrap_or_default() })
@@ -124,6 +124,9 @@ pub struct Text {
     pub rtl: Option<bool>,
     /// The language it is set in, by its key (`latin/de`); `None`: what the letters say.
     pub language: Option<String>,
+    /// The letters stand side by side as they are, not joined or taken apart by the font's features, until somebody
+    /// writes in the text.
+    pub plain: bool,
 }
 
 impl Text {
@@ -140,6 +143,7 @@ impl Text {
             features: Vec::new(),
             rtl: None,
             language: None,
+            plain: false,
         };
         let _ = text.replace(0..0, items);
         text
@@ -189,6 +193,7 @@ impl Text {
         if self.items.replace(range, items).is_err() {
             return false;
         }
+        self.plain = false;
         if gone != new {
             let own = std::mem::take(&mut self.own);
             let here = own.get(&row).cloned();
@@ -205,7 +210,7 @@ impl Text {
     pub fn saved(&self) -> Value {
         let mut out = json!({
             "text": spell(self.items.items()), "weight": self.at.write(), "size": self.size, "lead": self.lead,
-            "heights": self.heights, "black": self.black, "features": self.features, "rtl": self.rtl, "language": self.language,
+            "heights": self.heights, "black": self.black, "features": self.features, "rtl": self.rtl, "language": self.language, "plain": self.plain,
         });
         let lines: Map<String, Value> = self
             .own
@@ -231,6 +236,7 @@ impl Text {
         text.features = features(value.get("features")).unwrap_or_default();
         text.rtl = value.get("rtl").and_then(Value::as_bool);
         text.language = value.get("language").and_then(Value::as_str).filter(|key| key.len() <= MAX_KEY).map(str::to_string);
+        text.plain = value.get("plain").and_then(Value::as_bool).unwrap_or(false);
         let rows = text.rows().len();
         for (row, own) in value.get("lines").and_then(Value::as_object).into_iter().flatten().take(rows) {
             if let Some(row) = row.parse::<usize>().ok().filter(|row| *row < rows) {

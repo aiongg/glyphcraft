@@ -22,6 +22,7 @@ use super::super::{Canvas, item};
 use super::chosen::{Chosen, Keys};
 use super::idle::{Found, IdlePair};
 use super::many::Common;
+use super::tidy::{Clean, Part, Take};
 use super::{Kern, KernToolWords, show, signed, value};
 use crate::places::kern::pairs::{Sort, Which, place, scripts};
 use crate::places::kern::reading::{self, Reading, Script, to_left};
@@ -65,6 +66,7 @@ pub struct List {
     pub(super) typing: Option<bool>,
     /// Where the menu of a right click stands.
     menu: Option<Pos2>,
+    pub(super) part: Option<Part>,
     weight: usize,
     pub(super) idle: Chosen<IdlePair>,
     pub(super) idle_found: Option<Found>,
@@ -92,6 +94,8 @@ enum Act {
     Auto,
     Distance,
     Remove,
+    Take,
+    Clean,
     Copy,
     Paste,
     Delete,
@@ -196,6 +200,7 @@ impl Kern {
         let act = self.list_head(ui, cx, &list, words);
         ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), Look::of(ui).rule());
         ui.add_space(1.0);
+        self.part(ui, cx, words);
         let (response, given) = self.keyboard(ui, cx, words);
         if list.is_empty() {
             Self::none(ui, words);
@@ -243,6 +248,7 @@ impl Kern {
         let act = self.more(ui, row, words);
         ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), Look::of(ui).rule());
         ui.add_space(1.0);
+        self.part(ui, cx, words);
         let (response, given) = self.keyboard(ui, cx, words);
         if list.is_empty() {
             Self::none(ui, words);
@@ -423,13 +429,16 @@ impl Kern {
         let any = if idle { self.list.idle.lead().is_some() } else { self.list.chosen.lead().is_some() };
         let entry = |act: Act, text: &str, on: bool| Choice::new(act, text.to_string()).enabled(on);
         if idle {
-            return vec![entry(Act::DeleteAll, words.delete_all.as_str(), any)];
+            return vec![entry(Act::DeleteAll, words.delete_all.as_str(), any), Choice::separator(), entry(Act::Clean, words.clean.as_str(), true)];
         }
         vec![
             entry(Act::Copy, words.copy.as_str(), any),
             entry(Act::Paste, words.paste.as_str(), true),
             entry(Act::Delete, words.delete.as_str(), any),
             entry(Act::DeleteAll, words.delete_all.as_str(), any),
+            Choice::separator(),
+            entry(Act::Take, words.take.as_str(), true),
+            entry(Act::Clean, words.clean.as_str(), true),
             Choice::separator(),
             entry(Act::FirstValues, words.first_values.as_str(), true),
             entry(Act::Auto, words.auto.as_str(), true),
@@ -445,6 +454,8 @@ impl Kern {
             Act::Paste => self.paste_rows(cx, words),
             Act::Delete => self.delete_rows(&rows, false, cx, words),
             Act::DeleteAll => self.delete_rows(&rows, true, cx, words),
+            Act::Take => self.list.part = Some(Part::Take(Take::new(rows.len() > 1))),
+            Act::Clean => self.list.part = Some(Part::Clean(Clean::default())),
             Act::FirstValues => self.first_values(cx, list),
             Act::Auto => cx.fire(CommandRef::new("kerning.autoKern")),
             Act::Distance => cx.fire(CommandRef::new("kerning.kernToDistance")),

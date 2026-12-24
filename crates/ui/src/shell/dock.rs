@@ -319,6 +319,8 @@ craft::ui::words! {
         edit_tables_for: "glyphcraftPanel.editTablesFor" = "The tables of a finished font";
         edit_instances: "glyphcraftPanel.editInstances" = "Preview of Instances";
         edit_instances_for: "glyphcraftPanel.editInstancesFor" = "Text in every instance";
+        edit_text_preview: "glyphcraftPanel.editTextPreview" = "Text Preview";
+        edit_text_preview_for: "glyphcraftPanel.editTextPreviewFor" = "Long texts, find, finished fonts";
         edit_hinting: "glyphcraftPanel.editHinting" = "Hinting Preview";
         edit_hinting_for: "glyphcraftPanel.editHintingFor" = "Letters as hinted pixels";
         edit_audit: "glyphcraftPanel.editAudit" = "Audit Report";
@@ -327,6 +329,8 @@ craft::ui::words! {
         edit_font_info_for: "glyphcraftPanel.editFontInfoFor" = "Masters, exports, order of parameters";
         edit_kerning: "glyphcraftPanel.editKerning" = "Kerning Table";
         edit_kerning_for: "glyphcraftPanel.editKerningFor" = "Every pair, filters, clean-up";
+        edit_pair_lists: "glyphcraftPanel.editPairLists" = "Pairs & Phrases";
+        edit_pair_lists_for: "glyphcraftPanel.editPairListsFor" = "Kerning by a list from a file";
         edit_info: "glyphcraftPanel.editInfo" = "Info";
         edit_info_for: "glyphcraftPanel.editInfoFor" = "Every number, also for vertical text";
         edit_names: "glyphcraftPanel.editNames" = "Selection Info";
@@ -335,8 +339,6 @@ craft::ui::words! {
         edit_layer_kinds_for: "glyphcraftPanel.editLayerKindsFor" = "Intermediate, alternate and color layers";
         edit_sources: "glyphcraftPanel.editSources" = "Glyph Sources";
         edit_sources_for: "glyphcraftPanel.editSourcesFor" = "Where on the axes a letter is drawn";
-        edit_measurements: "glyphcraftPanel.editMeasurements" = "Measurements";
-        edit_measurements_for: "glyphcraftPanel.editMeasurementsFor" = "Heights and stems of a weight";
         edit_dimensions: "glyphcraftPanel.editDimensions" = "Dimensions";
         edit_dimensions_for: "glyphcraftPanel.editDimensionsFor" = "Notes of stems and widths";
     }

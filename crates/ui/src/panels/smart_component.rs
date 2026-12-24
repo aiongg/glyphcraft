@@ -44,11 +44,6 @@ pub struct Props<'a> {
     pub sent: &'a mut Vec<Msg>,
 }
 
-/// The panel without a scroll area of its own, for a pane that scrolls as a whole.
-pub fn body(ui: &mut Ui, mut props: Props<'_>) {
-    view(&mut props, ui);
-}
-
 pub fn show(ui: &mut Ui, mut props: Props<'_>) {
     super::widgets::scrolling(ui, |ui| view(&mut props, ui));
 }
