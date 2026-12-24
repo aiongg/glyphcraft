@@ -1,7 +1,5 @@
 //! Buttons, segments, sliders, titles.
 
-use craft::menu::context;
-use craft::ui::contract::ShowContainer as _;
 use egui::{Align2, Id, Rect, Response, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2};
 
 use super::icon::{self, Icon};
@@ -270,13 +268,4 @@ pub fn key_hint(ui: &mut Ui, hint: &Hint) {
     ui.painter().galley(Align2::CENTER_CENTER.anchor_size(at.center(), keys.size()).min, keys, look.quiet);
     let words = Align2::LEFT_CENTER.anchor_size(pos2(at.right() + 6.0, rect.center().y), does.size()).min;
     ui.painter().galley(words, does, look.quiet);
-}
-
-/// The menus of `bar` as one menu under `opener`, each a submenu. A row that runs fires its command.
-pub fn menus_under(ui: &mut Ui, name: &str, opener: &Response, bar: &craft::menu::MenuBar) {
-    let _ = craft::ui::menu::Menu::new(name.to_string()).opened_by(opener, craft::ui::contract::Trigger::Click).show(ui, |ui, _| {
-        let nodes: Vec<craft::menu::Node> =
-            bar.menus.iter().map(|menu| craft::menu::Node::submenu(menu.title.clone(), menu.children.clone())).collect();
-        context::rows(ui, &nodes);
-    });
 }
