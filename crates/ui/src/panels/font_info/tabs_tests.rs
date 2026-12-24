@@ -368,6 +368,36 @@ fn features_entry_pane_posts_code_fixes_and_names() {
     assert!(got.contains(&Msg::run("font.features.removeLabel", json!({ "tag": "ss01", "index": 1, "language": "dflt" }))), "{got:?}");
 }
 
+/// Escape in a long text leaves the field and stores what was typed, once; with nothing typed it stores nothing.
+#[test]
+fn escape_in_a_long_text_stores_what_was_typed() {
+    use craft::ui::runtime::access::Role;
+
+    let entry = |name: &str| {
+        let mut params = json!({ "kind": "feature", "name": "ss01", "index": 1 });
+        params[name] = json!("# one");
+        params
+    };
+    let note = FontInfoModel { open: true, tab: FontInfoTab::Notes, ..FontInfoModel::default() };
+    // The code stands over the notes.
+    let fields = [
+        (features_model(), 0, Msg::run("font.features.setCode", entry("code"))),
+        (features_model(), 1, Msg::run("font.features.setNotes", entry("notes"))),
+        (note, 0, Msg::run("font.note.set", json!({ "text": "# one" }))),
+    ];
+    for (model, nth, stored) in fields {
+        let (mut fixture, posted) = panel(model);
+        let given = || posted.borrow().iter().filter(|m| m.command_id() == stored.command_id()).cloned().collect::<Vec<Msg>>();
+        let field = fixture.by_role(Role::MULTILINE_TEXT_INPUT).remove(nth);
+        fixture.click(&field).key(Key::Escape, Modifiers::NONE).settle();
+        assert!(given().is_empty(), "{stored:?}: nothing was typed");
+        fixture.click(&field).key(Key::A, Modifiers::COMMAND).type_text("# one").settle();
+        fixture.key(Key::Escape, Modifiers::NONE).settle();
+        assert_eq!(given(), [stored.clone()]);
+        assert!(fixture.focused_stop().is_none(), "{stored:?}: Escape leaves the field");
+    }
+}
+
 /// A disabled entry's name is struck through: one rule across the middle of its row, none on the enabled rows.
 #[test]
 fn a_disabled_feature_is_struck_through() {

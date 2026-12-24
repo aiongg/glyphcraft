@@ -179,6 +179,7 @@ pub fn editor_field(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, row
         .lines(rows)
         .sizing(Sizing::FillWidth)
         .limit(MAX_EDITOR_BYTES)
+        .escape_keeps()
         .id_salt("glyphcraftConsole.editor")
         .show(ui);
     if let Some(text) = out.events.value()

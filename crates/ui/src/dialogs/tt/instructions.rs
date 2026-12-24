@@ -185,7 +185,13 @@ pub fn view(ui: &mut Ui, program: &Program, draft: &mut Option<String>, error: O
     let mut press = None;
     Stack::new().show(ui, |ui, _| {
         if let Some(text) = draft.as_mut() {
-            TextField::new(words.text.clone(), Bind::bound(text)).id(control_id("text")).mono().lines(EDIT_ROWS).tab_inserts(true).show(ui);
+            TextField::new(words.text.clone(), Bind::bound(text))
+                .id(control_id("text"))
+                .mono()
+                .lines(EDIT_ROWS)
+                .tab_inserts(true)
+                .escape_keeps()
+                .show(ui);
             if let Some(error) = error {
                 Text::new(error.to_string()).shade(Shade::Muted).show(ui);
             }

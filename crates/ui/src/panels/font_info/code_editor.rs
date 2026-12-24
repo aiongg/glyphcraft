@@ -144,6 +144,7 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
         .lines(lines)
         .sizing(Sizing::FillWidth)
         .limit(None)
+        .escape_keeps()
         .enabled(!entry.automatic)
         .id_salt(("glyphcraftFeatureCode", key.kind.name(), key.index, key.name.as_str()));
     let completer =

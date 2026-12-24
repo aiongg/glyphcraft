@@ -122,7 +122,7 @@ fn fields(ui: &mut Ui, model: &GlyphPropsModel, words: &SelectionInfoWords, shar
     });
     Field::new(words.note.clone()).show(ui, |ui, _| {
         let shown = model.field(PropField::Note);
-        let mut field = TextField::new(words.note.clone(), Bind::given(shown.text.clone())).lines(NOTE_LINES).enabled(any);
+        let mut field = TextField::new(words.note.clone(), Bind::given(shown.text.clone())).lines(NOTE_LINES).escape_keeps().enabled(any);
         if shown.mixed {
             field = field.placeholder(multiple.clone());
         }

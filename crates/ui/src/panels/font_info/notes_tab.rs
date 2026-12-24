@@ -1,5 +1,5 @@
 //! The Notes tab: the font note in a field of several lines, its Markdown coloured as plain text ([`highlight`]). The
-//! typed text is committed when the field loses the keyboard, as one `font.note.set`.
+//! typed text is committed when the field loses the keyboard, by Escape too, as one `font.note.set`.
 
 use std::ops::Range;
 
@@ -31,7 +31,7 @@ const MAX_SPANS: usize = 10_000;
 pub fn view(ui: &mut Ui, note: &str, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<NotesWords>();
     let field = TextField::new(words.note.clone(), Bind::given(note.to_string())).lines(NOTE_LINES).sizing(Sizing::FillWidth);
-    let field = field.placeholder(words.hint.clone());
+    let field = field.placeholder(words.hint.clone()).escape_keeps();
     let out = field.show(ui);
     let env = Env::of(ui);
     let color = |c: Rgba| Color32::from(Srgba::from(c));

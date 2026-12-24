@@ -3063,7 +3063,7 @@ ref = "Edit View › Contextual Mark Attachment"
 status = "handbook"
 notes = "Documented, not yet observed. M8.21 (`crates/ui/src/panels/anchor_context.rs`): the last contextual section of the Palette, shown while Show Info is on and exactly one anchor whose name starts with `*` is selected; it runs `anchor.setContext`."
 guesses = [
-  "The field is multi-line, since a context may hold several lines, commits when it loses the focus, and Escape restores the stored text; the running app would show its size and when it commits.",
+  "The field is multi-line, since a context may hold several lines, commits when it loses the focus, and Escape leaves it with the text as typed; the running app would show its size and when it commits.",
 ]
 observe = [
   "In F6 (contextual anchors), select a `*top` anchor in Edit View: note the Anchor Context field in the Palette and how it accepts a context with a token.",

@@ -839,7 +839,7 @@ pub fn setup_view(ui: &mut Ui, m: &PrintModel, text: &mut LateText, sent: &mut V
     if setup.layout.has_text() && !runs {
         let typed = labelled(ui, &words.text, |ui| {
             let mut typed = text.over(&setup.text);
-            let _ = TextField::new(words.text.clone(), Bind::bound(&mut typed)).lines(TEXT_LINES).limit(MAX_TEXT).show(ui);
+            let _ = TextField::new(words.text.clone(), Bind::bound(&mut typed)).lines(TEXT_LINES).limit(MAX_TEXT).escape_keeps().show(ui);
             text.typed(typed)
         });
         if let Some(text) = typed.flatten() {

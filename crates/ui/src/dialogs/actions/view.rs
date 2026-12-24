@@ -316,6 +316,7 @@ fn action_form(ui: &mut Ui, words: &ActionsWords, m: &ActionsModel, sent: &mut V
                     .mono()
                     .lines(JSON_LINES)
                     .limit(MAX_JSON_BYTES)
+                    .escape_keeps()
                     .tooltip(Label::from(m.doc.clone()))
                     .id(control_id("json"))
                     .show(ui);

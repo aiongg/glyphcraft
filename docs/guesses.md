@@ -365,7 +365,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `palette.stroke` (panel) | M3 | handbook | – | A right click on the axis-aligned cap opens the axis menu too; the handbook names only click-and-hold. Watching the reference app would settle it. |
 | `dialog.shapeOrder` (panel) | M3 | handbook | – | The first row is the bottom shape (shape 0, drawn first). |
 | `dialog.shapeOrder` (panel) | M3 | handbook | – | Rows read `<index>: Path (<n> nodes)`, `<index>: Component <name>` or `<index>: Image`; what the reference's rows show and which end is the top are not observed (03a open question 24). |
-| `palette.anchorContext` (panel) | M8 | handbook | – | The field is multi-line, since a context may hold several lines, commits when it loses the focus, and Escape restores the stored text; the running app would show its size and when it commits. |
+| `palette.anchorContext` (panel) | M8 | handbook | – | The field is multi-line, since a context may hold several lines, commits when it loses the focus, and Escape leaves it with the text as typed; the running app would show its size and when it commits. |
 | `dialog.guideProperties` (panel) | M3 | inferred | – | The dialog is our own form over guide.setProperties; the reference edits a guide in the Info box. |
 | `dialog.guideScope` (panel) | M4 | inferred | – | The reference shows the rules in a window of their own; ours is a dialog with a Predicate line under the rules. |
 | `start.showAtLaunch` (setting) | M4 | handbook | – | On by default, since the Start Window is described as appearing at launch. Settled by observing a fresh install. |

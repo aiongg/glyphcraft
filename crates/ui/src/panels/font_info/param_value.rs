@@ -76,7 +76,7 @@ pub fn editor(ui: &mut Ui, row: &RowModel, masters: &[(String, String)], languag
             let shown = if mixed { String::new() } else { text.clone() };
             let check = param.then_some(name);
             let bind = Bind::given(shown).check_with(check, |check, t: &String| validity(*check, &Json::String(t.clone())));
-            let out = TextField::new(label, bind).lines(LIST_LINES).show(ui);
+            let out = TextField::new(label, bind).lines(LIST_LINES).escape_keeps().show(ui);
             let typed = out.events.committed()?;
             (check.is_none_or(|n| refusal(n, &Json::String(typed.clone())).is_none())).then(|| Edit::Value(Json::String(typed.clone())))
         }
@@ -126,7 +126,8 @@ pub fn editor(ui: &mut Ui, row: &RowModel, masters: &[(String, String)], languag
             let shown = if mixed { String::new() } else { text.clone() };
             let check = param.then_some(name);
             let bind = Bind::given(shown).check_with(check, |check, t: &String| validity(*check, &Json::String(t.clone())));
-            let out = TextField::new(label, bind).mono().lines(CODE_LINES).limit(None).id_salt((name, row.occurrence, "code")).show(ui);
+            let out =
+                TextField::new(label, bind).mono().lines(CODE_LINES).limit(None).escape_keeps().id_salt((name, row.occurrence, "code")).show(ui);
             let env = Env::of(ui);
             out.highlight_text(ui, |t| super::code_editor::code_runs(t, &env.tokens));
             if let Some((line, message)) = problem.as_ref().filter(|_| !mixed) {

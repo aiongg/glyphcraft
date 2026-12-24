@@ -3244,7 +3244,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Only an anchor whose name starts with `*` takes a context, a plain anchor is refused, since the mark writer reads contexts of `*` anchors only; the running app would show whether the field appears for other anchors.
   - Guess: An empty or blank context removes the user-data key rather than storing an empty string; a file saved by the reference app after clearing the field would settle it.
 - [ ] `palette.anchorContext` (panel, M8, handbook): Anchor Context
-  - Guess: The field is multi-line, since a context may hold several lines, commits when it loses the focus, and Escape restores the stored text; the running app would show its size and when it commits.
+  - Guess: The field is multi-line, since a context may hold several lines, commits when it loses the focus, and Escape leaves it with the text as typed; the running app would show its size and when it commits.
   - Observe: In F6 (contextual anchors), select a `*top` anchor in Edit View: note the Anchor Context field in the Palette and how it accepts a context with a token.
 - [ ] `cap.glyphNaming` (behavior, M13, handbook): A glyph is a cap glyph when its name starts with _cap
   - Guess: A name of `_cap.` alone is not a cap glyph: the name needs at least one character after the dot.

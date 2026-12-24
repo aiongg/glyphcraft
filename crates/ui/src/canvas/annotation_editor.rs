@@ -173,7 +173,7 @@ pub fn show(ui: &mut Ui, props: EditorProps<'_>) {
     let lines = note.text.lines().count().clamp(1, MAX_LINES) + 1;
     let (text, open) = (&mut note.text, &mut note.open);
     let out = Popover::new(words.note.clone(), Bind::bound(open)).at_point(props.at).show(ui, |ui, _| {
-        let edit = TextField::new(words.note.clone(), Bind::bound(&mut *text)).lines(lines).limit(MAX_TEXT).submits().show(ui);
+        let edit = TextField::new(words.note.clone(), Bind::bound(&mut *text)).lines(lines).limit(MAX_TEXT).submits().keeps_on_escape().show(ui);
         edit.escaped || edit.submitted
     });
     note.done |= out.inner.unwrap_or_default() || out.output.closed.is_some();

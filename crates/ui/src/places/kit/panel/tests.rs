@@ -261,6 +261,27 @@ fn enter_breaks_the_line_of_a_long_text_and_leaving_it_enters_all() {
     assert_eq!(*given.borrow(), ["one\ntwo"]);
 }
 
+/// Escape leaves a long text as typed and enters it once; what is typed in a short one goes.
+#[test]
+fn escape_enters_a_long_text_and_puts_a_short_one_back() {
+    let (mut fixture, given) = shown(|ui| {
+        let rect = long(ui, 3);
+        let license = Text::new("License", Some("old")).lines(3).show(ui, rect);
+        let rect = one(ui);
+        let link = Text::new("Link", Some("old")).show(ui, rect);
+        license.or(link)
+    });
+    let [license, link] = ["License", "Link"].map(|name| fixture.by_label(name).unwrap());
+    fixture.click(&license).key(Key::Escape, Modifiers::NONE).settle();
+    assert!(given.borrow().is_empty(), "nothing was typed");
+    fixture.click(&license).key(Key::A, Modifiers::COMMAND).type_text("one").key(Key::Enter, Modifiers::NONE).type_text("two").settle();
+    fixture.key(Key::Escape, Modifiers::NONE).settle();
+    assert_eq!(*given.borrow(), ["one\ntwo"]);
+    fixture.click(&link).type_text("new").settle();
+    fixture.key(Key::Escape, Modifiers::NONE).settle();
+    assert_eq!(*given.borrow(), ["one\ntwo"]);
+}
+
 #[test]
 fn a_list_with_a_search_opens_at_its_value_and_enter_takes_the_first_one_found() {
     let (mut fixture, given) = shown(|ui| {

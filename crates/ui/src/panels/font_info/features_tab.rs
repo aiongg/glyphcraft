@@ -539,6 +539,7 @@ fn entry_pane(ui: &mut Ui, model: &FeaturesModel, entry: &EntryPane, height: f32
         let lines = ((notes_height / line).floor() - 1.0).max(1.0) as usize;
         let notes = TextField::new(words.notes.clone(), Bind::given(entry.notes.clone()))
             .lines(lines)
+            .escape_keeps()
             .placeholder(words.notes_hint.clone())
             .id_salt(("glyphcraftFeatures.notes", key.kind.name(), key.index, key.name.as_str()));
         if let Some(text) = notes.show(ui).events.committed()

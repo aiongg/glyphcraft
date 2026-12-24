@@ -18,7 +18,7 @@ const LIMIT: usize = 4_000;
 /// What typing in a field gave.
 #[derive(Debug, Default)]
 pub struct Typed {
-    /// The text when it was committed: Enter, Tab or leaving the field, and only when it differs.
+    /// The text when it was committed: Enter, Tab or leaving the field, in a long text also Escape, and only when it differs.
     pub entered: Option<String>,
     /// It has the keyboard, whether or not the window is in front.
     pub has_focus: bool,
@@ -27,7 +27,8 @@ pub struct Typed {
     /// Up or Down moved the number of a [`typed_number`]. The new one is in [`Typed::entered`] and the field keeps the
     /// keyboard: what closes after Enter stays open.
     pub stepped: bool,
-    /// Escape was pressed in it in this pass. It has put the text back, or emptied the field of a search.
+    /// Escape was pressed in it in this pass, and has put the text back, or emptied the field of a search. A long text keeps
+    /// what is typed and does not say so.
     pub escaped: bool,
 }
 
@@ -135,12 +136,13 @@ impl Shape {
         self.lines > 1
     }
 
-    /// `field` in this shape. A long text is not selected as the keyboard comes: the next key would replace all of it.
+    /// `field` in this shape. A long text is not selected as the keyboard comes: the next key would replace all of it. Escape
+    /// leaves it as typed, since it can be the work of an hour.
     fn of(self, field: TextField<'_>) -> TextField<'_> {
         let field = field.limit(self.limit);
         let field = if self.panel { field.role(TypeRole::Label) } else { field };
         let field = if self.mono { field.mono() } else { field };
-        if self.long() { field.lines(self.lines).sizing(Sizing::Fill) } else { field.select_on_focus().sizing(Sizing::FillWidth) }
+        if self.long() { field.lines(self.lines).sizing(Sizing::Fill).escape_keeps() } else { field.select_on_focus().sizing(Sizing::FillWidth) }
     }
 }
 
@@ -157,7 +159,7 @@ pub fn typed(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &str, placeholde
     typed_in(ui, rect, id, (name, text, placeholder), take, Shape::default())
 }
 
-/// [`typed`] in a field of another shape. One of several lines is entered by leaving it, and fills `rect`.
+/// [`typed`] in a field of another shape. One of several lines is entered by leaving it, by Escape too, and fills `rect`.
 pub fn typed_in(ui: &mut Ui, rect: Rect, id: Id, words: (&str, &str, &str), take: bool, shape: Shape) -> Typed {
     show(ui, rect, id, words, take, None, shape).0
 }
@@ -311,8 +313,7 @@ fn show(
 }
 
 /// [`typed`] for what follows the typing: it changes `text` with every key, and [`Typed::entered`] has the text whenever it
-/// changed. Escape puts back what stood there when the typing began; a text of several lines it keeps, since that can be the
-/// work of an hour.
+/// changed. Escape puts back what stood there when the typing began, except in a text of several lines, which stays as typed.
 pub fn typed_live(ui: &mut Ui, rect: Rect, id: Id, (name, placeholder): (&str, &str), text: &mut String, take: bool, shape: Shape) -> Typed {
     let at = room(rect);
     part(ui, at, id, egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -320,9 +321,6 @@ pub fn typed_live(ui: &mut Ui, rect: Rect, id: Id, (name, placeholder): (&str, &
         let mut click = shape.long().then(|| ClickCaret::begin(ui.ctx(), id, &before));
         let field = TextField::new(name.to_string(), Bind::bound(&mut *text));
         let mut field = shape.of(field.placeholder(placeholder.to_string()).id_salt(id));
-        if shape.long() {
-            field = field.escape_keeps();
-        }
         if let Some(at) = click.as_mut().and_then(|click| click.caret()) {
             field = field.caret(Bind::bound(at));
         }

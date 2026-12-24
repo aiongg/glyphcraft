@@ -321,7 +321,7 @@ fn text_field(ui: &mut Ui, model: &TextPreviewModel, words: &TextPreviewWords, s
         Text::new(note).shade(Shade::Muted).show(ui);
         return None;
     }
-    let out = TextField::new(words.text.clone(), Bind::given(model.text.to_string())).lines(FIELD_LINES).limit(FIELD_LIMIT).show(ui);
+    let out = TextField::new(words.text.clone(), Bind::given(model.text.to_string())).lines(FIELD_LINES).limit(FIELD_LIMIT).escape_keeps().show(ui);
     if let Some(text) = out.events.value()
         && **text != *model.text
     {

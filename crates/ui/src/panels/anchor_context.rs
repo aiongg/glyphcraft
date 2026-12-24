@@ -1,6 +1,6 @@
 //! Palette › Anchor Context: the context of the selected contextual anchor, shown while exactly one anchor whose name
 //! starts with `*` is selected in the edited layer. The field holds feature code, one context per line, and commits
-//! through `anchor.setContext` when it loses the focus.
+//! through `anchor.setContext` when it loses the focus, by Escape too.
 
 use craft::ui::contract::{Bind, Show as _, Tracked};
 use craft::ui::display::{Shade, Text};
@@ -46,7 +46,8 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         return;
     };
     Text::new(anchor.clone()).shade(Shade::Muted).show(ui);
-    let out = TextField::new(words.context.clone(), Bind::given(m.context.clone())).lines(ROWS).mono().limit(MAX_CONTEXT_BYTES).show(ui);
+    let out =
+        TextField::new(words.context.clone(), Bind::given(m.context.clone())).lines(ROWS).mono().limit(MAX_CONTEXT_BYTES).escape_keeps().show(ui);
     if let Some(text) = out.events.committed()
         && *text != m.context
     {

@@ -358,6 +358,42 @@ fn finishing_a_note_plans_its_commands() {
     assert_eq!(plan(&existing, at_add), vec![Msg::run("annotation.update", with(json!({"annotation": 2, "text": "Note"})))]);
 }
 
+/// Escape in the field of a note ends the typing and keeps the text.
+#[test]
+fn escape_keeps_a_note_as_typed() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use craft::ui::runtime::access::Role;
+    use craft::ui::testing::Fixture;
+
+    use crate::canvas::annotation_editor::{EditorProps, NoteEdit, show};
+    use glyphcraft_engine::model::LayerSide;
+
+    let note = Rc::new(RefCell::new(NoteEdit {
+        glyph: "A".into(),
+        layer: "m01".into(),
+        side: LayerSide::Foreground,
+        index: 0,
+        text: String::new(),
+        original: String::new(),
+        new: true,
+        added_at: None,
+        position: [10.0, 20.0],
+        width: 200.0,
+        open: true,
+        done: false,
+    }));
+    let shown = Rc::clone(&note);
+    let mut fixture = Fixture::new(move |ui| show(ui, EditorProps { note: &mut shown.borrow_mut(), at: Pos2::new(100.0, 100.0) }));
+    fixture.settle();
+    let field = fixture.by_role(Role::MULTILINE_TEXT_INPUT).remove(0);
+    fixture.click(&field).type_text("Kern this").settle();
+    fixture.key(egui::Key::Escape, egui::Modifiers::NONE).settle();
+    let note = note.borrow();
+    assert_eq!((note.text.as_str(), note.done), ("Kern this", true));
+}
+
 /// A level line is at 0 degrees whichever end it was drawn from.
 #[test]
 fn the_angle_of_a_line_does_not_say_where_it_began() {
