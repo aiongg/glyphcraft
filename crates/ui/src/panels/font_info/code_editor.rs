@@ -698,6 +698,19 @@ struct LineSpan {
     end: f32,
 }
 
+/// Paints the numbers of the lines of the text field `field` beside it, so that they end at `right`.
+pub fn paint_numbers(ui: &Ui, field: &Response, right: f32, font: &FontId, colour: Color32) {
+    let Some((pos, galley)) = field_layout(ui, field) else { return };
+    let beside = Rect::from_min_max(pos2(f32::NEG_INFINITY, field.rect.top()), pos2(right, field.rect.bottom()));
+    let painter = ui.painter().with_clip_rect(beside.intersect(ui.clip_rect()));
+    for span in line_spans(&galley) {
+        if pos.y + span.top > painter.clip_rect().bottom() {
+            break;
+        }
+        painter.text(pos2(right, pos.y + span.top), Align2::RIGHT_TOP, span.line, font.clone(), colour);
+    }
+}
+
 /// The lines of `galley`: the first row and each row after a newline start one; a wrapped row continues its line.
 fn line_spans(galley: &Galley) -> Vec<LineSpan> {
     let mut out: Vec<LineSpan> = Vec::new();

@@ -657,7 +657,7 @@ impl Checks {
                         in_grid(self.label(kind), &names, cx);
                     }
                     Repair::Letters => cx.go("glyphs", json!({})),
-                    _ if LINES.contains(&kind.check.as_str()) => cx.go("release", json!({ "page": "lines" })),
+                    _ if LINES.contains(&kind.check.as_str()) => cx.fire(CommandRef::with_params("font.info", json!({ "page": "lines" }))),
                     _ => {
                         let field = kind.field.as_deref().unwrap_or_default();
                         cx.fire(CommandRef::with_params("font.info", json!({ "tab": font_info_tab(field), "field": field })));
