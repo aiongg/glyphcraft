@@ -410,6 +410,56 @@ fn notes_colors_guides_and_hints_move_no_part() {
     }
 }
 
+/// A layer that is added to a glyph, changed, moved among the others or taken away moves no other layer of it, nor the
+/// composites that read another layer. A composite follows the one it reads.
+#[test]
+fn a_layer_moves_only_itself_and_what_reads_it() {
+    type Change = fn(&mut Glyph);
+    fn copy(g: &mut Glyph, id: &str) {
+        let mut l = g.layers[0].clone();
+        l.id = id.into();
+        g.layers.push(l);
+    }
+    let mut old = placed_by_hand();
+    for name in ["Agrave", "A"] {
+        copy(&mut old.glyphs.get_mut(name).unwrap(), "kept");
+    }
+    let changes: [(&str, Change); 4] = [
+        ("added", |g| copy(g, "new")),
+        ("changed", |g| g.layers[2].width += 10.0),
+        ("moved", |g| g.layers.swap(0, 2)),
+        ("taken away", |g| {
+            g.layers.remove(2);
+        }),
+    ];
+    let find = |f: &Font, id: &str| f.glyph("Agrave").unwrap().layers.iter().find(|l| l.id == id).unwrap().clone();
+    for (what, change) in changes {
+        for glyph in ["Agrave", "A"] {
+            let mut new = old.clone();
+            change(&mut new.glyphs.get_mut(glyph).unwrap());
+            let out = realign(&old, new).unwrap();
+            for id in ["m01", "m02"] {
+                assert_eq!(find(&out, id), find(&old, id), "{what} in {glyph}: {id}");
+            }
+        }
+    }
+    let mut new = old.clone();
+    new.glyphs.get_mut("A").unwrap().layers[2].width = 650.0;
+    assert_eq!(find(&realign(&old, new).unwrap(), "kept").width, 650.0, "a component reads the layer with the same id");
+}
+
+/// A locked composite keeps its drawing, and what is built on it follows its base all the same.
+#[test]
+fn a_composite_of_a_locked_one_follows_the_base() {
+    let mut old = accents();
+    old.glyphs.get_mut("Aacute").unwrap().info.locked = true;
+    old.glyphs.get_mut("Aacute.ss01").unwrap().layers[0].width = 1.0;
+    let mut new = old.clone();
+    new.glyphs.get_mut("A").unwrap().layers[0].width = 700.0;
+    let out = realign(&old, new).unwrap();
+    assert_eq!((layer(&out, "Aacute").width, layer(&out, "Aacute.ss01").width), (600.0, 600.0));
+}
+
 /// A master that comes or goes with its layers leaves the parts on the others; a component that was pinned to a layer
 /// that went follows the one it reads now.
 #[test]

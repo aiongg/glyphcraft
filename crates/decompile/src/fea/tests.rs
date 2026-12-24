@@ -364,7 +364,11 @@ fn a_placement_that_is_no_right_to_left_kerning_stays_feature_code() {
         Arc::make_mut(&mut f.features).features.push(entry("kern", code));
         let (d, again) = round_trip(&compile_ttf(&f, &Options::default()).unwrap().bytes);
         assert!(d.font.kerning.is_empty(), "{code}: {:?}", d.font.kerning);
-        assert!(d.font.features.features.iter().any(|s| s.name == "kern" && s.code.contains("pos ")), "{code}: {:#?}", d.font.features);
+        // The lookups stand in the feature, or before it when more than one script has them.
+        let features = &d.font.features;
+        assert!(features.features.iter().any(|s| s.name == "kern"), "{code}: {features:#?}");
+        let pairs = features.prefixes.iter().chain(&features.features).map(|s| s.code.matches("pos ").count()).sum::<usize>();
+        assert_eq!(pairs, code.matches("pos ").count(), "{code}: {features:#?}");
         assert!(!kerned_pairs(&again).is_empty() || code.contains("-15 0 0 0"), "{code}");
     }
 }

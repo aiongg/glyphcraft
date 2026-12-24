@@ -654,7 +654,7 @@ fn touching_alternate_ranges_switch_as_the_oracles_do() {
     assert_eq!(names(variation_subs(&v, 0.75)), ["a", "c", "d"]);
 }
 
-/// `compile.nameFeaOverrides`: the axis and instance names take their IDs first and the code's
+/// `compile.nameFeaOverrides`: the names of the axes, the instances and `STAT` take their IDs first and the code's
 /// stylistic set label gets the next one, referenced from the feature's parameters.
 #[test]
 fn feature_code_names_start_above_the_axis_and_instance_names() {
@@ -681,7 +681,12 @@ fn feature_code_names_start_above_the_axis_and_instance_names() {
     };
     let (weight, medium, swash) = (id_of("Weight"), id_of("Medium"), id_of("Swash"));
     assert!(weight >= 256 && medium >= 256, "{weight} {medium}");
-    assert_eq!(swash, weight.max(medium) + 1);
+    let others = name.name_record().iter().map(|r| r.name_id().to_u16()).filter(|id| *id != swash);
+    assert_eq!(Some(swash), others.max().map(|last| last + 1));
+    let stat = font.stat().unwrap();
+    let values = stat.offset_to_axis_values().unwrap().unwrap();
+    let named: Vec<u16> = values.axis_values().iter().map(|v| v.unwrap().value_name_id().to_u16()).collect();
+    assert!(named.contains(&medium), "STAT names the style: {named:?}");
 
     let gsub = font.gsub().unwrap();
     let list = gsub.feature_list().unwrap();
