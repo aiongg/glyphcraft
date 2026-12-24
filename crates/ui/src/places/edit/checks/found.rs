@@ -1,6 +1,6 @@
 //! What a run of the checks found, sorted by the place that repairs it. It is made on the thread the run is on.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 /// What a result means for the files; only [`Grade::Detail`] is left out of the sign, the number of faults and Fix all.
@@ -8,6 +8,7 @@ pub use glyphcraft_engine::audit_grade::AuditGrade as Grade;
 use glyphcraft_engine::{AUDIT_NOT_COMPILED, AuditMemory, Session};
 use serde_json::{Value, json};
 
+use crate::places::release::letters;
 use crate::places::release::work::Desk;
 use crate::shell::font_audit::run::{Item, MAX_CHECKS, Severity};
 
@@ -19,6 +20,11 @@ const MAX_SAID: usize = 8;
 const MAX_POINTS: usize = 200;
 /// Most profiles in the list.
 const MAX_PROFILES: usize = 256;
+/// Most times Fix all repairs and looks again: a repair can bring up what another check has to say.
+const ROUNDS: usize = 6;
+
+/// The checks that say of many letters at once that they have no drawing.
+const EMPTY_LETTERS: [&str; 2] = ["check.glyphset.emptyLetters", "check.outlines.noContours"];
 
 /// The groups of checks whose faults one sees while drawing.
 const OF_A_LETTER: [&str; 6] = ["outlines", "components", "anchors", "metrics", "color", "variations"];
@@ -67,11 +73,6 @@ impl Repair {
             _ => Repair::Files,
         }
     }
-
-    /// Whether a fault of a letter repaired there counts in the sign at the held letter.
-    pub fn while_drawing(self) -> bool {
-        matches!(self, Repair::Drawing | Repair::Spacing | Repair::Marks | Repair::Weights)
-    }
 }
 
 /// What a kind of fault is about.
@@ -91,7 +92,7 @@ pub struct Letter {
     pub count: usize,
     /// How many of them the engine can repair, and how many without changing how the letter looks.
     pub fixable: usize,
-    pub safe: usize,
+    safe: usize,
     /// Somebody said it is fine as it is.
     pub ignored: bool,
     pub worst: Severity,
@@ -125,7 +126,7 @@ pub struct Kind {
     pub said: Vec<String>,
     pub count: usize,
     pub fixable: usize,
-    pub safe: usize,
+    safe: usize,
     pub ignored: usize,
 }
 
@@ -145,6 +146,8 @@ impl Kind {
 pub struct Found {
     /// The worst kinds first.
     pub kinds: Vec<Arc<Kind>>,
+    /// The letters without a drawing. No kind counts them, unless they stop a file.
+    pub empty: Arc<[Arc<str>]>,
     /// Why files could not be made to be checked, a few of the reasons.
     pub unmade: Vec<String>,
     /// What the next run need not examine again.
@@ -186,7 +189,92 @@ pub fn look(session: &mut Session, desk: &Desk, scope: &Scope, memory: Option<Au
     // What the last export with today's dialog left on; the page Files always removes overlaps.
     let kept = session.execute("file.exportSettings", &json!({ "tab": "otf" })).unwrap_or_default();
     let overlaps_stay = kept.pointer("/settings/removeOverlap").and_then(Value::as_bool) == Some(false);
-    Ok(Found { kinds: kinds(report.get("results"), &checks(&listed), overlaps_stay), unmade: unmade(&report), memory })
+    let empty: Arc<[Arc<str>]> = letters::empty(session).into();
+    let kinds = kinds(report.get("results"), &checks(&listed), overlaps_stay, &empty.iter().cloned().collect());
+    Ok(Found { kinds, empty, unmade: unmade(&report), memory })
+}
+
+/// How many faults there are in all, without the details.
+pub fn faults<'a>(kinds: impl IntoIterator<Item = &'a Arc<Kind>>) -> usize {
+    kinds.into_iter().filter(|kind| kind.fault()).map(|kind| kind.count).sum()
+}
+
+/// What Fix all does, tried on a copy of the font.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tried {
+    /// The parameters of the calls of `audit.fix`, one after the other.
+    pub calls: Vec<Value>,
+    /// How many faults fewer there are after them.
+    pub fewer: usize,
+}
+
+/// What [`try_all`] begins with.
+pub struct Start {
+    /// What to look at after each repair.
+    pub scopes: Vec<Scope>,
+    /// What is found there now, when it is known.
+    pub kinds: Option<Vec<Arc<Kind>>>,
+    pub memory: Option<AuditMemory>,
+}
+
+/// Repairs every fault of the font `session` holds that can be repaired without changing how a letter looks, looks again,
+/// and goes on until that brings nothing more. A repair can bring up a fault that the next one settles, so the calls go as
+/// far as the fewest faults were left.
+pub fn try_all(session: &mut Session, desk: &Desk, start: Start) -> Result<Tried, String> {
+    let Start { scopes, kinds, mut memory } = start;
+    let mut see = |session: &mut Session| -> Result<Vec<Arc<Kind>>, String> {
+        let mut out = Vec::new();
+        for scope in &scopes {
+            let memory = if *scope == Scope::Source { memory.take() } else { None };
+            out.extend(look(session, desk, scope, memory)?.kinds);
+        }
+        Ok(out)
+    };
+    let mut kinds = match kinds {
+        Some(kinds) => kinds,
+        None => see(session)?,
+    };
+    let before = faults(&kinds);
+    let (mut calls, mut least) = (Vec::new(), (before, 0));
+    while calls.len() < ROUNDS {
+        let Some(mut call) = repair(&kinds) else { break };
+        // The copy of a drawing as it was is made before its first repair.
+        if !calls.is_empty()
+            && let Some(o) = call.as_object_mut()
+        {
+            o.insert("keepOriginal".into(), json!("none"));
+        }
+        let reply = desk.run(session, "audit.fix", &call)?;
+        if reply.get("applied").and_then(Value::as_array).is_none_or(Vec::is_empty) {
+            break;
+        }
+        calls.push(call);
+        kinds = see(session)?;
+        let left = faults(&kinds);
+        if left < least.0 {
+            least = (left, calls.len());
+        }
+    }
+    calls.truncate(least.1);
+    Ok(Tried { calls, fewer: before.saturating_sub(least.0) })
+}
+
+/// The parameters of the `audit.fix` that repairs the faults among `kinds` that are safe to repair; `None` without any.
+fn repair(kinds: &[Arc<Kind>]) -> Option<Value> {
+    let safe: Vec<&Arc<Kind>> = kinds.iter().filter(|kind| kind.fault() && kind.safe > 0).collect();
+    let checks: BTreeSet<&str> = safe.iter().map(|kind| kind.check.as_str()).collect();
+    if checks.is_empty() {
+        return None;
+    }
+    let mut params = json!({ "checks": checks, "safeOnly": true });
+    // A fault of the font is found only when every letter is looked at.
+    if safe.iter().all(|kind| kind.about == About::Letters)
+        && let Some(o) = params.as_object_mut()
+    {
+        let letters = safe.iter().flat_map(|kind| &kind.letters).filter(|letter| letter.safe > 0 && !letter.ignored);
+        o.insert("glyphs".into(), json!(letters.map(|letter| &*letter.name).collect::<BTreeSet<&str>>()));
+    }
+    Some(params)
 }
 
 fn unmade(report: &Value) -> Vec<String> {
@@ -246,16 +334,21 @@ fn pair(item: &Item) -> Option<[Arc<str>; 2]> {
     Some([side(0)?, side(1)?])
 }
 
-/// How many faults a result stands for: a check that found too many says only their number.
+/// Whether a check found so much that it says only the number.
+fn too_many(item: &Item) -> bool {
+    item.raw.get("code").and_then(Value::as_str) == Some("too-many-results")
+}
+
+/// How many faults a result stands for.
 fn stands_for(item: &Item) -> usize {
-    let many = item.raw.get("code").and_then(Value::as_str) == Some("too-many-results");
-    let count = item.raw.pointer("/data/count").and_then(Value::as_f64).filter(|n| many && n.is_finite() && *n >= 1.0);
+    let count = item.raw.pointer("/data/count").and_then(Value::as_f64).filter(|n| too_many(item) && n.is_finite() && *n >= 1.0);
     count.map_or(1, |n| n.min(1e9) as usize)
 }
 
 /// The results of a run by the check that made them, the worst first. A letter whose drawings don't match from weight to
-/// weight counts once in its kind, not once for each point.
-pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, overlaps_stay: bool) -> Vec<Arc<Kind>> {
+/// weight counts once in its kind, not once for each point. Of the letters `empty`, which have no drawing, only what stops
+/// a file counts: the rest says the same again.
+pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, overlaps_stay: bool, empty: &HashSet<Arc<str>>) -> Vec<Arc<Kind>> {
     let mut out: BTreeMap<KindKey, Kind> = BTreeMap::new();
     // Where a letter stands in its kind.
     let mut at: HashMap<(KindKey, Arc<str>, Option<Arc<str>>, bool), usize> = HashMap::new();
@@ -270,6 +363,13 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, overlaps_
         };
         let known = checks.get(&item.check);
         let grade = Grade::of(&item.check, item.severity == Severity::Fail, overlaps_stay);
+        let blank = match &glyph {
+            Some(name) => empty.contains(name),
+            None => !empty.is_empty() && too_many(&item) && EMPTY_LETTERS.contains(&item.check.as_str()),
+        };
+        if blank && grade != Grade::Stop {
+            continue;
+        }
         let of: KindKey = (item.check.clone(), about, grade);
         let kind = out.entry(of.clone()).or_insert_with(|| {
             let group = known.map_or("", |c| c.group.as_str());
@@ -383,7 +483,7 @@ mod tests {
             {"id": "r6", "check": "c", "severity": "fail", "message": "line", "location": {"glyph": "", "layer": ""}, "ignored": false},
             {"id": "r7", "check": "d", "severity": "info", "code": "too-many-results", "message": "many", "location": {}, "data": {"count": 340.0}},
         ]);
-        let kinds = kinds(Some(&results), &checks, false);
+        let kinds = kinds(Some(&results), &checks, false, &HashSet::new());
         let of = |repair: Repair| kinds.iter().find(|k| k.repair == repair).unwrap();
         assert_eq!(kinds[0].worst, Severity::Fail);
         let drawing = of(Repair::Drawing);
@@ -399,9 +499,96 @@ mod tests {
         let checks = HashMap::from([("check.variations.nodeTypeMismatch".to_string(), check("variations"))]);
         let result = |id: usize, glyph: &str| json!({"id": format!("r{id}"), "check": "check.variations.nodeTypeMismatch", "severity": "fail", "message": "a point", "location": {"glyph": glyph}});
         let results = json!([result(1, "j"), result(2, "j"), result(3, "j"), result(4, "thorn")]);
-        let kinds = kinds(Some(&results), &checks, false);
+        let kinds = kinds(Some(&results), &checks, false, &HashSet::new());
         assert_eq!((kinds.len(), kinds[0].count, kinds[0].grade), (1, 2, Grade::Stop));
         assert_eq!(kinds[0].letters.iter().map(|l| (&*l.name, l.count)).collect::<Vec<_>>(), [("j", 1), ("thorn", 1)]);
+    }
+
+    /// Three checks name a letter without a drawing, one of them all such letters at once. What stops the files stays.
+    #[test]
+    fn a_letter_without_a_drawing_is_no_fault_of_any_check() {
+        let result = |check: &str, glyph: &str| json!({"id": "r", "check": check, "severity": "fail", "message": "m", "location": {"glyph": glyph}});
+        let mut many = result("check.glyphset.emptyLetters", "");
+        many["code"] = json!("too-many-results");
+        many["data"] = json!({"count": 140.0});
+        let results = json!([
+            result("check.outlines.contourCount", "p"),
+            result("check.outlines.contourCount", "n"),
+            result("check.outlines.noContours", "p"),
+            result("check.metrics.negativeAdvance", "p"),
+            many,
+        ]);
+        let empty = HashSet::from([Arc::from("p")]);
+        let kinds = kinds(Some(&results), &HashMap::new(), false, &empty);
+        let left: Vec<(&str, &str)> = kinds.iter().map(|k| (k.check.as_str(), &*k.letters[0].name)).collect();
+        assert_eq!(left, [("check.metrics.negativeAdvance", "p"), ("check.outlines.contourCount", "n")]);
+        assert_eq!(faults(&kinds), 2);
+    }
+
+    fn all(session: &mut Session, scopes: &[Scope]) -> Vec<Arc<Kind>> {
+        scopes.iter().flat_map(|scope| look(session, &Desk::alone(), scope, None).unwrap().kinds).collect()
+    }
+
+    /// Tries it on a copy, then does it: there are as many faults fewer as was said, it is one step, and nothing is left
+    /// that could be repaired as well.
+    fn promise_kept(s: &mut Session, scopes: &[Scope]) -> Tried {
+        let kinds = all(s, scopes);
+        let before = faults(&kinds);
+        let mut copy = s.detached().unwrap().session();
+        let start = Start { scopes: scopes.to_vec(), kinds: Some(kinds), memory: None };
+        let tried = try_all(&mut copy, &Desk::alone(), start).unwrap();
+        let steps = s.doc().unwrap().history.undo.len();
+        let calls: Vec<Value> = tried.calls.iter().map(|call| json!({"command": "audit.fix", "params": call})).collect();
+        s.execute("command.batch", &json!({"label": "Fix all", "steps": calls})).unwrap();
+        assert_eq!(faults(&all(s, scopes)), before - tried.fewer);
+        assert_eq!(s.doc().unwrap().history.undo.len(), steps + 1);
+        let mut copy = s.detached().unwrap().session();
+        let again = try_all(&mut copy, &Desk::alone(), Start { scopes: scopes.to_vec(), kinds: None, memory: None }).unwrap();
+        assert_eq!(again, Tried::default(), "a second press would do nothing");
+        tried
+    }
+
+    /// An o of two shapes drawn the same way round, in both weights.
+    #[test]
+    fn fix_all_opens_a_hole_and_says_how_many_faults_it_repairs() {
+        let mut s = crate::places::testing::font();
+        s.edit("a hole", |font| {
+            for layer in &mut font.glyph_mut("o")?.layers {
+                let mut inner = layer.shapes[0].clone();
+                if let glyphcraft_model::Shape::Path(path) = &mut inner {
+                    for node in &mut path.nodes {
+                        (node.x, node.y) = (node.x * 0.5 + 125.0, node.y * 0.5 + 125.0);
+                    }
+                }
+                layer.shapes.push(inner);
+            }
+            Ok(())
+        })
+        .unwrap();
+        let tried = promise_kept(&mut s, &[Scope::Source]);
+        assert_eq!((tried.fewer, tried.calls.len()), (2, 1));
+        assert!(s.font().unwrap().glyph("o").unwrap().layers.iter().filter(|l| l.is_master_layer()).all(|l| l.shapes.len() == 2));
+    }
+
+    /// The space that is added has a width of its own, which is the next fault.
+    #[test]
+    fn fix_all_goes_on_with_what_its_repairs_bring_up() {
+        let mut s = crate::places::testing::font();
+        s.edit("no such space", |font| {
+            let names: Vec<String> = font.glyphs.iter().filter(|g| g.unicodes.contains(&0xA0)).map(|g| g.name.clone()).collect();
+            for name in names {
+                font.glyph_mut(&name)?.unicodes.clear();
+            }
+            Ok(())
+        })
+        .unwrap();
+        s.execute("spacing.setWidth", &json!({"glyphs": ["space"], "value": 231})).unwrap();
+        let scopes = [Scope::Source, Scope::Files];
+        let missing = |s: &mut Session| all(s, &scopes).iter().any(|kind| kind.check == "check.glyphset.whitespaceGlyphs");
+        assert!(missing(&mut s));
+        assert!(promise_kept(&mut s, &scopes).fewer > 0);
+        assert!(!missing(&mut s));
+        assert!(all(&mut s, &scopes).iter().all(|kind| kind.check != "check.metrics.whitespaceWidths" || !kind.fault()));
     }
 
     #[test]
