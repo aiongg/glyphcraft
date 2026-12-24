@@ -109,13 +109,14 @@ pub enum KindOf {
     Punctuation,
     Symbol,
     Mark,
+    Space,
     Other,
     /// What the glyph data says.
     ByName,
 }
 
 impl KindOf {
-    pub const ALL: [KindOf; 9] = [
+    pub const ALL: [KindOf; 10] = [
         KindOf::Capital,
         KindOf::Small,
         KindOf::Letter,
@@ -123,6 +124,7 @@ impl KindOf {
         KindOf::Punctuation,
         KindOf::Symbol,
         KindOf::Mark,
+        KindOf::Space,
         KindOf::Other,
         KindOf::ByName,
     ];
@@ -136,6 +138,7 @@ impl KindOf {
             (Some("Punctuation"), _) => KindOf::Punctuation,
             (Some("Symbol"), _) => KindOf::Symbol,
             (Some("Mark"), _) => KindOf::Mark,
+            (Some("Separator" | "Space"), _) => KindOf::Space,
             _ => KindOf::Other,
         }
     }
@@ -150,6 +153,7 @@ impl KindOf {
             KindOf::Punctuation => ("Punctuation", None),
             KindOf::Symbol => ("Symbol", None),
             KindOf::Mark => ("Mark", None),
+            KindOf::Space => ("Separator", None),
             KindOf::Other => ("Other", None),
             KindOf::ByName => return (Value::Null, Value::Null),
         };
@@ -165,6 +169,7 @@ impl KindOf {
             KindOf::Punctuation => words.punctuation.as_str(),
             KindOf::Symbol => words.symbol.as_str(),
             KindOf::Mark => words.accent.as_str(),
+            KindOf::Space => words.blank.as_str(),
             KindOf::Other => words.other.as_str(),
             KindOf::ByName => words.by_code.as_str(),
         }
@@ -281,11 +286,8 @@ impl Glyphs {
         let rect = paper(ui);
         let drawn = cx.view.get(name);
         let scale = LARGE / (cx.view.em() as f32 * 1.14);
-        // A wide letter is drawn smaller, so that it fits.
-        let fits = (rect.width() - 2.0 * gap::L) / (drawn.width as f32 * scale).max(1.0);
-        let scale = scale * fits.min(1.0);
         if drawn.bounds.is_some() {
-            let at = pos2(rect.center().x - drawn.width as f32 * scale / 2.0, rect.top() + BASE);
+            let (at, scale) = cell::stand(&drawn, cell::Cell { room: rect.shrink(gap::L), base: rect.top() + BASE, scale }, gap::S);
             cx.ink.letter(&ui.painter().with_clip_rect(ui.clip_rect().intersect(rect)), &drawn, at, scale, look.ink);
         } else if cell::is_blank(&cx.view, name) {
             cell::blank(ui.painter(), look, &cx.view, name, rect.shrink(gap::L), false);
@@ -350,7 +352,7 @@ impl Glyphs {
                 if let Some(text) = typed.entered {
                     self.pane.edit = None;
                     match what {
-                        What::Name if text.trim().is_empty() => {}
+                        What::Name if text.trim().is_empty() => cx.say(words.no_name.as_str()),
                         What::Name => cx.ask("renamed", "glyph.rename", json!({ "glyph": &*name, "newName": text.trim() })),
                         What::Code => Self::recode(&name, &text, cx, words),
                     }

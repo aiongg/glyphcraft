@@ -28,7 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Glyph",
             ["Glyph"],
             Some("Cmd+Delete"),
-            "{glyphs: [names], components?: \"remove\" | \"decompose\", metricsKeys?: \"dissolve\" | \"keep\", confirm?: bool (default true)} removes glyphs from the font. When glyphs that stay use a removed glyph as a component, or as a corner, cap, segment component or brush, `components` must say what happens to those uses: remove deletes them, decompose turns them into outlines first (corners, caps, segment components and brushes are fitted into their paths; one that cannot be fitted refuses the removal). Hints on the changed layers keep their nodes. When metrics keys of glyphs that stay point at a removed glyph, `metricsKeys` must say whether those keys are dissolved or kept. Without a needed answer the command refuses and names it. Kerning pairs that name a removed glyph stay. confirm: false changes nothing and reports what the answers would cover → {removed: [names], usedAsComponent: [{glyph, layer, component}], usedAsAttachment: [{glyph, layer, kind: \"corner\" | \"cap\" | \"segment\" | \"brush\", name}], metricsKeys: [{glyph, layer?, key, value}], needs: [\"components\" | \"metricsKeys\"]}",
+            "{glyphs: [names], components?: \"remove\" | \"decompose\", metricsKeys?: \"dissolve\" | \"keep\", confirm?: bool (default true)} removes glyphs from the font. When glyphs that stay use a removed glyph as a component, or as a corner, cap, segment component or brush, `components` must say what happens to those uses: remove deletes them, decompose turns them into outlines first (corners, caps, segment components and brushes are fitted into their paths; one that cannot be fitted refuses the removal). Hints on the changed layers keep their nodes. When metrics keys of glyphs that stay point at a removed glyph, `metricsKeys` must say whether those keys are dissolved or kept. Without a needed answer the command refuses and names it. Kerning pairs and feature code that name a removed glyph stay. confirm: false changes nothing and reports what the answers would cover → {removed: [names], usedAsComponent: [{glyph, layer, component}], usedAsAttachment: [{glyph, layer, kind: \"corner\" | \"cap\" | \"segment\" | \"brush\", name}], metricsKeys: [{glyph, layer?, key, value}], usedInCode?: [{name, place}] (with confirm: false: where prefixes, classes and features written by hand name a removed glyph), needs: [\"components\" | \"metricsKeys\"]}",
             has_doc,
             remove_glyph
         )
@@ -411,7 +411,7 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         .collect();
     if !confirm {
         return Ok(
-            json!({"removed": [], "usedAsComponent": uses_json, "usedAsAttachment": attachments_json, "metricsKeys": keys_json, "needs": needs}),
+            json!({"removed": [], "usedAsComponent": uses_json, "usedAsAttachment": attachments_json, "metricsKeys": keys_json, "usedInCode": rename_code::references(&rename_code::named_by_hand(font, &doomed)), "needs": needs}),
         );
     }
     if !needs.is_empty() {

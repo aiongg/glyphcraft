@@ -1,17 +1,19 @@
 //! What the window says over its bottom line: an answer or a refusal in a few words. It goes by itself after the time
 //! it takes to read, or with the next press or key. Only a fault the person has to act on stays, with a cross. "Saving…"
-//! stands from before a save until it is done (`app::saving`).
+//! stands from before a save until it is done (`app::saving`). What tells of a step the person may not have wanted has a
+//! button that takes the step back, as long as it is the last one.
 //!
 //! It stands above the row of weights, whose names and scale one works with. The line about a file another program
 //! changed (`shell::disk_watch`) stands above it.
 
+use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Event, Id, Rect, Ui, pos2, vec2};
+use egui::{Event, Id, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use super::{FrameWords, Places};
 use crate::app::GlyphCraftApp;
 use crate::places::kit::{self, Icon, icon};
-use crate::places::tokens::{Look, font, gap, size};
+use crate::places::tokens::{Look, bold, font, gap, size};
 
 /// How long something said stays at least and at most, and for each letter of it, in seconds.
 const LEAST: f64 = 3.2;
@@ -19,15 +21,23 @@ const MOST: f64 = 9.0;
 const PER_LETTER: f64 = 0.05;
 /// A press or a key this soon after belongs to what was said, in seconds.
 const FRESH: f64 = 0.8;
-/// The widest it gets, and the room of its cross.
+/// The widest it gets, the room of its cross, and that around the word of its button.
 const WIDEST: f32 = 720.0;
 const CROSS: f32 = 26.0;
+const AROUND: f32 = gap::M;
 
 /// Something the window says.
 pub struct Said {
     pub words: String,
     since: f64,
     goes: Goes,
+    /// The step its button takes back: the font as that step left it ([`step_of`]).
+    undoes: Option<(u64, u64)>,
+}
+
+/// The font that shows and its revision: another one after the next step.
+pub fn step_of(app: &GlyphCraftApp) -> Option<(u64, u64)> {
+    app.session.doc().ok().map(|doc| (doc.id, doc.revision))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,19 +52,32 @@ enum Goes {
 
 impl Said {
     pub fn passing(words: String, now: f64) -> Said {
-        Said { words, since: now, goes: Goes::ByItself }
+        Said { words, since: now, goes: Goes::ByItself, undoes: None }
+    }
+
+    /// What `step` did, with a button that takes it back.
+    pub fn undoable(words: String, step: Option<(u64, u64)>, now: f64) -> Said {
+        Said { undoes: step, ..Said::passing(words, now) }
     }
 
     /// What the app's status line `text` says in `words`. Of the failures, `failed`, one of a file stays: work may not
     /// be kept.
     pub fn status(text: &str, words: String, failed: bool, now: f64) -> Said {
         let stays = failed && ["file.", "project."].iter().any(|files| text.starts_with(files));
-        Said { words, since: now, goes: if stays { Goes::ByCross } else { Goes::ByItself } }
+        Said { words, since: now, goes: if stays { Goes::ByCross } else { Goes::ByItself }, undoes: None }
     }
 
-    /// How long it takes to read.
+    /// How long it takes to read, and to decide where there is a button.
     fn lasts(&self) -> f64 {
+        if self.undoes.is_some() {
+            return MOST;
+        }
         (self.words.chars().count() as f64 * PER_LETTER).clamp(LEAST, MOST)
+    }
+
+    /// Whether what its button takes back is no longer the last step, now that the font is at `step`.
+    fn is_past(&self, step: Option<(u64, u64)>) -> bool {
+        self.undoes.is_some() && self.undoes != step
     }
 
     /// Whether it goes now; `acted`: the person pressed something or typed.
@@ -73,8 +96,8 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
     let saves = places.said.as_ref().is_some_and(|said| said.goes == Goes::WithSave);
     if app.held.waits() && !saves {
         let words = Env::of(ui).words::<FrameWords>().saving.as_str().to_string();
-        places.said = Some(Said { words, since: 0.0, goes: Goes::WithSave });
-    } else if saves && !app.held.waits() {
+        places.said = Some(Said { words, since: 0.0, goes: Goes::WithSave, undoes: None });
+    } else if (saves && !app.held.waits()) || places.said.as_ref().is_some_and(|said| said.is_past(step_of(app))) {
         places.said = None;
     }
     let Some(said) = &places.said else { return foot };
@@ -84,11 +107,13 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
         (i.time, i.events.iter().any(acts))
     });
     let look = Look::of(ui);
-    let close = Env::of(ui).words::<FrameWords>().dismiss.as_str().to_string();
+    let words = Env::of(ui).words::<FrameWords>();
+    let undo = said.undoes.map(|_| kit::lay(ui.painter(), words.undo.as_str(), bold(size::TEXT), look.paper));
     let area = egui::Area::new(Id::unique("places.said")).order(egui::Order::Tooltip).fixed_pos(whole.min).fade_in(said.goes != Goes::WithSave);
     let mut top = foot;
-    let pressed = area.show(ui.ctx(), |ui| {
-        let cross = if stays { CROSS } else { 0.0 };
+    let shown = area.show(ui.ctx(), |ui| {
+        // The room at the end: of the cross, or of the button.
+        let cross = if stays { CROSS } else { undo.as_ref().map_or(0.0, |word| word.size().x + 2.0 * AROUND) };
         let room = (whole.width() - 2.0 * gap::XL).min(WIDEST);
         let galley = ui.painter().layout(said.words.clone(), font(size::TEXT), look.paper, room - 32.0 - cross);
         let wide = galley.size() + vec2(32.0 + cross, 16.0);
@@ -97,21 +122,37 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
         ui.painter().rect_filled(rect, look.radius_menu, look.text);
         let text = Rect::from_min_max(rect.min, pos2(rect.right() - cross, rect.bottom()));
         ui.painter().galley(text.center() - galley.size() / 2.0, galley, look.paper);
+        if let Some(word) = undo {
+            let at = Rect::from_min_max(pos2(rect.right() - cross - 4.0, rect.top() + 4.0), rect.max - vec2(4.0, 4.0));
+            let button = kit::press(ui, at, ui.scope_id().with("undo"), words.undo.as_str(), true);
+            let edge = if button.hovered() { look.paper } else { look.paper.gamma_multiply(0.5) };
+            ui.painter().rect_stroke(at, look.radius_chip, Stroke::new(1.0, edge), StrokeKind::Inside);
+            ui.painter().galley(at.center() - word.size() / 2.0, word, look.paper);
+            return (button.clicked(), button.contains_pointer() || button.is_pointer_button_down_on());
+        }
         if !stays {
             // It lets presses through.
-            return false;
+            return (false, false);
         }
         let at = Rect::from_center_size(pos2(rect.right() - 8.0 - CROSS / 2.0, rect.center().y), vec2(CROSS, CROSS));
         icon::paint(ui.painter(), at, Icon::Close, size::icon(), look.paper);
-        kit::press(ui, at, ui.scope_id().with("said"), &close, true).clicked()
+        (kit::press(ui, at, ui.scope_id().with("said"), words.dismiss.as_str(), true).clicked(), false)
     });
-    if pressed.inner || said.over(now, acted) {
+    // What is said stays while the button is pressed, until it is let go.
+    let (pressed, on_button) = shown.inner;
+    let takes_back = pressed && said.undoes.is_some();
+    if pressed || said.over(now, acted && !on_button) {
         // The same words said again are news again.
         if app.status == places.status_seen {
             app.status.clear();
         }
         places.status_seen.clone_from(&app.status);
         places.said = None;
+        if takes_back {
+            // The font's step, whatever the place would take back first.
+            places.settle(app);
+            super::run(places, app, CommandRef::new("edit.undo"));
+        }
     } else if said.goes == Goes::ByItself {
         let left = said.lasts() - (now - said.since);
         ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left.max(0.02)));
@@ -131,6 +172,10 @@ mod tests {
         assert_eq!([long.over(18.0, false), long.over(19.1, false)], [false, true]);
         let lost = Said::status("file.save: the disk is full", "Save: the disk is full".into(), true, 10.0);
         assert!(!lost.over(1000.0, true));
+        let added = Said::undoable("h was added".into(), Some((1, 5)), 10.0);
+        assert_eq!([added.over(15.0, false), added.over(11.0, true), added.over(19.1, false)], [false, true, true], "time to press Undo");
+        let past = [Some((1, 5)), Some((1, 6)), Some((2, 5)), None].map(|step| added.is_past(step));
+        assert_eq!((past, long.is_past(Some((1, 6)))), ([false, true, true, true], false), "Undo takes back only this step");
         assert!(Said::status("file.save: saved", "Saved".into(), false, 10.0).over(14.0, false), "only a failure stays");
     }
 }

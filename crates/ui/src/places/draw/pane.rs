@@ -214,7 +214,9 @@ fn tile(ui: &mut Ui, cx: &PlaceCx<'_>, at: usize, drawn: &Drawn, name: &str, on:
     if on || response.hovered() {
         ui.painter().rect_filled(rect, size::RADIUS_CHIP, if on { look.soft } else { look.hover });
     }
-    cx.ink.letter(ui.painter(), drawn, pos2(rect.center().x - wide / 2.0, rect.top() + LETTER * 0.72), scale, look.ink);
+    let room = Rect::from_min_size(rect.min, vec2(rect.width(), LETTER)).shrink(2.0);
+    let (at, scale) = cell::stand(drawn, cell::Cell { room, base: rect.top() + LETTER * 0.72, scale }, 4.0);
+    cx.ink.letter(ui.painter(), drawn, at, scale, look.ink);
     let below = Align2::CENTER_BOTTOM.anchor_size(pos2(rect.center().x, rect.bottom() - 3.0), under.size());
     ui.painter().galley(below.min, under, look.quiet);
     response
