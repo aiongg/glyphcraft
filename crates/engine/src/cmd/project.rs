@@ -23,6 +23,7 @@ use glyphcraft_fontinfo::{MAX_PARAMS_PER_SCOPE, MAX_PROJECT_INSTANCES, target};
 use glyphcraft_model::{Font, Instance};
 use serde_json::{Map, json};
 
+use super::style_links::StyleLinks;
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -67,7 +68,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Instances",
             [],
             None,
-            "{project?: id|path|title, instances: [id|name|index]} delete the named instances from the project; the linked font is not touched → {project, removed}",
+            "{project?: id|path|title, instances: [id|name|index]} delete the named instances from the project, with the links to them as font.instance.remove does it; the linked font is not touched → {project, removed, unlinked: [style names]}",
             has_project,
             remove_instances
         ),
@@ -370,13 +371,16 @@ fn remove_instances(s: &mut Session, v: &Value) -> Result<Value> {
     let i = project_index(s, &p)?;
     let doc = s.project_at(i)?;
     let gone = picked(&p, doc, "instances")?;
+    let mut font = carrier(doc);
+    let unlinked = StyleLinks::of(&font).release(&mut font, &gone);
     let mut data = ProjectData::clone(&doc.data);
     let kept: Vec<Instance> =
-        data.instances.iter().enumerate().filter(|(k, _)| gone.binary_search(k).is_err()).map(|(_, inst)| inst.clone()).collect();
+        font.instances.iter().enumerate().filter(|(k, _)| gone.binary_search(k).is_err()).map(|(_, inst)| inst.clone()).collect();
     data.instances = Arc::new(kept);
     s.update_project(i, data, None)?;
     let mut out = Map::new();
     out.insert("removed".into(), json!(gone.len()));
+    out.insert("unlinked".into(), json!(unlinked));
     with_project(s, i, out)
 }
 

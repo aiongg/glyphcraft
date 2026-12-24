@@ -488,4 +488,127 @@ fn reordering_export_entries_changes_no_exported_byte() {
     assert_eq!(bold_font.os2().unwrap().fs_selection().bits() & 0x21, 0x20, "BOLD set, ITALIC clear");
     let regular_font = skrifa::FontRef::new(&regular).unwrap();
     assert_eq!(regular_font.os2().unwrap().fs_selection().bits() & 0x20, 0);
+
+    // The two stay one family when the plain one gets another name.
+    run(&mut s, "font.instance.set", json!({"instances": ["Regular"], "styleName": "Book"}));
+    let after = export(&mut s);
+    assert_eq!((family(&decode(&after["Book"])), family(&decode(&after["Bold"]))), ("Test Sans Book".to_string(), "Test Sans Book".to_string()));
+}
+
+/// A style by its name, its Bold and Italic checkboxes and its Link Style.
+type Linked = (&'static str, bool, bool, Option<&'static str>);
+
+#[test]
+fn links_between_styles_follow_a_new_name_and_go_with_a_removed_style() {
+    let set = |instances: Value, name: &str| ("font.instance.set", json!({"instances": instances, "styleName": name}));
+    let remove = |instances: Value| ("font.instance.remove", json!({"instances": instances}));
+    const LIGHT: Linked = ("Light", false, false, None);
+    let cases: Vec<(&str, Vec<Linked>, (&str, Value), Vec<Linked>)> = vec![
+        (
+            "a new name",
+            vec![LIGHT, ("Heavy", true, false, Some("Light")), ("Light Italic", false, true, Some("Light"))],
+            set(json!([0]), "Thin"),
+            vec![("Thin", false, false, None), ("Heavy", true, false, Some("Thin")), ("Light Italic", false, true, Some("Thin"))],
+        ),
+        (
+            "a new name as a field of Font Info",
+            vec![LIGHT, ("Heavy", true, false, Some("Light"))],
+            ("font.info.set", json!({"scope": "instance", "targets": [0], "values": {"name": "Thin"}})),
+            vec![("Thin", false, false, None), ("Heavy", true, false, Some("Thin"))],
+        ),
+        (
+            "links that only the names give",
+            vec![("Regular", false, false, None), ("Bold", true, false, None), LIGHT, ("Light Italic", false, true, None)],
+            set(json!([0]), "Book"),
+            vec![("Book", false, false, None), ("Bold", true, false, Some("Book")), LIGHT, ("Light Italic", false, true, None)],
+        ),
+        (
+            "a linked style with a new name of its own",
+            vec![LIGHT, ("Light Italic", false, true, None), ("Heavy", true, false, None)],
+            set(json!([2]), "Black"),
+            vec![LIGHT, ("Light Italic", false, true, None), ("Black", true, false, None)],
+        ),
+        (
+            "another style keeps the old name",
+            vec![LIGHT, LIGHT, ("Heavy", true, false, Some("Light"))],
+            set(json!([0]), "Thin"),
+            vec![("Thin", false, false, None), LIGHT, ("Heavy", true, false, Some("Light"))],
+        ),
+        (
+            "both styles of the name get the new one",
+            vec![LIGHT, LIGHT, ("Heavy", true, false, Some("Light"))],
+            set(json!([0, 1]), "Thin"),
+            vec![("Thin", false, false, None), ("Thin", false, false, None), ("Heavy", true, false, Some("Thin"))],
+        ),
+        (
+            "a name another style has",
+            vec![LIGHT, ("Thin", false, false, None), ("Heavy", true, false, Some("Light"))],
+            set(json!([0]), "Thin"),
+            vec![("Thin", false, false, None), ("Thin", false, false, None), ("Heavy", true, false, Some("Thin"))],
+        ),
+        ("a link to itself", vec![("Light", true, false, Some("Light"))], set(json!([0]), "Thin"), vec![("Thin", true, false, Some("Thin"))]),
+        (
+            "a link in other letter case, and one to a style of another file",
+            vec![LIGHT, ("Heavy", true, false, Some("light")), ("Slanted", false, true, Some("Display"))],
+            set(json!([0]), "Thin"),
+            vec![("Thin", false, false, None), ("Heavy", true, false, Some("Thin")), ("Slanted", false, true, Some("Display"))],
+        ),
+        (
+            "a link given with the name",
+            vec![("Light", true, false, Some("Light")), ("Book", false, false, None)],
+            ("font.instance.set", json!({"instances": [0], "styleName": "Thin", "linkStyle": "Book"})),
+            vec![("Thin", true, false, Some("Book")), ("Book", false, false, None)],
+        ),
+        (
+            "names made clean",
+            vec![("Semi  Light", false, false, None), ("Heavy", true, false, Some("Semi  Light"))],
+            ("font.info.cleanNames", json!({})),
+            vec![("Semi Light", false, false, None), ("Heavy", true, false, Some("Semi Light"))],
+        ),
+        (
+            "a style is removed",
+            vec![LIGHT, ("Heavy", true, true, Some("Light")), ("Light Bold", true, false, Some("Light")), ("Slanted", false, true, Some("Display"))],
+            remove(json!([0])),
+            vec![("Heavy", false, true, None), ("Light Bold", true, false, None), ("Slanted", false, true, Some("Display"))],
+        ),
+        (
+            "one of two styles of the name is removed",
+            vec![LIGHT, LIGHT, ("Heavy", true, false, Some("Light"))],
+            remove(json!([1])),
+            vec![LIGHT, ("Heavy", true, false, Some("Light"))],
+        ),
+    ];
+    for (what, before, (command, params), after) in cases {
+        let of = |(name, is_bold, is_italic, link): &Linked| Instance {
+            is_bold: *is_bold,
+            is_italic: *is_italic,
+            link_style: link.map(str::to_string),
+            ..instance(name)
+        };
+        let mut s = font(before.iter().map(of).collect());
+        let was = Arc::clone(&s.doc().unwrap().font);
+        run(&mut s, command, params);
+        let now = Arc::clone(&s.doc().unwrap().font);
+        let now: Vec<_> = now.instances.iter().map(|i| (i.name.clone(), i.is_bold, i.is_italic, i.link_style.clone())).collect();
+        let after: Vec<_> = after.iter().map(of).map(|i| (i.name, i.is_bold, i.is_italic, i.link_style)).collect();
+        assert_eq!(now, after, "{what}");
+        run(&mut s, "edit.undo", json!({}));
+        assert!(*s.doc().unwrap().font == *was, "{what}: one undo step");
+    }
+}
+
+/// A font holds a Regular for each of its families, and a link means the one of its own.
+#[test]
+fn a_link_follows_the_style_of_its_own_family() {
+    let linked = |family: &str, name: &str, bold: bool| {
+        let mut i = Instance { is_bold: bold, link_style: bold.then(|| "Regular".to_string()), ..instance(name) };
+        i.properties.set("familyNames", family, true);
+        i
+    };
+    let mut s =
+        font(vec![linked("One", "Regular", false), linked("One", "Bold", true), linked("Two", "Regular", false), linked("Two", "Bold", true)]);
+    run(&mut s, "font.instance.set", json!({"instances": [2], "styleName": "Book"}));
+    let links: Vec<_> = list(&mut s).iter().map(|i| i["linkStyle"].clone()).collect();
+    assert_eq!(links, [Value::Null, json!("Regular"), Value::Null, json!("Book")]);
+    assert_eq!(run(&mut s, "font.instance.remove", json!({"instances": [0]}))["unlinked"], json!(["Bold"]));
 }

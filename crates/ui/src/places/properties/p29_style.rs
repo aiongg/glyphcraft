@@ -89,7 +89,7 @@ impl Form {
             (renamed, switch(ui, words.export.as_str(), Some(style.exports), false))
         });
         if let Some(name) = renamed.as_deref().map(str::trim).filter(|n| !n.is_empty() && *n != name) {
-            cx.edit(family::rename(font, index, name, words.rename.as_str()));
+            cx.edit(family::rename(index, name, words.rename.as_str()));
         }
         if let Some(on) = exports {
             cx.run("font.instance.setActive", json!({ "instances": [{ "index": index }], "active": on }));

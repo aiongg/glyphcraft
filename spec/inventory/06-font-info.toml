@@ -2033,6 +2033,7 @@ status = "inferred"
 notes = "`axes` writes the stored coordinates; the M9 command font.instance.setAxisLocation adds the axis rules. M7 plan § 4: M7.7."
 guesses = [
   "Several entries change in one undo step, and a value one of them cannot take refuses the whole call; editing several exports at once in the running app would settle it.",
+  "The links of other styles to a renamed one take its new name, here and in font.info.set, unless another style keeps the old name; a bold or italic style without a Link Style that its name links to the renamed one gets one. Renaming the base of a linked style in the running app would settle it.",
 ]
 
 [[command]]
@@ -2151,6 +2152,9 @@ summary = "Deletes the selected instances or variable font settings; this is the
 ref = "Font Info › Exports"
 status = "handbook"
 notes = "Documented, not yet observed. M7 plan § 4: M7.7."
+guesses = [
+  "A style linked to a removed one, and to no other that stays, loses its Link Style, and its Bold checkbox unless its own name says Bold. Removing the base of a linked style in the running app would settle it.",
+]
 
 [[command]]
 id = "font.instance.reorder"

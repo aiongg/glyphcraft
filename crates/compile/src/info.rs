@@ -863,7 +863,7 @@ fn title_case(text: &str) -> String {
 
 /// The words of `style` left once the last `Regular` (when neither bold nor italic), `Bold` (when
 /// bold) and `Italic` or `Oblique` (when italic) are taken out (glyphsLib's `_get_linked_style`).
-fn linked_style_words(style: &str, mut bold: bool, mut italic: bool) -> String {
+pub fn linked_style_words(style: &str, mut bold: bool, mut italic: bool) -> String {
     let mut regular = !(bold || italic);
     let mut kept = Vec::new();
     for part in style.split_whitespace().rev() {

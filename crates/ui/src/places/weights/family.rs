@@ -228,18 +228,9 @@ pub fn set_base(font: &Font, index: usize, of: Option<usize>, label: &str) -> Op
     Some(batch(label, steps))
 }
 
-/// Calls the style `index` `name`, and has the styles linked to it follow.
-pub fn rename(font: &Font, index: usize, name: &str, label: &str) -> CommandRef {
-    let old = font.instances.get(index).map(name_of).unwrap_or_default();
-    let mut steps = vec![step("font.instance.set", json!({ "instances": instance_ref(index), "styleName": name }))];
-    // A second style of the old name keeps the links.
-    let alone = font.instances.iter().filter(|i| name_of(i) == old).count() == 1;
-    if alone && !old.is_empty() {
-        for (i, _) in font.instances.iter().enumerate().filter(|(i, other)| *i != index && other.link_style.as_deref() == Some(old)) {
-            steps.push(step("font.instance.setStyleLinking", json!({ "instances": instance_ref(i), "linkStyle": name })));
-        }
-    }
-    batch(label, steps)
+/// Calls the style `index` `name`; the styles linked to it follow.
+pub fn rename(index: usize, name: &str, label: &str) -> CommandRef {
+    batch(label, vec![step("font.instance.set", json!({ "instances": instance_ref(index), "styleName": name }))])
 }
 
 /// Most weights that are named when their drawings go.
