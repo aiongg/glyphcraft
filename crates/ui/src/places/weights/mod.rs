@@ -57,7 +57,7 @@ use super::shared::line::Side;
 use super::shared::pan::{self, Move, Pan, Sizes};
 use super::shared::store::View;
 use super::shared::words::{Words, typed};
-use super::space::links::Links;
+use super::edit::space::links::Links;
 use super::tokens::{Look, bold, gap, size};
 use super::{Place, PlaceCx, PlaceDef, Press};
 

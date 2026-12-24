@@ -18,7 +18,6 @@
 pub mod change;
 pub mod commands;
 pub mod compare;
-pub mod draw;
 pub mod edit;
 pub mod features;
 pub mod frame;

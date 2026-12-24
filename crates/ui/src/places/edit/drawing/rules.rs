@@ -128,7 +128,7 @@ impl Draw {
             Some(At::Paper(_)) => {
                 cx.commit();
                 let tools = &mut cx.old_window().tools;
-                if super::bar::selects(tools.toolbox.base_id()) {
+                if super::peeks::selects(tools.toolbox.base_id()) {
                     // The Delete key takes it out again. Another tool keeps what it works on.
                     let guide = GuideRef { scope: GuideScope::Local, index: pull.index };
                     tools.selection = Selection::from_items([Item::Guide(guide)]);

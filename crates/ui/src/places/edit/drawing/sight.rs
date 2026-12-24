@@ -45,7 +45,7 @@ pub fn is_drawn(app: &GlyphCraftApp, held: &str) -> bool {
 /// The letter of the word a click of this pass went to: another one than the edited letter, with nothing of the edited
 /// letter under the pointer. A drag is no click: a frame may begin on a neighbour.
 pub fn neighbour(ui: &Ui, paper: Rect, app: &GlyphCraftApp) -> Option<usize> {
-    if !super::bar::selects(app.view.tool) {
+    if !super::peeks::selects(app.view.tool) {
         return None;
     }
     let at = ui.input(|i| (i.pointer.primary_clicked() && i.modifiers.is_none()).then(|| i.pointer.interact_pos()).flatten())?;

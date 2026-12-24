@@ -16,7 +16,7 @@ use super::arrange::Arrangement;
 use crate::places::compare;
 use crate::places::edit::texts::MAX_TEXTS;
 use crate::places::edit::words::MOST as MAX_OWN;
-use crate::places::kern::seen;
+use crate::places::edit::kern::seen;
 use crate::places::marks::looked;
 use crate::places::{Place, def, moved};
 

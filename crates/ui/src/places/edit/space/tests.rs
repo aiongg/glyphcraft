@@ -17,7 +17,7 @@ use crate::places::edit::texts::RECORD;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::weights::Weight;
-use crate::places::space::links;
+use crate::places::edit::space::links;
 use crate::places::testing::*;
 use crate::testing::TestApp;
 

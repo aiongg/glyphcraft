@@ -17,7 +17,7 @@ use super::rows::{self, Act, Picture, Row};
 use super::{Layers, PaneWords, note, wide};
 use crate::canvas::camera::Camera;
 use crate::places::PlaceCx;
-use crate::places::draw::stems;
+use crate::places::edit::drawing::stems;
 use crate::places::kit::{self, Icon};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::order::Flow;

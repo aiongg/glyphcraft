@@ -15,7 +15,7 @@ use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
 use crate::places::shared::weights::Weight;
-use crate::places::space::links;
+use super::links;
 
 /// The sides that were looked at, by letter and weight, each with the room it should have where that is not the one it has.
 #[derive(Default)]

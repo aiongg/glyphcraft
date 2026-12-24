@@ -18,19 +18,19 @@
 //! The canvas, the tools and the panels read the app's one [`crate::app::ViewState`], so only one Draw can be live: a
 //! second one shows the same letter.
 
-mod bar;
 mod behind;
 mod build;
 mod look;
 mod numbers;
 pub mod pane;
+mod peeks;
 mod rules;
 mod sight;
 mod stays;
 pub(crate) mod stems;
 mod word;
 
-pub use self::bar::{select_tool, selects};
+pub use self::peeks::{select_tool, selects};
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -46,16 +46,16 @@ use serde_json::{Value, json};
 use self::behind::Behind;
 use self::numbers::{Edited, Typing};
 use self::word::{Around, Word};
-use super::edit::held::Held;
-use super::edit::layers::{self, Layers};
-use super::kit::{self, Hint};
-use super::shared::letters::Letters;
-use super::shared::pan::{self, Move};
-use super::shared::store::View;
-use super::shared::weights::{Scale, Weight};
-use super::tokens::{Look, font, size};
-use super::weights::stem::Stems;
-use super::{Place, PlaceCx, PlaceDef, Press};
+use super::held::Held;
+use super::layers::{self, Layers};
+use crate::places::kit::{self, Hint};
+use crate::places::shared::letters::Letters;
+use crate::places::shared::pan::{self, Move};
+use crate::places::shared::store::View;
+use crate::places::shared::weights::{Scale, Weight};
+use crate::places::tokens::{Look, font, size};
+use crate::places::weights::stem::Stems;
+use crate::places::{Place, PlaceCx, PlaceDef, Press};
 use crate::app::timing::time;
 use crate::app::{GlyphCraftApp, Msg, ViewMsg};
 use crate::canvas;
@@ -347,7 +347,7 @@ impl Draw {
         }
         let arrives = app.view.tabs.font_view_shows() || !stands;
         if arrives {
-            super::frame::point(app, &want.1, want.2.as_deref());
+            crate::places::frame::point(app, &want.1, want.2.as_deref());
             if self.told.as_ref().is_none_or(|told| told.1 != want.1) {
                 self.behind.leave();
             }
@@ -373,7 +373,7 @@ impl Draw {
     fn on_top(&mut self, ui: &mut Ui, room: Rect, cx: &mut PlaceCx<'_>) -> Option<Edited> {
         let em = cx.view.em();
         let app = cx.old_window();
-        let free = bar::selects(app.view.tool);
+        let free = peeks::selects(app.view.tool);
         let top = app.models.canvas.glyph.as_ref().map(|g| g.ascender)?;
         let camera = Camera::new(app.view.canvas, top);
         let edited = Edited::of(app, em)?;
@@ -685,7 +685,7 @@ impl Place for Draw {
 
     fn take_work(&mut self, part: &str, value: &Value) {
         if let Some(word) = value.as_str().filter(|_| part == "draw.word") {
-            self.word.typed = Some(word.chars().take(super::shared::doc::MAX_TEXT).collect());
+            self.word.typed = Some(word.chars().take(crate::places::shared::doc::MAX_TEXT).collect());
         }
     }
 
@@ -701,25 +701,25 @@ pub fn escape(app: &mut GlyphCraftApp) -> Result<(), String> {
     let (mut second, mut hints) = (false, false);
     if let Some(mut places) = app.places.take() {
         let press = Press { key: Key::Escape, mods: Modifiers::NONE, repeat: false, text: None };
-        let closed = super::frame::panels::key(&mut places, app, press);
+        let closed = crate::places::frame::panels::key(&mut places, app, press);
         second = places.on_second && places.second.is_some();
         let slot = places.active();
-        hints = slot.place == super::edit::DEF.id && slot.made.get(slot.place).is_some_and(|made| made.held_tool() == "hint");
+        hints = slot.place == super::DEF.id && slot.made.get(slot.place).is_some_and(|made| made.held_tool() == "hint");
         app.places = Some(places);
         if closed {
             return Ok(());
         }
     }
-    if !bar::selects(app.view.tool) {
-        let tool = bar::select_tool(app.view.display.match_when_editing);
+    if !peeks::selects(app.view.tool) {
+        let tool = peeks::select_tool(app.view.display.match_when_editing);
         return app.apply_msg(Msg::View(ViewMsg::SelectTool(tool)));
     }
     // Under the PostScript hints of Edit the canvas selects: that tool is put down like the others.
     if hints {
-        let go = json!({ "place": super::edit::DEF.id, "second": second, "tool": "select" });
+        let go = json!({ "place": super::DEF.id, "second": second, "tool": "select" });
         return app.apply_msg(Msg::Shell(CommandRef::with_params("places.go", go)));
     }
-    let mut to = super::glyphs::DEF.id;
+    let mut to = crate::places::glyphs::DEF.id;
     if let Some(mut places) = app.places.take() {
         let done = places.with(app, second, |made, cx| made.let_go(cx)).unwrap_or(false);
         to = places.back().map_or(to, |place| place.id);

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use crate::places::shared::line::Side;
 use crate::places::shared::scripts::script_of;
 use crate::places::shared::weights::Weight;
-use crate::places::space::links::{self, Edge, Links};
+use super::links::{self, Edge, Links};
 
 /// As many drawn letters of one width make a font monospaced, when it does not say so itself.
 const SAME_WIDTHS: usize = 26;

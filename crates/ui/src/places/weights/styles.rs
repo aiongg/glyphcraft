@@ -18,7 +18,7 @@ use crate::places::kit::icon::Icon;
 use crate::places::kit::{self, number, press_on, say};
 use crate::places::shared::line::{Line, Side, Stage};
 use crate::places::shared::pan;
-use crate::places::space::links::{self, Entered};
+use crate::places::edit::space::links::{self, Entered};
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
 

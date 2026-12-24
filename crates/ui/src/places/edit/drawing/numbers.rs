@@ -15,7 +15,7 @@ use crate::canvas::camera::Camera;
 use crate::places::PlaceCx;
 use crate::places::kit::{self, number, press};
 use crate::places::shared::line::Side;
-use crate::places::space::links::{self, Entered, Links};
+use crate::places::edit::space::links::{self, Entered, Links};
 use crate::places::tokens::{Look, bold, font, size};
 
 /// How far under the descender the numbers stand, and the least room they keep to the edge of the paper.

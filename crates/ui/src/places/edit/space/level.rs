@@ -17,7 +17,7 @@ use crate::places::PlaceCx;
 use crate::places::kit::number;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
-use crate::places::space::links::{self, Entered};
+use super::links::{self, Entered};
 
 /// How near the line the pointer takes it, in points.
 const NEAR: f32 = 4.0;

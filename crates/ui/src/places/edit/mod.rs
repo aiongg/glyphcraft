@@ -17,6 +17,7 @@
 //! | [`styles`] | the Styles panel: the styles, heights and axes of the font |
 //! | [`words`] | the panel Text: words, samples and own texts for the canvas |
 //! | [`preview`] | the panel Preview: the text at hand small |
+//! | [`drawing`] | the canvas of the drawing tools, inside a text |
 //! | [`outline`], [`typing`], [`space`], [`kern`], [`hand`] | the tools |
 //!
 //! [`Canvas`] is what every tool works on, [`Edit`] the place: it lays the canvas out, paints it, and hands events to the
@@ -24,6 +25,7 @@
 
 pub mod checks;
 pub mod color;
+pub mod drawing;
 pub mod eye;
 pub mod features;
 pub mod frame;

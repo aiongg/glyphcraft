@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 
 use super::pane::wrapped;
 use super::{Kern, KernToolWords, fill};
-use crate::places::kern::reading::reads;
-use crate::places::kern::values::{self, Pair};
+use super::reading::reads;
+use super::values::{self, Pair};
 use crate::places::kit::{self, Icon};
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, font, gap, size};

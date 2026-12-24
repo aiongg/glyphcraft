@@ -28,7 +28,7 @@ use crate::places::shared::line::Side;
 use crate::places::shared::order::Order;
 use crate::places::shared::store::Drawn;
 use crate::places::shared::{cell, heading};
-use crate::places::space::links::{self, Entered};
+use crate::places::edit::space::links::{self, Entered};
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, inset};
 use crate::shell::every_weight::{self, EveryWeightWords};

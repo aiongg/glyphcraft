@@ -11,23 +11,37 @@
 //! | [`chosen`] | which rows of a list are chosen, and its keyboard |
 //! | [`many`] | changing, copying and deleting the chosen pairs |
 //! | [`idle`] | the pairs of letters and groups the font does not have |
+//! | [`values`] | what a change of a pair writes, for the letters or their groups |
+//! | [`groups`], [`group_page`] | the groups, and those of one side as cards |
+//! | [`pairs`], [`words`] | which pairs the panel lists, and words that have a pair |
+//! | [`near`] | how near two letters come to each other |
+//! | [`reading`] | which letter of a pair is read first, and which join |
+//! | [`seen`] | the pairs one has looked at |
 //! | [`sheet`] | the panel Kerning Preview: every pair with the kerning of the held one |
 //! | [`tidy`] | taking kerning from another drawing, and deleting pairs that change nothing |
 //!
 //! The held gap follows the held letter ([`Line::gap_of`]); a gap taken by the pointer or the keys is kept by the two
-//! letters beside it. Values, groups and lists of pairs are those of [`crate::places::kern`].
+//! letters beside it.
 
 pub mod chosen;
+pub mod group_page;
+pub mod groups;
 pub mod groups_page;
 pub mod idle;
 pub mod list;
 pub mod many;
 pub mod members;
+pub mod near;
 pub mod paint;
+pub mod pairs;
 pub mod pane;
 pub mod reach;
+pub mod reading;
+pub mod seen;
 pub mod sheet;
 pub mod tidy;
+pub mod values;
+pub mod words;
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -43,14 +57,14 @@ use serde_json::{Value, json};
 
 use super::lay::{Gap, Line};
 use super::texts::{Offer, Spot, TextId};
+use self::near::Near;
+use self::pairs::Pairs;
+use self::reading::to_left;
+use self::seen::{NOTE, Seen};
+use self::values::{Alone, Held, Pair};
+use self::words::Found;
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, item};
-use crate::places::kern::near::Near;
-use crate::places::kern::pairs::Pairs;
-use crate::places::kern::reading::{self, to_left};
-use crate::places::kern::seen::{NOTE, Seen};
-use crate::places::kern::values::{self, Alone, Held, Pair};
-use crate::places::kern::words::{self, Found};
 use crate::places::kit::{self, Hint, Icon, number};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;

@@ -13,7 +13,7 @@ use super::{Held, Space, SpaceToolWords, Tie, Typing, fill, held, side_of};
 use crate::places::kit::{self, Chip, Icon, Typed, number, press, say};
 use crate::places::shared::line::Side;
 use crate::places::shared::words::PICKER;
-use crate::places::space::links::{self, Entered};
+use super::links::{self, Entered};
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
 

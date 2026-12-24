@@ -25,7 +25,7 @@ use crate::places::shared::line::{Cluster, Stage};
 use crate::places::shared::pan::{Scene, key};
 use crate::places::shared::store::View;
 use crate::places::shared::weights::Weight;
-use crate::places::space::links::{self, Entered};
+use crate::places::edit::space::links::{self, Entered};
 use crate::places::tokens::{Look, bold, gap, size};
 use crate::places::{PlaceCx, Press, inset};
 use glyphcraft_engine::cmd::text_preview_lines::LineText;

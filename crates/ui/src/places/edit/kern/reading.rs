@@ -381,7 +381,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
-    use crate::places::kern::tests::view_of;
+    use super::tests::view_of;
 
     /// The line of a text, its gaps in the order one reads.
     fn set(view: &View, text: &str) -> (String, Vec<usize>) {

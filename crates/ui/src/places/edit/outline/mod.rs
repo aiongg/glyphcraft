@@ -22,7 +22,7 @@ use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, letter_area};
 use crate::app::catalog::SELECT_TOOL;
 use crate::canvas::hinting::INSTRUCTOR;
-use crate::places::draw::{Draw, select_tool, selects};
+use crate::places::edit::drawing::{Draw, select_tool, selects};
 use crate::places::kit::{self, Hint, Icon};
 use crate::places::shared::store::View;
 use crate::places::shared::weights::Weight;

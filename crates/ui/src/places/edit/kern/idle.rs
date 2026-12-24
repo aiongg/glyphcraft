@@ -10,7 +10,7 @@ use glyphcraft_spacing::kerning::{Direction, KernIndex, Side as Stored, obsolete
 use serde_json::{Value, json};
 
 use super::{Kern, KernToolWords};
-use crate::places::kern::values;
+use super::values;
 use crate::places::kit::{self, press_on, say};
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, font, gap, size};

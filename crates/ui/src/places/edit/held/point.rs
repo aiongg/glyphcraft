@@ -14,7 +14,7 @@ use crate::app::Msg;
 use crate::app::models::palette::{SelectionKind, Targets};
 use crate::panels::widgets;
 use crate::places::PlaceCx;
-use crate::places::draw::pane::{add_part, fact, takes};
+use crate::places::edit::drawing::pane::{add_part, fact, takes};
 use crate::places::kit::{self, Icon, icon, number, press_on, say};
 use crate::places::tokens::{Look, font, gap, size};
 
