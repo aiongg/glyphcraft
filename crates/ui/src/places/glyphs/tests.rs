@@ -114,6 +114,22 @@ fn glyphs_and_draw_stand_beside_each_other() {
     assert_eq!((there(&mut t).0, t.app.view.tabs.font_view_shows()), (json!("glyphs"), true));
 }
 
+/// Enter opens the letter in the Draw that shows beside, and the keys go there.
+#[test]
+fn a_letter_opens_in_the_draw_that_shows_beside() {
+    let mut t = glyphs();
+    go(&mut t, json!({"place": "draw", "second": true}));
+    t.app.places.as_mut().unwrap().on_second = false;
+    t.frames(4);
+    key(&mut t, "o", json!({}));
+    key(&mut t, "Enter", json!({}));
+    t.frames(3);
+    let now = t.ok("ui.inspect", json!({}))["places"].clone();
+    let shown = (now["first"]["place"].clone(), now["second"]["place"].clone(), now["second"]["glyph"].clone());
+    assert_eq!(shown, (json!("glyphs"), json!("draw"), json!("o")));
+    assert!(t.app.places.as_ref().unwrap().on_second);
+}
+
 /// In a narrow half the options row keeps its controls apart: what has no room is in its menu.
 #[test]
 fn the_options_row_folds_into_a_menu_beside_another_place() {
