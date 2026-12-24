@@ -4,9 +4,9 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`add`] | the page that adds letters |
-//! | [`data`] | which letters a set shows, the states, the languages |
+//! | [`data`] | which letters a set shows, the states, the languages, what comes out when letters are added |
 //! | [`grid`] | the middle: letters in sections, laid out once, drawn where one looks |
-//! | [`left`] | the left pane: sets, states, languages |
+//! | [`left`] | the left pane: letters by kind, states, sets, languages |
 //! | [`pane`] | the right pane: the chosen letter, or the chosen letters |
 //! | [`menu`] | the menu of a right click, and letters like one |
 //!
@@ -32,9 +32,10 @@ use egui::{Align, Key, Layout, Pos2, Response, Ui};
 use glyphcraft_engine::cmd::font_view::FONT_FILTERS;
 use serde_json::{Value, json};
 
-use self::data::{Known, Set, Showing, Sort, Wish};
+use self::data::{Known, Plan, Set, Showing, Sort, Wish};
 use self::grid::{Caption, Grid, Hit, How, SIZES, Style};
 use super::kit::{self, Hint};
+use super::shared::language_list::Finder;
 use super::shared::letters::LetterWords;
 use super::shared::mine::{self, Shelf};
 use super::tokens::{Look, font, gap, size};
@@ -75,18 +76,21 @@ craft::ui::words! {
         add: "glyphcraftGlyphs.add" = "Add letters…";
         size: "glyphcraftGlyphs.size" = "Size of the letters";
         make_all: "glyphcraftGlyphs.makeAll" = "Make {count} from parts";
+        /// The letters that are built from parts, and those that come in empty.
+        add_all: "glyphcraftGlyphs.addAll" = "Add {built} + {empty}";
         change_set: "glyphcraftGlyphs.changeSet" = "Change this set…";
         remove_set: "glyphcraftGlyphs.removeSet" = "Remove this set";
         unfollow: "glyphcraftGlyphs.unfollow" = "Don't follow";
         // The page that adds letters.
-        add_field: "glyphcraftGlyphs.addField" = "A language, or the letters";
+        add_field: "glyphcraftGlyphs.addField" = "A set, a language, or the letters";
         add_hint: "glyphcraftGlyphs.addHint" = "Choose a language, or type letters, names or codes such as U+1E00-1EFF.";
         add_count: "glyphcraftGlyphs.addCount" = "Add {count}";
-        add_split: "glyphcraftGlyphs.addSplit" = "{made} from parts, {drawn} to draw";
         all_there: "glyphcraftGlyphs.allThere" = "The font has them all.";
         close: "glyphcraftGlyphs.close" = "Close";
         follow: "glyphcraftGlyphs.follow" = "Follow this language";
         // The left pane.
+        sets: "glyphcraftGlyphs.sets" = "Sets";
+        all_sets: "glyphcraftGlyphs.allSets" = "All sets…";
         new_set: "glyphcraftGlyphs.newSet" = "New set…";
         state: "glyphcraftGlyphs.state" = "State";
         missing: "glyphcraftGlyphs.missing" = "Missing";
@@ -221,6 +225,10 @@ pub struct Glyphs {
     pane: pane::Pane,
     /// The page that adds letters, while it shows.
     adding: Option<add::Adding>,
+    /// What comes out when the missing letters of the set that shows are added.
+    plan: Plan,
+    /// The languages the search of the left pane finds.
+    found: Finder,
 }
 
 impl Default for Glyphs {
@@ -251,6 +259,8 @@ impl Default for Glyphs {
             menu: None,
             pane: pane::Pane::default(),
             adding: None,
+            plan: Plan::default(),
+            found: Finder::default(),
         }
     }
 }
@@ -334,21 +344,28 @@ impl Glyphs {
         }
     }
 
-    /// The letters shown now that can be made of parts the font has.
-    fn makeable(&self) -> Vec<Arc<str>> {
-        let lacks = matches!(self.show.set, Set::Missing | Set::Language(_) | Set::Own(_)) && self.show.find.trim().is_empty();
-        let made = |item: &data::Item| match item {
-            data::Item::Lacks(wish) if wish.made => Some(Arc::clone(&wish.name)),
-            _ => None,
-        };
-        if lacks { self.grid.items().filter_map(made).collect() } else { Vec::new() }
+    /// The missing letters shown now, when what shows is a list of letters a font should have.
+    fn lacking_now(&self) -> Plan {
+        let whole = matches!(self.show.set, Set::Missing | Set::Language(_) | Set::Ready(_) | Set::Own(_)) && self.show.find.trim().is_empty();
+        let lacks = self.grid.items().filter(|_| whole).filter_map(|item| match item {
+            data::Item::Lacks(wish) => Some(Rc::clone(wish)),
+            data::Item::Has(_) => None,
+        });
+        Plan::of(lacks)
     }
 
-    /// Adds letters. `tag` says what happens once they are there: `"made"` chooses them, `"draw"` opens the first.
-    fn add_names(&mut self, names: &[Arc<str>], tag: &'static str, cx: &mut PlaceCx<'_>) {
-        if !names.is_empty() {
-            cx.ask(tag, "glyph.addGlyphs", json!({ "text": names.join(" "), "onExisting": "keep" }));
+    /// Adds letters in one step. `tag` says what happens once they are there: `"made"` chooses them, `"draw"` opens the
+    /// first.
+    fn add_wishes(plan: &Plan, tag: &'static str, cx: &mut PlaceCx<'_>) {
+        if !plan.wishes.is_empty() {
+            cx.ask(tag, "glyph.addGlyphs", json!({ "text": plan.text(), "onExisting": "keep" }));
         }
+    }
+
+    /// [`Glyphs::add_wishes`] by the names of the letters.
+    fn add_names(&mut self, names: &[Arc<str>], tag: &'static str, cx: &mut PlaceCx<'_>) {
+        let wishes: Vec<Rc<Wish>> = names.iter().filter_map(|n| self.wish(n, cx)).collect();
+        Self::add_wishes(&Plan::of(wishes), tag, cx);
     }
 
     /// Opens the chosen letters in Draw; one the font lacks is made first.
@@ -396,12 +413,21 @@ impl Glyphs {
         cx.go(super::change::DEF.id, json!({ "names": names }));
     }
 
+    /// Makes a set of the chosen letters, those the font lacks among them.
     fn make_set(&mut self, cx: &mut PlaceCx<'_>) {
-        let names = strings(&self.real(cx)).join(" ");
-        let params = match self.sets_in {
-            Shelf::Computer => json!({ "glyphs": names }),
-            Shelf::Font => json!({ "glyphs": names, "folder": FONT_FILTERS }),
-        };
+        let names = if self.picked.is_empty() { self.real(cx) } else { self.picked.clone() };
+        self.make_set_of(&names, None, cx);
+    }
+
+    /// Asks for the name of a new set with the letters `names`; `name` stands there already.
+    fn make_set_of(&self, names: &[Arc<str>], name: Option<&str>, cx: &mut PlaceCx<'_>) {
+        let mut params = json!({ "glyphs": strings(names).join(" ") });
+        if self.sets_in == Shelf::Font {
+            params["folder"] = json!(FONT_FILTERS);
+        }
+        if let Some(name) = name {
+            params["name"] = json!(name);
+        }
         cx.run("dialog.open", json!({ "command": "fontView.addListFilter", "params": params }));
     }
 
@@ -462,7 +488,14 @@ impl Glyphs {
         let style = self.style();
         let (known, show) = (&mut self.known, &self.show);
         let epoch = known.epoch;
-        self.grid.lay_out(cx, width, &style, show, epoch, |cx, master| known.sections(cx, show, master, words, kinds));
+        let mut anew = false;
+        self.grid.lay_out(cx, width, &style, show, epoch, |cx, master| {
+            anew = true;
+            known.sections(cx, show, master, words, kinds)
+        });
+        if anew {
+            self.plan = self.lacking_now();
+        }
     }
 
     /// Brings `name` into view, among all letters when the set does not show it.
@@ -643,19 +676,30 @@ fn typed_letter(ui: &Ui, press: Press) -> Option<char> {
     }
 }
 
+/// The button that adds letters says what comes out: so many built from parts, and so many empty.
+fn add_label(words: &GlyphsWords, built: usize, empty: usize) -> String {
+    if built == 0 {
+        return fill(words.add_count.as_str(), "count", &empty.to_string());
+    }
+    fill(&fill(words.add_all.as_str(), "built", &built.to_string()), "empty", &empty.to_string())
+}
+
 /// What the options row does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Act {
     Sort(Sort),
     Beside(bool),
     Under(Caption),
-    /// Adds the letters that can be made from parts.
+    /// Adds all missing letters of the set.
+    Add,
+    /// Adds the ones the font has the parts of.
     Make,
     /// Keeps the set of one's own there.
     Keep(Shelf),
     Change,
     Remove,
     Unfollow,
+    Follow,
 }
 
 /// One choice of how the letters show.
@@ -671,8 +715,8 @@ const SLIDER: [f32; 2] = [72.0, 120.0];
 const AROUND: f32 = 34.0;
 
 impl Glyphs {
-    /// Does what was picked in the options row; `made` are the letters that can be made from parts.
-    fn take(&mut self, act: Act, made: &[Arc<str>], ui: &Ui, cx: &mut PlaceCx<'_>) {
+    /// Does what was picked in the options row.
+    fn take(&mut self, act: Act, ui: &Ui, cx: &mut PlaceCx<'_>) {
         match (act, self.show.set.clone()) {
             (Act::Sort(sort), _) => {
                 self.show.sort = sort;
@@ -683,15 +727,20 @@ impl Glyphs {
                 self.grid.reveal = Some(Arc::clone(&self.lead));
             }
             (Act::Under(caption), _) => self.caption = caption,
-            (Act::Make, _) => self.add_names(made, "made", cx),
+            (Act::Add, _) => Self::add_wishes(&self.plan, "made", cx),
+            (Act::Make, _) => Self::add_wishes(&Plan::of(self.plan.wishes.iter().filter(|w| w.made).cloned()), "made", cx),
             (Act::Keep(to), Set::Own(path)) => self.move_set(&path, to, ui, cx),
             (Act::Change, Set::Own(path)) => {
                 let params = json!({ "filter": path_value(&path) });
                 cx.run("dialog.open", json!({ "dialog": "dialog.listFilterEditor", "params": params }));
             }
             (Act::Remove, Set::Own(path)) => cx.ask("own", "fontView.removeFilter", json!({ "filter": path_value(&path) })),
-            (Act::Unfollow, Set::Language(key)) => self.set_followed(&key, false, cx),
-            (Act::Keep(_) | Act::Change | Act::Remove | Act::Unfollow, _) => {}
+            (Act::Unfollow, Set::Language(key)) => {
+                self.set_followed(&key, false, cx);
+                self.show_set(Set::All, ui);
+            }
+            (Act::Follow, Set::Language(key)) => self.set_followed(&key, true, cx),
+            (Act::Keep(_) | Act::Change | Act::Remove | Act::Unfollow | Act::Follow, _) => {}
         }
     }
 }
@@ -732,10 +781,13 @@ impl Place for Glyphs {
                 ],
             },
         ];
-        let made = self.makeable();
         let mut acts = Vec::new();
-        if !made.is_empty() {
-            acts.push((Act::Make, fill(words.make_all.as_str(), "count", &made.len().to_string())));
+        if !self.plan.wishes.is_empty() {
+            acts.push((Act::Add, add_label(&words, self.plan.built.len(), self.plan.empty())));
+        }
+        let made = self.plan.wishes.iter().filter(|w| w.made).count();
+        if made > 0 && made < self.plan.wishes.len() {
+            acts.push((Act::Make, fill(words.make_all.as_str(), "count", &made.to_string())));
         }
         let mut shelf = None;
         if self.show.find.trim().is_empty() {
@@ -745,7 +797,8 @@ impl Place for Glyphs {
                     acts.push((Act::Change, word(words.change_set.as_str())));
                     acts.push((Act::Remove, word(words.remove_set.as_str())));
                 }
-                Set::Language(_) => acts.push((Act::Unfollow, word(words.unfollow.as_str()))),
+                Set::Language(key) if self.known.followed().contains(key) => acts.push((Act::Unfollow, word(words.unfollow.as_str()))),
+                Set::Language(_) => acts.push((Act::Follow, word(words.follow.as_str()))),
                 _ => {}
             }
         }
@@ -796,7 +849,7 @@ impl Place for Glyphs {
             }
         }
         if let Some(act) = act {
-            self.take(act, &made, ui, cx);
+            self.take(act, ui, cx);
         }
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -932,6 +985,15 @@ impl Place for Glyphs {
         self.showed = false;
         if !self.lead.is_empty() {
             self.grid.reveal = Some(Arc::clone(&self.lead));
+        }
+        // Search sends a list by its id: `{"set": "latin-core"}`, `{"language": "latin/de"}`, or an own set by its path,
+        // `{"own": ["filters", "Mine"]}`. One that is not there gives way to all letters.
+        let text = |key: &str| at.get(key).and_then(Value::as_str).map(str::to_string);
+        let path = || at.get("own").and_then(Value::as_array).map(|p| p.iter().filter_map(Value::as_str).map(str::to_string).collect());
+        if let Some(set) = text("set").map(Set::Ready).or_else(|| text("language").map(Set::Language)).or_else(|| path().map(Set::Own)) {
+            self.show.set = set;
+            self.show.find.clear();
+            self.adding = None;
         }
         // Other places send lists: `{"show": {"title": "…", "names": […]}}`.
         if let Some(show) = at.get("show") {

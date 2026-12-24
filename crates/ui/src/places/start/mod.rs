@@ -1,7 +1,11 @@
 //! Start: the fonts one worked on, a new one, and opening a file. The one place that shows without a font: the frame
 //! goes here when the last one closes, and on to the letters when one opens (`frame::Places::read`).
 //!
-//! A font dropped anywhere on the window opens (`app/open.rs`); New from Glyph Sets asks for scripts in today's dialog.
+//! A font dropped anywhere on the window opens (`app/open.rs`). [`pick`] is the page that begins a font with ready-made
+//! sets and languages. Such a font opens in Glyphs, as every font without a drawn letter does: one picks there what to
+//! draw first, and in Edit a word of it would be empty.
+
+pub mod pick;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -12,7 +16,8 @@ use egui::{Align, Align2, Key, Layout, Rect, Response, ScrollArea, Ui, pos2, vec
 use glyphcraft_model::{Font, Glyph, axes};
 use serde_json::{Value, json};
 
-use super::kit::{self, Hint, say};
+use self::pick::Picking;
+use super::kit::{self, Hint, Icon, say};
 use super::shared::scripts::{is_drawn, plain_script_of};
 use super::shared::store::Drawn;
 use super::tokens::{Look, bold, font, gap, size};
@@ -30,7 +35,7 @@ craft::ui::words! {
         new: "glyphcraftPlaceStart.new" = "New font";
         new_note: "glyphcraftPlaceStart.newNote" = "An empty font with the basic letters. The name can wait.";
         begin: "glyphcraftPlaceStart.begin" = "Or begin with";
-        sets: "glyphcraftPlaceStart.sets" = "Scripts and glyph sets…";
+        sets: "glyphcraftPlaceStart.sets" = "Sets and languages…";
         open: "glyphcraftPlaceStart.open" = "Open a file…";
         folder: "glyphcraftPlaceStart.folder" = "Open a folder…";
         drop: "glyphcraftPlaceStart.drop" = "You can also drop a font anywhere here.";
@@ -39,6 +44,14 @@ craft::ui::words! {
         not_saved: "glyphcraftPlaceStart.notSaved" = "Not saved yet";
         none: "glyphcraftPlaceStart.none" = "No fonts yet";
         none_note: "glyphcraftPlaceStart.noneNote" = "Fonts you open or save are listed here.";
+        // The page of sets and languages.
+        picking: "glyphcraftPlaceStart.picking" = "Sets and languages";
+        find: "glyphcraftPlaceStart.find" = "A set or a language";
+        /// The button that makes a font with so many letters.
+        new_count: "glyphcraftPlaceStart.newCount" = "New font  {count}";
+        nothing: "glyphcraftPlaceStart.nothing" = "Nothing found";
+        close: "glyphcraftPlaceStart.close" = "Close";
+        key_close: "glyphcraftPlaceStart.keyClose" = "close";
         key_choose: "glyphcraftPlaceStart.keyChoose" = "choose";
         key_open: "glyphcraftPlaceStart.keyOpen" = "open";
         key_new: "glyphcraftPlaceStart.keyNew" = "new font";
@@ -66,6 +79,8 @@ const LETTERS: f32 = 82.0;
 const FEW: usize = 8;
 /// The size of the name of a font that is not open.
 const NAME: f32 = 22.0;
+/// What the answer to New from Glyph Sets is known by.
+const MADE: &str = "made";
 
 #[derive(Default)]
 pub struct Start {
@@ -77,6 +92,8 @@ pub struct Start {
     some: bool,
     /// The letters of the open fonts, made once per change of a font.
     words: Vec<(Arc<Font>, Option<Word>)>,
+    /// The page of sets and languages, while it shows.
+    picking: Option<Picking>,
 }
 
 /// The letters that show an open font.
@@ -244,28 +261,58 @@ impl Start {
             self.words.push(kept.unwrap_or_else(|| (Arc::clone(font), Word::of(font))));
         }
     }
-}
 
-impl Place for Start {
-    fn parts(&self, _: &PlaceCx<'_>) -> Parts {
-        Parts { options: true, left: false, right: true, weights: false }
+    fn pick(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
+        match Picking::new(cx) {
+            Ok(picking) => self.picking = Some(picking),
+            Err(error) => cx.say(error),
+        }
+        ui.ctx().request_repaint();
     }
 
-    fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        let words = Env::of(ui).words::<StartWords>();
-        let look = Look::of(ui);
-        let galley = kit::lay(ui.painter(), words.yours.as_str(), bold(size::TEXT), look.text);
-        let rect = ui.allocate_space(galley.size()).1;
-        ui.painter().galley(rect.min, galley, look.text);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if kit::button(ui, words.open.as_str(), false, true).clicked() {
-                cx.fire(CommandRef::new("file.open"));
+    fn close(&mut self, ui: &Ui) {
+        self.picking = None;
+        ui.ctx().request_repaint();
+    }
+
+    /// Makes the font: with what was picked, else the one with the basic letters.
+    fn make(&mut self, cx: &mut PlaceCx<'_>) {
+        if let Some(picking) = &mut self.picking
+            && picking.count() > 0
+        {
+            cx.ask(MADE, NEW_FROM_GLYPH_SETS, picking.params());
+        } else {
+            self.picking = None;
+            cx.fire(CommandRef::new("file.new"));
+        }
+    }
+
+    /// What was picked, over the page at the left; a press takes it out.
+    fn picked(&mut self, ui: &mut Ui, words: &StartWords, cx: &mut PlaceCx<'_>) {
+        let Some(picking) = &mut self.picking else { return };
+        let count = picking.count();
+        let label = if count > 0 { words.new_count.as_str().replace("{count}", &count.to_string()) } else { words.new.as_str().to_string() };
+        let make = main_button(ui, &label).clicked();
+        ui.add_space(gap::L);
+        let mut out = None;
+        for pick in picking.picks().to_vec() {
+            let count = picking.count_of(&pick).to_string();
+            let row = ui.push_id(&pick, |ui| kit::row(ui, Some(Icon::Close), picking.name(&pick), &count, false)).inner;
+            if row.clicked() {
+                out = Some(pick);
             }
-        });
+        }
+        if let Some(pick) = out {
+            picking.toggle(pick);
+            ui.ctx().request_repaint();
+        }
+        if make {
+            self.make(cx);
+        }
     }
 
-    fn middle(&mut self, ui: &mut Ui, _: &Response, cx: &mut PlaceCx<'_>) {
-        let words = Env::of(ui).words::<StartWords>();
+    /// The fonts one can go on with.
+    fn list(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &StartWords) {
         let look = Look::of(ui);
         let whole = ui.max_rect();
         let fonts = fonts(cx.old_window());
@@ -276,28 +323,64 @@ impl Place for Start {
             let at = whole.center() - vec2(0.0, 40.0);
             let title = say(ui, at, Align2::CENTER_CENTER, words.none.as_str(), bold(size::TITLE), look.text);
             say(ui, title.center_bottom() + vec2(0.0, gap::M), Align2::CENTER_TOP, words.none_note.as_str(), font(size::TEXT), look.quiet);
-        } else {
-            let width = (whole.width() - 2.0 * gap::XL).min(LIST);
-            let list = Rect::from_min_size(pos2(whole.center().x - width / 2.0, whole.top()), vec2(width, whole.height()));
-            kit::part(ui, list, "fonts", Layout::top_down(Align::Min), |ui| {
-                ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing = vec2(0.0, gap::XS);
-                    ui.add_space(gap::M);
-                    for (nth, yours) in fonts.iter().enumerate() {
-                        let seen = yours.font.as_ref().and_then(|f| self.words.iter().find(|(w, _)| Arc::ptr_eq(w, f)));
-                        let word = seen.and_then(|(_, word)| word.as_ref());
-                        let response = row(ui, cx, &words, nth, yours, word, nth == self.at);
-                        if nth == self.at && std::mem::take(&mut self.reveal) {
-                            response.scroll_to_me(None);
-                        }
-                        if response.clicked() {
-                            self.at = nth;
-                            show(yours, cx);
-                        }
+            return;
+        }
+        let width = (whole.width() - 2.0 * gap::XL).min(LIST);
+        let list = Rect::from_min_size(pos2(whole.center().x - width / 2.0, whole.top()), vec2(width, whole.height()));
+        kit::part(ui, list, "fonts", Layout::top_down(Align::Min), |ui| {
+            ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, gap::XS);
+                ui.add_space(gap::M);
+                for (nth, yours) in fonts.iter().enumerate() {
+                    let seen = yours.font.as_ref().and_then(|f| self.words.iter().find(|(w, _)| Arc::ptr_eq(w, f)));
+                    let word = seen.and_then(|(_, word)| word.as_ref());
+                    let response = row(ui, cx, words, nth, yours, word, nth == self.at);
+                    if nth == self.at && std::mem::take(&mut self.reveal) {
+                        response.scroll_to_me(None);
                     }
-                    ui.add_space(gap::M);
-                });
+                    if response.clicked() {
+                        self.at = nth;
+                        show(yours, cx);
+                    }
+                }
+                ui.add_space(gap::M);
             });
+        });
+    }
+}
+
+impl Place for Start {
+    fn parts(&self, _: &PlaceCx<'_>) -> Parts {
+        Parts { options: true, left: false, right: true, weights: false }
+    }
+
+    fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<StartWords>();
+        let look = Look::of(ui);
+        let title = if self.picking.is_some() { &words.picking } else { &words.yours };
+        let galley = kit::lay(ui.painter(), title.as_str(), bold(size::TEXT), look.text);
+        let rect = ui.allocate_space(galley.size()).1;
+        ui.painter().galley(rect.min, galley, look.text);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if self.picking.is_some() {
+                if kit::button(ui, words.close.as_str(), false, true).clicked() {
+                    self.close(ui);
+                }
+            } else if kit::button(ui, words.open.as_str(), false, true).clicked() {
+                cx.fire(CommandRef::new("file.open"));
+            }
+        });
+    }
+
+    fn middle(&mut self, ui: &mut Ui, _: &Response, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<StartWords>();
+        let look = Look::of(ui);
+        let whole = ui.max_rect();
+        let enter = self.picking.as_mut().map(|picking| picking.page(ui, cx.slot.with("find a set"), &words));
+        match enter {
+            Some(true) => self.make(cx),
+            Some(false) => {}
+            None => self.list(ui, cx, &words),
         }
         if ui.ctx().input(|i| !i.raw.hovered_files.is_empty()) {
             ui.painter().rect_filled(whole, 0.0, look.soft);
@@ -310,8 +393,12 @@ impl Place for Start {
         let words = Env::of(ui).words::<StartWords>();
         inset(ui, gap::L, |ui| {
             ui.add_space(gap::L);
+            if self.picking.is_some() {
+                self.picked(ui, &words, cx);
+                return;
+            }
             if main_button(ui, words.new.as_str()).clicked() {
-                cx.fire(CommandRef::new("file.new"));
+                self.make(cx);
             }
             ui.add_space(gap::S);
             note(ui, words.new_note.as_str());
@@ -319,10 +406,11 @@ impl Place for Start {
             let look = Look::of(ui);
             let head = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
             say(ui, head.left_center(), Align2::LEFT_CENTER, words.begin.as_str(), bold(size::TEXT), look.text);
-            for (name, command) in [(&words.sets, NEW_FROM_GLYPH_SETS), (&words.folder, "file.openFolder")] {
-                if kit::row(ui, None, name.as_str(), "", false).clicked() {
-                    cx.fire(CommandRef::new(command));
-                }
+            if kit::row(ui, None, words.sets.as_str(), "", false).clicked() {
+                self.pick(ui, cx);
+            }
+            if kit::row(ui, None, words.folder.as_str(), "", false).clicked() {
+                cx.fire(CommandRef::new("file.openFolder"));
             }
             ui.add_space(gap::XL);
             note(ui, words.drop.as_str());
@@ -332,6 +420,13 @@ impl Place for Start {
     fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
         let words = Env::of(ui).words::<StartWords>();
         let mut keys = Vec::new();
+        if let Some(picking) = &self.picking {
+            if !picking.picks().is_empty() {
+                keys.push(Hint::new("Enter", words.key_new.as_str()));
+            }
+            keys.push(Hint::new("Esc", words.key_close.as_str()));
+            return keys;
+        }
         if self.some {
             keys.push(Hint::new("↑ ↓", words.key_choose.as_str()));
             keys.push(Hint::new("Enter", words.key_open.as_str()));
@@ -341,9 +436,19 @@ impl Place for Start {
         keys
     }
 
-    fn key(&mut self, _: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+    fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         if !press.mods.is_none() {
             return false;
+        }
+        if let Some(picking) = &self.picking {
+            // The page has the keyboard until it closes.
+            let some = !picking.picks().is_empty();
+            match press.key {
+                Key::Escape => self.close(ui),
+                Key::Enter if some && !press.repeat => self.make(cx),
+                _ => {}
+            }
+            return true;
         }
         match press.key {
             Key::ArrowDown | Key::ArrowUp => {
@@ -355,11 +460,26 @@ impl Place for Start {
                     show(yours, cx);
                 }
             }
-            Key::N if !press.repeat => cx.fire(CommandRef::new("file.new")),
+            Key::N if !press.repeat => self.make(cx),
             Key::O if !press.repeat => cx.fire(CommandRef::new("file.open")),
             _ => return false,
         }
         true
+    }
+
+    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
+        if tag != MADE || out.is_err() {
+            return;
+        }
+        // The new font is the one that shows by now: it follows the languages it was made for.
+        let languages = self.picking.take().map(|picking| picking.picked_languages()).unwrap_or_default();
+        for key in languages.iter().rev() {
+            cx.languages.used(key);
+        }
+        if !languages.is_empty() {
+            cx.languages.choose(languages);
+            cx.languages.renew();
+        }
     }
 
     /// The list of recent files is refreshed with the menus.

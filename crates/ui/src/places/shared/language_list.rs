@@ -63,6 +63,8 @@ pub struct Listing {
     /// How many of `order` stand above "More languages".
     top: usize,
     keys: HashMap<String, usize>,
+    /// The scripts the font is made for; none for a font without letters.
+    scripts: HashSet<String>,
 }
 
 /// The scripts a font with the characters `has` is made for: it has half the letters of one of their languages, or more
@@ -139,7 +141,13 @@ impl Listing {
         let name = |l: &Entry| folded(l.name.trim_start_matches(|c: char| !c.is_alphanumeric()));
         rest.sort_by_cached_key(|at| all.get(*at).map(|l| (!written(l), name(l), l.id.clone())));
         order.extend(rest);
-        Listing { order, top, keys, all }
+        let scripts = scripts.into_iter().map(str::to_string).collect();
+        Listing { order, top, keys, scripts, all }
+    }
+
+    /// The scripts the font is made for, by the glyph data's ids; none for a font without letters.
+    pub fn scripts(&self) -> &HashSet<String> {
+        &self.scripts
     }
 
     /// The place of a language in [`Listing::all`], by its key.

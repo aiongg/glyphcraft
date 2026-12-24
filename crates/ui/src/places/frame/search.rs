@@ -1,15 +1,21 @@
-//! Going to a place, a letter or a command by typing (Ctrl K).
+//! Going to a place, a letter, a set of letters, a language or a command by typing (Ctrl K).
+
+use std::cmp::Reverse;
 
 use craft::menu::Node;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::keys;
 use egui::{Align2, Id, Key, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use glyphcraft_engine::language_list::folded;
 use serde_json::{Value, json};
 
 use super::Places;
 use crate::app::GlyphCraftApp;
+use crate::places::glyphs::data::own_of;
 use crate::places::kit::{self, lay_line, say};
+use crate::places::shared::language_list::key_of;
+use crate::places::shared::ready_sets::{Ready, ReadyWords};
 use crate::places::tokens::{Look, font, gap, size};
 
 craft::ui::words! {
@@ -26,6 +32,8 @@ craft::ui::words! {
 /// Most answers of each kind, and in all.
 const EACH: usize = 40;
 const ROWS: usize = 14;
+/// Most sets, and most languages: hundreds have a common word in their names.
+const FEW: usize = 6;
 const ROW: f32 = 34.0;
 
 /// The search's state.
@@ -35,6 +43,9 @@ pub struct Search {
     text: String,
     at: usize,
     fresh: bool,
+    ready: Ready,
+    /// What was found last among the sets and languages, and for which text.
+    lists: Option<(String, Vec<(u8, Answer)>)>,
 }
 
 impl Search {
@@ -49,10 +60,15 @@ enum Goal {
     /// One of the ready changes of Change.
     Change(crate::places::change::recipe::Ready),
     Letter(std::sync::Arc<str>),
+    /// The letters of a set, by what Glyphs opens it with.
+    Set(Value),
+    /// The letters of a language, by its key.
+    Language(String),
     Setup(String),
     Command(CommandRef),
 }
 
+#[derive(Clone)]
 struct Answer {
     words: String,
     end: String,
@@ -83,7 +99,58 @@ fn rank(words: &str, text: &str) -> Option<u8> {
     }
 }
 
-fn answers(ui: &Ui, places: &Places, app: &GlyphCraftApp, words: &SearchWords) -> Vec<Answer> {
+/// The sets and languages called `raw`, a language also by its own name or its code. Of as good answers the languages more
+/// people use come first.
+fn lists(ui: &Ui, places: &mut Places, app: &GlyphCraftApp, raw: &str) -> Vec<(u8, Answer)> {
+    let text = folded(raw);
+    // One character is a letter.
+    let Some(doc) = places.doc.as_ref().filter(|_| text.chars().count() > 1) else { return Vec::new() };
+    let words = Env::of(ui).words::<ReadyWords>();
+    let mut sets: Vec<(u8, Answer)> = Vec::new();
+    let mut set = |name: &str, at: Value| {
+        if let Some(r) = rank(&folded(name), &text) {
+            sets.push((r, Answer { words: name.to_string(), end: words.set.as_str().into(), goal: Goal::Set(at) }));
+        }
+    };
+    for own in own_of(&app.session, &doc.font) {
+        set(&own.name, json!({ "own": own.path }));
+    }
+    if let Ok(data) = app.session.glyph_data() {
+        for ready in places.search.ready.sets(&data).iter() {
+            set(&ready.name, json!({ "set": ready.id }));
+        }
+    }
+    let all = app.session.languages().unwrap_or_default();
+    let mut languages = Vec::new();
+    for language in all.iter() {
+        let code = (folded(&language.id) == text).then_some(0);
+        if let Some(r) = [rank(&folded(&language.name), &text), rank(&folded(&language.own_name), &text), code].into_iter().flatten().min() {
+            languages.push((r, language));
+        }
+    }
+    languages.sort_by_key(|(r, l)| (*r, Reverse(l.speakers)));
+    sets.sort_by_key(|(r, _)| *r);
+    sets.truncate(FEW);
+    let row = |(r, l): (u8, &glyphcraft_engine::language_list::Entry)| {
+        let name = if l.own_name.is_empty() || l.own_name == l.name { l.name.clone() } else { format!("{}   {}", l.name, l.own_name) };
+        (r, Answer { words: name, end: words.language.as_str().into(), goal: Goal::Language(key_of(l)) })
+    };
+    sets.extend(languages.into_iter().take(FEW).map(row));
+    sets
+}
+
+/// [`lists`], worked out once for each text.
+fn known_lists(ui: &Ui, places: &mut Places, app: &GlyphCraftApp) -> Vec<(u8, Answer)> {
+    let raw = places.search.text.trim().to_string();
+    if let Some((_, found)) = places.search.lists.as_ref().filter(|(text, _)| *text == raw) {
+        return found.clone();
+    }
+    let found = lists(ui, places, app, &raw);
+    places.search.lists = Some((raw, found.clone()));
+    found
+}
+
+fn answers(ui: &Ui, places: &Places, app: &GlyphCraftApp, words: &SearchWords, lists: Vec<(u8, Answer)>) -> Vec<Answer> {
     let raw = places.search.text.trim();
     let text = raw.to_lowercase();
     let mut out: Vec<(u8, Answer)> = Vec::new();
@@ -128,6 +195,7 @@ fn answers(ui: &Ui, places: &Places, app: &GlyphCraftApp, words: &SearchWords) -
         rank(&label, &text).map(|r| (r + 1, Answer { words: label, end: under, goal: Goal::Command(command) }))
     });
     out.extend(found.take(4 * EACH));
+    out.extend(lists.into_iter().map(|(r, answer)| (r + 1, answer)));
     out.sort_by_key(|(r, _)| *r);
     out.into_iter().map(|(_, a)| a).take(EACH).collect()
 }
@@ -138,7 +206,8 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     }
     let words = Env::of(ui).words::<SearchWords>();
     let window = ui.ctx().content_rect();
-    let list = answers(ui, places, app, &words);
+    let lists = known_lists(ui, places, app);
+    let list = answers(ui, places, app, &words, lists);
     let shown = list.len().clamp(1, ROWS);
     let mut chosen = None;
     let mut close = false;
@@ -217,6 +286,11 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
             Goal::Letter(name) => {
                 let place = places.active().place;
                 places.go(app, second, place, &json!({ "glyph": &*name }));
+            }
+            Goal::Set(at) => places.go(app, second, crate::places::glyphs::DEF.id, &at),
+            Goal::Language(key) => {
+                places.languages.used(&key);
+                places.go(app, second, crate::places::glyphs::DEF.id, &json!({ "language": key }));
             }
             Goal::Setup(name) => places.take_setup(app, &name),
             Goal::Command(command) => super::fire(places, app, command),

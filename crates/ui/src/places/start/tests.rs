@@ -121,3 +121,60 @@ fn an_open_font_is_shown_by_letters_of_each_of_its_scripts() {
         assert_eq!(super::Word::of(font).map_or(0, |w| w.letters.len()), letters.len(), "{drawn}");
     }
 }
+
+/// Types into the field of the page of sets and languages, and takes what it finds first.
+fn take(t: &mut TestApp, name: &str) {
+    t.ok("ui.text", json!({"text": name}));
+    t.frames(3);
+    key(t, "Return", json!({}));
+    t.frames(3);
+}
+
+#[test]
+fn a_font_begins_with_sets_and_languages_and_the_button_counts_each_letter_once() {
+    let mut t = empty();
+    click(&mut t, "Sets and languages…");
+    for name in ["Čeština", "Deutsch", "Greek Core"] {
+        take(&mut t, name);
+    }
+    // One picked and taken out again leaves nothing.
+    take(&mut t, "Thai");
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let rows = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Thai");
+    let at = rows.max_by(|a, b| a["rect"][0].as_f64().unwrap().total_cmp(&b["rect"][0].as_f64().unwrap())).unwrap()["id"].clone();
+    t.ok("ui.click", json!({"element": at}));
+    t.frames(3);
+    let label = |t: &mut TestApp| {
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let mut labels = all["elements"].as_array().unwrap().iter().filter_map(|e| e["label"].as_str());
+        labels.find_map(|l| l.strip_prefix("New font  ")?.parse::<usize>().ok()).unwrap()
+    };
+    let count = label(&mut t);
+    click(&mut t, "New font");
+    t.frames(4);
+    assert_eq!((place(&mut t), fonts(&t)), (json!("glyphs"), 1));
+    let font = t.app.session.font().unwrap();
+    assert_eq!(font.glyphs.iter().filter(|g| !g.name.starts_with('.')).count(), count, "as many as the button said");
+    for (c, times) in [('a', 1), ('ř', 1), ('ß', 1), ('Ω', 1), ('1', 1), (' ', 1), ('ก', 0)] {
+        assert_eq!(font.glyphs.iter().filter(|g| g.unicodes.contains(&u32::from(c))).count(), times, "{c:?}");
+    }
+    let chosen = t.app.places.as_ref().unwrap().languages.now().map(<[String]>::to_vec);
+    assert_eq!(chosen, Some(vec!["latin/cs".to_string(), "latin/de".to_string()]), "Glyphs follows the languages it was made for");
+}
+
+#[test]
+fn escape_leaves_the_page_of_sets_and_languages_and_makes_nothing() {
+    let mut t = empty();
+    click(&mut t, "Sets and languages…");
+    take(&mut t, "Thai");
+    // The first one leaves the field.
+    key(&mut t, "Escape", json!({}));
+    key(&mut t, "Escape", json!({}));
+    t.frames(3);
+    element(&mut t, "Open a folder…");
+    assert_eq!((place(&mut t), fonts(&t)), (json!("start"), 0));
+    click(&mut t, "New font");
+    t.frames(4);
+    let font = t.app.session.font().unwrap();
+    assert!(font.glyphs.iter().all(|g| !g.unicodes.contains(&0xE01)), "what was picked is forgotten");
+}

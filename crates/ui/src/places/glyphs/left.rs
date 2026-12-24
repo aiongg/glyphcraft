@@ -1,23 +1,30 @@
-//! The left pane of Glyphs: a field to find a letter, the sets with two of their letters, the states and the languages.
+//! The left pane of Glyphs: a field to find a letter, a set or a language, the letters by kind, the states, and the sets
+//! and languages with how much of each is drawn.
 
 use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Align2, Color32, Rect, Response, ScrollArea, Stroke, Ui, Vec2, pos2, vec2};
+use glyphcraft_engine::language_list::folded;
 
-use super::data::Set;
-use super::{Glyphs, GlyphsWords, fill};
+use super::add::Adding;
+use super::data::{Cover, Set};
+use super::{Glyphs, GlyphsWords};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, Icon, icon, press_on, say};
+use crate::places::shared::language_list::Row;
 use crate::places::shared::letters::LetterWords;
 use crate::places::shared::order::{Kind, Order};
+use crate::places::shared::ready_sets::share;
 use crate::places::tokens::{Look, bold, font, gap, size};
 
 const ROW: f32 = 27.0;
 /// Where the words of a row begin, from its left end, and the size of the letters before them.
 const WORDS: f32 = 50.0;
 const SAMPLE: f32 = 23.0;
+/// Most languages a search shows here; the page with all of them has the others.
+const FOUND: usize = 12;
 
 /// What stands before the words of a row.
 enum Before {
@@ -100,6 +107,11 @@ fn sample(order: &Order) -> Vec<Arc<str>> {
     [first, second].iter().filter_map(|i| order.entries.get(*i)).map(|e| Arc::clone(&e.name)).collect()
 }
 
+/// How much of a list is drawn, for its line, where something is still to do.
+fn part(drawn: usize, all: usize) -> Option<f32> {
+    (drawn < all).then(|| drawn as f32 / all as f32)
+}
+
 fn head(ui: &mut Ui, words: &str) {
     ui.add_space(gap::M);
     let rect = ui.allocate_space(vec2(ui.available_width(), size::row(ROW))).1;
@@ -122,8 +134,9 @@ impl Glyphs {
         kit::bare_scroll(ui);
         ScrollArea::vertical().id_salt("sets").auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
-            self.letters_of(ui, cx, &words, &kinds);
+            self.letters_of(ui, cx, &kinds);
             self.states(ui, cx, &words, &kinds);
+            self.sets_of_letters(ui, cx, &words);
             self.languages(ui, cx, &words);
             ui.add_space(gap::L);
         });
@@ -134,7 +147,7 @@ impl Glyphs {
         self.show.find.trim().is_empty() && self.show.set == *set
     }
 
-    fn letters_of(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &GlyphsWords, kinds: &LetterWords) {
+    fn letters_of(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, kinds: &LetterWords) {
         let doc = Rc::clone(&cx.view.doc);
         let mut go = None;
         if let Set::Shown(shown) = self.show.set.clone() {
@@ -169,25 +182,6 @@ impl Glyphs {
                 go = Some(set);
             }
         }
-        let own = Rc::clone(&self.known.own);
-        for one in own.iter() {
-            let set = Set::Own(one.path.clone());
-            let there = one.names.iter().filter_map(|n| doc.order.entry(n)).take(2).map(|e| Arc::clone(&e.name));
-            let row = Line {
-                before: Before::Letters(there.collect()),
-                words: &one.name,
-                end: one.names.len().to_string(),
-                on: self.shows(&set),
-                part: None,
-            };
-            if line(ui, cx, ("own", &one.path), &row).clicked() {
-                go = Some(set);
-            }
-        }
-        let row = Line { before: Before::Plus, words: words.new_set.as_str(), end: String::new(), on: false, part: None };
-        if line(ui, cx, "new set", &row).clicked() {
-            self.make_set(cx);
-        }
         if let Some(set) = go {
             self.show_set(set, ui);
         }
@@ -221,16 +215,79 @@ impl Glyphs {
         }
     }
 
+    /// What one searches for among the sets and languages. One character is a letter.
+    fn query(&self) -> Option<String> {
+        let find = self.show.find.trim();
+        (find.chars().count() > 1).then(|| folded(find))
+    }
+
+    /// The person's own sets, then the ready-made ones.
+    fn sets_of_letters(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
+        let query = self.query();
+        let finds = |name: &str| query.as_ref().is_none_or(|q| folded(name).contains(q.as_str()));
+        let mut go = None;
+        head(ui, words.sets.as_str());
+        let (own, own_drawn) = (Rc::clone(&self.known.own), Rc::clone(&self.known.own_drawn));
+        for (i, one) in own.iter().enumerate().filter(|(_, one)| finds(&one.name)) {
+            let set = Set::Own(one.path.clone());
+            let there = one.names.iter().filter_map(|n| cx.view.doc.order.entry(n)).take(2).map(|e| Arc::clone(&e.name));
+            let before = Before::Letters(there.collect());
+            let (all, drawn) = (one.names.len(), own_drawn.get(i).copied().unwrap_or(0));
+            let row = Line { before, words: &one.name, end: share(drawn, all), on: self.shows(&set), part: part(drawn, all) };
+            if line(ui, cx, ("own", &one.path), &row).clicked() {
+                go = Some(set);
+            }
+        }
+        let have = Rc::clone(&self.known.sets_have);
+        for one in have.iter() {
+            let set = Set::Ready(one.id.clone());
+            let on = self.shows(&set);
+            if !(if query.is_some() { finds(&one.name) } else { one.usual || on }) {
+                continue;
+            }
+            let row = Line { before: Before::Nothing, words: &one.name, end: share(one.drawn, one.all), on, part: part(one.drawn, one.all) };
+            if line(ui, cx, ("ready", &one.id), &row).clicked() {
+                go = Some(set);
+            }
+        }
+        let plus = |words| Line { before: Before::Plus, words, end: String::new(), on: false, part: None };
+        if line(ui, cx, "all sets", &plus(words.all_sets.as_str())).clicked() {
+            self.adding = Some(Adding { sets_open: true, ..Adding::default() });
+            ui.ctx().request_repaint();
+        }
+        if line(ui, cx, "new set", &plus(words.new_set.as_str())).clicked() {
+            // Several chosen letters are the set; else one types or pastes them.
+            if self.picked.len() > 1 {
+                self.make_set(cx);
+            } else {
+                self.adding = Some(Adding::default());
+                ui.ctx().request_repaint();
+            }
+        }
+        if let Some(set) = go {
+            self.show_set(set, ui);
+        }
+    }
+
     fn languages(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
-        let covers = Rc::clone(&self.known.covers);
         head(ui, words.languages.as_str());
+        let covers: Rc<Vec<Cover>> = if let Some(query) = self.query() {
+            let listing = cx.language_list();
+            let every = self.known.languages(cx);
+            let rows = self.found.rows(&listing, &query, None, None);
+            let found = rows.iter().filter_map(|row| match row {
+                Row::Language(at) => every.get(*at).cloned(),
+                _ => None,
+            });
+            Rc::new(found.take(FOUND).collect())
+        } else {
+            Rc::clone(&self.known.covers)
+        };
         let mut go = None;
         for cover in covers.iter() {
             let set = Set::Language(cover.key.clone());
-            let (all, lack) = (cover.all.len(), cover.lack.len());
-            let end = if lack > 0 { fill(words.lack_count.as_str(), "count", &lack.to_string()) } else { all.to_string() };
-            let part = (lack > 0).then(|| all.saturating_sub(lack) as f32 / all.max(1) as f32);
-            let row = Line { before: Before::Nothing, words: &cover.name, end, on: self.shows(&set), part };
+            let (all, drawn) = (cover.all.len(), cover.all.len().saturating_sub(cover.undrawn));
+            let row = Line { before: Before::Nothing, words: &cover.name, end: share(drawn, all), on: self.shows(&set), part: part(drawn, all) };
             if line(ui, cx, ("language", &cover.key), &row).clicked() {
                 go = Some(set);
             }
@@ -244,7 +301,7 @@ impl Glyphs {
             }
             self.show_set(set, ui);
         } else if add {
-            self.adding = Some(super::add::Adding::default());
+            self.adding = Some(Adding::default());
             ui.ctx().request_repaint();
         }
     }

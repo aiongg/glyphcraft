@@ -380,3 +380,106 @@ fn an_own_set_moves_between_the_font_and_the_computer_and_undo_loses_nothing() {
     keep(&mut t, "In this font");
     assert_eq!((kept(&t, "glyphs.sets"), on_computer(&t)), (in_font, vec!["Rounds".to_string()]), "the computer keeps its own");
 }
+
+/// What the button of the options row says it adds: built from parts, and empty; `None` without the button.
+fn adds(t: &mut TestApp) -> Option<(usize, usize)> {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let mut labels = all["elements"].as_array().unwrap().iter().filter_map(|e| e["label"].as_str());
+    let numbers = |label: &str| {
+        let rest = label.strip_prefix("Add ")?;
+        match rest.split_once(" + ") {
+            Some((built, empty)) => Some((built.parse().ok()?, empty.parse().ok()?)),
+            None => Some((0, rest.parse().ok()?)),
+        }
+    };
+    labels.find_map(numbers)
+}
+
+/// Every letter with whether something is in it, by its name.
+fn letters(t: &TestApp) -> std::collections::BTreeMap<String, bool> {
+    let filled = |g: &glyphcraft_model::Glyph| g.layers.iter().any(|l| !l.shapes.is_empty());
+    t.app.session.font().unwrap().glyphs.iter().map(|g| (g.name.clone(), filled(g))).collect()
+}
+
+/// Sets of a script the font has and of one it lacks, which reads from right to left and has forms without a character.
+#[test]
+fn one_press_adds_what_a_ready_made_set_lacks_and_the_button_says_what_comes_out() {
+    for set in ["latin-core", "arabic-core"] {
+        let mut t = glyphs();
+        go(&mut t, json!({"place": "glyphs", "set": set}));
+        let (before, count) = (letters(&t), steps(&t));
+        let (built, empty) = adds(&mut t).unwrap_or_else(|| panic!("{set}: nothing to add"));
+        press(&mut t, &format!("Add {}", if built > 0 { built } else { empty }));
+        let after = letters(&t);
+        let new: Vec<bool> = after.iter().filter(|(name, _)| !before.contains_key(*name)).map(|(_, filled)| *filled).collect();
+        let filled = new.iter().filter(|f| **f).count();
+        assert_eq!((filled, new.len() - filled, steps(&t)), (built, empty, count + 1), "{set}");
+        let font = t.app.session.font().unwrap();
+        assert!(font.glyphs.iter().all(|g| font.masters.iter().all(|m| g.layer(&m.id).is_some())), "{set}: every weight has it");
+        assert_eq!(adds(&mut t), None, "{set}: all of it is there");
+        t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+        t.frames(3);
+        assert_eq!((letters(&t), adds(&mut t)), (before, Some((built, empty))), "{set}");
+    }
+}
+
+/// An opened font may have its own name for every letter.
+#[test]
+fn letters_are_known_by_their_character_and_built_from_the_fonts_own_parts() {
+    let mut t = glyphs();
+    let some = |text: &str| text.chars().map(u32::from).collect::<Vec<u32>>();
+    t.app.session = font_of(&some("ae\u{301}\u{30C}"), &some("z"));
+    t.frames(3);
+    go(&mut t, json!({"place": "glyphs", "language": "latin/cs"}));
+    let (built, empty) = adds(&mut t).unwrap();
+    // á, é and ě; the font's z is empty, but it is there.
+    assert!(built >= 3 && empty > 0, "{built} + {empty}");
+    press(&mut t, &format!("Add {built}"));
+    let font = t.app.session.font().unwrap();
+    for c in "aeázž\u{301}".chars() {
+        let count = font.glyphs.iter().filter(|g| g.unicodes.contains(&u32::from(c))).count();
+        assert_eq!(count, 1, "{c}");
+    }
+    assert!(font.glyph("a").is_none() && font.glyph("uni0061").is_some());
+    assert!(letters(&t)["aacute"], "built from uni0061 and uni0301");
+}
+
+/// The dialog with a name asks before the set is made; letters the font lacks may be in it.
+fn name_the_set(t: &mut TestApp, name: &str) {
+    t.ok("ui.dialog.set", json!({"field": "name", "value": name}));
+    t.ok("ui.dialog.confirm", json!({}));
+    t.frames(4);
+}
+
+#[test]
+fn a_set_of_ones_own_comes_from_chosen_letters_or_from_a_pasted_list() {
+    let mut t = glyphs();
+    key(&mut t, "h", json!({}));
+    key(&mut t, "ArrowRight", json!({"shift": true}));
+    press(&mut t, "New set…");
+    name_the_set(&mut t, "Chosen");
+    // With one letter chosen the page asks for the letters.
+    key(&mut t, "o", json!({}));
+    press(&mut t, "New set…");
+    t.ok("ui.text", json!({"text": "n a.ss01 eacute"}));
+    t.frames(3);
+    press(&mut t, "Make a set");
+    name_the_set(&mut t, "Pasted");
+    let mut sets: Vec<(String, Vec<String>)> =
+        super::data::own_of(&t.app.session, t.app.session.font().unwrap()).into_iter().map(|o| (o.name, o.names)).collect();
+    sets.sort();
+    let names = |l: &[&str]| l.iter().map(|n| (*n).to_string()).collect::<Vec<String>>();
+    assert_eq!(sets, [("Chosen".to_string(), names(&["h", "i"])), ("Pasted".to_string(), names(&["n", "a.ss01", "eacute"]))]);
+    press(&mut t, "Pasted");
+    assert_eq!(adds(&mut t).map(|(built, empty)| built + empty), Some(2), "the list shows what the font lacks of it");
+}
+
+#[test]
+fn the_field_at_the_left_finds_sets_and_languages_by_any_of_their_names() {
+    for (typed, row) in [("Čeština", "Czech"), ("ไทย", "Thai"), ("Cyrillic C", "Cyrillic Core")] {
+        let mut t = glyphs();
+        enter(&mut t, "Find a letter", typed);
+        press(&mut t, row);
+        assert!(adds(&mut t).is_some(), "{typed}: the letters of {row} show, and the font lacks some");
+    }
+}

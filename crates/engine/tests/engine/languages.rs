@@ -128,6 +128,38 @@ fn new_from_glyph_sets_makes_a_sorted_font_with_database_names() {
 }
 
 #[test]
+fn a_new_font_takes_languages_and_a_text_beside_sets_and_each_letter_once() {
+    let mut s = Session::new();
+    // Marks, figures and punctuation come along; letters two languages share come once.
+    run(&mut s, "file.newFromGlyphSets", json!({"languages": ["latin/cs", "latin/de", "latin/cs"]}));
+    let font = s.font().unwrap();
+    for c in "AaČčßÄ1. \u{30C}".chars() {
+        assert_eq!(font.glyphs.iter().filter(|g| g.unicodes.contains(&u32::from(c))).count(), 1, "{c:?}");
+    }
+    assert_eq!(s.settings().reserved::<Value>(Reserved::ChooserPicks).unwrap(), None, "the chooser's picks are of sets");
+
+    let both = json!({
+        "scripts": [{"script": "latin", "glyphSets": ["latin-kernel"]}],
+        "languages": ["thai/th", "arabic/ar"],
+        "text": "A uni0416 a.ss01 lam_alef-ar",
+    });
+    let made = run(&mut s, "file.newFromGlyphSets", both);
+    let font = s.font().unwrap();
+    assert_eq!(made["glyphs"].as_u64().unwrap() as usize, font.glyphs.len());
+    for c in "Aกبж".to_uppercase().chars() {
+        assert_eq!(font.glyphs.iter().filter(|g| g.unicodes.contains(&u32::from(c))).count(), 1, "{c:?}");
+    }
+    assert!(font.glyph("a.ss01").is_some() && font.glyph("lam_alef-ar").is_some());
+    let codes: Vec<u32> = font.glyphs.iter().flat_map(|g| g.unicodes.iter().copied()).collect();
+    assert_eq!(codes.iter().collect::<std::collections::HashSet<_>>().len(), codes.len());
+
+    let docs = s.documents().len();
+    refused(&mut s, "file.newFromGlyphSets", json!({"languages": ["latin/nope"]}), "latin/de");
+    refused(&mut s, "file.newFromGlyphSets", json!({"languages": ["de"]}), "latin/de");
+    assert_eq!(s.documents().len(), docs);
+}
+
+#[test]
 fn glyph_sets_lists_what_new_from_glyph_sets_takes() {
     let mut s = Session::new();
     let all = run(&mut s, "glyphData.glyphSets", json!({}));

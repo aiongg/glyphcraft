@@ -436,3 +436,18 @@ fn backspace_and_the_arrows_in_a_field_leave_the_letters_alone() {
     assert!(t.app.dialogs.open.is_none(), "no question whether to take the letter out");
     assert_eq!((steps(&t), &*t.app.places.as_ref().unwrap().first.focus.glyph), (before, "o"));
 }
+
+/// Search finds a language by its own name and a set by its name, and Glyphs shows its letters.
+#[test]
+fn search_leads_to_the_letters_of_a_set_and_of_a_language() {
+    for (typed, letter) in [("Ελληνικά", "Alpha"), ("Greek Core", "Alpha"), ("Čeština", "Ccaron")] {
+        let mut t = started();
+        key(&mut t, "K", json!({"cmd": true}));
+        t.ok("ui.text", json!({"text": typed}));
+        t.frames(3);
+        key(&mut t, "Return", json!({}));
+        t.frames(4);
+        assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], json!("glyphs"), "{typed}");
+        element(&mut t, letter);
+    }
+}
