@@ -107,6 +107,9 @@ const REPEATED: &[&str] = &[
     "transform.booleanUnion",
 ];
 
+/// Those of [`REPEATED`] that only move what there is.
+const MOVES: &[&str] = &["path.setCurveTension", "path.slideNode"];
+
 /// The filters that make no change a weight could share.
 const NOT_REPEATED: &[&str] = &["filter.glyphAsImage", "filter.repeatLastFilter"];
 
@@ -312,16 +315,25 @@ type Step = (String, Map<String, Value>);
 /// The command `id` on the edited layer and wherever else it goes; `None` when it stays as it is.
 fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: &mut Vec<String>) -> Option<Vec<Step>> {
     match follows(id)? {
-        Follows::Matches if params.contains_key("matchLayers") => None,
+        Follows::Matches if params.get("matchLayers").is_some_and(|given| given != &Value::Bool(true)) => None,
         // Its weights are chosen, as in a form that lists them.
         Follows::Repeats if params.get("matchLayers") == Some(&Value::Bool(false)) => None,
         Follows::Matches => {
+            let chosen = checked(app, params).map(|ids| json!(ids));
+            if chosen.is_none() && params.contains_key("matchLayers") {
+                return None;
+            }
             let mut params = params.clone();
-            params.insert("matchLayers".into(), Value::Bool(true));
+            params.insert("matchLayers".into(), chosen.unwrap_or(Value::Bool(true)));
             Some(vec![(id.to_string(), params)])
         }
         Follows::Repeats => {
-            let (layers, others) = others(app, params)?;
+            let (mut layers, others) = others(app, params)?;
+            if MOVES.contains(&id)
+                && let Some(chosen) = checked(app, params)
+            {
+                layers.retain(|layer| chosen.contains(layer));
+            }
             for other in others {
                 if !left_out.contains(&other) {
                     left_out.push(other);
@@ -341,6 +353,24 @@ fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: 
         // A step that adds takes its whole batch along ([`adding`]).
         Follows::Adds | Follows::Itself | Follows::Alone => None,
     }
+}
+
+/// The masters that are checked, for a change to the one node that is selected; `None` for all that match. The checks
+/// stand in Properties while one node is selected (card P21), and hold only then.
+fn checked(app: &GlyphCraftApp, params: &Map<String, Value>) -> Option<Vec<String>> {
+    let (name, unchecked) = &app.view.unchecked_masters;
+    if unchecked.is_empty() || app.view.edit_background || params.get("glyph").and_then(Value::as_str) != Some(name.as_str()) {
+        return None;
+    }
+    let font = app.session.interaction_start().or_else(|| app.session.font().ok())?;
+    let id = params.get("layer")?.as_str()?;
+    let layer = font.glyph(name)?.layers.iter().find(|l| l.id == id)?;
+    let selection = &app.tools.selection;
+    let (1, Some((shape, node))) = (selection.len(), selection.points.first()) else { return None };
+    if !layer.parts(LayerSide::Foreground).path(*shape)?.nodes.get(*node)?.on_curve() {
+        return None;
+    }
+    Some(font.masters.iter().map(|m| m.id.clone()).filter(|id| !unchecked.contains(id)).collect())
 }
 
 /// The ids of the layers that match the one `params` name, and the names of the weights that do not, with the reason.
