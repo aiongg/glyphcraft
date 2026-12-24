@@ -285,6 +285,8 @@ craft::ui::words! {
         edit_letters_for: "glyphcraftPanel.editLettersFor" = "Letters of the font";
         edit_pairs: "glyphcraftPanel.editPairs" = "Pairs";
         edit_pairs_for: "glyphcraftPanel.editPairsFor" = "Pairs to kern";
+        edit_kerning_preview: "glyphcraftPanel.editKerningPreview" = "Kerning Preview";
+        edit_kerning_preview_for: "glyphcraftPanel.editKerningPreviewFor" = "Pairs with the same kerning";
         edit_properties: "glyphcraftPanel.editProperties" = "Properties";
         edit_properties_for: "glyphcraftPanel.editPropertiesFor" = "Numbers of what you hold";
         edit_layers: "glyphcraftPanel.editLayers" = "Layers";

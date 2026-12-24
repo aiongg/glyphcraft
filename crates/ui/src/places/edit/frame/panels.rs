@@ -70,6 +70,7 @@ pub enum Body {
 pub const TOOLS: PanelId = PanelId::Own("edit.tools");
 pub const LETTERS: PanelId = PanelId::Own("edit.letters");
 pub const PAIRS: PanelId = PanelId::Own("edit.pairs");
+pub const PREVIEW: PanelId = PanelId::Own("edit.kerningPreview");
 pub const PROPERTIES: PanelId = PanelId::Own("edit.properties");
 pub const LAYERS: PanelId = PanelId::Own("edit.layers");
 pub const WEIGHTS: PanelId = PanelId::Own("edit.weights");
@@ -80,6 +81,7 @@ pub const PANELS: &[PanelDef] = &[
     PanelDef { id: "edit.tools", name: |w| &w.edit_tools, purpose: |w| &w.edit_tools_for, icon: "panes", stands: Stands::Rail, with: None, replaces: &[], body: Body::Own(super::rail::show) },
     PanelDef { id: "edit.letters", name: |w| &w.edit_letters, purpose: |w| &w.edit_letters_for, icon: "view-grid", stands: Stands::Left, with: None, replaces: &[PanelId::Sidebar], body: Body::Own(bodies::letters) },
     PanelDef { id: "edit.pairs", name: |w| &w.edit_pairs, purpose: |w| &w.edit_pairs_for, icon: "kerning", stands: Stands::Left, with: Some("kern"), replaces: &[PanelId::KerningWindow, PanelId::KerningPairsPreview, PanelId::KerningGroupsEditor], body: Body::Own(bodies::pairs) },
+    PanelDef { id: "edit.kerningPreview", name: |w| &w.edit_kerning_preview, purpose: |w| &w.edit_kerning_preview_for, icon: "kerning", stands: Stands::Right, with: None, replaces: &[], body: Body::Own(bodies::kerning_preview) },
     PanelDef { id: "edit.properties", name: |w| &w.edit_properties, purpose: |w| &w.edit_properties_for, icon: "settings", stands: Stands::Right, with: None, replaces: &[PanelId::GlyphMetrics, PanelId::InfoBox, PanelId::Stroke, PanelId::Attributes, PanelId::SmartComponent, PanelId::AnchorContext, PanelId::Selections], body: Body::Own(bodies::properties) },
     PanelDef { id: "edit.layers", name: |w| &w.edit_layers, purpose: |w| &w.edit_layers_for, icon: "letter-behind", stands: Stands::Right, with: None, replaces: &[PanelId::Layers, PanelId::ShapeOrder, PanelId::ReferenceFont], body: Body::Own(bodies::layers) },
     PanelDef { id: "edit.weights", name: |w| &w.edit_weights, purpose: |w| &w.edit_weights_for, icon: "weights", stands: Stands::Under, with: None, replaces: &[], body: Body::Old(&[]) },

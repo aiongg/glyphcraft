@@ -8,3 +8,11 @@ milestone = "M5"
 summary = "With Kern, every kerned gap of every text shows its band and any gap can be dragged, moved with the arrows or given a typed value, in the weight of its line. The pointer shows the gap a press would take, from the middle of one letter to the middle of the next, with its value. The pane Properties shows both letters with the value between them and under each letter how many move with it; a press there kerns the letter alone or gives it back to its group. The letters of both groups stand in two columns, those with a value of their own marked, and can be changed, with the number of letters and values that changes shown first; a value that feature code adds opens Features; the panel Pairs lists pairs and offers one in a word."
 ref = "docs/ui-canvas.md"
 status = "inferred"
+
+[[behavior]]
+id = "places.edit.kerningPreview"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The panel Kerning Preview draws every pair that gets the kerning of the held pair, at its weight, the closest first and those that touch in red, with the number of all and of those that touch over them. Letters that join may touch. A pair with a value of its own shows it. A press holds the pair on the canvas with Kern on. A right click kerns one letter of the pair alone or with its group again, copies and deletes the kerning, and opens automatic kerning and kerning to a distance for it. With no pair held the panel says so. A shows and hides the panel while Kern is on. In large groups the pairs come a part at a time, and the number that touch follows."
+ref = "docs/ui-canvas.md"
+status = "inferred"

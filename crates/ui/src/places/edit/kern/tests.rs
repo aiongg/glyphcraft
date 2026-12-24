@@ -10,6 +10,7 @@ use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex};
 use serde_json::{Value, json};
 
 mod list;
+mod sheet;
 
 use super::members::merge;
 use super::{Kern, Target};

@@ -839,4 +839,4 @@ impl Kern {
 }
 
 #[cfg(test)]
-mod tests;
+pub(in crate::places) mod tests;

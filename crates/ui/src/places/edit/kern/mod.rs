@@ -11,6 +11,7 @@
 //! | [`chosen`] | which rows of a list are chosen, and its keyboard |
 //! | [`many`] | changing, copying and deleting the chosen pairs |
 //! | [`idle`] | the pairs of letters and groups the font does not have |
+//! | [`sheet`] | the panel Kerning Preview: every pair with the kerning of the held one |
 //! | [`tidy`] | taking kerning from another drawing, and deleting pairs that change nothing |
 //!
 //! The held gap follows the held letter ([`Line::gap_of`]); a gap taken by the pointer or the keys is kept by the two
@@ -25,6 +26,7 @@ pub mod members;
 pub mod paint;
 pub mod pane;
 pub mod reach;
+pub mod sheet;
 pub mod tidy;
 
 use std::rc::Rc;
@@ -32,6 +34,7 @@ use std::sync::Arc;
 
 use craft::behavior::kurbo::Rect as Area;
 use craft::keymap::Chord;
+use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{CursorIcon, Key, Painter, Ui};
 use glyphcraft_engine::DocState;
@@ -144,6 +147,9 @@ craft::ui::words! {
         sort_uneven: "glyphcraftEditKern.sortUneven" = "Uneven across weights";
         looked: "glyphcraftEditKern.looked" = "Looked at";
         no_pairs: "glyphcraftEditKern.noPairs" = "No pairs";
+        /// In the panel Kerning Preview: with no pair held, and the number of its pairs.
+        no_pair: "glyphcraftEditKern.noPair" = "No pair held";
+        same: "glyphcraftEditKern.same" = "Pairs with this kerning";
         /// The button of the menu for the list and its chosen pairs.
         more: "glyphcraftEditKern.more" = "Pair actions";
         /// The switch for the letters that move along, pale behind the held pair.
@@ -181,6 +187,7 @@ craft::ui::words! {
         key_value: "glyphcraftEditKern.keyValue" = "type the value";
         key_type: "glyphcraftEditKern.keyType" = "type a pair";
         key_groups: "glyphcraftEditKern.keyGroups" = "all groups";
+        key_sheet: "glyphcraftEditKern.keySheet" = "preview";
     }
 }
 
@@ -373,6 +380,7 @@ pub struct Kern {
     /// The letters the held pair is kerned with stand pale behind it.
     behind: bool,
     page: groups_page::Page,
+    sheet: sheet::Sheet,
     /// Replies to act on in the next pass: the groups the engine found, and how many pairs got a first value.
     shapes: Option<Value>,
     valued: Option<usize>,
@@ -715,12 +723,14 @@ impl Tool for Kern {
     fn leave(&mut self, _: &mut Canvas, _: &mut PlaceCx<'_>) {
         self.fresh();
         self.asked = None;
+        self.sheet.leave();
         self.page.open = false;
     }
 
     fn pass(&mut self, ui: &Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         self.ghost = None;
         self.insist(canvas, cx);
+        self.sheet_only(canvas, cx);
         self.seen.follow(&cx.view.doc.font);
         if self.shapes.is_some() || self.valued.is_some() {
             self.answered(cx, &Env::of(ui).words::<KernToolWords>());
@@ -798,7 +808,8 @@ impl Tool for Kern {
             Key::Escape if self.editing.is_some() => self.editing = None,
             Key::Escape if self.page.open => self.page.open = false,
             // What follows does something once, however long the key is held.
-            Key::Q | Key::E | Key::Num0 | Key::G | Key::X | Key::Slash | Key::Enter | Key::Equals | Key::Delete | Key::Backspace if press.repeat => {}
+            Key::Q | Key::E | Key::A | Key::Num0 | Key::G | Key::X | Key::Slash | Key::Enter | Key::Equals | Key::Delete | Key::Backspace
+                if press.repeat => {}
             Key::Q if open => self.toggle_only(Side::Left, canvas, cx, &words),
             Key::E if open => self.toggle_only(Side::Right, canvas, cx, &words),
             // As in the list of pairs: with Alt out of every weight.
@@ -813,6 +824,7 @@ impl Tool for Kern {
                 self.typing = Some(true);
             }
             Key::G => self.page.open = !self.page.open,
+            Key::A => cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": super::frame::panels::PREVIEW.id() }))),
             Key::X => {
                 if let Some(t) = target {
                     self.offer_pair(&(t.pair.1, t.pair.0), canvas, cx);
@@ -854,6 +866,10 @@ impl Tool for Kern {
         true
     }
 
+    fn sheet(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.sheet_panel(ui, canvas, cx);
+    }
+
     fn right(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         if self.page.open {
             self.all_groups(ui, canvas, cx);
@@ -878,6 +894,7 @@ impl Tool for Kern {
             Hint::new("=", words.key_value.as_str()),
             Hint::new("Enter", words.key_type.as_str()),
             Hint::new("G", words.key_groups.as_str()),
+            Hint::new("A", words.key_sheet.as_str()),
         ]
     }
 
