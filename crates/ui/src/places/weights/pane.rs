@@ -1,5 +1,5 @@
 //! The right pane of Weights: where a change goes, what is wrong with the letter and what puts it right, its thickness
-//! beside other letters, and the letters to repair.
+//! beside plain letters of its script, and the letters to repair.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -9,12 +9,13 @@ use egui::{Align2, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::columns::{self, Source};
-use super::faults::{Fault, What};
+use super::faults::{Fault, Kink, What};
 use super::{Weights, WeightsWords, edit, fill};
 use crate::places::kit::{self, Chip, number, press, say};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::letters::{LetterWords, MARK_LABELS, mark_of};
 use crate::places::shared::order::Kind;
+use crate::places::shared::scripts;
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
 
@@ -45,6 +46,12 @@ fn tell(words: &WeightsWords, doc: &Doc, fault: &Fault) -> String {
         What::Start(..) => say(words.fault_start.as_str()),
         What::Anchors(Some(anchor)) => fill(words.fault_anchor.as_str(), "anchor", anchor),
         What::Anchors(None) => say(words.fault_anchors.as_str()),
+        What::Kink(kink) => {
+            let (a, b) = &kink.between;
+            let named = |id: &str| Some(called(doc, id)).filter(|n| !n.is_empty()).unwrap_or_else(|| words.single.as_str().to_string());
+            let text = fill(&fill(words.fault_kink.as_str(), "weight", &named(a)), "other", &named(b));
+            fill(&text, "angle", &number(kink.angle.round()))
+        }
         What::Said(text) => text.clone(),
     }
 }
@@ -125,7 +132,8 @@ impl Weights {
         let doc = Rc::clone(&cx.view.doc);
         let held = Arc::clone(&cx.focus.glyph);
         ui.add_space(gap::L);
-        heading(ui, words.fault.as_str());
+        let kink = if let What::Kink(kink) = &fault.what { Some(kink) } else { None };
+        heading(ui, if kink.is_some() { words.fault_between.as_str() } else { words.fault.as_str() });
         paragraph(ui, &tell(words, &doc, fault), look.warn);
         ui.add_space(gap::S);
         if let Some(command) = fault.repair(&held) {
@@ -140,12 +148,42 @@ impl Weights {
             }
             ui.add_space(gap::XS);
         }
+        if let Some(kink) = kink {
+            self.kink(ui, cx, kink, words);
+        }
         if kit::button(ui, words.open_draw.as_str(), true, true).clicked() {
             self.finish(cx);
-            if let Some(row) = doc.weights.iter().position(|w| w.drawn.as_deref() == Some(fault.layer.as_str())) {
+            let layer = kink.map_or(&fault.layer, |k| &k.between.0);
+            if let Some(row) = doc.weights.iter().position(|w| w.drawn.as_ref() == Some(layer)) {
                 cx.hold_weight(row);
             }
-            cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*held, "layer": fault.layer }));
+            cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*held, "layer": layer }));
+        }
+    }
+
+    /// What one can do about a point that breaks between the drawings.
+    fn kink(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, kink: &Kink, words: &WeightsWords) {
+        let held = Arc::clone(&cx.focus.glyph);
+        match self.faults.smoothing(cx, &held, kink) {
+            Some(units) => {
+                if kit::button(ui, words.smooth.as_str(), true, true).clicked() {
+                    self.finish(cx);
+                    cx.run("interpolation.repairKinks", json!({ "glyph": &*held, "point": [kink.shape, kink.node] }));
+                }
+                ui.add_space(gap::XS);
+                paragraph(ui, &fill(words.smooth_by.as_str(), "units", &number(units)), Look::of(ui).quiet);
+            }
+            None => paragraph(ui, words.smooth_not.as_str(), Look::of(ui).quiet),
+        }
+        ui.add_space(gap::S);
+        let there = kink.place(&cx.view.doc);
+        let shown = there.is_some() && self.place_shown() == there;
+        if there.is_some() && !shown {
+            if kit::button(ui, words.show_kink.as_str(), true, true).clicked() {
+                self.finish(cx);
+                self.show_fault(cx, &held);
+            }
+            ui.add_space(gap::XS);
         }
     }
 
@@ -184,15 +222,32 @@ impl Weights {
         });
     }
 
-    /// The held letter among four that say how dark the font is, at every drawing.
+    /// The plain letters `held` is judged by, kept while it is held: finding the script of a sign looks at every letter.
+    fn beside(&mut self, doc: &Doc, held: &Arc<str>) -> Vec<char> {
+        if let Some((_, _, letters)) = self.beside.as_ref().filter(|(font, name, _)| Arc::ptr_eq(font, &doc.font) && name == held) {
+            return letters.clone();
+        }
+        let entry = doc.order.entry(held);
+        let own = entry.and_then(|e| e.code).and_then(char::from_u32).map(String::from).unwrap_or_default();
+        let letters = if entry.is_some_and(|e| e.kind.plain() == Kind::Figure) {
+            vec!['0', '1', '2', '8']
+        } else {
+            match scripts::plain_beside(doc, &own) {
+                Some(['H', 'O']) => vec!['H', 'O', 'E', 'D'],
+                Some(['n', 'o']) => vec!['n', 'o', 'd', 'e'],
+                Some(two) => two.to_vec(),
+                None => Vec::new(),
+            }
+        };
+        self.beside = Some((Arc::clone(&doc.font), Arc::clone(held), letters.clone()));
+        letters
+    }
+
+    /// The held letter among a few that say how dark the font is, at every drawing.
     fn thickness(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
         let held = Arc::clone(&cx.focus.glyph);
         let doc = Rc::clone(&cx.view.doc);
-        let beside = match doc.order.entry(&held).map(|e| e.kind.plain()) {
-            Some(Kind::Upper) => ['H', 'O', 'E', 'D'],
-            Some(Kind::Figure) => ['0', '1', '2', '8'],
-            _ => ['n', 'o', 'd', 'e'],
-        };
+        let beside = self.beside(&doc, &held);
         let mut letters = vec![Arc::clone(&held)];
         for name in beside.iter().filter_map(|c| doc.letter(*c)) {
             if !letters.contains(name) {
@@ -269,6 +324,7 @@ impl Weights {
         if let Some(name) = picked {
             self.finish(cx);
             cx.hold(&name);
+            self.show_fault(cx, &name);
         }
         if let Some(command) = all {
             self.finish(cx);

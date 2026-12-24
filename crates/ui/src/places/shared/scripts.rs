@@ -149,6 +149,16 @@ pub fn plain_beside(doc: &Doc, letters: &str) -> Option<[char; 2]> {
     })
 }
 
+/// The plain letter that stands for the whole font: of its main script, small where the script has two sizes.
+pub fn plain_letter(doc: &Doc) -> Option<Arc<str>> {
+    let first = first_letter(doc);
+    let two = plain_beside(doc, "").or_else(|| {
+        let c = first.as_ref().and_then(|name| doc.order.entry(name)).and_then(char_of)?;
+        plain_beside(doc, &c.to_string())
+    });
+    two.and_then(|[straight, _]| doc.letter(straight).cloned()).or(first)
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -186,6 +196,14 @@ mod tests {
         }
         assert_eq!(plain_beside(&doc, "ა"), Some(['ბ', 'გ']), "a script without such letters gives its first ones");
         assert_eq!(plain_beside(&doc, "ก"), None);
+    }
+
+    #[test]
+    fn one_plain_letter_stands_for_the_font() {
+        for (drawn, plain) in [("abcnoH", 'n'), ("ABHO", 'H'), ("абвно", 'н'), ("กขบอ", 'บ'), ("ა", 'ა')] {
+            let doc = doc(drawn, "");
+            assert_eq!(plain_letter(&doc).as_ref(), doc.letter(plain), "{drawn}");
+        }
     }
 
     #[test]
