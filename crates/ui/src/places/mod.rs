@@ -391,7 +391,7 @@ impl PlaceCx<'_> {
         self.app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time))
     }
 
-    /// Goes to another place in this slot, at a thing that place understands.
+    /// Goes to another place in this slot, or in the other one while it shows there, at a thing that place understands.
     pub fn go(&mut self, place: &'static str, at: Value) {
         self.end();
         self.asks.push(Ask::Go { place, at });

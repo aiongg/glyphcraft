@@ -531,7 +531,14 @@ impl Places {
         }
         for ask in asks {
             match ask {
-                Ask::Go { place, at } => self.go(app, second, place, &at),
+                Ask::Go { place: to, at } => {
+                    // A place that shows beside this one is not shown twice: the letter opens there.
+                    let beside = to != place && self.other(second) == Some(to);
+                    if beside {
+                        self.on_second = !second;
+                    }
+                    self.go(app, second != beside, to, &at);
+                }
                 Ask::Say(words) => {
                     let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
                     self.say(now, words);
