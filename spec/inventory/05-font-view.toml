@@ -1246,7 +1246,7 @@ milestone = "M4"
 summary = "Creates a filter defined by an explicit, ordered list of glyph names, pre-filled with the currently selected glyphs. Chosen from the actions menu in the font window's bottom-left corner."
 ref = "Font View › Filtering Font View › List Filters"
 status = "handbook"
-notes = "Kind `engine`: filters and the scripts the Languages section lists live in the user settings (the owner's decision, docs/plans/M4.md § 7 question 4), which the engine holds so that agents, the CLI and fontView.queryGlyphs reach them; they change no document and make no undo step."
+notes = "Kind `engine`: filters and the scripts the Languages section lists live in the user settings (the owner's decision, docs/plans/M4.md § 7 question 4), which the engine holds so that agents, the CLI and fontView.queryGlyphs reach them; they change no document and make no undo step. A path that starts with `fontFilters` names a filter the font keeps in its record (`font.record.set`, name `glyphs.sets`): the filter commands make, change, move and remove it as undo steps. The places list the font's filters; `fontView.queryGlyphs` and the Font View sidebar do not."
 
 [[command]]
 id = "fontView.addFilterFolder"

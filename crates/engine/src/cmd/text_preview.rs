@@ -51,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Text Preview Layout",
         [],
         None,
-        "{text: string (at most 1,000,000 characters), master?: id or name | instance?: name or index | location?: {axis tag: value} | font?: path of a compiled font file (one of them; default: the first master), face?: index (with `font`: a member of a collection, default 0), size?: points (4 to 1000, default 36), lineLength?: number (default: 600 points at `size`), lineUnit?: \"units\" | \"em\" (thousandths of an em) | \"points\" (at `size`) (default \"units\"), direction?: \"default\" | \"ltr\" | \"rtl\" (default: the first letter's), orientation?: \"horizontal\" | \"vertical\", runs?: [{start, end, direction: \"ltr\" | \"rtl\"}] (character ranges with their own direction), features?: [tag, or -tag to switch a default off], color?: bool, palette?: index (with `color`), firstLine?: number (default 0), lineCount?: number (default: as many as fit)} the text laid out as Text Preview lays it out: one item per character, mixed directions in UAX #9 order, lines broken at UAX #14 opportunities on widths shaped through the full preview font of the master or instance, each line listed shaped through that font. A location is laid out by code point with the kerning interpolated there. A font file (`textPreview.fontFiles` lists them) is laid out from its own cmap, metrics and layout tables, and nothing of the open document applies; none needs to be open. Each line lists its glyphs in text order with their origin (font units, y up; a right-to-left line ends at x = 0, a column runs down from y = 0), advance and item (character index); `source` is \"font\", or \"fallback\" for a character the font lacks, drawn in the interface font centered at `centre`. At most 5,000 glyphs and 1,000 lines are listed; `nextLine` is where the next call starts. With `color`, `colors` gives each listed glyph's color layers in the shown master → {direction, unitsPerEm, scale, lineHeight, ascender, lineLength, master, instance, file?: {path, face, family, style} (with `font`), shaped, features, message, lineTotal, firstLine, nextLine, lines: [{index, baseline, length, items: [start, end], end: \"mandatory\" | \"allowed\" | \"forced\" | \"end\", shaped, runs: [{start, end, level, rtl}], glyphs: [{name | char, source, item, x, y, advance, center?}]}], colors?: {glyph: [{layer, kind, entry?, color?}]}}",
+        "{text?: string (at most 1,000,000 characters; needed without `lines`), lines?: [string | [glyph names]] (in place of `text`: at most 2,000 short lines of at most 1,000 characters or glyphs, 20,000 together, each laid out by itself on one line; the reply is the second form), master?: id or name | instance?: name or index | location?: {axis tag: value} | font?: path of a compiled font file (one of them; default: the first master), face?: index (with `font`: a member of a collection, default 0), size?: points (4 to 1000, default 36), lineLength?: number (default: 600 points at `size`), lineUnit?: \"units\" | \"em\" (thousandths of an em) | \"points\" (at `size`) (default \"units\"), direction?: \"default\" | \"ltr\" | \"rtl\" (default: the first letter's), orientation?: \"horizontal\" | \"vertical\", runs?: [{start, end, direction: \"ltr\" | \"rtl\"}] (character ranges with their own direction), features?: [tag, -tag to switch a default off, or tag=value], script?: OpenType script tag, language?: OpenType language tag (`URD`; both with `lines`), color?: bool, palette?: index (with `color`), firstLine?: number (default 0), lineCount?: number (default: as many as fit)} the text laid out as Text Preview lays it out: one item per character, mixed directions in UAX #9 order, lines broken at UAX #14 opportunities on widths shaped through the full preview font of the master or instance, each line listed shaped through that font. A location is laid out by code point with the kerning interpolated there. A font file (`textPreview.fontFiles` lists them) is laid out from its own cmap, metrics and layout tables, and nothing of the open document applies; none needs to be open. Each line lists its glyphs in text order with their origin (font units, y up; a right-to-left line ends at x = 0, a column runs down from y = 0), advance and item (character index); `source` is \"font\", or \"fallback\" for a character the font lacks, drawn in the interface font centered at `centre`. At most 5,000 glyphs and 1,000 lines are listed; `nextLine` is where the next call starts. With `color`, `colors` gives each listed glyph's color layers in the shown master → {direction, unitsPerEm, scale, lineHeight, ascender, lineLength, master, instance, file?: {path, face, family, style} (with `font`), shaped, features, message, lineTotal, firstLine, nextLine, lines: [{index, baseline, length, items: [start, end], end: \"mandatory\" | \"allowed\" | \"forced\" | \"end\", shaped, runs: [{start, end, level, rtl}], glyphs: [{name | char, source, item, x, y, advance, center?}]}], colors?: {glyph: [{layer, kind, entry?, color?}]}} | {unitsPerEm, shaped, message, lines: [{length, rtl, glyphs: [{name | char, source, item, x, y, advance, on?: {glyph, anchor, anchorAt, mark, markAt, offset}}]}]} (with `lines`: x runs from the line's left end and the glyphs stand from left to right; `on` is there for a mark another glyph holds: that glyph's index in the line, its anchor and the mark's own with their places on their glyphs, and the way from the holder's origin to the mark's. Of the other parameters `lines` reads the place, `direction`, `features`, `script` and `language`)",
         always,
         layout
     )
@@ -130,25 +130,30 @@ fn runs_of(p: &Params, length: usize) -> Result<Vec<Embedding>> {
         .collect()
 }
 
-/// `features`: each tag switched on, or off with a leading `-`.
-fn features_of(p: &Params) -> Result<Vec<FeatureSetting>> {
+/// `features`: each tag switched on, off with a leading `-`, or at a value (`ss01`, `-liga`, `aalt=2`).
+pub(super) fn features_of(p: &Params) -> Result<Vec<FeatureSetting>> {
     let asked = p.opt_strings("features")?.unwrap_or_default();
     if asked.len() > MAX_FEATURES {
         return Err(p.bad(format!("`features` holds at most {MAX_FEATURES} tags")));
     }
-    asked
-        .into_iter()
-        .map(|raw| {
-            let (on, name) = match raw.strip_prefix('-') {
-                Some(rest) => (false, rest),
-                None => (true, raw),
-            };
-            let t = tag(name).ok_or_else(|| {
-                p.bad(format!("`features`: a tag is one to four printable ASCII characters, got \"{}\"", raw.chars().take(16).collect::<String>()))
-            })?;
-            Ok(FeatureSetting::global(t, on))
-        })
-        .collect()
+    asked.into_iter().map(|raw| feature_setting(raw).map_err(|why| p.bad(format!("`features`: {why}")))).collect()
+}
+
+/// One feature as `features` spells it.
+pub(super) fn feature_setting(raw: &str) -> std::result::Result<FeatureSetting, String> {
+    let (name, value) = match (raw.strip_prefix('-'), raw.split_once('=')) {
+        (Some(rest), _) => (rest, 0),
+        (None, Some((name, value))) => {
+            let value = value
+                .parse::<u16>()
+                .map_err(|_| format!("a value is a whole number up to 65535, got \"{}\"", raw.chars().take(16).collect::<String>()))?;
+            (name, u32::from(value))
+        }
+        (None, None) => (raw, 1),
+    };
+    let tag =
+        tag(name).ok_or_else(|| format!("a tag is one to four printable ASCII characters, got \"{}\"", raw.chars().take(16).collect::<String>()))?;
+    Ok(FeatureSetting { tag, value, range: None })
 }
 
 /// The line length in font units.
@@ -404,6 +409,9 @@ pub(super) fn paragraph(s: &mut Session, p: &Params, color: bool, layers: bool) 
 
 fn layout(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("textPreview.layout", v)?;
+    if p.get("lines").is_some() {
+        return super::text_preview_lines::query(s, &p);
+    }
     let color = p.bool_or("color", false)?;
     let para = paragraph(s, &p, color, color)?;
     let layout = &para.laid.layout;

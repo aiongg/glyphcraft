@@ -3,7 +3,8 @@
 
 use serde_json::json;
 
-use crate::places::testing::{chord, element, enter, go, key, sides, started, steps, window};
+use crate::places::testing::{chord, element, enter, go, keep, kept, key, press, sides, started, steps, window};
+use crate::testing::TestApp;
 
 #[test]
 fn a_run_of_arrows_moves_the_side_and_its_followers_as_one_step() {
@@ -112,4 +113,30 @@ fn the_choice_of_the_words_opens_the_lists_and_is_kept() {
     assert_eq!(crate::places::Place::save(&space)["words"], "pl");
     crate::places::Place::restore(&mut space, &json!({"words": 7}));
     assert_eq!(crate::places::Place::save(&space)["words"], "pl", "what cannot be read is left alone");
+}
+
+/// Types `text` over my text and leaves the field.
+fn write(t: &mut TestApp, text: &str) {
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let field = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Text").unwrap()["id"].clone();
+    t.ok("ui.set", json!({"element": field, "value": text}));
+    t.frames(4);
+}
+
+#[test]
+fn my_text_goes_into_the_font_where_typing_is_one_step_and_out_again() {
+    let mut t = started();
+    press(&mut t, "My text");
+    let before = steps(&t);
+    write(&mut t, "noh");
+    assert_eq!((kept(&t, "space.texts"), steps(&t)), (json!(null), before), "on this computer it is no edit");
+    keep(&mut t, "In this font");
+    assert_eq!((kept(&t, "space.texts"), steps(&t)), (json!({"own": "noh"}), before + 1));
+    write(&mut t, "hoon");
+    assert_eq!((kept(&t, "space.texts"), steps(&t)), (json!({"own": "hoon"}), before + 2));
+    t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+    t.frames(2);
+    assert_eq!(kept(&t, "space.texts"), json!({"own": "noh"}));
+    keep(&mut t, "On this computer");
+    assert_eq!((kept(&t, "space.texts"), steps(&t)), (json!(null), before + 2), "the last text takes the record with it");
 }

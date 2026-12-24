@@ -171,6 +171,22 @@ code. The ones a menu or the canvas needs:
 | Every shortcut with where it works, the tools' letters and the numbered keys | `settings.listShortcuts {platform?}` | merged |
 | Which engine command a key runs | `shortcuts.resolve {key, cmd?, ctrl?, alt?, shift?, place?, tool?}` |
 
+## Lines of text
+
+One query lays out lines in the document's font as it is now: `textPreview.layout` with `lines`. From Rust the same is
+`glyphcraft_engine::cmd::text_preview_lines::lines(session, &LinesAsk)`, and in a place `cx.lines(&ask)`.
+
+- Ask once for everything shown at one place on the axes: at most 2,000 lines of at most 1,000 items, 20,000 together.
+  A line is a string or a list of glyph names. The place is a `master`, an `instance` or a `location` (internal
+  coordinates; a missing axis stands at the origin master).
+- `script` and `language` are OpenType tags (`arab`, `URD`). `features` are `tag`, `-tag` or `tag=value`.
+- Each glyph comes with its name, the item it came from (`item`, the first of its cluster), its origin (`x`, `y`) and its
+  advance, in font units from the line's left end, from left to right in either direction.
+- A mark that another glyph holds has `on`: the holder's index in the line, the holder's anchor and the mark's own, each
+  with its place on its glyph, and the offset from the holder's origin to the mark's. Moving a mark on this letter means
+  moving `anchor` on the holder; moving it on every letter means moving `mark` on the mark.
+- A character the font lacks comes as `char` with half an em of room.
+
 The other panel queries (Font Info rows, Kerning window, Space Center, Text Preview, Master Compatibility,
 hinting, Bitmap editor and more) are in the catalogue under their area's prefix. `spec/panels.toml` lists every panel
 with the queries it reads, the commands it runs and the events that should make it re-read; `cargo xtask panels`

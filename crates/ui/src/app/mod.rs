@@ -618,6 +618,7 @@ impl GlyphCraftApp {
                 }
                 if matches!(command.id.as_str(), "file.save" | "file.saveAs") {
                     crate::shell::tabs::upkeep::store_display_strings(self);
+                    crate::places::frame::store_notes(self);
                 }
                 let window_text = crate::canvas::text::commands::before_engine(self, &command.id, &mut params);
                 let before = self.session.active().map(|d| (d.id, Arc::clone(&d.font)));

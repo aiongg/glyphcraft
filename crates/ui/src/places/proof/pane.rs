@@ -1,5 +1,7 @@
 //! The right pane of Proof: the pages, the text of the one that shows, the features.
 
+use std::sync::Arc;
+
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusRequest};
@@ -11,6 +13,7 @@ use super::{Page, Proof, ProofWords, page, texts};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, lay_line, press_on, say};
 use crate::places::shared::ink::Ink;
+use crate::places::shared::mine::Shelf;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, font, gap, size};
 
@@ -63,12 +66,12 @@ fn example_width(view: &View, sample: &Sample) -> f32 {
 impl Proof {
     pub(super) fn pane(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<ProofWords>();
-        cx.section(ui, "proofPages", words.pages.as_str(), None, false, |ui, _| {
+        cx.section(ui, "proofPages", words.pages.as_str(), None, false, |ui, cx| {
             for page in Page::ALL {
                 if kit::row(ui, None, page.name(&words), "", page == self.page).clicked() {
                     self.turn_to(page);
                     // An empty page of one's own waits for a text.
-                    if page == Page::Own && !self.own.contains_key(&page) {
+                    if page == Page::Own && self.text(cx).is_empty() {
                         self.wish = super::WISH;
                     }
                 }
@@ -80,7 +83,7 @@ impl Proof {
         cx.section(ui, "proofFeatures", words.features.as_str(), None, false, |ui, cx| self.switches(ui, cx, &words));
     }
 
-    fn text_field(&mut self, ui: &mut Ui, cx: &PlaceCx<'_>, words: &ProofWords) {
+    fn text_field(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ProofWords) {
         let before = self.text(cx);
         let mut text = before.clone();
         let mut field = TextField::new(words.text_field.as_str().to_string(), Bind::bound(&mut text))
@@ -97,19 +100,37 @@ impl Proof {
         let out = field.show(ui);
         if out.response.has_focus() || focus::has(ui.ctx(), out.response.id) {
             self.wish = 0;
+        } else if text == before {
+            self.kept.rest(cx);
         }
+        let (font_now, key) = (Arc::clone(&cx.view.doc.font), self.page.id());
         if text != before {
-            self.own.insert(self.page, text);
+            let in_font = self.kept.shelf(&font_now, key) == Shelf::Font;
+            // The same text on this computer goes along.
+            if !in_font || self.own.get(&self.page) == Some(&before) {
+                self.own.insert(self.page, text.clone());
+            }
+            if in_font {
+                self.kept.typed(cx, key, &text, words.text.as_str());
+            }
             self.mark = None;
         }
         ui.add_space(gap::XS);
         let look = Look::of(ui);
         let rect = ui.allocate_space(vec2(ui.available_width(), 20.0)).1;
         lay_line(ui, rect.left_center(), words.text_note.as_str(), font(size::SMALL), look.quiet, rect.width());
-        if self.own.contains_key(&self.page) {
+        let mine = self.own.contains_key(&self.page);
+        if mine || self.kept.shelf(&font_now, key) == Shelf::Font {
+            ui.add_space(gap::XS);
+            if let Some(own) = self.kept.choice(ui, cx, key, &text, mine) {
+                self.own.insert(self.page, own);
+            }
             ui.add_space(gap::XS);
             if kit::button(ui, words.first.as_str(), true, true).clicked() {
                 self.own.remove(&self.page);
+                if self.kept.shelf(&font_now, key) == Shelf::Font {
+                    self.kept.keep(cx, key, None, words.first.as_str());
+                }
                 self.mark = None;
             }
         }

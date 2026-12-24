@@ -1,16 +1,27 @@
-//! Which pairs one has looked at, kept on this computer.
+//! Which pairs one has looked at, kept on this computer and in the font.
 //!
-//! A mark holds what the pair's values were, so a pair that changed since is told apart. All marks are one text, which
-//! goes with the state of the place: `F` and the font, then one line per pair, newest first.
+//! A mark holds what the pair's values were, so a pair that changed since is told apart. On this computer all marks are
+//! one text, which goes with the state of the place: `F` and the font, then one line per pair, newest first. The font
+//! carries its own marks as such lines, sorted, so that whoever opens it sees what was looked at ([`Seen::note`]). A
+//! pair counts as looked at when either knows it with the values it has.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use glyphcraft_engine::{DocState, font_record};
+use glyphcraft_model::{Font, FontInfo};
+use serde_json::Value;
 
 use super::values::{Pair, row};
 use crate::places::shared::store::View;
 
 /// Most bytes the marks take on disk; the oldest go first. The state of a place has room for 64 KB.
 const MAX_TEXT: usize = 48 * 1024;
+/// Most bytes the marks take in the font, as the font's record counts them.
+const MAX_NOTE: usize = 200 * 1024;
+/// The name of the marks in the font's record.
+pub const NOTE: &str = "kern.seen";
 /// Most pairs marked in one font.
 const MAX_PAIRS: usize = 20_000;
 
@@ -35,6 +46,22 @@ pub struct Seen {
     fonts: Vec<Marks>,
     clock: u64,
     text: RefCell<Option<String>>,
+    /// The marks the font carries, as last read.
+    carried: Option<(Arc<FontInfo>, HashMap<String, u32>)>,
+    /// The documents one marked a pair in since they opened.
+    used: HashSet<u64>,
+}
+
+/// The marks `font` carries. What cannot be read is left out.
+fn carried(font: &Font) -> HashMap<String, u32> {
+    let Some((_, Value::String(text))) = font_record::get(font, NOTE) else { return HashMap::new() };
+    text.lines().filter_map(mark_of).take(MAX_PAIRS).map(|(values, pair)| (pair.to_string(), values)).collect()
+}
+
+/// The values and the pair of a line.
+fn mark_of(line: &str) -> Option<(u32, &str)> {
+    let (values, pair) = line.split_once('\t')?;
+    Some((u32::from_str_radix(values, 16).ok()?, pair)).filter(|(_, pair)| pair.contains('\t'))
 }
 
 fn key(pair: &Pair) -> String {
@@ -59,11 +86,53 @@ impl Seen {
     }
 
     pub fn state(&self, view: &View, pair: &Pair) -> State {
-        match self.marks(&view.doc.title).and_then(|m| m.pairs.get(&key(pair))) {
-            None => State::New,
-            Some((was, _)) if *was == values(view, pair) => State::Seen,
-            Some(_) => State::Changed,
+        let key = key(pair);
+        let mine = self.marks(&view.doc.title).and_then(|m| m.pairs.get(&key)).map(|(was, _)| *was);
+        let theirs = self.carried.as_ref().and_then(|(_, marks)| marks.get(&key)).copied();
+        if mine.is_none() && theirs.is_none() {
+            return State::New;
         }
+        let now = Some(values(view, pair));
+        if mine == now || theirs == now { State::Seen } else { State::Changed }
+    }
+
+    /// Reads the marks the font carries, when it is another font or one with other facts.
+    pub fn follow(&mut self, font: &Font) {
+        if self.carried.as_ref().is_some_and(|(info, _)| Arc::ptr_eq(info, &font.info)) {
+            return;
+        }
+        let marks = carried(font);
+        if self.carried.as_ref().map_or(!marks.is_empty(), |(_, was)| *was != marks) {
+            self.clock += 1;
+        }
+        self.carried = Some((Arc::clone(&font.info), marks));
+    }
+
+    /// The marks for the font to carry: the ones made here, newest first while there is room, and the ones it has.
+    /// `None` when no pair of it was marked since it opened.
+    pub fn note(&self, doc: &DocState) -> Option<Value> {
+        if !self.used.contains(&doc.id) {
+            return None;
+        }
+        let marks = self.marks(&doc.title)?;
+        let mut mine: Vec<_> = marks.pairs.iter().collect();
+        mine.sort_by(|a, b| b.1.1.cmp(&a.1.1).then_with(|| a.0.cmp(b.0)));
+        let mut theirs: Vec<(String, u32)> = carried(&doc.font).into_iter().filter(|(pair, _)| !marks.pairs.contains_key(pair)).collect();
+        theirs.sort();
+        let all = mine.into_iter().map(|(pair, (values, _))| (pair.as_str(), *values)).chain(theirs.iter().map(|(p, v)| (p.as_str(), *v)));
+        let (mut kept, mut bytes) = (Vec::new(), 0usize);
+        for (pair, values) in all.take(MAX_PAIRS) {
+            let line = format!("{values:x}\t{pair}\n");
+            // Tabs, line ends and what else JSON escapes take more than a byte.
+            bytes = bytes.saturating_add(line.len() + 3 + 5 * pair.matches(['"', '\\']).count());
+            if bytes > MAX_NOTE {
+                break;
+            }
+            kept.push((pair, line));
+        }
+        // By name, so that looking at the same pairs again gives the very same note.
+        kept.sort();
+        Some(Value::String(kept.into_iter().map(|(_, line)| line).collect()))
     }
 
     pub fn mark(&mut self, view: &View, pair: &Pair) {
@@ -72,6 +141,7 @@ impl Seen {
             return;
         }
         self.clock += 1;
+        self.used.insert(view.doc.id);
         let at = self.fonts.iter().position(|m| m.font == *title);
         let mut marks = at.map_or_else(|| Marks { font: title.clone(), ..Marks::default() }, |at| self.fonts.remove(at));
         if marks.pairs.len() < MAX_PAIRS || marks.pairs.contains_key(&key(pair)) {
@@ -118,9 +188,8 @@ impl Seen {
             };
             // The newest stands first in the text.
             for line in lines.drain(..).rev() {
-                let Some((values, pair)) = line.split_once('\t') else { continue };
-                let Ok(values) = u32::from_str_radix(values, 16) else { continue };
-                if pair.contains('\t') && marks.pairs.len() < MAX_PAIRS {
+                let Some((values, pair)) = mark_of(line) else { continue };
+                if marks.pairs.len() < MAX_PAIRS {
                     *clock += 1;
                     marks.pairs.insert(pair.to_string(), (values, *clock));
                 }

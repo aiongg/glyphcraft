@@ -37,20 +37,28 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str, key: &str, on: Option<bo
     hint(response, name, &key)
 }
 
-/// A shortcut written `Ctrl Shift Z` as this system writes it: `⇧⌘Z` on a Mac.
+/// The modifiers of a shortcut as it is written here, with the sign and the word a Mac has for each, in its order.
+const MAC_KEYS: [(&str, char, &str); 3] = [("Alt", '\u{2325}', "Option"), ("Shift", '\u{21e7}', "Shift"), ("Ctrl", '\u{2318}', "Cmd")];
+
+/// A shortcut written `Ctrl Shift Z` as this system writes it: `⇧⌘Z` on a Mac, or `Shift Cmd Z` there when the font of
+/// the window lacks a sign.
 pub fn shortcut(ctx: &egui::Context, keys: &str) -> String {
     if ctx.os() != egui::os::OperatingSystem::Mac {
         return keys.to_string();
     }
-    let has = |word: &str| keys.split(' ').any(|k| k == word);
-    let mut out = String::new();
-    for (word, sign) in [("Alt", '\u{2325}'), ("Shift", '\u{21e7}'), ("Ctrl", '\u{2318}')] {
-        if has(word) {
-            out.push(sign);
-        }
+    let font = font(size::CAPTION);
+    let signs = ctx.fonts_mut(|f| MAC_KEYS.iter().all(|(_, sign, _)| f.has_glyph(&font, *sign)));
+    mac_shortcut(keys, signs)
+}
+
+fn mac_shortcut(keys: &str, signs: bool) -> String {
+    let held = MAC_KEYS.iter().filter(|(word, _, _)| keys.split(' ').any(|k| k == *word));
+    let rest = keys.split(' ').filter(|k| MAC_KEYS.iter().all(|(word, _, _)| word != k));
+    if signs {
+        held.map(|(_, sign, _)| *sign).chain(rest.flat_map(str::chars)).collect()
+    } else {
+        held.map(|(_, _, word)| *word).chain(rest).collect::<Vec<_>>().join(" ")
     }
-    out.extend(keys.split(' ').filter(|k| !["Alt", "Shift", "Ctrl"].contains(k)));
-    out
 }
 
 /// The accent around what holds the keyboard.
@@ -269,4 +277,16 @@ pub fn key_hint(ui: &mut Ui, hint: &Hint) {
     ui.painter().galley(Align2::CENTER_CENTER.anchor_size(at.center(), keys.size()).min, keys, look.quiet);
     let words = Align2::LEFT_CENTER.anchor_size(pos2(at.right() + 6.0, rect.center().y), does.size()).min;
     ui.painter().galley(words, does, look.quiet);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mac_shortcut;
+
+    #[test]
+    fn a_mac_writes_signs_or_words() {
+        assert_eq!(mac_shortcut("Ctrl Shift Z", true), "\u{21e7}\u{2318}Z");
+        assert_eq!(mac_shortcut("Ctrl Shift Z", false), "Shift Cmd Z");
+        assert_eq!(mac_shortcut("\\", false), "\\");
+    }
 }

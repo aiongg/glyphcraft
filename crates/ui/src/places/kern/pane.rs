@@ -7,8 +7,9 @@ use craft::ui::runtime::env::Env;
 use egui::{Align2, Rect, Ui, pos2, vec2};
 
 use super::near::Kin;
+use super::reading::{reads, to_left};
 use super::values::{self, Pair};
-use super::{Kern, KernWords, Mode, fill, right_to_left, show, signed};
+use super::{Kern, KernWords, Mode, call, fill, show, signed};
 use crate::places::kit::{self, Chip, lay, number, press_on, say};
 use crate::places::shared::line::{Line, Side, Stage};
 use crate::places::tokens::{Look, bold, font, gap, size};
@@ -24,7 +25,7 @@ const FAR: f32 = 84.0;
 
 impl Kern {
     pub(super) fn pane(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        let Some(pair) = self.pair.clone().filter(|p| !right_to_left(&cx.view, p)) else { return };
+        let Some(pair) = self.pair.clone().filter(|p| reads(&cx.view, p).is_some()) else { return };
         let words = Env::of(ui).words::<KernWords>();
         let kin = self.kin(cx, &pair);
         let mut picked: Option<Pair> = None;
@@ -49,7 +50,9 @@ impl Kern {
             ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), look.rule());
         }
         cx.section(ui, "applies", words.applies.as_str(), None, false, |ui, cx| {
-            for side in [Side::Left, Side::Right] {
+            // The letter read first comes first.
+            let sides = if to_left(&cx.view, &pair) { [Side::Right, Side::Left] } else { [Side::Left, Side::Right] };
+            for side in sides {
                 if let Some(other) = self.who(ui, cx, &pair, side, &words) {
                     picked = Some(other);
                 }
@@ -78,7 +81,7 @@ impl Kern {
         let own = Arc::clone(values::letter(pair, side));
         let many = members.len() > 1;
         if many {
-            let text = fill(words.only.as_str(), "letter", &cx.view.doc.show(&own));
+            let text = fill(words.only.as_str(), "letter", &call(&cx.view, &own));
             if only_button(ui, &text, if side == Side::Left { "Q" } else { "E" }, words.only_tip.as_str(), alone) {
                 self.toggle_only(side, cx, words);
             }
@@ -103,7 +106,7 @@ impl Kern {
             }
         });
         ui.add_space(gap::XS);
-        let group = fill(words.open_group.as_str(), "letter", &cx.view.doc.show(&own));
+        let group = fill(words.open_group.as_str(), "letter", &call(&cx.view, &own));
         if ui.push_id(name, |ui| kit::button(ui, &group, false, true).clicked()).inner {
             self.open_group(side, &own, cx);
         }
@@ -115,7 +118,7 @@ impl Kern {
 /// The closest or the farthest pair, large. Returns whether it was pressed.
 fn extreme(ui: &mut Ui, cx: &PlaceCx<'_>, rect: Rect, kin: &Kin, title: &str, words: &KernWords) -> bool {
     let look = Look::of(ui);
-    let touch = kin.gap <= 0.0;
+    let touch = kin.touch;
     let text = if touch { words.touching.as_str().to_string() } else { fill(words.apart.as_str(), "units", &number(kin.gap.round())) };
     let name = format!("{title} {} {text}", show(&cx.view, &kin.pair));
     let response = press_on(ui, rect, ui.scope_id().with(("extreme", title)), &name, true, false);
