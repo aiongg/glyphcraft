@@ -154,4 +154,15 @@ pub(super) const CHECKS: &[CheckSpec] = &[
         run: Runner::Glyph(m::negative_advance),
         ..BINARY
     },
+    CheckSpec {
+        id: "check.metrics.zeroAdvance",
+        label: "Width of 0 in a master",
+        description: "A glyph has a width of 0 in one master or intermediate layer and more in another. Non-spacing marks, which are exported without a width, are left out.",
+        scope: Glyph,
+        profile: Outlines,
+        codes: &["zero-width"],
+        preconditions: &[SourceData],
+        run: Runner::Glyph(m::zero_advance),
+        ..BINARY
+    },
 ];
