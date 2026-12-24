@@ -139,7 +139,7 @@ kind = "engine"
 params = "{familyName?: string}"
 area = "import-export"
 milestone = "M1"
-summary = "Creates a new untitled document that contains the basic ASCII glyphs, without asking anything."
+summary = "Creates a new untitled document that contains the basic ASCII glyphs, without asking anything. Its space also has the code of the no-break space."
 ref = "Create"
 status = "handbook"
 

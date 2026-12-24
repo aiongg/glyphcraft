@@ -240,7 +240,8 @@ pub fn look(session: &mut Session, desk: &Desk, scope: &Scope, memory: Option<Au
     let kept = session.execute("file.exportSettings", &json!({ "tab": "otf" })).unwrap_or_default();
     let overlaps_stay = kept.pointer("/settings/removeOverlap").and_then(Value::as_bool) == Some(false);
     let empty: Arc<[Arc<str>]> = letters::empty(session).into();
-    let kinds = kinds(report.get("results"), &checks(&listed), overlaps_stay, &empty.iter().cloned().collect());
+    let none = empty.iter().cloned().collect();
+    let kinds = kinds(report.get("results"), &checks(&listed), overlaps_stay, &none, letters::drawn(session));
     Ok(Found { kinds, empty, unmade: unmade(&report), memory })
 }
 
@@ -495,8 +496,14 @@ fn once(items: Vec<Item>) -> impl Iterator<Item = Item> {
 
 /// The results of a run by the check that made them, the worst first. A letter whose drawings don't match from weight to
 /// weight counts once in its kind, not once for each point. Of the letters `empty`, which have no drawing, only what stops
-/// a file counts: the rest says the same again.
-pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, overlaps_stay: bool, empty: &HashSet<Arc<str>>) -> Vec<Arc<Kind>> {
+/// a file counts: the rest says the same again. `drawn`: how many letters have one.
+pub fn kinds(
+    results: Option<&Value>,
+    checks: &HashMap<String, Check>,
+    overlaps_stay: bool,
+    empty: &HashSet<Arc<str>>,
+    drawn: usize,
+) -> Vec<Arc<Kind>> {
     let mut out: BTreeMap<KindKey, Kind> = BTreeMap::new();
     // Where a letter stands in its kind.
     let mut at: HashMap<(KindKey, Arc<str>, Option<Arc<str>>, bool), usize> = HashMap::new();
@@ -511,7 +518,7 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, overlaps_
             (None, None) => About::Font,
         };
         let known = checks.get(&item.check);
-        let grade = Grade::of(&item.check, item.severity == Severity::Fail, overlaps_stay);
+        let Some(grade) = Grade::of_result(&item.raw, drawn, overlaps_stay) else { continue };
         let blank = match &glyph {
             Some(name) => empty.contains(name),
             None => !empty.is_empty() && too_many(&item) && EMPTY_LETTERS.contains(&item.check.as_str()),
@@ -644,7 +651,7 @@ mod tests {
             {"id": "r6", "check": "c", "severity": "fail", "message": "line", "location": {"glyph": "", "layer": ""}, "ignored": false},
             {"id": "r7", "check": "d", "severity": "info", "code": "too-many-results", "message": "many", "location": {}, "data": {"count": 340.0}},
         ]);
-        let kinds = kinds(Some(&results), &checks, false, &HashSet::new());
+        let kinds = kinds(Some(&results), &checks, false, &HashSet::new(), 90);
         let of = |repair: Repair| kinds.iter().find(|k| k.repair == repair).unwrap();
         assert_eq!(kinds[0].worst, Severity::Fail);
         let drawing = of(Repair::Drawing);
@@ -660,7 +667,7 @@ mod tests {
         let checks = HashMap::from([("check.variations.nodeTypeMismatch".to_string(), check("variations"))]);
         let result = |id: usize, glyph: &str| json!({"id": format!("r{id}"), "check": "check.variations.nodeTypeMismatch", "severity": "fail", "message": "a point", "location": {"glyph": glyph}});
         let results = json!([result(1, "j"), result(2, "j"), result(3, "j"), result(4, "thorn")]);
-        let kinds = kinds(Some(&results), &checks, false, &HashSet::new());
+        let kinds = kinds(Some(&results), &checks, false, &HashSet::new(), 90);
         assert_eq!((kinds.len(), kinds[0].count, kinds[0].grade), (1, 2, Grade::Stop));
         assert_eq!(kinds[0].letters.iter().map(|l| (&*l.name, l.count)).collect::<Vec<_>>(), [("j", 1), ("thorn", 1)]);
     }
@@ -680,7 +687,7 @@ mod tests {
             many,
         ]);
         let empty = HashSet::from([Arc::from("p")]);
-        let kinds = kinds(Some(&results), &HashMap::new(), false, &empty);
+        let kinds = kinds(Some(&results), &HashMap::new(), false, &empty, 90);
         let left: Vec<(&str, &str)> = kinds.iter().map(|k| (k.check.as_str(), &*k.letters[0].name)).collect();
         assert_eq!(left, [("check.metrics.negativeAdvance", "p"), ("check.outlines.contourCount", "n")]);
         assert_eq!(faults(&kinds), 2);
@@ -767,13 +774,85 @@ mod tests {
         assert!(all(&mut s, &scopes).iter().all(|kind| kind.check != "check.metrics.whitespaceWidths" || !kind.fault()));
     }
 
+    /// The first letter of a color font may not have a drawing, which no repair can change; the other two can be repaired.
+    #[test]
+    fn a_kind_has_a_button_only_when_a_trial_repaired_something() {
+        use glyphcraft_model::{Layer, PaletteEntry, Shape};
+        let checks = ["check.outlines.openPath", "check.glyphset.whitespaceGlyphs", "check.color.emptyGlyphOneForColrV0"];
+        let mut s = Session::new();
+        s.execute("file.newFromGlyphSets", &json!({"text": "A B n"})).unwrap();
+        for name in ["A", "B", "n"] {
+            s.execute("path.addRectangle", &json!({"glyph": name, "x": 60, "y": 0, "width": 400, "height": 500})).unwrap();
+        }
+        s.execute("colorPalette.addColor", &json!({"color": "#FF0000"})).unwrap();
+        s.edit("a color and an open line", |font| {
+            let mut b = font.glyph_mut("B")?;
+            let mut color: Layer = b.layers[0].clone();
+            color.id = "red".into();
+            color.info.attrs.color_palette = Some(PaletteEntry::Index(0));
+            b.layers.push(color);
+            drop(b);
+            if let Some(Shape::Path(path)) = font.glyph_mut("n")?.layers[0].shapes.first_mut() {
+                path.closed = false;
+            }
+            Ok(())
+        })
+        .unwrap();
+        let scopes = [Scope::Source, Scope::Files];
+        let count =
+            |kinds: &[Arc<Kind>], check: &str| kinds.iter().filter(|kind| kind.check == check && kind.fault()).map(|kind| kind.count).sum::<usize>();
+        let kinds = all(&mut s, &scopes);
+        let rows = kinds.iter().filter(|kind| checks.contains(&kind.check.as_str()) && kind.fixable > 0);
+        let rows: Vec<_> = rows.map(|kind| (Arc::clone(kind), (0..kind.letters.len()).collect())).collect();
+        let mut copy = s.detached().unwrap().session();
+        let alone = try_alone(&mut copy, &Desk::alone(), &rows).unwrap();
+        for (check, works) in checks.into_iter().zip([true, true, false]) {
+            let before = count(&kinds, check);
+            assert!(before > 0, "{check} is not there");
+            let tried = alone.iter().find(|alone| alone.kind.0 == check).unwrap();
+            assert_eq!(tried.font.is_some(), works, "{check}: {}", tried.call);
+            // The font of the trial is what a press gives.
+            let Some(font) = &tried.font else { continue };
+            let mut after = s.detached().unwrap().session();
+            after
+                .edit("the trial", |f| {
+                    *f = Font::clone(font);
+                    Ok(())
+                })
+                .unwrap();
+            assert!(count(&all(&mut after, &scopes), check) < before, "{check}");
+        }
+    }
+
+    /// Whoever draws the first letters of a new font did nothing wrong yet.
+    #[test]
+    fn a_new_font_has_no_faults_of_its_own() {
+        let figures = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+        let new = json!({"command": "file.new", "params": {}});
+        let sets = json!({"command": "file.newFromGlyphSets", "params": {"scripts": [{"script": "latin"}]}});
+        for (from, drawn) in [(&new, &["o"][..]), (&new, &["n", "o", "h", "H"][..]), (&new, &figures[..]), (&sets, &["n", "o", "y"][..])] {
+            let mut s = Session::new();
+            s.execute(from["command"].as_str().unwrap(), &from["params"]).unwrap();
+            if drawn.len() == figures.len() {
+                s.execute("glyph.addGlyphs", &json!({"text": figures.join(" ")})).unwrap();
+            }
+            for name in drawn {
+                let low = if *name == "y" { -190 } else { 0 };
+                s.execute("path.addRectangle", &json!({"glyph": name, "x": 60, "y": low, "width": 400, "height": 500})).unwrap();
+            }
+            let kinds = all(&mut s, &[Scope::Source, Scope::Files]);
+            let faults: Vec<_> = kinds.iter().filter(|kind| kind.fault()).map(|kind| (&kind.check, &kind.said, &kind.letters)).collect();
+            assert!(faults.is_empty(), "{from} with {drawn:?}: {faults:?}");
+        }
+    }
+
     /// An open line is one fault, though the check of the weights stumbles over it too, and also when it is ignored.
     #[test]
     fn what_two_checks_say_of_a_letter_stands_once() {
         let result = |check: &str, glyph: &str, ignored: bool| json!({"id": format!("{check} {glyph}"), "check": check, "severity": "fail", "message": "open", "location": {"glyph": glyph}, "ignored": ignored});
         let (one, again) = ("check.outlines.openPath", "check.variations.openPathInMaster");
         let results = json!([result(again, "n", false), result(one, "n", true), result(again, "o", false)]);
-        let kinds = kinds(Some(&results), &HashMap::new(), false, &HashSet::new());
+        let kinds = kinds(Some(&results), &HashMap::new(), false, &HashSet::new(), 90);
         let of = |check: &str| kinds.iter().find(|kind| kind.check == check).map(|kind| (kind.count, kind.ignored));
         assert_eq!((of(one), of(again)), (Some((0, 1)), Some((1, 0))));
     }

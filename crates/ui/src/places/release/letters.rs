@@ -102,6 +102,11 @@ pub fn empty(session: &Session) -> Vec<Arc<str>> {
     blank.map(|g| Arc::from(g.name.as_str())).collect()
 }
 
+/// How many letters and signs of the files have a drawing.
+pub fn drawn(session: &Session) -> usize {
+    session.font().map_or(0, |font| font.glyphs.iter().filter(|g| g.export && !g.unicodes.is_empty() && is_drawn(g)).count())
+}
+
 /// Whether the path of `entry` begins with `first`.
 fn leads(entry: &Value, first: &str) -> bool {
     entry.get("path").and_then(|p| p.get(0)).and_then(Value::as_str) == Some(first)
