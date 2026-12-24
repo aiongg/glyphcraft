@@ -287,7 +287,8 @@ variables `GLYPHCRAFT_AUTOMATION_READ_ROOT` and `GLYPHCRAFT_AUTOMATION_WRITE_ROO
 file access is unrestricted. Reads and writes are separate. While a root is in force, every file
 a command names, every implicit place (export folders, packages, snippet folders, screenshots)
 and every linked file is checked against it, and a linked file outside the read root reads as
-missing. `docs/mcp.md` has the details.
+missing. In the desktop app the roots do not yet guard against everything a request can click in the
+window; `docs/control-protocol.md` lists what is open. `docs/mcp.md` has the details.
 
 **Hardening.** Fix passes bounded the work done on hostile input in the EPS, SFD, UFO 1 and PFM
 readers, features previews, macros, outline matching, intersections and stem filters; name-table

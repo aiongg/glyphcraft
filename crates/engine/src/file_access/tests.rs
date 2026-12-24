@@ -129,7 +129,10 @@ fn scopes_nest_and_are_restored() {
         let o = outside.clone();
         let there = std::thread::spawn(move || check_read(&o).is_ok()).join().unwrap();
         assert!(there, "another thread is not confined");
+        assert_eq!(exactly(None, || check_read(&outside)), Ok(()), "work kept without roots runs without them");
+        assert!(check_read(&outside).is_err(), "confined again after it");
     });
+    assert!(exactly(Some(&roots), || check_read(&outside)).is_err());
     assert_eq!(check_read(&outside), Ok(()), "restored after confine");
     let r = std::panic::catch_unwind(|| confine(Some(&roots), || panic!("boom")));
     assert!(r.is_err());
