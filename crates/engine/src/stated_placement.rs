@@ -31,20 +31,15 @@ const ROUNDING: f64 = 0.5;
 const SAME_SCALE: f64 = 1e-3;
 
 /// `font`, just read from a UFO, a designspace or a compiled font, with alignment turned off on the
-/// layers it would change; with `off` (the user setting Disable Automatic Alignment for Imported
-/// Files) by the font's own option instead. Other formats state their alignment, and a font whose
-/// own option is on has none. Also returns how many glyphs have such a layer.
+/// layers it would change. With `off` (the user setting Disable Automatic Alignment for Imported
+/// Files) the font's own option is switched on too, unless the file states it. Other formats state
+/// their alignment, and a font whose own option is on has none. Also returns how many glyphs have
+/// such a layer.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) fn keep(off: bool, mut font: Font) -> (Font, usize) {
     let ufo = is_ufo_family(font.source.format);
-    if !(ufo || font.source.format == SourceFormat::Binary) || font.info.settings.disables_automatic_alignment == Some(true) {
-        return (font, 0);
-    }
-    if off {
-        Arc::make_mut(&mut font.info).settings.disables_automatic_alignment = Some(true);
-        if ufo {
-            Arc::make_mut(&mut font.extra).insert(Family::Ufo, SWITCHED_OFF, Value::Bool(true));
-        }
+    let stated = font.info.settings.disables_automatic_alignment;
+    if !(ufo || font.source.format == SourceFormat::Binary) || stated == Some(true) {
         return (font, 0);
     }
     let mut cache = AnchorCache::new();
@@ -62,6 +57,14 @@ pub(crate) fn keep(off: bool, mut font: Font) -> (Font, usize) {
             if let Some(l) = g.layers.get_mut(k) {
                 turn_off(l, ufo);
             }
+        }
+    }
+    // After the layers: with the option on, nothing is aligned that they could be compared with.
+    // They keep their places when the user switches it off.
+    if off && stated.is_none() {
+        Arc::make_mut(&mut font.info).settings.disables_automatic_alignment = Some(true);
+        if ufo {
+            Arc::make_mut(&mut font.extra).insert(Family::Ufo, SWITCHED_OFF, Value::Bool(true));
         }
     }
     (font, count)
@@ -114,12 +117,13 @@ fn turn_off(layer: &mut Layer, note: bool) {
     }
 }
 
-/// A checksum of the layer's width and of what its components show and where.
+/// A checksum of the layer's width and of where its components are. Their glyphs are not in it: a
+/// renamed base moves nothing.
 fn placement(layer: &Layer) -> String {
     let mut parts = vec![format!("{:?}", layer.width)];
     for (i, s) in layer.shapes.iter().enumerate() {
         if let Shape::Component(c) = s {
-            parts.push(format!("{i} {:?} {}", c.affine().as_coeffs(), c.glyph));
+            parts.push(format!("{i} {:?}", c.affine().as_coeffs()));
         }
     }
     glyph_set_checksum(&parts)
@@ -169,4 +173,25 @@ pub(crate) fn option_chosen(font: &mut Font) {
     if font.extra.get(Family::Ufo, SWITCHED_OFF).is_some() {
         Arc::make_mut(&mut font.extra).remove(Family::Ufo, SWITCHED_OFF);
     }
+}
+
+/// The alignment of `layer`'s components is now the user's own choice, which a save writes.
+pub(crate) fn alignment_chosen(layer: &mut Layer) {
+    layer.extra.remove(Family::Ufo, PLACED);
+}
+
+/// `font` as it compares with another reading of its file: as its UFO states it ([`as_stated`]),
+/// without the notes, which hold only for the placement they were made of.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) fn comparable(font: &Font) -> Font {
+    let mut out = as_stated(font).unwrap_or_else(|| font.clone());
+    option_chosen(&mut out);
+    let noted = |g: &Glyph| g.layers.iter().any(|l| l.extra.get(Family::Ufo, PLACED).is_some());
+    let glyphs: Vec<usize> = out.glyphs.as_arcs().iter().enumerate().filter(|(_, g)| noted(g)).map(|(i, _)| i).collect();
+    for i in glyphs {
+        if let Some(mut g) = out.glyphs.get_mut_at(i) {
+            g.layers.iter_mut().for_each(alignment_chosen);
+        }
+    }
+    out
 }
