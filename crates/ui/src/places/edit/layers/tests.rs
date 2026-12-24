@@ -1,6 +1,7 @@
 //! The Layers panel, driven the way a person does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+use glyphcraft_engine::imagery::{Rgba8, to_png};
 use serde_json::json;
 
 use super::Layers;
@@ -79,6 +80,28 @@ fn letters_typed_behind_change_nothing_in_the_font_and_are_kept() {
     // They stay when one goes to the next letter.
     go(&mut t, json!({"place": "edit", "glyph": "o"}));
     assert!(named(&mut t, "h") > listed);
+}
+
+#[test]
+fn a_lost_picture_is_said_only_at_its_own_letter() {
+    let mut t = at_n();
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-lost-picture-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let bytes = to_png(&Rgba8 { width: 4, height: 4, pixels: vec![0xff; 64] }).unwrap();
+    for name in ["n", "o"] {
+        let file = dir.join(format!("{name}.png"));
+        std::fs::write(&file, &bytes).unwrap();
+        let params = json!({"files": [file.to_string_lossy()], "glyphs": [name]});
+        t.ok("engine.execute", json!({"command": "glyph.addImage", "params": params}));
+    }
+    std::fs::remove_file(dir.join("n.png")).unwrap();
+    // The drawings of both letters have the same layer id, and the font stays as it is between them.
+    for (letter, lost) in [("o", 0), ("n", 1), ("o", 0)] {
+        go(&mut t, json!({"place": "edit", "glyph": letter}));
+        assert_eq!(named(&mut t, "File missing: File missing"), lost, "{letter}");
+        assert_eq!(named(&mut t, "Trace to outlines"), 1 - lost, "{letter}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
