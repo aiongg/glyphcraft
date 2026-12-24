@@ -177,7 +177,7 @@ impl Make {
             return true;
         }
         if let Some(want) = &want {
-            self.lines(setting, want, hand, vocabulary, canvas, cx);
+            self.lines(setting, want, hand, vocabulary, canvas, cx, words);
             if keep || (enter && !matches!(state, State::Refused(_))) {
                 cx.ask(KEPT, want.command, want.params.clone());
             }
@@ -373,7 +373,17 @@ impl Make {
 
     /// The two lines on the canvas: offered when the letters or the feature are others than before, and the second one
     /// shaped with the rule while it is not in the font.
-    fn lines(&mut self, setting: &Setting, want: &Want, hand: &Hand, vocabulary: &mut Words, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+    #[allow(clippy::too_many_arguments)]
+    fn lines(
+        &mut self,
+        setting: &Setting,
+        want: &Want,
+        hand: &Hand,
+        vocabulary: &mut Words,
+        canvas: &mut Canvas,
+        cx: &mut PlaceCx<'_>,
+        words: &EditFeaturesWords,
+    ) {
         let doc = Rc::clone(&cx.view.doc);
         let sample = self.draft.sample(&doc);
         let line = if sample.is_empty() || !sample.contains(' ') {
@@ -390,7 +400,8 @@ impl Make {
         let now = (line, self.tag.clone());
         if self.offered.as_ref() != Some(&now) {
             let text = twice(canvas, cx, hand, now.0.clone(), &self.tag);
-            canvas.offer(Offer { by: BY, name: effects::name(&self.tag).to_string(), text, hold: None }, cx);
+            let name = fill(words.compare.as_str(), "feature", effects::name(&self.tag));
+            canvas.offer(Offer { by: BY, name, text, hold: None }, cx);
             self.offered = Some(now);
         }
         let strip = canvas.stack.strip().filter(|offer| offer.by == BY).map(|offer| offer.text.id);
