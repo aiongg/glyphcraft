@@ -239,6 +239,9 @@ impl Glyphs {
         let row = Line { before: Before::Plus, words: more.as_str(), end: String::new(), on: false, part: None };
         let add = line(ui, cx, "all languages", &row).clicked();
         if let Some(set) = go {
+            if let Set::Language(key) = &set {
+                cx.languages.used(key);
+            }
             self.show_set(set, ui);
         } else if add {
             self.adding = Some(super::add::Adding::default());

@@ -22,6 +22,7 @@ use crate::places::PlaceCx;
 use crate::places::kit::{self, Icon, lay_line, press, say};
 use crate::places::proof::set::Setting;
 use crate::places::shared::doc::Doc;
+use crate::places::shared::language_list::Listing;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, bold, font, gap, size};
 
@@ -453,7 +454,7 @@ impl Rules {
             if can_look && kit::button(ui, words.beside.as_str(), false, true).clicked() {
                 act = Some(Act::Turn(draft.what, true));
             }
-            act = self.pick_language(ui, draft, words).or(act.take());
+            act = self.pick_language(ui, draft, &cx.language_list(), words).or(act.take());
             if refused.is_none() {
                 let room = ui.available_rect_before_wrap();
                 lay_line(ui, room.left_center(), &says.0, font(size::TEXT), says.1, room.width());
@@ -475,7 +476,8 @@ impl Rules {
     }
 
     /// For which language the rule is: one that the font names, else every one. A rule that is changed keeps its own.
-    fn pick_language(&self, ui: &mut Ui, draft: &Draft, words: &RuleWords) -> Option<Act> {
+    /// Whole scripts stand first, then the languages as in every list of them: the usual ones, then the rest by name.
+    fn pick_language(&self, ui: &mut Ui, draft: &Draft, order: &Listing, words: &RuleWords) -> Option<Act> {
         let look = Look::of(ui);
         let list = &self.languages.list;
         if draft.change.is_some() {
@@ -489,10 +491,15 @@ impl Rules {
         if list.is_empty() {
             return None;
         }
-        let mut named: Vec<(String, language::Language)> = list.iter().take(MOST).map(|l| (language::name(words, l, list), l.clone())).collect();
+        let place = |(_, tag): &language::Language| {
+            let usual = glyphcraft_engine::language_name(tag).and_then(|name| order.usual_name(name));
+            (!tag.is_empty(), usual.is_none(), usual)
+        };
+        let named = list.iter().take(MOST).map(|l| (place(l), language::name(words, l, list), l.clone()));
+        let mut named: Vec<((bool, bool, Option<usize>), String, language::Language)> = named.collect();
         named.sort();
         let mut choices = vec![Choice::new(None, words.everywhere.as_str().to_string())];
-        choices.extend(named.into_iter().map(|(name, language)| Choice::new(Some(language), name)));
+        choices.extend(named.into_iter().map(|(_, name, language)| Choice::new(Some(language), name)));
         let width = ui.available_width().min(200.0);
         kit::pick(ui, words.language.as_str(), &draft.language, &choices, width).map(Act::Language)
     }

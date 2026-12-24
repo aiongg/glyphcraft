@@ -13,6 +13,7 @@ use super::data::{Cover, MAX_WISHES, Wish};
 use super::{Glyphs, GlyphsWords, fill};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, press_on, say};
+use crate::places::shared::language_list::{Finder, Listing, Row};
 use crate::places::shared::languages::MAX_FOLLOWED;
 use crate::places::tokens::{Look, bold, font, gap, size};
 
@@ -41,6 +42,8 @@ pub struct Adding {
     begun: bool,
     /// The language one chose, by its key.
     language: Option<String>,
+    /// The rows of the languages.
+    rows: Finder,
     asked: Option<Asked>,
     /// The letters the font lacks, and how many of those asked for it has.
     lacks: Rc<Vec<Rc<Wish>>>,
@@ -65,13 +68,13 @@ fn is_letters(text: &str) -> bool {
 }
 
 impl Adding {
-    /// The languages `text` names; all of them while nothing is typed.
-    fn named(&self, every: &[Cover]) -> Vec<usize> {
-        let text = self.text.trim().to_lowercase();
-        if is_letters(self.text.trim()) {
-            return Vec::new();
+    /// The languages `text` names, those beside letters that may be a name too; the whole list while nothing is typed.
+    fn named(&mut self, list: &Arc<Listing>) -> Arc<Vec<Row>> {
+        let text = self.text.trim();
+        if is_letters(text) && !list.names(text) {
+            return Arc::default();
         }
-        every.iter().enumerate().filter(|(_, c)| text.is_empty() || c.name.to_lowercase().contains(&text)).map(|(i, _)| i).collect()
+        self.rows.rows(list, text, self.language.as_deref(), None)
     }
 
     fn wanted(&self) -> impl Iterator<Item = &Rc<Wish>> {
@@ -84,6 +87,10 @@ impl Glyphs {
         let Some(mut adding) = self.adding.take() else { return };
         let look = Look::of(ui);
         let whole = ui.max_rect();
+        if adding.asked.is_none() {
+            cx.languages.renew();
+        }
+        let listing = cx.language_list();
         let every = self.known.languages(cx);
         let list = Rect::from_min_max(whole.min, pos2((whole.left() + LIST).min(whole.center().x), whole.bottom()));
         let page = Rect::from_min_max(pos2(list.right(), whole.top()), whole.max);
@@ -98,11 +105,15 @@ impl Glyphs {
         if typed.entered.is_some() {
             adding.language = None;
         }
-        let named = adding.named(&every);
-        self.language_list(ui, list.with_min_y(field.bottom() + gap::S), &mut adding, &every, &named);
+        let named = adding.named(&listing);
+        if let Some(key) = language_list(ui, list.with_min_y(field.bottom() + gap::S), &mut adding, &every, &named) {
+            cx.languages.used(&key);
+            adding.language = Some(key);
+        }
         ui.painter().vline(list.right() - 0.5, list.y_range(), look.rule());
 
-        self.look_up(&mut adding, &every, named.is_empty(), cx);
+        let letters = named.is_empty() || is_letters(adding.text.trim());
+        self.look_up(&mut adding, &every, letters, cx);
         kit::part(ui, letters, "lacking", egui::Layout::top_down(egui::Align::Min), |ui| lacking(ui, &mut adding, words));
 
         let wanted: Vec<Arc<str>> = adding.wanted().map(|w| Arc::clone(&w.name)).collect();
@@ -151,26 +162,6 @@ impl Glyphs {
             list.push(key.to_string());
         }
         cx.languages.choose(list);
-    }
-
-    fn language_list(&self, ui: &mut Ui, rect: Rect, adding: &mut Adding, every: &[Cover], named: &[usize]) {
-        let words = Env::of(ui).words::<GlyphsWords>();
-        kit::part(ui, rect, "languages", egui::Layout::top_down(egui::Align::Min), |ui| {
-            kit::bare_scroll(ui);
-            ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, size::row(ROW), named.len(), |ui, range| {
-                for cover in named.get(range).unwrap_or_default().iter().filter_map(|i| every.get(*i)) {
-                    let end = match cover.lack.len() {
-                        0 => cover.all.len().to_string(),
-                        lack => fill(words.lack_count.as_str(), "count", &lack.to_string()),
-                    };
-                    let on = adding.language.as_ref() == Some(&cover.key);
-                    let row = ui.push_id(&cover.key, |ui| crate::places::inset(ui, gap::S, |ui| kit::row(ui, None, &cover.name, &end, on)));
-                    if row.inner.clicked() {
-                        adding.language = Some(cover.key.clone());
-                    }
-                }
-            });
-        });
     }
 
     /// Finds the letters asked for that the font lacks, once per change of what is asked or of the font.
@@ -230,6 +221,38 @@ impl Glyphs {
         }
         has
     }
+}
+
+/// The list of languages, each with what the font lacks of it. Returns the key of the one pressed.
+fn language_list(ui: &mut Ui, rect: Rect, adding: &mut Adding, every: &[Cover], named: &[Row]) -> Option<String> {
+    let words = Env::of(ui).words::<GlyphsWords>();
+    let mut pressed = None;
+    kit::part(ui, rect, "languages", egui::Layout::top_down(egui::Align::Min), |ui| {
+        kit::bare_scroll(ui);
+        ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, ROW, named.len(), |ui, range| {
+            for row in named.get(range).unwrap_or_default() {
+                let at = match row {
+                    Row::Language(at) => at,
+                    Row::More(count) => {
+                        crate::places::inset(ui, gap::S, |ui| adding.rows.more(ui, *count));
+                        continue;
+                    }
+                    Row::LeftOut(_) => continue,
+                };
+                let Some(cover) = every.get(*at) else { continue };
+                let end = match cover.lack.len() {
+                    0 => cover.all.len().to_string(),
+                    lack => fill(words.lack_count.as_str(), "count", &lack.to_string()),
+                };
+                let on = adding.language.as_ref() == Some(&cover.key);
+                let row = ui.push_id(&cover.key, |ui| crate::places::inset(ui, gap::S, |ui| kit::row(ui, None, &cover.name, &end, on)));
+                if row.inner.clicked() {
+                    pressed = Some(cover.key.clone());
+                }
+            }
+        });
+    });
+    pressed
 }
 
 /// The letters the font lacks, those that can be made first. A press leaves one out.

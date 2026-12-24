@@ -366,6 +366,7 @@ impl Places {
         self.settle(app);
         let slot = if second { self.second.as_mut() } else { Some(&mut self.first) };
         let Some(slot) = slot else { return };
+        self.languages.renew();
         let from = slot.place;
         if def(place).is_none_or(|d| d.group != super::space::DEF.group) {
             self.back = None;
