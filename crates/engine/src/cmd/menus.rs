@@ -91,8 +91,8 @@ fn dynamic_rows(s: &mut Session, v: &Value) -> Result<Value> {
     }))
 }
 
-/// The arguments a macro or script gets from the targets: the edited glyph and its layer as one-item lists, or the selected
-/// glyphs alone, each once.
+/// The arguments a macro or script gets from the targets: the edited glyph as a one-item list, or the selected glyphs, each
+/// once, and the layer when it is the same for all.
 fn macro_targets(sets: &[Map<String, Value>]) -> Map<String, Value> {
     let mut out = Map::new();
     if let Some(one) = sets.first()
@@ -109,6 +109,12 @@ fn macro_targets(sets: &[Map<String, Value>]) -> Map<String, Value> {
     let glyphs: Vec<&str> = named.filter_map(Value::as_str).filter(|name| seen.insert(*name)).collect();
     if !glyphs.is_empty() {
         out.insert("glyphs".into(), json!(glyphs));
+        // Glyphs of several layers have no layer in common.
+        let mut layers: Vec<&Value> = sets.iter().filter_map(|set| set.get("layer")).collect();
+        layers.dedup();
+        if let [layer] = layers.as_slice() {
+            out.insert("layers".into(), json!([layer]));
+        }
     }
     out
 }
