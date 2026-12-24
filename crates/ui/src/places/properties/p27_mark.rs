@@ -12,7 +12,7 @@ use crate::places::kit::panel::{self, Button, HeadIcon, Kind, Number, Section, S
 use crate::places::marks::MarksWords;
 use crate::places::marks::cells;
 use crate::places::marks::edit::{self, Grab};
-use crate::places::marks::known::{Keeper, Known, compose_by, live};
+use crate::places::marks::known::{Keeper, Known, live};
 use crate::places::marks::ready::whole;
 use crate::places::shared::cell;
 use crate::places::shared::weights::Weight;
@@ -39,27 +39,24 @@ impl Form {
         let base = Arc::clone(&cx.focus.glyph);
         let Some(known) = self.keeper.get(cx, cx.app.session.interaction().is_some()) else { return };
         let Some(weight) = cx.view.weight().cloned() else { return };
-        let font = Arc::clone(&cx.view.doc.font);
-        let on = compose_by(&[Arc::clone(&base), Arc::clone(mark)], &|g| live(&font, &known.data, &weight, g))
-            .and_then(|puts| puts.into_iter().nth(1))
-            .and_then(|put| put.on);
-        // Without the anchor on the base glyph: the one the mark would sit at.
+        let on = known.compose(&weight, &[Arc::clone(&base), Arc::clone(mark)]).and_then(|puts| puts.into_iter().nth(1)).and_then(|put| put.on);
+        // Without the anchor on the base glyph: the one it is listed as lacking.
         let (at, by) = match on {
             Some(on) => (on.at, on.by),
-            None => match cells::sits_at(&known, mark).into_iter().next() {
-                Some(at) => {
-                    let by: Arc<str> = format!("_{at}").into();
-                    (at, by)
-                }
-                None => return,
-            },
+            None => {
+                let script = known.bound(mark).cloned();
+                let sits = cells::sits_at(&known, mark);
+                let lacks = sits.iter().find(|at| known.lacking(at, script.as_ref()).contains(&base));
+                let Some(at) = lacks.or_else(|| sits.first()).cloned() else { return };
+                let by: Arc<str> = format!("_{at}").into();
+                (at, by)
+            }
         };
-        let composed = composed(&known, cx, &base, mark);
-        let shown = composed.unwrap_or_else(|| Arc::clone(&base));
+        let shown = composed(&known, cx, &base, mark).unwrap_or_else(|| Arc::clone(&base));
         let (view, ink) = (&cx.view, cx.ink);
         let paint = |ui: &Ui, room: Rect| {
             let look = Look::of(ui);
-            cell::fitted(ui.painter(), &look, view, ink, &shown, (room, room.height() / view.em() as f32), look.ink);
+            cell::fitted(ui.painter(), look, view, ink, &shown, (room, room.height() / view.em() as f32), look.ink);
         };
         panel::what(ui, Kind::Paint(&paint), &shown, &at, Vec::new());
 
