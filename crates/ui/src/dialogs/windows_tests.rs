@@ -316,3 +316,64 @@ fn windows_come_back_where_they_were_left() {
         t.press(window, Key::Escape, Modifiers::NONE);
     }
 }
+
+/// The keys of `text`, each with what it types.
+fn typed(text: &str) -> Vec<Event> {
+    let one = |c: char| {
+        let key = Key::from_name(&c.to_ascii_uppercase().to_string()).unwrap();
+        let event = |pressed| Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers: Modifiers::NONE };
+        [event(true), Event::Text(c.into()), event(false)]
+    };
+    text.chars().flat_map(one).collect()
+}
+
+/// What is typed from the command that opens a window until the window has the keyboard is its field's, and nothing behind
+/// it takes a letter for a key. Font Info opens without the keyboard in a field: there it is dropped.
+#[test]
+fn what_is_typed_while_a_window_opens_goes_into_its_field() {
+    let mut wrong = Vec::new();
+    for (command, holds) in
+        [("dialog.actions", Some("pen")), ("glyph.addGlyphs", Some("pen")), ("glyph.addComponent", Some("pen")), ("font.info", None)]
+    {
+        for waits in [1, 40] {
+            let mut t = NativeApp::gated();
+            t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit", "glyph": "A"}}));
+            t.frames(4);
+            let steps = |t: &NativeApp| t.app.session.active().unwrap().history.undo.len();
+            let state = |t: &NativeApp| (steps(t), t.app.view.tool, t.app.places.as_ref().unwrap().first.place);
+            let before = state(&t);
+            let window = opened(&mut t, command, json!({}));
+            t.window_frame(ViewportId::ROOT, typed("pe"));
+            t.frames(waits);
+            t.window_frame(ViewportId::ROOT, typed("n"));
+            if state(&t) != before {
+                wrong.push(format!("{command}, {waits}: {before:?} became {:?}", state(&t)));
+            }
+            t.focus(window);
+            t.frames(20);
+            if state(&t) != before {
+                wrong.push(format!("{command}, {waits}, in the window: {before:?} became {:?}", state(&t)));
+            }
+            let field = t.window(window, |w| w.tree.as_ref().and_then(|tree| tree.value_of(tree.focused_key()).map(str::to_string)));
+            if holds.is_some() && field.as_deref() != holds {
+                wrong.push(format!("{command}, {waits}: the field holds {field:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Under X11 a tooltip in a window beside the font would take the keyboard, close, and open again without end.
+#[cfg(target_os = "linux")]
+#[test]
+fn tooltips_are_off_over_a_window_beside_the_font() {
+    let mut t = NativeApp::places();
+    let window = opened(&mut t, "dialog.actions", json!({"command": "filter.roundCorners"}));
+    t.ok("engine.execute", json!({"command": "dialog.actions", "params": {"add": true}}));
+    t.frames(4);
+    let step = middle(&t, window, "1. Round Corners");
+    for frame in 0..90 {
+        t.window_frame(window, vec![Event::PointerMoved(step + vec2((frame % 2) as f32, 0.0))]);
+        assert!(!t.app.tooltips.show, "after {frame} frames");
+    }
+}

@@ -284,7 +284,9 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   `own_keys` after its body (Escape, the key of the search), and shows nothing while `waits` says that the search is open.
   In a body, `ui.ctx()` is the dialog's window: ask `windows::modal_open` whether a
   dialog waits, not egui's memory, and don't take `content_rect` for the size of the app. Close and Close Tab close the
-  window that has the keyboard (`closes_window`); the other shortcuts reach the font. craft's own prompts (unsaved
+  window that has the keyboard (`closes_window`); the other shortcuts reach the font. What is typed before a new window
+  has the keyboard is kept for its field, or dropped (`craft_ext`, `keys::gate`); `question` alone does not say that a
+  window opens. craft's own prompts (unsaved
   changes, recovery, alerts) are layers in the main window.
 - **Control channel.** `control::dispatch(app, method, params)` looks the method up in
   `control::MODULES`. A method that changes the engine runs it through `GlyphCraftApp::run_now`,
