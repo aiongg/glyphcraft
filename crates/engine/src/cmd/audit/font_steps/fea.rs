@@ -1,7 +1,7 @@
 //! The feature-code fixes of the third stage (`docs/spec/21-qa.md` § 5 "Fix calls", steps 35 to
-//! 37): the new code of the entries to edit, or the new feature order, worked out from the
-//! stored feature code. The calls go through `font.features.setCode` and
-//! `font.features.reorder`.
+//! 38): the new code of the entries to edit, a new entry, or the new order of a group, worked out
+//! from the stored feature code. The calls go through `font.features.setCode`,
+//! `font.features.addPrefix`, `font.features.updateEntry` and `font.features.reorder`.
 
 use std::collections::BTreeMap;
 
@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 
 /// The statement `addDefaultLanguagesystem` puts first.
 const DEFAULT_STATEMENT: &str = "languagesystem DFLT dflt;";
+/// The prefix Update writes the language systems in.
+const LANGUAGESYSTEMS: &str = "Languagesystems";
 
 /// Byte ranges of the tokens of feature code: words, and the punctuation `;{}[]()<>,=` one
 /// character each. Comments and quoted strings are left out.
@@ -130,7 +132,18 @@ struct Statement {
     index: usize,
     start: usize,
     end: usize,
-    default: bool,
+    script: String,
+    language: String,
+}
+
+impl Statement {
+    fn is(&self, script: &str, language: &str) -> bool {
+        self.script == script && self.language == language
+    }
+
+    fn is_default(&self) -> bool {
+        self.is("DFLT", "dflt")
+    }
 }
 
 /// The `languagesystem` statements of the entries that are not switched off, in compile order.
@@ -147,8 +160,8 @@ fn statements(f: &Features) -> Vec<Statement> {
                 (Some(";"), Some(&(_, b))) => b,
                 _ => lang_end,
             };
-            let default = text(&e.code, &toks, i + 1) == Some("DFLT") && text(&e.code, &toks, i + 2) == Some("dflt");
-            out.push(Statement { kind, index, start, end, default });
+            let tag = |at: usize| text(&e.code, &toks, at).unwrap_or_default().to_string();
+            out.push(Statement { kind, index, start, end, script: tag(i + 1), language: tag(i + 2) });
         }
     }
     out
@@ -166,7 +179,7 @@ fn indent(code: &str, at: usize) -> Option<&str> {
 pub(super) fn add_default_languagesystem(f: &Features) -> Result<Vec<Value>, String> {
     let all = statements(f);
     let Some(first) = all.first() else { return Ok(Vec::new()) };
-    if first.default {
+    if first.is_default() {
         return Ok(Vec::new());
     }
     let mut edits: BTreeMap<(usize, usize), Vec<Replacement>> = BTreeMap::new();
@@ -177,7 +190,7 @@ pub(super) fn add_default_languagesystem(f: &Features) -> Result<Vec<Value>, Str
         None => format!("{DEFAULT_STATEMENT} "),
     };
     edits.entry((first.kind, first.index)).or_default().push((first.start, first.start, insert));
-    for st in all.iter().skip(1).filter(|s| s.default) {
+    for st in all.iter().skip(1).filter(|s| s.is_default()) {
         let Some(code) = snippet(st.kind, st.index).map(|e| e.code.as_str()) else { continue };
         // A statement alone on its line goes with its line.
         let rest = code.get(st.end..).unwrap_or_default();
@@ -202,13 +215,50 @@ pub(super) fn add_default_languagesystem(f: &Features) -> Result<Vec<Value>, Str
     Ok(calls)
 }
 
+/// Step 37: the calls that give each script of `scripts` its `languagesystem <script> dflt;`
+/// statement, or why none does. Hand-written code gets the statements after its last one, and the
+/// automatic prefix is updated. Code without any gets the automatic prefix, first, where the
+/// compiler wants it; under another name and by hand when the font has a prefix of that name.
+pub(super) fn add_script_languagesystem(f: &Features, scripts: &[String]) -> Result<Vec<(&'static str, Value)>, String> {
+    let all = statements(f);
+    let missing: Vec<String> =
+        scripts.iter().filter(|tag| !all.iter().any(|s| s.is(tag, "dflt"))).map(|tag| format!("languagesystem {tag} dflt;")).collect();
+    if missing.is_empty() {
+        return Err("the feature code lists the script already: its rules are written for other scripts only".into());
+    }
+    let Some(last) = all.last() else {
+        let prefix = if f.prefixes.iter().any(|p| p.name == LANGUAGESYSTEMS) {
+            json!({"code": format!("{DEFAULT_STATEMENT}\n{}\n", missing.join("\n"))})
+        } else {
+            json!({"name": LANGUAGESYSTEMS, "automatic": true})
+        };
+        let mut calls = vec![("font.features.addPrefix", prefix)];
+        let count = f.prefixes.len();
+        if count > 0 {
+            let order: Vec<usize> = std::iter::once(count).chain(0..count).collect();
+            calls.push(("font.features.reorder", json!({"kind": "prefix", "order": order})));
+        }
+        return Ok(calls);
+    };
+    let Some((_, _, e)) = entries(f).find(|(kind, index, _)| (*kind, *index) == (last.kind, last.index)) else { return Ok(Vec::new()) };
+    if e.automatic {
+        return Ok(vec![("font.features.updateEntry", json!({"kind": kind_name(last.kind), "name": e.name, "index": last.index}))]);
+    }
+    // After a comment that ends the line, which belongs to the statement before it.
+    let rest = e.code.get(last.end..).and_then(|r| r.lines().next()).unwrap_or_default().trim_end();
+    let at = if rest.trim_start().starts_with('#') { last.end + rest.len() } else { last.end };
+    let pad = indent(&e.code, last.start).unwrap_or_default();
+    let added: String = missing.iter().map(|statement| format!("\n{pad}{statement}")).collect();
+    Ok(vec![("font.features.setCode", set_code(last.kind, last.index, e, edited(&e.code, &[(at, at, added)])))])
+}
+
 /// Does `code` call a lookup it does not define (`lookup NAME;`)?
 fn uses_outside_lookup(code: &str) -> bool {
     let toks = tokens(code);
     (0..toks.len()).any(|i| text(code, &toks, i) == Some("lookup") && text(code, &toks, i + 2) == Some(";"))
 }
 
-/// Step 37: the `font.features.reorder` parameters that move every `smcp` feature to just
+/// Step 38: the `font.features.reorder` parameters that move every `smcp` feature to just
 /// before the first `liga`, or why the feature order cannot fix the lookup order.
 pub(super) fn reorder_features(f: &Features) -> Result<Value, String> {
     let list = &f.features;
@@ -265,5 +315,30 @@ mod tests {
             calls[0]["code"],
             "# languagesystem latn TUR;\nlanguagesystem DFLT dflt;\nlanguagesystem latn dflt;\n  languagesystem latn TUR;\n"
         );
+    }
+
+    #[test]
+    fn a_script_gets_its_language_system_where_the_font_keeps_them() {
+        let hebr = ["hebr".to_string()];
+        let calls = |prefixes: Vec<Snippet>| add_script_languagesystem(&Features { prefixes, ..Default::default() }, &hebr);
+        // By hand: after the last statement and the comment on its line; the rest is left as it was.
+        let own = snippet("Prefix", "languagesystem DFLT dflt;\n  languagesystem latn TRK; # Turkish\n@x = [a];");
+        let (command, params) = calls(vec![snippet("Classes", "@y = [b];"), own]).unwrap().remove(0);
+        assert_eq!((command, &params["index"]), ("font.features.setCode", &json!(1)));
+        assert_eq!(params["code"], "languagesystem DFLT dflt;\n  languagesystem latn TRK; # Turkish\n  languagesystem hebr dflt;\n@x = [a];");
+        let one_line = snippet("Prefix", "languagesystem DFLT dflt; @x = [a];");
+        assert_eq!(calls(vec![one_line]).unwrap()[0].1["code"], "languagesystem DFLT dflt;\nlanguagesystem hebr dflt; @x = [a];");
+        // The automatic prefix is written again.
+        let automatic = Snippet { automatic: true, ..snippet(LANGUAGESYSTEMS, "languagesystem DFLT dflt;") };
+        assert_eq!(calls(vec![automatic]).unwrap()[0].0, "font.features.updateEntry");
+        // No statement: the automatic prefix, before the others; its name may be taken by an entry that is off.
+        let added = calls(vec![snippet("Prefix", "@x = [a];"), snippet("Shared", "")]).unwrap();
+        assert_eq!(added[0], ("font.features.addPrefix", json!({"name": LANGUAGESYSTEMS, "automatic": true})));
+        assert_eq!(added[1], ("font.features.reorder", json!({"kind": "prefix", "order": [2, 0, 1]})));
+        let off = Snippet { disabled: true, ..snippet(LANGUAGESYSTEMS, "languagesystem DFLT dflt;") };
+        assert_eq!(calls(vec![off]).unwrap()[0].1, json!({"code": "languagesystem DFLT dflt;\nlanguagesystem hebr dflt;\n"}));
+        // Listed for another language only, and listed as it should be.
+        assert!(calls(vec![snippet("Prefix", "languagesystem hebr JII;")]).is_ok());
+        assert!(calls(vec![snippet("Prefix", "languagesystem DFLT dflt;\nlanguagesystem hebr dflt;")]).is_err());
     }
 }

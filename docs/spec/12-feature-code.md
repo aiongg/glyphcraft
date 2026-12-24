@@ -449,6 +449,13 @@ of the letter's code point, else the glyph's effective script, else the one its 
 groups and the Indic ones stand in the order of the first glyph that calls for each. Arabic gets no
 line. This too is a guess in the row.
 
+Hebrew needs its tag for `GPOS`: a shaper ignores the whole table for Hebrew text when it has no
+`hebr` record, so a font with Hebrew letters gets the `hebr` group, with its `locl` languages, in the
+same order as the groups above. A letter whose name feature code cannot hold counts too, after the
+others, since the generated kerning and marks need no name. The scripts are a table taken from
+harfrust's shapers (`crates/features/src/auto/script_names.rs`). Code written by hand is left as it
+is; `check.layout.scriptWithoutLanguageSystem` reports a font that loses marks or kerning by it.
+
 Update's merge rules: manual entries stay as they are; an automatic entry takes its regenerated
 code, or is removed when its glyphs are gone; a missing entry is added in the reference's feature
 order, unless it is optional (cpsp, the classes); aalt and the Languagesystems prefix are computed

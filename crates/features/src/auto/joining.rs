@@ -8,32 +8,17 @@
 //! when the font registers features under the script's own tag; with `DFLT` alone it treats the
 //! text as a script without joining and applies none of the positional features.
 
+use super::script_names::{NamedScript, named, script_among, script_tag, unnamed};
 use super::suffix::base_of;
 use super::{AutoContext, AutoGlyph};
-use crate::properties::{COMMON_SCRIPT, INHERITED_SCRIPT, ScriptCode, sc, script_to_ot_tags, unicode_script_extensions};
+use crate::properties::{ScriptCode, sc};
 
 /// The name suffixes of the positional forms Update writes a feature for.
 const POSITIONAL_SUFFIXES: [&str; 6] = ["init", "medi", "med2", "fina", "fin2", "fin3"];
 
 const ARABIC: ScriptCode = sc(b"Arab");
 
-/// A joining script: its ISO 15924 code and, where the glyph database has the script, the
-/// database's script id and the suffix of its glyph names (`a-mong`).
-struct JoiningScript {
-    code: ScriptCode,
-    names: Option<(&'static str, &'static str)>,
-}
-
-const fn named(code: &[u8; 4], id: &'static str, suffix: &'static str) -> JoiningScript {
-    JoiningScript { code: sc(code), names: Some((id, suffix)) }
-}
-
-/// A script the glyph database lacks, known by code points alone.
-const fn unnamed(code: &[u8; 4]) -> JoiningScript {
-    JoiningScript { code: sc(code), names: None }
-}
-
-static JOINING: [JoiningScript; 13] = [
+static JOINING: [NamedScript; 13] = [
     named(b"Arab", "arabic", "ar"),
     named(b"Syrc", "syriac", "syriac"),
     named(b"Nkoo", "nko", "nko"),
@@ -49,31 +34,9 @@ static JOINING: [JoiningScript; 13] = [
     unnamed(b"Sogd"),
 ];
 
-/// The script of the first code point that belongs to one script only: the script a shaper sees
-/// in the text. The tatweel and other shared characters say nothing.
-fn character_script(glyph: &AutoGlyph) -> Option<ScriptCode> {
-    glyph.codepoints.iter().find_map(|&cp| {
-        let mut scripts = unicode_script_extensions(cp);
-        match (scripts.next(), scripts.next()) {
-            (Some(only), None) if only != COMMON_SCRIPT && only != INHERITED_SCRIPT => Some(only),
-            _ => None,
-        }
-    })
-}
-
-/// The joining script `glyph` belongs to, if any: by its code points, else its effective script,
-/// else the script its name spells (`beth-syriac`).
+/// The joining script `glyph` belongs to, if any ([`script_among`]).
 pub(super) fn joining_script(glyph: &AutoGlyph) -> Option<ScriptCode> {
-    let found = if let Some(code) = character_script(glyph) {
-        JOINING.iter().find(|s| s.code == code)
-    } else if let Some(id) = glyph.script.as_deref() {
-        JOINING.iter().find(|s| s.names.is_some_and(|(known, _)| known == id))
-    } else {
-        let base = glyph.name.split_once('.').map_or(glyph.name.as_str(), |(base, _)| base);
-        let (_, suffix) = base.rsplit_once('-')?;
-        JOINING.iter().find(|s| s.names.is_some_and(|(_, known)| known == suffix))
-    };
-    found.map(|s| s.code)
+    script_among(glyph, &JOINING)
 }
 
 /// The OpenType script tag a shaper needs before it applies the feature Update writes for the
@@ -89,7 +52,7 @@ pub(super) fn positional_script_tag(cx: &AutoContext, glyph: &AutoGlyph) -> Opti
     if script == ARABIC {
         return None;
     }
-    script_to_ot_tags(&script).next().map(|tag| tag.to_string().trim_end().to_string())
+    script_tag(script)
 }
 
 #[cfg(test)]
