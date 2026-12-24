@@ -332,6 +332,10 @@ pub struct GlyphCraftApp {
     /// The Exports tab's names as exported, computed off the window's thread.
     pub(crate) export_names: crate::shell::export_names::ExportNamesWork,
     pub(crate) window: Option<egui::Context>,
+    /// The window with places, while it shows in place of the one with panels (`crate::places`).
+    pub places: Option<crate::places::frame::Places>,
+    /// What is kept of the window with places between runs, as last read or shown.
+    pub kept_places: Option<Value>,
     #[cfg(not(target_arch = "wasm32"))]
     file_panels: Option<craft::dialogs::service::FilePanels>,
 }
@@ -405,6 +409,8 @@ impl GlyphCraftApp {
             feature_work: Default::default(),
             export_names: Default::default(),
             window: None,
+            places: None,
+            kept_places: None,
             #[cfg(not(target_arch = "wasm32"))]
             file_panels: None,
         };
@@ -659,6 +665,13 @@ impl GlyphCraftApp {
 
     /// Copies what each panel shows into its view model when the engine or the view state moved.
     pub fn project(&mut self) {
+        // The window with places reads the font itself; the view models follow for what still needs them.
+        if let Some(places) = &mut self.places {
+            if !places.wants_old_models() {
+                return;
+            }
+            places.old_models_due = false;
+        }
         // The switches another host of the session flipped, before anything reads them.
         crate::shell::switches::mirror(self);
         // First: the Info box reads whether the image is still selected.
@@ -708,6 +721,11 @@ impl GlyphCraftApp {
         menu_lists::refresh(self);
         crate::shell::window::refresh_menu(self);
         menu_states::refresh(self);
+    }
+
+    /// Gives the window the look of the places, or its own.
+    pub(crate) fn dress(&mut self, places: bool) {
+        self.root = if places { crate::places::theme::dress(appearance::root()) } else { appearance::root() };
     }
 
     /// Records whether the window is drawn dark; the canvas colours and the Always use Light Mode scopes follow it.
@@ -870,7 +888,12 @@ fn tool_slots() -> Vec<ToolSlot<&'static str>> {
 
 impl ShellApp for GlyphCraftApp {
     fn frame_input(&mut self) -> FrameInput {
-        FrameInput::new(self.root.clone().tooltips(self.tooltips.show)).host(Arc::clone(&self.host)).commands(self.catalog.input())
+        let mut commands = self.catalog.input();
+        if self.places.as_ref().is_some_and(|places| places.plays_plain_keys()) {
+            // Plain keys are the places' own; the old window's tool keys stay silent.
+            commands = commands.played_keys(craft::ui::runtime::commands::PlayedKeys::new(|_, _| true));
+        }
+        FrameInput::new(self.root.clone().tooltips(self.tooltips.show)).host(Arc::clone(&self.host)).commands(commands)
     }
 
     fn output(&mut self, output: FrameOutput) {
@@ -947,7 +970,11 @@ impl ShellApp for GlyphCraftApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui) {
-        crate::shell::show(self, ui);
+        if self.places.is_some() {
+            crate::places::frame::show(self, ui);
+        } else {
+            crate::shell::show(self, ui);
+        }
         if ui.ctx().viewport_id() == egui::ViewportId::ROOT {
             self.dialogs.modal = ui.ctx().memory(|memory| memory.top_modal_layer().is_some());
         }

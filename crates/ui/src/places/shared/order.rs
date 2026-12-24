@@ -1,0 +1,211 @@
+//! The letters in the order lists show them: by kind, the plain ones first, the accented ones beside their base.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use glyphcraft_model::{Font, Glyph, PropsCache, Shape};
+
+/// The kinds of letters, in the order the list shows them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Kind {
+    Upper,
+    Lower,
+    Letter,
+    Figure,
+    Punctuation,
+    Symbol,
+    UpperAccented,
+    LowerAccented,
+    Alternate,
+    Mark,
+    Other,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 11] = [
+        Kind::Upper,
+        Kind::Lower,
+        Kind::Letter,
+        Kind::Figure,
+        Kind::Punctuation,
+        Kind::Symbol,
+        Kind::UpperAccented,
+        Kind::LowerAccented,
+        Kind::Alternate,
+        Kind::Mark,
+        Kind::Other,
+    ];
+
+    /// The kind without its accents: what decides which letters stand beside it.
+    pub fn plain(self) -> Kind {
+        match self {
+            Kind::UpperAccented => Kind::Upper,
+            Kind::LowerAccented => Kind::Lower,
+            other => other,
+        }
+    }
+}
+
+/// What a list needs to know of a glyph.
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub name: Arc<str>,
+    pub kind: Kind,
+    /// The letter it is made of, for one made of parts; itself otherwise.
+    pub base: Arc<str>,
+    /// Its first code point.
+    pub code: Option<u32>,
+}
+
+/// The font's letters, sorted.
+#[derive(Clone, Debug, Default)]
+pub struct Order {
+    /// Every glyph a list shows, in list order.
+    pub entries: Vec<Entry>,
+    /// The place of each name in `entries`.
+    pub at: HashMap<Arc<str>, usize>,
+    /// The kinds the font has, with their places in `entries`.
+    pub sections: Vec<(Kind, std::ops::Range<usize>)>,
+    /// The letters made of each base, in list order.
+    pub family: HashMap<Arc<str>, Vec<Arc<str>>>,
+}
+
+/// The glyph `glyph` is made of when it is nothing but parts: the first of them that stands on its own.
+fn first_part(glyph: &Glyph) -> Option<&str> {
+    let layer = glyph.layers.first()?;
+    let mut parts = layer.shapes.iter().map(|s| match s {
+        Shape::Component(c) => Some(c.glyph.as_str()),
+        _ => None,
+    });
+    let first = parts.next()??;
+    parts.all(|p| p.is_some()).then_some(first)
+}
+
+fn kind_of(glyph: &Glyph, props: &PropsCache, accented: bool) -> Option<Kind> {
+    if glyph.name.starts_with('.') && glyph.unicodes.is_empty() {
+        return Some(Kind::Other);
+    }
+    let Some(p) = props.get(glyph) else { return Some(Kind::Other) };
+    let is = |prop: &glyphcraft_model::Prop, value: &str| prop.value.as_deref() == Some(value);
+    if is(&p.category, "Separator") {
+        return None;
+    }
+    if is(&p.category, "Mark") {
+        return Some(Kind::Mark);
+    }
+    if glyph.name.contains('.') {
+        return Some(Kind::Alternate);
+    }
+    let latin = ["latin", "greek", "cyrillic"].iter().any(|s| is(&p.script, s)) || p.script.value.is_none();
+    Some(match p.category.value.as_deref() {
+        Some("Letter") if is(&p.case, "upper") && latin => {
+            if accented {
+                Kind::UpperAccented
+            } else {
+                Kind::Upper
+            }
+        }
+        Some("Letter") if is(&p.case, "lower") && latin => {
+            if accented {
+                Kind::LowerAccented
+            } else {
+                Kind::Lower
+            }
+        }
+        Some("Letter") => Kind::Letter,
+        Some("Number") => Kind::Figure,
+        Some("Punctuation") => Kind::Punctuation,
+        Some("Symbol") => Kind::Symbol,
+        _ => Kind::Other,
+    })
+}
+
+impl Order {
+    /// Whether `glyph` would stand where `old` does: nothing the order reads differs.
+    pub fn same(old: &Glyph, glyph: &Glyph) -> bool {
+        old.name == glyph.name
+            && old.unicodes == glyph.unicodes
+            && old.info.category == glyph.info.category
+            && old.info.sub_category == glyph.info.sub_category
+            && old.info.case == glyph.info.case
+            && old.info.script == glyph.info.script
+            && first_part(old) == first_part(glyph)
+    }
+
+    pub fn of(font: &Font, props: &PropsCache) -> Order {
+        let mut entries = Vec::with_capacity(font.glyphs.len());
+        for (i, glyph) in font.glyphs.iter().enumerate() {
+            let is_mark = |n: &str| font.glyph(n).and_then(|g| props.get(g)).is_some_and(|p| p.category.value.as_deref() == Some("Mark"));
+            let base = first_part(glyph).filter(|b| *b != glyph.name && !is_mark(b));
+            let Some(kind) = kind_of(glyph, props, base.is_some()) else { continue };
+            let code = glyph.unicodes.first().copied();
+            let plain = code.is_some_and(|c| c < 128);
+            entries.push((kind, !plain, i, Entry { name: glyph.name.as_str().into(), kind, base: base.unwrap_or(&glyph.name).into(), code }));
+        }
+        let place: HashMap<Arc<str>, usize> = entries.iter().map(|(.., i, e)| (Arc::clone(&e.name), *i)).collect();
+        let code_of = |e: &Entry| match e.kind {
+            Kind::UpperAccented | Kind::LowerAccented => place.get(&e.base).copied().unwrap_or(usize::MAX),
+            _ => 0,
+        };
+        let mut keyed: Vec<_> = entries.into_iter().map(|(kind, late, i, e)| ((kind, code_of(&e), late, alphabet(&e, late), i), e)).collect();
+        keyed.sort_by(|a, b| a.0.cmp(&b.0));
+        let entries: Vec<Entry> = keyed.into_iter().map(|(_, e)| e).collect();
+        let mut order = Order { at: entries.iter().enumerate().map(|(i, e)| (Arc::clone(&e.name), i)).collect(), ..Order::default() };
+        for (i, e) in entries.iter().enumerate() {
+            match order.sections.last_mut() {
+                Some((kind, range)) if *kind == e.kind => range.end = i + 1,
+                _ => order.sections.push((e.kind, i..i + 1)),
+            }
+            if e.base != e.name {
+                order.family.entry(Arc::clone(&e.base)).or_default().push(Arc::clone(&e.name));
+            }
+        }
+        order.entries = entries;
+        order
+    }
+
+    pub fn entry(&self, name: &str) -> Option<&Entry> {
+        self.at.get(name).and_then(|i| self.entries.get(*i))
+    }
+
+    /// The letters `text` finds, best first: the letter itself, its code point, its name, names that hold the text.
+    pub fn search(&self, text: &str, limit: usize) -> Vec<usize> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Vec::new();
+        }
+        let mut chars = text.chars();
+        let one = chars.next().filter(|_| chars.next().is_none()).map(u32::from);
+        let code = text.strip_prefix("U+").or(text.strip_prefix("u+")).unwrap_or(text);
+        let code = (code.len() >= 4).then(|| u32::from_str_radix(code, 16).ok()).flatten();
+        let lower = text.to_lowercase();
+        let rank = |e: &Entry| -> Option<u8> {
+            if one.is_some() && e.code == one {
+                return Some(0);
+            }
+            if &*e.name == text || (code.is_some() && e.code == code) {
+                return Some(1);
+            }
+            // One letter also finds what is made of it.
+            if one.is_some() {
+                return self.entry(&e.base).filter(|b| b.name != e.name && b.code == one).map(|_| 2);
+            }
+            let name = e.name.to_lowercase();
+            if name.starts_with(&lower) {
+                Some(3)
+            } else if name.contains(&lower) {
+                Some(4)
+            } else {
+                None
+            }
+        };
+        let mut found: Vec<(u8, usize)> = self.entries.iter().enumerate().filter_map(|(i, e)| rank(e).map(|r| (r, i))).collect();
+        found.sort_unstable();
+        found.into_iter().take(limit).map(|(_, i)| i).collect()
+    }
+}
+
+/// Plain letters go by their code point; the rest keeps the font's order.
+fn alphabet(e: &Entry, late: bool) -> u32 {
+    if late { 0 } else { e.code.unwrap_or(0) }
+}

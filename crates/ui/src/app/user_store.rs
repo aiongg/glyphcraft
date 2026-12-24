@@ -66,6 +66,7 @@ pub fn load(app: &mut GlyphCraftApp) {
         Some(Err(problem)) => problems.push(problem),
         None => {}
     }
+    app.kept_places = layout.as_ref().and_then(|l| l.get("places")).cloned();
     app.kept_layout = Some((app.view.workspace.clone(), app.view.palette.hidden.clone()));
     for problem in &problems {
         log::warn!("{problem}");
@@ -101,14 +102,19 @@ pub fn flush(app: &mut GlyphCraftApp) {
 
 /// Hands the store the settings and the layout when they changed; `None` without a store.
 fn take_changes(app: &mut GlyphCraftApp) -> Option<()> {
+    let places = app.places.as_ref().map(|p| p.stored_value()).or_else(|| app.kept_places.clone());
     let store = app.user_store.as_mut()?;
     let view = &app.view;
     if let Some((workspace, palette)) = &mut app.kept_layout
-        && (*workspace != view.workspace || *palette != view.palette.hidden)
+        && (*workspace != view.workspace || *palette != view.palette.hidden || places != app.kept_places)
     {
         workspace.clone_from(&view.workspace);
         palette.clone_from(&view.palette.hidden);
-        if let Some(layout) = kept_layout::to_value(workspace, palette) {
+        app.kept_places = places;
+        if let Some(mut layout) = kept_layout::to_value(workspace, palette) {
+            if let (Some(layout), Some(places)) = (layout.as_object_mut(), &app.kept_places) {
+                layout.insert("places".into(), places.clone());
+            }
             store.keep_layout(layout);
         }
     }

@@ -4,6 +4,7 @@
 //! |---|---|
 //! | [`app`] | `GlyphCraftApp`: the engine session, the host, the command catalog, the message queue and the view models |
 //! | [`shell`] | the window: title and menu bar, tool rail, options and status bars, the dock and its `PanelId`s |
+//! | [`places`] | the new window: places in one frame (`docs/ui-places.md`); shown with `--new-window` or its setting |
 //! | [`panels`] | one module per panel: its props, its view function and its words |
 //! | [`canvas`] | the document area: the camera, the paint layers and the slot for the active tool |
 //! | [`dialogs`] | the dialogs the app opens on the window's dialog host |
@@ -17,6 +18,7 @@ pub mod control;
 pub mod dialogs;
 pub mod icons;
 pub mod panels;
+pub mod places;
 pub mod shell;
 #[cfg(test)]
 pub mod testing;
@@ -63,6 +65,8 @@ pub struct Options {
     pub settings_dir: Option<std::path::PathBuf>,
     /// Lists the extension modules but runs none (`--safe-mode`).
     pub safe_mode: bool,
+    /// Opens the window with places (`--new-window`), whatever the setting `appearance.newWindow` says.
+    pub new_window: bool,
     /// The clock behind Last Changed stamps (the system clock on the desktop).
     pub clock: Option<glyphcraft_engine::Clock>,
     /// The file or URL named on the command line, opened in place of the Start Window or a new font.
@@ -131,6 +135,9 @@ pub fn open_window(ctx: &egui::Context, options: Options) -> GlyphCraftApp {
     app.print_host = options.print_host;
     app.user_store = options.user_store;
     app::user_store::load(&mut app);
+    if options.new_window || app.session.settings().get_bool(places::commands::SETTING) == Some(true) {
+        places::commands::switch(&mut app, true);
+    }
     app::startup::open_extensions(&mut app, options.settings_dir.as_deref(), options.safe_mode);
     app.folder_poll = Some(app::startup::FolderPoll::default());
     app.opener = options.opener;

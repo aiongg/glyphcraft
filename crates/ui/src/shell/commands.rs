@@ -32,6 +32,7 @@ pub struct Module {
 /// Every shell module.
 pub const MODULES: &[Module] = &[
     super::window::MODULE,
+    crate::places::commands::MODULE,
     super::view::MODULE,
     super::font_view::MODULE,
     super::font_info::MODULE,

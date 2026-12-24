@@ -1,0 +1,270 @@
+//! Buttons, segments, sliders, titles.
+
+use craft::menu::context;
+use egui::{Align2, Id, Rect, Response, Sense, Stroke, Ui, Vec2, WidgetInfo, WidgetType, pos2, vec2};
+
+use super::icon::{self, Icon};
+use super::text::{lay, lay_in, say};
+use super::{press, press_on};
+use crate::places::tokens::{Look, bold, font, gap, size};
+
+/// A tooltip: what the control does, and its key.
+fn hint(response: Response, name: &str, key: &str) -> Response {
+    if key.is_empty() { response.on_hover_text(name) } else { response.on_hover_text(format!("{name}  ({key})")) }
+}
+
+/// Lays `width` × `height` points out in the row and returns them.
+fn room(ui: &mut Ui, width: f32, height: f32) -> Rect {
+    ui.allocate_space(vec2(width, height)).1
+}
+
+/// A button that is only an icon. `on` is `None` for one that does something, and whether it is on for a switch.
+pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str, key: &str, on: Option<bool>, enabled: bool) -> Response {
+    let rect = room(ui, size::ICON_BUTTON, size::CONTROL);
+    let id = ui.id().with(("icon", name));
+    let response = match on {
+        Some(on) => press_on(ui, rect, id, name, enabled, on),
+        None => press(ui, rect, id, name, enabled),
+    };
+    let look = Look::of(ui);
+    let pressed = on == Some(true);
+    if pressed || (enabled && response.hovered()) {
+        ui.painter().rect_filled(rect, size::RADIUS, if pressed { look.soft } else { look.hover });
+    }
+    focus_ring(ui, &response, rect, look);
+    let colour = if pressed { look.hold } else { look.icon };
+    icon::paint(ui.painter(), rect, icon, size::ICON, if enabled { colour } else { colour.gamma_multiply(0.35) });
+    hint(response, name, key)
+}
+
+/// The accent around what holds the keyboard.
+pub fn focus_ring(ui: &Ui, response: &Response, rect: Rect, look: &Look) {
+    if response.has_focus() {
+        ui.painter().rect_stroke(rect.expand(1.0), size::RADIUS, Stroke::new(2.0, look.hold), egui::StrokeKind::Outside);
+    }
+}
+
+/// A button with words on the full width it is given, or as wide as its words.
+pub fn button(ui: &mut Ui, words: &str, wide: bool, enabled: bool) -> Response {
+    let look = Look::of(ui);
+    let words_wide = lay(ui.painter(), words, font(size::TEXT), look.text).size().x;
+    let width = if wide { ui.available_width() } else { words_wide + 2.0 * gap::M };
+    let rect = room(ui, width, size::CONTROL + 2.0);
+    let response = press(ui, rect, ui.id().with(("button", words)), words, enabled);
+    let active = enabled && response.hovered();
+    ui.painter().rect(rect, size::RADIUS, look.paper, look.control_edge(active), egui::StrokeKind::Inside);
+    focus_ring(ui, &response, rect, look);
+    let colour = if active { look.hold } else { look.text };
+    let galley = lay_in(ui.painter(), words, font(size::TEXT), colour, rect.width() - gap::S);
+    let at = Align2::CENTER_CENTER.anchor_size(rect.center(), galley.size()).min;
+    ui.painter().galley(at, galley, colour);
+    response
+}
+
+/// Choices beside each other on a track, one of them on. Returns the one that was pressed.
+pub fn segments<T: Copy + PartialEq>(ui: &mut Ui, now: T, choices: &[(T, &str, &str)]) -> Option<T> {
+    let look = Look::of(ui);
+    let laid: Vec<_> = choices.iter().map(|(_, words, _)| lay(ui.painter(), words, font(size::TEXT), look.quiet)).collect();
+    let width: f32 = laid.iter().map(|g| g.size().x + 2.0 * gap::M).sum::<f32>() + 4.0;
+    let track = room(ui, width, size::CONTROL);
+    ui.painter().rect_filled(track, size::RADIUS_TRACK, look.hover);
+    let (mut x, mut picked) = (track.left() + 2.0, None);
+    for ((value, words, tip), galley) in choices.iter().zip(&laid) {
+        let rect = Rect::from_min_size(pos2(x, track.top() + 2.0), vec2(galley.size().x + 2.0 * gap::M, track.height() - 4.0));
+        x = rect.right();
+        let on = *value == now;
+        let response = press_on(ui, rect, ui.id().with(("segment", *words)), words, true, on);
+        if on {
+            ui.painter().rect(rect, size::RADIUS_CHIP, look.paper, look.control_edge(false), egui::StrokeKind::Outside);
+        }
+        focus_ring(ui, &response, rect, look);
+        say(ui, rect.center(), Align2::CENTER_CENTER, words, font(size::TEXT), if on || response.hovered() { look.ink } else { look.quiet });
+        let response = if tip.is_empty() { response } else { response.on_hover_text(*tip) };
+        if response.clicked() {
+            picked = Some(*value);
+        }
+    }
+    picked
+}
+
+/// A place in the top bar. `band` is the shared ground of places that belong together.
+pub fn nav_button(ui: &mut Ui, words: &str, id: &str, on: bool, band: bool, side: f32) -> Response {
+    let look = Look::of(ui);
+    // The words do not move when they turn bold.
+    let wide = lay(ui.painter(), words, font(size::TEXT), look.quiet).size().x;
+    let rect = room(ui, wide + 2.0 * side, size::CONTROL);
+    let response = press_on(ui, rect, Id::new(("places.nav", id)), words, true, on);
+    if on {
+        ui.painter().rect(rect, size::RADIUS, look.paper, look.control_edge(false), egui::StrokeKind::Outside);
+    } else if response.hovered() {
+        ui.painter().rect_filled(rect, size::RADIUS, if band { look.pane } else { look.hover });
+    }
+    focus_ring(ui, &response, rect, look);
+    let (face, colour) = if on { (bold(size::TEXT), look.ink) } else { (font(size::TEXT), look.quiet) };
+    say(ui, rect.center(), Align2::CENTER_CENTER, words, face, colour);
+    response
+}
+
+/// Words with an arrow that open a list of choices. Returns the choice picked.
+pub fn pick<T: craft::ui::contract::Value + Clone + PartialEq + 'static>(
+    ui: &mut Ui,
+    name: &str,
+    now: &T,
+    choices: &[craft::ui::contract::Entry<T>],
+    width: f32,
+) -> Option<T> {
+    let look = Look::of(ui);
+    let words = choices.iter().find(|e| e.value == *now).map(|e| e.label.as_str().to_string()).unwrap_or_default();
+    let rect = room(ui, width, size::CONTROL);
+    let response = ui.interact(rect, ui.id().with(("pick", name)), Sense::click());
+    response.widget_info(|| {
+        let mut info = WidgetInfo::labeled(WidgetType::ComboBox, true, name);
+        info.current_text_value = Some(words.clone());
+        info
+    });
+    if response.hovered() {
+        ui.painter().rect_filled(rect, size::RADIUS, look.hover);
+    }
+    focus_ring(ui, &response, rect, look);
+    let galley = lay_in(ui.painter(), &words, bold(size::TEXT), look.text, rect.width() - gap::S - gap::XL);
+    let at = Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + gap::S, rect.center().y), galley.size()).min;
+    ui.painter().galley(at, galley, look.text);
+    let arrow = Rect::from_center_size(pos2(rect.right() - gap::M - 2.0, rect.center().y), Vec2::splat(size::ICON_SMALL));
+    icon::paint(ui.painter(), arrow, Icon::Down, size::ICON_SMALL, look.quiet);
+    craft::ui::menu::Menu::new(name.to_string()).opened_by(&response, craft::ui::menu::Trigger::Click).pick(ui, choices).picked
+}
+
+/// The size of the letters on the paper: a small and a large letter with a slider between them.
+pub fn size_slider(ui: &mut Ui, name: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, width: f32) -> bool {
+    let look = Look::of(ui);
+    let (low, high) = (*range.start(), *range.end());
+    let rect = room(ui, width + 34.0, size::CONTROL);
+    say(ui, pos2(rect.left(), rect.center().y + 1.0), Align2::LEFT_CENTER, "a", font(size::CAPTION), look.quiet);
+    say(ui, pos2(rect.right(), rect.center().y - 1.0), Align2::RIGHT_CENTER, "a", font(18.0), look.quiet);
+    let track = Rect::from_center_size(pos2(rect.left() + 14.0 + width / 2.0, rect.center().y), vec2(width, size::ICON));
+    let response = ui.interact(track, ui.id().with(("size", name)), Sense::click_and_drag());
+    let (from, to) = (track.left() + 7.0, track.right() - 7.0);
+    let mut changed = false;
+    if let Some(at) = response.interact_pointer_pos()
+        && (response.dragged() || response.clicked())
+        && to > from
+    {
+        let new = low + (high - low) * ((at.x - from) / (to - from)).clamp(0.0, 1.0);
+        changed = (new - *value).abs() > f32::EPSILON;
+        *value = new;
+    }
+    response.widget_info(|| WidgetInfo::slider(true, f64::from(*value), name));
+    let part = if high > low { ((*value - low) / (high - low)).clamp(0.0, 1.0) } else { 0.0 };
+    ui.painter().rect_filled(Rect::from_center_size(track.center(), vec2(width, 3.0)), 2.0, look.track);
+    let knob = pos2(from + (to - from) * part, track.center().y);
+    let edge = if response.hovered() || response.dragged() { look.hold } else { look.quiet };
+    ui.painter().circle(knob, 7.0, look.paper, Stroke::new(1.5, edge));
+    let _ = response.on_hover_text(name);
+    changed
+}
+
+/// The title of a section of a pane: it folds the section. Returns whether it was pressed.
+pub fn title(ui: &mut Ui, words: &str, count: Option<usize>, folded: bool, held: bool) -> bool {
+    let look = Look::of(ui);
+    let rect = room(ui, ui.available_width(), 20.0);
+    let area = Rect::from_min_max(pos2(rect.left() - gap::M - 2.0, rect.top()), rect.max);
+    let response = press_on(ui, area, ui.id().with(("title", words)), words, true, !folded);
+    let head = say(ui, pos2(rect.left(), rect.center().y), Align2::LEFT_CENTER, words, bold(size::TEXT), if held { look.hold } else { look.text });
+    if let Some(count) = count {
+        say(ui, pos2(head.right() + gap::S, rect.center().y), Align2::LEFT_CENTER, &count.to_string(), font(size::SMALL), look.quiet);
+    }
+    if response.hovered() || folded || response.has_focus() {
+        let at = Rect::from_center_size(pos2(rect.left() - 9.0, rect.center().y), Vec2::splat(size::ICON_SMALL));
+        icon::paint(ui.painter(), at, if folded { Icon::Fold } else { Icon::Down }, size::SMALL, look.quiet);
+    }
+    response.clicked()
+}
+
+/// A round mark one can set. Returns whether it was pressed.
+pub fn dot(ui: &mut Ui, name: &str, fill: Option<egui::Color32>, on: bool) -> bool {
+    let look = Look::of(ui);
+    let rect = room(ui, 20.0, 24.0);
+    let response = press_on(ui, rect, ui.id().with(("dot", name)), name, true, on);
+    if response.hovered() {
+        ui.painter().rect_filled(rect, size::RADIUS_CHIP, look.hover);
+    }
+    ui.painter().circle(rect.center(), 5.0, fill.unwrap_or(look.paper), Stroke::new(1.0, look.edge));
+    if on {
+        ui.painter().circle_stroke(rect.center(), 7.5, Stroke::new(2.0, look.hold));
+    }
+    response.on_hover_text(name).clicked()
+}
+
+/// A row of a list: an icon, words, a quiet word at the end.
+pub fn row(ui: &mut Ui, icon: Option<Icon>, words: &str, end: &str, on: bool) -> Response {
+    let look = Look::of(ui);
+    let rect = room(ui, ui.available_width(), 32.0);
+    let response = press_on(ui, rect, ui.id().with(("row", words)), words, true, on);
+    if on || response.hovered() {
+        ui.painter().rect_filled(rect, size::RADIUS, if on { look.soft } else { look.hover });
+    }
+    let mut x = rect.left() + gap::S;
+    if let Some(icon) = icon {
+        let at = Rect::from_center_size(pos2(x + 8.0, rect.center().y), Vec2::splat(size::ICON_SMALL));
+        icon::paint(ui.painter(), at, icon, size::ICON_SMALL, look.quiet);
+        x += 16.0 + gap::S + 2.0;
+    }
+    let end = say(ui, pos2(rect.right() - gap::S, rect.center().y), Align2::RIGHT_CENTER, end, font(size::SMALL), look.quiet);
+    let colour = if on { look.hold } else { look.text };
+    let galley = lay_in(ui.painter(), words, font(size::TEXT), colour, end.left() - x - gap::S);
+    let at = Align2::LEFT_CENTER.anchor_size(pos2(x, rect.center().y), galley.size()).min;
+    ui.painter().galley(at, galley, colour);
+    response
+}
+
+/// A switch with words. Returns whether it was pressed.
+pub fn switch(ui: &mut Ui, words: &str, on: bool) -> bool {
+    let look = Look::of(ui);
+    let rect = room(ui, ui.available_width(), 32.0);
+    let response = press_on(ui, rect, ui.id().with(("switch", words)), words, true, on);
+    if response.hovered() {
+        ui.painter().rect_filled(rect, size::RADIUS, look.hover);
+    }
+    say(ui, pos2(rect.left() + gap::S, rect.center().y), Align2::LEFT_CENTER, words, font(size::TEXT), look.text);
+    let track = Rect::from_center_size(pos2(rect.right() - gap::S - 13.0, rect.center().y), vec2(26.0, 16.0));
+    ui.painter().rect_filled(track, 8.0, if on { look.hold } else { look.track });
+    let knob = pos2(if on { track.right() - 8.0 } else { track.left() + 8.0 }, track.center().y);
+    ui.painter().circle_filled(knob, 6.0, look.paper);
+    response.clicked()
+}
+
+/// A key and what it does, in the line at the bottom.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hint {
+    pub keys: String,
+    pub does: String,
+}
+
+impl Hint {
+    pub fn new(keys: impl Into<String>, does: impl Into<String>) -> Hint {
+        Hint { keys: keys.into(), does: does.into() }
+    }
+}
+
+/// Draws a key and what it does.
+pub fn key_hint(ui: &mut Ui, hint: &Hint) {
+    let look = Look::of(ui);
+    let keys = lay(ui.painter(), &hint.keys, font(size::CAPTION), look.quiet);
+    let does = lay(ui.painter(), &hint.does, font(size::SMALL), look.quiet);
+    let cap = keys.size().x + 10.0;
+    let rect = room(ui, cap + 6.0 + does.size().x, size::KEYS - 1.0);
+    let at = Rect::from_min_size(pos2(rect.left(), rect.center().y - 8.5), vec2(cap, 17.0));
+    ui.painter().rect(at, gap::XS, look.paper, look.control_edge(false), egui::StrokeKind::Inside);
+    ui.painter().galley(Align2::CENTER_CENTER.anchor_size(at.center(), keys.size()).min, keys, look.quiet);
+    let words = Align2::LEFT_CENTER.anchor_size(pos2(at.right() + 6.0, rect.center().y), does.size()).min;
+    ui.painter().galley(words, does, look.quiet);
+}
+
+/// The menus of `bar` as one menu under `opener`, each a submenu. A row that runs fires its command.
+pub fn menus_under(ui: &mut Ui, name: &str, opener: &Response, bar: &craft::menu::MenuBar) {
+    let _ = craft::ui::menu::Menu::new(name.to_string()).opened_by(opener, craft::ui::menu::Trigger::Click).show(ui, |ui, _| {
+        let nodes: Vec<craft::menu::Node> =
+            bar.menus.iter().map(|menu| craft::menu::Node::submenu(menu.title.clone(), menu.children.clone())).collect();
+        context::rows(ui, &nodes);
+    });
+}

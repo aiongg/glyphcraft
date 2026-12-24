@@ -1,0 +1,217 @@
+//! Letters at a weight: outline, width and sides, kept until the letter changes.
+//!
+//! A kept letter remembers the glyphs it was made of by address, so a change to one letter costs that letter and what
+//! is made of it, at the weights in view, and nothing else.
+//!
+//! A drawn weight is read straight from its master. A weight between masters is interpolated by the engine, many
+//! letters at once: [`View::get`] answers with what it has (the letter before the change, or an empty one) and notes
+//! the wish; [`Store::fulfil`] works the wishes off after the pass, and the frame runs the pass again.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use craft::behavior::kurbo::{BezPath, Rect, Shape as _};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::interp_cache::SessionInterpExt as _;
+use glyphcraft_model::{Font, Glyph, Shape};
+use glyphcraft_spacing::kerning::Direction;
+
+use super::doc::Doc;
+use super::weights::Weight;
+
+/// Most letters kept; past it the store starts afresh.
+const MAX_KEPT: usize = 60_000;
+/// Most letters interpolated in one go.
+const BATCH: usize = 400;
+/// How deep parts are followed.
+const DEPTH: usize = 12;
+
+/// A letter at a weight.
+#[derive(Debug)]
+pub struct Drawn {
+    /// Differs for every letter ever made: what kept meshes go by.
+    pub id: u64,
+    pub outline: BezPath,
+    pub width: f64,
+    /// The outline's box; `None` for an empty letter.
+    pub bounds: Option<Rect>,
+}
+
+impl Drawn {
+    fn new(outline: BezPath, width: f64) -> Drawn {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let bounds = (!outline.elements().is_empty()).then(|| outline.bounding_box()).filter(|b| b.is_finite());
+        Drawn { id: NEXT.fetch_add(1, Ordering::Relaxed), outline, width, bounds }
+    }
+
+    /// The room left of the outline.
+    pub fn left(&self) -> f64 {
+        self.bounds.map_or(0.0, |b| b.x0)
+    }
+
+    /// The room right of the outline.
+    pub fn right(&self) -> f64 {
+        self.bounds.map_or(self.width, |b| self.width - b.x1)
+    }
+}
+
+/// A place on the axes, as a key.
+type At = Vec<u64>;
+
+struct Kept {
+    drawn: Rc<Drawn>,
+    /// The glyph and every glyph it is made of.
+    made_of: Vec<Arc<Glyph>>,
+    /// The masters it was read with.
+    masters: usize,
+}
+
+/// The kept letters of one document.
+#[derive(Default)]
+pub struct Store {
+    kept: RefCell<HashMap<(At, Arc<str>), Kept>>,
+    wishes: RefCell<Vec<(Vec<f64>, Arc<str>)>>,
+    empty: RefCell<Option<Rc<Drawn>>>,
+}
+
+fn key(weight: &Weight) -> At {
+    match &weight.drawn {
+        // Fonts without axes tell their masters apart by id.
+        Some(id) if weight.location.is_empty() => id.bytes().map(u64::from).collect(),
+        _ => weight.location.iter().map(|v| v.to_bits()).collect(),
+    }
+}
+
+fn parts(font: &Font, glyph: &Arc<Glyph>, depth: usize, out: &mut Vec<Arc<Glyph>>) {
+    if depth > DEPTH || out.iter().any(|g| Arc::ptr_eq(g, glyph)) {
+        return;
+    }
+    out.push(Arc::clone(glyph));
+    for shape in glyph.layers.iter().flat_map(|l| &l.shapes) {
+        if let Shape::Component(c) = shape
+            && let Some(part) = font.glyph(&c.glyph)
+        {
+            parts(font, part, depth + 1, out);
+        }
+    }
+}
+
+fn masters_of(font: &Font) -> usize {
+    Arc::as_ptr(&font.masters) as usize
+}
+
+impl Store {
+    /// Makes the letters [`View::get`] could not answer. `true` when there were any: the pass is worth running again.
+    pub fn fulfil(&self, session: &mut Session) -> bool {
+        let mut wishes = std::mem::take(&mut *self.wishes.borrow_mut());
+        if wishes.is_empty() {
+            return false;
+        }
+        let Ok(font) = session.doc().map(|d| Arc::clone(&d.font)) else { return false };
+        wishes.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.1.cmp(&b.1)));
+        wishes.dedup();
+        for same in wishes.chunk_by(|a, b| a.0 == b.0) {
+            let Some((location, _)) = same.first() else { continue };
+            for batch in same.chunks(BATCH) {
+                let names: Vec<String> = batch.iter().map(|(_, n)| n.to_string()).collect();
+                let view = session.location_view(location, &names).ok();
+                // One letter that cannot be interpolated must not keep the others from showing.
+                let alone = |session: &mut Session, name: &String| session.location_view(location, std::slice::from_ref(name)).ok();
+                for (name, (_, short)) in names.iter().zip(batch) {
+                    let from = view.clone().or_else(|| alone(session, name));
+                    self.keep(&font, location, short, from.as_deref());
+                }
+            }
+        }
+        true
+    }
+
+    fn keep(&self, font: &Font, location: &[f64], name: &Arc<str>, view: Option<&Font>) {
+        let Some(glyph) = font.glyph(name) else { return };
+        let made = view.and_then(|view| {
+            let master = view.masters.first()?;
+            let there = view.glyph(name)?;
+            let width = there.layer(&master.id)?.width;
+            Some(Drawn::new(view.outline_of(there, &master.id).unwrap_or_default(), width))
+        });
+        let mut made_of = Vec::new();
+        parts(font, glyph, 0, &mut made_of);
+        let drawn = Rc::new(made.unwrap_or_else(|| Drawn::new(BezPath::new(), 0.0)));
+        let at = location.iter().map(|v| v.to_bits()).collect();
+        self.kept.borrow_mut().insert((at, Arc::clone(name)), Kept { drawn, made_of, masters: masters_of(font) });
+    }
+
+    fn get(&self, font: &Font, weight: &Weight, name: &str) -> Rc<Drawn> {
+        let Some(glyph) = font.glyph(name) else { return self.nothing() };
+        let short: Arc<str> = name.into();
+        let at = (key(weight), short);
+        let mut kept = self.kept.borrow_mut();
+        let old = kept.get(&at);
+        if let Some(old) = old {
+            let same = |g: &Arc<Glyph>| font.glyph(&g.name).is_some_and(|now| Arc::ptr_eq(now, g));
+            if old.masters == masters_of(font) && old.made_of.iter().all(same) {
+                return Rc::clone(&old.drawn);
+            }
+        }
+        let Some(master) = &weight.drawn else {
+            self.wishes.borrow_mut().push((weight.location.clone(), Arc::clone(&at.1)));
+            return old.map_or_else(|| self.nothing(), |k| Rc::clone(&k.drawn));
+        };
+        if kept.len() > MAX_KEPT {
+            kept.clear();
+        }
+        let width = glyph.layer(master).map_or(0.0, |l| l.width);
+        let drawn = Rc::new(Drawn::new(font.outline_of(glyph, master).unwrap_or_default(), width));
+        let mut made_of = Vec::new();
+        parts(font, glyph, 0, &mut made_of);
+        kept.insert(at, Kept { drawn: Rc::clone(&drawn), made_of, masters: masters_of(font) });
+        drawn
+    }
+
+    fn nothing(&self) -> Rc<Drawn> {
+        Rc::clone(self.empty.borrow_mut().get_or_insert_with(|| Rc::new(Drawn::new(BezPath::new(), 0.0))))
+    }
+}
+
+/// The font at one weight: how a place reads letters. Cheap to clone.
+#[derive(Clone)]
+pub struct View {
+    pub doc: Rc<Doc>,
+    /// The place of the weight in [`Doc::weights`].
+    pub weight: usize,
+    pub store: Rc<Store>,
+}
+
+impl View {
+    pub fn weight(&self) -> Option<&Weight> {
+        self.doc.weights.get(self.weight)
+    }
+
+    /// The same font at another weight.
+    pub fn at(&self, weight: usize) -> View {
+        View { weight, ..self.clone() }
+    }
+
+    /// The letter `name`; an empty one when the font has no such glyph.
+    pub fn get(&self, name: &str) -> Rc<Drawn> {
+        match self.weight() {
+            Some(weight) => self.store.get(&self.doc.font, weight, name),
+            None => self.store.nothing(),
+        }
+    }
+
+    /// The kerning between two letters that follow each other from left to right.
+    pub fn kern(&self, left: &str, right: &str) -> f64 {
+        let (Some(index), Some(weight)) = (&self.doc.kerning, self.weight()) else { return 0.0 };
+        let of = |master: &str| index.lookup(Direction::Ltr, master, left, right).ok().flatten().map_or(0.0, |a| a.value);
+        weight.blend.iter().map(|(master, part)| of(master) * part).sum()
+    }
+
+    /// Font units per em, at least 1.
+    pub fn em(&self) -> f64 {
+        f64::from(self.doc.font.units_per_em.max(1))
+    }
+}

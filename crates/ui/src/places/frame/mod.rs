@@ -1,0 +1,658 @@
+//! The window around the places: the top bar, the options row, two panes, the row of weights and the line with the
+//! keys (`docs/ui-places.md`, "The frame").
+//!
+//! | Module | Holds |
+//! |---|---|
+//! | [`arrange`] | the arrangement as plain data, saved under names |
+//! | [`top`] | the top bar: the font and its menu, the places, save, undo, redo, panes, setups, search |
+//! | [`slot`] | one place with its options row, panes and row of weights |
+//! | [`weights_row`] | the row of weights and the axis under it |
+//! | [`search`] | going to a place, a letter or a command by typing |
+//! | [`setup`] | the panel of setups |
+//!
+//! The frame owns the state of the window and of every slot. It lends each place what it needs for a pass and carries
+//! out what the place asked for after it.
+
+pub mod arrange;
+pub mod search;
+pub mod setup;
+pub mod slot;
+pub mod top;
+pub mod weights_row;
+
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use craft::ui::contract::BodyCx;
+use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::{Env, WindowKey};
+use craft::ui::runtime::keys;
+use craft::ui::shell::{AppShell, ShellDialogsCx as _};
+use egui::{Align2, Id, Key, Modifiers, Rect, Ui, pos2, vec2};
+use serde_json::{Value, json};
+
+use self::arrange::{Arrangement, Beside, Setups, SlotSetup};
+use super::kit::{self, Hint};
+use super::shared::doc::Doc;
+use super::shared::ink::Ink;
+use super::shared::store::{Store, View};
+use super::tokens::{Look, bold, font, gap, size};
+use super::{Ask, Focus, Place, PlaceCx, PlaceDef, Press, def};
+use crate::app::GlyphCraftApp;
+
+craft::ui::words! {
+    /// The words of the window.
+    pub struct FrameWords {
+        font_menu: "glyphcraftFrame.fontMenu" = "Font menu";
+        places: "glyphcraftFrame.places" = "Places in this bar";
+        save: "glyphcraftFrame.save" = "Save";
+        undo: "glyphcraftFrame.undo" = "Undo";
+        redo: "glyphcraftFrame.redo" = "Redo";
+        panes: "glyphcraftFrame.panes" = "Panes on or off";
+        setup: "glyphcraftFrame.setup" = "Setup";
+        search: "glyphcraftFrame.search" = "Search";
+        no_font: "glyphcraftFrame.noFont" = "No font is open";
+        open_font: "glyphcraftFrame.openFont" = "Open…";
+        weights: "glyphcraftFrame.weights" = "Weights";
+        axis: "glyphcraftFrame.axis" = "Weight";
+        width_left: "glyphcraftFrame.widthLeft" = "Width of the left pane";
+        width_right: "glyphcraftFrame.widthRight" = "Width of the right pane";
+        width_second: "glyphcraftFrame.widthSecond" = "Room of the second place";
+        place: "glyphcraftFrame.place" = "Place";
+        close: "glyphcraftFrame.close" = "Close this place";
+        linked: "glyphcraftFrame.linked" = "Shows the same letter and weight";
+        paper: "glyphcraftFrame.paper" = "Paper";
+        key_panes: "glyphcraftFrame.keyPanes" = "hide the panes";
+        key_all: "glyphcraftFrame.keyAll" = "all letters";
+    }
+}
+
+/// How long something said stays, in seconds.
+const SAID: f64 = 3.2;
+
+/// One slot of the window: the place that shows, and the ones that showed before, each with its own state.
+pub struct Slot {
+    pub id: Id,
+    pub place: &'static str,
+    made: BTreeMap<&'static str, Box<dyn Place>>,
+    /// The letter and weight of a slot that is not linked to the first one.
+    pub focus: Focus,
+}
+
+impl Slot {
+    fn new(n: u64, setup: &SlotSetup) -> Slot {
+        let place = def(&setup.place).map_or(super::space::DEF.id, |d| d.id);
+        let mut slot = Slot { id: Id::new(("places.slot", n)), place, made: BTreeMap::new(), focus: Focus { glyph: "".into(), weight: 0 } };
+        for d in super::PLACES {
+            if let Some(state) = setup.states.get(d.id) {
+                let mut made = (d.make)();
+                made.restore(state);
+                slot.made.insert(d.id, made);
+            }
+        }
+        slot.show(place);
+        slot
+    }
+
+    /// Shows the place `id`, made anew when it never showed here.
+    fn show(&mut self, id: &'static str) {
+        if let Some(d) = def(id) {
+            self.place = d.id;
+            self.made.entry(d.id).or_insert_with(d.make);
+        }
+    }
+
+    pub fn def(&self) -> &'static PlaceDef {
+        def(self.place).unwrap_or(&super::space::DEF)
+    }
+
+    fn uses_old_models(&self) -> bool {
+        self.made.get(self.place).is_some_and(|p| p.uses_old_models())
+    }
+
+    fn save_into(&self, setup: &mut SlotSetup) {
+        setup.place = self.place.to_string();
+        for (id, place) in &self.made {
+            match place.save() {
+                Value::Null => {}
+                state => {
+                    setup.states.insert((*id).to_string(), state);
+                }
+            }
+        }
+    }
+}
+
+/// The new window's state.
+pub struct Places {
+    pub window: Arrangement,
+    pub setups: Setups,
+    /// The name of the setup last taken.
+    pub setup: Option<String>,
+    pub first: Slot,
+    pub second: Option<Slot>,
+    /// Which slot the keys go to: the second when `true`.
+    pub on_second: bool,
+    pub doc: Option<Rc<Doc>>,
+    pub store: Rc<Store>,
+    pub ink: Ink,
+    pub search: search::Search,
+    pub panel: setup::Panel,
+    said: Option<(String, f64)>,
+    /// The view models of the old window are read by something that shows, or a command from outside the places ran.
+    pub old_models_due: bool,
+    slots_made: u64,
+    /// How long the last passes took, newest last, in milliseconds (`ui.places.frameTimes`).
+    pub times: std::collections::VecDeque<f32>,
+}
+
+/// Most pass times kept.
+const TIMES: usize = 600;
+
+impl Default for Places {
+    fn default() -> Self {
+        Places::with(Arrangement::default(), Setups::default())
+    }
+}
+
+impl Places {
+    pub fn with(window: Arrangement, setups: Setups) -> Places {
+        let mut places = Places {
+            first: Slot::new(0, &window.first),
+            second: window.second.as_ref().map(|s| Slot::new(1, s)),
+            window,
+            setups,
+            setup: None,
+            on_second: false,
+            doc: None,
+            store: Rc::default(),
+            ink: Ink::default(),
+            search: Default::default(),
+            panel: Default::default(),
+            said: None,
+            old_models_due: true,
+            slots_made: 2,
+            times: Default::default(),
+        };
+        places.on_second = false;
+        places
+    }
+
+    /// The window as it was left last.
+    pub fn stored(app: &GlyphCraftApp) -> Places {
+        let setups = app.kept_places.as_ref().map(Setups::read).unwrap_or_default();
+        let window = setups.last.as_ref().map(Arrangement::read).unwrap_or_default();
+        Places::with(window, setups)
+    }
+
+    /// What is kept of the window between runs: the setups and the arrangement as it is.
+    pub fn stored_value(&self) -> Value {
+        Setups { last: Some(self.arrangement().write()), named: self.setups.named.clone() }.write()
+    }
+
+    /// Holds the weight at a place in the row.
+    pub fn weight(&mut self, app: &mut GlyphCraftApp, second: bool, weight: usize) -> Result<(), String> {
+        let count = self.doc.as_ref().map_or(0, |d| d.weights.len());
+        if weight >= count {
+            return Err(format!("the row has {count} weights"));
+        }
+        self.settle(app);
+        self.with(app, second, |_, cx| cx.focus.weight = weight);
+        Ok(())
+    }
+
+    /// The arrangement as it is now, with what each place keeps of itself.
+    pub fn arrangement(&self) -> Arrangement {
+        let mut window = self.window.clone();
+        self.first.save_into(&mut window.first);
+        match (&self.second, window.second.as_mut()) {
+            (Some(slot), Some(setup)) => slot.save_into(setup),
+            _ => window.second = None,
+        }
+        window
+    }
+
+    /// Takes an arrangement: every slot is made anew from it.
+    pub fn arrange(&mut self, window: Arrangement) {
+        let focus = self.first.focus.clone();
+        let n = self.slots_made;
+        self.slots_made += 2;
+        self.first = Slot::new(n, &window.first);
+        self.first.focus = focus.clone();
+        self.second = window.second.as_ref().map(|s| Slot::new(n + 1, s));
+        if let Some(second) = &mut self.second {
+            second.focus = focus;
+        }
+        self.window = window;
+        self.on_second = false;
+        self.old_models_due = true;
+    }
+
+    /// Puts the place `id` beside the first one, or takes the second one away.
+    pub fn beside(&mut self, place: Option<(&'static str, Beside)>) {
+        self.on_second = false;
+        let Some((id, beside)) = place else {
+            self.second = None;
+            self.window.second = None;
+            return;
+        };
+        self.window.beside = beside;
+        let closed = |width| arrange::Pane { open: false, width };
+        let setup = SlotSetup { place: id.to_string(), left: closed(size::LEFT), right: closed(size::RIGHT), ..SlotSetup::default() };
+        let mut slot = Slot::new(self.slots_made, &setup);
+        self.slots_made += 1;
+        slot.focus = self.first.focus.clone();
+        self.second = Some(slot);
+        self.window.second = Some(setup);
+        self.old_models_due = true;
+    }
+
+    /// The places the bar shows for the font.
+    pub fn shown(&self) -> impl Iterator<Item = &'static PlaceDef> + '_ {
+        let facts = self.doc.as_ref().map(|d| d.facts.clone()).unwrap_or_default();
+        super::PLACES.iter().filter(move |d| self.window.shown.get(d.id).copied().unwrap_or_else(|| (d.shows)(&facts)))
+    }
+
+    /// Whether the app's old view models must follow the font now.
+    pub fn wants_old_models(&self) -> bool {
+        self.old_models_due || self.first.uses_old_models() || self.second.as_ref().is_some_and(Slot::uses_old_models)
+    }
+
+    /// Whether plain keys go to the place that has the keyboard, and not to the old window's tools.
+    pub fn plays_plain_keys(&self) -> bool {
+        self.active().place != super::draw::DEF.id
+    }
+
+    /// The slot the keys go to.
+    pub fn active(&self) -> &Slot {
+        self.second.as_ref().filter(|_| self.on_second).unwrap_or(&self.first)
+    }
+
+    fn linked(&self) -> bool {
+        self.window.second.as_ref().is_none_or(|s| s.linked)
+    }
+
+    /// Shows `place` in a slot, at a thing.
+    pub fn go(&mut self, app: &mut GlyphCraftApp, second: bool, place: &'static str, at: &Value) {
+        self.settle(app);
+        let slot = if second { self.second.as_mut() } else { Some(&mut self.first) };
+        let Some(slot) = slot else { return };
+        slot.show(place);
+        self.old_models_due |= slot.uses_old_models();
+        self.with(app, second, |made, cx| {
+            if let Some(name) = at.get("glyph").and_then(Value::as_str) {
+                cx.hold(name);
+            }
+            made.open(at, cx);
+        });
+    }
+
+    /// Says something for a moment.
+    pub fn say(&mut self, now: f64, words: String) {
+        self.said = Some((words, now + SAID));
+    }
+
+    /// Ends what the places have under way.
+    pub fn settle(&mut self, app: &mut GlyphCraftApp) {
+        self.with(app, false, |made, cx| made.settle(cx));
+        if self.second.is_some() {
+            self.with(app, true, |made, cx| made.settle(cx));
+        }
+    }
+
+    /// Lends the place of a slot what it needs. `None` without a document.
+    pub fn with<R>(&mut self, app: &mut GlyphCraftApp, second: bool, f: impl FnOnce(&mut dyn Place, &mut PlaceCx<'_>) -> R) -> Option<R> {
+        let doc = Rc::clone(self.doc.as_ref()?);
+        let linked = self.linked();
+        let active = self.on_second == second;
+        let slot = if second { self.second.as_mut()? } else { &mut self.first };
+        let (id, place) = (slot.id, slot.place);
+        let mut made = slot.made.remove(place)?;
+        // A linked second place reads and changes the first one's letter and weight.
+        let mut focus = if second && linked { self.first.focus.clone() } else { slot.focus.clone() };
+        let mut asks = Vec::new();
+        let out = {
+            let window = &self.window;
+            let folded = |section: &str| window.is_folded(place, section);
+            let view = View { doc, weight: focus.weight, store: Rc::clone(&self.store) };
+            let mut cx =
+                PlaceCx { place, slot: id, view, focus: &mut focus, ink: &self.ink, active, asks: &mut asks, folded: &folded, app: &mut *app };
+            f(made.as_mut(), &mut cx)
+        };
+        let slot = if second { self.second.as_mut()? } else { &mut self.first };
+        slot.made.insert(place, made);
+        slot.focus = focus.clone();
+        if second && linked {
+            self.first.focus = focus.clone();
+        }
+        if !second
+            && linked
+            && let Some(second) = &mut self.second
+        {
+            second.focus = focus;
+        }
+        for ask in asks {
+            match ask {
+                Ask::Go { place, at } => self.go(app, second, place, &at),
+                Ask::Say(words) => {
+                    let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
+                    self.say(now, words);
+                }
+                Ask::Fold { section, folded } => self.window.fold(place, section, folded),
+            }
+        }
+        Some(out)
+    }
+
+    /// Reads the font again when it changed, and keeps the held letter and weight inside it.
+    pub fn read(&mut self, app: &mut GlyphCraftApp) {
+        let doc = Doc::read(&mut app.session, self.doc.as_ref());
+        let other = match (&self.doc, &doc) {
+            (Some(a), Some(b)) => a.id != b.id,
+            _ => true,
+        };
+        self.doc = doc;
+        let Some(doc) = self.doc.clone() else { return };
+        if other {
+            self.store = Rc::default();
+        }
+        for slot in std::iter::once(&mut self.first).chain(self.second.as_mut()) {
+            if other {
+                slot.focus.weight = doc.start;
+            }
+            slot.focus.weight = slot.focus.weight.min(doc.weights.len().saturating_sub(1));
+            if doc.font.glyph(&slot.focus.glyph).is_none() {
+                let first = ['n', 'H', 'o'].iter().find_map(|c| doc.letter(*c)).cloned();
+                let first = first.or_else(|| doc.order.entries.first().map(|e| Arc::clone(&e.name)));
+                slot.focus.glyph = first.unwrap_or_else(|| "".into());
+            }
+        }
+    }
+}
+
+/// Shows the window for one frame. The state is taken out of the app for the pass, so places can be lent both.
+pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
+    let Some(mut places) = app.places.take() else { return };
+    let begun = web_time();
+    places.read(app);
+    places.ink.begin();
+    app.places = Some(places);
+    AppShell::new(WindowKey::main())
+        .title_bar(|_: &GlyphCraftApp| None, |ui, _, app: &mut GlyphCraftApp| lent(app, |places, app| top::show(ui, places, app)))
+        .body(|ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut GlyphCraftApp| {
+            lent(app, |places, app| body(ui, places, app));
+            crate::shell::command_palette::show(ui, cx, app);
+            crate::shell::context_menu::show(ui, cx, app);
+            crate::canvas::text::edit::shell_pass(ui, cx, app);
+            if let Some(dialogs) = cx.dialogs() {
+                dialogs.with(|host| crate::dialogs::run(host, app));
+            }
+        })
+        .show(ui, app);
+    let Some(mut places) = app.places.take() else { return };
+    let ctx = ui.ctx().clone();
+    // Letters between the masters that came into view are made now, and the pass runs again with them.
+    if places.store.fulfil(&mut app.session) {
+        ctx.request_discard("letters of a weight between masters");
+        ctx.request_repaint();
+    }
+    if !app.sent.is_empty() {
+        ctx.request_repaint();
+    }
+    if let (Some(a), Some(b)) = (begun, web_time()) {
+        places.times.push_back(((b - a) * 1000.0) as f32);
+        while places.times.len() > TIMES {
+            places.times.pop_front();
+        }
+    }
+    app.places = Some(places);
+}
+
+/// Seconds on a clock that only goes forward; `None` in the browser, where the pass is not timed.
+fn web_time() -> Option<f64> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        Some(START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64())
+    }
+    #[cfg(target_arch = "wasm32")]
+    None
+}
+
+/// Lends the window's state beside the app.
+fn lent<R: Default>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut Places, &mut GlyphCraftApp) -> R) -> R {
+    let Some(mut places) = app.places.take() else { return R::default() };
+    let out = f(&mut places, app);
+    app.places = Some(places);
+    out
+}
+
+fn body(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
+    let look = Look::of(ui);
+    let whole = ui.max_rect();
+    ui.painter().rect_filled(whole, 0.0, look.pane);
+    if places.doc.is_none() {
+        no_font(ui, whole, app);
+        return;
+    }
+    let (rest, line) = split_bottom(whole, size::KEYS);
+    let two = places.second.is_some() && !places.window.bare;
+    if two {
+        let (first, second) = divide(rest, places.window.beside, places.window.share);
+        slot::show(ui, first, places, app, false);
+        slot::show(ui, second, places, app, true);
+        divider(ui, rest, second, places);
+    } else {
+        slot::show(ui, rest, places, app, false);
+    }
+    // After the places, so that what they took is gone.
+    window_keys(ui, places, app);
+    key_line(ui, line, places, app);
+    search::show(ui, places, app);
+    setup::show(ui, places, app);
+    said(ui, whole, places);
+}
+
+/// The room of the two places.
+fn divide(rect: Rect, beside: Beside, share: f32) -> (Rect, Rect) {
+    match beside {
+        Beside::Right => {
+            let at = (rect.right() - rect.width() * share).round();
+            (Rect::from_min_max(rect.min, pos2(at, rect.bottom())), Rect::from_min_max(pos2(at, rect.top()), rect.max))
+        }
+        Beside::Below => {
+            let at = (rect.bottom() - rect.height() * share).round();
+            (Rect::from_min_max(rect.min, pos2(rect.right(), at)), Rect::from_min_max(pos2(rect.left(), at), rect.max))
+        }
+    }
+}
+
+/// The line between two places, which one can drag.
+fn divider(ui: &mut Ui, rest: Rect, second: Rect, places: &mut Places) {
+    let words = Env::of(ui).words::<FrameWords>();
+    let look = Look::of(ui);
+    let across = places.window.beside == Beside::Right;
+    let edge = if across {
+        ui.painter().vline(second.left() + 0.5, second.y_range(), egui::Stroke::new(1.0, look.split))
+    } else {
+        ui.painter().hline(second.x_range(), second.top() + 0.5, egui::Stroke::new(1.0, look.split))
+    };
+    let _ = edge;
+    let (grip, cursor) = if across {
+        (Rect::from_x_y_ranges(second.left() - 4.0..=second.left() + 5.0, second.y_range()), egui::CursorIcon::ResizeColumn)
+    } else {
+        (Rect::from_x_y_ranges(second.x_range(), second.top() - 4.0..=second.top() + 5.0), egui::CursorIcon::ResizeRow)
+    };
+    if let Some(at) = slot::grip(ui, grip, "second", words.width_second.as_str(), cursor) {
+        let share = if across { (rest.right() - at.x) / rest.width().max(1.0) } else { (rest.bottom() - at.y) / rest.height().max(1.0) };
+        places.window.share = share.clamp(0.2, 0.8);
+    }
+}
+
+pub(super) fn split_bottom(rect: Rect, height: f32) -> (Rect, Rect) {
+    let at = (rect.bottom() - height).max(rect.top());
+    (Rect::from_min_max(rect.min, pos2(rect.right(), at)), Rect::from_min_max(pos2(rect.left(), at), rect.max))
+}
+
+pub(super) fn split_top(rect: Rect, height: f32) -> (Rect, Rect) {
+    let at = (rect.top() + height).min(rect.bottom());
+    (Rect::from_min_max(rect.min, pos2(rect.right(), at)), Rect::from_min_max(pos2(rect.left(), at), rect.max))
+}
+
+fn no_font(ui: &mut Ui, whole: Rect, app: &mut GlyphCraftApp) {
+    let words = Env::of(ui).words::<FrameWords>();
+    let look = Look::of(ui);
+    ui.painter().rect_filled(whole, 0.0, look.paper);
+    let at = whole.center() - vec2(0.0, 40.0);
+    kit::say(ui, at, Align2::CENTER_CENTER, words.no_font.as_str(), bold(size::TITLE), look.text);
+    let button = Rect::from_center_size(at + vec2(0.0, 40.0), vec2(120.0, 30.0));
+    let pressed = kit::part(ui, button, "open", egui::Layout::top_down(egui::Align::Center), |ui| {
+        kit::button(ui, words.open_font.as_str(), true, true).clicked()
+    });
+    if pressed {
+        app.fire(CommandRef::new("file.open"));
+    }
+}
+
+/// The keys that nothing took: the place's first, then the window's.
+fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
+    let ctx = ui.ctx().clone();
+    if places.search.open || ctx.memory(|m| m.top_modal_layer().is_some()) {
+        return;
+    }
+    let second = places.on_second && places.second.is_some();
+    for event in keys::unclaimed_events(&ctx) {
+        let egui::Event::Key { key, pressed: true, repeat, modifiers, .. } = event else { continue };
+        let press = Press { key, mods: modifiers, repeat };
+        let taken = places.with(app, second, |made, cx| made.key(ui, press, cx)).unwrap_or(false);
+        if !taken {
+            window_key(places, app, second, press);
+        }
+    }
+}
+
+fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press: Press) {
+    let bare = press.mods == Modifiers::NONE;
+    if press.mods.command && press.key == Key::K && !press.mods.shift && !press.mods.alt {
+        places.search.begin();
+        return;
+    }
+    if !bare || press.repeat {
+        return;
+    }
+    match press.key {
+        Key::Backslash => places.window.bare = !places.window.bare,
+        Key::Escape => places.go(app, second, super::glyphs::DEF.id, &Value::Null),
+        key if number_key(key).is_some() => {
+            // A number past the last weight does nothing.
+            let _ = places.weight(app, second, number_key(key).unwrap_or_default());
+        }
+        key => {
+            let to = places.shown().find(|d| d.key == Some(key)).map(|d| d.id);
+            if let Some(to) = to {
+                places.go(app, second, to, &Value::Null);
+            }
+        }
+    }
+}
+
+/// The place in the row of weights a number key stands for.
+fn number_key(key: Key) -> Option<usize> {
+    [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9].iter().position(|k| *k == key)
+}
+
+/// The line with the keys of the place that has the keyboard.
+fn key_line(ui: &mut Ui, line: Rect, places: &mut Places, app: &mut GlyphCraftApp) {
+    let look = Look::of(ui);
+    let words = Env::of(ui).words::<FrameWords>();
+    ui.painter().rect_filled(line, 0.0, look.frame);
+    ui.painter().hline(line.x_range(), line.top() + 0.5, look.rule());
+    let second = places.on_second && places.second.is_some();
+    let clean = Cell::new(false);
+    let mut hints: Vec<Hint> = places
+        .with(app, second, |made, cx| {
+            clean.set(made.clean());
+            made.keys(ui, cx)
+        })
+        .unwrap_or_default();
+    if clean.get() {
+        return;
+    }
+    hints.push(Hint::new("\\", words.key_panes.as_str()));
+    if places.active().place != super::glyphs::DEF.id {
+        hints.push(Hint::new("Esc", words.key_all.as_str()));
+    }
+    let inside = Rect::from_min_max(line.min + vec2(gap::L, 1.0), line.max - vec2(gap::L, 0.0));
+    kit::part(ui, inside, "keys", egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = 18.0;
+        for hint in &hints {
+            kit::key_hint(ui, hint);
+        }
+    });
+}
+
+fn said(ui: &mut Ui, whole: Rect, places: &mut Places) {
+    let now = ui.ctx().input(|i| i.time);
+    let Some((words, until)) = &places.said else { return };
+    if now >= *until {
+        places.said = None;
+        return;
+    }
+    ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((until - now).max(0.02)));
+    let look = Look::of(ui);
+    let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::new("places.said")));
+    let galley = kit::lay(&painter, words, font(size::TEXT), look.paper);
+    let rect = Rect::from_center_size(pos2(whole.center().x, whole.bottom() - 52.0 - 16.0), galley.size() + vec2(32.0, 16.0));
+    painter.rect_filled(rect, size::RADIUS_MENU, look.text);
+    painter.galley(rect.center() - galley.size() / 2.0, galley, look.paper);
+}
+
+/// Something ran that the places did not ask for (a menu, the control channel, a dialog): the old window's models must
+/// follow once, since dialogs read them.
+pub fn outside_command(app: &mut GlyphCraftApp) {
+    if let Some(places) = &mut app.places {
+        places.old_models_due = true;
+    }
+}
+
+/// Runs before a message from outside the places changes the font: ends a drag or a run of arrow presses.
+pub fn settle(app: &mut GlyphCraftApp) {
+    if app.session.interaction().is_none() {
+        return;
+    }
+    let Some(mut places) = app.places.take() else { return };
+    let waiting = std::mem::take(&mut app.sent);
+    places.settle(app);
+    let settled = std::mem::replace(&mut app.sent, waiting);
+    app.places = Some(places);
+    for msg in settled {
+        if let Err(error) = app.apply_msg(msg) {
+            app.status = error;
+        }
+    }
+}
+
+/// What `ui.inspect` reports of the window: what stands where, and how long its passes took.
+pub fn describe(places: &Places) -> Value {
+    let slot = |slot: &Slot| json!({ "place": slot.place, "glyph": &*slot.focus.glyph, "weight": slot.focus.weight });
+    let mut times: Vec<f32> = places.times.iter().copied().collect();
+    times.sort_by(f32::total_cmp);
+    let part = |p: f32| times.get(((times.len().saturating_sub(1)) as f32 * p) as usize);
+    json!({
+        "first": slot(&places.first),
+        "second": places.second.as_ref().map(slot),
+        "window": places.arrangement().write(),
+        "setups": places.setups.named.iter().map(|s| s.name.clone()).collect::<Vec<_>>(),
+        "said": places.said.as_ref().map(|(words, _)| words),
+        "passes": { "count": times.len(), "medianMs": part(0.5), "p95Ms": part(0.95), "maxMs": times.last() },
+    })
+}
+
+/// Fires `command` the way a click in the window does.
+pub(super) fn fire(places: &mut Places, app: &mut GlyphCraftApp, command: CommandRef) {
+    places.settle(app);
+    places.old_models_due = true;
+    app.fire(command);
+}

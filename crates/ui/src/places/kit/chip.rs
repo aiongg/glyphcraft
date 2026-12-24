@@ -1,0 +1,70 @@
+//! A letter with a number under it, small enough to stand in a row.
+
+use egui::{Align2, Rect, Response, Ui, pos2, vec2};
+
+use super::press_on;
+use super::text::say;
+use crate::places::shared::ink::Ink;
+use crate::places::shared::store::View;
+use crate::places::tokens::{Look, bold, font, size};
+
+/// A chip.
+#[derive(Clone, Debug, Default)]
+pub struct Chip {
+    pub name: std::sync::Arc<str>,
+    /// What stands under the letter.
+    pub under: String,
+    /// It is the letter one holds.
+    pub held: bool,
+    /// It stands on its own: an edge around it.
+    pub loose: bool,
+    /// What is under it needs a look.
+    pub off: bool,
+    pub tip: String,
+}
+
+/// Draws a chip with its letter `letter` points to the em.
+pub fn chip(ui: &mut Ui, view: &View, ink: &Ink, chip: &Chip, letter: f32) -> Response {
+    let look = Look::of(ui);
+    let drawn = view.get(&chip.name);
+    // The mockup draws a letter of 34 on a body of 2280 units for an em of 2000.
+    let scale = letter / (view.em() as f32 * 1.14);
+    let wide = drawn.width as f32 * scale;
+    let cap = if chip.under.is_empty() { 0.0 } else { 15.0 };
+    let rect = ui.allocate_space(vec2((wide + 10.0).max(28.0), letter + cap + 2.0)).1;
+    let name = if chip.tip.is_empty() { chip.name.to_string() } else { chip.tip.clone() };
+    let response = press_on(ui, rect, ui.id().with(("chip", &chip.name)), &name, true, chip.held);
+    if chip.held || response.hovered() {
+        ui.painter().rect_filled(rect, size::RADIUS_CHIP, if chip.held { look.soft } else { look.hover });
+    }
+    if chip.loose {
+        let fill = if response.hovered() { look.hover } else { look.paper };
+        ui.painter().rect(rect.shrink(0.5), size::RADIUS_CHIP, fill, look.control_edge(false), egui::StrokeKind::Inside);
+    }
+    let inside = ui.painter().with_clip_rect(ui.clip_rect().intersect(Rect::from_min_max(rect.min, pos2(rect.max.x, rect.max.y))));
+    ink.letter(&inside, &drawn, pos2(rect.center().x - wide / 2.0, rect.top() + letter * 0.72), scale, look.ink);
+    if !chip.under.is_empty() {
+        let (face, colour) = if chip.off { (bold(size::CAPTION), look.warn) } else { (font(size::CAPTION), look.quiet) };
+        say(ui, pos2(rect.center().x, rect.bottom() - 3.0), Align2::CENTER_BOTTOM, &chip.under, face, colour);
+    }
+    response.on_hover_text(name)
+}
+
+/// Chips in rows, as many as fit beside each other. Returns the letter that was pressed. `after` draws what follows the
+/// last one.
+pub fn chips(ui: &mut Ui, view: &View, ink: &Ink, list: &[Chip], letter: f32, after: impl FnOnce(&mut Ui)) -> Option<std::sync::Arc<str>> {
+    let mut picked = None;
+    let left = ui.max_rect().left() - 5.0;
+    let area = Rect::from_min_max(pos2(left, ui.cursor().top()), pos2(ui.max_rect().right() + 5.0, f32::INFINITY));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).layout(egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true)));
+    child.spacing_mut().item_spacing = vec2(2.0, 2.0);
+    for one in list {
+        if chip(&mut child, view, ink, one, letter).clicked() {
+            picked = Some(std::sync::Arc::clone(&one.name));
+        }
+    }
+    after(&mut child);
+    let used = child.min_rect().height();
+    ui.allocate_space(vec2(ui.available_width(), used));
+    picked
+}

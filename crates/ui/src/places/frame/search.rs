@@ -1,0 +1,212 @@
+//! Going to a place, a letter or a command by typing (Ctrl K).
+
+use craft::menu::Node;
+use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::Env;
+use craft::ui::runtime::focus::{self, FocusTarget};
+use egui::{Align2, Id, Key, Rect, Sense, Ui, WidgetInfo, WidgetType, pos2, vec2};
+use serde_json::{Value, json};
+
+use super::Places;
+use crate::app::GlyphCraftApp;
+use crate::places::kit::{self, lay_line, say};
+use crate::places::tokens::{Look, font, gap, size};
+
+craft::ui::words! {
+    /// The words of the search.
+    pub struct SearchWords {
+        field: "glyphcraftSearch.field" = "Go to a place, a letter or a command";
+        place: "glyphcraftSearch.place" = "Place";
+        letter: "glyphcraftSearch.letter" = "Letter";
+        setup: "glyphcraftSearch.setup" = "Setup";
+        nothing: "glyphcraftSearch.nothing" = "Nothing found";
+    }
+}
+
+/// Most answers of each kind, and in all.
+const EACH: usize = 40;
+const ROWS: usize = 14;
+const ROW: f32 = 34.0;
+
+/// The search's state.
+#[derive(Default)]
+pub struct Search {
+    pub open: bool,
+    text: String,
+    at: usize,
+    fresh: bool,
+}
+
+impl Search {
+    pub fn begin(&mut self) {
+        *self = Search { open: true, fresh: true, ..Search::default() };
+    }
+}
+
+#[derive(Clone)]
+enum Goal {
+    Place(&'static str),
+    Letter(std::sync::Arc<str>),
+    Setup(String),
+    Command(CommandRef),
+}
+
+struct Answer {
+    words: String,
+    end: String,
+    goal: Goal,
+}
+
+fn commands(nodes: &[Node], under: &str, out: &mut Vec<(String, String, CommandRef)>) {
+    for node in nodes {
+        match node {
+            Node::Item(item) if item.enabled => {
+                if let Some(command) = &item.command {
+                    out.push((item.label.clone(), under.to_string(), command.clone()));
+                }
+            }
+            Node::Submenu { label, children, .. } => commands(children, label, out),
+            _ => {}
+        }
+    }
+}
+
+/// How well `words` answers `text`: at its start, at the start of a word, inside.
+fn rank(words: &str, text: &str) -> Option<u8> {
+    let words = words.to_lowercase();
+    if words.starts_with(text) {
+        Some(0)
+    } else if words.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(text)) {
+        Some(1)
+    } else {
+        words.contains(text).then_some(2)
+    }
+}
+
+fn answers(ui: &Ui, places: &Places, app: &GlyphCraftApp, words: &SearchWords) -> Vec<Answer> {
+    let raw = places.search.text.trim();
+    let text = raw.to_lowercase();
+    let mut out: Vec<(u8, Answer)> = Vec::new();
+    for d in super::super::PLACES {
+        let title = (d.title)(ui);
+        if let Some(r) = rank(&title, &text) {
+            out.push((r, Answer { words: title, end: words.place.as_str().into(), goal: Goal::Place(d.id) }));
+        }
+    }
+    if text.is_empty() {
+        return out.into_iter().map(|(_, a)| a).collect();
+    }
+    if let Some(doc) = &places.doc {
+        for i in doc.order.search(raw, EACH) {
+            let Some(e) = doc.order.entries.get(i) else { continue };
+            let shown = doc.show(&e.name);
+            let words_of = if shown == *e.name { shown } else { format!("{shown}   {}", e.name) };
+            // One letter means the letter; longer words more likely a place or a command.
+            let r = if raw.chars().count() == 1 { 0 } else { 2 };
+            out.push((r, Answer { words: words_of, end: words.letter.as_str().into(), goal: Goal::Letter(e.name.clone()) }));
+        }
+    }
+    for setup in &places.setups.named {
+        if let Some(r) = rank(&setup.name, &text) {
+            out.push((r, Answer { words: setup.name.clone(), end: words.setup.as_str().into(), goal: Goal::Setup(setup.name.clone()) }));
+        }
+    }
+    let mut all = Vec::new();
+    for menu in &app.catalog.menu.menus {
+        commands(&menu.children, &menu.title, &mut all);
+    }
+    let found = all.into_iter().filter_map(|(label, under, command)| {
+        rank(&label, &text).map(|r| (r + 1, Answer { words: label, end: under, goal: Goal::Command(command) }))
+    });
+    out.extend(found.take(4 * EACH));
+    out.sort_by_key(|(r, _)| *r);
+    out.into_iter().map(|(_, a)| a).take(EACH).collect()
+}
+
+pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
+    if !places.search.open {
+        return;
+    }
+    let words = Env::of(ui).words::<SearchWords>();
+    let window = ui.ctx().content_rect();
+    let list = answers(ui, places, app, &words);
+    let shown = list.len().clamp(1, ROWS);
+    let mut chosen = None;
+    let mut close = false;
+    let modal = egui::Modal::new(Id::new("places.search"))
+        .area(egui::Area::new(Id::new("places.search.area")).order(egui::Order::Foreground).fixed_pos(pos2(window.center().x - 230.0, 88.0)))
+        .frame(egui::Frame::NONE)
+        .backdrop_color(Look::of(ui).veil)
+        .show(ui.ctx(), |ui| {
+            let look = Look::of(ui);
+            let sheet = ui.allocate_space(vec2(460.0, 54.0 + shown as f32 * ROW + gap::S)).1;
+            sheet_ground(ui, sheet);
+            let field = Rect::from_min_size(sheet.min + vec2(gap::S, gap::S), vec2(sheet.width() - 2.0 * gap::S, 34.0));
+            let mut text = std::mem::take(&mut places.search.text);
+            // Before the field, which would keep them.
+            let (up, down, enter, escape) = ui.input_mut(|i| {
+                let mut hit = |key| i.consume_key(egui::Modifiers::NONE, key);
+                (hit(Key::ArrowUp), hit(Key::ArrowDown), hit(Key::Enter), hit(Key::Escape))
+            });
+            let typed = kit::find(ui, field, Id::new("places.search.field"), words.field.as_str(), &mut text);
+            if typed.entered.is_some() {
+                places.search.at = 0;
+            }
+            places.search.text = text;
+            if std::mem::take(&mut places.search.fresh) || !typed.has_focus {
+                if let Some(id) = typed.id {
+                    let _ = focus::request(ui.ctx(), FocusTarget::Id(id));
+                }
+            }
+            let last = list.len().saturating_sub(1);
+            if down {
+                places.search.at = (places.search.at + 1).min(last);
+            }
+            if up {
+                places.search.at = places.search.at.saturating_sub(1);
+            }
+            close |= escape;
+            let first = places.search.at.saturating_sub(ROWS - 1);
+            if list.is_empty() {
+                say(ui, sheet.min + vec2(18.0, 54.0 + ROW / 2.0), Align2::LEFT_CENTER, words.nothing.as_str(), font(size::SMALL), look.quiet);
+            }
+            for (n, (i, answer)) in list.iter().enumerate().skip(first).take(ROWS).enumerate() {
+                let rect = Rect::from_min_size(sheet.min + vec2(gap::S, 50.0 + n as f32 * ROW), vec2(sheet.width() - 2.0 * gap::S, ROW));
+                let response = ui.interact(rect, ui.id().with(("answer", i)), Sense::click());
+                let on = i == places.search.at;
+                response.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, on, &answer.words));
+                if on || response.hovered() {
+                    ui.painter().rect_filled(rect, size::RADIUS, if on { look.soft } else { look.hover });
+                }
+                let end = say(ui, pos2(rect.right() - 10.0, rect.center().y), Align2::RIGHT_CENTER, &answer.end, font(size::SMALL), look.quiet);
+                lay_line(ui, pos2(rect.left() + 10.0, rect.center().y), &answer.words, font(size::TEXT), look.text, end.left() - rect.left() - 18.0);
+                if response.clicked() || (on && enter) {
+                    chosen = Some(answer.goal.clone());
+                }
+            }
+        });
+    if modal.backdrop_response.clicked() || close {
+        places.search.open = false;
+    }
+    if let Some(goal) = chosen {
+        places.search.open = false;
+        let second = places.on_second && places.second.is_some();
+        match goal {
+            Goal::Place(id) => places.go(app, second, id, &Value::Null),
+            Goal::Letter(name) => {
+                let place = places.active().place;
+                places.go(app, second, place, &json!({ "glyph": &*name }));
+            }
+            Goal::Setup(name) => super::setup::take(places, app, &name),
+            Goal::Command(command) => super::fire(places, app, command),
+        }
+    }
+}
+
+/// The ground of a sheet that floats over the window.
+pub fn sheet_ground(ui: &Ui, rect: Rect) {
+    let look = Look::of(ui);
+    let shadow = egui::Shadow { offset: [0, 10], blur: 36, spread: 0, color: look.shade };
+    ui.painter().add(shadow.as_shape(rect, size::RADIUS_MENU));
+    ui.painter().rect(rect, size::RADIUS_MENU, look.paper, look.rule(), egui::StrokeKind::Outside);
+}

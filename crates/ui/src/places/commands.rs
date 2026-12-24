@@ -1,0 +1,111 @@
+//! The shell commands of the new window: what its keys and buttons do, for the control channel and the command search.
+
+use craft::ui::runtime::commands::CommandRef;
+use serde_json::Value;
+
+use super::frame::{self, Places, arrange};
+use crate::app::GlyphCraftApp;
+use crate::shell::commands::{Module, UiCommand};
+use crate::shell::params::string;
+
+/// The setting that opens the new window instead of the old one.
+pub const SETTING: &str = "appearance.newWindow";
+
+pub const MODULE: Module = Module { commands: COMMANDS, run };
+
+const COMMANDS: &[UiCommand] = &[
+    UiCommand {
+        id: "window.newWindow",
+        label: "New Window Design",
+        menu: &[],
+        shortcut: None,
+        params: "{on?: bool (default: the other one)} shows the window with places, or the one with panels; the choice is kept in the setting `appearance.newWindow`",
+    },
+    UiCommand {
+        id: "places.go",
+        label: "Go to Place",
+        menu: &[],
+        shortcut: None,
+        params: "{place: glyphs | draw | space | kern | marks | features | weights | proof | release, glyph?: name, side?: left | right, weight?: index in the row of weights, second?: bool (the place beside the first)} shows a place, at a letter",
+    },
+    UiCommand {
+        id: "places.arrange",
+        label: "Arrange Places",
+        menu: &[],
+        shortcut: None,
+        params: "{window?: an arrangement as ui.inspect gives it (what it lacks takes its default), name?: a kept setup to take, saveAs?: a name to keep the arrangement under, which happens after `window` or `name` is taken} arranges the places of the window",
+    },
+];
+
+/// Shows the new window (`on`) or the old one.
+pub fn switch(app: &mut GlyphCraftApp, on: bool) {
+    if on == app.places.is_some() {
+        return;
+    }
+    if on {
+        app.places = Some(Places::stored(app));
+    } else {
+        frame::settle(app);
+        app.kept_places = app.places.take().map(|p| p.stored_value());
+    }
+    app.dress(on);
+    app.view_changed();
+}
+
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
+    let p = &command.params;
+    match command.id.as_str() {
+        "window.newWindow" => {
+            let on = p.get("on").and_then(Value::as_bool).unwrap_or(app.places.is_none());
+            app.session.settings_mut().set(SETTING, Value::Bool(on)).map_err(|e| e.to_string())?;
+            switch(app, on);
+            Ok(())
+        }
+        "places.go" => {
+            let id = string(p, "place")?.ok_or("`place` is required")?;
+            let place = super::def(id).ok_or("there is no such place")?.id;
+            with(app, |places, app| {
+                places.read(app);
+                let second = p.get("second").and_then(Value::as_bool).unwrap_or(false);
+                if second && places.second.is_none() {
+                    places.beside(Some((place, arrange::Beside::Right)));
+                }
+                if let Some(glyph) = string(p, "glyph")?
+                    && places.doc.as_ref().is_none_or(|d| d.font.glyph(glyph).is_none())
+                {
+                    return Err("the font has no such glyph".to_string());
+                }
+                if let Some(weight) = p.get("weight").and_then(Value::as_u64) {
+                    places.weight(app, second, usize::try_from(weight).unwrap_or(usize::MAX))?;
+                }
+                places.go(app, second, place, p);
+                Ok(())
+            })
+        }
+        "places.arrange" => with(app, |places, app| {
+            places.settle(app);
+            if let Some(name) = string(p, "name")? {
+                let window = places.setups.find(name).ok_or("there is no setup with this name")?;
+                places.arrange(window);
+            } else if let Some(window) = p.get("window") {
+                places.arrange(arrange::Arrangement::read(window));
+            }
+            if let Some(name) = string(p, "saveAs")? {
+                let window = places.arrangement();
+                if !places.setups.save(name, &window) {
+                    return Err("a setup needs a name, and there is room for 64".into());
+                }
+            }
+            Ok(())
+        }),
+        other => Err(format!("unknown command {other}")),
+    }
+}
+
+/// Runs `f` on the new window's state.
+fn with(app: &mut GlyphCraftApp, f: impl FnOnce(&mut Places, &mut GlyphCraftApp) -> Result<(), String>) -> Result<(), String> {
+    let mut places = app.places.take().ok_or("the window with places is not shown (window.newWindow)")?;
+    let out = f(&mut places, app);
+    app.places = Some(places);
+    out
+}

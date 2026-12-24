@@ -1,0 +1,20 @@
+//! What every place shares: the font as a place reads it ([`doc`]), letters at a weight ([`store`]), lines of letters
+//! ([`line`]), their drawing ([`ink`]) and the list of letters ([`letters`]).
+//!
+//! | Module | Holds |
+//! |---|---|
+//! | [`doc`] | what is worked out of the font once per change: the weights, the sections of letters, who is made of whom |
+//! | [`weights`] | the row of weights: which there are, which are drawn, how one blends out of the masters |
+//! | [`order`] | the letters in the order lists show them, by kind; sets and search |
+//! | [`store`] | a letter's outline, width and sides at a weight, kept until the letter changes; [`store::View`] |
+//! | [`line`] | a line of letters with kerning: where each stands, what a point hits |
+//! | [`ink`] | filling letters, kept as meshes |
+//! | [`letters`] | the list of letters of the left pane, which draws only what is in view |
+
+pub mod doc;
+pub mod ink;
+pub mod letters;
+pub mod line;
+pub mod order;
+pub mod store;
+pub mod weights;

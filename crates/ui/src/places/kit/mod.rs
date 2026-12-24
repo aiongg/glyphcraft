@@ -1,0 +1,47 @@
+//! The controls every place is made of (`docs/ui-places.md`, "The kit").
+//!
+//! They take their colours and sizes from [`crate::places::tokens`] and their words from the caller. Each one tells
+//! egui what it is and what it is called, which is how assistive technology and the control channel find it.
+//!
+//! Typed text is craft's own field ([`field`]), so focus, input methods and the edit menu work as in the rest of the
+//! app; menus are craft's too. What is painted here is what craft has no part for in this look: segments on a track,
+//! icon buttons without a frame, sections that fold under a plain title, the slider with its two letters, chips of
+//! letters.
+
+pub mod chip;
+pub mod controls;
+pub mod field;
+pub mod icon;
+pub mod text;
+
+pub use chip::{Chip, chip, chips};
+pub use controls::{Hint, button, dot, icon_button, key_hint, nav_button, pick, row, segments, size_slider, switch, title};
+pub use field::{Typed, find, typed};
+pub use icon::Icon;
+pub use text::{lay, lay_line, number, say};
+
+use egui::{Id, Rect, Response, Sense, Ui, UiBuilder, WidgetInfo, WidgetType};
+
+/// A place to press in `rect`, called `name`.
+pub fn press(ui: &Ui, rect: Rect, id: Id, name: &str, enabled: bool) -> Response {
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let response = ui.interact(rect, id, sense);
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, name));
+    if enabled { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }
+}
+
+/// [`press`] for something that is on or off.
+pub fn press_on(ui: &Ui, rect: Rect, id: Id, name: &str, enabled: bool, on: bool) -> Response {
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let response = ui.interact(rect, id, sense);
+    response.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, enabled, on, name));
+    if enabled { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }
+}
+
+/// A part of the window with a layout of its own: what `add` draws stays inside `rect`.
+pub fn part<R>(ui: &mut Ui, rect: Rect, name: impl std::hash::Hash, layout: egui::Layout, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(layout).id_salt(name));
+    child.set_clip_rect(ui.clip_rect().intersect(rect));
+    child.spacing_mut().item_spacing = egui::Vec2::ZERO;
+    add(&mut child)
+}
