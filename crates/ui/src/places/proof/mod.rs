@@ -5,6 +5,7 @@
 //! |---|---|
 //! | [`texts`] | the texts of the pages, for the scripts of the font |
 //! | [`page`] | the paper: paragraphs, their sizes, the lines, the letter one presses |
+//! | [`styles`] | the styles that show below each other |
 //! | [`set`] | a text set in the font with its features, at any weight |
 //! | [`colors`] | the letters in their colors |
 //! | [`effects`] | what a feature changes, shown in a few letters |
@@ -15,6 +16,7 @@ pub mod effects;
 pub mod page;
 pub mod pane;
 pub mod set;
+pub mod styles;
 pub mod texts;
 
 use std::collections::{BTreeMap, HashMap};
@@ -30,8 +32,10 @@ use self::colors::Colors;
 use self::effects::Effects;
 use self::page::{Block, Mark, Sheet};
 use self::set::Shapers;
+use self::styles::Styles;
 use super::kit::{self, Hint, Icon, icon};
 use super::shared::mine::Texts;
+use super::shared::order::Kind;
 use super::shared::pan::{self, Move};
 use super::shared::words::{Drawn, PICKER, Words};
 use super::tokens::{Look, font, gap, size};
@@ -45,6 +49,11 @@ craft::ui::words! {
         paper: "glyphcraftProof.paper" = "Letters and paper exchanged";
         one: "glyphcraftProof.one" = "One weight";
         all: "glyphcraftProof.all" = "Every weight";
+        /// The same two in a font with styles of other widths, slants or sizes too.
+        one_style: "glyphcraftProof.oneStyle" = "One style";
+        all_styles: "glyphcraftProof.allStyles" = "Every style";
+        /// Below the last style of the page: the font has `{count}` that do not show.
+        styles_more: "glyphcraftProof.stylesMore" = "{count} more styles";
         black: "glyphcraftProof.black" = "Black";
         color: "glyphcraftProof.color" = "Color";
         /// Before Edit and its tool Space: where a press on a letter leads.
@@ -201,6 +210,7 @@ pub struct Proof {
     /// The letter one pressed last.
     mark: Option<Mark>,
     shapers: Shapers,
+    styles: Styles,
     effects: Effects,
     made: Option<Made>,
     sheet: Option<Sheet>,
@@ -224,6 +234,7 @@ impl Default for Proof {
             wish: 0,
             mark: None,
             shapers: Shapers::default(),
+            styles: Styles::default(),
             effects: Effects::default(),
             made: None,
             sheet: None,
@@ -317,8 +328,9 @@ impl Place for Proof {
             self.turned = !self.turned;
         }
         let room = ui.available_width();
-        if cx.view.doc.weights.len() > 1 && self.page != Page::Letters {
-            let choices = [(false, words.one.as_str(), ""), (true, words.all.as_str(), "")];
+        if cx.view.doc.facts.weights && self.page != Page::Letters {
+            let (one, all) = if cx.view.doc.scales.is_empty() { (&words.one, &words.all) } else { (&words.one_style, &words.all_styles) };
+            let choices = [(false, one.as_str(), ""), (true, all.as_str(), "")];
             if let Some(every) = kit::segments(ui, self.every, &choices) {
                 self.every = every;
                 self.mark = None;
@@ -453,10 +465,23 @@ impl Place for Proof {
         }
     }
 
-    /// The row of weights shows two letters of the text's size and weight, not the one held in another place.
+    /// The row of weights shows two letters of the text's size and weight, not the one held in another place: A and a, or
+    /// the first ones that are drawn.
     fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
-        let two: Vec<Arc<str>> = ['A', 'a'].iter().filter_map(|c| cx.view.doc.letter(*c)).cloned().collect();
-        if two.is_empty() { vec![Arc::clone(&cx.focus.glyph)] } else { two }
+        let doc = &cx.view.doc;
+        let drawn = self.made.as_ref().map(|made| &made.words.letters);
+        let there = |c: &char| drawn.is_none_or(|drawn| drawn.contains(c));
+        let two: Vec<Arc<str>> = ['A', 'a'].into_iter().filter(there).filter_map(|c| doc.letter(c)).cloned().collect();
+        if !two.is_empty() {
+            return two;
+        }
+        let first = |kind: Kind| {
+            let mut entries = doc.order.entries.iter().filter(|e| e.kind == kind);
+            entries.find(|e| e.code.and_then(char::from_u32).is_some_and(|c| there(&c))).map(|e| Arc::clone(&e.name))
+        };
+        let two: Vec<Arc<str>> = [Kind::Upper, Kind::Lower].into_iter().filter_map(first).collect();
+        let one = || first(Kind::Letter).unwrap_or_else(|| Arc::clone(&cx.focus.glyph));
+        if two.is_empty() { vec![one()] } else { two }
     }
 
     fn returns(&self) -> bool {

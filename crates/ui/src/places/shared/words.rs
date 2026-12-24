@@ -341,7 +341,7 @@ impl Words {
         self.to_look_at(cx.app.session.settings(), &cx.view.doc, cx.languages.now())
     }
 
-    fn to_look_at(&mut self, settings: &UserSettings, doc: &Doc, languages: Option<&[String]>) -> Rc<Drawn> {
+    pub(in crate::places) fn to_look_at(&mut self, settings: &UserSettings, doc: &Doc, languages: Option<&[String]>) -> Rc<Drawn> {
         self.refresh(settings, doc, languages);
         if let Some((font, drawn)) = &self.drawn
             && Arc::ptr_eq(font, &doc.font)

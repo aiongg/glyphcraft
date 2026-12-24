@@ -327,6 +327,9 @@ pub struct Seen {
     pub layer: Option<String>,
     /// The button of the tool Edit opens with; `None`: Select.
     pub tool: Option<&'static str>,
+    /// The place on every axis, in design units, of a style that the row of weights does not have where it stands: the row
+    /// goes there. `None`: the held weight.
+    pub place: Option<Vec<f64>>,
 }
 
 impl Seen {
@@ -346,6 +349,9 @@ pub struct Question {
     pub tag: &'static str,
     pub command: CommandRef,
 }
+
+/// Where an [`Ask::Go`] has the row of weights stand before the place opens ([`Seen::place`]).
+const STAND: &str = "stand";
 
 /// What a place asks of the window.
 #[derive(Clone, Debug, PartialEq)]
@@ -520,6 +526,9 @@ impl PlaceCx<'_> {
         }
         if let Some(layer) = seen.layer {
             at["layer"] = json!(layer);
+        }
+        if let Some(place) = seen.place {
+            at[STAND] = json!(place);
         }
         self.go(if draws { draw::DEF.id } else { edit::DEF.id }, at);
     }

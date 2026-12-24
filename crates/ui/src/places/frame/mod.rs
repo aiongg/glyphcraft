@@ -336,6 +336,16 @@ impl Places {
         }
     }
 
+    /// Has the row stand at `location` before a place opens at `at`, which then says the weight that is held there.
+    fn stand_for(&mut self, app: &mut GlyphCraftApp, second: bool, location: &Value, at: &mut Value) {
+        let Ok(location) = serde_json::from_value::<Vec<f64>>(location.clone()) else { return };
+        self.stand(app, second, &location);
+        let slot = if second { self.second.as_ref() } else { Some(&self.first) };
+        if let (Some(slot), Some(at)) = (slot, at.as_object_mut()) {
+            at.insert("weight".into(), json!(slot.focus.weight));
+        }
+    }
+
     /// The arrangement as it is now, with what each place keeps of itself.
     pub fn arrangement(&self) -> Arrangement {
         let mut window = self.window.clone();
@@ -630,11 +640,14 @@ impl Places {
         }
         for ask in asks {
             match ask {
-                Ask::Go { place: to, at } => {
+                Ask::Go { place: to, mut at } => {
                     // A place that shows beside this one is not shown twice: the letter opens there.
                     let beside = to != place && self.other(second) == Some(to);
                     if beside {
                         self.on_second = !second;
+                    }
+                    if let Some(stand) = at.as_object_mut().and_then(|at| at.remove(super::STAND)) {
+                        self.stand_for(app, second != beside, &stand, &mut at);
                     }
                     self.go(app, second != beside, to, &at);
                     if to == super::edit::DEF.id && to != place && !beside && self.returns_to(second, place) {
