@@ -6,7 +6,7 @@ use super::super::controls::focus_ring;
 use super::super::icon::{self, Icon};
 use super::super::text::{lay, lay_in, say};
 use super::super::{part as room, press_on};
-use super::{IconButton, MenuRow, form, menu, tip};
+use super::{IconButton, MenuRow, form, menu, salted};
 use crate::places::tokens::{Look, bold, font, part, size};
 use crate::places::{Ask, PlaceCx};
 
@@ -255,7 +255,7 @@ pub fn what(ui: &mut Ui, kind: Kind<'_>, name: &str, quiet: &str, icons: Vec<Hea
     }
     let line = Rect::from_min_max(pos2(room.right() + part::M, rect.top()), pos2(rect.right() - part::S, rect.bottom()));
     let bare = icons.is_empty();
-    let (mut end, pressed) = ui.push_id("panel.what", |ui| at_end(ui, line, icons)).inner;
+    let (mut end, pressed) = salted(ui, "panel.what", |ui| at_end(ui, line, icons));
     if !quiet.is_empty() {
         let at = pos2(if bare { end - part::S } else { end - part::XS }, line.center().y);
         end = say(ui, at, Align2::RIGHT_CENTER, quiet, font(part::TEXT), look.quiet).left();
@@ -280,7 +280,7 @@ pub fn banner(ui: &mut Ui, icon: Icon, words: &str, icons: Vec<HeadIcon<'_>>) ->
     let sign = Rect::from_center_size(pos2(rect.left() + part::SIDE + size::icon() / 2.0, rect.center().y), Vec2::splat(size::icon()));
     icon::paint(ui.painter(), sign, icon, size::icon(), look.icon);
     let line = Rect::from_min_max(pos2(sign.right() + part::M, rect.top()), pos2(rect.right() - part::S, rect.bottom()));
-    let (end, pressed) = ui.push_id("panel.banner", |ui| at_end(ui, line, icons)).inner;
+    let (end, pressed) = salted(ui, "panel.banner", |ui| at_end(ui, line, icons));
     super::super::lay_line(ui, line.left_center(), words, font(part::TEXT), look.text, end - line.left() - part::XS);
     pressed
 }
@@ -316,20 +316,9 @@ pub fn tabs(ui: &mut Ui, id: Id, all: &[&str], front: usize, more: (&str, &[Menu
         return (pressed, None);
     }
     let at = Rect::from_min_max(pos2(rect.right() - rect.height(), rect.top()), rect.max);
-    let picked = ui
-        .push_id(id.with("more"), |ui| {
-            let response = IconButton::new(Icon::Dots, name).show(ui, at);
-            menu(ui, &response, name, rows)
-        })
-        .inner;
+    let picked = salted(ui, id.with("more"), |ui| {
+        let response = IconButton::new(Icon::Dots, name).show(ui, at);
+        menu(ui, &response, name, rows)
+    });
     (pressed, picked)
-}
-
-/// The words `words` in `rect` with a tooltip where they are cut.
-pub(super) fn cut_line(ui: &Ui, rect: Rect, words: &str, response: Response) -> Response {
-    let look = Look::of(ui);
-    let laid = lay_in(ui.painter(), words, font(part::TEXT), look.text, rect.width());
-    let cut = laid.elided;
-    ui.painter().galley(Align2::LEFT_CENTER.anchor_size(rect.left_center(), laid.size()).min, laid, look.text);
-    if cut { tip(ui, response, words, "") } else { response }
 }
