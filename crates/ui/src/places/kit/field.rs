@@ -4,6 +4,7 @@ use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::runtime::focus::{self, FocusRequest};
 use craft::ui::runtime::keys;
 use craft::ui::text::TextField;
+use craft_ext::ui::runtime::shown::passes;
 use craft_ext::ui::text::ClickCaret;
 use egui::{Context, Event, Id, Key, Rect, Response, Ui, vec2};
 
@@ -62,36 +63,36 @@ fn noted(ui: &Ui, ends: bool, typed: Typed) -> Typed {
 
 /// Notes that Enter ended the typing in this pass, for a field of craft's own that [`typed`] did not show.
 pub fn end_typing(ctx: &Context) {
-    let pass = ctx.cumulative_pass_nr();
-    ctx.data_mut(|d| d.insert_temp(ended(ctx), pass));
+    let (key, pass) = (ended(ctx), passes(ctx));
+    ctx.data_mut(|d| d.insert_temp(key, pass));
 }
 
 /// Whether typing ended in this pass, in the window that runs: by Enter in a field of one line, which keeps the keyboard by
 /// itself, or by an Escape that had nothing to put back. The window gives the keyboard back to the paper.
 pub fn typing_ended(ctx: &Context) -> bool {
-    let pass = ctx.cumulative_pass_nr();
-    ctx.data(|d| d.get_temp::<u64>(ended(ctx))) == Some(pass)
+    let (key, pass) = (ended(ctx), passes(ctx));
+    ctx.data(|d| d.get_temp::<u64>(key)) == Some(pass)
 }
 
 /// Where the pass is kept in which a menu left the keyboard on the button it hangs from.
-fn left_by_menu() -> Id {
-    Id::unique("places.menu.left")
+fn left_by_menu(ctx: &Context) -> Id {
+    Id::unique(("places.menu.left", ctx.viewport_id()))
 }
 
 /// What was picked in a menu that a button opens. After a pick with the pointer the window gives the keyboard to the
 /// paper, so that the arrows and the keys of the tools go on there; one who goes by keys stays at the button.
 pub fn picked<T>(picked: Option<T>, ui: &Ui) -> Option<T> {
     if picked.is_some() && ui.input(|i| i.pointer.any_released()) {
-        let pass = ui.ctx().cumulative_pass_nr();
-        ui.ctx().data_mut(|d| d.insert_temp(left_by_menu(), pass));
+        let (key, pass) = (left_by_menu(ui.ctx()), passes(ui.ctx()));
+        ui.ctx().data_mut(|d| d.insert_temp(key, pass));
     }
     picked
 }
 
 /// Whether [`picked`] had something from the pointer in this pass.
 pub fn menu_left(ctx: &Context) -> bool {
-    let pass = ctx.cumulative_pass_nr();
-    ctx.data(|d| d.get_temp::<u64>(left_by_menu())) == Some(pass)
+    let (key, pass) = (left_by_menu(ctx), passes(ctx));
+    ctx.data(|d| d.get_temp::<u64>(key)) == Some(pass)
 }
 
 /// The room of a field in `rect`: never lower than the field, which is as high as a control in every size of the interface.
@@ -133,7 +134,7 @@ struct Open {
 /// such as a letter to follow, they do nothing.
 pub fn typed_number(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &str, placeholder: &str, take: bool) -> Typed {
     let key = id.with("places.field.number");
-    let pass = ui.ctx().cumulative_pass_nr();
+    let pass = passes(ui.ctx());
     let open = ui.data(|d| d.get_temp::<Open>(key)).filter(|open| pass.saturating_sub(open.pass) <= 1);
     let draft = open.as_ref().and_then(|open| open.draft.clone());
     let now = draft.as_deref().unwrap_or(text);

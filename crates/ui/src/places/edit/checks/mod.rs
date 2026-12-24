@@ -34,6 +34,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
+use craft_ext::ui::runtime::shown::is_recent;
 use egui::{Context, Pos2, Rect, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
@@ -298,7 +299,7 @@ impl Checks {
 
     /// Tries Fix all once what there is to repair in the font `at` is known.
     fn attempt(&mut self, ctx: &Context, cx: &mut PlaceCx<'_>, at: At) {
-        let listed = self.shown.is_some_and(|shown| ctx.cumulative_pass_nr().saturating_sub(shown) <= 1);
+        let listed = self.shown.is_some_and(|shown| is_recent(ctx, shown));
         if !listed || !self.whole.fresh(&at) || self.asked.is_some_and(|asked| !self.files.fresh(&asked)) {
             return;
         }
@@ -640,8 +641,7 @@ impl Checks {
     /// opens the list at this letter.
     pub fn sign(&mut self, ui: &Ui, corner: Pos2, room: Rect, cx: &mut PlaceCx<'_>) {
         let glyph = Arc::clone(&cx.focus.glyph);
-        let pass = ui.ctx().cumulative_pass_nr();
-        let listed = self.shown.is_some_and(|shown| pass.saturating_sub(shown) <= 1);
+        let listed = self.shown.is_some_and(|shown| is_recent(ui.ctx(), shown));
         if !listed && !cx.changing() && cx.view.doc.font.glyph(&glyph).is_some() {
             let at = now(cx);
             let scope = Scope::Letter(Arc::clone(&glyph));
