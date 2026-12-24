@@ -59,6 +59,7 @@ pub use glyphcraft_compile::parallel;
 pub mod preview_font;
 pub mod preview_shapers;
 pub mod project;
+pub mod ready_letters;
 pub mod recovery;
 pub mod selection_targets;
 #[cfg(not(target_arch = "wasm32"))]
