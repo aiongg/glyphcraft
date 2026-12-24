@@ -46,8 +46,13 @@ pub const MAX_WORK: usize = 50_000_000;
 pub const STRAIGHT_TOLERANCE: f64 = 1.0;
 /// The far side of a round stem may lean this far from the near side, in degrees.
 pub const ROUND_PARTNER_DEGREES: f64 = 30.0;
-/// Most points of an outline that is joined before its stems are looked for.
-pub const MAX_JOINED: usize = 4_096;
+/// Most points of contours lying over each other that are joined before their stems are looked for. Joining takes far more
+/// than twice as long for twice the points ([`join_cost`]).
+pub const MAX_JOINED: usize = 600;
+/// Most contours of an outline that is joined.
+const MAX_JOINED_CONTOURS: usize = 2_000;
+/// Boxes of contours this close, in font units, touch.
+const TOUCHING: f64 = 0.01;
 /// How far beside an edge the ink tests look, in font units.
 const PROBE: f64 = 0.5;
 /// A part this close to a stem's edge, in font units, carries it.
@@ -135,25 +140,27 @@ pub fn detect_stems(outline: &BezPath, options: &StemOptions) -> Vec<Stem> {
 }
 
 /// The closed subpaths of `outline` as one shape in which nothing overlaps or touches; `None` when they are that already,
-/// when they have more than [`MAX_JOINED`] points, and when they cannot be joined.
+/// and when they cannot be joined. Subpaths that lie over each other with more than [`MAX_JOINED`] points stay as they are.
 pub fn joined(outline: &BezPath) -> Option<BezPath> {
-    if outline.elements().len() > MAX_JOINED {
-        return None;
-    }
-    let mut out = BezPath::new();
-    for contour in join(&contours_from_bez(outline))? {
+    let (mut out, mut work) = (BezPath::new(), usize::MAX);
+    for contour in join(&contours_from_bez(outline), &mut work)? {
         out.extend(contour.to_bez().ok()?);
     }
     Some(out)
 }
 
-/// [`joined`] on contours.
-pub(crate) fn join(contours: &[Contour]) -> Option<Vec<Contour>> {
-    let closed: Vec<Contour> = contours.iter().filter(|c| c.closed && c.nodes.len() > 1).cloned().collect();
-    if closed.iter().map(|c| c.nodes.len()).sum::<usize>() > MAX_JOINED {
+/// What joining `points` points takes from a work budget, in the segment visits of the ink tests. A union
+/// follows and orders every line that is open at each point, so the points count with their cube.
+fn join_cost(points: usize) -> usize {
+    points.saturating_mul(1_000).saturating_add(points.saturating_pow(3) / 2)
+}
+
+/// [`joined`] on contours. Each join is paid from `work` before it is made; `work` is left at 0 when it does not suffice.
+pub(crate) fn join(contours: &[Contour], work: &mut usize) -> Option<Vec<Contour>> {
+    let closed: Vec<&Contour> = contours.iter().filter(|c| c.closed && c.nodes.len() > 1).collect();
+    if closed.len() > MAX_JOINED_CONTOURS {
         return None;
     }
-    let out = remove_overlap(&closed, OverlapOptions { grid: 0.0, open_paths: OpenPaths::Remove }).ok()?;
     // A shape without overlaps comes back with the contours and the points it had. The points alone do not tell: a bar
     // that only touches two stems leaves the same ones.
     let points = |list: &[Contour]| {
@@ -161,7 +168,50 @@ pub(crate) fn join(contours: &[Contour]) -> Option<Vec<Contour>> {
         keys.sort_unstable();
         (list.len(), keys)
     };
-    (!out.is_empty() && points(&out) != points(&closed)).then_some(out)
+    let mut out = Vec::with_capacity(closed.len());
+    let mut changed = false;
+    for group in touching(&closed) {
+        let group: Vec<Contour> = group.into_iter().cloned().collect();
+        let count: usize = group.iter().map(|c| c.nodes.len()).sum();
+        if count > MAX_JOINED {
+            out.extend(group);
+            continue;
+        }
+        let Some(left) = work.checked_sub(join_cost(count)) else {
+            *work = 0;
+            return None;
+        };
+        *work = left;
+        match remove_overlap(&group, OverlapOptions { grid: 0.0, open_paths: OpenPaths::Remove }) {
+            Ok(one) if !one.is_empty() && points(&one) != points(&group) => {
+                changed = true;
+                out.extend(one);
+            }
+            _ => out.extend(group),
+        }
+    }
+    changed.then_some(out)
+}
+
+/// `contours` in groups whose boxes touch, directly or through others: only those can lie over each other.
+fn touching<'c>(contours: &[&'c Contour]) -> Vec<Vec<&'c Contour>> {
+    let mut groups: Vec<(Rect, Vec<&'c Contour>)> = Vec::new();
+    for &contour in contours {
+        let Some(mut area) = glyphcraft_geom::bounds(contour.nodes.iter().map(|n| n.point)) else { continue };
+        let mut members = Vec::new();
+        // What a group brings in may reach a group looked at before.
+        loop {
+            let near =
+                |b: &Rect| b.x0 <= area.x1 + TOUCHING && area.x0 <= b.x1 + TOUCHING && b.y0 <= area.y1 + TOUCHING && area.y0 <= b.y1 + TOUCHING;
+            let Some(at) = groups.iter().position(|(b, _)| near(b)) else { break };
+            let (b, more) = groups.swap_remove(at);
+            area = area.union(b);
+            members.extend(more);
+        }
+        members.push(contour);
+        groups.push((area, members));
+    }
+    groups.into_iter().map(|(_, members)| members).collect()
 }
 
 /// The parts that carry the edge `edge` of a stem that was found on another drawing of the same shape.
