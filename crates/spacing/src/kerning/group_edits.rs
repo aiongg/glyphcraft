@@ -8,17 +8,21 @@
 //! before the pair of its group with the second glyph, while a second glyph's pair with a group
 //! counts after it. So a glyph that keeps a value may need pairs with single glyphs beside the one
 //! with their group ([`Rows::settled`]).
+//!
+//! An instance has the pairs of all its masters together, so what fits each master alone may need more
+//! pairs beside it ([`between_masters`]).
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_model::{KernTable, KernWrite, MasterKerning, side_group};
 
-use super::regroup::{MAX_REGROUPED_PAIRS, SideGroups, regrouped};
+use super::regroup::{Key, MAX_REGROUPED_PAIRS, SideGroups, key, regrouped};
 use super::sides::Side;
 use super::{Direction, Position};
 
-/// Most pairs of a glyph and a side one change of a table looks at.
+/// Most pairs of a glyph and a side one change of a table looks at; [`between_masters`] counts each once for every
+/// master it compares.
 const MAX_COMPARED: usize = 50_000_000;
 
 /// The groups the glyphs were in and are in now, as one master reads its pairs of `direction`.
@@ -415,6 +419,120 @@ pub fn deleted(entry: &MasterKerning, change: Regrouping<'_>, group: &str, keep:
     }
     let written = (count(&kerning) + pairs).saturating_sub(count(entry));
     Some(Deleted { kerning, pairs, written, exceptions })
+}
+
+/// One master's pairs by their sides, whatever the spelling, and the groups it reads them with.
+struct Lookup<'a> {
+    pairs: HashMap<(Key<'a>, Key<'a>), f64>,
+    groups: &'a SideGroups<'a>,
+    /// Whether the groups are not those of the glyphs.
+    own: bool,
+}
+
+impl<'a> Lookup<'a> {
+    fn read(entry: &'a MasterKerning, own: Option<&'a SideGroups<'a>>, shared: &'a SideGroups<'a>) -> Self {
+        let mut pairs = HashMap::new();
+        for f in &entry.firsts {
+            for (second, value) in f.seconds.iter().filter(|(_, v)| v.is_finite()) {
+                pairs.entry((key(&f.first), key(second))).or_insert(*value);
+            }
+        }
+        Lookup { pairs, groups: own.unwrap_or(shared), own: own.is_some() }
+    }
+
+    fn pair(&self, first: Key<'a>, second: Key<'a>) -> Option<f64> {
+        self.pairs.get(&(first, second)).copied()
+    }
+
+    /// The value between the glyph `first` and a glyph or group, by the four lookup steps.
+    fn applied(&self, first: &'a str, second: Key<'a>) -> f64 {
+        let glyph = (false, first);
+        let first_group = self.groups.first.get(first).map(|g| (true, *g));
+        let second_group = if second.0 { None } else { self.groups.second.get(second.1).map(|g| (true, *g)) };
+        self.pair(glyph, second)
+            .or_else(|| self.pair(glyph, second_group?))
+            .or_else(|| self.pair(first_group?, second))
+            .or_else(|| self.pair(first_group?, second_group?))
+            .unwrap_or(0.0)
+    }
+}
+
+/// Adds the pairs that keep the kerning of the glyphs of `group` right between the masters of `table`, and gives how
+/// many each master got, in the order of the table. `shared` are the groups of the glyphs, `own` those of a master
+/// that groups them in its own way, and `group` stands at `position`. `None` when it takes more than
+/// [`MAX_REGROUPED_PAIRS`] pairs or goes through too many.
+///
+/// An instance has the pairs of all its masters. With `a @Y` from one master and `@X b` from another (a in X, b in Y) it
+/// finds `a @Y` first for a and b, which leaves out what `@X b` gives them in the other master. The pair `a b` with the
+/// value it has anyway, in every master with `a @Y`, brings both values in, whichever of the masters an instance is
+/// between.
+pub fn between_masters(
+    table: &mut KernTable,
+    own: &[Option<SideGroups<'_>>],
+    shared: &SideGroups<'_>,
+    position: Position,
+    group: &str,
+) -> Option<Vec<usize>> {
+    let mut counts = vec![0usize; table.0.len()];
+    let mut added: Vec<(String, String, String, f64)> = Vec::new();
+    {
+        let masters: Vec<Lookup<'_>> =
+            table.0.iter().enumerate().map(|(i, entry)| Lookup::read(entry, own.get(i).and_then(Option::as_ref), shared)).collect();
+        // Each `a @Y` of some master as a, its group and Y, and the glyphs b of each `@X b` by X and the group of b.
+        let mut wide: Vec<(&str, &str, &str)> = Vec::new();
+        let mut narrow: HashMap<(&str, &str), Vec<&str>> = HashMap::new();
+        let mut seen: HashSet<(Key<'_>, Key<'_>)> = HashSet::new();
+        for f in table.0.iter().flat_map(|m| &m.firsts) {
+            for (second, _) in &f.seconds {
+                let pair = (key(&f.first), key(second));
+                let ((first_is_group, first), (second_is_group, second)) = pair;
+                let groups = match (first_is_group, second_is_group) {
+                    (false, true) => shared.first.get(first).map(|g| (*g, second)),
+                    (true, false) => shared.second.get(second).map(|g| (first, *g)),
+                    _ => None,
+                };
+                let Some(groups) = groups else { continue };
+                let changed = if position == Position::First { groups.0 } else { groups.1 };
+                if changed != group || !seen.insert(pair) {
+                    continue;
+                }
+                if second_is_group {
+                    wide.push((first, groups.0, groups.1));
+                } else {
+                    narrow.entry(groups).or_default().push(second);
+                }
+            }
+        }
+        let mut compared = 0usize;
+        for (first, first_group, second_group) in wide {
+            let Some(seconds) = narrow.get(&(first_group, second_group)) else { continue };
+            let with_group = ((false, first), (true, second_group));
+            // Where `a @Y` is a master's own pair, it gives the value there too.
+            let others: Vec<&Lookup<'_>> = masters.iter().filter(|m| m.own || m.pair(with_group.0, with_group.1).is_none()).collect();
+            compared = compared.saturating_add(others.len().saturating_mul(seconds.len()));
+            if compared > MAX_COMPARED {
+                return None;
+            }
+            for second in seconds.iter().copied() {
+                let glyph = (false, second);
+                let lost = |m: &&Lookup<'_>| m.pair(with_group.0, glyph).is_none() && m.applied(first, glyph) != m.applied(first, with_group.1);
+                if !others.iter().any(lost) {
+                    continue;
+                }
+                for ((master, entry), count) in masters.iter().zip(&table.0).zip(&mut counts) {
+                    if master.pair(with_group.0, with_group.1).is_some() && master.pair(with_group.0, glyph).is_none() {
+                        added.push((entry.master.clone(), first.to_string(), second.to_string(), master.applied(first, glyph)));
+                        *count += 1;
+                    }
+                }
+                if added.len() > MAX_REGROUPED_PAIRS {
+                    return None;
+                }
+            }
+        }
+    }
+    table.apply(added.iter().map(|(master, first, second, value)| KernWrite { master, first, second, value: Some(*value) }));
+    Some(counts)
 }
 
 #[cfg(test)]
