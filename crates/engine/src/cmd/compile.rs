@@ -1511,6 +1511,7 @@ fn compile_request(s: &Session, p: &Params) -> Result<(Vec<Job>, Request, Select
     let cff = formats.statics.contains(&Flavour::Cff) || formats.variable.contains(&glyphcraft_compile::var::VarFlavour::Cff2);
     let output = super::compile_outlines::OutputRequest::read(p, s, &mut options, cff)?;
     source_includes(&mut options, s.doc()?.path.as_deref());
+    options.include_texts = s.doc()?.changed_includes().clone();
     let features = super::compile_features::FeatureRequest::read(p, font, super::compile_project::requested(p))?;
     features.set_options(&mut options);
     let mut picked = Vec::new();
@@ -1987,6 +1988,7 @@ pub(super) fn variable_preview(s: &Session, autohint: bool) -> Result<(Option<us
     };
     let doc = s.doc()?;
     source_includes(&mut options, doc.path.as_deref());
+    options.include_texts = doc.changed_includes().clone();
     let setting = var::variable_targets(&doc.font).first().copied().flatten();
     let mut warnings = Vec::new();
     let linked = crate::export_steps::linked(&doc.font, doc.path.as_deref(), &mut warnings)?;
@@ -2027,6 +2029,7 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
     let outside = s.export_outside();
     let doc = s.doc()?;
     source_includes(&mut options, doc.path.as_deref());
+    options.include_texts = doc.changed_includes().clone();
     let own = var::with_subspace_settings(&doc.font)?;
     let font = own.as_ref().unwrap_or(&doc.font);
     let picked = picked_settings(&p, font)?;

@@ -153,6 +153,7 @@ impl<'a> ExportedNames<'a> {
             first_name_id: info::first_free_name_id(resolved, style).max(first_name_id),
             include_dir: options.feature_dir.as_deref(),
             include_check: options.include_check.as_ref(),
+            include_texts: &options.include_texts,
             variable: None,
             feature_axes: options.feature_axes.as_ref(),
         };
