@@ -146,7 +146,10 @@ craft::ui::words! {
         /// Said once a drawing began again as a copy.
         copied_lighter: "glyphcraftWeights.copiedLighter" = "Copied from {other}: make it lighter now.";
         copied_bolder: "glyphcraftWeights.copiedBolder" = "Copied from {other}: make it bolder now.";
+        /// Where the two differ in more than their weight, or one holds another weight than the one that was filled.
         copied: "glyphcraftWeights.copied" = "Copied from {other}: draw {weight} now.";
+        /// Said once a drawing began again as more than a copy.
+        began_again: "glyphcraftWeights.beganAgain" = "{weight} is made from the other weights now.";
         /// Why no drawing can begin again.
         again_alone: "glyphcraftWeights.againAlone" = "No other weight of this letter is drawn.";
         again_apart: "glyphcraftWeights.againApart" = "The other weights do not blend with each other. Put those right first.";
@@ -324,8 +327,8 @@ pub struct Weights {
     again: Option<Begun>,
     /// The letter whose drawing is to begin again as a copy, while that is asked.
     asked: Option<Arc<str>>,
-    /// What to say once the drawing that begins again as a copy is there.
-    copied: Option<String>,
+    /// What to say once the drawing that begins again is there.
+    begun: Option<String>,
     /// The plain letters shown beside the held one.
     beside: Option<(Arc<Font>, Arc<str>, Vec<char>)>,
 }
@@ -358,7 +361,7 @@ impl Default for Weights {
             stems: Stems::default(),
             again: None,
             asked: None,
-            copied: None,
+            begun: None,
             beside: None,
         }
     }
@@ -658,7 +661,7 @@ impl Place for Weights {
             self.hold_next = None;
         }
         if tag == AGAIN
-            && let Some(words) = self.copied.take().filter(|_| out.is_ok())
+            && let Some(words) = self.begun.take().filter(|_| out.is_ok())
         {
             cx.say_undo(words);
         }

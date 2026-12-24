@@ -199,16 +199,20 @@ impl Weights {
         }
         if let Some(command) = how.command(words.repair_again.as_str()).filter(|_| go) {
             self.finish(cx);
-            self.copied = if let Again::Copy { of, .. } = &*how {
-                let text = match again::bolder(&doc.font, &fault.layer, of) {
-                    Some(true) => &words.copied_bolder,
-                    Some(false) => &words.copied_lighter,
-                    None => &words.copied,
-                };
-                Some(fill(&fill(text.as_str(), "weight", &named(words, &doc, &fault.layer)), "other", &named(words, &doc, of)))
-            } else {
-                None
+            // "It" is the weight one holds; another one that was filled is named.
+            let holds = cx.view.weight().is_some_and(|w| w.drawn.as_deref() == Some(fault.layer.as_str()));
+            let (text, other) = match &*how {
+                Again::Copy { of, .. } => {
+                    let text = match again::bolder(&doc.font, &fault.layer, of).filter(|_| holds) {
+                        Some(true) => &words.copied_bolder,
+                        Some(false) => &words.copied_lighter,
+                        None => &words.copied,
+                    };
+                    (text, named(words, &doc, of))
+                }
+                _ => (&words.began_again, String::new()),
             };
+            self.begun = Some(fill(&fill(text.as_str(), "weight", &named(words, &doc, &fault.layer)), "other", &other));
             cx.ask(AGAIN, &command.id, command.params);
         }
         ui.add_space(gap::XS);
