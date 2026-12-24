@@ -220,6 +220,16 @@ held one. The run works on a copy of the font on a thread of its own and lands w
 compatible are counted in the message, which opens them. A recipe is kept on this computer, and Save Recipe writes it as
 JSON.
 
+**Compare** (`edit/panels/compare.rs`, the comparison in `places/compare/`) sets the font against itself as it was last
+saved, a version a save kept or the font of another file. Search, the Window menu, the menus of Export and Proof and the
+menu row Compare and Merge Version… lead there. While the panel shows, the fonts are compared on a thread of their own, and
+again when the font stands still after a change. One list has the glyphs that differ, then the pairs, then names, heights,
+styles and rules; a row shows the other font's glyph and the font's own, at the master one holds, and names another master
+when the glyph differs only there. Use Other Version takes the selected rows over as one undo step
+(`document.takeFrom`), and a right click has the same at the held master alone. Overlay Glyphs paints the other font's
+glyphs behind those of the texts that differ. The list has the keyboard after a press on it: ↑ and ↓ go on, T takes over,
+Enter opens what a row is about, and Space, held, shows the other font alone on the canvas.
+
 **Preview** (`edit/preview/`) shows the text of the held letter, or words of its own, through the same `lay` as the canvas,
 in a `Stack` of its own at one size: another size only scales the page, and a new text, font or line break lays it out
 again. The picture is a texture kept until what it shows changes. As pixels, the letters come from a small font of those
