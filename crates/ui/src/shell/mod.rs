@@ -17,6 +17,7 @@ pub mod context_menu;
 pub mod disk_watch;
 pub mod dock;
 pub mod encoding;
+pub mod every_weight;
 pub mod export_names;
 pub mod extension_downloads;
 pub mod extension_manager;

@@ -30,6 +30,7 @@ use glyphcraft_model::{Alignment, Component, Font, Layer, LayerSide, MAX_COORDIN
 use serde_json::{Value, json};
 
 use super::common::{grid, in_range};
+use super::node::{Plan, with_matched};
 use super::shared::renumber_hints;
 use super::*;
 use crate::params::{MAX_TARGETS, Params, TargetKind as K, Targets, codepoint, kind};
@@ -91,7 +92,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Component Transform",
             [],
             None,
-            "{glyph: name, layer?: id, component?: index (default the layer's only component) | components?: [index], x?: number, y?: number, scaleX?: percent, scaleY?: percent, slant?: degrees (rightward, within ±89), rotation?: degrees (counterclockwise, within ±360)} sets the values the component Info box shows; scales are not 0 and within ±10,000 %. An aligned component is placed again after a scale, slant or rotation edit, and `x` and `y` in the reply are where it then stands. Position edits are refused on an aligned component (only y when it is aligned horizontally) and every edit on a locked one; with `components` such members are left alone and listed in `skipped`, and the edit is refused when none can take it → {glyph, layer, component, x, y, scaleX, scaleY, slant, rotation} | {glyph, layer, components: [index], skipped: [{component, base, reason}]}",
+            "{glyph: name, layer?: id, component?: index (default the layer's only component) | components?: [index], x?: number, y?: number, scaleX?: percent, scaleY?: percent, slant?: degrees (rightward, within ±89), rotation?: degrees (counterclockwise, within ±360), matchLayers?: bool} sets the values the component Info box shows; scales are not 0 and within ±10,000 %. An aligned component is placed again after a scale, slant or rotation edit, and `x` and `y` in the reply are where it then stands. Position edits are refused on an aligned component (only y when it is aligned horizontally) and every edit on a locked one; with `components` such members are left alone and listed in `skipped`, and the edit is refused when none can take it. `matchLayers: true` makes the same edit, in the same undo step, on every other master, intermediate and alternate layer of the glyph with the same shapes and node types: the same scales, slant and rotation, and a position moved by the same distance; a master or intermediate layer that differs, or whose components cannot take the edit, is left alone and listed in `skipped` → {glyph, layer, component, x, y, scaleX, scaleY, slant, rotation, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]} | {glyph, layer, components: [index], matched?, skipped: [{component, base, reason} | {glyph, layer, reason}]}",
             has_doc,
             set_transform
         )
@@ -581,6 +582,7 @@ fn split_matrix([a, b, c, d, dx, dy]: [f64; 6]) -> Option<Fields> {
 }
 
 /// The values `component.setTransform` sets.
+#[derive(Clone, Copy)]
 struct TransformEdit {
     x: Option<f64>,
     y: Option<f64>,
@@ -622,6 +624,14 @@ impl TransformEdit {
             return Err(p.bad(format!("`rotation` must be within ±{MAX_ROTATION}°")));
         }
         Ok(Self { x, y, scale_x, scale_y, slant, rotation })
+    }
+
+    /// The same edit for the component of another layer, where the position moves as far as it did from `was` to `now`.
+    fn by_distance(&self, was: &Transform, now: &Transform, c: &Component) -> Self {
+        let [.., from_x, from_y] = was.affine().as_coeffs();
+        let [.., to_x, to_y] = now.affine().as_coeffs();
+        let [.., x, y] = c.affine().as_coeffs();
+        Self { x: self.x.map(|_| x + to_x - from_x), y: self.y.map(|_| y + to_y - from_y), ..*self }
     }
 
     /// The transform of `c` with the values set, positions rounded to `step`; or why `c`, aligned as `mode`, cannot
@@ -673,7 +683,7 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
     for &i in &list {
         let Some(c) = component_at(r.layer, i) else { continue };
         match edit.apply(c, modes.get(&i).copied(), step) {
-            Ok(t) if t.numbers().iter().all(|v| in_range(*v)) && t.affine().as_coeffs().iter().all(|v| in_range(*v)) => {
+            Ok(t) if within(&t) => {
                 next.insert(i, t);
             }
             Ok(_) => return Err(p.bad("the resulting transform is out of range")),
@@ -683,21 +693,42 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
     if next.is_empty() {
         return Err(none_taken(&p, &skipped));
     }
+    let mut plan = Plan::of(&font, &p, &t)?;
+    let on_layer = |layer: &Layer| matching_transforms(&font, r.layer, layer, &edit, &next, step);
+    if let Some(plan) = &mut plan {
+        plan.leave_out(&font, |layer| on_layer(layer).err());
+    }
+    let others: Vec<(Targets, HashMap<usize, Transform>)> = plan
+        .iter()
+        .flat_map(|plan| plan.targets(&t).into_iter().zip(plan.layers(&font)))
+        .filter_map(|(at, layer)| Some((at, on_layer(layer).ok()?)))
+        .collect();
     s.edit("Set Component Transform", |f| {
-        t.edit_layer(f, |layer| {
-            for (&i, transform) in &next {
-                if let Some(c) = component_at_mut(layer, i)
-                    && c.transform != *transform
-                {
-                    c.transform = *transform;
+        for (at, transforms) in std::iter::once((&t, &next)).chain(others.iter().map(|(at, transforms)| (at, transforms))) {
+            at.edit_layer(f, |layer| {
+                for (&i, transform) in transforms {
+                    if let Some(c) = component_at_mut(layer, i)
+                        && c.transform != *transform
+                    {
+                        c.transform = *transform;
+                    }
                 }
-            }
-            Ok(())
-        })
+                Ok(())
+            })?;
+        }
+        Ok(())
     })?;
     if many {
         let changed: Vec<usize> = list.iter().copied().filter(|i| next.contains_key(i)).collect();
-        return Ok(json!({"glyph": t.glyph, "layer": r.layer.id, "components": changed, "skipped": skipped_json(r.layer, &skipped)}));
+        let mut left = skipped_json(r.layer, &skipped);
+        let mut out = with_matched(json!({"glyph": t.glyph, "layer": r.layer.id, "components": changed}), plan);
+        if let Some(out) = out.as_object_mut() {
+            if let (Some(list), Some(Value::Array(layers))) = (left.as_array_mut(), out.remove("skipped")) {
+                list.extend(layers);
+            }
+            out.insert("skipped".into(), left);
+        }
+        return Ok(out);
     }
     let (i, mut transform) = next.iter().next().map(|(i, t)| (*i, *t)).ok_or_else(|| p.bad("the layer has no components"))?;
     // The engine places an aligned component again after an edit of the layer: reply with that place.
@@ -708,7 +739,7 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
         }
     }
     let ((px, py), (sx, sy), angle, (kx, _)) = fields_of(&transform).unwrap_or(((0.0, 0.0), (1.0, 1.0), 0.0, (0.0, 0.0)));
-    Ok(json!({
+    let reply = json!({
         "glyph": t.glyph,
         "layer": r.layer.id,
         "component": i,
@@ -718,7 +749,39 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
         "scaleY": sy * 100.0,
         "slant": kx,
         "rotation": angle,
-    }))
+    });
+    Ok(with_matched(reply, plan))
+}
+
+/// Whether every number of a placement is in range.
+fn within(t: &Transform) -> bool {
+    t.numbers().iter().all(|v| in_range(*v)) && t.affine().as_coeffs().iter().all(|v| in_range(*v))
+}
+
+/// What `edit` makes of the components of `layer` when it gives those of `edited` the transforms `next`; or why one of
+/// them cannot take it.
+fn matching_transforms(
+    font: &Font,
+    edited: &Layer,
+    layer: &Layer,
+    edit: &TransformEdit,
+    next: &HashMap<usize, Transform>,
+    step: f64,
+) -> std::result::Result<HashMap<usize, Transform>, String> {
+    let modes: HashMap<usize, AlignMode> = align::aligned_components(font, layer).into_iter().collect();
+    let mut out = HashMap::new();
+    for (&i, now) in next {
+        let (Some(was), Some(c)) = (component_at(edited, i), component_at(layer, i)) else {
+            return Err(format!("shape {i} is not a component"));
+        };
+        let transform =
+            edit.by_distance(&was.transform, now, c).apply(c, modes.get(&i).copied(), step).map_err(|reason| format!("component {i} {reason}"))?;
+        if !within(&transform) {
+            return Err(format!("the transform of component {i} would be out of range"));
+        }
+        out.insert(i, transform);
+    }
+    Ok(out)
 }
 
 // ── Base glyph ──────────────────────────────────────────────────────────────────────────────────

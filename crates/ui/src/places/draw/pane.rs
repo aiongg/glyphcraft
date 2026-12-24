@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use craft::behavior::kurbo::Shape as _;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, Label};
 use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Align, Align2, Layout, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
@@ -31,6 +31,7 @@ use crate::places::shared::{cell, heading};
 use crate::places::space::links::{self, Entered};
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, inset};
+use crate::shell::every_weight::{self, EveryWeightWords};
 use crate::shell::masters;
 
 /// Most letters, parts, versions, anchors and related letters shown.
@@ -155,6 +156,17 @@ fn align(ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     if let Some(Msg::Run(command)) = act {
         cx.edit(command);
     }
+}
+
+/// Says that the command `id`, which the controls under this line run, changes one weight, while the switch asks for every
+/// one.
+pub fn one_weight(ui: &mut Ui, cx: &mut PlaceCx<'_>, id: &str, words: impl Fn(&EveryWeightWords) -> &Label) {
+    if !every_weight::says_alone(cx.old_window(), id) {
+        return;
+    }
+    let row = ui.allocate_space(vec2(ui.available_width(), size::line(18.0))).1;
+    let said = Env::of(ui).words::<EveryWeightWords>();
+    kit::lay_line(ui, row.left_center(), words(&said).as_str(), font(size::SMALL), Look::of(ui).quiet, row.width());
 }
 
 /// A field with its name before it. Returns the number that was entered.
@@ -429,6 +441,7 @@ impl Draw {
     /// The one selected guide: where it is, its angle, its name, whether it measures the letter, and whose it is.
     pub fn guide(ui: &mut Ui, cx: &mut PlaceCx<'_>, guide: &GuideBox, words: &DrawWords) {
         cx.section(ui, "guide", words.guide.as_str(), None, false, |ui, cx| {
+            one_weight(ui, cx, "guide.setProperties", |w| &w.alone);
             if guide.locked {
                 for (name, now) in [("X", guide.x), ("Y", guide.y), (words.guide_angle.as_str(), guide.angle)] {
                     fact(ui, name, &number(now));
@@ -505,6 +518,7 @@ impl Draw {
         let mut act: Option<CommandRef> = None;
         cx.section(ui, "lines", words.lines.as_str(), None, false, |ui, cx| {
             if stroke.stroked {
+                one_weight(ui, cx, "path.setStroke", |w| &w.numbers_alone);
                 let row = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
                 say(ui, row.left_center(), Align2::LEFT_CENTER, words.thickness.as_str(), font(size::TEXT), Look::of(ui).text);
                 let room = Rect::from_min_max(pos2(row.right() - 104.0, row.top()), row.max);

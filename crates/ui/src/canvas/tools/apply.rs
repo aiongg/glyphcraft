@@ -22,6 +22,7 @@ use super::tokens::ToolTokens;
 use super::{Over, ToolInput, scene};
 use crate::app::{GlyphCraftApp, Msg, Preview, timing};
 use crate::canvas::camera::Camera;
+use crate::shell::every_weight::{self, Follows};
 use crate::shell::view::ZOOM_RANGE;
 
 /// Most pointer events one control request may carry.
@@ -345,6 +346,9 @@ pub fn preview(app: &mut GlyphCraftApp, step: Preview) -> Result<(), String> {
             Ok(())
         }
         Preview::Update(command) => {
+            // Turning and scaling with a tool reach every weight as they do in Properties.
+            let every = (every_weight::follows(&command.id) == Some(Follows::Matches)).then(|| every_weight::everywhere(app, &command)).flatten();
+            let command = every.map_or(command, |every| every.command);
             let params = if command.params.is_null() { serde_json::json!({}) } else { command.params.clone() };
             let value = timing::time("preview", || app.session.preview(&command.id, &params)).map_err(|e| format!("{}: {e}", command.id))?;
             adopt(app, &value);

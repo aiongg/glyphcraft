@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use super::fields::{self, Field, Kind, format_value, lock_key};
 use super::spec::{Action, DialogSpec, Fields, Mode, Shaped, Tab, Third};
 use crate::app::GlyphCraftApp;
-use crate::shell::masters;
+use crate::shell::{every_weight, masters};
 use craft::ui::runtime::commands::CommandRef;
 
 /// The dialog state the app keeps: the open dialog and the folder chooser it waits for.
@@ -90,6 +90,11 @@ pub struct OpenDialog {
     pub remember: bool,
     /// Fills the fields that show what OK will do ([`super::spec::Annotate`]).
     pub annotate: Option<super::spec::Annotate>,
+    /// What the last preview says beside having worked: weights that did not take the change, a part it took out of its
+    /// place.
+    pub said: Option<String>,
+    /// The switch in Edit asks for every weight, and OK changes one ([`every_weight::says_alone`]).
+    pub alone: bool,
 }
 
 /// The tabs of an open dialog.
@@ -425,6 +430,8 @@ fn open_one(
         revision: 0,
         remember,
         annotate: spec.annotate,
+        said: None,
+        alone: false,
     };
     if let Some(s) = dialog.shaped {
         (s.link)(&mut dialog.values, "");
@@ -510,8 +517,10 @@ fn selection_targets(app: &mut GlyphCraftApp, command: &str) -> Vec<Map<String, 
 /// Runs the dialog's command on the font as it was when the dialog opened. A dialog that runs on OK only forgets the
 /// failure of the last OK.
 fn preview(app: &mut GlyphCraftApp) {
+    let alone = app.dialogs.open.as_ref().is_some_and(|d| every_weight::says_alone(app, &d.command));
     let Some(d) = app.dialogs.open.as_mut() else { return };
     d.revision += 1;
+    d.alone = alone;
     if let Some(annotate) = d.annotate {
         let shown = annotate(&app.session, &d.params());
         d.values.extend(shown);
@@ -520,13 +529,25 @@ fn preview(app: &mut GlyphCraftApp) {
         d.error = None;
         return;
     }
-    let run = d.run();
+    let (run, left_out) = for_every_weight(app, d.run());
     let result = app.session.preview(&run.id, &run.params);
     if let Some(d) = app.dialogs.open.as_mut() {
+        d.said = result.as_ref().ok().and_then(|reply| crate::app::notices::notice(&run.id, reply)).or(left_out);
         d.error = result.err().map(|e| e.to_string());
         if let Some(e) = &d.error {
             app.status = e.clone();
         }
+    }
+}
+
+/// `run`, a dialog's command, for every weight while the switch in Edit is on, and which weights do not take it.
+fn for_every_weight(app: &GlyphCraftApp, run: CommandRef) -> (CommandRef, Option<String>) {
+    match every_weight::everywhere(app, &run) {
+        Some(every) => {
+            let left_out = every.notice();
+            (every.command, left_out)
+        }
+        None => (run, None),
     }
 }
 
@@ -603,14 +624,15 @@ fn confirm_by(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     if let Some(e) = &d.error {
         return Err(format!("{}: the preview failed, so OK has nothing to keep: {e}", d.title));
     }
-    let (title, CommandRef { id: command, params }) = (d.title.clone(), d.run());
+    let (title, said) = (d.title.clone(), d.said.clone());
     let kept = d.remember.then(|| (d.id.clone(), d.values.clone()));
+    let (CommandRef { id: command, params }, _) = for_every_weight(app, d.run());
     let changed = app.session.commit().map_err(|e| e.to_string())?;
     if let Some((id, values)) = kept {
         app.dialogs.remember(id, values);
     }
     app.dialogs.open = None;
-    app.status = format!("{title}: done");
+    app.status = said.unwrap_or_else(|| format!("{title}: done"));
     Ok(json!({"confirmed": true, "changed": changed, "command": command, "params": params}))
 }
 
@@ -634,8 +656,9 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
         app.status = message.clone();
         return Err(format!("{title}: {message}"));
     }
-    let (title, CommandRef { id: command, params }) = (d.title.clone(), d.run());
+    let title = d.title.clone();
     let kept = d.remember.then(|| (d.id.clone(), d.values.clone()));
+    let (CommandRef { id: command, params }, left_out) = for_every_weight(app, d.run());
     // A command of the window changes nothing in the font, so nothing follows from its result.
     if crate::shell::commands::find(&command).is_some() {
         return match crate::shell::commands::run(app, &CommandRef::with_params(command.clone(), params.clone())) {
@@ -672,7 +695,7 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
             }
             app.dialogs.open = None;
             let exported = if person { crate::app::export_results::after_run(app, &command, &result) } else { None };
-            app.status = exported.or_else(|| crate::app::notices::notice(&command, &result)).unwrap_or_else(|| format!("{title}: done"));
+            app.status = exported.or_else(|| crate::app::notices::notice(&command, &result)).or(left_out).unwrap_or_else(|| format!("{title}: done"));
             super::after::after_run(app, &command, &params, &result);
             Ok(json!({"confirmed": true, "command": command, "params": params, "result": result}))
         }

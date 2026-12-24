@@ -558,3 +558,35 @@ fn the_list_of_parts_is_called_as_its_button() {
     let picker = t.app.view.components.picker.as_ref().unwrap();
     assert_eq!(picker.title.as_deref(), Some("Add a part"));
 }
+
+/// What is typed or pressed in Properties changes the held weight, and with "Change every weight" the other one alike.
+#[test]
+fn the_switch_for_every_weight_reaches_the_numbers_and_the_turns() {
+    let parts = |t: &TestApp| [0, 1].map(|w| layer(t, w).shapes.clone());
+    // (what is held, the control, what is typed; a button without)
+    for (item, name, text) in [
+        (Item::Shape(0), "X", Some("70")),
+        (Item::Shape(0), "W", Some("300")),
+        (Item::Shape(0), "Rotate Clockwise", None),
+        (Item::Shape(1), "Width %", Some("50")),
+        (Item::Shape(1), "Angle", Some("20")),
+        (Item::Shape(1), "Rotate Clockwise", None),
+    ] {
+        for on in [false, true] {
+            let mut t = edit();
+            t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": "n", "component": "o", "allMasters": true}}));
+            t.ok("engine.execute", json!({"command": "transform.setSettings", "params": {"rotate": 30}}));
+            t.app.view.display.match_when_editing = on;
+            hold(&mut t, [item.clone()]);
+            let (before, was) = (steps(&t), parts(&t));
+            match text {
+                Some(text) => enter(&mut t, name, text),
+                None => tap(&mut t, name),
+            }
+            let now = parts(&t);
+            assert_ne!(now[0], was[0], "{name}");
+            assert_eq!(now[1] != was[1], on, "{name}, the switch {on}");
+            assert_eq!(steps(&t), before + 1, "{name}: one step");
+        }
+    }
+}

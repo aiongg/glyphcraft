@@ -72,7 +72,7 @@ pub struct Display {
     pub image: bool,
     /// Edit › Keep Layer Selection in Sync: another master of a compatible glyph keeps the canvas selection.
     pub keep_layer_selection_in_sync: bool,
-    /// Edit › Match When Editing: structural edits go to every compatible layer (`shell::compatibility::with_matching`).
+    /// Edit › Match When Editing: edits go to every compatible layer (`shell::every_weight`).
     pub match_when_editing: bool,
     /// The edited glyph's own color picture (`canvas::color`); off where the host paints the colors.
     pub color: bool,
