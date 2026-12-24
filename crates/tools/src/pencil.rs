@@ -1,7 +1,7 @@
 //! The Pencil tool (`B`): a freehand stroke becomes a path (`[[tool]] pencil`, `docs/spec/03a`
 //! § 5).
 //!
-//! The stroke's samples are fitted with cubic curves within about one screen point
+//! The stroke's samples are fitted with cubic curves, within one screen point unless the options bar says smoother or closer
 //! ([`glyphcraft_geom::fit::fit_polyline`]), so the path follows the hand closely and has many
 //! nodes. A stroke that ends where it began, within the hit tolerance, gives a closed path. On
 //! release one `path.addPath` adds the path: one undo step.
@@ -16,12 +16,15 @@ use crate::event::{Key, KeyEvent, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
 use crate::selection::Selection;
+use crate::stroked::{curved, stroked};
 use crate::tool::{Context, Tool};
 
 /// Samples nearer than this many screen points to the last one kept are skipped.
 const MIN_SAMPLE: f64 = 1.5;
-/// How far the fitted path may stray from the stroke, in screen points.
-const ACCURACY: f64 = 1.0;
+/// How far the fitted path may stray from the stroke, in screen points: with no smoothing, and how many times as far with
+/// all of it.
+const ACCURACY: f64 = 0.5;
+const SMOOTHEST: f64 = 16.0;
 /// Most straight pieces the stroke is drawn with while it is being drawn.
 const MAX_PREVIEW_LINES: usize = 2_000;
 /// The sine of the largest angle between the two sides of a node that still counts as smooth
@@ -117,12 +120,17 @@ fn node_json(n: &Node) -> Value {
     if n.smooth { json!({"x": n.x, "y": n.y, "type": kind, "smooth": true}) } else { json!({"x": n.x, "y": n.y, "type": kind}) }
 }
 
+/// The distance for a smoothing from 0 to 100; 25 gives one point.
+fn accuracy(smoothing: f64) -> f64 {
+    ACCURACY * SMOOTHEST.powf((smoothing / 100.0).clamp(0.0, 1.0))
+}
+
 impl PencilTool {
     /// The `path.addPath` for a finished stroke, or `None` when it is too short to make a path.
     fn finish(cx: &Context<'_>, stroke: &[Point]) -> Option<Invocation> {
         let (Some(&first), Some(&last)) = (stroke.first(), stroke.last()) else { return None };
         let closed = stroke.len() > 3 && dist(cx.view.to_screen(first), cx.view.to_screen(last)) <= cx.settings.hit_tolerance;
-        let path = fit_polyline(stroke, cx.view.units(ACCURACY), closed);
+        let path = fit_polyline(stroke, cx.view.units(accuracy(cx.settings.options.smoothing)), closed);
         let nodes = nodes_of(&path, closed);
         let min_on_curve = if closed { 1 } else { 2 };
         if nodes.iter().filter(|n| n.on_curve()).count() < min_on_curve || nodes.len() < 2 {
@@ -130,7 +138,8 @@ impl PencilTool {
         }
         let list: Vec<Value> = nodes.iter().map(node_json).collect();
         let base = Selection::new().targets(cx.scene);
-        Some(Invocation::new("path.addPath", params(&base, json!({"closed": closed, "holes": closed, "nodes": list}))))
+        let add = curved(Invocation::new("path.addPath", params(&base, json!({"closed": closed, "holes": closed, "nodes": list}))), &cx.settings);
+        Some(stroked(add, &base, cx.scene.layer.shapes.len(), Some(cx.settings.options.pencil_stroke)))
     }
 }
 

@@ -449,7 +449,7 @@ fn collapse_points(s: &mut Session, v: &Value) -> Result<Value> {
 
 /// Whether the glyph counts as uppercase: its case says so, or one of its code points is an
 /// uppercase letter.
-fn is_uppercase(glyph: &Glyph) -> bool {
+pub(super) fn is_uppercase(glyph: &Glyph) -> bool {
     glyph.info.case.as_deref().is_some_and(|c| c.eq_ignore_ascii_case("upper") || c.eq_ignore_ascii_case("uppercase"))
         || glyph.unicodes.iter().filter_map(|&u| char::from_u32(u)).any(char::is_uppercase)
 }

@@ -36,6 +36,20 @@ fn find(list: &'static [([u8; 4], &'static str)], tag: [u8; 4]) -> Option<&'stat
     list.binary_search_by(|(t, _)| t.cmp(&tag)).ok().and_then(|i| list.get(i)).map(|(_, name)| *name)
 }
 
+fn tag_of(list: &'static [([u8; 4], &'static str)], name: &str) -> Option<[u8; 4]> {
+    list.iter().find(|(_, n)| n.eq_ignore_ascii_case(name)).map(|(tag, _)| *tag)
+}
+
+/// The first script tag with the registered name `name`, whatever its case.
+pub fn script_tag(name: &str) -> Option<[u8; 4]> {
+    tag_of(SCRIPTS, name)
+}
+
+/// The first language-system tag with the registered name `name`, whatever its case.
+pub fn language_tag(name: &str) -> Option<[u8; 4]> {
+    tag_of(LANGUAGES, name)
+}
+
 /// The registered name of a script tag (`DFLT` included).
 pub fn script_name(tag: [u8; 4]) -> Option<&'static str> {
     find(SCRIPTS, tag)

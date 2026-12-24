@@ -14,6 +14,7 @@ mod anchor;
 mod anchor_context;
 mod annotation;
 mod appearance;
+mod arrange;
 mod attributes;
 pub(crate) mod audit;
 mod autohint;
@@ -163,6 +164,7 @@ mod node;
 mod numbers;
 mod palette;
 mod palette_dark;
+mod palette_set;
 pub(crate) mod paste_scale;
 mod path;
 mod pathops;
@@ -597,6 +599,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     layers_rows::specs,
     layers_menu::specs,
     transform::specs,
+    arrange::specs,
     guide::specs,
     measure::specs,
     measure_line::specs,
@@ -715,6 +718,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     reference_font::specs,
     palette::specs,
     palette_dark::specs,
+    palette_set::specs,
     color_layer::specs,
     attributes::specs,
     image::specs,

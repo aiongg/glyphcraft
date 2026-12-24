@@ -89,7 +89,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Subtract",
             [],
             None,
-            "{glyph: name, layer?: id, side?, shapes?: [index]} or {glyphs: [names], layer?: id | layers?: [ids]}. Cuts the closed paths in `shapes` out of the other closed paths of the layer. Two or more `shapes` that reach no other closed path are combined with each other: the frontmost (the last one) is cut out of those behind it. Without `shapes`, the frontmost closed path is cut out of the rest. Each group is merged first. Needs closed paths on both sides; with `glyphs` a layer without them is skipped → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, shapes?: [index], among?: bool = false} or {glyphs: [names], layer?: id | layers?: [ids]}. Cuts the closed paths in `shapes` out of the other closed paths of the layer. Two or more `shapes` that reach no other closed path are combined with each other: the frontmost (the last one) is cut out of those behind it. With `among` the paths in `shapes`, two or more, are combined with each other in any case and no other path takes part. Without `shapes`, the frontmost closed path is cut out of the rest. Each group is merged first. Needs closed paths on both sides; with `glyphs` a layer without them is skipped → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
             has_doc,
             boolean_subtract
         )
@@ -99,9 +99,19 @@ pub fn specs() -> Vec<CommandSpec> {
             "Intersect",
             [],
             None,
-            "{glyph: name, layer?: id, side?, shapes?: [index]} or {glyphs: [names], layer?: id | layers?: [ids]}. Keeps the area where the closed paths in `shapes` and the other closed paths overlap. Two or more `shapes` that reach no other closed path are combined with each other, the frontmost (the last one) with those behind it. Without `shapes`, the frontmost closed path plays the selected part. Needs closed paths on both sides; with `glyphs` a layer without them is skipped → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, shapes?: [index], among?: bool = false} or {glyphs: [names], layer?: id | layers?: [ids]}. Keeps the area where the closed paths in `shapes` and the other closed paths overlap. Two or more `shapes` that reach no other closed path are combined with each other, the frontmost (the last one) with those behind it. With `among` the paths in `shapes`, two or more, are combined with each other in any case and no other path takes part. Without `shapes`, the frontmost closed path plays the selected part. Needs closed paths on both sides; with `glyphs` a layer without them is skipped → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
             has_doc,
             boolean_intersect
+        )
+        .targets(&[K::Glyphs, K::Layer, K::Shapes]),
+        cmd!(
+            "transform.booleanExclude",
+            "Exclude",
+            [],
+            None,
+            "{glyph: name, layer?: id, side?, shapes?: [index], among?: bool = false} or {glyphs: [names], layer?: id | layers?: [ids]}. Keeps the area of the closed paths in `shapes` and of the other closed paths, without the area where the two overlap. Which paths are set against which is as for transform.booleanSubtract, `among` too. Needs closed paths on both sides; with `glyphs` a layer without them is skipped → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
+            has_doc,
+            boolean_exclude
         )
         .targets(&[K::Glyphs, K::Layer, K::Shapes]),
         cmd!(
@@ -761,7 +771,7 @@ fn among_themselves(input: &Input, set: &BTreeSet<usize>) -> bool {
     own.len() > 1 && !own.iter().any(|a| others.iter().any(|b| meet(a, b)))
 }
 
-fn boolean_in(layer: &mut Layer, side: LayerSide, t: Option<&Targets>, op: BoolOp, grid: f64) -> Op<Option<Picked>> {
+fn boolean_in(layer: &mut Layer, side: LayerSide, t: Option<&Targets>, (op, among): (BoolOp, bool), grid: f64) -> Op<Option<Picked>> {
     let shapes = layer.parts_mut(side).shapes;
     let chosen = chosen_paths(t, shapes)?;
     if op == BoolOp::Union {
@@ -774,9 +784,9 @@ fn boolean_in(layer: &mut Layer, side: LayerSide, t: Option<&Targets>, op: BoolO
         (0..input.contours.len()).map(|i| Some(i) == front).collect()
     };
     // The selected paths against the others. Without a selection, and with a selection that meets no other path, it is
-    // the frontmost closed path against those behind it.
+    // the frontmost closed path against those behind it; with `among` those of the selection alone.
     let selected = match &chosen {
-        Some(set) if among_themselves(&input, set) => {
+        Some(set) if among || among_themselves(&input, set) => {
             input = Input::new(shapes, |i| set.contains(&i));
             front(&input)
         }
@@ -803,7 +813,11 @@ fn boolean_in(layer: &mut Layer, side: LayerSide, t: Option<&Targets>, op: BoolO
 fn boolean(s: &mut Session, v: &Value, id: &'static str, label: &str, op: BoolOp) -> Result<Value> {
     let p = Params::new(id, v)?;
     let step = grid(s.font()?);
-    run_layers(s, &p, label, &["shapes"], |layer, side, t| boolean_in(layer, side, t, op, step))
+    let among = p.bool_or("among", false)?;
+    if among && p.get("shapes").is_none() {
+        return Err(p.bad("`among` needs `shapes`: the paths to combine with each other"));
+    }
+    run_layers(s, &p, label, &["shapes"], |layer, side, t| boolean_in(layer, side, t, (op, among), step))
 }
 
 fn boolean_union(s: &mut Session, v: &Value) -> Result<Value> {
@@ -816,6 +830,10 @@ fn boolean_subtract(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn boolean_intersect(s: &mut Session, v: &Value) -> Result<Value> {
     boolean(s, v, "transform.booleanIntersect", "Intersect", BoolOp::Intersection)
+}
+
+fn boolean_exclude(s: &mut Session, v: &Value) -> Result<Value> {
+    boolean(s, v, "transform.booleanExclude", "Exclude", BoolOp::Exclusion)
 }
 
 // ── Correct Path Direction ──────────────────────────────────────────────────────────────────────
