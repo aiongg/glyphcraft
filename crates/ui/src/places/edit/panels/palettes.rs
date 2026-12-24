@@ -139,7 +139,11 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     for act in acts {
         match act {
             Act::Show(palette) => edit.layers.color.show_palette(palette),
-            Act::Ground(ground) => cx.run("colorPalette.setPalette", scheme.params(json!({ "palette": shown, "background": ground.id() }))),
+            Act::Ground(ground) => {
+                // A window in dark colors begins with the first dark palette: another mark is not to change which one shows.
+                edit.layers.color.show_palette(shown);
+                cx.run("colorPalette.setPalette", scheme.params(json!({ "palette": shown, "background": ground.id() })));
+            }
             Act::Rename(name) => {
                 state.renaming = None;
                 cx.run("colorPalette.setPalette", scheme.params(json!({ "palette": shown, "name": name })));
