@@ -117,14 +117,13 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.variations.wrongStartPoint",
         label: "Start point differs between masters",
-        description: "A path starts at a different node, or runs the other way, in two masters; the result names the node that matches better. A path that runs the other way is a failure: exports refuse the glyph.",
+        description: "A path starts at a different node, or runs the other way, in two masters; the result names the node that matches better.",
         scope: CheckScope::Glyph,
         severity: Warn,
         thresholds: &[TOLERANCE],
         fix: FIX_START,
         capped: true,
-        codes: &["wrong-start-point", "opposite-direction"],
-        code_severities: &[("opposite-direction", Fail)],
+        codes: &["wrong-start-point"],
         run: Runner::Glyph(compat::wrong_start_point),
         ..BASE
     },

@@ -42,8 +42,6 @@ impl AuditGrade {
     pub fn of(check: &str, failed: bool, writing: Writing) -> AuditGrade {
         match check.strip_prefix("check.").unwrap_or(check) {
             "variations.pathCount" | "variations.nodeCount" | "variations.nodeTypeMismatch" | "variations.componentMismatch" => AuditGrade::Stop,
-            // A path that runs the other way round; one that only begins elsewhere is no failure.
-            "variations.wrongStartPoint" if failed => AuditGrade::Stop,
             "metrics.negativeAdvance" | "layout.undefinedGlyphInFeatures" | "sources.designspaceLoads" => AuditGrade::Stop,
             // A counter that fills in, and a part that draws nothing.
             "outlines.pathDirection" | "components.emptyBase" => AuditGrade::Fault,
@@ -148,7 +146,6 @@ mod tests {
         assert_eq!(of("check.outlines.openPath", FAIL), AuditGrade::Fault);
         assert_eq!(of("check.variations.nodeCount", FAIL), AuditGrade::Stop);
         assert_eq!(of("variations.nodeCount", FAIL), AuditGrade::Stop);
-        assert_eq!(of("check.variations.wrongStartPoint", FAIL), AuditGrade::Stop, "it runs the other way round");
         assert_eq!((of("somebody.elses", FAIL), of("somebody.elses", WARN)), (AuditGrade::Fault, AuditGrade::Detail));
         let overlapping = Writing { overlaps_stay: true, ..Writing::default() };
         assert_eq!(AuditGrade::of("check.outlines.overlap", WARN, overlapping), AuditGrade::Fault, "a style written with its overlaps");

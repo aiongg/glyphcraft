@@ -164,6 +164,8 @@ Add to them rather than making a second one.
 | `tokens.rs` | `Look::of(ui)` for the colours and corners of the theme that shows, `gap`, `size`, `font`, `bold`. What follows the interface size of the settings is a function: `size::control()`, `size::icon()`, `size::row(32.0)` for a row 32 high in Compact. No literal colour elsewhere: a test fails on one |
 | `theme.rs`, `looks.rs` | GlyphCraft's own theme, whose values are `LIGHT` and `DARK`; how any other theme becomes a `Look`. A new colour needs a field, its two values and its line in `looks.rs` |
 | `kit/` | buttons, segments, lists, slider, fields, chips, words, and signs (`kit/sign.rs`): an icon with a number where a sentence would stand. The name you give a control is how tests and agents find it |
+| `kit/panel/` | what panels, popovers and dialogs are made of: the body with its bottom row, sections, fields for numbers and text, lists, sliders, segments, switches, chips, rows, the rows of layers, the strip of glyphs, a list with search. Its sizes are in `tokens::part`. The head of `kit/panel/mod.rs` has the rules all of them keep |
+| `properties/` | the values of what is selected, the same in every place: say what it is as a `Thing`, and `Properties` shows its form. One file for each kind of thing; the head of `properties/mod.rs` says how to fill one |
 | `shared/line.rs` | a line of letters with kerning, given as they stand from left to right: draw it, and ask which letter or side a point is on. It does not shape |
 | `shared/cell.rs` | a letter in a cell of a list, pale or by its name while it is not drawn: `letter` on a baseline, `fitted` for a mark, `line` for several. Every list of letters draws with it |
 | `shared/order.rs` | the letters by kind; `Order::reads` says which of two letters side by side is read first and which direction kerns them |
@@ -287,8 +289,9 @@ the ranking by speakers are the owner's decision; keep them.
   `crates/ui/src/icons/set.rs`, each with its row in `ASSETS.md`. A place names one by what it says (`kit::Icon`), a
   control of craft takes `icons::button("plus")` or `icons::id("lock")`. An icon shows at `size::icon()` in every place,
   16 points in Compact and 18 in Comfortable: centre lines of straight strokes on .5 and edges of fills on whole units
-  keep it sharp. A sign has one meaning; draw a new one rather than use one that says something else.
-- `places/mod.rs`, `tokens.rs`, `kit/`, `shared/` and `frame/` belong to everybody. A small addition (an icon, a method, a
+  keep it sharp. A sign has one meaning, and a meaning one sign; draw a new one rather than use one that says something
+  else.
+- `places/mod.rs`, `tokens.rs`, `kit/`, `properties/mod.rs`, `shared/` and `frame/` belong to everybody. A small addition (an icon, a method, a
   control) goes there in a commit of its own, without changing what is there. A change to what is there goes through
   the coordinator.
 - `docs/status.md`, `ROADMAP.md`, new engine commands (`cmd/mod.rs`, `command_ids.txt`) and the list of places are
