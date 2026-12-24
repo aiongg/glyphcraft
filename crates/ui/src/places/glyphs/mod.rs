@@ -1096,7 +1096,9 @@ impl Place for Glyphs {
         true
     }
 
-    fn open(&mut self, at: &Value, _: &mut PlaceCx<'_>) {
+    fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
+        // A font that is new here forgets what showed before, not what it is opened with.
+        self.begin(cx);
         self.showed = false;
         if !self.lead.is_empty() {
             self.grid.reveal = Some(Arc::clone(&self.lead));
