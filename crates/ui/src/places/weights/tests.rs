@@ -45,6 +45,30 @@ fn a_number_under_a_drawing_changes_that_drawing_alone() {
     assert_eq!(steps(&t), before + 2);
 }
 
+/// Tab writes the number and goes to the next one of the same drawing, with Shift to the one before, from the last to the
+/// first; Escape alone drops what was typed. The box of n is too wide for a stem.
+#[test]
+fn tab_writes_a_number_of_a_drawing_and_goes_to_the_next() {
+    let mut t = weights(0);
+    let bold = sides(&t, "n", 1);
+    let before = steps(&t);
+    click(&mut t, "Left Regular");
+    for (text, end, shift, then) in [
+        ("70", "Tab", false, (70.0, 500.0)),
+        ("600", "Tab", false, (70.0, 600.0)),
+        ("44", "Tab", false, (70.0, 514.0)),
+        ("60", "Tab", true, (60.0, 504.0)),
+        ("54", "Tab", true, (60.0, 514.0)),
+        ("99", "Escape", false, (60.0, 514.0)),
+    ] {
+        t.ok("ui.text", json!({"text": text}));
+        key(&mut t, end, json!({"shift": shift}));
+        t.frames(4);
+        assert_eq!(sides(&t, "n", 0), then, "{text} {end}");
+    }
+    assert_eq!((sides(&t, "n", 1), steps(&t)), (bold, before + 5));
+}
+
 #[test]
 fn a_change_can_go_to_every_drawing() {
     let mut t = weights(0);
@@ -481,8 +505,8 @@ fn the_weight_axis_goes_with_its_styles() {
     click(&mut t, "Take Weight out");
     let font = t.app.session.font().unwrap();
     assert_eq!((font.axes.len(), font.masters.len(), font.instances.len()), (0, 1, 0));
-    // n, o, h and H were drawn in Bold.
-    assert!(said(&mut t).to_string().contains("4 drawings of Bold are gone. Undo brings them back."));
+    // n, o, h, H and the box of `.notdef` were drawn in Bold.
+    assert!(said(&mut t).to_string().contains("5 drawings of Bold are gone. Undo brings them back."));
     assert_eq!(steps(&t), before + 1);
 }
 

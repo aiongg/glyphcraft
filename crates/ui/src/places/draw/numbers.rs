@@ -138,14 +138,12 @@ impl Draw {
         None
     }
 
-    /// Goes on typing at the next number of `row`, or the one before, when Tab ended the typing in one of them. After the last
-    /// comes the first: the numbers of a letter are few, and nothing typed goes to a control beside them.
+    /// Goes on typing at the next number of `row`, or the one before, when Tab ended the typing in one of them.
     pub(super) fn after_tab(&mut self, ui: &Ui, row: &[Typing]) {
         let Some((from, forward)) = self.tabbed else { return };
-        let Some(at) = row.iter().position(|what| *what == from) else { return };
+        let Some(next) = kit::after_tab(row, from, forward) else { return };
         self.tabbed = None;
-        let on = if forward { 1 } else { row.len().saturating_sub(1) };
-        self.entry = row.iter().cycle().nth(at + on).map(|what| (*what, true));
+        self.entry = Some((next, true));
         ui.ctx().request_repaint();
     }
 
