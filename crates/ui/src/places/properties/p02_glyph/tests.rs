@@ -5,7 +5,7 @@ use egui::{PointerButton, vec2};
 use glyphcraft_spacing::kerning::{Direction, KernIndex};
 use serde_json::{Value, json};
 
-use crate::places::testing::{drag, go, key, masters, reveal, sides, started, steps};
+use crate::places::testing::{drag, go, key, masters, reveal, sides, started, steps, written};
 use crate::testing::TestApp;
 
 fn at(place: &str, glyph: &str) -> TestApp {
@@ -123,6 +123,21 @@ fn an_accented_glyph_takes_its_sides_from_its_base_and_loses_a_component() {
     t.frames(3);
     press(&mut t, "Delete Component");
     assert_eq!((parts(&t), steps(&t)), (vec![0, 0], before + 1), "in every master, as one step");
+}
+
+#[test]
+fn a_side_of_a_glyph_of_two_letters_names_the_letter_that_stands_there() {
+    let mut t = at("glyphs", "n");
+    for part in ["n", "o"] {
+        run(&mut t, "glyph.addComponentAllMasters", json!({ "glyph": "x", "component": part }));
+    }
+    go(&mut t, json!({ "place": "glyphs", "glyph": "x" }));
+    let field = shown(&mut t, "Left sidebearing");
+    let edge = |i: usize| field["rect"][i].as_f64().unwrap() as f32;
+    // The row under the three fields.
+    let under = egui::Rect::from_min_max(egui::pos2(edge(0) - 8.0, edge(3)), egui::pos2(edge(0) + 600.0, edge(3) + 28.0));
+    let said: Vec<String> = written(&t, under).into_iter().filter(|text| text.starts_with('=')).collect();
+    assert_eq!(said, ["= n", "= o"]);
 }
 
 #[test]

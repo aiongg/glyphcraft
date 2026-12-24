@@ -490,7 +490,10 @@ impl Space {
     /// Says why the room of a letter cannot be changed, or whose it is.
     fn refuse(kind: &Kind, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
         let why = match kind {
-            Kind::Aligned(base) => fill(words.aligned.as_str(), "base", &cx.view.doc.show(base)),
+            Kind::Aligned(bases) => {
+                let shown: Vec<String> = bases.iter().map(|base| cx.view.doc.show(base).to_string()).collect();
+                fill(words.aligned.as_str(), "base", &shown.join(", "))
+            }
             _ => words.cannot.as_str().to_string(),
         };
         cx.say(why);
