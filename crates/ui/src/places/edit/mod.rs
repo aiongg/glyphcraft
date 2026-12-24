@@ -70,7 +70,7 @@ craft::ui::words! {
         select: "glyphcraftEdit.select" = "Select";
         pen: "glyphcraftEdit.pen" = "Pen";
         pencil: "glyphcraftEdit.pencil" = "Draw by hand";
-        shapes: "glyphcraftEdit.shapes" = "Rectangle, or oval with a second press";
+        shapes: "glyphcraftEdit.shapes" = "Rectangle, oval";
         measure: "glyphcraftEdit.measure" = "Measure";
         text: "glyphcraftEdit.text" = "Text";
         space: "glyphcraftEdit.space" = "Space";
@@ -84,10 +84,10 @@ craft::ui::words! {
         height_lines: "glyphcraftEdit.heightLines" = "Height lines";
         move_up: "glyphcraftEdit.moveUp" = "Move up";
         move_down: "glyphcraftEdit.moveDown" = "Move down";
-        remove: "glyphcraftEdit.remove" = "Remove this text";
+        remove: "glyphcraftEdit.remove" = "Remove text";
         new_text: "glyphcraftEdit.newText" = "New text";
-        no_number: "glyphcraftEdit.noNumber" = "That is not a number this can have.";
-        full: "glyphcraftEdit.full" = "This canvas has no room for another text.";
+        no_number: "glyphcraftEdit.noNumber" = "Not a number";
+        full: "glyphcraftEdit.full" = "No room for another text";
     }
 }
 

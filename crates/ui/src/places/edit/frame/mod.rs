@@ -562,7 +562,7 @@ impl Edit {
         let Some(def) = panels::def(id) else { return };
         match def.body {
             Body::Own(show) => show(self, ui, cx),
-            Body::Opens(place) => bodies::opens(ui, def, place, cx),
+            Body::Opens(place) => bodies::opens(ui, place, cx),
             Body::Old(_) => {}
         }
     }
