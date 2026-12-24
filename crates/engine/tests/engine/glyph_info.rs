@@ -119,6 +119,28 @@ fn rename_converts_names_follows_the_data_and_refuses_clashes() {
     check_session(&s).unwrap();
 }
 
+/// Other names of the letter a glyph is: the glyph takes the one that is typed, with the letter's code. A name whose
+/// usual name another glyph has is refused with both names.
+#[test]
+fn a_glyph_with_the_usual_name_takes_another_name_of_its_letter() {
+    for (usual, typed, code) in
+        [("peh-ar", "uni067E", "067E"), ("Zhe-cy", "uni0416", "0416"), ("Zhe-cy", "afii10024", "0416"), ("A", "uni0041", "0041")]
+    {
+        let mut s = Session::with_document();
+        run(&mut s, "glyph.addGlyphs", json!({"text": usual, "onExisting": "keep"}));
+        let dry = run(&mut s, "glyph.rename", json!({"glyph": usual, "newName": typed, "dryRun": true}));
+        let r = run(&mut s, "glyph.rename", json!({"glyph": usual, "newName": typed}));
+        assert_eq!((&r["glyph"], &r["typed"], &r["unicodes"]), (&json!(typed), &json!(typed), &json!([code])), "{usual}");
+        assert_eq!(dry, r, "{usual}");
+        assert!(s.font().unwrap().glyph(usual).is_none() && s.font().unwrap().glyph(typed).is_some());
+        // The usual name comes back by typing it.
+        assert_eq!(run(&mut s, "glyph.rename", json!({"glyph": typed, "newName": usual}))["glyph"], usual);
+    }
+    let mut s = Session::with_document();
+    let e = refused(&mut s, "glyph.rename", json!({"glyph": "B", "newName": "uni0043"}));
+    assert!(e.contains("already a glyph `C`, the usual name of `uni0043`"), "{e}");
+}
+
 #[test]
 fn rename_refuses_when_a_locked_glyph_uses_the_glyph() {
     let mut s = built("part");
