@@ -74,7 +74,7 @@ const SCOPES: [&str; 3] = ["source", "binary", "family"];
 /// what a union keeps depends on it, then the outline clean-up, overlap removal, clean-up and
 /// direction again for what those left, then extremes, curve type, node types and handles, metric lines, start points, compatibility and
 /// rounding, and last anchors and widths.
-const FIX_ORDER: [&str; 29] = [
+const FIX_ORDER: [&str; 30] = [
     "clearGlyph",
     "flattenComponents",
     "removeDuplicateComponents",
@@ -98,6 +98,7 @@ const FIX_ORDER: [&str; 29] = [
     "snapHandles",
     "snapToMetric",
     "setStartPoint",
+    MATCH,
     "fixCompatibility",
     "roundCoordinates",
     "removeDuplicateAnchors",
@@ -105,14 +106,15 @@ const FIX_ORDER: [&str; 29] = [
     "updateMetrics",
     "zeroMarkWidths",
 ];
-/// The layer steps that are not outline steps (§ 5 "Fix calls" steps 7 to 11 and 30 to 33):
-/// `safeOnly` does not skip them on a layer with components.
-const NOT_OUTLINE_STEPS: [&str; 9] = [
+/// The layer steps that change no outline of their own, or only its order (§ 5 "Fix calls" steps 7 to 11, `matchMasters`
+/// and 30 to 33): `safeOnly` does not skip them on a layer with components.
+const NOT_OUTLINE_STEPS: [&str; 10] = [
     "clearGlyph",
     "flattenComponents",
     "removeDuplicateComponents",
     "decomposeComponents",
     "realignComponents",
+    MATCH,
     "removeDuplicateAnchors",
     "addAnchors",
     "updateMetrics",
@@ -121,6 +123,8 @@ const NOT_OUTLINE_STEPS: [&str; 9] = [
 /// The layer steps whose commands go by the font's alignment setting: alignment itself, and the metrics keys, which do
 /// not set the metrics of an aligned composite. Neither moves a component the step does not name.
 const READS_ALIGNMENT: [&str; 2] = ["realignComponents", "updateMetrics"];
+/// The step that puts the shapes and first nodes of a glyph's layers in one order.
+const MATCH: &str = "matchMasters";
 /// Why a layer's outline steps are left out under `safeOnly`.
 const HAS_COMPONENTS: &str = "the layer has components: its outline fixes need safeOnly: false";
 /// Most levels of nested components `audit.fix` decomposes before it unites a composite.
@@ -239,7 +243,7 @@ fn run_specs() -> Vec<CommandSpec> {
             "Fix Issues",
             [],
             None,
-            "{results?: [result id] (from the last audit.run; not with the other filters), runId?: id (refused unless that run is still kept for the target), profile?, checks?: [id | prefix*], exclude?, groups?, glyphs?: [names], masters?: [ids], layers?: [ids], minSeverity?, config?, configFile?: path (as for audit.run), safeOnly?: bool = true, fixes?: [fix id] (compiled font files, refused on the open document: a result takes the first of its fixes, its first fix or its alternatives, that the list names, and results with none of them are skipped; default: each result's first fix), dryRun?: bool = false, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", maxResults?: count = 100, target?: \"document\" | path, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} repairs what the selected results report. On a source file (target a path to one) it opens the source, makes the fixes of the open document on it and writes the result to output (default FONT.fixed.EXT; a format by its extension) or over the input with inPlace, each file atomically; when no fix changed it, a named output or outputDir still gets a copy and otherwise nothing is written; and a designspace, whose copy would name the same UFOs, takes inPlace or an output in another format → {output, applied, backups, skipped, planned? (dryRun), losses?: what the output's format leaves out, remaining: the result document of the same checks on the output}. On a compiled font file (target a path) it runs the checks on the file and then, on a copy, the table repairs in this order, each call reading the previous one's output: tables.delete, tables.regenerateKern, tables.recompileCff, tables.recompileLayout, tables.rebuildCmap, tables.cleanNameRecords, tables.cleanInstances, tables.dropAxis (one call per axis), variations.buildHvar, outlines.removeOverlaps (the reported glyphs) and tables.recalculate (the reported table fields); the copy replaces output (default FONT.fixed.EXT, or the input with inPlace) only when every call succeeded, and fixes that edit a source are skipped; with no call to make, only a named output or outputDir is written, as an unchanged copy → {output, applied: [{fix, command, params, checks, result}], skipped, planned? (dryRun), remaining: the result document of the same checks on the output}. On the files of a family (target a list of paths; outputDir or inPlace, not output) each file gets its own table repairs, and syncFamilyValues gives the fonts a result compares the widest vertical metrics and the compared font's underline values through tables.recalculate values; every output replaces its file only when every call on every file succeeded; with outputDir a file with nothing to fix is copied there → {outputs, applied, skipped, planned?, remaining}. On the open document: First each selected Font Info fix runs once, whatever the scope of its findings: font.info.syncVerticalMetrics, font.info.syncVersion, font.instance.syncStyleLinking, font.info.syncFamilyValues, font.info.sortZones, font.info.clearGeneratedFields, font.info.cleanNames and font.instance.cleanUp, in that order (with filters, their checks run on the source and its compiled instances). Then each selected layer (a result of a compiled instance on every master layer of its source glyph), by running edit.delete (empty glyphs), component.flatten, edit.delete (repeated components), component.decompose, component.enableAutomaticAlignment, path.reverseContours (paths that run the wrong way), path.closeOpenPaths, edit.delete (duplicate contours), path.eraseOpenCorners, path.tidyUpPaths, path.removeOverlap, edit.delete (tiny contours), path.reverseContours again, path.addExtremes, path.addInflections, path.convertToCubic or path.convertToQuadratic, path.toggleNodeType, selection.setPosition (kinked smooth nodes), path.harmonizeNodes, selection.setPosition (almost orthogonal handles), selection.move (points near a metric line), path.makeNodeFirst (start points, then start points that differ between masters), path.roundCoordinates, anchor.remove and anchor.add (repeated anchor names), glyph.setAnchors, spacing.setWidth and glyph.updateMetrics (widths from keys or the compared glyph) and spacing.setWidth (mark widths), in that order, on what the checks report then. The unfixed layer is first copied to a backup layer of its master unless keepOriginal is \"none\". All of it is one undo step. safeOnly skips fixes that change the design and the outline fixes of layers with components; with safeOnly: false a composite that reports overlaps is decomposed and then united. Locked components are not flattened, decomposed or realigned: each is listed in skipped, and the others are repaired. Results on the ignore list are left alone unless `results` names them. A step is taken back when it leaves more faults than there were, when the masters would no longer interpolate or, with safeOnly, when the glyph would show another shape (a contour turned to its right direction may change what shows); with safeOnly the steps run again until nothing changes, at most four times. A locked glyph, a stale result, a fix audit.fix cannot carry out yet and a step that fails are skipped and left as they were → {applied: [{fix, glyph?, layer?, master?, command, params, checks?, changed?}], backups: [{glyph, layer, backup}], skipped: [{glyph?, layer?, check?, fix?, reason, takenBack?: \"faults\" | \"shape\" | \"blending\"}], planned?: [{fix, glyph?, layer?, master?, command, params, results?, checks?, changed?}] (dryRun), remaining: the result document of the selected checks on the glyphs involved, and of the Font Info fixes' checks on the whole font, with each selected check that was not run again as skipped}",
+            "{results?: [result id] (from the last audit.run; not with the other filters), runId?: id (refused unless that run is still kept for the target), profile?, checks?: [id | prefix*], exclude?, groups?, glyphs?: [names], masters?: [ids], layers?: [ids], minSeverity?, config?, configFile?: path (as for audit.run), safeOnly?: bool = true, fixes?: [fix id] (compiled font files, refused on the open document: a result takes the first of its fixes, its first fix or its alternatives, that the list names, and results with none of them are skipped; default: each result's first fix), dryRun?: bool = false, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", maxResults?: count = 100, target?: \"document\" | path, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} repairs what the selected results report. On a source file (target a path to one) it opens the source, makes the fixes of the open document on it and writes the result to output (default FONT.fixed.EXT; a format by its extension) or over the input with inPlace, each file atomically; when no fix changed it, a named output or outputDir still gets a copy and otherwise nothing is written; and a designspace, whose copy would name the same UFOs, takes inPlace or an output in another format → {output, applied, backups, skipped, planned? (dryRun), losses?: what the output's format leaves out, remaining: the result document of the same checks on the output}. On a compiled font file (target a path) it runs the checks on the file and then, on a copy, the table repairs in this order, each call reading the previous one's output: tables.delete, tables.regenerateKern, tables.recompileCff, tables.recompileLayout, tables.rebuildCmap, tables.cleanNameRecords, tables.cleanInstances, tables.dropAxis (one call per axis), variations.buildHvar, outlines.removeOverlaps (the reported glyphs) and tables.recalculate (the reported table fields); the copy replaces output (default FONT.fixed.EXT, or the input with inPlace) only when every call succeeded, and fixes that edit a source are skipped; with no call to make, only a named output or outputDir is written, as an unchanged copy → {output, applied: [{fix, command, params, checks, result}], skipped, planned? (dryRun), remaining: the result document of the same checks on the output}. On the files of a family (target a list of paths; outputDir or inPlace, not output) each file gets its own table repairs, and syncFamilyValues gives the fonts a result compares the widest vertical metrics and the compared font's underline values through tables.recalculate values; every output replaces its file only when every call on every file succeeded; with outputDir a file with nothing to fix is copied there → {outputs, applied, skipped, planned?, remaining}. On the open document: First each selected Font Info fix runs once, whatever the scope of its findings: font.info.syncVerticalMetrics, font.info.syncVersion, font.instance.syncStyleLinking, font.info.syncFamilyValues, font.info.sortZones, font.info.clearGeneratedFields, font.info.cleanNames and font.instance.cleanUp, in that order (with filters, their checks run on the source and its compiled instances). Then each selected layer (a result of a compiled instance on every master layer of its source glyph), by running edit.delete (empty glyphs), component.flatten, edit.delete (repeated components), component.decompose, component.enableAutomaticAlignment, path.reverseContours (paths that run the wrong way), path.closeOpenPaths, edit.delete (duplicate contours), path.eraseOpenCorners, path.tidyUpPaths, path.removeOverlap, edit.delete (tiny contours), path.reverseContours again, path.addExtremes, path.addInflections, path.convertToCubic or path.convertToQuadratic, path.toggleNodeType, selection.setPosition (kinked smooth nodes), path.harmonizeNodes, selection.setPosition (almost orthogonal handles), selection.move (points near a metric line), path.makeNodeFirst (start points), glyph.matchMasters (shapes and first nodes in another order from master to master, on all layers of the glyph that interpolate, also those the results do not name), glyph.setShapeOrder, path.reverseContours and path.makeNodeFirst (an order or a start that fits better between masters), path.roundCoordinates, anchor.remove and anchor.add (repeated anchor names), glyph.setAnchors, spacing.setWidth and glyph.updateMetrics (widths from keys or the compared glyph) and spacing.setWidth (mark widths), in that order, on what the checks report then. The unfixed layer is first copied to a backup layer of its master unless keepOriginal is \"none\". All of it is one undo step. safeOnly skips fixes that change the design and the outline fixes of layers with components; with safeOnly: false a composite that reports overlaps is decomposed and then united. Locked components are not flattened, decomposed or realigned: each is listed in skipped, and the others are repaired. Results on the ignore list are left alone unless `results` names them. A step is taken back when it leaves more faults than there were, when the masters would no longer interpolate or, with safeOnly, when the glyph would show another shape (a contour turned to its right direction may change what shows); with safeOnly the steps run again until nothing changes, at most four times. A locked glyph, a stale result, a fix audit.fix cannot carry out yet and a step that fails are skipped and left as they were → {applied: [{fix, glyph?, layer?, master?, command, params, checks?, changed?}], backups: [{glyph, layer, backup}], skipped: [{glyph?, layer?, check?, fix?, reason, takenBack?: \"faults\" | \"shape\" | \"blending\"}], planned?: [{fix, glyph?, layer?, master?, command, params, results?, checks?, changed?}] (dryRun), remaining: the result document of the selected checks on the glyphs involved, and of the Font Info fixes' checks on the whole font, with each selected check that was not run again as skipped}",
             always,
             fix
         )
@@ -1959,9 +1963,15 @@ fn outside_step(c: &CheckSpec) -> bool {
     c.scope != CheckScope::Layer && c.fix.is_some_and(|f| FIX_ORDER.contains(&f.id) && fix_via(&f).is_some())
 }
 
-/// Adds the findings of glyph, binary and family checks to the layers they are fixed on: the
-/// layer a finding names, else every master layer of its glyph (a glyph of a compiled font is
-/// named after its source glyph). With `create` false only layers already in `groups` that
+/// Whether a finding about the layer `named` is fixed on `layer`: on the one it names, else on every master layer of its
+/// glyph. [`MATCH`] takes all layers that interpolate: two that agree would not any more with one of them matched.
+fn fixed_on(fix: Option<FixSpec>, named: &str, layer: &Layer) -> bool {
+    let together = fix.is_some_and(|f| f.id == MATCH) && (layer.is_master_layer() || !layer.info.attrs.coordinates.is_empty());
+    together || if named.is_empty() { layer.is_master_layer() } else { layer.id == named }
+}
+
+/// Adds the findings of glyph, binary and family checks to the layers they are fixed on
+/// ([`fixed_on`]; a glyph of a compiled font is named after its source glyph). With `create` false only layers already in `groups` that
 /// selected the finding's check take it.
 fn add_outside(font: &Font, findings: Vec<Finding>, run: &Run, create: bool, groups: &mut Groups) {
     let index: HashMap<&str, usize> = font.glyphs.as_arcs().iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
@@ -1971,8 +1981,7 @@ fn add_outside(font: &Font, findings: Vec<Finding>, run: &Run, create: bool, gro
         }
         let Some((gi, g)) = index.get(f.location.glyph.as_str()).and_then(|&i| font.glyphs.as_arcs().get(i).map(|g| (i, g))) else { continue };
         for (li, layer) in g.layers.iter().enumerate() {
-            let named = if f.location.layer.is_empty() { layer.is_master_layer() } else { layer.id == f.location.layer };
-            if !named || run.layers.as_ref().is_some_and(|set| !set.contains(&layer.id)) {
+            if !fixed_on(f.fix, &f.location.layer, layer) || run.layers.as_ref().is_some_and(|set| !set.contains(&layer.id)) {
                 continue;
             }
             if !create && !groups.get(&(gi, li)).is_some_and(|x| x.checks.contains(f.check)) {
@@ -2299,9 +2308,9 @@ fn groups_from_ids(
             continue;
         };
         // A result of a compiled font names no layer: it is fixed on every master layer.
-        let places: Vec<(usize, &Layer)> =
-            g.layers.iter().enumerate().filter(|(_, l)| if r.layer.is_empty() { l.is_master_layer() } else { l.id == r.layer }).collect();
-        if places.is_empty() {
+        let fix = audit::find(r.check).and_then(|spec| spec.fix);
+        let places: Vec<(usize, &Layer)> = g.layers.iter().enumerate().filter(|(_, l)| fixed_on(fix, &r.layer, l)).collect();
+        if places.is_empty() || (!r.layer.is_empty() && !places.iter().any(|(_, l)| l.id == r.layer)) {
             report.skip(Some(&r.glyph), Some(&r.layer), Some(r.check), None, format!("{id}: the layer no longer exists"));
             continue;
         }
