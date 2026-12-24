@@ -110,10 +110,10 @@ fn start(app: &mut GlyphCraftApp, place: Place, wanted: Box<Wanted>) {
     app.line_work.job = Some(Job { of: (doc, revision, place), landing });
     #[cfg(test)]
     if app.line_work.at_once {
-        job();
+        app.control.own_scope().run(job);
         return;
     }
-    crate::jobs::spawn(&app.host, "font for lines of text", job);
+    app.control.own_scope().run(|| crate::jobs::spawn(&app.host, "font for lines of text", job));
 }
 
 #[cfg(test)]

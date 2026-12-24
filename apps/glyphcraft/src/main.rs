@@ -59,8 +59,8 @@ USAGE:
                    GLYPHCRAFT_AUTOMATION_WRITE_ROOT; a flag replaces its variable). Each must be an
                    existing folder; a root left out grants none of its access. What you do in the
                    window is not confined. Without --control they are ignored.
-                   The roots do not yet guard against everything a request can click in the
-                   window: don't rely on them against a client you don't trust.
+                   They are no sandbox: a client you don't trust needs an app that runs as a
+                   user who can reach only those files.
   -h, --help       this text
   -V, --version    the version
 

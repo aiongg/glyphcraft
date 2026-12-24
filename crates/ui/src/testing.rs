@@ -20,7 +20,7 @@ use craft::ui::runtime::frame::take_output;
 use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::app::ShellApp;
 use craft::ui::testing::Frames;
-use craft_ext::ui::runtime::keys::gate::{Gate, Now};
+use craft_ext::ui::runtime::keys::gate::{self, Gate, Now};
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
@@ -100,6 +100,7 @@ impl TestApp {
     /// One frame with what the gate lets through of `events` and of what waited.
     fn gated(&mut self, events: Vec<egui::Event>) {
         let ctx = self.frames.ctx.clone();
+        gate::count(&ctx, &events, false);
         let events = self.gate.pass(events, Now::of(&ctx, egui::ViewportId::ROOT, None));
         self.app.logic(&ctx);
         let mut input = self.app.frame_input();
@@ -114,6 +115,13 @@ impl TestApp {
             *hint = hovered_hint(ui.ctx()).map(|text| text.to_string());
         });
         self.app.output(take_output(&ctx));
+    }
+
+    /// The person does something, in a window at rest: what the test does next is theirs, not a request's.
+    pub fn by_person(&mut self) -> &mut Self {
+        self.frames(crate::control::SETTLES as usize);
+        gate::acted(&self.frames.ctx);
+        self.frame()
     }
 
     /// `n` frames.

@@ -208,6 +208,7 @@ fn paths_kept_for_later_stay_inside_the_automation_roots() {
         ("tableViewer.show", json!({"font": outside.join("a.ttf")}), "read root"),
         ("textPreview.showExportedFonts", json!({"source": "folder", "folder": outside}), "read root"),
         ("view.setReferenceFont", json!({"path": outside.join("a.ttf")}), "read root"),
+        ("file.showInFinder", json!({"path": outside.join("a.ttf")}), "read root"),
     ] {
         let error = t.error("engine.execute", json!({"command": command, "params": params}));
         assert!(error.contains(&format!("outside the {root}")), "{command}: {error}");

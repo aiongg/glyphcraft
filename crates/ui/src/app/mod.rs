@@ -59,7 +59,7 @@ use craft::behavior::kurbo::Point;
 use craft::host::{AppInfo, Host};
 use craft::ui::contract::Tracked;
 use craft::ui::rails::{LastUsed, RailTool, ToolSlot};
-use craft::ui::runtime::commands::{CommandRef, FirePhase, FireSource};
+use craft::ui::runtime::commands::{CommandRef, FirePhase, FireSource, Fired};
 use craft::ui::runtime::env::RootEnv;
 use craft::ui::runtime::frame::{FrameInput, FrameOutput};
 use craft::ui::shell::app::ShellApp;
@@ -501,6 +501,17 @@ impl GlyphCraftApp {
         self.drain_with(saving::hold);
     }
 
+    /// Runs the answer of a file window, as the person's, while a request acted last. Answers whether one came.
+    pub(crate) fn take_file_answer(&mut self) -> bool {
+        // What was posted before it runs first, as the request's.
+        if !self.picks.waiting() || self.held.waits() || !self.sent.is_empty() {
+            return false;
+        }
+        let before = self.picks.done();
+        file_access::Scope::PERSON.run(|| self.drain_frame());
+        self.picks.done() != before
+    }
+
     fn drain_with(&mut self, saves: fn(&mut GlyphCraftApp)) {
         // Before the messages: the click that closed the field may have changed what is edited.
         crate::canvas::anchor_editor::finish(self);
@@ -510,9 +521,9 @@ impl GlyphCraftApp {
         let settled = self.session.interaction().is_none() || self.change_open;
         // One answer at a time, and none while a save waits: what is pressed meanwhile is for the font in front. An answer
         // is the person's, so a request does not take it.
-        let takes = !self.held.waits() && file_access::current().is_none();
+        let takes = !self.held.waits() && !file_access::scope().is_request();
         let came = if takes { self.picks.poll(&self.host, settled, &mut failed) } else { Vec::new() };
-        if (!takes || !came.is_empty())
+        if (self.held.waits() || !came.is_empty())
             && self.picks.waiting()
             && let Some(ctx) = &self.window
         {
@@ -862,6 +873,10 @@ impl GlyphCraftApp {
 
     /// Copies what each panel shows into its view model when the engine or the view state moved.
     pub fn project(&mut self) {
+        crate::control::own(self, GlyphCraftApp::project_models);
+    }
+
+    fn project_models(&mut self) {
         // The window with places reads the font itself; the view models follow for what still needs them.
         if let Some(places) = &mut self.places {
             if !places.wants_old_models() {
@@ -1162,21 +1177,10 @@ fn tool_slots() -> Vec<ToolSlot<&'static str>> {
     slots.into_iter().zip(0u32..).map(|((_, tools), id)| ToolSlot::new(id, tools)).collect()
 }
 
-impl ShellApp for GlyphCraftApp {
-    fn frame_input(&mut self) -> FrameInput {
-        native_menu::poll(self);
-        // In the window with places the paper moves under the pointer, also while a number in a pane has the keyboard.
-        let root = self.root.clone().tooltips(self.tooltips.show).pointer_scoped_field_wheel(self.places.is_some());
-        let mut input = FrameInput::new(root).host(Arc::clone(&self.host)).commands(self.command_input());
-        self.follow_theme(&mut input);
-        input
-    }
-
-    fn output(&mut self, mut output: FrameOutput) {
-        if let Some(suite) = &mut self.suite {
-            suite.take_dropped(&mut output);
-        }
-        for fired in output.fired {
+impl GlyphCraftApp {
+    /// The commands that keys, buttons and menus fired in the last frame.
+    fn take_fired(&mut self, fired: Vec<Fired>) {
+        for fired in fired {
             let by_key = fired.source == FireSource::Key;
             // A macro's or a filter module's shortcut and a numbered one fire a catalog definition of their own; the
             // id of a numbered one holds the parameters.
@@ -1216,6 +1220,27 @@ impl ShellApp for GlyphCraftApp {
             }
         }
     }
+}
+
+impl ShellApp for GlyphCraftApp {
+    fn frame_input(&mut self) -> FrameInput {
+        native_menu::poll(self);
+        // In the window with places the paper moves under the pointer, also while a number in a pane has the keyboard.
+        let root = self.root.clone().tooltips(self.tooltips.show).pointer_scoped_field_wheel(self.places.is_some());
+        let mut input = FrameInput::new(root).host(Arc::clone(&self.host)).commands(self.command_input());
+        self.follow_theme(&mut input);
+        input
+    }
+
+    fn output(&mut self, mut output: FrameOutput) {
+        if let Some(suite) = &mut self.suite {
+            suite.take_dropped(&mut output);
+        }
+        if output.fired.iter().any(|fired| fired.source == FireSource::Key) {
+            crate::control::key_fired(self);
+        }
+        crate::control::act(self, |app| app.take_fired(output.fired));
+    }
 
     fn logic(&mut self, ctx: &egui::Context) {
         if self.window.is_none() {
@@ -1231,20 +1256,24 @@ impl ShellApp for GlyphCraftApp {
         craft_ext::ui::runtime::keys::gate::writing(ctx, crate::canvas::text::text_mode(&self.view));
         native_menu::run_clicks(self, ctx);
         self.set_system_dark(appearance::system_dark(&self.root, ctx, &self.view.looks));
-        models::text_preview::logic(&mut self.models.text_preview, ctx);
-        models::preview::logic(&self.models.preview_cache, ctx);
-        crate::shell::feature_work::logic(self, ctx);
+        crate::control::own(self, |app| {
+            models::text_preview::logic(&mut app.models.text_preview, ctx);
+            models::preview::logic(&app.models.preview_cache, ctx);
+            crate::shell::feature_work::logic(app, ctx);
+            crate::shell::export_names::logic(app, ctx);
+        });
         crate::dialogs::print::logic(self, ctx);
-        crate::shell::export_names::logic(self, ctx);
         dropped::take(self, ctx);
         crate::shell::disk_watch::logic(self, ctx);
         document_menu::on_focus(self, ctx);
-        crate::canvas::images::logic(self, ctx);
+        crate::control::own(self, |app| crate::canvas::images::logic(app, ctx));
         crate::control::logic(self, ctx);
         open::take_dropped(self, ctx);
         crate::canvas::images::drop::take(self, ctx);
-        crate::shell::font_audit::logic(self, ctx);
-        crate::shell::axis_sweep::logic(self, ctx);
+        crate::control::own(self, |app| {
+            crate::shell::font_audit::logic(app, ctx);
+            crate::shell::axis_sweep::logic(app, ctx);
+        });
         startup::poll_folders(self, ctx);
         if clipboard::finish_pdf(self) {
             ctx.request_repaint_after(clipboard::READ_POLL);
@@ -1274,7 +1303,7 @@ impl ShellApp for GlyphCraftApp {
 
     fn ui(&mut self, ui: &mut egui::Ui) {
         timing::time("window", || {
-            crate::control::pass(self, |app| {
+            crate::control::act(self, |app| {
                 if app.places.is_some() {
                     crate::places::frame::show(app, ui);
                 } else {
@@ -1295,10 +1324,12 @@ impl ShellApp for GlyphCraftApp {
     }
 
     fn close_requested(&mut self) -> CloseDecision {
-        if let Err(error) = self.end_change() {
-            log::warn!("{error}");
-        }
-        let decision = close::close_requested(self);
+        let decision = crate::control::act(self, |app| {
+            if let Err(error) = app.end_change() {
+                log::warn!("{error}");
+            }
+            close::close_requested(app)
+        });
         if decision == CloseDecision::Close {
             user_store::flush(self);
             recovery::finish(self);

@@ -32,7 +32,7 @@ use craft::host::PickRequest;
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Key, Layout, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_engine::Session;
-use glyphcraft_engine::file_access::{self, AutomationRoots};
+use glyphcraft_engine::file_access::{self, Scope};
 use glyphcraft_engine::other_font::{Matched, Plan};
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::Side;
@@ -335,8 +335,8 @@ pub struct Compare {
     doc: Option<u64>,
     /// What the font is compared with; `None` until one chose or the page was first shown.
     with: Option<With>,
-    /// The automation roots of the request that chose it; `None` when the person did.
-    roots: Option<Arc<AutomationRoots>>,
+    /// The scope of whoever chose it.
+    scope: Scope,
     turn: u32,
     /// The files compared with lately, the last one first.
     files: Vec<PathBuf>,
@@ -377,7 +377,7 @@ impl Default for Compare {
         Compare {
             doc: None,
             with: None,
-            roots: None,
+            scope: Scope::PERSON,
             turn: 0,
             files: Vec::new(),
             kept: None,
@@ -451,7 +451,7 @@ impl Compare {
             // A font without changes is the one that was saved; the version before it says more.
             let newest = self.kept.as_ref().and_then(|k| k.list.first()).filter(|_| !doc.modified());
             self.with = Some(newest.cloned().unwrap_or(With::Saved));
-            self.roots = file_access::current();
+            self.scope = file_access::scope();
         }
     }
 
@@ -472,7 +472,7 @@ impl Compare {
             self.turn = self.turn.wrapping_add(1);
         }
         self.with = Some(with);
-        self.roots = file_access::current();
+        self.scope = file_access::scope();
         self.wishes.clear();
     }
 
@@ -521,7 +521,7 @@ impl Compare {
         self.hurry = false;
         let (font, saved, with) = (Arc::clone(&now.font), Arc::clone(&now.saved), now.with.clone());
         let job = move |_: &mut Session, desk: &Desk| other::work(&font, &with, &saved, read, desk);
-        let running = file_access::exactly(self.roots.as_ref(), || Running::start(cx, "compare fonts", job));
+        let running = self.scope.run(|| Running::start(cx, "compare fonts", job));
         self.job = running.map(|running| Job { of: now, running });
     }
 

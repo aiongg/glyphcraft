@@ -122,6 +122,7 @@ pub fn run_clicks(app: &mut GlyphCraftApp, ctx: &Context) {
     if !clicks.is_empty() {
         // The keys of an item never reach the window: what is typed after them waits for the field it may open.
         craft_ext::ui::runtime::keys::gate::moved(ctx);
+        craft_ext::ui::runtime::keys::gate::acted(ctx);
     }
     for command in clicks {
         // Refused when the command cannot run now, as a greyed row of a drawn menu is.

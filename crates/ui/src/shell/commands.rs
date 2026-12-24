@@ -103,6 +103,7 @@ pub const MODULES: &[Module] = &[
 /// when it lies outside the automation roots. A command that only hands its path on needs no line: the engine command that
 /// takes it is checked.
 const FILES: &[(&str, &[FileParam])] = &[
+    ("file.showInFinder", &[FileParam::read("path")]),
     ("places.go", &[FileParam::write("folder"), FileParam::read("path")]),
     ("tableViewer.openFont", &[FileParam::read("path")]),
     ("tableViewer.compareWithFile", &[FileParam::read("path")]),

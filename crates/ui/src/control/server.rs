@@ -307,6 +307,12 @@ pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     server.channel.captures.note_windows(&host, None);
     let finished = server.channel.captures.drain(motion::now(), None);
     screenshot::finish(finished);
+    if !super::may_answer(app) {
+        // The requests that wait are answered some frames later.
+        ctx.request_repaint();
+        app.control.server = Some(server);
+        return;
+    }
     answer_elements(app, &mut server);
     let mut answered = 0;
     while answered < FRAME_REQUESTS

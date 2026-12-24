@@ -4,7 +4,7 @@
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use glyphcraft_engine::file_access::{self, AutomationRoots};
+use glyphcraft_engine::file_access::{self, Scope};
 use glyphcraft_engine::work::{self, Token};
 use glyphcraft_engine::{Session, guard};
 use serde_json::Value;
@@ -128,16 +128,16 @@ impl<R: Send + 'static> Running<R> {
     }
 
     /// Starts `job` on the font of the open document `doc`, which need not be the one that shows. A job that a request
-    /// asked for reads and writes inside the automation roots, as the request does.
+    /// asked for reads and writes inside the automation roots, as the request does, whoever acts while it runs.
     pub fn on(app: &GlyphCraftApp, doc: u64, name: &str, job: impl FnOnce(&mut Session, &Desk) -> R + Send + 'static) -> Option<Running<R>> {
-        Running::under(app, doc, name, file_access::current(), job)
+        Running::under(app, doc, name, file_access::scope(), job)
     }
 
     fn under(
         app: &GlyphCraftApp,
         doc: u64,
         name: &str,
-        roots: Option<Arc<AutomationRoots>>,
+        scope: Scope,
         job: impl FnOnce(&mut Session, &Desk) -> R + Send + 'static,
     ) -> Option<Running<R>> {
         let away = app.session.detached_from(doc).ok()?;
@@ -146,16 +146,14 @@ impl<R: Send + 'static> Running<R> {
         let landing = Arc::new(Mutex::new(None));
         let (there, out) = (desk.clone(), Arc::clone(&landing));
         let run = move || {
-            let made = file_access::exactly(roots.as_ref(), || {
-                guard::catch_panic(|| {
-                    let mut session = away.session();
-                    job(&mut session, &there)
-                })
+            let made = guard::catch_panic(|| {
+                let mut session = away.session();
+                job(&mut session, &there)
             });
             *out.lock().unwrap_or_else(PoisonError::into_inner) = Some(made);
             there.wake();
         };
-        crate::jobs::spawn(&app.host, name, run);
+        scope.run(|| crate::jobs::spawn(&app.host, name, run));
         Some(Running { desk, landing })
     }
 
@@ -250,8 +248,8 @@ impl<K: Clone + PartialEq, R: Send + 'static> Checked<K, R> {
         // A request sees the answer in the window, whoever's input this pass carries: it is worked out inside the
         // automation roots.
         let app = cx.old_window();
-        let roots = app.control.roots.clone();
-        let running = app.session.active().map(|doc| doc.id).and_then(|doc| Running::under(app, doc, name, roots, job));
+        let scope = app.control.own_scope();
+        let running = app.session.active().map(|doc| doc.id).and_then(|doc| Running::under(app, doc, name, scope, job));
         self.job = running.map(|running| (key.clone(), running));
     }
 

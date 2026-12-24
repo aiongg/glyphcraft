@@ -194,6 +194,7 @@ fn a_file_the_person_chose_is_read_while_a_request_is_carried() {
             Ok(())
         })
         .unwrap();
+    t.by_person();
     let chosen = CommandRef::with_params("places.go", json!({"place": "compare", "path": file}));
     t.app.run_now(Msg::Shell(chosen), false).unwrap();
     t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();

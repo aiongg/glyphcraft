@@ -567,7 +567,8 @@ fn compile(s: &mut Session, raw: &Value) -> Result<Value> {
     let font = s.font()?;
     let master = master_id(&p, font, p.opt_str("master")?)?;
     let targets = targets_param(&p, font)?;
-    let ahead = s.ahead_compile_of(doc_id).filter(|a| !force && a.revision == revision && a.state.master == master);
+    let confined = crate::file_access::current().is_some();
+    let ahead = s.ahead_compile_of(doc_id).filter(|a| !force && a.revision == revision && a.state.master == master && a.confined == confined);
     let check = match targets {
         None => None,
         Some((targets, all)) => Some(match ahead.as_ref().and_then(|a| a.targets.clone()).filter(|_| all) {
@@ -758,7 +759,7 @@ fn compile_state(
     };
     state.preview_message = preview_message;
     let targets = if of.targets { Some(Arc::new(check_targets(font, &font.features, cx, all_targets(font))?)) } else { None };
-    Ok(AheadCompile { doc: of.doc, revision, state, cached, targets })
+    Ok(AheadCompile { doc: of.doc, revision, state, cached, confined: crate::file_access::current().is_some(), targets })
 }
 
 pub(super) fn counts(state: &FeatureState) -> (usize, usize) {

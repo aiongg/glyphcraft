@@ -17,6 +17,7 @@ pub mod canvas;
 pub mod control;
 pub mod dialogs;
 pub mod icons;
+mod jobs;
 pub mod panels;
 pub mod places;
 pub mod shell;

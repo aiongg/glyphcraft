@@ -165,8 +165,8 @@ glyphcraft-cli mcp --automation-read-root /work/fonts --automation-write-root /w
   Each flag is given once, as `--flag DIR` or `--flag=DIR`.
 - The roots confine the headless server and imply `--headless`. With `--connect` they are an
   error: a running app confines itself. Start it as `glyphcraft --control 7985
-  --automation-read-root DIR --automation-write-root DIR`. In the app the roots do not yet guard
-  against everything a request can click in the window (see
+  --automation-read-root DIR --automation-write-root DIR`. There the roots also hold for what a
+  request presses in the window (see
   [Control protocol](control-protocol.md#confining-file-access)).
 - What is checked:
   - Each command declares the parameters that name files (`file_params` in the catalogue: name,
