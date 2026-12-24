@@ -7,8 +7,9 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **A canvas is a stack of texts** from top to bottom. They never overlap. A text has lines (Return), a size, a line
   spacing (1 is the font's ascender to descender), a weight, height lines on or off, features, a language and a direction. A line can
   have a weight and features of its own (`Own`): "every weight", "without and with".
-- **One letter is held** (`Canvas::held`), by what was typed (`Spot`), so it stays the same through edits and layout. It is
-  the letter open for drawing, the one Space moves, and Kern's gap is the one before it as one reads (`Line::gap_of`).
+- **One letter is held** (`Canvas::held`), by what was typed (`Spot`), so it stays the same through edits and layout, also
+  when its character goes to another glyph or to none. It is the letter open for drawing, the one Space moves, and Kern's
+  gap is the one before it as one reads (`Line::gap_of`).
   `cx.focus` follows: its name, and the weight of its line. After Escape no letter is held (`Canvas::let_go`) until one is
   pressed or asked for.
 - **A weight pressed in the row** goes to the text of the held letter. If its line has a weight of its own, the line of the
