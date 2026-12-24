@@ -9,6 +9,7 @@ use egui::{Rect, pos2};
 use glyphcraft_model::{Path, Shape};
 use serde_json::json;
 
+use super::found::large;
 use crate::places::testing::{element, found, go, press, rect, started, steps};
 use crate::shell::dock::PanelId;
 use crate::shell::font_info_tabs::{EntryKey, EntryKind};
@@ -99,6 +100,41 @@ fn picture(t: &mut TestApp, kind: &str, name: &str) -> (String, Rect) {
         .collect();
     found.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
     found.first().cloned().unwrap()
+}
+
+/// Nobody is made to wait for minutes, or to lose the window for want of memory, by going to Release. The held letter
+/// goes on having its sign.
+#[test]
+fn a_large_font_is_checked_only_when_one_asks() {
+    let mut t = faulty(&["n"], "n");
+    assert!(!large(t.app.session.font().unwrap()));
+    t.app
+        .session
+        .edit("very many letters", |font| {
+            for i in 0..10_000 {
+                font.add_glyph(&format!("many{i:05}"), vec![], 500.0)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert!(large(t.app.session.font().unwrap()));
+    assert!(wait(&mut t, |t| found(t, "Faults: ").is_some()), "the sign at the held letter");
+    for page in ["checks", "files", "checks"] {
+        go(&mut t, json!({"place": "release", "page": page}));
+        t.frames(10);
+        assert!(found(&mut t, "Checks: Not checked yet").is_some(), "{page}");
+    }
+    assert!(found(&mut t, FAULT).is_none());
+    press(&mut t, "Check now");
+    assert!(wait(&mut t, |t| found(t, "Checks: Faults: ").is_some()), "the font and its files were looked at");
+    assert!(found(&mut t, FAULT).is_some());
+    assert!(found(&mut t, "Check now").is_none());
+    t.frames(20);
+    assert_eq!(fix_all(&mut t), None, "Fix all is not tried");
+    // Another font, and nothing begins by itself again.
+    t.ok("engine.execute", json!({"command": "spacing.setWidth", "params": {"glyphs": ["o"], "value": 700}}));
+    t.frames(10);
+    assert!(found(&mut t, "Check now").is_some());
 }
 
 #[test]

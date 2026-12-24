@@ -13,10 +13,10 @@ use serde_json::json;
 
 use super::found::{About, Grade, Kind, Letter, Profiles, Repair};
 use super::plain::PlainWords;
-use super::{Act, Answer, At, Checks, ChecksWords, blending, now, tint};
+use super::{Act, Answer, At, Checks, ChecksWords, blending, found, now, tint};
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Chip, Icon, lay, press_on, say};
-use crate::places::release::parts::beside;
+use crate::places::release::parts::{beside, note};
 use crate::places::release::work::Checked;
 use crate::places::shared::cell::{self, Cell};
 use crate::places::shared::ink::Ink;
@@ -285,6 +285,16 @@ impl Checks {
                     say(ui, pos2(at.right() - gap::XS, at.center().y), Align2::RIGHT_CENTER, &part, font(size::SMALL), look.quiet);
                 }
             });
+            let at = now(cx);
+            if !self.here && self.agreed != Some(at) && !self.whole.fresh(&at) && found::large(&cx.view.doc.font) {
+                ui.add_space(gap::S);
+                note(ui, words.large.as_str());
+                ui.add_space(gap::S);
+                if kit::button(ui, words.check_now.as_str(), true, true).clicked() {
+                    self.agreed = Some(at);
+                    ui.ctx().request_repaint();
+                }
+            }
             // Pale and without a number while the font has changed since: it may be another one soon.
             if let Some((tried, ready)) = self.tried(cx) {
                 ui.add_space(gap::S);
@@ -306,7 +316,7 @@ impl Checks {
                 let line = ui.allocate_space(vec2(ui.available_width(), size::line(20.0))).1;
                 let galley = lay_in(ui.painter(), why, font(size::SMALL), look.bad, line.width());
                 ui.painter().galley(line.left_top(), galley, look.bad);
-            } else if list.groups.is_empty() && self.whole.fresh(&now(cx)) && self.asked.is_none_or(|asked| self.files.fresh(&asked)) && !unmade {
+            } else if list.groups.is_empty() && self.looked(cx) && self.asked.is_none_or(|asked| self.files.fresh(&asked)) && !unmade {
                 ui.add_space(gap::S);
                 kit::sign(ui, Icon::Check, words.none.as_str(), words.none.as_str(), look.good);
             }
@@ -331,7 +341,7 @@ impl Checks {
         match kit::picked(Menu::new(words.more.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked, ui) {
             Some(More::Ignored) => self.ignored = !self.ignored,
             Some(More::Least(least)) => self.least = least,
-            Some(More::Files) => self.asked = Some(now(cx)),
+            Some(More::Files) => (self.asked, self.agreed) = (Some(now(cx)), Some(now(cx))),
             Some(More::Profile) => cx.fire(CommandRef::new("audit.editProfile")),
             // Its window belongs to Edit; in Release it takes the room of the list.
             Some(More::Report) if files => acts.push(Act::Report),

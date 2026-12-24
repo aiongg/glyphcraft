@@ -14,6 +14,9 @@
 //! while the list shows; the sign asks for the held letter alone. Those that need the finished files compile them, so
 //! they run when one asks, and in Release.
 //!
+//! In a large font ([`found::large`]) nothing but the held letter is looked at before somebody presses "Check now", and
+//! again after each change of the font; Fix all is not tried there.
+//!
 //! What Fix all does is tried on such a copy first ([`found::try_all`]), so its number is what a press really repairs, and
 //! there is no button where nothing can be repaired. The press takes the font from there, and the repair of one kind is
 //! made on a copy too: nothing is checked or compiled in the window. A look or a trial ends as soon as the font is another
@@ -94,6 +97,9 @@ craft::ui::words! {
         unignore_all: "glyphcraftChecks.unignoreAll" = "Stop ignoring all";
         go: "glyphcraftChecks.go" = "Go there";
         show_letters: "glyphcraftChecks.showLetters" = "Show in Glyphs";
+        /// In a font with very many letters, over the button that begins.
+        large: "glyphcraftChecks.large" = "This font is large. Checking it can take minutes and much memory.";
+        check_now: "glyphcraftChecks.checkNow" = "Check now";
         /// In place of the list.
         none: "glyphcraftChecks.none" = "No faults";
         /// The sign at the held letter.
@@ -169,6 +175,8 @@ struct Counted {
 pub enum State {
     /// Not all of it is known of the font as it is now.
     Looking,
+    /// Nobody asked yet for a look at a large font.
+    Waiting,
     /// Some of it could not be looked at.
     Failed,
     /// So many faults, without the details.
@@ -209,6 +217,8 @@ pub struct Checks {
     alone: Checked<ListKey, Result<Vec<Alone>, String>>,
     /// The font whose files somebody asked to be checked.
     asked: Option<At>,
+    /// The large font somebody asked to be checked.
+    agreed: Option<At>,
     /// The repairs that had ended without a change when the list last looked ([`repairs::Repairs::vain`]).
     vain: u64,
     /// The audit report shows in place of the list, in Release.
@@ -248,22 +258,31 @@ impl Checks {
     /// Has the whole font looked at again when it changed. `files`: also what would be written.
     pub fn keep(&mut self, ctx: &Context, cx: &mut PlaceCx<'_>, files: bool) {
         let at = now(cx);
+        let large = found::large(&cx.view.doc.font);
+        let goes = !large || self.agreed == Some(at);
+        let files = files && goes;
         self.outdate(at, files);
         if cx.changing() {
             return;
         }
-        let memory = known(&self.whole, at.0).and_then(|(_, found)| found.memory.clone());
-        self.whole.keep(cx, ctx, &at, "checks", move |session: &mut Session, desk: &Desk| found::look(session, desk, &Scope::Source, memory));
+        if goes {
+            let memory = known(&self.whole, at.0).and_then(|(_, found)| found.memory.clone());
+            self.whole.keep(cx, ctx, &at, "checks", move |session: &mut Session, desk: &Desk| found::look(session, desk, &Scope::Source, memory));
+        }
+        if large && self.here && !self.whole.fresh(&at) {
+            self.look_at_held(ctx, cx);
+        }
         if files {
             self.asked = Some(at);
         }
         self.asked = self.asked.filter(|asked| asked.0 == at.0);
-        if let Some(asked) = self.asked {
+        // One after the other in a large font: each takes much memory.
+        if let Some(asked) = self.asked.filter(|_| goes && (!large || self.whole.fresh(&at))) {
             self.files
                 .keep(cx, ctx, &asked, "checks of the files", |session: &mut Session, desk: &Desk| found::look(session, desk, &Scope::Files, None));
         }
         self.attempt(ctx, cx, at);
-        let (fresh, time) = (self.whole.fresh(&at), cx.now());
+        let (fresh, time) = (!goes || self.whole.fresh(&at), cx.now());
         let fixing = cx.repairs().busy(at.0);
         // What was to be repaired and was not has its colour back.
         if std::mem::replace(&mut self.vain, cx.repairs().vain()) != cx.repairs().vain() {
@@ -273,6 +292,39 @@ impl Checks {
         if fresh && !self.waits.is_empty() {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(PALE));
         }
+    }
+
+    /// Has the held letter looked at alone.
+    fn look_at_held(&mut self, ctx: &Context, cx: &mut PlaceCx<'_>) {
+        let at = now(cx);
+        let scope = Scope::Letter(Arc::clone(&cx.focus.glyph));
+        let key = (at.0, at.1, Arc::clone(&cx.focus.glyph));
+        self.held.keep(cx, ctx, &key, "checks of a letter", move |session: &mut Session, desk: &Desk| found::look(session, desk, &scope, None));
+    }
+
+    /// Whether the list is about the held letter in a large font, which is then looked at alone.
+    fn alone_here(&self, cx: &PlaceCx<'_>) -> bool {
+        self.here && found::large(&cx.view.doc.font)
+    }
+
+    /// Whether what the list is about was looked at as it is now, but for the files.
+    fn looked(&self, cx: &PlaceCx<'_>) -> bool {
+        let at = now(cx);
+        self.whole.fresh(&at) || (self.alone_here(cx) && self.held.fresh(&(at.0, at.1, Arc::clone(&cx.focus.glyph))))
+    }
+
+    /// What the list is made of, but for the files: the last look at the font, or that at the held letter alone.
+    fn base(&self, cx: &PlaceCx<'_>) -> Option<(At, &Found)> {
+        let id = cx.view.doc.id;
+        if self.alone_here(cx)
+            && !self.whole.fresh(&now(cx))
+            && let Some(((doc, revision, name), Ok(found))) = self.held.known()
+            && *doc == id
+            && *name == cx.focus.glyph
+        {
+            return Some(((*doc, *revision), found));
+        }
+        known(&self.whole, id).map(|(at, found)| (*at, found))
     }
 
     /// Ends the work on the font as it was before `at`. Edit does not begin a look at the files again that an edit cut
@@ -296,16 +348,17 @@ impl Checks {
         self.alone.halt(|_| true);
     }
 
-    /// Tries Fix all once what there is to repair in the font `at` is known.
+    /// Tries Fix all once what there is to repair in the font `at` is known; in a large font only for the held letter.
     fn attempt(&mut self, ctx: &Context, cx: &mut PlaceCx<'_>, at: At) {
         let listed = self.shown.is_some_and(|shown| ctx.cumulative_pass_nr().saturating_sub(shown) <= 1);
-        if !listed || !self.whole.fresh(&at) || self.asked.is_some_and(|asked| !self.files.fresh(&asked)) {
+        let large = !self.here && found::large(&cx.view.doc.font);
+        if !listed || large || !self.looked(cx) || self.asked.is_some_and(|asked| !self.files.fresh(&asked)) {
             return;
         }
-        let Some((_, whole)) = known(&self.whole, at.0) else { return };
         let start = match self.here.then(|| Arc::clone(&cx.focus.glyph)) {
             Some(glyph) => Start { scopes: vec![Scope::Letter(glyph)], kinds: None, memory: None },
             None => {
+                let Some((_, whole)) = known(&self.whole, at.0) else { return };
                 let files = known(&self.files, at.0).filter(|(of, _)| **of == at).map(|(_, files)| files);
                 let kinds = whole.kinds.iter().chain(files.iter().flat_map(|files| &files.kinds)).cloned().collect();
                 let scopes = if files.is_some() { vec![Scope::Source, Scope::Files] } else { vec![Scope::Source] };
@@ -323,7 +376,7 @@ impl Checks {
     /// Tries the buttons of the single kinds in the list `key`, once Fix all was tried.
     fn attempt_alone(&mut self, ctx: &Context, cx: &mut PlaceCx<'_>, key: &ListKey, list: &List) {
         let at = now(cx);
-        let looked = self.whole.fresh(&at) && key.whole == Some(at) && self.asked.is_none_or(|asked| self.files.fresh(&asked));
+        let looked = self.looked(cx) && key.whole == Some(at) && self.asked.is_none_or(|asked| self.files.fresh(&asked));
         let tried = self.tried.known().is_some_and(|((of, _, _), _)| *of == at);
         if !looked || !tried || self.alone.fresh(key) || cx.changing() || cx.repairs().busy(at.0) {
             return;
@@ -364,7 +417,7 @@ impl Checks {
         let ((of, _, letter), tried) = self.tried.known()?;
         let here = letter.is_some() == self.here && letter.as_ref().is_none_or(|letter| *letter == cx.focus.glyph);
         let tried = tried.as_ref().ok().filter(|tried| here && of.0 == at.0 && tried.fewer > 0)?;
-        Some((tried, *of == at && self.whole.fresh(&at)))
+        Some((tried, *of == at && self.looked(cx)))
     }
 
     /// The sets of checks one can choose from, and the font's own, which is known before any check ran.
@@ -384,7 +437,8 @@ impl Checks {
     pub fn state(&self, cx: &PlaceCx<'_>) -> State {
         let at = now(cx);
         if !self.whole.fresh(&at) || !self.files.fresh(&at) {
-            return State::Looking;
+            let waits = found::large(&cx.view.doc.font) && self.agreed != Some(at);
+            return if waits { State::Waiting } else { State::Looking };
         }
         match (known(&self.whole, at.0), known(&self.files, at.0)) {
             (Some((_, whole)), Some((_, files))) => match found::faults(&whole.kinds) + found::faults(&files.kinds) {
@@ -397,7 +451,7 @@ impl Checks {
 
     /// The letters without a drawing.
     fn empty(&self, cx: &PlaceCx<'_>) -> Arc<[Arc<str>]> {
-        known(&self.whole, cx.view.doc.id).map(|(_, found)| Arc::clone(&found.empty)).unwrap_or_default()
+        self.base(cx).map(|(_, found)| Arc::clone(&found.empty)).unwrap_or_default()
     }
 
     /// Why some files could not be checked, as far as they were asked for.
@@ -408,10 +462,10 @@ impl Checks {
     /// The list as it shows, made once for each answer and choice.
     fn list(&mut self, cx: &PlaceCx<'_>) -> (ListKey, Rc<List>) {
         let id = cx.view.doc.id;
-        let (whole, files) = (known(&self.whole, id), known(&self.files, id));
+        let (whole, files) = (self.base(cx), known(&self.files, id).map(|(at, found)| (*at, found)));
         let key = ListKey {
-            whole: whole.map(|(at, _)| *at),
-            files: files.map(|(at, _)| *at),
+            whole: whole.map(|(at, _)| at),
+            files: files.map(|(at, _)| at),
             here: self.here.then(|| Arc::clone(&cx.focus.glyph)),
             ignored: self.ignored,
             least: self.least,
@@ -615,6 +669,7 @@ impl Checks {
     /// whole, those one repairs in the letter. Details don't count.
     fn of_letter(&mut self, glyph: &Arc<str>, listed: bool, cx: &PlaceCx<'_>) -> Option<(usize, Severity)> {
         let id = cx.view.doc.id;
+        let listed = listed && !self.alone_here(cx);
         let whole = known(&self.whole, id).filter(|_| listed || self.whole.fresh(&now(cx)));
         let held = || self.held.known().filter(|((doc, _, name), _)| *doc == id && name == glyph);
         let (font, found) = match whole {
@@ -643,13 +698,8 @@ impl Checks {
         let pass = ui.ctx().cumulative_pass_nr();
         let listed = self.shown.is_some_and(|shown| pass.saturating_sub(shown) <= 1);
         if !listed && !cx.changing() && cx.view.doc.font.glyph(&glyph).is_some() {
-            let at = now(cx);
-            let scope = Scope::Letter(Arc::clone(&glyph));
-            let key = (at.0, at.1, Arc::clone(&glyph));
-            if !self.whole.fresh(&at) {
-                self.held.keep(cx, ui.ctx(), &key, "checks of a letter", move |session: &mut Session, desk: &Desk| {
-                    found::look(session, desk, &scope, None)
-                });
+            if !self.whole.fresh(&now(cx)) {
+                self.look_at_held(ui.ctx(), cx);
             }
         }
         let Some((count, worst)) = self.of_letter(&glyph, listed, cx).filter(|(count, _)| *count > 0) else { return };
