@@ -11,6 +11,7 @@ pub const NEEDS: &[&str] = &[
     "file.listVersions",
     "bitmap.exportStrikes",
     "window.bitmapEditor",
+    "file.exportResults",
     "color.generateDarkPalette",
     "edit.copyMetrics",
     "component.copyTransformation",
@@ -27,6 +28,9 @@ pub fn missing(app: &GlyphCraftApp, id: &str) -> Option<String> {
     let need = |lacking: bool, why: &str| lacking.then(|| why.to_string());
     if id == "script.saveActionSet" {
         return need(app.view.actions.set.is_empty(), "build an action set in Script › Actions first");
+    }
+    if id == "file.exportResults" {
+        return need(app.view.export_results.rows.is_empty(), super::export_results::NOTHING_YET);
     }
     if crate::places::commands::ROWS.contains(&id) {
         let Some(places) = &app.places else { return need(true, "only the new window design has this") };

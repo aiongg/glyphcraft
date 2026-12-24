@@ -7,14 +7,16 @@
 //! | Reveal | the same for a file: shows it in the system's file manager |
 //! | Copy All | puts the whole list on the clipboard as text |
 
+use std::cell::Cell;
+
 use craft::behavior::{ColumnKey, ColumnWidth, Selection};
 use craft::ui::buttons::Button;
 use craft::ui::contract::{Bind, ColumnSpec, Props as _, Show as _, ShowContainer as _};
 use craft::ui::dialog::{Dialog, DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::display::Text;
-use craft::ui::layout_components::{Row, Stack};
+use craft::ui::layout_components::Stack;
 use craft::ui::runtime::env::Env;
-use egui::Ui;
+use egui::{Ui, Vec2, vec2};
 
 use super::report_list::{self, Line};
 use super::windows;
@@ -49,6 +51,11 @@ craft::ui::words! {
 const KIND: ColumnKey = ColumnKey::new("kind");
 const SUBJECT: ColumnKey = ColumnKey::new("subject");
 const MESSAGE: ColumnKey = ColumnKey::new("message");
+
+/// How large the window opens.
+const SIZE: Vec2 = vec2(640.0, 360.0);
+/// The most of the list's width that what a row is about takes.
+const SUBJECT_SHARE: f32 = 0.35;
 
 /// The window, with the export it lists.
 pub struct ExportResultsDialog {
@@ -94,24 +101,36 @@ impl StackDialog for ExportResultsDialog {
         }
         let words = Env::of(ui).words::<ExportResultsWords>();
         let ExportResultsDialog { results, selected, outbox, open, .. } = self;
-        let dialog = Dialog::new(words.title.clone()).opened(Bind::bound(open)).modeless().resizable(true);
-        let shown = windows::tool(ui, "exportResults", dialog).show(ui, |ui, cx| {
-            view(ui, results, selected, outbox);
+        let results = &*results;
+        let chosen = Cell::new(selected.items.last().copied());
+        let asked = Cell::new(None);
+        let mut pressed = None;
+        // The buttons stand in the footer, where the list never pushes them out of view.
+        let dialog = Dialog::new(words.title.clone()).opened(Bind::bound(open)).modeless().footer(|ui, _| {
+            if let Some(at) = buttons(ui, results, chosen.get()) {
+                asked.set(Some(at));
+            }
+        });
+        let shown = windows::tool_listing(ui, "exportResults", dialog, SIZE).show(ui, |ui, cx| {
+            pressed = pressed.or(list(ui, results, selected));
+            chosen.set(selected.items.last().copied());
             windows::own_keys(ui, cx);
         });
+        outbox.extend(pressed.or(asked.get()).map(reveal_msg));
         shown.output.closed.map(|_| DialogResult::Ok(()))
     }
 }
 
-/// The window's body.
-pub fn view(ui: &mut Ui, results: &ExportResults, selected: &mut Selection<usize>, sent: &mut Vec<Msg>) {
+/// The export and its rows. Returns the row that was double-pressed or answered with Enter, when it shows something.
+fn list(ui: &mut Ui, results: &ExportResults, selected: &mut Selection<usize>) -> Option<usize> {
     let words = Env::of(ui).words::<ExportResultsWords>();
+    let mut pressed = None;
     Stack::new().show(ui, |ui, _| {
         let stopped = results.rows.iter().any(|r| r.group == Group::Error);
         Text::new(if stopped { format!("{}: {}", results.title, words.stopped.as_str()) } else { results.title.clone() }).show(ui);
         let columns = vec![
             ColumnSpec::new(KIND, words.kind.clone(), ColumnWidth::Content),
-            ColumnSpec::new(SUBJECT, words.subject.clone(), ColumnWidth::Content),
+            ColumnSpec::new(SUBJECT, words.subject.clone(), ColumnWidth::Content).at_most(SUBJECT_SHARE),
             ColumnSpec::new(MESSAGE, words.message.clone(), ColumnWidth::fill(1.0)),
         ];
         let lines: Vec<Line> = results
@@ -127,34 +146,37 @@ pub fn view(ui: &mut Ui, results: &ExportResults, selected: &mut Selection<usize
                 Line::new(kind).cell(SUBJECT, row.subject.clone()).cell(MESSAGE, row.text.clone())
             })
             .collect();
-        let pressed = report_list::show(ui, words.list.clone(), columns, &lines, Some(&mut *selected));
-        let target = |at: usize| results.rows.get(at).and_then(|r| r.target.as_ref());
-        if let Some(at) = pressed.filter(|at| target(*at).is_some()) {
-            sent.push(reveal_msg(at));
-        }
-        let chosen = selected.items.last().copied();
-        let is_file = chosen.and_then(target).map(|t| matches!(t, Target::File(_)));
-        Row::new().show(ui, |ui, _| {
-            let (label, tip) =
-                if is_file == Some(true) { (words.reveal.clone(), words.reveal_tip.clone()) } else { (words.show.clone(), words.show_tip.clone()) };
-            let shown = Button::new(label).tooltip(tip).id_salt("glyphcraftExportResults.show").enabled(is_file.is_some()).show(ui);
-            if let Some(at) = chosen.filter(|_| shown.clicked() && is_file.is_some()) {
-                sent.push(reveal_msg(at));
-            }
-            if Button::new(words.copy.clone()).show(ui).clicked() {
-                let text = results.text(|group| {
-                    let name = match group {
-                        Group::Error => &words.errors,
-                        Group::Skipped => &words.all_skipped,
-                        Group::Warning => &words.warnings,
-                        Group::File => &words.files,
-                    };
-                    name.as_str().to_string()
-                });
-                ui.ctx().copy_text(text);
-            }
-        });
+        let row = report_list::show(ui, words.list.clone(), columns, &lines, Some(&mut *selected));
+        pressed = pressed.or(row).filter(|at| target(results, *at).is_some());
     });
+    pressed
+}
+
+/// What the row `at` shows when asked.
+fn target(results: &ExportResults, at: usize) -> Option<&Target> {
+    results.rows.get(at)?.target.as_ref()
+}
+
+/// Show or Reveal for the row `chosen`, and Copy All. Returns the row to show when that was pressed.
+fn buttons(ui: &mut Ui, results: &ExportResults, chosen: Option<usize>) -> Option<usize> {
+    let words = Env::of(ui).words::<ExportResultsWords>();
+    let is_file = chosen.and_then(|at| target(results, at)).map(|t| matches!(t, Target::File(_)));
+    let (label, tip) =
+        if is_file == Some(true) { (words.reveal.clone(), words.reveal_tip.clone()) } else { (words.show.clone(), words.show_tip.clone()) };
+    let shown = Button::new(label).tooltip(tip).id_salt("glyphcraftExportResults.show").enabled(is_file.is_some()).show(ui);
+    if Button::new(words.copy.clone()).show(ui).clicked() {
+        let text = results.text(|group| {
+            let name = match group {
+                Group::Error => &words.errors,
+                Group::Skipped => &words.all_skipped,
+                Group::Warning => &words.warnings,
+                Group::File => &words.files,
+            };
+            name.as_str().to_string()
+        });
+        ui.ctx().copy_text(text);
+    }
+    chosen.filter(|_| shown.clicked() && is_file.is_some())
 }
 
 /// Keeps the window in step with the app's state.

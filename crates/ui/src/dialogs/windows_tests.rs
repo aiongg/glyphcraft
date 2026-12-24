@@ -101,13 +101,17 @@ fn a_panel_is_a_window_beside_the_font() {
     assert_eq!(fonts(&t), 1);
 }
 
-/// The middle of the control `name` in the OS window `id`.
-fn middle(t: &NativeApp, id: ViewportId, name: &str) -> Pos2 {
+/// Where the control `name` is in the OS window `id`.
+fn bounds(t: &NativeApp, id: ViewportId, name: &str) -> Rect {
     t.window(id, |window| {
         let tree = window.tree.as_ref().unwrap();
         let key = tree.keys().into_iter().find(|key| tree.name_of(*key) == Some(name)).unwrap_or_else(|| panic!("no `{name}`"));
-        tree.bounds_of(key).unwrap().center()
+        tree.bounds_of(key).unwrap()
     })
+}
+
+fn middle(t: &NativeApp, id: ViewportId, name: &str) -> Pos2 {
+    bounds(t, id, name).center()
 }
 
 fn click(t: &mut NativeApp, id: ViewportId, pos: Pos2) {
@@ -190,20 +194,59 @@ fn a_window_goes_onto_its_screen() {
     assert_eq!(onto(at(1500.0, 30.0, 400.0, 300.0), screen), None);
 }
 
+/// Puts `rows` into Export Results, as an export that reported them does.
+fn report(t: &mut NativeApp, rows: Vec<Row>) {
+    let results = &mut t.app.view.export_results;
+    results.rows = rows;
+    results.serial += 1;
+}
+
+fn problem(subject: &str, text: &str) -> Row {
+    Row { group: Group::Error, subject: subject.into(), text: text.into(), target: None }
+}
+
 /// A wide window one works beside comes wholly onto a small screen and stays there, though craft sends such a window back
 /// to its kept place in every frame.
 #[test]
 fn a_wide_window_stays_on_a_small_screen() {
     let mut t = NativeApp::on_a_screen();
-    let text = "a drawing that does not go with the others ".repeat(4);
-    let results = &mut t.app.view.export_results;
-    results.rows = vec![Row { group: Group::Error, subject: "n".into(), text, target: None }];
-    results.serial += 1;
+    report(&mut t, vec![problem("n", "a drawing that does not go with the others")]);
+    let window = opened(&mut t, "file.exportResults", json!({}));
+    let (first, screen) = (t.place(window), t.ctx.content_rect());
+    // Pushed over the edge by the person, and closed there.
+    t.put(window, Rect::from_min_size(first.min, vec2(screen.width() * 0.95, first.height())));
+    t.press(window, Key::Escape, Modifiers::NONE);
+    assert!(t.windows().is_empty());
     let window = opened(&mut t, "file.exportResults", json!({}));
     t.frames(20);
-    let (place, screen) = (t.place(window), t.ctx.content_rect());
+    let place = t.place(window);
     assert!(place.width() > screen.width() * (1.0 - super::TOOL_CORNER.x), "too narrow to reach over the edge: {place}");
     assert!(screen.expand(1.0).contains_rect(place), "{place}");
+}
+
+/// Texts of any length wrap in Export Results: the window keeps the size it opens at, and its buttons stay in view.
+#[test]
+fn long_texts_wrap_in_export_results() {
+    let path = format!("/{}.ufo", "a-folder-with-a-long-name/".repeat(12));
+    let words = "the letters do not go together ".repeat(10).trim_end().to_string();
+    let letters = "Aringacute".repeat(12);
+    for (subject, text) in [("n", path.as_str()), ("n", words.as_str()), (letters.as_str(), "differs"), (letters.as_str(), path.as_str())] {
+        let mut t = NativeApp::on_a_screen();
+        report(&mut t, vec![problem(subject, text)]);
+        let window = opened(&mut t, "file.exportResults", json!({}));
+        t.frames(20);
+        let size = t.place(window).size();
+        assert!((size - vec2(640.0, 360.0)).length() < 2.0, "{size} for {subject}: {text}");
+        let inside = Rect::from_min_size(Pos2::ZERO, size);
+        for name in [subject, text] {
+            let cell = bounds(&t, window, name);
+            assert!(cell.left() >= 0.0 && cell.right() <= size.x, "{cell} in {size}: {name}");
+            assert!(name.len() < 100 || cell.height() > 40.0, "more than one line: {cell}: {name}");
+        }
+        for button in ["Show", "Copy All"] {
+            assert!(inside.contains_rect(bounds(&t, window, button)), "{button} is in view for {subject}: {text}");
+        }
+    }
 }
 
 /// A panel comes back where it was left and as large as it was; a form where it was left, as large as its content is.

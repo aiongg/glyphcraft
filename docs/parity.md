@@ -651,7 +651,7 @@ How each row is known. `handbook` and `docs` come from public documentation, `in
 | `file.exportVariable` | Export Variable Fonts | M9 | `spec/inventory/07-import-export.toml` |
 | `file.exportUfo` | Export UFO | M1 | `spec/inventory/07-import-export.toml` |
 | `file.exportCheck` | Check Export | M2 | `spec/inventory/07-import-export.toml` |
-| `file.exportResults` | Export Results… | M2 | `spec/inventory/07-import-export.toml` |
+| `file.exportResults` | Export Results | M2 | `spec/inventory/07-import-export.toml` |
 | `file.lossReport` | Loss Report | M1 | `spec/inventory/07-import-export.toml` |
 | `file.exportMetrics` | Export Metrics | M5 | `spec/inventory/07-import-export.toml` |
 | `file.open` | Open… | M1 | `spec/inventory/07-import-export.toml` |

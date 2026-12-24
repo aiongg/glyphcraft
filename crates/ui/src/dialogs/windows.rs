@@ -5,7 +5,8 @@
 //! | a form or another dialog that is answered first | [`form`], [`dialog`] | over the middle of the main window, at the size of its content | its place |
 //! | a dialog around a long list | [`listing`] | over the middle of the main window, at the size the caller says | its place and size |
 //! | a question with a few buttons | [`question`] | as a form, at a fixed size | nothing: it comes up over the font each time |
-//! | a dialog one works beside | [`tool`] | over the main window | its place and size |
+//! | a dialog one works beside | [`tool`] | over the main window, at the size of its content | its place and size |
+//! | the same around a long list | [`tool_listing`] | over the main window, at the size the caller says | its place and size |
 //! | a panel of the window with places | [`panel`] | where the caller says | its place and size |
 //!
 //! In a browser, in full screen and in a maximised window under Wayland [`WindowHost::opens_windows`] says no: each
@@ -107,9 +108,21 @@ pub fn tool<'a>(ui: &Ui, name: &str, dialog: Dialog<'a>) -> Dialog<'a> {
     if !opens(ui) {
         return dialog;
     }
-    let main = ui.ctx().content_rect();
     // Its content gives the size, which is not known yet; only the corner counts.
-    let first = Rect::from_min_size(main.min + main.size() * TOOL_CORNER, Vec2::splat(1.0));
+    beside(ui, name, dialog, Vec2::splat(1.0))
+}
+
+/// [`tool`] for a dialog around a list of any length: it opens at `size`, inside the main window too, and its texts wrap
+/// there instead of making it wider.
+pub fn tool_listing<'a>(ui: &Ui, name: &str, dialog: Dialog<'a>, size: Vec2) -> Dialog<'a> {
+    let sized = dialog.resizable(true).overlay(|overlay| overlay.size(size).min_size(LISTING_MIN));
+    if opens(ui) { beside(ui, name, sized, size) } else { sized }
+}
+
+/// `dialog` in a window that stands at [`TOOL_CORNER`] at first, `size` large.
+fn beside<'a>(ui: &Ui, name: &str, dialog: Dialog<'a>, size: Vec2) -> Dialog<'a> {
+    let main = ui.ctx().content_rect();
+    let first = Rect::from_min_size(main.min + main.size() * TOOL_CORNER, size);
     let key = prepare(ui.ctx(), name, Some(first), true);
     dialog.resizable(true).escape_leaves_fields(true).remember(key).viewport()
 }

@@ -545,6 +545,32 @@ fn search_says_why_a_row_cannot_be_chosen_now() {
     }
 }
 
+/// Export Results stands in the Window menu and in Search: off, with why, until an export has reported something.
+#[test]
+fn export_results_can_be_chosen_after_an_export() {
+    let mut t = started();
+    let row = |t: &mut TestApp| {
+        let bar = t.ok("ui.menu.list", json!({}));
+        let window = bar.as_array().unwrap().iter().find(|menu| menu["title"] == "Window").unwrap();
+        window["items"].as_array().unwrap().iter().find(|r| r["command"] == "file.exportResults").unwrap()["enabled"].clone()
+    };
+    let found = |t: &mut TestApp| {
+        let names = answers(t, "export results");
+        key(t, "Escape", json!({}));
+        t.frames(3);
+        names.into_iter().find(|n| n.starts_with("Export Results"))
+    };
+    assert_eq!(row(&mut t), false);
+    assert_eq!(found(&mut t).as_deref(), Some("Export Results: Export a font from the File menu first"));
+    let reply = json!({"fonts": [{"instance": "Bold", "files": [{"path": "/x/Bold.ttf"}]}]});
+    crate::app::export_results::after_run(&mut t.app, "file.exportStatic", &reply);
+    t.frames(3);
+    assert_eq!(row(&mut t), true);
+    assert_eq!(found(&mut t).as_deref(), Some("Export Results"));
+    t.ok("ui.menu.invoke", json!({"command": "file.exportResults"}));
+    assert!(t.app.view.export_results.open);
+}
+
 /// A command by another app's word and by what it does, a panel, a tool, a field of Font Info by its technical name, a
 /// setting, a page of a place.
 #[test]

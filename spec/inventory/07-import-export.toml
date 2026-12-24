@@ -136,8 +136,8 @@ guesses = [
 
 [[command]]
 id = "file.exportResults"
-label = "Export Results…"
-menu = []
+label = "Export Results"
+menu = ["Window"]
 shortcut = ""
 kind = "ui"
 params = "{show?: bool (default true), reveal?: row index}"

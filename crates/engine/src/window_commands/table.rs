@@ -801,8 +801,8 @@ pub(super) const ROWS: &[WindowSpec] = &[
     ),
     window(
         "file.exportResults",
-        "Export Results…",
-        &[],
+        "Export Results",
+        &["Window"],
         None,
         "{show?: bool (default true), reveal?: row index} open or close the window that lists what the person's last export reported; reveal shows what a row is about: its glyph in a new tab (in the layer the row names), its feature code in Font Info, or its file in the system's file manager. Refused when no export reported anything. ui.inspect reports it as exportResults: {open, title, rows: [{group: \"error\" | \"skipped\" | \"warning\" | \"file\", subject, text, reveals: \"glyph\" | \"features\" | \"file\" | null}]}",
     ),
