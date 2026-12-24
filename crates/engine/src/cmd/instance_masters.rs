@@ -31,6 +31,7 @@ use super::*;
 use crate::EngineError;
 use crate::assets::ImageBase;
 use crate::params::Params;
+use crate::stated_placement::Copies;
 
 /// The kind a variable font setting has in `Instance::kind`.
 const VARIABLE: &str = "variable";
@@ -265,12 +266,14 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
     let master_index = font.masters.len();
     let removed: Vec<Value> = replaced.iter().map(|(g, l)| json!({"glyph": g, "layer": l})).collect();
     let draw = |font: &mut Font| -> Result<()> {
+        let mut copies = Copies::new(font, font);
         Arc::make_mut(&mut font.masters).push(master);
         for gi in 0..font.glyphs.len() {
             let Some(mut g) = font.glyphs.get_mut_at(gi) else { continue };
             let layer = match instance_font.glyph(&g.name).and_then(|ig| ig.layers.iter().find(|l| l.master == origin_id && l.is_master_layer())) {
                 Some(l) => {
                     let mut l = l.clone();
+                    copies.place(&g.name, g.layers.iter().filter(|l| l.is_master_layer() || !l.info.attrs.coordinates.is_empty()), &mut l);
                     l.id = id.clone();
                     l.master = id.clone();
                     l
@@ -496,12 +499,14 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
     s.edit("Add Other Font", |font| {
         for (other, from, _, master, kerning) in plan {
             let id = master.id.clone();
+            let mut copies = Copies::new(&other, font);
             Arc::make_mut(&mut font.masters).push(master);
             for gi in 0..font.glyphs.len() {
                 let Some(mut g) = font.glyphs.get_mut_at(gi) else { continue };
                 let layer = match other.glyph(&g.name).and_then(|og| og.layers.iter().find(|l| l.master == from && l.is_master_layer())) {
-                    Some(l) => {
-                        let mut l = l.clone();
+                    Some(of) => {
+                        let mut l = of.clone();
+                        copies.place(&g.name, [of], &mut l);
                         l.id = id.clone();
                         l.master = id.clone();
                         l

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Alignment, Anchor, Component, Font, Glyph, Layer, Path as Outline, Shape};
+use glyphcraft_engine::model::{Alignment, Anchor, Component, Font, Glyph, Instance, Layer, Path as Outline, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -361,6 +361,140 @@ fn commands_about_a_master_move_no_part() {
         ] {
             run(&mut s, command, params.clone());
             assert_eq!(parts(&s), before, "{file}: {command} {params}");
+        }
+    }
+}
+
+/// Letters of parts: one that stands elsewhere than alignment would put it, one that follows alignment, and one whose
+/// dot stands at a height of its own.
+const OF_PARTS: [&str; 3] = ["equal", "uni04D2", "uni2238"];
+
+/// The width of a layer and the places of its parts.
+fn look(s: &Session, glyph: &str, layer: &str) -> (f64, Vec<(f64, f64)>) {
+    let g = s.font().unwrap().glyph(glyph).unwrap();
+    let l = g.layers.iter().find(|l| l.id == layer).unwrap_or_else(|| panic!("{glyph} has no layer {layer}"));
+    let part = |s: &Shape| match s {
+        Shape::Component(c) => {
+            let [.., x, y] = c.affine().as_coeffs();
+            (x, y)
+        }
+        other => panic!("{other:?}"),
+    };
+    (l.width, l.shapes.iter().map(part).collect())
+}
+
+/// Every way a drawing is copied or put back gives one that looks like the original, parts included, and only the parts
+/// that follow alignment follow their letters afterwards.
+#[test]
+fn a_copied_drawing_looks_like_the_original() {
+    /// Makes copies of the drawings of [`OF_PARTS`] on the layer given; the glyph and the layer of each.
+    type Way = fn(&mut Session, &str) -> Vec<(String, String)>;
+    fn text(v: &Value) -> String {
+        v.as_str().unwrap_or_else(|| panic!("{v} is no text")).to_string()
+    }
+    fn on(layer: &Value) -> Vec<(String, String)> {
+        OF_PARTS.map(|g| (g.to_string(), text(layer))).to_vec()
+    }
+    fn weight(s: &mut Session) -> Value {
+        run(s, "font.addVariation", json!({"axis": {"tag": "wght", "name": "Weight"}, "start": 400, "location": 700}))["master"]["id"].clone()
+    }
+    fn spoil(s: &mut Session, layer: &Value) {
+        s.edit("Spoil", |f| {
+            for name in OF_PARTS {
+                let mut g = f.glyph_mut(name)?;
+                let l = g.layers.iter_mut().find(|l| *layer == l.id.as_str()).unwrap();
+                l.shapes.clear();
+            }
+            Ok(())
+        })
+        .unwrap();
+    }
+    let ways: [(&str, Way); 13] = [
+        ("duplicate a master", |s, _| on(&run(s, "font.master.duplicate", json!({"masters": [0]}))["masters"][0]["id"])),
+        ("add a weight", |s, _| on(&weight(s))),
+        ("begin again", |s, _| {
+            let id = weight(s);
+            spoil(s, &id);
+            run(s, "layers.reInterpolate", json!({"glyphs": OF_PARTS, "layer": id}));
+            on(&id)
+        }),
+        ("copy layer to layer", |s, first| {
+            let id = weight(s);
+            spoil(s, &id);
+            run(s, "edit.copyLayerToLayer", json!({"glyphs": OF_PARTS, "from": first, "to": id}));
+            on(&id)
+        }),
+        ("a drawing between", |s, _| {
+            weight(s);
+            let add = |g: &str| text(&run(s, "layers.addIntermediate", json!({"glyph": g, "location": {"wght": 550}}))["layer"]);
+            OF_PARTS.map(str::to_string).into_iter().zip(OF_PARTS.map(add)).collect()
+        }),
+        ("a style as a master", |s, _| {
+            weight(s);
+            s.edit("Style", |f| {
+                Arc::make_mut(&mut f.instances).push(Instance { name: "Middle".into(), location: vec![550.0], ..Instance::default() });
+                Ok(())
+            })
+            .unwrap();
+            on(&run(s, "font.instance.toMaster", json!({"instance": "Middle"}))["master"]["id"])
+        }),
+        ("alternate drawings", |s, _| {
+            weight(s);
+            let made = run(s, "layers.setAlternate", json!({"glyphs": OF_PARTS, "allMasters": true, "ranges": {"wght": {"min": 500}}}));
+            let made = made["layers"].as_array().unwrap().iter().map(|l| (text(&l["glyph"]), text(&l["layer"]))).collect::<Vec<_>>();
+            assert_eq!(made.len(), 6, "one on each master");
+            made
+        }),
+        ("keep a version", |s, _| on(&run(s, "layers.addBackupLayer", json!({"glyphs": OF_PARTS}))["layer"])),
+        ("go back to a version", |s, first| {
+            let kept = run(s, "layers.addBackupLayer", json!({"glyphs": OF_PARTS}))["layer"].clone();
+            let other = run(s, "layers.useAsMaster", json!({"glyphs": OF_PARTS, "layer": kept}))["backup"].clone();
+            [on(&json!(first)), on(&other)].concat()
+        }),
+        ("a color layer", |s, first| {
+            let mut add = |g: &str| text(&run(s, "layer.convertToColorPalette", json!({"glyph": g, "layer": first, "add": true}))["layer"]);
+            OF_PARTS.iter().map(|g| (g.to_string(), add(g))).collect()
+        }),
+        ("a master of another font", |s, _| {
+            let mut other = Font::clone(s.font().unwrap());
+            for name in OF_PARTS {
+                other.glyph_mut(name).unwrap().layers.iter_mut().for_each(|l| l.shapes.clear());
+            }
+            s.add_document(other, None).unwrap();
+            on(&run(s, "font.master.addFromOtherFont", json!({"sources": [{"font": 0, "master": 0}]}))["masters"][0]["id"])
+        }),
+        ("revert letters", |s, first| {
+            spoil(s, &json!(first));
+            run(s, "file.revertGlyph", json!({"glyphs": OF_PARTS}));
+            assert_eq!(run(s, "file.revertGlyph", json!({"glyphs": OF_PARTS}))["reverted"], json!([]), "they are as saved");
+            on(&json!(first))
+        }),
+        ("revert the font", |s, first| {
+            spoil(s, &json!(first));
+            run(s, "file.revertToSaved", json!({}));
+            on(&json!(first))
+        }),
+    ];
+    for file in ["Kept.glyphs", "Kept.ufo"] {
+        let path = saved("open-keeps-copies", file);
+        for (what, copy) in ways {
+            let mut s = Session::new();
+            run(&mut s, "file.open", json!({ "path": path }));
+            let first = s.font().unwrap().masters[0].id.clone();
+            let before = OF_PARTS.map(|g| look(&s, g, &first));
+            assert_eq!(before[0], (500.0, vec![(0.0, -90.0), (0.0, 90.0)]), "{file}: as the file has it");
+            let copies = copy(&mut s, &first);
+            for (glyph, layer) in &copies {
+                let at = OF_PARTS.iter().position(|g| g == glyph).unwrap();
+                assert_eq!(look(&s, glyph, layer), before[at], "{file}, {what}: {glyph}");
+            }
+            let masters: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+            for id in masters {
+                run(&mut s, "spacing.setWidth", json!({"glyphs": ["uni0410"], "layer": id, "value": 620}));
+            }
+            for (_, layer) in copies.iter().filter(|(g, _)| g == "uni04D2") {
+                assert_eq!(look(&s, "uni04D2", layer).0, 620.0, "{file}, {what}: a letter that follows its parts goes on following");
+            }
         }
     }
 }

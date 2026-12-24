@@ -1214,7 +1214,7 @@ summary = "Replaces the content of a master, intermediate or backup layer with t
 ref = "GlyphCraft (no counterpart in the handbook)"
 status = "inferred"
 own = true
-notes = "Verified by the M9 planning pass: the handbook copy names no Re-Interpolate item in the Layers palette, its actions menu or the context menu, so the row is our own. Whether the reference app has such an item is a check for the reference app (docs/plans/M9.md § 8)."
+notes = "Verified by the M9 planning pass: the handbook copy names no Re-Interpolate item in the Layers palette, its actions menu or the context menu, so the row is our own. Whether the reference app has such an item is a check for the reference app (docs/plans/M9.md § 8). A component that alignment would move in one of the layers read stays where the interpolation puts it."
 guesses = [
   "The layer's own drawing is left out of the sources it is interpolated from; settle by observing an item of this name in the reference app's Layers palette, if it has one.",
   "With no location given, a master layer uses its master's location and an intermediate layer its coordinates; a backup layer needs a location and is refused without one.",

@@ -3982,7 +3982,7 @@ summary = "Restores the selected glyphs to their state in the saved source file,
 ref = "FontForge File menu › Revert Glyph"
 status = "docs"
 origin = "fontforge"
-notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft restores from the copy of the file it last read or wrote, not from a fresh read of the disk; changes made on disk by another program are file.reviewExternalChanges' work. A locked glyph whose layers or metrics keys the saved file would change is skipped and listed in `skipped`."
+notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft restores from the copy of the file it last read or wrote, not from a fresh read of the disk; changes made on disk by another program are file.reviewExternalChanges' work. A locked glyph whose layers or metrics keys the saved file would change is skipped and listed in `skipped`. A component that the saved file has elsewhere than alignment would put it goes back to its place there."
 guesses = [
   "Without glyphs, every glyph that differs from the saved file is reverted; glyphs added since the save are left alone and naming one is refused. Reverting a glyph added since the save in the secondary reference would settle it.",
   "With layers, a layer added since the save is removed and a deleted one is put back. The secondary reference reverts whole glyphs only, so nothing there settles it.",
