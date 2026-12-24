@@ -10,7 +10,7 @@ use egui::{Align, Align2, Layout, Rect, Ui, pos2, vec2};
 use super::known::Known;
 use super::ready::Unbuilt;
 use super::stand::Side;
-use super::{Marks, MarksWords, draw, edit, fill, for_marks, note, table};
+use super::{Marks, MarksWords, Mode, draw, edit, fill, for_marks, note, table};
 use crate::places::kit::{self, Chip, press, say};
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, bold, font, gap, size};
@@ -73,11 +73,11 @@ fn gaps(known: &Known) -> Vec<Gap> {
 }
 
 impl Gap {
-    /// A mark to show on `letter`: the first that goes on its script.
+    /// A mark to show on `letter`: one that goes on its script if there is one.
     fn mark(&self, known: &Known, letter: &str) -> Option<&Arc<str>> {
         let script = known.script(letter);
         let goes = |m: &&Arc<str>| known.bound(m).is_none_or(|s| script.as_ref() == Some(s));
-        self.marks.iter().find(goes).or(self.marks.first())
+        known.shown_with(self.marks.iter().filter(goes)).or_else(|| known.shown_with(self.marks.iter()))
     }
 }
 
@@ -136,11 +136,14 @@ impl Marks {
             });
         });
         match pressed {
-            Some(Pressed::Open(i, letter)) => {
-                if let Some(mark) = gaps.get(i).and_then(|g| g.mark(&known, &letter)).cloned() {
-                    self.open_these(&[letter, mark], Side::Letter, cx);
+            Some(Pressed::Open(i, letter)) => match gaps.get(i).and_then(|g| g.mark(&known, &letter)).cloned() {
+                Some(mark) => self.open_these(&[letter, mark], Side::Letter, cx),
+                None => {
+                    self.finish(cx);
+                    cx.hold(&letter);
+                    self.show(Mode::Sheet, cx);
                 }
-            }
+            },
             Some(Pressed::Give(i)) => {
                 let Some(gap) = gaps.get(i) else { return };
                 self.finish(cx);
