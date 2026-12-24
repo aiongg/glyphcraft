@@ -66,8 +66,8 @@ impl Form {
     }
 }
 
-struct Row {
-    mark: Arc<str>,
+pub(super) struct Row {
+    pub(super) mark: Arc<str>,
     title: String,
     /// The drawings of each form, in the order of [`Rows::forms`].
     cells: Vec<Vec<Arc<str>>>,
@@ -77,9 +77,9 @@ struct Row {
 
 /// The table for one state of the font.
 #[derive(Default)]
-struct Rows {
+pub(super) struct Rows {
     forms: Vec<Form>,
-    rows: Vec<Row>,
+    pub(super) rows: Vec<Row>,
 }
 
 /// What a mark is called: its Unicode name without what every mark's name says, else its glyph name.
@@ -93,7 +93,7 @@ pub fn title(known: &Known, mark: &str) -> String {
 }
 
 impl Rows {
-    fn of(known: &Known) -> Rows {
+    pub(super) fn of(known: &Known) -> Rows {
         let entries = || known.order.entries.iter().filter(|e| e.kind == Kind::Mark);
         let marks: HashSet<&str> = entries().map(|e| &*e.name).collect();
         // The places capitals have.
@@ -138,8 +138,8 @@ impl Rows {
                 Row { mark: Arc::clone(mark), title: title(known, mark), cells: forms.iter().map(of).collect(), on_capitals }
             })
             .collect();
-        // The signs of accents that stand alone come after the marks one types on a letter.
-        rows.sort_by_cached_key(|r| !known.typed_after(&r.mark));
+        // The signs of accents that stand alone, and letters like the apostrophe, come after the marks one types on a letter.
+        rows.sort_by_cached_key(|r| !(known.typed_after(&r.mark) && known.combines(&r.mark)));
         Rows { forms, rows }
     }
 

@@ -394,3 +394,58 @@ fn a_letter_moved_as_far_as_it_goes_keeps_a_part_on_the_paper() {
     // The number stands beside the right side of the letter.
     assert!(gone.is_some_and(|x| x > paper.left() && x < usual.min.x - 200.0), "{gone:?} on {paper:?}");
 }
+
+/// A mark newer than the glyph data belongs to the script Unicode gives it: a low Arabic word is not offered on n.
+#[test]
+fn a_mark_the_glyph_data_does_not_list_keeps_to_its_script() {
+    let mut t = window();
+    run(&mut t, "glyph.newGlyph", json!({"name": "u10EFD", "unicodes": ["10EFD"]}));
+    letter(&mut t, "beh-ar", "bottom");
+    give(&mut t, "n", "bottom", 200.0, 0.0);
+    mark(&mut t, "u10EFD", "_bottom", 50.0, 0.0);
+    mark(&mut t, "dotbelowcomb", "_bottom", 50.0, 0.0);
+    go(&mut t, json!({"place": "marks"}));
+    let (doc, known) = known(&t);
+    let on = |glyph: &str| known.sitting(&doc.weights[0], glyph, "bottom").iter().map(|p| p.name.to_string()).collect::<Vec<_>>();
+    assert_eq!(known.bound("u10EFD").map(String::as_str), Some("arabic"));
+    assert_eq!(on("n"), ["dotbelowcomb"]);
+    assert!(on("beh-ar").contains(&"u10EFD".to_string()));
+}
+
+/// Capitals whose accents sit at a place of the font's own name do not lack the usual one.
+#[test]
+fn letters_with_a_place_of_another_name_lack_nothing() {
+    use crate::places::shared::order::Kind;
+    let mut t = started();
+    let (doc, before) = known(&t);
+    let lacking = |known: &super::known::Known| known.lacking("top", None).iter().map(|n| n.to_string()).collect::<Vec<_>>();
+    let upper = |name: &String| doc.order.entry(name).is_some_and(|e| e.kind == Kind::Upper);
+    let capitals: Vec<String> = lacking(&before).into_iter().filter(upper).collect();
+    assert!(capitals.contains(&"H".to_string()), "they have no place at all");
+    for name in &capitals {
+        give(&mut t, name, "UCtop", 250.0, 700.0);
+    }
+    mark(&mut t, "acutecomb.case", "_UCtop", 100.0, 700.0);
+    let (_, after) = known(&t);
+    let lack = lacking(&after);
+    assert!(!capitals.iter().any(|c| lack.contains(c)) && lack.contains(&"o".to_string()), "{lack:?}");
+}
+
+/// The sheet and the table begin with what one looks for: the alphabet in its order, and marks that go on a letter.
+#[test]
+fn letters_without_case_follow_the_alphabet_and_an_apostrophe_comes_after_the_marks() {
+    use super::grid::{Ask, Grid};
+    let mut t = window();
+    for name in ["vavvav-hb", "bet-hb", "alef-hb"] {
+        letter(&mut t, name, "center");
+    }
+    mark(&mut t, "apostrophemod", "_top", 100.0, 500.0);
+    mark(&mut t, "dagesh-hb", "_center", 50.0, 600.0);
+    go(&mut t, json!({"place": "marks", "page": "combinations"}));
+    let (doc, known) = known(&t);
+    let grid = Grid::of(&known, &doc, &Ask { script: Some("hebrew".into()), ..Ask::default() }, None);
+    let rows: Vec<&str> = grid.rows.iter().filter_map(|r| r[0].glyph.as_deref()).collect();
+    assert_eq!(rows, ["alef-hb", "bet-hb", "vavvav-hb"]);
+    let table = super::table::Rows::of(&known);
+    assert_eq!(table.rows.iter().map(|r| &*r.mark).collect::<Vec<_>>(), ["dagesh-hb", "apostrophemod"]);
+}
