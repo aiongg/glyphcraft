@@ -14,6 +14,7 @@
 //! | [`frame`] | the dock around the canvas: the rail and the panels |
 //! | [`styles`] | the Styles panel: the styles, heights and axes of the font |
 //! | [`words`] | the panel Text: words, samples and own texts for the canvas |
+//! | [`preview`] | the panel Preview: the text at hand small |
 //! | [`outline`], [`typing`], [`space`], [`kern`], [`hand`] | the tools |
 //!
 //! [`Canvas`] is what every tool works on, [`Edit`] the place: it lays the canvas out, paints it, and hands events to the
@@ -31,6 +32,7 @@ pub mod lay;
 pub mod layers;
 pub mod outline;
 mod pane;
+pub mod preview;
 pub mod shows;
 pub mod space;
 pub mod styles;
@@ -778,6 +780,8 @@ pub struct Edit {
     features: features::Features,
     /// The panel Text.
     text_panel: words::Panel,
+    /// The panel Preview.
+    preview: preview::Preview,
     /// The font the texts are of.
     font: Option<u64>,
     /// The texts this computer keeps for fonts that have none.
@@ -805,6 +809,7 @@ impl Default for Edit {
             styles: styles::Styles::default(),
             features: features::Features::default(),
             text_panel: words::Panel::default(),
+            preview: preview::Preview::default(),
             font: None,
             kept: Value::Null,
             left: Vec::new(),
@@ -1290,7 +1295,7 @@ impl Place for Edit {
         let made = self.font.is_some() && self.canvas.stack.made();
         let texts = if made { self.canvas.stack.saved() } else { self.kept.clone() };
         let tools: Map<String, Value> = TOOLS.iter().zip(&self.tools).map(|(def, tool)| (def.id.to_string(), tool.save())).collect();
-        json!({ "texts": texts, "tool": self.button, "faces": self.faces, "tools": tools, "layers": self.canvas.layers.save(), "styles": self.styles.save(), "textPanel": self.text_panel.save() })
+        json!({ "texts": texts, "tool": self.button, "faces": self.faces, "tools": tools, "layers": self.canvas.layers.save(), "styles": self.styles.save(), "textPanel": self.text_panel.save(), "preview": self.preview.save() })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -1303,6 +1308,9 @@ impl Place for Edit {
         }
         if let Some(panel) = state.get("textPanel") {
             self.text_panel.restore(panel);
+        }
+        if let Some(preview) = state.get("preview") {
+            self.preview.restore(preview);
         }
         for (def, tool) in TOOLS.iter().zip(&mut self.tools) {
             if let Some(state) = state.get("tools").and_then(|t| t.get(def.id)) {

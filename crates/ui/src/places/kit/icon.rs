@@ -102,6 +102,8 @@ pub enum Icon {
     Language,
     /// Bring up to date.
     Refresh,
+    Blur,
+    Pixels,
 }
 
 impl Icon {
@@ -191,6 +193,8 @@ impl Icon {
             Icon::Curves => "tool-hoi",
             Icon::Language => "language",
             Icon::Refresh => "refresh",
+            Icon::Blur => "blur",
+            Icon::Pixels => "tool-pixel",
         }
     }
 }
@@ -289,8 +293,10 @@ mod tests {
             Icon::Curves,
             Icon::Language,
             Icon::Refresh,
+            Icon::Blur,
+            Icon::Pixels,
         ];
-        assert_eq!(all.len(), Icon::Refresh as usize + 1);
+        assert_eq!(all.len(), Icon::Pixels as usize + 1);
         for icon in all {
             assert!(has_icon(&icons::id(icon.name())), "{icon:?}");
         }

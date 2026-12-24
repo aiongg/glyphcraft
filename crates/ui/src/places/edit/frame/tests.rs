@@ -178,7 +178,8 @@ fn an_old_panel_opens_as_the_one_that_took_its_place() {
     assert_eq!(state(&t, panels::PAIRS), PanelState::Front);
     toggle(&mut t, "textPreview");
     assert_eq!(state(&t, PanelId::Own("edit.preview")), PanelState::Front);
-    assert!(t.app.view.panel_shows(PanelId::TextPreview), "its view model follows the font");
+    toggle(&mut t, "edit.textPreview");
+    assert!(t.app.view.panel_shows(PanelId::TextPreview), "as it was, under More: its view model follows the font");
 }
 
 /// An arrangement of another version: a panel this one does not know is left out, the others stay.
