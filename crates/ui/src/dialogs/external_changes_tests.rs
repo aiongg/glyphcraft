@@ -1,6 +1,6 @@
 //! The External Changes dialog in the window: what of it is in view.
 
-use egui::{Rect, vec2};
+use egui::{Event, Modifiers, PointerButton, Rect, vec2};
 use serde_json::json;
 
 use crate::shell::external_changes::{Item, Line};
@@ -49,4 +49,24 @@ fn the_review_opens_with_its_list_in_view() {
         let lines = in_view(&t, "line").iter().filter(|(_, rect)| rect.bottom() <= foot).count();
         assert!(lines >= 3, "{lines} lines of the glyph's text");
     }
+}
+
+/// Only a row's box says what is taken: a click on the row's words leaves the choice as it is.
+#[test]
+fn a_click_on_a_change_does_not_untick_the_others() {
+    let mut t = TestApp::new();
+    t.frames.screen(vec2(1000.0, 700.0));
+    t.frames(2);
+    let external = &mut t.app.view.extensions.external;
+    external.lines = (0..3).map(item).collect();
+    external.open = true;
+    external.reviewing = true;
+    t.frames(4);
+    let at = in_view(&t, "changed001").first().expect("the row is in view").1.center();
+    let press = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    for events in [vec![Event::PointerMoved(at)], vec![press(true)], vec![press(false)]] {
+        t.frame_with(events);
+    }
+    t.frames(4);
+    assert!(t.app.view.extensions.external.unticked.is_empty());
 }
