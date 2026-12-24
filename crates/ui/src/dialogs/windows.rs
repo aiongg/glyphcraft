@@ -20,6 +20,9 @@
 //! A window that opens, or takes the size of its content just after, stands wholly on its screen ([`keep_on_screen`]).
 //! Afterwards the person may push it over the edge. A window at the size of its content grows with it.
 //!
+//! What is typed from the command that opens a window until the window has the keyboard is for its field, and never for
+//! what is behind it (`craft_ext`, `keys::gate`).
+//!
 //! Places are kept where the main window's is (`window.json`, handed over by [`keep_places`]).
 
 use std::collections::HashMap;
@@ -36,6 +39,7 @@ use craft::ui::runtime::keys;
 use craft::ui::runtime::windows::{WindowAction, WindowHost};
 use craft::ui::shell::WindowDialogs;
 use craft::window::restore::Store;
+use craft_ext::ui::runtime::keys::gate::opens_window;
 use egui::{Context, Event, Id, Key, Modifiers, Rect, Ui, Vec2, ViewportId, vec2};
 
 use crate::app::GlyphCraftApp;
@@ -150,6 +154,7 @@ fn prepare(ctx: &Context, name: &str, first: Option<Rect>, keeps_size: bool) -> 
     if !is_opening(ctx, name) {
         return key;
     }
+    opens_window(ctx);
     let Some(store) = places(ctx) else { return key };
     let first = first.and_then(|rect| placement(ctx, rect));
     let mut store = store.lock().unwrap_or_else(PoisonError::into_inner);
