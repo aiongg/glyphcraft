@@ -31,7 +31,13 @@ fn file_menu(app: &GlyphCraftApp) -> Vec<Node> {
 }
 
 /// Shows the menu under `opener` while `open`, which a click on `opener` changes. A row that runs fires its command.
+///
+/// F10 opens it too, so the open state is ours, and craft then leaves it to us: a menu with an `open` binding does not
+/// act on its opener's click.
 pub fn show(ui: &mut Ui, name: &str, opener: &Response, open: &mut bool, app: &GlyphCraftApp) {
+    if opener.clicked() {
+        *open = !*open;
+    }
     let _ = Menu::new(name.to_string()).open(Bind::bound(open)).opened_by(opener, Trigger::Click).show(ui, |ui, _| {
         let nodes = if app.native_menu.is_some() {
             file_menu(app)

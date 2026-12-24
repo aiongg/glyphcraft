@@ -147,6 +147,64 @@ fn a_place_asks_the_engine_and_gets_its_answer() {
     assert_eq!(*heard.borrow(), [("made", true), ("refused", false)]);
 }
 
+/// Whether a row called `name` shows.
+fn row_shows(t: &mut TestApp, name: &str) -> bool {
+    let all = t.ok("ui.elements", json!({"limit": 5000}));
+    all["elements"].as_array().unwrap().iter().any(|e| e["label"].as_str().is_some_and(|label| label.starts_with(name)))
+}
+
+/// A click on the font's name opens its menu, which stays until a second click or Escape. Where the menus are at the top
+/// of the screen it has the File menu's rows, elsewhere every menu, and there F10 opens it as well.
+#[test]
+fn the_font_name_opens_its_menu_and_it_stays() {
+    /// A menu bar at the top of the screen that nobody touches.
+    struct Quiet;
+    impl craft::menu::Backend for Quiet {
+        fn sync(&mut self, _: &craft::menu::MenuBar) {}
+        fn drain(&mut self) -> Vec<craft::menu::Event> {
+            Vec::new()
+        }
+        fn tracking(&self) -> bool {
+            false
+        }
+        fn update_while_open(&self) -> bool {
+            true
+        }
+        fn attach(&mut self, _: craft::menu::Dispatch) {}
+    }
+    for native in [false, true] {
+        let mut t = started();
+        if native {
+            t.app.native_menu = Some(craft::menu::NativeMenu::new(Box::new(Quiet)));
+            t.frames(2);
+        }
+        let row = if native { "Save As" } else { "Filter" };
+        let click = |t: &mut TestApp| {
+            let name = element(t, "Font menu");
+            t.ok("ui.click", json!({"element": name}));
+            t.frames(8);
+        };
+        assert!(!row_shows(&mut t, row), "native: {native}, before the click");
+        click(&mut t);
+        assert!(row_shows(&mut t, row), "native: {native}, open and still there");
+        assert!(t.app.places.as_ref().unwrap().font_menu);
+        click(&mut t);
+        assert!(!row_shows(&mut t, row), "native: {native}, a second click closes it");
+        click(&mut t);
+        assert!(row_shows(&mut t, row), "native: {native}, and a third opens it again");
+        key(&mut t, "Escape", json!({}));
+        t.frames(6);
+        assert!(!row_shows(&mut t, row), "native: {native}, Escape closes it");
+        key(&mut t, "F10", json!({}));
+        t.frames(6);
+        assert_eq!(row_shows(&mut t, row), !native, "native: {native}, F10");
+        if !native {
+            click(&mut t);
+            assert!(!row_shows(&mut t, row), "a click closes what F10 opened");
+        }
+    }
+}
+
 /// On a Mac the close, minimise and zoom buttons stand over the start of the bar.
 #[test]
 fn the_font_menu_leaves_room_for_the_window_buttons_of_a_mac() {
