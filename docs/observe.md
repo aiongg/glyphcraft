@@ -32,7 +32,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1885 rows to check: 3763 guesses and 1252 observe steps.**
+**1885 rows to check: 3764 guesses and 1252 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|

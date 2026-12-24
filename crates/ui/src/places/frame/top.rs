@@ -48,7 +48,8 @@ pub fn row(ui: &mut Ui, bar: Rect, places: &mut Places, app: &mut GlyphCraftApp)
 
 /// Lays one end of the title bar out over the bar's whole height; craft's region is only as high as a control.
 fn whole_height(ui: &mut Ui, bar: Rect, name: &str, add: impl FnOnce(&mut Ui)) {
-    let left = ui.cursor().left();
+    // Not the cursor: in a line from the right it starts at minus infinity.
+    let left = ui.available_rect_before_wrap().left();
     let used = in_room(ui, Rect::from_min_max(pos2(left, bar.top()), pos2(bar.right().max(left), bar.bottom())), name, add);
     ui.allocate_space(vec2(used, size::control()));
 }
