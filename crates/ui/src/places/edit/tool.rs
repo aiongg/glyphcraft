@@ -11,6 +11,7 @@ use serde_json::Value;
 use super::Canvas;
 use super::hit::Hit;
 use crate::places::kit::{Hint, Icon};
+use crate::places::properties::Thing;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::store::View;
 use crate::places::tokens::Look;
@@ -126,6 +127,12 @@ pub trait Tool {
     /// Every pass while the tool is on, before anything is painted: a run of key presses that ends by time ends here.
     fn pass(&mut self, ui: &Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let _ = (ui, canvas, cx);
+    }
+
+    /// What the tool works on, for Properties, where that is no glyph and nothing of its drawing: a line, a side, a pair.
+    fn thing(&self, canvas: &Canvas) -> Option<Thing> {
+        let _ = canvas;
+        None
     }
 
     /// The pointer did something.

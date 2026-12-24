@@ -1,0 +1,121 @@
+//! The parts every panel, popover and dialog of the window is made of. What a panel needs is here; one that is missing is
+//! added here and not beside.
+//!
+//! | Module | Holds |
+//! |---|---|
+//! | [`frame`] | the body with its bottom row, sections, what is selected, a bar over a panel, the row of tabs outside the dock |
+//! | [`form`] | where fields stand: rows with words before them, two fields and a slot, three fields, position and size |
+//! | [`number`] | the field for a number, and the slider with its field and reset |
+//! | [`choose`] | list, text with choices, segments, switch, check, chips, color labels, reference point |
+//! | [`press`] | the button that is an icon, the one with words, and the menu one of them opens |
+//! | [`rows`] | rows of a list, rows of the tree of layers, the strip of glyphs, what an empty list shows |
+//! | [`popover`] | a popover, a list with search in one, the body and the bottom row of a dialog |
+//!
+//! Rules all of them keep:
+//!
+//! - A control takes the `Rect` it fills, from [`form`], and gives back what the hand did. It changes nothing itself.
+//! - A number that is dragged gives a [`Turn`]; [`follow`] makes one undo step of it.
+//! - `None` as a value: the things selected differ. The control shows "–", and what is entered goes to all of them.
+//! - `off` draws a control at 38 % and lets nobody press it.
+//! - The name of a control is its tooltip and what tests and assistive technology find it by. With a key it is
+//!   `("Remove Overlap", "Ctrl Shift O")`; keys are written as in [`super::controls::shortcut`].
+//! - Every size is in [`crate::places::tokens::part`], every color in [`Look`].
+
+pub mod choose;
+pub mod form;
+pub mod frame;
+pub mod number;
+pub mod popover;
+pub mod press;
+pub mod rows;
+#[cfg(test)]
+mod tests;
+
+pub use choose::{List, Reference, Segment, Tag, Text, check, check_at, chips, labels, segments, swatch, switch, tags};
+pub use form::{Position, linked, one, pair, position, row, three};
+pub use frame::{HeadIcon, Kind, Section, banner, body, body_and_foot, flow, foot, tabs, what};
+pub use number::{Number, Slider};
+pub use popover::{DialogPress, dialog, dialog_foot, find_list, popover};
+pub use press::{Button, IconButton, MenuRow, buttons, menu};
+pub use rows::{Edge, LayerRow, LayerTurn, Row, Strip, StripPick, drop_zone, empty, over_list};
+
+use craft::ui::runtime::commands::CommandRef;
+use egui::{Color32, Response, Ui};
+
+use super::controls::shortcut;
+use crate::places::PlaceCx;
+use crate::places::tokens::{Look, part};
+
+/// What the hand does on a control that changes a `T`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Turn<T> {
+    /// A drag begins.
+    Begin,
+    /// It is at this value now.
+    To(T),
+    /// The button came up at this value.
+    Done(T),
+    /// One step without a drag: typed, stepped by an arrow, or picked.
+    Put(T),
+    /// The drag was given up.
+    Back,
+}
+
+impl<T> Turn<T> {
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Turn<U> {
+        match self {
+            Turn::Begin => Turn::Begin,
+            Turn::To(v) => Turn::To(f(v)),
+            Turn::Done(v) => Turn::Done(f(v)),
+            Turn::Put(v) => Turn::Put(f(v)),
+            Turn::Back => Turn::Back,
+        }
+    }
+}
+
+/// Carries out `turn` as one undo step called `label`: `command` states the whole change for a value.
+pub fn follow<T>(cx: &mut PlaceCx<'_>, label: &str, turn: Turn<T>, command: impl Fn(T) -> CommandRef) {
+    match turn {
+        Turn::Begin => cx.begin(label),
+        Turn::To(to) => cx.preview(command(to)),
+        Turn::Done(to) => {
+            cx.preview(command(to));
+            cx.commit();
+        }
+        Turn::Put(to) => cx.edit(command(to)),
+        Turn::Back => cx.cancel(),
+    }
+}
+
+/// What stands where the things selected differ.
+pub const MIXED: &str = "–";
+
+/// `colour`, or what is left of it while the control is off.
+fn faded(colour: Color32, off: bool) -> Color32 {
+    if off { colour.gamma_multiply(part::OFF) } else { colour }
+}
+
+/// The tooltip of a control: its name and its key.
+fn tip(ui: &Ui, response: Response, name: &str, key: &str) -> Response {
+    if name.is_empty() {
+        response
+    } else if key.is_empty() {
+        response.on_hover_text(name)
+    } else {
+        response.on_hover_text(format!("{name}  {}", shortcut(ui.ctx(), key)))
+    }
+}
+
+/// The ground and the edge of a field in `rect`: the edge is the accent while the field has the keyboard, red while what is
+/// in it is wrong.
+fn field_frame(ui: &Ui, rect: egui::Rect, (hovered, held, bad, off): (bool, bool, bool, bool)) {
+    let look = Look::of(ui);
+    let (wide, colour) = match (bad, held, hovered && !off) {
+        (true, ..) => (1.0, look.bad),
+        (_, true, _) => (2.0, look.hold),
+        (.., true) => (1.0, look.track),
+        _ => (1.0, look.edge),
+    };
+    let edge = egui::Stroke::new(wide, faded(colour, off));
+    ui.painter().rect(rect, look.radius_chip, faded(look.paper, off), edge, egui::StrokeKind::Inside);
+}

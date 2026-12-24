@@ -53,6 +53,7 @@ use self::steps::Proposal;
 use self::styles::{ADDED, Chosen};
 use super::edit::space::links::Links;
 use super::kit::{self, Hint, number, press, say};
+use super::properties::{Of, Properties, Thing};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
 use super::shared::pan::{self, Move, Pan, Sizes};
@@ -291,6 +292,7 @@ type Begun = (Arc<Font>, Arc<str>, String, Rc<Again>);
 
 /// The state of one instance of Weights.
 pub struct Weights {
+    properties: Properties,
     pub mode: Mode,
     pan: Pan,
     /// How many times the usual size the letters have, and the mode that is for.
@@ -335,6 +337,7 @@ pub struct Weights {
 impl Default for Weights {
     fn default() -> Self {
         Weights {
+            properties: Properties::default(),
             mode: Mode::Letter,
             pan: Pan::default(),
             zoom: 1.0,
@@ -539,8 +542,12 @@ impl Place for Weights {
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         if self.shows_styles() {
-            let words = Env::of(ui).words::<WeightsWords>();
-            self.styles_pane(ui, cx, &words);
+            let family = self.family(cx);
+            let thing = self.chosen(cx, &family).map_or(Thing::Master, Thing::Style);
+            if !self.properties.show_in_pane(ui, &mut Of::new(&thing), cx) {
+                let words = Env::of(ui).words::<WeightsWords>();
+                self.styles_pane(ui, cx, &words);
+            }
         } else {
             self.pane(ui, cx);
         }

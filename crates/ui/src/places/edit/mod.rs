@@ -13,7 +13,8 @@
 //! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
 //! | [`features`] | the panel Features: what the features of the font do in the text at hand |
 //! | [`shows`] | the eye: what shows on the canvas |
-//! | [`frame`] | the dock around the canvas: the rail and the panels |
+//! | [`frame`] | the dock around the canvas: the rail, where the panels stand |
+//! | [`panels`] | the panels, a file for each |
 //! | [`styles`] | the Styles panel: the styles, heights and axes of the font |
 //! | [`words`] | the panel Text: words, samples and own texts for the canvas |
 //! | [`preview`] | the panel Preview: the text at hand small |
@@ -38,6 +39,7 @@ pub mod lay;
 pub mod layers;
 pub mod outline;
 mod pane;
+pub mod panels;
 pub mod preview;
 pub mod shows;
 pub mod space;
@@ -1315,6 +1317,8 @@ pub struct Edit {
     letters: Letters,
     words: Words,
     styles: styles::Styles,
+    /// What the files of the panels keep.
+    panels: panels::State,
     /// The panel Features.
     features: features::Features,
     /// The panel Text.
@@ -1351,6 +1355,7 @@ impl Default for Edit {
             letters: Letters::default(),
             words: Words::default(),
             styles: styles::Styles::default(),
+            panels: panels::State::default(),
             features: features::Features::default(),
             text_panel: words::Panel::default(),
             preview: preview::Preview::default(),
@@ -1841,6 +1846,10 @@ impl Place for Edit {
 
     fn panel(&mut self, id: &str, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         self.show_panel(id, ui, cx);
+    }
+
+    fn panel_head(&mut self, id: &'static str, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        self.show_panel_head(id, ui, cx);
     }
 
     fn held_tool(&self) -> &'static str {
