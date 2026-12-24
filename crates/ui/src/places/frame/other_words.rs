@@ -11,8 +11,8 @@ const PLACES: &[(&str, &str)] = &[
     ("place.glyphs", "font view, font window, font overview, glyph grid, character map, letters, sets, add letters"),
     ("place.edit", "edit view, glyph window, glyph editor, canvas, draw letters"),
     ("place.draw", "edit view, glyph window, glyph editor, outline, pen"),
-    ("place.space", "spacing, sidebearings, metrics window, space center, letterspacing, width"),
-    ("place.kern", "kerning, kern pairs, metrics window, pairs, classes, kerning groups"),
+    ("place.space", "spacing, letterspacing, width"),
+    ("place.kern", "kerning, kern pairs, pairs, classes, kerning groups"),
     ("place.marks", "anchors, diacritics, accents, mark positioning, mark to base, vowel signs"),
     ("place.features", "opentype, opentype features, ligatures, substitution, positioning, gsub, gpos, fea, stylistic sets, alternates"),
     ("place.weights", "masters, interpolation, variable font, designspace, axes, instances, multiple master, compatibility"),
@@ -31,7 +31,7 @@ const TOOLS: &[(&str, &str)] = &[
     ("tool.pen", "bezier, draw, add points, vector"),
     ("tool.pencil", "freehand, sketch, brush, draw"),
     ("tool.shapes", "square, box, shape, shapes"),
-    ("tool.oval", "ellipse, circle, round, shape, shapes"),
+    ("tool.oval", "ellipse, circle, round, shape, shapes, hole"),
     ("tool.knife", "cut, slice, scissors, split"),
     ("tool.eraser", "erase, delete points, rubber"),
     ("tool.measure", "ruler, measurement, distance, dimensions, angle"),
@@ -43,6 +43,20 @@ const TOOLS: &[(&str, &str)] = &[
     ("tool.kern", "kerning, pairs"),
     ("tool.hand", "pan, scroll, grab"),
 ];
+
+/// Words that mean one thing first, whatever else has them in its name: Search puts it before every equally good answer.
+const LEADS: &[(&str, &str)] = &[
+    ("tool.space", "space center, spacing window, metrics window, sidebearing, sidebearings, side bearing, side bearings"),
+    ("edit.styles.heights", "x-height, cap height, ascender, descender, overshoot, alignment zones, blue zones"),
+    ("weights.letter", "brace layer, brace layers, intermediate layer"),
+    ("place.weights", "master, masters"),
+    ("glyph.makeAlternate", "alternate, alternates"),
+];
+
+/// The words that mean `id` first.
+pub fn leading(id: &str) -> Vec<&'static str> {
+    LEADS.iter().filter(|(own, _)| *own == id).flat_map(|(_, phrases)| phrases.split(", ")).collect()
+}
 
 /// Parts of the panels of Edit that Search leads to by themselves.
 const PARTS: &[(&str, &str)] = &[(

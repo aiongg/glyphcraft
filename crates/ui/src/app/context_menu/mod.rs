@@ -53,6 +53,8 @@ pub mod item_state;
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 mod tests;
 
+use std::borrow::Cow;
+
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::hinting::settings::is_hint_master;
 use glyphcraft_engine::hinting::{Direction, NodeRef, StemRef, TouchedState, TtInstruction, TtKind, TtPoint, ZoneRef, tt_instructions};
@@ -68,7 +70,7 @@ use serde_json::{Map, Value, json};
 use self::glyph_menu::GlyphMenu;
 use self::item_state::GUIDE_PROPERTIES;
 use crate::app::models::hint_canvas::{BadgeKind, Choice, TtMark};
-use crate::app::{GlyphCraftApp, Msg, targets};
+use crate::app::{GlyphCraftApp, Msg, names, targets};
 use crate::canvas::hinting::SelectedInstructions;
 use crate::canvas::tools::{self, apply};
 use crate::places::commands::COLOR_SHAPE;
@@ -282,7 +284,7 @@ const ORDER: &[&str] = &[
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContextItem {
     pub command: &'static str,
-    pub label: &'static str,
+    pub label: Cow<'static, str>,
     pub enabled: bool,
     pub disabled_reason: Option<String>,
     /// Whether a checkable item is checked; absent for other items.
@@ -586,7 +588,7 @@ fn hoi_section(app: &GlyphCraftApp) -> Option<Section> {
     let check = (find_command(INTERPOLATION)?.enabled)(&app.session);
     let item = ContextItem {
         command: INTERPOLATION,
-        label: "Interpolation",
+        label: "Interpolation".into(),
         enabled: check.is_ok(),
         disabled_reason: check.err(),
         checked: None,
@@ -607,11 +609,11 @@ fn instructor_section(app: &GlyphCraftApp) -> Section {
             "hint.tt.showPointIndexes" => Some(state.point_indexes),
             _ => None,
         };
-        ContextItem { command: id, label, enabled: true, disabled_reason: None, checked, alternate: false, choices: Vec::new() }
+        ContextItem { command: id, label: label.into(), enabled: true, disabled_reason: None, checked, alternate: false, choices: Vec::new() }
     };
     let scales = PREVIEW_SCALES.iter().map(|&(id, label, s)| ContextItem {
         command: id,
-        label,
+        label: label.into(),
         enabled: true,
         disabled_reason: None,
         checked: Some(s == scale),
@@ -774,9 +776,10 @@ fn item(app: &GlyphCraftApp, at: Option<&(Scene<'_>, &Selection)>, c: &Candidate
         None => ui_enabled(app, c.id),
     };
     let choices = if c.id == SET_STEM_REFERENCE && check.is_ok() { stem_choices(app) } else { Vec::new() };
+    let label = at.and_then(|(scene, selection)| item_state::label(scene, selection, c.id)).unwrap_or(c.label);
     ContextItem {
         command: c.id,
-        label: at.and_then(|(scene, selection)| item_state::label(scene, selection, c.id)).unwrap_or(c.label),
+        label: if app.catalog.in_places() { names::label(c.id, label) } else { label.into() },
         enabled: check.is_ok(),
         disabled_reason: check.err(),
         checked: match c.id {
@@ -1199,7 +1202,7 @@ pub fn invoke_choice(
         Some(steps) => steps,
         None => steps_for(app, &menu, item.command),
     };
-    let (first, steps) = one_transaction(steps, item.label);
+    let (first, steps) = one_transaction(steps, &item.label);
     let adds_anchor = item.command == "anchor.add";
     let mut result = None;
     for msg in steps {

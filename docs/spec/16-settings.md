@@ -99,7 +99,7 @@ default and leaves the other Appearance settings as they are.
 
 | Setting | Id | Effect |
 |---|---|---|
-| Keep Glyph Names from Imported Files | `user.keepGlyphNamesFromImportedFiles` | opened files keep their glyph names instead of being renamed to the default scheme |
+| Keep Glyph Names from Imported Files | `user.keepGlyphNamesFromImportedFiles` | opened files keep their glyph names instead of being renamed to the default scheme; in GlyphCraft this is about compiled fonts, since a UFO or designspace always keeps its names |
 | Disable Automatic Alignment for Imported Files | `user.disableAutomaticAlignmentForImportedFiles` | components of imported fonts are not auto-aligned |
 | Disable Localization | `user.disableLocalization` | UI stays English; needs a restart |
 | Use Versions | `user.useVersions` | system versioned saving: autosave on close, browsable history; off avoids writes on open/close |

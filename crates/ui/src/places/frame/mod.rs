@@ -5,6 +5,7 @@
 //! |---|---|
 //! | [`arrange`] | the arrangement as plain data, saved under names |
 //! | [`font_menu`] | the menu under the font's name: every menu of the app, or the open fonts |
+//! | [`close_page`] | Close closes a page that lies over a place before the font |
 //! | [`top`] | the top bar: the font and its menu, the places, save, undo, redo, panes, search |
 //! | [`pane_switches`] | the panes on and off, from the bar, the keys and the View menu |
 //! | [`slot`] | one place with its options row, panes and row of weights |
@@ -19,6 +20,7 @@
 
 pub mod arrange;
 pub mod blend;
+pub mod close_page;
 pub mod finds;
 pub mod font_menu;
 pub mod other_words;
@@ -227,6 +229,8 @@ pub struct Places {
     pub dock: Dock,
     /// The menu under the font's name shows.
     pub font_menu: bool,
+    /// It was opened by the pointer or F10: once it closes, the keyboard goes from the name to the place.
+    leaves_name: bool,
     /// What the line over the bottom says.
     said: Option<said::Said>,
     /// Where the row of weights stands that ends lowest in this pass.
@@ -280,6 +284,7 @@ impl Places {
             info: Default::default(),
             dock: Dock::default(),
             font_menu: false,
+            leaves_name: false,
             said: None,
             weights_row: None,
             status_seen: String::new(),
@@ -428,6 +433,12 @@ impl Places {
         self.second.as_ref().filter(|_| self.on_second).unwrap_or(&self.first)
     }
 
+    /// Whether the place that has the keys takes something back itself, whatever the font has to undo.
+    fn undoes(&self) -> bool {
+        let slot = self.active();
+        slot.made.get(slot.place).is_some_and(|made| made.undoes())
+    }
+
     /// Whether both slots show.
     fn two(&self) -> bool {
         self.second.is_some() && !self.window.bare && self.doc.is_some()
@@ -520,6 +531,11 @@ impl Places {
             return;
         }
         let words = crate::app::plain_text::status(&app.status).into_owned();
+        // A message begins with the label of its command.
+        let words = match words.split_once(": ") {
+            Some((head, rest)) => format!("{}: {rest}", crate::app::names::step(head)),
+            None => words,
+        };
         let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
         self.said = (!words.is_empty()).then(|| said::Said::status(&app.status, words, failed, now));
     }
@@ -922,6 +938,14 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         let _ = focus::request(&ctx, FocusTarget::Id(places.active().id.with("canvas")));
     }
     let canvas = places.active().id.with("canvas");
+    // The menu under the font's name gives the keyboard back to the name, in a pass after the one it closes in.
+    if places.leaves_name && !places.font_menu {
+        let on_name = ctx.memory(|m| m.focused()) == Some(top::font_name());
+        if on_name {
+            let _ = focus::request(&ctx, FocusTarget::Id(canvas));
+        }
+        places.leaves_name = !on_name && !focus::document_focused(&ctx);
+    }
     // A button that has the keyboard, as the opener of a menu that was closed: Enter and Space press it.
     let on_canvas = focus::document_focused(&ctx) || crate::canvas::text::text_mode(&app.view);
     let focused = ctx.memory(|m| m.focused()).filter(|id| !typing && !on_canvas && !kit::keeps_keys(&ctx, *id));
@@ -979,8 +1003,10 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
         places.search.begin();
         return;
     }
-    // The menus' own undo is off until there is a step; a change still open is taken back all the same.
-    if press.mods.command && press.key == Key::Z && !press.mods.shift && !press.mods.alt && app.session.interaction().is_some() {
+    // The menus' own undo is off until there is a step; a change still open, and what a place takes back itself, goes all
+    // the same.
+    let open = app.session.interaction().is_some() || places.undoes();
+    if press.mods.command && press.key == Key::Z && !press.mods.shift && !press.mods.alt && open {
         fire(places, app, CommandRef::new("edit.undo"));
         return;
     }
@@ -991,6 +1017,7 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
         Key::F10 if app.native_menu.is_none() => {
             places.menus_open(app);
             places.font_menu = true;
+            places.leaves_name = true;
         }
         Key::Backslash => places.show_panes(None),
         Key::Escape => {
@@ -1191,6 +1218,12 @@ pub(super) fn fire(places: &mut Places, app: &mut GlyphCraftApp, command: Comman
         let second = places.on_second && places.second.is_some();
         places.go(app, second, super::compare::DEF.id, &Value::Null);
         return;
+    }
+    if matches!(command.id.as_str(), "edit.undo" | "edit.redo") {
+        let (second, redo) = (places.on_second && places.second.is_some(), command.id == "edit.redo");
+        if places.with(app, second, |place, cx| place.undo(redo, cx)).unwrap_or(false) {
+            return;
+        }
     }
     places.point(app);
     places.old_models_due = true;

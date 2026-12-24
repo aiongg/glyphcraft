@@ -166,6 +166,46 @@ fn condense_keeps_stem_widths_within_one_unit() {
     }
 }
 
+/// The stems of a letter made of overlapping shapes, or of shapes and parts, stay as thick as those of one in one piece.
+#[test]
+fn condense_keeps_the_stems_of_overlapping_shapes_and_parts() {
+    let mut s = fixture();
+    let rect = |s: &mut Session, glyph: &str, x: i32, y: i32, w: i32, h: i32| {
+        run(s, "path.addRectangle", json!({"glyph": glyph, "x": x, "y": y, "width": w, "height": h}));
+    };
+    for name in ["three", "bar", "mixed"] {
+        run(&mut s, "glyph.newGlyph", json!({"name": name}));
+    }
+    rect(&mut s, "bar", 0, 0, 80, 700);
+    for (x, y, w, h) in [(0, 0, 80, 700), (520, 0, 80, 700), (60, 300, 480, 60)] {
+        rect(&mut s, "three", x, y, w, h);
+    }
+    rect(&mut s, "mixed", 0, 0, 80, 700);
+    rect(&mut s, "mixed", 60, 300, 480, 60);
+    let w = width(&mut s, "H");
+    for name in ["three", "mixed"] {
+        edit_layer(&mut s, name, |l| {
+            l.width = w;
+            if name == "mixed" {
+                let mut stem = Component::new("bar", 520.0, 0.0);
+                stem.info.alignment = Alignment::Disabled;
+                l.shapes.push(Shape::Component(stem));
+            }
+        });
+    }
+    run(&mut s, "filter.condenseExtend", json!({"glyphs": ["H", "three", "mixed"], "counters": {"scale": 65}, "sidebearings": {"scale": 85}}));
+    let mut xs = |name: &str| {
+        let mut xs: Vec<f64> = points(&mut s, name).iter().map(|p| p.0).collect();
+        xs.sort_by(f64::total_cmp);
+        xs.dedup();
+        (xs, width(&mut s, name))
+    };
+    assert_eq!(xs("H").0, vec![0.0, 80.0, 366.0, 446.0]);
+    assert_eq!(xs("three"), (vec![0.0, 60.0, 80.0, 366.0, 386.0, 446.0], xs("H").1));
+    assert_eq!(xs("mixed"), (vec![0.0, 60.0, 80.0, 386.0], xs("H").1));
+    assert_eq!(offsets(&s, "mixed"), vec![(366.0, 0.0)]);
+}
+
 #[test]
 fn change_x_height_keeps_serifs_below_the_serif_height() {
     let mut s = fixture();

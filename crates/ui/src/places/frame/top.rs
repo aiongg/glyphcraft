@@ -3,7 +3,7 @@
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::shell::TitleBar;
-use egui::{Align, Align2, Layout, Rect, Ui, Vec2, pos2, vec2};
+use egui::{Align, Align2, Id, Layout, Rect, Ui, Vec2, pos2, vec2};
 
 use super::{FrameWords, Places, fire, font_menu};
 use crate::app::GlyphCraftApp;
@@ -42,6 +42,11 @@ fn whole_height(ui: &mut Ui, bar: Rect, name: &str, add: impl FnOnce(&mut Ui)) {
     ui.allocate_space(vec2(used, size::control()));
 }
 
+/// The font's name as a button.
+pub fn font_name() -> Id {
+    Id::unique("places.fontName")
+}
+
 fn window_width(ui: &Ui) -> f32 {
     ui.ctx().content_rect().width()
 }
@@ -57,7 +62,7 @@ fn leading(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let width = if narrow { (name.size().x + 32.0).clamp(104.0, 190.0) } else { 204.0 };
     let rect = ui.allocate_space(vec2(width, size::control())).1;
     // The name opens a menu, unless that would hold nothing: then it is plain words, and the bar can be dragged there.
-    let button = font_menu::has_rows(app).then(|| press(ui, rect, ui.scope_id().with("font"), words.font_menu.as_str(), true));
+    let button = font_menu::has_rows(app).then(|| press(ui, rect, font_name(), words.font_menu.as_str(), true));
     if let Some(button) = &button {
         if button.hovered() {
             ui.painter().rect_filled(rect, look.radius, look.hover);
@@ -76,6 +81,8 @@ fn leading(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         let was_open = places.font_menu;
         font_menu::show(ui, words.font_menu.as_str(), button, &mut places.font_menu, app);
         if places.font_menu && !was_open {
+            // One who opened it with the name's own key stays at the name.
+            places.leaves_name = ui.input(|i| i.pointer.any_released());
             places.menus_open(app);
         }
     } else {
@@ -169,7 +176,7 @@ fn trailing(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let wide = window_width(ui);
     let doc = places.doc.clone();
     let (modified, can_undo, can_redo) = doc.as_ref().map_or((false, false, false), |d| (d.modified, d.can_undo, d.can_redo));
-    let changing = app.session.interaction().is_some();
+    let changing = app.session.interaction().is_some() || places.undoes();
     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = gap::XS;
         let save = kit::icon_button(ui, Icon::Save, words.save.as_str(), "Ctrl S", None, doc.is_some());

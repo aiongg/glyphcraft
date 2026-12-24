@@ -58,6 +58,7 @@ pub struct Edited {
     pub width: f64,
     pub left: f64,
     pub right: f64,
+    pub ascender: f64,
     pub descender: f64,
     pub cut: Cut,
 }
@@ -73,6 +74,7 @@ impl Edited {
             width: glyph.width,
             left: bounds.map_or(0.0, |b| b.x0),
             right: bounds.map_or(glyph.width, |b| glyph.width - b.x1),
+            ascender: glyph.ascender,
             descender: glyph.descender,
             cut: stems::cut(&glyph.outline, em),
         })
@@ -143,6 +145,11 @@ impl Draw {
         let to = camera.to_screen(Point::new(edited.width, edited.descender));
         let wide = to.x - from.x;
         if !(from.is_finite() && to.is_finite()) || wide < LEAST {
+            return;
+        }
+        // They stay at the lower edge while the letter reaches below it, and go with a letter that is out of sight.
+        let top = camera.to_screen(Point::new(0.0, edited.ascender)).y;
+        if !Rect::from_min_max(pos2(from.x, top), pos2(to.x, from.y + UNDER)).intersects(room) {
             return;
         }
         let y = (from.y + UNDER).min(room.bottom() - EDGE);

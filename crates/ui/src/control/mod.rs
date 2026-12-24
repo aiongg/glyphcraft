@@ -42,6 +42,9 @@ mod audit_tests;
 mod features_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+mod rows_crawl_tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod rows_tests;
 #[cfg(test)]
 mod tests;

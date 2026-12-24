@@ -206,6 +206,11 @@ pub trait Place {
         false
     }
 
+    /// Close was asked for: a page that lies over the place closes, and the font stays open. `true` when there was one.
+    fn close_page(&mut self) -> bool {
+        false
+    }
+
     /// Select All was asked for. `true` when the place chose what it has.
     fn select_all(&mut self, cx: &mut PlaceCx<'_>) -> bool {
         let _ = cx;
@@ -238,6 +243,12 @@ pub trait Place {
     /// Undo or Redo was asked for. `true` when the place had a step of its own to take back, which comes before the font's.
     fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
         let _ = (redo, cx);
+        false
+    }
+
+    /// Whether [`Place::undo`] has something to take back that the font knows nothing of, so that Undo works in a font
+    /// without steps too.
+    fn undoes(&self) -> bool {
         false
     }
 
@@ -648,6 +659,6 @@ pub fn inset<R>(ui: &mut Ui, side: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 #[cfg(test)]
-mod panels_tests;
+pub(crate) mod panels_tests;
 #[cfg(test)]
 pub mod testing;

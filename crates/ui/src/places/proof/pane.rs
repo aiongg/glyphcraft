@@ -104,7 +104,7 @@ impl Proof {
             ui.ctx().request_repaint();
         }
         let out = field.show(ui);
-        click.end(ui.ctx(), &out.response);
+        click.end(ui, &out.response);
         if out.response.has_focus() || focus::has(ui.ctx(), out.response.id) {
             self.wish = 0;
         } else if text == before {
@@ -165,7 +165,7 @@ impl Proof {
         }
         let blocks = self.blocks(cx);
         let text: Vec<&str> = blocks.iter().map(|b| b.text.as_str()).collect();
-        if self.effects.step(&cx.view, &setting, &text.join(" "), &tags) {
+        if self.effects.step(&cx.view, &setting, &text.join(" "), &tags) || self.effects.by_rules(cx) {
             ui.ctx().request_repaint();
         }
         let ink = cx.ink;

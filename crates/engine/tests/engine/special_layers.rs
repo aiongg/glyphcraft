@@ -288,6 +288,22 @@ fn layers_re_interpolate_equals_the_interpolation_at_the_layer_location() {
     assert_eq!(right_edge(&e_layer(&s, "b")), 150.0);
 }
 
+/// A second drawing has only the first to begin again from; a third goes on as the two before it do.
+#[test]
+fn a_drawing_the_others_do_not_reach_would_be_a_copy() {
+    use glyphcraft_engine::cmd::special_layers::copied_from;
+    let copied = |s: &Session, id: &str| copied_from(s.font().unwrap(), s.font().unwrap().glyph("e").unwrap(), id);
+    let drawing = |id: &str, right: f64| layer(id, id, vec![rect(0.0, right)]);
+    let two = session(&[("regular", 400.0), ("bold", 700.0)], vec![drawing("regular", 80.0), drawing("bold", 140.0)]);
+    assert_eq!(copied(&two, "bold").as_deref(), Some("regular"));
+
+    let places = [("light", 300.0), ("regular", 400.0), ("bold", 700.0)];
+    let mut three = session(&places, vec![drawing("light", 60.0), drawing("regular", 80.0), drawing("bold", 999.0)]);
+    assert_eq!([copied(&three, "regular"), copied(&three, "bold")], [None, None]);
+    run(&mut three, "layers.reInterpolate", json!({"glyph": "e", "layer": "bold"}));
+    assert_eq!(right_edge(&e_layer(&three, "bold")), 140.0);
+}
+
 #[test]
 fn glyph_set_shape_order_and_swap_shapes() {
     let mut s = session(&[("m", 400.0)], vec![layer("m", "m", vec![rect(0.0, 10.0), rect(100.0, 20.0), rect(200.0, 30.0)])]);

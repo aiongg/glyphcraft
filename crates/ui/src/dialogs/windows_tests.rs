@@ -4,7 +4,7 @@ use egui::{Key, Modifiers, Rect, Vec2, ViewportId, WindowLevel, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::onto;
-
+use crate::app::export_results::{Group, Row};
 use crate::testing::native::NativeApp;
 
 const COMMAND: Modifiers =
@@ -109,6 +109,22 @@ fn a_window_goes_onto_its_screen() {
     assert_eq!(onto(at(1786.0, 144.0, 1405.0, 500.0), screen), Some(at(1475.0, 144.0, 1405.0, 500.0)));
     assert_eq!(onto(at(1400.0, 0.0, 2000.0, 1000.0), screen), Some(screen));
     assert_eq!(onto(at(1500.0, 30.0, 400.0, 300.0), screen), None);
+}
+
+/// A wide window one works beside comes wholly onto a small screen and stays there, though craft sends such a window back
+/// to its kept place in every frame.
+#[test]
+fn a_wide_window_stays_on_a_small_screen() {
+    let mut t = NativeApp::on_a_screen();
+    let text = "a drawing that does not go with the others ".repeat(4);
+    let results = &mut t.app.view.export_results;
+    results.rows = vec![Row { group: Group::Error, subject: "n".into(), text, target: None }];
+    results.serial += 1;
+    let window = opened(&mut t, "file.exportResults", json!({}));
+    t.frames(20);
+    let (place, screen) = (t.place(window), t.ctx.content_rect());
+    assert!(place.width() > screen.width() * (1.0 - super::TOOL_CORNER.x), "too narrow to reach over the edge: {place}");
+    assert!(screen.expand(1.0).contains_rect(place), "{place}");
 }
 
 /// A panel comes back where it was left and as large as it was; a form where it was left, as large as its content is.

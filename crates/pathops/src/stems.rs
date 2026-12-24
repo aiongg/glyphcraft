@@ -20,6 +20,9 @@
 //!   measurements of one bowl side (from outside in and from inside out) give one stem, the
 //!   thicker. A point where a curve continues a straight edge belongs to that edge's stem.
 //!
+//! Contours that overlap or touch are joined first ([`joined`]), so a letter made of overlapping shapes has the stems of
+//! the same letter in one piece: a side of a stem is not lost where another shape lies over its middle.
+//!
 //! Ink is the nonzero fill of the closed contours. Open contours have no inside, so they take no
 //! part. The work is bounded: at most [`MAX_EDGES`] edges are paired (the longest), and the ink
 //! tests stop after [`MAX_WORK`] segment visits, returning the stems found so far. A caller that
@@ -28,8 +31,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use glyphcraft_geom::{BezPath, CubicBez, Line, ParamCurve, ParamCurveExtrema, PathEl, PathSeg, Point, QuadBez, Shape, Vec2};
+use glyphcraft_geom::{BezPath, CubicBez, Line, ParamCurve, ParamCurveExtrema, ParamCurveNearest, PathEl, PathSeg, Point, QuadBez, Shape, Vec2};
 use kurbo::ParamCurveDeriv;
+
+use crate::{Contour, OpenPaths, OverlapOptions, contours_from_bez, remove_overlap};
 
 /// Most stems reported for one outline.
 pub const MAX_STEMS: usize = 10_000;
@@ -41,8 +46,12 @@ pub const MAX_WORK: usize = 50_000_000;
 pub const STRAIGHT_TOLERANCE: f64 = 1.0;
 /// The far side of a round stem may lean this far from the near side, in degrees.
 pub const ROUND_PARTNER_DEGREES: f64 = 30.0;
+/// Most points of an outline that is joined before its stems are looked for.
+pub const MAX_JOINED: usize = 4_096;
 /// How far beside an edge the ink tests look, in font units.
 const PROBE: f64 = 0.5;
+/// A part this close to a stem's edge, in font units, carries it.
+const ON_SIDE: f64 = 1.0;
 /// Two widths this close, in font units, are the same stem's.
 const SAME_WIDTH: f64 = 0.5;
 
@@ -72,6 +81,30 @@ pub struct Stem {
     pub round: bool,
 }
 
+impl Stem {
+    /// How far across the stem `p` lies, from 0 at the first edge to 1 at the second; `None` for a point that is not
+    /// between the edges, and for a diagonal or a round stem.
+    pub fn across(&self, p: Point) -> Option<f64> {
+        if self.round || self.direction == StemDirection::Diagonal {
+            return None;
+        }
+        // Along the stem, then across it.
+        let turned = |q: Point| if self.direction == StemDirection::Horizontal { (q.x, q.y) } else { (q.y, q.x) };
+        let (along, side) = turned(p);
+        let ends = [self.first.p0, self.first.p1, self.second.p0, self.second.p1].map(|q| turned(q).0);
+        let (low, high) = ends.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), v| (l.min(*v), h.max(*v)));
+        if !(low..=high).contains(&along) {
+            return None;
+        }
+        let at = |edge: &Line| {
+            let ((s0, v0), (s1, v1)) = (turned(edge.p0), turned(edge.p1));
+            ((s1 - s0).abs() > 1e-9).then(|| v0 + (v1 - v0) * (along - s0) / (s1 - s0))
+        };
+        let (a, b) = (at(&self.first)?, at(&self.second)?);
+        (a < side && side < b).then(|| (side - a) / (b - a))
+    }
+}
+
 /// What [`detect_stems`] reports.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StemOptions {
@@ -95,8 +128,61 @@ impl Default for StemOptions {
 /// The stems of `outline` (closed contours, resolved), widest overlap first, at most
 /// [`MAX_STEMS`]. Round stems come after the straight ones, thickest first.
 pub fn detect_stems(outline: &BezPath, options: &StemOptions) -> Vec<Stem> {
+    let joined = joined(outline);
+    let outline = joined.as_ref().unwrap_or(outline);
     let parts = parts_of_bez(outline);
     find(&parts, outline, options).into_iter().map(|f| f.stem).collect()
+}
+
+/// The closed subpaths of `outline` as one shape in which nothing overlaps or touches; `None` when they are that already,
+/// when they have more than [`MAX_JOINED`] points, and when they cannot be joined.
+pub fn joined(outline: &BezPath) -> Option<BezPath> {
+    if outline.elements().len() > MAX_JOINED {
+        return None;
+    }
+    let mut out = BezPath::new();
+    for contour in join(&contours_from_bez(outline))? {
+        out.extend(contour.to_bez().ok()?);
+    }
+    Some(out)
+}
+
+/// [`joined`] on contours.
+pub(crate) fn join(contours: &[Contour]) -> Option<Vec<Contour>> {
+    let closed: Vec<Contour> = contours.iter().filter(|c| c.closed && c.nodes.len() > 1).cloned().collect();
+    if closed.iter().map(|c| c.nodes.len()).sum::<usize>() > MAX_JOINED {
+        return None;
+    }
+    let out = remove_overlap(&closed, OverlapOptions { grid: 0.0, open_paths: OpenPaths::Remove }).ok()?;
+    // A shape without overlaps comes back with the contours and the points it had. The points alone do not tell: a bar
+    // that only touches two stems leaves the same ones.
+    let points = |list: &[Contour]| {
+        let mut keys: Vec<(i64, i64)> = list.iter().flat_map(|c| &c.nodes).map(|n| key(n.point)).collect();
+        keys.sort_unstable();
+        (list.len(), keys)
+    };
+    (!out.is_empty() && points(&out) != points(&closed)).then_some(out)
+}
+
+/// The parts that carry the edge `edge` of a stem that was found on another drawing of the same shape.
+pub(crate) fn sides_on(edge: &Line, round: bool, parts: &[Part]) -> Vec<Side> {
+    if round {
+        let near = parts.iter().enumerate().map(|(i, part)| (i, part.seg.nearest(edge.p0, 1e-3)));
+        let best = near.min_by(|a, b| a.1.distance_sq.total_cmp(&b.1.distance_sq));
+        return best.filter(|(_, n)| n.distance_sq <= ON_SIDE * ON_SIDE).map(|(i, n)| Side::At(i, n.t)).into_iter().collect();
+    }
+    let d = edge.p1 - edge.p0;
+    let len = d.hypot();
+    if len <= 0.0 {
+        return Vec::new();
+    }
+    let u = d / len;
+    let on = |part: &Part| {
+        let (a, b) = (part.seg.start() - edge.p0, part.seg.end() - edge.p0);
+        let (x, y) = (a.dot(u), b.dot(u));
+        straight(&part.seg) && a.cross(u).abs() <= ON_SIDE && b.cross(u).abs() <= ON_SIDE && x.max(y).min(len) - x.min(y).max(0.0) > ON_SIDE
+    };
+    parts.iter().enumerate().filter(|(_, part)| on(part)).map(|(i, _)| Side::Edge(i)).collect()
 }
 
 /// One Bézier piece of an outline, with the outline's nodes at its ends when the caller knows
@@ -457,7 +543,7 @@ pub(crate) fn tangent(seg: &PathSeg, t: f64) -> Option<Vec2> {
 }
 
 /// A point rounded to hundredths, for finding points that coincide.
-fn key(p: Point) -> (i64, i64) {
+pub(crate) fn key(p: Point) -> (i64, i64) {
     ((p.x * 100.0).round() as i64, (p.y * 100.0).round() as i64)
 }
 

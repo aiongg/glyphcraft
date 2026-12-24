@@ -110,7 +110,8 @@ Destinations:
 source format (`dialog.saveAs`, `source.saveAsChoosesFormat`). Three built in; plug-ins may add
 more (`source.threeBuiltInFormats`; the plug-in formats have no row, since GlyphCraft has no
 file-format module kind). A `.glyphs` file is one flat text
-property list (`source.glyphsFileIsFlatPlist`).
+property list (`source.glyphsFileIsFlatPlist`). GlyphCraft's save panel has a file type for each format; a font of several
+masters is refused as one UFO before anything is asked (`SaveFormat::check_font`).
 
 | Format | Suffix | Shape | Notes |
 |---|---|---|---|
