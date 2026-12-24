@@ -85,6 +85,8 @@ craft::ui::words! {
         /// The font takes the letter and the mark apart: nobody writes them together.
         unwritten: "glyphcraftMarks.unwritten" = "not written so";
         no_place: "glyphcraftMarks.noPlace" = "no anchor";
+        /// Letter and mark have their anchors, and the font's features do not use them.
+        no_rule: "glyphcraftMarks.noRule" = "not in the features";
         not_there: "glyphcraftMarks.notThere" = "not in the font";
         unshaped: "glyphcraftMarks.unshaped" = "Shown without the font's features: {reason}";
         give_one: "glyphcraftMarks.giveOne" = "Add anchor";
@@ -155,6 +157,7 @@ craft::ui::words! {
         and_more: "glyphcraftMarks.andMore" = "+{count}";
         no_font_marks: "glyphcraftMarks.noFontMarks" = "No marks";
         add_letters: "glyphcraftMarks.addLetters" = "Go to Glyphs";
+        to_features: "glyphcraftMarks.toFeatures" = "Go to Features";
         normal: "glyphcraftMarks.normal" = "Normal";
         capitals: "glyphcraftMarks.capitals" = "For capitals";
         narrow: "glyphcraftMarks.narrow" = "Narrow";

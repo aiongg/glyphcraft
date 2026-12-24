@@ -184,6 +184,8 @@ fn lacking_in(known: &Known, shape: &Shape, letter: &Arc<str>, mark: &Arc<str>) 
         // Worn by the letter itself: another of its drawings lacks the place. Else the font shows the letter as
         // something that has it.
         Some(Some(wearer)) => (wearer == letter).then(|| Arc::clone(letter)),
+        // A form of the mark sits there: the font lacks a rule, not a place.
+        Some(None) if known.form_for(letter, mark).is_some() => None,
         // The place goes to the glyph that shows, which may be the letter without its dots.
         Some(None) => shape.letter(known).filter(|shown| *shown == letter || known.lack(shown, mark).is_some()).cloned(),
         // Letter and mark are one drawing, which says nothing of the other marks.
@@ -398,7 +400,7 @@ fn cell(ui: &mut Ui, cx: &PlaceCx<'_>, known: &Known, weight: &Weight, one: &Unb
     if response.hovered() {
         ui.painter().rect_filled(rect, look.radius_chip, look.hover);
     }
-    if let Some(puts) = known.compose(weight, &one.parts) {
+    if let Some(puts) = known.assemble(weight, &one.parts) {
         let scale = LETTER / (cx.view.em() as f32 * 1.14);
         let wide = one.parts.first().map_or(0.0, |n| cx.view.get(n).width) as f32 * scale;
         let colour = if response.hovered() { look.hold } else { look.between };
