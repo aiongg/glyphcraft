@@ -30,7 +30,7 @@ impl Kern {
         let kin = self.kin(cx, &pair);
         let mut picked: Option<Pair> = None;
         if let (Some(near), Some(far)) = (kin.first(), kin.last())
-            && kin.len() > 1
+            && ((far.gap - near.gap).round() > 0.0 || near.touch)
         {
             inset(ui, gap::L, |ui| {
                 ui.add_space(gap::L);
@@ -115,6 +115,9 @@ impl Kern {
     }
 }
 
+/// Where the closest and the farthest pair stand, from the top of their row.
+const PAIR_LINE: f32 = 94.0;
+
 /// The closest or the farthest pair, large. Returns whether it was pressed.
 fn extreme(ui: &mut Ui, cx: &PlaceCx<'_>, rect: Rect, kin: &Kin, title: &str, words: &KernWords) -> bool {
     let look = Look::of(ui);
@@ -129,10 +132,16 @@ fn extreme(ui: &mut Ui, cx: &PlaceCx<'_>, rect: Rect, kin: &Kin, title: &str, wo
     let colour = if touch { look.bad } else { look.quiet };
     say(ui, pos2(rect.left(), rect.top() + 24.0), Align2::LEFT_CENTER, &text, font(size::SMALL), colour);
     let line = Line::of(&cx.view, &[&kin.pair.0, &kin.pair.1]);
-    let scale = (FAR / cx.view.em() as f32).min((rect.width() - gap::S).max(10.0) / line.width.max(1.0) as f32);
+    // An accent stays clear of the words above, a mark below inside the row.
+    let bounds = || line.letters.iter().filter_map(|l| l.letter.bounds);
+    let (above, below) = (bounds().fold(0.0, |m: f64, b| m.max(b.y1)), bounds().fold(0.0, |m: f64, b| m.max(-b.y0)));
+    let scale = (FAR / cx.view.em() as f32)
+        .min((rect.width() - gap::S).max(10.0) / line.width.max(1.0) as f32)
+        .min((PAIR_LINE - 36.0) / above.max(1.0) as f32)
+        .min((rect.height() - PAIR_LINE) / below.max(1.0) as f32);
     let clip = ui.painter().with_clip_rect(rect.expand2(vec2(gap::XS, 0.0)).intersect(ui.clip_rect()));
     let ink = if touch { look.bad } else { look.ink };
-    Stage { origin: pos2(rect.left(), rect.top() + 94.0), scale }.draw(&clip, cx.ink, &line, |_| ink);
+    Stage { origin: pos2(rect.left(), rect.top() + PAIR_LINE), scale }.draw(&clip, cx.ink, &line, |_| ink);
     response.clicked()
 }
 

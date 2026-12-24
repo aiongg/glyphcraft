@@ -14,7 +14,7 @@ use crate::places::PlaceCx;
 use crate::places::tokens::{Look, gap};
 
 /// How wide a ruler is.
-const BAND: f32 = gap::M;
+pub(super) const BAND: f32 = gap::M;
 /// The least room between two long ticks, in points, the short ticks from one long one to the next, and the most ticks.
 const LONG: f64 = 80.0;
 const SHORT: i64 = 5;

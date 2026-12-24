@@ -350,6 +350,13 @@ impl Space {
             return;
         }
         let own = vec![Arc::clone(&cx.focus.glyph)];
+        // Words that have the held letter at the edge; without one it stands before or after a whole word.
+        let at_edge: Vec<Vec<Arc<str>>> =
+            view.doc.order.entry(&cx.focus.glyph).and_then(|e| e.code).and_then(char::from_u32).map_or_else(Vec::new, |c| {
+                let words = self.words.holding(cx, &c.to_string());
+                let edge = |word: &Vec<Arc<str>>| if left { word.first() } else { word.last() }.is_some_and(|n| *n == cx.focus.glyph);
+                words.iter().map(|word| view.doc.letters(word)).filter(|word| word.len() > 1).filter(edge).collect()
+            });
         let space = view.em() as f32 * 0.25 * scale;
         let mut next = 0usize;
         for row in 0..rows {
@@ -372,15 +379,12 @@ impl Space {
             };
             // The word at the edge begins or ends with the held letter.
             let mut edge = own.clone();
-            if held {
+            if held && let Some(word) = at_edge.get((row / 2) % at_edge.len().max(1)) {
+                edge.clone_from(word);
+            } else if held {
                 let word = vocabulary.get((row * 7) % vocabulary.len()).map(String::as_str).unwrap_or_default();
                 let word = view.doc.letters(word);
-                if left {
-                    edge.extend(word.into_iter().skip(1));
-                } else {
-                    let keep = word.len().saturating_sub(1);
-                    edge = word.into_iter().take(keep).chain(own.iter().cloned()).collect();
-                }
+                edge = if left { own.iter().cloned().chain(word).collect() } else { word.into_iter().chain(own.iter().cloned()).collect() };
             }
             let edge_wide = if held { Line::of(&view, &edge).width as f32 * scale + space } else { 0.0 };
             for _ in 0..80 {
