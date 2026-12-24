@@ -28,6 +28,7 @@ use std::sync::Arc;
 use craft::ui::contract::Entry;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
+use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Color32, Painter, Response, Stroke, StrokeKind, Ui, vec2};
 use glyphcraft_engine::color::layers::{self as kinds, ColorLayerKind};
 use glyphcraft_engine::color::palette::{self, COLOR_PALETTES_PARAM, FOREGROUND_INDEX};
@@ -339,6 +340,12 @@ impl Here {
         };
         self.in_step().into_iter().filter_map(to).collect()
     }
+}
+
+/// Gives the keyboard to the paper after a choice from a menu, which leaves it on the button it hangs from: the arrows and
+/// the keys of the tools go to the letter at once.
+pub fn to_paper(ui: &Ui, cx: &PlaceCx<'_>) {
+    let _ = focus::request(ui.ctx(), FocusTarget::Id(cx.slot.with("canvas")));
 }
 
 /// What a color layer is called; `place` counts from the one painted first.
@@ -681,6 +688,7 @@ impl Colors {
         let mut choices = vec![Entry::new(0, words.drawing.as_str().to_string())];
         choices.extend(layers.iter().enumerate().map(|(i, (_, kind))| Entry::new(i + 1, name_of(&words, i, kind))));
         if let Some(to) = kit::pick(ui, words.drawn_on.as_str(), &now, &choices, CHOICE) {
+            to_paper(ui, cx);
             let layer = to.checked_sub(1).and_then(|i| layers.get(i)).map_or(here.master.clone(), |(l, _)| l.id.clone());
             cx.run("layers.select", json!({ "glyphs": [&*here.name], "layer": layer }));
         }
