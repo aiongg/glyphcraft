@@ -17,7 +17,6 @@ use glyphcraft_compile::{CompileError, Options};
 use glyphcraft_model::{Font, Target};
 use glyphcraft_textlayout::PreviewShaper;
 
-use crate::cmd::features_compile::Includes;
 use crate::cmd::preview_line::Place;
 use crate::preview_shapers::{build_options, shaper_of};
 use crate::{EngineError, Result, Session};
@@ -268,7 +267,7 @@ fn included(s: &mut Session, (doc, revision): (u64, u64), font: &Font, options: 
     {
         return read.clone();
     }
-    let read = crate::cmd::features_compile::included(font, &Includes { dir: options.feature_dir.as_deref(), texts: &options.include_texts });
+    let read = crate::cmd::features_compile::included(font, options.feature_dir.as_deref());
     s.slot_mut::<Slot>().included = Some((doc, revision, read.clone()));
     read
 }

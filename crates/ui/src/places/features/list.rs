@@ -22,7 +22,7 @@ use crate::shell::font_info_tabs::{EntryKey, EntryKind};
 
 /// The rows of a feature, of other entries, and of a title.
 const ROW: f32 = 54.0;
-pub(super) const LOW: f32 = 32.0;
+const LOW: f32 = 32.0;
 const HEAD: f32 = 36.0;
 /// The letters of an example.
 const LETTERS: f32 = 24.0;
@@ -38,14 +38,14 @@ struct Group<'a> {
 }
 
 /// The title over a group.
-pub(super) struct Head<'a> {
-    pub id: &'static str,
-    pub title: &'a str,
-    pub count: usize,
+struct Head<'a> {
+    id: &'static str,
+    title: &'a str,
+    count: usize,
     /// The kind its plus adds, and what the plus is called.
-    pub plus: Option<(EntryKind, &'a str)>,
+    plus: Option<(EntryKind, &'a str)>,
     /// How many entries are out of date, and what a press on the number is called.
-    pub due: Option<(usize, &'a str)>,
+    due: Option<(usize, &'a str)>,
 }
 
 impl FeaturesPlace {
@@ -135,7 +135,6 @@ impl FeaturesPlace {
                 note(ui, says);
             }
         }
-        found |= self.file_group(ui, acts);
         // What a file holds is not offered a second time, and nothing is while that is not known.
         let ready = self.ready.as_ref().filter(|_| self.files.known == Known::All).map(|r| r.list.as_slice()).unwrap_or_default();
         let ready: Vec<&(String, String)> =
@@ -157,7 +156,7 @@ impl FeaturesPlace {
     }
 
     /// The title over a group, which folds it, with its plus at the end.
-    pub(super) fn head(&self, ui: &mut Ui, head: &Head<'_>, acts: &mut Vec<Act>) {
+    fn head(&self, ui: &mut Ui, head: &Head<'_>, acts: &mut Vec<Act>) {
         let look = Look::of(ui);
         let rect = ui.allocate_space(vec2(ui.available_width(), size::row(HEAD))).1;
         let (high, base) = (size::control(), ui.scope_id().with(("head", head.id)));

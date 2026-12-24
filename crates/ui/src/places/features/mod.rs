@@ -8,7 +8,6 @@
 //! | [`line`] | the line of text without the chosen feature and with it |
 //! | [`code`] | the chosen entry: its name, its rules and its code beside each other, what is wrong with it |
 //! | [`files`] | features that are no entries: in files the code includes, or in shared code |
-//! | [`included`] | the files the code includes: their rows, and the text of one in the code editor |
 //! | [`book`] | the rules as the engine reads them, a page at a time |
 //! | [`rules`], [`picture`] | the list of rules, the chosen one with what one can do with it; how a rule is drawn |
 //! | [`draft`], [`maker`] | a rule one makes or changes: its letters, and the controls for them |
@@ -27,7 +26,6 @@ pub mod code;
 pub mod draft;
 pub mod due;
 pub mod files;
-pub mod included;
 pub mod language;
 pub mod line;
 pub mod list;
@@ -47,7 +45,6 @@ use serde_json::{Value, json};
 
 use self::arrange::{Pane, PaneWords};
 use self::files::Files;
-use self::included::Included;
 use self::line::Shown;
 use self::rules::Rules;
 use self::words::RuleWords;
@@ -82,6 +79,7 @@ craft::ui::words! {
         /// Beside a feature that is no entry of the font.
         in_file: "glyphcraftFeaturesPlace.inFile" = "from a file";
         in_shared: "glyphcraftFeaturesPlace.inShared" = "in shared code";
+        file_says: "glyphcraftFeaturesPlace.fileSays" = "This feature works in the font and comes from a file its code includes. Its rules can't be shown or changed here: change them in that file.";
         shared_says: "glyphcraftFeaturesPlace.sharedSays" = "This feature is written in the shared code of the font. Change it there.";
         go_shared: "glyphcraftFeaturesPlace.goShared" = "Show that code";
         /// The name of a feature's switch; `{feature}` is its name.
@@ -160,7 +158,6 @@ pub struct FeaturesPlace {
     count: Option<(u64, usize)>,
     rules: Rules,
     files: Files,
-    included: Included,
     /// The left pane.
     pane: Pane,
 }
@@ -181,7 +178,6 @@ impl Default for FeaturesPlace {
             count: None,
             rules: Rules::default(),
             files: Files::default(),
-            included: Included::default(),
             pane: Pane::default(),
         }
     }
@@ -226,7 +222,7 @@ impl FeaturesPlace {
         let app = cx.old_window();
         let chosen = &app.view.font_info.features.selected;
         let none = app.session.font().is_ok_and(|f| !chosen.iter().any(|key| key.resolve(&f.features).is_some()));
-        let first = none && !self.elsewhere();
+        let first = none && self.files.chosen.is_none();
         let choose = if added { list.len().checked_sub(1) } else { first.then_some(0) };
         if let Some(index) = choose
             && let Some(row) = list.get(index)
@@ -245,25 +241,23 @@ impl FeaturesPlace {
     }
 
     /// Shows the feature `tag`, which is no entry.
-    fn choose_filed(&mut self, tag: String, cx: &mut PlaceCx<'_>) {
-        self.leave_file(cx);
+    fn choose_filed(&mut self, tag: String) {
         self.files.chosen = Some(tag);
         self.rules.cancel();
         self.rules.chosen = None;
     }
 
-    /// Reads which features stand outside the entries, and the included files.
+    /// Reads which features stand outside the entries.
     fn read_files(&mut self, cx: &mut PlaceCx<'_>) {
         let weight = cx.focus.weight;
         let setting = self.shapers.of(cx, weight);
         self.files.sync(cx.view.doc.id, &cx.view.doc.font.features, &setting);
-        self.included.follow(cx.old_window());
     }
 
     /// Starts a rule for the chosen feature.
     fn make(&mut self, cx: &mut PlaceCx<'_>) {
         let model = self.model(cx);
-        if let Some(entry) = model.entry.as_ref().filter(|e| e.key.kind == EntryKind::Feature && !self.elsewhere()) {
+        if let Some(entry) = model.entry.as_ref().filter(|e| e.key.kind == EntryKind::Feature && self.files.chosen.is_none()) {
             self.rules.make(to_left(cx), entry.automatic);
         }
     }
@@ -343,7 +337,7 @@ impl Place for FeaturesPlace {
         } else {
             hints.push(Hint::new("↑ ↓", words.key_next.as_str()));
         }
-        if !self.elsewhere() {
+        if self.files.chosen.is_none() {
             if self.rules.chosen.is_none() {
                 hints.push(Hint::new("→", rules.key_rule.as_str()));
             }
@@ -354,7 +348,7 @@ impl Place for FeaturesPlace {
         hints.push(Hint::new("A", words.key_add.as_str()));
         let pane = Env::of(ui).words::<PaneWords>();
         hints.push(Hint::new("/", pane.key_find.as_str()));
-        if !self.elsewhere() && self.rules.chosen.is_none() {
+        if self.files.chosen.is_none() && self.rules.chosen.is_none() {
             hints.push(Hint::new("F2", pane.key_rename.as_str()));
             hints.push(Hint::new("Alt ↑ ↓", pane.key_order.as_str()));
         }
@@ -396,7 +390,7 @@ impl Place for FeaturesPlace {
         match press.key {
             Key::ArrowUp if chosen => self.rules.step(-1),
             Key::ArrowDown if chosen => self.rules.step(1),
-            Key::ArrowRight if !chosen && !self.elsewhere() => self.rules.step(1),
+            Key::ArrowRight if !chosen && self.files.chosen.is_none() => self.rules.step(1),
             Key::ArrowLeft | Key::Escape if chosen => self.rules.chosen = None,
             Key::Enter if chosen && !press.repeat => self.rules.change(cx),
             Key::Delete | Key::Backspace if chosen && !press.repeat => self.rules.take_out(cx),
