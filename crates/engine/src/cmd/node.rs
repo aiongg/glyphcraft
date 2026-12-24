@@ -8,6 +8,7 @@
 //! addresses to every layer of the glyph that interpolates with the edited one; a layer whose
 //! shapes or node types differ is left alone and listed in `skipped`.
 
+mod added;
 mod masters;
 mod matching;
 mod moving;
@@ -22,6 +23,8 @@ use glyphcraft_model::guide_follow::placed_x;
 use glyphcraft_model::{Font, Layer, LayerParts, LayerPartsMut, LayerSide, MAX_COORDINATE, Node, NodeKind, Path, Shape};
 use serde_json::{Map, Value, json};
 
+pub use self::added::{Takers, takers};
+pub(super) use self::added::{before as before_added, carry as carry_added};
 pub use self::matching::{LayerMatch, layer_match};
 pub(super) use self::matching::{Plan, undo_label};
 use self::moving::Mode;
