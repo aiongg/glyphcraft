@@ -818,6 +818,47 @@ mod tests {
         assert_eq!(work, 0);
     }
 
+    /// What a unit of the work budget takes: one segment visit of the ink tests, and a unit of [`join_cost`], which is meant
+    /// to take as long. Run by hand:
+    /// `cargo test --profile measure -p glyphcraft-pathops stems::tests::what_a_unit_of_work_takes -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "prints times"]
+    fn what_a_unit_of_work_takes() {
+        use std::time::Instant;
+
+        let bar = |path: &mut BezPath, x: f64, y: f64, w: f64, h: f64| polygon(path, &[(x, y), (x + w, y), (x + w, y + h), (x, y + h)]);
+        // Squares with one corner in common, a mesh of bars, and a row of ovals over each other, each of four points.
+        for what in ["squares", "mesh", "ovals"] {
+            for points in [8, 40, 100, 200, 400, MAX_JOINED] {
+                let mut path = BezPath::new();
+                for i in 0..points / 4 {
+                    let (row, col) = ((i / 20) as f64 * 20.0, (i % 20) as f64 * 20.0);
+                    let at = (i / 2) as f64 * 20.0;
+                    match what {
+                        "squares" => bar(&mut path, col, row, 10.0 - col, 10.0 - row),
+                        "mesh" if i % 2 == 0 => bar(&mut path, 0.0, at, 3_000.0, 10.0),
+                        "mesh" => bar(&mut path, at, 0.0, 10.0, 3_000.0),
+                        _ => oval(&mut path, i as f64 * 20.0, 0.0, 100.0, 80.0, false),
+                    }
+                }
+                let contours = contours_from_bez(&path);
+                let from = Instant::now();
+                let joined = join(&contours, &mut usize::MAX.clone()).is_some();
+                let join_time = from.elapsed().as_secs_f64();
+                let (parts, mut work) = (parts_of_bez(&path), MAX_WORK);
+                let from = Instant::now();
+                find_within(&parts, &path, &StemOptions::default(), &mut work);
+                let visits = MAX_WORK - work;
+                println!(
+                    "{what}, {points} points: join {:.2} ms, {:.2} ns a unit (joined: {joined}); {visits} visits, {:.2} ns each",
+                    join_time * 1e3,
+                    join_time * 1e9 / join_cost(points) as f64,
+                    from.elapsed().as_secs_f64() * 1e9 / visits.max(1) as f64,
+                );
+            }
+        }
+    }
+
     #[test]
     fn the_stems_of_h_n_and_o() {
         let o = StemOptions::default();
