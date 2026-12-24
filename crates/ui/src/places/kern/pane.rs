@@ -11,6 +11,7 @@ use super::reading::{reads, to_left};
 use super::values::{self, Pair};
 use super::{Kern, KernWords, Mode, call, fill, show, signed};
 use crate::places::kit::{self, Chip, lay, number, press_on, say};
+use crate::places::shared::cell;
 use crate::places::shared::line::{Line, Side, Stage};
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
@@ -141,7 +142,8 @@ fn extreme(ui: &mut Ui, cx: &PlaceCx<'_>, rect: Rect, kin: &Kin, title: &str, wo
         .min((rect.height() - PAIR_LINE) / below.max(1.0) as f32);
     let clip = ui.painter().with_clip_rect(rect.expand2(vec2(gap::XS, 0.0)).intersect(ui.clip_rect()));
     let ink = if touch { look.bad } else { look.ink };
-    Stage { origin: pos2(rect.left(), rect.top() + PAIR_LINE), scale }.draw(&clip, cx.ink, &line, |_| ink);
+    let stage = Stage { origin: pos2(rect.left(), rect.top() + PAIR_LINE), scale };
+    cell::line(&clip, look, &cx.view, cx.ink, &line, stage, ink);
     response.clicked()
 }
 
@@ -193,7 +195,8 @@ fn own_values(ui: &mut Ui, cx: &PlaceCx<'_>, list: &[&Kin]) -> Option<Pair> {
         let line = Line::of(&cx.view, &[&kin.pair.0, &kin.pair.1]);
         let scale = scale.min((width - 6.0).max(6.0) / line.width.max(1.0) as f32);
         let x = rect.center().x - line.width as f32 * scale / 2.0;
-        Stage { origin: pos2(x, rect.top() + 29.0), scale }.draw(ui.painter(), cx.ink, &line, |_| look.ink);
+        let stage = Stage { origin: pos2(x, rect.top() + 29.0), scale };
+        cell::line(ui.painter(), look, &cx.view, cx.ink, &line, stage, look.ink);
         say(ui, pos2(rect.center().x, rect.bottom() - 8.0), Align2::CENTER_CENTER, &text, font(size::CAPTION), look.quiet);
         if response.clicked() {
             picked = Some(kin.pair.clone());

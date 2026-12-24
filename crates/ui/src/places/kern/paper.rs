@@ -13,6 +13,7 @@ use super::words;
 use super::{Change, How, Kern, KernWords, Mode, fill, show, signed, value};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, lay, press, press_on, say};
+use crate::places::shared::cell;
 use crate::places::shared::line::{Line, Side, Stage};
 use crate::places::shared::order::Kind;
 use crate::places::shared::store::View;
@@ -333,7 +334,8 @@ impl Kern {
                     let line = Line::of(&cx.view, &[&kin.pair.0, &kin.pair.1]);
                     let x = rect.center().x - line.width as f32 * scale / 2.0;
                     let ink = if kin.touch { look.bad } else { look.ink };
-                    Stage { origin: pos2(x, rect.top() + 48.0), scale }.draw(ui.painter(), cx.ink, &line, |_| ink);
+                    let stage = Stage { origin: pos2(x, rect.top() + 48.0), scale };
+                    cell::line(ui.painter(), look, &cx.view, cx.ink, &line, stage, ink);
                     if kin.own {
                         let foot = pos2(rect.center().x, rect.bottom() - gap::S);
                         say(ui, foot, Align2::CENTER_CENTER, &signed(kin.value.round()), font(size::CAPTION), look.quiet);

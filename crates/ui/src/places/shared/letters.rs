@@ -11,6 +11,7 @@ use craft::ui::runtime::env::Env;
 use egui::{Align2, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::ColorLabel;
 
+use super::cell::{self, Cell};
 use super::ink::Ink;
 use super::order::{Kind, Order};
 use super::store::View;
@@ -100,7 +101,7 @@ const SIDE: f32 = 10.0;
 /// Most letters a search shows.
 const FOUND: usize = 500;
 
-struct Cell {
+struct Place {
     /// The place in the order.
     entry: usize,
     x: f32,
@@ -109,7 +110,7 @@ struct Cell {
 
 enum Row {
     Head { y: f32, title: String, count: usize },
-    Letters { y: f32, cells: Vec<Cell> },
+    Letters { y: f32, cells: Vec<Place> },
 }
 
 impl Row {
@@ -246,7 +247,7 @@ impl Letters {
         for (title, list) in self.shown(view, words) {
             self.rows.push(Row::Head { y, title, count: list.len() });
             y += HEAD;
-            let mut cells: Vec<Cell> = Vec::new();
+            let mut cells: Vec<Place> = Vec::new();
             let mut x = 0.0;
             for entry in list {
                 // A wide letter takes the room of two.
@@ -256,7 +257,7 @@ impl Letters {
                     y += step;
                     x = 0.0;
                 }
-                cells.push(Cell { entry, x: SIDE + x, width: wide });
+                cells.push(Place { entry, x: SIDE + x, width: wide });
                 x += wide;
             }
             if !cells.is_empty() {
@@ -305,18 +306,18 @@ impl Letters {
                         say(ui, pos2(head.right() + gap::S, at.y), Align2::LEFT_CENTER, &count.to_string(), font(size::SMALL), look.quiet);
                     }
                     Row::Letters { y, cells } => {
-                        for cell in cells {
-                            let Some(entry) = order.entries.get(cell.entry) else { continue };
-                            let rect = Rect::from_min_size(origin + vec2(cell.x, *y), vec2(cell.width, step));
+                        for place in cells {
+                            let Some(entry) = order.entries.get(place.entry) else { continue };
+                            let rect = Rect::from_min_size(origin + vec2(place.x, *y), vec2(place.width, step));
                             let on = entry.name == *held;
-                            let response = ui.interact(rect, ui.scope_id().with(cell.entry), Sense::click());
+                            let response = ui.interact(rect, ui.scope_id().with(place.entry), Sense::click());
                             response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &*entry.name));
                             if on || response.hovered() {
                                 ui.painter().rect_filled(rect.shrink2(vec2(1.0, 0.5)), look.radius_chip, if on { look.soft } else { look.hover });
                             }
-                            let letter = view.get(&entry.name);
-                            let wide = letter.width as f32 * scale;
-                            ink.letter(ui.painter(), &letter, pos2(rect.center().x - wide / 2.0, rect.top() + LETTER * 0.7), scale, look.ink);
+                            let room = Rect::from_min_size(rect.min, vec2(rect.width(), LETTER)).shrink(2.0);
+                            let at = Cell { room, base: rect.top() + LETTER * 0.7, scale };
+                            cell::letter(ui.painter(), look, view, ink, &entry.name, at, look.ink);
                             let mark = view.doc.font.glyph(&entry.name).and_then(|g| mark_of(g.info.color.as_ref())).and_then(|m| look.marks.get(m));
                             if let Some(caption) = caption {
                                 let words = caption(view, &entry.name);

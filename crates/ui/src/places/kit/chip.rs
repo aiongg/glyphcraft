@@ -5,6 +5,7 @@ use egui::{Align2, Rect, Response, Ui, pos2, vec2};
 use super::icon::{self, Icon};
 use super::press_on;
 use super::text::say;
+use crate::places::shared::cell::{self, Cell};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, bold, font, size};
@@ -36,10 +37,9 @@ const CORNER: f32 = 12.0;
 /// Draws a chip with its letter `letter` points to the em.
 pub fn chip(ui: &mut Ui, view: &View, ink: &Ink, chip: &Chip, letter: f32) -> Response {
     let look = Look::of(ui);
-    let drawn = view.get(&chip.name);
     // The mockup draws a letter of 34 on a body of 2280 units for an em of 2000.
     let scale = letter / (view.em() as f32 * 1.14);
-    let wide = drawn.width as f32 * scale;
+    let wide = cell::width(ui.painter(), look, view, &chip.name, letter, scale);
     let cap = if chip.under.is_empty() { 0.0 } else { 15.0 };
     let under = super::lay(ui.painter(), &chip.under, font(size::CAPTION), look.quiet).size().x;
     let rect = ui.allocate_space(vec2((wide + 10.0).max(28.0).max(under + 6.0), letter + cap + 2.0)).1;
@@ -58,7 +58,8 @@ pub fn chip(ui: &mut Ui, view: &View, ink: &Ink, chip: &Chip, letter: f32) -> Re
         (false, false) => look.ink,
     };
     let inside = ui.painter().with_clip_rect(ui.clip_rect().intersect(Rect::from_min_max(pos2(rect.min.x, rect.min.y - OVER), rect.max)));
-    ink.letter(&inside, &drawn, pos2(rect.center().x - wide / 2.0, rect.top() + letter * 0.72), scale, colour);
+    let room = Rect::from_min_size(rect.min, vec2(rect.width(), letter + 2.0)).shrink2(vec2(2.0, 0.0));
+    cell::letter(&inside, look, view, ink, &chip.name, Cell { room, base: rect.top() + letter * 0.72, scale }, colour);
     if chip.broken {
         let at = Rect::from_center_size(pos2(rect.right() - 4.0, rect.top() + 5.0), egui::Vec2::splat(CORNER));
         icon::paint(ui.painter(), at, Icon::Unchain, CORNER, look.warn);
