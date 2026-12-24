@@ -463,7 +463,7 @@ fn shapes_of_one_height_overlap_without_a_crossing() {
 #[test]
 fn a_layer_with_too_many_paths_says_that_nesting_was_not_tested() {
     let many = (0..1_001).map(|i| f64::from(i) * 20.0).map(|x| rect(x, 0.0, x + 10.0, 10.0)).collect();
-    let r = run(&o(many), "check.outlines.overlap");
+    let r = run(&o(many), "check.outlines.pathDirection");
     assert_eq!((r.findings.len(), r.skipped.len()), (0, 1));
 }
 
