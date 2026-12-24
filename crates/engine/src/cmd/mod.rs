@@ -151,6 +151,7 @@ mod loss_report;
 mod master_refs;
 mod master_set;
 pub mod masters;
+mod match_causes;
 mod match_masters;
 mod measure;
 mod measure_line;
