@@ -1,0 +1,98 @@
+# The rules of the feature code as data (docs/spec/12-feature-code.md § 14). Our own design: no reference app documents it.
+
+[[behavior]]
+id = "featureRules.read"
+area = "features"
+milestone = "M8"
+summary = "The rules of the feature code can be read as data: what each does (one letter for another, one for several, several for one, a choice, none, only beside certain letters, not beside them, moving or spacing), its letters with their classes and glyphs, its feature, lookup, language, flags and condition, its place in the stored code, and who made it. A statement that is no known rule is given as text."
+ref = "docs/spec/12-feature-code.md"
+status = "inferred"
+
+[[behavior]]
+id = "featureRules.ids"
+area = "features"
+milestone = "M8"
+summary = "A rule keeps its id while anything else in the code changes, the order of the rules included, and gets another one when the rule itself changes."
+ref = "docs/spec/12-feature-code.md"
+status = "inferred"
+
+[[behavior]]
+id = "featureRules.write"
+area = "features"
+milestone = "M8"
+summary = "Adding, changing, moving or taking out a rule leaves every other byte of the feature code as it is, comments and white space included. New rules stand between comments that name their maker, in the feature and language they are for, those beside certain letters before the general ones and longer ones before shorter ones."
+ref = "docs/spec/12-feature-code.md"
+status = "inferred"
+
+[[behavior]]
+id = "featureRules.checked"
+area = "features"
+milestone = "M8"
+summary = "An edited rule is compiled with the whole code before the font takes it. When it does not compile, nothing changes and the message names the rule; where the code had errors before, only an error in the rule itself counts. A rule in generated code is refused, with the way to take that feature over by hand."
+ref = "docs/spec/12-feature-code.md"
+status = "inferred"
+
+[[command]]
+id = "font.features.rules"
+label = "List Feature Rules"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{kind?: 'prefix'|'feature', name?: string, index?: integer, feature?: string, glyph?: string, kinds?: string[], ids?: string[], from?: integer, limit?: integer, glyphs?: integer}"
+area = "features"
+milestone = "M8"
+summary = "Lists the rules of the stored feature code, of one entry, one feature or one glyph, a page at a time, each with its id, kind, letters, results, amounts, place and maker."
+ref = "docs/spec/12-feature-code.md"
+status = "inferred"
+
+[[command]]
+id = "font.features.addRule"
+label = "Add Feature Rule"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{feature|above|below: string, input: letter[], results?: letter[], choice?: bool, before?: letter[], after?: letter[], exception?: bool, script?: string, language?: string, maker?: string, takeOver?: bool}"
+area = "features"
+milestone = "M8"
+summary = "Writes a substitution rule into a feature, making the feature when the font has none, at the place where it works or beside a rule that is named."
+ref = "docs/spec/12-feature-code.md"
+status = "inferred"
+
+[[command]]
+id = "font.features.setRule"
+label = "Change Feature Rule"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{id: string, before?: letter[], input?: letter[], after?: letter[], results?: letter[], choice?: bool, takeOver?: bool}"
+area = "features"
+milestone = "M8"
+summary = "Changes the letters or the results of one substitution rule and keeps the text of the parts that are not given."
+ref = "docs/spec/12-feature-code.md"
+status = "inferred"
+
+[[command]]
+id = "font.features.moveRule"
+label = "Move Feature Rule"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{id: string, above|below: string, takeOver?: bool}"
+area = "features"
+milestone = "M8"
+summary = "Puts a rule above or below another one of the same lookup, language, flags and condition."
+ref = "docs/spec/12-feature-code.md"
+status = "inferred"
+
+[[command]]
+id = "font.features.removeRules"
+label = "Remove Feature Rules"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{ids: string[], takeOver?: bool}"
+area = "features"
+milestone = "M8"
+summary = "Takes rules out of the code in one step, with the comments that name their maker when no rule is left between them."
+ref = "docs/spec/12-feature-code.md"
+status = "inferred"
