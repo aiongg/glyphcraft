@@ -134,6 +134,7 @@ are the one exception, decided by the owner; keep it.
 
 - **Only one Draw can be live.** Canvas, tools and text line read one `ViewState`. A second one needs camera, edited
   glyph, selection, tool and gesture in one value per slot.
+  Beside Draw, another place has that `ViewState` only while its commands run (`frame::take_old_window`).
 - **Draw edits drawings.** At a weight between two it goes to the drawing that weight takes most from, and says so.
 - **A second place beside the first** and arrangements kept under a name exist as data (`frame/arrange.rs`,
   `places.go {second}`, `places.arrange`), without controls in the window.

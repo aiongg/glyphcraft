@@ -489,11 +489,13 @@ impl GlyphCraftApp {
         for error in &failed {
             self.control.events.error(error);
         }
+        let taken = crate::places::frame::take_old_window(self);
         for msg in std::mem::take(&mut self.sent) {
             if let Err(error) = self.apply_msg(msg) {
                 failed.push(error);
             }
         }
+        crate::places::frame::give_back(self, taken);
         if let Some(last) = failed.pop() {
             self.status_failed = true;
             self.status = last;

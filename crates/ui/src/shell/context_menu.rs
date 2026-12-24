@@ -199,6 +199,7 @@ fn take_paste(ui: &Ui, app: &mut GlyphCraftApp) {
         (Some(text), _) => {
             app.clipboard.request = None;
             app.clipboard.asked = None;
+            crate::places::frame::outside_command(app);
             clipboard::paste(app, &text, kind);
         }
         (None, None) => {
