@@ -1473,6 +1473,14 @@ pub(super) fn source_includes(options: &mut Options, path: Option<&std::path::Pa
     options.include_check = crate::file_access::include_check();
 }
 
+/// The options for a compile in memory of the source at `path`, where the fonts themselves are not wanted: the
+/// defaults, with its includes.
+pub(super) fn source_options(path: Option<&std::path::Path>) -> Options {
+    let mut options = Options::default();
+    source_includes(&mut options, path);
+    options
+}
+
 /// What a request selects besides its static jobs and their [`Request`].
 pub(super) struct Selection {
     pub formats: super::compile_select::Formats,

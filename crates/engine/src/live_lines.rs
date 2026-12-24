@@ -37,9 +37,9 @@ pub type Made = std::result::Result<Arc<PreviewShaper>, String>;
 /// A build with its shapers.
 struct Base {
     live: LiveBase,
+    /// It also finds the glyphs of a line. A font without `GPOS` would find others: without a `mark` feature a shaper
+    /// puts a Hebrew letter and its point together (U+FB2A for shin and its dot) where the font has that glyph.
     full: Arc<PreviewShaper>,
-    /// Without `GPOS`: it finds the glyphs of a line.
-    finder: Arc<PreviewShaper>,
 }
 
 struct KeptBase {
@@ -109,7 +109,7 @@ enum Found {
 }
 
 /// The shaper of the active document at `place` for lines that show the glyphs `shown` finds with the shaper it is given,
-/// which knows every glyph and substitution but no positions.
+/// which knows every glyph and substitution; the positions it gives are those of an earlier state of the font.
 pub fn shaper(s: &mut Session, place: &Place, shown: &mut dyn FnMut(&PreviewShaper) -> Vec<u16>) -> Result<Made> {
     for _ in 0..MAX_BUILDS {
         match shaper_now(s, place, shown)? {
@@ -168,7 +168,7 @@ impl Wanted {
 
 impl Base {
     fn of(live: LiveBase) -> std::result::Result<Base, String> {
-        Ok(Base { full: shaper_of(live.full())?, finder: shaper_of(live.gsub_only())?, live })
+        Ok(Base { full: shaper_of(live.full())?, live })
     }
 }
 
@@ -218,7 +218,7 @@ fn find(s: &mut Session, now: &Now, place: &LivePlace, shown: &mut dyn FnMut(&Pr
         if at == *place && base.live.is_of(&now.font) {
             return Ok(Found::Made(keep(s, of, at, None, Ok(Arc::clone(&base.full)))));
         }
-        let asked: BTreeSet<u16> = shown(&base.finder).into_iter().collect();
+        let asked: BTreeSet<u16> = shown(&base.full).into_iter().collect();
         let held = |l: &&Live| l.gids.as_ref().is_some_and(|gids| asked.is_subset(gids));
         if let Some(live) = kept(s, now, place).find(held) {
             return Ok(Found::Made(live.made.clone()));

@@ -283,6 +283,40 @@ fn handles_anchors_guides_and_components_move_with_the_selection() {
     assert_eq!(font(&s), before);
 }
 
+/// With all of a letter chosen its anchors go along; with a part of it chosen they stay, and a locked one always does.
+#[test]
+fn anchors_go_along_with_a_whole_letter() {
+    let start = || {
+        let mut s = Session::with_document();
+        run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(0.0, 0.0, 100.0, 100.0)}));
+        run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(200.0, 0.0, 300.0, 100.0)}));
+        s.edit("anchors", |font| {
+            let mut fixed = Anchor::new("bottom", 50.0, 700.0);
+            fixed.info.locked = true;
+            font.glyph_mut("A")?.layers[0].anchors = vec![Anchor::new("top", 50.0, 700.0), fixed];
+            Ok(())
+        })
+        .unwrap();
+        s
+    };
+    let every: Vec<[usize; 2]> = [0, 1].iter().flat_map(|s| (0..4).map(move |n| [*s, n])).collect();
+    let slant = |key: &str, list: Value| json!({"glyph": "A", key: list, "slant": 45, "origin": "baseline"});
+    for (params, x) in [
+        (slant("points", json!(every)), 750.0),
+        (slant("shapes", json!([0, 1])), 750.0),
+        (slant("shapes", json!([0])), 50.0),
+        (slant("anchors", json!(["top"])), 750.0),
+    ] {
+        let mut s = start();
+        run(&mut s, "path.transformations", params.clone());
+        assert_eq!((anchor(&mut s, "A", "top"), anchor(&mut s, "A", "bottom")), ((x, 700.0), (50.0, 700.0)), "{params}");
+    }
+    // The box is that of what was chosen: its left bottom corner stays where it is.
+    let mut s = start();
+    run(&mut s, "transform.scale", json!({"glyph": "A", "shapes": [0, 1], "x": 50, "origin": {"mode": "box", "boxPoint": "bottomLeft"}}));
+    assert_eq!((nodes(&mut s, "A")[1][1], anchor(&mut s, "A", "top")), ((150.0, 0.0), (25.0, 350.0)));
+}
+
 /// `A`: shape 0 is rect(0, 0, 100, 100), shape 1 rect(200, 50, 250, 300); the background holds
 /// rect(10, 10, 90, 90).
 fn two_rects() -> Session {

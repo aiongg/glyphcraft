@@ -373,6 +373,55 @@ fn marks_a_language_system_goes_without_say_why_they_are_loose() {
     }
 }
 
+/// Without a `mark` feature a shaper puts a Hebrew letter and its point together where the font has a glyph for both.
+/// After an edit the letter and the point still stand apart, the marks on their letters and the pair beside a point
+/// kerned.
+#[test]
+fn hebrew_points_stay_on_their_letters_after_an_edit() {
+    type Letter = (&'static str, char, f64, &'static [(&'static str, f64, f64)]);
+    let letters: [Letter; 8] = [
+        ("shin-hb", '\u{5e9}', 700.0, &[("right", 600.0, 540.0), ("bottom", 340.0, 0.0)]),
+        ("lamed-hb", '\u{5dc}', 510.0, &[]),
+        ("vav-hb", '\u{5d5}', 260.0, &[("top", 130.0, 540.0)]),
+        ("shindot-hb", '\u{5c1}', 0.0, &[("_right", 84.0, 540.0)]),
+        ("qamats-hb", '\u{5b8}', 0.0, &[("_bottom", 139.0, 0.0)]),
+        ("holam-hb", '\u{5b9}', 0.0, &[("_top", 90.0, 540.0)]),
+        ("shinshindot-hb", '\u{fb2a}', 700.0, &[]),
+        ("vavholam-hb", '\u{fb4b}', 260.0, &[]),
+    ];
+    let mut f = font();
+    for (name, c, width, anchors) in letters {
+        f.glyphs.push(glyph(name, Some(c), width, anchors));
+    }
+    let code = "languagesystem DFLT dflt;\nlanguagesystem hebr dflt;".into();
+    Arc::make_mut(&mut f.features).prefixes.push(Snippet { name: "Languagesystems".into(), code, ..Snippet::default() });
+    let set = |f: &mut Font, value: f64| {
+        for master in MASTERS {
+            Arc::make_mut(&mut f.kerning).rtl.set(master, "lamed-hb", "vav-hb", value);
+        }
+    };
+    set(&mut f, -20.0);
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    let place = Place::Master("thin".into());
+    let word = [LineText::Text("\u{5e9}\u{5c1}\u{5b8}\u{5dc}\u{5d5}\u{5b9}".into())];
+    let line = |s: &mut Session| lines(s, &LinesAsk::new(word.to_vec(), place.clone())).unwrap().lines;
+    let before = line(&mut s);
+    assert_eq!(before[0].glyphs.iter().filter(|g| g.on.is_some()).count(), 3, "{before:?}");
+    s.edit("a kerning value", |f| {
+        set(f, -80.0);
+        Ok(())
+    })
+    .unwrap();
+    let after = line(&mut s);
+    assert_eq!(builds(&s), 1, "the kept build is followed");
+    assert_eq!(places_of(&after), places_of(&from_a_full_build(&s, &place, &word)));
+    assert_eq!(before[0].length - after[0].length, 60.0, "the gap is narrower by the change");
+    // Each mark stands where it stood on its letter.
+    let held = |l: &[StringLine]| l[0].glyphs.iter().filter_map(|g| g.on.as_ref().map(|on| (g.item, on.offset))).collect::<Vec<_>>();
+    assert_eq!(held(&after), held(&before));
+}
+
 /// `U+200D` joins the letters beside it in a font without a glyph for it, in `text` as in `lines`.
 #[test]
 fn a_joiner_the_font_lacks_draws_nothing() {
