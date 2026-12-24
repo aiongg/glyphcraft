@@ -771,7 +771,8 @@ pub fn empty(ui: &mut Ui, words: &str) {
     let line = over_margins(ui, line).shrink2(vec2(part::SIDE, 0.0));
     let laid = ui.painter().layout(words.to_string(), font(part::TEXT), look.quiet, line.width());
     let high = laid.size().y.max(part::row());
-    ui.allocate_space(vec2(ui.available_width(), high));
+    let response = ui.allocate_response(vec2(ui.available_width(), high), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, words));
     let rect = Rect::from_min_size(line.min, vec2(line.width(), high));
     ui.painter().galley(Align2::LEFT_CENTER.anchor_size(rect.left_center(), laid.size()).min, laid, look.quiet);
 }
