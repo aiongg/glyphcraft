@@ -336,7 +336,10 @@ pub fn plan_between_masters(font: &Font, instance: &str, switches: &Switches) ->
     if bitmaps {
         plan.problems.push(warning(
             None,
-            format!("instance `{instance}` is interpolated from the masters; its iColor and svg layers are those of master `{}`", origin.name),
+            format!(
+                "instance `{instance}` is interpolated from the masters; its iColor and svg layers are those of master `{}`",
+                font.master_label(origin)
+            ),
         ));
     }
     plan
@@ -470,7 +473,8 @@ fn layered_masters(font: &Font, problems: &mut Vec<Problem>) -> Vec<(String, Rgb
         let Some(value) = m.params.get(MASTER_COLOR) else { continue };
         match master_color(value) {
             Some(color) => out.push((m.id.clone(), color)),
-            None => problems.push(warning(None, format!("the {MASTER_COLOR} of master `{}` is not a color; the master is left out", m.name))),
+            None => problems
+                .push(warning(None, format!("the {MASTER_COLOR} of master `{}` is not a color; the master is left out", font.master_label(m)))),
         }
     }
     out

@@ -8,7 +8,7 @@ use glyphcraft_engine::selection_targets::takes_param;
 use glyphcraft_model::Shape;
 use serde_json::{Value, json};
 
-use super::{Follows, follows};
+use super::{BATCH, Follows, follows};
 use crate::places::testing::{go, masters, started};
 use crate::testing::TestApp;
 
@@ -49,8 +49,10 @@ fn every_control_and_dialog_follows_the_switch_or_says_that_it_does_not() {
     ids.extend(crate::dialogs::commands_with_dialogs());
     // The parameter and not the word, which the text about a command of the whole font has too.
     let names_layers = |spec| ["layer?:", "layer:", "layers?:", "layers:"].iter().any(|param| takes_param(spec, param));
+    // A batch goes to the other weights step by step.
     let drawing = |id: &&str| {
-        find_command(id).is_some_and(|spec| spec.journal && names_layers(spec))
+        *id != BATCH
+            && find_command(id).is_some_and(|spec| spec.journal && names_layers(spec))
             && !NO_DRAWING.iter().any(|area| id.starts_with(area))
             && !NO_DRAWING_COMMANDS.contains(id)
     };

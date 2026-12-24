@@ -370,7 +370,7 @@ pub fn variation(font: &Font, colr: &ColrPlan, origin: &str, others: &[(String, 
             .map(|((m, _), mp)| {
                 let p = mp.paint(source, &mut Vec::new()).ok().flatten().filter(|p| same_structure(&cg.paint, p));
                 if p.is_none() {
-                    missing.push(font.master(m).map_or_else(|_| m.clone(), |master| master.name.clone()));
+                    missing.push(font.master(m).map_or_else(|_| m.clone(), |master| font.master_label(master).to_string()));
                 }
                 p
             })

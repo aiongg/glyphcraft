@@ -241,14 +241,14 @@ impl HintSettings {
         }
         let zones: Vec<PsZone> = zones.iter().map(|z| PsZone { position: z.pos, size: z.size }).collect();
         if zones.iter().any(|z| !z.position.is_finite() || !z.size.is_finite()) {
-            return Err(HintingError::BadNumber { what: format!("an alignment zone of master `{}`", m.name) });
+            return Err(HintingError::BadNumber { what: format!("an alignment zone of master `{}`", font.master_label(m)) });
         }
         if font.stems.len() > MAX_SOURCE_STEMS {
             return Err(HintingError::LimitExceeded { what: "stem definitions", limit: MAX_SOURCE_STEMS });
         }
         let (stems_h, stems_v) = (font.stem_widths(m, true), font.stem_widths(m, false));
         if stems_h.iter().chain(&stems_v).any(|v| !v.is_finite()) {
-            return Err(HintingError::BadNumber { what: format!("a stem of master `{}`", m.name) });
+            return Err(HintingError::BadNumber { what: format!("a stem of master `{}`", font.master_label(m)) });
         }
         let family_zones = match scope.get(FAMILY_ALIGNMENT_ZONES) {
             Some(v) => read_ps_zones(v).ok_or_else(|| bad_param(FAMILY_ALIGNMENT_ZONES, "it is not a list of zones"))?,

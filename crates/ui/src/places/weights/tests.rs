@@ -258,7 +258,19 @@ fn a_letter_drawn_in_one_weight_is_copied_to_the_held_one() {
     }
 }
 
-/// Drawn in Regular and Black, Bold is blended from both, and there is nothing to say.
+/// Who holds the only drawing sees another weight change, so the window names it.
+#[test]
+fn a_weight_that_is_filled_from_the_held_one_is_named() {
+    let mut t = drawn_in(&[0], 0);
+    click(&mut t, "Begin again from the other weights");
+    let words = said(&mut t).to_string();
+    assert!(words.contains("Copied from Regular: draw Bold now."), "{words}");
+    click(&mut t, "Begin again from the other weights");
+    let words = said(&mut t).to_string();
+    assert!(words.contains("Black is made from the other weights now."), "{words}");
+}
+
+/// Drawn in Regular and Black, Bold is blended from both.
 #[test]
 fn a_letter_drawn_in_two_weights_is_blended_in_the_third() {
     let mut t = drawn_in(&[0, 2], 1);
@@ -266,7 +278,7 @@ fn a_letter_drawn_in_two_weights_is_blended_in_the_third() {
     click(&mut t, "Begin again from the other weights");
     assert_eq!(boxes(&t, "o").len(), 3);
     assert_eq!(steps(&t), before + 1);
-    assert!(!said(&mut t).to_string().contains("Copied"));
+    assert!(said(&mut t).to_string().contains("Bold is made from the other weights now."), "{}", said(&mut t));
 }
 
 /// Nothing in any weight is no fault, as with a space.

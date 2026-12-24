@@ -94,6 +94,9 @@ fn a_mark_stands_as_high_as_it_was_drawn() {
             ((0.0, 700.0, 80.0, 780.0), (260.0, 700.0, 340.0, 780.0), (260.0, 500.0, 340.0, 580.0)),
             // Over the small letters, reaching above the capitals.
             ((0.0, 560.0, 80.0, 840.0), (260.0, 760.0, 340.0, 1040.0), (260.0, 560.0, 340.0, 840.0)),
+            // On the baseline, and across it.
+            ((0.0, 0.0, 80.0, 80.0), (260.0, 700.0, 340.0, 780.0), (260.0, 500.0, 340.0, 580.0)),
+            ((0.0, -40.0, 80.0, 40.0), (260.0, 700.0, 340.0, 780.0), (260.0, 500.0, 340.0, 580.0)),
         ] {
             let mut font = font(&[("A", Some(A), &[]), ("o", Some(O), &[]), (mark, Some(drawn), &[])]);
             assert_eq!(build(&mut font, "one", &["A", mark]), strings(&[mark, "A"]), "{mark} {drawn:?}");

@@ -449,7 +449,8 @@ fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict:
     if declared.is_some() {
         notes.push(format!(
             "no master differs from the origin `{}` on some axis alone, so instance `{label}` is interpolated from `{}`",
-            origin.name, anchor.name
+            font.master_label(origin),
+            anchor.label
         ));
     }
     let manual: Option<HashMap<&str, f64>> = (inst.manual_interpolation && !inst.interpolation.is_empty())
@@ -1555,14 +1556,14 @@ fn interpolate_master(
             .filter(|(_, w)| *w != 0.0)
             .filter_map(|(id, _)| get(id))
             .filter(|m| m.zones.len() != zone_count)
-            .map(|m| format!("`{}` has {}", m.name, m.zones.len()))
+            .map(|m| format!("`{}` has {}", font.master_label(m), m.zones.len()))
             .collect();
         if !differing.is_empty() {
             notes.push(format!(
                 "the masters' alignment zones differ in number (`{}` has {zone_count}, {}), so the instance keeps the zones of `{}`",
-                origin.name,
+                font.master_label(origin),
                 differing.join(", "),
-                origin.name
+                font.master_label(origin)
             ));
         }
     }
@@ -1578,7 +1579,7 @@ fn interpolate_master(
     }
     out.params = interpolate_params(&origin.params, &weights.x, |id| get(id).map(|m| &m.params));
     out.params.remove(STYLE_FLAGS);
-    interpolate_family_zones(&mut out.params, origin, &weights.y, get, notes);
+    interpolate_family_zones(font, &mut out.params, origin, &weights.y, get, notes);
     interpolate_hint_lists(font, &mut out.params, origin, weights, get, notes);
     // The masters' Axis Location parameters map design to user coordinates; the one master left
     // carries the instance's user location, read through the whole font's map (its own where the
@@ -1651,6 +1652,7 @@ fn plist_number(v: f64) -> Option<Number> {
 /// it is written in. When a weighted master states a different number of zones, or none, the
 /// origin master's stay, with a note naming the masters.
 fn interpolate_family_zones<'a>(
+    font: &Font,
     params: &mut Params,
     origin: &Master,
     weights: &[(String, f64)],
@@ -1664,17 +1666,17 @@ fn interpolate_family_zones<'a>(
         let Some(m) = get(id) else { return };
         match family_zones(m) {
             Some(list) if list.len() == own.len() => lists.push((list, *w)),
-            Some(list) => differing.push(format!("`{}` has {}", m.name, list.len())),
-            None => differing.push(format!("`{}` has none that can be read", m.name)),
+            Some(list) => differing.push(format!("`{}` has {}", font.master_label(m), list.len())),
+            None => differing.push(format!("`{}` has none that can be read", font.master_label(m))),
         }
     }
     if !differing.is_empty() {
         notes.push(format!(
             "the masters' Family Alignment Zones differ (`{}` has {}, {}), so the instance keeps those of `{}`",
-            origin.name,
+            font.master_label(origin),
             own.len(),
             differing.join(", "),
-            origin.name
+            font.master_label(origin)
         ));
         return;
     }
@@ -1774,12 +1776,13 @@ fn interpolate_hint_lists<'a>(
             }
             if wanted.is_none() {
                 let (own, stated) = hint_list_of(font, origin, name);
-                let counts: Vec<String> = used.iter().zip(&lists).map(|((m, _), (l, _))| format!("`{}` has {}", m.name, l.len())).collect();
+                let counts: Vec<String> =
+                    used.iter().zip(&lists).map(|((m, _), (l, _))| format!("`{}` has {}", font.master_label(m), l.len())).collect();
                 notes.push(format!(
                     "the masters' `{name}` lists cannot be interpolated ({}), so the instance has {} of `{}`",
                     counts.join(", "),
                     if stated { "the list" } else { "the alignment zones or stems" },
-                    origin.name
+                    font.master_label(origin)
                 ));
                 if stated {
                     wanted = own.into_iter().map(plist_number).collect();

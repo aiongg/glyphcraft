@@ -291,7 +291,7 @@ pub(crate) fn own_location(designspace: &Designspace, master: &MasterInfo, layer
         let inherited = master.location.0.get(i).copied().unwrap_or(axis.internal.default);
         let v = coords.get(axis.font_axis).copied().flatten().unwrap_or(inherited);
         if !v.is_finite() || v.abs() > MAX_COORDINATE {
-            return Err(InterpError::BadNumber { what: format!("the {} coordinate of a layer of `{}`", axis.tag, master.name) });
+            return Err(InterpError::BadNumber { what: format!("the {} coordinate of a layer of `{}`", axis.tag, master.label) });
         }
         out.push(v);
     }

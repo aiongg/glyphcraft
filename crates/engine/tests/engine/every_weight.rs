@@ -215,8 +215,10 @@ fn a_weight_that_cannot_follow_is_named() {
     }
 }
 
-/// The shapes of a drawing: whether each is closed, and its points with their types; for a part its place and its letter.
-fn shapes(layer: &Layer) -> Vec<(bool, Vec<(f64, f64, String)>)> {
+/// A shape of a drawing: whether it is closed, and its points with their types; for a part its place and its letter.
+type Drawn = (bool, Vec<(f64, f64, String)>);
+
+fn shapes(layer: &Layer) -> Vec<Drawn> {
     let one = |shape: &Shape| match shape {
         Shape::Path(p) => (p.closed, p.nodes.iter().map(|n| (n.x, n.y, format!("{:?}", n.kind))).collect()),
         Shape::Component(c) => {

@@ -60,8 +60,8 @@ pub(crate) fn set_own(master: &mut Master, features: &Features, own: &str) {
 }
 
 /// The warning for a master whose own file is [`MasterCode::Outdated`].
-pub fn outdated_warning(master: &Master) -> String {
-    format!("feature code: it has changed since the designspace was read, so the features.fea of master `{}` is not used", master.name)
+pub fn outdated_warning(font: &Font, master: &Master) -> String {
+    format!("feature code: it has changed since the designspace was read, so the features.fea of master `{}` is not used", font.master_label(master))
 }
 
 /// A feature file as the model's feature data: the text kept as written.
@@ -254,7 +254,7 @@ pub fn merge(font: &Font, layout: &VarLayout) -> Merged {
         let own = match master_code(font, master) {
             MasterCode::Own(code) => Some(code),
             MasterCode::Outdated => {
-                merged.warnings.push(outdated_warning(master));
+                merged.warnings.push(outdated_warning(font, master));
                 None
             }
             MasterCode::Shared => None,
@@ -296,7 +296,7 @@ pub fn merge(font: &Font, layout: &VarLayout) -> Merged {
                 refused = true;
                 merged.warnings.push(format!(
                     "feature code: the features.fea of master `{}` differs from the default source's at line {line} in more than the numbers of value records, anchors and carets, so the variable font uses the default source's code",
-                    master.name
+                    font.master_label(master)
                 ));
             }
         }
