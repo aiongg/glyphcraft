@@ -136,6 +136,12 @@ pub trait Place {
         let _ = (ui, cx);
     }
 
+    /// The least width of a right pane that is one panel: it has the whole height, scrolls by itself and can have a bottom
+    /// row ([`kit::panel::body_and_foot`]). `None` for a pane the window scrolls.
+    fn right_panel(&self) -> Option<f32> {
+        None
+    }
+
     /// Shows the panel `id` of the window's dock, for the place that has one ([`edit::frame`]).
     fn panel(&mut self, id: &str, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let _ = (id, ui, cx);

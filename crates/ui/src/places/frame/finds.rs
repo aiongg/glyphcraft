@@ -23,7 +23,7 @@ use crate::places::edit::frame::panels::{PANELS, Stands};
 use crate::places::edit::styles::StylesWords;
 use crate::places::edit::tool::TOOLS;
 use crate::places::weights::WeightsWords;
-use crate::places::{edit, info, release, start, weights};
+use crate::places::{edit, info, start, weights};
 use crate::shell::commands::MODULES;
 use crate::shell::dock::PanelWords;
 
@@ -220,11 +220,6 @@ pub fn all(ui: &Ui, places: &Places, app: &GlyphCraftApp) -> Vec<Thing> {
     let letter = Env::of(ui).words::<WeightsWords>();
     let goal = Goal::Place(weights::DEF.id, json!({ "view": "letter" }));
     out.push(Thing::new(letter.letter.as_str(), title, goal).known_as("weights.letter").unless(no_font.clone()));
-    let title = (release::DEF.title)(ui);
-    for (page, name) in release::pages(ui) {
-        let goal = Goal::Place(release::DEF.id, json!({ "page": page }));
-        out.push(Thing::new(name, title.clone(), goal).near(&title).unless(no_font.clone()));
-    }
     commands(ui, app, &mut out);
     panels(ui, app, &words, no_font.as_ref(), &mut out);
     for button in TOOLS.iter().flat_map(|tool| tool.buttons) {

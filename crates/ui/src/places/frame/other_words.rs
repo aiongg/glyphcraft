@@ -16,7 +16,7 @@ const PLACES: &[(&str, &str)] = &[
     ("place.change", "batch, transform many, small caps, bold, slant, italic, scale, filters"),
     ("place.compare", "diff, merge, differences, versions, what changed"),
     ("place.proof", "specimen, test text, waterfall, print, proofing, text sample"),
-    ("place.release", "export, generate fonts, build, otf, ttf, webfont, woff, finish"),
+    ("place.release", "release, generate fonts, build, otf, ttf, webfont, woff, finish"),
 ];
 
 /// Tools of Edit, by the ids of their buttons after `tool.`.
