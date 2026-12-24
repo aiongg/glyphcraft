@@ -20,6 +20,8 @@ use egui::{Context, Id, Response, Ui};
 
 pub use craft::behavior::EditCommand;
 
+use crate::ui::runtime::shown::Shown;
+
 /// Most commands queued for one collection; a flood past it is dropped.
 const MAX_QUEUED: usize = 16;
 
@@ -30,8 +32,8 @@ pub struct EditClaim {
     pub id: Id,
     /// The commands it takes.
     pub edits: Vec<EditCommand>,
-    /// The pass it was made in.
-    pass: u64,
+    /// Where and when it was made.
+    shown: Shown,
 }
 
 impl EditClaim {
@@ -61,16 +63,15 @@ pub fn claim_edits(ui: &Ui, response: &Response, edits: &[EditCommand]) {
     if !ctx.memory(|m| m.has_focus(response.id)) && !held() {
         return;
     }
-    let claim = EditClaim { id: response.id, edits: edits.to_vec(), pass: ctx.cumulative_pass_nr() };
+    let claim = EditClaim { id: response.id, edits: edits.to_vec(), shown: Shown::now(ctx) };
     ctx.data_mut(|d| d.insert_temp(claim_key(), claim));
 }
 
 /// The claim of the collection that holds the keyboard focus now: one made in this pass or the one before, by a
-/// collection that still has the focus.
+/// collection that still has the focus, in the window that has the keys.
 pub fn focused_claim(ctx: &Context) -> Option<EditClaim> {
     let claim = ctx.data(|d| d.get_temp::<EditClaim>(claim_key()))?;
-    let live = claim.pass.saturating_add(1) >= ctx.cumulative_pass_nr();
-    (live && ctx.memory(|m| m.has_focus(claim.id))).then_some(claim)
+    claim.shown.has_keys(ctx, |focused| focused == Some(claim.id)).then_some(claim)
 }
 
 /// Hands `command` to the focused collection when its claim takes it; `true` when it did, and the caller then runs
