@@ -6,7 +6,7 @@ use glyphcraft_model::{Node, NodeKind, Path, Shape};
 use serde_json::json;
 
 use crate::places::testing::{
-    chord, drag, drag_with_space, element, enter, go, hover, key, masters, pinch, rect, said, sides, started, steps, swipe,
+    chord, drag, drag_with_space, element, enter, go, hover, key, masters, pinch, rect, said, sides, started, steps, swipe, two_axes,
 };
 use crate::testing::TestApp;
 
@@ -360,4 +360,24 @@ fn a_click_in_a_word_that_was_moved_takes_the_letter_under_the_pointer() {
     assert_eq!((held(&mut t, x), held(&mut t, x + 40.0)), ("h".to_string(), "n".to_string()));
     chord(&mut t, "0");
     assert_eq!((held(&mut t, x), steps(&t)), ("n".to_string(), before));
+}
+
+/// A row of another width holds the drawing of that row, and the next place opens it.
+#[test]
+fn a_style_of_another_width_is_the_drawing_that_opens_from_its_row() {
+    let mut t = started();
+    t.app.session = two_axes();
+    t.frames(3);
+    go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 0, "view": "styles"}));
+    let held = |t: &TestApp| {
+        let places = t.app.places.as_ref().unwrap();
+        (places.first.place, places.doc.as_ref().unwrap().weights[places.first.focus.weight].drawn.clone())
+    };
+    click(&mut t, "Style Narrow Regular");
+    assert_eq!(held(&t), ("weights", Some("m03".into())));
+    key(&mut t, "D", json!({}));
+    t.frames(3);
+    assert_eq!(held(&t), ("draw", Some("m03".into())));
+    go(&mut t, json!({"place": "edit"}));
+    assert_eq!(held(&t), ("edit", Some("m03".into())));
 }

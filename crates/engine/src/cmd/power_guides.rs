@@ -314,8 +314,8 @@ fn single_guide(p: &Params) -> Result<(Targets, GuideRef)> {
     Ok((t, r))
 }
 
-/// A `nodes` list of `[shape, node]` pairs, repeats dropped.
-fn node_list(p: &Params, key: &str) -> Result<Option<Vec<(usize, usize)>>> {
+/// A list of `[shape, node]` pairs, repeats dropped.
+pub(super) fn node_list(p: &Params, key: &str) -> Result<Option<Vec<(usize, usize)>>> {
     let Some(list) = p.opt_array(key)? else { return Ok(None) };
     if list.len() > MAX_TARGETS {
         return Err(p.bad(format!("`{key}` holds {} entries; at most {MAX_TARGETS} are allowed", list.len())));
