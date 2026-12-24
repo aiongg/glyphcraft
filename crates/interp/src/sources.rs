@@ -44,6 +44,7 @@ use glyphcraft_model::{Font, Glyph, GlyphTable, Layer};
 
 use crate::designspace::{Designspace, Location, MasterInfo};
 use crate::instance::{InterpOptions, interpolate_layer_in};
+use crate::labels::layer_title;
 use crate::rules::RangeSet;
 use crate::{InterpError, MAX_AXES, MAX_COORDINATE, MAX_RANGE_SETS, MAX_SOURCES};
 
@@ -183,7 +184,7 @@ impl GlyphSources {
                 Source { layer_id: layer.id.clone(), master: m.id.clone(), location: own_location(designspace, m, layer)?, is_master: false },
             )?;
         }
-        check_distinct(glyph, &out.main)?;
+        check_distinct(font, g, &out.main)?;
 
         let mut boxes: Vec<Vec<(u64, u64)>> = Vec::new();
         let spans = if g.layers.iter().any(has_range) { design_spans(font) } else { Vec::new() };
@@ -232,7 +233,7 @@ impl GlyphSources {
                     push_limited(&mut set.sources, s.clone())?;
                 }
             }
-            check_distinct(glyph, &set.sources)?;
+            check_distinct(font, g, &set.sources)?;
         }
         Ok(out)
     }
@@ -290,7 +291,7 @@ pub(crate) fn own_location(designspace: &Designspace, master: &MasterInfo, layer
         let inherited = master.location.0.get(i).copied().unwrap_or(axis.internal.default);
         let v = coords.get(axis.font_axis).copied().flatten().unwrap_or(inherited);
         if !v.is_finite() || v.abs() > MAX_COORDINATE {
-            return Err(InterpError::BadNumber { what: format!("the {} coordinate of layer `{}`", axis.tag, layer.id) });
+            return Err(InterpError::BadNumber { what: format!("the {} coordinate of a layer of `{}`", axis.tag, master.name) });
         }
         out.push(v);
     }
@@ -323,12 +324,14 @@ pub(crate) fn range_box(designspace: &Designspace, ranges: &RangeSet) -> Vec<(u6
         .collect()
 }
 
-fn check_distinct(glyph: &str, sources: &[Source]) -> Result<(), InterpError> {
+fn check_distinct(font: &Font, glyph: &Glyph, sources: &[Source]) -> Result<(), InterpError> {
     let mut seen: HashSet<Vec<u64>> = HashSet::with_capacity(sources.len());
     for (i, s) in sources.iter().enumerate() {
         if !seen.insert(s.location.0.iter().map(|&v| bits(v)).collect()) {
-            let other = sources.iter().take(i).find(|o| o.location == s.location).map_or("another layer", |o| o.layer_id.as_str());
-            return Err(InterpError::BadMasterSetup(format!("layers `{other}` and `{}` of `{glyph}` are at the same location", s.layer_id)));
+            let title = |id: &str| glyph.layers.iter().find(|l| l.id == id).map_or_else(|| id.to_string(), |l| layer_title(font, l));
+            let other = sources.iter().take(i).find(|o| o.location == s.location).map_or_else(|| "another layer".into(), |o| title(&o.layer_id));
+            let message = format!("{other} and {} of `{}` are at the same location", title(&s.layer_id), glyph.name);
+            return Err(InterpError::BadMasterSetup(message));
         }
     }
     Ok(())
