@@ -63,10 +63,12 @@ fn a_line_with_the_pair_of_every_glyph_of_the_group() {
     assert_eq!(steps(&t), undo, "the font stays as it is");
 }
 
-/// Show Kerning Groups brings the tab with the groups in front.
+/// Show Kerning Groups opens the large view of the group of the glyph, with the list of the groups beside it.
 #[test]
 fn the_groups_open_from_the_pair() {
     let mut t = grouped();
     press(&mut t, "Show Kerning Groups");
-    assert!(found(&mut t, "Find a group").is_some());
+    t.frames(4);
+    assert!(found(&mut t, "Find group or glyph").is_some());
+    assert!(found(&mut t, "Group name").is_some() && found(&mut t, "Accented forms with base").is_some());
 }

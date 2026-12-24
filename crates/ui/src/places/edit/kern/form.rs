@@ -5,15 +5,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::behavior::kurbo::Rect as Area;
-use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Side as Stored};
 use serde_json::json;
 
-use super::super::frame::panels::PAIRS;
 use super::super::{Canvas, item};
-use super::panel::{Tab, draw_pair};
+use super::panel::draw_pair;
 use super::reach::with;
 use super::reading::reads;
 use super::sheet::letters_of;
@@ -129,9 +127,8 @@ impl Kern {
             match pressed.icon {
                 Some("line") => self.line_of_members(side, &t, canvas, cx, &words),
                 Some(_) => {
-                    self.finish(cx);
-                    self.tab = Tab::Groups;
-                    cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": PAIRS.id(), "show": true })));
+                    // At the gap the left glyph has its right side.
+                    self.show_groups(values::letter(&t.pair, side), side.other(), cx);
                 }
                 None => {}
             }
@@ -289,11 +286,17 @@ impl Kern {
 
     /// A new line with the held pair once for every glyph of the group at `side`, so that one sees the value at each.
     fn line_of_members(&mut self, side: Side, t: &Target, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        let names = letters_of(&t.view, &t.pair, side, Alone::default());
+        let pairs: Vec<Pair> = names.into_iter().take(SHOWN).map(|name| with(&t.pair, side, &name)).collect();
+        self.line_of_pairs(&t.view, &pairs, canvas, cx, words);
+    }
+
+    /// A new line with `pairs` one after the other, each as it is read.
+    pub(super) fn line_of_pairs(&mut self, view: &View, pairs: &[Pair], canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         self.finish(cx);
-        let doc = Rc::clone(&t.view.doc);
-        let pairs = letters_of(&t.view, &t.pair, side, Alone::default()).into_iter().take(SHOWN).map(|name| with(&t.pair, side, &name));
-        let [first, second] = sides(&t.view, &t.pair);
-        let items = pairs.flat_map(|pair| [item(&doc, values::letter(&pair, first)), item(&doc, values::letter(&pair, second))]).collect();
+        let doc = Rc::clone(&view.doc);
+        let read = |pair: &Pair| sides(view, pair).map(|side| item(&doc, values::letter(pair, side)));
+        let items = pairs.iter().take(SHOWN).flat_map(read).collect();
         canvas.keep(cx);
         let text = canvas.like(items, cx);
         let depth = super::super::depth(cx);

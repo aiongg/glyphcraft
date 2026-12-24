@@ -622,6 +622,7 @@ pub struct Strip<'a> {
     id: Id,
     names: &'a [Arc<str>],
     on: Option<&'a str>,
+    held: &'a [Arc<str>],
     wrap: bool,
     most: usize,
 }
@@ -631,13 +632,19 @@ const STRIP_MOST: usize = 200;
 
 impl<'a> Strip<'a> {
     pub fn new(id: impl Hash + std::fmt::Debug, names: &'a [Arc<str>]) -> Strip<'a> {
-        Strip { id: Id::unique(("panel.strip", id)), names, on: None, wrap: false, most: STRIP_MOST }
+        Strip { id: Id::unique(("panel.strip", id)), names, on: None, held: &[], wrap: false, most: STRIP_MOST }
     }
 
     /// The one that is selected.
     #[must_use]
     pub fn on(self, on: Option<&'a str>) -> Self {
         Strip { on, ..self }
+    }
+
+    /// The ones that are selected, where several can be.
+    #[must_use]
+    pub fn held(self, held: &'a [Arc<str>]) -> Self {
+        Strip { held, ..self }
     }
 
     /// It takes as many rows as it needs.
@@ -653,9 +660,18 @@ impl<'a> Strip<'a> {
     }
 
     pub fn show(self, ui: &mut Ui, view: &View, ink: &Ink) -> Option<StripPick> {
+        self.draw(ui, view, ink, false).0
+    }
+
+    /// [`Strip::show`] for glyphs that can be dragged out of it. Gives also the one a drag began on.
+    pub fn show_dragged(self, ui: &mut Ui, view: &View, ink: &Ink) -> (Option<StripPick>, Option<Arc<str>>) {
+        self.draw(ui, view, ink, true)
+    }
+
+    fn draw(self, ui: &mut Ui, view: &View, ink: &Ink, drags: bool) -> (Option<StripPick>, Option<Arc<str>>) {
         const GAP: f32 = 2.0;
         if self.names.is_empty() {
-            return None;
+            return (None, None);
         }
         let look = Look::of(ui);
         let scale = part::STRIP_GLYPH / view.em() as f32;
@@ -689,10 +705,16 @@ impl<'a> Strip<'a> {
         let more = Rect::from_min_size(at, vec2(number_wide(rest).max(part::STRIP_LEAST), high));
         ui.allocate_space(vec2(ui.available_width(), at.y + high - area.top()));
 
-        let mut pick = None;
+        let (mut pick, mut dragged) = (None, None);
         for (nth, (name, rect)) in cells.into_iter().enumerate() {
-            let on = self.on == Some(&**name);
-            let response = press_on(ui, rect, ui.scope_id().with((self.id, nth)), name, true, on);
+            let on = self.on == Some(&**name) || self.held.contains(name);
+            let mut response = press_on(ui, rect, ui.scope_id().with((self.id, nth)), name, true, on);
+            if drags {
+                response = response.interact(Sense::click_and_drag());
+                if response.drag_started_by(egui::PointerButton::Primary) {
+                    dragged = Some(Arc::clone(name));
+                }
+            }
             if on || response.hovered() {
                 ui.painter().rect_filled(rect, look.radius_chip, if on { look.soft } else { look.hover });
             }
@@ -714,7 +736,7 @@ impl<'a> Strip<'a> {
                 pick = Some(StripPick::More);
             }
         }
-        pick
+        (pick, dragged)
     }
 }
 
