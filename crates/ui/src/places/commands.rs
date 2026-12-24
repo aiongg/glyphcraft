@@ -34,7 +34,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Arrange Places",
         menu: &[],
         shortcut: None,
-        params: "{window?: an arrangement as ui.inspect gives it (what it lacks takes its default), name?: a kept setup to take, saveAs?: a name to keep the arrangement under, which happens after `window` or `name` is taken} arranges the places of the window",
+        params: "{window?: an arrangement as ui.inspect gives it (what it lacks takes its default), name?: a kept workspace to take, saveAs?: a name to keep the arrangement under, which happens after `window` or `name` is taken, remove?: a kept workspace to delete} arranges the places and panels of the window; without parameters it asks for a name to keep the arrangement under",
     },
     UiCommand {
         id: "view.leftPane",
@@ -117,10 +117,21 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
                 Ok(())
             })
         }
+        "places.arrange" if p.is_null() || p.as_object().is_some_and(serde_json::Map::is_empty) => {
+            if app.places.is_none() {
+                return Err("the window with places is not shown (window.newWindow)".into());
+            }
+            let ask = crate::dialogs::find(crate::dialogs::workspaces::SAVE).ok_or("there is no dialog for the name")?;
+            crate::dialogs::form::open(app, &ask, &serde_json::Map::new()).map(drop)
+        }
         "places.arrange" => with(app, |places, app| {
             places.settle(app);
+            if let Some(name) = string(p, "remove")? {
+                places.setups.find(name).ok_or("there is no workspace with this name")?;
+                places.setups.remove(name);
+            }
             if let Some(name) = string(p, "name")? {
-                let window = places.setups.find(name).ok_or("there is no setup with this name")?;
+                let window = places.setups.find(name).ok_or("there is no workspace with this name")?;
                 places.arrange(window);
             } else if let Some(window) = p.get("window") {
                 places.arrange(arrange::Arrangement::read(window));
@@ -128,7 +139,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             if let Some(name) = string(p, "saveAs")? {
                 let window = places.arrangement();
                 if !places.setups.save(name, &window) {
-                    return Err("a setup needs a name, and there is room for 64".into());
+                    return Err("a workspace needs a name, and there is room for 64".into());
                 }
             }
             Ok(())

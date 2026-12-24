@@ -623,6 +623,24 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     }
     let (title, CommandRef { id: command, params }) = (d.title.clone(), d.run());
     let kept = d.remember.then(|| (d.id.clone(), d.values.clone()));
+    // A command of the window changes nothing in the font, so nothing follows from its result.
+    if crate::shell::commands::find(&command).is_some() {
+        return match crate::shell::commands::run(app, &CommandRef::with_params(command.clone(), params.clone())) {
+            Ok(()) => {
+                app.dialogs.open = None;
+                app.status = format!("{title}: done");
+                Ok(json!({"confirmed": true, "command": command, "params": params}))
+            }
+            Err(e) => {
+                if let Some(d) = app.dialogs.open.as_mut() {
+                    d.error = Some(e.clone());
+                    d.revision += 1;
+                }
+                app.status = e.clone();
+                Err(format!("{title}: {e}"))
+            }
+        };
+    }
     // An export that leaves data out asks first, and its answer runs it.
     if person
         && let Some(asked) =

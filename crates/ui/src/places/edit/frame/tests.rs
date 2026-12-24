@@ -1,11 +1,12 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
-use craft::behavior::dock::PanelState;
+use craft::behavior::dock::{DockPlacement, DockSide, PanelState, Target};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::places::testing::{go, key, started};
+use crate::places::testing::{chord, found, go, key, started};
 use crate::testing::TestApp;
+use crate::testing::native::NativeApp;
 
 fn state(t: &TestApp, panel: PanelId) -> PanelState {
     t.app.view.workspace.layout().panel_state(&panel)
@@ -110,4 +111,104 @@ fn hiding_the_panels_leaves_the_canvas_and_the_tools_in_the_row() {
     key(&mut t, "Backslash", json!({}));
     t.frames(2);
     assert!(t.app.view.lent.rail.is_some());
+}
+
+fn arrange(t: &mut TestApp, params: Value) {
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": params}));
+    t.frames(3);
+}
+
+fn texts(t: &mut TestApp) -> Value {
+    t.ok("ui.inspect", json!({}))["places"]["window"]["first"]["states"]["edit"]["texts"].clone()
+}
+
+/// Asks for a name as the menu row does, and answers with `name`.
+fn save_as(t: &mut TestApp, name: &str) -> Value {
+    arrange(t, json!({}));
+    t.ok("ui.dialog.set", json!({"field": "saveAs", "value": name}));
+    let reply = t.call("ui.dialog.confirm", json!({}));
+    t.frames(3);
+    reply
+}
+
+/// A workspace is the panels alone: the texts on the canvas and their undo stay when another one is taken.
+#[test]
+fn a_workspace_is_saved_taken_and_deleted_and_leaves_the_texts() {
+    let mut t = edit();
+    toggle(&mut t, "edit.history");
+    toggle(&mut t, "edit.weights");
+    let reply = save_as(&mut t, "Drawing");
+    assert!(t.app.dialogs.open.is_none(), "{reply}");
+    let row = |t: &mut TestApp| t.ok("ui.menu.list", json!({})).to_string().contains("Drawing");
+    assert!(row(&mut t));
+
+    t.ok("ui.menu.invoke", json!({"command": "view.resetWindow"}));
+    t.frames(3);
+    assert_eq!(state(&t, PanelId::Own("edit.history")), PanelState::Hidden);
+    key(&mut t, "t", json!({}));
+    t.ok("ui.text", json!({"text": "hoho"}));
+    key(&mut t, "Escape", json!({}));
+    t.frames(3);
+    let written = texts(&mut t);
+    assert!(written.to_string().contains("hoho"), "{written}");
+    arrange(&mut t, json!({"name": "Drawing"}));
+    assert_eq!(state(&t, PanelId::Own("edit.history")), PanelState::Front);
+    assert!(!t.app.places.as_ref().unwrap().dock.weights);
+    assert_eq!(texts(&mut t), written);
+    chord(&mut t, "z");
+    assert!(!texts(&mut t).to_string().contains("hoho"), "the typing is taken back after the change of workspace");
+
+    arrange(&mut t, json!({"remove": "Drawing"}));
+    assert!(!row(&mut t));
+}
+
+/// A name of nothing but spaces is refused, and the question stays.
+#[test]
+fn a_workspace_needs_a_name() {
+    let mut t = edit();
+    save_as(&mut t, "  ");
+    assert!(t.app.dialogs.open.is_some());
+    assert!(t.app.places.as_ref().unwrap().setups.named.is_empty());
+}
+
+/// Properties goes over to the column of the letters; both sides still show, and the canvas has the room between.
+#[test]
+fn a_panel_moves_to_the_other_side() {
+    let mut t = edit();
+    let to = Target::at(panels::LETTERS, DockPlacement::Split(DockSide::Center));
+    t.app.view.workspace.apply(Action::move_panel(panels::PROPERTIES, to), false, |p| p.permissions()).unwrap();
+    t.app.view_changed();
+    t.frames(3);
+    assert_eq!(in_front_of(&t.app.view.workspace, panels::LETTERS), Some(panels::PROPERTIES));
+    assert_eq!(state(&t, panels::LAYERS), PanelState::Front);
+    assert!(found(&mut t, "Keep a version").is_some());
+}
+
+/// The dock at the smallest usual window: every panel of the start shows, and the canvas keeps its least width.
+#[test]
+fn a_small_window_has_room_for_the_canvas() {
+    let mut t = edit();
+    t.frames.window(vec2(1180.0, 760.0));
+    t.frames(3);
+    assert!(t.app.view.canvas.rect.width() >= size::MIDDLE_MIN, "{:?}", t.app.view.canvas.rect);
+    for panel in [panels::LETTERS, panels::PROPERTIES, panels::LAYERS] {
+        assert_eq!(state(&t, panel), PanelState::Front);
+    }
+}
+
+/// A floating panel is a window of the system; Close pressed in it closes the panel and not the font.
+#[test]
+fn close_in_a_floating_panel_closes_the_panel() {
+    let mut t = NativeApp::places();
+    t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit"}}));
+    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.preview"}}));
+    t.frames(4);
+    let windows = t.windows();
+    assert_eq!(windows.len(), 1);
+    let mac = cfg!(target_os = "macos");
+    let command = egui::Modifiers { alt: false, ctrl: !mac, shift: false, mac_cmd: mac, command: true };
+    t.press(windows[0], egui::Key::W, command);
+    assert!(t.windows().is_empty());
+    assert_eq!(t.app.view.workspace.layout().panel_state(&PanelId::Own("edit.preview")), PanelState::Hidden);
+    assert_eq!(t.app.session.documents().len(), 1);
 }

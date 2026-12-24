@@ -33,10 +33,10 @@ label = "Arrange Places"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{window?: arrangement as ui.inspect gives it, name?: string (a kept setup to take), saveAs?: string}"
+params = "{window?: arrangement as ui.inspect gives it, name?: string (a kept workspace to take), saveAs?: string, remove?: string (a kept workspace to delete)}"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Takes an arrangement of the new window, given as data or by the name it was kept under, and keeps the arrangement under a name. What an arrangement lacks takes its default."
+summary = "Takes an arrangement of the new window, given as data or by the name it was kept under, and keeps the arrangement under a name or deletes a kept one. What an arrangement lacks takes its default; the work in the places, such as the texts of Edit and their undo, stays. Without parameters it asks for the name to keep the arrangement under. Window › Workspace lists the kept ones."
 ref = "docs/ui-places.md"
 status = "inferred"
 

@@ -13,7 +13,8 @@ with one of them open the name is plain words.
 
 The panes go off and on together with the button in the bar, `\` and Window › Palette, and one by one with View › Left
 Pane and Right Pane, which are greyed out in a place without that pane. View › Reset Window puts the window back to how
-it starts and stays in the place (`frame/pane_switches.rs`).
+it starts and stays in the place (`frame/pane_switches.rs`). Edit has a dock with panels instead of the two panes
+([`ui-canvas.md`](ui-canvas.md) › Panels).
 
 ## Build a place
 
@@ -142,4 +143,4 @@ are the one exception, decided by the owner; keep it.
   Beside Draw, another place has that `ViewState` only while its commands run (`frame::take_old_window`).
 - **Draw edits drawings.** At a weight between two it goes to the drawing that weight takes most from, and says so.
 - **A second place beside the first** and arrangements kept under a name exist as data (`frame/arrange.rs`,
-  `places.go {second}`, `places.arrange`), without controls in the window. Search finds the kept ones.
+  `places.go {second}`, `places.arrange`). Window › Workspace saves, takes and deletes the kept ones, and Search finds them.

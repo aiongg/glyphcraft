@@ -32,7 +32,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Show or Hide Panel",
         menu: &[],
         shortcut: None,
-        params: "{panel: string, show?: bool (default: the other of what it is now)} show the panel with this id, in front of the panels tabbed with it, or hide it (ids: `PanelId::id`)",
+        params: "{panel: string, show?: bool (default: the other of what it is now)} show the panel with this id, in front of the panels tabbed with it, or hide it (ids: `PanelId::id`); an id that begins with `edit.` is a panel of Edit, which opens with it",
     },
     UiCommand {
         id: "window.resetLayout",
@@ -205,7 +205,7 @@ pub fn refresh_menu(app: &mut GlyphCraftApp) {
         let mut h = DefaultHasher::new();
         "places".hash(&mut h);
         for row in &rows {
-            matches!(row.kind, ItemKind::Check(true)).hash(&mut h);
+            (&row.label, matches!(row.kind, ItemKind::Check(true))).hash(&mut h);
         }
         app.catalog.set_panel_rows(h.finish(), || rows);
         return;

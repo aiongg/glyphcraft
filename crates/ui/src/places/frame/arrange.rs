@@ -11,7 +11,7 @@ use crate::places::tokens::size;
 
 /// Most setups kept, the longest name of one, and the largest saved state of one place, in bytes.
 const MAX_SETUPS: usize = 64;
-const MAX_NAME: usize = 60;
+pub const MAX_NAME: usize = 60;
 const MAX_STATE: usize = 64 * 1024;
 
 /// A pane beside a place.

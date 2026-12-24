@@ -59,9 +59,57 @@ A folder in `edit/` with a `DEF`, a line in `TOOLS` (`tool.rs`), and `Tool`, who
   drag. A run of arrow presses is one change; end it in `pass`, 0.7 s after the last press.
 - **Paint** with `under` (between the height lines and the letters) and `over` (numbers, handles, fields; ids from
   `cx.slot`). Only lines of `laid.seen(&eye)`. With Space held neither is called.
-- **Panes.** `options`, `left` (`false`: the list of letters), `right`, `keys`, and what the row of weights says.
+- **Panels.** `options`; `right`, the content of Properties while the tool is on; `left` of Kern, the panel Pairs; `keys`,
+  and what the row of weights says.
 - **Offer** a text with `canvas.offer(Offer { by, name, text, hold }, cx)`; `canvas.like(items, cx)` makes one that looks
   like the text at hand, `edit::item` an item. `bring` is where a letter from outside the texts comes to.
+
+## Panels
+
+Around the canvas of the first slot stands craft's dock (`edit/frame/`): the rail with the tools at the left, panels
+that dock left or right, float as windows of the system, join as tabs and collapse to icons. The options row stands
+above the canvas and the row of weights under it. An Edit beside another place has its two panes instead.
+
+**To add, rename or remove a panel**, change its entry in `PANELS` (`frame/panels.rs`) and its title in `PanelWords`
+(`shell/dock.rs`). An entry says:
+
+| | |
+|---|---|
+| `id` | its name in commands and in what is kept, `edit.…`; never reuse one for another panel |
+| `name`, `purpose` | the title, and the one thing the panel is for |
+| `icon` | what it shows as in a collapsed column |
+| `stands` | where it opens the first time |
+| `with` | the tool that brings it in front of the panels it shares tabs with |
+| `body` | a function of Edit's own, panels of the window with panels, or a button that opens a place |
+| `replaces` | the panels of that window whose work it does: a command that opens one of them opens this one |
+
+**What a panel promises**
+
+- It has one purpose, and reads what it is about from Edit: the held letter, side or gap, the text, the tool.
+- It works docked, floating and in the flyout of a collapsed column, from 168 points of width on, at any height (it
+  scrolls itself), with any tool, and with nothing held.
+- It takes ids from `cx.slot` and draws nothing outside its room. It can show before the canvas in a pass, and without it.
+- It stays open when the tool changes. Only its content follows the tool, as Properties does (`Tool::right`).
+- What a tool cannot do without stands in the options row too, since any panel can be closed.
+
+**The workspace one begins with:** the rail and Letters at the left, with Pairs behind it; Properties over Layers at the
+right; the weights under the canvas. Kern brings Pairs to the front, and the next tool puts Letters back. Whoever goes
+back to Letters while Kern is on keeps them there, until they press Pairs themselves. Features, Styles and Marks open
+their place.
+
+**Workspaces** are arrangements kept under a name (`frame/arrange.rs`), in Window › Workspace. One holds the panels, the
+places that show and their panes, but nothing of the work: the canvas, its texts and their undo go over into the next
+arrangement as they are (`Place::stays`). The arrangement comes back after a restart. A kept panel this version does not
+have is left out, and one the kept arrangement does not know takes its first place.
+
+**One mechanism.** `ViewState::workspace` is the arrangement in use, for this dock and for the window with panels;
+`Dock::waits` holds the other one while Edit shows. Every command that opens a panel works in both.
+
+**While a panel is dragged** nothing about the font is worked out for the panels: they rest until the button comes up
+(`Dock::moving`). Give the dock the same arrangement until it changed, since a clone has it read every panel again.
+
+Where the system has no windows for them (a browser, full screen), floating panels stand inside the main window. craft's
+dock has no bottom edge, so the row of weights is a part of the frame, which one can only hide.
 
 ## Keys
 
@@ -120,6 +168,8 @@ and `pair`.
 | Core | `edit/*.rs`, `outline/`, `typing/`, `hand/`, the commands, the wiring in `frame/` and `app/` |
 | Space | `edit/space/` |
 | Kern | `edit/kern/` |
+| Layers | `edit/layers/` |
+| The dock, its list of panels, the rail | `edit/frame/` |
 
 A tool that needs something of the core adds a method in a commit of its own and changes no signature.
 

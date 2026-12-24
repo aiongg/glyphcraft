@@ -843,6 +843,10 @@ impl Place for Edit {
         }
     }
 
+    fn stays(&self) -> bool {
+        self.font.is_some()
+    }
+
     fn inherit(&mut self, state: &Value) {
         self.kept = state.get("texts").cloned().unwrap_or_default();
     }

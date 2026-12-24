@@ -103,6 +103,7 @@ pub mod tt;
 pub mod unsaved;
 pub mod windows;
 pub mod word_lists;
+pub mod workspaces;
 
 use craft::ui::dialog::DialogHost;
 use serde_json::Value;
@@ -192,6 +193,7 @@ pub const SPECS: &[&[DialogSpec]] = &[
     merge_version::SPECS,
     settings_text::SPECS,
     glyph_data_file::SPECS,
+    workspaces::SPECS,
 ];
 
 /// Whether the command `id` waits for `GlyphCraftApp::drain`.

@@ -246,6 +246,12 @@ pub trait Place {
         let _ = state;
     }
 
+    /// This instance goes over into another arrangement as it is, instead of being made anew from what was saved: it holds
+    /// work, such as texts that wait for the font's next save, and steps to undo.
+    fn stays(&self) -> bool {
+        false
+    }
+
     /// Escape in Draw, Space and Kern comes back here when one went there from here.
     fn returns(&self) -> bool {
         false

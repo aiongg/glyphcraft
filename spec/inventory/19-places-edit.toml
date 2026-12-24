@@ -25,6 +25,30 @@ summary = "The texts travel with the font from its next save and do not mark it 
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
+[[behavior]]
+id = "places.edit.dock"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Panels stand around the canvas of Edit: the tools in a rail of one or more columns, the others docked left or right, floating as windows of the system, joined as tabs or collapsed to icons. The Window menu has a check row for each. A panel stays open when the tool changes, and Close pressed in a floating one closes that panel. With the rail closed the options row has the tools."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.pairsWithKern"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The Kern tool brings Pairs in front of the panel it shares tabs with, and the next tool puts that one back. Someone who goes back to the other tab while Kern is on keeps it in front, until they press Pairs themselves."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.workspaces"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Window › Workspace saves the arrangement under a name, takes and deletes saved ones, and puts the first one back. The texts on the canvas and their undo stay. The arrangement comes back after a restart; a panel that no longer exists is left out."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
 [[command]]
 id = "canvas.tool"
 label = "Canvas Tool"
@@ -128,3 +152,16 @@ milestone = "M5"
 summary = "Takes the text in the strip away; the view goes back to where it was."
 ref = "docs/ui-canvas.md"
 status = "inferred"
+
+[[panel]]
+id = "dialog.saveWorkspace"
+label = "Save Workspace"
+location = "dialog"
+controls = ["name"]
+area = "ui-chrome"
+milestone = "M5"
+summary = "Asks for the name to keep the arrangement of panels and places under. A workspace of the same name is replaced."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+notes = "A run-on-OK dialog over `places.arrange` (`crates/ui/src/dialogs/workspaces.rs`), opened by Window › Workspace › Save Workspace."

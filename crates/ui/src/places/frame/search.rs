@@ -17,7 +17,7 @@ craft::ui::words! {
         field: "glyphcraftSearch.field" = "Go to a place, a letter or a command";
         place: "glyphcraftSearch.place" = "Place";
         letter: "glyphcraftSearch.letter" = "Letter";
-        setup: "glyphcraftSearch.setup" = "Setup";
+        setup: "glyphcraftSearch.setup" = "Workspace";
         nothing: "glyphcraftSearch.nothing" = "Nothing found";
     }
 }

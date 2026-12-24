@@ -35,6 +35,11 @@ pub fn pairs(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     }
 }
 
+/// The held letter's drawings and what stands behind it.
+pub fn layers(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    super::super::layers::show(ui, &mut edit.canvas, cx);
+}
+
 /// The page of the tool that is on.
 pub fn properties(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {

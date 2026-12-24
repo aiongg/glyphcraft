@@ -138,6 +138,15 @@ impl Slot {
         }
     }
 
+    /// Takes over the places of `before` that go on as they are ([`Place::stays`]).
+    fn keep(&mut self, before: &mut Slot) {
+        for d in super::PLACES {
+            if let Some(place) = before.made.remove(d.id).filter(|place| place.stays()) {
+                self.made.insert(d.id, place);
+            }
+        }
+    }
+
     pub fn def(&self) -> &'static PlaceDef {
         def(self.place).unwrap_or(&super::space::DEF)
     }
@@ -296,11 +305,15 @@ impl Places {
         self.first.save_into(&mut kept);
         let n = self.slots_made;
         self.slots_made += 2;
-        self.first = Slot::new(n, &window.first);
+        let mut before = std::mem::replace(&mut self.first, Slot::new(n, &window.first));
         self.first.inherit(&kept);
+        self.first.keep(&mut before);
         self.first.focus = focus.clone();
-        self.second = window.second.as_ref().map(|s| Slot::new(n + 1, s));
+        let beside = std::mem::replace(&mut self.second, window.second.as_ref().map(|s| Slot::new(n + 1, s)));
         if let Some(second) = &mut self.second {
+            if let Some(mut beside) = beside {
+                second.keep(&mut beside);
+            }
             second.focus = focus;
         }
         self.dock.take(window.dock.as_ref());

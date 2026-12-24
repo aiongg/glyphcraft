@@ -17,6 +17,7 @@ pub mod rail;
 
 use std::sync::Arc;
 
+use craft::behavior::CancelReason;
 use craft::behavior::dock::{Action, PanelState, Permissions, Workspace};
 use craft::menu::{ItemKind, Row};
 use craft::ui::contract::{Bind, BodyCx, Pad, PlainData, Revision, SizeLimits, Tracked};
@@ -32,6 +33,7 @@ use serde_json::{Value, json};
 use self::panels::{Body, PANELS, PanelDef, Stands};
 use super::Edit;
 use crate::app::{GlyphCraftApp, ViewState};
+use crate::dialogs::windows::modal_open;
 use crate::places::frame::{Places, slot};
 use crate::places::tokens::{Look, size};
 use crate::places::{Parts, PlaceCx, kit};
@@ -46,6 +48,8 @@ craft::ui::words! {
         opened: "glyphcraftEditPanel.opened" = "Opened";
         /// `{place}` is the place it goes to.
         go_to: "glyphcraftEditPanel.goTo" = "Open {place}";
+        save_workspace: "glyphcraftEditPanel.saveWorkspace" = "Save Workspace…";
+        reset_workspace: "glyphcraftEditPanel.resetWorkspace" = "Reset Workspace";
     }
 }
 
@@ -140,6 +144,8 @@ impl Dock {
         self.left = left.iter().filter_map(Value::as_str).filter_map(|id| panels::def(id).map(PanelDef::panel)).collect();
         self.left.truncate(PANELS.len());
         (self.flyout, self.raise, self.brought) = (None, None, None);
+        // The panel of the tool that is on comes to the front in this arrangement too.
+        self.tool = "";
     }
 
     /// Whether any panel shows beside the canvas.
@@ -258,7 +264,28 @@ pub fn show_panel(places: &mut Places, app: &mut GlyphCraftApp, panel: PanelId, 
     Ok(())
 }
 
-/// The rows of the Window menu: a check row for each panel, the special ones in a menu of their own.
+/// The menu of the kept workspaces, and the one in it that deletes them.
+const WORKSPACE: &[&str] = &["Window", "Workspace"];
+const DELETE_WORKSPACE: &[&str] = &["Window", "Workspace", "Delete Workspace"];
+
+/// The rows of the kept workspaces: a press on one arranges the window as it was kept.
+fn workspace_rows(places: &Places) -> Vec<Row> {
+    let words = EditPanelWords::english();
+    let kept = |path: &[&str], what: &str| -> Vec<Row> {
+        let names = places.setups.named.iter().map(|setup| &setup.name);
+        names.map(|name| Row::new(path, CommandRef::with_params("places.arrange", json!({ what: name })), name.as_str())).collect()
+    };
+    let mut rows = kept(WORKSPACE, "name");
+    if !rows.is_empty() {
+        rows.push(Row::separator(WORKSPACE));
+    }
+    rows.push(Row::new(WORKSPACE, CommandRef::new("places.arrange"), words.save_workspace.as_str()));
+    rows.push(Row::new(WORKSPACE, CommandRef::new("view.resetWindow"), words.reset_workspace.as_str()));
+    rows.extend(kept(DELETE_WORKSPACE, "remove"));
+    rows
+}
+
+/// The rows of the Window menu: the workspaces, and a check row for each panel, the special ones in a menu of their own.
 pub fn menu_rows(places: &Places) -> Vec<Row> {
     let words = PanelWords::english();
     let row = |def: &PanelDef| {
@@ -272,7 +299,7 @@ pub fn menu_rows(places: &Places) -> Vec<Row> {
         row.tooltip = Some((def.purpose)(&words).as_str().to_string());
         row
     };
-    PANELS.iter().map(row).collect()
+    workspace_rows(places).into_iter().chain(PANELS.iter().map(row)).collect()
 }
 
 /// The commands with a row in the Window menu whose panel goes to one of [`menu_rows`].
@@ -465,6 +492,10 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
     let Some(given) = places.dock.shown.as_ref().map(|(_, shown)| Arc::clone(shown)) else { return };
     let held = places.dock.specs.take().filter(|specs| Arc::ptr_eq(&specs.words, &words));
     let specs = held.unwrap_or_else(|| Tracked::new(Specs { words: Arc::clone(&words) }));
+    if places.dock.moving && modal_open(ui.ctx()) {
+        // The dialog takes the pointer: the panel stays where it was.
+        drag::cancel(ui.ctx(), CancelReason::Dismissed);
+    }
     let hide = if places.window.bare || clean { HidePanels::All } else { HidePanels::None };
     let mut flyout = places.dock.flyout.filter(|panel| given.layout().opens_in_flyout(panel));
     let raise = places.dock.raise.take().filter(|panel| given.layout().floating.iter().any(|window| window.contains(panel)));
