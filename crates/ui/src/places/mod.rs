@@ -23,6 +23,7 @@ pub mod kern;
 pub mod kit;
 pub mod later;
 pub mod looks;
+pub mod marks;
 pub mod proof;
 pub mod release;
 pub mod shared;
@@ -45,7 +46,8 @@ use shared::ink::Ink;
 use shared::store::View;
 
 /// The places, in the order of the bar.
-pub const PLACES: &[PlaceDef] = &[start::DEF, glyphs::DEF, draw::DEF, space::DEF, kern::DEF, features::DEF, weights::DEF, proof::DEF, release::DEF];
+pub const PLACES: &[PlaceDef] =
+    &[start::DEF, glyphs::DEF, draw::DEF, space::DEF, kern::DEF, marks::DEF, features::DEF, weights::DEF, proof::DEF, release::DEF];
 
 /// What the window knows of a place before it is made.
 pub struct PlaceDef {

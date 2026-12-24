@@ -11,6 +11,9 @@ use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Icon, icon, press};
 use crate::places::tokens::{Look, bold, font, gap, size};
 
+/// With more places than this a narrow bar gives up air and the word Search.
+const CROWDED: usize = 8;
+
 pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     // Lent to both ends of the bar, which run one after the other.
     let state = std::cell::RefCell::new((places, app));
@@ -75,7 +78,7 @@ fn leading(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
 fn nav(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, words: &FrameWords, wide: f32) {
     let look = Look::of(ui);
     let shown: Vec<_> = places.shown().collect();
-    let crowded = wide <= size::NARROW && shown.len() > 10;
+    let crowded = wide <= size::NARROW && shown.len() > CROWDED;
     let side = if wide <= size::NARROWEST {
         7.0
     } else if crowded {
@@ -202,7 +205,7 @@ fn setup_button(ui: &mut Ui, places: &mut Places, words: &FrameWords) {
 
 fn search_button(ui: &mut Ui, places: &mut Places, words: &FrameWords, wide: f32) {
     let look = Look::of(ui);
-    let crowded = wide <= size::NARROW && places.shown().count() > 10;
+    let crowded = wide <= size::NARROW && places.shown().count() > CROWDED;
     let named = !crowded;
     let word = kit::lay(ui.painter(), words.search.as_str(), font(size::TEXT), look.quiet);
     let key = kit::lay(ui.painter(), &kit::controls::shortcut(ui.ctx(), "Ctrl K"), font(size::CAPTION), look.quiet);
