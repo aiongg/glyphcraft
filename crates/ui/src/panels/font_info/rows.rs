@@ -164,7 +164,7 @@ pub fn rows(ui: &mut Ui, rows: &[RowModel], target: &Target, masters: &[(String,
     let languages = if rows.iter().any(|r| matches!(r.editor, Editor::Languages(_))) { language_entries() } else { Vec::new() };
     for (at, row) in rows.iter().enumerate() {
         let fill = ui.painter().add(egui::Shape::Noop);
-        let (action, places) = draw(ui, row, masters, &languages, target.indices.len());
+        let (action, places) = draw(ui, row, (param_value::holder(target, 0), target.indices.len()), masters, &languages);
         if let Some(action) = action {
             sent.extend(commands(target, row, &action));
         }
@@ -185,11 +185,19 @@ pub fn one(ui: &mut Ui, row: &RowModel, masters: &[(String, String)], languages:
 
 /// [`one`] for a row of `total` masters or exports.
 pub fn one_of(ui: &mut Ui, row: &RowModel, masters: &[(String, String)], languages: &[Entry<String>], total: usize) -> Option<RowAction> {
-    draw(ui, row, masters, languages, total).0
+    let of = ui.scope_id();
+    draw(ui, row, (of, total), masters, languages).0
 }
 
-/// Draws one row of `total` targets; what the user did, and the rects of the row and of its label.
-fn draw(ui: &mut Ui, row: &RowModel, masters: &[(String, String)], languages: &[Entry<String>], total: usize) -> (Option<RowAction>, (Rect, Rect)) {
+/// Draws one row of the `total` targets `of` ([`param_value::holder`]); what the user did, and the rects of the row and of
+/// its label.
+fn draw(
+    ui: &mut Ui,
+    row: &RowModel,
+    (of, total): (egui::Id, usize),
+    masters: &[(String, String)],
+    languages: &[Entry<String>],
+) -> (Option<RowAction>, (Rect, Rect)) {
     let words = Env::of(ui).words::<FontInfoWords>();
     let mut action = None;
     let mut body = ui.available_rect_before_wrap();
@@ -205,7 +213,7 @@ fn draw(ui: &mut Ui, row: &RowModel, masters: &[(String, String)], languages: &[
                     action = Some(RowAction::SetEnabled(*on));
                 }
             }
-            if let Some(edit) = param_value::editor(ui, row, masters, languages) {
+            if let Some(edit) = param_value::editor(ui, row, of, masters, languages) {
                 action = Some(RowAction::Edit(edit));
             }
             if let Some(dialog) = row.picker {

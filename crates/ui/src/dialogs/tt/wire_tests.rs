@@ -7,6 +7,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::ui::runtime::env::WindowKey;
+use craft::ui::shell::WindowDialogs;
 use craft::ui::testing::Fixture;
 use egui::{Key, Modifiers};
 use glyphcraft_engine::hinting::settings::main_master;
@@ -199,4 +201,37 @@ fn the_instructions_dialog_gives_what_set_assembly_gives_and_cancel_changes_noth
     post(&mut t, parsed.outbox);
     let wired = over_the_wire(vec![("hint.tt.setAssembly", json!({"target": {"glyph": "A"}, "assembly": "SVTCA[1]"}))]);
     assert_eq!(*font(&t), *wired);
+}
+
+/// A text that does not parse is there again, with the reason, when the dialog opens on the same program after it closed or
+/// went on to another program. Cancel drops it for good.
+#[test]
+fn a_program_that_does_not_parse_is_there_when_the_dialog_opens_again() {
+    fn held<R>(t: &TestApp, read: impl FnOnce(&mut InstructionsDialog) -> R) -> Option<R> {
+        WindowDialogs::of(&t.frames.ctx, &WindowKey::main()).with(|host| host.get_mut::<InstructionsDialog>().map(read))
+    }
+    fn asks(t: &mut TestApp, params: Value) {
+        t.ok("engine.execute", json!({"command": "hint.tt.editInstructions", "params": params}));
+        t.frames(4);
+    }
+    let shown = |t: &TestApp| held(t, |d| (d.draft.clone(), d.error.is_some()));
+    let bogus = Some((Some("BOGUS[ ]".to_string()), true));
+
+    let mut t = TestApp::new();
+    asks(&mut t, json!({"target": "prep"}));
+    held(&t, |d| d.draft = Some("BOGUS[ ]".into())).expect("the dialog is open");
+    t.frames(2);
+    asks(&mut t, json!({"open": false}));
+    assert_eq!(shown(&t), None);
+    asks(&mut t, json!({"target": "prep"}));
+    assert_eq!(shown(&t), bogus);
+    asks(&mut t, json!({"target": "fpgm"}));
+    assert_eq!(shown(&t), Some((None, false)), "another program has a text of its own");
+    asks(&mut t, json!({"target": "prep"}));
+    assert_eq!(shown(&t), bogus);
+
+    held(&t, |d| d.press(Press::Cancel)).expect("the dialog is open");
+    t.frames(2);
+    asks(&mut t, json!({"target": "prep"}));
+    assert_eq!(shown(&t), Some((None, false)));
 }

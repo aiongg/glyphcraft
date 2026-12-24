@@ -9,9 +9,14 @@
 //! | Parse | assembles the text: refused, the text stays with the message under it and nothing changes; assembled, it runs `hint.tt.setAssembly` with the text and shows the listing again |
 //! | Cancel | drops the text and shows the listing |
 //!
+//! A text that is not parsed yet when the dialog closes, however it closes, is there again when it opens on the same
+//! program ([`Drafts`]).
+//!
 //! The dialog module reads the program again whenever the document moves, so the dialog follows undo and edits made
 //! elsewhere. It blocks nothing. Without a master, a glyph's program is its main master layer's, and the `fpgm` or
 //! `prep` text Parse stores goes to every master, as `hint.tt.setAssembly` does without one.
+
+use std::sync::{Arc, Mutex};
 
 use craft::ui::buttons::Button;
 use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
@@ -113,6 +118,34 @@ impl Program {
     }
 }
 
+/// The texts that are not parsed yet, each with the font and the program it is for. The dialog keeps it up to date.
+#[derive(Clone, Default)]
+pub struct Drafts(Arc<Mutex<Vec<(u64, Request, String)>>>);
+
+impl Drafts {
+    fn of(&self, doc: u64, request: &Request) -> Option<String> {
+        let all = self.0.lock().ok()?;
+        all.iter().find(|(id, of, _)| *id == doc && of == request).map(|(.., text)| text.clone())
+    }
+
+    fn keep(&self, doc: u64, request: &Request, text: Option<&str>) {
+        let Ok(mut all) = self.0.lock() else { return };
+        let known = all.iter().position(|(id, of, _)| *id == doc && of == request);
+        match (known, text) {
+            (Some(at), Some(text)) => {
+                if let Some((.., kept)) = all.get_mut(at)
+                    && kept.as_str() != text
+                {
+                    *kept = text.to_string();
+                }
+            }
+            (None, Some(text)) => all.push((doc, request.clone(), text.to_string())),
+            (Some(at), None) => _ = all.remove(at),
+            (None, None) => {}
+        }
+    }
+}
+
 /// The open dialog on the window's dialog host.
 pub struct InstructionsDialog {
     pub request: Request,
@@ -127,11 +160,37 @@ pub struct InstructionsDialog {
     /// Set from outside (`hint.tt.editInstructions {open: false}`): the dialog closes in its next pass.
     pub closing: bool,
     open: bool,
+    /// The font it opened on, and where its text is kept.
+    doc: u64,
+    drafts: Drafts,
 }
 
 impl InstructionsDialog {
     pub fn new(request: Request) -> Self {
-        InstructionsDialog { request, program: Program::default(), draft: None, error: None, outbox: Vec::new(), closing: false, open: true }
+        InstructionsDialog {
+            request,
+            program: Program::default(),
+            draft: None,
+            error: None,
+            outbox: Vec::new(),
+            closing: false,
+            open: true,
+            doc: 0,
+            drafts: Drafts::default(),
+        }
+    }
+
+    /// The dialog on `request` in the font `doc`, with the text that was left there and why it does not parse.
+    pub fn with_drafts(request: Request, doc: u64, drafts: &Drafts) -> Self {
+        let draft = drafts.of(doc, &request);
+        let error = draft.as_deref().and_then(|text| assemble(text).err()).map(|e| e.to_string());
+        InstructionsDialog { draft, error, doc, drafts: drafts.clone(), ..Self::new(request) }
+    }
+
+    /// Keeps the text as it is now for the next time. One that is the stored text is none.
+    pub fn keep(&self) {
+        let stored = self.program.text.as_deref().unwrap_or_default();
+        self.drafts.keep(self.doc, &self.request, self.draft.as_deref().filter(|text| *text != stored));
     }
 
     /// Does what a press of Edit, Parse or Cancel does.
@@ -273,6 +332,7 @@ impl StackDialog for InstructionsDialog {
         if let Some(press) = press {
             self.press(press);
         }
+        self.keep();
         shown.output.closed.map(|_| DialogResult::Ok(()))
     }
 }

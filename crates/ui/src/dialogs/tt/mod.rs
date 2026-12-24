@@ -22,7 +22,7 @@ use glyphcraft_engine::hinting::settings::main_master;
 use serde_json::Value;
 
 use self::debugger::{DebuggerDialog, DebuggerState};
-use self::instructions::{InstructionsDialog, Program, Request};
+use self::instructions::{Drafts, InstructionsDialog, Program, Request};
 use self::zones::{DefinitionsDialog, Kind, List, Place};
 use crate::app::GlyphCraftApp;
 use crate::shell::commands::{Module, UiCommand};
@@ -35,6 +35,8 @@ pub struct TtState {
     pub preview_address: preview_address::PreviewAddressState,
     /// What a shell command asked to open or close, taken by [`run`].
     pub asks: Vec<Ask>,
+    /// The programs one types and has not parsed yet.
+    drafts: Drafts,
     /// The document revision the open dialogs last read.
     read_at: Option<(u64, u64)>,
 }
@@ -151,7 +153,10 @@ fn shown_glyph(app: &GlyphCraftApp) -> Option<String> {
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     for ask in std::mem::take(&mut app.tt.asks) {
         match ask {
-            Ask::Instructions(request) => _ = host.open(InstructionsDialog::new(request)),
+            Ask::Instructions(request) => {
+                let doc = app.session.active().map_or(0, |doc| doc.id);
+                _ = host.open(InstructionsDialog::with_drafts(request, doc, &app.tt.drafts));
+            }
             Ask::CloseInstructions => {
                 if let Some(dialog) = host.get_mut::<InstructionsDialog>() {
                     dialog.closing = true;

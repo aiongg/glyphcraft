@@ -127,6 +127,39 @@ fn a_refused_value_shows_its_message() {
     assert!(fixture.texts().iter().any(|t| t.text.contains(&first)), "`{message}` shows");
 }
 
+/// A long text the command would refuse is not dropped by Escape or by leaving the field: it stays there with the reason,
+/// and is posted once it is put right.
+#[test]
+fn a_refused_long_text_stays_until_it_is_put_right() {
+    for elsewhere in [false, true] {
+        let name = "Replace Feature";
+        let why = param_value::refusal(name, &json!("liga sub a by b")).expect("the check refuses the text");
+        assert!(why.contains("semicolon"), "{why}");
+        let (mut fixture, posted) = panel(font_model(vec![param(name, Editor::Code { text: "liga; sub a by b;".into(), problem: None })]));
+        let says = |fixture: &mut Fixture, text: &str| fixture.texts().iter().any(|run| run.text.contains(text));
+        let given = || {
+            let sent = posted.borrow();
+            sent.iter().filter(|m| m.command_id() == set_param(name, json!("")).command_id()).cloned().collect::<Vec<Msg>>()
+        };
+        let field = fixture.by_label(name).expect("the field");
+        fixture.click(&field).key(Key::A, Modifiers::COMMAND).type_text("liga sub a by b").settle();
+        if elsewhere {
+            let family = fixture.by_label("Family Name").expect("another field");
+            fixture.click(&family).settle();
+        } else {
+            fixture.key(Key::Escape, Modifiers::NONE).settle();
+        }
+        assert!(given().is_empty(), "{:?}", given());
+        assert!(says(&mut fixture, "liga sub a by b"), "the text stands in the field, elsewhere: {elsewhere}");
+        assert!(says(&mut fixture, "semicolon"), "`{why}` shows, elsewhere: {elsewhere}");
+
+        let field = fixture.by_label(name).expect("the field");
+        fixture.click(&field).key(Key::A, Modifiers::COMMAND).type_text("liga; sub b by a;").settle();
+        fixture.key(Key::Escape, Modifiers::NONE).settle();
+        assert_eq!(given(), [set_param(name, json!("liga; sub b by a;"))]);
+    }
+}
+
 /// The check boxes of a multiple-choice parameter post the whole list.
 #[test]
 fn choice_boxes_post_the_checked_list() {

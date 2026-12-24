@@ -483,8 +483,9 @@ impl RowsOf<'_> {
             if fields.reach(ui, key, line) {
                 fields.found();
             }
+            let of = param_value::holder(self.target, cx.old_window().session.active().map_or(0, |doc| doc.id));
             let edit = inset(ui, part::M, |ui| {
-                let edit = param_value::editor(ui, row, self.masters, self.languages);
+                let edit = param_value::editor(ui, row, of, self.masters, self.languages);
                 let dialog = row.picker.filter(|_| fields::button(ui, Button::new(self.words.edit.as_str())).clicked());
                 dialog.map(Edit::Dialog).or(edit)
             });
