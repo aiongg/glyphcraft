@@ -86,6 +86,8 @@ craft::ui::words! {
         no_related: "glyphcraftCanvasLayers.noRelated" = "No related glyph";
         no_styles: "glyphcraftCanvasLayers.noStyles" = "No other style";
         no_style_behind: "glyphcraftCanvasLayers.noStyleBehind" = "No style in Background";
+        /// Copy to Other Masters while the canvas shows a version, a range or a layer to draw on.
+        only_drawing: "glyphcraftCanvasLayers.onlyDrawing" = "Select the glyph in Layers: only its drawing is copied to other masters";
     }
 }
 

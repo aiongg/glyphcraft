@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use glyphcraft_compile::drawing::shown_outline;
 use glyphcraft_model::Font;
-use glyphcraft_proof::{MAX_VECTOR_SEGMENTS, PageMark, PlacedLetter, PlacedPages, ProofOptions};
+use glyphcraft_proof::{Colors as _, MAX_VECTOR_GLYPHS, MAX_VECTOR_SEGMENTS, PageMark, PlacedLetter, PlacedPages, ProofOptions};
 use serde_json::{Map, Value};
 
 use super::Result;
@@ -34,8 +34,6 @@ const MAX_POINTS: f64 = 100_000.0;
 const MAX_UNITS: f64 = 10_000_000.0;
 /// Glyphs interpolated in one go.
 const BATCH: usize = 400;
-/// Pixels per inch of a letter in color that is a picture.
-const PICTURE_DENSITY: f64 = 300.0;
 /// The frame in place of a glyph without a drawing: its least width, its height and the room at its sides, in ems.
 const LEAST: f64 = 0.3;
 const HIGH: f64 = 0.6;
@@ -71,8 +69,6 @@ struct Sheet {
 struct Used {
     style: usize,
     glyph: String,
-    /// The largest size it has, in points per em.
-    largest: f64,
 }
 
 /// The pages as they were given, for one font.
@@ -241,17 +237,14 @@ impl<'a> Reader<'a, '_> {
             let name = name.as_str().ok_or_else(|| p.bad("`glyphs` of a line holds glyph names"))?;
             let x = number(p, Some(x), "offsets", MAX_UNITS)?;
             let y = raised.get(i).map_or(Ok(0.0), |y| number(p, Some(y), "raised", MAX_UNITS))?;
-            glyphs.push((self.glyph(style, name, size)?, x, y));
+            glyphs.push((self.glyph(style, name)?, x, y));
         }
         Ok(Line { size, at: numbers(p, map.get("at"), "at")?, middle: flag(p, map, "middle")?, glyphs })
     }
 
-    /// The place in `used` of the glyph `name` in a style, which has it at `size`.
-    fn glyph(&mut self, style: usize, name: &'a str, size: f64) -> Result<usize> {
+    /// The place in `used` of the glyph `name` in a style.
+    fn glyph(&mut self, style: usize, name: &'a str) -> Result<usize> {
         if let Some(nth) = self.known.get(&(style, name)).copied() {
-            if let Some(used) = self.used.get_mut(nth) {
-                used.largest = used.largest.max(size);
-            }
             return Ok(nth);
         }
         if self.font.glyph(name).is_none() {
@@ -259,7 +252,7 @@ impl<'a> Reader<'a, '_> {
         }
         let nth = self.used.len();
         self.known.insert((style, name), nth);
-        self.used.push(Used { style, glyph: name.to_string(), largest: size });
+        self.used.push(Used { style, glyph: name.to_string() });
         Ok(nth)
     }
 }
@@ -276,6 +269,8 @@ struct Drawn {
 /// The letters of the pages as they are made.
 struct Making {
     letters: Vec<PlacedLetter>,
+    /// The style of each letter.
+    styles: Vec<usize>,
     drawn: Vec<Drawn>,
     /// How many segments the outlines may still have.
     left: usize,
@@ -283,17 +278,20 @@ struct Making {
 
 impl Making {
     /// Draws the glyph `nth` of `used` as the font `from` has it at its master `master`.
-    fn draw(&mut self, p: &Params<'_>, (nth, used): (usize, &Used), (from, master): (&Font, &str), colors: Option<&mut Letters>) -> Result<()> {
+    fn draw(&mut self, p: &Params<'_>, (nth, used): (usize, &Used), (from, master): (&Font, &str), colors: Option<&Letters>) -> Result<()> {
         let Some(glyph) = from.glyph(&used.glyph) else { return Ok(()) };
         let Some(layer) = glyph.layer(master) else { return Ok(()) };
         let segments = super::view_export::segments(&shown_outline(from, glyph, master).unwrap_or_default());
         let left = self.left.checked_sub(segments.len());
         self.left = left.ok_or_else(|| p.bad(format!("the outlines have more than {MAX_VECTOR_SEGMENTS} segments: print fewer glyphs")))?;
-        let em = f64::from(from.units_per_em.max(1));
-        let color = colors.and_then(|colors| colors.of(&used.glyph, used.largest / em * PICTURE_DENSITY / 72.0));
+        if self.letters.len() >= MAX_VECTOR_GLYPHS {
+            return Err(p.bad(format!("the pages use more than {MAX_VECTOR_GLYPHS} different letters: print fewer glyphs")));
+        }
+        let color = colors.is_some_and(|colors| colors.has(&used.glyph));
         if let Some(drawn) = self.drawn.get_mut(nth) {
             *drawn = Drawn { letter: Some(self.letters.len()), width: if layer.width.is_finite() { layer.width } else { 0.0 } };
             self.letters.push(PlacedLetter { name: used.glyph.clone(), segments, color });
+            self.styles.push(used.style);
         }
         Ok(())
     }
@@ -317,28 +315,45 @@ impl Placed {
     /// The pages as a PDF file, with the letters in their colors or black.
     pub(super) fn pdf(&self, p: &Params<'_>, source: &Source, color: bool) -> Result<Vec<u8>> {
         let font = &source.font;
-        let (letters, drawn) = self.letters(p, source, color)?;
+        let Making { letters, styles, drawn, .. } = self.letters(p, source, color)?;
         let em = f64::from(font.units_per_em.max(1));
         let pages = self.sheets.iter().map(|sheet| page(sheet, &drawn, em)).collect();
-        Ok(glyphcraft_proof::write_pages(&PlacedPages { title: self.label(font), size: self.size, letters, pages })?)
+        let pages = PlacedPages { title: self.label(font), size: self.size, letters, pages };
+        // The colors of one style at a time, with the files and drawings they keep: the letters go by style.
+        let mut colors: Option<(usize, Letters)> = None;
+        let mut drawing = |letter: usize, pixels_per_unit: f64| {
+            let style = *styles.get(letter)?;
+            if colors.as_ref().is_none_or(|(of, _)| *of != style) {
+                colors = Some((style, self.colors(source, style)?));
+            }
+            let (_, colors) = colors.as_mut()?;
+            colors.drawing(&pages.letters.get(letter)?.name, pixels_per_unit)
+        };
+        Ok(glyphcraft_proof::write_pages(&pages, &mut drawing)?)
     }
 
-    fn letters(&self, p: &Params<'_>, source: &Source, color: bool) -> Result<(Vec<PlacedLetter>, Vec<Drawn>)> {
+    /// The colors of the letters in the style `nth`.
+    fn colors(&self, source: &Source, nth: usize) -> Option<Letters> {
+        let font = &source.font;
+        let place = match self.styles.get(nth)? {
+            Style::Master(id) => Place::master(font, id),
+            Style::Location(location) => Place::Location(location.clone()),
+        };
+        Some(Letters::at(Arc::clone(font), source.revision, place, Arc::clone(&source.assets)))
+    }
+
+    fn letters(&self, p: &Params<'_>, source: &Source, color: bool) -> Result<Making> {
         let font = &source.font;
         let drawn = self.used.iter().map(|_| Drawn::default()).collect();
-        let mut making = Making { letters: Vec::with_capacity(self.used.len()), drawn, left: MAX_VECTOR_SEGMENTS };
+        let mut making = Making { letters: Vec::new(), styles: Vec::new(), drawn, left: MAX_VECTOR_SEGMENTS };
         let mut blends = InterpCache::new();
         for (nth, style) in self.styles.iter().enumerate() {
             let used: Vec<(usize, &Used)> = self.used.iter().enumerate().filter(|(_, used)| used.style == nth).collect();
-            let place = match style {
-                Style::Master(id) => Place::master(font, id),
-                Style::Location(location) => Place::Location(location.clone()),
-            };
-            let mut colors = color.then(|| Letters::at(Arc::clone(font), source.revision, place, Arc::clone(&source.assets)));
+            let colors = if color { self.colors(source, nth) } else { None };
             match style {
                 Style::Master(id) => {
                     for one in used {
-                        making.draw(p, one, (font, id), colors.as_mut())?;
+                        making.draw(p, one, (font, id), colors.as_ref())?;
                     }
                 }
                 Style::Location(location) => {
@@ -349,13 +364,13 @@ impl Placed {
                         let Some(master) = view.masters.first() else { continue };
                         // A glyph with a part that does not blend is not drawn without that part.
                         for one in batch.iter().filter(|(_, used)| unblended(font, Some(&view), &used.glyph.as_str().into()).is_none()) {
-                            making.draw(p, *one, (&view, &master.id), colors.as_mut())?;
+                            making.draw(p, *one, (&view, &master.id), colors.as_ref())?;
                         }
                     }
                 }
             }
         }
-        Ok((making.letters, making.drawn))
+        Ok(making)
     }
 }
 

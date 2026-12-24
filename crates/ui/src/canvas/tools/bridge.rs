@@ -142,6 +142,8 @@ pub struct ToolBridge {
     instructor: bool,
     /// The canvas stands in a place: the tools take [`PLACE_KEYS`], and [`PLACE_DRAG_KEYS`] during a drag.
     in_place: bool,
+    /// Something is open over the window, whose Escape it is.
+    covered: bool,
     /// The pointer's shape over the canvas.
     cursor: CursorIcon,
     /// A button of the pointer is down, or came up in this pass.
@@ -271,6 +273,10 @@ impl CanvasTool for ToolBridge {
             self.escaped |= matches!(key, ToolKey::Cancel);
             return true;
         }
+        // The canvas hears a key before what is drawn after it: Escape closes a popover and leaves the glyph open.
+        if self.covered && matches!(key, ToolKey::Cancel) {
+            return false;
+        }
         let mods = key_mods(cx.mods);
         match key {
             ToolKey::Nudge { direction, mods, .. } => {
@@ -343,6 +349,10 @@ impl ActiveTool for ToolBridge {
 
     fn set_in_place(&mut self, on: bool) {
         self.in_place = on;
+    }
+
+    fn set_covered(&mut self, on: bool) {
+        self.covered = on;
     }
 
     fn set_cursor(&mut self, cursor: CursorIcon) {

@@ -206,7 +206,7 @@ fn the_key_of_print_opens_the_dialog_in_every_place() {
         t.frame_with(chord());
         t.frames(4);
         assert!(t.app.printing.open, "{place}");
-        assert_eq!(!t.app.printing.setup.runs.is_empty(), place == "proof", "{place}: the page of Proof is made of runs");
+        assert_eq!(t.app.printing.setup.placed.is_some(), place == "proof", "{place}: Proof prints the pages it shows");
     }
 }
 

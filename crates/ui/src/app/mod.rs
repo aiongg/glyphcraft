@@ -711,6 +711,7 @@ impl GlyphCraftApp {
                 let began = self.session.active().map(|d| d.revision);
                 let window_text = crate::canvas::text::commands::before_engine(self, &command.id, &mut params);
                 let before = self.session.active().map(|d| (d.id, Arc::clone(&d.font)));
+                let was = crate::canvas::tools::undone::Was::before(self, &command.id);
                 let work = if origin == Origin::Control { self.control.work.take() } else { None };
                 let result = match work {
                     Some(work) => glyphcraft_engine::work::with(work.token, work.report, || self.session.execute(&command.id, &params)),
@@ -723,6 +724,9 @@ impl GlyphCraftApp {
                     }
                     other => other,
                 };
+                if let Some(was) = was {
+                    was.find_again(self);
+                }
                 if let Some(tab) = window_text {
                     crate::canvas::text::commands::after_engine(self, &command.id, &tab, result.is_ok());
                 }

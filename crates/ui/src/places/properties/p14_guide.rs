@@ -97,6 +97,7 @@ impl Form {
         }
         let Some(guide) = &guide else { return };
         Section::bare(ui, "guide.place", |ui| place(ui, cx, guide, words));
+        Section::line(ui);
         Section::bare(ui, "guide.kind", |ui| kind(ui, cx, guide, words));
         Section::new("guide.advanced", words.advanced.as_str()).shut().show(ui, cx, |ui, cx| advanced(ui, cx, guide, words));
     }

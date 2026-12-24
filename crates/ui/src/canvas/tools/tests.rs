@@ -105,6 +105,21 @@ fn a_drag_moves_like_the_command_in_one_undo_step_and_escape_undoes_it() {
     assert_eq!(layer(&app), before, "the release after Escape does nothing");
 }
 
+/// Undo and Redo keep the selected node where the path has other nodes afterwards, and drop one that is gone.
+#[test]
+fn a_selected_node_is_the_same_one_after_undo_and_redo() {
+    let mut app = edit_app();
+    run(&mut app, "edit.delete", json!({"glyph": "A", "points": [[0, 0]]}));
+    assert_eq!(node(&app, 0, 1), (300.0, 300.0));
+    shell(&mut app, "selection.set", json!({"points": [[0, 1]]}));
+    run(&mut app, "edit.undo", json!({}));
+    assert_eq!(selection(&app), json!({"points": [[0, 2]]}));
+    assert_eq!(node(&app, 0, 2), (300.0, 300.0));
+    shell(&mut app, "selection.set", json!({"points": [[0, 0], [0, 2]]}));
+    run(&mut app, "edit.redo", json!({}));
+    assert_eq!(selection(&app), json!({"points": [[0, 1]]}));
+}
+
 fn press_and_release(app: &mut GlyphCraftApp, x: f64, y: f64) {
     pointer(app, json!([{"kind": "move", "x": x, "y": y}, {"kind": "down", "x": x, "y": y}, {"kind": "up", "x": x, "y": y}]));
 }

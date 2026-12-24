@@ -20,6 +20,7 @@ use crate::app::GlyphCraftApp;
 use crate::app::models::palette::{AnchorContextModel, InfoBoxModel};
 use crate::panels::anchor_context;
 use crate::places::PlaceCx;
+use crate::places::edit::Canvas;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{HeadIcon, Kind, Number, Section, Strip, StripPick, Text, Turn, follow, linked, pair, row, switch, what};
 use crate::places::shared::doc::Doc;
@@ -85,8 +86,7 @@ fn has(layer: &Layer, name: &str) -> bool {
 
 impl Form {
     pub fn show(&mut self, ui: &mut Ui, of: &mut Of<'_>, cx: &mut PlaceCx<'_>) {
-        let Some(mut hand) = Hand::of(of.canvas.as_deref(), cx) else { return };
-        self.follow_name(&mut hand, cx);
+        let Some(hand) = Hand::of(of.canvas.as_deref(), cx) else { return };
         let words = Env::of(ui).words::<AnchorWords>();
         let words: &AnchorWords = &words;
         let names: Vec<String> = hand.selection.anchors.iter().cloned().collect();
@@ -109,12 +109,17 @@ impl Form {
         context(ui, cx, name, words);
     }
 
-    /// Selects the anchor again under the name it got.
-    fn follow_name(&mut self, hand: &mut Hand, cx: &mut PlaceCx<'_>) {
+    /// Selects the anchor again under the name it got, before anything asks what is selected: see
+    /// [`Properties::tend`](super::Properties::tend).
+    pub(super) fn tend(&mut self, canvas: &Canvas, cx: &mut PlaceCx<'_>) {
+        if self.renamed.is_none() {
+            return;
+        }
+        let Some(hand) = Hand::of(Some(canvas), cx) else { return };
         let there = |name: &str| hand.layer().is_some_and(|layer| layer.parts(hand.side).anchor(name).is_some());
         if let Some((_, name)) = self.renamed.take_if(|(_, name)| there(name)) {
-            hand.selection = Selection::from_items([Item::Anchor(name)]);
-            cx.old_window().tools.selection = hand.selection.clone();
+            cx.old_window().tools.selection = Selection::from_items([Item::Anchor(name)]);
+            return;
         }
         // Something else is selected by now.
         self.renamed.take_if(|(was, _)| !hand.selection.is_empty() && !hand.selection.anchors.contains(was));

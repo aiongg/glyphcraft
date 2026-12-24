@@ -106,10 +106,12 @@ fn shapes_of(glyph: &Glyph, master: &str, side_background: bool) -> Vec<usize> {
 }
 
 /// Moves `shapes` of the layer `layer` from one side to the other.
-fn across(glyph: &Glyph, layer: &str, from_background: bool, shapes: &[usize]) -> Vec<Value> {
+pub(super) fn across(glyph: &Glyph, layer: &str, from_background: bool, shapes: &[usize]) -> Vec<Value> {
     let side = if from_background { "background" } else { "foreground" };
     let on = json!({ "glyph": glyph.name, "layer": layer, "side": side, "shapes": shapes });
-    vec![step("path.addSelectionToBackground", on.clone()), step("edit.delete", on)]
+    // Only here are they copied, so only here are they taken away, also with Edit All Masters on.
+    let taken = json!({ "glyph": glyph.name, "layer": layer, "side": side, "shapes": shapes, "matchLayers": false });
+    vec![step("path.addSelectionToBackground", on), step("edit.delete", taken)]
 }
 
 /// The next free "Layer n".
@@ -172,7 +174,7 @@ impl Layers {
                 edit_sketch(cx, true);
             }
             Key::Picture => cx.old_window().tools.image = true,
-            Key::Behind(_) | Key::Group(_) | Key::Colors | Key::Background => {}
+            Key::Behind(_) | Key::Group(_) | Key::Colors | Key::Background => select(cx, Selection::new()),
         }
     }
 
@@ -435,10 +437,7 @@ impl Layers {
                     rows.push(MenuRow::new("points", points.words(words)));
                 }
             }
-            Key::Special(_) => {
-                rows.push(MenuRow::new("turn", "Turn into Version"));
-                rows.push(MenuRow::new("masters", "Copy to Other Masters"));
-            }
+            Key::Special(_) => rows.push(MenuRow::new("turn", "Turn into Version")),
             Key::Shape(id, i) => {
                 if let Some(Shape::Component(c)) = layer(glyph, id).and_then(|l| l.shapes.get(*i)) {
                     rows.push(MenuRow::new("base", "Edit Base Glyph"));
@@ -506,11 +505,6 @@ impl Layers {
                 if let Some(layer) = layer(glyph, id) {
                     special::back_to_version(cx, glyph, layer, words);
                 }
-            }
-            ("masters", _) => {
-                let others = font.masters.iter().filter(|m| m.id != master).take(MASTERS);
-                let copy = |to: &str| step("edit.copyLayerToLayer", json!({ "glyphs": [glyph.name], "from": id, "to": to }));
-                batch(cx, "Copy to Other Masters", others.map(|m| copy(&m.id)).collect());
             }
             ("base" | "users" | "decompose", Key::Shape(on, i)) => {
                 let Some(Shape::Component(c)) = layer(glyph, on).and_then(|l| l.shapes.get(*i)) else { return };
@@ -791,23 +785,25 @@ impl Layers {
     /// Does what the menu of the panel was asked for.
     pub(super) fn act_menu(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, asked: &str, glyph: &Glyph, master: &str, words: &PaneWords) {
         let font = Arc::clone(&cx.view.doc.font);
-        let on = json!({ "glyph": glyph.name, "layer": master });
+        // What the canvas shows, as with the keys beside these rows.
+        let on_canvas = shown(&font, cx, glyph).unwrap_or_else(|| master.to_string());
+        let on = json!({ "glyph": glyph.name, "layer": on_canvas });
         if self.add_color(ui, cx, asked) {
             return;
         }
         match asked {
-            "background" => cx.run("path.selectionToBackground", json!({ "glyph": glyph.name, "layer": master, "side": "foreground" })),
+            "background" => cx.run("path.selectionToBackground", json!({ "glyph": glyph.name, "layer": on_canvas, "side": "foreground" })),
             "swap" => cx.run("path.swapWithBackground", on),
             "clear" => cx.run("path.clearBackground", on),
             "version" => self.keep_version(cx, &font, glyph, words),
             "compare" => versions(glyph, master).iter().for_each(|l| self.behind.compare(&l.id, true)),
             "between" | "range" => self.add_special(ui, cx, asked, words),
+            // It takes the place of their drawings, so nothing but the drawing of a master goes there.
+            "masters" if on_canvas != master => cx.say(words.only_drawing.as_str()),
             "masters" => {
-                if let Some(id) = shown(&font, cx, glyph) {
-                    let others = font.masters.iter().filter(|m| m.id != master).take(MASTERS);
-                    let copy = |to: &str| step("edit.copyLayerToLayer", json!({ "glyphs": [glyph.name], "from": id, "to": to }));
-                    batch(cx, "Copy to Other Masters", others.map(|m| copy(&m.id)).collect());
-                }
+                let others = font.masters.iter().filter(|m| m.id != master).take(MASTERS);
+                let copy = |to: &str| step("edit.copyLayerToLayer", json!({ "glyphs": [glyph.name], "from": master, "to": to }));
+                batch(cx, "Copy to Other Masters", others.map(|m| copy(&m.id)).collect());
             }
             _ => {}
         }

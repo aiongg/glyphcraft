@@ -254,6 +254,14 @@ fn in_front_of(workspace: &Workspace<PanelId>, panel: PanelId) -> Option<PanelId
     group.active_panel().copied().filter(|_| !group.minimized)
 }
 
+/// The tabs the panel `id` has inside, when they stand in the row of the dock: no other panel shares it.
+pub(super) fn own_tabs(id: &str, app: &GlyphCraftApp) -> Option<fn(&mut Edit, &mut Ui)> {
+    let def = panels::def(id)?;
+    let layout = app.view.workspace.layout();
+    let group = layout.place(&def.panel()).and_then(|place| layout.group(&place));
+    def.tabs.filter(|_| group.is_none_or(|group| group.panels.len() < 2))
+}
+
 fn activate(workspace: &mut Workspace<PanelId>, panel: PanelId) {
     // A refused move leaves the arrangement as it was.
     let _ = workspace.apply(Action::activate(panel), false, |p| p.permissions());
@@ -684,6 +692,15 @@ impl Edit {
         self.begin(cx);
         self.canvas.lay(cx);
         let Some(def) = panels::def(id) else { return };
+        if let Some(tabs) = own_tabs(id, cx.old_window()) {
+            // Over the tab the dock draws for the panel, which is still dragged by them, and up to the three dots. The dock
+            // draws its row before the body, so they stand in front.
+            let (room, side) = (ui.max_rect(), part::tabs());
+            let row = Rect::from_min_max(room.min - vec2(0.0, side), room.right_top() - vec2(side, 0.0));
+            let mut row_ui = ui.new_child(UiBuilder::new().max_rect(row).id_salt("edit.panel.tabs"));
+            row_ui.set_clip_rect(row);
+            tabs(self, &mut row_ui);
+        }
         match def.body {
             Body::Own(show) => show(self, ui, cx),
             Body::Opens(place) => bodies::opens(ui, place, cx),

@@ -370,6 +370,10 @@ impl Nodes {
                 _ => None,
             };
             if let Some(turn) = turn {
+                // The command selects the handle it moved.
+                if matches!(turn, Turn::Put(_)) {
+                    self.keep_number(hand, at);
+                }
                 set_handle(cx, hand, (at.0, handle), from, turn, words);
             }
         }
