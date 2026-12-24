@@ -245,22 +245,22 @@ fn what_display_says_shows_and_is_saved() {
 #[test]
 fn the_cross_of_a_chip_brings_all_letters_back() {
     let mut t = glyphs();
-    press_row(&mut t, "Capitals");
+    press_row(&mut t, "Uppercase");
     assert_eq!((called(&mut t, "H").len(), called(&mut t, "n").len()), (1, 0));
-    press(&mut t, "Remove Filter: Capitals");
+    press(&mut t, "Remove Filter: Uppercase");
     assert_eq!((called(&mut t, "H").len(), called(&mut t, "n").len()), (1, 1));
-    assert!(called(&mut t, "Remove Filter: Capitals").is_empty());
+    assert!(called(&mut t, "Remove Filter: Uppercase").is_empty());
 }
 
 /// Of two sets that show together a cross takes one away.
 #[test]
 fn a_cross_takes_away_its_own_set() {
     let mut t = glyphs();
-    press_row(&mut t, "Capitals");
+    press_row(&mut t, "Uppercase");
     let row = called(&mut t, "Lowercase").remove(0);
     t.ok("ui.click", json!({"element": row, "mods": ["cmd"]}));
     t.frames(3);
-    press(&mut t, "Remove Filter: Capitals");
+    press(&mut t, "Remove Filter: Uppercase");
     assert_eq!((called(&mut t, "H").len(), called(&mut t, "n").len()), (0, 1));
     assert_eq!(called(&mut t, "Remove Filter: Lowercase").len(), 1);
 }
@@ -1286,7 +1286,7 @@ fn a_second_group_with_cmd_is_added_to_the_first() {
     let mut t = glyphs();
     press(&mut t, "Lowercase");
     assert_eq!((called(&mut t, "H").len(), called(&mut t, "n").len()), (0, 1));
-    let row = element(&mut t, "Capitals");
+    let row = element(&mut t, "Uppercase");
     t.ok("ui.click", json!({"element": row, "mods": ["cmd"]}));
     t.frames(3);
     assert_eq!((called(&mut t, "H").len(), called(&mut t, "n").len()), (1, 1));

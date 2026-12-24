@@ -49,7 +49,7 @@ use self::data::{Known, Plan, Set, Showing, Sort, Wish};
 use self::grid::{Caption, Grid, Hit, How, SIZES, Style, USUAL, Way};
 use self::table::{Col, Extra, Table};
 use super::kit::panel::{self, Button, IconButton, List, Number, Segment, Slider, Turn};
-use super::kit::{self, Hint, Icon};
+use super::kit::{self, Icon};
 use super::properties::{Of, Properties, Thing};
 use super::shared::language_list::Finder;
 use super::shared::letters::LetterWords;
@@ -142,7 +142,8 @@ craft::ui::words! {
         kept: "glyphcraftGlyphs.kept" = "Kept as a number: {value}";
         about: "glyphcraftGlyphs.about" = "About";
         kind: "glyphcraftGlyphs.kind" = "Kind";
-        capital: "glyphcraftGlyphs.capital" = "Capital";
+        capital: "glyphcraftGlyphs.capital" = "Uppercase";
+        category: "glyphcraftGlyphs.category" = "Category";
         small: "glyphcraftGlyphs.small" = "Lowercase";
         letter: "glyphcraftGlyphs.letter" = "Glyph";
         figure: "glyphcraftGlyphs.figure" = "Figure";
@@ -211,16 +212,6 @@ craft::ui::words! {
         with_slashes: "glyphcraftGlyphs.withSlashes" = "Slashed";
         as_list: "glyphcraftGlyphs.asList" = "Python list";
         as_codes: "glyphcraftGlyphs.asCodes" = "Codes";
-        // The keys.
-        key_jump: "glyphcraftGlyphs.keyJump" = "jump to a glyph";
-        key_find: "glyphcraftGlyphs.keyFind" = "find";
-        key_move: "glyphcraftGlyphs.keyMove" = "move";
-        key_open: "glyphcraftGlyphs.keyOpen" = "open";
-        key_make: "glyphcraftGlyphs.keyMake" = "add to the font";
-        key_write: "glyphcraftGlyphs.keyWrite" = "write in the cell";
-        key_several: "glyphcraftGlyphs.keySeveral" = "choose several";
-        key_add: "glyphcraftGlyphs.keyAdd" = "add glyphs";
-        key_rename: "glyphcraftGlyphs.keyRename" = "rename";
     }
 }
 
@@ -908,9 +899,12 @@ impl Glyphs {
     /// The popover behind Display.
     fn display(&mut self, ui: &mut Ui, words: &GlyphsWords) {
         let button = Button::new(words.display.as_str()).icon(Icon::Display);
-        let wide = button.width(ui);
+        // Room for the chevron of what opens something.
+        let wide = button.width(ui) + part::CHEVRON_ROOM;
         let rect = ui.allocate_space(egui::vec2(wide, part::field())).1;
         let opener = button.show(ui, rect);
+        let chevron = egui::Rect::from_center_size(pos2(rect.right() - part::L, rect.center().y), egui::Vec2::splat(part::CHEVRON));
+        kit::icon::paint(ui.painter(), chevron, Icon::Down, part::CHEVRON, Look::of(ui).quiet);
         let sorts = [
             panel::Choice::new(Sort::Alphabet, words.alphabet.as_str()),
             panel::Choice::new(Sort::Unicode, words.unicode.as_str()),
@@ -1051,7 +1045,7 @@ impl Place for Glyphs {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let side = part::slot();
             let at = ui.allocate_space(egui::vec2(side, side)).1;
-            if IconButton::new(Icon::Plus, words.add.as_str()).show(ui, at).clicked() {
+            if IconButton::new(Icon::Plus, words.add.as_str()).key("+").show(ui, at).clicked() {
                 self.open_add(Source::Type);
             }
             ui.add_space(part::S);
@@ -1157,26 +1151,6 @@ impl Place for Glyphs {
         if !self.properties.show_in_pane(ui, &mut Of::new(&thing), cx) {
             self.about(ui, cx);
         }
-    }
-
-    fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
-        let words = Env::of(ui).words::<GlyphsWords>();
-        let enter = if self.enter_adds.is_some() {
-            &words.key_make
-        } else if self.way == Way::Table && self.table.at != Col::Letter && !self.in_find {
-            &words.key_write
-        } else {
-            &words.key_open
-        };
-        vec![
-            Hint::new("A–z", words.key_jump.as_str()),
-            Hint::new("/", words.key_find.as_str()),
-            Hint::new("← ↑ → ↓", words.key_move.as_str()),
-            Hint::new("Enter", enter.as_str()),
-            Hint::new("Shift", words.key_several.as_str()),
-            Hint::new("+", words.key_add.as_str()),
-            Hint::new("F2", words.key_rename.as_str()),
-        ]
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {

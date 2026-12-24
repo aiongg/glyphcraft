@@ -32,14 +32,14 @@ craft::ui::words! {
         beside: "glyphcraftLetters.beside" = "On the same base glyph";
         nothing: "glyphcraftLetters.nothing" = "Nothing found";
         empty: "glyphcraftLetters.empty" = "No glyphs";
-        upper: "glyphcraftLetters.upper" = "Capitals";
+        upper: "glyphcraftLetters.upper" = "Uppercase";
         lower: "glyphcraftLetters.lower" = "Lowercase";
-        letter: "glyphcraftLetters.letter" = "Letters";
+        letter: "glyphcraftLetters.letter" = "Other letters";
         figure: "glyphcraftLetters.figure" = "Figures";
         punctuation: "glyphcraftLetters.punctuation" = "Punctuation";
         symbol: "glyphcraftLetters.symbol" = "Symbols";
         blank: "glyphcraftLetters.blank" = "Spaces";
-        upper_accented: "glyphcraftLetters.upperAccented" = "Accented capitals";
+        upper_accented: "glyphcraftLetters.upperAccented" = "Accented uppercase";
         lower_accented: "glyphcraftLetters.lowerAccented" = "Accented lowercase";
         alternate: "glyphcraftLetters.alternate" = "Alternates";
         mark: "glyphcraftLetters.mark" = "Marks";

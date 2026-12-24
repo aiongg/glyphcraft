@@ -272,7 +272,7 @@ impl Grid {
         let room = (width - 2.0 * SIDE).max(style.size);
         // Whole points, so that letters do not tremble while the size changes.
         let column = (style.size * WIDE).max(if cap > 0.0 { NAMED } else { 0.0 }).round().min(room.floor());
-        let step = if table { table::row_height(style.size) } else { (style.size * TALL).round() + cap + gap::XS };
+        let step = if table { table::row_height() } else { (style.size * TALL).round() + cap + gap::XS };
         self.step = step;
         // In columns the rows stay where they are when the weight changes: the first drawing says which letters are wide.
         let measure = if widths { master.as_deref() } else { None };
