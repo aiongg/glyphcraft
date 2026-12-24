@@ -84,7 +84,8 @@ fn settings_written_headless_are_read_back_and_custom_glyph_data_names_an_opened
 
     let (code, out, err) = cli(&home, &["run", "--settings-dir", folder, "--cmd", "file.open", "--params", &open, "--cmd", "glyph.getInfo"]);
     assert_eq!(code, 0, "{err}");
-    assert!(out.contains(r#""renamed":1"#) && out.contains("myGlyph"), "{out}");
+    // The glyph keeps the name its UFO gives it; what the folder says of its character counts.
+    assert!(out.contains(r#""renamed":0"#) && out.contains(r#""category":{"source":"custom","value":"Letter"}"#), "{out}");
 
     // The user setting that keeps imported names, read from the same folder.
     let keep = r#"{"id": "user.keepGlyphNamesFromImportedFiles", "value": true}"#;

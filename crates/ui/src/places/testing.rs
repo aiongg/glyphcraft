@@ -157,7 +157,7 @@ pub fn press(t: &mut TestApp, name: &str) {
 /// Picks where a set or a text is kept, in the choice that stands furthest to the left: `In this font` or
 /// `On this computer`.
 pub fn keep(t: &mut TestApp, shelf: &str) {
-    let all = t.ok("ui.elements", json!({"limit": 5000}));
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
     let mut choices: Vec<&Value> = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Kept").collect();
     choices.sort_by(|a, b| a["rect"][0].as_f64().unwrap().total_cmp(&b["rect"][0].as_f64().unwrap()));
     let id = choices.first().unwrap_or_else(|| panic!("nothing to choose in {all}"))["id"].clone();

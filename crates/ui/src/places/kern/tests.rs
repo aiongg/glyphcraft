@@ -29,7 +29,7 @@ fn run(t: &mut TestApp, command: &str, params: serde_json::Value) {
 /// The window in Kern, at n and the o beside it.
 fn started() -> TestApp {
     let mut t = window();
-    go(&mut t, json!({"place": "kern", "glyph": "n"}));
+    go(&mut t, json!({"place": "kern", "pair": ["n", "o"]}));
     t
 }
 
@@ -161,6 +161,9 @@ fn boxes(letters: &[(&str, char)]) -> Session {
     let mut s = Session::with_document();
     for (i, (name, c)) in letters.iter().enumerate() {
         let width = 300.0 + 10.0 * i as f64;
+        if s.font().unwrap().glyph(name).is_none() {
+            s.execute("glyph.newGlyph", &json!({"name": name})).unwrap();
+        }
         s.execute("path.addRectangle", &json!({"glyph": name, "x": 40, "y": 0, "width": width, "height": 500})).unwrap();
         s.execute("spacing.setWidth", &json!({"glyphs": [name], "value": width + 80.0})).unwrap();
         if *c != '\0' {
