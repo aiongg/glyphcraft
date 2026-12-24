@@ -192,6 +192,8 @@ it is by then.
 - A mark that another glyph holds has `on`: the holder's index in the line, the holder's anchor and the mark's own, each
   with its place on its glyph, and the offset from the holder's origin to the mark's. Moving a mark on this letter means
   moving `anchor` on the holder; moving it on every letter means moving `mark` on the mark.
+- `message` with `shaped: true` says what the font leaves out of the lines: so far the marks of a Hebrew text when the
+  font has positions but no `languagesystem hebr dflt;`, which shapers want for Hebrew alone.
 - A character the font lacks comes as `char` with half an em of room. A joiner or a variation selector it lacks joins
   or selects as it would in the font, and draws nothing.
 

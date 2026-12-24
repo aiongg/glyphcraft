@@ -119,6 +119,19 @@ impl<'a> Shape<'a> {
         Ok(Shape { ask, font, units_per_em, language })
     }
 
+    /// What to say when Hebrew marks have places on their letters, and the font leaves them out for want of a language
+    /// system.
+    fn hebrew_left_out(&self, shaper: &PreviewShaper, lines: &[StringLine], dress: &Dress) -> Option<String> {
+        let hebrew = |name: &&Arc<str>| {
+            let codes = self.font.glyphs.get(name).map(|g| g.unicodes.as_slice()).unwrap_or_default();
+            codes.iter().any(|c| matches!(c, 0x0590..=0x05FF | 0xFB1D..=0xFB4F))
+        };
+        let unheld = lines.iter().any(|l| strings::unheld(l, &|name| dress.anchors(name)).iter().any(hebrew));
+        (unheld && shaper.leaves_hebrew_out()).then(|| {
+            "Hebrew marks are not put on their letters, nor will they be in the font: its feature code has no `languagesystem hebr dflt;`".to_string()
+        })
+    }
+
     fn lines(&self, shaper: &PreviewShaper) -> Vec<StringLine> {
         let look =
             Look { shaper, language: self.language.as_deref(), features: &self.ask.features, advance: &|_| None, units_per_em: self.units_per_em };
@@ -142,7 +155,7 @@ impl<'a> Shape<'a> {
         for line in &mut lines {
             strings::hold(line, &|name| dress.anchors(name));
         }
-        let message = lines.iter().find_map(|l| l.error.clone());
+        let message = lines.iter().find_map(|l| l.error.clone()).or_else(|| self.hebrew_left_out(&shaper, &lines, &dress));
         Ok(Lines { units_per_em, shaped: true, message, lines })
     }
 }

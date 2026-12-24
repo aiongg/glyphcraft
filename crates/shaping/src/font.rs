@@ -123,6 +123,13 @@ impl ShapingFont {
         text.into_iter().map(glyph).collect()
     }
 
+    /// The scripts the font's `GPOS` is for; none without the table.
+    pub fn position_scripts(&self) -> Vec<Tag> {
+        let font = read_fonts::FontRef::new(&self.bytes).ok();
+        let scripts = font.as_ref().and_then(|f| f.gpos().ok()).and_then(|gpos| gpos.script_list().ok());
+        scripts.map(|list| list.script_records().iter().map(|r| r.script_tag()).collect()).unwrap_or_default()
+    }
+
     /// The glyph a private-use code point stands for.
     pub fn private_use_glyph(&self, code_point: u32) -> Option<u16> {
         private_use_lookup(&self.private_use, code_point)
