@@ -1,7 +1,6 @@
 //! What the panels of Edit show that are its own. Each fills the room it gets, at any width from 168 points, whatever
 //! tool is on and with nothing held.
 
-
 use craft::ui::runtime::env::Env;
 use egui::{ScrollArea, Ui, Vec2};
 use serde_json::Value;
