@@ -549,6 +549,8 @@ fn truetype_instructions_go_to_the_selected_points() {
     press(&mut t, "TrueType");
     assert_eq!(tool(&t), "trueTypeInstructor");
     let intent = rect(&mut t, "Rendering intent");
+    let size = ["−", "+"].map(|name| rect(&mut t, name));
+    assert!(size[0].center().y == size[1].center().y && size[1].bottom() < intent.center().y, "{size:?} {intent:?}");
     assert!(intent.right() <= 1280.0, "inside the panel: {intent:?}");
     assert!(found(&mut t, "Whole letter").is_some(), "the held letter keeps its sections");
     t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0)]);
