@@ -51,7 +51,7 @@ use craft::ui::runtime::env::{Env, WindowKey};
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::runtime::keys;
 use craft::ui::runtime::windows::WindowHost;
-use craft::ui::shell::{AppShell, ShellDialogsCx as _, Slot as ShellSlot, SlotSize, slots};
+use craft::ui::shell::{AppShell, ShellDialogsCx as _, Slot as ShellSlot};
 use craft_ext::ui::runtime::keys::gate::writes;
 use egui::{Event, Id, Key, Modifiers, Rect, Ui, pos2, vec2};
 use glyphcraft_model::axes;
@@ -254,6 +254,8 @@ pub struct Places {
     pub font_menu: bool,
     /// It was opened by the pointer: once it closes, the keyboard goes from the name to the place.
     leaves_name: bool,
+    /// How wide the end of the row of the places is, where the row stands under the menus ([`top::row`]).
+    top_end: f32,
     /// The passes since a menu of the menu bar closed ([`menu_bar`]).
     menu_closed: Option<u8>,
     /// What the line over the bottom says.
@@ -315,6 +317,7 @@ impl Places {
             dock: Dock::default(),
             font_menu: false,
             leaves_name: false,
+            top_end: 0.0,
             menu_closed: None,
             said: None,
             weights_row: None,
@@ -931,13 +934,22 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     if searching {
         crate::dialogs::windows::note_search(ui.ctx());
     }
-    let bars = ShellSlot::new(slots::TITLE).reveal();
+    // The menus are the title bar and the places a row under it, else the places are the title bar. Both rows have a
+    // fixed height: a slot as high as its content would run it twice in a pass, and each of its buttons with it.
+    let menus = menu_bar::drawn(app);
     AppShell::new(WindowKey::main())
-        .title(
-            // Two rows with the menus over the places, else the one row the system's buttons stand in.
-            if menu_bar::drawn(app) { bars.size(SlotSize::Content) } else { bars },
+        .title_bar(
             |_: &GlyphCraftApp| None,
-            |ui, _, app: &mut GlyphCraftApp| timing::time("top", || lent(app, |places, app| top::show(ui, places, app))),
+            move |ui, _, app: &mut GlyphCraftApp| {
+                timing::time("top", || {
+                    lent(app, |places, app| if menus { menu_bar::show(ui, places, app) } else { top::title_bar(ui, places, app) })
+                });
+            },
+        )
+        .top(
+            ShellSlot::new("glyphcraft.places").visible(menus),
+            |_: &GlyphCraftApp| None,
+            |ui, cx, app: &mut GlyphCraftApp| timing::time("top", || lent(app, |places, app| top::row(ui, cx.rect, places, app))),
         )
         .body(|ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut GlyphCraftApp| {
             lent(app, |places, app| body(ui, places, app));

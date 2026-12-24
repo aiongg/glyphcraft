@@ -30,11 +30,8 @@ pub fn height(app: &GlyphCraftApp) -> f32 {
     if drawn(app) { size::menus() } else { 0.0 }
 }
 
-/// Draws the row, unless the menus are at the top of the screen.
+/// Draws the row, the window's title bar where [`drawn`].
 pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
-    if !drawn(app) {
-        return;
-    }
     hand_back(ui, places);
     // While a dialog waits or one searches, the keys are theirs.
     let keys = if places.search.open || windows::modal_open(ui.ctx()) { BarKeys::None } else { BarKeys::NoAlt };
