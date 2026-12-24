@@ -47,7 +47,7 @@ pub fn stands(view: &View, name: &str) -> bool {
 }
 
 /// The sign the window's own font has for `name`. A mark stands on the ring that takes the place of its letter.
-fn sign(view: &View, name: &str) -> Option<String> {
+pub fn sign(view: &View, name: &str) -> Option<String> {
     let code = view.doc.font.glyph(name)?.unicodes.first().copied()?;
     let c = char::from_u32(code).filter(|c| !c.is_control() && !c.is_whitespace() && view.doc.writes(*c))?;
     let mark = view.doc.order.entry(name).is_some_and(|e| e.kind == Kind::Mark);
