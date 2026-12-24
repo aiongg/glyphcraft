@@ -49,7 +49,7 @@ use glyphcraft_features::{
 };
 use glyphcraft_model::cid::CidFont;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Features, Font, Resolved, ResolvedGlyph, is_ufo_family, param_flag};
+use glyphcraft_model::{Features, Font, Params, Resolved, ResolvedGlyph, is_ufo_family, param_flag};
 use glyphcraft_spacing::kerning::{Direction, KernIndex};
 
 use crate::CompileError;
@@ -218,15 +218,19 @@ pub struct LayoutInput<'a> {
     pub feature_axes: Option<&'a (glyphcraft_features::fea_variable::FeatureAxes, Vec<f64>)>,
 }
 
+/// Whether an export with `params` writes the automatic feature code anew. A UFO's is compiled as it stands.
+pub fn updates_features(params: &Params) -> bool {
+    params.get(UPDATE_FEATURES).and_then(param_flag) != Some(false) && !automatic_disabled(params)
+}
+
 /// The entries compiled for `input`'s target: the automatic ones regenerated (unless off), then
 /// the instance parameters applied.
 fn entries(input: &LayoutInput, font: &Font, opts: &LayoutOptions, warnings: &mut Vec<String>) -> Result<Features, CompileError> {
     let resolved = input.resolved;
     let mut entries: Features = (*font.features).clone();
-    let update_off = resolved.params.get(UPDATE_FEATURES).and_then(param_flag) == Some(false) || automatic_disabled(&resolved.params);
     let has_automatic = entries.prefixes.iter().chain(&entries.classes).chain(&entries.features).any(|e| e.automatic);
     if opts.regenerate_automatic
-        && !update_off
+        && updates_features(&resolved.params)
         && has_automatic
         && !is_ufo_family(resolved.format)
         && let Some(data) = input.data

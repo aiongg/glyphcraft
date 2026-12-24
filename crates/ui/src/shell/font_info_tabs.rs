@@ -309,10 +309,15 @@ pub fn after_run(app: &mut crate::app::GlyphCraftApp, id: &str, reply: &Value) {
 /// Shows the entry of `font.features.jumpToError`'s reply; the code editor then selects the range it names.
 fn show_error(app: &mut GlyphCraftApp, reply: &Value) {
     let Some(key) = reply.get("entry").and_then(EntryKey::from_json) else { return };
+    let byte = |at: usize| reply.get("range").and_then(|r| r.get(at)).and_then(Value::as_u64).and_then(|b| usize::try_from(b).ok());
+    show_code(app, key, byte(0).zip(byte(1)));
+}
+
+/// Shows the entry `key`; the code editor then selects `bytes` of its code, start and end.
+pub fn show_code(app: &mut GlyphCraftApp, key: EntryKey, bytes: Option<(usize, usize)>) {
     let Ok(font) = app.session.font() else { return };
     let Some(code) = key.snippet(&font.features).map(|e| e.code.as_str()) else { return };
-    let byte = |at: usize| reply.get("range").and_then(|r| r.get(at)).and_then(Value::as_u64).and_then(|b| usize::try_from(b).ok());
-    let jump = byte(0).zip(byte(1)).map(|(start, end)| {
+    let jump = bytes.map(|(start, end)| {
         let chars = |byte: usize| code.char_indices().take_while(|(at, _)| *at < byte).count();
         (key.clone(), chars(start), chars(end.max(start)))
     });

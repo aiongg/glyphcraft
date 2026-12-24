@@ -6,12 +6,15 @@ use std::sync::Arc;
 /// What a result means for the files; only [`Grade::Detail`] is left out of the sign, the number of faults and Fix all.
 pub use glyphcraft_engine::audit_grade::AuditGrade as Grade;
 use glyphcraft_engine::{AUDIT_NOT_COMPILED, AuditMemory, Session};
-use glyphcraft_model::Font;
+use glyphcraft_model::{Features, Font};
 use serde_json::{Value, json};
 
+use super::blending;
+use crate::app::timing;
 use crate::places::release::letters;
 use crate::places::release::work::Desk;
 use crate::shell::font_audit::run::{Item, MAX_CHECKS, Severity};
+use crate::shell::font_info_tabs::{EntryKey, EntryKind};
 
 /// Most letters one kind of fault keeps; [`Kind::count`] counts them all.
 const MAX_LETTERS: usize = 20_000;
@@ -21,6 +24,9 @@ const MAX_SAID: usize = 8;
 const MAX_POINTS: usize = 200;
 /// Most profiles in the list.
 const MAX_PROFILES: usize = 256;
+/// How long the buttons of single kinds are tried after a change of the font, in seconds. The kinds that were not reached
+/// keep theirs.
+const TRIAL: f64 = 8.0;
 /// Most times Fix all repairs and looks again: a repair can bring up what another check has to say.
 const ROUNDS: usize = 6;
 
@@ -84,6 +90,39 @@ pub enum About {
     Font,
 }
 
+/// Where in the feature code a fault is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Spot {
+    entry: EntryKey,
+    /// Start and end in bytes of its code.
+    bytes: Option<(usize, usize)>,
+}
+
+impl Spot {
+    /// What a result says of it. One that only names a feature means the entry of that name.
+    fn of(raw: &Value) -> Option<Spot> {
+        let name = raw.pointer("/location/feature")?.as_str()?.to_string();
+        let number = |key: &str| {
+            let number = raw.get("data")?.get(key)?.as_f64().filter(|n| n.is_finite() && *n >= 0.0)?;
+            Some(number as usize)
+        };
+        let kind = number("group").and_then(|group| EntryKind::ALL.get(group).copied()).unwrap_or(EntryKind::Feature);
+        let bytes = number("start").zip(number("end"));
+        Some(Spot { entry: EntryKey { kind, name, index: number("entry").unwrap_or_default() }, bytes })
+    }
+
+    /// The entry in the code as it is now, and the bytes if they are still those of a name. `None` when no entry has that
+    /// name any more.
+    pub fn now(&self, code: &Features) -> Option<(EntryKey, Option<(usize, usize)>)> {
+        let group = self.entry.kind.group(code);
+        let same = group.get(self.entry.index).is_some_and(|entry| entry.name == self.entry.name);
+        let index = if same { self.entry.index } else { group.iter().position(|entry| entry.name == self.entry.name)? };
+        let text = &group.get(index)?.code;
+        let bytes = self.bytes.filter(|(start, end)| start < end && text.get(*start..*end).is_some());
+        Some((EntryKey { index, ..self.entry.clone() }, bytes))
+    }
+}
+
 /// A letter with a fault, or a pair.
 #[derive(Clone, Debug)]
 pub struct Letter {
@@ -101,6 +140,7 @@ pub struct Letter {
     pub master: Option<String>,
     pub layer: Option<String>,
     pub points: Vec<[usize; 2]>,
+    pub spot: Option<Spot>,
     /// The first message.
     pub said: String,
 }
@@ -123,6 +163,8 @@ pub struct Kind {
     pub letters: Vec<Letter>,
     /// The field of Font Info the first one names.
     pub field: Option<String>,
+    /// The place in the feature code the first one names.
+    pub spot: Option<Spot>,
     /// For a fault of the font: what was found, how often, and what can be repaired.
     pub said: Vec<String>,
     /// The characters it is about, by the checks that name some.
@@ -216,6 +258,8 @@ pub struct Tried {
     pub fewer: usize,
     /// The font after them, which shares with the one before what they left alone.
     pub font: Option<Arc<Font>>,
+    /// The faults that are there then, by kind.
+    pub left: BTreeMap<KindKey, usize>,
 }
 
 /// What [`try_all`] begins with.
@@ -264,10 +308,86 @@ pub fn try_all(session: &mut Session, desk: &Desk, start: Start) -> Result<Tried
         if left < least {
             least = left;
             let font = Arc::clone(&session.doc().map_err(|e| e.to_string())?.font);
-            best = Tried { calls: calls.clone(), fewer: before.saturating_sub(left), font: Some(font) };
+            let there = kinds.iter().filter(|kind| kind.fault()).map(|kind| (kind.key(), kind.count)).collect();
+            best = Tried { calls: calls.clone(), fewer: before.saturating_sub(left), font: Some(font), left: there };
         }
     }
     Ok(best)
+}
+
+/// The parameters of the `audit.fix` behind the button of a kind, for all of it or for the `letters` (places in
+/// [`Kind::letters`]), and the names of those it repairs.
+pub fn fix(kind: &Kind, letters: Option<&[usize]>) -> (Value, Vec<Arc<str>>) {
+    let mut params = json!({ "checks": [kind.check], "safeOnly": false });
+    let Some(letters) = letters.filter(|_| kind.about == About::Letters) else { return (params, Vec::new()) };
+    let there = letters.iter().filter_map(|i| kind.letters.get(*i)).filter(|letter| letter.fixable > 0 && !letter.ignored);
+    let names: Vec<Arc<str>> = there.map(|letter| Arc::clone(&letter.name)).collect();
+    if blending::UNMATCHED.contains(&kind.check.as_str()) {
+        params = blending::call(&names);
+    } else if let Some(o) = params.as_object_mut() {
+        o.insert("glyphs".into(), json!(names.iter().map(|name| &**name).collect::<Vec<&str>>()));
+    }
+    (params, names)
+}
+
+/// What the button of one kind does, tried on a copy of the font.
+pub struct Alone {
+    pub kind: KindKey,
+    /// The parameters of its `audit.fix`.
+    pub call: Value,
+    /// The font after it; `None` when it repairs nothing.
+    pub font: Option<Arc<Font>>,
+    /// The letters it repairs, when the engine names them.
+    pub letters: Option<BTreeSet<String>>,
+}
+
+/// Tries the button of each of `rows`, a kind with the letters that show, on the font `session` holds. The first ones
+/// matter most: it ends after [`TRIAL`].
+pub fn try_alone(session: &mut Session, desk: &Desk, rows: &[(Arc<Kind>, Vec<usize>)]) -> Result<Vec<Alone>, String> {
+    let font = |session: &Session| session.doc().map(|doc| Arc::clone(&doc.font)).map_err(|e| e.to_string());
+    let start = font(session)?;
+    let began = timing::clock();
+    let mut out = Vec::new();
+    for (kind, letters) in rows {
+        if timing::clock().zip(began).is_some_and(|(now, began)| now - began > TRIAL) {
+            break;
+        }
+        let (call, _) = fix(kind, Some(letters));
+        let reply = desk.run(session, "audit.fix", &call);
+        if desk.stopped() {
+            return Err(String::new());
+        }
+        let reply = reply.unwrap_or_default();
+        let works = repairs(kind, &reply);
+        out.push(Alone { kind: kind.key(), call, font: if works { Some(font(session)?) } else { None }, letters: repaired(&reply) });
+        session
+            .edit("as it was", |f| {
+                *f = Font::clone(&start);
+                Ok(())
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(out)
+}
+
+fn applied(reply: &Value) -> impl Iterator<Item = &Value> {
+    reply.get("applied").and_then(Value::as_array).into_iter().flatten()
+}
+
+/// Whether the `audit.fix` that gave `reply` repaired something of `kind`. A call that ran and left all the faults of the
+/// font where they were did not.
+fn repairs(kind: &Kind, reply: &Value) -> bool {
+    let left = || {
+        let summary = reply.pointer("/remaining/summary")?;
+        ["fail", "warn", "info"].iter().map(|key| summary.get(key)?.as_u64()).sum::<Option<u64>>()
+    };
+    let whole = kind.about == About::Font && !EMPTY_LETTERS.contains(&kind.check.as_str());
+    applied(reply).next().is_some() && !(whole && left().is_some_and(|left| left > 0 && left >= kind.count as u64))
+}
+
+/// The letters `reply` says it changed; `None` when a call was about the whole font.
+fn repaired(reply: &Value) -> Option<BTreeSet<String>> {
+    applied(reply).map(|entry| Some(entry.get("glyph")?.as_str()?.to_string())).collect()
 }
 
 /// The parameters of the `audit.fix` that repairs the faults among `kinds` that are safe to repair; `None` without any.
@@ -412,6 +532,7 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, overlaps_
                 worst: Severity::Info,
                 letters: Vec::new(),
                 field: None,
+                spot: None,
                 said: Vec::new(),
                 characters: BTreeSet::new(),
                 count: 0,
@@ -450,6 +571,10 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, overlaps_
         if kind.field.is_none() {
             kind.field = item.source_field.clone();
         }
+        let spot = Spot::of(&item.raw);
+        if kind.spot.is_none() {
+            kind.spot = spot.clone();
+        }
         let Some(key) = key else {
             if kind.said.len() < MAX_SAID && !kind.said.contains(&item.message) {
                 kind.said.push(item.message);
@@ -478,6 +603,7 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, overlaps_
                 master: item.master,
                 layer: item.layer.filter(|id| !id.is_empty()),
                 points,
+                spot,
                 said: item.message,
             });
         }
