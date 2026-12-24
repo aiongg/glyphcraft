@@ -34,6 +34,8 @@ pub enum What {
     Undrawn,
     /// Other numbers of points.
     Points,
+    /// As many points, of other kinds.
+    Types,
     /// Other numbers of shapes: in this drawing, and in the others.
     Shapes(u64, u64),
     /// Built of other letters, or drawn here and built there.
@@ -61,7 +63,7 @@ impl What {
             What::Points => "check.variations.nodeCount",
             What::Undrawn | What::Shapes(..) => "check.variations.pathCount",
             What::Parts => "check.variations.componentMismatch",
-            What::Mixed => "check.variations.nodeTypeMismatch",
+            What::Types | What::Mixed => "check.variations.nodeTypeMismatch",
             What::Order(_) => "check.variations.contourOrder",
             What::Start { .. } => "check.variations.wrongStartPoint",
             What::Anchors(_) => "check.variations.anchorMismatch",
@@ -126,7 +128,7 @@ pub struct Fault {
 impl Fault {
     /// Whether the drawing has to begin again from the others ([`super::again`]): no order or first point puts it right.
     pub fn begins_again(&self) -> bool {
-        matches!(self.what, What::Undrawn | What::Points | What::Shapes(..) | What::Parts) && !self.layer.is_empty()
+        matches!(self.what, What::Undrawn | What::Points | What::Types | What::Shapes(..) | What::Parts) && !self.layer.is_empty()
     }
 
     /// The fault as the drawing `held` of `glyph` has it, where that one is not drawn either: the engine names one of them.
@@ -403,7 +405,7 @@ fn layer<'g>(glyph: &'g Glyph, id: &str) -> Option<&'g Layer> {
 }
 
 /// The shapes the engine counts: all but images.
-fn outline(layer: &Layer) -> impl Iterator<Item = &Shape> {
+pub(super) fn outline(layer: &Layer) -> impl Iterator<Item = &Shape> {
     layer.shapes.iter().filter(|s| !matches!(s, Shape::Image(_)))
 }
 
@@ -446,7 +448,8 @@ fn read(glyph: &Glyph, report: &Value, matchable: bool) -> Option<Fault> {
                 (own, others) => What::Shapes(own, others),
             },
             _ if mixed.is_some() => What::Mixed,
-            "nodeCount" | "segmentType" => What::Points,
+            "nodeCount" => What::Points,
+            "segmentType" => What::Types,
             "shapeKind" | "componentGlyph" => What::Parts,
             "anchorName" => What::Anchors(Some(text(m, "name"))),
             "anchorCount" => What::Anchors(None),

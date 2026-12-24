@@ -36,6 +36,24 @@ fn shows(t: &mut TestApp, name: &str) -> bool {
     all["elements"].as_array().unwrap().iter().any(|e| e["label"].as_str().is_some_and(|n| n.starts_with(name)))
 }
 
+/// How many controls are called `name`, and nothing more.
+fn named(t: &mut TestApp, name: &str) -> usize {
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name).count()
+}
+
+/// Presses the repair of the row that is selected; Fix All begins like it.
+fn fix(t: &mut TestApp) {
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let found = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Fix").unwrap_or_else(|| panic!("no Fix in {all}")).clone();
+    t.ok("ui.click", json!({"element": found["id"]}));
+    t.frames(4);
+}
+
+fn held(t: &mut TestApp) -> String {
+    t.ok("ui.inspect", json!({}))["places"]["first"]["glyph"].as_str().unwrap().to_string()
+}
+
 fn layers(t: &TestApp, glyph: &str) -> usize {
     t.app.session.font().unwrap().glyph(glyph).unwrap().layers.len()
 }
@@ -103,28 +121,31 @@ fn one_letter_gets_a_drawing_between_the_weights_and_loses_it_again() {
     assert_eq!(layers(&t, "n"), before);
 }
 
-/// It blends, so it is no letter to repair: it stands apart, and is shown halfway between the two drawings.
+/// It blends, so nothing says that it is not compatible; it stands in the list, is shown halfway between the two drawings,
+/// and is repaired.
 #[test]
-fn a_path_that_begins_elsewhere_is_a_letter_to_look_at_and_can_be_repaired() {
+fn a_path_that_begins_elsewhere_is_found_and_repaired() {
     let mut t = started();
     let bold = masters(&t.app.session)[1].clone();
     let good = t.app.session.font().unwrap().glyph("o").unwrap().clone();
     t.app.session.execute("path.makeNodeFirst", &json!({"glyph": "o", "layer": bold, "point": [0, 2]})).unwrap();
     let before = steps(&t);
-    go(&mut t, json!({"place": "weights", "glyph": "n"}));
-    assert!(!shows(&mut t, "1 glyph to repair"));
-    click(&mut t, "1 glyph to look at");
-    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["glyph"], json!("o"));
-    assert!(shows(&mut t, "Place between the drawings") && !shows(&mut t, "Show it in between"), "it is shown there already");
-    click(&mut t, "Begin at the same node");
+    go(&mut t, json!({"place": "weights", "glyph": "n", "view": "masters"}));
+    click(&mut t, "Different start node");
+    assert_eq!((held(&mut t).as_str(), named(&mut t, "o in Bold")), ("o", 1));
+    go(&mut t, json!({"place": "weights", "glyph": "n", "view": "letter"}));
+    click(&mut t, "Different start node");
+    assert!(held(&mut t) == "o" && shows(&mut t, "Place between the drawings"));
+    fix(&mut t);
     assert_eq!(t.app.session.font().unwrap().glyph("o").unwrap().layers, good.layers);
     assert_eq!(steps(&t), before + 1);
-    assert!(!shows(&mut t, "1 glyph to look at"));
+    assert!(shows(&mut t, "No problems"));
 }
 
-/// Bold has the triangle beside the box first, in o and in h. The box of n is another matter: Bold has a shape more.
+/// Bold has the triangle beside the box first, in o and in h, and a shape more in n: that one has to be drawn. o is
+/// repaired by its row and h with all the others.
 #[test]
-fn letters_in_another_order_are_repaired_by_one_button_or_one_by_one() {
+fn glyphs_in_another_order_are_repaired_one_by_one_or_all_at_once() {
     let mut t = started();
     let bold = masters(&t.app.session)[1].clone();
     let corners = [(0.0, -200.0), (90.0, -200.0), (40.0, -120.0)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
@@ -144,17 +165,35 @@ fn letters_in_another_order_are_repaired_by_one_button_or_one_by_one() {
     let before = steps(&t);
     let drawn = |t: &TestApp, name: &str| t.app.session.font().unwrap().glyph(name).unwrap().layers.clone();
     let was = drawn(&t, "o");
-    go(&mut t, json!({"place": "weights", "glyph": "o"}));
-    assert!(shows(&mut t, "3 glyphs to repair") && shows(&mut t, "Fix 2"), "n has to be drawn");
-    click(&mut t, "Take the same order");
+    go(&mut t, json!({"place": "weights", "glyph": "o", "view": "masters"}));
+    assert_eq!((named(&mut t, "Different path order"), named(&mut t, "Different path counts")), (2, 1));
+    fix(&mut t);
     assert_eq!(steps(&t), before + 1);
     let now = drawn(&t, "o");
     let turned: Vec<_> = was[1].shapes.iter().rev().cloned().collect();
     assert_eq!((now.len(), &now[0], &now[1].shapes), (was.len(), &was[0], &turned));
-    click(&mut t, "Fix 1");
+    click(&mut t, "Fix All");
     t.frames(20);
     assert_eq!(steps(&t), before + 2);
-    assert!(shows(&mut t, "1 glyph to repair") && !shows(&mut t, "Fix "));
+    assert_eq!((named(&mut t, "Different path order"), named(&mut t, "Different path counts")), (0, 1));
+}
+
+/// Tab goes from one row to the next and from the last to the first; a glyph that stops the files comes before one that
+/// somebody may look at.
+#[test]
+fn tab_holds_the_next_problem_and_the_grid_shows_them_all() {
+    let mut t = started();
+    let bold = masters(&t.app.session)[1].clone();
+    t.app.session.execute("path.makeNodeFirst", &json!({"glyph": "h", "layer": bold, "point": [0, 2]})).unwrap();
+    t.app.session.execute("path.addRectangle", &json!({"glyph": "o", "layer": bold, "x": 0, "y": 0, "width": 20, "height": 20})).unwrap();
+    go(&mut t, json!({"place": "weights", "glyph": "n", "view": "masters"}));
+    let mut next = || {
+        key(&mut t, "Tab", json!({}));
+        held(&mut t)
+    };
+    assert_eq!([next(), next(), next()], ["o", "h", "o"]);
+    click(&mut t, "Show in Grid");
+    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], json!("glyphs"));
 }
 
 /// The letters to repair are those Checks counts, and what it keeps as a detail is only looked at.
@@ -165,7 +204,9 @@ fn letters_to_repair_and_to_look_at_are_parted_as_in_checks() {
     let mut places = t.app.places.take().unwrap();
     let rule = places.with(&mut t.app, false, |_, cx| Rule::read(cx)).unwrap();
     let kink = super::faults::Kink { shape: 0, node: 0, angle: 9.0, location: vec![500.0], between: ("m01".into(), "m02".into()) };
-    for what in [What::Undrawn, What::Points, What::Shapes(1, 2), What::Parts, What::Mixed, What::Anchors(None), What::Said("why".into())] {
+    for what in
+        [What::Undrawn, What::Points, What::Types, What::Shapes(1, 2), What::Parts, What::Mixed, What::Anchors(None), What::Said("why".into())]
+    {
         assert!(!rule.blends(&what), "{what:?}");
     }
     for what in [What::Order(vec![1, 0]), What::Start { shape: 0, reverse: false, node: Some(1) }, What::Kink(kink)] {
@@ -193,17 +234,14 @@ fn boxes(t: &TestApp, glyph: &str) -> Vec<(f64, f64, f64)> {
     font.glyph(glyph).unwrap().layers.iter().map(one).collect()
 }
 
-/// The boxes of the font are too wide for strokes, so nothing says how its Bold differs.
+/// The boxes of the font are too wide for strokes, so nothing says how its Bold differs: the menu says what comes instead.
 #[test]
-fn a_drawing_that_would_begin_again_as_a_copy_is_asked_about_first() {
+fn a_drawing_that_would_begin_again_as_a_copy_says_so_first() {
     let mut t = with_another_shape(started());
     let before = steps(&t);
-    click(&mut t, "Begin again from the other weights");
+    fix(&mut t);
     assert_eq!(steps(&t), before);
-    click(&mut t, "Cancel");
-    assert!(!shows(&mut t, "Begin with a copy"));
-    click(&mut t, "Begin again from the other weights");
-    click(&mut t, "Begin with a copy");
+    click(&mut t, "Replace with Copy of Regular");
     assert_eq!(steps(&t), before + 1);
     let [light, bold] = boxes(&t, "o")[..] else { panic!("two drawings") };
     assert_eq!(light, bold);
@@ -258,7 +296,7 @@ fn a_letter_drawn_in_one_weight_is_copied_to_the_held_one() {
     ] {
         let mut t = drawn_in(&[drawn], held);
         let (before, was) = (steps(&t), shapes(&t));
-        click(&mut t, "Begin again from the other weights");
+        click(&mut t, "Redraw from Other Masters");
         let mut then = was.clone();
         then[held] = was[drawn].clone();
         assert_eq!((shapes(&t), steps(&t)), (then, before + 1), "{words}");
@@ -270,10 +308,10 @@ fn a_letter_drawn_in_one_weight_is_copied_to_the_held_one() {
 #[test]
 fn a_weight_that_is_filled_from_the_held_one_is_named() {
     let mut t = drawn_in(&[0], 0);
-    click(&mut t, "Begin again from the other weights");
+    click(&mut t, "Redraw from Other Masters");
     let words = said(&mut t).to_string();
     assert!(words.contains("Copied from Regular: draw Bold now."), "{words}");
-    click(&mut t, "Begin again from the other weights");
+    click(&mut t, "Redraw from Other Masters");
     let words = said(&mut t).to_string();
     assert!(words.contains("Black is made from the other weights now."), "{words}");
 }
@@ -283,7 +321,7 @@ fn a_weight_that_is_filled_from_the_held_one_is_named() {
 fn a_letter_drawn_in_two_weights_is_blended_in_the_third() {
     let mut t = drawn_in(&[0, 2], 1);
     let before = steps(&t);
-    click(&mut t, "Begin again from the other weights");
+    click(&mut t, "Redraw from Other Masters");
     assert_eq!(boxes(&t, "o").len(), 3);
     assert_eq!(steps(&t), before + 1);
     assert!(said(&mut t).to_string().contains("Bold is made from the other weights now."), "{}", said(&mut t));
@@ -293,7 +331,7 @@ fn a_letter_drawn_in_two_weights_is_blended_in_the_third() {
 #[test]
 fn a_letter_that_is_drawn_nowhere_has_nothing_to_begin_from() {
     let mut t = drawn_in(&[], 1);
-    assert!(!shows(&mut t, "Begin again from the other weights"));
+    assert!(!shows(&mut t, "Redraw from Other Masters"));
 }
 
 /// Regular and Black have other numbers of shapes, so Bold has nothing to begin from: the button does nothing.
@@ -303,7 +341,7 @@ fn a_drawing_does_not_begin_again_from_drawings_that_do_not_blend() {
     t.app.session.execute("path.addRectangle", &json!({"glyph": "o", "layer": "m03", "x": 0, "y": 0, "width": 20, "height": 20})).unwrap();
     t.frames(4);
     let before = steps(&t);
-    let button = element(&mut t, "Begin again from the other weights");
+    let button = element(&mut t, "Redraw from Other Masters");
     t.call("ui.click", json!({"element": button}));
     t.frames(4);
     assert_eq!(steps(&t), before);
@@ -326,7 +364,8 @@ fn a_bold_that_begins_again_is_as_bold_as_the_letters_that_blend() {
     t.app.session.execute("glyph.setUnicodes", &json!({"glyphs": ["l"], "unicodes": ["006C"]})).unwrap();
     let mut t = with_another_shape(t);
     let before = steps(&t);
-    click(&mut t, "Begin again from the other weights");
+    fix(&mut t);
+    click(&mut t, "Redraw from Other Masters");
     assert_eq!(steps(&t), before + 1);
     assert_eq!(boxes(&t, "o"), [(60.0, 90.0, 250.0), (220.0, 90.0, 90.0)]);
 }
@@ -349,7 +388,7 @@ fn a_last_weight_that_begins_again_is_as_bold_as_the_letters_that_blend() {
     t.app.session.execute("glyph.setUnicodes", &json!({"glyphs": ["l"], "unicodes": ["006C"]})).unwrap();
     t.frames(4);
     let before = steps(&t);
-    click(&mut t, "Begin again from the other weights");
+    click(&mut t, "Redraw from Other Masters");
     assert_eq!(steps(&t), before + 1);
     let (wide, left, right) = boxes(&t, "o")[2];
     assert_eq!((wide.round(), left.round(), right.round()), (170.0, 90.0, 140.0));
@@ -417,6 +456,41 @@ fn a_calculated_style_becomes_a_master_and_is_calculated_again() {
     click(&mut t, "Master Regular");
     click(&mut t, "Delete Master");
     assert_eq!((drawings(&t).len(), steps(&t)), (2, before + 2));
+}
+
+/// The new master is what the two beside it blend to, and is the one that is selected.
+#[test]
+fn a_master_is_made_between_two_others() {
+    let mut t = list("masters", 0);
+    let before = steps(&t);
+    pick(&mut t, "Add Master", "In between: ");
+    let (place, id) = looks_at(&t);
+    assert!(place[0] > 100.0 && place[0] < 500.0, "{place:?}");
+    assert_eq!((drawings(&t).len(), &drawings(&t)[2].1, id.as_ref()), (3, &place, masters(&t.app.session).last()));
+    let widths = [0, 1, 2].map(|master| sides(&t, "n", master).1);
+    assert!(widths[2] > widths[0] && widths[2] < widths[1], "{widths:?}");
+    assert_eq!(steps(&t), before + 1);
+}
+
+/// Once along the whole axis and back to where one looked, and nothing of the font changes. A key ends it on the way.
+#[test]
+fn an_axis_is_animated_and_ends_where_it_was() {
+    let mut t = weights(0);
+    let (before, was) = (steps(&t), looks_at(&t));
+    click(&mut t, "Animate Axes");
+    let mut most = 0.0_f64;
+    for _ in 0..30 {
+        t.frames(10);
+        most = most.max(looks_at(&t).0[0]);
+    }
+    assert!(most > 850.0, "{most}");
+    assert_eq!((looks_at(&t), steps(&t)), (was, before));
+    click(&mut t, "Animate Axes");
+    t.frames(60);
+    key(&mut t, "Escape", json!({}));
+    let there = looks_at(&t);
+    t.frames(30);
+    assert!(there.0[0] > 100.0 && there == looks_at(&t), "{there:?}");
 }
 
 /// Two masters at one place would leave nothing between them, so the copy stands a step beside its master.
@@ -638,14 +712,15 @@ fn a_point_that_breaks_between_the_drawings_is_found_and_smoothed() {
         .unwrap();
     let before = steps(&t);
     go(&mut t, json!({"place": "weights", "glyph": "n"}));
-    assert!(!shows(&mut t, "1 glyph to repair"));
-    click(&mut t, "1 glyph to look at");
-    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["glyph"], json!("o"));
-    assert!(!shows(&mut t, "Show where it is worst"), "it is shown there already");
-    assert!(!shows(&mut t, "Fix 1"), "somebody has to look at it");
-    click(&mut t, "Smooth it in every drawing");
+    click(&mut t, "Kink between masters");
+    assert!(held(&mut t) == "o" && shows(&mut t, "Place between the drawings"));
+    let all = element(&mut t, "Fix All");
+    t.call("ui.click", json!({"element": all}));
+    t.frames(20);
+    assert_eq!(steps(&t), before, "somebody has to look at it");
+    fix(&mut t);
     assert_eq!(steps(&t), before + 1);
-    assert!(!shows(&mut t, "1 glyph to look at"));
+    assert!(shows(&mut t, "No problems"));
 }
 
 #[test]
