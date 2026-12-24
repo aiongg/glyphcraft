@@ -671,6 +671,12 @@ How GlyphCraft builds a stroke (our construction, `glyphcraft_pathops::stroke_ou
 | Axis-aligned cap | Cut along the X or Y axis through the middle of the band at the end node: the axis nearer the butt cut (vertical for a path that ends at 45°), or the forced one. A path that ends within about 6° of a forced axis gets a butt end |
 | Fill | A closed path's own area is added to the ring |
 
+A straight end, butt or axis-aligned, cuts the whole stroke along its line where the path turns
+shortly before the end: the band before the turn would otherwise reach past the end as a spike.
+That holds for turns up to about 75°; a sharper one is a foot of the drawing and stays. The rest of
+the path may pass in front of its own end. The strokes of a variable font and those with node
+widths keep the plain construction, one piece per segment, without this cut.
+
 The pieces (one per segment, join and cap) are united with the nonzero rule, so the outline has no
 overlaps. A curve that turns tighter than the band reaches is cut into stretches that turn by about
 a quarter turn at most, and each stretch's band is united on its own first, so no part of the stroke
