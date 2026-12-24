@@ -4,7 +4,7 @@
 //! formats or the folder change. Writing runs `font.compile` once per kind of file; each run writes all its files or
 //! none.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -50,6 +50,9 @@ craft::ui::words! {
         empty: template "glyphcraftReleaseFiles.empty" = "Empty letters: {n}";
         write_anyway: "glyphcraftReleaseFiles.writeAnyway" = "Write anyway";
         leave_out: "glyphcraftReleaseFiles.leaveOut" = "Leave them out";
+        /// Some of the empty letters can't be left out: hand-written feature code names them.
+        in_code: template "glyphcraftReleaseFiles.inCode" = "Your feature code names {letters}, so the files need them, empty or not.";
+        leave_others: "glyphcraftReleaseFiles.leaveOthers" = "Leave the others out";
         cancel: "glyphcraftReleaseFiles.cancel" = "Cancel";
         /// Leads to the page Checks.
         checks: "glyphcraftReleaseFiles.checks" = "All checks";
@@ -91,6 +94,8 @@ const FOLDERS: bool = cfg!(not(target_arch = "wasm32"));
 /// Most files, letters and messages a list shows.
 const SHOWN: usize = 60;
 const LETTERS: usize = 80;
+/// Most letters a sentence names.
+const NAMED: usize = 12;
 const MESSAGES: usize = 12;
 /// Most fonts whose folder is kept, and the longest path kept: together less than a setup keeps of a place.
 const FOLDERS_KEPT: usize = 24;
@@ -192,9 +197,16 @@ struct Plan {
     there: usize,
     /// The letters that would be in the files without a drawing.
     empty: Vec<Arc<str>>,
+    /// Those of them that hand-written feature code names: without them it does not compile.
+    in_code: Vec<Arc<str>>,
 }
 
 impl Plan {
+    /// The empty letters that the files can do without.
+    fn spare(&self) -> Vec<Arc<str>> {
+        self.empty.iter().filter(|name| !self.in_code.contains(name)).cloned().collect()
+    }
+
     /// The letters that do not match, each once.
     fn letters(&self) -> Vec<Arc<str>> {
         let mut out: Vec<Arc<str>> = Vec::new();
@@ -291,7 +303,34 @@ fn plan(session: &mut Session, desk: &Desk, asked: Vec<Step>, folder: Option<Pat
     if let Some(folder) = folder {
         out.there = out.files.iter().filter(|name| folder.join(name).exists()).count();
     }
+    out.in_code = named_in_code(session, &out.empty);
     out
+}
+
+/// The letters among `of` that hand-written feature code names. Code the font makes itself goes by the letters there are.
+/// It changes the font `session` holds, which is a copy.
+fn named_in_code(session: &mut Session, of: &[Arc<str>]) -> Vec<Arc<str>> {
+    const CHECK: &str = "check.layout.undefinedGlyphInFeatures";
+    if of.is_empty() {
+        return Vec::new();
+    }
+    let without = session.edit("without them", |font| {
+        let code = Arc::make_mut(&mut font.features);
+        for entries in [&mut code.prefixes, &mut code.classes, &mut code.features] {
+            entries.retain(|entry| !entry.automatic);
+        }
+        for name in of {
+            font.glyph_mut(name)?.export = false;
+        }
+        Ok(())
+    });
+    if without.is_err() {
+        return Vec::new();
+    }
+    let params = json!({ "checks": [CHECK], "profile": "strict", "maxResults": 100_000 });
+    let report = session.execute("audit.run", &params).unwrap_or_default();
+    let named: HashSet<&str> = list(&report, "results").filter_map(|r| r.pointer("/location/glyph")?.as_str()).collect();
+    of.iter().filter(|name| named.contains(&***name)).cloned().collect()
 }
 
 /// A file that was written.
@@ -560,7 +599,7 @@ impl Files {
             self.asks = Some(at);
             return;
         }
-        let without = if decided == Some(true) { plan.empty.clone() } else { Vec::new() };
+        let without = if decided == Some(true) { plan.spare() } else { Vec::new() };
         let steps = plan.steps.clone();
         match self.folder.clone() {
             Some(folder) => self.start(cx, steps, &folder, without),
@@ -676,10 +715,23 @@ impl Files {
         let chips: Vec<Chip> = empty.iter().take(LETTERS).map(chip).collect();
         let picked = kit::chips(ui, "release.empty", &cx.view, cx.ink, &chips, 24.0, |_| ());
         and_more(ui, empty.len(), LETTERS, words);
+        let in_code = self.plan.last().map(|plan| plan.in_code.clone()).unwrap_or_default();
+        if !in_code.is_empty() {
+            let mut letters: Vec<String> = in_code.iter().take(NAMED).map(|name| cx.view.doc.show(name)).collect();
+            if in_code.len() > NAMED {
+                letters.push(words.more.fill(&[("n", (in_code.len() - NAMED).to_string().as_str())]));
+            }
+            ui.add_space(gap::S);
+            parts::note(ui, words.in_code.fill(&[("letters", letters.join(", ").as_str())]).as_str());
+        }
         ui.add_space(gap::S);
         let (mut leave_out, mut anyway, mut cancel) = (false, false, false);
         parts::beside(ui, "empty", |ui| {
-            leave_out = parts::main_button(ui, words.leave_out.as_str(), true).clicked();
+            if in_code.is_empty() {
+                leave_out = parts::main_button(ui, words.leave_out.as_str(), true).clicked();
+            } else if in_code.len() < empty.len() {
+                leave_out = parts::main_button(ui, words.leave_others.as_str(), true).clicked();
+            }
             anyway = kit::button(ui, words.write_anyway.as_str(), false, true).clicked();
             cancel = kit::button(ui, words.cancel.as_str(), false, true).clicked();
         });
