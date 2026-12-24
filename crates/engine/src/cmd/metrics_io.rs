@@ -18,7 +18,7 @@ use glyphcraft_spacing::{self as spacing, Entry, Field, SIDEBEARING_RANGE, Scope
 use serde_json::{Map, Value, json};
 
 use super::common::LOCKED;
-use super::kerning_group_edits::keep_own_values;
+use super::kerning_group_edits::keep_all_own_values;
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -474,16 +474,15 @@ fn import_metrics(s: &mut Session, v: &Value) -> Result<Value> {
         let mut out = Map::new();
         out.insert("master".into(), json!(master));
         out.insert("source".into(), json!(source.name()));
+        let before = font.clone();
         if groups {
-            let before = font.clone();
             out.insert("groups".into(), import_groups(font, &source, scope.as_ref())?);
-            // Pairs that come along were made for these groups.
-            if !kerning {
-                GroupSide::ALL.into_iter().try_for_each(|side| keep_own_values(&p, font, &before, side))?;
-            }
         }
         if kerning {
             out.insert("kerning".into(), import_kerning(font, &master, &plan));
+        }
+        if groups {
+            keep_all_own_values(p.command(), font, &before, &replaced(&master, &plan))?;
         }
         if let Some(mode) = mode {
             out.insert("metrics".into(), import_glyph_metrics(font, &master, &source, mode, scope.as_ref(), keep)?);
@@ -538,6 +537,11 @@ fn kerning_plan(p: &Params, source: &Source, src_master: Option<&str>) -> Result
         return Err(p.bad(format!("the source holds {total} pairs; one import takes at most {limit}")));
     }
     Ok(plan)
+}
+
+/// Whether `plan` replaces the pairs of a master in a direction. Those that come along with groups were made for them.
+fn replaced<'a>(master: &'a str, plan: &'a [(Direction, Vec<NewPair>)]) -> impl Fn(Direction, &str) -> bool + 'a {
+    move |direction, id| id == master && plan.iter().any(|(d, _)| *d == direction)
 }
 
 /// Replaces `master`'s pairs in each direction of `plan`, keeping the place of its table.
@@ -1039,15 +1043,14 @@ fn import_kerning_features(s: &mut Session, v: &Value) -> Result<Value> {
         let mut out = Map::new();
         out.insert("master".into(), json!(master));
         out.insert("format".into(), json!("fea-kern"));
+        let before = font.clone();
         if groups {
-            let before = font.clone();
             out.insert("groups".into(), import_feature_groups(font, &doc.groups)?);
-            // Pairs that come along were made for these groups.
-            if plan.is_empty() {
-                GroupSide::ALL.into_iter().try_for_each(|side| keep_own_values(&p, font, &before, side))?;
-            }
         }
         out.insert("kerning".into(), import_kerning(font, &master, &plan));
+        if groups {
+            keep_all_own_values(p.command(), font, &before, &replaced(&master, &plan))?;
+        }
         out.insert("skipped".into(), json!(doc.skipped));
         Ok(out)
     })?;

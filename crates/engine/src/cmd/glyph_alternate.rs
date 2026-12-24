@@ -211,7 +211,7 @@ fn make_alternate(s: &mut Session, v: &Value) -> Result<Value> {
     let made: Vec<(String, String)> = letters.iter().zip(&forms).map(|(l, form)| (l.from.clone(), form.clone())).collect();
     let added = s.one_step(LABEL, |s| {
         // First the glyphs: the feature is written from the glyphs the font has.
-        insert_copies(s, LABEL, &made)?;
+        insert_copies(s, p.command(), LABEL, &made)?;
         write_feature(s, &tag, written.in_prefix, &letters, &forms).map_err(|e| super::info_edit_row::step_error(&p, e))
     })?;
     let copies: Vec<Value> = made.iter().map(|(from, copy)| json!({"glyph": from, "copy": copy})).collect();

@@ -10,6 +10,7 @@ use glyphcraft_spacing::kerning::Side;
 use serde_json::{Value, json};
 
 use super::common::{locked_entry, report_locked};
+use super::kerning_group_edits::keep_all_own_values;
 use super::merged_layers::left_out;
 use super::shared::{direction, editable_master};
 use super::*;
@@ -128,8 +129,10 @@ fn take_from(s: &mut Session, p: &Value) -> Result<Value> {
         (false, false) => BOTH,
     };
     let (hints, crowded) = s.edit(label, |font| {
+        let before = font.clone();
         let taken = matched.take(font, &plan, only.as_deref(), kin);
         writes.write(font);
+        keep_all_own_values(p.command(), font, &before, &|_, _| false)?;
         Ok(taken)
     })?;
     s.hints_renumbered(hints);

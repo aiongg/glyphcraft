@@ -44,7 +44,7 @@
 //! ([`check_editable`]); a font-wide rename is not tied to a master.
 //!
 //! # Changing groups ([`group_edits`])
-//! [`group_edits::deleted`], [`group_edits::joined`] and [`group_edits::copied`] give one master's
+//! [`group_edits::deleted`], [`group_edits::joined`], [`group_edits::entered`] and [`group_edits::NewGroups`] give one master's
 //! pairs after a group was deleted, joined with another or made from glyphs of another, so that the
 //! glyphs keep the values they should keep. [`group_edits::between_masters`] then adds the pairs an instance between
 //! the masters needs for that.
@@ -103,10 +103,14 @@
 //! pairs::delete_pairs(table: &mut KernTable, master: &str, pairs: &[(Side, Side)]) -> Vec<bool>
 //! SideGroups { first, second: HashMap<&str, &str> }: of(glyphs: &[Arc<Glyph>], Direction) -> SideGroups
 //! regrouped(kerning: &MasterKerning, from: &SideGroups, to: &SideGroups, glyphs: &[&str]) -> Option<Regrouped { kerning, flattened: bool }>
-//! group_edits::deleted(entry: &MasterKerning, Regrouping, group: &str, keep: bool) -> Option<Deleted>
-//! group_edits::joined(entry: &MasterKerning, Regrouping, &Join) -> Option<Joined>
-//! group_edits::copied(entry: &MasterKerning, Regrouping, to: &str, of: Option<&str>, stay: &HashSet<&str>) -> Option<Copied>
-//! group_edits::between_masters(table: &mut KernTable, own: &[Option<SideGroups>], shared: &SideGroups, Position, touched: &dyn Fn(&str, Option<&str>) -> bool) -> Option<Vec<usize>>
+//! group_edits::deleted(entry: &MasterKerning, Regrouping, group: &str, keep: bool) -> Result<Deleted, TooMany>
+//! group_edits::joined(entry: &MasterKerning, Regrouping, &Join) -> Result<Joined, TooMany>
+//! group_edits::entered(was: &MasterKerning, entry: &MasterKerning, Regrouping, glyphs: &HashSet<&str>) -> Result<MasterKerning, TooMany>
+//! group_edits::NewGroups::read(entry: &MasterKerning, Regrouping, own_groups: bool) -> NewGroups
+//! NewGroups::enter(&mut self, &NewGroup) -> Result<Made { pairs, exceptions }, TooMany>;  NewGroups::finish(&self, names: &HashMap<String, String>) -> MasterKerning
+//! NewGroups::is_empty(&self) -> bool;  NewGroups::names(&self, group: &str) -> bool
+//! group_edits::between_masters(table: &mut KernTable, own: &[Option<SideGroups>], shared: &SideGroups, Position, touched: &dyn Fn(&str, Option<&str>) -> bool) -> Result<Vec<usize>, TooMany>
+//! group_edits::between_new(tables: &mut [NewGroups], others: &HashMap<&str, &str>, group: &str, members: &[&str]) -> Result<Vec<usize>, TooMany>
 //! ```
 
 pub mod group_edits;

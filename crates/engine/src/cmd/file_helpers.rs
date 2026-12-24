@@ -15,6 +15,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::common::locked_entry;
+use super::kerning_group_edits::keep_all_own_values;
 use super::merged_layers::{leave_out_crowded, left_out};
 use super::paste_scale::{self, PasteScale};
 use super::power_guides::node_list;
@@ -352,17 +353,22 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
 
     if !plan.is_empty() {
         s.edit("Revert Glyph", |font| {
+            // A glyph that was deleted comes back to the pairs it had, so its group is none it came into.
+            let mut before = font.clone();
             for r in plan {
                 match r {
                     Revert::Whole { glyph, restore_at: None } => {
                         let name = glyph.name.clone();
                         *font.glyph_mut(&name)? = glyph;
                     }
-                    Revert::Whole { glyph, restore_at: Some(at) } => font.glyphs.insert(at, glyph),
+                    Revert::Whole { glyph, restore_at: Some(at) } => {
+                        before.glyphs.insert(at, glyph.clone());
+                        font.glyphs.insert(at, glyph);
+                    }
                     Revert::Layers { name, layers } => font.glyph_mut(&name)?.layers = layers,
                 }
             }
-            Ok(())
+            keep_all_own_values(p.command(), font, &before, &|_, _| false)
         })?;
     }
     let mut out = json!({"reverted": reverted, "unchanged": unchanged, "skipped": skipped});

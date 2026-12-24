@@ -8,7 +8,7 @@ use glyphcraft_model::{Font, KernGroups};
 use glyphcraft_spacing::kerning::{GroupSide, Lock, Position, check_group_name, group_list, locks, shortcut_edit, stored_pair};
 use serde_json::{Value, json};
 
-use super::kerning_group_edits::keep_own_values;
+use super::kerning_group_edits::{drop_emptied, keep_own_values};
 use super::shared::{MAX_KERN_VALUE, direction, editable_master};
 use super::*;
 use crate::params::{Params, TargetKind};
@@ -104,7 +104,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Left Kerning Group",
             [],
             None,
-            "{glyphs: [names], group: string|null} set the left kerning group of each glyph (used when the glyph is second in a left-to-right pair); null or \"\" clears it. A name may hold only A–Z, a–z, 0–9, `_`, `.` and `-`, without `@`. All masters and directions share the group. What a glyph has as a pair of its own, 0 too, stays in every master; for that it can get a pair with a single glyph. Where it has none it takes the values of the group → {glyphs: [names], side: \"left\", group: string|null}",
+            "{glyphs: [names], group: string|null, deleteEmptied?: bool (default false: the pairs of a group that loses its last glyph stay in the font; true: they are deleted in every master and direction)} set the left kerning group of each glyph (used when the glyph is second in a left-to-right pair); null or \"\" clears it. A name may hold only A–Z, a–z, 0–9, `_`, `.` and `-`, without `@`. All masters and directions share the group. What a glyph has as a pair of its own, 0 too, stays in every master; for that it can get a pair with a single glyph. Where it has none it takes the values of the group → {glyphs: [names], side: \"left\", group: string|null, emptied: [names of the groups that went] (with deleteEmptied)}",
             has_doc,
             set_left
         )
@@ -114,7 +114,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Right Kerning Group",
             [],
             None,
-            "{glyphs: [names], group: string|null} set the right kerning group of each glyph (used when the glyph is first in a left-to-right pair); null or \"\" clears it. Names as for kerning.setLeftGroup → {glyphs: [names], side: \"right\", group: string|null}",
+            "{glyphs: [names], group: string|null, deleteEmptied?: bool} set the right kerning group of each glyph (used when the glyph is first in a left-to-right pair); null or \"\" clears it. Names, deleteEmptied and the answer as for kerning.setLeftGroup → {glyphs: [names], side: \"right\", group: string|null}",
             has_doc,
             set_right
         )
@@ -124,7 +124,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Top Kerning Group",
             [],
             None,
-            "{glyphs: [names], group: string|null} set the top kerning group of each glyph (used when the glyph is second in a vertical pair); null or \"\" clears it. Names as for kerning.setLeftGroup → {glyphs: [names], side: \"top\", group: string|null}",
+            "{glyphs: [names], group: string|null, deleteEmptied?: bool} set the top kerning group of each glyph (used when the glyph is second in a vertical pair); null or \"\" clears it. Names, deleteEmptied and the answer as for kerning.setLeftGroup → {glyphs: [names], side: \"top\", group: string|null}",
             has_doc,
             set_top
         )
@@ -134,7 +134,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Bottom Kerning Group",
             [],
             None,
-            "{glyphs: [names], group: string|null} set the bottom kerning group of each glyph (used when the glyph is first in a vertical pair); null or \"\" clears it. Names as for kerning.setLeftGroup → {glyphs: [names], side: \"bottom\", group: string|null}",
+            "{glyphs: [names], group: string|null, deleteEmptied?: bool} set the bottom kerning group of each glyph (used when the glyph is first in a vertical pair); null or \"\" clears it. Names, deleteEmptied and the answer as for kerning.setLeftGroup → {glyphs: [names], side: \"bottom\", group: string|null}",
             has_doc,
             set_bottom
         )
@@ -276,7 +276,8 @@ fn set_group(s: &mut Session, raw: &Value, id: &'static str, label: &str, side: 
     if names.is_empty() {
         return Err(p.bad("`glyphs` is empty"));
     }
-    s.edit(label, |font| {
+    let delete_emptied = p.bool_or("deleteEmptied", false)?;
+    let emptied = s.edit(label, |font| {
         let before = font.clone();
         for name in &names {
             let mut g = font.glyph_mut(name)?;
@@ -284,9 +285,15 @@ fn set_group(s: &mut Session, raw: &Value, id: &'static str, label: &str, side: 
                 *slot(&mut g.kern_groups, side) = group.clone();
             }
         }
-        keep_own_values(&p, font, &before, side)
+        // The pairs of the groups that go tell first which values the glyphs had by themselves.
+        keep_own_values(p.command(), font, &before, side, &|_, _| false)?;
+        Ok(delete_emptied.then(|| drop_emptied(font, &before, side)))
     })?;
-    Ok(json!({ "glyphs": names, "side": side.name(), "group": group }))
+    let mut out = json!({ "glyphs": names, "side": side.name(), "group": group });
+    if let (Some(emptied), Some(out)) = (emptied, out.as_object_mut()) {
+        out.insert("emptied".into(), json!(emptied));
+    }
+    Ok(out)
 }
 
 fn list_groups(s: &mut Session, p: &Value) -> Result<Value> {

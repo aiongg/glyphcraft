@@ -3,7 +3,8 @@
 //!
 //! The glyphs' groups have changed already; each function takes them as they were and as they are
 //! ([`Regrouping`]) and gives the pairs that fit. What a pair of its own gave a glyph, 0 too, it still has
-//! afterwards; where it had none it takes the value of its group.
+//! afterwards; where it had none it takes the value of its group, or of a pair of its own that a pair of its old group
+//! came before.
 //!
 //! The four lookup steps do not treat both sides alike: a first glyph's pair with a group counts
 //! before the pair of its group with the second glyph, while a second glyph's pair with a group
@@ -12,6 +13,8 @@
 //!
 //! An instance has the pairs of all its masters together, so what fits each master alone may need more
 //! pairs beside it ([`between_masters`]).
+//!
+//! New groups are made one after the other in tables that are read once ([`NewGroups`]).
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
@@ -22,9 +25,22 @@ use super::regroup::{Key, MAX_REGROUPED_PAIRS, SideGroups, key, regrouped};
 use super::sides::Side;
 use super::{Direction, Position};
 
+mod new_groups;
+
+pub use new_groups::{Made, NewGroup, NewGroups, between_new};
+
 /// Most pairs of a glyph and a side one change of a table looks at; [`between_masters`] counts each once for every
 /// master it compares.
-const MAX_COMPARED: usize = 50_000_000;
+pub const MAX_COMPARED: usize = 50_000_000;
+
+/// Why a change is not made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum TooMany {
+    #[error("the change goes through more than {MAX_REGROUPED_PAIRS} pairs of one master")]
+    Pairs,
+    #[error("the change looks up more than {MAX_COMPARED} values")]
+    Compared,
+}
 
 /// The groups the glyphs were in and are in now, as one master reads its pairs of `direction`.
 #[derive(Clone, Copy, Debug)]
@@ -48,9 +64,13 @@ impl<'a> Regrouping<'a> {
 
     /// The groups of the glyphs on the other side of the pair.
     fn partners(&self) -> &'a HashMap<&'a str, &'a str> {
+        self.partners_in(self.after)
+    }
+
+    fn partners_in(&self, groups: &'a SideGroups<'a>) -> &'a HashMap<&'a str, &'a str> {
         match self.position {
-            Position::First => &self.after.second,
-            Position::Second => &self.after.first,
+            Position::First => &groups.second,
+            Position::Second => &groups.first,
         }
     }
 
@@ -98,15 +118,6 @@ pub struct Joined {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Copied {
-    pub kerning: MasterKerning,
-    /// The pairs of the new group.
-    pub pairs: usize,
-    /// The pairs added for single glyphs, so that they keep a value.
-    pub exceptions: usize,
-}
-
-#[derive(Clone, Debug, PartialEq)]
 pub struct Deleted {
     pub kerning: MasterKerning,
     /// The pairs that named the group.
@@ -149,8 +160,8 @@ type Exception = (String, Side, f64);
 #[derive(Default)]
 struct Own {
     added: Vec<Exception>,
-    /// The pairs their group gives the same, by the glyph and the other side.
-    gone: HashSet<(String, Side)>,
+    /// The glyphs that lose pairs because their group gives them the same, with the pairs they are left with.
+    left: Vec<(String, Row)>,
 }
 
 /// Which values glyphs that come into a group have there.
@@ -254,8 +265,8 @@ impl<'a> Rows<'a> {
     }
 
     /// The pairs to add for a glyph that had the pairs `own` and has those of them in `left`, when its group had the
-    /// pairs `old` and has `new`. With `keep` every value stays. Without it the glyph has the values of the group, and
-    /// what its own pairs gave stays.
+    /// pairs `old` and has `new`. With `keep` every value stays. Without it only what its own pairs gave stays: for the
+    /// rest the lookup finds the pair of the new group, else one the glyph has.
     fn settled(&self, (own, left): (&Row, &Row), old: &Row, new: &Row, partners: &[(&Side, Option<Side>)], keep: bool) -> Vec<(Side, f64)> {
         let mut added: HashMap<Side, f64> = HashMap::new();
         let mut out = Vec::new();
@@ -271,31 +282,31 @@ impl<'a> Rows<'a> {
         let none = HashMap::new();
         for partner in partners.iter().filter(|(p, _)| !p.is_group()) {
             let (was, mine) = self.applied(own, &none, old, partner);
-            let wanted = if keep || mine { was } else { new.applied(partner.0, partner.1.as_ref()) };
-            if self.applied(left, &added, new, partner).0 != wanted {
-                out.push((partner.0.clone(), wanted));
+            if (keep || mine) && self.applied(left, &added, new, partner).0 != was {
+                out.push((partner.0.clone(), was));
             }
         }
         out
     }
 
-    /// The glyphs now in `target`.
-    fn members(&self, target: &str) -> Vec<&'a str> {
-        let after = self.change.changed(self.change.after);
-        self.change.glyphs.iter().copied().filter(|g| after.get(g).copied() == Some(target)).collect()
+    /// The glyphs now in `target`, each with the group it was in.
+    fn members(&self, target: &str) -> Vec<(&'a str, Option<&'a str>)> {
+        let (before, after) = (self.change.changed(self.change.before), self.change.changed(self.change.after));
+        let now = self.change.glyphs.iter().copied().filter(|g| after.get(g).copied() == Some(target));
+        now.map(|glyph| (glyph, before.get(glyph).copied())).collect()
     }
 
-    /// What changes in the pairs of `glyphs` themselves, which are in a group with the pairs `new` now
-    /// ([`Rows::settled`]). `compared` counts the pairs that were looked at. `None` when they are too many.
-    fn exceptions(&self, glyphs: &[&str], new: &Row, keeping: Keeping<'_>, compared: &mut usize) -> Option<Own> {
-        let before = self.change.changed(self.change.before);
+    /// What changes in the pairs of `glyphs` themselves, given with the groups they were in; they are in a group with the
+    /// pairs `new` now ([`Rows::settled`]). `compared` counts the pairs that were looked at.
+    fn exceptions(&self, glyphs: &[(&str, Option<&str>)], new: &Row, keeping: Keeping<'_>, compared: &mut usize) -> Result<Own, TooMany> {
+        // The own pairs of a first glyph come before those of any group, so it has their values as long as it has them.
+        let always = self.change.position == Position::First && !keeping.drops_same;
         let mut at: HashMap<Option<&str>, usize> = HashMap::new();
         let mut by_group: Vec<(Option<&str>, Vec<(&str, &Row)>)> = Vec::new();
-        for glyph in glyphs.iter().copied() {
-            let group = before.get(glyph).copied();
+        for (glyph, group) in glyphs.iter().copied() {
             let own = self.row(&Side::Glyph(glyph.to_string()));
             // A glyph without a pair of its own has the values of the group.
-            if own.order.is_empty() && !(keeping.all)(glyph, group) {
+            if (always || own.order.is_empty()) && !(keeping.all)(glyph, group) {
                 continue;
             }
             let i = *at.entry(group).or_insert_with(|| {
@@ -314,20 +325,18 @@ impl<'a> Rows<'a> {
             for (glyph, own) in members {
                 *compared = compared.saturating_add(partners.len()).saturating_add(own.order.len());
                 if *compared > MAX_COMPARED {
-                    return None;
+                    return Err(TooMany::Compared);
                 }
                 let needed = keeping.drops_same.then(|| self.needed(own, new));
-                let left = needed.as_ref().unwrap_or(own);
-                let gone = own.order.iter().filter(|p| left.get(p).is_none());
-                out.gone.extend(gone.map(|partner| (glyph.to_string(), partner.clone())));
-                let added = self.settled((own, left), old, new, &partners, (keeping.all)(glyph, group));
+                let added = self.settled((own, needed.as_ref().unwrap_or(own)), old, new, &partners, (keeping.all)(glyph, group));
                 out.added.extend(added.into_iter().map(|(partner, value)| (glyph.to_string(), partner, value)));
                 if out.added.len() > MAX_REGROUPED_PAIRS {
-                    return None;
+                    return Err(TooMany::Pairs);
                 }
+                out.left.extend(needed.filter(|left| left.order.len() < own.order.len()).map(|left| (glyph.to_string(), left)));
             }
         }
-        Some(out)
+        Ok(out)
     }
 
     /// The stored pair of the side `own` with `partner`.
@@ -345,8 +354,8 @@ impl<'a> Rows<'a> {
     }
 
     /// The table with `row` as the pairs of the group `target`, the pairs of the groups that are
-    /// `gone` left out, and the pairs of single glyphs changed by `exceptions`. A new group is spelled as `like` is.
-    fn written(&self, target: &str, like: Option<&str>, row: &Row, gone: &dyn Fn(&str) -> bool, exceptions: &Own) -> MasterKerning {
+    /// `gone` left out, and `exceptions` added. A new group is spelled as `like` is.
+    fn written(&self, target: &str, like: Option<&str>, row: &Row, gone: &dyn Fn(&str) -> bool, exceptions: &[Exception]) -> MasterKerning {
         let Regrouping { direction, position, .. } = self.change;
         let mut writes: Vec<(String, String, Option<f64>)> = Vec::new();
         let mut placed: HashSet<&Side> = HashSet::new();
@@ -354,12 +363,7 @@ impl<'a> Rows<'a> {
         for f in &self.entry.firsts {
             for (second, _) in &f.seconds {
                 let (own, other) = self.change.sides(&f.first, second);
-                let Some(group) = side_group(own) else {
-                    if !exceptions.gone.is_empty() && exceptions.gone.contains(&(own.to_string(), Side::from_stored(other))) {
-                        writes.push((f.first.clone(), second.clone(), None));
-                    }
-                    continue;
-                };
+                let Some(group) = side_group(own) else { continue };
                 if group == target {
                     stored.get_or_insert_with(|| own.to_string());
                     let value = row.values.get_key_value(&Side::from_stored(other)).filter(|(p, _)| placed.insert(*p)).map(|(_, v)| *v);
@@ -379,21 +383,25 @@ impl<'a> Rows<'a> {
             let (first, second) = self.pair(&own, partner);
             writes.push((first, second, row.get(partner)));
         }
-        for (glyph, partner, value) in &exceptions.added {
+        for (glyph, partner, value) in exceptions {
             let (first, second) = self.pair(glyph, partner);
             writes.push((first, second, Some(*value)));
         }
-        let master = self.entry.master.as_str();
-        let mut table = KernTable(vec![self.entry.clone()]);
-        table.apply(writes.iter().map(|(first, second, value)| KernWrite { master, first, second, value: *value }));
-        table.0.pop().unwrap_or_else(|| MasterKerning { master: master.to_string(), firsts: Vec::new() })
+        with_writes(self.entry, &writes)
     }
 }
 
+/// `entry` with pairs set, or removed where a write has no value.
+fn with_writes(entry: &MasterKerning, writes: &[(String, String, Option<f64>)]) -> MasterKerning {
+    let master = entry.master.as_str();
+    let mut table = KernTable(vec![entry.clone()]);
+    table.apply(writes.iter().map(|(first, second, value)| KernWrite { master, first, second, value: *value }));
+    table.0.pop().unwrap_or_else(|| MasterKerning { master: master.to_string(), firsts: Vec::new() })
+}
+
 /// The pairs after the glyphs of `join.from` moved to `join.into`. Where the groups differ, the
-/// one `join.takes_from` picks gives the value. `None` when it takes more than
-/// [`MAX_REGROUPED_PAIRS`] exceptions.
-pub fn joined(entry: &MasterKerning, change: Regrouping<'_>, join: &Join<'_>) -> Option<Joined> {
+/// one `join.takes_from` picks gives the value.
+pub fn joined(entry: &MasterKerning, change: Regrouping<'_>, join: &Join<'_>) -> Result<Joined, TooMany> {
     let rows = Rows::read(entry, change);
     let (a, b) = (rows.group_row(Some(join.into)), rows.group_row(Some(join.from)));
     let mut row = Row::default();
@@ -424,7 +432,7 @@ pub fn joined(entry: &MasterKerning, change: Regrouping<'_>, join: &Join<'_>) ->
     let stays = change.holds(change.after, join.from);
     let gone = |group: &str| group == join.from && !stays;
     let mut exceptions = rows.exceptions(&members, &row, keeping, &mut compared)?;
-    let mut kerning = rows.written(join.into, Some(join.from), &row, &gone, &exceptions);
+    let mut kerning = rows.written(join.into, Some(join.from), &row, &gone, &exceptions.added);
     // A master without a pair counts as one without kerning, which takes the values of the others
     // in a variable font.
     if kerning.firsts.is_empty() && !zeros.is_empty() {
@@ -432,71 +440,67 @@ pub fn joined(entry: &MasterKerning, change: Regrouping<'_>, join: &Join<'_>) ->
             row.add(partner, 0.0);
         }
         exceptions = rows.exceptions(&members, &row, keeping, &mut compared)?;
-        kerning = rows.written(join.into, Some(join.from), &row, &gone, &exceptions);
+        kerning = rows.written(join.into, Some(join.from), &row, &gone, &exceptions.added);
     }
-    Some(Joined { kerning, values, exceptions: exceptions.added.len() })
+    Ok(Joined { kerning, values, exceptions: exceptions.added.len() })
 }
 
-/// The pairs after glyphs moved to the new group `to`, which gets a copy of the pairs of the side `of`: a group, or one of
-/// the glyphs, whose own pairs become those of the group. In that case the glyphs also lose the pairs of their own that the
-/// group gives the same. The glyphs `stay` were in the group `of`, or are the glyph, and keep their values also in a master
-/// that groups them in another way. The pairs of a group that lost its last glyph go. `None` when it takes more than
-/// [`MAX_REGROUPED_PAIRS`] exceptions.
-pub fn copied(entry: &MasterKerning, change: Regrouping<'_>, to: &str, of: Option<&Side>, stay: &HashSet<&str>) -> Option<Copied> {
+/// The pairs after `glyphs` came into the groups they are in, whose pairs stay as they are. `was` are the pairs before the
+/// step that moved them, which can have written pairs too.
+///
+/// A second glyph gets a pair with a single glyph where a pair of its group would now come before the one of its own that
+/// gave the value ([`Rows::applied`]). Pairs the step wrote were meant for the new groups, so none of them is kept that
+/// way, nor is the value of a pair with a group that its other glyph left or came into. The own pairs of a first glyph come
+/// before those of its group anyway.
+pub fn entered(was: &MasterKerning, entry: &MasterKerning, change: Regrouping<'_>, glyphs: &HashSet<&str>) -> Result<MasterKerning, TooMany> {
+    if change.position == Position::First {
+        return Ok(entry.clone());
+    }
     let rows = Rows::read(entry, change);
-    let row = of.map(|side| rows.row(side).clone()).unwrap_or_default();
-    let of_group = of.filter(|side| side.is_group()).map(Side::name);
-    let keep = |glyph: &str, group: Option<&str>| stay.contains(glyph) && group != of_group;
-    let keeping = Keeping { all: &keep, drops_same: of.is_some_and(|side| !side.is_group()) };
-    let exceptions = rows.exceptions(&rows.members(to), &row, keeping, &mut 0)?;
-    let left: HashSet<&str> = change.changed(change.after).values().copied().collect();
-    let had: HashSet<&str> = change.changed(change.before).values().copied().collect();
-    let gone = |group: &str| had.contains(group) && !left.contains(group);
-    let kerning = rows.written(to, of_group, &row, &gone, &exceptions);
-    Some(Copied { kerning, pairs: row.order.len(), exceptions: exceptions.added.len() })
-}
-
-/// The pairs after `glyphs` came into the groups they are in, whose pairs stay as they are. A glyph gets a pair with a
-/// single glyph where a pair of its group would now come before the one of its own that applied. `None` when it goes
-/// through too many pairs.
-pub fn entered(entry: &MasterKerning, change: Regrouping<'_>, glyphs: &HashSet<&str>) -> Option<MasterKerning> {
-    let rows = Rows::read(entry, change);
-    let after = change.changed(change.after);
-    let mut at: HashMap<&str, usize> = HashMap::new();
-    let mut by_group: Vec<(&str, Vec<&str>)> = Vec::new();
+    let earlier = (was != entry).then(|| Rows::read(was, change));
+    let earlier = earlier.as_ref().unwrap_or(&rows);
+    let (before, after) = (change.changed(change.before), change.changed(change.after));
+    let (others_before, others) = (change.partners_in(change.before), change.partners());
+    // The single glyphs each group has a pair with, whose own group was the same before, with that group and the value.
+    let mut hiding: HashMap<&str, Vec<(&Side, Side, f64)>> = HashMap::new();
+    let mut compared = 0usize;
+    let mut writes: Vec<(String, String, Option<f64>)> = Vec::new();
     for glyph in change.glyphs.iter().copied().filter(|g| glyphs.contains(g)) {
-        let Some(group) = after.get(glyph).copied() else { continue };
-        let i = *at.entry(group).or_insert_with(|| {
-            by_group.push((group, Vec::new()));
-            by_group.len() - 1
+        let Some(group) = after.get(glyph).copied().filter(|group| before.get(glyph) != Some(group)) else { continue };
+        let side = Side::Glyph(glyph.to_string());
+        let (own, own_before) = (rows.row(&side), earlier.row(&side));
+        if own.order.is_empty() {
+            continue;
+        }
+        let hiding = hiding.entry(group).or_insert_with(|| {
+            let row = rows.group_row(Some(group));
+            let singles = row.order.iter().filter(|p| !p.is_group() && rows.live(p));
+            let settled = singles.filter(|p| others_before.get(p.name()) == others.get(p.name()));
+            settled.filter_map(|p| Some((p, rows.group_of(p)?, row.get(p)?))).collect()
         });
-        if let Some((_, members)) = by_group.get_mut(i) {
-            members.push(glyph);
+        let old = earlier.group_row(before.get(glyph).copied());
+        compared = compared.saturating_add(hiding.len());
+        if compared > MAX_COMPARED {
+            return Err(TooMany::Compared);
         }
-    }
-    let keeping = Keeping { all: &|_, _| false, drops_same: false };
-    let mut compared = 0;
-    let mut writes: Vec<(String, String, f64)> = Vec::new();
-    for (group, members) in by_group {
-        let own = rows.exceptions(&members, rows.group_row(Some(group)), keeping, &mut compared)?;
-        writes.extend(own.added.iter().map(|(glyph, partner, value)| {
-            let (first, second) = rows.pair(glyph, partner);
-            (first, second, *value)
-        }));
+        for (partner, partner_group, given) in hiding.iter() {
+            let Some(value) = own_before.get(partner_group).filter(|v| own.get(partner_group) == Some(*v)) else { continue };
+            let by_group = own_before.get(partner).is_none() && old.get(partner).is_none();
+            if by_group && own.get(partner).is_none() && value != *given {
+                let (first, second) = rows.pair(glyph, partner);
+                writes.push((first, second, Some(value)));
+            }
+        }
         if writes.len() > MAX_REGROUPED_PAIRS {
-            return None;
+            return Err(TooMany::Pairs);
         }
     }
-    let master = entry.master.as_str();
-    let mut table = KernTable(vec![entry.clone()]);
-    table.apply(writes.iter().map(|(first, second, value)| KernWrite { master, first, second, value: Some(*value) }));
-    Some(table.0.pop().unwrap_or_else(|| entry.clone()))
+    Ok(with_writes(entry, &writes))
 }
 
 /// The pairs after the glyphs of `group` left it. With `keep` each two glyphs keep the value that
-/// applied to them; without it the pairs of the group go. `None` when it goes through more than
-/// [`MAX_REGROUPED_PAIRS`] pairs.
-pub fn deleted(entry: &MasterKerning, change: Regrouping<'_>, group: &str, keep: bool) -> Option<Deleted> {
+/// applied to them; without it the pairs of the group go.
+pub fn deleted(entry: &MasterKerning, change: Regrouping<'_>, group: &str, keep: bool) -> Result<Deleted, TooMany> {
     let count = |kerning: &MasterKerning| kerning.firsts.iter().map(|f| f.seconds.len()).sum::<usize>();
     let own = |first: &str, second: &str| Side::from_stored(change.sides(first, second).0);
     let members = change.changed(change.before);
@@ -508,7 +512,8 @@ pub fn deleted(entry: &MasterKerning, change: Regrouping<'_>, group: &str, keep:
             _ => {}
         }
     }
-    let mut kerning = if keep { regrouped(entry, change.before, change.after, change.glyphs)?.kerning } else { entry.clone() };
+    let kept = || regrouped(entry, change.before, change.after, change.glyphs).map(|r| r.kerning).ok_or(TooMany::Pairs);
+    let mut kerning = if keep { kept()? } else { entry.clone() };
     if !keep || !change.holds(change.after, group) {
         for f in &mut kerning.firsts {
             let first = f.first.clone();
@@ -517,14 +522,34 @@ pub fn deleted(entry: &MasterKerning, change: Regrouping<'_>, group: &str, keep:
         kerning.firsts.retain(|f| !f.seconds.is_empty());
     }
     let written = (count(&kerning) + pairs).saturating_sub(count(entry));
-    Some(Deleted { kerning, pairs, written, exceptions })
+    Ok(Deleted { kerning, pairs, written, exceptions })
+}
+
+/// One master's pairs, as the four lookup steps go through them.
+trait Pairs {
+    /// Whether the groups may not be those of the glyphs.
+    fn own_groups(&self) -> bool;
+    fn pair(&self, first: Key<'_>, second: Key<'_>) -> Option<f64>;
+    fn first_group(&self, glyph: &str) -> Option<&str>;
+    fn second_group(&self, glyph: &str) -> Option<&str>;
+
+    /// The value between the glyph `first` and a glyph or group, by the four lookup steps.
+    fn applied(&self, first: &str, second: Key<'_>) -> f64 {
+        let glyph = (false, first);
+        let first_group = self.first_group(first).map(|g| (true, g));
+        let second_group = if second.0 { None } else { self.second_group(second.1).map(|g| (true, g)) };
+        self.pair(glyph, second)
+            .or_else(|| self.pair(glyph, second_group?))
+            .or_else(|| self.pair(first_group?, second))
+            .or_else(|| self.pair(first_group?, second_group?))
+            .unwrap_or(0.0)
+    }
 }
 
 /// One master's pairs by their sides, whatever the spelling, and the groups it reads them with.
 struct Lookup<'a> {
     pairs: HashMap<(Key<'a>, Key<'a>), f64>,
     groups: &'a SideGroups<'a>,
-    /// Whether the groups are not those of the glyphs.
     own: bool,
 }
 
@@ -538,28 +563,73 @@ impl<'a> Lookup<'a> {
         }
         Lookup { pairs, groups: own.unwrap_or(shared), own: own.is_some() }
     }
+}
 
-    fn pair(&self, first: Key<'a>, second: Key<'a>) -> Option<f64> {
-        self.pairs.get(&(first, second)).copied()
+impl Pairs for Lookup<'_> {
+    fn own_groups(&self) -> bool {
+        self.own
     }
 
-    /// The value between the glyph `first` and a glyph or group, by the four lookup steps.
-    fn applied(&self, first: &'a str, second: Key<'a>) -> f64 {
-        let glyph = (false, first);
-        let first_group = self.groups.first.get(first).map(|g| (true, *g));
-        let second_group = if second.0 { None } else { self.groups.second.get(second.1).map(|g| (true, *g)) };
-        self.pair(glyph, second)
-            .or_else(|| self.pair(glyph, second_group?))
-            .or_else(|| self.pair(first_group?, second))
-            .or_else(|| self.pair(first_group?, second_group?))
-            .unwrap_or(0.0)
+    fn pair(&self, first: Key<'_>, second: Key<'_>) -> Option<f64> {
+        let pairs: &HashMap<(Key<'_>, Key<'_>), f64> = &self.pairs;
+        pairs.get(&(first, second)).copied()
+    }
+
+    fn first_group(&self, glyph: &str) -> Option<&str> {
+        self.groups.first.get(glyph).copied()
+    }
+
+    fn second_group(&self, glyph: &str) -> Option<&str> {
+        self.groups.second.get(glyph).copied()
+    }
+}
+
+/// Pairs that could hide each other in an instance, by the groups the glyphs share in all masters: each `a @Y` as a, its
+/// group X and Y, and the glyphs b of each `@X b` by X and the group of b.
+#[derive(Default)]
+struct Crossing<'a> {
+    wide: Vec<(&'a str, &'a str, &'a str)>,
+    narrow: HashMap<(&'a str, &'a str), Vec<&'a str>>,
+}
+
+impl Crossing<'_> {
+    /// The pairs of single glyphs that [`between_masters`] adds, each with the place of its master in `masters`.
+    fn bridges<M: Pairs>(&self, masters: &[&M]) -> Result<Vec<(usize, String, String, f64)>, TooMany> {
+        let mut added = Vec::new();
+        let mut compared = 0usize;
+        for (first, first_group, second_group) in self.wide.iter().copied() {
+            let Some(seconds) = self.narrow.get(&(first_group, second_group)) else { continue };
+            let with_group = ((false, first), (true, second_group));
+            // Where `a @Y` is a master's own pair, it gives the value there too.
+            let others: Vec<&M> = masters.iter().copied().filter(|m| m.own_groups() || m.pair(with_group.0, with_group.1).is_none()).collect();
+            compared = compared.saturating_add(others.len().saturating_mul(seconds.len()));
+            if compared > MAX_COMPARED {
+                return Err(TooMany::Compared);
+            }
+            for second in seconds.iter().copied() {
+                let glyph = (false, second);
+                let lost = |m: &&M| m.pair(with_group.0, glyph).is_none() && m.applied(first, glyph) != m.applied(first, with_group.1);
+                if !others.iter().any(lost) {
+                    continue;
+                }
+                for (i, master) in masters.iter().enumerate() {
+                    if master.pair(with_group.0, with_group.1).is_some() && master.pair(with_group.0, glyph).is_none() {
+                        added.push((i, first.to_string(), second.to_string(), master.applied(first, glyph)));
+                    }
+                }
+                if added.len() > MAX_REGROUPED_PAIRS {
+                    return Err(TooMany::Pairs);
+                }
+            }
+        }
+        Ok(added)
     }
 }
 
 /// Adds the pairs that keep the kerning of the glyphs `touched` right between the masters of `table`, and gives how
 /// many each master got, in the order of the table. `shared` are the groups of the glyphs, `own` those of a master
 /// that groups them in its own way. `touched` is asked with a group at `position` and, for a pair of one of its glyphs,
-/// that glyph. `None` when it takes more than [`MAX_REGROUPED_PAIRS`] pairs or goes through too many.
+/// that glyph.
 ///
 /// An instance has the pairs of all its masters. With `a @Y` from one master and `@X b` from another (a in X, b in Y) it
 /// finds `a @Y` first for a and b, which leaves out what `@X b` gives them in the other master. The pair `a b` with the
@@ -571,15 +641,12 @@ pub fn between_masters(
     shared: &SideGroups<'_>,
     position: Position,
     touched: &dyn Fn(&str, Option<&str>) -> bool,
-) -> Option<Vec<usize>> {
+) -> Result<Vec<usize>, TooMany> {
     let mut counts = vec![0usize; table.0.len()];
-    let mut added: Vec<(String, String, String, f64)> = Vec::new();
-    {
+    let added = {
         let masters: Vec<Lookup<'_>> =
             table.0.iter().enumerate().map(|(i, entry)| Lookup::read(entry, own.get(i).and_then(Option::as_ref), shared)).collect();
-        // Each `a @Y` of some master as a, its group and Y, and the glyphs b of each `@X b` by X and the group of b.
-        let mut wide: Vec<(&str, &str, &str)> = Vec::new();
-        let mut narrow: HashMap<(&str, &str), Vec<&str>> = HashMap::new();
+        let mut crossing = Crossing::default();
         let mut seen: HashSet<(Key<'_>, Key<'_>)> = HashSet::new();
         for f in table.0.iter().flat_map(|m| &m.firsts) {
             for (second, _) in &f.seconds {
@@ -599,42 +666,24 @@ pub fn between_masters(
                     continue;
                 }
                 if second_is_group {
-                    wide.push((first, groups.0, groups.1));
+                    crossing.wide.push((first, groups.0, groups.1));
                 } else {
-                    narrow.entry(groups).or_default().push(second);
+                    crossing.narrow.entry(groups).or_default().push(second);
                 }
             }
         }
-        let mut compared = 0usize;
-        for (first, first_group, second_group) in wide {
-            let Some(seconds) = narrow.get(&(first_group, second_group)) else { continue };
-            let with_group = ((false, first), (true, second_group));
-            // Where `a @Y` is a master's own pair, it gives the value there too.
-            let others: Vec<&Lookup<'_>> = masters.iter().filter(|m| m.own || m.pair(with_group.0, with_group.1).is_none()).collect();
-            compared = compared.saturating_add(others.len().saturating_mul(seconds.len()));
-            if compared > MAX_COMPARED {
-                return None;
-            }
-            for second in seconds.iter().copied() {
-                let glyph = (false, second);
-                let lost = |m: &&Lookup<'_>| m.pair(with_group.0, glyph).is_none() && m.applied(first, glyph) != m.applied(first, with_group.1);
-                if !others.iter().any(lost) {
-                    continue;
-                }
-                for ((master, entry), count) in masters.iter().zip(&table.0).zip(&mut counts) {
-                    if master.pair(with_group.0, with_group.1).is_some() && master.pair(with_group.0, glyph).is_none() {
-                        added.push((entry.master.clone(), first.to_string(), second.to_string(), master.applied(first, glyph)));
-                        *count += 1;
-                    }
-                }
-                if added.len() > MAX_REGROUPED_PAIRS {
-                    return None;
-                }
-            }
-        }
+        let all: Vec<&Lookup<'_>> = masters.iter().collect();
+        crossing.bridges(&all)?
+    };
+    let names: Vec<String> = table.0.iter().map(|m| m.master.clone()).collect();
+    let mut writes = Vec::with_capacity(added.len());
+    for (i, first, second, value) in &added {
+        let (Some(master), Some(count)) = (names.get(*i), counts.get_mut(*i)) else { continue };
+        *count += 1;
+        writes.push(KernWrite { master, first, second, value: Some(*value) });
     }
-    table.apply(added.iter().map(|(master, first, second, value)| KernWrite { master, first, second, value: Some(*value) }));
-    Some(counts)
+    table.apply(writes);
+    Ok(counts)
 }
 
 #[cfg(test)]
@@ -701,7 +750,7 @@ mod tests {
         f: &Font,
         position: Position,
         members: &Groups,
-        edit: impl Fn(&MasterKerning, Regrouping<'_>) -> Option<(MasterKerning, T)>,
+        edit: impl Fn(&MasterKerning, Regrouping<'_>) -> Result<(MasterKerning, T), TooMany>,
     ) -> (Font, T) {
         let mut out = font(position, members);
         let (kerning, report) = {
@@ -712,6 +761,16 @@ mod tests {
         };
         Arc::make_mut(&mut out.kerning).ltr = KernTable(vec![kerning]);
         (out, report)
+    }
+
+    /// The pairs after the glyphs that are in `to` came into it as a new group, and how many pairs it has.
+    fn copied(entry: &MasterKerning, change: Regrouping<'_>, to: &str, of: &Side, stay: &HashSet<&str>) -> Result<(MasterKerning, usize), TooMany> {
+        let after = change.changed(change.after);
+        let glyphs: Vec<(&str, Option<&str>)> =
+            change.glyphs.iter().copied().filter(|g| after.get(g).copied() == Some(to)).map(|g| (g, Some(to))).collect();
+        let mut table = NewGroups::read(entry, Regrouping { after: change.before, ..change }, false);
+        let made = table.enter(&NewGroup { to, of: Some(of), stay, glyphs: &glyphs })?;
+        Ok((table.finish(&HashMap::new()), made.pairs))
     }
 
     /// The value of every changed-side glyph with every other glyph.
@@ -786,17 +845,15 @@ mod tests {
                 [&[("A", "A"), ("Aacute", "N"), ("B", "B"), ("Bdot", "B")], &[("A", "N"), ("Aacute", "N"), ("B", "B"), ("Bdot", "B")]];
             for (i, members) in parts.into_iter().enumerate() {
                 let stay: HashSet<&str> = members.iter().filter(|(_, g)| *g == "N").map(|(n, _)| *n).collect();
-                let (out, pairs) = changed(&f, position, members, |entry, change| {
-                    copied(entry, change, "N", Some(&Side::Group("A".into())), &stay).map(|c| (c.kerning, c.pairs))
-                });
+                let (out, pairs) = changed(&f, position, members, |entry, change| copied(entry, change, "N", &Side::Group("A".into()), &stay));
                 assert_eq!((pairs, values(&out, position)), (3, values(&f, position)), "{position:?}");
                 let old = Side::Group("A".into()).stored(Direction::Ltr, position);
                 let named = out.kerning.ltr.0[0].firsts.iter().any(|f| f.first == old || f.seconds.iter().any(|(s, _)| *s == old));
                 assert_eq!(named, i == 0, "the pairs of a group without glyphs go");
             }
             // A glyph from elsewhere takes the values and keeps its own pairs.
-            let (out, ()) = changed(&f, position, &[("A", "A"), ("Aacute", "A"), ("T", "N"), ("B", "B"), ("Bdot", "B")], |entry, change| {
-                copied(entry, change, "N", Some(&Side::Group("A".into())), &HashSet::new()).map(|c| (c.kerning, ()))
+            let (out, _) = changed(&f, position, &[("A", "A"), ("Aacute", "A"), ("T", "N"), ("B", "B"), ("Bdot", "B")], |entry, change| {
+                copied(entry, change, "N", &Side::Group("A".into()), &HashSet::new())
             });
             assert_eq!([value(&out, position, "T", "Y"), value(&out, position, "T", "V")], [-7.0, 14.0], "{position:?}");
         }

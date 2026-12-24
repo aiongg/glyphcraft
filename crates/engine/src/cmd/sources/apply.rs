@@ -16,6 +16,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use super::super::kerning_group_edits::keep_all_own_values;
 use super::compare::{Change, Diff, Dir, List, Place, glyph_at, map_glyph, mapped_context, to_json};
 use crate::cmd::merged_layers::{leave_out_crowded, left_out};
 use crate::{EngineError, Result};
@@ -25,8 +26,9 @@ fn stale(c: &Change) -> EngineError {
 }
 
 /// A copy of `a` with the `chosen` changes of `diff` (a comparison of `a` with `b`) applied, and what
-/// to tell the user about it.
-pub(super) fn apply(a: &Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result<(Font, Vec<String>)> {
+/// to tell the user about it. A glyph that comes into another kerning group keeps what its own pairs gave it, as with
+/// every other command; `command` is the one that asks.
+pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result<(Font, Vec<String>)> {
     let mut font = a.clone();
     let of = |list: List| -> Vec<&Change> {
         chosen
@@ -121,6 +123,7 @@ pub(super) fn apply(a: &Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Resu
         drop_masters(&mut font, &removed_masters);
     }
     let warnings = settle_places(a, &mut font);
+    keep_all_own_values(command, &mut font, a, &|_, _| false)?;
     Ok((font, warnings))
 }
 
