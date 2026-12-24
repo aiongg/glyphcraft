@@ -307,3 +307,39 @@ pub fn drag_with_space(t: &mut TestApp, from: Pos2, to: Pos2) {
     t.frame_with(vec![space(false)]);
     t.frames(3);
 }
+
+/// Where egui wrote over two controls that have one id, with the id; empty when each has its own.
+pub fn clashes(t: &TestApp) -> Vec<String> {
+    t.frames.texts().iter().filter(|run| run.text.contains(" use of ")).map(|run| run.text.clone()).collect()
+}
+
+fn names(t: &mut TestApp, wanted: impl Fn(&Value) -> bool) -> Vec<String> {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    all["elements"].as_array().unwrap().iter().filter(|e| wanted(e)).filter_map(|e| e["label"].as_str().map(str::to_string)).collect()
+}
+
+/// Picks each row that is on in the menu `open` opens, each in a window of its own from `make`. None may answer with a
+/// parameter it lacks, and one that ends in `…` opens a dialog or shows something new.
+pub fn every_row_works(make: impl Fn() -> TestApp, open: impl Fn(&mut TestApp)) {
+    let on = |e: &Value| e["role"].as_str().is_some_and(|role| role.starts_with("menuItem")) && e["enabled"] == true;
+    let mut t = make();
+    let before = names(&mut t, on);
+    open(&mut t);
+    let rows: Vec<String> = names(&mut t, on).into_iter().filter(|row| !before.contains(row)).collect();
+    assert!(!rows.is_empty(), "no menu opened");
+    for row in rows {
+        let mut t = make();
+        let before = names(&mut t, |_| true);
+        open(&mut t);
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let found = all["elements"].as_array().unwrap().iter().find(|e| on(e) && e["label"] == row.as_str()).unwrap();
+        t.ok("ui.click", json!({"element": found["id"]}));
+        t.frames(8);
+        let told = format!("{} {}", t.app.status, said(&mut t));
+        assert!(!told.contains('`'), "{row}: {told}");
+        if row.ends_with('…') {
+            let shows = t.app.dialogs.open.is_some() || names(&mut t, |_| true).iter().any(|name| !before.contains(name));
+            assert!(shows, "{row} opens nothing: {told}");
+        }
+    }
+}
