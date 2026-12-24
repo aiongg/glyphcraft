@@ -346,7 +346,7 @@ fn a_width_of_zero_brings_points_to_one_line() {
 #[test]
 fn handles_are_not_counted_as_points() {
     let mut t = edit();
-    both(&mut t, "path.addOval", json!({"x": 150, "y": 100, "width": 200, "height": 300}));
+    both(&mut t, "path.addEllipse", json!({"x": 150, "y": 100, "width": 200, "height": 300}));
     let count = layer(&t, 0).path(1).unwrap().nodes.len();
     assert_eq!(count, 12);
     hold(&mut t, (0..count).map(|n| Item::Point(1, n)));
