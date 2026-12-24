@@ -23,6 +23,11 @@ fn alone(key: Key) -> Event {
     key_press(key, Modifiers::NONE)
 }
 
+/// The key comes up. Without it egui takes the next press for a repeat of a held key.
+fn let_go(key: Key) -> Event {
+    Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE }
+}
+
 /// A press on the field `name`.
 fn on(t: &mut TestApp, name: &str) -> Vec<Event> {
     let pos = rect(t, name).center();
@@ -116,7 +121,7 @@ fn escape_lets_go_of_a_field_with_nothing_to_put_back() {
                 if !typing(&t) {
                     wrong.push(format!("{kind}, `{text}` typed: no field has the keyboard before press {press}"));
                 }
-                t.frame_with(vec![alone(Key::Escape)]);
+                t.frame_with(vec![alone(Key::Escape), let_go(Key::Escape)]);
                 t.frames(3);
             }
             if typing(&t) || shows(&mut t, "ev") {
