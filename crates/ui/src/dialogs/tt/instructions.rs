@@ -168,7 +168,7 @@ pub struct InstructionsDialog {
     /// Set from outside (`hint.tt.editInstructions {open: false}`): the dialog closes in its next pass.
     pub closing: bool,
     open: bool,
-    /// The font it opened on, and where its text is kept.
+    /// The font whose program shows, the one in front, and where the texts are kept.
     doc: u64,
     drafts: Drafts,
 }
