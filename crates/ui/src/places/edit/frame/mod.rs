@@ -229,7 +229,11 @@ fn open(workspace: &mut Workspace<PanelId>, panel: PanelId, area: Rect) {
     let anchor = match stands {
         _ if known => None,
         Stands::Left => beside(&[panels::LETTERS, panels::PAIRS]),
-        Stands::Right => beside(&[panels::LAYERS, panels::PROPERTIES]),
+        Stands::Right => {
+            // The names of three tabs do not fit the column: the one with fewer tabs takes it.
+            let tabs = |p: &PanelId| layout.place(p).and_then(|at| layout.group(&at)).map_or(0, |group| group.panels.len());
+            [panels::LAYERS, panels::PROPERTIES].into_iter().filter(|p| layout.contains(p)).min_by_key(tabs)
+        }
         Stands::Rail | Stands::Under => None,
         Stands::Over(..) | Stands::More(_) | Stands::Narrow => {
             // It takes the room it is given, less a margin.
