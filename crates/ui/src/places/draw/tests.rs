@@ -279,6 +279,61 @@ fn rulers(t: &TestApp) -> [egui::Pos2; 2] {
     [egui::pos2(paper.center().x, paper.top() + 5.0), egui::pos2(paper.left() + 5.0, paper.center().y)]
 }
 
+/// The words painted in one frame: the text, where it stands, what it is clipped to.
+fn words(t: &mut TestApp) -> Vec<(String, egui::Pos2, egui::Rect)> {
+    t.frames.record_paint();
+    t.frame();
+    let shapes = t.frames.take_paint().unwrap().shapes;
+    let word = |s: &egui::epaint::ClippedShape| match &s.shape {
+        egui::Shape::Text(text) => Some((text.galley.job.text.clone(), text.pos, s.clip_rect)),
+        _ => None,
+    };
+    shapes.iter().filter_map(word).collect()
+}
+
+#[test]
+fn the_rulers_count_from_the_baseline_up_with_every_tool() {
+    let mut t = at("n");
+    let paper = t.app.view.canvas.rect;
+    let band = crate::places::shared::rulers::band();
+    let inner = paper.min + egui::vec2(band, band);
+    for tool in ["v", "p", "t"] {
+        key(&mut t, tool, json!({}));
+        t.frames(2);
+        let zero = on_screen(&t, 0.0, 0.0);
+        let words = words(&mut t);
+        let top = |w: &&(String, egui::Pos2, egui::Rect)| w.2.bottom() <= inner.y + 0.5 && w.2.top() >= paper.top() - 0.5;
+        assert!(words.iter().filter(top).any(|w| w.0 == "0" && (w.1.x - zero.x).abs() < 4.0), "{tool}: zero is at the letter's origin");
+        let left: Vec<_> = words.iter().filter(|w| w.2.right() <= inner.x + 0.5 && w.2.left() >= paper.left() - 0.5).collect();
+        assert!(left.iter().any(|w| w.0 == "0" && (w.1.y - zero.y).abs() < 4.0), "{tool}: zero is at the baseline");
+        let minus: Vec<f32> = left.iter().filter(|w| w.0 == "\u{2212}").map(|w| w.1.y).collect();
+        assert!(!minus.is_empty() && minus.iter().all(|y| *y > zero.y), "{tool}: only what is under the baseline is negative");
+    }
+    // The Text tool types: a drag from a ruler makes no guide.
+    let ([top, _], to) = (rulers(&t), on_screen(&t, 240.0, 333.0));
+    drag(&mut t, top, to);
+    assert!(guides(&t).is_empty());
+}
+
+#[test]
+fn the_names_of_the_heights_stand_clear_of_the_rulers() {
+    let mut t = at("n");
+    let paper = t.app.view.canvas.rect;
+    let band = crate::places::shared::rulers::band();
+    // The baseline moves up until it is under the ruler at the top.
+    for from_top in [paper.height() / 2.0, band + 6.0, band / 2.0] {
+        let up = on_screen(&t, 0.0, 0.0).y - paper.top() - from_top;
+        t.app.view.canvas.center.y += f64::from(up) / t.app.view.canvas.zoom;
+        t.frames(2);
+        let words = words(&mut t);
+        let name = words.iter().find(|w| w.0.eq_ignore_ascii_case("baseline"));
+        assert_eq!(name.is_some(), from_top > band, "{from_top}: {words:?}");
+        if let Some((_, at, _)) = name {
+            assert!(at.x >= paper.left() + band && at.y >= paper.top() + band, "{from_top}: {at:?}");
+        }
+    }
+}
+
 #[test]
 fn a_guide_follows_the_pointer_out_of_each_ruler_whatever_tool_is_on() {
     for tool in ["v", "p", "h"] {

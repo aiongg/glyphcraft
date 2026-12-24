@@ -36,8 +36,6 @@ use egui::{Align2, Id, Key, Layout, Modifiers, Painter, Rect, Response, Ui};
 use glyphcraft_tools::Selection;
 use serde_json::{Value, json};
 
-pub use self::rules::BAND as RULER;
-
 use self::behind::Behind;
 use self::numbers::{Edited, Typing};
 use self::word::{Around, Word};
@@ -311,20 +309,20 @@ impl Draw {
 }
 
 impl Draw {
-    /// What stands on the paper over the canvas: the rulers, the numbers and the thickness of the strokes. They can be
-    /// pressed while a Select tool is on; the other tools draw there.
-    fn on_top(&mut self, ui: &mut Ui, room: Rect, cx: &mut PlaceCx<'_>) {
+    /// What stands at the letter over the canvas: the numbers and the thickness of the strokes. They can be pressed while a
+    /// Select tool is on; the other tools draw there. Returns what they say.
+    fn on_top(&mut self, ui: &mut Ui, room: Rect, cx: &mut PlaceCx<'_>) -> Option<Edited> {
         let em = cx.view.em();
         let app = cx.old_window();
         let free = bar::selects(app.view.tool);
-        let Some(top) = app.models.canvas.glyph.as_ref().map(|g| g.ascender) else { return };
+        let top = app.models.canvas.glyph.as_ref().map(|g| g.ascender)?;
         let camera = Camera::new(app.view.canvas, top);
-        let Some(edited) = Edited::of(app, em) else { return };
+        let edited = Edited::of(app, em)?;
         if self.stems {
             self.stems(ui, cx, &edited, &camera, free);
         }
         self.numbers(ui, room, cx, &edited, &camera, free && !edited.beside);
-        self.over |= self.rulers(ui, room, cx, &edited, &camera);
+        Some(edited)
     }
 }
 
@@ -405,8 +403,11 @@ impl Place for Draw {
             // The window gives the keyboard to the paper; in Draw the canvas on it reads the keys.
             let _ = focus::request(ui.ctx(), FocusTarget::Id(id));
         }
+        let edited = if self.clean || self.types { None } else { self.on_top(ui, room, cx) };
+        if !self.clean {
+            self.over |= self.rulers(ui, room, cx, edited.as_ref());
+        }
         if !(self.clean || self.types) {
-            self.on_top(ui, room, cx);
             self.tell_locked(ui, room, cx);
         }
         if !self.over
