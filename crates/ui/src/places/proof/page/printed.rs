@@ -52,8 +52,7 @@ impl Proof {
         let sheets = vec![Filled::default(); sheet.pages];
         let mut printer = Printer { view, sheets, styles: Vec::new(), known: Vec::new(), left: MAX_PLACED, missing: String::new() };
         let whole = printer.fill(sheet, words).is_some();
-        let sheets: Vec<Value> =
-            printer.sheets.into_iter().map(|of| json!({ "lines": of.lines, "labels": of.labels, "boxes": of.boxes })).collect();
+        let sheets: Vec<Value> = printer.sheets.into_iter().map(|of| json!({ "lines": of.lines, "labels": of.labels, "boxes": of.boxes })).collect();
         Some(Printed { placed: json!({ "styles": printer.styles, "sheets": sheets }), whole, missing: printer.missing })
     }
 }
