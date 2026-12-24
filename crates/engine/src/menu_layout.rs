@@ -418,6 +418,7 @@ const WINDOW: &[Entry] = &[
     Row("font.compareInTable"),
     Row("window.bitmapEditor"),
     Row("tableViewer.show"),
+    Row("file.exportResults"),
     Row("window.ttDebugger"),
     Line,
     Menu("Panels", &[Panels]),
