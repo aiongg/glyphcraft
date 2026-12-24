@@ -343,22 +343,34 @@ pub fn preview(app: &mut GlyphCraftApp, step: Preview) -> Result<(), String> {
             }
             app.session.begin(&label).map_err(|e| e.to_string())?;
             app.tools.before = Some(app.tools.selection.clone());
+            app.tools.left_out = None;
             Ok(())
         }
         Preview::Update(command) => {
-            // Turning and scaling with a tool reach every weight as they do in Properties.
-            let every = (every_weight::follows(&command.id) == Some(Follows::Matches)).then(|| every_weight::everywhere(app, &command)).flatten();
+            // Turning and scaling with a tool reach every weight as they do in Properties, and so does what it adds.
+            let matches = command.id != "command.batch" && every_weight::follows(&command.id) == Some(Follows::Matches);
+            let every = if matches { every_weight::everywhere(app, &command) } else { every_weight::adding(app, &command) };
+            app.tools.left_out = every.as_ref().and_then(every_weight::Everywhere::notice);
+            let asked = command.id.clone();
             let command = every.map_or(command, |every| every.command);
             let params = if command.params.is_null() { serde_json::json!({}) } else { command.params.clone() };
             let value = timing::time("preview", || app.session.preview(&command.id, &params)).map_err(|e| format!("{}: {e}", command.id))?;
-            adopt(app, &value);
+            // Of a command made on every weight, the edited one tells what is selected.
+            let own = if command.id == asked { Some(&value) } else { value.pointer("/results/0") };
+            adopt(app, own.unwrap_or(&value));
             Ok(())
         }
         Preview::Commit => {
             app.tools.before = None;
-            app.session.commit().map(drop).map_err(|e| e.to_string())
+            let left_out = app.tools.left_out.take();
+            app.session.commit().map_err(|e| e.to_string())?;
+            if let Some(left_out) = left_out {
+                app.status = left_out;
+            }
+            Ok(())
         }
         Preview::Cancel => {
+            app.tools.left_out = None;
             let before = app.tools.before.take();
             if app.session.interaction().is_some() {
                 app.session.cancel().map_err(|e| e.to_string())?;

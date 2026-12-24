@@ -67,7 +67,8 @@ const REPORTS_SKIPPED: [&str; 7] = [
 
 /// Whether the `skipped` of `reply` is what command `id` left alone; every reply of `matchLayers` says so.
 fn reports_skipped(id: &str, reply: &Value) -> bool {
-    REPORTS_SKIPPED.contains(&id) || id.ends_with("InAllMasters") || reply.get("matched").is_some_and(Value::is_array)
+    // The window names the weights a batch left alone by itself (`shell::every_weight`).
+    id != "command.batch" && (REPORTS_SKIPPED.contains(&id) || id.ends_with("InAllMasters") || reply.get("matched").is_some_and(Value::is_array))
 }
 
 /// `Rotate Clockwise: the part is placed by hand from now on`, after a change alignment would have undone.

@@ -1,6 +1,6 @@
 //! Commands about the session: running several commands as one step, switching documents.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::shared::find_open;
 use super::*;
@@ -16,7 +16,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Run Commands as One Step",
             [],
             None,
-            "{label?: string, steps: [{command: id, params?: object}]} run the steps in order as one transaction: if one fails, none takes effect (files the steps before it wrote are removed or put back; one that cannot be is named in the error). The edits are one undo step per document, labelled `label` (default \"Batch\"); undo and redo cannot be steps → {results: [value]}",
+            "{label?: string, steps: [{command: id, params?: object}], matchAdded?: {glyphs: [names], layer: id}} run the steps in order as one transaction: if one fails, none takes effect (files the steps before it wrote are removed or put back; one that cannot be is named in the error). The edits are one undo step per document, labelled `label` (default \"Batch\"); undo and redo cannot be steps. With `matchAdded`, what the steps add to the foreground of that layer of each glyph is added, in the same undo step, to every other master, intermediate and alternate layer that had the same shapes and node types before them (two empty layers match, and a master without a layer gets one): new shapes and points at the same place, while what was there stays as each layer has it; a master or intermediate layer that differed is left alone and listed in `skipped` → {results: [value], matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             always,
             batch
         ),
@@ -59,8 +59,14 @@ fn batch(s: &mut Session, p: &Value) -> Result<Value> {
     }
     // A batch inside a batch is part of the outer one.
     let mut results = Vec::with_capacity(steps.len());
-    one_step_naming_files(s, label, "command.batch", |s| run_steps(s, &p, steps, &mut results))?;
-    Ok(json!({ "results": results }))
+    let mut reply = Map::new();
+    let before = super::node::before_added(s, &p)?;
+    one_step_naming_files(s, label, "command.batch", |s| {
+        run_steps(s, &p, steps, &mut results)?;
+        before.map_or(Ok(()), |before| super::node::carry_added(s, &p, before, &mut reply))
+    })?;
+    reply.insert("results".into(), Value::Array(results));
+    Ok(Value::Object(reply))
 }
 
 /// Runs `f`, which keeps the results of the steps it runs (`macros::hold_result`), and takes them off the count when
