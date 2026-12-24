@@ -1,6 +1,5 @@
 //! The paper of Kern.
 
-use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
@@ -10,14 +9,14 @@ use glyphcraft_model::metric as kinds;
 use serde_json::json;
 
 use super::values::{self, Pair};
-use super::words::{self, Word};
+use super::words;
 use super::{Change, How, Kern, KernWords, Mode, fill, right_to_left, show, signed, value};
+use crate::places::PlaceCx;
 use crate::places::kit::{self, lay, press, press_on, say};
 use crate::places::shared::line::{Line, Side, Stage};
 use crate::places::shared::order::Kind;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, bold, font, gap, size};
-use crate::places::{PlaceCx, space};
 
 /// How near the gap the pointer takes it, in points.
 const REACH: f32 = 14.0;
@@ -39,6 +38,10 @@ struct Set {
 impl Kern {
     pub(super) fn paper(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<KernWords>();
+        if self.mode == Mode::Groups {
+            self.group_page(ui, cx, &words);
+            return;
+        }
         let Some(pair) = self.pair.clone() else {
             message(ui, words.no_pairs.as_str(), words.no_pairs_text.as_str());
             return;
@@ -243,18 +246,6 @@ impl Kern {
         }
     }
 
-    fn holding_words(&mut self, cx: &PlaceCx<'_>, pair: &Pair) -> Rc<Vec<Word>> {
-        let order = Rc::as_ptr(&cx.view.doc.order) as usize;
-        match &self.words {
-            Some((p, o, list)) if p == pair && *o == order => Rc::clone(list),
-            _ => {
-                let list = Rc::new(words::with(&cx.view.doc, pair));
-                self.words = Some((pair.clone(), order, Rc::clone(&list)));
-                list
-            }
-        }
-    }
-
     /// One word large with the pair marked, then a line to read.
     fn words_below(&mut self, ui: &Ui, cx: &PlaceCx<'_>, pair: &Pair, from: f32) {
         let look = Look::of(ui);
@@ -264,7 +255,7 @@ impl Kern {
             return;
         }
         let em = cx.view.em() as f32;
-        let list = self.holding_words(cx, pair);
+        let list = self.words.with(cx, pair);
         let mut y = from;
         let word = list.first().filter(|_| self.mode == Mode::Pairs);
         if let Some(word) = word {
@@ -283,7 +274,8 @@ impl Kern {
         if paper.bottom() - y > 54.0 {
             let doc = &cx.view.doc;
             let first = list.iter().skip(usize::from(word.is_some())).map(|w| w.letters.clone());
-            let rest = space::words::plain(doc).into_iter().map(|w| doc.letters(w));
+            let text = self.words.lists.text(cx);
+            let rest = text.iter().map(|w| doc.letters(w));
             reading(ui, cx, first.chain(rest), y + (paper.bottom() - y) * 0.68);
         }
     }
@@ -363,7 +355,7 @@ fn reading(ui: &Ui, cx: &PlaceCx<'_>, words: impl Iterator<Item = Vec<Arc<str>>>
 }
 
 /// Two lines in the middle of the paper; returns where they end.
-fn message(ui: &Ui, title: &str, text: &str) -> egui::Pos2 {
+pub(super) fn message(ui: &Ui, title: &str, text: &str) -> egui::Pos2 {
     let look = Look::of(ui);
     let at = ui.max_rect().center() - vec2(0.0, 40.0);
     say(ui, at, Align2::CENTER_CENTER, title, bold(size::TITLE), look.text);

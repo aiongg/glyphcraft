@@ -1,21 +1,13 @@
 //! Words that hold a pair.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use super::values::Pair;
+use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::Kind;
-use crate::places::space::words::plain;
-
-/// Words for pairs the everyday ones of Space lack; our own.
-const MORE: &str = "avenue away table texture tomorrow travel tuesday type value vary venice voice volume vowel voyage \
-    vulcan water weave wonder yard young yoga yucca father layout loyal always flower style baker kayak lovely enjoy \
-    days drawn royal beyond survey forest fable final verve waves words radar tango atlas alto only bay play ferry \
-    fox axis oxygen fact daylight cavity gravity argon organ energy lower tower twelve twenty typical two axle wave \
-    awake award avocado aviator tyre lyre rye dye eye key grey obey they convey crew view ewe owl oval over coyote \
-    fjord fleet flow baffle offer shift loft cargo target virgo curve carve serve nerve harvest agave leave weaver";
-/// Most words given.
-const GIVEN: usize = 24;
+use crate::places::shared::words::Words;
 
 /// A word as its letters, and where the first letter of the pair stands in it.
 pub struct Word {
@@ -23,70 +15,80 @@ pub struct Word {
     pub at: usize,
 }
 
+/// The words of a pair, with the texts they were made of.
+struct Kept {
+    pair: Pair,
+    from: Rc<Vec<String>>,
+    words: Rc<Vec<Word>>,
+}
+
+/// The words for the held pair, from the list one chose.
+#[derive(Default)]
+pub struct Found {
+    pub lists: Words,
+    kept: Option<Kept>,
+}
+
 fn char_of(doc: &Doc, name: &str) -> Option<char> {
     doc.order.entry(name).and_then(|e| e.code).and_then(char::from_u32)
 }
 
-/// The two characters words are looked for with: the letters' own.
-fn chars(doc: &Doc, pair: &Pair) -> Option<(char, char)> {
-    Some((char_of(doc, &pair.0)?, char_of(doc, &pair.1)?))
+/// The pair as two characters: the letters' own.
+fn own(doc: &Doc, pair: &Pair) -> Option<String> {
+    Some([char_of(doc, &pair.0)?, char_of(doc, &pair.1)?].iter().collect())
 }
 
 /// The same of the letters they are made from.
-fn bases(doc: &Doc, pair: &Pair) -> Option<(char, char)> {
+fn bases(doc: &Doc, pair: &Pair) -> Option<String> {
     let base = |n: &str| doc.order.entry(n).and_then(|e| char_of(doc, &e.base));
-    Some((base(&pair.0)?, base(&pair.1)?))
+    Some([base(&pair.0)?, base(&pair.1)?].iter().collect())
 }
 
-fn small(c: char) -> String {
-    c.to_lowercase().collect()
+/// Whether no word of a language holds `text`: it stands between control letters only.
+fn made_up(list: &[String], text: &str) -> bool {
+    list.iter().all(|w| w.replace(text, "").chars().all(|c| "HOno".contains(c)))
 }
 
-/// `word` as it holds the two characters: as it is, with a capital in front, or in capitals.
-fn written(word: &str, (a, b): (char, char)) -> Option<(String, usize)> {
-    let both = format!("{}{}", small(a), small(b));
-    let at = word.find(&both).and_then(|i| word.get(..i)).map(|before| before.chars().count())?;
-    match (a.is_uppercase(), b.is_uppercase()) {
-        (false, false) => Some((word.to_string(), at)),
-        (true, true) => Some((word.to_uppercase(), at)),
-        (true, false) if at == 0 => {
-            let mut rest = word.chars();
-            let first = rest.next()?;
-            Some((first.to_uppercase().chain(rest).collect(), 0))
+impl Found {
+    /// Words with the pair in them, good ones first. An accented letter no word holds stands in the words of its base.
+    pub fn with(&mut self, cx: &PlaceCx<'_>, pair: &Pair) -> Rc<Vec<Word>> {
+        let doc = &cx.view.doc;
+        let (own, base) = (own(doc, pair), bases(doc, pair));
+        let Some(mut text) = own.clone().or_else(|| base.clone()) else { return Rc::default() };
+        let mut from = self.lists.holding(cx, &text);
+        if let Some(base) = base.filter(|b| *b != text)
+            && made_up(&from, &text)
+        {
+            from = self.lists.holding(cx, &base);
+            text = base;
         }
-        _ => None,
-    }
-}
-
-/// Words with the pair in them, short ones first. An accented letter stands in the words of its base.
-pub fn with(doc: &Doc, pair: &Pair) -> Vec<Word> {
-    let vocabulary: Vec<&str> = plain(doc).into_iter().chain(MORE.split_whitespace()).collect();
-    for (chars, own) in [(chars(doc, pair), true), (bases(doc, pair), false)] {
-        let Some(chars) = chars else { continue };
-        let mut found: Vec<Word> = Vec::new();
-        for word in &vocabulary {
-            let Some((text, at)) = written(word, chars) else { continue };
-            let mut letters = doc.letters(&text);
-            // A word the font cannot set is left out, and so is one that comes twice.
-            if letters.len() != text.chars().count() || found.iter().any(|w| w.letters == letters) {
+        if let Some(kept) = &self.kept
+            && kept.pair == *pair
+            && Rc::ptr_eq(&kept.from, &from)
+        {
+            return Rc::clone(&kept.words);
+        }
+        let swap = own.as_deref() != Some(text.as_str());
+        let mut words = Vec::with_capacity(from.len());
+        for word in from.iter() {
+            let Some(at) = word.find(&text).and_then(|i| word.get(..i)).map(|before| before.chars().count()) else { continue };
+            let mut letters = doc.letters(word);
+            if letters.len() != word.chars().count() {
                 continue;
             }
-            if !own {
+            if swap {
                 for (i, name) in [(at, &pair.0), (at + 1, &pair.1)] {
                     if let Some(slot) = letters.get_mut(i) {
                         *slot = Arc::clone(name);
                     }
                 }
             }
-            found.push(Word { letters, at });
+            words.push(Word { letters, at });
         }
-        if !found.is_empty() {
-            found.sort_by_key(|w| (w.letters.len() < 4, w.letters.len()));
-            found.truncate(GIVEN);
-            return found;
-        }
+        let words = Rc::new(words);
+        self.kept = Some(Kept { pair: pair.clone(), from, words: Rc::clone(&words) });
+        words
     }
-    Vec::new()
 }
 
 /// The letters around a pair that let one judge it: capitals stand between H and O, lowercase between n and o, figures

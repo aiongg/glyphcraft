@@ -102,6 +102,11 @@ impl Kern {
                 say(ui, pos2(rect.left() + gap::XS, rect.center().y), Align2::LEFT_CENTER, &quiet, font(size::CAPTION), look.quiet);
             }
         });
+        ui.add_space(gap::XS);
+        let group = fill(words.open_group.as_str(), "letter", &cx.view.doc.show(&own));
+        if ui.push_id(name, |ui| kit::button(ui, &group, false, true).clicked()).inner {
+            self.open_group(side, &own, cx);
+        }
         let picked = picked.filter(|n| *n != own)?;
         Some(if side == Side::Left { (picked, Arc::clone(&pair.1)) } else { (Arc::clone(&pair.0), picked) })
     }
