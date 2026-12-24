@@ -9,8 +9,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::RootEnv;
-use craft::ui::runtime::frame::{FrameInput, set_input, take_output};
+use craft::ui::runtime::frame::{set_input, take_output};
 use craft::ui::shell::app::ShellApp;
 use craft::ui::testing::Frames;
 use craft::ui::testing::access::{AccessTree, tree_of};
@@ -177,7 +176,10 @@ impl NativeApp {
     pub fn frame(&mut self) {
         let ctx = self.ctx.clone();
         self.app.logic(&ctx);
-        set_input(&ctx, FrameInput::new(RootEnv::default()).commands(self.app.catalog.input()).host(Arc::clone(&self.app.host)));
+        let mut input = self.app.frame_input().commands(self.app.catalog.input());
+        input.root.sizes = crate::places::theme::sizes(false);
+        input.root.tooltips = true;
+        set_input(&ctx, input);
         let (time, focused) = SYSTEM.with(|system| {
             let mut system = system.borrow_mut();
             system.time += FRAME_SECONDS;

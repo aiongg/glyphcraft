@@ -64,8 +64,8 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         ui.allocate_rect(rect, egui::Sense::hover());
         let look = Look::of(ui);
         let shadow = egui::Shadow { offset: [0, 10], blur: 36, spread: 0, color: look.shade };
-        let edge = egui::epaint::RectShape::new(rect, size::RADIUS_MENU, look.paper, look.rule(), egui::StrokeKind::Outside);
-        ui.painter().set(ground, egui::Shape::Vec(vec![shadow.as_shape(rect, size::RADIUS_MENU).into(), edge.into()]));
+        let edge = egui::epaint::RectShape::new(rect, look.radius_menu, look.paper, look.rule(), egui::StrokeKind::Outside);
+        ui.painter().set(ground, egui::Shape::Vec(vec![shadow.as_shape(rect, look.radius_menu).into(), edge.into()]));
         rect
     });
     let pressed = ui.ctx().input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten());

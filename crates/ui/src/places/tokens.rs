@@ -1,13 +1,15 @@
 //! The one place for the values of the new window's look: colours, distances and sizes (`docs/ui-places.md`). Everything under `places/` takes them from here; a literal colour or a distance of its own anywhere else
 //! is a mistake.
 //!
-//! The colours come in two sets with the same names, light and dark. [`Look::of`] gives the set of the pass.
+//! [`Look::of`] gives the colours and corners of the theme the pass is drawn in. [`LIGHT`] and [`DARK`] are those of the
+//! theme GlyphCraft (`theme.rs`), and the only fixed values; any other theme's are made from its tokens (`looks.rs`).
 
-use craft::theme::Mode;
-use craft::ui::runtime::env::Env;
+use std::cell::Cell;
+
+use craft::theme::{TextSize, TextSizeSteps};
 use egui::{Color32, FontFamily, FontId, Stroke, Ui};
 
-/// The colours of one appearance.
+/// The colours and corners of a theme in one appearance.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
     pub dark: bool,
@@ -50,6 +52,8 @@ pub struct Look {
     /// The room of the side you hold, and of the other sides.
     pub side: Color32,
     pub side_rest: Color32,
+    /// The gap of two letters that kerning made wider; one it made closer has the colour of [`Look::side`].
+    pub wider: Color32,
     /// The track of a slider and of the axis, and the dots on it.
     pub track: Color32,
     pub dot: Color32,
@@ -57,6 +61,8 @@ pub struct Look {
     /// Something is wrong, and something to look at.
     pub bad: Color32,
     pub warn: Color32,
+    /// Something is as it should be: a stem as thick as its kin.
+    pub good: Color32,
     /// The dot on what has not been saved.
     pub unsaved: Color32,
     /// The marks a letter can carry: in progress, to be looked at, done.
@@ -64,13 +70,18 @@ pub struct Look {
     /// The shade around menus and sheets, and over the window behind a sheet.
     pub shade: Color32,
     pub veil: Color32,
+    /// The corners of controls, of chips, of the track of segments, of menus and of sheets.
+    pub radius: f32,
+    pub radius_chip: f32,
+    pub radius_track: f32,
+    pub radius_menu: f32,
 }
 
 const fn rgb(hex: u32) -> Color32 {
     Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
 
-/// The light set.
+/// The theme GlyphCraft, light.
 pub const LIGHT: Look = Look {
     dark: false,
     frame: rgb(0xe9ebed),
@@ -93,18 +104,24 @@ pub const LIGHT: Look = Look {
     between: rgb(0x7d848b),
     side: rgb(0xbcd3f8),
     side_rest: rgb(0xeaedf0),
+    wider: rgb(0xf6d88c),
     track: rgb(0xc5cad0),
     dot: rgb(0x9aa1a9),
     dot_drawn: rgb(0x3b4046),
     bad: rgb(0xc0271b),
     warn: rgb(0x9a5b00),
+    good: rgb(0x0a7849),
     unsaved: rgb(0xe0a21b),
     marks: [rgb(0xe0a21b), rgb(0xd4483b), rgb(0x2f9e6b)],
     shade: Color32::from_black_alpha(48),
     veil: Color32::from_black_alpha(46),
+    radius: size::RADIUS,
+    radius_chip: size::RADIUS_CHIP,
+    radius_track: size::RADIUS_TRACK,
+    radius_menu: size::RADIUS_MENU,
 };
 
-/// The dark set.
+/// The theme GlyphCraft, dark.
 pub const DARK: Look = Look {
     dark: true,
     frame: rgb(0x26282b),
@@ -127,21 +144,27 @@ pub const DARK: Look = Look {
     between: rgb(0x858c94),
     side: rgb(0x2c4a7c),
     side_rest: rgb(0x26292c),
+    wider: rgb(0x6b5420),
     track: rgb(0x4a5057),
     dot: rgb(0x6d747c),
     dot_drawn: rgb(0xb9bfc6),
     bad: rgb(0xff8579),
     warn: rgb(0xe3a94f),
+    good: rgb(0x5cc794),
     unsaved: rgb(0xe0a21b),
     marks: [rgb(0xe0a21b), rgb(0xe5685c), rgb(0x45b883)],
     shade: Color32::from_black_alpha(140),
     veil: Color32::from_black_alpha(110),
+    radius: size::RADIUS,
+    radius_chip: size::RADIUS_CHIP,
+    radius_track: size::RADIUS_TRACK,
+    radius_menu: size::RADIUS_MENU,
 };
 
 impl Look {
-    /// The colours `ui` is drawn in.
+    /// The look `ui` is drawn in.
     pub fn of(ui: &Ui) -> &'static Look {
-        if Env::of(ui).view().mode() == Mode::Dark { &DARK } else { &LIGHT }
+        super::looks::of(ui)
     }
 
     /// A line between two parts of the window.
@@ -183,7 +206,7 @@ pub mod size {
     pub const ICON_BUTTON: f32 = 32.0;
     pub const ICON: f32 = 20.0;
     pub const ICON_SMALL: f32 = 16.0;
-    /// The corners of controls, of chips, of the track of segments, of menus and of sheets.
+    /// The corners the theme GlyphCraft has; draw with [`Look::radius`](super::Look::radius) and its kin.
     pub const RADIUS: f32 = 6.0;
     pub const RADIUS_CHIP: f32 = 5.0;
     pub const RADIUS_TRACK: f32 = 7.0;
@@ -203,14 +226,30 @@ pub mod size {
     pub const NARROWEST: f32 = 1080.0;
 }
 
-/// The regular face at `size`.
-pub fn font(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Proportional)
+thread_local! {
+    /// What the text size of the settings multiplies every size of words by, on the window's thread.
+    static WORDS: Cell<f32> = const { Cell::new(1.0) };
 }
 
-/// The semibold face at `size`.
+/// Draws words in `size` from now on. The app calls it before each pass.
+pub fn set_text_size(size: TextSize) {
+    WORDS.set(TextSizeSteps::default().factor(size));
+}
+
+/// A size of words in the text size of the settings, on whole points as craft's are.
+fn worded(size: f32) -> f32 {
+    let factor = WORDS.get();
+    if factor == 1.0 { size } else { (size * factor).round() }
+}
+
+/// The regular face at `size`, in the text size of the settings.
+pub fn font(size: f32) -> FontId {
+    FontId::new(worded(size), FontFamily::Proportional)
+}
+
+/// The semibold face at `size`, in the text size of the settings.
 pub fn bold(size: f32) -> FontId {
-    FontId::new(size, super::kit::text::semibold())
+    FontId::new(worded(size), super::kit::text::semibold())
 }
 
 #[cfg(test)]
@@ -235,9 +274,18 @@ mod tests {
                 assert!(contrast(look.quiet, on) > 4.5, "{:?} on {on:?}", look.quiet);
                 assert!(contrast(look.hold, on) > 4.5, "{:?} on {on:?}", look.hold);
                 assert!(contrast(look.warn, on) > 4.5, "{:?} on {on:?}", look.warn);
+                assert!(contrast(look.good, on) > 4.5, "{:?} on {on:?}", look.good);
             }
             assert!(contrast(look.on_hold, look.hold) > 4.5);
             assert!(contrast(look.hold, look.soft) > 4.0);
         }
+    }
+
+    #[test]
+    fn the_text_size_reaches_the_words() {
+        set_text_size(TextSize::Large);
+        assert_eq!((font(12.0).size, bold(12.0).size), (16.0, 16.0));
+        set_text_size(TextSize::Small);
+        assert_eq!(font(size::TEXT).size, size::TEXT);
     }
 }

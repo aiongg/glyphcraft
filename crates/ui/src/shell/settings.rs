@@ -9,6 +9,7 @@
 //! The sample strings live in the user settings (`glyphcraft_engine::sample_strings`), and the engine's
 //! `settings.*SampleString*` commands edit them; the window sends them and shows the group each answers with.
 
+use craft::theme_store::{AppearanceDraft, SelectionChange, Target};
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::settings::{Reserved, SECTIONS, SETTINGS, SectionDef, UserSettings};
 use serde_json::{Map, Value, json};
@@ -19,13 +20,22 @@ use crate::app::GlyphCraftApp;
 
 pub use crate::dialogs::sample_strings::{Group, default_groups, groups};
 
-pub const COMMANDS: &[UiCommand] = &[UiCommand {
-    id: "app.settings",
-    label: "Settings…",
-    menu: &["Edit"],
-    shortcut: Some("Cmd+Comma"),
-    params: "{section?: \"userSettings\" | \"appearance\" | \"editing\" | \"export\" | \"sampleStrings\" | \"sharing\" | \"addons\" | \"shortcuts\", open?: bool, cancel?: bool, group?: number} open the Settings window (open: false closes it and keeps the changes; cancel: true closes it and puts the settings back as they were when it opened), on a section or else on the section last shown; a section that is not available is refused. group marks a group of the Sample Strings section. ui.inspect reports the window as settings: {open, section, sections: [{id, label, available, reason?}], group, shortcutsOpen}",
-}];
+pub const COMMANDS: &[UiCommand] = &[
+    UiCommand {
+        id: "app.settings",
+        label: "Settings…",
+        menu: &["Edit"],
+        shortcut: Some("Cmd+Comma"),
+        params: "{section?: \"userSettings\" | \"appearance\" | \"editing\" | \"export\" | \"sampleStrings\" | \"sharing\" | \"addons\" | \"shortcuts\", open?: bool, cancel?: bool, group?: number} open the Settings window (open: false closes it and keeps the changes; cancel: true closes it and puts the settings back as they were when it opened), on a section or else on the section last shown; a section that is not available is refused. group marks a group of the Sample Strings section. ui.inspect reports the window as settings: {open, section, sections: [{id, label, available, reason?}], group, shortcutsOpen}",
+    },
+    UiCommand {
+        id: "app.appearance",
+        label: "Choose Theme",
+        menu: &[],
+        shortcut: None,
+        params: "{theme?: name or id, mode?: \"system\" | \"light\" | \"dark\", contrast?: \"system\" | \"standard\" | \"high\", size?: \"compact\" | \"comfortable\", textSize?: \"tiny\" | \"small\" | \"medium\" | \"large\", motion?: \"system\" | \"full\" | \"reduced\", allApps?: bool, sameAsAllApps?: bool} choose the theme and how it is drawn, for GlyphCraft, or with allApps for every app of the family (GlyphCraft's own theme stays with GlyphCraft); sameAsAllApps first drops GlyphCraft's own choice. While the Settings window is open the choice is tried out there until OK or Cancel. ui.inspect reports what shows as appearance: {light, dark, mode, contrast, size, textSize, motion}",
+    },
+];
 
 /// The sample-string commands are the engine's; the window sends them as shell commands.
 pub const ENGINE_SAMPLE_STRINGS: &[&str] =
@@ -60,6 +70,8 @@ pub struct SettingsState {
     pub section: String,
     /// The settings as the window opened on them, while it is open.
     pub opened: Option<UserSettings>,
+    /// The theme being tried out in the window; OK keeps it.
+    pub draft: AppearanceDraft,
     /// The group the Sample Strings section shows.
     pub group: usize,
     /// The External Preview devices already asked about with the notice.
@@ -76,6 +88,9 @@ pub fn current(st: &SettingsState) -> &'static str {
 /// `ui.inspect`'s `settings`.
 pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
     let st = &app.view.settings;
+    if let Some(suite) = &app.suite {
+        out.insert("appearance".into(), suite.inspect());
+    }
     let sections: Vec<Value> = SECTIONS
         .iter()
         .map(|s| match s.unbuilt {
@@ -108,6 +123,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     match command.id.as_str() {
         "app.settings" => settings(app, p),
+        "app.appearance" => appearance(app, p),
         other => Err(format!("unknown command `{other}`")),
     }
 }
@@ -143,10 +159,15 @@ fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     if open {
         if !was_open {
             st.opened = Some(app.session.settings().clone());
+            st.draft = AppearanceDraft::default();
         }
         return Ok(());
     }
     let Some(opened) = st.opened.take() else { return Ok(()) };
+    let draft = std::mem::take(&mut st.draft);
+    if let Some(suite) = &mut app.suite {
+        if cancel || draft == AppearanceDraft::default() { suite.preview(None) } else { suite.commit(draft) }
+    }
     if cancel {
         return put_back(app.session.settings_mut(), &opened);
     }
@@ -154,6 +175,42 @@ fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let new_window = app.session.settings().get_bool(design);
     if new_window != opened.get_bool(design) {
         crate::places::commands::switch(app, new_window.unwrap_or(false));
+    }
+    Ok(())
+}
+
+/// The value at `key`, one of the names the family's choice has for it.
+fn choice<T: serde::de::DeserializeOwned>(p: &Value, key: &str) -> Result<Option<T>, String> {
+    let Some(name) = params::string(p, key)? else { return Ok(None) };
+    serde_json::from_value(json!(name)).map(Some).map_err(|_| format!("`{key}` can't be `{}`", params::quoted(name)))
+}
+
+/// Chooses the theme: in the draft of the open window, else at once.
+fn appearance(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
+    let suite = app.suite.as_mut().ok_or("themes are not available")?;
+    let theme = match params::string(p, "theme")? {
+        None => SelectionChange::default(),
+        Some(name) => {
+            let def = suite.find(name).ok_or_else(|| format!("there is no theme `{}`", params::quoted(name)))?;
+            SelectionChange::pick_theme(&def).showing(suite.selection().mode)
+        }
+    };
+    let change = theme.then(SelectionChange {
+        mode: choice(p, "mode")?,
+        contrast: choice(p, "contrast")?,
+        size: choice(p, "size")?,
+        text_size: choice(p, "textSize")?,
+        motion: choice(p, "motion")?,
+        ..SelectionChange::default()
+    });
+    let target = if params::flag(p, "allApps")?.unwrap_or(false) { Target::AllApps } else { Target::ThisApp };
+    let same_as_all_apps = params::flag(p, "sameAsAllApps")?.unwrap_or(false);
+    let st = &mut app.view.settings;
+    if st.open {
+        let change = std::mem::take(&mut st.draft.change).then(change);
+        st.draft = AppearanceDraft { target, same_as_all_apps, change };
+    } else {
+        suite.commit(AppearanceDraft { target, same_as_all_apps, change });
     }
     Ok(())
 }

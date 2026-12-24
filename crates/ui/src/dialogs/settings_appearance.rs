@@ -15,12 +15,12 @@ use craft::ui::layout::empty_cell;
 use craft::ui::layout_components::Grid;
 use craft::ui::runtime::env::{Env, Label};
 use egui::Ui;
-use glyphcraft_engine::settings::COLOR_PREFIX;
 use serde_json::json;
 
 use super::settings_rows::{group, note, set};
 use crate::app::models::color::{Rgba8, hex, parse_hex};
 use crate::app::{GlyphCraftApp, Msg};
+use crate::canvas::tokens::{color_id, from_theme};
 use crate::panels::attributes::color_field;
 
 craft::ui::words! {
@@ -64,11 +64,6 @@ const ITEMS: [(&str, ItemWords); 11] = [
     ("kerningGlyphText", |w| &w.kerning_glyph_text),
 ];
 
-/// The setting id of `item` in the dark set when `dark`.
-pub fn color_id(item: &str, dark: bool) -> String {
-    format!("{COLOR_PREFIX}{item}.{}", if dark { "dark" } else { "light" })
-}
-
 /// One colour item's two wells.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ColorRow {
@@ -88,9 +83,14 @@ pub struct AppearanceModel {
 impl AppearanceModel {
     pub fn of(app: &GlyphCraftApp) -> AppearanceModel {
         let settings = app.session.settings();
-        let color = |id: String| settings.get(&id).ok().and_then(|v| v.as_str().and_then(parse_hex));
+        // A colour nobody chose shows as the theme draws it.
+        let color = |item: &str, dark: bool| {
+            let id = color_id(item, dark);
+            let themed = if settings.stored().contains_key(&id) { None } else { from_theme(item, app.view.look(dark)) };
+            themed.map(|c| c.to_srgba_unmultiplied()).or_else(|| settings.get(&id).ok().and_then(|v| v.as_str().and_then(parse_hex)))
+        };
         AppearanceModel {
-            colors: ITEMS.iter().map(|(item, _)| ColorRow { item, light: color(color_id(item, false)), dark: color(color_id(item, true)) }).collect(),
+            colors: ITEMS.iter().map(|(item, _)| ColorRow { item, light: color(item, false), dark: color(item, true) }).collect(),
             canvas_dark: app.models.appearance.edit_view_dark(),
         }
     }
@@ -162,7 +162,10 @@ mod tests {
         let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         let model = AppearanceModel::of(&app);
         assert_eq!(model.colors.len(), 11);
-        assert_eq!(model.colors.iter().find(|r| r.item == "canvas").and_then(|r| r.dark), Some([0x1e, 0x1e, 0x1e, 0xff]));
+        assert_eq!(
+            model.colors.iter().find(|r| r.item == "canvas").and_then(|r| r.dark),
+            Some(crate::places::tokens::DARK.paper.to_srgba_unmultiplied())
+        );
         assert!(!model.canvas_dark);
 
         let (mut fixture, posted) = shown(model);

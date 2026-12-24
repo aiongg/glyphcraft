@@ -172,7 +172,7 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
                 let on = i == places.search.at;
                 response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &answer.words));
                 if on || response.hovered() {
-                    ui.painter().rect_filled(rect, size::RADIUS, if on { look.soft } else { look.hover });
+                    ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
                 }
                 let end = say(ui, pos2(rect.right() - 10.0, rect.center().y), Align2::RIGHT_CENTER, &answer.end, font(size::SMALL), look.quiet);
                 lay_line(ui, pos2(rect.left() + 10.0, rect.center().y), &answer.words, font(size::TEXT), look.text, end.left() - rect.left() - 18.0);
@@ -203,6 +203,6 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
 pub fn sheet_ground(ui: &Ui, rect: Rect) {
     let look = Look::of(ui);
     let shadow = egui::Shadow { offset: [0, 10], blur: 36, spread: 0, color: look.shade };
-    ui.painter().add(shadow.as_shape(rect, size::RADIUS_MENU));
-    ui.painter().rect(rect, size::RADIUS_MENU, look.paper, look.rule(), egui::StrokeKind::Outside);
+    ui.painter().add(shadow.as_shape(rect, look.radius_menu));
+    ui.painter().rect(rect, look.radius_menu, look.paper, look.rule(), egui::StrokeKind::Outside);
 }

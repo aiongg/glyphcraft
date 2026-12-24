@@ -32,9 +32,9 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
             let rect = Rect::from_min_size(pos2(left, row.top() + TOP), vec2(column, LETTERS - 1.0));
             let response = press_on(ui, rect, cx.slot.with(("weight", i)), &weight.name, true, on);
             if on {
-                ui.painter().rect(rect, size::RADIUS + 2.0, look.paper, Stroke::new(1.5, look.hold), egui::StrokeKind::Inside);
+                ui.painter().rect(rect, look.radius + 2.0, look.paper, Stroke::new(1.5, look.hold), egui::StrokeKind::Inside);
             } else if response.hovered() {
-                ui.painter().rect_filled(rect, size::RADIUS + 2.0, look.hover);
+                ui.painter().rect_filled(rect, look.radius + 2.0, look.hover);
             }
             let letter = view.get(&cx.focus.glyph);
             let scale = size::WEIGHT_LETTER / (view.em() as f32 * 1.14);

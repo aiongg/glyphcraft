@@ -40,6 +40,7 @@ pub mod recovery;
 pub mod shortcuts;
 pub mod sidebar;
 pub mod startup;
+pub mod suite;
 pub(crate) mod targets;
 pub mod tooltips;
 pub mod user_store;
@@ -180,6 +181,16 @@ pub struct ViewState {
     /// Whether the window resolves to the dark appearance: the system's mode, as the theme reads it
     /// ([`GlyphCraftApp::set_system_dark`]).
     pub system_dark: bool,
+    /// The colours of the shown theme, light and dark (`app::suite`).
+    pub looks: suite::Looks,
+}
+
+impl ViewState {
+    /// The shown theme's look, the dark one when `dark`.
+    pub fn look(&self, dark: bool) -> &crate::places::tokens::Look {
+        let [light, dark_look] = &self.looks;
+        if dark { dark_look } else { light }
+    }
 }
 
 impl Default for ViewState {
@@ -233,6 +244,7 @@ impl Default for ViewState {
             axis_mappings: Default::default(),
             cross_axis: Default::default(),
             system_dark: false,
+            looks: [crate::places::tokens::LIGHT, crate::places::tokens::DARK],
         }
     }
 }
@@ -243,6 +255,8 @@ pub struct GlyphCraftApp {
     /// The host services (language, settings, jobs, files); the same `Arc` goes into every frame.
     pub host: Arc<Host>,
     root: RootEnv,
+    /// The theme the apps of the family share, and GlyphCraft's own choice (`suite`).
+    pub suite: Option<suite::Suite>,
     tooltips: tooltips::Tooltips,
     pub catalog: Catalog,
     /// The tool rail's slots, one per tool group of `glyphcraft_tools::TOOLS`.
@@ -355,11 +369,14 @@ impl GlyphCraftApp {
     /// pickers.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn open(ctx: &egui::Context) -> GlyphCraftApp {
+        let window = ctx.clone();
         let ctx = ctx.clone();
         let (files, panels) = craft::dialogs::service::FileService::new(craft::host::Wake::new(move || ctx.request_repaint()));
         let host = Host::builder(APP).jobs(craft::host::default_jobs()).files(Arc::new(files)).build();
         let mut app = GlyphCraftApp::new(Session::new(), Arc::new(host));
         app.file_panels = Some(panels);
+        // The first frame already asks for the theme.
+        app.window = Some(window);
         app
     }
 
@@ -369,11 +386,12 @@ impl GlyphCraftApp {
     pub fn new(mut session: Session, host: Arc<Host>) -> GlyphCraftApp {
         session.set_export_outside(true);
         session.set_window_commands(shortcuts::window_commands());
-        let root = appearance::root(session.settings());
+        let root = appearance::root();
         let mut app = GlyphCraftApp {
             session,
             host,
             root,
+            suite: suite::Suite::memory(),
             tooltips: tooltips::Tooltips::default(),
             catalog: Catalog::build(),
             tool_slots: Tracked::new(tool_slots()),
@@ -814,10 +832,26 @@ impl GlyphCraftApp {
         commands
     }
 
-    /// Gives the window the look of the places, or its own.
+    /// Gives craft's controls the sizes of the window with places, or their own.
     pub(crate) fn dress(&mut self, places: bool) {
-        let root = appearance::root(self.session.settings());
-        self.root = if places { crate::places::theme::dress(root) } else { root };
+        self.root.sizes = crate::places::theme::sizes(places);
+        if let Some(suite) = &mut self.suite {
+            suite.remake_looks();
+        }
+    }
+
+    /// Puts the chosen theme into `input`, and takes its colours for what the app draws without craft.
+    fn follow_theme(&mut self, input: &mut FrameInput) {
+        let (Some(suite), Some(ctx)) = (&mut self.suite, &self.window) else { return };
+        suite.frame(ctx, input);
+        self.root = input.root.clone();
+        crate::places::tokens::set_text_size(self.root.text_size);
+        if let Some(looks) = suite.looks(ctx, &self.root)
+            && looks != self.view.looks
+        {
+            self.view.looks = looks;
+            self.view_changed();
+        }
     }
 
     /// Records whether the window is drawn dark; the canvas colours and the Always use Light Mode scopes follow it.
@@ -997,10 +1031,16 @@ fn tool_slots() -> Vec<ToolSlot<&'static str>> {
 impl ShellApp for GlyphCraftApp {
     fn frame_input(&mut self) -> FrameInput {
         native_menu::poll(self);
-        FrameInput::new(self.root.clone().tooltips(self.tooltips.show)).host(Arc::clone(&self.host)).commands(self.command_input())
+        let root = self.root.clone().tooltips(self.tooltips.show);
+        let mut input = FrameInput::new(root).host(Arc::clone(&self.host)).commands(self.command_input());
+        self.follow_theme(&mut input);
+        input
     }
 
-    fn output(&mut self, output: FrameOutput) {
+    fn output(&mut self, mut output: FrameOutput) {
+        if let Some(suite) = &mut self.suite {
+            suite.take_dropped(&mut output);
+        }
         for fired in output.fired {
             let by_key = fired.source == FireSource::Key;
             // A macro's or a filter module's shortcut and a numbered one fire a catalog definition of their own; the
@@ -1037,10 +1077,7 @@ impl ShellApp for GlyphCraftApp {
             self.window = Some(ctx.clone());
         }
         native_menu::run_clicks(self, ctx);
-        if self.root.mode != appearance::mode(self.session.settings()) {
-            self.dress(self.places.is_some());
-        }
-        self.set_system_dark(appearance::system_dark(&self.root, ctx));
+        self.set_system_dark(appearance::system_dark(&self.root, ctx, &self.view.looks));
         models::text_preview::logic(&mut self.models.text_preview, ctx);
         models::preview::logic(&self.models.preview_cache, ctx);
         crate::shell::feature_work::logic(self, ctx);

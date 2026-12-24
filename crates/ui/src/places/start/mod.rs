@@ -109,7 +109,7 @@ fn main_button(ui: &mut Ui, words: &str) -> Response {
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL + gap::M)).1;
     let response = kit::press(ui, rect, ui.scope_id().with(("main", words)), words, true);
-    ui.painter().rect_filled(rect, size::RADIUS, look.hold);
+    ui.painter().rect_filled(rect, look.radius, look.hold);
     kit::controls::focus_ring(ui, &response, rect, look);
     say(ui, rect.center(), Align2::CENTER_CENTER, words, bold(size::TEXT), look.on_hold);
     response
@@ -128,7 +128,7 @@ fn row(ui: &mut Ui, words: &StartWords, nth: usize, yours: &Yours, on: bool) -> 
     let rect = ui.allocate_space(vec2(ui.available_width(), ROW)).1;
     let response = kit::press_on(ui, rect, ui.scope_id().with(("font", nth)), &yours.name, true, on);
     if on || response.hovered() {
-        ui.painter().rect_filled(rect, size::RADIUS_MENU, if on { look.soft } else { look.hover });
+        ui.painter().rect_filled(rect, look.radius_menu, if on { look.soft } else { look.hover });
     }
     let (x, middle) = (rect.left() + gap::L, rect.center().y);
     let end = if yours.open { words.now.as_str() } else { "" };
@@ -190,7 +190,7 @@ impl Place for Start {
         }
         if ui.ctx().input(|i| !i.raw.hovered_files.is_empty()) {
             ui.painter().rect_filled(whole, 0.0, look.soft);
-            ui.painter().rect_stroke(whole.shrink(gap::M), size::RADIUS_MENU, egui::Stroke::new(2.0, look.hold), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(whole.shrink(gap::M), look.radius_menu, egui::Stroke::new(2.0, look.hold), egui::StrokeKind::Inside);
             say(ui, whole.center(), Align2::CENTER_CENTER, words.dropping.as_str(), bold(size::TITLE), look.text);
         }
     }

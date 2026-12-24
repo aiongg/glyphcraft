@@ -2,14 +2,18 @@
 //!
 //! The colours and the handle size that Settings › Appearance lists come from the user's settings
 //! (`appearance.color.<item>.light`/`.dark`, `appearance.handleSize`); their defaults are the setting defaults in
-//! `glyphcraft_engine::settings`. The set used is the one of the appearance the canvas is drawn in
-//! (`app::appearance`); the colours no setting covers have a light and a dark value here. Node, handle and anchor sizes scale with the handle-size step.
+//! `glyphcraft_engine::settings`, except the ones that go with the theme ([`from_theme`]): the canvas, the outline and
+//! the words of the Kerning window. The set used is the one of the appearance the canvas is drawn in
+//! (`app::appearance`); the colours no setting covers come from the theme too where they are shades of its paper and
+//! ink, and have a fixed value here where they mean something. Node, handle and anchor sizes scale with the handle-size step.
 //! `appearance.guideOpacity` fades metric lines, their names, alignment zones and guides.
 
 use egui::Color32;
 use glyphcraft_engine::color::export;
 use glyphcraft_engine::model::Master;
-use glyphcraft_engine::settings::UserSettings;
+use glyphcraft_engine::settings::{COLOR_PREFIX, UserSettings};
+
+use crate::places::tokens::Look;
 
 /// The master custom parameters that colour the canvas while their master is the active one.
 pub const MASTER_BACKGROUND: &str = "Master Background Color";
@@ -126,8 +130,7 @@ impl Tokens {
     /// The tokens for the settings `settings`, in the dark appearance when `dark`.
     pub fn from_settings(settings: &UserSettings, dark: bool) -> Tokens {
         let color = |item: &str, standard: Color32| {
-            let id = format!("appearance.color.{item}.{}", if dark { "dark" } else { "light" });
-            settings.get(&id).ok().and_then(|v| v.as_str().and_then(parse_color)).unwrap_or(standard)
+            settings.get(&color_id(item, dark)).ok().and_then(|v| v.as_str().and_then(parse_color)).unwrap_or(standard)
         };
         let step = settings.get("appearance.handleSize").ok().and_then(|v| v.as_str().map(str::to_owned));
         let scale = HANDLE_SIZES.iter().find(|(name, _)| step.as_deref() == Some(*name)).map_or(1.0, |(_, s)| *s);
@@ -151,6 +154,26 @@ impl Tokens {
         tokens.metric_name = tokens.metric_name.gamma_multiply(opacity);
         tokens.zone_fill = tokens.zone_fill.gamma_multiply(opacity);
         tokens.scale_handles(scale);
+        tokens
+    }
+
+    /// The tokens for `settings` in the theme that has `look`: the colours the person chose stay, the rest of the paper,
+    /// the ink and the lines are the theme's.
+    pub fn in_look(settings: &UserSettings, look: &Look) -> Tokens {
+        let mut tokens = Tokens::from_settings(settings, look.dark);
+        let own = |item: &str, chosen: Color32| {
+            if settings.stored().contains_key(&color_id(item, look.dark)) { chosen } else { from_theme(item, look).unwrap_or(chosen) }
+        };
+        tokens.canvas = own("canvas", tokens.canvas);
+        tokens.outline = own("foregroundStroke", tokens.outline);
+        tokens.kerning_group_text = own("kerningGroupText", tokens.kerning_group_text);
+        tokens.kerning_glyph_text = own("kerningGlyphText", tokens.kerning_glyph_text);
+        tokens.source_outline = look.pale;
+        tokens.metric_line = look.track.gamma_multiply(tokens.guide_opacity);
+        tokens.metric_name = look.quiet.gamma_multiply(tokens.guide_opacity);
+        tokens.node_handle = look.dot;
+        tokens.handle_line = look.dot;
+        tokens.component_manual = look.dot;
         tokens
     }
 
@@ -332,6 +355,23 @@ impl CompatTokens {
     }
 }
 
+/// The setting id of the colour `item`, in the dark set when `dark`.
+pub fn color_id(item: &str, dark: bool) -> String {
+    format!("{COLOR_PREFIX}{item}.{}", if dark { "dark" } else { "light" })
+}
+
+/// What the theme that has `look` gives the colour `item` while the person chose none; `None` for a colour that is the
+/// same under every theme.
+pub fn from_theme(item: &str, look: &Look) -> Option<Color32> {
+    match item {
+        "canvas" => Some(look.paper),
+        "foregroundStroke" => Some(look.ink),
+        "kerningGroupText" => Some(look.hold),
+        "kerningGlyphText" => Some(look.warn),
+        _ => None,
+    }
+}
+
 /// The canvas colour `master` sets for the dark appearance when `dark`, else for the light one: its Master Background
 /// Color Dark or Master Background Color, read as `R,G,B[,A]` from 0 to 255 or `#RRGGBB[AA]`. A value that cannot be
 /// read sets nothing, and the dark canvas does not fall back to the light value.
@@ -389,6 +429,23 @@ mod tests {
         assert!(hints.ps_vertical.a() < crate::canvas::hinting::tokens::HintTokens::standard().ps_vertical.a(), "hint bands fade too");
         assert_eq!(standard.guide_opacity, 1.0);
         assert_eq!(standard.metric_line, Tokens::standard(false).metric_line, "full opacity leaves the colors alone");
+    }
+
+    /// The canvas and the ink are the theme's until the person chooses a colour; that one stays under every theme.
+    #[test]
+    fn a_chosen_colour_stays_and_the_rest_follows_the_theme() {
+        use crate::places::tokens::{DARK, LIGHT};
+
+        let theme = Look { paper: DARK.hold, ink: LIGHT.bad, ..DARK };
+        let mut settings = UserSettings::new();
+        let plain = Tokens::in_look(&settings, &theme);
+        assert_eq!((plain.canvas, plain.outline), (theme.paper, theme.ink));
+        assert_eq!(plain.node_corner, Tokens::from_settings(&settings, true).node_corner, "a colour with a meaning");
+        // The default written out is a choice too.
+        settings.set("appearance.color.canvas.dark", json!("#1e1e1e")).unwrap();
+        settings.set("appearance.color.foregroundStroke.light", json!("#ff0000")).unwrap();
+        let chosen = Tokens::in_look(&settings, &theme);
+        assert_eq!((chosen.canvas, chosen.outline), (Color32::from_rgb(0x1e, 0x1e, 0x1e), theme.ink), "the light set is separate");
     }
 
     /// The two sets have their own canvas and outline defaults, and a stored corner-node colour reaches the tokens in

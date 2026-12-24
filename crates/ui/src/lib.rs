@@ -99,6 +99,7 @@ pub fn run(mut options: Options) -> Result<(), String> {
     let ran = craft_ext::ui::shell::app::run(spec, icon, move |ctx, adapter| {
         let mut app = open_window(ctx, options);
         app::native_menu::install(&mut app, ctx);
+        app.suite = app::suite::Suite::open(ctx);
         app.graphics = adapter.map(|adapter| dialogs::about::Graphics { backend: adapter.backend, adapter: adapter.name });
         app
     })
